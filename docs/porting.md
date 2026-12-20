@@ -68,6 +68,12 @@ The app's own code is never overwritten. `--test` runs the core's tests.
   tests that needs it (a mock server built on axum) together with the tests naming it.
 - Running the script again removes core files an earlier run copied that are no
   longer core, unless they were edited by hand.
+- `tokio` is a library a core may use (async files, processes, timers): the app
+  runs such a function on a small runtime of its own. Only the server side of
+  LiteAura (axum, tower, hyper, sqlx, the SDK's host) keeps a module out. When a
+  core's tests use `#[tokio::test]`, its tokio dependency gets `macros` and `rt`.
+- Dependencies in a plugin's `[target.'cfg(...)'.dependencies]` that hold on
+  Linux (zbus for Files' removable drives) come along like the plain ones.
 - Where LiteAura's code takes a user id, the app passes the const `USER` ("local").
 
 ## What is left by hand
@@ -106,27 +112,27 @@ LiteAura's license, GPL-3.0-only, like all of Lite.
 ## Result on LiteAura 0.6.2
 
 Run over all 34 plugins in a scratch workspace (`scripts/port-plugin.py` on each,
-then `cargo test` on each core): 28 have a core, 146 modules in all, and every
-core builds and passes its own tests (524 tests; Notes has one LiteAura test that
-fails now and then on equal timestamps). The other 6 (Happy Walk, Hello,
-Installer, Oorbit, Screenshot, Traveler) are all host or interface.
+then `cargo test` on each core): 29 have a core, 164 modules in all, and every
+core builds and passes its own tests (600 tests; Notes has one LiteAura test that
+fails now and then on equal timestamps). The other 5 (Happy Walk, Hello, Oorbit,
+Screenshot, Traveler) are all host or interface.
 
 | Plugin | Core modules | Plugin | Core modules |
 |---|---|---|---|
-| browser | 1 | monitor | 6 |
-| calc | 6 | music | 5 |
+| browser | 2 | monitor | 6 |
+| calc | 6 | music | 4 |
 | calculator | 1 | notes | 3 |
 | calendar | 8 | pdf | 7 |
-| capture | 13 | photos | 4 |
-| clock | 4 | reader | 11 |
+| capture | 13 | photos | 10 |
+| clock | 4 | reader | 12 |
 | contacts | 12 | recorder | 8 |
-| editor | 3 | scanprint | 5 |
+| editor | 3 | scanprint | 6 |
 | feeds | 4 | studio | 10 |
-| files | 3 | tasks | 5 |
+| files | 5 | tasks | 5 |
 | impress | 1 | terminal | 2 |
-| keyboard | 4 | updates | 8 |
-| mail | 1 | videos | 5 |
-| | | word | 4 |
+| installer | 1 | updates | 8 |
+| keyboard | 4 | videos | 4 |
+| mail | 9 | word | 4 |
 | | | youtube | 2 |
 
 Module counts include stand-ins and modules copied in part.

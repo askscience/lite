@@ -48,9 +48,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-HOST_CRATES = {"shiny_plugin_sdk", "axum", "sqlx", "tokio", "async_trait", "tower", "tower_http", "hyper"}
+HOST_CRATES = {"shiny_plugin_sdk", "axum", "sqlx", "async_trait", "tower", "tower_http", "hyper"}
 # Dependencies a core never takes from the plugin's Cargo.toml.
-HOST_DEPS = {"shiny-plugin-sdk", "axum", "sqlx", "tokio", "async-trait", "tower", "tower-http", "hyper"}
+HOST_DEPS = {"shiny-plugin-sdk", "axum", "sqlx", "async-trait", "tower", "tower-http", "hyper"}
 LANG_ORDER = ["en", "it"]
 # Parts of shiny_plugin_sdk with no host behind them, provided by lite-compat.
 LIGHT = r"(?:errors|util|db|Db|odt|ods|odp|odp_spec|AppError|DbValue)\b"
@@ -374,8 +374,27 @@ def stub_module(text: str, names, module: str = "") -> str:
 
 
 def plugin_deps(cargo: dict):
+    """The plugin's dependencies a core may take: the plain ones and those of a
+    `[target.'cfg(...)']` section that holds on Linux (Lite runs nowhere else)."""
     deps = dict(cargo.get("dependencies", {}))
+    for cfg, section in cargo.get("target", {}).items():
+        if re.search(r"linux|unix", cfg) and not re.search(r"not\s*\(\s*(target_os\s*=\s*\"linux\"|unix)", cfg):
+            deps.update(section.get("dependencies", {}))
     return {k: v for k, v in deps.items() if k not in HOST_DEPS}
+
+
+def with_tokio_test(spec, text: str):
+    """tokio as a core takes it: `#[tokio::test]` / `#[tokio::main]` need the
+    `macros` and `rt` features, which the plugin got from the host workspace."""
+    if not re.search(r"tokio::(test|main)", text):
+        return spec
+    spec = {"version": spec} if isinstance(spec, str) else dict(spec)
+    feats = list(spec.get("features", []))
+    for f in ("macros", "rt"):
+        if f not in feats and "full" not in feats:
+            feats.append(f)
+    spec["features"] = feats
+    return spec
 
 
 def dep_line(name: str, spec, crates_rel: str = "") -> str:
@@ -802,6 +821,10 @@ def main():
     for k in list(core_deps) + list(core_dev):
         if k in local:
             vendored += vendor_crate(local[k], a.lite, ws_package, state, kept)
+    all_core = "".join(files[f] for m in core_mods for f in modules[m])
+    for table in (core_deps, core_dev):
+        if "tokio" in table:
+            table["tokio"] = with_tokio_test(table["tokio"], all_core)
     compat = None
     if "lite_compat" in used:
         core_text = "".join(files[f] for m in core_mods for f in modules[m]) \
