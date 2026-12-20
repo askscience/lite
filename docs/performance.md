@@ -230,7 +230,7 @@ back.
 | Repaint of the overview | 34 ms (whole body) | about 9.5 ms (only the figures, charts and rows that changed, as separate areas) |
 | Upload to the compositor | 2.4 ms (bounding box) | under 1 ms (only the changed areas) |
 | Reading `/proc` and `/sys` | about 40 ms | about 20 ms (each process's command line, owner and name read once, not every second) |
-| Idle CPU, overview open | 6.5 % | about 3 % (estimate from the parts; the bench shows 5 % because it includes the start-up spinner) |
+| Idle CPU, overview open | 6.5 % | 2.2 % (measured after start-up: the overview refreshes every 2 s on machines with two physical cores or fewer, `lite_ui::machine::is_slow`) |
 
 Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and

@@ -246,7 +246,13 @@ impl Monitor {
 
     fn interval(&self) -> Duration {
         if self.view == View::Overview {
-            OVERVIEW_EVERY
+            // Netbook class: a reading costs about 30 ms of CPU there, so the
+            // overview refreshes every 2 s (half the idle CPU).
+            if lite_ui::machine::is_slow() {
+                OVERVIEW_EVERY * 2
+            } else {
+                OVERVIEW_EVERY
+            }
         } else {
             PROCESSES_EVERY
         }

@@ -381,38 +381,10 @@ pub fn default_interval() -> f64 {
     if let Some(fps) = std::env::var("LITE_DOTS_FPS").ok().and_then(|v| v.trim().parse::<f64>().ok()) {
         return if fps > 0.0 { 1000.0 / fps } else { 0.0 };
     }
-    if physical_cores() <= 2 {
+    if crate::machine::is_slow() {
         1000.0 / 30.0
     } else {
         0.0
-    }
-}
-
-/// Cores without counting hyper-threads: the distinct sibling sets in sysfs, or
-/// the threads the system offers when sysfs says nothing.
-fn physical_cores() -> usize {
-    let mut sets: Vec<String> = Vec::new();
-    if let Ok(dir) = std::fs::read_dir("/sys/devices/system/cpu") {
-        for e in dir.flatten() {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            if !name.strip_prefix("cpu").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
-                continue;
-            }
-            let topo = e.path().join("topology");
-            let list = std::fs::read_to_string(topo.join("core_cpus_list")).or_else(|_| std::fs::read_to_string(topo.join("thread_siblings_list")));
-            if let Ok(list) = list {
-                let list = list.trim().to_string();
-                if !sets.contains(&list) {
-                    sets.push(list);
-                }
-            }
-        }
-    }
-    if sets.is_empty() {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
-    } else {
-        sets.len()
     }
 }
 
@@ -768,7 +740,7 @@ mod tests {
     #[test]
     fn counts_physical_cores() {
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-        let cores = physical_cores();
+        let cores = crate::machine::physical_cores();
         assert!(cores >= 1 && cores <= threads, "{cores} cores, {threads} threads");
     }
 

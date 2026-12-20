@@ -68,6 +68,7 @@ pub mod icons;
 pub mod i18n;
 pub mod image;
 pub mod keys;
+pub mod machine;
 pub mod menu;
 pub mod orb;
 pub mod overlay;
