@@ -3,9 +3,9 @@
 
 use std::f32::consts::PI;
 
-use resvg::tiny_skia::{Color, FillRule, LineCap, PathBuilder, Pixmap, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, LineCap, PathBuilder, Stroke, Transform};
 
-use crate::draw::{fill_circle, fill_rrect, paint};
+use crate::canvas::{fill_circle, fill_rrect, paint, Canvas};
 
 /// Appends an arc (angles in radians, y down) made of cubic segments of at most 90°.
 fn arc(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, start: bool) {
@@ -34,21 +34,21 @@ fn arc(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, start: 
     }
 }
 
-fn stroke(pm: &mut Pixmap, pb: PathBuilder, width: f32, color: Color) {
+fn stroke(pm: &mut Canvas, pb: PathBuilder, width: f32, color: Color) {
     if let Some(path) = pb.finish() {
         let st = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
         pm.stroke_path(&path, &paint(color), &st, Transform::identity(), None);
     }
 }
 
-fn fill(pm: &mut Pixmap, pb: PathBuilder, color: Color) {
+fn fill(pm: &mut Canvas, pb: PathBuilder, color: Color) {
     if let Some(path) = pb.finish() {
         pm.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
     }
 }
 
 /// Wi-Fi fan: `level` arcs out of three are lit, the rest drawn in `dim`.
-pub fn wifi(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, level: u32, on: Color, dim: Color) {
+pub fn wifi(pm: &mut Canvas, cx: f32, cy: f32, s: f32, level: u32, on: Color, dim: Color) {
     let (ox, oy) = (cx, cy + s * 0.36);
     let w = (s * 0.11).max(1.6);
     for i in 1..=3u32 {
@@ -60,7 +60,7 @@ pub fn wifi(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, level: u32, on: Color, di
     fill_circle(pm, ox, oy - w * 0.2, w * 0.85, if level > 0 { on } else { dim });
 }
 
-pub fn speaker(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, muted: bool, level: f32, color: Color) {
+pub fn speaker(pm: &mut Canvas, cx: f32, cy: f32, s: f32, muted: bool, level: f32, color: Color) {
     let x = cx - s * 0.38;
     let mut pb = PathBuilder::new();
     pb.move_to(x, cy - s * 0.13);
@@ -91,7 +91,7 @@ pub fn speaker(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, muted: bool, level: f3
     }
 }
 
-pub fn sun(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn sun(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     fill_circle(pm, cx, cy, s * 0.2, color);
     let mut pb = PathBuilder::new();
     for i in 0..8 {
@@ -102,7 +102,7 @@ pub fn sun(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
     stroke(pm, pb, (s * 0.08).max(1.4), color);
 }
 
-pub fn power(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn power(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let w = (s * 0.1).max(1.6);
     let mut pb = PathBuilder::new();
     arc(&mut pb, cx, cy + s * 0.04, s * 0.34, -PI * 0.5 + 0.75, PI * 1.5 - 0.75, true);
@@ -111,7 +111,7 @@ pub fn power(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
     stroke(pm, pb, w, color);
 }
 
-pub fn restart(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn restart(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let w = (s * 0.1).max(1.6);
     let r = s * 0.34;
     let mut pb = PathBuilder::new();
@@ -129,13 +129,13 @@ pub fn restart(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// A crescent: a disc with a second disc in the background color cut out of it.
-pub fn moon(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color, bg: Color) {
+pub fn moon(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, bg: Color) {
     let r = s * 0.36;
     fill_circle(pm, cx, cy, r, color);
     fill_circle(pm, cx + r * 0.55, cy - r * 0.45, r * 0.82, bg);
 }
 
-pub fn lock(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn lock(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let w = (s * 0.1).max(1.6);
     let mut pb = PathBuilder::new();
     arc(&mut pb, cx, cy - s * 0.1, s * 0.18, PI, PI * 2.0, true);
@@ -146,7 +146,7 @@ pub fn lock(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
     fill_rrect(pm, cx - s * 0.3, cy - s * 0.02, s * 0.6, s * 0.44, s * 0.08, color);
 }
 
-pub fn logout(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn logout(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let w = (s * 0.1).max(1.6);
     let mut pb = PathBuilder::new();
     pb.move_to(cx + s * 0.02, cy - s * 0.38);
@@ -162,7 +162,7 @@ pub fn logout(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// A gear: eight teeth around a disc, with a hole in the background color.
-pub fn gear(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color, bg: Color) {
+pub fn gear(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, bg: Color) {
     let (ro, ri) = (s * 0.46, s * 0.34);
     let teeth = 8;
     let mut pb = PathBuilder::new();
@@ -183,7 +183,7 @@ pub fn gear(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color, bg: Color) 
 }
 
 /// Speech bubble: a rounded box with a small tail at the bottom left.
-pub fn chat(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn chat(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let (w, h) = (s * 0.9, s * 0.66);
     let (x, y) = (cx - w / 2.0, cy - s * 0.42);
     let mut pb = PathBuilder::new();
@@ -205,7 +205,7 @@ pub fn chat(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Plus sign.
-pub fn plus(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn plus(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let d = s * 0.36;
     let mut pb = PathBuilder::new();
     pb.move_to(cx - d, cy);
@@ -216,7 +216,7 @@ pub fn plus(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Diagonal cross.
-pub fn close(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn close(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let d = s * 0.28;
     let mut pb = PathBuilder::new();
     pb.move_to(cx - d, cy - d);
@@ -227,7 +227,7 @@ pub fn close(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Chevron pointing left.
-pub fn back(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn back(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let d = s * 0.22;
     let mut pb = PathBuilder::new();
     pb.move_to(cx + d * 0.6, cy - d * 1.4);
@@ -237,7 +237,7 @@ pub fn back(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Window with an arrow leaving it (detach), or a panel docked left (attach).
-pub fn detach(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color, docked: bool) {
+pub fn detach(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, docked: bool) {
     let w = s * 0.72;
     let (x, y) = (cx - w / 2.0, cy - w / 2.0);
     let lw = s * 0.08;
@@ -267,7 +267,7 @@ pub fn detach(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color, docked: b
 }
 
 /// Arrow pointing up (send).
-pub fn send(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn send(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let d = s * 0.3;
     let mut pb = PathBuilder::new();
     pb.move_to(cx, cy + d);
@@ -279,13 +279,13 @@ pub fn send(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Filled rounded square (stop).
-pub fn stop(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn stop(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let d = s * 0.4;
     fill_rrect(pm, cx - d / 2.0, cy - d / 2.0, d, d, s * 0.06, color);
 }
 
 /// Two overlapping sheets (copy).
-pub fn copy(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn copy(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let w = s * 0.48;
     let lw = s * 0.08;
     let mut pb = PathBuilder::new();
@@ -305,7 +305,7 @@ pub fn copy(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
 }
 
 /// Circular arrow (reload).
-pub fn reload(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, color: Color) {
+pub fn reload(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     let r = s * 0.3;
     let mut pb = PathBuilder::new();
     arc(&mut pb, cx, cy, r, -PI * 0.35, PI * 1.45, true);

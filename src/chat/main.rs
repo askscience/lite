@@ -10,13 +10,6 @@
 mod api;
 mod conf;
 mod md;
-#[path = "../draw.rs"]
-mod draw;
-#[allow(dead_code)]
-#[path = "../icons.rs"]
-mod icons;
-#[path = "../text.rs"]
-mod text;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -26,16 +19,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use kbvm::lookup::LookupTable;
-use kbvm::{GroupIndex, Keycode, ModifierMask};
-use memmap2::MmapMut;
-use resvg::tiny_skia::{Color, Pixmap};
+use aura_ui::anim::{self, Anim, Ease};
+use aura_ui::canvas::{fill_circle, fill_rect, fill_rrect};
+use aura_ui::tiny_skia::Color;
+use aura_ui::{icons, Canvas, Keymap, Surface, Text, Weight, R};
 use rustix::event::{poll, PollFd, PollFlags};
 use wayland_client::{
     delegate_noop, event_created_child,
     globals::{registry_queue_init, GlobalListContents},
     protocol::{
-        wl_buffer::{self, WlBuffer},
         wl_compositor::WlCompositor,
         wl_data_device::{self, WlDataDevice},
         wl_data_device_manager::WlDataDeviceManager,
@@ -45,8 +37,7 @@ use wayland_client::{
         wl_pointer::{self, WlPointer},
         wl_registry::WlRegistry,
         wl_seat::{self, WlSeat},
-        wl_shm::{self, WlShm},
-        wl_shm_pool::WlShmPool,
+        wl_shm::WlShm,
         wl_surface::WlSurface,
     },
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
@@ -66,10 +57,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 
 use conf::{Conf, Msg, Role};
-use draw::{fill_circle, fill_rect, fill_rrect, rgba};
-use text::{Text, Weight};
-
-type R = (f32, f32, f32, f32);
+use aura_ui::rgba;
 
 const PANEL_W: u32 = 360;
 const WIN_W: u32 = 460;
@@ -86,8 +74,6 @@ const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
 // Real modifier bits as sway's keymaps lay them out.
-const MOD_SHIFT: u32 = 1;
-const MOD_CTRL: u32 = 4;
 
 fn fg() -> Color {
     rgba(232, 235, 242, 1.0)
@@ -164,31 +150,16 @@ enum Shell {
     Xdg(XdgSurface, XdgToplevel),
 }
 
-struct Buf {
-    wl: WlBuffer,
-    map: MmapMut,
-    w: u32,
-    h: u32,
-    busy: bool,
-}
-
 struct Surf {
-    wl: WlSurface,
+    ui: Surface,
     shell: Shell,
-    gen: u32,
-    w: u32,
-    h: u32,
     /// Size from the last xdg_toplevel.configure, applied on xdg_surface.configure.
     pending: (u32, u32),
     configured: bool,
-    bufs: Vec<Buf>,
 }
 
 impl Surf {
     fn destroy(self) {
-        for b in self.bufs {
-            b.wl.destroy();
-        }
         match self.shell {
             Shell::Layer(l) => l.destroy(),
             Shell::Xdg(s, t) => {
@@ -196,7 +167,7 @@ impl Surf {
                 s.destroy();
             }
         }
-        self.wl.destroy();
+        self.ui.destroy();
     }
 }
 
@@ -254,7 +225,12 @@ struct State {
     view: View,
     dirty: bool,
     last_render: Instant,
-    pixmap: Option<Pixmap>,
+    /// Docked panel position: 0 in place, 1 off the left edge.
+    slide: Anim,
+    slide_margin: i32,
+    hiding: bool,
+    /// Smooth scrolling: `scroll` follows this toward the wanted position.
+    scroll_anim: Anim,
 
     text: Text,
     widths: HashMap<(char, Weight, u32), f32>,
@@ -285,9 +261,7 @@ struct State {
     py: f32,
     serial: u32,
 
-    lookup: Option<LookupTable>,
-    mods: u32,
-    group: u32,
+    keymap: Keymap,
     kb_focus: bool,
     repeat: (i32, i32),
     held: Option<(u32, Instant)>,
@@ -301,6 +275,12 @@ impl State {
     // ----- show, hide, detach -----
 
     fn show(&mut self) {
+        if self.hiding {
+            // Shown again while sliding out: slide back in.
+            self.hiding = false;
+            self.slide.to(0.0, anim::SLOW, Ease::OutCubic);
+            return;
+        }
         if self.place != Place::Hidden {
             return;
         }
@@ -308,19 +288,72 @@ impl State {
         self.create(want);
     }
 
+    /// Hides the chat: the docked panel slides out first (see `tick`).
     fn hide(&mut self) {
+        if self.place == Place::Docked && self.surf.is_some() && !self.hiding {
+            self.hiding = true;
+            self.slide.to(1.0, anim::NORMAL, Ease::InCubic);
+            self.held = None;
+            return;
+        }
+        self.hide_now();
+    }
+
+    fn hide_now(&mut self) {
         if let Some(s) = self.surf.take() {
             s.destroy();
         }
         self.place = Place::Hidden;
+        self.hiding = false;
         self.held = None;
         self.kb_focus = false;
-        self.pixmap = None;
         self.save_conf();
     }
 
     fn toggle(&mut self) {
-        if self.place == Place::Hidden { self.show() } else { self.hide() }
+        if self.place == Place::Hidden || self.hiding {
+            self.show()
+        } else {
+            self.hide()
+        }
+    }
+
+    /// Advances the slide of the docked panel and the smooth scroll.
+    fn tick(&mut self) {
+        if self.scroll_anim.running() {
+            self.scroll = self.scroll_anim.value().clamp(0.0, self.max_scroll);
+            self.mark();
+        } else if self.scroll != self.scroll_anim.target().clamp(0.0, self.max_scroll) && self.view == View::Chat {
+            self.scroll = self.scroll_anim.target().clamp(0.0, self.max_scroll);
+            self.mark();
+        }
+        if self.hiding && !self.slide.running() {
+            return self.hide_now();
+        }
+        let qh = self.qh.clone();
+        let Some(s) = self.surf.as_mut() else { return };
+        let Shell::Layer(l) = &s.shell else { return };
+        let m = -((PANEL_W as f32) * self.slide.value()).round() as i32;
+        if m != self.slide_margin && s.configured && !s.ui.frame_pending() {
+            l.set_margin(0, 0, 0, m);
+            s.ui.commit_frame(&qh);
+            self.slide_margin = m;
+        }
+    }
+
+    fn animating(&self) -> bool {
+        self.slide.running() || self.hiding || self.scroll_anim.running()
+    }
+
+    /// Scrolls the conversation smoothly by `d` pixels (positive: back in time).
+    fn scroll_by(&mut self, d: f32) {
+        let to = (self.scroll_anim.target() + d).clamp(0.0, self.max_scroll);
+        self.scroll_anim.to(to, anim::NORMAL, Ease::OutCubic);
+    }
+
+    fn scroll_reset(&mut self) {
+        self.scroll = 0.0;
+        self.scroll_anim.set(0.0);
     }
 
     fn create(&mut self, place: Place) {
@@ -328,6 +361,7 @@ impl State {
             s.destroy();
         }
         self.gen += 1;
+        self.hiding = false;
         let wl = self.compositor.create_surface(&self.qh, ());
         let shell = match (place, &self.layer_shell, &self.wm_base) {
             (Place::Docked, Some(ls), _) => {
@@ -335,6 +369,11 @@ impl State {
                 l.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left);
                 l.set_size(PANEL_W, 0);
                 l.set_exclusive_zone(PANEL_W as i32);
+                // It slides in from the left edge once drawn.
+                l.set_margin(0, 0, 0, -(PANEL_W as i32));
+                self.slide.set(1.0);
+                self.slide.to(0.0, anim::SLOW, Ease::OutCubic);
+                self.slide_margin = -(PANEL_W as i32);
                 l.set_keyboard_interactivity(if ls.version() >= 4 {
                     KeyboardInteractivity::OnDemand
                 } else {
@@ -354,9 +393,8 @@ impl State {
         };
         wl.commit();
         let place = if matches!(shell, Shell::Layer(_)) { Place::Docked } else { Place::Window };
-        self.surf = Some(Surf { wl, shell, gen: self.gen, w: 0, h: 0, pending: (0, 0), configured: false, bufs: Vec::new() });
+        self.surf = Some(Surf { ui: Surface::new(wl), shell, pending: (0, 0), configured: false });
         self.place = place;
-        self.pixmap = None;
         self.mark();
     }
 
@@ -469,7 +507,7 @@ impl State {
     }
 
     /// Draws a laid-out answer with its top left corner at (ox, oy).
-    fn paint_answer(&mut self, pm: &mut Pixmap, a: &Answer, i: usize, ox: f32, oy: f32, maxw: f32, clip: (f32, f32)) {
+    fn paint_answer(&mut self, pm: &mut Canvas, a: &Answer, i: usize, ox: f32, oy: f32, maxw: f32, clip: (f32, f32)) {
         let code_c = rgba(190, 220, 255, 1.0);
         for line in &a.lines {
             let ly = oy + line.y;
@@ -530,14 +568,14 @@ impl State {
 
     // ----- painting -----
 
-    fn icon_button(&mut self, pm: &mut Pixmap, r: R, hit: Hit) {
+    fn icon_button(&mut self, pm: &mut Canvas, r: R, hit: Hit) {
         if self.hover == Some(hit) {
             fill_rrect(pm, r.0, r.1, r.2, r.3, 8.0, rgba(255, 255, 255, 0.10));
         }
         self.hits.push((r, hit));
     }
 
-    fn paint(&mut self, pm: &mut Pixmap) {
+    fn paint(&mut self, pm: &mut Canvas) {
         pm.fill(bg());
         self.hits.clear();
         self.msg_rects.clear();
@@ -551,7 +589,7 @@ impl State {
         }
     }
 
-    fn paint_header(&mut self, pm: &mut Pixmap, title: &str, sub: Option<String>, back: bool) {
+    fn paint_header(&mut self, pm: &mut Canvas, title: &str, sub: Option<String>, back: bool) {
         let w = pm.width() as f32;
         fill_rect(pm, 0.0, 0.0, w, HEADER, bg());
         fill_rect(pm, 0.0, HEADER - 1.0, w, 1.0, rgba(255, 255, 255, 0.06));
@@ -598,7 +636,7 @@ impl State {
         self.wrap(&s, SIZE, Weight::Regular, maxw)
     }
 
-    fn paint_chat(&mut self, pm: &mut Pixmap) {
+    fn paint_chat(&mut self, pm: &mut Canvas) {
         let (w, h) = (pm.width() as f32, pm.height() as f32);
         let streaming = self.job.is_some();
 
@@ -783,7 +821,7 @@ impl State {
         }
     }
 
-    fn paint_settings(&mut self, pm: &mut Pixmap) {
+    fn paint_settings(&mut self, pm: &mut Canvas) {
         let (w, h) = (pm.width() as f32, pm.height() as f32);
         let fields_y = HEADER + 14.0;
         let label_y = fields_y + 3.0 * 64.0 + 4.0;
@@ -871,35 +909,16 @@ impl State {
     }
 
     fn render(&mut self) {
-        let Some(s) = self.surf.as_ref() else { return };
-        if !s.configured || s.w == 0 || s.h == 0 || !self.dirty {
-            return;
-        }
-        let (w, h) = (s.w, s.h);
-        let idx = match s.bufs.iter().position(|b| !b.busy && b.w == w && b.h == h) {
-            Some(i) => i,
-            None if s.bufs.len() < 2 => {
-                let b = new_buf(&self.shm, &self.qh, s.gen, s.bufs.len(), w, h);
-                self.surf.as_mut().unwrap().bufs.push(b);
-                self.surf.as_ref().unwrap().bufs.len() - 1
+        let Some(mut surf) = self.surf.take() else { return };
+        if surf.configured && self.dirty {
+            surf.ui.invalidate_all();
+            let (shm, qh) = (self.shm.clone(), self.qh.clone());
+            if surf.ui.draw(&shm, &qh, false, |cv| self.paint(cv)) {
+                self.dirty = false;
+                self.last_render = Instant::now();
             }
-            None => return, // both buffers are with the compositor; draw on release
-        };
-        let mut pm = match self.pixmap.take() {
-            Some(p) if p.width() == w && p.height() == h => p,
-            _ => Pixmap::new(w, h).expect("pixmap"),
-        };
-        self.paint(&mut pm);
-        let s = self.surf.as_mut().unwrap();
-        let b = &mut s.bufs[idx];
-        draw::copy_to_shm(&pm, &mut b.map);
-        b.busy = true;
-        s.wl.attach(Some(&b.wl), 0, 0);
-        s.wl.damage_buffer(0, 0, w as i32, h as i32);
-        s.wl.commit();
-        self.pixmap = Some(pm);
-        self.dirty = false;
-        self.last_render = Instant::now();
+        }
+        self.surf = Some(surf);
     }
 
     // ----- actions -----
@@ -921,7 +940,7 @@ impl State {
         self.msgs.push(Msg { role: Role::Assistant, content: String::new() });
         self.input.clear();
         self.cur = 0;
-        self.scroll = 0.0;
+        self.scroll_reset();
         match api::Job::start(&self.conf, api::Kind::Chat, Some(body)) {
             Ok(j) => self.job = Some(j),
             Err(e) => self.fail(if e.contains("No such file") { self.lang.t("no_curl").into() } else { e }),
@@ -957,7 +976,7 @@ impl State {
         }
         self.msgs.clear();
         self.md_cache.clear();
-        self.scroll = 0.0;
+        self.scroll_reset();
         conf::save_history(&self.msgs);
         self.mark();
     }
@@ -1123,43 +1142,10 @@ impl State {
 
     /// Handles a key press. Returns whether holding the key should repeat it.
     fn key(&mut self, raw: u32) -> bool {
-        let ctrl = self.mods & MOD_CTRL != 0;
-        let mut shift = self.mods & MOD_SHIFT != 0;
         // Keys are read through the keymap (keysyms), never by physical code: virtual
         // keyboards and other layouts number their keys differently.
-        let mut letter = None; // the key's plain ASCII keysym, for Ctrl shortcuts
-        let (code, ch) = match self.lookup.as_ref() {
-            Some(t) => {
-                let syms: Vec<(u32, Option<char>)> = t
-                    .lookup(GroupIndex(self.group), ModifierMask(self.mods), Keycode::from_evdev(raw))
-                    .into_iter()
-                    .map(|k| (k.keysym().0, k.char()))
-                    .collect();
-                let code = syms.iter().find_map(|&(sym, _)| match sym {
-                    0xff1b => Some(1),           // Escape
-                    0xff0d | 0xff8d => Some(28), // Return, KP_Enter
-                    0xff08 => Some(14),          // BackSpace
-                    0xffff => Some(111),         // Delete
-                    0xff51 => Some(105),         // Left
-                    0xff53 => Some(106),         // Right
-                    0xff52 => Some(103),         // Up
-                    0xff54 => Some(108),         // Down
-                    0xff50 => Some(102),         // Home
-                    0xff57 => Some(107),         // End
-                    0xff55 => Some(104),         // Page_Up
-                    0xff56 => Some(109),         // Page_Down
-                    0xff09 => Some(15),          // Tab
-                    0xfe20 => {
-                        shift = true;
-                        Some(15) // ISO_Left_Tab
-                    }
-                    _ => None,
-                });
-                letter = syms.iter().find_map(|&(sym, _)| (0x20..0x7f).contains(&sym).then(|| char::from(sym as u8)));
-                (code.unwrap_or(0), syms.iter().find_map(|&(_, c)| c))
-            }
-            None => (raw, None),
-        };
+        let k = self.keymap.press(raw);
+        let (ctrl, shift, code, ch, letter) = (k.ctrl, k.shift, k.code, k.ch, k.letter);
         let repeats = if code != 0 { !matches!(code, 1 | 28 | 15) } else { ch.is_some_and(|c| !c.is_control()) };
         if ctrl {
             match letter.or(ch).map(|c| c.to_ascii_lowercase()) {
@@ -1201,8 +1187,8 @@ impl State {
             106 => self.cur = next(&self.input, self.cur),               // Right
             102 => self.cur = self.input[..self.cur].rfind('\n').map(|i| i + 1).unwrap_or(0), // Home
             107 => self.cur = self.input[self.cur..].find('\n').map(|i| self.cur + i).unwrap_or(self.input.len()), // End
-            104 => self.scroll = (self.scroll + 300.0).min(self.max_scroll), // PageUp
-            109 => self.scroll = (self.scroll - 300.0).max(0.0),          // PageDown
+            104 => self.scroll_by(300.0),  // PageUp
+            109 => self.scroll_by(-300.0), // PageDown
             _ => match ch {
                 Some(c) if !c.is_control() => {
                     let mut b = [0u8; 4];
@@ -1347,24 +1333,11 @@ impl State {
 
     fn wheel(&mut self, v: f32) {
         match self.view {
-            View::Chat => self.scroll = (self.scroll - v * 2.0).clamp(0.0, self.max_scroll),
+            View::Chat => self.scroll_by(-v * 2.0),
             View::Settings => self.models_scroll = (self.models_scroll + v * 2.0).clamp(0.0, self.max_scroll),
         }
         self.mark();
     }
-}
-
-fn new_buf(shm: &WlShm, qh: &QueueHandle<State>, gen: u32, idx: usize, w: u32, h: u32) -> Buf {
-    let stride = w * 4;
-    let size = (stride * h) as u64;
-    let fd = rustix::fs::memfd_create("aura-chat", rustix::fs::MemfdFlags::CLOEXEC).expect("memfd_create");
-    let file = std::fs::File::from(fd);
-    file.set_len(size).expect("set_len");
-    let map = unsafe { MmapMut::map_mut(&file) }.expect("mmap");
-    let pool = shm.create_pool(file.as_fd(), size as i32, qh, ());
-    let wl = pool.create_buffer(0, w as i32, h as i32, stride as i32, wl_shm::Format::Argb8888, qh, (gen, idx));
-    pool.destroy();
-    Buf { wl, map, w, h, busy: false }
 }
 
 // ---------- Wayland events ----------
@@ -1374,45 +1347,30 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 }
 
 delegate_noop!(State: WlCompositor);
-delegate_noop!(State: WlShmPool);
 delegate_noop!(State: ZwlrLayerShellV1);
 delegate_noop!(State: WpCursorShapeManagerV1);
 delegate_noop!(State: WpCursorShapeDeviceV1);
 delegate_noop!(State: WlDataDeviceManager);
-delegate_noop!(State: ignore WlShm);
+aura_ui::delegate_ui!(State);
 delegate_noop!(State: ignore WlSurface);
-
-impl Dispatch<WlBuffer, (u32, usize)> for State {
-    fn event(state: &mut Self, _: &WlBuffer, event: wl_buffer::Event, data: &(u32, usize), _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_buffer::Event::Release = event {
-            if let Some(s) = state.surf.as_mut().filter(|s| s.gen == data.0) {
-                if let Some(b) = s.bufs.get_mut(data.1) {
-                    b.busy = false;
-                }
-            }
-        }
-    }
-}
 
 impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
     fn event(state: &mut Self, ls: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 ls.ack_configure(serial);
+                let mut repaint = false;
                 if let Some(s) = state.surf.as_mut() {
                     if !matches!(&s.shell, Shell::Layer(l) if l == ls) {
                         return;
                     }
-                    if s.w != width || s.h != height {
-                        for b in s.bufs.drain(..) {
-                            b.wl.destroy();
-                        }
-                    }
-                    s.w = width;
-                    s.h = height;
+                    // Configures that only follow the slide cost nothing.
+                    repaint = s.ui.resize(width, height) || !s.configured;
                     s.configured = true;
                 }
-                state.mark();
+                if repaint {
+                    state.mark();
+                }
             }
             zwlr_layer_surface_v1::Event::Closed => state.hide(),
             _ => {}
@@ -1440,13 +1398,7 @@ impl Dispatch<XdgSurface, ()> for State {
                     if s.pending.0 == 0 { WIN_W } else { s.pending.0 },
                     if s.pending.1 == 0 { WIN_H } else { s.pending.1 },
                 );
-                if s.w != w || s.h != h {
-                    for b in s.bufs.drain(..) {
-                        b.wl.destroy();
-                    }
-                }
-                s.w = w;
-                s.h = h;
+                s.ui.resize(w, h);
                 s.configured = true;
             }
             state.mark();
@@ -1523,15 +1475,7 @@ impl Dispatch<WlKeyboard, ()> for State {
     fn event(state: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
             wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
-                let file = std::fs::File::from(fd);
-                let Ok(map) = (unsafe { memmap2::MmapOptions::new().len(size as usize).map_copy_read_only(&file) }) else { return };
-                let bytes = &map[..];
-                let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
-                let ctx = kbvm::xkb::Context::default();
-                let mut diags: Vec<kbvm::xkb::diagnostic::Diagnostic> = Vec::new();
-                if let Ok(km) = ctx.keymap_from_bytes(&mut diags, None, bytes) {
-                    state.lookup = Some(km.to_builder().build_lookup_table());
-                }
+                state.keymap.load(fd, size);
             }
             wl_keyboard::Event::Enter { serial, .. } => {
                 state.serial = serial;
@@ -1544,8 +1488,7 @@ impl Dispatch<WlKeyboard, ()> for State {
                 state.mark();
             }
             wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
-                state.mods = mods_depressed | mods_latched | mods_locked;
-                state.group = group;
+                state.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group);
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => state.repeat = (rate, delay),
             wl_keyboard::Event::Key { serial, key, state: WEnum::Value(ks), .. } => match ks {
@@ -1685,7 +1628,10 @@ fn main() {
         view: View::Chat,
         dirty: true,
         last_render: Instant::now(),
-        pixmap: None,
+        slide: Anim::new(0.0),
+        slide_margin: 0,
+        hiding: false,
+        scroll_anim: Anim::new(0.0),
         text: Text::rich(),
         widths: HashMap::new(),
         md_cache: HashMap::new(),
@@ -1711,9 +1657,7 @@ fn main() {
         px: 0.0,
         py: 0.0,
         serial: 0,
-        lookup: None,
-        mods: 0,
-        group: 0,
+        keymap: Keymap::default(),
         kb_focus: false,
         repeat: (25, 600),
         held: None,
@@ -1728,6 +1672,7 @@ fn main() {
     }
 
     loop {
+        state.tick();
         // While an answer streams in, draw at most every FRAME.
         let streaming = state.job.is_some();
         let frame_wait = if state.dirty && streaming {
@@ -1759,6 +1704,9 @@ fn main() {
         }
         if let Some((_, t)) = &state.toast {
             at(t.saturating_duration_since(Instant::now()));
+        }
+        if state.animating() {
+            at(Duration::from_millis(16));
         }
         let ready = {
             let fd = guard.connection_fd();

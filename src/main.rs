@@ -13,39 +13,33 @@
 //! that view of the running shell.
 
 mod apps;
-mod draw;
-#[allow(dead_code)]
-mod icons;
 mod settings;
 mod sway;
 mod system;
-#[allow(dead_code)]
-mod text;
 
-use std::os::fd::AsFd;
 use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, Timelike};
-use memmap2::MmapMut;
-use resvg::tiny_skia::{
-    Color, FilterQuality, GradientStop, LinearGradient, PathBuilder, Pixmap, PixmapPaint, Point,
-    RadialGradient, SpreadMode, Stroke, Transform,
+use aura_ui::anim::{self, Anim, Ease, Fades};
+use aura_ui::canvas::{fill_circle, fill_rect, fill_rrect, paint as solid};
+use aura_ui::tiny_skia::{
+    Color, GradientStop, LinearGradient, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient, SpreadMode, Stroke,
+    Transform,
 };
+use aura_ui::{icons, inside, keys, overlaps, rgba, widgets, Canvas, Keymap, Surface, Text, Weight, R};
 use rustix::event::{poll, PollFd, PollFlags};
 use wayland_client::{
     delegate_noop,
     globals::{registry_queue_init, GlobalListContents},
     protocol::{
-        wl_buffer::{self, WlBuffer},
         wl_compositor::WlCompositor,
         wl_keyboard::{self, WlKeyboard},
         wl_pointer::{self, WlPointer},
         wl_registry::WlRegistry,
         wl_seat::{self, WlSeat},
-        wl_shm::{self, WlShm},
-        wl_shm_pool::WlShmPool,
+        wl_shm::WlShm,
         wl_surface::WlSurface,
     },
     Connection, Dispatch, QueueHandle, WEnum,
@@ -59,11 +53,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
-use draw::{fill_circle, fill_rect, fill_rrect, rgba};
 use settings::{Settings, DOCK_SIZES};
-use text::{Text, Weight};
-
-type R = (f32, f32, f32, f32);
 
 const BAR_H: u32 = 30;
 const TILE_W: f32 = 112.0;
@@ -108,7 +98,7 @@ enum Kind {
     Overlay,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Mode {
     Launcher,
     Quick,
@@ -118,7 +108,7 @@ enum Mode {
     Chat,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum PowerItem {
     Lock,
     Suspend,
@@ -127,20 +117,20 @@ enum PowerItem {
     Poweroff,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Slider {
     Brightness,
     Volume,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum SetKey {
     Dock,
     Intellihide,
 }
 
 /// What a point of the overlay does when clicked.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
     Tile(usize),
     Slider(Slider),
@@ -154,35 +144,28 @@ enum Hit {
     Pin(usize),
 }
 
-struct Buf {
-    wl: WlBuffer,
-    map: MmapMut,
-    w: u32,
-    h: u32,
-    busy: bool,
+struct Surf {
+    ui: Surface,
+    layer: ZwlrLayerSurfaceV1,
+    configured: bool,
 }
 
-struct Surf {
-    wl: WlSurface,
-    layer: ZwlrLayerSurfaceV1,
-    w: u32,
-    h: u32,
-    configured: bool,
-    dirty: bool,
-    bufs: Vec<Buf>,
+impl std::ops::Deref for Surf {
+    type Target = Surface;
+    fn deref(&self) -> &Surface {
+        &self.ui
+    }
 }
 
 impl Surf {
     fn destroy(self) {
-        for b in self.bufs {
-            b.wl.destroy();
-        }
         self.layer.destroy();
-        self.wl.destroy();
+        self.ui.destroy();
     }
 }
 
 /// One dock slot: a pinned app and/or the windows of an app.
+#[derive(PartialEq)]
 struct DockItem {
     app: Option<usize>,
     app_id: String,
@@ -270,6 +253,7 @@ struct State {
     shm: WlShm,
     layer_shell: ZwlrLayerShellV1,
     cursor_mgr: Option<WpCursorShapeManagerV1>,
+    alpha_mgr: Option<aura_ui::surface::AlphaManager>,
     cursor_dev: Option<WpCursorShapeDeviceV1>,
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
@@ -314,57 +298,64 @@ struct State {
     pointer_in_dock: bool,
     dock_hide_at: Option<Instant>,
 
+    // Animations.
+    /// Overlay presence: 0 hidden, 1 shown; it fades and slides in and out.
+    ov_anim: Anim,
+    ov_closing: bool,
+    /// The overlay surface while hidden, kept for the next opening.
+    ov_idle: Option<Surf>,
+    /// The compositor fades the overlay (alpha-modifier): no redraw while it fades.
+    ov_alpha: bool,
+    /// The overlay content (without backdrop) while it animates, and the area it covers.
+    ov_cache: Option<(Pixmap, R)>,
+    ov_fx: Fades<Hit>,
+    sel_fx: Fades<usize>,
+    bar_fx: Fades<Mode>,
+    dock_fx: Fades<usize>,
+    switches: [Anim; 2],
+    /// Dock position: 0 shown, 1 hidden below the screen edge.
+    dock_slide: Anim,
+    dock_up: bool,
+    dock_margin: i32,
+    bar_fx_running: bool,
+    dock_fx_running: bool,
+    ov_fx_running: bool,
+
+    // Caches.
+    wall: Option<(usize, Pixmap)>,
+    thumbs: Vec<Pixmap>,
+    keymap: Keymap,
+    wifi: Option<(String, f32)>,
+    bat: Option<(u32, bool)>,
+
     // Machine state.
     backlight: Option<system::Backlight>,
+    /// Brightness as last read or set: reading it can be an ACPI call of tens of ms.
+    bright: f32,
     volume: Option<(f32, bool)>,
     wifi_ssid: Option<String>,
     minute: u32,
 }
 
-fn inside(r: R, x: f32, y: f32) -> bool {
-    x >= r.0 && y >= r.1 && x < r.0 + r.2 && y < r.1 + r.3
-}
-
-fn overlaps(a: R, b: R) -> bool {
-    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
-}
-
 /// Battery level and whether it is charging, when a battery is in use.
 fn battery() -> Option<(u32, bool)> {
-    for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
-        let p = e.path();
-        let kind = std::fs::read_to_string(p.join("type")).unwrap_or_default();
-        if kind.trim() != "Battery" {
+    let read = |p: &std::path::Path, f: &str| std::fs::read_to_string(p.join(f)).unwrap_or_default().trim().to_string();
+    let supplies: Vec<_> = std::fs::read_dir("/sys/class/power_supply").ok()?.flatten().map(|e| e.path()).collect();
+    // On mains power a pack that says it is discharging is a dead one misreported
+    // by the firmware: nothing worth showing.
+    let on_mains = supplies.iter().any(|p| read(p, "type") == "Mains" && read(p, "online") == "1");
+    for p in supplies {
+        if read(&p, "type") != "Battery" {
             continue;
         }
-        let cap: u32 = std::fs::read_to_string(p.join("capacity")).ok()?.trim().parse().ok()?;
-        let status = std::fs::read_to_string(p.join("status")).unwrap_or_default();
-        return match status.trim() {
-            "Discharging" => Some((cap, false)),
+        let cap: u32 = read(&p, "capacity").parse().ok()?;
+        return match read(&p, "status").as_str() {
+            "Discharging" if !on_mains => Some((cap, false)),
             "Charging" => Some((cap, true)),
             _ => None, // full, not charging or a dead pack on AC: nothing worth showing
         };
     }
     None
-}
-
-/// The character a key gives in the launcher search (evdev codes, QWERTY letters:
-/// the same on Italian and US layouts).
-fn key_char(code: u32) -> Option<char> {
-    const ROW1: &str = "1234567890";
-    const ROW2: &str = "qwertyuiop";
-    const ROW3: &str = "asdfghjkl";
-    const ROW4: &str = "zxcvbnm";
-    match code {
-        2..=11 => ROW1.chars().nth((code - 2) as usize),
-        16..=25 => ROW2.chars().nth((code - 16) as usize),
-        30..=38 => ROW3.chars().nth((code - 30) as usize),
-        44..=50 => ROW4.chars().nth((code - 44) as usize),
-        57 => Some(' '),
-        12 => Some('-'),
-        52 => Some('.'),
-        _ => None,
-    }
 }
 
 fn wifi_level(q: f32) -> u32 {
@@ -379,40 +370,38 @@ fn wifi_level(q: f32) -> u32 {
     }
 }
 
-/// A panel card: soft shadow, 1 px light edge, opaque body.
-fn card(pm: &mut Pixmap, r: R) {
-    for i in 1..=4 {
-        let d = i as f32 * 2.0;
-        fill_rrect(pm, r.0 - d, r.1 - d + 3.0, r.2 + 2.0 * d, r.3 + 2.0 * d, 16.0 + d, rgba(0, 0, 0, 0.07));
-    }
-    fill_rrect(pm, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 17.0, rgba(255, 255, 255, 0.10));
-    fill_rrect(pm, r.0, r.1, r.2, r.3, 16.0, panel_bg());
+/// A panel card.
+fn card(pm: &mut Canvas, r: R) {
+    widgets::card(pm, r, 16.0, panel_bg());
 }
 
-/// An on/off switch, 40x22, at (x, y).
-fn switch(pm: &mut Pixmap, x: f32, y: f32, on: bool) {
-    let track = if on { accent() } else { rgba(255, 255, 255, 0.16) };
-    fill_rrect(pm, x, y, 40.0, 22.0, 11.0, track);
-    let kx = if on { x + 29.0 } else { x + 11.0 };
-    fill_circle(pm, kx, y + 11.0, 8.0, fg());
+/// The rows and columns of `pm` that hold anything (alpha > 0), as a rectangle.
+fn opaque_area(pm: &Pixmap) -> R {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let px = pm.pixels();
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        let row = &px[y * w..(y + 1) * w];
+        let Some(a) = row.iter().position(|p| p.alpha() != 0) else { continue };
+        let b = row.iter().rposition(|p| p.alpha() != 0).unwrap_or(a);
+        x0 = x0.min(a);
+        x1 = x1.max(b + 1);
+        y0 = y0.min(y);
+        y1 = y1.max(y + 1);
+    }
+    if x1 <= x0 {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    (x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32)
 }
 
 /// Draws an app icon at (x, y) with side `s`, or a colored tile with its initial.
-fn app_icon(pm: &mut Pixmap, text: &mut Text, app: Option<&apps::App>, name: &str, x: f32, y: f32, s: f32) {
-    if let Some(icon) = app.and_then(|a| a.icon.as_ref()) {
-        let k = s / icon.width() as f32;
-        let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
-        pm.draw_pixmap(0, 0, icon.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x.round(), y.round()), None);
+fn app_icon(pm: &mut Canvas, text: &mut Text, app: Option<&apps::App>, name: &str, x: f32, y: f32, s: f32) {
+    if !pm.visible(x, y, s, s) {
         return;
     }
-    let hsh = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-    let palette = [(76, 138, 230), (52, 168, 140), (220, 120, 70), (170, 100, 210), (210, 80, 120), (90, 160, 200)];
-    let (r, g, b) = palette[(hsh % palette.len() as u32) as usize];
-    fill_rrect(pm, x, y, s, s, s * 0.24, rgba(r, g, b, 1.0));
-    let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-    let size = s * 0.44;
-    let iw = text.width(&initial, size, Weight::Medium);
-    text.draw(pm, &initial, (x + (s - iw) / 2.0).round(), (y + s * 0.64).round(), size, Weight::Medium, fg());
+    let icon = app.and_then(|a| a.icon_at(s.round() as u32));
+    widgets::icon_tile(pm, text, icon.as_deref(), name, x, y, s.round(), 1.0);
 }
 
 impl State {
@@ -455,7 +444,7 @@ impl State {
             }
         }
         wl.commit();
-        Surf { wl, layer: ls, w: 0, h: 0, configured: false, dirty: true, bufs: Vec::new() }
+        Surf { ui: Surface::new(wl), layer: ls, configured: false }
     }
 
     /// Opens `mode`, switches to it, or closes it when it is already open.
@@ -479,6 +468,8 @@ impl State {
                 self.selected = 0;
             }
             Mode::Quick => {
+                self.read_status();
+                self.bright = self.backlight.as_ref().map(|b| b.get()).unwrap_or(0.0);
                 self.volume = system::volume();
                 self.wifi_ssid = system::wifi_quality().and_then(|(iface, _)| system::wifi_ssid(&iface));
             }
@@ -486,21 +477,176 @@ impl State {
             Mode::Power | Mode::Chat => {}
         }
         if self.overlay.is_none() {
-            self.overlay = Some(self.make(Kind::Overlay));
+            let mut o = match self.ov_idle.take() {
+                Some(o) => {
+                    // Mapping again: an initial commit, then a configure.
+                    o.ui.wl.commit();
+                    o
+                }
+                None => self.make(Kind::Overlay),
+            };
+            let qh = self.qh.clone();
+            self.ov_alpha = o.ui.enable_opacity(self.alpha_mgr.as_ref(), &qh);
+            let _ = o.ui.set_opacity(0.0);
+            self.overlay = Some(o);
+            self.ov_anim.set(0.0);
         }
+        // A view switch of an open overlay just redraws; opening (or reopening while
+        // it fades out) fades in.
+        self.ov_closing = false;
+        self.ov_cache = None;
+        self.ov_anim.to(1.0, anim::NORMAL, Ease::OutCubic);
+        self.ov_fx.reset();
+        self.sel_fx.reset();
+        self.sel_fx.hover(Some(0));
         self.mark(Kind::Overlay);
         self.mark(Kind::Bar);
     }
 
+    /// Starts closing the overlay: it fades out, then goes away (see `tick`).
     fn close(&mut self) {
-        if let Some(s) = self.overlay.take() {
-            s.destroy();
+        if self.overlay.is_none() || self.ov_closing {
+            return;
+        }
+        self.ov_closing = true;
+        self.ov_cache = None;
+        self.ov_anim.to(0.0, anim::FAST, Ease::InCubic);
+        self.drag = None;
+        if !self.ov_alpha {
+            self.mark(Kind::Overlay);
+        }
+        self.mark(Kind::Bar);
+    }
+
+    /// Takes the overlay off screen. The surface is kept for the next opening.
+    fn destroy_overlay(&mut self) {
+        if let Some(mut s) = self.overlay.take() {
+            s.ui.unmap();
+            s.configured = false;
+            self.ov_idle = Some(s);
         }
         if self.pointer_on == Some(Kind::Overlay) {
             self.pointer_on = None;
         }
+        self.ov_closing = false;
+        self.ov_cache = None;
         self.drag = None;
         self.mark(Kind::Bar);
+    }
+
+    /// Whether the overlay is fading by being redrawn (no compositor alpha).
+    fn cpu_fade(&self) -> bool {
+        !self.ov_alpha && (self.ov_anim.running() || self.ov_closing)
+    }
+
+    /// Whether surface `k` has motion that needs the next display frame.
+    fn animating(&self, k: Kind) -> bool {
+        match k {
+            Kind::Overlay => self.cpu_fade() || self.ov_fx_running || (self.ov_alpha && self.ov_anim.running()),
+            Kind::Bar => self.bar_fx_running,
+            Kind::Dock => self.dock_fx_running || self.dock_slide.running(),
+            Kind::Background => false,
+        }
+    }
+
+    /// Advances animations: marks what moved, ends closings, slides the dock.
+    fn tick(&mut self) {
+        // Overlay.
+        if self.overlay.is_some() {
+            if self.ov_anim.running() && self.ov_alpha {
+                // Faded by the compositor: see the end of this function.
+            } else if self.ov_anim.running() {
+                self.mark(Kind::Overlay);
+            } else if self.ov_closing {
+                self.destroy_overlay();
+            } else if self.ov_cache.take().is_some() {
+                self.mark(Kind::Overlay); // first still frame: drawn directly
+            } else if self.ov_alpha {
+                // The fade ended between two frames: land exactly on full opacity.
+                if let Some(o) = self.overlay.as_mut().filter(|o| o.configured && o.ui.shown() && !o.ui.frame_pending()) {
+                    if o.ui.set_opacity(1.0) {
+                        o.ui.wl.commit();
+                    }
+                }
+            }
+        }
+        self.ov_fx_running = false;
+        if self.overlay.is_some() && !self.cpu_fade() {
+            let mut areas: Vec<R> = Vec::new();
+            for h in self.ov_fx.running() {
+                areas.extend(self.hits.iter().filter(|(_, x)| *x == h).map(|(r, _)| *r));
+            }
+            for n in self.sel_fx.running() {
+                areas.extend(self.hits.iter().filter(|(_, x)| *x == Hit::Tile(n)).map(|(r, _)| *r));
+            }
+            for (i, a) in self.switches.iter().enumerate() {
+                if a.running() {
+                    let key = if i == 0 { SetKey::Dock } else { SetKey::Intellihide };
+                    areas.extend(self.hits.iter().filter(|(_, x)| *x == Hit::Toggle(key)).map(|(r, _)| *r));
+                }
+            }
+            self.ov_fx_running = !areas.is_empty();
+            for r in areas {
+                self.mark_area(Kind::Overlay, aura_ui::geom::inflate(r, 2.0));
+            }
+        }
+        // Bar.
+        let running = self.bar_fx.running();
+        self.bar_fx_running = !running.is_empty();
+        for m in running {
+            if let Some(&(r, _)) = self.bar_btns.iter().find(|(_, x)| *x == m) {
+                self.mark_area(Kind::Bar, r);
+            }
+        }
+        // Dock.
+        let running = self.dock_fx.running();
+        self.dock_fx_running = !running.is_empty();
+        for i in running {
+            if let Some(&(r, _)) = self.dock_hits.iter().find(|(_, x)| *x == i) {
+                self.mark_area(Kind::Dock, aura_ui::geom::inflate(r, 4.0));
+            }
+        }
+        self.slide_dock();
+
+        // The compositor fades the overlay already drawn. A frame that also repaints
+        // carries the new opacity with it; otherwise commit just the opacity.
+        if self.ov_alpha && self.ov_anim.running() {
+            let (t, qh) = (self.ov_anim.value(), self.qh.clone());
+            if let Some(o) = self.overlay.as_mut().filter(|o| o.configured && o.ui.shown() && !o.ui.frame_pending()) {
+                if o.ui.set_opacity(t) && !o.ui.dirty() {
+                    o.ui.commit_frame(&qh);
+                }
+            }
+        }
+    }
+
+    /// Moves the dock to where its slide is, by its bottom margin: the compositor
+    /// moves the picture, nothing is repainted.
+    fn slide_dock(&mut self) {
+        let Some(g) = self.dock_geom else { return };
+        if !g.shown {
+            return;
+        }
+        let m = -((g.h as f32) * self.dock_slide.value()).round() as i32;
+        if !self.dock_slide.running() && !self.dock_up {
+            // Slid away: become the thin strip that brings it back.
+            self.update_dock();
+            return;
+        }
+        if m != self.dock_margin {
+            let qh = self.qh.clone();
+            if let Some(d) = self.dock.as_mut() {
+                d.layer.set_margin(0, 0, m, 0);
+                // A dock still fully below the screen gets no frame callbacks, so a
+                // pending one must not hold the slide back: commit the move alone.
+                if d.ui.frame_pending() {
+                    d.wl.commit();
+                } else {
+                    d.ui.commit_frame(&qh);
+                }
+                self.dock_margin = m;
+            }
+        }
     }
 
     /// Reads the installed apps again (new installs show up) and rebuilds the dock.
@@ -526,7 +672,14 @@ impl State {
 
     fn mark(&mut self, k: Kind) {
         if let Some(s) = self.surf(k).as_mut() {
-            s.dirty = true;
+            s.ui.invalidate_all();
+        }
+    }
+
+    /// Repaints only `r` of surface `k`.
+    fn mark_area(&mut self, k: Kind, r: R) {
+        if let Some(s) = self.surf(k).as_mut() {
+            s.ui.invalidate(r);
         }
     }
 
@@ -571,8 +724,14 @@ impl State {
             items[idx].windows.push(w.id);
             items[idx].focused |= w.focused;
         }
+        // Sway reports every focus change and title update: repaint only when the
+        // dock itself changes.
+        let changed = items != self.dock_items;
         self.dock_items = items;
         self.update_dock();
+        if changed {
+            self.mark(Kind::Dock);
+        }
     }
 
     fn icon_size(&self) -> f32 {
@@ -588,8 +747,8 @@ impl State {
 
     fn output_size(&self) -> (u32, u32) {
         match &self.bg {
-            Some(s) if s.w > 0 => (s.w, s.h),
-            _ => (self.bar.as_ref().map(|b| b.w).filter(|w| *w > 0).unwrap_or(1024), 600),
+            Some(s) if s.width() > 0 => s.size(),
+            _ => (self.bar.as_ref().map(|b| b.width()).filter(|w| *w > 0).unwrap_or(1024), 600),
         }
     }
 
@@ -620,31 +779,48 @@ impl State {
             })
         };
         let holding = self.pointer_in_dock || self.dock_hide_at.is_some_and(|t| Instant::now() < t);
-        let shown = !covered || holding;
+        let up = !covered || holding;
+        let first = self.dock.is_none();
+        if up != self.dock_up {
+            self.dock_up = up;
+            if up {
+                self.dock_slide.to(0.0, anim::SLOW, Ease::OutCubic);
+            } else {
+                self.dock_slide.to(1.0, anim::NORMAL, Ease::InCubic);
+            }
+        }
+        if first {
+            self.dock_slide.set(if up { 0.0 } else { 1.0 });
+        }
         let exclusive = if self.settings.intellihide { 0 } else { h as i32 };
-        // Hidden, the dock is a transparent strip along the whole bottom edge: touching
+        // While up or moving, the dock has its full size and slides by its margin.
+        // Once away, it is a transparent strip along the whole bottom edge: touching
         // the edge anywhere brings it back.
-        let geom = if shown {
-            DockGeom { w, h, shown, exclusive }
+        let full = up || self.dock_slide.running();
+        let geom = if full {
+            DockGeom { w, h, shown: true, exclusive }
         } else {
-            DockGeom { w: self.output_size().0, h: 3, shown, exclusive }
+            DockGeom { w: self.output_size().0, h: 3, shown: false, exclusive }
         };
 
-        if self.dock.is_none() {
+        if first {
             self.dock = Some(self.make(Kind::Dock));
             self.dock_geom = None;
         }
         if self.dock_geom != Some(geom) {
+            let m = if geom.shown { -((h as f32) * self.dock_slide.value()).round() as i32 } else { 0 };
             let d = self.dock.as_ref().unwrap();
             d.layer.set_size(geom.w, geom.h);
             d.layer.set_exclusive_zone(geom.exclusive);
+            d.layer.set_margin(0, 0, m, 0);
             d.wl.commit();
+            self.dock_margin = m;
             self.dock_geom = Some(geom);
+            self.mark(Kind::Dock);
         }
-        self.mark(Kind::Dock);
     }
 
-    fn paint_dock(&mut self, pm: &mut Pixmap) {
+    fn paint_dock(&mut self, pm: &mut Canvas) {
         self.dock_hits.clear();
         if !self.dock_geom.is_some_and(|g| g.shown) {
             return; // hidden: a transparent strip that reveals the dock on hover
@@ -668,13 +844,16 @@ impl State {
                 separator_done = true;
             }
             let cell = (x - 5.0, y - 5.0, s + 10.0, s + 10.0);
-            if self.dock_hover == Some(i) || item.focused {
-                let a = if item.focused { 0.14 } else { 0.08 };
-                fill_rrect(pm, cell.0, cell.1, cell.2, cell.3, 12.0, rgba(255, 255, 255, a));
+            let hv = self.dock_fx.get(i);
+            if item.focused {
+                widgets::highlight(pm, cell, 12.0, 0.14, 1.0);
+            } else {
+                widgets::highlight(pm, cell, 12.0, 0.08, hv);
             }
             let app = item.app.map(|a| &self.apps[a]);
             let name = app.map(|a| a.name.clone()).unwrap_or_else(|| item.app_id.rsplit('.').next().unwrap_or("?").to_string());
-            app_icon(pm, &mut self.text, app, &name, x, y, s);
+            // The hovered icon rises a little.
+            app_icon(pm, &mut self.text, app, &name, x, (y - 3.0 * hv).round(), s);
             if !item.windows.is_empty() {
                 let dot = if item.focused { accent() } else { rgba(232, 235, 242, 0.7) };
                 let n = item.windows.len().min(3);
@@ -747,7 +926,7 @@ impl State {
 
     fn paint_wallpaper(pm: &mut Pixmap, which: usize, dither: bool) {
         let (w, h) = (pm.width() as f32, pm.height() as f32);
-        let full = resvg::tiny_skia::Rect::from_xywh(0.0, 0.0, w, h).unwrap();
+        let full = aura_ui::tiny_skia::Rect::from_xywh(0.0, 0.0, w, h).unwrap();
         let (stops, l1, l2) = WALLPAPERS[which.min(WALLPAPERS.len() - 1)];
         let c = |(r, g, b): Rgb, a: f32| rgba(r, g, b, a);
         let base = LinearGradient::new(
@@ -762,7 +941,7 @@ impl State {
             Transform::identity(),
         );
         if let Some(shader) = base {
-            let mut p = draw::paint(Color::BLACK);
+            let mut p = solid(Color::BLACK);
             p.shader = shader;
             pm.fill_rect(full, &p, Transform::identity(), None);
         }
@@ -776,7 +955,7 @@ impl State {
                 Transform::identity(),
             );
             if let Some(shader) = g {
-                let mut p = draw::paint(Color::BLACK);
+                let mut p = solid(Color::BLACK);
                 p.shader = shader;
                 pm.fill_rect(full, &p, Transform::identity(), None);
             }
@@ -786,17 +965,39 @@ impl State {
         }
     }
 
-    fn paint_bar(&mut self, pm: &mut Pixmap) {
+    /// The wallpaper, rendered once per preset and size, then only copied.
+    fn paint_background(&mut self, pm: &mut Canvas) {
+        let (w, h) = (pm.width(), pm.height());
+        let which = self.settings.wallpaper;
+        if !self.wall.as_ref().is_some_and(|(k, p)| *k == which && p.width() == w && p.height() == h) {
+            self.wall = Pixmap::new(w, h).map(|mut p| {
+                Self::paint_wallpaper(&mut p, which, true);
+                (which, p)
+            });
+        }
+        if let Some((_, p)) = &self.wall {
+            pm.draw_pixmap(0, 0, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        }
+    }
+
+    /// Re-reads Wi-Fi and battery (they are shown from these values).
+    fn read_status(&mut self) {
+        self.wifi = system::wifi_quality();
+        self.bat = battery();
+    }
+
+    fn paint_bar(&mut self, pm: &mut Canvas) {
         let w = pm.width() as f32;
         fill_rect(pm, 0.0, 0.0, w, BAR_H as f32, rgba(12, 14, 20, 0.82));
         fill_rect(pm, 0.0, BAR_H as f32 - 1.0, w, 1.0, rgba(255, 255, 255, 0.06));
         self.bar_btns.clear();
-        let open = self.overlay.as_ref().map(|_| self.mode);
-        let button_bg = |pm: &mut Pixmap, r: R, m: Mode, hover: Option<Mode>| {
+        let open = self.overlay.as_ref().filter(|_| !self.ov_closing).map(|_| self.mode);
+        let fx = &self.bar_fx;
+        let button_bg = |pm: &mut Canvas, r: R, m: Mode, _: Option<Mode>| {
             if open == Some(m) {
-                fill_rrect(pm, r.0, r.1, r.2, r.3, 8.0, rgba(255, 255, 255, 0.16));
-            } else if hover == Some(m) {
-                fill_rrect(pm, r.0, r.1, r.2, r.3, 8.0, rgba(255, 255, 255, 0.10));
+                widgets::highlight(pm, r, 8.0, 0.16, 1.0);
+            } else {
+                widgets::highlight(pm, r, 8.0, 0.10, fx.get(m));
             }
         };
 
@@ -828,9 +1029,9 @@ impl State {
         icons::power(pm, pb.0 + pb.2 / 2.0, pb.1 + pb.3 / 2.0, 15.0, fg());
         self.bar_btns.push((pb, Mode::Power));
 
-        // Status button: Wi-Fi, volume, battery.
-        let wifi = system::wifi_quality();
-        let bat = battery();
+        // Status button: Wi-Fi, volume, battery (read once a minute, not per frame).
+        let wifi = self.wifi.clone();
+        let bat = self.bat;
         let bat_label = bat.map(|(c, _)| format!("{c}%"));
         let mut sw = 12.0 + 18.0 + 8.0 + 18.0 + 10.0;
         if let Some(l) = &bat_label {
@@ -861,7 +1062,51 @@ impl State {
         self.text.draw(pm, &date, (sb.0 - 10.0 - dw).round(), 20.0, 13.0, Weight::Regular, dim());
     }
 
-    fn paint_overlay(&mut self, pm: &mut Pixmap) {
+    fn backdrop(&self) -> Color {
+        match self.mode {
+            Mode::Launcher => rgba(9, 11, 17, 0.86),
+            Mode::Settings => rgba(0, 0, 0, 0.35),
+            _ => rgba(0, 0, 0, 0.18),
+        }
+    }
+
+    fn paint_overlay(&mut self, pm: &mut Canvas) {
+        let (w, h) = (pm.width(), pm.height());
+        let bd = self.backdrop();
+        if !self.cpu_fade() {
+            fill_rect(pm, 0.0, 0.0, w as f32, h as f32, bd);
+            return self.paint_view(pm);
+        }
+        // Moving: the view is painted once into a layer, then each frame only blends
+        // that layer, faded and slid by the animation.
+        let t = self.ov_anim.value();
+        fill_rect(pm, 0.0, 0.0, w as f32, h as f32, aura_ui::color::fade(bd, t));
+        if self.ov_cache.is_none() {
+            if let Some(mut layer) = Pixmap::new(w, h) {
+                self.paint_view(&mut Canvas::new(layer.as_mut(), 0, 0, w, h));
+                let area = opaque_area(&layer);
+                self.ov_cache = Some((layer, area));
+            }
+        }
+        if let Some((layer, area)) = &self.ov_cache {
+            let dy = ((1.0 - t) * 14.0).round();
+            let pat = aura_ui::tiny_skia::Pattern::new(
+                layer.as_ref(),
+                SpreadMode::Pad,
+                aura_ui::tiny_skia::FilterQuality::Nearest,
+                t,
+                Transform::from_translate(0.0, dy),
+            );
+            let mut p = solid(Color::BLACK);
+            p.shader = pat;
+            p.anti_alias = false;
+            if let Some(r) = aura_ui::tiny_skia::Rect::from_xywh(area.0, area.1 + dy, area.2, area.3) {
+                pm.fill_rect(r, &p, Transform::identity(), None);
+            }
+        }
+    }
+
+    fn paint_view(&mut self, pm: &mut Canvas) {
         self.hits.clear();
         self.tracks.clear();
         self.panel_rect = None;
@@ -874,9 +1119,8 @@ impl State {
         }
     }
 
-    fn paint_launcher(&mut self, pm: &mut Pixmap) {
+    fn paint_launcher(&mut self, pm: &mut Canvas) {
         let (w, h) = (pm.width() as f32, pm.height() as f32);
-        fill_rect(pm, 0.0, 0.0, w, h, rgba(9, 11, 17, 0.86));
 
         // Search field.
         let sw = (w - 64.0).min(460.0);
@@ -885,7 +1129,7 @@ impl State {
         fill_rrect(pm, sx, sy, sw, sh, sh / 2.0, rgba(255, 255, 255, 0.09));
         let (gx, gy) = (sx + 22.0, sy + sh / 2.0 - 1.0);
         let stroke = Stroke { width: 2.0, ..Stroke::default() };
-        let icon_paint = draw::paint(rgba(200, 205, 216, 0.9));
+        let icon_paint = solid(rgba(200, 205, 216, 0.9));
         if let Some(c) = PathBuilder::from_circle(gx, gy, 6.0) {
             pm.stroke_path(&c, &icon_paint, &stroke, Transform::identity(), None);
         }
@@ -928,9 +1172,7 @@ impl State {
                 break;
             }
             let rect = (x + 4.0, y + 2.0, TILE_W - 8.0, TILE_H - 4.0);
-            if n == self.selected {
-                fill_rrect(pm, rect.0, rect.1, rect.2, rect.3, 14.0, rgba(255, 255, 255, 0.13));
-            }
+            widgets::highlight(pm, rect, 14.0, 0.13, self.sel_fx.get(n));
             let name = self.apps[i].name.clone();
             app_icon(pm, &mut self.text, Some(&self.apps[i]), &name, x + (TILE_W - icon) / 2.0, y + 14.0, icon);
             let label = self.text.fit(&name, 13.0, Weight::Regular, TILE_W - 16.0);
@@ -940,23 +1182,16 @@ impl State {
         }
     }
 
-    fn slider(&mut self, pm: &mut Pixmap, x0: f32, x1: f32, cy: f32, value: f32, which: Slider, active: bool) {
-        fill_rrect(pm, x0, cy - 3.0, x1 - x0, 6.0, 3.0, rgba(255, 255, 255, 0.12));
-        let kx = x0 + (x1 - x0) * value.clamp(0.0, 1.0);
-        let col = if active { accent() } else { rgba(150, 157, 172, 1.0) };
-        if kx > x0 {
-            fill_rrect(pm, x0, cy - 3.0, kx - x0, 6.0, 3.0, col);
-        }
-        fill_circle(pm, kx, cy, 8.0, fg());
+    fn slider(&mut self, pm: &mut Canvas, x0: f32, x1: f32, cy: f32, value: f32, which: Slider, active: bool) {
+        widgets::slider(pm, x0, x1, cy, value, active);
         self.tracks.push((which, x0, x1));
         self.hits.push(((x0 - 10.0, cy - 16.0, x1 - x0 + 20.0, 32.0), Hit::Slider(which)));
     }
 
-    fn paint_quick(&mut self, pm: &mut Pixmap) {
+    fn paint_quick(&mut self, pm: &mut Canvas) {
         let w = pm.width() as f32;
-        fill_rect(pm, 0.0, 0.0, w, pm.height() as f32, rgba(0, 0, 0, 0.18));
         let pw = 320.0;
-        let bat = battery();
+        let bat = self.bat;
         let ph = 16.0 + 56.0 + 12.0 + 44.0 + 44.0 + if bat.is_some() { 40.0 } else { 0.0 } + 8.0 + 36.0 + 12.0;
         let r = (w - 12.0 - pw, BAR_H as f32 + 6.0, pw, ph);
         card(pm, r);
@@ -965,7 +1200,7 @@ impl State {
         let inner = pw - 32.0;
 
         // Wi-Fi card.
-        let wifi = system::wifi_quality();
+        let wifi = self.wifi.clone();
         fill_rrect(pm, x, y, inner, 56.0, 12.0, rgba(255, 255, 255, 0.05));
         let level = wifi.as_ref().map(|(_, q)| wifi_level(*q)).unwrap_or(0);
         let on = if level > 0 { accent() } else { dim() };
@@ -988,8 +1223,8 @@ impl State {
         // Brightness.
         let row_cy = y + 22.0;
         icons::sun(pm, x + 12.0, row_cy, 20.0, fg());
-        if let Some(b) = &self.backlight {
-            let v = b.get();
+        if self.backlight.is_some() {
+            let v = self.bright;
             self.slider(pm, x + 40.0, x + inner - 8.0, row_cy, v, Slider::Brightness, true);
         }
         y += 44.0;
@@ -998,9 +1233,7 @@ impl State {
         let row_cy = y + 22.0;
         let (vol, muted) = self.volume.unwrap_or((0.0, true));
         let mute_r = (x - 4.0, row_cy - 16.0, 32.0, 32.0);
-        if self.hover == Some(Hit::Mute) {
-            fill_rrect(pm, mute_r.0, mute_r.1, mute_r.2, mute_r.3, 10.0, rgba(255, 255, 255, 0.08));
-        }
+        widgets::highlight(pm, mute_r, 10.0, 0.08, self.ov_fx.get(Hit::Mute));
         icons::speaker(pm, x + 12.0, row_cy, 20.0, muted, vol, fg());
         self.hits.push((mute_r, Hit::Mute));
         if self.volume.is_some() {
@@ -1022,15 +1255,15 @@ impl State {
         // Settings button, bottom right.
         y += 8.0;
         let gb = (x + inner - 36.0, y, 36.0, 36.0);
-        let hover = self.hover == Some(Hit::OpenSettings);
-        fill_rrect(pm, gb.0, gb.1, gb.2, gb.3, 18.0, rgba(255, 255, 255, if hover { 0.14 } else { 0.07 }));
-        icons::gear(pm, gb.0 + 18.0, gb.1 + 18.0, 20.0, fg(), if hover { rgba(70, 73, 83, 1.0) } else { rgba(44, 47, 57, 1.0) });
+        let hv = self.ov_fx.get(Hit::OpenSettings);
+        fill_rrect(pm, gb.0, gb.1, gb.2, gb.3, 18.0, rgba(255, 255, 255, 0.07 + 0.07 * hv));
+        let hole = aura_ui::color::mix(rgba(44, 47, 57, 1.0), rgba(70, 73, 83, 1.0), hv);
+        icons::gear(pm, gb.0 + 18.0, gb.1 + 18.0, 20.0, fg(), hole);
         self.hits.push((gb, Hit::OpenSettings));
     }
 
-    fn paint_power(&mut self, pm: &mut Pixmap) {
+    fn paint_power(&mut self, pm: &mut Canvas) {
         let w = pm.width() as f32;
-        fill_rect(pm, 0.0, 0.0, w, pm.height() as f32, rgba(0, 0, 0, 0.18));
         let items = [
             (PowerItem::Lock, "lock"),
             (PowerItem::Suspend, "suspend"),
@@ -1051,16 +1284,15 @@ impl State {
                 y += 9.0;
             }
             let ir = (r.0 + 6.0, y, pw - 12.0, ih);
-            let hovered = self.hover == Some(Hit::Item(item));
-            if hovered {
-                fill_rrect(pm, ir.0, ir.1, ir.2, ir.3, 10.0, rgba(255, 255, 255, 0.08));
-            }
+            let hv = self.ov_fx.get(Hit::Item(item));
+            widgets::highlight(pm, ir, 10.0, 0.08, hv);
             let (icx, icy) = (ir.0 + 22.0, y + ih / 2.0);
             let col = if item == PowerItem::Poweroff { rgba(255, 128, 118, 1.0) } else { fg() };
             match item {
                 PowerItem::Lock => icons::lock(pm, icx, icy, 18.0, col),
                 PowerItem::Suspend => {
-                    let bg = if hovered { rgba(PANEL_BG.0 + 20, PANEL_BG.1 + 20, PANEL_BG.2 + 20, 1.0) } else { panel_bg() };
+                    let lit = rgba(PANEL_BG.0 + 20, PANEL_BG.1 + 20, PANEL_BG.2 + 20, 1.0);
+                    let bg = aura_ui::color::mix(panel_bg(), lit, hv);
                     icons::moon(pm, icx, icy, 18.0, col, bg)
                 }
                 PowerItem::Logout => icons::logout(pm, icx, icy, 18.0, col),
@@ -1073,9 +1305,8 @@ impl State {
         }
     }
 
-    fn paint_settings(&mut self, pm: &mut Pixmap) {
+    fn paint_settings(&mut self, pm: &mut Canvas) {
         let (w, h) = (pm.width() as f32, pm.height() as f32);
-        fill_rect(pm, 0.0, 0.0, w, h, rgba(0, 0, 0, 0.35));
         let pw = (w - 48.0).min(600.0);
         let ph = (h - BAR_H as f32 - 32.0).min(520.0);
         let r = (((w - pw) / 2.0).round(), BAR_H as f32 + 16.0, pw, ph);
@@ -1087,9 +1318,7 @@ impl State {
         self.text.draw(pm, self.lang.t("settings"), x0, y + 18.0, 18.0, Weight::Medium, fg());
         // Close button.
         let cb = (r.0 + pw - 48.0, r.1 + 14.0, 32.0, 32.0);
-        if self.hover == Some(Hit::Close) {
-            fill_rrect(pm, cb.0, cb.1, cb.2, cb.3, 16.0, rgba(255, 255, 255, 0.10));
-        }
+        widgets::highlight(pm, cb, 16.0, 0.10, self.ov_fx.get(Hit::Close));
         let mut pb = PathBuilder::new();
         let (ccx, ccy, d) = (cb.0 + 16.0, cb.1 + 16.0, 5.5);
         pb.move_to(ccx - d, ccy - d);
@@ -1097,33 +1326,31 @@ impl State {
         pb.move_to(ccx + d, ccy - d);
         pb.line_to(ccx - d, ccy + d);
         if let Some(p) = pb.finish() {
-            let st = Stroke { width: 2.0, line_cap: resvg::tiny_skia::LineCap::Round, ..Stroke::default() };
-            pm.stroke_path(&p, &draw::paint(fg()), &st, Transform::identity(), None);
+            let st = Stroke { width: 2.0, line_cap: aura_ui::tiny_skia::LineCap::Round, ..Stroke::default() };
+            pm.stroke_path(&p, &solid(fg()), &st, Transform::identity(), None);
         }
         self.hits.push((cb, Hit::Close));
         y += 44.0;
 
-        let section = |s: &mut State, pm: &mut Pixmap, y: f32, key: &str| {
+        let section = |s: &mut State, pm: &mut Canvas, y: f32, key: &str| {
             s.text.draw(pm, s.lang.t(key), x0, y + 12.0, 12.0, Weight::Medium, dim());
         };
-        let row = |s: &mut State, pm: &mut Pixmap, y: f32, key: &str, hit: Hit, on: bool| {
+        let row = |s: &mut State, pm: &mut Canvas, y: f32, key: &str, hit: Hit, t: f32| {
             let rr = (x0 - 8.0, y, inner + 16.0, 40.0);
-            if s.hover == Some(hit) {
-                fill_rrect(pm, rr.0, rr.1, rr.2, rr.3, 10.0, rgba(255, 255, 255, 0.05));
-            }
+            widgets::highlight(pm, rr, 10.0, 0.05, s.ov_fx.get(hit));
             s.text.draw(pm, s.lang.t(key), x0, y + 25.0, 14.0, Weight::Regular, fg());
-            switch(pm, x0 + inner - 40.0, y + 9.0, on);
+            widgets::switch(pm, x0 + inner - 40.0, y + 9.0, t);
             s.hits.push((rr, hit));
         };
 
         // Dock.
         section(self, pm, y, "dock");
         y += 22.0;
-        let dock_on = self.settings.dock;
-        row(self, pm, y, "show_dock", Hit::Toggle(SetKey::Dock), dock_on);
+        let dock_t = self.switches[0].value();
+        row(self, pm, y, "show_dock", Hit::Toggle(SetKey::Dock), dock_t);
         y += 42.0;
-        let ih = self.settings.intellihide;
-        row(self, pm, y, "intellihide", Hit::Toggle(SetKey::Intellihide), ih);
+        let ih_t = self.switches[1].value();
+        row(self, pm, y, "intellihide", Hit::Toggle(SetKey::Intellihide), ih_t);
         y += 42.0;
         self.text.draw(pm, self.lang.t("icon_size"), x0, y + 25.0, 14.0, Weight::Regular, fg());
         let seg_w = 78.0;
@@ -1133,8 +1360,8 @@ impl State {
             let sr = (sx + i as f32 * seg_w, y + 6.0, seg_w, 28.0);
             if self.settings.dock_size == i {
                 fill_rrect(pm, sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0, 12.0, accent());
-            } else if self.hover == Some(Hit::Size(i)) {
-                fill_rrect(pm, sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0, 12.0, rgba(255, 255, 255, 0.08));
+            } else {
+                widgets::highlight(pm, (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0), 12.0, 0.08, self.ov_fx.get(Hit::Size(i)));
             }
             let label = self.lang.t(key);
             let lw = self.text.width(label, 13.0, Weight::Regular);
@@ -1148,23 +1375,32 @@ impl State {
         y += 24.0;
         for i in 0..WALLPAPERS.len() {
             let sw = (x0 + i as f32 * 110.0, y, 96.0, 54.0);
-            if let Some(mut thumb) = Pixmap::new(96, 54) {
-                Self::paint_wallpaper(&mut thumb, i, false);
-                // Rounded thumbnail: draw it, then cut the corners with the panel color.
+            // Thumbnails are painted once and kept.
+            if self.thumbs.len() <= i {
+                self.thumbs = (0..WALLPAPERS.len())
+                    .filter_map(|k| {
+                        let mut t = Pixmap::new(96, 54)?;
+                        Self::paint_wallpaper(&mut t, k, false);
+                        Some(t)
+                    })
+                    .collect();
+            }
+            if let Some(thumb) = self.thumbs.get(i) {
                 pm.draw_pixmap(sw.0 as i32, sw.1 as i32, thumb.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
             }
+            let hv = self.ov_fx.get(Hit::Wallpaper(i));
             let ring = if self.settings.wallpaper == i {
                 Some(accent())
-            } else if self.hover == Some(Hit::Wallpaper(i)) {
-                Some(rgba(255, 255, 255, 0.4))
+            } else if hv > 0.004 {
+                Some(rgba(255, 255, 255, 0.4 * hv))
             } else {
                 None
             };
             if let Some(c) = ring {
                 let mut pb = PathBuilder::new();
-                pb.push_rect(resvg::tiny_skia::Rect::from_xywh(sw.0 - 2.0, sw.1 - 2.0, sw.2 + 4.0, sw.3 + 4.0).unwrap());
+                pb.push_rect(aura_ui::tiny_skia::Rect::from_xywh(sw.0 - 2.0, sw.1 - 2.0, sw.2 + 4.0, sw.3 + 4.0).unwrap());
                 if let Some(p) = pb.finish() {
-                    pm.stroke_path(&p, &draw::paint(c), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
+                    pm.stroke_path(&p, &solid(c), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
                 }
             }
             let label = self.lang.t(["wp0", "wp1", "wp2"][i]);
@@ -1189,8 +1425,8 @@ impl State {
             let tile = (cx, cy, cell - 8.0, cell - 8.0);
             if pinned {
                 fill_rrect(pm, tile.0, tile.1, tile.2, tile.3, 12.0, rgba(ACCENT.0, ACCENT.1, ACCENT.2, 0.22));
-            } else if self.hover == Some(Hit::Pin(i)) {
-                fill_rrect(pm, tile.0, tile.1, tile.2, tile.3, 12.0, rgba(255, 255, 255, 0.08));
+            } else {
+                widgets::highlight(pm, tile, 12.0, 0.08, self.ov_fx.get(Hit::Pin(i)));
             }
             let name = self.apps[i].name.clone();
             app_icon(pm, &mut self.text, Some(&self.apps[i]), &name, cx + 8.0, cy + 8.0, cell - 24.0);
@@ -1202,8 +1438,8 @@ impl State {
                 pb.line_to(kx - 1.0, ky + 2.0);
                 pb.line_to(kx + 3.0, ky - 2.0);
                 if let Some(p) = pb.finish() {
-                    let st = Stroke { width: 1.6, line_cap: resvg::tiny_skia::LineCap::Round, ..Stroke::default() };
-                    pm.stroke_path(&p, &draw::paint(rgba(255, 255, 255, 1.0)), &st, Transform::identity(), None);
+                    let st = Stroke { width: 1.6, line_cap: aura_ui::tiny_skia::LineCap::Round, ..Stroke::default() };
+                    pm.stroke_path(&p, &solid(rgba(255, 255, 255, 1.0)), &st, Transform::identity(), None);
                 }
             }
             self.hits.push((tile, Hit::Pin(i)));
@@ -1211,34 +1447,18 @@ impl State {
     }
 
     fn render(&mut self, kind: Kind) {
-        let (w, h) = match self.surf(kind).as_ref() {
-            Some(s) if s.configured && s.dirty && s.w > 0 && s.h > 0 => (s.w, s.h),
-            _ => return,
-        };
-        let Some(mut pm) = Pixmap::new(w, h) else { return };
-        match kind {
-            Kind::Background => Self::paint_wallpaper(&mut pm, self.settings.wallpaper, true),
-            Kind::Bar => self.paint_bar(&mut pm),
-            Kind::Dock => self.paint_dock(&mut pm),
-            Kind::Overlay => self.paint_overlay(&mut pm),
+        let Some(mut surf) = self.surf(kind).take() else { return };
+        if surf.configured && surf.ui.ready() {
+            let (shm, qh) = (self.shm.clone(), self.qh.clone());
+            let animate = self.animating(kind);
+            surf.ui.draw(&shm, &qh, animate, |cv| match kind {
+                Kind::Background => self.paint_background(cv),
+                Kind::Bar => self.paint_bar(cv),
+                Kind::Dock => self.paint_dock(cv),
+                Kind::Overlay => self.paint_overlay(cv),
+            });
         }
-        let (shm, qh) = (self.shm.clone(), self.qh.clone());
-        let s = self.surf(kind).as_mut().unwrap();
-        let idx = match s.bufs.iter().position(|b| !b.busy && b.w == w && b.h == h) {
-            Some(i) => i,
-            None => {
-                let idx = s.bufs.len();
-                s.bufs.push(new_buf(&shm, &qh, kind, idx, w, h));
-                idx
-            }
-        };
-        let b = &mut s.bufs[idx];
-        draw::copy_to_shm(&pm, &mut b.map);
-        b.busy = true;
-        s.wl.attach(Some(&b.wl), 0, 0);
-        s.wl.damage_buffer(0, 0, w as i32, h as i32);
-        s.wl.commit();
-        s.dirty = false;
+        *self.surf(kind) = Some(surf);
     }
 
     fn render_all(&mut self) {
@@ -1260,6 +1480,7 @@ impl State {
             Slider::Brightness => {
                 if let Some(b) = &self.backlight {
                     b.set(v);
+                    self.bright = v;
                 }
             }
             Slider::Volume => {
@@ -1272,26 +1493,28 @@ impl State {
                 self.mark(Kind::Bar);
             }
         }
-        self.mark(Kind::Overlay);
+        // Only the slider row changes while dragging.
+        if let Some(&(r, _)) = self.hits.iter().find(|(_, h)| *h == Hit::Slider(which)) {
+            self.mark_area(Kind::Overlay, aura_ui::geom::inflate(r, 4.0));
+        }
     }
 
     fn pointer_moved(&mut self) {
         match self.pointer_on {
             Some(Kind::Bar) => {
                 let h = self.bar_btns.iter().find(|(r, _)| inside(*r, self.px, self.py)).map(|(_, m)| *m);
-                if h != self.bar_hover {
-                    self.bar_hover = h;
-                    self.mark(Kind::Bar);
-                }
+                self.bar_hover = h;
+                self.bar_fx.hover(h);
             }
             Some(Kind::Dock) => {
                 let h = self.dock_hits.iter().find(|(r, _)| inside(*r, self.px, self.py)).map(|(_, i)| *i);
-                if h != self.dock_hover {
-                    self.dock_hover = h;
-                    self.mark(Kind::Dock);
-                }
+                self.dock_hover = h;
+                self.dock_fx.hover(h);
             }
             Some(Kind::Overlay) => {
+                if self.ov_closing {
+                    return;
+                }
                 if let Some(d) = self.drag {
                     self.set_slider(d, self.px, false);
                     return;
@@ -1301,12 +1524,12 @@ impl State {
                     if let Some(Hit::Tile(n)) = h {
                         if n != self.selected {
                             self.selected = n;
-                            self.mark(Kind::Overlay);
+                            self.sel_fx.hover(Some(n));
                         }
                     }
-                } else if h != self.hover {
+                } else {
                     self.hover = h;
-                    self.mark(Kind::Overlay);
+                    self.ov_fx.hover(h);
                 }
             }
             _ => {}
@@ -1321,6 +1544,7 @@ impl State {
                 }
             }
             Some(Kind::Dock) => self.dock_click(button),
+            Some(Kind::Overlay) if self.ov_closing => {}
             Some(Kind::Overlay) if button == BTN_LEFT => self.overlay_click(),
             Some(Kind::Overlay) if button == BTN_RIGHT && self.mode == Mode::Launcher => {
                 // Right click on a launcher tile pins or unpins the app.
@@ -1372,10 +1596,17 @@ impl State {
             Some(Hit::OpenSettings) => self.toggle(Mode::Settings),
             Some(Hit::Close) => self.close(),
             Some(Hit::Toggle(k)) => {
-                match k {
-                    SetKey::Dock => self.settings.dock = !self.settings.dock,
-                    SetKey::Intellihide => self.settings.intellihide = !self.settings.intellihide,
-                }
+                let (i, on) = match k {
+                    SetKey::Dock => {
+                        self.settings.dock = !self.settings.dock;
+                        (0, self.settings.dock)
+                    }
+                    SetKey::Intellihide => {
+                        self.settings.intellihide = !self.settings.intellihide;
+                        (1, self.settings.intellihide)
+                    }
+                };
+                self.switches[i].to(if on { 1.0 } else { 0.0 }, anim::NORMAL, Ease::OutCubic);
                 self.save_settings();
             }
             Some(Hit::Size(i)) => {
@@ -1406,12 +1637,13 @@ impl State {
         }
     }
 
-    fn key(&mut self, code: u32) {
-        if self.overlay.is_none() {
+    fn key(&mut self, raw: u32) {
+        if self.overlay.is_none() || self.ov_closing {
             return;
         }
-        if code == 1 {
-            return self.close(); // Esc
+        let k = self.keymap.press(raw);
+        if k.code == keys::code::ESC {
+            return self.close();
         }
         if self.mode != Mode::Launcher {
             return;
@@ -1419,33 +1651,36 @@ impl State {
         let tiles: Vec<R> = self.hits.iter().filter(|(_, h)| matches!(h, Hit::Tile(_))).map(|(r, _)| *r).collect();
         let cols = tiles.first().map(|f| tiles.iter().filter(|r| (r.1 - f.1).abs() < 1.0).count()).unwrap_or(1).max(1);
         let n = self.filtered().len();
-        match code {
-            28 | 96 => return self.launch_selected(),                     // Enter
-            14 => { self.query.pop(); self.selected = 0; }                // Backspace
-            105 => self.selected = self.selected.saturating_sub(1),       // Left
-            106 => if self.selected + 1 < n { self.selected += 1 },       // Right
-            103 => self.selected = self.selected.saturating_sub(cols),    // Up
-            104 => if self.selected + cols < n { self.selected += cols }, // Down
-            _ => match key_char(code) {
-                Some(c) if self.query.chars().count() < 40 => { self.query.push(c); self.selected = 0; }
+        let before = self.selected;
+        match k.code {
+            keys::code::ENTER => return self.launch_selected(),
+            keys::code::BACKSPACE => {
+                if self.query.pop().is_none() {
+                    return;
+                }
+                self.selected = 0;
+            }
+            keys::code::LEFT => self.selected = self.selected.saturating_sub(1),
+            keys::code::RIGHT => if self.selected + 1 < n { self.selected += 1 },
+            keys::code::UP => self.selected = self.selected.saturating_sub(cols),
+            keys::code::DOWN => if self.selected + cols < n { self.selected += cols },
+            _ => match k.text() {
+                Some(c) if self.query.chars().count() < 40 => {
+                    self.query.push(c);
+                    self.selected = 0;
+                }
                 _ => return,
             },
         }
-        self.mark(Kind::Overlay);
+        if k.code == 0 || k.code == keys::code::BACKSPACE {
+            // The query changed: the grid changes.
+            self.sel_fx.reset();
+            self.sel_fx.hover(Some(self.selected));
+            self.mark(Kind::Overlay);
+        } else if self.selected != before {
+            self.sel_fx.hover(Some(self.selected)); // the highlight fades across
+        }
     }
-}
-
-fn new_buf(shm: &WlShm, qh: &QueueHandle<State>, kind: Kind, idx: usize, w: u32, h: u32) -> Buf {
-    let stride = w * 4;
-    let size = (stride * h) as u64;
-    let fd = rustix::fs::memfd_create("aura-lite", rustix::fs::MemfdFlags::CLOEXEC).expect("memfd_create");
-    let file = std::fs::File::from(fd);
-    file.set_len(size).expect("set_len");
-    let map = unsafe { MmapMut::map_mut(&file) }.expect("mmap");
-    let pool = shm.create_pool(file.as_fd(), size as i32, qh, ());
-    let wl = pool.create_buffer(0, w as i32, h as i32, stride as i32, wl_shm::Format::Argb8888, qh, (kind, idx));
-    pool.destroy();
-    Buf { wl, map, w, h, busy: false }
 }
 
 // ---------- Wayland events ----------
@@ -1455,24 +1690,11 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 }
 
 delegate_noop!(State: WlCompositor);
-delegate_noop!(State: WlShmPool);
 delegate_noop!(State: ZwlrLayerShellV1);
 delegate_noop!(State: WpCursorShapeManagerV1);
 delegate_noop!(State: WpCursorShapeDeviceV1);
-delegate_noop!(State: ignore WlShm);
+aura_ui::delegate_ui!(State);
 delegate_noop!(State: ignore WlSurface);
-
-impl Dispatch<WlBuffer, (Kind, usize)> for State {
-    fn event(state: &mut Self, _: &WlBuffer, event: wl_buffer::Event, data: &(Kind, usize), _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_buffer::Event::Release = event {
-            if let Some(s) = state.surf(data.0).as_mut() {
-                if let Some(b) = s.bufs.get_mut(data.1) {
-                    b.busy = false;
-                }
-            }
-        }
-    }
-}
 
 impl Dispatch<ZwlrLayerSurfaceV1, Kind> for State {
     fn event(state: &mut Self, ls: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, kind: &Kind, _: &Connection, _: &QueueHandle<Self>) {
@@ -1484,16 +1706,10 @@ impl Dispatch<ZwlrLayerSurfaceV1, Kind> for State {
                     if &s.layer != ls {
                         return; // a configure for a surface already replaced
                     }
-                    if s.w != width || s.h != height {
-                        for b in s.bufs.drain(..) {
-                            b.wl.destroy();
-                        }
-                        size_changed = true;
-                    }
-                    s.w = width;
-                    s.h = height;
+                    // Only a new size repaints: configures that just move the surface
+                    // (the dock sliding) cost nothing.
+                    size_changed = s.ui.resize(width, height);
                     s.configured = true;
-                    s.dirty = true;
                 }
                 // The output size is known once the background is laid out: place the dock.
                 if size_changed && *kind == Kind::Background {
@@ -1559,14 +1775,14 @@ impl Dispatch<WlPointer, ()> for State {
             wl_pointer::Event::Leave { .. } => {
                 let was = state.pointer_on.take();
                 state.bar_hover = None;
+                state.bar_fx.hover(None);
                 state.hover = None;
+                state.ov_fx.hover(None);
                 if was == Some(Kind::Dock) {
                     state.pointer_in_dock = false;
                     state.dock_hover = None;
+                    state.dock_fx.hover(None);
                     state.dock_hide_at = Some(Instant::now() + DOCK_HIDE_DELAY);
-                }
-                if let Some(k) = was {
-                    state.mark(k);
                 }
             }
             wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
@@ -1586,8 +1802,15 @@ impl Dispatch<WlPointer, ()> for State {
 
 impl Dispatch<WlKeyboard, ()> for State {
     fn event(state: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } = event {
-            state.key(key);
+        match event {
+            wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
+                state.keymap.load(fd, size);
+            }
+            wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
+                state.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group);
+            }
+            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => state.key(key),
+            _ => {}
         }
     }
 }
@@ -1646,6 +1869,7 @@ fn main() {
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).expect("wl_shm");
     let layer_shell: ZwlrLayerShellV1 = globals.bind(&qh, 1..=4, ()).expect("the compositor has no wlr-layer-shell");
     let cursor_mgr: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let alpha_mgr = if std::env::var_os("AURA_UI_CPU_FADE").is_some() { None } else { globals.bind(&qh, 1..=1, ()).ok() };
     let _seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
 
     let mut state = State {
@@ -1654,6 +1878,7 @@ fn main() {
         shm,
         layer_shell,
         cursor_mgr,
+        alpha_mgr,
         cursor_dev: None,
         pointer: None,
         keyboard: None,
@@ -1689,10 +1914,34 @@ fn main() {
         pointer_in_dock: false,
         dock_hide_at: None,
         backlight: system::Backlight::find(),
+        bright: 0.0,
         volume: system::volume(),
         wifi_ssid: None,
         minute: u32::MAX,
+        ov_anim: Anim::new(0.0),
+        ov_closing: false,
+        ov_idle: None,
+        ov_alpha: false,
+        ov_cache: None,
+        ov_fx: Fades::default(),
+        sel_fx: Fades::default(),
+        bar_fx: Fades::default(),
+        dock_fx: Fades::default(),
+        switches: [Anim::new(0.0), Anim::new(0.0)],
+        dock_slide: Anim::new(0.0),
+        dock_up: true,
+        dock_margin: 0,
+        bar_fx_running: false,
+        dock_fx_running: false,
+        ov_fx_running: false,
+        wall: None,
+        thumbs: Vec::new(),
+        keymap: Keymap::default(),
+        wifi: None,
+        bat: None,
     };
+    state.switches[0].set(if state.settings.dock { 1.0 } else { 0.0 });
+    state.switches[1].set(if state.settings.intellihide { 1.0 } else { 0.0 });
     if std::env::var("AURA_NO_BACKGROUND").is_err() {
         state.bg = Some(state.make(Kind::Background));
     }
@@ -1706,6 +1955,7 @@ fn main() {
     sock.set_nonblocking(true).ok();
 
     loop {
+        state.tick();
         state.render_all();
         queue.flush().ok();
         let Some(guard) = queue.prepare_read() else {
@@ -1716,6 +1966,11 @@ fn main() {
         let mut timeout = ((60 - now.second()) * 1000).saturating_sub(now.timestamp_subsec_millis()) as i32 + 20;
         if let Some(t) = state.dock_hide_at {
             timeout = timeout.min(t.saturating_duration_since(Instant::now()).as_millis() as i32 + 5);
+        }
+        // Animations advance on frame callbacks; this only covers a compositor that
+        // stops sending them (a hidden output) so a motion still ends.
+        if [Kind::Bar, Kind::Dock, Kind::Overlay].into_iter().any(|k| state.animating(k)) {
+            timeout = timeout.min(40);
         }
         let (wl_ready, sock_ready, ipc_ready) = {
             let fd = guard.connection_fd();
@@ -1774,6 +2029,7 @@ fn main() {
             state.minute = m;
             // Once a minute: clock, Wi-Fi level, battery, and the volume set elsewhere.
             state.volume = system::volume();
+            state.read_status();
             state.mark(Kind::Bar);
         }
     }

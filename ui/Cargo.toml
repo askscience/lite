@@ -1,0 +1,18 @@
+[package]
+name = "aura-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Small CPU-drawn UI toolkit for Wayland clients: canvas, text, icons, widgets, animations and damage-tracked wl_shm surfaces"
+license = "MIT"
+readme = "README.md"
+keywords = ["wayland", "ui", "tiny-skia", "layer-shell"]
+categories = ["gui", "graphics"]
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+rustix = { version = "0.38", features = ["fs"] }
+memmap2 = "0.9"
+fontdue = "0.9"
+resvg = "0.45"
+kbvm = { version = "0.2", default-features = false }

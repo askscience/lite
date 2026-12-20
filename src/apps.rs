@@ -1,9 +1,10 @@
 //! Installed applications: freedesktop .desktop entries and their icons.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
-use resvg::usvg;
+use aura_ui::tiny_skia::Pixmap;
 
 pub struct App {
     /// Desktop entry id: the file name without `.desktop`.
@@ -13,9 +14,29 @@ pub struct App {
     pub terminal: bool,
     pub icon: Option<Pixmap>,
     pub wm_class: Option<String>,
+    icon_path: Option<PathBuf>,
+    /// The icon rendered at other sizes (dock, settings), once each.
+    sized: RefCell<Vec<(u32, Option<Rc<Pixmap>>)>>,
 }
 
 impl App {
+    /// The icon at `size` pixels, rendered from its file at that size (sharp, and
+    /// no scaling at every frame).
+    pub fn icon_at(&self, size: u32) -> Option<Rc<Pixmap>> {
+        let mut sized = self.sized.borrow_mut();
+        if let Some((_, p)) = sized.iter().find(|(s, _)| *s == size) {
+            return p.clone();
+        }
+        let p = if size == ICON {
+            self.icon.clone()
+        } else {
+            self.icon_path.as_ref().and_then(|path| load_icon(path, size))
+        }
+        .map(Rc::new);
+        sized.push((size, p.clone()));
+        p
+    }
+
     /// Whether a window with this sway app_id belongs to the app.
     pub fn owns(&self, app_id: &str) -> bool {
         if app_id.is_empty() {
@@ -151,22 +172,7 @@ fn find_icon(name: &str) -> Option<PathBuf> {
 
 /// Loads an icon at `size` pixels (SVG through resvg, PNG scaled with bicubic filtering).
 pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
-    let data = std::fs::read(path).ok()?;
-    let mut pm = Pixmap::new(size, size)?;
-    if path.extension().is_some_and(|e| e == "svg") {
-        let tree = usvg::Tree::from_data(&data, &usvg::Options::default()).ok()?;
-        let s = tree.size();
-        let k = size as f32 / s.width().max(s.height());
-        let dx = (size as f32 - s.width() * k) / 2.0;
-        let dy = (size as f32 - s.height() * k) / 2.0;
-        resvg::render(&tree, Transform::from_row(k, 0.0, 0.0, k, dx, dy), &mut pm.as_mut());
-    } else {
-        let src = Pixmap::decode_png(&data).ok()?;
-        let k = size as f32 / src.width().max(src.height()) as f32;
-        let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
-        pm.draw_pixmap(0, 0, src.as_ref(), &paint, Transform::from_scale(k, k), None);
-    }
-    Some(pm)
+    aura_ui::image::load_icon(path, size)
 }
 
 pub fn load(lang: &str) -> Vec<App> {
@@ -188,9 +194,10 @@ pub fn load(lang: &str) -> Vec<App> {
                 continue;
             }
             if let Some((name, exec, terminal, icon, wm_class)) = parse(&path, lang) {
-                let icon = find_icon(&icon).and_then(|p| load_icon(&p, ICON));
+                let icon_path = find_icon(&icon);
+                let icon = icon_path.as_ref().and_then(|p| load_icon(p, ICON));
                 let id = id.trim_end_matches(".desktop").to_string();
-                apps.push(App { id, name, exec, terminal, icon, wm_class });
+                apps.push(App { id, name, exec, terminal, icon, wm_class, icon_path, sized: RefCell::new(Vec::new()) });
             }
         }
     }

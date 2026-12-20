@@ -8,7 +8,7 @@
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use crate::text::Weight;
+use aura_ui::Weight;
 
 pub const SIZE: f32 = 14.0;
 pub const LH: f32 = 20.0;

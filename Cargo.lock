@@ -39,17 +39,28 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "aura-lite"
 version = "0.1.0"
 dependencies = [
+ "aura-ui",
  "chrono",
- "fontdue",
- "kbvm",
  "memmap2",
  "pulldown-cmark",
- "resvg",
  "rustix 0.38.44",
  "serde_json",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "aura-ui"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "kbvm",
+ "memmap2",
+ "resvg",
+ "rustix 0.38.44",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
