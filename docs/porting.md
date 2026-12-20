@@ -28,7 +28,8 @@ For plugin `<name>`:
    The first time only: `Cargo.toml`, `README.md` and a `src/main.rs` that opens an
    empty window.
 4. **PORTING.md.** What is left to port by hand: the host modules, the HTTP routes
-   the old interface called, the database tables, the agent tools, how many
+   the old interface called with, for each, the core functions its handler called
+   (directly or through helpers), the database tables, the agent tools, how many
    translation keys the old interface used.
 5. **Workspace.** `apps/<name>` and `apps/<name>/core` join `Cargo.toml`;
    `scripts/package.sh` finds every app under `apps/` by itself.
@@ -37,6 +38,23 @@ Running it again refreshes the core, the catalogs, the icon and `PORTING.md`. A
 core file edited in Lite since the last run is kept (the script says so) unless
 `--force-core` is given; it records what it copied in `apps/<name>/.port.json`.
 The app's own code is never overwritten. `--test` runs the core's tests.
+
+### Databases, stand-ins and tests
+
+- A plugin's store usually goes through the SDK's synchronous `Db`. lite-compat has
+  the same `Db` (SQLite built in, with FTS5), so the store comes out as core with
+  its SQL unchanged. The plugin's `migrations/*.sql` are copied to `core/migrations/`
+  and listed in `lite_<name>_core::MIGRATIONS`; the app opens
+  `~/.local/share/lite/<name>/<name>.db` with `Db::open_file` and runs
+  `db.migrate(MIGRATIONS)`. The first scaffold already does both. Migrations run
+  once each, recorded in `_lite_migrations`; one that fails (a full-text index on a
+  SQLite without FTS5, say) is skipped and the others still run.
+- A host module the core only calls for side effects with no result (the desktop
+  search hooks `search::changed`, `search::gone`) becomes an empty stand-in in the
+  core, so the module calling it is core too.
+- Tests are left out when deciding what is core. A test that needs the host is
+  dropped from the copy and listed in PORTING.md.
+- Where LiteAura's code takes a user id, the app passes the const `USER` ("local").
 
 ## What is left by hand
 
@@ -74,7 +92,9 @@ LiteAura's license, GPL-3.0-only, like all of Lite.
 ## Result on LiteAura 0.6.2
 
 Run over all 34 plugins in a scratch workspace: 27 have a core, 101 modules in
-all, and every core builds and passes its own tests (407 tests). The other 7
+all, and every core builds and passes its own tests (407 tests). These counts are
+from before the database layer and stand-ins; Clock, Notes and Tasks now also
+detach their stores (Clock 20 tests, Notes 16, Tasks 21). The other 7
 (Browser, Happy Walk, Hello, Installer, Oorbit, Screenshot, Traveler) are all
 host or interface.
 
@@ -130,32 +150,21 @@ translated by hand.
 ## LiteAura's web UI and lite-ui
 
 LiteAura's shared interface (`web/ui`) has about 200 exports; lite-ui draws the
-same kinds of controls in Rust. What exists and what is missing today:
+same kinds of controls in Rust, in modules named after LiteAura's component files
+(`feedback.js` -> `lite_ui::feedback`, `dialog.js` -> `lite_ui::dialog`, ...).
+The full table, with what is not there yet, is in
+[lite-ui.md](lite-ui.md#liteaura-component---lite-ui-module). Outside the
+components:
 
 | LiteAura (`web/ui`) | lite-ui |
 |---|---|
-| `button`, `controlButton`, `toolButton`, `iconButton` | `widgets::button`, `widgets::icon_button` |
-| `toggle`, `toggleRow` | `widgets::switch` |
-| `slider` | `widgets::slider` |
-| `segmented` | `widgets::segmented` |
-| `field`, `input` | `field::TextField` (one line) |
-| `card`, `panel`, window chrome | `widgets::card`, windows from the runtime |
-| `swatches`, color controls | `widgets::swatch`, `picker::ColorPicker` |
-| scrolling lists | `scroll::Scroll` with `canvas::clipped` |
 | `icon` (SVG icon sets) | `icons` (drawn) and `image` (SVG and PNG files) |
 | appearance, theme loader, accent | `theme` (JSON themes) |
 | motion, `transition`, hover | `anim::Anim`, `anim::Fades` |
+| `popover.js` | `overlay::popover` |
+| scrolling lists | `scroll::Scroll` with `canvas::clipped` |
 | i18n (`web/js/i18n.js`) | `i18n` |
-| `checkbox`, `chip`, `badge`, `avatar` | missing |
-| `textarea`, `searchBar`, `autocomplete` | missing |
-| `select`, `menu*`, `popover`, `tooltip` | missing |
-| `dialog`, `modal`, `confirmDialog`, `sheet` | missing |
-| `list`, `listItem`, `hairlineList`, `keyValue`, `section` | missing (apps draw rows) |
-| `emptyState`, `toast`, `notify` | missing (apps draw their own) |
-| `tabStrip`, `paneStack`, `backStack` | missing |
-| `spinner`, `progress`, `skeleton` | missing |
-| `dial`, `waveform`, `levelMeter`, `timeline` | missing (media apps) |
-| `glow` | missing (costly on the CPU; a precomputed gradient would do) |
+| `backStack.js`, `pullRefresh.js` | not yet |
 
 Missing controls are added to lite-ui as modules when a ported app needs them,
 not drawn inside one app.

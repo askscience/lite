@@ -3,9 +3,14 @@
 
 use std::f32::consts::PI;
 
-use resvg::tiny_skia::{Color, FillRule, LineCap, PathBuilder, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Stroke, Transform};
 
 use crate::canvas::{fill_circle, fill_rrect, paint, Canvas};
+
+/// An icon drawer: (canvas, center x, center y, side, color). Most icons here have
+/// this shape, and controls that show an icon (buttons, chips, tabs) take one, so
+/// an app passes its own icons the same way.
+pub type IconFn = fn(&mut Canvas, f32, f32, f32, Color);
 
 /// Appends an arc (angles in radians, y down) made of cubic segments of at most 90°.
 fn arc(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, start: bool) {
@@ -224,6 +229,34 @@ pub fn close(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     pb.move_to(cx + d, cy - d);
     pb.line_to(cx - d, cy + d);
     stroke(pm, pb, s * 0.1, color);
+}
+
+/// Strokes with round caps and round joins.
+fn stroke_round(pm: &mut Canvas, pb: PathBuilder, width: f32, color: Color) {
+    if let Some(path) = pb.finish() {
+        let st = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+        pm.stroke_path(&path, &paint(color), &st, Transform::identity(), None);
+    }
+}
+
+/// Chevron pointing up.
+pub fn chevron_up(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let d = s * 0.24;
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - d * 1.3, cy + d * 0.6);
+    pb.line_to(cx, cy - d * 0.7);
+    pb.line_to(cx + d * 1.3, cy + d * 0.6);
+    stroke_round(pm, pb, (s * 0.09).max(1.5), color);
+}
+
+/// Chevron pointing down.
+pub fn chevron_down(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let d = s * 0.24;
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - d * 1.3, cy - d * 0.6);
+    pb.line_to(cx, cy + d * 0.7);
+    pb.line_to(cx + d * 1.3, cy - d * 0.6);
+    stroke_round(pm, pb, (s * 0.09).max(1.5), color);
 }
 
 /// Chevron pointing left.

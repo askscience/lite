@@ -42,6 +42,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
+| lite-widgets | `edit`, `add`, `done` | widget edit mode (see [widgets.md](widgets.md)) | background (right click) |
+| `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
 at a time.

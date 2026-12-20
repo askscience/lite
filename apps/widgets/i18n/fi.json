@@ -1,0 +1,9 @@
+{
+  "lite.widgets.edit": "Muokkaa pienoisohjelmia",
+  "lite.widgets.add": "Lisää pienoisohjelmia",
+  "lite.widgets.done": "Valmis",
+  "lite.widgets.title": "Pienoisohjelmat",
+  "lite.widgets.none": "Ei lisättäviä pienoisohjelmia",
+  "lite.widgets.full": "Tälle pienoisohjelmalle ei ole tilaa",
+  "lite.widgets.remove": "Poista"
+}

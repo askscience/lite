@@ -3,9 +3,10 @@
 //! The picture is painted once per preset and output size, then only copied.
 //! `lite-background png FILE [WIDTH HEIGHT [PRESET]]` writes it as a PNG instead
 //! (the login screen uses it). Message: `reload` (the settings changed).
+//! A right click on the empty desktop opens the widget editor (`lite-widgets edit`).
 
 use lite_core::{bus, wallpaper, Settings};
-use lite_ui::app::{self, App, Cx, Id, LayerSpec};
+use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_RIGHT};
 use lite_ui::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use lite_ui::Canvas;
 
@@ -32,6 +33,12 @@ impl App for Background {
         }
         if let Some((_, p)) = &self.picture {
             cv.draw_pixmap(0, 0, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        }
+    }
+
+    fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
+        if let Pointer::Press { button: BTN_RIGHT, .. } = ev {
+            bus::send_or_start(bus::WIDGETS, "edit");
         }
     }
 

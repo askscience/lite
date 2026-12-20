@@ -146,6 +146,8 @@ struct Calc {
     history_open: bool,
     history: History,
     scroll: Scroll,
+    /// Line breaks of the empty history's text, kept between paints.
+    lines: Vec<(usize, usize)>,
     lay: Layout,
     hits: Vec<(R, Hit)>,
     fx: Fades<Hit>,
@@ -456,9 +458,10 @@ impl Calc {
             let tw = self.text.width(title, 15.0, Weight::Medium);
             self.text.draw(cv, title, (list.0 + (list.2 - tw) / 2.0).round(), cy, 15.0, Weight::Medium, fg);
             let mut y = cy + 24.0;
-            for line in wrap(&self.text, i18n::t("plugin.calculator.empty.noHistoryBody"), 13.0, list.2 - 24.0) {
-                let lw = self.text.width(&line, 13.0, Weight::Regular);
-                self.text.draw(cv, &line, (list.0 + (list.2 - lw) / 2.0).round(), y, 13.0, Weight::Regular, dim);
+            let body = i18n::t("plugin.calculator.empty.noHistoryBody");
+            self.text.wrap(body, 13.0, Weight::Regular, list.2 - 24.0, &mut self.lines);
+            for &(a, b) in &self.lines {
+                self.text.draw_center(cv, &body[a..b], list.0 + list.2 / 2.0, y, 13.0, Weight::Regular, dim);
                 y += 18.0;
             }
             return;
@@ -594,24 +597,6 @@ fn fit_left(text: &Text, s: &str, size: f32, w: Weight, max: f32) -> String {
     std::iter::once('…').chain(out.into_iter().rev()).collect()
 }
 
-/// Splits `s` into lines no wider than `max`.
-fn wrap(text: &Text, s: &str, size: f32, max: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in s.split_whitespace() {
-        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-        if !line.is_empty() && text.width(&candidate, size, Weight::Regular) > max {
-            lines.push(std::mem::replace(&mut line, word.to_string()));
-        } else {
-            line = candidate;
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
-
 fn digit(c: char) -> &'static str {
     ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"][c as usize - '0' as usize]
 }
@@ -732,6 +717,7 @@ fn main() {
             history_open: false,
             history: History::load(),
             scroll: Scroll::default(),
+            lines: Vec::new(),
             lay: Layout::default(),
             hits: Vec::new(),
             fx: Fades::default(),

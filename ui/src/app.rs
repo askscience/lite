@@ -37,6 +37,7 @@ use wayland_client::protocol::wl_pointer::{self, WlPointer};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::{self, WlSeat};
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
@@ -137,12 +138,51 @@ pub struct WindowSpec {
 /// it: their canvas, pointer and sizes all start at the card's corner.
 pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
 
+/// Gap kept between a window that chose its own size and the edges of the usable area.
+const BOUNDS_GAP: u32 = 8;
+
+/// Height of the top bar windows must not slide under (env `LITE_UI_RESERVE_TOP`, px).
+fn reserve_top() -> u32 {
+    static RESERVE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *RESERVE.get_or_init(|| std::env::var("LITE_UI_RESERVE_TOP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+}
+
+/// What the output reported: its current mode in pixels and its scale.
+#[derive(Default, Clone, Copy)]
+struct Screen {
+    mode: (u32, u32),
+    scale: u32,
+}
+
+impl Screen {
+    /// Size in logical pixels; (0, 0) while unknown.
+    fn logical(self) -> (u32, u32) {
+        let k = self.scale.max(1);
+        (self.mode.0 / k, self.mode.1 / k)
+    }
+}
+
+impl<A: App> Dispatch<WlOutput, ()> for Runtime<A> {
+    fn event(rt: &mut Self, _: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_output::Event::Mode { flags: WEnum::Value(f), width, height, .. } if f.contains(wl_output::Mode::Current) => {
+                rt.cx.screen.mode = (width.max(0) as u32, height.max(0) as u32);
+            }
+            wl_output::Event::Scale { factor } => rt.cx.screen.scale = factor.max(1) as u32,
+            _ => {}
+        }
+    }
+}
+
 /// The xdg part of a window.
 pub struct WindowRole {
     pub xdg: XdgSurface,
     pub top: XdgToplevel,
     /// Size from the last toplevel configure (0: the app's choice).
     pending: (u32, u32),
+    /// Largest size the compositor suggests (configure_bounds: the usable area of
+    /// the output, without bars and docks); (0, 0) when unknown.
+    bounds: (u32, u32),
     size: (u32, u32),
     /// Scratch pixels for the damaged part of the card, kept between frames.
     buf: Vec<u8>,
@@ -199,6 +239,9 @@ pub struct Cx<A: App> {
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
     wins: Vec<Option<Win>>,
+    /// The first output, kept for its size; [`Screen`] holds what it reported.
+    _output: Option<WlOutput>,
+    screen: Screen,
     keymap: Keymap,
     pointer_on: Option<Id>,
     px: f32,
@@ -234,7 +277,7 @@ impl<A: App> Cx<A> {
         top.set_title(spec.title);
         top.set_min_size(spec.min_size.0 as i32, spec.min_size.1 as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), size: spec.size, buf: Vec::new() };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new() };
         self.put(id, Win { ui: Surface::new(wl), layer: None, window: Some(role), configured: false })
     }
 
@@ -511,6 +554,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     let cursor_mgr: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let alpha_mgr = if std::env::var_os("LITE_UI_CPU_FADE").is_some() { None } else { globals.bind(&qh, 1..=1, ()).ok() };
     let seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
+    let output: Option<WlOutput> = globals.bind(&qh, 2..=4, ()).ok();
 
     let mut rt = Runtime {
         app: None,
@@ -528,6 +572,8 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             pointer: None,
             keyboard: None,
             wins: Vec::new(),
+            _output: output,
+            screen: Screen::default(),
             keymap: Keymap::default(),
             pointer_on: None,
             px: 0.0,
@@ -651,10 +697,24 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         xs.ack_configure(serial);
         let id = *id;
         let compositor = rt.cx.compositor.clone();
+        let screen = rt.cx.screen.logical();
         let Some(w) = rt.cx.win(id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
         let role = w.window.as_mut().expect("window");
         let (pw, ph) = role.pending;
-        let size = (if pw == 0 { role.size.0 } else { pw }, if ph == 0 { role.size.1 } else { ph });
+        // When the app picks its size, keep the card inside the usable area, with a
+        // small gap, so a big default never slides under the bar or off the screen.
+        // sway centers a new floating window on the whole output, so the space of a top
+        // bar (LITE_UI_RESERVE_TOP) is kept free on both sides of it.
+        let fit = |want: u32, bound: u32, edge: u32| {
+            let keep = 2 * (BOUNDS_GAP + edge);
+            if bound > keep { want.min(bound - keep) } else { want }
+        };
+        // Without configure_bounds (sway 1.12 sends none) the output's size stands in.
+        let bounds = if role.bounds.0 > 0 && role.bounds.1 > 0 { role.bounds } else { screen };
+        let size = (
+            if pw == 0 { fit(role.size.0, bounds.0, 0) } else { pw },
+            if ph == 0 { fit(role.size.1, bounds.1, reserve_top()) } else { ph },
+        );
         let first = !w.configured;
         let m = FRAME;
         // The window is the card; the buffer adds the shadow around it.
@@ -684,6 +744,11 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
             xdg_toplevel::Event::Configure { width, height, .. } => {
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
+                }
+            }
+            xdg_toplevel::Event::ConfigureBounds { width, height } => {
+                if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
+                    r.bounds = (width.max(0) as u32, height.max(0) as u32);
                 }
             }
             xdg_toplevel::Event::Close => {
@@ -736,13 +801,33 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
     fn event(rt: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
         if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event {
             let cx = &mut rt.cx;
-            if caps.contains(wl_seat::Capability::Pointer) && cx.pointer.is_none() {
+            // A device that goes away (the only mouse unplugged, a virtual one
+            // closed) is released, so the next one is bound again.
+            let has_pointer = caps.contains(wl_seat::Capability::Pointer);
+            if has_pointer && cx.pointer.is_none() {
                 let p = seat.get_pointer(qh, ());
                 cx.cursor_dev = cx.cursor_mgr.as_ref().map(|m| m.get_pointer(&p, qh, ()));
                 cx.pointer = Some(p);
+            } else if !has_pointer {
+                if let Some(d) = cx.cursor_dev.take() {
+                    d.destroy();
+                }
+                if let Some(p) = cx.pointer.take() {
+                    if wayland_client::Proxy::version(&p) >= 3 {
+                        p.release();
+                    }
+                }
+                cx.pointer_on = None;
             }
-            if caps.contains(wl_seat::Capability::Keyboard) && cx.keyboard.is_none() {
+            let has_keyboard = caps.contains(wl_seat::Capability::Keyboard);
+            if has_keyboard && cx.keyboard.is_none() {
                 cx.keyboard = Some(seat.get_keyboard(qh, ()));
+            } else if !has_keyboard {
+                if let Some(k) = cx.keyboard.take() {
+                    if wayland_client::Proxy::version(&k) >= 3 {
+                        k.release();
+                    }
+                }
             }
         }
     }

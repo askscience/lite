@@ -4,7 +4,7 @@
 
 ```
 lite/                    Cargo workspace
-├── ui/          lite-ui      library: drawing, text, widgets, animations, app runtime
+├── ui/          lite-ui      library: drawing, text, controls, animations, app runtime
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
 ├── apps/
@@ -35,7 +35,10 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
 ```
 
 - **lite-ui** knows nothing about Lite: no settings, no app names. Any Wayland
-  client can use it.
+  client can use it. Its controls (buttons, fields, a text editor, menus,
+  dialogs, toasts, ...) are shared by every app, in modules named after
+  LiteAura's web UI components ([lite-ui.md](lite-ui.md)); an app never draws a
+  control of its own.
 - **lite-core** holds what two or more apps need: the settings file, installed
   apps, sway IPC, machine status, strings, the shell's theme keys and built-in
   themes, the panel host and the message helpers.

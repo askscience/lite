@@ -5,10 +5,25 @@
 //!
 //! - [`Canvas`]: a drawing target that can stand for any rectangle of a surface, so a
 //!   frame repaints only what changed (calls outside it are skipped).
-//! - [`Text`]: font loading, glyph cache, measuring and drawing.
+//! - [`Text`]: font loading, glyph cache, measuring and drawing (also cut to fit,
+//!   aligned and word-wrapped with no allocation).
 //! - [`icons`], [`widgets`]: vector icons and controls (cards, switches, sliders, tiles,
-//!   buttons, segmented choices, color swatches).
-//! - [`field`], [`picker`], [`scroll`]: a text field, a color picker and scrolling.
+//!   buttons with icons, segmented choices, progress bars, color swatches).
+//! - [`button`]: buttons with a label and an icon, icon buttons.
+//! - [`field`], [`textarea`], [`picker`], [`scroll`]: form controls (a one-line text
+//!   field, check boxes, a number spinner), a multi-line editor, a color picker
+//!   and scrolling.
+//! - [`tabs`], [`menu`], [`datepicker`]: a tab strip, a select with its drop-down
+//!   menu, a month calendar.
+//! - [`data`], [`editorial`], [`feedback`]: chips and list rows; headings,
+//!   hairlines and two-line rows; toasts, snackbars, progress bars, badges and
+//!   empty states.
+//! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
+//!   confirmation.
+//! - [`clipboard`]: copy and paste through wlr-data-control.
+//!
+//! The control modules follow LiteAura's shared web UI (`web/ui/components`): a
+//! component of `feedback.js` is in [`feedback`], and so on.
 //! - [`anim`]: time-based animations with easing, and hover fades.
 //! - [`Surface`]: a wl_shm surface with a persistent back buffer, damage tracking per
 //!   buffer, zero-copy RGBA upload when the compositor takes it, frame callbacks
@@ -27,18 +42,29 @@
 
 pub mod anim;
 pub mod app;
+pub mod button;
 pub mod canvas;
+pub mod clipboard;
 pub mod color;
+pub mod data;
+pub mod datepicker;
+pub mod dialog;
+pub mod editorial;
+pub mod feedback;
 pub mod field;
 pub mod geom;
 pub mod icons;
 pub mod i18n;
 pub mod image;
 pub mod keys;
+pub mod menu;
+pub mod overlay;
 pub mod picker;
 pub mod scroll;
 pub mod surface;
+pub mod tabs;
 pub mod text;
+pub mod textarea;
 pub mod theme;
 pub mod widgets;
 

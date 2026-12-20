@@ -53,7 +53,8 @@ HOST_CRATES = {"shiny_plugin_sdk", "axum", "sqlx", "tokio", "async_trait", "towe
 HOST_DEPS = {"shiny-plugin-sdk", "axum", "sqlx", "tokio", "async-trait", "tower", "tower-http", "hyper"}
 LANG_ORDER = ["en", "it"]
 # Parts of shiny_plugin_sdk with no host behind them, provided by lite-compat.
-LIGHT = r"(?:errors|util|odt|ods|odp|odp_spec|AppError|DbValue|db::Value)\b"
+LIGHT = r"(?:errors|util|db|Db|odt|ods|odp|odp_spec|AppError|DbValue)\b"
+DB = re.compile(r"\blite_compat::(?:db\b|Db\b|\{[^}]*\bDb\b)")
 OFFICE = re.compile(r"\blite_compat::(?:odt|ods|odp|odp_spec)\b|\blite_compat::\{[^}]*\b(?:odt|ods|odp|odp_spec)::")
 
 
@@ -112,26 +113,163 @@ def file_hash(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def block_end(text: str, open_brace: int) -> int:
+    """Index just past the `}` closing the `{` at `open_brace` (strings, chars and
+    comments skipped)."""
+    depth, i, n = 0, open_brace, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        if text.startswith("/*", i):
+            i = text.find("*/", i + 2)
+            i = n if i < 0 else i + 2
+            continue
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif c == "r" and re.match(r'r#*"', text[i:i + 8]) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            hashes = re.match(r'r(#*)"', text[i:]).group(1)
+            end = text.find('"' + hashes, i + len(hashes) + 2)
+            i = n if end < 0 else end + len(hashes)
+        elif c == "'" and re.match(r"'(?:\\.|[^\\'])'", text[i:i + 4]):
+            i = text.find("'", i + 2) if text[i + 1] != "\\" else text.find("'", i + 3)
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
+
+
+def test_spans(text: str):
+    """(start, end) of every `#[cfg(test)] mod ... { }` block."""
+    return [(m.start(), block_end(text, m.end() - 1)) for m in TEST_MOD.finditer(text)]
+
+
+def without_tests(text: str) -> str:
+    out, last = [], 0
+    for a, b in test_spans(text):
+        out.append(text[last:a])
+        last = b
+    out.append(text[last:])
+    return "".join(out)
+
+
+TEST_FN = re.compile(r"((?:[ \t]*#\[[^\n]*\]\s*\n)*)([ \t]*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)[^{;]*\{")
+
+
+def drop_tests(text: str, bad) -> tuple:
+    """Removes, inside test modules, the functions whose body `bad(body)` rejects.
+    Returns the new text and the names removed."""
+    dropped = []
+    for a, b in reversed(test_spans(text)):
+        block = text[a:b]
+        inner_start = block.index("{") + 1
+        pos, pieces, last = inner_start, [], 0
+        while True:
+            m = TEST_FN.search(block, pos)
+            if not m or m.start() >= len(block) - 1:
+                break
+            end = block_end(block, m.end() - 1)
+            if bad(block[m.start():end]):
+                pieces.append((m.start(), end))
+                dropped.append(m.group(3))
+            pos = end
+        for x, y in reversed(pieces):
+            block = block[:x] + block[y:]
+        text = text[:a] + block + text[b:]
+    return text, dropped
+
+
+def unit_fns(text: str) -> dict:
+    """`pub fn name(params)` with no return type, at the top level of a module:
+    name -> parameter list."""
+    out = {}
+    body = without_tests(text)
+    for m in re.finditer(r"^pub(?:\(crate\))?\s+fn\s+(\w+)\s*(<[^>]*>)?\s*\(", body, re.M):
+        start = m.end() - 1
+        depth, i = 0, start
+        while i < len(body):
+            if body[i] == "(":
+                depth += 1
+            elif body[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        params = body[start + 1:i]
+        rest = body[i + 1:i + 40].lstrip()
+        if rest.startswith("{") or rest.startswith("where"):
+            out[m.group(1)] = (m.group(2) or "", params)
+    return out
+
+
+def host_item_refs(text: str, module: str):
+    """Items of `crate::<module>` a text names."""
+    code = strip_comments(text)
+    names = set(re.findall(rf"\bcrate::{module}::(\w+)", code))
+    for group in re.findall(rf"\bcrate::{module}::\{{([^}}]*)\}}", code):
+        names.update(w.strip().split(" ")[0] for w in group.split(",") if w.strip())
+    names |= set(re.findall(rf"(?<![:\w]){module}::(\w+)", code)) if re.search(rf"\buse\s+crate::{module}\s*;", code) else set()
+    return names
+
+
 def classify(src: Path, host_crates=HOST_CRATES):
+    """Splits a plugin's modules into core and host. Tests are left out of the
+    decision (a test that needs the host is dropped from the copy instead), and a
+    host module the core only calls for side effects with no result (desktop
+    search hooks, a scheduler wake-up) becomes an empty stub in the core."""
     files = {f: to_compat(f.read_text(encoding="utf-8")) for f in rust_files(src)}
     modules = {}
     for f, text in files.items():
         modules.setdefault(module_of(src, f), []).append(f)
-    entry = {"lib", "main"}
-    host = {m for m, fs in modules.items() if m in entry or any(uses_host(files[f], host_crates) for f in fs)}
-    # A module that needs a host module is host too, until nothing changes.
+    entry = {"lib", "main", "plugin", "routes", "tools"}
+    code = {f: without_tests(t) for f, t in files.items()}
+    host = {m for m, fs in modules.items() if m in entry or any(uses_host(code[f], host_crates) for f in fs)}
+    stubs = {}
     changed = True
     while changed:
         changed = False
         for m, fs in modules.items():
             if m in host:
                 continue
-            refs = set().union(*(crate_refs(files[f]) for f in fs))
-            if refs & host or refs - set(modules):
+            refs = set().union(*(crate_refs(code[f]) for f in fs))
+            for h in sorted(refs & host):
+                if h in entry or len(modules.get(h, [])) != 1:
+                    continue
+                fns = unit_fns(files[modules[h][0]])
+                wanted = set().union(*(host_item_refs(code[f], h) for f in fs))
+                if wanted and wanted <= set(fns):
+                    stubs.setdefault(h, set()).update(wanted)
+            if (refs & host) - set(stubs) or refs - set(modules):
                 host.add(m)
                 changed = True
     core = sorted(set(modules) - host)
-    return files, modules, core, sorted(host)
+    used_stubs = {h: names for h, names in stubs.items()
+                  if any(h in crate_refs(code[f]) for m in core for f in modules[m])}
+    return files, modules, core, sorted(host), used_stubs
+
+
+def stub_module(text: str, names) -> str:
+    """An empty stand-in for a host module: the named functions, doing nothing."""
+    fns = unit_fns(text)
+    uses = [l for l in text.splitlines() if re.match(r"\s*use\s+(crate|lite_compat|std|serde_json|chrono)\b", l)]
+    out = ["//! Stand-in for LiteAura's host module of the same name: the core calls it for",
+           "//! side effects the Lite app does not have yet (scripts/port-plugin.py).",
+           "#![allow(unused_imports, unused_variables, dead_code)]", ""] + uses + [""]
+    for n in sorted(names):
+        generics, params = fns[n]
+        out.append(f"pub fn {n}{generics}({' '.join(params.split())}) {{}}")
+    return "\n".join(out) + "\n"
 
 
 def plugin_deps(cargo: dict):
@@ -217,20 +355,25 @@ def vendor_crate(folder: Path, lite: Path, ws_package: dict, state: dict, kept: 
 INCLUDE = re.compile(r'(include_(?:str|bytes)!\(\s*")([^"]+)("\s*\))')
 
 
-def copy_includes(text: str, src_file: Path, dst_file: Path, core: Path, liteaura: Path) -> str:
-    """Copies the files a core file embeds with include_str!/include_bytes! to
-    core/assets/ (their path under LiteAura's tree) and points the macro there."""
+def copy_includes(text: str, src_file: Path, dst_file: Path, core: Path, plugin: Path) -> str:
+    """Copies the files a core file embeds with include_str!/include_bytes! and
+    points the macro at the copy: a file of the plugin keeps its place under core/
+    (migrations/001_init.sql), one elsewhere in LiteAura goes to core/assets/."""
+    liteaura = plugin.parent.parent
+
     def one(m):
         target = (src_file.parent / m.group(2)).resolve()
         if not target.is_file():
             return m.group(0)
-        try:
-            rel = target.relative_to(liteaura)
-        except ValueError:
-            rel = Path(target.name)
-        out = core / "assets" / rel
+        if target.is_relative_to(plugin):
+            out = core / target.relative_to(plugin)
+        elif target.is_relative_to(liteaura):
+            out = core / "assets" / target.relative_to(liteaura)
+        else:
+            out = core / "assets" / target.name
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(target, out)
+        if out.resolve() != target:
+            shutil.copyfile(target, out)
         return m.group(1) + os.path.relpath(out, dst_file.parent) + m.group(3)
     return INCLUDE.sub(one, text)
 
@@ -247,6 +390,33 @@ def lib_name(dep: str, spec, lock_versions: dict) -> str:
             if lib:
                 return lib.replace("-", "_")
     return dep.replace("-", "_")
+
+
+def widget_manifest(plugin: Path, name: str, catalogs: dict):
+    """LiteAura's widgets.json for the app, with `app` and each widget's name and
+    description in every language of the catalogs
+    (`plugin.<name>.widget.<id>.name`, `.description`). None without widgets."""
+    f = plugin / "web" / "widgets.json"
+    if not f.exists():
+        return None
+    src = json.loads(f.read_text(encoding="utf-8"))
+    out = []
+    for w in src.get("widgets", []):
+        w = dict(w)
+        names, descs = {}, {}
+        for lang, cat in sorted(catalogs.items()):
+            n = cat.get(f"plugin.{name}.widget.{w['id']}.name")
+            d = cat.get(f"plugin.{name}.widget.{w['id']}.description")
+            if n and lang != "en":
+                names[lang] = n
+            if d and lang != "en":
+                descs[lang] = d
+            if lang == "en":
+                w["name"] = n or w.get("name", "")
+                w["description"] = d or w.get("description", "")
+        w["names"], w["descriptions"] = names, descs
+        out.append(w)
+    return {"app": f"lite-{name}", "widgets": out} if out else None
 
 
 def load_catalogs(plugin: Path):
@@ -301,6 +471,52 @@ def routes(plugin: Path):
     for f in rust_files(plugin / "src"):
         for m in re.finditer(r'RouteSpec::(get|post|put|patch|delete)\(\s*"([^"]+)"\s*,\s*"([^"]+)"', f.read_text(encoding="utf-8")):
             out.append((m.group(1).upper(), m.group(2), m.group(3)))
+    return out
+
+
+def handler_calls(plugin: Path, core_mods) -> dict:
+    """For each function of the host files, the core functions it calls, directly
+    or through other host functions (`store::create_task`, `input::TaskInput::from_json`)."""
+    fns, imported = {}, {}
+    core = set(core_mods)
+    for f in rust_files(plugin / "src"):
+        if module_of(plugin / "src", f) in core:
+            continue
+        text = strip_comments(f.read_text(encoding="utf-8"))
+        for m in re.finditer(r"\buse\s+crate::(\w+)::(?:\{([^}]*)\}|(\w+))", text):
+            if m.group(1) in core:
+                for n in (m.group(2) or m.group(3)).split(","):
+                    n = n.strip().split(" as ")[-1].strip()
+                    if n and n != "self":
+                        imported[n] = m.group(1)
+        for m in re.finditer(r"\bfn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^{;]*\{", text):
+            fns.setdefault(m.group(1), text[m.end() - 1:block_end(text, m.end() - 1)])
+        # Route tables written as a match: `"state" => route(ctx, |..| state_json(..)),`
+        arms = list(re.finditer(r'^\s*"(\w+)"\s*=>', text, re.M))
+        for k, m in enumerate(arms):
+            end = arms[k + 1].start() if k + 1 < len(arms) else text.find("\n}", m.end())
+            fns.setdefault(m.group(1), text[m.end():end if end > 0 else m.end() + 400])
+    mods = "|".join(map(re.escape, sorted(core))) or "^$"
+
+    def direct(body):
+        calls = [f"{a}::{b}" for a, b in re.findall(rf"(?<![\w:])(?:crate::)?({mods})::(\w+(?:::\w+)?)\s*(?:::<[^>]*>)?\(", body)]
+        for n, mod in imported.items():
+            for m in re.finditer(rf"(?<![\w:.]){re.escape(n)}(::\w+)?\s*\(", body):
+                calls.append(f"{mod}::{n}{m.group(1) or ''}")
+        return calls
+
+    out = {}
+    for name in fns:
+        seen, todo, calls = {name}, [name], []
+        while todo:
+            body = fns[todo.pop()]
+            calls += direct(body)
+            for callee in re.findall(r"(?<![\w:.])(\w+)\s*\(", body):
+                if callee in fns and callee not in seen:
+                    seen.add(callee)
+                    todo.append(callee)
+        if calls:
+            out[name] = list(dict.fromkeys(calls))
     return out
 
 
@@ -422,17 +638,33 @@ def main():
     src = plugin / "src"
     local = {k: local_crate(plugin, v) for k, v in plugin_deps(pcargo).items() if local_crate(plugin, v)}
     bound = {k.replace("-", "_") for k, d in local.items() if host_bound(d)}
-    files, modules, core_mods, host_mods = classify(src, HOST_CRATES | bound)
+    files, modules, core_mods, host_mods, stubs = classify(src, HOST_CRATES | bound)
     (core / "src").mkdir(parents=True, exist_ok=True)
     kept, copied = [], []
     used = set()
+    gone = set(host_mods) - set(stubs)
+    host_crates = HOST_CRATES | bound
+
+    def needs_host(body: str) -> bool:
+        return bool(crate_refs(body) & gone) or uses_host(body, host_crates) \
+            or any(not host_item_refs(body, h) <= stubs[h] for h in stubs)
+
+    dropped_tests = []
+    for h, names in sorted(stubs.items()):
+        rel = modules[h][0].relative_to(src)
+        dst = core / "src" / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(stub_module(files[modules[h][0]], names), encoding="utf-8")
+        state["core"][str(rel)] = file_hash(dst)
     for m in core_mods:
         for f in modules[m]:
             rel = f.relative_to(src)
             dst = core / "src" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            used |= external_crates(files[f])
-            text = copy_includes(files[f], f, dst, core, plugin.parent.parent)
+            text, dropped = drop_tests(files[f], needs_host)
+            dropped_tests += [f"{m}::{t}" for t in dropped]
+            used |= external_crates(text)
+            text = copy_includes(text, f, dst, core, plugin)
             if dst.exists() and not a.force_core and state["core"].get(str(rel)) not in (None, file_hash(dst)):
                 if dst.read_text(encoding="utf-8") != text:
                     kept.append(str(rel))
@@ -457,8 +689,10 @@ def main():
             vendored += vendor_crate(local[k], a.lite, ws_package, state, kept)
     compat = None
     if "lite_compat" in used:
-        core_text = "".join(files[f] for m in core_mods for f in modules[m])
-        feats = (["office"] if OFFICE.search(core_text) else []) + (["http"] if "reqwest" in used else [])
+        core_text = "".join(files[f] for m in core_mods for f in modules[m]) \
+            + "".join(stub_module(files[modules[h][0]], n) for h, n in stubs.items())
+        feats = (["office"] if OFFICE.search(core_text) else []) + (["http"] if "reqwest" in used else []) \
+            + (["db"] if DB.search(core_text) else [])
         compat = 'lite-compat = { path = "../../../compat", version = "0.1.0"' + (
             f", features = [{', '.join(json.dumps(x) for x in feats)}]" if feats else "") + " }"
     version = manifest.get("version", "0.1.0")
@@ -466,7 +700,17 @@ def main():
     lib = [f"//! The core of {name}: the plugin's logic without the LiteAura host, used by",
            f"//! the lite-{name} app. Detached from LiteAura's plugins/{name} by",
            "//! scripts/port-plugin.py; this copy is now Lite's own.", ""]
-    lib += [f"pub mod {m};" for m in core_mods]
+    lib += [f"pub mod {m};" for m in sorted(core_mods + list(stubs))]
+    # The plugin's SQL migrations, for lite_compat::Db::migrate.
+    migrations = sorted((plugin / "migrations").glob("*.sql")) if compat and '"db"' in compat else []
+    if migrations:
+        (core / "migrations").mkdir(exist_ok=True)
+        for f in migrations:
+            shutil.copyfile(f, core / "migrations" / f.name)
+        lib += ["", "/// The plugin's database migrations, in order: `db.migrate(MIGRATIONS)`.",
+                "pub const MIGRATIONS: &[(&str, &str)] = &["]
+        lib += [f'    ("{f.stem}", include_str!("../migrations/{f.name}")),' for f in migrations]
+        lib += ["];"]
     (core / "src" / "lib.rs").write_text("\n".join(lib) + "\n", encoding="utf-8")
     core_toml = [
         "[package]", f'name = "lite-{name}-core"', f'version = "{version}"', 'edition = "2021"',
@@ -482,11 +726,22 @@ def main():
     i18n = app / "i18n"
     i18n.mkdir(parents=True, exist_ok=True)
     for f in sorted((plugin / "web" / "i18n").glob("*.json")):
-        shutil.copyfile(f, i18n / f.name)
+        # LiteAura's messages win; keys added in Lite (not in LiteAura) are kept.
+        out = i18n / f.name
+        theirs = json.loads(f.read_text(encoding="utf-8"))
+        mine = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+        extra = {k: v for k, v in mine.items() if k not in theirs}
+        if extra:
+            out.write_text(json.dumps({**theirs, **extra}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        else:
+            shutil.copyfile(f, out)
 
     # 3. The app: desktop entry and icon always, code only the first time.
     data = app / "data"
     data.mkdir(parents=True, exist_ok=True)
+    widgets = widget_manifest(plugin, name, catalogs)
+    if widgets:
+        (data / "widgets.json").write_text(json.dumps(widgets, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (data / f"lite-{name}.desktop").write_text(desktop_entry(name, manifest, catalogs), encoding="utf-8")
     icon = plugin / "web" / "icon.svg"
     if icon.exists():
@@ -499,21 +754,39 @@ def main():
             "[dependencies]",
             'lite-ui = { path = "../../ui", version = "0.1.0" }',
             'lite-core = { path = "../../core", version = "0.1.0" }',
-            f'lite-{name}-core = {{ path = "core", version = "{version}" }}', "",
+            f'lite-{name}-core = {{ path = "core", version = "{version}" }}',
+        ] + (['lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }'] if migrations else []) + [
+            "",
         ]), encoding="utf-8")
     if not (app / "src" / "main.rs").exists():
         (app / "src").mkdir(parents=True, exist_ok=True)
         title_key = next((k for k in [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name"]
                           if k in catalogs.get("en", {})), None)
         title = f'i18n::t("{title_key}").to_string()' if title_key else f'"{name.title()}".to_string()'
+        db_use = f"use lite_compat::Db;\nuse lite_{crate}_core::MIGRATIONS;\n" if migrations else ""
+        db_field = "    db: Db,\n" if migrations else ""
+        db_open = (f'''    let path = lite_core::paths::data_dir("{name}").join("{name}.db");
+    let db = Db::open_file(&path).unwrap_or_else(|e| {{
+        eprintln!("lite-{name}: {{}}: {{e}}", path.display());
+        std::process::exit(1);
+    }});
+    if let Err(e) = db.migrate(MIGRATIONS) {{
+        eprintln!("lite-{name}: migrations: {{e}}");
+    }}
+''' if migrations else "")
         (app / "src" / "main.rs").write_text(f'''//! lite-{name}: {doc}
 //!
 //! Set up by scripts/port-plugin.py; the interface is written with lite-ui.
 
-use lite_ui::app::{{self, App, Cx, Id, WindowSpec}};
+{db_use}use lite_ui::app::{{self, App, Cx, Id, WindowSpec}};
 use lite_ui::{{i18n, Canvas}};
 
-struct Main;
+/// The one user of a Lite desktop, where LiteAura's code takes a user id.
+#[allow(dead_code)]
+const USER: &str = "local";
+
+struct Main {{
+{db_field}}}
 
 impl App for Main {{
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {{
@@ -524,9 +797,9 @@ impl App for Main {{
 fn main() {{
     lite_core::theme::init();
     i18n::load("lite-{name}", include_str!("../i18n/en.json"));
-    app::run("lite-{name}", |cx: &mut Cx<Main>| {{
+{db_open}    app::run("lite-{name}", |cx: &mut Cx<Main>| {{
         cx.open_window(WindowSpec {{ app_id: "lite-{name}", title: {title}, size: (420, 560), min_size: (300, 360) }});
-        Main
+        Main {{ {"db" if migrations else ""} }}
     }});
 }}
 ''', encoding="utf-8")
@@ -541,18 +814,31 @@ fn main() {{
           "Run it again to refresh this file, the core and the catalogs.", "",
           "## Core (detached)", "",
           f"Crate `lite-{name}-core` in `core/`: " + (", ".join(f"`{m}`" for m in core_mods) or "nothing yet") + ".",
-          "Dependencies: " + (", ".join(f"`{d}`" for d in sorted(core_deps)) or "none") + ".", "",
-          "## Left in LiteAura (host code)", "",
+          "Dependencies: " + (", ".join(f"`{d}`" for d in sorted(core_deps)) or "none") + ".", ""]
+    if migrations:
+        md += ["Database: SQLite through `lite_compat::Db`; open it with `Db::open_file` and run",
+               "`db.migrate(MIGRATIONS)` (" + ", ".join(f"`{f.name}`" for f in migrations) + ").", ""]
+    if stubs:
+        md += ["Stand-ins (empty functions in place of host modules the core calls): "
+               + "; ".join(f"`{h}` ({', '.join(sorted(n))})" for h, n in sorted(stubs.items())) + ".", ""]
+    if dropped_tests:
+        md += ["Tests left behind (they need the host): " + ", ".join(f"`{t}`" for t in dropped_tests) + ".", ""]
+    md += ["## Left in LiteAura (host code)", "",
           "These modules use the LiteAura host (HTTP routes, database, agent) and were not copied;",
           "what they do has to be done in the app, on local files instead of the server.", ""]
     md += [f"- `{m}`: " + ", ".join(f"`{f.relative_to(src)}`" for f in modules[m]) for m in host_mods]
     r = routes(plugin)
     if r:
-        md += ["", "### Routes the old interface called", "", "| Method | Path | Handler |", "|---|---|---|"]
-        md += [f"| {m} | `{p}` | `{h}` |" for m, p, h in r]
+        calls = handler_calls(plugin, core_mods)
+        md += ["", "### Routes the old interface called", "",
+               "The app calls the core functions directly, as the handler did.", "",
+               "| Method | Path | Handler | Core calls |", "|---|---|---|---|"]
+        md += [f"| {m} | `{p}` | `{h}` | " + ", ".join(f"`{c}`" for c in calls.get(h, [])) + " |" for m, p, h in r]
     t = tables(plugin)
     if t:
-        md += ["", "### Database tables", "", "Lite keeps data in files under `~/.local/share/lite/`.", ""]
+        where = (f"Kept in SQLite at `~/.local/share/lite/{name}/{name}.db` (the migrations above)." if migrations
+                 else "Lite keeps data in files under `~/.local/share/lite/`.")
+        md += ["", "### Database tables", "", where, ""]
         md += [f"- `{n}` ({f})" for n, f in t]
     tl = tools(plugin)
     if tl:
@@ -577,6 +863,10 @@ fn main() {{
         print(f"  {len(pinned)} new dependencies set to LiteAura's versions")
     if vendored:
         print(f"  LiteAura crates copied: {', '.join(dict.fromkeys(m.split('/')[1] for m in vendored))}")
+    if stubs:
+        print(f"  stand-ins for host modules: {', '.join(sorted(stubs))}")
+    if dropped_tests:
+        print(f"  {len(dropped_tests)} tests left behind (they need the host)")
     for k in kept:
         where = k if k.startswith("crates/") else f"core/src/{k}"
         print(f"  kept {where}: edited in Lite (--force-core overwrites core files)")

@@ -65,3 +65,5 @@ exec lite-power
 exec lite-settings
 exec lite-chat
 exec lite-theme
+# Starts the widget process of each app with widgets on the desktop, then quits.
+exec lite-widgets

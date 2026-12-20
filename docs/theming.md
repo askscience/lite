@@ -127,6 +127,12 @@ Italian.
 | `control.segment` | color | `@veil/7%` | Segment |
 | `control.segment_selected` | color | `@accent` | Selected segment |
 | `control.scrollbar` | color | `@veil/22%` | Scrollbar |
+| `control.backdrop` | color | `@shade/38%` | Dialog backdrop |
+| `control.button_danger` | color | `@danger/14%` | Danger button |
+| `control.chip_active` | color | `@accent/22%` | Chosen chip |
+| `control.row_selected` | color | `@accent/18%` | Selected row |
+| `control.badge_danger` | color | `@danger/20%` | Danger badge |
+| `control.check_ring` | color | `@text/35%` | Check ring |
 
 ### Bar (lite-bar)
 

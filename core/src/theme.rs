@@ -88,6 +88,13 @@ pub const SHELL: &[Entry] = &[
     Entry::color("chat.chip_hover", "@veil/16%"),
     Entry::color("chat.toast", "#343a4a"),
     Entry::color("chat.toast_text", "@text"),
+    // Desktop widgets.
+    Entry::color("widget.background", "@panel/90%"),
+    Entry::color("widget.title", "@muted"),
+    Entry::number("widget.radius", "18", 0.0, 30.0, 1.0),
+    Entry::color("widget.edit_grid", "@veil/18%"),
+    Entry::color("widget.edit_drop", "@accent/30%"),
+    Entry::color("widget.edit_refused", "@danger/30%"),
 ];
 
 /// The built-in themes; the first is the default.

@@ -53,6 +53,23 @@ looked up in `/usr/local/sbin` and `/usr/sbin` at run time, so both work.
 
 The binaries are built once for all packages in `target/package-<cpu>/`.
 
+## C code and the musl target
+
+The app cores that keep data (Clock, Notes, Tasks) build SQLite from C source
+(`libsqlite3-sys` with `bundled`). For the default static target
+`x86_64-unknown-linux-musl` that needs a C compiler for musl. `scripts/package.sh`
+uses `x86_64-linux-musl-gcc` when it is on PATH; otherwise it uses clang with a
+musl sysroot, `LITE_MUSL_SYSROOT` (default `~/.cache/lite-musl-sysroot`). An
+Alpine minirootfs with `musl-dev` is enough:
+
+```sh
+R=~/.cache/lite-musl-sysroot; mkdir -p $R
+# alpine-minirootfs-<version>-x86_64.tar.gz from dl-cdn.alpinelinux.org, checked with its sha256
+unshare --user --map-root-user --map-auto --mount --fork sh -c \
+  "tar xzf alpine-minirootfs-*.tar.gz -C $R && cp /etc/resolv.conf $R/etc/ && \
+   /usr/sbin/chroot $R /sbin/apk add musl-dev linux-headers"
+```
+
 ## Versions
 
 Each crate has its own version in its `Cargo.toml`; lite-session's is in

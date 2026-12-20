@@ -1,0 +1,9 @@
+{
+ "core": {
+  "dates.rs": "47d8ad94c18e1c88e44ffe4a3673205b7114ac88f6daad00ec84456836ce6031",
+  "input.rs": "927b6c8fc531c1a61d2cc856cbfff3f56b2a2d52c20b9d443fe746904e1367fd",
+  "parse.rs": "850cc484685d71b6b94e5acb92066baf1a627d71b1513e1ce8a1cbe4f1382134",
+  "search.rs": "24e9cde64616b2edc61c133ee33183d290ee9c8f3afce4aa534d52ac444b12dc",
+  "store.rs": "9b163ade4ab9e5cf4329b922de78f3cc0e03af2f252aab54653c49c055042a02"
+ }
+}

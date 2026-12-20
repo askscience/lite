@@ -1,0 +1,15 @@
+[package]
+name = "lite-widgets"
+version = "0.1.0"
+edition = "2021"
+description = "Lite desktop widget manager: place, move, resize and remove the widgets apps offer"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-widgets"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+serde_json = "1"

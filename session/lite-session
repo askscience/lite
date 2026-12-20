@@ -9,6 +9,8 @@ export LANG="${LANG:-it_IT.UTF-8}"
 case "$LANG" in C*|POSIX) export LANG=it_IT.UTF-8 ;; esac
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
 export XDG_SESSION_TYPE=wayland
+# Height of lite-bar: windows that pick their own size keep clear of it.
+export LITE_UI_RESERVE_TOP=30
 # The user's sway config wins over the system one.
 CONFIG="$HOME/.config/lite/sway-config"
 [ -f "$CONFIG" ] || CONFIG=/etc/lite/sway-config

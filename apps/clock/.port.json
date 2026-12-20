@@ -1,0 +1,8 @@
+{
+ "core": {
+  "cities.rs": "e3914998358e265be8907b467a111dc715df25f6b4f8c23df181c393c4b25344",
+  "input.rs": "45b063d85515abd1e48fa6da67c99d0df792af8b649776f097ee53833e469e5c",
+  "store.rs": "67a85caa0a14f49427fda51dca6ce656c70d72f17905e807abebe71157f19712",
+  "time.rs": "67496a2208bf6d4ac2da6d31baabc73b85f52a0b0a505fbdad328fb9856cc477"
+ }
+}

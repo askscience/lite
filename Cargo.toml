@@ -13,8 +13,15 @@ members = [
     "apps/settings",
     "apps/chat",
     "apps/theme",
+    "apps/widgets",
     "apps/calculator",
     "apps/calculator/core",
+    "apps/clock",
+    "apps/clock/core",
+    "apps/notes",
+    "apps/notes/core",
+    "apps/tasks",
+    "apps/tasks/core",
 ]
 
 [profile.release]

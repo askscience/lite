@@ -18,6 +18,10 @@ Every part of the shell is its own program and its own package:
 | [lite-chat](apps/chat) | chat with any OpenAI-compatible service |
 | [lite-theme](apps/theme) | theme editor: themes, every color, size and switch |
 | [lite-calculator](apps/calculator) | basic and scientific calculator, ported from LiteAura |
+| [lite-clock](apps/clock) | alarms, timers, stopwatch and world clock, ported from LiteAura |
+| [lite-notes](apps/notes) | Markdown notes with checklists, tags and search, ported from LiteAura |
+| [lite-tasks](apps/tasks) | tasks and lists with dates, repeats and reminders, ported from LiteAura |
+| [lite-widgets](apps/widgets) | desktop widget manager: place, move, resize, remove |
 | [lite-session](session) | sway config, session start, login screen, system rules |
 
 They share two libraries: [lite-ui](ui) (drawing, text, widgets, animations, themes,

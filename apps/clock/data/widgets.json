@@ -1,0 +1,71 @@
+{
+  "app": "lite-clock",
+  "widgets": [
+    {
+      "id": "alarms",
+      "icon": "hud/clock",
+      "sizes": [
+        "2x1",
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Alarms & timers",
+      "description": "The next alarm with its switch, running timers you can pause and the stopwatch",
+      "names": {
+        "bg": "Аларми и таймери",
+        "cs": "Budíky a časovače",
+        "da": "Alarmer og timere",
+        "de": "Wecker und Timer",
+        "el": "Ξυπνητήρια και χρονόμετρα",
+        "es": "Alarmas y temporizadores",
+        "et": "Äratused ja taimerid",
+        "fi": "Herätykset ja ajastimet",
+        "fr": "Alarmes et minuteurs",
+        "ga": "Aláraim agus amadóirí",
+        "hr": "Alarmi i mjerači vremena",
+        "hu": "Ébresztők és időzítők",
+        "it": "Sveglie e timer",
+        "lt": "Žadintuvai ir laikmačiai",
+        "lv": "Modinātāji un taimeri",
+        "mt": "Allarmi u tajmers",
+        "nl": "Wekkers en timers",
+        "pl": "Alarmy i minutniki",
+        "pt": "Alarmes e temporizadores",
+        "ro": "Alarme și cronometre",
+        "ru": "Будильники и таймеры",
+        "sk": "Budíky a časovače",
+        "sl": "Alarmi in časovniki",
+        "sv": "Alarm och timers",
+        "uk": "Будильники й таймери"
+      },
+      "descriptions": {
+        "bg": "Следващата аларма с превключвател, работещите таймери с пауза и хронометърът",
+        "cs": "Příští budík s vypínačem, běžící časovače s pozastavením a stopky",
+        "da": "Den næste alarm med kontakt, kørende timere du kan sætte på pause og stopuret",
+        "de": "Der nächste Wecker mit Schalter, laufende Timer zum Pausieren und die Stoppuhr",
+        "el": "Το επόμενο ξυπνητήρι με τον διακόπτη του, οι ενεργοί χρονομετρητές με παύση και το χρονόμετρο",
+        "es": "La próxima alarma con su interruptor, los temporizadores en marcha que puedes pausar y el cronómetro",
+        "et": "Järgmine äratus koos lülitiga, töötavad taimerid, mida saab peatada, ja stopper",
+        "fi": "Seuraava herätys kytkimineen, käynnissä olevat ajastimet tauotettavina ja sekuntikello",
+        "fr": "La prochaine alarme avec son interrupteur, les minuteurs en cours à mettre en pause et le chronomètre",
+        "ga": "An chéad aláram eile lena lasc, na hamadóirí atá ag rith is féidir a chur ar sos agus an stopuair",
+        "hr": "Sljedeći alarm s prekidačem, pokrenuti mjerači vremena koje možete pauzirati i štoperica",
+        "hu": "A következő ébresztő a kapcsolójával, a futó időzítők szüneteltetéssel és a stopper",
+        "it": "La prossima sveglia con il suo interruttore, i timer in corso da mettere in pausa e il cronometro",
+        "lt": "Kitas žadintuvas su jungikliu, veikiantys laikmačiai, kuriuos galima pristabdyti, ir chronometras",
+        "lv": "Nākamais modinātājs ar slēdzi, aktīvie taimeri, kurus var apturēt, un hronometrs",
+        "mt": "L-allarm li jmiss bis-swiċċ tiegħu, it-tajmers għaddejjin li tista' twaqqaf u l-kronometru",
+        "nl": "De volgende wekker met schakelaar, lopende timers die je kunt pauzeren en de stopwatch",
+        "pl": "Najbliższy alarm z przełącznikiem, działające minutniki do wstrzymania i stoper",
+        "pt": "O próximo alarme com o seu interruptor, os temporizadores em curso que pode pausar e o cronómetro",
+        "ro": "Următoarea alarmă cu comutatorul ei, cronometrele pornite pe care le poți întrerupe și cronometrul",
+        "ru": "Ближайший будильник с переключателем, идущие таймеры с паузой и секундомер",
+        "sk": "Najbližší budík s vypínačom, bežiace časovače s pozastavením a stopky",
+        "sl": "Naslednji alarm s stikalom, tekoči časovniki, ki jih lahko zaustavite, in štoparica",
+        "sv": "Nästa alarm med sin brytare, timers som går och kan pausas samt stoppuret",
+        "uk": "Найближчий будильник із перемикачем, запущені таймери з паузою та секундомір"
+      }
+    }
+  ]
+}

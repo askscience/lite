@@ -1,3 +1,14 @@
+//! Form controls. LiteAura: `field.js`.
+//!
+//! - [`TextField`]: a one-line text field (`input`), here.
+//! - [`checkbox`], [`round_check`], [`text_box`]: check controls (`checkbox`).
+//! - [`Spin`], [`spin`]: a number spinner (`input type="number"`, `"time"`).
+//!
+//! The multi-line editor (`textarea`) is [`crate::textarea`]; the select control
+//! is in [`crate::menu`].
+//!
+//! # TextField
+//!
 //! A one-line text field: typing, cursor keys, delete, and its drawing.
 //!
 //! The field keeps the text and the cursor; the app hands it keys and draws it
@@ -10,6 +21,12 @@
 //! f.focused = true;
 //! assert_eq!(f.text(), "#6fa8ff");
 //! ```
+
+mod check;
+mod spin;
+
+pub use check::{checkbox, round_check, text_box};
+pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
 
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::geom::R;

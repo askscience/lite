@@ -125,6 +125,12 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.segment", "@veil/7%"),
     Entry::color("control.segment_selected", "@accent"),
     Entry::color("control.scrollbar", "@veil/22%"),
+    Entry::color("control.backdrop", "@shade/38%"),
+    Entry::color("control.button_danger", "@danger/14%"),
+    Entry::color("control.chip_active", "@accent/22%"),
+    Entry::color("control.row_selected", "@accent/18%"),
+    Entry::color("control.badge_danger", "@danger/20%"),
+    Entry::color("control.check_ring", "@text/35%"),
 ];
 
 /// A resolved value.

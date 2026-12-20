@@ -1,0 +1,71 @@
+{
+  "app": "lite-tasks",
+  "widgets": [
+    {
+      "id": "todo",
+      "icon": "ui/check",
+      "sizes": [
+        "2x2",
+        "2x4",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "To do",
+      "description": "Your open tasks, the ones due first; tick them off right here",
+      "names": {
+        "bg": "За вършене",
+        "cs": "K vyřízení",
+        "da": "To do",
+        "de": "Zu erledigen",
+        "el": "Προς υλοποίηση",
+        "es": "Pendientes",
+        "et": "Teha",
+        "fi": "Tehtävät",
+        "fr": "À faire",
+        "ga": "Le déanamh",
+        "hr": "Za napraviti",
+        "hu": "Teendők",
+        "it": "Da fare",
+        "lt": "Darbai",
+        "lv": "Darāmais",
+        "mt": "Xi tagħmel",
+        "nl": "Te doen",
+        "pl": "Do zrobienia",
+        "pt": "A fazer",
+        "ro": "De făcut",
+        "ru": "Сделать",
+        "sk": "Na vybavenie",
+        "sl": "Za narediti",
+        "sv": "Att göra",
+        "uk": "Зробити"
+      },
+      "descriptions": {
+        "bg": "Отворените ви задачи, първо тези с краен срок; отметнете ги направо тук",
+        "cs": "Vaše otevřené úkoly, nejdřív ty s termínem; odškrtněte je přímo tady",
+        "da": "Dine åbne opgaver, dem med forfaldsdato først; sæt flueben direkte her",
+        "de": "Deine offenen Aufgaben, fällige zuerst; hak sie direkt hier ab",
+        "el": "Οι ανοιχτές εργασίες σας, πρώτα όσες έχουν προθεσμία· τσεκάρετέ τις απευθείας εδώ",
+        "es": "Tus tareas abiertas, primero las que vencen; márcalas aquí mismo",
+        "et": "Sinu avatud ülesanded, tähtajaga esimesena; märgi need tehtuks otse siin",
+        "fi": "Avoimet tehtäväsi, eräpäivälliset ensin; merkitse ne tehdyiksi suoraan tässä",
+        "fr": "Vos tâches ouvertes, les échéances d’abord ; cochez-les directement ici",
+        "ga": "Do chuid tascanna oscailte, na cinn atá dlite ar dtús; cuir tic leo anseo",
+        "hr": "Vaši otvoreni zadaci, prvo oni s rokom; označite ih ovdje",
+        "hu": "A nyitott feladataid, a határidősök elöl; pipáld ki őket itt",
+        "it": "Le tue attività aperte, prima quelle in scadenza; spuntale direttamente qui",
+        "lt": "Jūsų atviros užduotys, pirmiausia su terminu; pažymėkite jas čia pat",
+        "lv": "Jūsu atvērtie uzdevumi, vispirms tie ar termiņu; atzīmējiet tos tepat",
+        "mt": "Il-kompiti miftuħa tiegħek, l-ewwel dawk li jiskadu; immarkahom hawn stess",
+        "nl": "Je openstaande taken, die met een datum eerst; vink ze hier meteen af",
+        "pl": "Twoje otwarte zadania, najpierw te z terminem; odhaczaj je od razu tutaj",
+        "pt": "As suas tarefas abertas, primeiro as com prazo; marque-as aqui mesmo",
+        "ro": "Sarcinile tale deschise, întâi cele cu termen; bifează-le chiar aici",
+        "ru": "Ваши открытые задачи, сначала со сроком; отмечайте их прямо здесь",
+        "sk": "Vaše otvorené úlohy, najprv tie s termínom; odškrtnite ich priamo tu",
+        "sl": "Vaša odprta opravila, najprej tista z rokom; odkljukajte jih kar tukaj",
+        "sv": "Dina öppna uppgifter, de med förfallodatum först; bocka av dem direkt här",
+        "uk": "Ваші відкриті завдання, спершу з терміном; позначайте їх просто тут"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+[package]
+name = "lite-clock-core"
+version = "0.1.6"
+edition = "2021"
+description = "Core of lite-clock: Clock: alarms, timers, stopwatch and world clock"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_clock_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+chrono-tz = "0.10"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }

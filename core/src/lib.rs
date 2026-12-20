@@ -7,6 +7,7 @@
 //! - [`status`]: battery and Wi-Fi level as the bar shows them.
 //! - [`theme`]: colors, the panel card, app icons, the bar height.
 //! - [`wallpaper`]: background presets.
+//! - [`widgets`]: desktop widgets: grid, layout, manifests, the host of an app's widgets.
 //! - [`bus`]: app names and the messages between apps.
 //! - [`overlay`]: the host of a full-screen panel, with its fades.
 
@@ -20,5 +21,6 @@ pub mod sway;
 pub mod system;
 pub mod theme;
 pub mod wallpaper;
+pub mod widgets;
 
 pub use settings::Settings;

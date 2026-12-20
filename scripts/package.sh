@@ -46,6 +46,23 @@ for p in $PACKAGES; do
 done
 [ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 TARGET_DIR="$ROOT/target/package-${CPU:-generic}"
+
+# Bundled C code (SQLite in the app cores) needs a C compiler for a musl target.
+# Without a <arch>-linux-musl-gcc on PATH, use clang with a musl sysroot
+# (LITE_MUSL_SYSROOT, default ~/.cache/lite-musl-sysroot; docs/packaging.md shows how to make it).
+case "$TARGET" in *-linux-musl)
+    cc_var="CC_$(echo "$TARGET" | tr - _)"
+    triple="$ARCH-linux-musl"
+    sysroot=${LITE_MUSL_SYSROOT:-$HOME/.cache/lite-musl-sysroot}
+    if eval "[ -z \"\${$cc_var:-}\" ]" && ! command -v "$triple-gcc" >/dev/null 2>&1; then
+        clang=$(command -v clang || ls /usr/bin/clang-[0-9]* 2>/dev/null | sort -V | tail -1 || true)
+        if [ -n "$clang" ] && [ -f "$sysroot/usr/include/stdio.h" ]; then
+            export "$cc_var=$clang --target=$triple --sysroot=$sysroot"
+            export "AR_$(echo "$TARGET" | tr - _)=$(command -v llvm-ar || ls /usr/bin/llvm-ar-[0-9]* 2>/dev/null | sort -V | tail -1 || echo ar)"
+        fi
+    fi ;;
+esac
+
 if [ -n "$crates" ]; then
     flags=${CPU:+-C target-cpu=$CPU}
     # shellcheck disable=SC2086
@@ -125,6 +142,8 @@ for p in $PACKAGES; do
             for f in "$dir"/i18n/*.json; do
                 [ -e "$f" ] && [ "${f##*/}" != en.json ] && put 644 "$f" "$PREFIX/share/lite/i18n/$p/${f##*/}"
             done
+            # Desktop widgets the app draws (`<app> --widgets`), for lite-widgets.
+            [ -e "$dir/data/widgets.json" ] && put 644 "$dir/data/widgets.json" "$PREFIX/share/lite/widgets/$p.json"
             put 644 "$dir/README.md" "$PREFIX/share/doc/$p/README.md"
             finish
             ;;

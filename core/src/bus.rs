@@ -15,6 +15,7 @@ pub const POWER: &str = "lite-power";
 pub const SETTINGS: &str = "lite-settings";
 pub const CHAT: &str = "lite-chat";
 pub const THEME: &str = "lite-theme";
+pub const WIDGETS: &str = "lite-widgets";
 
 /// The full-screen panels: at most one is open at a time.
 pub const PANELS: [&str; 5] = [LAUNCHER, QUICK, POWER, SETTINGS, THEME];

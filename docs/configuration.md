@@ -69,5 +69,6 @@ names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 | `LITE_UI_TRACE=1` | every frame's area and time on stderr |
 | `LITE_UI_SWIZZLE=1` | always convert buffers to BGRA |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU instead of by the compositor |
+| `LITE_UI_RESERVE_TOP` | height in px of a top bar (lite-session sets 30): a window that picks its own size stays small enough not to slide under it, because sway centers new floating windows on the whole output |
 | `LITE_LANG` | interface language of apps using `lite_ui::i18n` |
 | `LITE_I18N_DIR` | folder of catalogs (`<app>/<code>.json`) used instead of the installed ones |

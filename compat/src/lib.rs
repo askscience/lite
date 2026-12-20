@@ -1,11 +1,16 @@
 //! The parts of LiteAura's plugin SDK that cores ported to Lite use, without the
-//! LiteAura host: the error type, small text helpers and, with the `office`
-//! feature, the OpenDocument codecs (ODT, ODS, ODP).
+//! LiteAura host: the error type, small text helpers, with the `db` feature the
+//! synchronous SQLite layer (plus a migration runner), and with the `office`
+//! feature the OpenDocument codecs (ODT, ODS, ODP).
 //!
-//! `scripts/port-plugin.py` rewrites `shiny_plugin_sdk::errors`, `::util`,
+//! `scripts/port-plugin.py` rewrites `shiny_plugin_sdk::errors`, `::util`, `::db`,
 //! `::odt`, `::ods`, `::odp` and `::odp_spec` paths in a detached core to
 //! `lite_compat`. Copied from LiteAura's `crates/shiny-plugin-sdk`.
 
+#[cfg(feature = "db")]
+pub mod db;
+#[cfg(not(feature = "db"))]
+#[path = "value.rs"]
 pub mod db;
 pub mod errors;
 pub mod util;
@@ -19,6 +24,8 @@ pub mod ods;
 pub mod odt;
 
 pub use db::Value as DbValue;
+#[cfg(feature = "db")]
+pub use db::Db;
 pub use errors::AppError;
 
 /// Largest `content.xml` an OpenDocument codec reads.

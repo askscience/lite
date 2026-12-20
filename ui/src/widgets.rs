@@ -219,43 +219,23 @@ pub fn icon_tile(cv: &mut Canvas, text: &mut Text, icon: Option<&Pixmap>, name: 
     text.draw(cv, &initial, (x + (s - iw) / 2.0).round(), (y + s * 0.64).round(), size, Weight::Medium, fade(theme::current().color("palette.text"), opacity));
 }
 
-/// How a [`button`] looks.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ButtonKind {
-    /// The main action: accent background.
-    Primary,
-    /// Any other action: a faint background.
-    Secondary,
-}
+pub use crate::button::{button, icon_button, Button, ButtonKind};
 
-/// A button with a text label, centered in `r`. `hover` goes from 0 to 1.
-pub fn button(cv: &mut Canvas, text: &mut Text, r: R, label: &str, kind: ButtonKind, hover: f32) {
-    if !cv.visible(r.0, r.1, r.2, r.3) {
-        return;
+/// One cell of a segmented control (`sr`, inset 2 px): filled with the accent
+/// when selected, else a hover layer. Returns the color for its label.
+pub(crate) fn segment_cell(cv: &mut Canvas, th: &theme::Theme, sr: R, selected: bool, hover: f32) -> Color {
+    let inner = (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0);
+    if selected {
+        fill_rrect(cv, inner.0, inner.1, inner.2, inner.3, inner.3 / 2.0, th.color("control.segment_selected"));
+        th.color("control.button_text")
+    } else {
+        highlight(cv, inner, inner.3 / 2.0, 0.08, hover);
+        th.color("palette.text")
     }
-    let th = theme::current();
-    let radius = th.num("style.control_radius").min(r.3 / 2.0);
-    let (bg, fg) = match kind {
-        ButtonKind::Primary => (mix(th.color("control.button"), th.color("control.button_hover"), hover), th.color("control.button_text")),
-        ButtonKind::Secondary => (th.color("control.button_secondary"), th.color("palette.text")),
-    };
-    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
-    if kind == ButtonKind::Secondary {
-        highlight(cv, r, radius, 0.08, hover);
-    }
-    let size = 14.0;
-    let label = text.fit(label, size, Weight::Medium, r.2 - 16.0);
-    let lw = text.width(&label, size, Weight::Medium);
-    text.draw(cv, &label, (r.0 + (r.2 - lw) / 2.0).round(), (r.1 + r.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, fg);
-}
-
-/// The round hover background of an icon button centered at (cx, cy).
-pub fn icon_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, hover: f32) {
-    highlight(cv, (cx - size / 2.0, cy - size / 2.0, size, size), size / 2.0, 0.10, hover);
 }
 
 /// A row of mutually exclusive choices filling `r`; returns the rectangle of each.
-/// `hover(i)` is the hover state of choice `i`.
+/// `hover(i)` is the hover state of choice `i`. With icons, see [`crate::tabs`].
 pub fn segmented(cv: &mut Canvas, text: &mut Text, r: R, labels: &[&str], selected: usize, hover: impl Fn(usize) -> f32) -> Vec<R> {
     let th = theme::current();
     let n = labels.len().max(1) as f32;
@@ -264,14 +244,7 @@ pub fn segmented(cv: &mut Canvas, text: &mut Text, r: R, labels: &[&str], select
     let mut out = Vec::with_capacity(labels.len());
     for (i, label) in labels.iter().enumerate() {
         let sr = (r.0 + i as f32 * seg_w, r.1, seg_w, r.3);
-        let inner = (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0);
-        let fg = if i == selected {
-            fill_rrect(cv, inner.0, inner.1, inner.2, inner.3, inner.3 / 2.0, th.color("control.segment_selected"));
-            th.color("control.button_text")
-        } else {
-            highlight(cv, inner, inner.3 / 2.0, 0.08, hover(i));
-            th.color("palette.text")
-        };
+        let fg = segment_cell(cv, &th, sr, i == selected, hover(i));
         let size = 13.0;
         let label = text.fit(label, size, Weight::Regular, sr.2 - 10.0);
         let lw = text.width(&label, size, Weight::Regular);

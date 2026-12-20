@@ -9,11 +9,22 @@ a new program can use it without lite-core.
 |---|---|
 | `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
 | `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content), `round_corners`, `round_corners_at` (on a part of a card) |
-| `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing |
-| `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, backspace, history, ...) |
+| `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
+| `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, chevrons, backspace, history, ...); `IconFn`, the shape every icon-taking control accepts |
 | `image` | SVG and PNG icon loading at a given size |
-| `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `button`, `icon_button`, `segmented`, `swatch`, `checkerboard` |
-| `field` | `TextField`: a one-line text field (typing, cursor keys, delete, allowed chars, length) and its drawing |
+| `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
+| `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
+| `field` | form controls: `TextField` (one line), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner) |
+| `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
+| `tabs` | `tabs::paint`: a tab strip with icons and labels |
+| `menu` | `select_button` and `Menu`, its drop-down list |
+| `datepicker` | `DatePicker`, a month calendar, and `Date`, a small calendar date |
+| `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`) |
+| `editorial` | `eyebrow`, `hairline`, `two_lines` |
+| `feedback` | `Toast`, `Snack`, `progress`, `badge`, `Empty` (empty state) |
+| `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control) |
+| `dialog` | `Confirm`; `place`, `frame`, `body`, `buttons` for any modal dialog |
+| `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)) |
@@ -143,6 +154,196 @@ To repaint less, mark only what changed:
 cx.mark_area(id, lite_ui::geom::inflate(button_rect, 2.0));
 ```
 
+## Controls
+
+Every control draws with the theme's keys (`control.*`, `palette.*`; see
+[theming.md](theming.md)), takes its hover as a number from 0 to 1, and returns or
+exposes the rectangles the app hit-tests. Words come from the app: no control
+holds a string of its own. Icons are passed as `icons::IconFn` (or a closure),
+so an app hands its own icons the same way as lite-ui's.
+
+### button
+
+```rust
+use lite_ui::button::{self, Button, ButtonKind};
+button::button(cv, &mut text, r, "Save", ButtonKind::Primary, hover);       // plain, 14 px
+let stop = Button::new("Stop", ButtonKind::Primary).icon(icons::stop).size(13.5);
+let w = stop.width(&text);                                                  // label + icon + padding
+stop.paint(cv, &mut text, (x, y, w, 36.0), hover);
+Button::new("Reset", ButtonKind::Secondary).disabled(true).paint(cv, &mut text, r, 0.0);
+button::tool_button(cv, cx, cy, 32.0, icons::close, muted, hover);          // round, icon at 60%
+button::round_button(cv, cx, cy, 32.0, icons::plus, hover);                 // accent disc
+```
+
+`ButtonKind`: `Primary` (accent), `Secondary` (faint fill), `Ghost` (no fill
+until hovered), `Danger` (ghost in the danger color).
+
+### field
+
+`TextField` is the one-line field. Next to it:
+
+```rust
+field::checkbox(cv, (x, y, 18.0, 18.0), done, hover);           // square
+field::round_check(cv, cx, cy, 22.0, done, None, 1.5, hover);    // a task's ring
+field::text_box(cv, r, done, None, 1.5, ink, hover);             // text-colored, over the wallpaper
+
+let mut min = Spin::new(30, 59, true);                           // value, max, wrap round
+min.step(1);                                                     // a click on spin_parts(r).up, or the wheel
+min.key(&key);                                                   // Up, Down, digits, Backspace
+field::spin(cv, &mut text, r, two_digits(min.value), focused, [h_up, h_value, h_down]);
+```
+
+### textarea
+
+A multi-line editor: soft wrapping (only the edited line is measured again),
+cursor, selection with mouse and Shift, word moves, undo and redo, damage
+rectangles, scrolling. The app owns the clipboard: `key` answers
+`TaEvent::Copy(text)`, `Cut(text)` and `Paste`.
+
+```rust
+let mut notes = TextArea::new(TaStyle::field(13.5));   // framed like a TextField, padding 10 x 8
+notes.max_len = 10_000;
+notes.ctrl_enter_submits = true;                       // Ctrl+Enter answers TaEvent::Submit
+notes.set_text(&task.notes, &text);
+notes.set_rect((x, y, w, notes.height(3)), &text);     // grows with its text, three lines at least
+match notes.key(key, &text) {
+    TaEvent::Changed | TaEvent::Cut(_) => save_later(),
+    TaEvent::Submit => blur(),
+    _ => {}
+}
+if let Some(r) = notes.take_damage() { cx.mark_area(id, r) }
+notes.paint(cv, &mut text, "Notes");
+```
+
+`TaStyle` sets the text size, weight, line height, padding, `single_line` (a
+borderless one-line field that scrolls sideways) and `framed`.
+
+### tabs
+
+```rust
+let tabs = [Tab { label: "Alarms", icon: my::alarm }, Tab { label: "Timers", icon: my::timer }];
+let labels = tabs::labels_fit(&text, r, &tabs);        // at layout: icons only when narrow
+tabs::paint(cv, &mut text, r, &tabs, selected, labels, |i| fx.get(i));
+let hit = tabs::rect(r, tabs.len(), i);
+```
+
+### menu
+
+```rust
+let (cx, cy) = menu::select_button(cv, &mut text, r, &label, hover, open);
+icons::chevron_down(cv, cx, cy, 16.0, muted);
+let m = Menu::open(&text, &names, Some(chosen), r, (w, h));   // under r, or over it
+m.row_rect(i);                                                 // hit areas; m.scroll(dy) for long lists
+m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+```
+
+### datepicker
+
+```rust
+let mut p = DatePicker::open(&text, chosen, today, field, (w, h), vec!["Today".into(), "Clear".into()]);
+p.title = format!("{} {}", month_names[p.month.month as usize - 1], p.month.year);
+p.paint(cv, &mut text, &weekday_names, |part| fx.get(part), |cv, x, y, next| arrow(cv, x, y, next));
+for (r, part) in p.parts() { /* Part::Prev, Next, Day(Date), Shortcut(i) */ }
+```
+
+`Date { year, month, day }` has `new`, `add_days`, `add_months`, `weekday`
+(Monday 0), `first_of_month`, `to_days` and `from_days`, so lite-ui needs no date
+library; an app converts from its own type in two lines.
+
+### data
+
+```rust
+let widths = labels.iter().map(|l| data::chip_width(&text, l, false, false));
+let bottom = data::flow(widths, x, y, max_w, data::CHIP_H, 6.0, &mut rects);    // wraps in rows
+data::chip(cv, &mut text, rects[i], labels[i], None, i == chosen, hover, None);  // Some(h): remove cross
+data::row_hover(cv, row, hover);
+let fg = data::nav_row(cv, &mut text, row, "Today", "3", Tone::Neutral, active, hover);
+my::icon(cv, row.0 + data::NAV_ICON_X, row.1 + row.3 / 2.0, 16.0, fg);
+```
+
+### editorial
+
+```rust
+editorial::eyebrow(cv, &mut text, x, y, "OVERDUE", Some(danger));
+editorial::two_lines(cv, &mut text, x, row.1, row.3, &title, &subtitle, fg, max_w);
+editorial::hairline(cv, row.0, row.1 + row.3 - 0.5, row.2);
+```
+
+### feedback
+
+```rust
+toast.show(message, false);              // feedback::Toast, gone after TOAST_TIME
+cx.mark_area(id, toast.place(&text, w, h));
+toast.paint(cv, &mut text);              // in tick: if toast.expire(now) { mark its rect }
+
+let s = Snack::layout(&text, (w, h), &message, Some("Undo"));      // a message with an action
+s.paint(cv, &mut text, Some("Undo"), hover, |cv, x, y| my::undo(cv, x, y, 15.0, accent));
+
+feedback::progress(cv, bar, 0.4, paused);
+feedback::badge(cv, &mut text, right, cy, "12", Tone::Danger);
+
+let h = empty.layout(&text, body, w);    // feedback::Empty keeps its line breaks
+empty.paint(cv, &mut text, (0.0, y, w, h), my::alarm, title, body);
+```
+
+### overlay and dialog
+
+```rust
+overlay::veil(cv, (0.0, 0.0, w, h));                         // dims the window
+let r = overlay::popover(anchor, 260.0, 300.0, (w, h));      // under the anchor, or over it
+
+let r = dialog::place((w, h), 400.0, 300.0);
+let body = dialog::frame(cv, &mut text, (w, h), r, "New list"); // veil, card, title
+for (b, label) in dialog::buttons(&text, r, &["Cancel", "Save"]).into_iter().zip(["Cancel", "Save"]) { /* ... */ }
+
+let mut c = Confirm::new(question, "Delete", "Cancel", true); // danger
+c.layout(&text, w, h);                                        // c.ok_r, c.cancel_r
+c.paint(cv, &mut text, (0.0, 0.0, w, h), [hover_cancel, hover_ok]);
+```
+
+### clipboard
+
+```rust
+let mut clip = Clipboard::connect();                 // None without wlr-data-control
+clip.set(text);                                       // copy
+if let Some(t) = clip.request() { paste(t) }          // our own text comes at once
+// poll clip.fd() and clip.paste_fd() in App::fds; on paste_fd: clip.paste_ready()
+```
+
+## LiteAura component -> lite-ui module
+
+The control modules follow LiteAura's shared web UI (`web/ui/components/*.js`), so
+a ported plugin finds a component where its file name says. Missing pieces are
+added to the matching module when an app needs them, never drawn inside one app.
+
+| LiteAura component | lite-ui |
+|---|---|
+| `autocomplete.js` | not yet |
+| `button.js` | `button`: `button`/`Button` (button), `icon_button` and `tool_button` (iconButton, toolButton), `round_button`; controlButton: window chrome comes from the runtime; menuButton: not yet |
+| `card.js` | `widgets::card`, `widgets::separator` (divider); panel, section, stack, row, disclosure: not yet |
+| `choice.js` | `widgets::segmented`, `widgets::swatch`; with icons: `tabs` |
+| `composites.js` | not yet (LiteAura artifacts) |
+| `data.js` | `data`: `chip`, list rows (`row_hover`, `nav_row`); avatar: `widgets::icon_tile` (initials); stat, keyValue: not yet |
+| `dial.js` | not yet (a rotary knob); a stepped number is `field::Spin` |
+| `dialog.js` | `dialog`: `Confirm` (confirmDialog), `place`/`frame`/`body`/`buttons` (formDialog; promptDialog with a `TextField`) |
+| `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow); metaLine, largeTitle: not yet |
+| `element.js` | not needed (a DOM helper) |
+| `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`; spinner, skeleton: not yet |
+| `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); toggleRow, searchBar: not yet |
+| `glow.js` | not yet (costly on the CPU) |
+| `layout.js` | not yet |
+| `levelMeter.js` | not yet |
+| `media.js` | not yet |
+| `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
+| `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
+| `overlay.js` | `overlay`: `veil` (under modal); modal: `dialog`; `popover` (popover.js); sheet, floating, tooltip: not yet |
+| `panes.js` | not yet |
+| `resize.js` | not yet |
+| `tabs.js` | `tabs` (tabStrip, tab) |
+| `timeline.js`, `timeScale.js` | not yet |
+| `waveform.js` | not yet |
+| `widget.js`, `widgetRecent.js` | lite-core `widgets` (the desktop widget host) |
+
 ## Text
 
 `Text::new()` reads nothing from disk until the first character. Each face
@@ -154,8 +355,25 @@ DejaVu Sans. Glyphs are rasterized once per (weight, char, size) and kept.
 |---|---|
 | `draw(cv, s, x, baseline, size, weight, color) -> end_x` | draws one line |
 | `width(s, size, weight)` | its width in pixels |
-| `fit(s, size, weight, max)` | `s` cut with an ellipsis to fit `max` |
+| `fit(s, size, weight, max)` | `s` cut with an ellipsis to fit `max` (a new `String`) |
+| `draw_fit(cv, s, x, baseline, size, weight, color, max)` | draws `s` cut with an ellipsis, allocating nothing |
+| `draw_right(..., right, ...)`, `draw_center(..., cx, ...)` | draws aligned on a right edge or a center |
+| `cut(s, size, weight, max)` | where `fit` would cut (`None`: it fits) |
+| `wrap(s, size, weight, max, &mut lines)` | word wrap into byte ranges, reusing `lines` |
 | `advance(c, size, weight)` | one character |
+
+`text::Metrics` (`adv`, `width`) is the measuring half of `Text`. Layout code
+that takes `&impl Metrics` (`text::wrap`, `TextArea`, `Menu::open`,
+`DatePicker::open`) is tested with a fixed width, without fonts.
+
+```rust
+let mut lines = Vec::new();                       // kept between layouts
+text.wrap(body, 13.0, Weight::Regular, 280.0, &mut lines);
+for &(a, b) in &lines {
+    text.draw_center(cv, &body[a..b], cx, y, 13.0, Weight::Regular, muted);
+    y += 19.0;
+}
+```
 
 Fonts are looked up in `LITE_UI_FONT_DIR`, then the Roboto folders of Alpine,
 Debian and Arch; DejaVu is the fallback and the source of the monospace faces.

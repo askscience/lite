@@ -1,0 +1,18 @@
+[package]
+name = "lite-tasks"
+version = "0.1.7"
+edition = "2021"
+description = "Tasks: to-dos with due dates and reminders"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-tasks"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-tasks-core = { path = "core", version = "0.1.7" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+chrono = "0.4"
+serde_json = "1"

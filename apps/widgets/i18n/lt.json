@@ -1,0 +1,9 @@
+{
+  "lite.widgets.edit": "Redaguoti valdiklius",
+  "lite.widgets.add": "Pridėti valdiklių",
+  "lite.widgets.done": "Atlikta",
+  "lite.widgets.title": "Valdikliai",
+  "lite.widgets.none": "Nėra valdiklių, kuriuos galima pridėti",
+  "lite.widgets.full": "Šiam valdikliui nebėra vietos",
+  "lite.widgets.remove": "Pašalinti"
+}

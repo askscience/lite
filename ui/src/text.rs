@@ -259,24 +259,58 @@ impl Text {
         s.chars().map(|c| self.advance(c, size, w)).sum()
     }
 
-    /// Cuts `s` with an ellipsis so that it fits in `max` pixels.
+    /// Cuts `s` with an ellipsis so that it fits in `max` pixels. Allocates: a paint
+    /// that runs often draws with [`Text::draw_fit`] instead.
     pub fn fit(&self, s: &str, size: f32, w: Weight, max: f32) -> String {
-        if self.width(s, size, w) <= max {
-            return s.to_string();
-        }
-        let ell = self.advance('…', size, w);
-        let mut out = String::new();
-        let mut acc = 0.0;
-        for c in s.chars() {
-            let a = self.advance(c, size, w);
-            if acc + a + ell > max {
-                break;
+        match self.cut(s, size, w, max) {
+            None => s.to_string(),
+            Some(i) => {
+                let mut out = String::with_capacity(i + 3);
+                out.push_str(&s[..i]);
+                out.push('…');
+                out
             }
-            acc += a;
-            out.push(c);
         }
-        out.push('…');
-        out
+    }
+
+    /// Where `s` must be cut so that it and an ellipsis fit in `max` pixels: `None`
+    /// when the whole of `s` fits.
+    pub fn cut(&self, s: &str, size: f32, w: Weight, max: f32) -> Option<usize> {
+        cut_with(self, s, size, w, max)
+    }
+
+    /// Draws `s` at (x, baseline y), cut with an ellipsis to fit `max`, with no
+    /// allocation. Returns the end x.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_fit(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, color: Color, max: f32) -> f32 {
+        match self.cut(s, size, w, max) {
+            None => self.draw(cv, s, x, y, size, w, color),
+            Some(i) => {
+                let end = self.draw(cv, &s[..i], x, y, size, w, color);
+                self.draw(cv, "…", end, y, size, w, color)
+            }
+        }
+    }
+
+    /// Draws `s` with its right edge at `right`. Returns its left x.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_right(&mut self, cv: &mut Canvas, s: &str, right: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
+        let x = (right - self.width(s, size, w)).round();
+        self.draw(cv, s, x, y, size, w, color);
+        x
+    }
+
+    /// Draws `s` centered on `cx`. Returns its left x.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_center(&mut self, cv: &mut Canvas, s: &str, cx: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
+        let x = (cx - self.width(s, size, w) / 2.0).round();
+        self.draw(cv, s, x, y, size, w, color);
+        x
+    }
+
+    /// Word wrap: see [`wrap`].
+    pub fn wrap(&self, s: &str, size: f32, w: Weight, max: f32, out: &mut Vec<(usize, usize)>) {
+        wrap(self, s, size, w, max, out)
     }
 
     /// Draws `s` with its baseline at `y`, starting at `x`. Returns the end x.
@@ -357,5 +391,152 @@ impl Text {
 impl Default for Text {
     fn default() -> Self {
         Text::new()
+    }
+}
+
+/// Measures characters. [`Text`] is the one used for drawing; layout code that
+/// takes `&impl Metrics` can be tested with a fixed width.
+pub trait Metrics {
+    /// The advance width of `c`.
+    fn adv(&self, c: char, size: f32, w: Weight) -> f32;
+
+    /// The width of `s`.
+    fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        s.chars().map(|c| self.adv(c, size, w)).sum()
+    }
+}
+
+impl Metrics for Text {
+    #[inline]
+    fn adv(&self, c: char, size: f32, w: Weight) -> f32 {
+        self.advance(c, size, w)
+    }
+
+    fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        Text::width(self, s, size, w)
+    }
+}
+
+/// Where `s` must be cut so that it and an ellipsis fit in `max`: `None` when the
+/// whole of `s` fits.
+pub fn cut_with(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32) -> Option<usize> {
+    if m.width(s, size, w) <= max {
+        return None;
+    }
+    let ell = m.adv('…', size, w);
+    let mut acc = 0.0;
+    for (i, c) in s.char_indices() {
+        let a = m.adv(c, size, w);
+        if acc + a + ell > max {
+            return Some(i);
+        }
+        acc += a;
+    }
+    Some(s.len())
+}
+
+/// Splits `s` into lines no wider than `max`, as byte ranges into `s`, written to
+/// `out` (cleared first, its buffer kept, so a layout done again allocates
+/// nothing). Lines break at spaces; a word longer than a line stays whole. A
+/// newline ends a line, and an empty line between two newlines is kept as an
+/// empty range.
+///
+/// ```
+/// use lite_ui::text::{wrap, Metrics, Weight};
+/// struct Fixed;
+/// impl Metrics for Fixed {
+///     fn adv(&self, _: char, _: f32, _: Weight) -> f32 { 10.0 }
+/// }
+/// let mut lines = Vec::new();
+/// wrap(&Fixed, "one two three", 14.0, Weight::Regular, 75.0, &mut lines);
+/// assert_eq!(lines, [(0, 7), (8, 13)]);
+/// ```
+pub fn wrap(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32, out: &mut Vec<(usize, usize)>) {
+    out.clear();
+    if s.is_empty() {
+        return;
+    }
+    let space = m.adv(' ', size, w);
+    let paragraphs = s.contains('\n');
+    let mut base = 0;
+    for para in s.split('\n') {
+        // The line being filled: its range and width.
+        let mut line: Option<(usize, usize, f32)> = None;
+        let mut pos = base;
+        for word in para.split(' ') {
+            let start = pos;
+            let end = start + word.len();
+            pos = end + 1;
+            if word.is_empty() {
+                continue;
+            }
+            let ww = m.width(word, size, w);
+            line = match line {
+                Some((a, _, lw)) if lw + space + ww <= max => Some((a, end, lw + space + ww)),
+                Some((a, b, _)) => {
+                    out.push((a, b));
+                    Some((start, end, ww))
+                }
+                None => Some((start, end, ww)),
+            };
+        }
+        match line {
+            Some((a, b, _)) => out.push((a, b)),
+            None if paragraphs => out.push((base, base)),
+            None => {}
+        }
+        base += para.len() + 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every character is 10 px wide.
+    struct Fixed;
+    impl Metrics for Fixed {
+        fn adv(&self, _: char, _: f32, _: Weight) -> f32 {
+            10.0
+        }
+    }
+
+    fn lines(s: &str, max: f32) -> Vec<&str> {
+        let mut out = Vec::new();
+        wrap(&Fixed, s, 10.0, Weight::Regular, max, &mut out);
+        out.iter().map(|&(a, b)| &s[a..b]).collect()
+    }
+
+    #[test]
+    fn wraps_at_spaces() {
+        assert_eq!(lines("one two three", 75.0), ["one two", "three"]);
+        assert_eq!(lines("one two three", 200.0), ["one two three"]);
+        // A word longer than a line stays whole.
+        assert_eq!(lines("a verylongword b", 50.0), ["a", "verylongword", "b"]);
+        assert!(lines("", 50.0).is_empty());
+        assert!(lines("   ", 50.0).is_empty());
+    }
+
+    #[test]
+    fn wraps_paragraphs() {
+        assert_eq!(lines("one\n\ntwo three", 50.0), ["one", "", "two", "three"]);
+        assert_eq!(lines("è già\nqui", 200.0), ["è già", "qui"]);
+    }
+
+    #[test]
+    fn wrap_reuses_its_buffer() {
+        let mut out = Vec::with_capacity(8);
+        let cap = out.capacity();
+        wrap(&Fixed, "a b c d", 10.0, Weight::Regular, 10.0, &mut out);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out.capacity(), cap);
+    }
+
+    #[test]
+    fn cuts_with_room_for_the_ellipsis() {
+        assert_eq!(cut_with(&Fixed, "abcdef", 10.0, Weight::Regular, 60.0), None);
+        // 45 px: three characters and the ellipsis would take 40.
+        assert_eq!(cut_with(&Fixed, "abcdef", 10.0, Weight::Regular, 45.0), Some(3));
+        assert_eq!(cut_with(&Fixed, "èèèè", 10.0, Weight::Regular, 25.0), Some('è'.len_utf8()));
     }
 }
