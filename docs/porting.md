@@ -52,8 +52,22 @@ The app's own code is never overwritten. `--test` runs the core's tests.
 - A host module the core only calls for side effects with no result (the desktop
   search hooks `search::changed`, `search::gone`) becomes an empty stand-in in the
   core, so the module calling it is core too.
+- Host modules that only feed side channels (`search`, `announcer`, `notify`,
+  `hooks`, `index`) may also have functions returning a value; their stand-in
+  returns the type's empty value (an empty list, `None`, `false`, zero), since the
+  core only passes it back into the same module (`search::ids_where` handed to
+  `search::gone`). The `where` clause of a generic function is kept.
+- A one-file module that needs the host only in some functions is copied in part:
+  those functions (and any calling them) are left out with their doc comments and
+  the host `use` lines, as long as nothing left still names what those lines
+  imported and no core module calls the dropped functions. Calendar's `reminders`
+  comes over without `push_new` (the desktop notification), Monitor's `sampler`
+  without `snapshot`. PORTING.md lists what was dropped.
 - Tests are left out when deciding what is core. A test that needs the host is
-  dropped from the copy and listed in PORTING.md.
+  dropped from the copy and listed in PORTING.md; so is a helper module inside the
+  tests that needs it (a mock server built on axum) together with the tests naming it.
+- Running the script again removes core files an earlier run copied that are no
+  longer core, unless they were edited by hand.
 - Where LiteAura's code takes a user id, the app passes the const `USER` ("local").
 
 ## What is left by hand
@@ -91,29 +105,31 @@ LiteAura's license, GPL-3.0-only, like all of Lite.
 
 ## Result on LiteAura 0.6.2
 
-Run over all 34 plugins in a scratch workspace: 27 have a core, 101 modules in
-all, and every core builds and passes its own tests (407 tests). These counts are
-from before the database layer and stand-ins; Clock, Notes and Tasks now also
-detach their stores (Clock 20 tests, Notes 16, Tasks 21). The other 7
-(Browser, Happy Walk, Hello, Installer, Oorbit, Screenshot, Traveler) are all
-host or interface.
+Run over all 34 plugins in a scratch workspace (`scripts/port-plugin.py` on each,
+then `cargo test` on each core): 28 have a core, 146 modules in all, and every
+core builds and passes its own tests (524 tests; Notes has one LiteAura test that
+fails now and then on equal timestamps). The other 6 (Happy Walk, Hello,
+Installer, Oorbit, Screenshot, Traveler) are all host or interface.
 
 | Plugin | Core modules | Plugin | Core modules |
 |---|---|---|---|
-| calc | 5 | music | 4 |
-| calculator | 1 | notes | 1 |
-| calendar | 3 | pdf | 7 |
-| capture | 13 | photos | 3 |
-| clock | 2 | reader | 3 |
-| contacts | 8 | recorder | 4 |
-| editor | 1 | scanprint | 2 |
-| feeds | 4 | studio | 9 |
-| files | 1 | tasks | 2 |
+| browser | 1 | monitor | 6 |
+| calc | 6 | music | 5 |
+| calculator | 1 | notes | 3 |
+| calendar | 8 | pdf | 7 |
+| capture | 13 | photos | 4 |
+| clock | 4 | reader | 11 |
+| contacts | 12 | recorder | 8 |
+| editor | 3 | scanprint | 5 |
+| feeds | 4 | studio | 10 |
+| files | 3 | tasks | 5 |
 | impress | 1 | terminal | 2 |
-| keyboard | 3 | updates | 8 |
-| mail | 1 | videos | 2 |
-| monitor | 5 | word | 4 |
+| keyboard | 4 | updates | 8 |
+| mail | 1 | videos | 5 |
+| | | word | 4 |
 | | | youtube | 2 |
+
+Module counts include stand-ins and modules copied in part.
 
 ## Translations
 

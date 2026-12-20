@@ -164,7 +164,7 @@ def without_tests(text: str) -> str:
     return "".join(out)
 
 
-TEST_FN = re.compile(r"((?:[ \t]*#\[[^\n]*\]\s*\n)*)([ \t]*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)[^{;]*\{")
+TEST_FN = re.compile(r"((?:[ \t]*(?:#\[[^\n]*\]|///[^\n]*)[ \t]*\n)*)([ \t]*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)[^{;]*\{")
 
 
 def drop_tests(text: str, bad) -> tuple:
@@ -174,13 +174,24 @@ def drop_tests(text: str, bad) -> tuple:
     for a, b in reversed(test_spans(text)):
         block = text[a:b]
         inner_start = block.index("{") + 1
+        # A helper module inside the tests (a mock server) that needs the host goes
+        # first, and with it every test that names it.
+        gone_mods = []
+        for m in reversed(list(re.finditer(r"^\s*(?:pub\s+)?mod\s+(\w+)\s*\{", block[inner_start:], re.M))):
+            x = inner_start + m.start()
+            y = block_end(block, inner_start + m.end() - 1)
+            if bad(block[x:y]):
+                block = block[:x] + block[y:]
+                gone_mods.append(m.group(1))
+                dropped.append(m.group(1))
+        reject = bad if not gone_mods else (lambda body, bad=bad, mods=tuple(gone_mods): bad(body) or any(re.search(rf"\b{n}::", body) for n in mods))
         pos, pieces, last = inner_start, [], 0
         while True:
             m = TEST_FN.search(block, pos)
             if not m or m.start() >= len(block) - 1:
                 break
             end = block_end(block, m.end() - 1)
-            if bad(block[m.start():end]):
+            if reject(block[m.start():end]):
                 pieces.append((m.start(), end))
                 dropped.append(m.group(3))
             pos = end
@@ -190,9 +201,18 @@ def drop_tests(text: str, bad) -> tuple:
     return text, dropped
 
 
-def unit_fns(text: str) -> dict:
+# Host modules that only feed side channels (desktop search index, announcements):
+# a stand-in may also return an empty value for them, since the core only passes
+# their results back into the same module.
+SIDE_CHANNELS = {"search", "announcer", "notify", "hooks", "index"}
+# Return types whose Default is an honest "nothing": empty list, no value, false, zero.
+EMPTY_RETURN = re.compile(r"^(Vec<.*>|Option<.*>|String|bool|usize|u32|u64|i32|i64|HashMap<.*>|HashSet<.*>|BTreeMap<.*>)$")
+
+
+def unit_fns(text: str, with_empty_returns: bool = False) -> dict:
     """`pub fn name(params)` with no return type, at the top level of a module:
-    name -> parameter list."""
+    name -> (generics, parameter list, return type or ""). With `with_empty_returns`
+    a function returning a type whose Default means "nothing" (EMPTY_RETURN) counts too."""
     out = {}
     body = without_tests(text)
     for m in re.finditer(r"^pub(?:\(crate\))?\s+fn\s+(\w+)\s*(<[^>]*>)?\s*\(", body, re.M):
@@ -207,9 +227,15 @@ def unit_fns(text: str) -> dict:
                     break
             i += 1
         params = body[start + 1:i]
-        rest = body[i + 1:i + 40].lstrip()
+        rest = body[i + 1:i + 400].lstrip()
+        head = rest.split("{", 1)[0]
+        where = " ".join(head[head.index("where"):].split()) if re.search(r"\bwhere\b", head) else ""
         if rest.startswith("{") or rest.startswith("where"):
-            out[m.group(1)] = (m.group(2) or "", params)
+            out[m.group(1)] = (m.group(2) or "", params, "", where)
+        elif with_empty_returns and rest.startswith("->"):
+            ret = re.split(r"\{|\bwhere\b", rest[2:], maxsplit=1)[0].strip()
+            if EMPTY_RETURN.match(ret):
+                out[m.group(1)] = (m.group(2) or "", params, ret, where)
     return out
 
 
@@ -223,6 +249,63 @@ def host_item_refs(text: str, module: str):
     return names
 
 
+TOP_FN = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)[^{;]*\{", re.M)
+
+
+def trim_host_fns(text: str, host_crates) -> tuple:
+    """A module copied in part: drops the top-level functions that use the host
+    (and those calling them), with their doc comments and attributes, and the
+    `use` lines of host crates. Returns the new text and the names dropped."""
+    body = without_tests(text)
+    spans = {}
+    for m in TOP_FN.finditer(body):
+        a = m.start()
+        # Doc comments and attributes right above belong to the function.
+        while True:
+            prev = body.rfind("\n", 0, a - 1) + 1 if a > 0 else 0
+            line = body[prev:a].strip()
+            if a > 0 and (line.startswith("///") or line.startswith("#[")):
+                a = prev
+            else:
+                break
+        spans[m.group(1)] = (a, block_end(body, m.end() - 1))
+    bad = {n for n, (a, b) in spans.items() if uses_host(body[a:b], host_crates)}
+    grown = True
+    while grown:
+        grown = False
+        for n, (a, b) in spans.items():
+            if n not in bad and any(re.search(rf"(?<![\w:.]){x}\s*\(", body[a:b]) for x in bad):
+                bad.add(n)
+                grown = True
+    if not bad:
+        return text, []
+    out = text
+    for a, b in sorted((spans[n] for n in bad), reverse=True):
+        start = text.find(body[a:b])
+        if start >= 0:
+            out = out[:start] + out[start + (b - a):]
+    imported = set()
+    for c in host_crates:
+        for u in re.findall(rf"^use\s+{c}\b([^;]*);", out, flags=re.M | re.S):
+            parts = re.sub(r"\s+", "", u).replace("{", ",").replace("}", ",").split(",")
+            for p in parts:
+                last = p.split("::")[-1]
+                if " as " in p:
+                    last = p.split(" as ")[-1]
+                if last == "self":
+                    last = p.split("::")[-2] if "::" in p else ""
+                if re.fullmatch(r"\w+", last or ""):
+                    imported.add(last)
+        out = re.sub(rf"^use\s+{c}\b[^;]*;[ \t]*\n", "", out, flags=re.M | re.S)
+    # Something still naming what those lines imported (a type, `host::`), or still
+    # calling a dropped function (from a method), keeps the module whole.
+    rest = strip_comments(without_tests(out))
+    if any(re.search(rf"(?<![\w:]){re.escape(n)}\b", rest) for n in imported) \
+            or any(re.search(rf"(?<![\w.]){n}\s*\(", rest) for n in bad):
+        return text, []
+    return out, sorted(bad)
+
+
 def classify(src: Path, host_crates=HOST_CRATES):
     """Splits a plugin's modules into core and host. Tests are left out of the
     decision (a test that needs the host is dropped from the copy instead), and a
@@ -233,6 +316,19 @@ def classify(src: Path, host_crates=HOST_CRATES):
     for f, text in files.items():
         modules.setdefault(module_of(src, f), []).append(f)
     entry = {"lib", "main", "plugin", "routes", "tools"}
+    # A one-file module that needs the host only in some functions is copied without them.
+    partial = {}
+    for m, fs in modules.items():
+        if m in entry or len(fs) != 1 or not uses_host(without_tests(files[fs[0]]), host_crates):
+            continue
+        text, dropped = trim_host_fns(files[fs[0]], host_crates)
+        # Only callers that may join the core matter; host code stays in LiteAura anyway.
+        callers = [t for f2, t in files.items() if f2 != fs[0]
+                   and module_of(src, f2) not in entry and not uses_host(without_tests(t), host_crates)
+                   and any(re.search(rf"\b{m}::{n}\b", t) for n in dropped)]
+        if dropped and not uses_host(without_tests(text), host_crates) and not callers:
+            files[fs[0]] = text
+            partial[m] = dropped
     code = {f: without_tests(t) for f, t in files.items()}
     host = {m for m, fs in modules.items() if m in entry or any(uses_host(code[f], host_crates) for f in fs)}
     stubs = {}
@@ -246,7 +342,7 @@ def classify(src: Path, host_crates=HOST_CRATES):
             for h in sorted(refs & host):
                 if h in entry or len(modules.get(h, [])) != 1:
                     continue
-                fns = unit_fns(files[modules[h][0]])
+                fns = unit_fns(files[modules[h][0]], h in SIDE_CHANNELS)
                 wanted = set().union(*(host_item_refs(code[f], h) for f in fs))
                 if wanted and wanted <= set(fns):
                     stubs.setdefault(h, set()).update(wanted)
@@ -256,19 +352,24 @@ def classify(src: Path, host_crates=HOST_CRATES):
     core = sorted(set(modules) - host)
     used_stubs = {h: names for h, names in stubs.items()
                   if any(h in crate_refs(code[f]) for m in core for f in modules[m])}
-    return files, modules, core, sorted(host), used_stubs
+    partial = {m: d for m, d in partial.items() if m in core}
+    return files, modules, core, sorted(host), used_stubs, partial
 
 
-def stub_module(text: str, names) -> str:
-    """An empty stand-in for a host module: the named functions, doing nothing."""
-    fns = unit_fns(text)
-    uses = [l for l in text.splitlines() if re.match(r"\s*use\s+(crate|lite_compat|std|serde_json|chrono)\b", l)]
+def stub_module(text: str, names, module: str = "") -> str:
+    """An empty stand-in for a host module: the named functions, doing nothing
+    (returning an empty value for side-channel modules)."""
+    fns = unit_fns(text, module in SIDE_CHANNELS)
+    uses = [l for l in without_tests(text).splitlines() if re.match(r"use\s+(crate|lite_compat|std|serde_json|chrono)\b", l)]
     out = ["//! Stand-in for LiteAura's host module of the same name: the core calls it for",
            "//! side effects the Lite app does not have yet (scripts/port-plugin.py).",
            "#![allow(unused_imports, unused_variables, dead_code)]", ""] + uses + [""]
     for n in sorted(names):
-        generics, params = fns[n]
-        out.append(f"pub fn {n}{generics}({' '.join(params.split())}) {{}}")
+        generics, params, ret, where = fns[n]
+        sig = f"pub fn {n}{generics}({' '.join(params.split())})"
+        sig += f" -> {ret}" if ret else ""
+        sig += f" {where}" if where else ""
+        out.append(f"{sig} {{ Default::default() }}" if ret else f"{sig} {{}}")
     return "\n".join(out) + "\n"
 
 
@@ -638,7 +739,7 @@ def main():
     src = plugin / "src"
     local = {k: local_crate(plugin, v) for k, v in plugin_deps(pcargo).items() if local_crate(plugin, v)}
     bound = {k.replace("-", "_") for k, d in local.items() if host_bound(d)}
-    files, modules, core_mods, host_mods, stubs = classify(src, HOST_CRATES | bound)
+    files, modules, core_mods, host_mods, stubs, partial = classify(src, HOST_CRATES | bound)
     (core / "src").mkdir(parents=True, exist_ok=True)
     kept, copied = [], []
     used = set()
@@ -654,14 +755,16 @@ def main():
         rel = modules[h][0].relative_to(src)
         dst = core / "src" / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(stub_module(files[modules[h][0]], names), encoding="utf-8")
+        dst.write_text(stub_module(files[modules[h][0]], names, h), encoding="utf-8")
         state["core"][str(rel)] = file_hash(dst)
     for m in core_mods:
         for f in modules[m]:
             rel = f.relative_to(src)
             dst = core / "src" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            text, dropped = drop_tests(files[f], needs_host)
+            gone_fns = partial.get(m, [])
+            text, dropped = drop_tests(files[f], lambda body, g=gone_fns: needs_host(body)
+                                       or any(re.search(rf"(?<![\w.]){n}\s*\(", body) for n in g))
             dropped_tests += [f"{m}::{t}" for t in dropped]
             used |= external_crates(text)
             text = copy_includes(text, f, dst, core, plugin)
@@ -672,6 +775,18 @@ def main():
             dst.write_text(text, encoding="utf-8")
             state["core"][str(rel)] = file_hash(dst)
             copied.append(str(rel))
+    # Files an earlier run put in the core that are no longer part of it go, unless edited by hand.
+    now = {str(f.relative_to(src)) for m in core_mods for f in modules[m]}
+    now |= {str(modules[h][0].relative_to(src)) for h in stubs}
+    for rel, h in list(state["core"].items()):
+        dst = core / "src" / rel
+        if rel in now or "/" in rel and rel.split("/")[0] in ("assets", "migrations"):
+            continue
+        if not dst.exists():
+            del state["core"][rel]
+        elif file_hash(dst) == h and rel.endswith(".rs"):
+            dst.unlink()
+            del state["core"][rel]
     deps = plugin_deps(pcargo)
     lock_versions = {}
     for n, v in lock_packages(plugin.parent.parent / "Cargo.lock"):
@@ -690,7 +805,7 @@ def main():
     compat = None
     if "lite_compat" in used:
         core_text = "".join(files[f] for m in core_mods for f in modules[m]) \
-            + "".join(stub_module(files[modules[h][0]], n) for h, n in stubs.items())
+            + "".join(stub_module(files[modules[h][0]], n, h) for h, n in stubs.items())
         feats = (["office"] if OFFICE.search(core_text) else []) + (["http"] if "reqwest" in used else []) \
             + (["db"] if DB.search(core_text) else [])
         compat = 'lite-compat = { path = "../../../compat", version = "0.1.0"' + (
@@ -821,6 +936,9 @@ fn main() {{
     if stubs:
         md += ["Stand-ins (empty functions in place of host modules the core calls): "
                + "; ".join(f"`{h}` ({', '.join(sorted(n))})" for h, n in sorted(stubs.items())) + ".", ""]
+    if partial:
+        md += ["Copied in part (these functions use the host and stay in LiteAura): "
+               + "; ".join(f"`{m}` without {', '.join(f'`{n}`' for n in d)}" for m, d in sorted(partial.items())) + ".", ""]
     if dropped_tests:
         md += ["Tests left behind (they need the host): " + ", ".join(f"`{t}`" for t in dropped_tests) + ".", ""]
     md += ["## Left in LiteAura (host code)", "",
@@ -865,6 +983,8 @@ fn main() {{
         print(f"  LiteAura crates copied: {', '.join(dict.fromkeys(m.split('/')[1] for m in vendored))}")
     if stubs:
         print(f"  stand-ins for host modules: {', '.join(sorted(stubs))}")
+    if partial:
+        print("  copied in part: " + "; ".join(f"{m} (without {', '.join(d)})" for m, d in sorted(partial.items())))
     if dropped_tests:
         print(f"  {len(dropped_tests)} tests left behind (they need the host)")
     for k in kept:
