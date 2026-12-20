@@ -1,0 +1,8 @@
+# greetd for the aura-lite netbook: tuigreet asks for user and password, then
+# starts the Aura session (sway + aura-lite).
+[terminal]
+vt = 7
+
+[default_session]
+command = "tuigreet --time --remember --remember-session --asterisks --window-padding 2 --greeting 'Benvenuto' --sessions /usr/share/wayland-sessions --cmd aura-session"
+user = "greetd"

@@ -1,0 +1,34 @@
+[package]
+name = "aura-lite"
+version = "0.1.0"
+edition = "2021"
+description = "A small Wayland shell (background, top bar, app launcher) for sway, drawn on the CPU"
+license = "MIT"
+
+[[bin]]
+name = "aura-lite"
+path = "src/main.rs"
+
+[[bin]]
+name = "aura-chat"
+path = "src/chat/main.rs"
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+rustix = { version = "0.38", features = ["event", "fs", "pipe"] }
+memmap2 = "0.9"
+serde_json = "1"
+fontdue = "0.9"
+resvg = "0.45"
+pulldown-cmark = { version = "0.13", default-features = false }
+kbvm = { version = "0.2", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

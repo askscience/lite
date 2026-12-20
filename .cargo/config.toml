@@ -1,0 +1,9 @@
+# The netbook runs 32-bit Alpine (musl): one static binary, linked by rust-lld.
+[target.i686-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-self-contained=yes", "-C", "target-cpu=atom"]
+
+# 64-bit Alpine (musl), same static build.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-self-contained=yes", "-C", "target-cpu=atom"]
