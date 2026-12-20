@@ -13,9 +13,8 @@ use lite_core::{bus, Settings};
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
-use lite_ui::canvas::{fill_rect, fill_rrect, paint as solid};
-use lite_ui::tiny_skia::{PathBuilder, Stroke, Transform};
-use lite_ui::{inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::{icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 const TILE_W: f32 = 112.0;
 const TILE_H: f32 = 108.0;
@@ -49,18 +48,7 @@ impl View {
         let (sx, sy, sh) = (((w - sw) / 2.0).round(), 14.0, 40.0);
         self.search_rect = (sx, sy, sw, sh);
         fill_rrect(cv, sx, sy, sw, sh, sh / 2.0, c("launcher.search"));
-        let (gx, gy) = (sx + 22.0, sy + sh / 2.0 - 1.0);
-        let stroke = Stroke { width: 2.0, ..Stroke::default() };
-        let icon_paint = solid(c("launcher.search_icon"));
-        if let Some(c) = PathBuilder::from_circle(gx, gy, 6.0) {
-            cv.stroke_path(&c, &icon_paint, &stroke, Transform::identity(), None);
-        }
-        let mut pb = PathBuilder::new();
-        pb.move_to(gx + 4.5, gy + 4.5);
-        pb.line_to(gx + 9.0, gy + 9.0);
-        if let Some(l) = pb.finish() {
-            cv.stroke_path(&l, &icon_paint, &stroke, Transform::identity(), None);
-        }
+        icons::search(cv, sx + 24.0, sy + sh / 2.0, 18.0, c("launcher.search_icon"));
         let tx = sx + 42.0;
         if self.query.is_empty() {
             self.text.draw(cv, i18n::t("lite.launcher.search"), tx, sy + 26.0, 15.0, Weight::Regular, c("launcher.placeholder"));

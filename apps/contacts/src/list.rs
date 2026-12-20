@@ -274,7 +274,7 @@ impl Contacts {
                             text.draw_fit(cv, &row.sub, tx, (cy + 14.0).round(), 12.0, Weight::Regular, muted, room);
                         }
                         if row.favorite {
-                            icons::draw(cv, icons::Icon::Star, r.0 + r.2 - right_pad - 7.0, cy, 14.0, accent);
+                            icons::star(cv, r.0 + r.2 - right_pad - 7.0, cy, 14.0, accent);
                         }
                         editorial::hairline(cv, tx, r.1 + r.3 - 1.0, r.0 + r.2 - tx);
                     }

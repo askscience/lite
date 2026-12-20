@@ -5,4 +5,5 @@ Name[it]=Impostazioni
 Comment=Dock, background and apps of the lite shell
 Exec=lite-settings open
 Icon=lite-settings
+X-Lite-Icon=ui/settings
 Categories=Settings;

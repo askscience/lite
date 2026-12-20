@@ -55,6 +55,8 @@ pub enum Kind {
     Color,
     Number { min: f32, max: f32, step: f32 },
     Flag,
+    /// One word out of a fixed list (`icons.set`).
+    Choice(&'static [&'static str]),
 }
 
 /// One key of the schema: its name, kind and default (written as in a theme file).
@@ -74,6 +76,9 @@ impl Entry {
     }
     pub const fn flag(key: &'static str, default: &'static str) -> Entry {
         Entry { key, kind: Kind::Flag, default }
+    }
+    pub const fn choice(key: &'static str, default: &'static str, options: &'static [&'static str]) -> Entry {
+        Entry { key, kind: Kind::Choice(options), default }
     }
 
     /// The section of the key: `dock` for `dock.radius`.
@@ -143,6 +148,10 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.meter_track", "@text/10%"),
     Entry::color("control.meter_fill", "@accent"),
     Entry::color("control.warn", "#d98a1c"),
+    // Icons ([`crate::icon`]): the set and the accent tint, like LiteAura's
+    // Settings > Appearance.
+    Entry::choice("icons.set", "slot-beauty", crate::icon::SETS),
+    Entry::flag("icons.tint", "false"),
 ];
 
 /// A resolved value.
@@ -151,6 +160,8 @@ enum Val {
     C(Color),
     N(f32),
     F(bool),
+    /// The position of a [`Kind::Choice`] word in its list.
+    I(u8),
 }
 
 /// Shown for a key nobody registered, so the mistake is seen.
@@ -194,12 +205,24 @@ impl Theme {
         }
     }
 
+    /// A [`Kind::Choice`] key: one of the words of its list.
+    pub fn choice(&self, key: &str) -> &'static str {
+        let options = match entry(key).map(|e| e.kind) {
+            Some(Kind::Choice(o)) => o,
+            _ => return missing(key, ""),
+        };
+        match self.vals.get(key) {
+            Some(Val::I(i)) => options.get(*i as usize).copied().unwrap_or(""),
+            _ => missing(key, ""),
+        }
+    }
+
     /// What decides the key: the user's file, else the theme files, else the default.
     pub fn spec(&self, key: &str) -> Value {
         if let Some(v) = self.specs.get(key) {
             return v.clone();
         }
-        entry(key).map(|e| default_value(e)).unwrap_or(Value::Null)
+        entry(key).map(default_value).unwrap_or(Value::Null)
     }
 
     /// The value the key would have without the user's file.
@@ -364,6 +387,15 @@ pub fn user_file() -> PathBuf {
 /// Where the user's own saved themes go.
 pub fn user_themes_dir() -> PathBuf {
     config_dir().join("themes")
+}
+
+/// Where theme `id` may keep icons of its own: `<theme dir>/<id>/icons/`, in the
+/// order themes are looked up ([`crate::icon`] reads them).
+pub fn icon_dirs(id: &str) -> Vec<PathBuf> {
+    if id.is_empty() || id.contains('/') || id.starts_with('.') {
+        return Vec::new();
+    }
+    theme_dirs().iter().map(|d| d.join(id).join("icons")).collect()
 }
 
 fn theme_dirs() -> [PathBuf; 3] {
@@ -581,6 +613,7 @@ fn default_value(e: &Entry) -> Value {
         Kind::Color => Value::String(e.default.to_string()),
         Kind::Number { .. } => e.default.parse::<f64>().ok().and_then(serde_json::Number::from_f64).map(Value::Number).unwrap_or(Value::Null),
         Kind::Flag => Value::Bool(e.default == "true"),
+        Kind::Choice(_) => Value::String(e.default.to_string()),
     }
 }
 
@@ -609,6 +642,7 @@ impl Resolver<'_> {
                         Kind::Color => Val::C(missing_color()),
                         Kind::Number { min, .. } => Val::N(min),
                         Kind::Flag => Val::F(false),
+                        Kind::Choice(_) => Val::I(0),
                     },
                 }
             }
@@ -628,6 +662,13 @@ impl Resolver<'_> {
                 Ok(Val::N(n.clamp(min, max)))
             }
             Kind::Flag => spec.as_bool().map(Val::F).ok_or_else(|| "not true or false".into()),
+            Kind::Choice(options) => {
+                let s = spec.as_str().ok_or("not a word")?;
+                match options.iter().position(|o| *o == s) {
+                    Some(i) => Ok(Val::I(i as u8)),
+                    None => Err(format!("{s:?} is not one of {}", options.join(", "))),
+                }
+            }
         }
     }
 
@@ -827,6 +868,18 @@ mod tests {
     fn loops_do_not_hang() {
         let t = theme(r#"{ "palette": { "accent": "@text", "text": "@accent" } }"#);
         let _ = t.color("palette.accent");
+    }
+
+    #[test]
+    fn choices() {
+        let t = theme("{}");
+        assert_eq!(t.choice("icons.set"), "slot-beauty");
+        assert!(!t.flag("icons.tint"));
+        let t = theme(r#"{ "icons": { "set": "infinity", "tint": true } }"#);
+        assert_eq!(t.choice("icons.set"), "infinity");
+        assert!(t.flag("icons.tint"));
+        let t = theme(r#"{ "icons.set": "nothing" }"#);
+        assert_eq!(t.choice("icons.set"), "slot-beauty", "an unknown word keeps the default");
     }
 
     #[test]

@@ -23,7 +23,6 @@ pub const SHELL: &[Entry] = &[
     Entry::color("bar.date", "@muted"),
     Entry::color("bar.icon", "@text"),
     Entry::color("bar.icon_off", "@text/28%"),
-    Entry::color("bar.battery", "@text/55%"),
     Entry::color("bar.battery_low", "#f0645a"),
     Entry::number("bar.hover", "0.10", 0.0, 0.4, 0.02),
     Entry::number("bar.open", "0.16", 0.0, 0.4, 0.02),
@@ -57,7 +56,6 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.label", "@text"),
     Entry::color("panel.section", "@muted"),
     Entry::number("panel.hover", "0.08", 0.0, 0.4, 0.02),
-    Entry::color("panel.icon_dim", "@text/25%"),
     Entry::color("panel.button", "@veil/7%"),
     Entry::color("panel.ring_hover", "@veil/40%"),
     Entry::color("panel.pinned", "@accent/22%"),
@@ -132,13 +130,6 @@ pub fn dim() -> Color {
 
 pub fn accent() -> Color {
     c("palette.accent")
-}
-
-/// The color a `panel.hover` highlight of strength `t` leaves on a panel card,
-/// for cut-outs drawn on top of it.
-pub fn card_under(t: f32) -> Color {
-    let base = c("panel.card");
-    lite_ui::color::over(base, lite_ui::color::fade(c("control.hover"), n("panel.hover") * t.min(1.0)))
 }
 
 /// A panel card, with the theme's radius, shadow and edge.

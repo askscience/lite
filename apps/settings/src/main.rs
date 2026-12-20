@@ -1,8 +1,11 @@
 //! lite-settings: the shell settings panel.
 //!
-//! Dock on or off, intellihide, icon size, background preset and the apps pinned to
-//! the dock; a button in the header opens the theme editor (lite-theme). Every change is saved at once to `~/.config/lite/settings.conf` and
-//! announced to the dock and the background (`reload`).
+//! Dock on or off, intellihide, icon size, background preset, the icon set and
+//! its accent tint, and the apps pinned to the dock; a button in the header opens
+//! the theme editor (lite-theme). Every change is saved at once: the shell
+//! settings to `~/.config/lite/settings.conf`, announced to the dock and the
+//! background (`reload`); the icon keys (`icons.set`, `icons.tint`) to the
+//! user's theme, which every running app follows.
 //!
 //! `lite-settings open|close|toggle` controls the running panel (or starts it open).
 
@@ -10,18 +13,23 @@ use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
 use lite_core::theme::{accent, app_icon, c, card, dim, fg, n};
 use lite_core::{bus, wallpaper, Settings};
-use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, fill_rrect, paint as solid};
-use lite_ui::tiny_skia::{LineCap, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
-use lite_ui::{inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::canvas::{blend_pixmap_px, clipped, fill_circle, fill_rrect, paint as solid};
+use lite_ui::scroll::Scroll;
+use serde_json::Value;
+use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
+use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text, Weight, R};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Switch {
     Dock,
     Intellihide,
+    /// Accent-tinted icons (the theme key `icons.tint`).
+    Tint,
 }
+
+const SWITCHES: [Switch; 3] = [Switch::Dock, Switch::Intellihide, Switch::Tint];
 
 /// What a point of the panel does when clicked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -32,20 +40,50 @@ enum Hit {
     Toggle(Switch),
     Size(usize),
     Wallpaper(usize),
+    /// An icon set (`icon::SETS`).
+    IconSet(usize),
     Pin(usize),
 }
+
+/// The glyphs a set's preview shows: app identities, a folder, a line icon.
+const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
+const PREVIEW_PX: u32 = 22;
 
 struct View {
     text: Text,
     settings: Settings,
     apps: Vec<DesktopApp>,
+    /// The fixed header's hits.
     hits: Vec<(R, Hit)>,
+    /// The scrolled body's hits (kept when a repaint does not reach the body).
+    body_hits: Vec<(R, Hit)>,
     panel: Option<R>,
+    body: R,
+    scroll: Scroll,
     fx: Fades<Hit>,
     /// Switch positions, sliding between off (0) and on (1).
-    switches: [Anim; 2],
+    switches: [Anim; 3],
     /// Wallpaper thumbnails, painted once.
     thumbs: Vec<Pixmap>,
+    /// Each icon set's preview glyphs, and the theme generation they were drawn for.
+    previews: Vec<Vec<Option<Pixmap>>>,
+    previews_gen: u64,
+}
+
+/// The icon set chosen in the theme, as a position in `icon::SETS`.
+fn icon_set() -> usize {
+    let t = theme::current();
+    icon::SETS.iter().position(|s| *s == t.choice("icons.set")).unwrap_or(0)
+}
+
+/// Writes one icon key into the user's theme; every running app follows.
+fn set_theme_key(key: &str, v: Value) {
+    let t = theme::current();
+    let mut values = t.user_values().clone();
+    values.insert(key.to_string(), v);
+    if let Err(e) = theme::write_user(&t.base, &values) {
+        eprintln!("lite-settings: {}: {e}", theme::user_file().display());
+    }
 }
 
 impl View {
@@ -58,31 +96,37 @@ impl View {
         card(cv, r);
         self.panel = Some(r);
         let (x0, inner) = (r.0 + 24.0, pw - 48.0);
-        let mut y = r.1 + 22.0;
+        let y = r.1 + 22.0;
 
         self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
         // Close button.
         let cb = (r.0 + pw - 48.0, r.1 + 14.0, 32.0, 32.0);
         widgets::highlight(cv, cb, 16.0, 0.10, self.fx.get(Hit::Close));
-        let mut pb = PathBuilder::new();
-        let (ccx, ccy, d) = (cb.0 + 16.0, cb.1 + 16.0, 5.5);
-        pb.move_to(ccx - d, ccy - d);
-        pb.line_to(ccx + d, ccy + d);
-        pb.move_to(ccx + d, ccy - d);
-        pb.line_to(ccx - d, ccy + d);
-        if let Some(p) = pb.finish() {
-            let st = Stroke { width: 2.0, line_cap: LineCap::Round, ..Stroke::default() };
-            cv.stroke_path(&p, &solid(fg()), &st, Transform::identity(), None);
-        }
+        icons::close(cv, cb.0 + 16.0, cb.1 + 16.0, 20.0, fg());
         self.hits.push((cb, Hit::Close));
         // Theme editor button, left of the close button.
         let tb = (cb.0 - 40.0, cb.1, 32.0, 32.0);
         widgets::highlight(cv, tb, 16.0, 0.10, self.fx.get(Hit::Theme));
-        let under = lite_core::theme::card_under(0.0);
-        lite_ui::icons::palette(cv, tb.0 + 16.0, tb.1 + 16.0, 20.0, fg(), lite_ui::color::over(under, lite_ui::color::fade(c("control.hover"), 0.10 * self.fx.get(Hit::Theme))));
+        icons::palette(cv, tb.0 + 16.0, tb.1 + 16.0, 20.0, fg());
         self.hits.push((tb, Hit::Theme));
-        y += 44.0;
 
+        // The rest scrolls under the header.
+        let body = (r.0, y + 44.0, pw, r.1 + ph - 12.0 - (y + 44.0));
+        self.body = body;
+        let mut height = None;
+        let top = body.1 - self.scroll.offset();
+        clipped(cv, body, |cv| {
+            self.body_hits.clear();
+            height = Some(self.paint_body(cv, x0, inner, top) - top);
+        });
+        if let Some(hgt) = height {
+            self.scroll.layout(hgt + 8.0, body.3);
+        }
+        self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 6.0, body.3));
+    }
+
+    /// The sections, from `y`; returns where they end.
+    fn paint_body(&mut self, cv: &mut Canvas, x0: f32, inner: f32, mut y: f32) -> f32 {
         let section = |v: &mut View, cv: &mut Canvas, y: f32, key: &str| {
             v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
         };
@@ -91,7 +135,7 @@ impl View {
             widgets::highlight(cv, rr, 10.0, 0.05, v.fx.get(hit));
             v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
             widgets::switch(cv, x0 + inner - 40.0, y + 9.0, t);
-            v.hits.push((rr, hit));
+            v.body_hits.push((rr, hit));
         };
 
         // Dock.
@@ -117,7 +161,7 @@ impl View {
             let label = i18n::tn("lite.settings", key);
             let lw = self.text.width(label, 13.0, Weight::Regular);
             self.text.draw(cv, label, (sr.0 + (seg_w - lw) / 2.0).round(), sr.1 + 19.0, 13.0, Weight::Regular, c("panel.label"));
-            self.hits.push((sr, Hit::Size(i)));
+            self.body_hits.push((sr, Hit::Size(i)));
         }
         y += 52.0;
 
@@ -138,41 +182,63 @@ impl View {
             if let Some(thumb) = self.thumbs.get(i) {
                 cv.draw_pixmap(sw.0 as i32, sw.1 as i32, thumb.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
             }
-            let hv = self.fx.get(Hit::Wallpaper(i));
-            let ring = if self.settings.wallpaper == i {
-                Some(accent())
-            } else if hv > 0.004 {
-                Some(lite_ui::color::fade(c("panel.ring_hover"), hv))
-            } else {
-                None
-            };
-            if let Some(c) = ring {
-                let mut pb = PathBuilder::new();
-                pb.push_rect(Rect::from_xywh(sw.0 - 2.0, sw.1 - 2.0, sw.2 + 4.0, sw.3 + 4.0).unwrap());
-                if let Some(p) = pb.finish() {
-                    cv.stroke_path(&p, &solid(c), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
-                }
-            }
+            let ring = self.ring(Hit::Wallpaper(i), self.settings.wallpaper == i);
+            frame(cv, sw, ring);
             let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
             self.text.draw(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim());
-            self.hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
+            self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
         }
         y += 54.0 + 32.0;
+
+        // Appearance: the icon set, with a few of its glyphs, and the accent tint
+        // (LiteAura's Settings > Appearance).
+        section(self, cv, y, "appearance");
+        y += 22.0;
+        self.text.draw(cv, i18n::t("lite.settings.icon_set"), x0, y + 16.0, 14.0, Weight::Regular, c("panel.label"));
+        y += 28.0;
+        self.refresh_previews();
+        let chosen = icon_set();
+        let gap = 14.0;
+        let tw = ((inner - 2.0 * gap) / 3.0).floor();
+        let th = 44.0;
+        for i in 0..icon::SETS.len() {
+            let tile = (x0 + i as f32 * (tw + gap), y, tw, th);
+            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, 10.0, c("panel.tile"));
+            let n = PREVIEW.len() as f32;
+            let step = (PREVIEW_PX as f32 + 8.0).min((tw - 16.0) / n);
+            let gx = tile.0 + (tw - step * n) / 2.0 + (step - PREVIEW_PX as f32) / 2.0;
+            for (j, pm) in self.previews[i].iter().enumerate() {
+                if let Some(pm) = pm {
+                    let px = (gx + j as f32 * step).round() as i32;
+                    let py = (tile.1 + (th - PREVIEW_PX as f32) / 2.0).round() as i32;
+                    blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width(), pm.height(), px, py);
+                }
+            }
+            let ring = self.ring(Hit::IconSet(i), chosen == i);
+            frame(cv, tile, ring);
+            let label = i18n::tn("lite.settings.iconset", icon::SETS[i]);
+            self.text.draw_fit(cv, label, tile.0, tile.1 + th + 17.0, 12.0, Weight::Regular, dim(), tw);
+            self.body_hits.push(((tile.0, tile.1, tile.2, tile.3 + 22.0), Hit::IconSet(i)));
+        }
+        y += th + 30.0;
+        let t = self.switches[2].value();
+        row(self, cv, y, "tinted_icons", Hit::Toggle(Switch::Tint), t);
+        y += 42.0 + 10.0;
 
         // Apps in the dock: every app, the pinned ones marked.
         section(self, cv, y, "dock_apps");
         y += 24.0;
         let cell = 64.0;
         let cols = ((inner + 8.0) / cell).floor().max(1.0) as usize;
-        let bottom = r.1 + ph - 12.0;
         for i in 0..self.apps.len() {
             let (col, rr) = (i % cols, i / cols);
             let (cx, cy) = (x0 + col as f32 * cell, y + rr as f32 * (cell + 4.0));
-            if cy + cell > bottom {
-                break;
+            let tile = (cx, cy, cell - 8.0, cell - 8.0);
+            self.body_hits.push((tile, Hit::Pin(i)));
+            if !cv.visible(tile.0, tile.1, tile.2, tile.3) {
+                continue;
             }
             let pinned = self.settings.pinned.contains(&self.apps[i].id);
-            let tile = (cx, cy, cell - 8.0, cell - 8.0);
             if pinned {
                 fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, 12.0, c("panel.pinned"));
             } else {
@@ -181,34 +247,78 @@ impl View {
             let name = self.apps[i].name.clone();
             app_icon(cv, &mut self.text, Some(&self.apps[i]), &name, cx + 8.0, cy + 8.0, cell - 24.0);
             if pinned {
-                fill_circle(cv, tile.0 + tile.2 - 6.0, tile.1 + 6.0, 6.0, accent());
-                let mut pb = PathBuilder::new();
                 let (kx, ky) = (tile.0 + tile.2 - 6.0, tile.1 + 6.0);
-                pb.move_to(kx - 3.0, ky);
-                pb.line_to(kx - 1.0, ky + 2.0);
-                pb.line_to(kx + 3.0, ky - 2.0);
-                if let Some(p) = pb.finish() {
-                    let st = Stroke { width: 1.6, line_cap: LineCap::Round, ..Stroke::default() };
-                    cv.stroke_path(&p, &solid(c("panel.check")), &st, Transform::identity(), None);
-                }
+                fill_circle(cv, kx, ky, 6.0, accent());
+                icons::check(cv, kx, ky, 11.0, c("panel.check"));
             }
-            self.hits.push((tile, Hit::Pin(i)));
+        }
+        let rows = self.apps.len().div_ceil(cols);
+        y + rows as f32 * (cell + 4.0)
+    }
+
+    /// The ring around a chosen or hovered thumbnail.
+    fn ring(&self, hit: Hit, chosen: bool) -> Option<lite_ui::tiny_skia::Color> {
+        let hv = self.fx.get(hit);
+        if chosen {
+            Some(accent())
+        } else if hv > 0.004 {
+            Some(lite_ui::color::fade(c("panel.ring_hover"), hv))
+        } else {
+            None
         }
     }
 
+    /// Draws each set's preview glyphs once per theme (the set, tint and accent
+    /// show in them).
+    fn refresh_previews(&mut self) {
+        let g = theme::generation();
+        if self.previews.len() == icon::SETS.len() && self.previews_gen == g {
+            return;
+        }
+        self.previews_gen = g;
+        let ink = fg();
+        self.previews = icon::SETS.iter().map(|set| PREVIEW.iter().map(|n| icon::preview(set, n, PREVIEW_PX, ink)).collect()).collect();
+    }
+
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        self.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+        if let Some((_, h)) = self.hits.iter().find(|(r, _)| inside(*r, x, y)) {
+            return Some(*h);
+        }
+        if !inside(self.body, x, y) {
+            return None;
+        }
+        self.body_hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+    }
+
+    fn switch_on(&self, s: Switch) -> bool {
+        match s {
+            Switch::Dock => self.settings.dock,
+            Switch::Intellihide => self.settings.intellihide,
+            Switch::Tint => theme::current().flag("icons.tint"),
+        }
     }
 
     fn sync_switches(&mut self, animate: bool) {
-        for (i, on) in [self.settings.dock, self.settings.intellihide].into_iter().enumerate() {
-            let v = if on { 1.0 } else { 0.0 };
+        for (i, s) in SWITCHES.into_iter().enumerate() {
+            let v = if self.switch_on(s) { 1.0 } else { 0.0 };
             if animate {
                 self.switches[i].to(v, anim::NORMAL, Ease::OutCubic);
             } else {
                 self.switches[i].set(v);
             }
         }
+    }
+}
+
+/// A 2 px ring around `r`.
+fn frame(cv: &mut Canvas, r: R, color: Option<lite_ui::tiny_skia::Color>) {
+    let Some(color) = color else { return };
+    let mut pb = PathBuilder::new();
+    if let Some(rect) = Rect::from_xywh(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
+        pb.push_rect(rect);
+    }
+    if let Some(p) = pb.finish() {
+        cv.stroke_path(&p, &solid(color), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
     }
 }
 
@@ -246,6 +356,14 @@ impl SettingsPanel {
             Some(Hit::Theme) => {
                 // The editor opens and, as a panel, closes this one.
                 bus::send_or_start(bus::THEME, "open");
+                return;
+            }
+            Some(Hit::IconSet(i)) => {
+                set_theme_key("icons.set", Value::String(icon::SETS[i].to_string()));
+                return;
+            }
+            Some(Hit::Toggle(Switch::Tint)) => {
+                set_theme_key("icons.tint", Value::Bool(!theme::current().flag("icons.tint")));
                 return;
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
@@ -287,6 +405,7 @@ impl App for SettingsPanel {
                 self.v.fx.hover(None);
             }
             Pointer::Press { button: BTN_LEFT, x, y } => self.click(cx, x, y),
+            Pointer::Scroll { dy } if self.v.scroll.by(dy) => cx.mark(id),
             _ => {}
         }
     }
@@ -318,24 +437,35 @@ impl App for SettingsPanel {
         }
     }
 
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        // An icon key written here (or by lite-theme) slides its switch.
+        self.v.sync_switches(true);
+        cx.mark_all();
+    }
+
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
         let running = self.v.fx.running();
         let switching = self.v.switches.iter().any(Anim::running);
-        self.fx_running = !running.is_empty() || switching;
+        let scrolling = self.v.scroll.running();
+        self.fx_running = !running.is_empty() || switching || scrolling;
         if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
-            let mut areas: Vec<R> = Vec::new();
-            for h in running {
-                areas.extend(self.v.hits.iter().filter(|(_, x)| *x == h).map(|(r, _)| *r));
+            if scrolling {
+                cx.mark(id);
+                return;
             }
-            for (i, a) in self.v.switches.iter().enumerate() {
-                if a.running() {
-                    let key = if i == 0 { Switch::Dock } else { Switch::Intellihide };
-                    areas.extend(self.v.hits.iter().filter(|(_, x)| *x == Hit::Toggle(key)).map(|(r, _)| *r));
+            let moving = |h: Hit| running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running());
+            for (r, h) in &self.v.hits {
+                if moving(*h) {
+                    cx.mark_area(id, lite_ui::geom::inflate(*r, 2.0));
                 }
             }
-            for r in areas {
-                cx.mark_area(id, lite_ui::geom::inflate(r, 2.0));
+            for (r, h) in &self.v.body_hits {
+                // Marks of the scrolled body stay inside it.
+                let r = lite_ui::geom::inflate(*r, 2.0);
+                if moving(*h) && lite_ui::overlaps(r, self.v.body) {
+                    cx.mark_area(id, r);
+                }
             }
         }
     }
@@ -358,10 +488,15 @@ fn main() {
                 settings: Settings::load(),
                 apps: Vec::new(),
                 hits: Vec::new(),
+                body_hits: Vec::new(),
                 panel: None,
+                body: (0.0, 0.0, 0.0, 0.0),
+                scroll: Scroll::default(),
                 fx: Fades::default(),
-                switches: [Anim::new(0.0), Anim::new(0.0)],
+                switches: [Anim::new(0.0), Anim::new(0.0), Anim::new(0.0)],
                 thumbs: Vec::new(),
+                previews: Vec::new(),
+                previews_gen: 0,
             },
             fx_running: false,
         };

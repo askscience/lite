@@ -16,6 +16,12 @@ pub fn key(k: &str) -> String {
     if n.is_empty() { words(k.rsplit('.').next().unwrap_or(k)) } else { n.to_string() }
 }
 
+/// Name of one word of a choice key (`icons.set` = `infinity`).
+pub fn choice(k: &str, word: &str) -> String {
+    let n = i18n::tn("lite.theme.choice", &format!("{k}.{word}"));
+    if n.is_empty() { words(word) } else { n.to_string() }
+}
+
 /// Name of a theme: the built-in ones are translated, the others keep their own.
 pub fn theme_name(id: &str, name: &str) -> String {
     let n = i18n::tn("lite.theme.theme", id);

@@ -1695,7 +1695,6 @@ impl App for Cal {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        icons::clear();
         self.layout();
         cx.mark_all();
     }

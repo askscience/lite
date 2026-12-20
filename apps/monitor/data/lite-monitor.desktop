@@ -41,5 +41,6 @@ Comment[sv]=Monitor: CPU, minne, GPU och processer
 Comment[uk]=Монітор: ЦП, пам'ять, GPU і процеси
 Exec=lite-monitor
 Icon=lite-monitor
+X-Lite-Icon=apps/monitor
 Categories=System;
 StartupWMClass=lite-monitor

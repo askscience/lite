@@ -10,8 +10,9 @@ a new program can use it without lite-core.
 | `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
 | `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it), `round_corners`, `round_corners_at` (on a part of a card) |
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
-| `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, chevrons, backspace, history, ...); `IconFn`, the shape every icon-taking control accepts |
-| `image` | SVG and PNG icon loading at a given size |
+| `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
+| `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
+| `image` | SVG and PNG icon files (other programs' icons) at a given size |
 | `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
 | `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint) |
@@ -170,7 +171,13 @@ Every control draws with the theme's keys (`control.*`, `palette.*`; see
 [theming.md](theming.md)), takes its hover as a number from 0 to 1, and returns or
 exposes the rectangles the app hit-tests. Words come from the app: no control
 holds a string of its own. Icons are passed as `icons::IconFn` (or a closure),
-so an app hands its own icons the same way as lite-ui's.
+so an app hands its own icons the same way as lite-ui's. Every icon comes from
+the icon library by its LiteAura name ([icons.md](icons.md)):
+
+```rust
+icon::draw(cv, "ui/trash", cx, cy, 18.0, muted);       // any catalog name
+icons::trash(cv, cx, cy, 18.0, muted);                 // the same, as an IconFn
+```
 
 ### button
 
@@ -575,6 +582,8 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
 | `widgetRecent.js` | not yet |
 | `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
+| `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |
+| `../iconset-loader.js` | `icon`: `SETS` (iconsetOptions), `set_dir` (the dark Infinity), `Index` (index.json: names and tint palettes), the theme keys `icons.set` and `icons.tint` (setIconset, setTint); `preview` for set pickers |
 | `../backStack.js` | `back::BackStack` (pushBack, removeBack, popBack) |
 
 ## Text
@@ -645,3 +654,5 @@ with `lite_ui::delegate_ui!(State);`.
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |
 | `LITE_LANG` | the interface language for `i18n` (else `LC_ALL`, `LC_MESSAGES`, `LANG`) |
 | `LITE_I18N_DIR` | a folder of catalogs (`<app>/<code>.json`) searched instead of the installed ones |
+| `LITE_ICONS_DIR` | the icon library to use before the installed ones ([icons.md](icons.md)) |
+| `XDG_CACHE_HOME` | where the icon disk cache goes (`lite/icons/`; else `~/.cache/lite/icons`) |

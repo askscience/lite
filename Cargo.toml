@@ -28,6 +28,8 @@ members = [
     "apps/contacts/core",
     "apps/calendar",
     "apps/calendar/core",
+    "apps/files",
+    "apps/files/core",
 ]
 
 [profile.release]

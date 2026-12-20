@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Natt",
   "lite.settings.wp1": "Gryning",
   "lite.settings.wp2": "Skog",
+  "lite.settings.appearance": "Utseende",
+  "lite.settings.icon_set": "Ikonset",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monokrom)",
+  "lite.settings.iconset.infinity": "Infinity (färgad)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
+  "lite.settings.tinted_icons": "Accentfärgade ikoner",
   "lite.settings.dock_apps": "Appar i Dock"
 }

@@ -53,5 +53,6 @@ Comment[sv]=Kalkylator: grundläggande och vetenskaplig matematik
 Comment[uk]=Калькулятор: прості та наукові обчислення
 Exec=lite-calculator
 Icon=lite-calculator
+X-Lite-Icon=apps/calculator
 Categories=Office;
 StartupWMClass=lite-calculator

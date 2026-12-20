@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Noć",
   "lite.settings.wp1": "Zora",
   "lite.settings.wp2": "Šuma",
+  "lite.settings.appearance": "Izgled",
+  "lite.settings.icon_set": "Skup ikona",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (jednobojno)",
+  "lite.settings.iconset.infinity": "Infinity (u boji)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (staklo)",
+  "lite.settings.tinted_icons": "Ikone obojene bojom naglaska",
   "lite.settings.dock_apps": "Aplikacije na Docku"
 }

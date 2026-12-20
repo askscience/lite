@@ -1,0 +1,71 @@
+{
+  "app": "lite-files",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "ui/history",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Recent",
+      "description": "The files you worked on last and their folders, with the free space on the disk",
+      "names": {
+        "bg": "Последни",
+        "cs": "Nedávné",
+        "da": "Seneste",
+        "de": "Zuletzt",
+        "el": "Πρόσφατα",
+        "es": "Recientes",
+        "et": "Hiljutised",
+        "fi": "Viimeisimmät",
+        "fr": "Récents",
+        "ga": "Le déanaí",
+        "hr": "Nedavno",
+        "hu": "Legutóbbiak",
+        "it": "Recenti",
+        "lt": "Naujausi",
+        "lv": "Nesenie",
+        "mt": "Riċenti",
+        "nl": "Recent",
+        "pl": "Ostatnie",
+        "pt": "Recentes",
+        "ro": "Recente",
+        "ru": "Недавние",
+        "sk": "Nedávne",
+        "sl": "Nedavno",
+        "sv": "Senaste",
+        "uk": "Недавні"
+      },
+      "descriptions": {
+        "bg": "Файловете, с които сте работили последно, и техните папки, със свободното място на диска",
+        "cs": "Soubory, se kterými jste naposledy pracovali, a jejich složky, s volným místem na disku",
+        "da": "De filer, du senest har arbejdet med, og deres mapper, med den ledige plads på disken",
+        "de": "Die Dateien, an denen du zuletzt gearbeitet hast, und ihre Ordner, mit dem freien Speicher auf der Festplatte",
+        "el": "Τα αρχεία με τα οποία δουλέψατε τελευταία και οι φάκελοί τους, με τον ελεύθερο χώρο του δίσκου",
+        "es": "Los archivos con los que trabajaste por última vez y sus carpetas, con el espacio libre del disco",
+        "et": "Failid, millega viimati töötasid, ja nende kaustad, koos vaba kettaruumiga",
+        "fi": "Tiedostot, joita käsittelit viimeksi, ja niiden kansiot sekä levyn vapaa tila",
+        "fr": "Les fichiers sur lesquels vous avez travaillé récemment et leurs dossiers, avec l'espace libre du disque",
+        "ga": "Na comhaid ar oibrigh tú orthu le déanaí agus a bhfillteáin, leis an spás saor ar an diosca",
+        "hr": "Datoteke na kojima ste nedavno radili i njihove mape, sa slobodnim prostorom na disku",
+        "hu": "A fájlok, amelyeken legutóbb dolgoztál, és a mappáik, a lemez szabad helyével",
+        "it": "I file su cui hai lavorato di recente e le loro cartelle, con lo spazio libero sul disco",
+        "lt": "Failai, su kuriais dirbote paskutiniai, ir jų aplankai, su laisva disko vieta",
+        "lv": "Faili, ar kuriem strādāji pēdējos, un to mapes, ar brīvo vietu diskā",
+        "mt": "Il-fajls li ħdimt fuqhom l-aħħar u l-folders tagħhom, bl-ispazju ħieles fuq id-diska",
+        "nl": "De bestanden waaraan je het laatst werkte en hun mappen, met de vrije ruimte op de schijf",
+        "pl": "Pliki, nad którymi ostatnio pracowałeś, i ich foldery, z wolnym miejscem na dysku",
+        "pt": "Os ficheiros em que trabalhou por último e as suas pastas, com o espaço livre no disco",
+        "ro": "Fișierele la care ai lucrat ultima dată și folderele lor, cu spațiul liber de pe disc",
+        "ru": "Файлы, с которыми вы работали последними, и их папки, со свободным местом на диске",
+        "sk": "Súbory, s ktorými ste naposledy pracovali, a ich priečinky, s voľným miestom na disku",
+        "sl": "Datoteke, s katerimi ste nazadnje delali, in njihove mape, s prostim prostorom na disku",
+        "sv": "Filerna du arbetade med senast och deras mappar, med det lediga utrymmet på disken",
+        "uk": "Файли, з якими ви працювали останніми, та їхні теки, з вільним місцем на диску"
+      }
+    }
+  ]
+}

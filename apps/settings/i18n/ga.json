@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Oíche",
   "lite.settings.wp1": "Breacadh an lae",
   "lite.settings.wp2": "Foraois",
+  "lite.settings.appearance": "Cuma",
+  "lite.settings.icon_set": "Sraith deilbhíní",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (aondathach)",
+  "lite.settings.iconset.infinity": "Infinity (daite)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (gloine)",
+  "lite.settings.tinted_icons": "Deilbhíní le dath an aicinn",
   "lite.settings.dock_apps": "Aipeanna sa Dock"
 }

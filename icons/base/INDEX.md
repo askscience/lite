@@ -1,0 +1,312 @@
+<!-- Copied from LiteAura by scripts/sync-icons.py: do not edit. -->
+
+# Icon catalog
+
+Every name below resolves through the active icon set (`icons/<set>/`), a theme
+override (`<theme dir>/<theme>/icons/`), then this base catalog. Use it from
+Rust with `lite_ui::icon::draw(cv, "group/name", cx, cy, size, color)`; see
+docs/icons.md.
+
+## HUD (top bar status)
+
+Status chips in the top bar and their menus (Wi-Fi, Ethernet, Bluetooth, sound, battery). Symbolic, follow the theme accent.
+
+| Icon | Name | Source |
+|---|---|---|
+| ![](hud/battery-0.svg) | `hud/battery-0` | `status/symbolic/battery-000-symbolic.svg` |
+| ![](hud/battery-1.svg) | `hud/battery-1` | `status/symbolic/battery-020-symbolic.svg` |
+| ![](hud/battery-2.svg) | `hud/battery-2` | `status/symbolic/battery-040-symbolic.svg` |
+| ![](hud/battery-3.svg) | `hud/battery-3` | `status/symbolic/battery-070-symbolic.svg` |
+| ![](hud/battery-4.svg) | `hud/battery-4` | `status/symbolic/battery-100-symbolic.svg` |
+| ![](hud/battery-charging.svg) | `hud/battery-charging` | `status/symbolic/battery-060-charging-symbolic.svg` |
+| ![](hud/bluetooth.svg) | `hud/bluetooth` | `status/symbolic/bluetooth-active-symbolic.svg` |
+| ![](hud/bluetooth-off.svg) | `hud/bluetooth-off` | `status/symbolic/bluetooth-disabled-symbolic.svg` |
+| ![](hud/clock.svg) | `hud/clock` | `actions/symbolic/clock-alt-symbolic.svg` |
+| ![](hud/ethernet.svg) | `hud/ethernet` | `devices/symbolic/network-wired-symbolic.svg` |
+| ![](hud/headphones.svg) | `hud/headphones` | `status/symbolic/audio-volume-headphones-symbolic.svg` |
+| ![](hud/volume-0.svg) | `hud/volume-0` | `status/symbolic/audio-volume-muted-symbolic.svg` |
+| ![](hud/volume-1.svg) | `hud/volume-1` | `status/symbolic/audio-volume-low-symbolic.svg` |
+| ![](hud/volume-2.svg) | `hud/volume-2` | `status/symbolic/audio-volume-medium-symbolic.svg` |
+| ![](hud/volume-3.svg) | `hud/volume-3` | `status/symbolic/audio-volume-high-symbolic.svg` |
+| ![](hud/volume-muted.svg) | `hud/volume-muted` | `status/symbolic/audio-volume-muted-symbolic.svg` |
+| ![](hud/wifi-0.svg) | `hud/wifi-0` | `panel/24/network-wireless-signal-none-symbolic.svg` |
+| ![](hud/wifi-1.svg) | `hud/wifi-1` | `panel/24/network-wireless-signal-weak-symbolic.svg` |
+| ![](hud/wifi-2.svg) | `hud/wifi-2` | `panel/24/network-wireless-signal-ok-symbolic.svg` |
+| ![](hud/wifi-3.svg) | `hud/wifi-3` | `panel/24/network-wireless-signal-good-symbolic.svg` |
+| ![](hud/wifi-4.svg) | `hud/wifi-4` | `panel/24/network-wireless-signal-excellent-symbolic.svg` |
+| ![](hud/wifi-blocked.svg) | `hud/wifi-blocked` | `status/symbolic/network-wireless-hardware-disabled-symbolic.svg` |
+| ![](hud/wifi-off.svg) | `hud/wifi-off` | `panel/24/network-wireless-offline-symbolic.svg` |
+
+## UI / Files
+
+Core UI and the Files plugin: windows, folders, file types, navigation. Folder and lock-file-type glyphs are coloured artwork.
+
+| Icon | Name | Source |
+|---|---|---|
+| ![](ui/align-center.svg) | `ui/align-center` | `— in-house` |
+| ![](ui/align-justify.svg) | `ui/align-justify` | `— in-house` |
+| ![](ui/align-left.svg) | `ui/align-left` | `— in-house` |
+| ![](ui/align-right.svg) | `ui/align-right` | `— in-house` |
+| ![](ui/archive.svg) | `ui/archive` | `mimetypes/symbolic/package-x-generic-symbolic.svg` |
+| ![](ui/arranger.svg) | `ui/arranger` | `— in-house` |
+| ![](ui/arrow-left.svg) | `ui/arrow-left` | `— in-house` |
+| ![](ui/arrow-up.svg) | `ui/arrow-up` | `— in-house` |
+| ![](ui/backpack.svg) | `ui/backpack` | `— in-house` |
+| ![](ui/ball.svg) | `ui/ball` | `— in-house` |
+| ![](ui/bell.svg) | `ui/bell` | `— in-house` |
+| ![](ui/bell-off.svg) | `ui/bell-off` | `— in-house` |
+| ![](ui/bike.svg) | `ui/bike` | `— in-house` |
+| ![](ui/blur.svg) | `ui/blur` | `— in-house` |
+| ![](ui/bold.svg) | `ui/bold` | `— in-house` |
+| ![](ui/book.svg) | `ui/book` | `— in-house` |
+| ![](ui/brain.svg) | `ui/brain` | `— in-house` |
+| ![](ui/brain-off.svg) | `ui/brain-off` | `— in-house` |
+| ![](ui/brightness.svg) | `ui/brightness` | `— in-house` |
+| ![](ui/broadcast.svg) | `ui/broadcast` | `— in-house` |
+| ![](ui/broom.svg) | `ui/broom` | `— in-house` |
+| ![](ui/brush.svg) | `ui/brush` | `— in-house` |
+| ![](ui/burn.svg) | `ui/burn` | `— in-house` |
+| ![](ui/calc.svg) | `ui/calc` | `— in-house` |
+| ![](ui/calculator.svg) | `ui/calculator` | `— in-house` |
+| ![](ui/calendar.svg) | `ui/calendar` | `— in-house` |
+| ![](ui/car.svg) | `ui/car` | `— in-house` |
+| ![](ui/channels.svg) | `ui/channels` | `— in-house` |
+| ![](ui/check.svg) | `ui/check` | `— in-house` |
+| ![](ui/chef.svg) | `ui/chef` | `— in-house` |
+| ![](ui/chevron-down.svg) | `ui/chevron-down` | `— in-house` |
+| ![](ui/chevron-left.svg) | `ui/chevron-left` | `actions/symbolic/go-previous-symbolic.svg` |
+| ![](ui/chevron-right.svg) | `ui/chevron-right` | `actions/symbolic/go-next-symbolic.svg` |
+| ![](ui/chevron-up.svg) | `ui/chevron-up` | `actions/symbolic/go-up-symbolic.svg` |
+| ![](ui/clear-format.svg) | `ui/clear-format` | `— in-house` |
+| ![](ui/clipboard.svg) | `ui/clipboard` | `— in-house` |
+| ![](ui/clone-stamp.svg) | `ui/clone-stamp` | `— in-house` |
+| ![](ui/close.svg) | `ui/close` | `actions/symbolic/window-close-symbolic.svg` |
+| ![](ui/compass.svg) | `ui/compass` | `— in-house` |
+| ![](ui/compress.svg) | `ui/compress` | `— in-house` |
+| ![](ui/contrast.svg) | `ui/contrast` | `— in-house` |
+| ![](ui/copy.svg) | `ui/copy` | `— in-house` |
+| ![](ui/crop.svg) | `ui/crop` | `— in-house` |
+| ![](ui/crown.svg) | `ui/crown` | `— in-house` |
+| ![](ui/cursor.svg) | `ui/cursor` | `— in-house` |
+| ![](ui/curves.svg) | `ui/curves` | `— in-house` |
+| ![](ui/deselect.svg) | `ui/deselect` | `— in-house` |
+| ![](ui/diamond.svg) | `ui/diamond` | `— in-house` |
+| ![](ui/doc.svg) | `ui/doc` | `mimetypes/symbolic/x-office-document-symbolic.svg` |
+| ![](ui/dodge.svg) | `ui/dodge` | `— in-house` |
+| ![](ui/download.svg) | `ui/download` | `actions/symbolic/browser-download-symbolic.svg` |
+| ![](ui/drive.svg) | `ui/drive` | `devices/symbolic/drive-removable-media-symbolic.svg` |
+| ![](ui/droplet.svg) | `ui/droplet` | `— in-house` |
+| ![](ui/edge.svg) | `ui/edge` | `— in-house` |
+| ![](ui/eject.svg) | `ui/eject` | `actions/symbolic/media-eject-symbolic.svg` |
+| ![](ui/emboss.svg) | `ui/emboss` | `— in-house` |
+| ![](ui/eraser.svg) | `ui/eraser` | `— in-house` |
+| ![](ui/expand.svg) | `ui/expand` | `— in-house` |
+| ![](ui/eye.svg) | `ui/eye` | `— in-house` |
+| ![](ui/eyedropper.svg) | `ui/eyedropper` | `— in-house` |
+| ![](ui/ferry.svg) | `ui/ferry` | `— in-house` |
+| ![](ui/file.svg) | `ui/file` | `mimetypes/symbolic/text-x-generic-symbolic.svg` |
+| ![](ui/fill.svg) | `ui/fill` | `— in-house` |
+| ![](ui/filter.svg) | `ui/filter` | `— in-house` |
+| ![](ui/flag.svg) | `ui/flag` | `— in-house` |
+| ![](ui/flip-h.svg) | `ui/flip-h` | `— in-house` |
+| ![](ui/flip-v.svg) | `ui/flip-v` | `— in-house` |
+| ![](ui/flower.svg) | `ui/flower` | `— in-house` |
+| ![](ui/folder.svg) | `ui/folder` | `places/scalable/folder.svg` *(coloured)* |
+| ![](ui/folder-open.svg) | `ui/folder-open` | `status/symbolic/folder-open-symbolic.svg` |
+| ![](ui/folder-plus.svg) | `ui/folder-plus` | `actions/symbolic/folder-new-symbolic.svg` |
+| ![](ui/forward.svg) | `ui/forward` | `emblems/scalable/emblem-symbolic-link.svg` |
+| ![](ui/fx.svg) | `ui/fx` | `— in-house` |
+| ![](ui/ghost.svg) | `ui/ghost` | `— in-house` |
+| ![](ui/gift.svg) | `ui/gift` | `— in-house` |
+| ![](ui/globe.svg) | `ui/globe` | `— in-house` |
+| ![](ui/gradient.svg) | `ui/gradient` | `— in-house` |
+| ![](ui/grayscale.svg) | `ui/grayscale` | `— in-house` |
+| ![](ui/grid.svg) | `ui/grid` | `actions/symbolic/view-grid-symbolic.svg` |
+| ![](ui/grip.svg) | `ui/grip` | `— in-house` |
+| ![](ui/hand.svg) | `ui/hand` | `— in-house` |
+| ![](ui/heading.svg) | `ui/heading` | `— in-house` |
+| ![](ui/heart.svg) | `ui/heart` | `— in-house` |
+| ![](ui/highlight.svg) | `ui/highlight` | `— in-house` |
+| ![](ui/history.svg) | `ui/history` | `— in-house` |
+| ![](ui/home.svg) | `ui/home` | `places/symbolic/user-home-symbolic.svg` |
+| ![](ui/image.svg) | `ui/image` | `mimetypes/symbolic/image-x-generic-symbolic.svg` |
+| ![](ui/incognito.svg) | `ui/incognito` | `— in-house` |
+| ![](ui/indent.svg) | `ui/indent` | `— in-house` |
+| ![](ui/info.svg) | `ui/info` | `— in-house` |
+| ![](ui/insert.svg) | `ui/insert` | `— in-house` |
+| ![](ui/inverse.svg) | `ui/inverse` | `— in-house` |
+| ![](ui/invert.svg) | `ui/invert` | `— in-house` |
+| ![](ui/italic.svg) | `ui/italic` | `— in-house` |
+| ![](ui/key.svg) | `ui/key` | `— in-house` |
+| ![](ui/keyboard.svg) | `ui/keyboard` | `— in-house` |
+| ![](ui/lasso.svg) | `ui/lasso` | `— in-house` |
+| ![](ui/launcher.svg) | `ui/launcher` | `— in-house` |
+| ![](ui/layers.svg) | `ui/layers` | `— in-house` |
+| ![](ui/link.svg) | `ui/link` | `— in-house` |
+| ![](ui/list.svg) | `ui/list` | `actions/symbolic/view-list-symbolic.svg` |
+| ![](ui/list-ordered.svg) | `ui/list-ordered` | `— in-house` |
+| ![](ui/locate.svg) | `ui/locate` | `— in-house` |
+| ![](ui/location-arrow.svg) | `ui/location-arrow` | `— in-house` |
+| ![](ui/lock.svg) | `ui/lock` | `— in-house` |
+| ![](ui/loop.svg) | `ui/loop` | `— in-house` |
+| ![](ui/magic-wand.svg) | `ui/magic-wand` | `— in-house` |
+| ![](ui/magnet.svg) | `ui/magnet` | `— in-house` |
+| ![](ui/mail.svg) | `ui/mail` | `— in-house` |
+| ![](ui/marquee-ellipse.svg) | `ui/marquee-ellipse` | `— in-house` |
+| ![](ui/marquee-rect.svg) | `ui/marquee-rect` | `— in-house` |
+| ![](ui/mask.svg) | `ui/mask` | `— in-house` |
+| ![](ui/medal.svg) | `ui/medal` | `— in-house` |
+| ![](ui/merge.svg) | `ui/merge` | `— in-house` |
+| ![](ui/message-circle.svg) | `ui/message-circle` | `— in-house` |
+| ![](ui/metronome.svg) | `ui/metronome` | `— in-house` |
+| ![](ui/mic.svg) | `ui/mic` | `— in-house` |
+| ![](ui/mic-off.svg) | `ui/mic-off` | `— in-house` |
+| ![](ui/minus.svg) | `ui/minus` | `— in-house` |
+| ![](ui/monitor.svg) | `ui/monitor` | `devices/symbolic/video-display-symbolic.svg` |
+| ![](ui/moon.svg) | `ui/moon` | `— in-house` |
+| ![](ui/more.svg) | `ui/more` | `— in-house` |
+| ![](ui/mouse.svg) | `ui/mouse` | `devices/symbolic/input-mouse-symbolic.svg` |
+| ![](ui/move.svg) | `ui/move` | `— in-house` |
+| ![](ui/music.svg) | `ui/music` | `mimetypes/symbolic/audio-x-generic-symbolic.svg` |
+| ![](ui/navigator.svg) | `ui/navigator` | `— in-house` |
+| ![](ui/network.svg) | `ui/network` | `— in-house` |
+| ![](ui/noise.svg) | `ui/noise` | `— in-house` |
+| ![](ui/outdent.svg) | `ui/outdent` | `— in-house` |
+| ![](ui/overwrite.svg) | `ui/overwrite` | `— in-house` |
+| ![](ui/owl.svg) | `ui/owl` | `— in-house` |
+| ![](ui/page-break.svg) | `ui/page-break` | `— in-house` |
+| ![](ui/paint-bucket.svg) | `ui/paint-bucket` | `— in-house` |
+| ![](ui/palette.svg) | `ui/palette` | `— in-house` |
+| ![](ui/paths.svg) | `ui/paths` | `— in-house` |
+| ![](ui/pause.svg) | `ui/pause` | `— in-house` |
+| ![](ui/paw.svg) | `ui/paw` | `— in-house` |
+| ![](ui/pencil.svg) | `ui/pencil` | `— in-house` |
+| ![](ui/pin.svg) | `ui/pin` | `— in-house` |
+| ![](ui/play.svg) | `ui/play` | `— in-house` |
+| ![](ui/plugins.svg) | `ui/plugins` | `— in-house` |
+| ![](ui/plus.svg) | `ui/plus` | `— in-house` |
+| ![](ui/power.svg) | `ui/power` | `actions/symbolic/system-shutdown-symbolic.svg` |
+| ![](ui/present.svg) | `ui/present` | `— in-house` |
+| ![](ui/printer.svg) | `ui/printer` | `— in-house` |
+| ![](ui/properties.svg) | `ui/properties` | `— in-house` |
+| ![](ui/puzzle.svg) | `ui/puzzle` | `actions/symbolic/extension-symbolic.svg` |
+| ![](ui/rainbow.svg) | `ui/rainbow` | `— in-house` |
+| ![](ui/ramp-left.svg) | `ui/ramp-left` | `— in-house` |
+| ![](ui/ramp-right.svg) | `ui/ramp-right` | `— in-house` |
+| ![](ui/record.svg) | `ui/record` | `— in-house` |
+| ![](ui/redo.svg) | `ui/redo` | `— in-house` |
+| ![](ui/refresh.svg) | `ui/refresh` | `— in-house` |
+| ![](ui/repeat-one.svg) | `ui/repeat-one` | `— in-house` |
+| ![](ui/reply.svg) | `ui/reply` | `— in-house` |
+| ![](ui/ripple.svg) | `ui/ripple` | `— in-house` |
+| ![](ui/rocket.svg) | `ui/rocket` | `— in-house` |
+| ![](ui/roll.svg) | `ui/roll` | `— in-house` |
+| ![](ui/rotate-left.svg) | `ui/rotate-left` | `— in-house` |
+| ![](ui/rotate-right.svg) | `ui/rotate-right` | `— in-house` |
+| ![](ui/roundabout.svg) | `ui/roundabout` | `— in-house` |
+| ![](ui/route.svg) | `ui/route` | `— in-house` |
+| ![](ui/save.svg) | `ui/save` | `— in-house` |
+| ![](ui/scanner.svg) | `ui/scanner` | `— in-house` |
+| ![](ui/scientific.svg) | `ui/scientific` | `— in-house` |
+| ![](ui/scissors.svg) | `ui/scissors` | `— in-house` |
+| ![](ui/search.svg) | `ui/search` | `actions/symbolic/search-symbolic.svg` |
+| ![](ui/select-all.svg) | `ui/select-all` | `— in-house` |
+| ![](ui/send.svg) | `ui/send` | `— in-house` |
+| ![](ui/sepia.svg) | `ui/sepia` | `— in-house` |
+| ![](ui/settings.svg) | `ui/settings` | `actions/symbolic/settings-symbolic.svg` |
+| ![](ui/shape.svg) | `ui/shape` | `— in-house` |
+| ![](ui/sharpen.svg) | `ui/sharpen` | `— in-house` |
+| ![](ui/shield.svg) | `ui/shield` | `— in-house` |
+| ![](ui/shuffle.svg) | `ui/shuffle` | `— in-house` |
+| ![](ui/skip-next.svg) | `ui/skip-next` | `— in-house` |
+| ![](ui/skip-previous.svg) | `ui/skip-previous` | `— in-house` |
+| ![](ui/slide.svg) | `ui/slide` | `— in-house` |
+| ![](ui/slip.svg) | `ui/slip` | `— in-house` |
+| ![](ui/smile.svg) | `ui/smile` | `— in-house` |
+| ![](ui/snowflake.svg) | `ui/snowflake` | `— in-house` |
+| ![](ui/solarize.svg) | `ui/solarize` | `— in-house` |
+| ![](ui/speed.svg) | `ui/speed` | `— in-house` |
+| ![](ui/sponge.svg) | `ui/sponge` | `— in-house` |
+| ![](ui/star.svg) | `ui/star` | `— in-house` |
+| ![](ui/stop.svg) | `ui/stop` | `— in-house` |
+| ![](ui/strikethrough.svg) | `ui/strikethrough` | `— in-house` |
+| ![](ui/stroke.svg) | `ui/stroke` | `— in-house` |
+| ![](ui/subtitles.svg) | `ui/subtitles` | `— in-house` |
+| ![](ui/sun.svg) | `ui/sun` | `— in-house` |
+| ![](ui/suspend.svg) | `ui/suspend` | `— in-house` |
+| ![](ui/swap-vertical.svg) | `ui/swap-vertical` | `— in-house` |
+| ![](ui/swatches.svg) | `ui/swatches` | `— in-house` |
+| ![](ui/synthme.svg) | `ui/synthme` | `— in-house` |
+| ![](ui/text-color.svg) | `ui/text-color` | `— in-house` |
+| ![](ui/threshold.svg) | `ui/threshold` | `— in-house` |
+| ![](ui/tooth.svg) | `ui/tooth` | `— in-house` |
+| ![](ui/touchpad.svg) | `ui/touchpad` | `devices/symbolic/input-touchpad-symbolic.svg` |
+| ![](ui/trash.svg) | `ui/trash` | `places/symbolic/user-trash-symbolic.svg` |
+| ![](ui/tree.svg) | `ui/tree` | `— in-house` |
+| ![](ui/trophy.svg) | `ui/trophy` | `— in-house` |
+| ![](ui/turn-left.svg) | `ui/turn-left` | `— in-house` |
+| ![](ui/turn-right.svg) | `ui/turn-right` | `— in-house` |
+| ![](ui/turn-sharp-left.svg) | `ui/turn-sharp-left` | `— in-house` |
+| ![](ui/turn-sharp-right.svg) | `ui/turn-sharp-right` | `— in-house` |
+| ![](ui/turn-slight-left.svg) | `ui/turn-slight-left` | `— in-house` |
+| ![](ui/turn-slight-right.svg) | `ui/turn-slight-right` | `— in-house` |
+| ![](ui/type.svg) | `ui/type` | `— in-house` |
+| ![](ui/u-turn.svg) | `ui/u-turn` | `— in-house` |
+| ![](ui/underline.svg) | `ui/underline` | `— in-house` |
+| ![](ui/undo.svg) | `ui/undo` | `— in-house` |
+| ![](ui/unlink.svg) | `ui/unlink` | `— in-house` |
+| ![](ui/unlock.svg) | `ui/unlock` | `— in-house` |
+| ![](ui/upload.svg) | `ui/upload` | `— in-house` |
+| ![](ui/usb-drive.svg) | `ui/usb-drive` | `devices/symbolic/drive-removable-media-usb-pendrive-symbolic.svg` |
+| ![](ui/user.svg) | `ui/user` | `— in-house` |
+| ![](ui/user-plus.svg) | `ui/user-plus` | `— in-house` |
+| ![](ui/users.svg) | `ui/users` | `— in-house` |
+| ![](ui/video.svg) | `ui/video` | `mimetypes/symbolic/video-x-generic-symbolic.svg` |
+| ![](ui/volume.svg) | `ui/volume` | `— in-house` |
+| ![](ui/walk.svg) | `ui/walk` | `— in-house` |
+| ![](ui/warning.svg) | `ui/warning` | `— in-house` |
+| ![](ui/webcam.svg) | `ui/webcam` | `— in-house` |
+| ![](ui/window.svg) | `ui/window` | `— in-house` |
+| ![](ui/youtube.svg) | `ui/youtube` | `— in-house` |
+| ![](ui/zoom-in.svg) | `ui/zoom-in` | `— in-house` |
+| ![](ui/zoom-out.svg) | `ui/zoom-out` | `— in-house` |
+
+## Plugin / app icons
+
+Default icon for each bundled plugin (`pluginIconEl`), shown in the top-bar tray, the launcher, the Plugins window and the window/tile dot.
+
+| Icon | Name | Source |
+|---|---|---|
+| ![](apps/browser.svg) | `apps/browser` | `apps/symbolic/internet-web-browser-symbolic.svg` |
+| ![](apps/calc.svg) | `apps/calc` | `apps/symbolic/libreoffice-calc-symbolic.svg` |
+| ![](apps/calculator.svg) | `apps/calculator` | `apps/symbolic/accessories-calculator-symbolic.svg` |
+| ![](apps/calendar.svg) | `apps/calendar` | `apps/symbolic/office-calendar-symbolic.svg` |
+| ![](apps/capture.svg) | `apps/capture` | `— in-house` |
+| ![](apps/clock.svg) | `apps/clock` | `apps/symbolic/org.gnome.clocks-symbolic.svg` |
+| ![](apps/contacts.svg) | `apps/contacts` | `apps/symbolic/system-users-symbolic.svg` |
+| ![](apps/editor.svg) | `apps/editor` | `apps/symbolic/accessories-text-editor-symbolic.svg` |
+| ![](apps/feeds.svg) | `apps/feeds` | `apps/symbolic/akregator-symbolic.svg` |
+| ![](apps/files.svg) | `apps/files` | `apps/symbolic/system-file-manager-symbolic.svg` |
+| ![](apps/hello.svg) | `apps/hello` | `actions/symbolic/lucide-smile-plus-symbolic.svg` |
+| ![](apps/image.svg) | `apps/image` | `apps/symbolic/shotwell-symbolic.svg` |
+| ![](apps/impress.svg) | `apps/impress` | `apps/symbolic/libreoffice-impress-symbolic.svg` |
+| ![](apps/installer.svg) | `apps/installer` | `— in-house` |
+| ![](apps/keyboard.svg) | `apps/keyboard` | `apps/symbolic/preferences-desktop-keyboard-symbolic.svg` |
+| ![](apps/mail.svg) | `apps/mail` | `apps/symbolic/kmail-symbolic.svg` |
+| ![](apps/monitor.svg) | `apps/monitor` | `apps/symbolic/utilities-system-monitor-symbolic.svg` |
+| ![](apps/music.svg) | `apps/music` | `apps/symbolic/cantata-symbolic.svg` |
+| ![](apps/notes.svg) | `apps/notes` | `apps/symbolic/knotes-symbolic.svg` |
+| ![](apps/pdf.svg) | `apps/pdf` | `mimetypes/symbolic/x-office-document-symbolic.svg` |
+| ![](apps/photos.svg) | `apps/photos` | `apps/symbolic/multimedia-photo-viewer-symbolic.svg` |
+| ![](apps/plugins.svg) | `apps/plugins` | `— in-house` |
+| ![](apps/radio.svg) | `apps/radio` | `apps/symbolic/de.haeckerfelix.gradio-symbolic.svg` |
+| ![](apps/reader.svg) | `apps/reader` | `apps/symbolic/accessories-dictionary-symbolic.svg` |
+| ![](apps/recorder.svg) | `apps/recorder` | `devices/symbolic/audio-input-microphone-symbolic.svg` |
+| ![](apps/scanprint.svg) | `apps/scanprint` | `— in-house` |
+| ![](apps/screenshot.svg) | `apps/screenshot` | `apps/symbolic/accessories-screenshot-symbolic.svg` |
+| ![](apps/studio.svg) | `apps/studio` | `apps/symbolic/multimedia-audio-player-symbolic.svg` |
+| ![](apps/tasks.svg) | `apps/tasks` | `apps/symbolic/task-list-symbolic.svg` |
+| ![](apps/terminal.svg) | `apps/terminal` | `apps/symbolic/utilities-terminal-symbolic.svg` |
+| ![](apps/traveler.svg) | `apps/traveler` | `categories/symbolic/emoji-travel-symbolic.svg` |
+| ![](apps/word.svg) | `apps/word` | `apps/symbolic/libreoffice-writer-symbolic.svg` |
+| ![](apps/youtube.svg) | `apps/youtube` | `actions/symbolic/media-playback-start-symbolic.svg` |

@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Ночь",
   "lite.settings.wp1": "Рассвет",
   "lite.settings.wp2": "Лес",
+  "lite.settings.appearance": "Внешний вид",
+  "lite.settings.icon_set": "Набор значков",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (монохромный)",
+  "lite.settings.iconset.infinity": "Infinity (цветной)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (стекло)",
+  "lite.settings.tinted_icons": "Значки в цвете акцента",
   "lite.settings.dock_apps": "Приложения в Dock"
 }

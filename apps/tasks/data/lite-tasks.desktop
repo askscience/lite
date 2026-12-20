@@ -29,5 +29,6 @@ Comment[sv]=Uppgifter: att göra med förfallodatum och påminnelser
 Comment[uk]=Завдання: справи з термінами та нагадуваннями
 Exec=lite-tasks
 Icon=lite-tasks
+X-Lite-Icon=apps/tasks
 Categories=Office;
 StartupWMClass=lite-tasks

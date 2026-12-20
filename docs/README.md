@@ -19,5 +19,6 @@ package each part, and how to install the whole session.
 | [session.md](session.md) | session start, sway config, login screen |
 | [configuration.md](configuration.md) | user files and environment variables |
 | [theming.md](theming.md) | colors and looks: where they live today |
+| [icons.md](icons.md) | the icon library: sets, names, resolution, tint, caches |
 | [performance.md](performance.md) | the optimizations and measured numbers |
 | [netbook.md](netbook.md) | the reference machine (Atom N2600, 1 GB, GMA 3600) |

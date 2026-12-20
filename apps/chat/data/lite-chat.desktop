@@ -5,5 +5,6 @@ Comment=Chat with an AI service (OpenAI compatible)
 Comment[it]=Chat con un servizio di IA (compatibile OpenAI)
 Exec=lite-chat toggle
 Icon=lite-chat
+X-Lite-Icon=ui/message-circle
 Categories=Utility;
 StartupWMClass=lite-chat

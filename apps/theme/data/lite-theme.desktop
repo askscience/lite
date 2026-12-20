@@ -6,4 +6,5 @@ Comment=Colors, shapes and motion of the lite shell
 Comment[it]=Colori, forme e animazioni della shell lite
 Exec=lite-theme open
 Icon=lite-theme
+X-Lite-Icon=ui/palette
 Categories=Settings;

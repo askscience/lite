@@ -210,7 +210,7 @@ impl View {
         if !self.values.is_empty() {
             let cx = cx - 42.0;
             widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::ResetAll));
-            icons::restart(cv, cx, cy, 18.0, fg);
+            icons::refresh(cv, cx, cy, 18.0, fg);
             self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::ResetAll));
         }
 
@@ -364,11 +364,20 @@ impl View {
                         widgets::switch(cv, right - widgets::SWITCH_W, y + (ROW_H - widgets::SWITCH_H) / 2.0, if on { 1.0 } else { 0.0 });
                         right - widgets::SWITCH_W
                     }
+                    Kind::Choice(_) => {
+                        // The chosen word; a click on the row moves to the next one.
+                        let s = labels::choice(e.key, t.choice(e.key));
+                        let s = self.text.fit(&s, 12.0, Weight::Regular, 200.0);
+                        let sw = self.text.width(&s, 12.0, Weight::Regular);
+                        icons::chevron_down(cv, right - 8.0, y + ROW_H / 2.0, 16.0, dim);
+                        self.text.draw(cv, &s, right - 22.0 - sw, y + 27.0, 12.0, Weight::Regular, value_col);
+                        right - 22.0 - sw
+                    }
                 };
                 if user {
                     let (rx, ry) = (left_end - 20.0, y + ROW_H / 2.0);
                     widgets::icon_button(cv, rx, ry, 28.0, self.fx.get(Hit::Reset(i)));
-                    icons::restart(cv, rx, ry, 15.0, dim);
+                    icons::refresh(cv, rx, ry, 15.0, dim);
                     self.content_hits.push(((rx - 14.0, ry - 14.0, 28.0, 28.0), Hit::Reset(i)));
                 }
             }
@@ -624,6 +633,13 @@ impl ThemePanel {
                 Some(e) if e.kind == Kind::Flag => {
                     let on = theme::current().flag(e.key);
                     self.set(cx, e.key, Value::Bool(!on));
+                }
+                Some(e) => {
+                    if let Kind::Choice(options) = e.kind {
+                        let now = theme::current().choice(e.key);
+                        let i = options.iter().position(|o| *o == now).map_or(0, |i| (i + 1) % options.len());
+                        self.set(cx, e.key, Value::String(options[i].to_string()));
+                    }
                 }
                 _ => {}
             },

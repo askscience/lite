@@ -113,11 +113,14 @@ struct Buf {
     map: MmapMut,
     busy: BufFlag,
     /// Area that changed since this buffer was last filled.
-    stale: Option<IRect>,
+    stale: Vec<IRect>,
 }
 
 /// The most buffers a surface uses; with three, a frame never waits on the compositor.
 const MAX_BUFS: usize = 3;
+/// The most separate damaged areas a frame paints; more are merged (the pair that
+/// grows least first). Painting two small cards costs less than their bounding box.
+const MAX_AREAS: usize = 8;
 
 pub struct Surface {
     pub wl: WlSurface,
@@ -126,7 +129,7 @@ pub struct Surface {
     back: Vec<u8>,
     scratch: Vec<u8>,
     bufs: Vec<Buf>,
-    damage: Option<IRect>,
+    damage: Vec<IRect>,
     frame: FrameFlag,
     abgr: bool,
     alpha: Option<(AlphaSurface, u32)>,
@@ -135,7 +138,7 @@ pub struct Surface {
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: None, frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false }
+        Surface { wl, w: 0, h: 0, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -162,7 +165,7 @@ impl Surface {
         self.w = w;
         self.h = h;
         self.back = vec![0; (w as usize) * (h as usize) * 4];
-        self.damage = None;
+        self.damage.clear();
         self.invalidate_all();
         true
     }
@@ -170,19 +173,20 @@ impl Surface {
     /// Marks `r` (surface pixels) for repainting.
     pub fn invalidate(&mut self, r: R) {
         if let Some(d) = IRect::cover(r, self.w, self.h) {
-            self.damage = Some(self.damage.map_or(d, |o| o.union(d)));
+            add_area(&mut self.damage, d);
         }
     }
 
     pub fn invalidate_all(&mut self) {
         if self.w > 0 && self.h > 0 {
-            self.damage = Some(IRect::full(self.w, self.h));
+            self.damage.clear();
+            self.damage.push(IRect::full(self.w, self.h));
         }
     }
 
     /// Whether something waits to be painted.
     pub fn dirty(&self) -> bool {
-        self.damage.is_some()
+        !self.damage.is_empty()
     }
 
     /// Whether a picture has been attached (the surface is on screen).
@@ -209,7 +213,7 @@ impl Surface {
 
     /// Whether `draw` would paint now.
     pub fn ready(&self) -> bool {
-        self.damage.is_some() && self.w > 0 && !self.frame_pending()
+        !self.damage.is_empty() && self.w > 0 && !self.frame_pending()
     }
 
     /// Lets the compositor fade this surface (see [`Surface::set_opacity`]). Without
@@ -268,7 +272,7 @@ impl Surface {
     /// a frame callback so the next frame of an animation follows the display.
     /// Returns false when nothing was drawn (nothing to do, no free buffer yet, or
     /// the previous frame is still on its way).
-    pub fn draw<D>(&mut self, shm: &WlShm, qh: &QueueHandle<D>, animate: bool, paint: impl FnOnce(&mut Canvas)) -> bool
+    pub fn draw<D>(&mut self, shm: &WlShm, qh: &QueueHandle<D>, animate: bool, mut paint: impl FnMut(&mut Canvas)) -> bool
     where
         D: Dispatch<WlBuffer, BufFlag> + Dispatch<WlShmPool, PoolData> + Dispatch<WlCallback, FrameFlag> + 'static,
     {
@@ -278,27 +282,40 @@ impl Surface {
         let w = self.w;
         let Some(idx) = self.free_buffer(shm, qh) else { return false };
         let t0 = trace().then(std::time::Instant::now);
-        let mut d = self.damage.take().unwrap();
+        let mut areas = std::mem::take(&mut self.damage);
         // A wide area costs less painted as full rows: no scratch copy.
-        if d.w * 10 >= w * 6 {
-            d = IRect { x: 0, w, ..d };
+        for d in &mut areas {
+            if d.w * 10 >= w * 6 {
+                *d = IRect { x: 0, w, ..*d };
+            }
         }
-        self.paint_area(d, paint);
+        // Widening may make areas overlap: merge them again.
+        let mut merged = Vec::with_capacity(areas.len());
+        for d in areas.drain(..) {
+            add_area(&mut merged, d);
+        }
+        for d in &merged {
+            self.paint_area(*d, &mut paint);
+        }
         for b in &mut self.bufs {
-            b.stale = Some(b.stale.map_or(d, |s| s.union(d)));
+            for d in &merged {
+                add_area(&mut b.stale, *d);
+            }
         }
         let t1 = t0.map(|_| std::time::Instant::now());
         let abgr = self.abgr;
         let b = &mut self.bufs[idx];
-        let copied = b.stale.take();
-        if let Some(s) = copied {
+        let mut copied = 0;
+        for s in b.stale.drain(..) {
             upload(&self.back, &mut b.map, w, s, abgr);
+            copied += s.area();
         }
         if let (Some(t0), Some(t1)) = (t0, t1) {
-            let c = copied.map_or(0, |c| c.area());
+            let c = copied;
+            let list: Vec<String> = merged.iter().map(|d| format!("{}x{}+{}+{}", d.w, d.h, d.x, d.y)).collect();
             eprintln!(
-                "lite-ui: {}x{}+{}+{} paint {:.2} ms, upload {} px {:.2} ms ({})",
-                d.w, d.h, d.x, d.y,
+                "lite-ui: {} paint {:.2} ms, upload {} px {:.2} ms ({})",
+                list.join(","),
                 (t1 - t0).as_secs_f64() * 1e3,
                 c,
                 t1.elapsed().as_secs_f64() * 1e3,
@@ -307,7 +324,10 @@ impl Surface {
         }
         b.busy.0.store(true, Ordering::Release);
         self.wl.attach(Some(&b.wl), 0, 0);
-        self.wl.damage_buffer(d.x as i32, d.y as i32, d.w as i32, d.h as i32);
+        for d in &merged {
+            self.wl.damage_buffer(d.x as i32, d.y as i32, d.w as i32, d.h as i32);
+        }
+        self.damage = areas;
         if animate {
             self.request_frame(qh);
         }
@@ -316,7 +336,7 @@ impl Surface {
         true
     }
 
-    fn paint_area(&mut self, d: IRect, paint: impl FnOnce(&mut Canvas)) {
+    fn paint_area(&mut self, d: IRect, paint: &mut impl FnMut(&mut Canvas)) {
         let (w, h) = (self.w, self.h);
         let stride = w as usize * 4;
         if d.x == 0 && d.w == w {
@@ -370,7 +390,7 @@ impl Surface {
         let busy = BufFlag::default();
         let wl = pool.create_buffer(0, w as i32, h as i32, stride as i32, format, qh, busy.clone());
         pool.destroy();
-        self.bufs.push(Buf { wl, map, busy, stale: Some(IRect::full(w, h)) });
+        self.bufs.push(Buf { wl, map, busy, stale: vec![IRect::full(w, h)] });
         Some(self.bufs.len() - 1)
     }
 
@@ -388,6 +408,38 @@ impl Surface {
     /// The current picture, premultiplied RGBA (for screenshots and tests).
     pub fn pixels(&self) -> &[u8] {
         &self.back
+    }
+}
+
+/// Adds `d` to the damaged areas: merged with one it overlaps or nearly touches
+/// (when the union costs no more than both apart), else kept apart. Past
+/// [`MAX_AREAS`] the pair whose union grows least is merged.
+fn add_area(list: &mut Vec<IRect>, d: IRect) {
+    let mut d = d;
+    // Merging can make the union swallow others: repeat until nothing merges.
+    loop {
+        let hit = list.iter().position(|o| {
+            let u = o.union(d);
+            u.area() <= o.area() + d.area()
+        });
+        match hit {
+            Some(i) => d = list.swap_remove(i).union(d),
+            None => break,
+        }
+    }
+    list.push(d);
+    while list.len() > MAX_AREAS {
+        let mut best = (0, 1, u64::MAX);
+        for i in 0..list.len() {
+            for j in i + 1..list.len() {
+                let grow = list[i].union(list[j]).area().saturating_sub(list[i].area() + list[j].area());
+                if grow < best.2 {
+                    best = (i, j, grow);
+                }
+            }
+        }
+        let b = list.swap_remove(best.1);
+        list[best.0] = list[best.0].union(b);
     }
 }
 
@@ -413,6 +465,40 @@ pub fn swizzle(src: &[u8], dst: &mut [u8]) {
         let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
         let v = (v & 0xff00_ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16);
         d.copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+#[cfg(test)]
+mod area_tests {
+    use super::*;
+
+    fn r(x: u32, y: u32, w: u32, h: u32) -> IRect {
+        IRect { x, y, w, h }
+    }
+
+    #[test]
+    fn apart_areas_stay_apart_and_overlaps_merge() {
+        let mut l = Vec::new();
+        add_area(&mut l, r(0, 0, 10, 10));
+        add_area(&mut l, r(100, 100, 10, 10));
+        assert_eq!(l.len(), 2);
+        add_area(&mut l, r(5, 0, 10, 10));
+        assert_eq!(l.len(), 2);
+        assert!(l.contains(&r(0, 0, 15, 10)));
+        // One that bridges both swallows them.
+        add_area(&mut l, r(0, 0, 110, 110));
+        assert_eq!(l, vec![r(0, 0, 110, 110)]);
+    }
+
+    #[test]
+    fn too_many_areas_are_merged() {
+        let mut l = Vec::new();
+        for i in 0..20 {
+            add_area(&mut l, r(i * 50, 0, 10, 10));
+        }
+        assert!(l.len() <= MAX_AREAS);
+        let covered: u64 = l.iter().map(|a| a.area()).sum();
+        assert!(covered >= 20 * 100);
     }
 }
 

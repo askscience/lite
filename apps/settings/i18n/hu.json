@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Éjszaka",
   "lite.settings.wp1": "Hajnal",
   "lite.settings.wp2": "Erdő",
+  "lite.settings.appearance": "Megjelenés",
+  "lite.settings.icon_set": "Ikonkészlet",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monokróm)",
+  "lite.settings.iconset.infinity": "Infinity (színes)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (üveg)",
+  "lite.settings.tinted_icons": "Kiemelőszínnel színezett ikonok",
   "lite.settings.dock_apps": "Alkalmazások a Dockban"
 }

@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Yö",
   "lite.settings.wp1": "Aamunkoitto",
   "lite.settings.wp2": "Metsä",
+  "lite.settings.appearance": "Ulkoasu",
+  "lite.settings.icon_set": "Kuvaketeema",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (yksivärinen)",
+  "lite.settings.iconset.infinity": "Infinity (värillinen)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (lasi)",
+  "lite.settings.tinted_icons": "Korostusvärillä sävytetyt kuvakkeet",
   "lite.settings.dock_apps": "Dockin sovellukset"
 }

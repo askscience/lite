@@ -59,7 +59,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 
 use conf::{Conf, Msg, Role};
 use lite_core::theme::c;
-use lite_ui::color::over;
 
 const PANEL_W: u32 = 360;
 /// Transparent room around the card for its shadow (lite_ui::widgets::CARD_MARGIN):
@@ -602,7 +601,7 @@ impl State {
             match h {
                 Hit::Close => icons::close(pm, cx, cy, 20.0, fg()),
                 Hit::Detach => icons::detach(pm, cx, cy, 18.0, fg(), self.place == Place::Docked),
-                Hit::OpenSettings => icons::gear(pm, cx, cy, 18.0, fg(), if self.hover == Some(h) { over(bg(), c("chat.button_hover")) } else { bg() }),
+                Hit::OpenSettings => icons::settings(pm, cx, cy, 18.0, fg()),
                 Hit::New => icons::plus(pm, cx, cy, 20.0, fg()),
                 _ => {}
             }
@@ -719,7 +718,7 @@ impl State {
             if self.conf.ready() {
                 let t = i18n::t("lite.chat.empty");
                 let tw = self.sw(t, 16.0, Weight::Regular);
-                icons::chat(pm, w / 2.0, cy - 30.0, 34.0, dim());
+                icons::message(pm, w / 2.0, cy - 30.0, 34.0, dim());
                 self.text.draw(pm, t, ((w - tw) / 2.0).round(), cy + 20.0, 16.0, Weight::Regular, dim());
             } else {
                 let t = i18n::t("lite.chat.configure");
@@ -764,9 +763,9 @@ impl State {
         fill_circle(pm, sr.0 + 18.0, sr.1 + 18.0, 18.0, col);
         let ic = if on { c("control.button_text") } else { dim() };
         if streaming {
-            icons::stop(pm, sr.0 + 18.0, sr.1 + 18.0, 26.0, ic);
+            icons::stop(pm, sr.0 + 18.0, sr.1 + 18.0, 20.0, ic);
         } else {
-            icons::send(pm, sr.0 + 18.0, sr.1 + 18.0, 24.0, ic);
+            icons::send(pm, sr.0 + 18.0, sr.1 + 18.0, 20.0, ic);
         }
         self.hits.push((sr, hit));
 
@@ -889,7 +888,7 @@ impl State {
         self.text.draw(pm, i18n::t("lite.chat.models"), PAD + 2.0, label_y + 14.0, 12.0, Weight::Medium, dim());
         let rr = (w - PAD - 28.0, label_y - 2.0, 28.0, 26.0);
         self.icon_button(pm, rr, Hit::Reload);
-        icons::reload(pm, rr.0 + 14.0, rr.1 + 13.0, 18.0, fg());
+        icons::refresh(pm, rr.0 + 14.0, rr.1 + 13.0, 18.0, fg());
         self.paint_header(pm, i18n::t("lite.chat.settings"), None, true);
     }
 

@@ -1,0 +1,25 @@
+[package]
+name = "lite-files-core"
+version = "0.2.4"
+edition = "2021"
+description = "Core of lite-files: File browser: browse, preview and manage your home folders"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_files_core"
+path = "src/lib.rs"
+
+[dependencies]
+flate2 = "1"
+futures = "0.3"
+image = { version = "0.24", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+libc = "0.2"
+photon-rs = { version = "0.3.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tar = "0.4"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+zbus = "5"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }

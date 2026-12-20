@@ -137,7 +137,7 @@ impl Clock {
             if item.day {
                 lite_ui::icons::sun(cv, x + 10.0, cy, 20.0, th.color("palette.accent"));
             } else {
-                icons::moon(cv, x + 10.0, cy, 20.0, muted);
+                icons::night(cv, x + 10.0, cy, 20.0, muted);
             }
             let rm = up(item.rm_r, off);
             let left_tool = item.up_r.map_or(rm.0, |u| u.0);

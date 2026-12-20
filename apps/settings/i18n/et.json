@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Öö",
   "lite.settings.wp1": "Koit",
   "lite.settings.wp2": "Mets",
+  "lite.settings.appearance": "Välimus",
+  "lite.settings.icon_set": "Ikoonikogum",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monokroomne)",
+  "lite.settings.iconset.infinity": "Infinity (värviline)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (klaas)",
+  "lite.settings.tinted_icons": "Aktsendivärviga ikoonid",
   "lite.settings.dock_apps": "Docki rakendused"
 }

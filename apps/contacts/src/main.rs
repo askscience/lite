@@ -642,7 +642,7 @@ impl Contacts {
         hits.push((r, Hit::Close));
         if cv.visible(r.0, r.1, r.2, r.3) {
             widgets::icon_button(cv, r.0 + r.2 / 2.0, cy, 32.0, self.fx.get(Hit::Close));
-            icons::draw(cv, icons::Icon::Close, r.0 + r.2 / 2.0, cy, 20.0, th.color("palette.muted"));
+            icons::close(cv, r.0 + r.2 / 2.0, cy, 20.0, th.color("palette.muted"));
         }
     }
 
@@ -679,7 +679,7 @@ impl Contacts {
                         hits.push((r, Hit::Popup(i as u16)));
                     }
                 }
-                menu.paint(cv, &mut self.text, |i| fx.get(Hit::Popup(i as u16)), |cv, x, y| icons::draw(cv, icons::Icon::Check, x, y, 16.0, accent));
+                menu.paint(cv, &mut self.text, |i| fx.get(Hit::Popup(i as u16)), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
             }
             Popup::Date(dp) => {
                 hits.push((dp.rect, Hit::Modal));
@@ -1559,7 +1559,6 @@ impl App for Contacts {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        icons::clear();
         self.photos.clear();
         if let Some(e) = &mut self.editor {
             e.preview_dirty = true;

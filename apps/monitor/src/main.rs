@@ -322,13 +322,41 @@ impl Monitor {
     fn apply(&mut self, cx: &mut Cx<Self>, snap: Arc<Snapshot>) {
         let h = &snap.history;
         let sources = [&h.cpu, &h.mem, &h.gpu, &h.cpu_temp, &h.disk_read, &h.disk_write, &h.net_rx, &h.net_tx];
-        for (s, src) in self.series.iter_mut().zip(sources) {
-            s.assign(src.iter().map(|v| *v as f32));
+        // A series "moved" when its samples differ: its chart repaints.
+        let mut moved = [false; 8];
+        for ((s, src), m) in self.series.iter_mut().zip(sources).zip(moved.iter_mut()) {
+            *m = s.len() != src.len() || src.iter().enumerate().any(|(i, v)| s.get(i) != Some(*v as f32));
+            if *m {
+                s.assign(src.iter().map(|v| *v as f32));
+            }
         }
+        let first = self.snap.is_none();
         self.snap = Some(snap);
+        if self.view != View::Overview || first {
+            self.rebuild();
+            self.layout();
+            cx.mark_area(self.id, self.body());
+            return;
+        }
+        // Overview: repaint only what changed (on the Atom a full body costs ~35 ms).
+        let old = std::mem::take(&mut self.cards);
+        let old_h = self.ov_h;
         self.rebuild();
         self.layout();
-        cx.mark_area(self.id, self.body());
+        if self.ov_h != old_h || old.len() != self.cards.len() {
+            cx.mark_area(self.id, self.body());
+            return;
+        }
+        let mut areas = Vec::new();
+        for (c, o) in self.cards.iter().zip(&old) {
+            match c.changed(o, |sid| moved.get(sid as usize).copied().unwrap_or(true)) {
+                Some(rs) => areas.extend(rs),
+                None => areas.push(c.r),
+            }
+        }
+        for r in areas {
+            self.mark_body(cx, self.ov_to_window(r));
+        }
     }
 
     /// Rebuilds what the view shows from the last reading.
@@ -1012,7 +1040,6 @@ impl App for Monitor {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        icons::clear();
         self.layout();
         cx.mark_all();
     }

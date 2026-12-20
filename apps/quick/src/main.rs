@@ -8,13 +8,13 @@
 use std::time::{Duration, Instant};
 
 use lite_core::overlay::Overlay;
-use lite_core::theme::{accent, c, card, card_under, dim, fg, n};
+use lite_core::theme::{accent, c, card, dim, fg, n};
 use lite_core::{bus, status, system};
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect};
-use lite_ui::{icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{icon, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Slider {
@@ -78,10 +78,10 @@ impl View {
         // Wi-Fi card.
         let wifi = self.wifi.clone();
         fill_rrect(cv, x, y, inner, 56.0, 12.0, c("panel.tile"));
-        let level = wifi.as_ref().map(|(_, q)| status::wifi_level(*q)).unwrap_or(0);
-        let on = if level > 0 { accent() } else { dim() };
-        fill_circle(cv, x + 28.0, y + 28.0, 18.0, if level > 0 { c("panel.icon_on") } else { c("panel.icon_off") });
-        icons::wifi(cv, x + 28.0, y + 28.0, 20.0, level, on, c("panel.icon_dim"));
+        let linked = wifi.is_some();
+        fill_circle(cv, x + 28.0, y + 28.0, 18.0, if linked { c("panel.icon_on") } else { c("panel.icon_off") });
+        let glyph = status::wifi_icon(wifi.as_ref().map(|(_, q)| *q));
+        icon::draw(cv, glyph, x + 28.0, y + 28.0, 20.0, if linked { accent() } else { dim() });
         self.text.draw(cv, i18n::t("lite.quick.wifi"), x + 56.0, y + 25.0, 14.0, Weight::Medium, c("panel.label"));
         let sub = match (&self.ssid, &wifi) {
             (Some(s), Some(_)) => s.clone(),
@@ -99,7 +99,7 @@ impl View {
         // Brightness.
         if self.backlight.is_some() {
             let row_cy = y + 22.0;
-            icons::sun(cv, x + 12.0, row_cy, 20.0, fg());
+            icons::brightness(cv, x + 12.0, row_cy, 20.0, fg());
             let v = self.bright;
             self.slider(cv, x + 40.0, x + inner - 8.0, row_cy, v, Slider::Brightness, true);
             y += 44.0;
@@ -110,7 +110,7 @@ impl View {
         let (vol, muted) = self.volume.unwrap_or((0.0, true));
         let mute_r = (x - 4.0, row_cy - 16.0, 32.0, 32.0);
         widgets::highlight(cv, mute_r, 10.0, n("panel.hover"), self.fx.get(Hit::Mute));
-        icons::speaker(cv, x + 12.0, row_cy, 20.0, muted, vol, fg());
+        icon::draw(cv, status::volume_icon(vol, muted), x + 12.0, row_cy, 20.0, fg());
         self.hits.push((mute_r, Hit::Mute));
         if self.volume.is_some() {
             self.slider(cv, x + 40.0, x + inner - 8.0, row_cy, vol, Slider::Volume, !muted);
@@ -124,7 +124,8 @@ impl View {
                 cap,
                 if charging { format!(", {}", i18n::t("lite.quick.charging")) } else { String::new() }
             );
-            self.text.draw(cv, &label, x + 4.0, y + 26.0, 13.0, Weight::Regular, dim());
+            icon::draw(cv, status::battery_icon(cap, charging), x + 12.0, y + 22.0, 20.0, fg());
+            self.text.draw(cv, &label, x + 40.0, y + 26.0, 13.0, Weight::Regular, dim());
             y += 40.0;
         }
 
@@ -135,8 +136,7 @@ impl View {
         let mut button = c("panel.button");
         button.set_alpha((button.alpha() * (1.0 + hv)).min(1.0));
         fill_rrect(cv, gb.0, gb.1, gb.2, gb.3, 18.0, button);
-        let hole = lite_ui::color::over(card_under(0.0), button);
-        icons::gear(cv, gb.0 + 18.0, gb.1 + 18.0, 20.0, fg(), hole);
+        icons::settings(cv, gb.0 + 18.0, gb.1 + 18.0, 20.0, fg());
         self.hits.push((gb, Hit::OpenSettings));
     }
 

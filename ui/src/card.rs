@@ -142,25 +142,10 @@ impl Disclosure {
         }
         let col = th.color("palette.muted");
         let cy = r.1 + r.3 / 2.0;
-        if self.open {
-            crate::icons::chevron_down(cv, r.0 + 5.0, cy, 10.0, col);
-        } else {
-            chevron_right(cv, r.0 + 5.0, cy, 10.0, col);
-        }
+        // LiteAura's disclosure: ui/chevron-right, turned down while open.
+        let chevron = if self.open { crate::icons::chevron_down } else { crate::icons::chevron_right };
+        chevron(cv, r.0 + 5.0, cy, 12.0, col);
         text.draw_fit(cv, title, r.0 + 16.0, (cy + 12.0 * 0.36).round(), 12.0, Weight::Medium, col, r.2 - 16.0);
-    }
-}
-
-fn chevron_right(cv: &mut Canvas, cx: f32, cy: f32, s: f32, color: resvg::tiny_skia::Color) {
-    use resvg::tiny_skia::{LineCap, LineJoin, PathBuilder, Stroke, Transform};
-    let h = s * 0.25;
-    let mut pb = PathBuilder::new();
-    pb.move_to(cx - h * 0.6, cy - h * 1.2);
-    pb.line_to(cx + h * 0.6, cy);
-    pb.line_to(cx - h * 0.6, cy + h * 1.2);
-    if let Some(path) = pb.finish() {
-        let st = Stroke { width: 1.5, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
-        cv.stroke_path(&path, &crate::canvas::paint(color), &st, Transform::identity(), None);
     }
 }
 

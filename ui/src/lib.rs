@@ -62,6 +62,7 @@ pub mod editorial;
 pub mod feedback;
 pub mod field;
 pub mod geom;
+pub mod icon;
 pub mod icons;
 pub mod i18n;
 pub mod image;

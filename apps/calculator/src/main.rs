@@ -435,7 +435,7 @@ impl Calc {
         }
         let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
         if key.act == Backspace {
-            icons::backspace(cv, cx, cy, 24.0, fg);
+            icons::arrow_left(cv, cx, cy, 22.0, fg);
             return;
         }
         let weight = if matches!(key.look, Look::Digit | Look::Equals) { Weight::Medium } else { Weight::Regular };
@@ -502,7 +502,10 @@ impl Calc {
         });
         self.scroll.paint_bar(cv, list);
         let br = (r.0 + 12.0, r.1 + r.3 - 46.0, r.2 - 24.0, 34.0);
-        widgets::button(cv, &mut self.text, br, i18n::t("plugin.calculator.toolbar.clearHistory"), widgets::ButtonKind::Secondary, self.fx.get(Hit::ClearHistory));
+        // LiteAura's clear-history action: ui/trash.
+        widgets::Button::new(i18n::t("plugin.calculator.toolbar.clearHistory"), widgets::ButtonKind::Secondary)
+            .icon(icons::trash)
+            .paint(cv, &mut self.text, br, self.fx.get(Hit::ClearHistory));
         self.hits.push((br, Hit::ClearHistory));
     }
 

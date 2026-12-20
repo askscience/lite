@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Noč",
   "lite.settings.wp1": "Zora",
   "lite.settings.wp2": "Gozd",
+  "lite.settings.appearance": "Videz",
+  "lite.settings.icon_set": "Sklop ikon",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (enobarvni)",
+  "lite.settings.iconset.infinity": "Infinity (barvni)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (steklo)",
+  "lite.settings.tinted_icons": "Ikone v barvi poudarka",
   "lite.settings.dock_apps": "Aplikacije v Docku"
 }

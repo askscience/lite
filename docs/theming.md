@@ -39,7 +39,7 @@ when set.
   slash: `#000000/35%`, `@text/8%`, `@veil/0.1`. A reference follows its target:
   change `palette.accent` and everything written `@accent` follows.
 - **Numbers** are kept inside the range of their key; **switches** are `true` or
-  `false`.
+  `false`; a **choice** is one of its words (`"icons": {"set": "infinity"}`).
 - **Mistakes never break anything:** an unknown key, a bad color or a reference
   loop keeps the default for that key and writes one line on the app's stderr
   (`lite-ui theme: dock.radius: not a number; using the default`).
@@ -146,6 +146,17 @@ Italian.
 | `control.meter_fill` | color | `@accent` | Meter fill |
 | `control.warn` | color | `#d98a1c` | Warning (a warm figure, between normal and the danger color) |
 
+### Icons (lite-ui)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `icons.set` | one of `slot-beauty`, `infinity`, `frostedglass` | `slot-beauty` | Icon set: the monochrome base catalog, Infinity (coloured, light and dark artwork) or FrostedGlass (glass tiles) |
+| `icons.tint` | switch | `false` | Accent-tinted icons: the coloured artwork follows `palette.accent` |
+
+lite-settings sets them under Appearance; [icons.md](icons.md) explains the
+sets, the resolution and the tint. A theme can also ship its own glyphs in
+`<theme dir>/<theme id>/icons/<name>.svg`.
+
 ### Bar (lite-bar)
 
 | Key | Kind | Default | What it is |
@@ -155,8 +166,7 @@ Italian.
 | `bar.text` | color | `@text` | Clock |
 | `bar.date` | color | `@muted` | Date |
 | `bar.icon` | color | `@text` | Icons |
-| `bar.icon_off` | color | `@text/28%` | Icons off |
-| `bar.battery` | color | `@text/55%` | Battery |
+| `bar.icon_off` | color | `@text/28%` | Icons off (Wi-Fi without a link) |
 | `bar.battery_low` | color | `#f0645a` | Battery low |
 | `bar.hover` | number 0.0 to 0.4, step 0.02 | `0.10` | Highlight |
 | `bar.open` | number 0.0 to 0.4, step 0.02 | `0.16` | Open panel |
@@ -202,7 +212,6 @@ Italian.
 | `panel.label` | color | `@text` | Labels |
 | `panel.section` | color | `@muted` | Sections |
 | `panel.hover` | number 0.0 to 0.4, step 0.02 | `0.08` | Highlight |
-| `panel.icon_dim` | color | `@text/25%` | Dim icon part |
 | `panel.button` | color | `@veil/7%` | Round buttons |
 | `panel.ring_hover` | color | `@veil/40%` | Hover ring |
 | `panel.pinned` | color | `@accent/22%` | Pinned app |

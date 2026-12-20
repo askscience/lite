@@ -21,7 +21,8 @@ What it does, for plugin <name>:
 2. Translations. web/i18n/*.json are copied as they are to apps/<name>/i18n/: Lite
    reads LiteAura's catalogs with the same keys (lite_ui::i18n).
 3. The app. data/lite-<name>.desktop (names and comments in every language from the
-   catalogs), data/lite-<name>.svg (the plugin's icon), and, the first time only,
+   catalogs, X-Lite-Icon=apps/<name> when the icon library has that glyph),
+   data/lite-<name>.svg (the plugin's icon), and, the first time only,
    a Cargo.toml and a src/main.rs that opens an empty window, for the interface to
    be written with lite-ui.
 4. PORTING.md. What is left to port by hand: the host files, the HTTP routes the old
@@ -556,7 +557,18 @@ def first_key(cat: dict, keys):
     return None
 
 
-def desktop_entry(name: str, manifest: dict, catalogs: dict) -> str:
+def library_icon(lite: Path, name: str):
+    """The app's identity glyph in the icon library (icons/, docs/icons.md), as
+    LiteAura's pluginIcon.js picks it: `apps/<plugin>` when the catalog has it."""
+    try:
+        index = json.loads((lite / "icons" / "base" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    wanted = f"apps/{name}"
+    return wanted if any(wanted in names for names in index.get("names", {}).values()) else None
+
+
+def desktop_entry(name: str, manifest: dict, catalogs: dict, lib_icon=None) -> str:
     name_keys = [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name", f"plugin.{name}.title",
                  f"plugin.{name}.name", f"plugin.{name}.window.title"]
     comment_keys = [f"plugin.{name}.meta.summary"]
@@ -582,7 +594,12 @@ def desktop_entry(name: str, manifest: dict, catalogs: dict) -> str:
     cats = {"Office": "Office;", "Multimedia": "AudioVideo;", "Graphics": "Graphics;", "Games": "Game;",
             "Internet": "Network;", "System": "System;", "Utilities": "Utility;", "Education": "Education;",
             "Development": "Development;"}.get(category, "Utility;")
-    lines += [f"Exec=lite-{name}", f"Icon=lite-{name}", f"Categories={cats}", f"StartupWMClass=lite-{name}", ""]
+    lines += [f"Exec=lite-{name}", f"Icon=lite-{name}"]
+    # The library glyph wins where Lite draws the icon (dock, launcher, settings);
+    # Icon= stays for everything else.
+    if lib_icon:
+        lines.append(f"X-Lite-Icon={lib_icon}")
+    lines += [f"Categories={cats}", f"StartupWMClass=lite-{name}", ""]
     return "\n".join(lines)
 
 
@@ -880,7 +897,7 @@ def main():
     widgets = widget_manifest(plugin, name, catalogs)
     if widgets:
         (data / "widgets.json").write_text(json.dumps(widgets, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (data / f"lite-{name}.desktop").write_text(desktop_entry(name, manifest, catalogs), encoding="utf-8")
+    (data / f"lite-{name}.desktop").write_text(desktop_entry(name, manifest, catalogs, library_icon(a.lite, name)), encoding="utf-8")
     icon = plugin / "web" / "icon.svg"
     if icon.exists():
         shutil.copyfile(icon, data / f"lite-{name}.svg")

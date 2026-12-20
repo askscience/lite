@@ -29,5 +29,6 @@ Comment[sv]=Kalender: schemalägg och organisera händelser
 Comment[uk]=Календар: планування та впорядкування подій
 Exec=lite-calendar
 Icon=lite-calendar
+X-Lite-Icon=apps/calendar
 Categories=Office;
 StartupWMClass=lite-calendar

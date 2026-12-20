@@ -1,0 +1,16 @@
+[package]
+name = "lite-files"
+version = "0.2.4"
+edition = "2021"
+description = "File browser: browse, preview and manage your home folders"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-files"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-files-core = { path = "core", version = "0.2.4" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }

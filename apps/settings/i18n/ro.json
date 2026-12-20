@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Noapte",
   "lite.settings.wp1": "Zori",
   "lite.settings.wp2": "Pădure",
+  "lite.settings.appearance": "Aspect",
+  "lite.settings.icon_set": "Set de pictograme",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monocrom)",
+  "lite.settings.iconset.infinity": "Infinity (color)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (sticlă)",
+  "lite.settings.tinted_icons": "Pictograme colorate cu accentul",
   "lite.settings.dock_apps": "Aplicații în Dock"
 }

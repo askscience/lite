@@ -29,5 +29,6 @@ Comment[sv]=Kontakter: din adressbok
 Comment[uk]=Контакти: ваша адресна книга
 Exec=lite-contacts
 Icon=lite-contacts
+X-Lite-Icon=apps/contacts
 Categories=Office;
 StartupWMClass=lite-contacts

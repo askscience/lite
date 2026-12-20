@@ -320,7 +320,6 @@ impl App for Widgets {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        icons::clear();
         self.photos.clear();
         self.layout_all(cx);
     }

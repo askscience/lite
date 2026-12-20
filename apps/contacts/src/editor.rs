@@ -1010,7 +1010,7 @@ impl Contacts {
 fn select(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover: f32, open: bool, muted: lite_ui::tiny_skia::Color) {
     let fitted = text.fit(label, SIZE, Weight::Regular, (r.2 - 40.0).max(0.0));
     let (cx, cy) = menu::select_button(cv, text, r, &fitted, hover, open);
-    icons::draw(cv, icons::Icon::ChevronDown, cx, cy, 14.0, muted);
+    icons::chevron_down(cv, cx, cy, 14.0, muted);
 }
 
 /// "7 March" in the user's language.

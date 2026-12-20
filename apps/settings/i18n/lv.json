@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Nakts",
   "lite.settings.wp1": "Rītausma",
   "lite.settings.wp2": "Mežs",
+  "lite.settings.appearance": "Izskats",
+  "lite.settings.icon_set": "Ikonu kopa",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (vienkrāsaina)",
+  "lite.settings.iconset.infinity": "Infinity (krāsaina)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (stikls)",
+  "lite.settings.tinted_icons": "Akcenta iekrāsotas ikonas",
   "lite.settings.dock_apps": "Lietotnes Dock joslā"
 }

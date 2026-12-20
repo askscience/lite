@@ -65,6 +65,7 @@ pub struct Chart {
     name_w: f32,
 }
 
+#[derive(PartialEq)]
 pub enum Item {
     /// A line of small muted text (the CPU model), wrapped.
     Sub(String, Vec<(usize, usize)>),
@@ -141,6 +142,31 @@ impl Card {
         };
         (self.r.0 + PAD_X, self.r.1 + self.tops[i], inner, h)
     }
+
+    /// What changed from `old` to `self`, both laid out the same way: the head
+/// line, the charts whose samples moved, and the items that differ. `None`
+/// when the shapes differ (the whole card then repaints).
+pub fn changed(&self, old: &Card, moved: impl Fn(Sid) -> bool) -> Option<Vec<R>> {
+    if self.r != old.r || self.items.len() != old.items.len() || self.charts.len() != old.charts.len() || self.tops != old.tops || self.title != old.title {
+        return None;
+    }
+    let mut out = Vec::new();
+    if self.value != old.value || self.unit != old.unit || self.tone != old.tone {
+        out.push((self.r.0 + PAD_X, self.r.1 + PAD_TOP - 4.0, self.r.2 - 2.0 * PAD_X, 30.0));
+    }
+    for (k, (a, b)) in self.charts.iter().zip(&old.charts).enumerate() {
+        if a.series != b.series || a.max != b.max || moved(a.series) {
+            out.push(self.chart_rect(k));
+        }
+    }
+    for (i, (a, b)) in self.items.iter().zip(&old.items).enumerate() {
+        if a != b {
+            let r = self.item_rect(i);
+            out.push((r.0 - 8.0, r.1 - 2.0, r.2 + 16.0, r.3 + 4.0));
+        }
+    }
+    Some(out)
+}
 
     /// The rectangle of chart `k` (content coordinates).
     pub fn chart_rect(&self, k: usize) -> R {

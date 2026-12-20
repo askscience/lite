@@ -45,6 +45,7 @@ use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
+use lite_ui::icons::IconFn;
 use lite_ui::{i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use lite_ui::clipboard::Clipboard;
@@ -385,7 +386,7 @@ fn note_actions_of(cur: Option<&Cur>) -> ([Action<'static, Hit>; 5], usize) {
     }
     let acts = [
         Action::icon(Hit::Pin, icons::pin, t(if cur.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" })).active(cur.pinned),
-        Action::icon(Hit::Color, palette_icon, t("plugin.notes.action.color")),
+        Action::icon(Hit::Color, icons::palette, t("plugin.notes.action.color")),
         Action::icon(Hit::Archive, icons::archive, t(if cur.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" })),
         Action::icon(Hit::Export, icons::download, t("plugin.notes.action.export")),
         Action::icon(Hit::Delete, icons::trash, t("plugin.notes.action.delete")).kind(ButtonKind::Danger),
@@ -393,54 +394,23 @@ fn note_actions_of(cur: Option<&Cur>) -> ([Action<'static, Hit>; 5], usize) {
     (acts, 5)
 }
 
-fn palette_icon(cv: &mut Canvas, x: f32, y: f32, s: f32, color: Color) {
-    uicons::palette(cv, x, y, s, color, c("palette.panel"));
-}
-
-/// The formatting row, in bar order.
+/// The formatting row, in bar order, with LiteAura's glyphs.
 fn format_actions() -> [Action<'static, Hit>; 10] {
     FORMATS.map(|f| {
-        let key = match f {
-            Fmt::H2 => "plugin.notes.format.heading",
-            Fmt::Bold => "plugin.notes.format.bold",
-            Fmt::Italic => "plugin.notes.format.italic",
-            Fmt::Strike => "plugin.notes.format.strike",
-            Fmt::Task => "plugin.notes.format.checklist",
-            Fmt::Bullet => "plugin.notes.format.bullets",
-            Fmt::Number => "plugin.notes.format.numbers",
-            Fmt::Quote => "plugin.notes.format.quote",
-            Fmt::Code => "plugin.notes.format.code",
-            Fmt::Link => "plugin.notes.format.link",
+        let (key, icon): (&str, IconFn) = match f {
+            Fmt::H2 => ("plugin.notes.format.heading", icons::heading),
+            Fmt::Bold => ("plugin.notes.format.bold", icons::bold),
+            Fmt::Italic => ("plugin.notes.format.italic", icons::italic),
+            Fmt::Strike => ("plugin.notes.format.strike", icons::strike),
+            Fmt::Task => ("plugin.notes.format.checklist", icons::checklist),
+            Fmt::Bullet => ("plugin.notes.format.bullets", icons::bullets),
+            Fmt::Number => ("plugin.notes.format.numbers", icons::numbers),
+            Fmt::Quote => ("plugin.notes.format.quote", icons::quote),
+            Fmt::Code => ("plugin.notes.format.code", icons::code),
+            Fmt::Link => ("plugin.notes.format.link", icons::link),
         };
-        Action::icon(Hit::Format(f), icons::doc, i18n::t(key))
+        Action::icon(Hit::Format(f), icon, i18n::t(key))
     })
-}
-
-/// Draws the mark of a formatting action centered at (x, y); false for any
-/// other hit. `size` is the size of the letters.
-fn draw_format(cv: &mut Canvas, text: &mut Text, h: Hit, x: f32, y: f32, fg: Color, size: f32) -> bool {
-    let Hit::Format(f) = h else { return false };
-    let icon = size * 4.0 / 3.0;
-    let mut glyph = |s: &str, w: Weight| {
-        let tw = text.width(s, size, w);
-        text.draw(cv, s, (x - tw / 2.0).round(), (y + size * 0.36).round(), size, w, fg);
-    };
-    match f {
-        Fmt::H2 => glyph("H", Weight::Medium),
-        Fmt::Bold => glyph("B", Weight::Medium),
-        Fmt::Italic => glyph("I", Weight::Italic),
-        Fmt::Strike => {
-            glyph("S", Weight::Regular);
-            fill_rect(cv, x - 6.0 * size / 15.0, y - 0.5, 12.0 * size / 15.0, 1.4, fg);
-        }
-        Fmt::Task => icons::checklist(cv, x, y, icon, fg),
-        Fmt::Bullet => icons::bullets(cv, x, y, icon, fg),
-        Fmt::Number => glyph("1.", Weight::Medium),
-        Fmt::Quote => icons::quote(cv, x, y, icon, fg),
-        Fmt::Code => glyph("</>", Weight::Mono),
-        Fmt::Link => icons::link(cv, x, y, icon, fg),
-    }
-    true
 }
 
 // ---------- Text helpers ----------
@@ -1667,7 +1637,7 @@ impl Notes {
             hits.extend(tb.menu_rows().map(|(r, i)| (r, Hit::MoreRow(which, i as u8))));
             let hover = |i: usize| fx.get(Hit::MoreRow(which, i as u8));
             if which == FMT {
-                fmt_bar.paint_menu_with(cv, text, &format_actions(), hover, |cv, text, id, x, y, fg| draw_format(cv, text, id, x, y, fg, 16.0));
+                fmt_bar.paint_menu(cv, text, &format_actions(), hover);
             } else {
                 let color = cur.as_ref().and_then(|c| note_color(&c.color));
                 let (acts, k) = note_actions_of(cur.as_ref());
@@ -1983,7 +1953,7 @@ impl Notes {
                 Hit::Color => {
                     match color {
                         Some(col) => fill_circle(cv, x, y, 8.0, col),
-                        None => uicons::palette(cv, x, y, 20.0, fg, c("palette.panel")),
+                        None => icons::palette(cv, x, y, 20.0, fg),
                     }
                     true
                 }
@@ -1996,7 +1966,7 @@ impl Notes {
         }
         if let Some(f) = self.lay.fmt {
             let Notes { fmt_bar, text, fx, .. } = self;
-            fmt_bar.paint_with(cv, text, &format_actions(), |h| fx.get(h), fx.get(Hit::More(FMT)), |cv, text, id, x, y, fg| draw_format(cv, text, id, x, y, fg, 15.0));
+            fmt_bar.paint(cv, text, &format_actions(), |h| fx.get(h), fx.get(Hit::More(FMT)));
             fill_rect(cv, n.0, f.1 + f.3, n.2, 1.0, c("notes.line"));
         }
         // The page: colour stripe, title, meta, source and rendered note.

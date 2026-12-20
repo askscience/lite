@@ -14,6 +14,7 @@ some of them: the shell works with whatever parts are there.
 | lite-settings | binary, desktop entry, icon | sway, fonts |
 | lite-chat | binary, desktop entry, icon | sway, fonts, curl |
 | lite-session | session script, sway config, login screen, root helper, rules | sway, seatd, dbus, greetd and gtkgreet (for the login screen), doas |
+| lite-icons | the icon library in `<prefix>/share/lite/icons/` (base catalog, Infinity, FrostedGlass, indexes, notices; about 1 MB, 226 KB packed) | nothing; every app with icons needs it |
 
 Fonts: Roboto (`font-roboto` on Alpine, `fonts-roboto` on Debian) and DejaVu
 (`font-dejavu`, `fonts-dejavu`).
@@ -26,6 +27,7 @@ Each package also installs its README and the GPL-3.0 license.
 scripts/package.sh                          # every package, generic x86-64
 scripts/package.sh -c bonnell               # tuned for the Atom
 scripts/package.sh lite-dock lite-chat      # only these
+scripts/package.sh lite-icons               # the icon library (no build)
 scripts/package.sh -p /usr                  # for /usr instead of /usr/local
 ```
 
@@ -52,6 +54,14 @@ With `-p` the script also rewrites `/usr/local` inside the text files it ships
 looked up in `/usr/local/sbin` and `/usr/sbin` at run time, so both work.
 
 The binaries are built once for all packages in `target/package-<cpu>/`.
+
+## The icon library
+
+`lite-icons` is data only: `icons/` (made by `scripts/sync-icons.py` from
+LiteAura, [icons.md](icons.md)) installed to `<prefix>/share/lite/icons/`, where
+every app finds it (also through `XDG_DATA_DIRS`). Its version is in
+`icons/VERSION.toml`: raise it after a sync that changed the icons. The apps
+draw no icons without it, so a distribution package of any app depends on it.
 
 ## C code and the musl target
 

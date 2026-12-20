@@ -1,4 +1,9 @@
 //! Installed applications: freedesktop .desktop entries and their icons.
+//!
+//! A Lite app names its icon in the icon library with `X-Lite-Icon=apps/notes`
+//! (LiteAura's `pluginIcon.js`: the `apps/<plugin>` glyph of the active set);
+//! it is drawn from the library and follows the icon set. Other apps, and a
+//! library without the name, use the `Icon=` file.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -12,27 +17,30 @@ pub struct App {
     pub name: String,
     pub exec: String,
     pub terminal: bool,
-    pub icon: Option<Pixmap>,
     pub wm_class: Option<String>,
-    icon_path: Option<PathBuf>,
-    /// The icon rendered at other sizes (dock, settings), once each.
+    /// The icon library name (`X-Lite-Icon`), for Lite's own apps.
+    pub lite_icon: Option<String>,
+    /// The `Icon=` file, found once; read only when the library has no icon.
+    icon_path: RefCell<Option<Option<PathBuf>>>,
+    icon_name: String,
+    /// The file's icon rendered at each size asked (dock, settings), once each.
     sized: RefCell<Vec<(u32, Option<Rc<Pixmap>>)>>,
 }
 
 impl App {
-    /// The icon at `size` pixels, rendered from its file at that size (sharp, and
-    /// no scaling at every frame).
+    /// The icon at `size` pixels: the library's glyph of the active set (in the
+    /// text color when it is a line icon), else the `Icon=` file rendered at that
+    /// size (sharp, and no scaling at every frame).
     pub fn icon_at(&self, size: u32) -> Option<Rc<Pixmap>> {
+        if let Some(pm) = self.lite_icon.as_deref().and_then(|n| lite_ui::icon::pixmap(n, size, crate::theme::fg())) {
+            return Some(pm);
+        }
         let mut sized = self.sized.borrow_mut();
         if let Some((_, p)) = sized.iter().find(|(s, _)| *s == size) {
             return p.clone();
         }
-        let p = if size == ICON {
-            self.icon.clone()
-        } else {
-            self.icon_path.as_ref().and_then(|path| load_icon(path, size))
-        }
-        .map(Rc::new);
+        let path = self.icon_path.borrow_mut().get_or_insert_with(|| find_icon(&self.icon_name)).clone();
+        let p = path.and_then(|path| load_icon(&path, size)).map(Rc::new);
         sized.push((size, p.clone()));
         p
     }
@@ -74,9 +82,8 @@ fn clean_exec(exec: &str) -> String {
     let mut it = exec.chars().peekable();
     while let Some(c) = it.next() {
         if c == '%' {
-            match it.next() {
-                Some('%') => out.push('%'),
-                _ => {}
+            if it.next() == Some('%') {
+                out.push('%');
             }
         } else {
             out.push(c);
@@ -85,12 +92,23 @@ fn clean_exec(exec: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn parse(path: &Path, lang: &str) -> Option<(String, String, bool, String, Option<String>)> {
+/// What a desktop entry says about an app.
+struct Entry {
+    name: String,
+    exec: String,
+    terminal: bool,
+    icon: String,
+    wm_class: Option<String>,
+    lite_icon: Option<String>,
+}
+
+fn parse(path: &Path, lang: &str) -> Option<Entry> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut in_entry = false;
     let (mut name, mut name_l10n, mut exec, mut icon) = (None, None, None, String::new());
     let mut terminal = false;
     let mut wm_class = None;
+    let mut lite_icon = None;
     let l10n_key = format!("Name[{lang}]=");
     for line in text.lines() {
         let line = line.trim();
@@ -109,6 +127,8 @@ fn parse(path: &Path, lang: &str) -> Option<(String, String, bool, String, Optio
             exec = Some(clean_exec(v));
         } else if let Some(v) = line.strip_prefix("Icon=") {
             icon = v.to_string();
+        } else if let Some(v) = line.strip_prefix("X-Lite-Icon=") {
+            lite_icon = Some(v.trim().to_string()).filter(|v| !v.is_empty());
         } else if let Some(v) = line.strip_prefix("StartupWMClass=") {
             wm_class = Some(v.to_string());
         } else if let Some(v) = line.strip_prefix("Terminal=") {
@@ -125,7 +145,7 @@ fn parse(path: &Path, lang: &str) -> Option<(String, String, bool, String, Optio
             }
         }
     }
-    Some((name_l10n.or(name)?, exec?, terminal, icon, wm_class))
+    Some(Entry { name: name_l10n.or(name)?, exec: exec?, terminal, icon, wm_class, lite_icon })
 }
 
 fn find_icon(name: &str) -> Option<PathBuf> {
@@ -175,6 +195,18 @@ pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
     lite_ui::image::load_icon(path, size)
 }
 
+/// The icon library name of app `id` (`lite-notes`): its entry's `X-Lite-Icon`,
+/// else `ui/puzzle` (LiteAura's fallback for a plugin without an icon).
+pub fn library_icon(id: &str) -> String {
+    let file = format!("{id}.desktop");
+    app_dirs()
+        .into_iter()
+        .map(|d| d.join(&file))
+        .find(|p| p.is_file())
+        .and_then(|p| parse(&p, "").and_then(|e| e.lite_icon))
+        .unwrap_or_else(|| "ui/puzzle".to_string())
+}
+
 pub fn load(lang: &str) -> Vec<App> {
     let mut seen = std::collections::HashSet::new();
     let mut apps = Vec::new();
@@ -193,11 +225,20 @@ pub fn load(lang: &str) -> Vec<App> {
             if HIDDEN.contains(&id.as_str()) {
                 continue;
             }
-            if let Some((name, exec, terminal, icon, wm_class)) = parse(&path, lang) {
-                let icon_path = find_icon(&icon);
-                let icon = icon_path.as_ref().and_then(|p| load_icon(p, ICON));
+            if let Some(e) = parse(&path, lang) {
                 let id = id.trim_end_matches(".desktop").to_string();
-                apps.push(App { id, name, exec, terminal, icon, wm_class, icon_path, sized: RefCell::new(Vec::new()) });
+                // Icons are found and drawn when first shown, not here.
+                apps.push(App {
+                    id,
+                    name: e.name,
+                    exec: e.exec,
+                    terminal: e.terminal,
+                    wm_class: e.wm_class,
+                    lite_icon: e.lite_icon,
+                    icon_path: RefCell::new(None),
+                    icon_name: e.icon,
+                    sized: RefCell::new(Vec::new()),
+                });
             }
         }
     }
@@ -212,4 +253,23 @@ pub fn launch(app: &App) {
         .arg("-c")
         .arg(format!("setsid {cmd} >/dev/null 2>&1 &"))
         .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_library_icon() {
+        let dir = std::env::temp_dir().join(format!("lite-apps-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("lite-notes.desktop");
+        std::fs::write(&f, "[Desktop Entry]\nType=Application\nName=Notes\nExec=lite-notes %U\nIcon=lite-notes\nX-Lite-Icon=apps/notes\n").unwrap();
+        let e = parse(&f, "it").unwrap();
+        assert_eq!((e.name.as_str(), e.exec.as_str(), e.icon.as_str()), ("Notes", "lite-notes", "lite-notes"));
+        assert_eq!(e.lite_icon.as_deref(), Some("apps/notes"));
+        std::fs::write(&f, "[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\nIcon=foot\n").unwrap();
+        assert_eq!(parse(&f, "it").unwrap().lite_icon, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

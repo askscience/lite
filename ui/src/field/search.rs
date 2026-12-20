@@ -9,10 +9,9 @@
 //! search.click(&text, parts.field, x, 13.5);   // a press on the text
 //! ```
 
-use resvg::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
 
 use super::TextField;
-use crate::canvas::{fill_rrect, paint, Canvas};
+use crate::canvas::{fill_rrect, Canvas};
 use crate::color::mix;
 use crate::geom::R;
 use crate::icons;
@@ -49,19 +48,6 @@ pub fn search_parts(r: R, has_text: bool) -> SearchParts {
     SearchParts { field: (x, r.1, (end - x).max(20.0), r.3), clear }
 }
 
-fn magnifier(cv: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
-    let r = s * 0.3;
-    let (ox, oy) = (cx - s * 0.08, cy - s * 0.08);
-    let mut pb = PathBuilder::new();
-    pb.push_circle(ox, oy, r);
-    pb.move_to(ox + r * 0.72, oy + r * 0.72);
-    pb.line_to(cx + s * 0.4, cy + s * 0.4);
-    if let Some(path) = pb.finish() {
-        let st = Stroke { width: (s * 0.11).max(1.3), line_cap: LineCap::Round, ..Stroke::default() };
-        cv.stroke_path(&path, &paint(color), &st, Transform::identity(), None);
-    }
-}
-
 /// Paints the search bar `f` in `r`, `placeholder` while empty. `hover` is the
 /// pill's hover and `clear_hover` the clear button's (0 to 1). Returns its parts.
 #[allow(clippy::too_many_arguments)]
@@ -79,7 +65,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
     }
     let icon = if f.focused { th.color("palette.text") } else { th.color("palette.muted") };
-    magnifier(cv, r.0 + r.3 * 0.45 + 2.0, r.1 + r.3 / 2.0, 15.0, icon);
+    icons::search(cv, r.0 + r.3 * 0.45 + 2.0, r.1 + r.3 / 2.0, 16.0, icon);
     // The placeholder ends in an ellipsis inside the pill, never under the clear
     // button or a control beside it (typed text is clipped by the field).
     f.paint_bare(cv, text, parts.field, SIZE, "");

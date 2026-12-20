@@ -410,7 +410,7 @@ impl Clock {
             let stop_w = text_button(i18n::t("plugin.clock.ring.stop"), Some(lite_ui::icons::stop), ButtonKind::Primary).width(&self.text);
             item.stop_r = (x + w - 10.0 - stop_w, y + (RING_H - 34.0) / 2.0, stop_w, 34.0);
             item.snooze_r = (item.ring.kind == "alarm" && item.ring.snooze_min > 0).then(|| {
-                let full = text_button(&item.snooze, Some(icons::moon), ButtonKind::Secondary).width(&self.text);
+                let full = text_button(&item.snooze, Some(icons::night), ButtonKind::Secondary).width(&self.text);
                 // Narrow: the icon alone.
                 let sw = if w - stop_w - full - 60.0 < 110.0 { 34.0 } else { full };
                 (item.stop_r.0 - 6.0 - sw, item.stop_r.1, sw, 34.0)
@@ -529,7 +529,7 @@ impl Clock {
             editorial::two_lines(cv, &mut self.text, text_x, r.1, r.3, &item.title, &item.sub, th.color("palette.text"), right - text_x);
             if let Some(s) = item.snooze_r {
                 let label = if s.2 > 40.0 { item.snooze.as_str() } else { "" };
-                text_button(label, Some(icons::moon), ButtonKind::Secondary).paint(cv, &mut self.text, up(s, off), self.fx.get(Hit::RingSnooze(i as u16)));
+                text_button(label, Some(icons::night), ButtonKind::Secondary).paint(cv, &mut self.text, up(s, off), self.fx.get(Hit::RingSnooze(i as u16)));
             }
             text_button(i18n::t("plugin.clock.ring.stop"), Some(lite_ui::icons::stop), ButtonKind::Primary).paint(cv, &mut self.text, up(item.stop_r, off), self.fx.get(Hit::RingStop(i as u16)));
         }

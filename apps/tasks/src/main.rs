@@ -2876,7 +2876,6 @@ impl App for Tasks {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        icons::clear();
         cx.mark_all();
     }
 }

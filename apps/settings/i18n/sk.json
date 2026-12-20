@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Noc",
   "lite.settings.wp1": "Úsvit",
   "lite.settings.wp2": "Les",
+  "lite.settings.appearance": "Vzhľad",
+  "lite.settings.icon_set": "Sada ikon",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monochromatická)",
+  "lite.settings.iconset.infinity": "Infinity (farebná)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (sklo)",
+  "lite.settings.tinted_icons": "Ikony tónované akcentom",
   "lite.settings.dock_apps": "Aplikácie v Docku"
 }

@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Lejl",
   "lite.settings.wp1": "Sebħ",
   "lite.settings.wp2": "Foresta",
+  "lite.settings.appearance": "Dehra",
+  "lite.settings.icon_set": "Sett ta' ikoni",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monokromu)",
+  "lite.settings.iconset.infinity": "Infinity (bil-kulur)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (ħġieġ)",
+  "lite.settings.tinted_icons": "Ikoni bl-aċċent",
   "lite.settings.dock_apps": "Apps fid-Dock"
 }

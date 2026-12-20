@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Naktis",
   "lite.settings.wp1": "Aušra",
   "lite.settings.wp2": "Miškas",
+  "lite.settings.appearance": "Išvaizda",
+  "lite.settings.icon_set": "Piktogramų rinkinys",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (vienspalvė)",
+  "lite.settings.iconset.infinity": "Infinity (spalvota)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (stiklas)",
+  "lite.settings.tinted_icons": "Akcento spalvos piktogramos",
   "lite.settings.dock_apps": "Programos Dock juostoje"
 }

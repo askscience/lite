@@ -24,7 +24,8 @@ For plugin `<name>`:
 2. **Translations.** `web/i18n/*.json` are copied as they are to
    `apps/<name>/i18n/` (see [Translations](#translations)).
 3. **App files.** `data/lite-<name>.desktop`, with the name and summary in every
-   language found in the catalogs, and `data/lite-<name>.svg`, the plugin's icon.
+   language found in the catalogs and `X-Lite-Icon=apps/<name>` when the icon
+   library has the plugin's glyph, and `data/lite-<name>.svg`, the plugin's icon.
    The first time only: `Cargo.toml`, `README.md` and a `src/main.rs` that opens an
    empty window.
 4. **PORTING.md.** What is left to port by hand: the host modules, the HTTP routes
@@ -180,13 +181,19 @@ components:
 
 | LiteAura (`web/ui`) | lite-ui |
 |---|---|
-| `icon` (SVG icon sets) | `icons` (drawn) and `image` (SVG and PNG files) |
+| `icon.js`, `iconset-loader.js` (icon sets) | `icon` (the same library, names, sets and tint) and `icons` (`IconFn`s); `image` for other programs' files |
 | appearance, theme loader, accent | `theme` (JSON themes) |
 | motion, `transition`, hover | `anim::Anim`, `anim::Fades` |
 | `popover.js` | `overlay::popover` |
 | scrolling lists | `scroll::Scroll` with `canvas::clipped` |
 | i18n (`web/js/i18n.js`) | `i18n` |
 | `backStack.js`, `pullRefresh.js` | not yet |
+
+Icons come from the icon library ([icons.md](icons.md)), never drawn in the app:
+use the name the plugin's `web/*.js` passes to `icon()`, `toolButton()` or
+`button({ icon })` for the same action (`icon::draw(cv, "ui/refresh", ...)`, or
+`icons::refresh` where a control takes an `IconFn`). A glyph the catalog lacks
+is added to LiteAura's library and synced (`scripts/sync-icons.py`).
 
 Missing controls are added to lite-ui as modules when a ported app needs them,
 not drawn inside one app.

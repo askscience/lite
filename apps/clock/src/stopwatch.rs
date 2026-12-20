@@ -161,9 +161,9 @@ impl Clock {
         };
         text_button(label, Some(icon), ButtonKind::Primary).paint(cv, &mut self.text, up(v.main_r, off), self.fx.get(Hit::SwMain));
         let (label, icon): (&str, IconFn) = if running {
-            (i18n::t("plugin.clock.stopwatch.lap"), icons::flag)
+            (i18n::t("plugin.clock.stopwatch.lap"), icons::lap)
         } else {
-            (i18n::t("plugin.clock.stopwatch.reset"), lite_ui::icons::restart)
+            (i18n::t("plugin.clock.stopwatch.reset"), lite_ui::icons::refresh)
         };
         let second = v.second_r.unwrap_or((v.main_r.0 - 12.0 - v.main_r.2, v.main_r.1, v.main_r.2, v.main_r.3));
         let r = up(second, off);

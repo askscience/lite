@@ -29,5 +29,6 @@ Comment[sv]=Klocka: alarm, timer, stoppur och världsklocka
 Comment[uk]=Годинник: будильники, таймери, секундомір і світовий час
 Exec=lite-clock
 Icon=lite-clock
+X-Lite-Icon=apps/clock
 Categories=System;
 StartupWMClass=lite-clock

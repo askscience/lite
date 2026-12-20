@@ -120,11 +120,16 @@ The settings panel:
 
 - Dock: show it, intellihide, icon size (small, medium, large).
 - Background: Night, Dawn, Forest.
+- Appearance: the icon set (Slot-Beauty, Infinity, FrostedGlass, each shown
+  with a few of its glyphs) and accent-tinted icons. These are theme keys
+  (`icons.set`, `icons.tint`, [icons.md](icons.md)), written to the user's
+  theme: every running app follows.
 - Apps in the dock: every installed app; click to pin or unpin.
+- The body scrolls under the header when it does not fit.
 - The palette button in the header opens the theme editor (lite-theme).
 
-Every change is saved at once to `settings.conf` and announced with `reload`
-to the dock, the background and the settings itself.
+Every other change is saved at once to `settings.conf` and announced with
+`reload` to the dock, the background and the settings itself.
 
 ```sh
 lite-settings [open|close|toggle]

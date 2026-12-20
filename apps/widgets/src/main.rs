@@ -17,7 +17,7 @@ use lite_core::widgets::{self, cell_rect, cells_in, fits, first_free, Item, Layo
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect};
 use lite_ui::widgets::{button, ButtonKind};
-use lite_ui::{i18n, icons, inside, keys, Canvas, Key, Text, Weight, R};
+use lite_ui::{i18n, icon, icons, inside, keys, Canvas, Key, Text, Weight, R};
 
 const NAME: &str = "lite-widgets";
 const BAR_W: f32 = 340.0;
@@ -56,6 +56,8 @@ struct Editor {
     size: (f32, f32),
     layout: Layout,
     manifests: Vec<Manifest>,
+    /// Each app's icon library name, read from its desktop entry once.
+    app_icons: std::collections::HashMap<String, String>,
     list_open: bool,
     list_scroll: f32,
     hover: Option<Hit>,
@@ -263,7 +265,7 @@ impl App for Editor {
             let hot = |h: Hit| self.hover == Some(h);
             let (rx, ry) = (r.0 + r.2 - 16.0, r.1 + 16.0);
             fill_circle(cv, rx, ry, 12.0, if hot(Hit::Remove(i)) { c("palette.danger") } else { c("palette.field") });
-            icons::close(cv, rx, ry, 9.0, fg());
+            icons::close(cv, rx, ry, 14.0, fg());
             let (hx, hy) = (r.0 + r.2 - 4.0, r.1 + r.3 - 4.0);
             fill_circle(cv, hx, hy, HANDLE, if hot(Hit::Resize(i)) { accent() } else { c("palette.field") });
             fill_circle(cv, hx, hy, 4.0, fg());
@@ -419,13 +421,17 @@ impl Editor {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 12.0, c("palette.field"));
             }
             let (name, desc) = def.text_in(lang);
+            // The app's identity glyph (LiteAura's widget gallery shows the plugin's).
+            let glyph = self.app_icons.entry(self.manifests[m].app.clone()).or_insert_with_key(|a| lite_core::apps::library_icon(a));
+            icon::draw(cv, glyph, r.0 + 26.0, r.1 + r.3 / 2.0, 28.0, fg());
+            let tx = r.0 + 52.0;
             let sizes = def.sizes.iter().map(|s| format!("{}×{}", s.w, s.h)).collect::<Vec<_>>().join(" ");
-            let title = self.text.fit(name, 14.0, Weight::Medium, r.2 - 24.0 - self.text.width(&sizes, 11.0, Weight::Regular));
-            self.text.draw(cv, &title, r.0 + 12.0, r.1 + 22.0, 14.0, Weight::Medium, fg());
+            let title = self.text.fit(name, 14.0, Weight::Medium, r.0 + r.2 - 24.0 - tx - self.text.width(&sizes, 11.0, Weight::Regular));
+            self.text.draw(cv, &title, tx, r.1 + 22.0, 14.0, Weight::Medium, fg());
             let sw = self.text.width(&sizes, 11.0, Weight::Regular);
             self.text.draw(cv, &sizes, r.0 + r.2 - 12.0 - sw, r.1 + 22.0, 11.0, Weight::Regular, dim());
-            let desc = self.text.fit(desc, 12.0, Weight::Regular, r.2 - 24.0);
-            self.text.draw(cv, &desc, r.0 + 12.0, r.1 + 43.0, 12.0, Weight::Regular, dim());
+            let desc = self.text.fit(desc, 12.0, Weight::Regular, r.0 + r.2 - 12.0 - tx);
+            self.text.draw(cv, &desc, tx, r.1 + 43.0, 12.0, Weight::Regular, dim());
         }
     }
 }
@@ -470,6 +476,7 @@ fn main() {
             size: (1024.0, 570.0),
             layout: Layout::load(),
             manifests: widgets::manifests(),
+            app_icons: Default::default(),
             list_open,
             list_scroll: 0.0,
             hover: None,

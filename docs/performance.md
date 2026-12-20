@@ -75,3 +75,36 @@ A panel keeps its buffers while hidden, so opening it costs no allocation.
 
 `cargo run --release --example bench -p lite-ui` repeats the drawing benchmarks;
 `LITE_UI_TRACE=1` prints the area and time of every frame of a running app.
+
+## Icons from the library
+
+Icons are SVG files from the icon library ([icons.md](icons.md)). A glyph is
+rendered once per size and color with resvg, kept in memory, and written as a
+PNG to `~/.cache/lite/icons/`, so the next start of any app reads the PNG and
+parses no SVG. A line glyph is kept as a coverage mask: one rendering serves
+every color (hover, disabled, pressed). Painting a frame does no SVG work.
+
+`cargo run --release --example bench -p lite-ui` (a fast x86 laptop; the
+netbook is about ten times slower):
+
+| Row of glyphs | SVG (no cache) | disk cache | memory |
+|---|---|---|---|
+| toolbar, 10 line icons at 20 px | 0.58 ms | 0.16 ms | 0.007 ms |
+| 10 FrostedGlass app tiles at 36 px | 33 ms | 0.30 ms | 0.04 ms |
+| lite-settings' set previews, 3 x 4 glyphs at 22 px | 5.2 ms | 0.19 ms | |
+
+Start to first frame and VmRSS in a headless sway (same laptop, median of 9
+starts; "cold" is an empty icon cache, "warm" the second start):
+
+| App | Before (drawn icons) | Library, cold | Library, warm |
+|---|---|---|---|
+| lite-bar | 14.5 ms, 4.1 MB | 16.9 ms, 5.9 MB | 15.0 ms, 5.0 MB |
+| lite-notes | 15.7 ms, 14.2 MB | 14.7 ms, 15.9 MB | 15.8 ms, 15.1 MB |
+| lite-settings | 16.8 ms, 10.7 MB | 18.8 ms, 10.7 MB | 13.4 ms, 9.9 MB |
+
+Most of the RSS rise is the code of resvg and the PNG decoder being paged in
+(about 0.6 MB warm, 1.2 MB cold: file pages the kernel can drop and read
+again); the private heap grows by about 0.16 MB in the bar. The bar's
+first paint goes from 1.3 ms to 1.9 ms with a warm cache (3.6 ms cold); the
+settings' first frame is shorter than before, because its dock grid now scrolls
+below the fold.

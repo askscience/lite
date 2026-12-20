@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Noche",
   "lite.settings.wp1": "Amanecer",
   "lite.settings.wp2": "Bosque",
+  "lite.settings.appearance": "Apariencia",
+  "lite.settings.icon_set": "Conjunto de iconos",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monocromo)",
+  "lite.settings.iconset.infinity": "Infinity (en color)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (cristal)",
+  "lite.settings.tinted_icons": "Iconos con el color de acento",
   "lite.settings.dock_apps": "Aplicaciones en el Dock"
 }

@@ -189,7 +189,7 @@ impl Clock {
                     Hit::TimerToggle(_) if item.t.state == "running" => (icons::pause, th.color("palette.text")),
                     Hit::TimerToggle(_) => (icons::play, th.color("palette.text")),
                     Hit::TimerExtend(_) => (lite_ui::icons::plus, th.color("palette.text")),
-                    Hit::TimerRestart(_) => (lite_ui::icons::restart, th.color("palette.text")),
+                    Hit::TimerRestart(_) => (lite_ui::icons::refresh, th.color("palette.text")),
                     _ => (icons::trash, th.color("palette.danger")),
                 };
                 button::tool_button(cv, tr.0 + tr.2 / 2.0, tr.1 + tr.3 / 2.0, 32.0, icon, color, self.fx.get(hit));

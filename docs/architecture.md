@@ -22,6 +22,8 @@ lite/                    Cargo workspace
 ├── scripts/package.sh        one archive per package
 ├── scripts/port-plugin.py    detaches a LiteAura plugin's core (docs/porting.md)
 ├── scripts/i18n-fill.py      fills app catalogs from LiteAura's translations
+├── scripts/sync-icons.py     copies LiteAura's icon library into icons/ (docs/icons.md)
+├── icons/       lite-icons   the icon library: base catalog and sets, drawn by lite-ui's icon
 └── docs/
 ```
 

@@ -8,8 +8,8 @@
 #   -p  install prefix inside the archive (default /usr/local; /usr for distros)
 #   -o  output folder (default dist/)
 #
-# PACKAGE is lite-<folder> for any app under apps/, or lite-session. None means all
-# of them.
+# PACKAGE is lite-<folder> for any app under apps/, lite-session or lite-icons (the
+# icon library). None means all of them.
 # Each archive is dist/<name>-<version>-<arch>.tar.gz with a MANIFEST of its files.
 # See docs/packaging.md.
 set -eu
@@ -35,7 +35,7 @@ shift $((OPTIND - 1))
 
 # Every app under apps/ (a folder with a Cargo.toml) is a package named lite-<folder>.
 APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%s ' "${n##*/}"; done)
-PACKAGES=${*:-$APPS lite-session}
+PACKAGES=${*:-$APPS lite-session lite-icons}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 
@@ -124,6 +124,15 @@ for p in $PACKAGES; do
             "$BIN/lite-background" png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||
                 echo "note: $TARGET binaries do not run here, wallpaper.png left out" >&2
             put 644 "$S/README.md" "$PREFIX/share/doc/lite-session/README.md"
+            finish
+            ;;
+        lite-icons)
+            # The icon library every app draws from (docs/icons.md): the base
+            # catalog and the sets, with their indexes and notices.
+            stage lite-icons "$(version_of "$ROOT/icons/VERSION.toml")"
+            (cd "$ROOT/icons" && find base infinity infinity-dark frostedglass -type f \( -name '*.svg' -o -name '*.json' -o -name '*.md' \) | sort) |
+                while read -r f; do put 644 "$ROOT/icons/$f" "$PREFIX/share/lite/icons/$f"; done
+            put 644 "$ROOT/icons/README.md" "$PREFIX/share/doc/lite-icons/README.md"
             finish
             ;;
         lite-*)

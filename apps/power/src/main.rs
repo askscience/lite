@@ -7,7 +7,7 @@
 //! `lite-power open|close|toggle` controls the running menu (or starts it open).
 
 use lite_core::overlay::Overlay;
-use lite_core::theme::{c, card, card_under, n};
+use lite_core::theme::{c, card, n};
 use lite_core::{bus, system};
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
@@ -60,16 +60,15 @@ impl View {
             widgets::highlight(cv, ir, 10.0, n("panel.hover"), hv);
             let (icx, icy) = (ir.0 + 22.0, y + ih / 2.0);
             let col = if item == Item::Poweroff { c("power.poweroff") } else { c("panel.label") };
-            match item {
-                Item::Lock => icons::lock(cv, icx, icy, 18.0, col),
-                Item::Suspend => {
-                    // The moon's cut-out takes the color under it, lit or not.
-                    icons::moon(cv, icx, icy, 18.0, col, card_under(hv))
-                }
-                Item::Logout => icons::logout(cv, icx, icy, 18.0, col),
-                Item::Reboot => icons::restart(cv, icx, icy, 18.0, col),
-                Item::Poweroff => icons::power(cv, icx, icy, 18.0, col),
-            }
+            // LiteAura's power menu glyphs; log out has none in the catalog.
+            let glyph: icons::IconFn = match item {
+                Item::Lock => icons::lock,
+                Item::Suspend => icons::suspend,
+                Item::Logout => icons::logout,
+                Item::Reboot => icons::refresh,
+                Item::Poweroff => icons::power,
+            };
+            glyph(cv, icx, icy, 18.0, col);
             self.text.draw(cv, i18n::tn("lite.power", key), ir.0 + 44.0, y + 25.0, 14.0, Weight::Regular, col);
             self.hits.push((ir, item));
             y += ih;

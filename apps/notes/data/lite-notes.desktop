@@ -29,5 +29,6 @@ Comment[sv]=Anteckningar: skriv ner, hitta och ordna markdown-anteckningar
 Comment[uk]=Нотатки: записуйте, знаходьте й упорядковуйте нотатки в Markdown
 Exec=lite-notes
 Icon=lite-notes
+X-Lite-Icon=apps/notes
 Categories=Office;
 StartupWMClass=lite-notes

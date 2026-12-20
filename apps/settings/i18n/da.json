@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Nat",
   "lite.settings.wp1": "Daggry",
   "lite.settings.wp2": "Skov",
+  "lite.settings.appearance": "Udseende",
+  "lite.settings.icon_set": "Ikonsæt",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monokrom)",
+  "lite.settings.iconset.infinity": "Infinity (farvet)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
+  "lite.settings.tinted_icons": "Ikoner med accentfarve",
   "lite.settings.dock_apps": "Apps i Dock"
 }

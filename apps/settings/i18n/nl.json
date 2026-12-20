@@ -11,5 +11,11 @@
   "lite.settings.wp0": "Nacht",
   "lite.settings.wp1": "Dageraad",
   "lite.settings.wp2": "Bos",
+  "lite.settings.appearance": "Weergave",
+  "lite.settings.icon_set": "Pictogrammenset",
+  "lite.settings.iconset.slot-beauty": "Slot-Beauty (monochroom)",
+  "lite.settings.iconset.infinity": "Infinity (gekleurd)",
+  "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
+  "lite.settings.tinted_icons": "Pictogrammen in accentkleur",
   "lite.settings.dock_apps": "Apps in het dock"
 }
