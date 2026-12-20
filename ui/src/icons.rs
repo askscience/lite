@@ -343,3 +343,48 @@ pub fn palette(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, bg: Colo
         fill_circle(pm, cx + dx * r, cy + dy * r, d, bg);
     }
 }
+
+/// Backspace: a key cap pointing left with a cross inside.
+pub fn backspace(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let (w, h) = (s * 0.72, s * 0.5);
+    let (l, r, t, b) = (cx - w / 2.0, cx + w / 2.0, cy - h / 2.0, cy + h / 2.0);
+    let tip = h * 0.5;
+    let mut pb = PathBuilder::new();
+    pb.move_to(l, cy);
+    pb.line_to(l + tip, t);
+    pb.line_to(r, t);
+    pb.line_to(r, b);
+    pb.line_to(l + tip, b);
+    pb.close();
+    let lw = s * 0.08;
+    stroke(pm, pb, lw, color);
+    let (xc, d) = (cx + tip * 0.35, h * 0.2);
+    let mut pb = PathBuilder::new();
+    pb.move_to(xc - d, cy - d);
+    pb.line_to(xc + d, cy + d);
+    pb.move_to(xc + d, cy - d);
+    pb.line_to(xc - d, cy + d);
+    stroke(pm, pb, lw, color);
+}
+
+/// History: a clock face with an arrow turning back around it.
+pub fn history(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let r = s * 0.32;
+    let lw = s * 0.08;
+    let mut pb = PathBuilder::new();
+    arc(&mut pb, cx, cy, r, -PI * 0.95, PI * 0.95, true);
+    stroke(pm, pb, lw, color);
+    // The arrow head at the arc's start, pointing back.
+    let (ax, ay) = (cx + r * (-PI * 0.95).cos(), cy + r * (-PI * 0.95).sin());
+    let mut pb = PathBuilder::new();
+    pb.move_to(ax - s * 0.1, ay - s * 0.12);
+    pb.line_to(ax, ay);
+    pb.line_to(ax + s * 0.13, ay - s * 0.06);
+    stroke(pm, pb, lw, color);
+    // The hands.
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx, cy - r * 0.55);
+    pb.line_to(cx, cy);
+    pb.line_to(cx + r * 0.45, cy + r * 0.3);
+    stroke(pm, pb, lw, color);
+}

@@ -482,6 +482,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-calculator"
+version = "0.1.6"
+dependencies = [
+ "lite-calculator-core",
+ "lite-core",
+ "lite-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "lite-calculator-core"
+version = "0.1.6"
+
+[[package]]
 name = "lite-chat"
 version = "0.1.0"
 dependencies = [

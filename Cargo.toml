@@ -12,6 +12,8 @@ members = [
     "apps/settings",
     "apps/chat",
     "apps/theme",
+    "apps/calculator",
+    "apps/calculator/core",
 ]
 
 [profile.release]

@@ -7,15 +7,16 @@ a new program can use it without lite-core.
 
 | Module | What it gives |
 |---|---|
-| `app` | the runtime for layer-shell apps: windows, input, message socket, loop |
-| `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content), `round_corners` |
+| `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
+| `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content), `round_corners`, `round_corners_at` (on a part of a card) |
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing |
-| `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, ...) |
+| `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, backspace, history, ...) |
 | `image` | SVG and PNG icon loading at a given size |
-| `widgets` | card, `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `button`, `icon_button`, `segmented`, `swatch`, `checkerboard` |
+| `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `button`, `icon_button`, `segmented`, `swatch`, `checkerboard` |
 | `field` | `TextField`: a one-line text field (typing, cursor keys, delete, allowed chars, length) and its drawing |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view |
+| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp` ([porting.md](porting.md#translations)) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes |
@@ -70,6 +71,9 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 | Method | Does |
 |---|---|
 | `create(LayerSpec) -> Id` | a new layer surface |
+| `open_window(WindowSpec) -> Id` | a new ordinary window ([Windows](#windows)) |
+| `begin_move(id)` | move a window with the pointer (from a press on its header) |
+| `set_title(id, title)`, `is_window(id)`, `size(id)` | |
 | `destroy(id)`, `exists(id)` | |
 | `win(id)` | the `Win` (its `Surface` and layer object), e.g. to change margins |
 | `mark(id)` | repaint the whole surface |
@@ -85,6 +89,26 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 `LayerSpec::background(ns)`, `LayerSpec::bar(height)` and
 `LayerSpec::overlay(ns, top)` cover the usual cases; the fields (layer, anchor,
 size, exclusive zone, margins, keyboard) can be set directly for anything else.
+
+### Windows
+
+`Cx::open_window(WindowSpec { app_id, title, size, min_size })` opens an ordinary
+window that the window manager places, moves and closes. It is drawn as the
+theme's card: rounded corners, shadow and edge come from the runtime, and the app
+never sees them. Its canvas, pointer positions, `configured` sizes and
+`mark_area` rectangles all start at the card's corner, so a window app paints a
+plain `w`×`h` area.
+
+- The shadow is outside the window geometry and outside the input region: sway
+  sizes and tiles the card, clicks on the shadow reach what is under it.
+- Only the damaged part of the card is painted, into a buffer kept between
+  frames; the corners are rounded only where the damage touches them.
+- The close key or button calls `App::close_requested`, which by default closes
+  the window and ends the app when no window is left.
+- A window has no title bar: a press on the app's header calls `cx.begin_move`.
+
+Lite's sway config floats windows whose app id starts with `lite-` and gives them
+no border ([session.md](session.md)).
 
 ### Command line and messages
 
@@ -168,3 +192,5 @@ with `lite_ui::delegate_ui!(State);`.
 | `LITE_UI_TRACE=1` | prints the area and time of every frame on stderr |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |
+| `LITE_LANG` | the interface language for `i18n` (else `LC_ALL`, `LC_MESSAGES`, `LANG`) |
+| `LITE_I18N_DIR` | a folder of catalogs (`<app>/<code>.json`) searched instead of the installed ones |

@@ -1,0 +1,16 @@
+[package]
+name = "lite-calculator"
+version = "0.1.6"
+edition = "2021"
+description = "Scientific calculator: evaluate arithmetic and scientific expressions in the Calculator window"
+license = "MIT"
+
+[[bin]]
+name = "lite-calculator"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-calculator-core = { path = "core", version = "0.1.6" }
+serde_json = "1"

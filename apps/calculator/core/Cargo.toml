@@ -1,0 +1,12 @@
+[package]
+name = "lite-calculator-core"
+version = "0.1.6"
+edition = "2021"
+description = "Core of lite-calculator: Scientific calculator: evaluate arithmetic and scientific expressions in the Calculator window"
+license = "MIT"
+
+[lib]
+name = "lite_calculator_core"
+path = "src/lib.rs"
+
+[dependencies]

@@ -17,10 +17,11 @@ Every part of the shell is its own program and its own package:
 | [lite-settings](apps/settings) | dock, icon size, background, pinned apps |
 | [lite-chat](apps/chat) | chat with any OpenAI-compatible service |
 | [lite-theme](apps/theme) | theme editor: themes, every color, size and switch |
+| [lite-calculator](apps/calculator) | basic and scientific calculator, ported from LiteAura |
 | [lite-session](session) | sway config, session start, login screen, system rules |
 
-They share two libraries: [lite-ui](ui) (drawing, text, widgets, animations, themes and
-the Wayland app runtime) and [lite-core](core) (settings, installed apps, sway
+They share two libraries: [lite-ui](ui) (drawing, text, widgets, animations, themes,
+translations and the Wayland app runtime) and [lite-core](core) (settings, installed apps, sway
 IPC, machine status, messages between the apps).
 
 The apps talk through short text messages on Unix sockets, so any of them can be

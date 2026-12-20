@@ -32,6 +32,7 @@ pub mod color;
 pub mod field;
 pub mod geom;
 pub mod icons;
+pub mod i18n;
 pub mod image;
 pub mod keys;
 pub mod picker;

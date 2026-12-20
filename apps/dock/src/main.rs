@@ -195,9 +195,9 @@ impl Dock {
         if self.geom != Some(geom) {
             let m = if geom.shown { -((h as f32) * self.slide.value()).round() as i32 } else { 0 };
             if let Some(d) = cx.win(id) {
-                d.layer.set_size(geom.w, geom.h);
-                d.layer.set_exclusive_zone(geom.exclusive);
-                d.layer.set_margin(0, 0, m, 0);
+                d.layer().set_size(geom.w, geom.h);
+                d.layer().set_exclusive_zone(geom.exclusive);
+                d.layer().set_margin(0, 0, m, 0);
                 d.ui.wl.commit();
             }
             self.margin = m;
@@ -220,7 +220,7 @@ impl Dock {
         if m != self.margin {
             let qh = cx.qh.clone();
             if let Some(d) = cx.win(id) {
-                d.layer.set_margin(0, 0, m, 0);
+                d.layer().set_margin(0, 0, m, 0);
                 // A dock still fully below the screen gets no frame callbacks, so a
                 // pending one must not hold the slide back: commit the move alone.
                 if d.ui.frame_pending() {

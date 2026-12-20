@@ -8,8 +8,8 @@
 #   -p  install prefix inside the archive (default /usr/local; /usr for distros)
 #   -o  output folder (default dist/)
 #
-# PACKAGE is any of: lite-background lite-bar lite-dock lite-launcher lite-quick
-# lite-power lite-settings lite-chat lite-session. None means all of them.
+# PACKAGE is lite-<folder> for any app under apps/, or lite-session. None means all
+# of them.
 # Each archive is dist/<name>-<version>-<arch>.tar.gz with a MANIFEST of its files.
 # See docs/packaging.md.
 set -eu
@@ -33,7 +33,8 @@ while getopts t:c:p:o: opt; do
 done
 shift $((OPTIND - 1))
 
-APPS="lite-background lite-bar lite-dock lite-launcher lite-quick lite-power lite-settings lite-chat lite-theme"
+# Every app under apps/ (a folder with a Cargo.toml) is a package named lite-<folder>.
+APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%s ' "${n##*/}"; done)
 PACKAGES=${*:-$APPS lite-session}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
@@ -118,6 +119,11 @@ for p in $PACKAGES; do
             done
             for f in "$dir"/data/*.svg; do
                 [ -e "$f" ] && put 644 "$f" "$PREFIX/share/icons/hicolor/scalable/apps/$(basename "$f")"
+            done
+            # Translations: English is built into the binary, the others are read
+            # at start (only the active language).
+            for f in "$dir"/i18n/*.json; do
+                [ -e "$f" ] && [ "${f##*/}" != en.json ] && put 644 "$f" "$PREFIX/share/lite/i18n/$p/${f##*/}"
             done
             put 644 "$dir/README.md" "$PREFIX/share/doc/$p/README.md"
             finish

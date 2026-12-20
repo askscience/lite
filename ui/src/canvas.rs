@@ -398,6 +398,50 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
     blend_pixmap_px(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
 }
 
+/// Rounds the corners of a `w`×`h` card on a part of it: `data` holds premultiplied
+/// RGBA rows `stride` pixels wide for the card area at (`ox`, `oy`). Only pixels in
+/// the four corner squares are touched, so a part away from the corners costs nothing.
+pub fn round_corners_at(data: &mut [u8], stride: u32, ox: u32, oy: u32, w: u32, h: u32, r: f32) {
+    let n = (r.ceil() as u32).min(w / 2).min(h / 2);
+    if n == 0 {
+        return;
+    }
+    let rows = (data.len() / 4) as u32 / stride.max(1);
+    let (ax, ay, aw, ah) = (ox, oy, stride, rows);
+    // Corner squares in card pixels, with the pixel that is the corner's own (0, 0).
+    for (cx0, cy0, flip_x, flip_y) in [(0, 0, false, false), (w - n, 0, true, false), (0, h - n, false, true), (w - n, h - n, true, true)] {
+        let x_lo = cx0.max(ax);
+        let x_hi = (cx0 + n).min(ax + aw);
+        let y_lo = cy0.max(ay);
+        let y_hi = (cy0 + n).min(ay + ah);
+        if x_lo >= x_hi || y_lo >= y_hi {
+            continue;
+        }
+        for y in y_lo..y_hi {
+            let j = if flip_y { h - 1 - y } else { y };
+            let row = ((y - ay) * stride) as usize * 4;
+            for x in x_lo..x_hi {
+                let i = if flip_x { w - 1 - x } else { x };
+                let (fx, fy) = (i as f32 + 0.5, j as f32 + 0.5);
+                let d = ((fx - r).powi(2) + (fy - r).powi(2)).sqrt();
+                let keep = (r + 0.5 - d).clamp(0.0, 1.0);
+                if keep >= 1.0 || fx >= r || fy >= r {
+                    continue;
+                }
+                let k = row + (x - ax) as usize * 4;
+                if keep <= 0.0 {
+                    data[k..k + 4].fill(0);
+                } else {
+                    let q = (keep * 256.0) as u32;
+                    for c in &mut data[k..k + 4] {
+                        *c = ((*c as u32 * q) >> 8) as u8;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Fades out the pixels of `p` outside a rounded rectangle of radius `r` that
 /// fills it: rounds the corners of a picture.
 pub fn round_corners(p: &mut Pixmap, r: f32) {

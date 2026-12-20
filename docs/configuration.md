@@ -10,6 +10,7 @@
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
 | `~/.local/share/lite/chat.json` | lite-chat (mode 0600) | lite-chat |
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
+| `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator | lite-calculator |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` replace `~/.config` and `~/.local/share`
@@ -55,7 +56,10 @@ Adwaita and AdwaitaLegacy themes and `/usr/share/pixmaps`, SVG or PNG.
 
 ## Language
 
-`LC_ALL` or `LANG`: English when it starts with `en`, Italian otherwise.
+The shell apps: `LC_ALL` or `LANG`, English when it starts with `en`, Italian
+otherwise. Apps ported from LiteAura (lite-calculator) use `lite_ui::i18n` and its
+26 catalogs: `LITE_LANG`, else `LC_ALL`, `LC_MESSAGES`, `LANG`, falling back to
+English ([porting.md](porting.md#translations)).
 
 ## Environment variables
 
@@ -65,3 +69,5 @@ Adwaita and AdwaitaLegacy themes and `/usr/share/pixmaps`, SVG or PNG.
 | `LITE_UI_TRACE=1` | every frame's area and time on stderr |
 | `LITE_UI_SWIZZLE=1` | always convert buffers to BGRA |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU instead of by the compositor |
+| `LITE_LANG` | interface language of apps using `lite_ui::i18n` |
+| `LITE_I18N_DIR` | folder of catalogs (`<app>/<code>.json`) used instead of the installed ones |

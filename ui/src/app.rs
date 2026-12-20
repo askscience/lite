@@ -1,7 +1,8 @@
-//! A ready event loop for layer-shell apps.
+//! A ready event loop for Lite apps.
 //!
 //! An app implements [`App`] and hands it to [`run`]. The runtime binds the Wayland
-//! globals, creates layer surfaces on request ([`Cx::create`]), routes pointer and
+//! globals, creates layer surfaces ([`Cx::create`]) and ordinary windows
+//! ([`Cx::open_window`]) on request, routes pointer and
 //! keyboard input to the app, repaints only damaged areas, paces animations on frame
 //! callbacks and listens on the app's message socket ([`send`]), so the app itself
 //! only paints and reacts.
@@ -33,6 +34,7 @@ use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_pointer::{self, WlPointer};
+use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::protocol::wl_shm::WlShm;
@@ -44,6 +46,11 @@ pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Lay
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1};
+use wayland_protocols::xdg::shell::client::{
+    xdg_surface::{self, XdgSurface},
+    xdg_toplevel::{self, XdgToplevel},
+    xdg_wm_base::{self, XdgWmBase},
+};
 
 use crate::geom::R;
 use crate::keys::{Key, Keymap};
@@ -115,11 +122,54 @@ impl LayerSpec {
     }
 }
 
-/// A layer surface and its drawing state.
+/// An ordinary window: what the window manager places, moves and closes.
+#[derive(Clone, Debug)]
+pub struct WindowSpec {
+    /// The Wayland app id (also the `.desktop` file name), e.g. `lite-calculator`.
+    pub app_id: &'static str,
+    pub title: String,
+    /// The size the window opens at, without its shadow.
+    pub size: (u32, u32),
+    pub min_size: (u32, u32),
+}
+
+/// The space around a window's card, where its shadow falls. Window apps never see
+/// it: their canvas, pointer and sizes all start at the card's corner.
+pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
+
+/// The xdg part of a window.
+pub struct WindowRole {
+    pub xdg: XdgSurface,
+    pub top: XdgToplevel,
+    /// Size from the last toplevel configure (0: the app's choice).
+    pending: (u32, u32),
+    size: (u32, u32),
+    /// Scratch pixels for the damaged part of the card, kept between frames.
+    buf: Vec<u8>,
+}
+
+/// A surface of the app and its drawing state: a layer surface (`layer`) or an
+/// ordinary window (`window`).
 pub struct Win {
     pub ui: Surface,
-    pub layer: ZwlrLayerSurfaceV1,
+    pub layer: Option<ZwlrLayerSurfaceV1>,
+    pub window: Option<WindowRole>,
     pub configured: bool,
+}
+
+impl Win {
+    /// The layer surface. Panics for a window: only layer apps call it.
+    pub fn layer(&self) -> &ZwlrLayerSurfaceV1 {
+        self.layer.as_ref().expect("not a layer surface")
+    }
+
+    /// The size the app works with: the card's for a window, else the surface's.
+    pub fn size(&self) -> (u32, u32) {
+        match &self.window {
+            Some(r) => r.size,
+            None => self.ui.size(),
+        }
+    }
 }
 
 /// Pointer input on one of the app's surfaces, in surface coordinates.
@@ -139,7 +189,10 @@ pub struct Cx<A: App> {
     pub qh: QueueHandle<Runtime<A>>,
     pub shm: WlShm,
     compositor: WlCompositor,
-    layer_shell: ZwlrLayerShellV1,
+    layer_shell: Option<ZwlrLayerShellV1>,
+    wm: Option<XdgWmBase>,
+    seat: WlSeat,
+    serial: u32,
     cursor_mgr: Option<WpCursorShapeManagerV1>,
     alpha_mgr: Option<AlphaManager>,
     cursor_dev: Option<WpCursorShapeDeviceV1>,
@@ -158,7 +211,7 @@ impl<A: App> Cx<A> {
     pub fn create(&mut self, spec: LayerSpec) -> Id {
         let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
         let wl = self.compositor.create_surface(&self.qh, ());
-        let ls = self.layer_shell.get_layer_surface(&wl, None, spec.layer, spec.namespace.into(), &self.qh, id);
+        let ls = self.layer_shell.as_ref().expect("the compositor has no wlr-layer-shell").get_layer_surface(&wl, None, spec.layer, spec.namespace.into(), &self.qh, id);
         ls.set_anchor(spec.anchor);
         ls.set_size(spec.size.0, spec.size.1);
         ls.set_exclusive_zone(spec.exclusive);
@@ -166,13 +219,52 @@ impl<A: App> Cx<A> {
         ls.set_margin(t, r, b, l);
         ls.set_keyboard_interactivity(spec.keyboard);
         wl.commit();
-        let win = Win { ui: Surface::new(wl), layer: ls, configured: false };
+        self.put(id, Win { ui: Surface::new(wl), layer: Some(ls), window: None, configured: false })
+    }
+
+    /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
+    /// shadow); the app paints its inside, painted once the window manager sized it.
+    pub fn open_window(&mut self, spec: WindowSpec) -> Id {
+        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let wm = self.wm.as_ref().expect("the compositor has no xdg-shell");
+        let wl = self.compositor.create_surface(&self.qh, ());
+        let xdg = wm.get_xdg_surface(&wl, &self.qh, id);
+        let top = xdg.get_toplevel(&self.qh, id);
+        top.set_app_id(spec.app_id.into());
+        top.set_title(spec.title);
+        top.set_min_size(spec.min_size.0 as i32, spec.min_size.1 as i32);
+        wl.commit();
+        let role = WindowRole { xdg, top, pending: (0, 0), size: spec.size, buf: Vec::new() };
+        self.put(id, Win { ui: Surface::new(wl), layer: None, window: Some(role), configured: false })
+    }
+
+    fn put(&mut self, id: Id, win: Win) -> Id {
         if id == self.wins.len() {
             self.wins.push(Some(win));
         } else {
             self.wins[id] = Some(win);
         }
         id
+    }
+
+    /// Whether surface `id` is an ordinary window.
+    pub fn is_window(&self, id: Id) -> bool {
+        self.wins.get(id).and_then(Option::as_ref).is_some_and(|w| w.window.is_some())
+    }
+
+    /// Starts moving window `id` with the pointer (call it on a button press, e.g.
+    /// on the window's header, which stands for a title bar).
+    pub fn begin_move(&mut self, id: Id) {
+        let (seat, serial) = (self.seat.clone(), self.serial);
+        if let Some(r) = self.win(id).and_then(|w| w.window.as_ref()) {
+            r.top._move(&seat, serial);
+        }
+    }
+
+    pub fn set_title(&mut self, id: Id, title: &str) {
+        if let Some(r) = self.win(id).and_then(|w| w.window.as_ref()) {
+            r.top.set_title(title.into());
+        }
     }
 
     pub fn win(&mut self, id: Id) -> Option<&mut Win> {
@@ -185,7 +277,13 @@ impl<A: App> Cx<A> {
 
     pub fn destroy(&mut self, id: Id) {
         if let Some(w) = self.wins.get_mut(id).and_then(Option::take) {
-            w.layer.destroy();
+            if let Some(l) = w.layer {
+                l.destroy();
+            }
+            if let Some(r) = w.window {
+                r.top.destroy();
+                r.xdg.destroy();
+            }
             w.ui.destroy();
         }
         if self.pointer_on == Some(id) {
@@ -215,11 +313,17 @@ impl<A: App> Cx<A> {
         }
     }
 
-    /// Repaints only `r` of surface `id`.
+    /// Repaints only `r` of surface `id` (a window's `r` starts at its card).
     pub fn mark_area(&mut self, id: Id, r: R) {
         if let Some(w) = self.win(id) {
+            let r = if w.window.is_some() { (r.0 + FRAME as f32, r.1 + FRAME as f32, r.2, r.3) } else { r };
             w.ui.invalidate(r);
         }
+    }
+
+    /// The size of surface `id` as the app sees it (a window's card).
+    pub fn size(&self, id: Id) -> Option<(u32, u32)> {
+        self.wins.get(id).and_then(Option::as_ref).map(Win::size)
     }
 
     /// The alpha-modifier global, for fades done by the compositor (none when
@@ -248,6 +352,14 @@ pub trait App: Sized + 'static {
     fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, _w: u32, _h: u32) {}
     /// The compositor closed surface `id` (output gone); it is already destroyed.
     fn closed(&mut self, _cx: &mut Cx<Self>, _id: Id) {}
+    /// The window manager asks window `id` to close (its close key or button). The
+    /// default closes it, and ends the app when no window is left.
+    fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) {
+        cx.destroy(id);
+        if !(0..cx.wins.len()).any(|i| cx.is_window(i)) {
+            cx.quit();
+        }
+    }
     fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, _ev: Pointer) {}
     fn key(&mut self, _cx: &mut Cx<Self>, _key: Key) {}
     /// A message from another process (see [`send`]).
@@ -295,6 +407,12 @@ impl<A: App> Runtime<A> {
         Some(r)
     }
 
+    /// Surface coordinates as the app sees them (a window's start at its card).
+    fn local(&self, id: Id, x: f64, y: f64) -> (f32, f32) {
+        let m = if self.cx.is_window(id) { FRAME as f32 } else { 0.0 };
+        (x as f32 - m, y as f32 - m)
+    }
+
     fn id_of(&self, s: &WlSurface) -> Option<Id> {
         self.cx.wins.iter().position(|w| w.as_ref().is_some_and(|w| &w.ui.wl == s))
     }
@@ -306,9 +424,51 @@ impl<A: App> Runtime<A> {
             let Some(w) = slot.as_mut() else { continue };
             if w.configured && w.ui.ready() {
                 let animate = app.animating(id);
-                w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
+                match w.window.as_mut() {
+                    None => {
+                        w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
+                    }
+                    Some(role) => {
+                        let (size, buf) = (role.size, &mut role.buf);
+                        w.ui.draw(&shm, &qh, animate, |cv| paint_window(cv, size, buf, |inner| app.paint(id, inner)));
+                    }
+                }
             }
         }
+    }
+}
+
+/// Paints a window: the card's shadow and edge under the damaged area, then the
+/// app's inside on a canvas whose (0, 0) is the card's corner, cut to the card's
+/// rounded corners. Only the damaged part of the card is painted, in a buffer kept
+/// between frames.
+fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint: impl FnOnce(&mut Canvas)) {
+    let m = FRAME as f32;
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let radius = crate::theme::current().num("style.radius").round();
+    crate::widgets::card_shell(cv, (m, m, w, h), radius);
+    // The damaged part of the card, in card pixels.
+    let c = cv.clip();
+    let x0 = (c.0 - m).floor().max(0.0);
+    let y0 = (c.1 - m).floor().max(0.0);
+    let x1 = (c.0 + c.2 - m).ceil().min(w);
+    let y1 = (c.1 + c.3 - m).ceil().min(h);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (lw, lh) = ((x1 - x0) as u32, (y1 - y0) as u32);
+    let len = lw as usize * lh as usize * 4;
+    if buf.len() < len {
+        buf.resize(len, 0);
+    }
+    let area = &mut buf[..len];
+    area.fill(0);
+    if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
+        paint(&mut Canvas::new(pm, x0 as u32, y0 as u32, size.0, size.1));
+    }
+    crate::canvas::round_corners_at(area, lw, x0 as u32, y0 as u32, size.0, size.1, radius);
+    if let Some(src) = resvg::tiny_skia::PixmapRef::from_bytes(area, lw, lh) {
+        crate::canvas::blend_pixmap_px(cv, src, 0, 0, lw, lh, (x0 + m) as i32, (y0 + m) as i32);
     }
 }
 
@@ -346,10 +506,11 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     let qh = queue.handle();
     let compositor: WlCompositor = globals.bind(&qh, 4..=6, ()).expect("wl_compositor");
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).expect("wl_shm");
-    let layer_shell: ZwlrLayerShellV1 = globals.bind(&qh, 1..=4, ()).expect("the compositor has no wlr-layer-shell");
+    let layer_shell: Option<ZwlrLayerShellV1> = globals.bind(&qh, 1..=4, ()).ok();
+    let wm: Option<XdgWmBase> = globals.bind(&qh, 1..=5, ()).ok();
     let cursor_mgr: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let alpha_mgr = if std::env::var_os("LITE_UI_CPU_FADE").is_some() { None } else { globals.bind(&qh, 1..=1, ()).ok() };
-    let _seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
+    let seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
 
     let mut rt = Runtime {
         app: None,
@@ -358,6 +519,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             shm,
             compositor,
             layer_shell,
+            wm,
+            seat,
+            serial: 0,
             cursor_mgr,
             alpha_mgr,
             cursor_dev: None,
@@ -471,7 +635,64 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(WlCompositor, ZwlrLayerShellV1, WpCursorShapeManagerV1, WpCursorShapeDeviceV1, WlSurface);
+ignore!(WlCompositor, ZwlrLayerShellV1, WpCursorShapeManagerV1, WpCursorShapeDeviceV1, WlSurface, WlRegion);
+
+impl<A: App> Dispatch<XdgWmBase, ()> for Runtime<A> {
+    fn event(_: &mut Self, wm: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            wm.pong(serial);
+        }
+    }
+}
+
+impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
+    fn event(rt: &mut Self, xs: &XdgSurface, event: xdg_surface::Event, id: &Id, _: &Connection, qh: &QueueHandle<Self>) {
+        let xdg_surface::Event::Configure { serial } = event else { return };
+        xs.ack_configure(serial);
+        let id = *id;
+        let compositor = rt.cx.compositor.clone();
+        let Some(w) = rt.cx.win(id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
+        let role = w.window.as_mut().expect("window");
+        let (pw, ph) = role.pending;
+        let size = (if pw == 0 { role.size.0 } else { pw }, if ph == 0 { role.size.1 } else { ph });
+        let first = !w.configured;
+        let m = FRAME;
+        // The window is the card; the buffer adds the shadow around it.
+        role.xdg.set_window_geometry(m as i32, m as i32, size.0 as i32, size.1 as i32);
+        role.size = size;
+        let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m);
+        // Clicks on the shadow go to what is under it.
+        let region = compositor.create_region(qh, ());
+        region.add(m as i32, m as i32, size.0 as i32, size.1 as i32);
+        w.ui.wl.set_input_region(Some(&region));
+        region.destroy();
+        w.configured = true;
+        if changed || first {
+            w.ui.invalidate_all();
+            rt.with(|app, cx| app.configured(cx, id, size.0, size.1));
+        }
+    }
+}
+
+impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
+    fn event(rt: &mut Self, top: &XdgToplevel, event: xdg_toplevel::Event, id: &Id, _: &Connection, _: &QueueHandle<Self>) {
+        let id = *id;
+        if !rt.cx.win(id).is_some_and(|w| w.window.as_ref().is_some_and(|r| &r.top == top)) {
+            return;
+        }
+        match event {
+            xdg_toplevel::Event::Configure { width, height, .. } => {
+                if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
+                    r.pending = (width.max(0) as u32, height.max(0) as u32);
+                }
+            }
+            xdg_toplevel::Event::Close => {
+                rt.with(|app, cx| app.close_requested(cx, id));
+            }
+            _ => {}
+        }
+    }
+}
 
 macro_rules! to_ui {
     ($($iface:ty : $data:ty),*) => {$(
@@ -491,7 +712,7 @@ impl<A: App> Dispatch<ZwlrLayerSurfaceV1, Id> for Runtime<A> {
         match event {
             zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
                 ls.ack_configure(serial);
-                let Some(w) = rt.cx.win(id).filter(|w| &w.layer == ls) else { return };
+                let Some(w) = rt.cx.win(id).filter(|w| w.layer.as_ref() == Some(ls)) else { return };
                 // Only a new size repaints: configures that just move the surface
                 // (a margin slide) cost nothing.
                 let first = !w.configured;
@@ -503,7 +724,7 @@ impl<A: App> Dispatch<ZwlrLayerSurfaceV1, Id> for Runtime<A> {
                 }
             }
             zwlr_layer_surface_v1::Event::Closed => {
-                if rt.cx.win(id).is_some_and(|w| &w.layer == ls) {
+                if rt.cx.win(id).is_some_and(|w| w.layer.as_ref() == Some(ls)) {
                     rt.cx.destroy(id);
                     rt.with(|app, cx| app.closed(cx, id));
                 }
@@ -538,7 +759,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                     d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
                 }
                 rt.cx.pointer_on = Some(id);
-                (rt.cx.px, rt.cx.py) = (surface_x as f32, surface_y as f32);
+                (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
                 (id, Pointer::Enter { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Leave { .. } => {
@@ -547,11 +768,12 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
                 let Some(id) = rt.cx.pointer_on else { return };
-                (rt.cx.px, rt.cx.py) = (surface_x as f32, surface_y as f32);
+                (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
                 (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
             }
-            wl_pointer::Event::Button { button, state: WEnum::Value(bs), .. } => {
+            wl_pointer::Event::Button { serial, button, state: WEnum::Value(bs), .. } => {
                 let Some(id) = rt.cx.pointer_on else { return };
+                rt.cx.serial = serial;
                 let (x, y) = (rt.cx.px, rt.cx.py);
                 match bs {
                     wl_pointer::ButtonState::Pressed => (id, Pointer::Press { button, x, y }),

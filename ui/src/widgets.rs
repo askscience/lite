@@ -109,13 +109,20 @@ fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
 
 /// A panel card: soft shadow, 1 px light edge, opaque body.
 pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
+    if card_shell(cv, r, radius) {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
+    }
+}
+
+/// A card's shadow and edge without its body, for an inside that is painted
+/// opaque anyway (a window). False when nothing of it shows on `cv`.
+pub fn card_shell(cv: &mut Canvas, r: R, radius: f32) -> bool {
     if !cv.visible(r.0 - 10.0, r.1 - 10.0, r.2 + 20.0, r.3 + 20.0) {
-        return;
+        return false;
     }
     let whole = |v: f32| v.fract() == 0.0;
     if whole(r.0) && whole(r.1) && whole(r.2) && whole(r.3) && whole(radius) && card_frame(cv, r, radius as u32) {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
-        return;
+        return true;
     }
     let t = theme::current();
     let a = shadow_alpha(&t);
@@ -124,7 +131,7 @@ pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
     }
     // The light edge: a 1 px band around the body.
     fill_ring(cv, (r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, radius + 1.0), (r.0, r.1, r.2, r.3, radius), t.color("style.edge"));
-    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
+    true
 }
 
 /// A whole window drawn as a card: the theme's shadow, edge, radius and `body`

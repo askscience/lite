@@ -15,6 +15,7 @@ pub mod apps;
 pub mod bus;
 pub mod lang;
 pub mod overlay;
+pub mod paths;
 pub mod settings;
 pub mod status;
 pub mod sway;

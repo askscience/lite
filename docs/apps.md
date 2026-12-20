@@ -2,8 +2,9 @@
 
 Every app is a single static binary. It runs on its own, listens on
 `$XDG_RUNTIME_DIR/lite/<name>.sock` and can be packaged on its own
-([packaging.md](packaging.md)). All of them need a compositor with
-wlr-layer-shell (sway, or another wlroots compositor).
+([packaging.md](packaging.md)). The shell parts need a compositor with
+wlr-layer-shell (sway, or another wlroots compositor); ordinary apps such as
+lite-calculator only need xdg-shell.
 
 Command-line commands of a running app are sent to it as messages and the command
 exits at once. A panel that is not running starts in the asked state:
@@ -175,3 +176,21 @@ lite-chat [toggle|show|hide]     # open and close mean show and hide
 Requests go through `curl`, so the binary has no TLS stack. The API key is passed
 in a private header file, never on a command line. Files: see
 [configuration.md](configuration.md).
+
+## lite-calculator
+
+A basic and scientific calculator, ported from LiteAura's Calculator plugin
+([porting.md](porting.md)): the same evaluator (`lite-calculator-core`), keys and
+translations.
+
+- The display shows the expression over the result; while typing, the result line
+  previews the answer, muted. Errors are said in the interface language.
+- `f(x)` shows the scientific keys, DEG/RAD switches the angle unit; both are
+  remembered.
+- The history button shows past calculations over the keypad, or beside it in a
+  window at least 560 px wide; a click on one reuses its result.
+- Keyboard: digits and operators type, Enter or `=` evaluates, Backspace deletes
+  (a function name as a whole), Delete or Esc clears.
+
+Files: `~/.local/share/lite/calculator/history.json` (the last 200 calculations)
+and `settings.json`.

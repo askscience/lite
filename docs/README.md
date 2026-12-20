@@ -11,6 +11,7 @@ package each part, and how to install the whole session.
 | [messages.md](messages.md) | the message protocol between the apps |
 | [lite-ui.md](lite-ui.md) | the UI library and its app runtime |
 | [development.md](development.md) | writing a new app or panel |
+| [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |
 | [building.md](building.md) | building, testing, cross-building for old CPUs |
 | [packaging.md](packaging.md) | one package per app: archives, manifests, distro recipes |
 | [install.md](install.md) | installing the session on a machine |

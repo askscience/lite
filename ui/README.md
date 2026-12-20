@@ -13,12 +13,15 @@ of the Lite shell: any layer-shell or xdg-shell client can use it.
 - `Text`: ab_glyph fonts mapped from disk and loaded on first use, glyphs cached per
   (weight, char, size), integer blending, cached advances, a fallback font for
   symbols.
+- `app`: the runtime for layer surfaces and ordinary windows drawn as rounded cards.
 - `icons`, `widgets`: vector icons and the Lite controls (card, rounded window,
   switch, slider, highlight, icon tile, button, segmented choice, color swatch).
 - `field`, `picker`, `scroll`: a one-line text field, a color picker and gliding
   scroll with a scrollbar.
 - `theme`: every color, size and switch from JSON theme files, with references
   (`@accent/20%`), inheritance and a file watch so edits show at once.
+- `i18n`: translations from flat JSON catalogs (LiteAura's format), plural forms,
+  placeholders, only the active language read.
 - `anim`: time-based animations with easing (`Anim`) and hover fades (`Fades`).
 - `Surface`: wl_shm surface with a persistent back buffer, per-buffer damage, up to
   three buffers, RGBA upload with no conversion when the compositor supports
