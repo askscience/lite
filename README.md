@@ -38,4 +38,4 @@ scripts/package.sh                    # one .tar.gz per package in dist/
 
 Documentation: [docs/](docs/README.md).
 
-Licensed under MIT.
+Licensed under GPL-3.0, like LiteAura.

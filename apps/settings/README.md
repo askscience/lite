@@ -13,4 +13,4 @@ lite-settings [open|close|toggle]
 - **Build:** `cargo build --release -p lite-settings`
 - **Package:** `scripts/package.sh lite-settings`
 
-See [docs/apps.md](../../docs/apps.md#lite-settings). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-settings). Licensed under GPL-3.0, like LiteAura.

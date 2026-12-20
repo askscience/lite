@@ -14,4 +14,4 @@ lite-background png FILE [W H [N]]    # write preset N (0, 1, 2) as a PNG
 - **Build:** `cargo build --release -p lite-background`
 - **Package:** `scripts/package.sh lite-background`
 
-See [docs/apps.md](../../docs/apps.md#lite-background). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-background). Licensed under GPL-3.0, like LiteAura.

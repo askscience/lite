@@ -3,7 +3,7 @@ name = "lite-dock"
 version = "0.1.0"
 edition = "2021"
 description = "Lite shell dock: pinned and running apps, with intellihide"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [[bin]]
 name = "lite-dock"

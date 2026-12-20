@@ -16,4 +16,4 @@ links it statically.
 - `overlay`: the host of a full-screen panel, with its fades.
 
 See [docs/architecture.md](../docs/architecture.md) and
-[docs/messages.md](../docs/messages.md). Licensed under MIT.
+[docs/messages.md](../docs/messages.md). Licensed under GPL-3.0, like LiteAura.

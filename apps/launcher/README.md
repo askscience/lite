@@ -13,4 +13,4 @@ lite-launcher [open|close|toggle]
 - **Build:** `cargo build --release -p lite-launcher`
 - **Package:** `scripts/package.sh lite-launcher`
 
-See [docs/apps.md](../../docs/apps.md#lite-launcher). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-launcher). Licensed under GPL-3.0, like LiteAura.

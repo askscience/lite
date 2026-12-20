@@ -470,7 +470,7 @@ def main():
     (core / "src" / "lib.rs").write_text("\n".join(lib) + "\n", encoding="utf-8")
     core_toml = [
         "[package]", f'name = "lite-{name}-core"', f'version = "{version}"', 'edition = "2021"',
-        f"description = {json.dumps('Core of lite-' + name + ': ' + doc)}", 'license = "MIT"', "",
+        f"description = {json.dumps('Core of lite-' + name + ': ' + doc)}", 'license = "GPL-3.0-only"', "",
         "[lib]", f'name = "lite_{crate}_core"', 'path = "src/lib.rs"', "", "[dependencies]",
     ] + [dep_line(k, v, "../../../") for k, v in sorted(core_deps.items())] + ([compat] if compat else [])
     if core_dev:
@@ -494,7 +494,7 @@ def main():
     if not (app / "Cargo.toml").exists():
         (app / "Cargo.toml").write_text("\n".join([
             "[package]", f'name = "lite-{name}"', f'version = "{version}"', 'edition = "2021"',
-            f"description = {json.dumps(doc)}", 'license = "MIT"', "",
+            f"description = {json.dumps(doc)}", 'license = "GPL-3.0-only"', "",
             "[[bin]]", f'name = "lite-{name}"', 'path = "src/main.rs"', "",
             "[dependencies]",
             'lite-ui = { path = "../../ui", version = "0.1.0" }',

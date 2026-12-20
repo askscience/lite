@@ -58,7 +58,7 @@ behind them: `errors::AppError`, `util`, the `db::Value` type and, with the
 `office` feature, the ODF readers and writers (`odt`, `ods`, `odp`, `odp_spec`).
 The script rewrites `shiny_plugin_sdk::errors::...` and the like to `lite_compat::`
 and turns on the features a core needs (`http` for `reqwest` errors). It keeps
-LiteAura's license (GPL-3.0-only), since it is LiteAura's code.
+LiteAura's license, GPL-3.0-only, like all of Lite.
 
 ## Dependencies
 

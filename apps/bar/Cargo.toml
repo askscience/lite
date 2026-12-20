@@ -3,7 +3,7 @@ name = "lite-bar"
 version = "0.1.0"
 edition = "2021"
 description = "Lite shell top bar: launcher, chat, clock, date, status and power buttons"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [[bin]]
 name = "lite-bar"

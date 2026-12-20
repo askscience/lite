@@ -52,4 +52,4 @@ fn main() {
 Clients with their own Wayland loop (xdg-shell windows) use `Surface` directly and
 route lite-ui's events with `lite_ui::delegate_ui!(State);`.
 
-Full guide: [docs/lite-ui.md](../docs/lite-ui.md). Licensed under MIT.
+Full guide: [docs/lite-ui.md](../docs/lite-ui.md). Licensed under GPL-3.0, like LiteAura.

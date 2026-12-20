@@ -13,4 +13,4 @@ lite-bar
 - **Build:** `cargo build --release -p lite-bar`
 - **Package:** `scripts/package.sh lite-bar`
 
-See [docs/apps.md](../../docs/apps.md#lite-bar). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-bar). Licensed under GPL-3.0, like LiteAura.

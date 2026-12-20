@@ -13,4 +13,4 @@ lite-quick [open|close|toggle]
 - **Build:** `cargo build --release -p lite-quick`
 - **Package:** `scripts/package.sh lite-quick`
 
-See [docs/apps.md](../../docs/apps.md#lite-quick). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-quick). Licensed under GPL-3.0, like LiteAura.

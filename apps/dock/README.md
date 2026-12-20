@@ -13,4 +13,4 @@ lite-dock
 - **Build:** `cargo build --release -p lite-dock`
 - **Package:** `scripts/package.sh lite-dock`
 
-See [docs/apps.md](../../docs/apps.md#lite-dock). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-dock). Licensed under GPL-3.0, like LiteAura.

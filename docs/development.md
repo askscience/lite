@@ -14,7 +14,7 @@ An Lite app is a binary crate in `apps/` that depends on `lite-ui` (and on
    version = "0.1.0"
    edition = "2021"
    description = "..."
-   license = "MIT"
+   license = "GPL-3.0-only"
 
    [[bin]]
    name = "lite-clock"

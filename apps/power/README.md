@@ -13,4 +13,4 @@ lite-power [open|close|toggle]
 - **Build:** `cargo build --release -p lite-power`
 - **Package:** `scripts/package.sh lite-power`
 
-See [docs/apps.md](../../docs/apps.md#lite-power). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-power). Licensed under GPL-3.0, like LiteAura.

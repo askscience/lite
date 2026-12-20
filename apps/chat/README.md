@@ -13,4 +13,4 @@ lite-chat [toggle|show|hide]   # open and close are accepted too
 - **Build:** `cargo build --release -p lite-chat`
 - **Package:** `scripts/package.sh lite-chat`
 
-See [docs/apps.md](../../docs/apps.md#lite-chat). Licensed under MIT.
+See [docs/apps.md](../../docs/apps.md#lite-chat). Licensed under GPL-3.0, like LiteAura.

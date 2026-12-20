@@ -17,4 +17,4 @@ lite-theme [open|close|toggle]
 - **Build:** `cargo build --release -p lite-theme`
 - **Package:** `scripts/package.sh lite-theme`
 
-See [docs/theming.md](../../docs/theming.md) and [docs/apps.md](../../docs/apps.md#lite-theme). Licensed under MIT.
+See [docs/theming.md](../../docs/theming.md) and [docs/apps.md](../../docs/apps.md#lite-theme). Licensed under GPL-3.0, like LiteAura.

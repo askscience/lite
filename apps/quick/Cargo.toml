@@ -3,7 +3,7 @@ name = "lite-quick"
 version = "0.1.0"
 edition = "2021"
 description = "Lite shell quick panel: Wi-Fi, brightness and volume"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [[bin]]
 name = "lite-quick"

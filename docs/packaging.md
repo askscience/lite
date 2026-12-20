@@ -18,7 +18,7 @@ some of them: the shell works with whatever parts are there.
 Fonts: Roboto (`font-roboto` on Alpine, `fonts-roboto` on Debian) and DejaVu
 (`font-dejavu`, `fonts-dejavu`).
 
-Each package also installs its README and the MIT license.
+Each package also installs its README and the GPL-3.0 license.
 
 ## Archives
 
@@ -72,7 +72,7 @@ pkgrel=0
 pkgdesc="Lite shell dock: pinned and running apps, with intellihide"
 url="https://example.invalid/lite"
 arch="x86_64"
-license="MIT"
+license="GPL-3.0-only"
 depends="sway font-roboto font-dejavu"
 makedepends="cargo"
 source="lite-$pkgver.tar.gz"
