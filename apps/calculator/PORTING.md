@@ -33,9 +33,27 @@ Lite keeps data in files under `~/.local/share/lite/`.
 
 - `calculator_history` (001_init.sql)
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `calculator_clear_history`, `calculator_eval`, `calculator_history`.
+`lite-calculator --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `calculator_clear_history` (aliases: `clear_calculator_history`, `clear_calc_history`)
+  `calculator_clear_history`: Clear the user's calculation history. params: `{}`
+- [x] `calculator_eval` (aliases: `calculate`, `compute`, `evaluate`)
+  `calculator_eval`: Evaluate a math expression and return the result. params: `{ expression: string }`; supports + - * / % ^ ! and parentheses; scientific functions sin/cos/tan (radians), sind/cosd/tand (degrees), asin/acos/atan/atan2, sinh/cosh/tanh, sqrt/cbrt, ln/log/log2, exp, abs, floor/ceil/round/trunc/sign, deg/rad, pow/mod/hypot, fact (factorial); constants pi, e, tau, phi. Returns `result` and `result_text`.
+- [x] `calculator_history` (aliases: `calculation_history`, `calc_history`)
+  `calculator_history`: List recent calculations. params: `{ limit?: number }`; returns `history` (each with `expression`, `result`, `at`) and `count`.
 
 ## Translations
 

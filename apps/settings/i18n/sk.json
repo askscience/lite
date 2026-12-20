@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (farebná)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (sklo)",
   "lite.settings.tinted_icons": "Ikony tónované akcentom",
-  "lite.settings.dock_apps": "Aplikácie v Docku"
+  "lite.settings.dock_apps": "Aplikácie v Docku",
+  "lite.settings.assistant": "Asistent",
+  "lite.settings.orb_style": "Štýl hlasovej lišty",
+  "lite.settings.orb_effect": "Efekt hlasového panela",
+  "lite.settings.orb_react": "Bodky reagujú na",
+  "lite.settings.orb_radius": "Zaoblenie tlačidla asistenta",
+  "lite.settings.orb.style.accent": "Akcent",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Tmavý",
+  "lite.settings.orb.style.light": "Svetlý",
+  "lite.settings.orb.effect.glyph": "Glyf",
+  "lite.settings.orb.effect.eq": "Ekvalizér",
+  "lite.settings.orb.effect.ripple": "Vlnenie",
+  "lite.settings.orb.effect.firefly": "Svätojánske mušky",
+  "lite.settings.orb.react.voice": "Hlas",
+  "lite.settings.orb.react.tools": "Nástroje",
+  "lite.settings.orb.react.both": "Oboje",
+  "lite.settings.orb.style.aurora": "Polárna žiara"
 }

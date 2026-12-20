@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistent",
+  "lite.dock.ai.new_chat": "Conversație nouă",
+  "lite.dock.ai.history": "Istoric conversații",
+  "lite.dock.ai.type": "Scrie un mesaj",
+  "lite.dock.ai.thinking": "Gândire",
+  "lite.dock.ai.thinking_unavailable": "Gândire: indisponibilă pentru acest model",
+  "lite.dock.ai.close": "Închide conversația",
+  "lite.dock.ai.voice": "Voce",
+  "lite.dock.ai.listen": "Ascultă acum",
+  "lite.dock.ai.stop_listening": "Oprește ascultarea",
+  "lite.dock.ai.wake_word": "Cuvânt de activare",
+  "lite.dock.ai.settings": "Setări"
+}

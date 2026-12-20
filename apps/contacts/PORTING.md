@@ -73,9 +73,47 @@ Kept in SQLite at `~/.local/share/lite/contacts/contacts.db` (the migrations abo
 - `contacts_tombstones` (001_init.sql)
 - `contacts_settings` (001_init.sql)
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `contacts_birthdays`, `contacts_create`, `contacts_delete`, `contacts_duplicates`, `contacts_export`, `contacts_get`, `contacts_groups`, `contacts_import`, `contacts_merge`, `contacts_search`, `contacts_settings`, `contacts_sync`, `contacts_update`.
+`lite-contacts --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `contacts_birthdays` (aliases: `birthdays`, `upcoming_birthdays`)
+  `contacts_birthdays`: Contacts' birthdays in a date range, in date order. params: `{ from?: "YYYY-MM-DD"|"today" = today, to?: "YYYY-MM-DD", days?: number = 30 }` (`to` wins over `days`; two years at most). Each row: `contact_id`, `name`, `date` (the day it falls on), `birthday`, `age` (the age reached, when the year is known).
+- [x] `contacts_create` (aliases: `add_contact`, `create_contact`, `new_contact`, `save_contact`)
+  `contacts_create`: Add a contact. params: any of the contact {FIELDS_DOC}; `account?` (a CardDAV account id or label to save it there); `photo_path?` (an image in the user's home). Needs at least a name, company, email or phone. Returns the new contact with its `contact_id`.
+- [x] `contacts_delete` (aliases: `delete_contact`, `remove_contact`)
+  `contacts_delete`: Permanently delete contacts (only when the user asks; needs `confirm: true`). params: `{ contact_id?: string, contact_ids?: string[], confirm: true }`. A synced contact is deleted on its CardDAV server too.
+- [x] `contacts_duplicates` (aliases: `find_duplicate_contacts`)
+  `contacts_duplicates`: Groups of contacts that look like the same person (same email, phone or full name). params: `{}`. Returns `groups`, each with a `reason` and its `contacts`; merge one with `contacts_merge` after the user agrees.
+- [x] `contacts_export` (aliases: `export_contacts`, `export_vcard`)
+  `contacts_export`: Save contacts as a .vcf file in the user's home. params: `{ contact_ids?: string[], query?: string, group?: string, version?: "3.0"|"4.0" = "3.0", path?: string }`: the ids given, else the contacts matching `query`, else a `group`, else everyone. `path` defaults to "Documents/<name>.vcf" (never overwrites). Returns the saved `path` (home-relative, usable as a `mail_send` attachment) and `count`.
+- [x] `contacts_get` (aliases: `get_contact`, `show_contact`, `open_contact`)
+  `contacts_get`: Every detail of one contact (and opens it in the Contacts window). params: `{ contact_id: string }` (or a `name` that matches one contact).
+- [x] `contacts_groups` (aliases: `contact_groups`, `contacts_labels`)
+  `contacts_groups`: Groups (labels) of contacts. params: `{ action?: "list"|"add"|"remove"|"rename"|"delete" = "list", group?: string, to?: string, contact_ids?: string[] }`: `add`/`remove` put contacts in or take them out of `group`; `rename` renames `group` to `to`; `delete` removes the group from everyone (contacts stay). Returns `groups` with member counts.
+- [x] `contacts_import` (aliases: `import_contacts`, `import_vcard`)
+  `contacts_import`: Import vCards (.vcf, versions 2.1, 3.0, 4.0). params: `{ path?: string, vcf?: string, account?: string }`: `path` is a .vcf file in the user's home (e.g. "Downloads/contacts.vcf"), or pass the vCard text as `vcf`. A card whose UID already exists updates that contact. Returns `created`, `updated`, `skipped`.
+- [x] `contacts_merge` (aliases: `merge_contacts`)
+  `contacts_merge`: Merge duplicates into one contact: the first id is kept and gets the others' missing fields, emails, phones, addresses and groups; the others are deleted. params: `{ contact_ids: string[] }` (two or more). Returns the merged contact.
+- [x] `contacts_search` (aliases: `find_contact`, `search_contacts`, `lookup_contact`)
+  `contacts_search`: Find contacts by name, nickname, email, phone, company, city or group (accent- and case-insensitive; every word must match). params: `{ query?: string, group?: string, favorites?: bool, limit?: number = 10 }`. Returns `contacts` with `contact_id`, `name`, `emails`, `phones`, `company`… Use it to get someone's email or phone before writing or calling them.
+- [x] `contacts_settings`
+  `contacts_settings`: Read or change the Contacts preferences. params: `{ birthday_reminders?: bool, sort_order?: "family"|"given" }` (`birthday_reminders`: a notification on the day of a contact's birthday; `sort_order`: list by family or given name). Returns the settings.
+- [x] `contacts_sync` (aliases: `sync_contacts`, `carddav_sync`)
+  `contacts_sync`: Sync the CardDAV accounts (two-way) and list them. params: `{ account?: string }` (an id or label; default every account). Accounts are added in the Contacts window (their passwords never go through the chat). Returns `accounts` with what each sync did.
+- [x] `contacts_update` (aliases: `update_contact`, `edit_contact`)
+  `contacts_update`: Change a contact; only the fields you pass change, and a list you pass replaces the stored list. params: `{{ contact_id: string, ... }}` with the contact {FIELDS_DOC}; `add_emails`/`add_phones`/`add_groups` append instead of replacing; `favorite: true|false` stars or unstars; `photo_path` sets the photo from an image in the user's home, `remove_photo: true` clears it; `account` moves it to a CardDAV account ("" = this device only). Returns the updated contact.
 
 ## Translations
 

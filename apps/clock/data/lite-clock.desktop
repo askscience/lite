@@ -32,3 +32,4 @@ Icon=lite-clock
 X-Lite-Icon=apps/clock
 Categories=System;
 StartupWMClass=lite-clock
+X-Lite-MCP=--mcp

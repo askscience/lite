@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (color)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (sticlă)",
   "lite.settings.tinted_icons": "Pictograme colorate cu accentul",
-  "lite.settings.dock_apps": "Aplicații în Dock"
+  "lite.settings.dock_apps": "Aplicații în Dock",
+  "lite.settings.assistant": "Asistent",
+  "lite.settings.orb_style": "Stilul barei vocale",
+  "lite.settings.orb_effect": "Efectul barei vocale",
+  "lite.settings.orb_react": "Punctele reacționează la",
+  "lite.settings.orb_radius": "Rotunjirea butonului asistentului",
+  "lite.settings.orb.style.accent": "Accent",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Întunecat",
+  "lite.settings.orb.style.light": "Luminos",
+  "lite.settings.orb.effect.glyph": "Glifă",
+  "lite.settings.orb.effect.eq": "Egalizator",
+  "lite.settings.orb.effect.ripple": "Unde",
+  "lite.settings.orb.effect.firefly": "Licurici",
+  "lite.settings.orb.react.voice": "Voce",
+  "lite.settings.orb.react.tools": "Instrumente",
+  "lite.settings.orb.react.both": "Ambele",
+  "lite.settings.orb.style.aurora": "Auroră"
 }

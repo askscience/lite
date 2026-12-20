@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (färgad)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
   "lite.settings.tinted_icons": "Accentfärgade ikoner",
-  "lite.settings.dock_apps": "Appar i Dock"
+  "lite.settings.dock_apps": "Appar i Dock",
+  "lite.settings.assistant": "Assistent",
+  "lite.settings.orb_style": "Stil för röstfältet",
+  "lite.settings.orb_effect": "Röstfältets effekt",
+  "lite.settings.orb_react": "Prickarna reagerar på",
+  "lite.settings.orb_radius": "Rundning av assistentknappen",
+  "lite.settings.orb.style.accent": "Accentfärg",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Mörk",
+  "lite.settings.orb.style.light": "Ljus",
+  "lite.settings.orb.effect.glyph": "Glyf",
+  "lite.settings.orb.effect.eq": "Equalizer",
+  "lite.settings.orb.effect.ripple": "Krusning",
+  "lite.settings.orb.effect.firefly": "Eldflugor",
+  "lite.settings.orb.react.voice": "Röst",
+  "lite.settings.orb.react.tools": "Verktyg",
+  "lite.settings.orb.react.both": "Båda",
+  "lite.settings.orb.style.aurora": "Norrsken"
 }

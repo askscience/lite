@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Povezava kopirana",
   "lite.chat.empty_answer": "Prazen odgovor",
   "lite.chat.no_curl": "Manjka curl: namestite curl",
-  "lite.chat.title": "Klepet"
+  "lite.chat.title": "Klepet",
+  "lite.chat.chat_started": "Nov klepet začet",
+  "lite.chat.voice_unavailable": "Glas ni na voljo. Pomočniku lahko še vedno pišete"
 }

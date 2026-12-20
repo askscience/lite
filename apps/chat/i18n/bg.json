@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Връзката е копирана",
   "lite.chat.empty_answer": "Празен отговор",
   "lite.chat.no_curl": "Липсва curl: инсталирайте curl",
-  "lite.chat.title": "Чат"
+  "lite.chat.title": "Чат",
+  "lite.chat.chat_started": "Започнат нов чат",
+  "lite.chat.voice_unavailable": "Гласът е недостъпен. Все още можете да пишете на асистента"
 }

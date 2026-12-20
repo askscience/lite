@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (a colori)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (vetro)",
   "lite.settings.tinted_icons": "Icone tinte con l'accento",
-  "lite.settings.dock_apps": "App nella dock"
+  "lite.settings.dock_apps": "App nella dock",
+  "lite.settings.assistant": "Assistente",
+  "lite.settings.orb_style": "Stile della barra vocale",
+  "lite.settings.orb_effect": "Effetto della barra vocale",
+  "lite.settings.orb_react": "I puntini reagiscono a",
+  "lite.settings.orb_radius": "Rotondità del pulsante dell'assistente",
+  "lite.settings.orb.style.accent": "Accento",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Scuro",
+  "lite.settings.orb.style.light": "Chiaro",
+  "lite.settings.orb.style.aurora": "Aurora",
+  "lite.settings.orb.effect.glyph": "Glifo",
+  "lite.settings.orb.effect.eq": "Equalizzatore",
+  "lite.settings.orb.effect.ripple": "Increspatura",
+  "lite.settings.orb.effect.firefly": "Lucciole",
+  "lite.settings.orb.react.voice": "Voce",
+  "lite.settings.orb.react.tools": "Strumenti",
+  "lite.settings.orb.react.both": "Entrambi"
 }

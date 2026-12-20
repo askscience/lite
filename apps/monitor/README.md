@@ -49,3 +49,20 @@ resident process for every placed one, started by the desktop.
 Figures turn warm from 75 % and hot from 90 %. The widget reads every three
 seconds while it is shown, CPU and memory alone unless a 4x2 is placed (then
 disks, network and sensors too, never the processes). A tap opens the window.
+
+## MCP server
+
+`lite-monitor --mcp` serves live readings to AI clients over MCP (stdio, see
+docs/mcp.md). Ported from LiteAura's agent tools:
+
+- `monitor_status`: CPU, memory, GPUs, temperatures, fans, battery, top and
+  local AI processes, and plain `findings`; `detail` adds sensors, disks or
+  network (read only)
+- `monitor_processes`: the top processes, sorted and filtered (read only)
+- `monitor_kill`: end one of the user's processes by pid or name (destructive)
+
+Readings are taken only during a call. Unlike LiteAura, `monitor_kill` does not
+ask on screen: the MCP client asks the user before a destructive tool, and the
+guard refuses the shell, the session, system and other users' processes. After
+it, the window and the widgets get `refresh`. The instructions are in
+`mcp/instructions.md`.

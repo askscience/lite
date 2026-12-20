@@ -42,3 +42,22 @@ in a prompt that starts at `~/Documents/` (the home folder when it does not
 exist): Import asks for a `.vcf` file there, Export proposes
 `~/Documents/<name>.vcf` (`contacts`, or the contact's name), Choose photo
 starts at `~/Pictures/`; `~` is expanded.
+
+## MCP server
+
+`lite-contacts --mcp` serves the address book to AI clients over MCP (stdio,
+see docs/mcp.md), on the window's database. Ported from LiteAura's agent tools:
+
+- `contacts_search`: find contacts by any word (read only)
+- `contacts_get`: every detail of one contact; an open window shows it (read only)
+- `contacts_create`, `contacts_update`: add or change a contact (photo from a file in the home)
+- `contacts_delete`: delete for good, needs `confirm: true` (destructive)
+- `contacts_import`, `contacts_export`: vCard files in the home, or vCard text
+- `contacts_birthdays`: birthdays in a date range (read only)
+- `contacts_groups`: list, fill, rename or delete groups (destructive: it can delete)
+- `contacts_duplicates`, `contacts_merge`: find and merge duplicates (merge is destructive)
+- `contacts_sync`: two-way CardDAV sync of the accounts added in the window (network)
+- `contacts_settings`: birthday reminders and sort order
+
+After a change the window and the widgets get `refresh`. The instructions are
+in `mcp/instructions.md`.

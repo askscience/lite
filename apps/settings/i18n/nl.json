@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (gekleurd)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
   "lite.settings.tinted_icons": "Pictogrammen in accentkleur",
-  "lite.settings.dock_apps": "Apps in het dock"
+  "lite.settings.dock_apps": "Apps in het dock",
+  "lite.settings.assistant": "Assistent",
+  "lite.settings.orb_style": "Stijl van de stembalk",
+  "lite.settings.orb_effect": "Effect van de spraakbalk",
+  "lite.settings.orb_react": "Stippen reageren op",
+  "lite.settings.orb_radius": "Ronding van de assistentknop",
+  "lite.settings.orb.style.accent": "Accentkleur",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Donker",
+  "lite.settings.orb.style.light": "Licht",
+  "lite.settings.orb.effect.glyph": "Glyph",
+  "lite.settings.orb.effect.eq": "Equalizer",
+  "lite.settings.orb.effect.ripple": "Rimpeling",
+  "lite.settings.orb.effect.firefly": "Vuurvliegjes",
+  "lite.settings.orb.react.voice": "Stem",
+  "lite.settings.orb.react.tools": "Tools",
+  "lite.settings.orb.react.both": "Beide",
+  "lite.settings.orb.style.aurora": "Poollicht"
 }

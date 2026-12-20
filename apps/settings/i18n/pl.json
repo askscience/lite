@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (kolorowy)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (szkło)",
   "lite.settings.tinted_icons": "Ikony w kolorze akcentu",
-  "lite.settings.dock_apps": "Aplikacje w Docku"
+  "lite.settings.dock_apps": "Aplikacje w Docku",
+  "lite.settings.assistant": "Asystent",
+  "lite.settings.orb_style": "Styl paska głosu",
+  "lite.settings.orb_effect": "Efekt paska głosowego",
+  "lite.settings.orb_react": "Kropki reagują na",
+  "lite.settings.orb_radius": "Zaokrąglenie przycisku asystenta",
+  "lite.settings.orb.style.accent": "Akcent",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Ciemny",
+  "lite.settings.orb.style.light": "Jasny",
+  "lite.settings.orb.effect.glyph": "Glif",
+  "lite.settings.orb.effect.eq": "Korektor",
+  "lite.settings.orb.effect.ripple": "Fale",
+  "lite.settings.orb.effect.firefly": "Świetliki",
+  "lite.settings.orb.react.voice": "Głos",
+  "lite.settings.orb.react.tools": "Narzędzia",
+  "lite.settings.orb.react.both": "Oba",
+  "lite.settings.orb.style.aurora": "Zorza"
 }

@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (цветной)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (стекло)",
   "lite.settings.tinted_icons": "Значки в цвете акцента",
-  "lite.settings.dock_apps": "Приложения в Dock"
+  "lite.settings.dock_apps": "Приложения в Dock",
+  "lite.settings.assistant": "Ассистент",
+  "lite.settings.orb_style": "Стиль голосовой панели",
+  "lite.settings.orb_effect": "Эффект голосовой панели",
+  "lite.settings.orb_react": "Точки реагируют на",
+  "lite.settings.orb_radius": "Скругление кнопки ассистента",
+  "lite.settings.orb.style.accent": "Акцент",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Тёмная",
+  "lite.settings.orb.style.light": "Светлая",
+  "lite.settings.orb.effect.glyph": "Глиф",
+  "lite.settings.orb.effect.eq": "Эквалайзер",
+  "lite.settings.orb.effect.ripple": "Рябь",
+  "lite.settings.orb.effect.firefly": "Светлячки",
+  "lite.settings.orb.react.voice": "Голос",
+  "lite.settings.orb.react.tools": "Инструменты",
+  "lite.settings.orb.react.both": "Оба",
+  "lite.settings.orb.style.aurora": "Аврора"
 }

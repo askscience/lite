@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Pomočnik",
+  "lite.dock.ai.new_chat": "Nov klepet",
+  "lite.dock.ai.history": "Zgodovina klepetov",
+  "lite.dock.ai.type": "Vnesite sporočilo",
+  "lite.dock.ai.thinking": "Razmišljam",
+  "lite.dock.ai.thinking_unavailable": "Razmišljanje: ni na voljo za ta model",
+  "lite.dock.ai.close": "Zapri klepet",
+  "lite.dock.ai.voice": "Glas",
+  "lite.dock.ai.listen": "Poslušaj zdaj",
+  "lite.dock.ai.stop_listening": "Nehaj poslušati",
+  "lite.dock.ai.wake_word": "Prebudna beseda",
+  "lite.dock.ai.settings": "Nastavitve"
+}

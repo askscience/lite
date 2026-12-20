@@ -32,3 +32,4 @@ Icon=lite-calendar
 X-Lite-Icon=apps/calendar
 Categories=Office;
 StartupWMClass=lite-calendar
+X-Lite-MCP=--mcp

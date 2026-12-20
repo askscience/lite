@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Cúntóir",
+  "lite.dock.ai.new_chat": "Comhrá nua",
+  "lite.dock.ai.history": "Stair na gcomhráite",
+  "lite.dock.ai.type": "Clóscríobh teachtaireacht",
+  "lite.dock.ai.thinking": "Ag smaoineamh",
+  "lite.dock.ai.thinking_unavailable": "Ag smaoineamh: gan fáil don mhúnla seo",
+  "lite.dock.ai.close": "Dún an comhrá",
+  "lite.dock.ai.voice": "Guth",
+  "lite.dock.ai.listen": "Éist anois",
+  "lite.dock.ai.stop_listening": "Stop an éisteacht",
+  "lite.dock.ai.wake_word": "Focal dúiseachta",
+  "lite.dock.ai.settings": "Socruithe"
+}

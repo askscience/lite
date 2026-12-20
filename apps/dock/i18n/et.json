@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Assistent",
+  "lite.dock.ai.new_chat": "Uus vestlus",
+  "lite.dock.ai.history": "Vestluste ajalugu",
+  "lite.dock.ai.type": "Kirjuta sõnum",
+  "lite.dock.ai.thinking": "Mõtleb",
+  "lite.dock.ai.thinking_unavailable": "Mõtlemine: selle mudeli jaoks pole saadaval",
+  "lite.dock.ai.close": "Sulge vestlus",
+  "lite.dock.ai.voice": "Hääl",
+  "lite.dock.ai.listen": "Kuula kohe",
+  "lite.dock.ai.stop_listening": "Lõpeta kuulamine",
+  "lite.dock.ai.wake_word": "Äratussõna",
+  "lite.dock.ai.settings": "Seaded"
+}

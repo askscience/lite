@@ -12,6 +12,7 @@
 
 mod expr;
 mod history;
+mod mcp;
 
 use lite_calculator_core::eval::{evaluate_with, format_number, Angle};
 use lite_ui::anim::Fades;
@@ -609,6 +610,16 @@ impl App for Calc {
         self.paint_all(cv);
     }
 
+    fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        // The MCP server changed the history.
+        if msg == "refresh" {
+            self.history.reload();
+            if self.lay.history.is_some() {
+                cx.mark(self.id);
+            }
+        }
+    }
+
     fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
         self.w = w as f32;
         self.h = h as f32;
@@ -699,6 +710,10 @@ impl App for Calc {
 }
 
 fn main() {
+    // `lite-calculator --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     let (degrees, scientific) = load_prefs();

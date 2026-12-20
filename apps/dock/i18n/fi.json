@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Avustaja",
+  "lite.dock.ai.new_chat": "Uusi keskustelu",
+  "lite.dock.ai.history": "Keskusteluhistoria",
+  "lite.dock.ai.type": "Kirjoita viesti",
+  "lite.dock.ai.thinking": "Ajattelee",
+  "lite.dock.ai.thinking_unavailable": "Ajattelu: ei käytettävissä tässä mallissa",
+  "lite.dock.ai.close": "Sulje keskustelu",
+  "lite.dock.ai.voice": "Ääni",
+  "lite.dock.ai.listen": "Kuuntele nyt",
+  "lite.dock.ai.stop_listening": "Lopeta kuuntelu",
+  "lite.dock.ai.wake_word": "Herätyssana",
+  "lite.dock.ai.settings": "Asetukset"
+}

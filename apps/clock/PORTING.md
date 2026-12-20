@@ -55,9 +55,29 @@ Kept in SQLite at `~/.local/share/lite/clock/clock.db` (the migrations above).
 - `clock_cities` (001_init.sql)
 - `clock_rings` (001_init.sql)
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `clock_alarm`, `clock_time_in`, `clock_timer`, `clock_world`.
+`lite-clock --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `clock_alarm` (aliases: `set_alarm`, `alarm`, `wake_me`, `alarm_create`, `create_alarm`, `list_alarms`, `delete_alarm`)
+  `clock_alarm`: Alarms that ring even with the Clock window closed. params: `{ action: "create"|"list"|"delete"|"toggle"|"update", time?: string, in_minutes?: number, days?: string|string[], label?: string, sound?: "classic"|"chime"|"digital"|"gentle"|"bell", snooze_minutes?: number, enabled?: boolean, alarm?: string }`. `create` needs `time` ("07:00", "7am") or `in_minutes`; `days` is "once" (default), "daily", "weekdays", "weekends" or day names like ["mon","wed"]. `delete`/`toggle`/`update` pick the alarm with `alarm` (its id, label or time); `toggle` flips it on/off unless `enabled` is given. Returns the alarm with `rings_in`.
+- [x] `clock_time_in` (aliases: `time_in`, `what_time_is_it_in`, `local_time`, `timezone`)
+  `clock_time_in`: The current time in a city or time zone. params: `{ city: string }`. returns `local_time`, `local_date`, `weekday`, `offset` (from UTC), `difference` from here, and `is_day`.
+- [x] `clock_timer` (aliases: `timer`, `set_timer`, `start_timer`, `countdown`, `list_timers`, `cancel_timer`)
+  `clock_timer`: Countdown timers (several at once; they keep running with the window closed and notify when done). params: `{ action: "start"|"list"|"cancel"|"pause"|"resume"|"extend", duration?: string, minutes?: number, seconds?: number, hours?: number, label?: string, preset?: string, timer?: string, all?: boolean }`. `start` needs a duration ("10m", "1h30", "90s", or minutes/seconds/hours) or a saved `preset` name; `label` names it ("Pasta"). `cancel`/`pause`/`resume`/`extend` pick a timer with `timer` (id or label; may be omitted when only one runs); `cancel` with `all: true` cancels every timer; `extend` adds `duration` to it (default 1 minute).
+- [x] `clock_world` (aliases: `world_clock`, `add_city`, `world_clocks`)
+  `clock_world`: The cities on the Clock window's world clock. params: `{ action: "add"|"list"|"remove", city?: string }`. `add`/`remove` need `city` (a city name in any common spelling, or an IANA zone like "Asia/Tokyo"). `list` returns each city's local time, UTC offset and whether it is day there.
 
 ## Translations
 

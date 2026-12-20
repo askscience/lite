@@ -14,6 +14,7 @@
 
 mod icons;
 mod list;
+mod mcp;
 mod model;
 mod overview;
 mod widget;
@@ -1068,6 +1069,10 @@ pub fn paint_panes(m: &mut Monitor, cv: &mut Canvas, mut paint: impl FnMut(&mut 
 }
 
 fn main() {
+    // `lite-monitor --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     theme::register(KEYS);
     i18n::load(APP, include_str!("../i18n/en.json"));

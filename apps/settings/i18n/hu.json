@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (színes)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (üveg)",
   "lite.settings.tinted_icons": "Kiemelőszínnel színezett ikonok",
-  "lite.settings.dock_apps": "Alkalmazások a Dockban"
+  "lite.settings.dock_apps": "Alkalmazások a Dockban",
+  "lite.settings.assistant": "Asszisztens",
+  "lite.settings.orb_style": "A beszédsáv stílusa",
+  "lite.settings.orb_effect": "Hangsáv effektus",
+  "lite.settings.orb_react": "A pontok erre reagálnak",
+  "lite.settings.orb_radius": "Az asszisztens gombjának kerekítése",
+  "lite.settings.orb.style.accent": "Kiemelőszín",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Sötét",
+  "lite.settings.orb.style.light": "Világos",
+  "lite.settings.orb.effect.glyph": "Glifa",
+  "lite.settings.orb.effect.eq": "Hangszínszabályzó",
+  "lite.settings.orb.effect.ripple": "Fodrozódás",
+  "lite.settings.orb.effect.firefly": "Szentjánosbogarak",
+  "lite.settings.orb.react.voice": "Beszéd",
+  "lite.settings.orb.react.tools": "Eszközök",
+  "lite.settings.orb.react.both": "Mindkettő",
+  "lite.settings.orb.style.aurora": "Sarki fény"
 }

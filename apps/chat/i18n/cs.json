@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Odkaz zkopírován",
   "lite.chat.empty_answer": "Prázdná odpověď",
   "lite.chat.no_curl": "Chybí curl: nainstalujte curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Nová konverzace zahájena",
+  "lite.chat.voice_unavailable": "Hlas není dostupný. Asistentovi můžete psát"
 }

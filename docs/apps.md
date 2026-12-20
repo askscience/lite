@@ -7,7 +7,13 @@ wlr-layer-shell (sway, or another wlroots compositor); ordinary apps such as
 lite-calculator only need xdg-shell.
 
 Command-line commands of a running app are sent to it as messages and the command
-exits at once. A panel that is not running starts in the asked state:
+exits at once.
+
+The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
+contacts, calendar) also run as MCP servers: `lite-<app> --mcp` serves the
+app's tools to AI clients on stdin and stdout, opens no window and tells a
+running window to `refresh` after a change. Their desktop entries say so with
+`X-Lite-MCP=--mcp`. Tools per app: [mcp.md](mcp.md#per-app-tools). A panel that is not running starts in the asked state:
 `lite-launcher open` with no launcher running starts one, already open.
 
 ## lite-background
@@ -45,8 +51,9 @@ A click on a button sends `toggle` to its app, starting the app if needed
 
 ## lite-dock
 
-Pinned apps in the user's order, then running apps that are not pinned. Under a
-running app, one dot per window (up to three), blue when it has the focus.
+The AI button first (when lite-chat is installed), then the pinned apps in the
+user's order, then running apps that are not pinned. Under a running app, one dot
+per window (up to three), blue when it has the focus.
 
 | Input | Action |
 |---|---|
@@ -54,12 +61,43 @@ running app, one dot per window (up to three), blue when it has the focus.
 | middle click | open a new window of the app |
 | right click | pin or unpin |
 
+### The AI button
+
+LiteAura's sphere, icon-sized and round (lite-ui `orb`, [lite-ui.md](lite-ui.md#orb-and-dots)):
+a plate in the `orb.style` of the theme with the dots of LiteAura's voice bar on
+it. The gestures follow LiteAura (primary button only):
+
+| Input | Action |
+|---|---|
+| tap (fires 500 ms after the release, when no second tap comes) | open the chat; a chat closed during an answer shows again; listening stops first |
+| double tap | listening: cancel; during an answer: stop it, then listen; else listen once |
+| long press (400 ms) | start listening (for the wake word when it is on); the release keeps listening |
+| right click | the menu: the assistant's name, New chat, History, Type a message, Thinking (checked; faint when the service has none), Close chat (only while open), Voice (Listen now, Stop listening, Wake word), Settings |
+
+What it shows, from lite-chat's `ai ...` messages:
+
+| State | Look |
+|---|---|
+| disabled, warming | muted dots at 45% |
+| idle | one still frame of faint dots, then no frames at all |
+| listening, conversation, speaking | the audio look: the dots follow `ai level` |
+| processing | three hopping dots, or the glyph of the running tool (`ai step`) |
+| error | the error color for two seconds, then idle |
+| the assistant asks (`ai asks 1`) | an accent ring that breathes (still under reduced motion) |
+
+Pressed, it shrinks a little and sinks one pixel. lite-chat has no voice yet: a
+listen request opens the chat, says so, and turns the button red for two
+seconds. lite-settings sets the plate, effect, what the dots react to and the
+roundness under Appearance, Assistant, with a live preview.
+
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
 and comes back when the pointer touches the bottom edge. It slides by its layer
 margin, so sway moves the picture and nothing is repainted. Hidden, it is a
 transparent strip along the bottom edge that catches the pointer.
 
-- Messages: `reload` (settings or installed apps changed).
+- Messages: `reload` (settings or installed apps changed); `ai ...` from
+  lite-chat ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
+  the button's commands (`show`, `new`, `listen single`, ...).
 - Reads: `settings.conf` (`dock`, `intellihide`, `dock_size`, `pinned`), desktop
   entries, sway's window list and events.
 - Writes: `settings.conf` (pins), then sends `reload` to the others.
@@ -176,7 +214,14 @@ or detached as a floating window; dragging its header moves the window.
 
 ```sh
 lite-chat [toggle|show|hide]     # open and close mean show and hide
+lite-chat new                    # a new chat (also: history, stop, listen single, think on, ...)
 ```
+
+It tells lite-dock's AI button whether the panel is open (`ai open 0|1`) and
+whether an answer is running (`ai state processing`, then `idle`, or `error` when
+the answer failed); the button's commands are in [messages.md](messages.md). Voice,
+thinking and a history view are not there yet: `listen` says voice is
+unavailable, `think` and `wake-word` are ignored, `history` shows the chat.
 
 Requests go through `curl`, so the binary has no TLS stack. The API key is passed
 in a private header file, never on a command line. Files: see
@@ -197,5 +242,12 @@ translations.
 - Keyboard: digits and operators type, Enter or `=` evaluates, Backspace deletes
   (a function name as a whole), Delete or Esc clears.
 
-Files: `~/.local/share/lite/calculator/history.json` (the last 200 calculations)
-and `settings.json`.
+```sh
+lite-calculator           # the window
+lite-calculator --mcp     # the MCP server: calculator_eval, calculator_history, calculator_clear_history
+```
+
+- Messages: `refresh` (the history changed: read it again).
+
+Files: `~/.local/share/lite/calculator/history.json` (the last 200 calculations,
+with their UTC time) and `settings.json`.

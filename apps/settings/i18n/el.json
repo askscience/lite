@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (έγχρωμο)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (γυαλί)",
   "lite.settings.tinted_icons": "Εικονίδια με χρώμα έμφασης",
-  "lite.settings.dock_apps": "Εφαρμογές στο Dock"
+  "lite.settings.dock_apps": "Εφαρμογές στο Dock",
+  "lite.settings.assistant": "Βοηθός",
+  "lite.settings.orb_style": "Στυλ γραμμής φωνής",
+  "lite.settings.orb_effect": "Εφέ γραμμής φωνής",
+  "lite.settings.orb_react": "Οι κουκκίδες αντιδρούν σε",
+  "lite.settings.orb_radius": "Στρογγυλότητα κουμπιού βοηθού",
+  "lite.settings.orb.style.accent": "Χρώμα έμφασης",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Σκούρο",
+  "lite.settings.orb.style.light": "Ανοιχτό",
+  "lite.settings.orb.effect.glyph": "Γλύφος",
+  "lite.settings.orb.effect.eq": "Ισοσταθμιστής",
+  "lite.settings.orb.effect.ripple": "Κυματισμός",
+  "lite.settings.orb.effect.firefly": "Πυγολαμπίδες",
+  "lite.settings.orb.react.voice": "Φωνή",
+  "lite.settings.orb.react.tools": "Εργαλεία",
+  "lite.settings.orb.react.both": "Και τα δύο",
+  "lite.settings.orb.style.aurora": "Σέλας"
 }

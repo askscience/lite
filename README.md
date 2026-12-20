@@ -35,6 +35,12 @@ detaches their Rust core and translations; the interface is redrawn with lite-ui
 The apps talk through short text messages on Unix sockets, so any of them can be
 left out, replaced or restarted on its own.
 
+Every app ported from LiteAura is also an MCP server (`lite-<app> --mcp`): it
+serves LiteAura's agent tools for that app, with JSON Schemas, to the chat or
+any MCP client, without opening a window. Clients find the servers through the
+desktop entries and read their tools from a cache, so a server only runs while
+it is used ([docs/mcp.md](docs/mcp.md)). The library is [lite-mcp](mcp).
+
 ```sh
 cargo build --release                 # everything
 scripts/package.sh                    # one .tar.gz per package in dist/

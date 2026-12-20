@@ -1,0 +1,415 @@
+# MCP: every app serves its own tools
+
+LiteAura's plugins gave its agent "skills": markdown pasted into the system
+prompt and tools called through LiteAura's own JSON protocol. Lite has no agent
+host. Instead **every app is an MCP server** (Model Context Protocol, revision
+2025-06-18): `lite-<app> --mcp` answers JSON-RPC on stdin and stdout and opens no
+window. lite-chat (and any other MCP client) is the client.
+
+The tools are LiteAura's agent tools, ported: the same names, parameters and
+result JSON, calling the app's ported core and the same files and database the
+window uses. The skill text became the server's short `instructions` and the
+tools' descriptions and JSON Schemas.
+
+The library is `lite-mcp` (`mcp/`): the server, the client, the catalog with its
+cache, and the lazy pool. It needs only `serde_json` and no async runtime.
+
+## The protocol subset
+
+Transport: stdio, one JSON-RPC 2.0 message per line (UTF-8, no embedded
+newlines). Stdout carries only protocol messages; anything else goes to stderr.
+The server ends when its stdin closes (MCP's stdio shutdown).
+
+| Message | Direction | What it does |
+|---|---|---|
+| `initialize` | client to server | `{protocolVersion, capabilities, clientInfo}`, answered with `{protocolVersion, capabilities: {tools: {listChanged: false}}, serverInfo: {name, version, title}, instructions}` |
+| `notifications/initialized` | client to server | no answer |
+| `ping` | either way | answered with `{}` |
+| `tools/list` | client to server | `{cursor?}`, answered with `{tools, nextCursor?}` (100 tools a page) |
+| `tools/call` | client to server | `{name, arguments}`, answered with `{content: [{type: "text", text}], structuredContent?, isError}` |
+| `notifications/cancelled` | client to server | sent by the client after a timeout; the synchronous server ignores it |
+
+- **Versions.** A server answers the client's `protocolVersion` when it is
+  2025-06-18, 2025-03-26 or 2024-11-05, and 2025-06-18 otherwise.
+- **Tools** carry `name`, `title`, `description`, `inputSchema` (a JSON Schema
+  object) and `annotations`. A hint equal to MCP's default is left out, so the
+  defaults matter: a tool is destructive and reaches the network unless it says
+  otherwise. A read-only tool says `readOnlyHint: true`; a change that deletes
+  nothing says `destructiveHint: false`; `idempotentHint: true` where it holds;
+  every local tool says `openWorldHint: false`. The title is written once.
+- **Results.** A tool's JSON result is `structuredContent` (when it is an object)
+  and, serialized, the one `text` item, as the spec asks for compatibility.
+- **Errors.** A failed tool (bad arguments, a missing note, a core error) is a
+  result with `isError: true` and the message as text, so the model can read it
+  and retry; the messages are LiteAura's. Protocol mistakes are JSON-RPC errors:
+  `-32700` parse error (id null), `-32600` invalid request (a batch, a wrong
+  `jsonrpc`, an id that is not a string or number), `-32601` unknown method,
+  `-32602` unknown tool, arguments or params that are not objects, a bad cursor.
+- **Argument checks.** Before a handler runs, the server checks the schema's
+  `required` keys and the `type` and `enum` of each property given (an explicit
+  `null` counts as absent). Ranges are left to the handler, which clamps as
+  LiteAura did. Properties the schema does not name pass through.
+- **Aliases.** LiteAura's alternative tool names (`calculate` for
+  `calculator_eval`) still work in `tools/call` but are not listed: they cost no
+  tokens. Parameter spellings are not aliased: the schema is the contract.
+- Not used: resources, prompts, sampling, logging, `listChanged`, progress.
+
+## Token cost
+
+The model reads an app's `instructions` and tool list on every request that
+carries them, so both are kept short:
+
+- `instructions`: only what no tool description says: when to use this app
+  rather than another, the id rules, the two to four rules that matter. Under
+  about 120 words, no example calls.
+- Tool descriptions: one or two sentences. Parameters are described only when
+  the name does not say it all. No synonym lists.
+- A client first sends the model only an **index**: per app its one-line
+  summary (the desktop entry's `Comment`) and its tool names, all read from the
+  catalog cache. An app's full schemas and instructions go in only when the model
+  asks for that app.
+
+`lite-mcp size` prints, per installed app, the index and the full size in
+characters (about four per token); `scripts/mcp-bench.py` measures the built
+binaries. On LiteAura 0.6.2's tools, ported:
+
+| App | Tools | Instructions | Full (instructions + tools/list) | Index (tool names) |
+|---|---|---|---|---|
+| lite-calculator | 3 | 365 chars | 1,616 chars, ~400 tokens | 63 chars |
+| lite-clock | 4 | 592 | 3,500, ~875 | 54 |
+| lite-notes | 15 | 668 | 6,764, ~1,690 | 204 |
+| lite-tasks | 6 | 700 | 6,132, ~1,530 | 80 |
+| lite-monitor | 3 | 611 | 2,082, ~520 | 49 |
+| lite-contacts | 13 | 640 | 7,529, ~1,880 | 224 |
+| lite-calendar | 15 | 687 | 8,997, ~2,250 | 299 |
+| all seven | 59 | 4,263 | 36,620, ~9,150 | 973 (+ summaries) |
+
+LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
+index mode). Here the index is about 1K characters plus one summary line per
+app, and an app's full text goes in only when the model asks for it.
+
+## Serving tools from an app
+
+```rust
+// src/mcp.rs
+use lite_mcp::{Args, ServerInfo, Tool, ToolError};
+use serde_json::{json, Value};
+
+pub fn run() -> i32 {
+    let info = ServerInfo::new("lite-calculator", env!("CARGO_PKG_VERSION")).title("Calculator");
+    match lite_mcp::serve_stdio(&info, include_str!("../mcp/instructions.md").trim(), tools()) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+fn tools() -> Vec<Tool> {
+    vec![Tool::new("calculator_history", history)
+        .title("Calculation history")
+        .description("Recent calculations, newest first: expression, result, at (UTC).")
+        .aliases(&["calc_history"])
+        .schema(json!({
+            "type": "object",
+            "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } }
+        }))
+        .read_only()]
+}
+
+fn history(a: &Value) -> Result<Value, ToolError> {
+    let limit = a.param_u32("limit").unwrap_or(20).clamp(1, 100);
+    // ...
+    Ok(json!({ "count": 0, "history": [] }))
+}
+```
+
+```rust
+// src/main.rs: the first thing in main(), before the theme, the translations,
+// the database and any Wayland connection.
+if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+    std::process::exit(mcp::run());
+}
+```
+
+- `Tool::new(name, handler)` with `.title`, `.description`, `.schema`,
+  `.aliases`, and the hints `.read_only()` (also idempotent), `.destructive()`,
+  `.idempotent()`, `.open_world()`.
+- **Destructive**: every delete or permanent action, and every tool LiteAura
+  asked the user to approve first. A client asks before calling one.
+- The handler gets the arguments object and returns the result JSON or a
+  `ToolError`. Any error that can be shown converts with `?` (the cores'
+  `AppError`, `io::Error`, `String`).
+- `lite_mcp::Args` reads arguments as LiteAura's `ParamHelpers` did
+  (`param_str`, `param_u32`, `param_bool`, `require_str`, ...): a value of
+  another type is `None`, so the tool's default applies.
+- `apps/<app>/mcp/instructions.md` holds the instructions; `mcp/skill.md`, where
+  present, is LiteAura's skill text it was written from.
+- **Start fast and small.** The `--mcp` path loads no fonts, icons, theme or
+  translations and connects to no display; the database is opened (and
+  migrated) on the first tool call, not before `initialize`.
+- Everything runs on one thread: a request is read, answered, and the next one
+  is read.
+
+## The window follows
+
+The server and the window are separate processes on the same files. After a
+tool changes data it sends `refresh` to the app (`lite_core::bus::send(APP,
+"refresh")`) and to its widgets process (`<app>-widgets`); both read their data
+again ([messages.md](messages.md)). A message to an app that is not running is
+dropped, which is fine: it reads the files when it starts.
+
+Files written by both sides are re-read before each write (the calculator's
+`history.json`), and SQLite databases are shared as they are (each process has
+its own connection).
+
+## Finding the servers: the desktop key
+
+An app with a server says so in its desktop entry:
+
+```ini
+Exec=lite-notes
+X-Lite-MCP=--mcp
+```
+
+The server command is the entry's program (the first word of `Exec`, found on
+`PATH`) followed by the words of `X-Lite-MCP`. Entries are read from
+`$XDG_DATA_HOME/applications` (else `~/.local/share/applications`) and then each
+of `$XDG_DATA_DIRS`; an id found first hides the same id further on, as in the
+launcher. `lite_mcp::catalog::discover(lang)` returns one `AppEntry` per app:
+id, name, summary (`Comment`, localized when asked), the program and its
+arguments.
+
+## The catalog cache
+
+A client must not start ten servers to learn what tools exist, least of all on
+the 953 MB netbook. Each app's `initialize` answer and `tools/list` are cached in
+
+```
+$XDG_CACHE_HOME/lite/mcp/<app>.json      (else ~/.cache/lite/mcp/<app>.json)
+```
+
+keyed by the program's path, modification time (nanoseconds) and size, and the
+`X-Lite-MCP` arguments:
+
+```json
+{
+  "version": 1,
+  "key": { "path": "/usr/local/bin/lite-notes", "mtime_ns": "1797...", "size": 1234567, "args": ["--mcp"] },
+  "described_at": 1797000000,
+  "app": { "id": "lite-notes", "name": "Notes", "summary": "Notes: markdown notes ..." },
+  "initialize": { "protocolVersion": "2025-06-18", "serverInfo": {}, "instructions": "..." },
+  "tools": [ { "name": "notes_create", "inputSchema": {}, "annotations": {} } ]
+}
+```
+
+- `AppEntry::cached()` returns the cached description when the key still
+  matches; `AppEntry::describe(timeout)` returns it, or starts the server, reads
+  `initialize` and every `tools/list` page, stops it and writes the cache.
+- `Described` has `instructions()`, `server_info()`, `tool_names()` (with the
+  summary, the index), `tool(name)` (one full schema, on demand) and
+  `full_chars()`.
+- Installing a new version of an app changes its program's mtime and size, so
+  the next client start reads its tools again; nothing else is needed.
+
+## The client and the lazy pool
+
+`lite_mcp::Client` starts a command with piped stdin and stdout (stderr goes to
+the client's stderr, that is the session log), sends `initialize` and
+`notifications/initialized`, and then:
+
+- `list_tools(timeout)` follows `nextCursor`, at most 50 pages;
+- `call(name, arguments, timeout)` returns `CallResult {content, structured,
+  is_error}` (`text()` joins the text items);
+- `request(method, params, timeout)` for anything else.
+
+A thread reads the server's stdout into a channel, so every wait has a timeout.
+After a timeout the client sends `notifications/cancelled` and skips the late
+answer when it comes. Lines that are not JSON are skipped. A server's own
+requests are answered (`ping`) or refused (`-32601`). `shutdown(grace)` closes
+stdin, waits up to `grace`, then kills; dropping a client does the same with a
+200 ms grace.
+
+`lite_mcp::Pool` holds the catalog's apps and their running servers:
+
+- `call(app, tool, arguments)` starts the app's server on first use (8 s start
+  timeout; 120 s per call by default) and refreshes a stale cache entry while it
+  runs anyway.
+- A server that timed out is stopped (it may be stuck); one that exited is
+  started again on the next call.
+- Nothing runs in the background: the owner calls `reap()` from its own timer,
+  waking at `next_reap()`, and every server unused for `idle` (60 s by default,
+  `Pool::with_idle`) is stopped with a 3 s grace. A chat that sleeps when idle
+  stays at zero CPU, and so do its stopped servers.
+- `describe_all()` gives every app's description, starting only the servers
+  whose cache is missing or stale.
+
+## Testing a server from a shell
+
+A raw session, one request per line:
+
+```sh
+lite-calculator --mcp <<'EOF'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sh","version":"0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"calculator_eval","arguments":{"expression":"2^10"}}}
+EOF
+```
+
+Each answer is one line of JSON (`| jq .` makes them readable). The `lite-mcp`
+command does the same through the catalog:
+
+```sh
+lite-mcp apps                                  # apps with a server, summaries, cache state
+lite-mcp tools lite-notes                      # initialize answer and full tool list
+lite-mcp call lite-calculator calculator_eval '{"expression":"2^10"}'
+lite-mcp size                                  # index and full size per app
+```
+
+`lite-mcp` is a developer tool (`cargo run -p lite-mcp -- apps`); it is not
+packaged.
+
+In Rust tests, `lite_mcp::testing::Sandbox` runs `lite-<app> --mcp` with its
+own `HOME` and `XDG_*` folders, and `Sandbox::listen("lite-<app>")` takes the
+app's message socket to check that `refresh` was sent. Every app's
+`tests/mcp.rs` calls each tool through the real binary and checks the data on
+disk the way the window reads it.
+
+## Per-app tools
+
+R: read only (`readOnlyHint`), D: destructive (`destructiveHint`), I:
+idempotent, N: reaches the network (`openWorldHint`). A blank is a local change
+that deletes nothing.
+
+### lite-calculator
+
+Data: `~/.local/share/lite/calculator/history.json` (newest first; each entry
+now also keeps `at`, the UTC time, as LiteAura's table did).
+
+| Tool | Arguments | Result | Hints |
+|---|---|---|---|
+| `calculator_eval` | `expression` | `expression`, `result`, `result_text` | |
+| `calculator_history` | `limit?` (1-100, 20) | `history[{expression, result, at}]`, `count` | R |
+| `calculator_clear_history` | | `cleared` | D I |
+
+### lite-clock
+
+Data: `~/.local/share/lite/clock/clock.db`. Alarms and timers changed by a tool
+must ring with the window closed: when no `lite-clock` runs and there is a
+display, the server starts `lite-clock background`, which runs without a window,
+rings what is due and quits when nothing is left (LiteAura's host rang them).
+`clock_alarm`, `clock_timer` and `clock_world` carry LiteAura's `action`
+parameter, which includes deleting, so they are marked destructive. World clock
+changes refresh only the window (the widgets show no cities).
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `clock_alarm` | action?, alarm?, days?, enabled?, in_minutes?, label?, snooze_minutes?, sound?, time? | D | Create, list, delete, switch on/off or change alarms. Returns the alarm with rings_in and rings_at. |
+| `clock_timer` | action?, all?, duration?, hours?, label?, minutes?, preset?, seconds?, sound?, timer? | D | Start, list, cancel, pause, resume or extend countdown timers; several can run at once. |
+| `clock_world` | action?, city? | D | Add, list or remove the cities of the Clock window's world clock. List gives each city's time, UTC offset and whether it is day. |
+| `clock_time_in` | city | R | The current time in a city or time zone: local_time, local_date, weekday, offset, difference from here, is_day. |
+
+### lite-notes
+
+Data: `~/.local/share/lite/notes/notes.db`, the window's database. `note_id` is
+an id the tools return or a note's exact title. Export and import work in the
+user's home, like the window's Export. A note open with unsaved typing in the
+window keeps the typing: the window's next save wins over a change made by a
+tool to that same note.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `notes_create` | body?, color?, pinned?, tags?, title? |  | Create a markdown note. Without a title the first line is the title; #hashtags in the body become tags. |
+| `notes_list` | limit?, tag?, view? | R | List notes, pinned first, then most recently changed. Each with note_id, title, excerpt, tags, checklist progress. |
+| `notes_search` | limit?, query?, tag?, view? | R | Full-text search in titles, bodies and tags (prefix matching, accents ignored). Each result has `match`, the passage found. |
+| `notes_read` | note_id | R | One note in full: markdown body, tags, state, dates. |
+| `notes_update` | body?, color?, mode?, note_id, title? |  | Change a note's body, title or color; only what is given changes. To edit one line, read the note and send the whole body. |
+| `notes_check` | done?, item, note_id |  | Tick or untick a checklist item of a note; without `done` it toggles. |
+| `notes_tag` | add?, note_id, remove? |  | Add or remove tags. Removing a tag written as #tag in the body keeps the word. |
+| `notes_pin` | note_id, pinned? | I | Pin a note to the top of the list, or unpin it. |
+| `notes_archive` | archived?, note_id | I | Move a note to the archive (out of the main list, still searchable) or back. |
+| `notes_delete` | confirm?, note_id, permanent? | D | Move a note to the trash (restorable for 30 days). permanent and confirm both true delete it for good. |
+| `notes_restore` | note_id | I | Take a note out of the trash. |
+| `notes_empty_trash` | confirm | D I | Delete every note in the trash for good. |
+| `notes_tags` |  | R | The tags in use, with how many notes carry each. |
+| `notes_export` | folder?, note_id |  | Save a note as a Markdown file (pictures included) in the user's home, never overwriting. Returns its home-relative path. |
+| `notes_import` | path |  | Make a note from a .md or .txt file in the user's home. A leading # heading becomes the title, else the file name. |
+
+### lite-tasks
+
+Data: `~/.local/share/lite/tasks/tasks.db`. Reminders still ring only while the
+window or its widgets run, as in the app.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `tasks_add` | due?, list?, notes?, priority?, quick?, remind?, remind_at?, repeat?, repeat_interval?, subtasks?, tasks?, time?, title? |  | Add a to-do or a reminder (title, or quick). Returns the task with task_id, or tasks and count. |
+| `tasks_list` | date?, from?, include_completed?, limit?, list?, query?, to?, view? | R | List tasks, with today's date. Without a view or dates: every open task. |
+| `tasks_complete` | task_id?, task_ids?, undo? | I | Mark a task done, or reopen it with undo. A repeating task gets its next occurrence (returned as next). |
+| `tasks_update` | add_subtasks?, check_subtasks?, due?, list?, notes?, position?, priority?, remind?, remind_at?, repeat?, repeat_interval?, snooze_minutes?, subtasks?, task_id, time?, title?, uncheck_subtasks? |  | Change a task: only the fields passed change; "" clears one, repeat none stops repeating, remind false drops the reminder. |
+| `tasks_delete` | confirm?, task_id | D | Permanently delete a task; needs confirm true. To mark it done use tasks_complete. |
+| `tasks_lists` | action?, color?, confirm?, delete_tasks?, icon?, list?, name?, new_name?, order? | D | List, create, update, delete (confirm true; tasks go to the Inbox unless delete_tasks) or reorder lists. The Inbox cannot be changed. |
+
+### lite-monitor
+
+Readings are taken only inside a call (a 300 ms baseline on the first one;
+calls less than 0.8 s apart share a reading, as in LiteAura); no sampler runs
+between calls. `monitor_kill` refuses Lite's shell, the session, system and
+other users' processes. LiteAura asked the user on screen first; here the
+client's approval of a destructive tool is that confirmation.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `monitor_status` | detail? | R | Live summary: CPU, memory and swap, GPUs, temperatures, fans, battery, top processes, local AI processes, and findings (plain observations). |
+| `monitor_processes` | limit?, query?, sort? | R | The top processes, sorted. cpu_pct is a share of one core; vram_mb, gpu_pct, local_ai and cannot_end appear when they apply. |
+| `monitor_kill` | name?, pid?, signal? | D | End one of the user's processes by pid or name. Lite's shell, the session, system and other users' processes are refused. |
+
+### lite-contacts
+
+Data: `~/.local/share/lite/contacts/contacts.db` and `contacts.key`. Import and
+export stay inside `$HOME`. `contacts_get` shows the contact in the window only
+when the window is running (LiteAura opened it). On `refresh` the window now
+reloads in every mode; a form being edited is kept.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `contacts_search` | favorites?, group?, limit?, query? | R | Find contacts by any word of name, nickname, email, phone, company, city or group (accent- and case-insensitive). |
+| `contacts_get` | contact_id | R | Every detail of one contact; also shows it in the Contacts window when that is open. |
+| `contacts_create` | account?, addresses?, birthday?, company?, department?, emails?, family_name?, favorite?, given_name?, groups?, middle_name?, name?, nickname?, notes?, phones?, photo_path?, prefix?, suffix?, title?, urls? |  | Add a contact; it needs at least a name, company, email or phone. Returns it with its contact_id. |
+| `contacts_update` | account?, add_emails?, add_groups?, add_phones?, contact_id, remove_photo? |  | Change a contact: any contacts_create field, and only the fields given. A list given replaces the stored one; add_* append. |
+| `contacts_delete` | confirm, contact_id?, contact_ids? | D | Permanently delete contacts, also from their CardDAV server. Only when the user asks. |
+| `contacts_import` | account?, path?, vcf? |  | Import vCards (2.1, 3.0, 4.0) from a .vcf in the user's home or from text. A known UID updates that contact. |
+| `contacts_export` | contact_ids?, group?, path?, query?, version? |  | Save contacts as a .vcf in the user's home: the ids given, else those matching query, else a group, else everyone. Never overwrites. |
+| `contacts_birthdays` | days?, from?, to? | R | Birthdays in a date range, in date order, with the age reached when the year is known. |
+| `contacts_groups` | action?, contact_ids?, group?, to? | D | List groups with member counts, or add/remove contacts, rename a group (to) or delete it (contacts stay). |
+| `contacts_duplicates` |  | R | Groups of contacts that look like the same person (same email, phone or full name), each with a reason. |
+| `contacts_merge` | contact_ids | D | Merge contacts into the first id, which gets the others' missing details; the others are deleted. |
+| `contacts_sync` | account? | N | Two-way sync with the CardDAV accounts (added only in the Contacts window) and list them. |
+| `contacts_settings` | birthday_reminders?, sort_order? | I | Read or change the preferences: a notification on birthdays, and list order by family or given name. |
+
+### lite-calendar
+
+Data: `~/.local/share/lite/calendar/calendar.db` and its `calendar.key` (CalDAV
+passwords). Import and export stay inside `$HOME`. CalDAV calls run on a
+current-thread tokio runtime only during the call. When a change brings a
+reminder within 35 days and neither the window nor the widgets run, the server
+starts `lite-calendar remind` (the windowless reminder mode). The window's
+`refresh` now also starts its CalDAV interval check, for an account added by a
+tool. A sync by a tool and one by the window at the same moment are not guarded
+against each other.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `calendar_create` | all_day?, calendar?, date, description?, end_date?, end_time?, location?, recurrence?, reminders?, start_time?, title |  | Schedule an event; returns it with event_id. |
+| `calendar_list` | calendar?, date?, from?, include_hidden?, limit?, month?, query?, to? | R | Events in a period, recurring ones expanded into occurrences (each with event_id and occurrence_date). |
+| `calendar_get` | date?, event_id? | R | One day's events (date), or one event's stored record (event_id): a series shows rrule, exdates and overrides. |
+| `calendar_update` | all_day?, calendar?, date?, description?, end_date?, end_time?, event_id, location?, occurrence_date?, recurrence?, reminders?, scope?, start_time?, title? |  | Change an event; only the fields passed change. For a series, scope all moves every occurrence by the same days. |
+| `calendar_delete` | confirm?, event_id, occurrence_date?, scope? | D | Remove an event, or some occurrences of a series; needs confirm true. |
+| `calendar_calendars` |  | R | List calendars and CalDAV accounts. |
+| `calendar_calendar_create` | color?, name |  | Create a calendar. |
+| `calendar_calendar_update` | calendar, color?, hidden?, new_name? | I | Rename, recolour, hide or show a calendar. Hidden calendars leave the views and fire no reminders. |
+| `calendar_calendar_delete` | calendar, confirm? | D | Delete a calendar with all its events; needs confirm true. The default calendar cannot be deleted. |
+| `calendar_import` | calendar?, ics?, path? |  | Import an .ics file from the home folder (path) or ICS text (ics). Events with a known UID are updated, not duplicated. |
+| `calendar_export` | calendar?, event_id?, path? | I | Save one event (its whole series) or a calendar (default: the default one) as an .ics file in the home folder. |
+| `calendar_account_add` | name?, password, sync_minutes?, url, username | N | Connect a CalDAV account (Nextcloud, iCloud app password, Fastmail, Radicale): discovers its calendars and syncs; stores nothing when the server refuses. |
+| `calendar_account_update` | account, name?, password?, sync_minutes? | I | Change a CalDAV account's name, password or sync interval. |
+| `calendar_account_remove` | account, confirm? | D | Disconnect a CalDAV account; its calendars leave this device (the server keeps them). Needs confirm true. |
+| `calendar_sync` | account? | N | Sync CalDAV accounts now (default: all); returns pushed, pulled, removed and errors per account. |

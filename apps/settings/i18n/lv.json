@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (krāsaina)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (stikls)",
   "lite.settings.tinted_icons": "Akcenta iekrāsotas ikonas",
-  "lite.settings.dock_apps": "Lietotnes Dock joslā"
+  "lite.settings.dock_apps": "Lietotnes Dock joslā",
+  "lite.settings.assistant": "Asistents",
+  "lite.settings.orb_style": "Balss joslas stils",
+  "lite.settings.orb_effect": "Balss joslas efekts",
+  "lite.settings.orb_react": "Punkti reaģē uz",
+  "lite.settings.orb_radius": "Asistenta pogas noapaļojums",
+  "lite.settings.orb.style.accent": "Akcents",
+  "lite.settings.orb.style.bar": "Doks",
+  "lite.settings.orb.style.dark": "Tumšs",
+  "lite.settings.orb.style.light": "Gaišs",
+  "lite.settings.orb.effect.glyph": "Glifs",
+  "lite.settings.orb.effect.eq": "Ekvalaizers",
+  "lite.settings.orb.effect.ripple": "Viļņošanās",
+  "lite.settings.orb.effect.firefly": "Jāņtārpiņi",
+  "lite.settings.orb.react.voice": "Balss",
+  "lite.settings.orb.react.tools": "Rīki",
+  "lite.settings.orb.react.both": "Abi",
+  "lite.settings.orb.style.aurora": "Ziemeļblāzma"
 }

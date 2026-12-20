@@ -109,6 +109,8 @@ pub const BASE: &[Entry] = &[
     Entry::flag("style.shadows", "true"),
     Entry::number("style.shadow_strength", "1", 0.0, 3.0, 0.25),
     Entry::color("style.edge", "@veil/10%"),
+    // Reduced motion (CSS `prefers-reduced-motion`): what loops stands still.
+    Entry::flag("style.reduced_motion", "false"),
     // Controls.
     Entry::color("control.hover", "@veil"),
     Entry::color("control.switch_off", "@veil/16%"),
@@ -152,6 +154,34 @@ pub const BASE: &[Entry] = &[
     // Settings > Appearance.
     Entry::choice("icons.set", "slot-beauty", crate::icon::SETS),
     Entry::flag("icons.tint", "false"),
+    // The AI button ([`crate::orb`]): LiteAura's voice bar settings (orb_style,
+    // orb_color, orb_border, orb_radius, orb_effect, orb_react) and its plates.
+    Entry::choice("orb.style", "aurora", crate::orb::STYLES),
+    Entry::choice("orb.color", "accent", crate::orb::COLORS),
+    Entry::choice("orb.border", "palette", crate::orb::BORDERS),
+    Entry::number("orb.radius", "50", 0.0, 50.0, 1.0),
+    Entry::choice("orb.effect", "glyph", crate::dots::Effect::NAMES),
+    Entry::choice("orb.react", "both", crate::dots::React::NAMES),
+    Entry::color("orb.second", "#be82ff"),
+    Entry::color("orb.accent_ink", "@on_accent"),
+    Entry::color("orb.accent_line", "@on_accent/38%"),
+    Entry::color("orb.bar_plate", "@panel"),
+    Entry::color("orb.bar_line", "@veil/10%"),
+    Entry::color("orb.bar_ink", "@text"),
+    Entry::color("orb.dark_plate", "#101115/88%"),
+    Entry::color("orb.dark_line", "#ffffff/12%"),
+    Entry::color("orb.dark_ink", "#f2f2f0"),
+    Entry::color("orb.light_plate", "#ffffff/94%"),
+    Entry::color("orb.light_line", "#000000/10%"),
+    Entry::color("orb.light_ink", "#0b0b0c"),
+    Entry::color("orb.aurora_plate", "#0e0f14/90%"),
+    Entry::color("orb.aurora_glow", "@accent/38%"),
+    Entry::color("orb.aurora_glow2", "@orb.second/34%"),
+    Entry::color("orb.aurora_line", "#ffffff/10%"),
+    Entry::color("orb.aurora_ink", "@accent"),
+    Entry::color("orb.muted", "@muted"),
+    Entry::color("orb.error", "@danger"),
+    Entry::color("orb.ring", "@accent/70%"),
 ];
 
 /// A resolved value.

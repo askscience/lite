@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Poveznica kopirana",
   "lite.chat.empty_answer": "Prazan odgovor",
   "lite.chat.no_curl": "Nedostaje curl: instalirajte curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Pokrenut novi razgovor",
+  "lite.chat.voice_unavailable": "Glas nije dostupan. I dalje možete tipkati asistentu"
 }

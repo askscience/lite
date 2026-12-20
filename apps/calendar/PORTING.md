@@ -65,10 +65,6 @@ Kept in SQLite at `~/.local/share/lite/calendar/calendar.db` (the migrations abo
 - `calendar_tombstones` (002_calendars_recurrence_sync.sql)
 - `calendar_reminders_fired` (002_calendars_recurrence_sync.sql)
 
-### Agent tools
-
-Not ported (Lite has no agent host yet): `calendar_account_add`, `calendar_account_remove`, `calendar_account_update`, `calendar_calendar_create`, `calendar_calendar_delete`, `calendar_calendar_update`, `calendar_calendars`, `calendar_create`, `calendar_delete`, `calendar_export`, `calendar_get`, `calendar_import`, `calendar_list`, `calendar_sync`, `calendar_update`.
-
 ## Done in the app
 
 - Month, Week (three days when narrow), Day and Agenda views, the day detail,
@@ -102,6 +98,52 @@ Not ported (Lite has no agent host yet): `calendar_account_add`, `calendar_accou
   shows its own card instead.
 - The agent tools listed above.
 - CalDAV against a real server: untested here (no network to real servers).
+
+## MCP server
+
+`lite-calendar --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `calendar_account_add` (aliases: `add_caldav`, `caldav_add`, `add_calendar_account`)
+  `calendar_account_add`: Connect a CalDAV account (Nextcloud, iCloud with an app password, Fastmail, Radicale...). params: `{ url, username, password, name?, sync_minutes? (default 15) }`. Discovers the calendars and runs the first two-way sync; fails (and stores nothing) when the server refuses. Never repeat the password back.
+- [x] `calendar_account_remove` (aliases: `remove_caldav`, `caldav_remove`, `disconnect_calendar_account`)
+  `calendar_account_remove`: Disconnect a CalDAV account; its calendars leave this device (the server keeps them). params: `{ account, confirm: true }`.
+- [x] `calendar_account_update` (aliases: `update_caldav`, `caldav_update`)
+  `calendar_account_update`: Change a CalDAV account. params: `{ account (id or name), name?, password?, sync_minutes? }`.
+- [x] `calendar_calendar_create` (aliases: `create_calendar`, `new_calendar`, `add_calendar`)
+  `calendar_calendar_create`: New calendar. params: `{ name, color?: "#RRGGBB" }`.
+- [x] `calendar_calendar_delete` (aliases: `delete_calendar`, `remove_calendar`)
+  `calendar_calendar_delete`: Delete a calendar and all its events. params: `{ calendar, confirm: true }`. The default calendar cannot be deleted.
+- [x] `calendar_calendar_update` (aliases: `update_calendar`, `rename_calendar`, `recolor_calendar`, `hide_calendar`, `show_calendar`)
+  `calendar_calendar_update`: Rename, recolour, hide or show a calendar. params: `{ calendar (id or name), new_name?, color?: "#RRGGBB", hidden?: boolean }`. Hidden calendars disappear from the views and fire no reminders.
+- [x] `calendar_calendars` (aliases: `list_calendars`, `calendars`)
+  `calendar_calendars`: List calendars and CalDAV accounts. No params. Each calendar has `calendar_id`, `name`, `color`, `hidden`, `is_default`, `remote`, `read_only`.
+- [x] `calendar_create` (aliases: `create_event`, `add_event`, `schedule`, `new_event`)
+  `calendar_create`: Schedule an event. params: `{ title, date, start_time?, end_time?, end_date?, all_day?, recurrence?, reminders?, calendar?, description?, location? }`. `title` and `date` required (YYYY-MM-DD, "today", "tomorrow"; ISO `start`/`end` date-times also work). `end_date` makes a multi-day event. `recurrence`: `{ freq: daily|weekly|monthly|yearly, interval?, byday?: ["MO","2TU","-1FR"], bymonthday?, bymonth?, bysetpos?, until?: date, count? }` or an RRULE string. `reminders`: minutes before the start (`[0, 15, 1440]`) or `["10m","1h","1d"]`; omitted = 10 minutes before for timed events, none for all-day; `[]` = none. `calendar`: id or name (default: the default calendar). Returns the event.
+- [x] `calendar_delete` (aliases: `delete_event`, `remove_event`, `cancel_event`)
+  `calendar_delete`: Remove an event. params: `{ event_id, confirm: true, occurrence_date?, scope?: "this"|"following"|"all" }`; for a recurring event `this` removes one occurrence, `following` that one and the rest, `all` (default) the whole series. Requires `confirm:true`.
+- [x] `calendar_export` (aliases: `export_ics`, `export_calendar`, `export_event`)
+  `calendar_export`: Save an .ics file in the user's home. params: `{ event_id? | calendar?, path? }`: one event (its whole series) or a whole calendar (default: the default calendar). `path` defaults to `Documents/<name>.ics`. Returns the saved `path` and `count`.
+- [x] `calendar_get` (aliases: `get_day`, `events_on`, `day_events`, `calendar_day`)
+  `calendar_get`: One day's events `{ date }` (occurrences, multi-day events included), or one event's stored details `{ event_id }` (a series shows its `rrule`, `exdates` and its edited occurrences under `overrides`).
+- [x] `calendar_import` (aliases: `import_ics`, `import_calendar`)
+  `calendar_import`: Import an iCalendar file. params: `{ path: "Downloads/team.ics" (in the user's home) | ics: "BEGIN:VCALENDAR...", calendar? }`. Events already imported (same UID) are updated, not duplicated. Returns `created`, `updated`, `skipped`.
+- [x] `calendar_list` (aliases: `list_events`, `events`, `get_events`, `calendar`)
+  `calendar_list`: Events in a period, recurring ones expanded into occurrences. params: `{ month?: "YYYY-MM", from?, to?, date?, calendar?, query?, include_hidden?, limit? }` (default: the current month; `from` alone covers 30 days). Each item has `event_id`, `occurrence_date` (pass it back to change one occurrence), `title`, `date`, `end_date`, `start_time`, `end_time`, `all_day`, `recurring`, `rrule`, `reminders`, `calendar_id`, `calendar_name`, `location`, `description`.
+- [x] `calendar_sync` (aliases: `sync_calendar`, `caldav_sync`)
+  `calendar_sync`: Sync CalDAV accounts now (they also sync on their own every `sync_minutes`). params: `{ account? }` (default: every account). Returns per account `pushed`, `pulled`, `removed` and `errors`.
+- [x] `calendar_update` (aliases: `update_event`, `edit_event`, `reschedule`, `move_event`)
+  `calendar_update`: Change an event. params: `{ event_id, occurrence_date?, scope?: "this"|"following"|"all", title?, date?, end_date?, start_time?, end_time?, all_day?, recurrence?, reminders?, calendar?, description?, location? }`; only the fields passed change. For a recurring event pass the `occurrence_date` from `calendar_list` and a `scope` (default "all"): `this` edits that occurrence only, `following` splits the series there, `all` changes the series (a new `date` moves every occurrence by the same number of days). `recurrence: null` stops repeating; `calendar` moves the whole series.
 
 ## Translations
 

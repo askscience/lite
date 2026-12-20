@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (farvet)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (glas)",
   "lite.settings.tinted_icons": "Ikoner med accentfarve",
-  "lite.settings.dock_apps": "Apps i Dock"
+  "lite.settings.dock_apps": "Apps i Dock",
+  "lite.settings.assistant": "Assistent",
+  "lite.settings.orb_style": "Stil for stemmebjælken",
+  "lite.settings.orb_effect": "Stemmebjælkens effekt",
+  "lite.settings.orb_react": "Prikkerne reagerer på",
+  "lite.settings.orb_radius": "Afrunding af assistentknappen",
+  "lite.settings.orb.style.accent": "Accentfarve",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Mørk",
+  "lite.settings.orb.style.light": "Lys",
+  "lite.settings.orb.effect.glyph": "Glyf",
+  "lite.settings.orb.effect.eq": "Equalizer",
+  "lite.settings.orb.effect.ripple": "Krusning",
+  "lite.settings.orb.effect.firefly": "Ildfluer",
+  "lite.settings.orb.react.voice": "Stemme",
+  "lite.settings.orb.react.tools": "Værktøjer",
+  "lite.settings.orb.react.both": "Begge",
+  "lite.settings.orb.style.aurora": "Nordlys"
 }

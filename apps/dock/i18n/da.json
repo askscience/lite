@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Assistent",
+  "lite.dock.ai.new_chat": "Ny chat",
+  "lite.dock.ai.history": "Chathistorik",
+  "lite.dock.ai.type": "Skriv en besked",
+  "lite.dock.ai.thinking": "Tænker",
+  "lite.dock.ai.thinking_unavailable": "Tænkning: ikke tilgængelig for denne model",
+  "lite.dock.ai.close": "Luk chat",
+  "lite.dock.ai.voice": "Stemme",
+  "lite.dock.ai.listen": "Lyt nu",
+  "lite.dock.ai.stop_listening": "Stop med at lytte",
+  "lite.dock.ai.wake_word": "Vækkeord",
+  "lite.dock.ai.settings": "Indstillinger"
+}

@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistent",
+  "lite.dock.ai.new_chat": "Nový chat",
+  "lite.dock.ai.history": "História chatov",
+  "lite.dock.ai.type": "Napíšte správu",
+  "lite.dock.ai.thinking": "Rozmýšľanie",
+  "lite.dock.ai.thinking_unavailable": "Rozmýšľanie: pre tento model nedostupné",
+  "lite.dock.ai.close": "Zavrieť chat",
+  "lite.dock.ai.voice": "Hlas",
+  "lite.dock.ai.listen": "Počúvať teraz",
+  "lite.dock.ai.stop_listening": "Prestať počúvať",
+  "lite.dock.ai.wake_word": "Prebúdzacie slovo",
+  "lite.dock.ai.settings": "Nastavenia"
+}

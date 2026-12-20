@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Асистент",
+  "lite.dock.ai.new_chat": "Нов чат",
+  "lite.dock.ai.history": "История на чата",
+  "lite.dock.ai.type": "Въведете съобщение",
+  "lite.dock.ai.thinking": "Мислене",
+  "lite.dock.ai.thinking_unavailable": "Мислене: недостъпно за този модел",
+  "lite.dock.ai.close": "Затвори чата",
+  "lite.dock.ai.voice": "Глас",
+  "lite.dock.ai.listen": "Слушай сега",
+  "lite.dock.ai.stop_listening": "Спри да слушаш",
+  "lite.dock.ai.wake_word": "Дума за събуждане",
+  "lite.dock.ai.settings": "Настройки"
+}

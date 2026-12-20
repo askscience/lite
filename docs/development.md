@@ -31,7 +31,10 @@ An Lite app is a binary crate in `apps/` that depends on `lite-ui` (and on
    `ui/examples/hello.rs`).
 5. Put its desktop entry and SVG icon, if it has any, in `apps/clock/data/`.
 6. Add a `README.md` (the package ships it) and a section in [apps.md](apps.md).
-7. Add `exec lite-clock` to `session/sway-config`, and the name to `APPS` in
+7. If AI clients should use it, give it an MCP server: `src/mcp.rs` with its
+   tools, the `--mcp` hook first in `main()`, `X-Lite-MCP=--mcp` in the desktop
+   entry and a `tests/mcp.rs` ([mcp.md](mcp.md)).
+8. Add `exec lite-clock` to `session/sway-config`, and the name to `APPS` in
    `scripts/package.sh`.
 
 ## A new panel

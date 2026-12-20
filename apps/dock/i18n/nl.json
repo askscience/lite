@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Assistent",
+  "lite.dock.ai.new_chat": "Nieuwe chat",
+  "lite.dock.ai.history": "Chatgeschiedenis",
+  "lite.dock.ai.type": "Typ een bericht",
+  "lite.dock.ai.thinking": "Denken",
+  "lite.dock.ai.thinking_unavailable": "Denken: niet beschikbaar voor dit model",
+  "lite.dock.ai.close": "Chat sluiten",
+  "lite.dock.ai.voice": "Stem",
+  "lite.dock.ai.listen": "Nu luisteren",
+  "lite.dock.ai.stop_listening": "Stoppen met luisteren",
+  "lite.dock.ai.wake_word": "Wekwoord",
+  "lite.dock.ai.settings": "Instellingen"
+}

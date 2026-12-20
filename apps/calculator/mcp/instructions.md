@@ -1,0 +1,1 @@
+Calculator: exact arithmetic and scientific math. For any calculation the user asks for, call calculator_eval rather than working it out yourself, and report its result_text. Pass one complete expression; split it into steps only when asked. On an error, read the message, fix the expression and try again. Results are saved to the history of the Calculator window.

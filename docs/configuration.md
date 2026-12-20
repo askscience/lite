@@ -10,11 +10,12 @@
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
 | `~/.local/share/lite/chat.json` | lite-chat (mode 0600) | lite-chat |
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
-| `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator | lite-calculator |
+| `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
+| `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` replace `~/.config` and `~/.local/share`
-when set.
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` replace `~/.config`,
+`~/.local/share` and `~/.cache` when set.
 
 ### settings.conf
 

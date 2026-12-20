@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Länken kopierad",
   "lite.chat.empty_answer": "Tomt svar",
   "lite.chat.no_curl": "curl saknas: installera curl",
-  "lite.chat.title": "Chatt"
+  "lite.chat.title": "Chatt",
+  "lite.chat.chat_started": "Startade en ny chatt",
+  "lite.chat.voice_unavailable": "Rösten är inte tillgänglig. Du kan fortfarande skriva till assistenten"
 }

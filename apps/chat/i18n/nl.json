@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Link gekopieerd",
   "lite.chat.empty_answer": "Leeg antwoord",
   "lite.chat.no_curl": "curl ontbreekt: installeer curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Nieuwe chat gestart",
+  "lite.chat.voice_unavailable": "Stem is niet beschikbaar. Je kunt nog steeds naar de assistent typen"
 }

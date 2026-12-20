@@ -7,6 +7,7 @@
 //! `lite-chat` runs it hidden; `lite-chat toggle|show|hide` drives the running one
 //! (and starts it shown when none is running).
 
+mod ai;
 mod api;
 mod conf;
 mod md;
@@ -1578,26 +1579,20 @@ fn main() {
     lite_core::theme::init();
     i18n::load("lite-chat", include_str!("../i18n/en.json"));
     let args: Vec<String> = std::env::args().collect();
-    let mut start_shown = false;
-    if let Some(cmd) = args.get(1) {
-        // `open` and `close` are the names the panels use; same meaning here.
-        let cmd = match cmd.as_str() {
-            "open" => "show",
-            "close" => "hide",
-            c => c,
-        };
-        if !["toggle", "show", "hide"].contains(&cmd) {
-            eprintln!("usage: lite-chat [toggle|show|hide]");
+    // A command (`show`, or one of the AI button's: `new`, `listen single`...):
+    // sent to the running chat, else carried out by this one once it is up.
+    let mut start_cmd = None;
+    if args.len() > 1 {
+        let line = args[1..].join(" ");
+        let Some(cmd) = ai::parse(&line) else {
+            eprintln!("usage: lite-chat [toggle|show|hide|new|history|listen single|stop|...]");
             std::process::exit(2);
-        }
+        };
         let s = UnixDatagram::unbound().expect("socket");
-        if s.send_to(cmd.as_bytes(), socket_path()).is_ok() {
+        if s.send_to(line.as_bytes(), socket_path()).is_ok() || !ai::starts_chat(cmd) {
             return;
         }
-        if cmd == "hide" {
-            return;
-        }
-        start_shown = true; // nobody listening: become the chat, shown
+        start_cmd = Some(cmd); // nobody listening: become the chat
     }
 
     let conn = Connection::connect_to_env().expect("no Wayland compositor (WAYLAND_DISPLAY)");
@@ -1678,8 +1673,10 @@ fn main() {
     let _ = std::fs::remove_file(&path);
     let sock = UnixDatagram::bind(&path).expect("control socket");
     sock.set_nonblocking(true).ok();
-    if start_shown {
-        state.show();
+    // What the dock's AI button was last told.
+    let mut link = ai::Link::default();
+    if let Some(cmd) = start_cmd {
+        ai::apply(&mut state, &mut link, cmd);
     }
 
     let theme_watch = lite_ui::theme::Watcher::new();
@@ -1763,15 +1760,10 @@ fn main() {
             break;
         }
         if sock_ready {
-            let mut buf = [0u8; 32];
+            let mut buf = [0u8; 512];
             while let Ok(n) = sock.recv(&mut buf) {
-                match &buf[..n] {
-                    b"toggle" => state.toggle(),
-                    b"open" => state.show(),
-                    b"close" => state.hide(),
-                    b"show" => state.show(),
-                    b"hide" => state.hide(),
-                    _ => {}
+                if let Some(cmd) = std::str::from_utf8(&buf[..n]).ok().and_then(ai::parse) {
+                    ai::apply(&mut state, &mut link, cmd);
                 }
             }
         }
@@ -1801,6 +1793,7 @@ fn main() {
             state.toast = None;
             state.mark();
         }
+        link.update(&state);
     }
     if let Some(j) = state.job.take() {
         j.cancel();

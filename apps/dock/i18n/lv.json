@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistents",
+  "lite.dock.ai.new_chat": "Jauna tērzēšana",
+  "lite.dock.ai.history": "Tērzēšanas vēsture",
+  "lite.dock.ai.type": "Ierakstiet ziņojumu",
+  "lite.dock.ai.thinking": "Domā",
+  "lite.dock.ai.thinking_unavailable": "Domāšana: nav pieejama šim modelim",
+  "lite.dock.ai.close": "Aizvērt tērzēšanu",
+  "lite.dock.ai.voice": "Balss",
+  "lite.dock.ai.listen": "Klausīties tagad",
+  "lite.dock.ai.stop_listening": "Pārtraukt klausīšanos",
+  "lite.dock.ai.wake_word": "Pamošanās vārds",
+  "lite.dock.ai.settings": "Iestatījumi"
+}

@@ -9,7 +9,14 @@
 //! compositor moves the picture and nothing is repainted. Hidden, it is a transparent
 //! strip along the whole bottom edge.
 //!
-//! Message: `reload` (settings or installed apps changed).
+//! The AI button comes first (when lite-chat is installed): LiteAura's voice
+//! bar made round, with its gestures, its dots and its right-click menu
+//! ([`ai`], lite-ui's `orb`). It talks to lite-chat with `ai ...` messages.
+//!
+//! Messages: `reload` (settings or installed apps changed); `ai ...` from
+//! lite-chat (docs/messages.md).
+
+mod ai;
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::{Duration, Instant};
@@ -20,9 +27,11 @@ use lite_core::theme::{app_icon, n};
 use lite_core::{bus, sway, Settings};
 use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
-use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_MIDDLE, BTN_RIGHT};
+use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
-use lite_ui::{inside, overlaps, widgets, Canvas, Text, R};
+use lite_ui::dots::now_ms;
+use lite_ui::menu::{Click, ContextMenu};
+use lite_ui::{inside, keys, overlaps, widgets, Canvas, Key, Text, R};
 
 /// Space around the dock body inside its surface (shadow).
 const PAD: f32 = 8.0;
@@ -67,6 +76,34 @@ struct Dock {
     slide: Anim,
     up: bool,
     margin: i32,
+    /// The AI button (None without lite-chat).
+    ai: Option<ai::Ai>,
+    /// Where the AI button is on the dock surface.
+    orb_rect: Option<R>,
+    /// The AI button's menu: a full-screen surface while open.
+    menu: Option<MenuSurface>,
+    /// `ai sync` was sent (once the dock's socket listens for the answer).
+    synced: bool,
+    /// The dock background under the AI button, kept for its animation frames:
+    /// a copy is much cheaper than the shadow and body layers on every frame.
+    under_orb: Backdrop,
+}
+
+/// Pixels of a small painted area, valid for one theme generation, surface size
+/// and area.
+#[derive(Default)]
+struct Backdrop {
+    key: (u64, u32, u32, [i32; 4]),
+    px: Vec<u8>,
+}
+
+/// The right-click menu of the AI button, on its own overlay surface (the dock's
+/// is too small to hold it); a click outside the menu closes it.
+struct MenuSurface {
+    id: Id,
+    menu: Option<ContextMenu>,
+    /// The button on the screen, to place the menu next to it.
+    anchor: R,
 }
 
 impl Dock {
@@ -130,7 +167,7 @@ impl Dock {
 
     /// Creates, sizes, shows or hides the dock to match settings, items and windows.
     fn update(&mut self, cx: &mut Cx<Self>) {
-        if !self.settings.dock || self.items.is_empty() {
+        if !self.settings.dock || (self.items.is_empty() && self.ai.is_none()) {
             if let Some(id) = self.id.take() {
                 cx.destroy(id);
             }
@@ -138,7 +175,7 @@ impl Dock {
             return;
         }
         let s = self.icon_size();
-        let n = self.items.len() as f32;
+        let n = (self.items.len() + self.ai.is_some() as usize) as f32;
         let body_w = 12.0 + n * (s + 10.0) - 10.0 + 12.0;
         let body_h = s + 22.0;
         let w = (body_w + 2.0 * PAD).ceil() as u32;
@@ -234,6 +271,9 @@ impl Dock {
     }
 
     fn click(&mut self, cx: &mut Cx<Self>, button: u32, x: f32, y: f32) {
+        if self.orb_rect.is_some_and(|r| inside(r, x, y)) {
+            return self.orb_press(cx, button);
+        }
         let Some(&(_, i)) = self.hits.iter().find(|(r, _)| inside(*r, x, y)) else { return };
         let item = &self.items[i];
         match button {
@@ -274,8 +314,96 @@ impl Dock {
     }
 }
 
+impl Dock {
+    /// Repaints the AI button (and its ring).
+    fn mark_orb(&self, cx: &mut Cx<Self>) {
+        if let (Some(id), Some(r), Some(ai)) = (self.id, self.orb_rect, &self.ai) {
+            cx.mark_area(id, ai.orb.area(r));
+        }
+    }
+
+    fn shown(&self) -> bool {
+        self.id.is_some() && self.geom.is_some_and(|g| g.shown)
+    }
+
+    /// A press on the AI button: the primary button starts a gesture, the right
+    /// one opens the menu.
+    fn orb_press(&mut self, cx: &mut Cx<Self>, button: u32) {
+        let Some(ai) = self.ai.as_mut() else { return };
+        match button {
+            BTN_LEFT => {
+                ai.orb.gestures.press(now_ms());
+                self.mark_orb(cx);
+            }
+            BTN_RIGHT => self.open_menu(cx),
+            _ => {}
+        }
+    }
+
+    fn open_menu(&mut self, cx: &mut Cx<Self>) {
+        let (Some(r), Some(g)) = (self.orb_rect, self.geom) else { return };
+        if self.menu.is_some() {
+            return self.close_menu(cx);
+        }
+        // The dock is centred on the bottom edge: the button on the screen.
+        let (sx, sy, _, _) = self.screen_rect(g.w, g.h);
+        let anchor = (sx.floor() + r.0, sy + r.1, r.2, r.3);
+        let id = cx.create(LayerSpec {
+            layer: Layer::Overlay,
+            namespace: "lite-dock-menu",
+            anchor: Anchor::all(),
+            size: (0, 0),
+            exclusive: -1,
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::Exclusive,
+        });
+        self.menu = Some(MenuSurface { id, menu: None, anchor });
+    }
+
+    fn close_menu(&mut self, cx: &mut Cx<Self>) {
+        if let Some(m) = self.menu.take() {
+            cx.destroy(m.id);
+        }
+    }
+
+    fn menu_pointer(&mut self, cx: &mut Cx<Self>, ev: Pointer) {
+        let Some(ms) = self.menu.as_mut() else { return };
+        let Some(m) = ms.menu.as_mut() else { return };
+        let id = ms.id;
+        match ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                let before = m.area();
+                if m.pointer(&self.text, x, y) {
+                    let after = m.area();
+                    cx.mark_area(id, lite_ui::geom::union(before, after));
+                }
+            }
+            Pointer::Press { x, y, .. } => match m.click(&self.text, x, y) {
+                Click::Item(action) => {
+                    self.close_menu(cx);
+                    if let Some(ai) = self.ai.as_mut() {
+                        ai.menu_action(action);
+                    }
+                }
+                Click::Inside => {
+                    let a = m.area();
+                    cx.mark_area(id, a);
+                }
+                Click::Outside => self.close_menu(cx),
+            },
+            _ => {}
+        }
+    }
+}
+
 impl App for Dock {
-    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if let Some(ms) = self.menu.as_ref().filter(|m| m.id == id) {
+            if let Some(m) = &ms.menu {
+                m.paint(cv, &mut self.text);
+            }
+            return;
+        }
         self.hits.clear();
         if !self.geom.is_some_and(|g| g.shown) {
             return; // hidden: a transparent strip that reveals the dock on hover
@@ -284,20 +412,47 @@ impl App for Dock {
         let body = (PAD, PAD, w - 2.0 * PAD, h - 2.0 * PAD - MARGIN as f32);
         let t = lite_ui::theme::current();
         let radius = t.num("dock.radius");
-        if t.flag("style.shadows") {
-            let shade = lite_ui::color::fade(t.color("dock.shadow"), t.num("style.shadow_strength"));
-            for i in 1..=3 {
-                let d = i as f32 * 2.0;
-                fill_rrect(cv, body.0 - d, body.1 - d + 3.0, body.2 + 2.0 * d, body.3 + 2.0 * d, radius + d, shade);
+        // An animation frame of the AI button repaints only its area: the background
+        // there comes from a copy.
+        let clip = cv.clip();
+        let key = (lite_ui::theme::generation(), cv.width(), cv.height(), [clip.0, clip.1, clip.2, clip.3].map(|v| v as i32));
+        let orb_frame = match (&self.ai, self.orb_rect) {
+            (Some(ai), Some(r)) => lite_ui::geom::contains(lite_ui::geom::inflate(ai.orb.area(r), 1.0), clip),
+            _ => false,
+        };
+        if orb_frame && self.under_orb.key == key && self.under_orb.px.len() == cv.data_mut().len() {
+            cv.data_mut().copy_from_slice(&self.under_orb.px);
+        } else {
+            if t.flag("style.shadows") {
+                let shade = lite_ui::color::fade(t.color("dock.shadow"), t.num("style.shadow_strength"));
+                for i in 1..=3 {
+                    let d = i as f32 * 2.0;
+                    fill_rrect(cv, body.0 - d, body.1 - d + 3.0, body.2 + 2.0 * d, body.3 + 2.0 * d, radius + d, shade);
+                }
+            }
+            fill_rrect(cv, body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0, t.color("dock.edge"));
+            fill_rrect(cv, body.0, body.1, body.2, body.3, radius, t.color("dock.background"));
+            if orb_frame {
+                let px = cv.data_mut();
+                self.under_orb.px.clear();
+                self.under_orb.px.extend_from_slice(px);
+                self.under_orb.key = key;
             }
         }
-        fill_rrect(cv, body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0, t.color("dock.edge"));
-        fill_rrect(cv, body.0, body.1, body.2, body.3, radius, t.color("dock.background"));
         let (hover, lift) = (t.num("dock.hover"), t.num("dock.lift"));
 
         let s = self.icon_size();
         let mut x = body.0 + 12.0;
         let y = body.1 + 9.0;
+        // The AI button first, icon-sized and round.
+        self.orb_rect = None;
+        if let Some(ai) = self.ai.as_mut() {
+            let r = (x.round(), y.round(), s.round(), s.round());
+            ai.orb.resize(r.2, r.3, now_ms());
+            ai.orb.paint(cv, r, now_ms());
+            self.orb_rect = Some(r);
+            x += s + 10.0;
+        }
         let mut separator_done = false;
         for (i, item) in self.items.iter().enumerate() {
             if !item.pinned && !separator_done && i > 0 {
@@ -328,7 +483,10 @@ impl App for Dock {
         }
     }
 
-    fn pointer(&mut self, cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
+    fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if self.menu.as_ref().is_some_and(|m| m.id == id) {
+            return self.menu_pointer(cx, ev);
+        }
         let at = |d: &Dock, x: f32, y: f32| d.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| *i);
         match ev {
             Pointer::Enter { x, y } => {
@@ -346,14 +504,63 @@ impl App for Dock {
                 self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
             }
             Pointer::Press { button, x, y } => self.click(cx, button, x, y),
+            Pointer::Release { button: BTN_LEFT, .. } => {
+                let now = now_ms();
+                let Some(ai) = self.ai.as_mut() else { return };
+                if ai.orb.gestures.pressed() {
+                    if let Some(g) = ai.orb.gestures.release(now) {
+                        ai.gesture(g, now);
+                    }
+                    self.mark_orb(cx);
+                }
+            }
             _ => {}
         }
     }
 
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        let Some(ms) = self.menu.as_mut().filter(|m| m.id == id) else { return };
+        if let Some(ai) = &self.ai {
+            ms.menu = Some(ContextMenu::open(&self.text, ai.menu(), ms.anchor, (w as f32, h as f32)));
+        }
+        cx.mark(id);
+    }
+
+    fn closed(&mut self, _cx: &mut Cx<Self>, id: Id) {
+        if self.menu.as_ref().is_some_and(|m| m.id == id) {
+            self.menu = None;
+        }
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, key: Key) {
+        if key.code == keys::code::ESC {
+            self.close_menu(cx);
+        }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        if let Some(ai) = self.ai.as_mut() {
+            ai.orb.sync_theme();
+        }
+        cx.mark_all();
+    }
+
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if let Some(rest) = msg.strip_prefix("ai ") {
+            if let Some(ai) = self.ai.as_mut() {
+                if ai.message(rest, now_ms()) == ai::Change::Look {
+                    self.mark_orb(cx);
+                }
+            }
+            return;
+        }
         if msg == "reload" {
             self.settings = Settings::load();
             self.apps = apps::load(i18n::language());
+            // lite-chat installed or removed since.
+            if ai::chat_installed() != self.ai.is_some() {
+                self.ai = ai::chat_installed().then(ai::Ai::new);
+            }
             self.geom = None; // the size may have changed
             self.rebuild(cx);
             if let Some(id) = self.id {
@@ -377,14 +584,41 @@ impl App for Dock {
             }
         }
         self.slide_to_place(cx);
+        // The AI button: its gestures, the error timeout, the dots' next frame.
+        let now = now_ms();
+        let shown = self.shown();
+        if !self.synced && self.ai.is_some() {
+            // A dock (re)started next to a running chat: ask for its state.
+            self.synced = true;
+            bus::send(bus::CHAT, "ai sync");
+        }
+        if let Some(ai) = self.ai.as_mut() {
+            if let Some(g) = ai.orb.gestures.poll(now) {
+                ai.gesture(g, now);
+            }
+            if ai.orb.tick(now) && shown {
+                self.mark_orb(cx);
+            }
+        }
     }
 
-    fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.slide.running()
+    fn animating(&self, id: Id) -> bool {
+        let orb = self.id == Some(id) && self.shown() && self.ai.as_ref().is_some_and(|a| a.orb.animating());
+        self.fx_running || self.slide.running() || orb
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        self.hide_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5))
+        let hide = self.hide_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5));
+        let now = now_ms();
+        let orb = self.ai.as_ref().and_then(|a| {
+            // Hidden, the dots wait: only the gestures and the error timeout run.
+            let at = if self.shown() { a.orb.deadline(now) } else { a.orb.gestures.deadline() };
+            at.map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500))
+        });
+        match (hide, orb) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -405,6 +639,7 @@ impl App for Dock {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-dock", include_str!("../i18n/en.json"));
     if app::command_line(bus::DOCK, &["reload"]) {
         app::run(bus::DOCK, |cx: &mut Cx<Dock>| {
             let mut dock = Dock {
@@ -425,6 +660,11 @@ fn main() {
                 slide: Anim::new(0.0),
                 up: true,
                 margin: 0,
+                ai: ai::chat_installed().then(ai::Ai::new),
+                orb_rect: None,
+                menu: None,
+                synced: false,
+                under_orb: Backdrop::default(),
             };
             dock.refresh_windows(cx);
             dock

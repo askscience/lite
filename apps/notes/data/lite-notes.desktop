@@ -32,3 +32,4 @@ Icon=lite-notes
 X-Lite-Icon=apps/notes
 Categories=Office;
 StartupWMClass=lite-notes
+X-Lite-MCP=--mcp

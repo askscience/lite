@@ -32,13 +32,24 @@ For plugin `<name>`:
    the old interface called with, for each, the core functions its handler called
    (directly or through helpers), the database tables, the agent tools, how many
    translation keys the old interface used.
-5. **Workspace.** `apps/<name>` and `apps/<name>/core` join `Cargo.toml`;
+5. **MCP starting point** ([mcp.md](mcp.md)). `mcp/skill.md`, the plugin's skill
+   text, refreshed on every run. The first time only: `mcp/instructions.md` (the
+   skill's first paragraph, to be cut down by hand), `src/mcp.rs` registering
+   every agent tool (with its aliases and LiteAura's doc fragment as a comment)
+   on a "not ported yet" handler, the `--mcp` hook in `main.rs`, `lite-mcp` in
+   `Cargo.toml` and a `tests/mcp.rs` that lists the tools. The desktop entry gets
+   `X-Lite-MCP=--mcp`. PORTING.md lists the tools as a checklist, ticked when
+   `src/mcp.rs` gives a tool a real handler, and the wiring (hook, dependency,
+   desktop key, tests).
+6. **Workspace.** `apps/<name>` and `apps/<name>/core` join `Cargo.toml`;
    `scripts/package.sh` finds every app under `apps/` by itself.
 
-Running it again refreshes the core, the catalogs, the icon and `PORTING.md`. A
+Running it again refreshes the core, the catalogs, the icon, `mcp/skill.md` and
+`PORTING.md`. A
 core file edited in Lite since the last run is kept (the script says so) unless
 `--force-core` is given; it records what it copied in `apps/<name>/.port.json`.
-The app's own code is never overwritten. `--test` runs the core's tests.
+The app's own code (`src/`, `mcp/instructions.md`, `tests/mcp.rs`) is never
+overwritten. `--test` runs the core's tests.
 
 ### Databases, stand-ins and tests
 
@@ -85,7 +96,13 @@ The app's own code is never overwritten. `--test` runs the core's tests.
   (`/api/<name>/...`); the app calls the core directly. Data kept in the host's
   SQLite tables moves to files under `~/.local/share/lite/<name>/`
   (`lite_core::paths::data_dir`, `write_atomic`).
-- **Agent tools** are not ported: Lite has no agent host yet.
+- **Agent tools** become the app's MCP server ([mcp.md](mcp.md)): each tool in
+  `src/mcp.rs` with its LiteAura name, parameters and result JSON, on the core and
+  the files the window uses; a real JSON Schema (LiteAura's tools only had prose);
+  `read_only`, `destructive` (deletes, approval-gated tools) and `idempotent`
+  hints; `refresh` to the window after a change. The skill becomes short
+  `instructions` and one-sentence descriptions: the model reads them on every
+  request that carries them.
 - **Host-bound modules.** Modules built on the host's async runtime or database
   (routes, Files' file system code, Music's library) stay in LiteAura; their work
   is rewritten in the app without async.
@@ -202,4 +219,4 @@ not drawn inside one app.
 
 | App | Core | Notes |
 |---|---|---|
-| [lite-calculator](../apps/calculator) | `eval` (8 tests) | history in `history.json`, settings in `settings.json`; agent tools not ported |
+| [lite-calculator](../apps/calculator) | `eval` (8 tests) | history in `history.json`, settings in `settings.json`; agent tools served over MCP |

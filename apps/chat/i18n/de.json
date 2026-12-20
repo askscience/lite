@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Link kopiert",
   "lite.chat.empty_answer": "Leere Antwort",
   "lite.chat.no_curl": "curl fehlt: curl installieren",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Neuer Chat gestartet",
+  "lite.chat.voice_unavailable": "Sprache ist nicht verfügbar. Sie können dem Assistenten weiterhin schreiben"
 }

@@ -12,7 +12,8 @@ use lite_ui::{i18n, Canvas};
 const USER: &str = "local";
 
 struct Main {
-    db: Db,
+    /// Opened and migrated at start; the window that reads it is still to come.
+    _db: Db,
 }
 
 impl App for Main {
@@ -34,6 +35,6 @@ fn main() {
     }
     app::run("lite-files", |cx: &mut Cx<Main>| {
         cx.open_window(WindowSpec { app_id: "lite-files", title: "Files".to_string(), size: (420, 560), min_size: (300, 360) });
-        Main { db }
+        Main { _db: db }
     });
 }

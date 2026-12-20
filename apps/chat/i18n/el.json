@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Ο σύνδεσμος αντιγράφηκε",
   "lite.chat.empty_answer": "Κενή απάντηση",
   "lite.chat.no_curl": "Λείπει το curl: εγκαταστήστε το curl",
-  "lite.chat.title": "Συνομιλία"
+  "lite.chat.title": "Συνομιλία",
+  "lite.chat.chat_started": "Ξεκίνησε νέα συνομιλία",
+  "lite.chat.voice_unavailable": "Η φωνή δεν είναι διαθέσιμη. Μπορείτε ακόμη να γράψετε στον βοηθό"
 }

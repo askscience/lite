@@ -65,3 +65,21 @@ left out first when rows do not fit, then the latest, and the head counts what
 was left out. A press on an event opens it in the window, anywhere else opens
 the app. The app sends `refresh` after each change; the widget also reads again
 every minute.
+
+## MCP server
+
+`lite-calendar --mcp` serves the Calendar tools to AI clients over MCP on stdin
+and stdout (see `docs/mcp.md`); the desktop entry says so with
+`X-Lite-MCP=--mcp`. The tools are LiteAura's Calendar agent tools, with the same
+names, parameters and results, on the window's `calendar.db`. After a change
+the window and the widgets get `refresh` (they reload and plan reminders); when
+neither runs and a reminder is ahead, the server starts `lite-calendar remind`,
+which waits for it without a window.
+
+- `calendar_create`, `calendar_update`, `calendar_delete` (`confirm: true`): events, with recurrence, reminders and the this/following/all scope.
+- `calendar_list` (a period, occurrences expanded), `calendar_get` (a day, or one event's record).
+- `calendar_calendars`, `calendar_calendar_create`, `calendar_calendar_update`, `calendar_calendar_delete` (`confirm: true`).
+- `calendar_import` (a `.ics` in the home folder, or ICS text), `calendar_export` (to `Documents/<name>.ics` by default).
+- `calendar_account_add`, `calendar_account_update`, `calendar_account_remove` (`confirm: true`), `calendar_sync`: CalDAV accounts (these reach the network).
+
+The server's instructions are in `mcp/instructions.md`.

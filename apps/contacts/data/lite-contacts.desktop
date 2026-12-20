@@ -32,3 +32,4 @@ Icon=lite-contacts
 X-Lite-Icon=apps/contacts
 Categories=Office;
 StartupWMClass=lite-contacts
+X-Lite-MCP=--mcp

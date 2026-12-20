@@ -29,6 +29,7 @@
 //! views, Page Up/Down scroll, Esc closes what is open.
 
 mod editor;
+mod mcp;
 mod icons;
 mod model;
 mod panel;
@@ -1486,6 +1487,10 @@ impl App for Cal {
                 self.mark_all(cx);
             }
             self.remind.plan(&self.db);
+            // An account added elsewhere (the MCP server) syncs on its interval too.
+            if self.sync.wake().is_none() {
+                self.sync.start_due(&self.db);
+            }
         } else if msg == "remind" {
             self.remind.plan(&self.db);
             self.remind.fire(cx, &self.db);
@@ -1701,6 +1706,10 @@ impl App for Cal {
 }
 
 fn main() {
+    // `lite-calendar --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     let dir = lite_core::paths::data_dir("calendar");

@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Assistent",
+  "lite.dock.ai.new_chat": "Chat ġdid",
+  "lite.dock.ai.history": "Kronoloġija tal-chat",
+  "lite.dock.ai.type": "Ikteb messaġġ",
+  "lite.dock.ai.thinking": "Qed jaħseb",
+  "lite.dock.ai.thinking_unavailable": "Qed jaħseb: mhux disponibbli għal dan il-mudell",
+  "lite.dock.ai.close": "Agħlaq il-chat",
+  "lite.dock.ai.voice": "Vuċi",
+  "lite.dock.ai.listen": "Isma' issa",
+  "lite.dock.ai.stop_listening": "Waqqaf is-smigħ",
+  "lite.dock.ai.wake_word": "Kelma tal-qajm",
+  "lite.dock.ai.settings": "Issettjar"
+}

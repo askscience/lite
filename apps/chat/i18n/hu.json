@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Hivatkozás másolva",
   "lite.chat.empty_answer": "Üres válasz",
   "lite.chat.no_curl": "A curl hiányzik: telepítse a curl csomagot",
-  "lite.chat.title": "Csevegés"
+  "lite.chat.title": "Csevegés",
+  "lite.chat.chat_started": "Új beszélgetés indult",
+  "lite.chat.voice_unavailable": "A beszéd nem érhető el. Továbbra is írhat az asszisztensnek"
 }

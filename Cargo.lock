@@ -1376,10 +1376,11 @@ dependencies = [
 
 [[package]]
 name = "lite-calculator"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "lite-calculator-core",
  "lite-core",
+ "lite-mcp",
  "lite-ui",
  "serde_json",
 ]
@@ -1390,12 +1391,13 @@ version = "0.1.6"
 
 [[package]]
 name = "lite-calendar"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "lite-calendar-core",
  "lite-compat",
  "lite-core",
+ "lite-mcp",
  "lite-ui",
  "serde_json",
  "tokio",
@@ -1434,14 +1436,16 @@ dependencies = [
 
 [[package]]
 name = "lite-clock"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "chrono-tz",
  "lite-clock-core",
  "lite-compat",
  "lite-core",
+ "lite-mcp",
  "lite-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -1469,13 +1473,14 @@ dependencies = [
 
 [[package]]
 name = "lite-contacts"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "image",
  "lite-compat",
  "lite-contacts-core",
  "lite-core",
+ "lite-mcp",
  "lite-ui",
  "reqwest",
  "serde_json",
@@ -1556,12 +1561,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "lite-monitor"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
+ "lite-mcp",
  "lite-monitor-core",
  "lite-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -1575,11 +1589,12 @@ dependencies = [
 
 [[package]]
 name = "lite-notes"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "lite-compat",
  "lite-core",
+ "lite-mcp",
  "lite-notes-core",
  "lite-ui",
  "pulldown-cmark",
@@ -1623,11 +1638,12 @@ dependencies = [
 
 [[package]]
 name = "lite-tasks"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "chrono",
  "lite-compat",
  "lite-core",
+ "lite-mcp",
  "lite-tasks-core",
  "lite-ui",
  "serde_json",

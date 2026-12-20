@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Link copiat",
   "lite.chat.empty_answer": "Răspuns gol",
   "lite.chat.no_curl": "Lipsește curl: instalează curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Am pornit o conversație nouă",
+  "lite.chat.voice_unavailable": "Vocea nu este disponibilă. Poți totuși să scrii asistentului"
 }

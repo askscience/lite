@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Посилання скопійовано",
   "lite.chat.empty_answer": "Порожня відповідь",
   "lite.chat.no_curl": "Бракує curl: встановіть curl",
-  "lite.chat.title": "Чати"
+  "lite.chat.title": "Чати",
+  "lite.chat.chat_started": "Розпочато новий чат",
+  "lite.chat.voice_unavailable": "Голос недоступний. Ви все одно можете писати асистентові"
 }

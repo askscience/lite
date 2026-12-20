@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (värillinen)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (lasi)",
   "lite.settings.tinted_icons": "Korostusvärillä sävytetyt kuvakkeet",
-  "lite.settings.dock_apps": "Dockin sovellukset"
+  "lite.settings.dock_apps": "Dockin sovellukset",
+  "lite.settings.assistant": "Avustaja",
+  "lite.settings.orb_style": "Äänipalkin tyyli",
+  "lite.settings.orb_effect": "Äänipalkin tehoste",
+  "lite.settings.orb_react": "Pisteet reagoivat",
+  "lite.settings.orb_radius": "Avustajan painikkeen pyöreys",
+  "lite.settings.orb.style.accent": "Korostusväri",
+  "lite.settings.orb.style.bar": "Telakka",
+  "lite.settings.orb.style.dark": "Tumma",
+  "lite.settings.orb.style.light": "Vaalea",
+  "lite.settings.orb.effect.glyph": "Glyfi",
+  "lite.settings.orb.effect.eq": "Taajuuskorjain",
+  "lite.settings.orb.effect.ripple": "Väreily",
+  "lite.settings.orb.effect.firefly": "Tulikärpäset",
+  "lite.settings.orb.react.voice": "Ääni",
+  "lite.settings.orb.react.tools": "Työkalut",
+  "lite.settings.orb.react.both": "Molemmat",
+  "lite.settings.orb.style.aurora": "Revontulet"
 }

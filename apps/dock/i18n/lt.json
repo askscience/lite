@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistentas",
+  "lite.dock.ai.new_chat": "Naujas pokalbis",
+  "lite.dock.ai.history": "Pokalbių istorija",
+  "lite.dock.ai.type": "Įrašykite žinutę",
+  "lite.dock.ai.thinking": "Mąstymas",
+  "lite.dock.ai.thinking_unavailable": "Mąstymas: nepasiekiamas šiam modeliui",
+  "lite.dock.ai.close": "Uždaryti pokalbį",
+  "lite.dock.ai.voice": "Balsas",
+  "lite.dock.ai.listen": "Klausytis dabar",
+  "lite.dock.ai.stop_listening": "Nustoti klausytis",
+  "lite.dock.ai.wake_word": "Pabudinimo žodis",
+  "lite.dock.ai.settings": "Nustatymai"
+}

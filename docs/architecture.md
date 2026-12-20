@@ -7,6 +7,7 @@ lite/                    Cargo workspace
 ├── ui/          lite-ui      library: drawing, text, controls, animations, app runtime
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
+├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
 ├── apps/
 │   ├── background/  lite-background   the desktop background
 │   ├── bar/         lite-bar          the top bar
@@ -46,6 +47,10 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
 - **lite-core** holds what two or more apps need: the settings file, installed
   apps, sway IPC, machine status, strings, the shell's theme keys and built-in
   themes, the panel host and the message helpers.
+- **lite-mcp** is the Model Context Protocol for the apps
+  ([mcp.md](mcp.md)): it depends on `serde_json` only, not on lite-ui. Every
+  ported app links it to serve its tools with `lite-<app> --mcp`; lite-chat
+  links it as the client.
 - **Each app** is one binary with one job. lite-chat uses lite-ui only: it has its
   own Wayland loop, because it can also be a normal xdg-shell window.
 
@@ -73,6 +78,16 @@ datagram sockets at `$XDG_RUNTIME_DIR/lite/<app>.sock` (see
 `~/.config/lite/settings.conf` is written by lite-settings, the dock and the
 launcher, and read by the dock, the background and the settings; a `reload`
 message tells them to read it again.
+
+## Tools for AI clients
+
+Each ported app is also an MCP server: `lite-<app> --mcp` serves the app's
+tools (LiteAura's agent tools, ported) on stdin and stdout, with no window and
+no Wayland connection. It works on the same files as the window and sends the
+window `refresh` after a change. Clients find the servers through the
+`X-Lite-MCP` key of the desktop entries and read their tool lists from a cache
+in `~/.cache/lite/mcp/`, so no server runs until a tool is called. See
+[mcp.md](mcp.md).
 
 ## Surfaces
 

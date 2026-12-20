@@ -1,5 +1,7 @@
 //! A select control and its drop-down menu. LiteAura: `menu.js` (`menuSurface`,
-//! `menuItem`) and `selectControl` of `field.js`.
+//! `menuItem`) and `selectControl` of `field.js`; [`ContextMenu`] is the
+//! right-click menu of `contextMenu.js` (headings, separators, checks,
+//! disabled items, one level of submenus).
 //!
 //! [`select_button`] draws the closed control (the chosen value; the caller draws
 //! the chevron where it says); [`Menu`] is the list that opens from it, placed
@@ -19,6 +21,7 @@
 use resvg::tiny_skia::Color;
 
 use crate::canvas::{fill_rrect, Canvas};
+use crate::color::fade;
 use crate::geom::{inside, R};
 use crate::overlay;
 use crate::text::{cut_with, Metrics, Text, Weight};
@@ -155,6 +158,294 @@ impl Menu {
     }
 }
 
+// ---------- context menu ----------
+
+/// One line of a [`ContextMenu`].
+#[derive(Clone, Debug)]
+pub enum Entry {
+    /// A small capitalised title (the menu's subject).
+    Heading(String),
+    Item(Item),
+    Separator,
+    /// A row that opens a menu beside it (on hover or click).
+    Submenu(Item, Vec<Entry>),
+}
+
+/// An action of a [`ContextMenu`]: `id` is what a click returns.
+#[derive(Clone, Debug, Default)]
+pub struct Item {
+    pub id: u32,
+    pub label: String,
+    /// A catalog icon name (`ui/plus`).
+    pub icon: Option<&'static str>,
+    /// A check before the label, the label in the accent.
+    pub checked: bool,
+    /// Faded, takes no click.
+    pub disabled: bool,
+    /// In the danger color.
+    pub danger: bool,
+}
+
+impl Item {
+    pub fn new(id: u32, label: impl Into<String>, icon: &'static str) -> Item {
+        Item { id, label: label.into(), icon: Some(icon), ..Item::default() }
+    }
+
+    pub fn checked(mut self, on: bool) -> Item {
+        self.checked = on;
+        self
+    }
+
+    pub fn disabled(mut self, on: bool) -> Item {
+        self.disabled = on;
+        self
+    }
+}
+
+/// What a click on an open context menu did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Click {
+    /// An item was chosen: close the menu and act.
+    Item(u32),
+    /// On the menu but no action (a heading, a disabled item, a submenu row).
+    Inside,
+    /// Outside every open menu: close it.
+    Outside,
+}
+
+const CTX_TEXT: f32 = 13.0;
+const CTX_HEAD: f32 = 10.5;
+const CTX_HEAD_H: f32 = 24.0;
+const CTX_SEP_H: f32 = 9.0;
+const CTX_MIN_W: f32 = 200.0;
+const CTX_MAX_W: f32 = 300.0;
+/// Check, icon and chevron columns.
+const CTX_MARK: f32 = 14.0;
+
+/// A right-click menu (LiteAura `contextMenu.js`): items with an icon, a check
+/// and a disabled look, headings, separators, and one level of submenus that
+/// open beside their row. The app owns it, hands it pointer positions and
+/// paints it last; it fits inside `bounds`.
+#[derive(Clone, Debug)]
+pub struct ContextMenu {
+    pub entries: Vec<Entry>,
+    /// The card.
+    pub rect: R,
+    rows: Vec<R>,
+    pub hover: Option<usize>,
+    /// The open submenu: the row it belongs to and its menu.
+    pub sub: Option<(usize, Box<ContextMenu>)>,
+    bounds: (f32, f32),
+}
+
+impl ContextMenu {
+    /// A menu for `entries` next to `anchor` (below it, or above when there is
+    /// no room: over a dock at the bottom edge), inside `bounds`.
+    pub fn open(text: &impl Metrics, entries: Vec<Entry>, anchor: R, bounds: (f32, f32)) -> ContextMenu {
+        let (w, h) = ContextMenu::measure(text, &entries);
+        let rect = overlay::popover(anchor, w, h, bounds);
+        ContextMenu::place(entries, rect, bounds)
+    }
+
+    /// A menu with its top left corner at (`x`, `y`) (a submenu beside its row),
+    /// moved back inside `bounds`.
+    pub fn at(text: &impl Metrics, entries: Vec<Entry>, x: f32, y: f32, bounds: (f32, f32)) -> ContextMenu {
+        let (w, h) = ContextMenu::measure(text, &entries);
+        let x = x.min(bounds.0 - w - 8.0).max(8.0);
+        let y = y.min(bounds.1 - h - 8.0).max(8.0);
+        ContextMenu::place(entries, (x, y, w, h), bounds)
+    }
+
+    fn measure(text: &impl Metrics, entries: &[Entry]) -> (f32, f32) {
+        let mut widest: f32 = 0.0;
+        let mut h = 2.0 * PAD;
+        for e in entries {
+            match e {
+                Entry::Heading(s) => {
+                    widest = widest.max(text.width(&s.to_uppercase(), CTX_HEAD, Weight::Medium) - 2.0 * CTX_MARK - 16.0);
+                    h += CTX_HEAD_H;
+                }
+                Entry::Item(it) => {
+                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular));
+                    h += ROW_H;
+                }
+                Entry::Submenu(it, _) => {
+                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular) + CTX_MARK + 8.0);
+                    h += ROW_H;
+                }
+                Entry::Separator => h += CTX_SEP_H,
+            }
+        }
+        // Padding, check, gap, icon, gap, label, padding.
+        let w = (widest + 2.0 * PAD + 20.0 + 2.0 * (CTX_MARK + 8.0)).ceil().clamp(CTX_MIN_W, CTX_MAX_W);
+        (w, h)
+    }
+
+    fn place(mut entries: Vec<Entry>, rect: R, bounds: (f32, f32)) -> ContextMenu {
+        let mut rows = Vec::with_capacity(entries.len());
+        let mut y = rect.1 + PAD;
+        for e in &mut entries {
+            let h = match e {
+                Entry::Heading(s) => {
+                    *s = s.to_uppercase();
+                    CTX_HEAD_H
+                }
+                Entry::Separator => CTX_SEP_H,
+                _ => ROW_H,
+            };
+            rows.push((rect.0 + PAD, y, rect.2 - 2.0 * PAD, h));
+            y += h;
+        }
+        ContextMenu { entries, rect, rows, hover: None, sub: None, bounds }
+    }
+
+    /// The rectangle of entry `i`.
+    pub fn row_rect(&self, i: usize) -> Option<R> {
+        self.rows.get(i).copied()
+    }
+
+    /// Whether (`x`, `y`) is on this menu or its submenu.
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        inside(self.rect, x, y) || self.sub.as_ref().is_some_and(|(_, m)| m.contains(x, y))
+    }
+
+    /// Everything the menu covers (with its submenu and their shadows), to repaint.
+    pub fn area(&self) -> R {
+        let r = crate::geom::inflate(self.rect, 12.0);
+        match &self.sub {
+            Some((_, m)) => crate::geom::union(r, m.area()),
+            None => r,
+        }
+    }
+
+    fn row_at(&self, x: f32, y: f32) -> Option<usize> {
+        if !inside(self.rect, x, y) {
+            return None;
+        }
+        self.rows.iter().position(|r| inside(*r, x, y))
+    }
+
+    fn actionable(&self, i: usize) -> bool {
+        match &self.entries[i] {
+            Entry::Item(it) | Entry::Submenu(it, _) => !it.disabled,
+            _ => false,
+        }
+    }
+
+    fn open_sub(&mut self, text: &impl Metrics, i: usize) {
+        if self.sub.as_ref().is_some_and(|(k, _)| *k == i) {
+            return;
+        }
+        let Entry::Submenu(_, items) = &self.entries[i] else { return };
+        let row = self.rows[i];
+        let (w, _) = ContextMenu::measure(text, items);
+        let mut x = row.0 + row.2 + PAD + 4.0;
+        if x + w > self.bounds.0 - 8.0 {
+            x = self.rect.0 - w - 4.0;
+        }
+        let sub = ContextMenu::at(text, items.clone(), x, row.1 - PAD, self.bounds);
+        self.sub = Some((i, Box::new(sub)));
+    }
+
+    /// The pointer moved to (`x`, `y`): hover, and open a submenu over its row
+    /// (another row of this menu closes it). True when something changed.
+    pub fn pointer(&mut self, text: &impl Metrics, x: f32, y: f32) -> bool {
+        if let Some((_, m)) = self.sub.as_mut() {
+            if m.contains(x, y) {
+                let changed = m.pointer(text, x, y) || self.hover.is_some();
+                self.hover = None;
+                return changed;
+            }
+        }
+        let at = self.row_at(x, y).filter(|&i| self.actionable(i));
+        let mut changed = at != self.hover;
+        self.hover = at;
+        if let Some(i) = at {
+            if matches!(self.entries[i], Entry::Submenu(..)) {
+                let before = self.sub.as_ref().map(|(k, _)| *k);
+                self.open_sub(text, i);
+                changed |= before != Some(i);
+            } else if self.sub.take().is_some() {
+                changed = true;
+            }
+        } else if let Some((_, m)) = self.sub.as_mut() {
+            changed |= m.hover.take().is_some();
+        }
+        changed
+    }
+
+    /// A click at (`x`, `y`).
+    pub fn click(&mut self, text: &impl Metrics, x: f32, y: f32) -> Click {
+        if let Some((_, m)) = self.sub.as_mut() {
+            if m.contains(x, y) {
+                return m.click(text, x, y);
+            }
+        }
+        let Some(i) = self.row_at(x, y) else {
+            return if inside(self.rect, x, y) { Click::Inside } else { Click::Outside };
+        };
+        match &self.entries[i] {
+            Entry::Item(it) if !it.disabled => Click::Item(it.id),
+            Entry::Submenu(it, _) if !it.disabled => {
+                self.open_sub(text, i);
+                Click::Inside
+            }
+            _ => Click::Inside,
+        }
+    }
+
+    /// Paints the menu and its open submenu.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text) {
+        let th = theme::current();
+        let r = self.rect;
+        let radius = th.num("style.control_radius") + 2.0;
+        widgets::card(cv, r, radius, th.color("palette.panel"));
+        let (fg, muted, accent, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"), th.color("palette.danger"));
+        for (i, e) in self.entries.iter().enumerate() {
+            let rr = self.rows[i];
+            if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
+                continue;
+            }
+            let mid = rr.1 + rr.3 / 2.0;
+            match e {
+                Entry::Separator => {
+                    crate::canvas::fill_rect(cv, rr.0 + 6.0, (mid - 0.5).round(), rr.2 - 12.0, 1.0, th.color("control.separator"));
+                }
+                Entry::Heading(s) => {
+                    text.draw_fit(cv, s, rr.0 + 10.0, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
+                }
+                Entry::Item(it) | Entry::Submenu(it, _) => {
+                    let open = self.sub.as_ref().is_some_and(|(k, _)| *k == i);
+                    if self.hover == Some(i) || open {
+                        widgets::highlight(cv, rr, (th.num("style.control_radius") - 2.0).max(0.0), 0.09, 1.0);
+                    }
+                    let k = if it.disabled { 0.4 } else { 1.0 };
+                    let label = fade(if it.danger { danger } else if it.checked { accent } else { fg }, k);
+                    let icon_c = fade(if it.danger { danger } else { muted }, k);
+                    let mut x = rr.0 + 10.0;
+                    if it.checked {
+                        crate::icon::draw(cv, "ui/check", x + CTX_MARK / 2.0, mid, CTX_MARK, fade(accent, k));
+                    }
+                    x += CTX_MARK + 8.0;
+                    if let Some(name) = it.icon {
+                        crate::icon::draw(cv, name, x + CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
+                    }
+                    x += CTX_MARK + 8.0;
+                    let chevron = matches!(e, Entry::Submenu(..));
+                    let max = rr.0 + rr.2 - 10.0 - x - if chevron { CTX_MARK + 8.0 } else { 0.0 };
+                    text.draw_fit(cv, &it.label, x, (mid + CTX_TEXT * 0.36).round(), CTX_TEXT, Weight::Regular, label, max);
+                    if chevron {
+                        crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - 10.0 - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
+                    }
+                }
+            }
+        }
+        if let Some((_, m)) = &self.sub {
+            m.paint(cv, text);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +504,60 @@ mod tests {
         assert_eq!(m.rect.2, 284.0);
         assert_eq!(m.items[0].chars().count(), 24);
         assert!(m.items[0].ends_with('…'));
+    }
+
+    fn voice_menu() -> Vec<Entry> {
+        vec![
+            Entry::Heading("Lite".into()),
+            Entry::Item(Item::new(1, "New chat", "ui/plus")),
+            Entry::Item(Item::new(2, "Close chat", "ui/close").disabled(true)),
+            Entry::Separator,
+            Entry::Submenu(
+                Item::new(3, "Voice", "ui/mic"),
+                vec![Entry::Item(Item::new(4, "Listen now", "ui/mic")), Entry::Separator, Entry::Item(Item::new(5, "Wake word", "ui/mic").checked(true))],
+            ),
+        ]
+    }
+
+    #[test]
+    fn context_menu_rows_clicks_and_submenus() {
+        // Over a dock at the bottom edge: the menu opens above its anchor.
+        let anchor = (20.0, 560.0, 36.0, 36.0);
+        let mut m = ContextMenu::open(&Fixed, voice_menu(), anchor, (1024.0, 600.0));
+        assert!(m.rect.1 + m.rect.3 <= anchor.1);
+        assert_eq!(m.rect.3, 2.0 * PAD + CTX_HEAD_H + 3.0 * ROW_H + CTX_SEP_H);
+        assert!(m.rect.2 >= CTX_MIN_W && m.rect.2 <= CTX_MAX_W);
+        // The heading is capitalised.
+        assert!(matches!(&m.entries[0], Entry::Heading(s) if s == "LITE"));
+        let mid = |r: R| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+        let (x, y) = mid(m.row_rect(1).unwrap());
+        assert_eq!(m.click(&Fixed, x, y), Click::Item(1));
+        // A disabled item and a heading take no action.
+        let (x, y) = mid(m.row_rect(2).unwrap());
+        assert_eq!(m.click(&Fixed, x, y), Click::Inside);
+        assert!(!m.pointer(&Fixed, x, y) || m.hover.is_none());
+        let (x, y) = mid(m.row_rect(0).unwrap());
+        assert_eq!(m.click(&Fixed, x, y), Click::Inside);
+        assert_eq!(m.click(&Fixed, 900.0, 10.0), Click::Outside);
+        // Hovering the submenu row opens it beside the menu.
+        let (x, y) = mid(m.row_rect(4).unwrap());
+        assert!(m.pointer(&Fixed, x, y));
+        let sub = m.sub.as_ref().map(|(_, s)| s.rect).unwrap();
+        assert!(sub.0 >= m.rect.0 + m.rect.2);
+        assert!(sub.1 + sub.3 <= 600.0 - 8.0);
+        let (_, s) = m.sub.as_ref().unwrap();
+        let (sx, sy) = mid(s.row_rect(2).unwrap());
+        assert!(m.contains(sx, sy));
+        assert_eq!(m.click(&Fixed, sx, sy), Click::Item(5));
+        // Another row of the menu closes the submenu.
+        let (x, y) = mid(m.row_rect(1).unwrap());
+        assert!(m.pointer(&Fixed, x, y));
+        assert!(m.sub.is_none());
+        // Near the right edge the submenu goes to the left.
+        let mut m = ContextMenu::open(&Fixed, voice_menu(), (950.0, 560.0, 36.0, 36.0), (1024.0, 600.0));
+        let (x, y) = mid(m.row_rect(4).unwrap());
+        m.pointer(&Fixed, x, y);
+        let sub = m.sub.as_ref().map(|(_, s)| s.rect).unwrap();
+        assert!(sub.0 + sub.2 <= m.rect.0);
     }
 }

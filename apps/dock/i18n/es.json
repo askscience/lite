@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistente",
+  "lite.dock.ai.new_chat": "Nuevo chat",
+  "lite.dock.ai.history": "Historial de chats",
+  "lite.dock.ai.type": "Escribe un mensaje",
+  "lite.dock.ai.thinking": "Pensamiento",
+  "lite.dock.ai.thinking_unavailable": "Pensamiento: no disponible para este modelo",
+  "lite.dock.ai.close": "Cerrar el chat",
+  "lite.dock.ai.voice": "Voz",
+  "lite.dock.ai.listen": "Escuchar ahora",
+  "lite.dock.ai.stop_listening": "Dejar de escuchar",
+  "lite.dock.ai.wake_word": "Palabra de activación",
+  "lite.dock.ai.settings": "Configuración"
+}

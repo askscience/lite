@@ -10,6 +10,11 @@ pub fn overlaps(a: R, b: R) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
+/// Whether `inner` lies wholly inside `outer`.
+pub fn contains(outer: R, inner: R) -> bool {
+    inner.0 >= outer.0 && inner.1 >= outer.1 && inner.0 + inner.2 <= outer.0 + outer.2 && inner.1 + inner.3 <= outer.1 + outer.3
+}
+
 /// The smallest rectangle holding both.
 pub fn union(a: R, b: R) -> R {
     let x0 = a.0.min(b.0);

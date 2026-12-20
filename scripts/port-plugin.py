@@ -25,16 +25,22 @@ What it does, for plugin <name>:
    data/lite-<name>.svg (the plugin's icon), and, the first time only,
    a Cargo.toml and a src/main.rs that opens an empty window, for the interface to
    be written with lite-ui.
-4. PORTING.md. What is left to port by hand: the host files, the HTTP routes the old
-   interface called, the database tables and the agent tools.
-5. The workspace. apps/<name> and apps/<name>/core are added to Cargo.toml, and
+4. The MCP server's starting point (docs/mcp.md). mcp/skill.md, the plugin's skill
+   text (refreshed every run); and, the first time only, mcp/instructions.md (the
+   skill's first paragraph, to be trimmed by hand), src/mcp.rs listing every
+   agent tool with a "not ported yet" handler, the `--mcp` hook in main.rs and a
+   tests/mcp.rs. The desktop entry carries X-Lite-MCP=--mcp.
+5. PORTING.md. What is left to port by hand: the host files, the HTTP routes the old
+   interface called, the database tables and, as a checklist, the agent tools
+   (names, aliases, doc fragments) and the MCP wiring.
+6. The workspace. apps/<name> and apps/<name>/core are added to Cargo.toml, and
    the dependencies this adds to Cargo.lock get the versions in LiteAura's own
    Cargo.lock (those it builds and tests with); what Lite already used is kept.
    LiteAura's [patch.crates-io] forks are copied for the packages Lite now uses.
 
 Running it again refreshes the core, the copied crates, the catalogs, the icon and
 PORTING.md. Core and crate files edited in Lite since the last run are kept (a note is printed) unless
---force-core is given; the app's own code is never overwritten. --test runs the
+--force-core is given; the app's own code (src/, mcp/instructions.md, tests/mcp.rs) is never overwritten. --test runs the
 core's tests at the end.
 """
 
@@ -599,7 +605,8 @@ def desktop_entry(name: str, manifest: dict, catalogs: dict, lib_icon=None) -> s
     # Icon= stays for everything else.
     if lib_icon:
         lines.append(f"X-Lite-Icon={lib_icon}")
-    lines += [f"Categories={cats}", f"StartupWMClass=lite-{name}", ""]
+    # Every ported app serves its tools over MCP (docs/mcp.md).
+    lines += [f"Categories={cats}", f"StartupWMClass=lite-{name}", "X-Lite-MCP=--mcp", ""]
     return "\n".join(lines)
 
 
@@ -670,6 +677,222 @@ def tools(plugin: Path):
     for f in rust_files(plugin / "src"):
         out += re.findall(r'fn name\(&self\)\s*->\s*&(?:\'static\s+)?str\s*\{\s*"([^"]+)"', f.read_text(encoding="utf-8"))
     return sorted(set(out))
+
+
+def rust_str(text: str, i: int):
+    """The Rust string literal starting at `i` ("..." or r#"..."#), decoded, and
+    the index past it; None when there is none."""
+    m = re.match(r'r(#*)"', text[i:])
+    if m:
+        end = text.find('"' + m.group(1), i + m.end())
+        return (text[i + m.end():end], end + 1 + len(m.group(1))) if end >= 0 else None
+    if i >= len(text) or text[i] != '"':
+        return None
+    out, i = [], i + 1
+    while i < len(text) and text[i] != '"':
+        c = text[i]
+        if c == "\\" and i + 1 < len(text):
+            e = text[i + 1]
+            if e == "\n":  # line continuation: the newline and the indentation go
+                i += 2
+                while i < len(text) and text[i] in " \t\r\n":
+                    i += 1
+                continue
+            u = re.match(r"u\{([0-9a-fA-F]+)\}", text[i + 1:])
+            if u:
+                out.append(chr(int(u.group(1), 16)))
+                i += 1 + u.end()
+                continue
+            out.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(e, e))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), i + 1
+
+
+def tool_specs(plugin: Path):
+    """The plugin's agent tools: name, aliases, step label and doc fragment, read
+    from each `impl Tool for X { ... }` block."""
+    specs = {}
+    for f in rust_files(plugin / "src"):
+        text = without_tests(f.read_text(encoding="utf-8"))
+        for m in re.finditer(r"impl\s+(?:[\w:]+::)?Tool\s+for\s+\w+\s*\{", text):
+            body = text[m.end() - 1:block_end(text, m.end() - 1)]
+            n = re.search(r'fn name\(&self\)\s*->\s*&(?:\'static\s+)?str\s*\{\s*"([^"]+)"', body)
+            if not n:
+                continue
+            spec = {"name": n.group(1), "aliases": [], "step": "", "doc": "", "file": str(f.relative_to(plugin))}
+            a = re.search(r"fn aliases\(&self\)[^{]*\{\s*&\[(.*?)\]", body, re.S)
+            if a:
+                spec["aliases"] = re.findall(r'"([^"]+)"', a.group(1))
+            st = re.search(r'fn step_label\(&self\)[^{]*\{\s*"([^"]*)"', body)
+            if st:
+                spec["step"] = st.group(1)
+            d = re.search(r"fn doc_fragment\(&self\)[^{]*\{", body)
+            if d:
+                q = re.search(r'r#*"|"', body[d.end():])
+                lit = rust_str(body, d.end() + q.start()) if q else None
+                if lit:
+                    spec["doc"] = lit[0].strip()
+            specs.setdefault(spec["name"], spec)
+    return [specs[k] for k in sorted(specs)]
+
+
+def plain_doc(doc: str) -> str:
+    """A doc fragment on one line, without its leading dash; LiteAura's dashes
+    between clauses become colons and semicolons."""
+    d = re.sub(r"^-\s*", "", " ".join(doc.split()))
+    d = re.sub(r"^(`[^`]+`)\s+\u2014\s+", r"\1: ", d)
+    return d.replace(" \u2014 ", "; ")
+
+
+def doc_summary(name: str, doc: str) -> str:
+    """The first sentence of a doc fragment, without the leading dash and tool name."""
+    d = re.sub(r"^-?\s*`[^`]+`\s*(?:—|-|:)\s*", "", doc.strip())
+    d = re.split(r"(?<=[.!?])\s|\s(?:params|Params):", d, maxsplit=1)[0].strip()
+    return d or name.replace("_", " ")
+
+
+def skill_text(plugin: Path, manifest: dict) -> str:
+    """The plugin's skill markdown (every file of its skills folder)."""
+    folder = plugin / manifest.get("skills_dir", "skills")
+    files = sorted(folder.glob("*.md")) if folder.is_dir() else []
+    return "\n\n".join(f.read_text(encoding="utf-8").strip() for f in files)
+
+
+def skill_intro(skill: str) -> str:
+    """The skill's first paragraph after its title, as plain text: the starting
+    point of the server's instructions."""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", skill) if p.strip()]
+    for p in paras:
+        if p.startswith("#"):
+            continue
+        return re.sub(r"\*\*|`", "", " ".join(p.split()))
+    return ""
+
+
+def rust_lit(s: str) -> str:
+    return json.dumps(s, ensure_ascii=False)
+
+
+def mcp_skeleton(name: str, title: str, specs) -> str:
+    """src/mcp.rs for a new port: every LiteAura tool listed, none ported yet."""
+    items = []
+    for t in specs:
+        lines = []
+        doc = plain_doc(t["doc"])
+        for chunk in re.findall(r".{1,96}(?:\s|$)", doc) if doc else []:
+            lines.append(f"        // {chunk.rstrip()}")
+        if lines:
+            lines.insert(0, "        // LiteAura's doc fragment:")
+        lines.append(f'        Tool::new({rust_lit(t["name"])}, not_ported)')
+        lines.append(f'            .description({rust_lit(doc_summary(t["name"], t["doc"]))})')
+        if t["aliases"]:
+            lines.append("            .aliases(&[" + ", ".join(rust_lit(x) for x in t["aliases"]) + "])")
+        lines.append('            .schema(json!({ "type": "object", "properties": {} })),')
+        items.append("\n".join(lines))
+    body = "\n".join(items)
+    return f'''//! `lite-{name} --mcp`: {title}'s tools for AI clients, over MCP on stdin and
+//! stdout (docs/mcp.md).
+//!
+//! Set up by scripts/port-plugin.py from LiteAura's agent tools; never
+//! overwritten. Port each tool: the same name, parameters and result JSON, on
+//! the core and the files the window uses; a real JSON Schema; read_only(),
+//! destructive() (deletes, LiteAura's approval-gated tools) or idempotent();
+//! refresh() after a change. PORTING.md ticks each tool off.
+
+use lite_mcp::{{ServerInfo, Tool, ToolError}};
+use serde_json::{{json, Value}};
+
+const APP: &str = "lite-{name}";
+const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
+
+/// Serves until stdin closes; the process exit code.
+pub fn run() -> i32 {{
+    let info = ServerInfo::new(APP, env!("CARGO_PKG_VERSION")).title({rust_lit(title)});
+    match lite_mcp::serve_stdio(&info, INSTRUCTIONS.trim(), tools()) {{
+        Ok(()) => 0,
+        Err(e) => {{
+            eprintln!("{{APP}}: mcp: {{e}}");
+            1
+        }}
+    }}
+}}
+
+/// After a change: the window and its widgets read their data again.
+#[allow(dead_code)]
+fn refresh() {{
+    lite_core::bus::send(APP, "refresh");
+    lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
+}}
+
+pub fn tools() -> Vec<Tool> {{
+    vec![
+{body}
+    ]
+}}
+
+fn not_ported(_: &Value) -> Result<Value, ToolError> {{
+    Err(ToolError::new("not ported yet"))
+}}
+'''
+
+
+def mcp_test_skeleton(name: str, specs) -> str:
+    names = ", ".join(rust_lit(t["name"]) for t in specs)
+    return f'''//! `lite-{name} --mcp` through its real stdio server, in a private home.
+//! Set up by scripts/port-plugin.py: add a test per tool as it is ported.
+
+use lite_mcp::testing::{{Sandbox, TIMEOUT}};
+
+const BIN: &str = env!("CARGO_BIN_EXE_lite-{name}");
+
+#[test]
+fn lists_liteauras_tools() {{
+    let sb = Sandbox::new("{name}");
+    let mut c = sb.start(BIN);
+    assert_eq!(c.server_info()["name"], "lite-{name}");
+    let tools = c.list_tools(TIMEOUT).unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, [{names}]);
+}}
+'''
+
+
+def mcp_checklist(app: Path, name: str, specs) -> list:
+    """PORTING.md's MCP section: one box per LiteAura tool, ticked when src/mcp.rs
+    names it and not on the skeleton's `not_ported` handler; plus the wiring."""
+    mcp_rs = app / "src" / "mcp.rs"
+    code = mcp_rs.read_text(encoding="utf-8") if mcp_rs.exists() else ""
+    main_rs = app / "src" / "main.rs"
+    main = main_rs.read_text(encoding="utf-8") if main_rs.exists() else ""
+    cargo = (app / "Cargo.toml").read_text(encoding="utf-8") if (app / "Cargo.toml").exists() else ""
+    desktop = app / "data" / f"lite-{name}.desktop"
+
+    def ported(tool: str) -> bool:
+        # Registered (through Tool::new or a helper of the app) and not on the
+        # skeleton's placeholder handler.
+        name = re.escape(tool)
+        return bool(re.search(rf'"{name}"', code)) and not re.search(rf'"{name}"\s*,\s*not_ported\b', code)
+
+    box = lambda ok: "[x]" if ok else "[ ]"
+    md = ["", "## MCP server", "",
+          f"`lite-{name} --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).",
+          "LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`",
+          "is the server's own short version, written by hand from it.", "",
+          f"- {box('mod mcp' in main and 'lite_mcp::FLAG' in main)} `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)",
+          f"- {box('lite-mcp' in cargo)} `lite-mcp` in Cargo.toml",
+          f"- {box(desktop.exists() and 'X-Lite-MCP=' in desktop.read_text(encoding='utf-8'))} `X-Lite-MCP=--mcp` in the desktop entry",
+          f"- {box((app / 'tests' / 'mcp.rs').exists())} `tests/mcp.rs`: each tool through the real server", ""]
+    if specs:
+        md += ["### Tools", "", "Ticked when `src/mcp.rs` registers the tool with a real handler.", ""]
+        for t in specs:
+            al = f" (aliases: {', '.join(f'`{x}`' for x in t['aliases'])})" if t["aliases"] else ""
+            md.append(f"- {box(ported(t['name']))} `{t['name']}`{al}")
+            if t["doc"]:
+                md.append("  " + plain_doc(t["doc"]))
+    return md
 
 
 def web_keys(plugin: Path, name: str):
@@ -910,6 +1133,8 @@ def main():
             'lite-ui = { path = "../../ui", version = "0.1.0" }',
             'lite-core = { path = "../../core", version = "0.1.0" }',
             f'lite-{name}-core = {{ path = "core", version = "{version}" }}',
+            'lite-mcp = { path = "../../mcp", version = "0.1.0" }',
+            'serde_json = "1"',
         ] + (['lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }'] if migrations else []) + [
             "",
         ]), encoding="utf-8")
@@ -933,6 +1158,8 @@ def main():
 //!
 //! Set up by scripts/port-plugin.py; the interface is written with lite-ui.
 
+mod mcp;
+
 {db_use}use lite_ui::app::{{self, App, Cx, Id, WindowSpec}};
 use lite_ui::{{i18n, Canvas}};
 
@@ -950,6 +1177,10 @@ impl App for Main {{
 }}
 
 fn main() {{
+    // `lite-{name} --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {{
+        std::process::exit(mcp::run());
+    }}
     lite_core::theme::init();
     i18n::load("lite-{name}", include_str!("../i18n/en.json"));
 {db_open}    app::run("lite-{name}", |cx: &mut Cx<Main>| {{
@@ -958,6 +1189,24 @@ fn main() {{
     }});
 }}
 ''', encoding="utf-8")
+    # The MCP server's starting point: LiteAura's skill and tools. Hand-written
+    # files (instructions.md, src/mcp.rs, tests/mcp.rs) are made once, never overwritten.
+    specs = tool_specs(plugin)
+    skill = skill_text(plugin, manifest)
+    (app / "mcp").mkdir(exist_ok=True)
+    if skill:
+        (app / "mcp" / "skill.md").write_text(skill + "\n", encoding="utf-8")
+    if not (app / "mcp" / "instructions.md").exists():
+        intro = skill_intro(skill) or f"{name.replace('_', ' ').title()}: {doc}"
+        (app / "mcp" / "instructions.md").write_text(intro + "\n", encoding="utf-8")
+    app_title = first_key(catalogs.get("en", {}), [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name"]) \
+        or name.replace("_", " ").title()
+    if not (app / "src" / "mcp.rs").exists():
+        (app / "src").mkdir(parents=True, exist_ok=True)
+        (app / "src" / "mcp.rs").write_text(mcp_skeleton(name, app_title, specs), encoding="utf-8")
+    if not (app / "tests" / "mcp.rs").exists():
+        (app / "tests").mkdir(parents=True, exist_ok=True)
+        (app / "tests" / "mcp.rs").write_text(mcp_test_skeleton(name, specs), encoding="utf-8")
     if not (app / "README.md").exists():
         (app / "README.md").write_text(f"# lite-{name}\n\n{doc}\n\nPorted from LiteAura's `{name}` plugin: see PORTING.md.\n", encoding="utf-8")
 
@@ -998,9 +1247,8 @@ fn main() {{
                  else "Lite keeps data in files under `~/.local/share/lite/`.")
         md += ["", "### Database tables", "", where, ""]
         md += [f"- `{n}` ({f})" for n, f in t]
-    tl = tools(plugin)
-    if tl:
-        md += ["", "### Agent tools", "", "Not ported (Lite has no agent host yet): " + ", ".join(f"`{x}`" for x in tl) + "."]
+    tl = [t["name"] for t in specs] or tools(plugin)
+    md += mcp_checklist(app, name, specs)
     md += ["", "## Translations", "",
            f"{len(catalogs)} catalogs, {len(en)} English keys, copied to `i18n/` and read with `lite_ui::i18n`",
            "under the same keys. "
@@ -1016,7 +1264,9 @@ fn main() {{
     pinned = pin_like_liteaura(a.lite, liteaura_lock, before) if liteaura_lock.exists() else []
 
     print(f"lite-{name}: core {', '.join(core_mods) or '(none)'}; left in LiteAura: {', '.join(host_mods)}")
-    print(f"  {len(copied)} core files copied, {len(catalogs)} catalogs, {len(r)} routes, {len(t)} tables, {len(tl)} tools to port")
+    done = sum(1 for line in md if re.match(r"- \[x\] `", line) and any(line.startswith(f"- [x] `{x}`") for x in tl))
+    print(f"  {len(copied)} core files copied, {len(catalogs)} catalogs, {len(r)} routes, {len(t)} tables, "
+          f"{len(tl)} agent tools ({done} served over MCP)")
     if pinned:
         print(f"  {len(pinned)} new dependencies set to LiteAura's versions")
     if vendored:

@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Link kopeeritud",
   "lite.chat.empty_answer": "Tühi vastus",
   "lite.chat.no_curl": "curl puudub: paigalda curl",
-  "lite.chat.title": "Vestlus"
+  "lite.chat.title": "Vestlus",
+  "lite.chat.chat_started": "Algatasin uue vestluse",
+  "lite.chat.voice_unavailable": "Hääl pole saadaval. Assistendile saad siiski kirjutada"
 }

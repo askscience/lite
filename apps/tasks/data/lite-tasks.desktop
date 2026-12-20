@@ -32,3 +32,4 @@ Icon=lite-tasks
 X-Lite-Icon=apps/tasks
 Categories=Office;
 StartupWMClass=lite-tasks
+X-Lite-MCP=--mcp

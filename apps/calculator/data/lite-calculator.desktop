@@ -56,3 +56,4 @@ Icon=lite-calculator
 X-Lite-Icon=apps/calculator
 Categories=Office;
 StartupWMClass=lite-calculator
+X-Lite-MCP=--mcp

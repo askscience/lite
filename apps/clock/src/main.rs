@@ -25,6 +25,7 @@
 
 mod alarms;
 mod editor;
+mod mcp;
 mod icons;
 mod model;
 mod sound;
@@ -888,6 +889,10 @@ impl App for Clock {
 }
 
 fn main() {
+    // `lite-clock --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     let path = lite_core::paths::data_dir("clock").join("clock.db");
@@ -902,15 +907,19 @@ fn main() {
         return;
     }
     let Some(db) = db else { std::process::exit(1) };
+    // `background` (the MCP server set an alarm or a timer and no app runs):
+    // start without a window, only to ring; a running app just reads again.
+    let background = arg.as_deref() == Some("background");
     // Already running (maybe without a window): show it there.
-    let msg = arg.filter(|a| a.starts_with("show")).unwrap_or_else(|| "show".to_string());
+    let msg = if background { "refresh".to_string() } else { arg.filter(|a| a.starts_with("show")).unwrap_or_else(|| "show".to_string()) };
     if app::send(APP, &msg) {
         return;
     }
     let (saved_tab, sw) = load_state();
     let tab = tab_of(&msg).unwrap_or(saved_tab);
     app::run(APP, |cx: &mut Cx<Clock>| {
-        let id = cx.open_window(window_spec());
+        // No window yet: an id no surface has; `open_window` makes the real one.
+        let id = if background { Id::MAX } else { cx.open_window(window_spec()) };
         let mut c = Clock {
             id,
             w: 440.0,
@@ -940,7 +949,7 @@ fn main() {
             minute: 0,
             wake: None,
             ringer: sound::Ringer::default(),
-            shown: true,
+            shown: !background,
             new_ring: false,
         };
         c.reload();

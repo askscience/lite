@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (farbig)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (Glas)",
   "lite.settings.tinted_icons": "Akzentgefärbte Symbole",
-  "lite.settings.dock_apps": "Apps im Dock"
+  "lite.settings.dock_apps": "Apps im Dock",
+  "lite.settings.assistant": "Assistent",
+  "lite.settings.orb_style": "Stil der Sprachleiste",
+  "lite.settings.orb_effect": "Effekt der Sprachleiste",
+  "lite.settings.orb_react": "Punkte reagieren auf",
+  "lite.settings.orb_radius": "Rundung der Assistententaste",
+  "lite.settings.orb.style.accent": "Akzent",
+  "lite.settings.orb.style.bar": "Dock",
+  "lite.settings.orb.style.dark": "Dunkel",
+  "lite.settings.orb.style.light": "Hell",
+  "lite.settings.orb.effect.glyph": "Glyphe",
+  "lite.settings.orb.effect.eq": "Equalizer",
+  "lite.settings.orb.effect.ripple": "Wellen",
+  "lite.settings.orb.effect.firefly": "Glühwürmchen",
+  "lite.settings.orb.react.voice": "Sprache",
+  "lite.settings.orb.react.tools": "Werkzeuge",
+  "lite.settings.orb.react.both": "Beides",
+  "lite.settings.orb.style.aurora": "Polarlicht"
 }

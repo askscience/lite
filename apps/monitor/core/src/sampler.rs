@@ -192,6 +192,8 @@ pub struct Sampler {
     has_gpu: Option<bool>,
     /// The sensors, found once (their names are not read again every time).
     sensors: sys::Sensors,
+    /// Processes' fixed parts, kept between readings.
+    scanner: procs::Scanner,
 }
 
 fn rates(now: &[(String, u64, u64)], prev: &[(String, u64, u64)], secs: f64) -> Vec<Rate> {
@@ -282,7 +284,7 @@ impl Sampler {
                 self.history = History::default();
                 self.gpu = GpuProcs::default();
             }
-            let procs = if scope.processes { procs::scan(memory.total) } else { Vec::new() };
+            let procs = if scope.processes { self.scanner.scan(memory.total) } else { Vec::new() };
             if scope.processes && self.has_gpu() {
                 self.scan_gpu_procs(&procs);
             }
@@ -291,7 +293,7 @@ impl Sampler {
             return None;
         }
         self.readings += 1;
-        let mut processes = if scope.processes { procs::scan(memory.total) } else { Vec::new() };
+        let mut processes = if scope.processes { self.scanner.scan(memory.total) } else { Vec::new() };
         let now = read_counters(&processes, scope.details);
         let prev = self.prev.take().unwrap_or_else(|| read_counters(&processes, scope.details));
         let secs = now.at.duration_since(prev.at).as_secs_f64().max(0.05);

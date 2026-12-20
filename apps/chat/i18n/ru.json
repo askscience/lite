@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Ссылка скопирована",
   "lite.chat.empty_answer": "Пустой ответ",
   "lite.chat.no_curl": "curl не найден: установите curl",
-  "lite.chat.title": "Чаты"
+  "lite.chat.title": "Чаты",
+  "lite.chat.chat_started": "Начат новый чат",
+  "lite.chat.voice_unavailable": "Голос недоступен. Вы всё ещё можете написать ассистенту текстом"
 }

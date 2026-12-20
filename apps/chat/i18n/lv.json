@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Saite nokopēta",
   "lite.chat.empty_answer": "Tukša atbilde",
   "lite.chat.no_curl": "Trūkst curl: instalējiet curl",
-  "lite.chat.title": "Tērzēšana"
+  "lite.chat.title": "Tērzēšana",
+  "lite.chat.chat_started": "Sākta jauna tērzēšana",
+  "lite.chat.voice_unavailable": "Balss nav pieejama. Joprojām varat rakstīt asistentam"
 }

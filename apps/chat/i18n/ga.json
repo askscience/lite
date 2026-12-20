@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Cóipeáladh an nasc",
   "lite.chat.empty_answer": "Freagra folamh",
   "lite.chat.no_curl": "Tá curl ar iarraidh: suiteáil curl",
-  "lite.chat.title": "Comhrá"
+  "lite.chat.title": "Comhrá",
+  "lite.chat.chat_started": "Cuireadh comhrá nua ar bun",
+  "lite.chat.voice_unavailable": "Níl an guth ar fáil. Is féidir leat clóscríobh chuig an gcúntóir fós"
 }

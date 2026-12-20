@@ -52,9 +52,51 @@ Kept in SQLite at `~/.local/share/lite/notes/notes.db` (the migrations above).
 - `notes_attachments` (001_init.sql)
 - `notes_fts` (002_fts.sql)
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `notes_archive`, `notes_check`, `notes_create`, `notes_delete`, `notes_empty_trash`, `notes_export`, `notes_import`, `notes_list`, `notes_pin`, `notes_read`, `notes_restore`, `notes_search`, `notes_tag`, `notes_tags`, `notes_update`.
+`lite-notes --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `notes_archive` (aliases: `archive_note`, `note_archive`, `unarchive_note`)
+  `notes_archive`: Move a note to the archive (out of the main list, still searchable) or back. params: `{ note_id: string, archived?: boolean }` (default true).
+- [x] `notes_check` (aliases: `check_note_item`, `notes_tick`, `note_check`)
+  `notes_check`: Tick or untick a checklist item (`- [ ] item`) of a note. params: `{ note_id: string, item: string, done?: boolean }`; `item` is text of the item or its 1-based number among the checklist items; without `done` it toggles. Returns the item and its new state.
+- [x] `notes_create` (aliases: `note_create`, `create_note`, `new_note`, `add_note`, `take_note`)
+  `notes_create`: Create a markdown note. params: `{ body: string, title?: string, tags?: string[], pinned?: boolean, color?: string }`. Without a title the first line is the title. `#hashtags` in the body become tags. Returns `note_id`.
+- [x] `notes_delete` (aliases: `delete_note`, `note_delete`, `remove_note`, `trash_note`)
+  `notes_delete`: Move a note to the trash (restorable for 30 days). params: `{ note_id: string, permanent?: boolean, confirm?: boolean }`. `permanent:true` deletes it for good and needs `confirm:true`.
+- [x] `notes_empty_trash` (aliases: `empty_notes_trash`)
+  `notes_empty_trash`: Delete every note in the trash for good. params: `{ confirm: true }`.
+- [x] `notes_export` (aliases: `export_note`, `note_export`, `save_note_file`)
+  `notes_export`: Save a note as a Markdown file (.md, pictures included) in the user's home. params: `{ note_id: string, folder?: string }` (home-relative, default "Documents"). Returns the file's `path`; Word can open it.
+- [x] `notes_import` (aliases: `import_note`, `note_import`)
+  `notes_import`: Make a note from a .md or .txt file in the user's home. params: `{ path: string }` (home-relative, e.g. "Documents/ideas.md"). A leading `# Heading` becomes the title, else the file name. Returns `note_id`.
+- [x] `notes_list` (aliases: `list_notes`, `notes`, `my_notes`)
+  `notes_list`: List notes, pinned first then most recently modified. params: `{ view?: "notes"|"pinned"|"archive"|"trash"|"all", tag?: string, limit?: number }` (default view `notes` = active notes, limit 50). Returns `notes` (each `note_id`, `title`, `excerpt`, `tags`, `pinned`, `updated_at`) and `count`.
+- [x] `notes_pin` (aliases: `pin_note`, `note_pin`, `unpin_note`)
+  `notes_pin`: Pin a note to the top of the list, or unpin it. params: `{ note_id: string, pinned?: boolean }` (default true).
+- [x] `notes_read` (aliases: `read_note`, `note_read`, `get_note`, `open_note`, `notes_get`)
+  `notes_read`: Read one note in full. params: `{ note_id: string }` (the id, or the exact title). Returns `title`, `body` (markdown), `tags`, `pinned`, `archived`, `trashed`, `color`, `created_at`, `updated_at`.
+- [x] `notes_restore` (aliases: `restore_note`, `note_restore`, `undelete_note`)
+  `notes_restore`: Take a note out of the trash. params: `{ note_id: string }`.
+- [x] `notes_search` (aliases: `search_notes`, `find_note`, `find_notes`, `note_search`)
+  `notes_search`: Full-text search in the notes (title, body, tags; prefix matching, accents ignored). params: `{ query: string, view?: string, tag?: string, limit?: number }`; a `#word` in the query filters by that tag. Default view `all` (active + archived). Returns `notes` with `note_id`, `title`, `match` (the matching passage).
+- [x] `notes_tag` (aliases: `tag_note`, `note_tag`, `notes_tags_set`)
+  `notes_tag`: Add or remove tags. params: `{ note_id: string, add?: string[], remove?: string[] }`. Removing a tag written as `#tag` in the body keeps the word and drops the `#`. Returns the note with its `tags`.
+- [x] `notes_tags` (aliases: `list_note_tags`, `note_tags`)
+  `notes_tags`: The tags in use with how many notes carry each. params: `{}`.
+- [x] `notes_update` (aliases: `update_note`, `note_update`, `edit_note`, `append_note`, `notes_append`)
+  `notes_update`: Change a note. params: `{ note_id: string, body?: string, mode?: "replace"|"append"|"prepend", title?: string, color?: string }`. `mode` (default `replace`) says what `body` does: replace the whole body, or add it at the end / start on a new line. Only the fields passed change. Returns the note.
 
 ## Translations
 

@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Ассистент",
+  "lite.dock.ai.new_chat": "Новый чат",
+  "lite.dock.ai.history": "История чатов",
+  "lite.dock.ai.type": "Введите сообщение",
+  "lite.dock.ai.thinking": "Размышляет",
+  "lite.dock.ai.thinking_unavailable": "Размышления: недоступны для этой модели",
+  "lite.dock.ai.close": "Закрыть чат",
+  "lite.dock.ai.voice": "Голос",
+  "lite.dock.ai.listen": "Слушать сейчас",
+  "lite.dock.ai.stop_listening": "Прекратить прослушивание",
+  "lite.dock.ai.wake_word": "Слово-активатор",
+  "lite.dock.ai.settings": "Настройки"
+}

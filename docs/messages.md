@@ -35,14 +35,28 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-bar | `closed <app>` | a panel closed: unlight its button | panels |
 | lite-bar | `status` | volume or network changed | lite-quick |
 | lite-dock | `reload` | settings or installed apps changed | settings, launcher |
+| lite-dock | `ai state <disabled\|warming\|idle\|listening\|conversation\|processing\|speaking\|error>` | the assistant's state, drawn by the AI button (an error turns back to idle after two seconds by itself) | lite-chat |
+| lite-dock | `ai step <action>`, `ai step` | the tool the assistant runs (its glyph on the button), or none | lite-chat |
+| lite-dock | `ai asks <0\|1>` | the assistant waits for an answer while the chat is closed: the button's ring breathes | lite-chat |
+| lite-dock | `ai open <0\|1>` | the chat panel is shown or hidden (the menu's Close chat) | lite-chat |
+| lite-dock | `ai think <on\|off\|unsupported>` | the menu's Thinking switch | lite-chat |
+| lite-dock | `ai name <text>` | the assistant's name, the menu's heading | lite-chat |
+| lite-dock | `ai level <0..1> <pan>` | the voice level (and pan, -1..1) for the dots while listening or speaking | lite-chat |
 | lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
 | lite-quick | `open`, `close`, `toggle` | show or hide | bar |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
 | lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
-| lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys |
+| lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
+| lite-chat | `new`, `history` | start a new chat, show the chat history (today: the conversation) | AI button menu |
+| lite-chat | `think <on\|off>` | thinking on or off (not supported yet: ignored) | AI button menu |
+| lite-chat | `listen <single\|wake>`, `stop-listening` | start listening once (or for the wake word), stop listening; no voice yet: the chat shows itself, says voice is unavailable and answers `ai state error` | AI button |
+| lite-chat | `stop` | stop the running answer | AI button (double tap during an answer) |
+| lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | AI button menu |
+| lite-chat | `ai sync` | the dock (re)started: send it the whole `ai ...` state again | lite-dock |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
 | lite-widgets | `edit`, `add`, `done` | widget edit mode (see [widgets.md](widgets.md)) | background (right click) |
+| lite-calculator | `refresh` | the history changed: read it again | its MCP server |
 | lite-contacts | `show`, `open <id>`, `new`, `refresh` | raise the window, open a contact, start a new one, read the data again | its widget |
 | lite-calendar | `show`, `open <id> [date]`, `refresh` | raise the window, open an event (on that occurrence), read the data again | its widget, a reminder |
 | lite-calendar | `remind` | a reminder is due: show it (starts the app windowless when needed) | its widget process |
@@ -51,6 +65,10 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
 at a time.
+
+Every app's MCP server (`lite-<app> --mcp`, [mcp.md](mcp.md)) sends `refresh` to
+its app and to `<app>-widgets` after a tool changed data, so the window and the
+widgets show the change.
 
 The theme is not a message: every app watches the theme files itself (inotify),
 see [theming.md](theming.md).
@@ -70,6 +88,18 @@ lite-quick ──opened lite-quick──► lite-bar
 ```
 lite-dock writes settings.conf
 lite-dock ──reload──► lite-dock, lite-background, lite-settings
+```
+
+**The AI button**
+
+```
+lite-dock starts ──ai sync──► lite-chat         (if it runs; else nothing)
+lite-chat ──ai think unsupported, ai step, ai asks 0, ai open 0|1, ai state idle──► lite-dock
+tap:         lite-dock ──show──► lite-chat       (started as "lite-chat show" if not running)
+lite-chat ──ai open 1──► lite-dock
+a question:  lite-chat ──ai state processing──► lite-dock   ... ──ai state idle (or error)──►
+double tap:  lite-dock ──stop (during an answer), listen single──► lite-chat
+lite-chat ──ai state error──► lite-dock          (no voice yet: red for two seconds)
 ```
 
 **The gear in the quick panel**

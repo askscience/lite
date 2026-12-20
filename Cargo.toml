@@ -4,6 +4,7 @@ members = [
     "ui",
     "core",
     "compat",
+    "mcp",
     "apps/background",
     "apps/bar",
     "apps/dock",

@@ -19,6 +19,7 @@
 //! Delete deletes it, Esc closes what is open.
 
 mod icons;
+mod mcp;
 mod model;
 mod widget;
 
@@ -54,9 +55,9 @@ use lite_ui::{editorial, i18n, inside, keys, widgets, Canvas, Key, Text, Weight,
 use icons::Icon;
 use model::{View, LIST_COLORS, LIST_ICONS, REPEAT_UNITS, SMART};
 
-const APP: &str = "lite-tasks";
+pub const APP: &str = "lite-tasks";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
-const USER: &str = "local";
+pub const USER: &str = "local";
 
 const HEADER: f32 = 46.0;
 const RAIL_W: f32 = 220.0;
@@ -2881,6 +2882,10 @@ impl App for Tasks {
 }
 
 fn main() {
+    // `lite-tasks --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     theme::register(KEYS);
     i18n::load(APP, include_str!("../i18n/en.json"));

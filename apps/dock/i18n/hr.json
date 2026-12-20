@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asistent",
+  "lite.dock.ai.new_chat": "Novi razgovor",
+  "lite.dock.ai.history": "Povijest razgovora",
+  "lite.dock.ai.type": "Upišite poruku",
+  "lite.dock.ai.thinking": "Razmišlja",
+  "lite.dock.ai.thinking_unavailable": "Razmišljanje: nije dostupno za ovaj model",
+  "lite.dock.ai.close": "Zatvori razgovor",
+  "lite.dock.ai.voice": "Glas",
+  "lite.dock.ai.listen": "Slušaj sada",
+  "lite.dock.ai.stop_listening": "Prestani slušati",
+  "lite.dock.ai.wake_word": "Aktivacijska riječ",
+  "lite.dock.ai.settings": "Postavke"
+}

@@ -31,9 +31,27 @@ The app calls the core functions directly, as the handler did.
 | GET | `/api/monitor/processes` | `processes` | `sampler::snapshot`, `sampler::select`, `sampler::SortKey::parse` |
 | POST | `/api/monitor/kill` | `kill` | `kill::take`, `kill::signal`, `kill::Sig::parse`, `guard::explain` |
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `monitor_kill`, `monitor_processes`, `monitor_status`.
+`lite-monitor --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `monitor_kill` (aliases: `kill_process`, `end_process`)
+  `monitor_kill`: Ask to end one of the user's processes; the user confirms on screen before anything happens. params: `{ pid?: number, name?: string, signal?: "term"|"kill" }` (term asks the program to quit and is the default; kill forces it, only when term did not work). LiteAura itself, the session, system and other users' processes are refused.
+- [x] `monitor_processes` (aliases: `list_processes`, `top_processes`)
+  `monitor_processes`: The top processes, sorted. params: `{ sort?: "cpu"|"mem"|"gpu"|"name"|"pid", limit?: number (default 10, max 100), query?: string (name, command, user or pid) }`. Each row: pid, name, user, cpu_pct (share of one core), mem_mb, vram_mb/gpu_pct when it uses the GPU, local_ai when it is a known model runtime, cannot_end when it is protected.
+- [x] `monitor_status` (aliases: `system_status`, `system_monitor`)
+  `monitor_status`: Live system summary: CPU use and clock, memory and swap, GPU use and video memory, temperatures (CPU/GPU/SSD/battery and the hottest sensor), fans, battery, the top processes by CPU and memory, local AI processes on the GPU, and `findings` (plain observations such as "CPU is hot"). params: `{ detail?: "temps"|"disks"|"network"|"all" }` (adds every sensor and core, disk space and I/O, or network rates).
 
 ## Translations
 

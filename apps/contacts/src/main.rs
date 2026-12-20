@@ -24,6 +24,7 @@ mod dialogs;
 mod editor;
 mod icons;
 mod list;
+mod mcp;
 mod model;
 mod photos;
 mod sync;
@@ -1364,7 +1365,10 @@ impl App for Contacts {
             }
         } else if msg == "new" {
             self.start_new(cx);
-        } else if msg == "refresh" && self.mode == Mode::View {
+        } else if msg == "refresh" {
+            // The widgets or the MCP server changed the book. The list follows at
+            // once; a contact being edited keeps the user's form (reload only
+            // re-reads the detail pane in View mode).
             self.reload();
             self.relayout(cx);
         }
@@ -1582,6 +1586,10 @@ fn open_db() -> (Db, PathBuf) {
 }
 
 fn main() {
+    // `lite-contacts --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     let args: Vec<String> = std::env::args().skip(1).collect();

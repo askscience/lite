@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Βοηθός",
+  "lite.dock.ai.new_chat": "Νέα συνομιλία",
+  "lite.dock.ai.history": "Ιστορικό συνομιλιών",
+  "lite.dock.ai.type": "Πληκτρολογήστε μήνυμα",
+  "lite.dock.ai.thinking": "Σκέψη",
+  "lite.dock.ai.thinking_unavailable": "Σκέψη: μη διαθέσιμη για αυτό το μοντέλο",
+  "lite.dock.ai.close": "Κλείσιμο συνομιλίας",
+  "lite.dock.ai.voice": "Φωνή",
+  "lite.dock.ai.listen": "Ακρόαση τώρα",
+  "lite.dock.ai.stop_listening": "Διακοπή ακρόασης",
+  "lite.dock.ai.wake_word": "Λέξη αφύπνισης",
+  "lite.dock.ai.settings": "Ρυθμίσεις"
+}

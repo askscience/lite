@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Linkki kopioitu",
   "lite.chat.empty_answer": "Tyhjä vastaus",
   "lite.chat.no_curl": "curl puuttuu: asenna curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Aloitettiin uusi keskustelu",
+  "lite.chat.voice_unavailable": "Ääni ei ole käytettävissä. Voit yhä kirjoittaa avustajalle"
 }

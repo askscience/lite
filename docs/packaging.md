@@ -16,6 +16,14 @@ some of them: the shell works with whatever parts are there.
 | lite-session | session script, sway config, login screen, root helper, rules | sway, seatd, dbus, greetd and gtkgreet (for the login screen), doas |
 | lite-icons | the icon library in `<prefix>/share/lite/icons/` (base catalog, Infinity, FrostedGlass, indexes, notices; about 1 MB, 226 KB packed) | nothing; every app with icons needs it |
 
+The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
+contacts, calendar) carry their MCP server in the same binary (`--mcp`,
+[mcp.md](mcp.md)); their desktop entries carry `X-Lite-MCP=--mcp`, which is how
+clients find them, so a package must install the entry unchanged. Nothing else is
+installed for it: the tool cache is written per user in `~/.cache/lite/mcp/` and
+follows each binary's modification time and size. The `lite-mcp` library is
+linked in; its `lite-mcp` command is a developer tool and is not packaged.
+
 Fonts: Roboto (`font-roboto` on Alpine, `fonts-roboto` on Debian) and DejaVu
 (`font-dejavu`, `fonts-dejavu`).
 

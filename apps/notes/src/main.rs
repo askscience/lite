@@ -24,6 +24,7 @@
 
 mod edit;
 mod icons;
+mod mcp;
 mod md;
 mod desktop;
 
@@ -2724,6 +2725,10 @@ impl App for Notes {
 }
 
 fn main() {
+    // `lite-notes --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     lite_core::theme::init();
     theme::register(THEME);

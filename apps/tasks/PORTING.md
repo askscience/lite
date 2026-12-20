@@ -60,9 +60,33 @@ Kept in SQLite at `~/.local/share/lite/tasks/tasks.db` (the migrations above).
 - `tasks_items` (001_init.sql)
 - `tasks_subtasks` (001_init.sql)
 
-### Agent tools
+## MCP server
 
-Not ported (Lite has no agent host yet): `tasks_add`, `tasks_complete`, `tasks_delete`, `tasks_list`, `tasks_lists`, `tasks_update`.
+`lite-tasks --mcp` serves the plugin's agent tools over MCP ([docs/mcp.md](../../docs/mcp.md)).
+LiteAura's skill text is in `mcp/skill.md` (refreshed on every run); `mcp/instructions.md`
+is the server's own short version, written by hand from it.
+
+- [x] `--mcp` hook first thing in `main()` (before any Wayland, theme or i18n work)
+- [x] `lite-mcp` in Cargo.toml
+- [x] `X-Lite-MCP=--mcp` in the desktop entry
+- [x] `tests/mcp.rs`: each tool through the real server
+
+### Tools
+
+Ticked when `src/mcp.rs` registers the tool with a real handler.
+
+- [x] `tasks_add` (aliases: `add_task`, `create_task`, `new_task`, `todo_add`, `add_todo`, `remind_me`, `add_reminder`)
+  `tasks_add`: Add a to-do (or a reminder). params: `{ title: string, notes?, due?: string, time?: "HH:MM", priority?: "none"|"low"|"medium"|"high", list?: string, repeat?: "daily"|"weekly"|"monthly"|"yearly", repeat_interval?: number, remind?: boolean, remind_at?: string, subtasks?: string[] }`. `due` takes YYYY-MM-DD, an ISO date-time or words ("tomorrow", "next friday", "domani sera"). A task with a time reminds at that time unless `remind:false`; `remind:true` on a task without a time reminds at 09:00 on the due day; `remind_at` sets an exact moment. `list` is a list name or id (created if missing; default Inbox). Instead of the fields you may pass `quick` with the user's own words ("buy milk tomorrow 9am !high #shopping"). Several at once: `tasks: [ {title…}, … ]`. Returns the task(s) with `task_id`.
+- [x] `tasks_complete` (aliases: `complete_task`, `finish_task`, `done_task`, `check_task`, `task_done`)
+  `tasks_complete`: Mark a task done (or undo it). params: `{ task_id: string, undo?: boolean }`; `task_id` is the id from tasks_list or the task's title; `task_ids: [...]` completes several. Completing a repeating task creates its next occurrence (returned as `next`); `undo:true` reopens the task and removes that occurrence.
+- [x] `tasks_delete` (aliases: `delete_task`, `remove_task`)
+  `tasks_delete`: Permanently delete a task. params: `{ task_id: string, confirm: true }`; requires `confirm:true`. To mark a task done use tasks_complete instead.
+- [x] `tasks_list` (aliases: `list_tasks`, `todo_list`, `tasks`, `get_tasks`, `list_todos`)
+  `tasks_list`: List tasks. params: `{ view?: "today"|"upcoming"|"overdue"|"completed"|"all", list?: string, from?: string, to?: string, date?: string, query?: string, include_completed?: boolean, limit?: number }`. `today` includes overdue tasks; `upcoming` is everything due after today; `all` (the default) is every open task. `list` narrows to one list (name or id), `from`/`to` (or one `date`) to a due-date range, `query` searches titles and notes. Returns `tasks` (each with `task_id`, `title`, `list_name`, `due_date`, `due_time`, `priority_label`, `repeat`, `remind_at`, `completed`, `overdue`, `notes`, `subtasks`) and `count`.
+- [x] `tasks_lists` (aliases: `task_lists`, `manage_task_lists`, `todo_lists`)
+  `tasks_lists`: Manage task lists. params: `{ action?: "list"|"create"|"update"|"delete"|"reorder", list?: string, name?: string, new_name?: string, color?: string, icon?: string, delete_tasks?: boolean, confirm?: boolean, order?: string[] }`. `list` (default) returns every list with `list_id`, `name`, `color`, `icon`, `open_count`, plus counts for the smart views. `create` needs `name`; `update` takes `list` (name or id) and `new_name`/`color`/`icon`; `delete` needs `list` and `confirm:true` and moves the list's tasks to the Inbox unless `delete_tasks:true`; `reorder` takes `order` (names or ids). Colours: red, orange, yellow, green, teal, blue, purple, pink, gray ("" for none). Icons are catalogue names such as ui/star, ui/home, ui/user, ui/mail, ui/music, ui/car. The Inbox is built in and cannot be changed.
+- [x] `tasks_update` (aliases: `update_task`, `edit_task`, `move_task`, `reschedule_task`, `snooze_task`)
+  `tasks_update`: Change a task. params: `{ task_id: string, title?, notes?, due?, time?, priority?, list?, repeat?, repeat_interval?, remind?, remind_at?, subtasks?, add_subtasks?: string[], check_subtasks?: string[], uncheck_subtasks?: string[], snooze_minutes?: number, position?: number }`. Only the fields you pass change; `""` clears a field (`due:""` removes the due date, `repeat:"none"` stops repeating, `remind:false` removes the reminder). `list` moves the task to another list (name or id, created if missing). `subtasks` replaces the checklist; `add_subtasks` appends; `check_subtasks`/`uncheck_subtasks` take subtask titles or ids. `snooze_minutes` pushes the reminder that many minutes from now. `position` (0 = top) reorders it within its list. A reminder set to the due time follows the due time when it moves.
 
 ## Translations
 

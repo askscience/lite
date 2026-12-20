@@ -17,5 +17,22 @@
   "lite.settings.iconset.infinity": "Infinity (spalvota)",
   "lite.settings.iconset.frostedglass": "FrostedGlass (stiklas)",
   "lite.settings.tinted_icons": "Akcento spalvos piktogramos",
-  "lite.settings.dock_apps": "Programos Dock juostoje"
+  "lite.settings.dock_apps": "Programos Dock juostoje",
+  "lite.settings.assistant": "Asistentas",
+  "lite.settings.orb_style": "Balso juostos stilius",
+  "lite.settings.orb_effect": "Balso juostos efektas",
+  "lite.settings.orb_react": "Taškai reaguoja į",
+  "lite.settings.orb_radius": "Asistento mygtuko apvalumas",
+  "lite.settings.orb.style.accent": "Akcentas",
+  "lite.settings.orb.style.bar": "Dokas",
+  "lite.settings.orb.style.dark": "Tamsi",
+  "lite.settings.orb.style.light": "Šviesi",
+  "lite.settings.orb.effect.glyph": "Glifas",
+  "lite.settings.orb.effect.eq": "Ekvalaizeris",
+  "lite.settings.orb.effect.ripple": "Raibuliai",
+  "lite.settings.orb.effect.firefly": "Jonvabaliai",
+  "lite.settings.orb.react.voice": "Balsas",
+  "lite.settings.orb.react.tools": "Įrankiai",
+  "lite.settings.orb.react.both": "Abu",
+  "lite.settings.orb.style.aurora": "Pašvaistė"
 }

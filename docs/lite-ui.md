@@ -18,7 +18,9 @@ a new program can use it without lite-core.
 | `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels |
-| `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons) |
+| `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
+| `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
+| `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
@@ -40,7 +42,7 @@ a new program can use it without lite-core.
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
-| `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `inflate`, `union` |
+| `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
 
 It re-exports `resvg`, `tiny_skia`, `wayland_client`, `wayland_protocols` and
 `wayland_protocols_wlr`, so apps use the same versions.
@@ -274,6 +276,68 @@ m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, ac
 An action menu has an icon before each label and colors its rows (danger,
 faint): `Menu::open_with_icons(&text, &labels, anchor, (w, h))`, then
 `m.paint_actions(cv, &mut text, hover, |i| color(i), |cv, text, i, x, y, fg| icon(cv, x, y, 16.0, fg))`.
+
+A right-click menu (LiteAura's `contextMenu`) takes entries, places itself like
+a popover next to its anchor and opens a submenu on hover:
+
+```rust
+let entries = vec![
+    Entry::Heading("Assistant".into()),
+    Entry::Item(Item::new(NEW, t("lite.dock.ai.new_chat"), "ui/plus")),
+    Entry::Item(Item::new(THINK, t("lite.dock.ai.thinking"), "ui/brain").checked(on).disabled(!supported)),
+    Entry::Separator,
+    Entry::Submenu(Item::new(VOICE, t("lite.dock.ai.voice"), "ui/mic"), vec![/* entries */]),
+];
+let mut m = ContextMenu::open(&text, entries, anchor, (w, h));
+if m.pointer(&text, x, y) { /* hover or submenu changed: repaint m.area() */ }
+match m.click(&text, x, y) { Click::Item(id) => run(id), Click::Inside => {}, Click::Outside => close() }
+m.paint(cv, &mut text);
+```
+
+Headings show in small capitals; a checked item shows a check mark, a disabled
+one is faint and does not click. lite-dock shows it on its own full-screen
+overlay surface, since the dock's surface is too small to hold it.
+
+### orb and dots
+
+`Orb` is the AI button: a plate in one of LiteAura's `orb_style`s with the dot
+grid of the voice bar on it. The owner feeds it the assistant's state and draws
+it where it wants:
+
+```rust
+let mut orb = Orb::new();                       // Orb::demo() plays LiteAura's preview loop
+orb.set_state(Voice::Processing, now_ms());     // disabled, warming, idle, listening, ...
+orb.step(Some("web_search"), now);              // a tool glyph; None clears it
+orb.level(0.6, 0.0, now);                       // voice level and pan, for the audio look
+orb.set_asks(true, now);                        // the breathing accent ring
+// animating(): true while a frame must follow; tick(now) says whether to repaint
+if orb.tick(now) { cx.mark_area(id, orb.area(r)); }
+orb.resize(r.2, r.3, now);
+orb.paint(cv, r, now);                          // r in whole pixels
+```
+
+The dots draw one still frame and then sleep: `animating()` turns false and
+`tick` returns false until a state, step or level arrives, so an idle button
+costs no CPU. While they move, frames follow the display; machines with two
+physical cores or fewer take at most 30 a second (`LITE_DOTS_FPS` overrides,
+0 = the display's pace). `orb.sync_theme()` reads the `orb.*` theme keys again
+(call it from `theme_changed`); `set_paused(true)` stops the demo of a preview
+that is out of sight.
+
+`Gestures` is LiteAura's sphere input: `press(now)` on the primary button,
+`release(now)` and `poll(now)` give a `Gesture` (`Tap` 500 ms after a release
+with no second tap, `DoubleTap` by any of LiteAura's three paths including the
+late one within 300 ms, `LongPressStart` after 400 ms held, `LongPressEnd`);
+`deadline()` is when to poll next (for `wake_in`), `pressed()` the pressed look
+(`PRESS_SCALE`, one pixel lower).
+
+The `dots` module holds the parts: `Grid::layout(w, h, scale)` (a pitch of about
+7 device pixels, at least five rows, a vertical layout when the area is tall),
+`Signal` (16 bands, a history of 96 samples every 45 ms, peaks), `Dots` (mode by
+`React`, cross-fades between idle, audio and tool looks, the four effects) and
+`glyphs::dot_glyph(action)` (LiteAura's prefix table: `web_search` gives the
+search glyph, an unknown tool the spark). Dots are painted straight into the
+canvas pixels, about 8 times faster than tiny-skia circles.
 
 ### compact
 
@@ -572,6 +636,10 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
+| `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item` (headings, separators, checked, disabled, submenus) |
+| `../voiceDots.js` | `dots`: `Grid`, `Signal`, `Dots`, `Demo` (the settings preview), `now_ms` |
+| `../voiceDotGlyphs.js` | `dots::glyphs`: `GLYPHS`, `dot_glyph` (dotGlyph) |
+| `../sphere.js`, `sphere.css` | `orb`: `Orb`, `Gestures`, `plate` (orb styles), `asks_ring`, `Look` |
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
 | `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
@@ -651,6 +719,7 @@ with `lite_ui::delegate_ui!(State);`.
 | `LITE_UI_FONT_DIR` | a folder searched first for the Roboto files |
 | `LITE_UI_TRACE=1` | prints the area and time of every frame on stderr |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |
+| `LITE_DOTS_FPS` | the most frames a second for the dots of `orb` (0: the display's pace; unset: 30 on machines with two cores or fewer) |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |
 | `LITE_LANG` | the interface language for `i18n` (else `LC_ALL`, `LC_MESSAGES`, `LANG`) |
 | `LITE_I18N_DIR` | a folder of catalogs (`<app>/<code>.json`) searched instead of the installed ones |

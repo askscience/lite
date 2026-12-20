@@ -221,8 +221,102 @@ pub fn state_name(c: char) -> &'static str {
     }
 }
 
+/// What does not change during a process's life (its uid, command line and
+/// what follows from them), read once per process instead of every second.
+struct Fixed {
+    comm: String,
+    uid: u32,
+    user: String,
+    cmd: String,
+    name: String,
+    ai: Option<&'static str>,
+    seen: u64,
+}
+
+/// A scanner that remembers each process's fixed parts between scans, so a
+/// scan reads only `/proc/<pid>/stat` for processes it already knows (one
+/// read instead of three: about half the cost on the Atom).
+#[derive(Default)]
+pub struct Scanner {
+    fixed: HashMap<(i32, u64), Fixed>,
+    round: u64,
+    buf: String,
+}
+
+impl Scanner {
+    /// Every readable process, without CPU% (the sampler fills it from the
+    /// previous reading).
+    pub fn scan(&mut self, mem_total: u64) -> Vec<ProcInfo> {
+        use std::io::Read;
+        self.round += 1;
+        let page = page_size();
+        let mut out = Vec::new();
+        let mut path = String::with_capacity(24);
+        for pid in list_pids() {
+            path.clear();
+            {
+                use std::fmt::Write;
+                let _ = write!(path, "/proc/{pid}/stat");
+            }
+            self.buf.clear();
+            let ok = fs::File::open(&path).and_then(|mut f| f.read_to_string(&mut self.buf)).is_ok();
+            let Some(st) = ok.then(|| parse_stat(&self.buf)).flatten() else { continue };
+            let round = self.round;
+            let f = self.fixed.entry((pid, st.start)).or_insert_with(|| {
+                let uid = read_uid(pid).unwrap_or(u32::MAX);
+                let cmd = read_cmdline(pid);
+                let name = display_name(&st.comm, &cmd);
+                let ai = ai_kind(&name, &cmd);
+                let mut cmd = cmd;
+                if cmd.len() > 300 {
+                    let mut cut = 300;
+                    while !cmd.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    cmd.truncate(cut);
+                }
+                Fixed { comm: st.comm.clone(), uid, user: user_name(uid), cmd, name, ai, seen: round }
+            });
+            // A program that execs keeps its pid and start: follow its new name.
+            if f.comm != st.comm {
+                f.comm.clone_from(&st.comm);
+                let cmd = read_cmdline(pid);
+                f.name = display_name(&st.comm, &cmd);
+                f.ai = ai_kind(&f.name, &cmd);
+                f.cmd = cmd;
+            }
+            f.seen = round;
+            let mem = st.rss_pages * page;
+            out.push(ProcInfo {
+                ai: f.ai,
+                pid,
+                ppid: st.ppid,
+                user: f.user.clone(),
+                uid: f.uid,
+                state: state_name(st.state).to_string(),
+                cpu: 0.0,
+                mem,
+                mem_pct: if mem_total > 0 { mem as f64 / mem_total as f64 * 100.0 } else { 0.0 },
+                threads: st.threads,
+                start: st.start,
+                gpu_mem: None,
+                gpu_busy: None,
+                protected: None,
+                session: st.session,
+                exe: None,
+                cpu_ticks: st.cpu_ticks,
+                cmd: f.cmd.clone(),
+                name: f.name.clone(),
+            });
+        }
+        let round = self.round;
+        self.fixed.retain(|_, f| f.seen == round);
+        out
+    }
+}
+
 /// Every readable process, without CPU% (the sampler fills it from the
-/// previous reading).
+/// previous reading). One-off: a [`Scanner`] is cheaper for repeated scans.
 pub fn scan(mem_total: u64) -> Vec<ProcInfo> {
     let page = page_size();
     let mut out = Vec::new();

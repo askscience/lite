@@ -44,3 +44,4 @@ Icon=lite-monitor
 X-Lite-Icon=apps/monitor
 Categories=System;
 StartupWMClass=lite-monitor
+X-Lite-MCP=--mcp

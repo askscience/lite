@@ -13,5 +13,7 @@
   "lite.chat.link_copied": "Il-link ġie kkopjat",
   "lite.chat.empty_answer": "Tweġiba vojta",
   "lite.chat.no_curl": "Nieqes curl: installa curl",
-  "lite.chat.title": "Chat"
+  "lite.chat.title": "Chat",
+  "lite.chat.chat_started": "Inbeda chat ġdid",
+  "lite.chat.voice_unavailable": "Il-vuċi mhix disponibbli. Xorta tista' tikteb lill-assistent"
 }

@@ -1,11 +1,13 @@
 //! lite-settings: the shell settings panel.
 //!
 //! Dock on or off, intellihide, icon size, background preset, the icon set and
-//! its accent tint, and the apps pinned to the dock; a button in the header opens
+//! its accent tint, the AI button's look (style, effect, what its dots react
+//! to, roundness, with a live preview), and the apps pinned to the dock; a
+//! button in the header opens
 //! the theme editor (lite-theme). Every change is saved at once: the shell
 //! settings to `~/.config/lite/settings.conf`, announced to the dock and the
-//! background (`reload`); the icon keys (`icons.set`, `icons.tint`) to the
-//! user's theme, which every running app follows.
+//! background (`reload`); the icon keys (`icons.set`, `icons.tint`) and the AI
+//! button's (`orb.*`) to the user's theme, which every running app follows.
 //!
 //! `lite-settings open|close|toggle` controls the running panel (or starts it open).
 
@@ -19,7 +21,10 @@ use lite_ui::canvas::{blend_pixmap_px, clipped, fill_circle, fill_rrect, paint a
 use lite_ui::scroll::Scroll;
 use serde_json::Value;
 use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
+use lite_ui::dots::{now_ms, Effect, React};
+use lite_ui::orb::{self, Orb};
 use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text, Weight, R};
+use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Switch {
@@ -43,7 +48,15 @@ enum Hit {
     /// An icon set (`icon::SETS`).
     IconSet(usize),
     Pin(usize),
+    /// The AI button's plate (`orb::STYLES`), effect, what it reacts to, roundness.
+    OrbStyle(usize),
+    OrbEffect(usize),
+    OrbReact(usize),
+    OrbRadius,
 }
+
+/// Size of the AI button in the preview (the dock's medium icons).
+const ORB_PREVIEW: f32 = 44.0;
 
 /// The glyphs a set's preview shows: app identities, a folder, a line icon.
 const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
@@ -68,6 +81,24 @@ struct View {
     /// Each icon set's preview glyphs, and the theme generation they were drawn for.
     previews: Vec<Vec<Option<Pixmap>>>,
     previews_gen: u64,
+    /// The AI button's preview: LiteAura's demo exchange, looped while it shows.
+    orb: Orb,
+    /// Where the preview button is (screen), when painted.
+    orb_at: Option<R>,
+    /// The roundness slider's track, and the value while it is dragged.
+    radius_track: (f32, f32),
+    radius_drag: Option<f32>,
+}
+
+/// The AI button's roundness on the slider (0..1 of `orb.radius` 0..50).
+fn orb_radius() -> f32 {
+    theme::current().num("orb.radius") / 50.0
+}
+
+/// A choice key's position in its list.
+fn choice_index(key: &str, options: &[&str]) -> usize {
+    let t = theme::current();
+    options.iter().position(|o| *o == t.choice(key)).unwrap_or(0)
 }
 
 /// The icon set chosen in the theme, as a position in `icon::SETS`.
@@ -225,6 +256,10 @@ impl View {
         row(self, cv, y, "tinted_icons", Hit::Toggle(Switch::Tint), t);
         y += 42.0 + 10.0;
 
+        // The AI button (LiteAura's Settings > Appearance, voice bar): a live
+        // preview, then its plate, effect, what it reacts to and its roundness.
+        y = self.paint_orb(cv, x0, inner, y);
+
         // Apps in the dock: every app, the pinned ones marked.
         section(self, cv, y, "dock_apps");
         y += 24.0;
@@ -254,6 +289,62 @@ impl View {
         }
         let rows = self.apps.len().div_ceil(cols);
         y + rows as f32 * (cell + 4.0)
+    }
+
+    /// The AI button's section, from `y`; returns where it ends.
+    fn paint_orb(&mut self, cv: &mut Canvas, x0: f32, inner: f32, mut y: f32) -> f32 {
+        self.text.draw(cv, i18n::t("lite.settings.assistant"), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
+        y += 24.0;
+        // The preview: the button on a strip like the dock.
+        let strip = (x0, y, inner, ORB_PREVIEW + 20.0);
+        fill_rrect(cv, strip.0, strip.1, strip.2, strip.3, 14.0, c("panel.tile"));
+        let r = ((x0 + (inner - ORB_PREVIEW) / 2.0).round(), (y + 10.0).round(), ORB_PREVIEW, ORB_PREVIEW);
+        self.orb.resize(r.2, r.3, now_ms());
+        self.orb.paint(cv, r, now_ms());
+        self.orb_at = Some(r);
+        y += strip.3 + 8.0;
+        let seg_w = 78.0;
+        let choices = |v: &mut View, cv: &mut Canvas, y: f32, label: &str, words: &[&str], prefix: &str, key: &str, hit: fn(usize) -> Hit| {
+            v.text.draw(cv, i18n::tn("lite.settings", label), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
+            let n = words.len() as f32;
+            let w = (seg_w * n).min(inner - 160.0);
+            let sel = choice_index(key, words);
+            let labels: Vec<&str> = words.iter().map(|wd| i18n::tn(prefix, wd)).collect();
+            let fx = &v.fx;
+            let rects = widgets::segmented(cv, &mut v.text, (x0 + inner - w, y + 6.0, w, 28.0), &labels, sel, |i| fx.get(hit(i)));
+            for (i, sr) in rects.into_iter().enumerate() {
+                v.body_hits.push((sr, hit(i)));
+            }
+        };
+        choices(self, cv, y, "orb_style", orb::STYLES, "lite.settings.orb.style", "orb.style", Hit::OrbStyle);
+        y += 42.0;
+        choices(self, cv, y, "orb_effect", Effect::NAMES, "lite.settings.orb.effect", "orb.effect", Hit::OrbEffect);
+        y += 42.0;
+        choices(self, cv, y, "orb_react", React::NAMES, "lite.settings.orb.react", "orb.react", Hit::OrbReact);
+        y += 42.0;
+        // Roundness: a slider, written to the theme when let go.
+        self.text.draw(cv, i18n::t("lite.settings.orb_radius"), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
+        let w = (seg_w * 4.0).min(inner - 160.0);
+        let (sx0, sx1) = (x0 + inner - w + 8.0, x0 + inner - 8.0);
+        self.radius_track = (sx0, sx1);
+        let v = self.radius_drag.unwrap_or_else(orb_radius);
+        widgets::slider(cv, sx0, sx1, y + 20.0, v, true);
+        self.body_hits.push(((sx0 - 8.0, y, sx1 - sx0 + 16.0, 40.0), Hit::OrbRadius));
+        y + 42.0 + 10.0
+    }
+
+    /// The roundness under the pointer at `x` (0..1).
+    fn radius_at(&self, x: f32) -> f32 {
+        let (a, b) = self.radius_track;
+        ((x - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// The preview with the roundness being dragged.
+    fn preview_radius(&mut self, v: f32) {
+        self.radius_drag = Some(v);
+        let mut look = *self.orb.look();
+        look.roundness = (v * 50.0).round() / 100.0;
+        self.orb.set_look(look);
     }
 
     /// The ring around a chosen or hovered thumbnail.
@@ -362,6 +453,17 @@ impl SettingsPanel {
                 set_theme_key("icons.set", Value::String(icon::SETS[i].to_string()));
                 return;
             }
+            Some(Hit::OrbStyle(i)) => return set_theme_key("orb.style", Value::String(orb::STYLES[i].into())),
+            Some(Hit::OrbEffect(i)) => return set_theme_key("orb.effect", Value::String(Effect::NAMES[i].into())),
+            Some(Hit::OrbReact(i)) => return set_theme_key("orb.react", Value::String(React::NAMES[i].into())),
+            Some(Hit::OrbRadius) => {
+                let v = self.v.radius_at(x);
+                self.v.preview_radius(v);
+                if let Some(id) = self.ov.id {
+                    cx.mark(id);
+                }
+                return;
+            }
             Some(Hit::Toggle(Switch::Tint)) => {
                 set_theme_key("icons.tint", Value::Bool(!theme::current().flag("icons.tint")));
                 return;
@@ -398,8 +500,20 @@ impl App for SettingsPanel {
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                if self.v.radius_drag.is_some() {
+                    let v = self.v.radius_at(x);
+                    self.v.preview_radius(v);
+                    cx.mark(id);
+                    return;
+                }
                 let h = self.v.hit_at(x, y);
                 self.v.fx.hover(h);
+            }
+            Pointer::Release { button: BTN_LEFT, .. } => {
+                // The roundness let go: into the theme (one write, not one per move).
+                if let Some(v) = self.v.radius_drag.take() {
+                    set_theme_key("orb.radius", Value::from((v * 50.0).round()));
+                }
             }
             Pointer::Leave => {
                 self.v.fx.hover(None);
@@ -440,6 +554,7 @@ impl App for SettingsPanel {
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
         // An icon key written here (or by lite-theme) slides its switch.
         self.v.sync_switches(true);
+        self.v.orb.sync_theme();
         cx.mark_all();
     }
 
@@ -449,6 +564,23 @@ impl App for SettingsPanel {
         let switching = self.v.switches.iter().any(Anim::running);
         let scrolling = self.v.scroll.running();
         self.fx_running = !running.is_empty() || switching || scrolling;
+        // The AI button's preview plays only while it shows in the open panel.
+        let shows = self.ov.is_open() && self.v.orb_at.is_some_and(|r| lite_ui::overlaps(r, self.v.body));
+        self.v.orb.set_paused(!shows);
+        if self.v.orb.tick(now_ms()) {
+            if let (Some(id), Some(r)) = (self.ov.id.filter(|_| shows && !self.ov.cpu_fade()), self.v.orb_at) {
+                // Inside the scrolled body only.
+                let a = self.v.orb.area(r);
+                let b = self.v.body;
+                let x0 = a.0.max(b.0);
+                let y0 = a.1.max(b.1);
+                let x1 = (a.0 + a.2).min(b.0 + b.2);
+                let y1 = (a.1 + a.3).min(b.1 + b.3);
+                if x1 > x0 && y1 > y0 {
+                    cx.mark_area(id, (x0, y0, x1 - x0, y1 - y0));
+                }
+            }
+        }
         if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
             if scrolling {
                 cx.mark(id);
@@ -471,7 +603,12 @@ impl App for SettingsPanel {
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running)
+        self.ov.is(id) && (self.ov.animating() || self.fx_running || self.v.orb.animating())
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        let now = now_ms();
+        self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500))
     }
 }
 
@@ -497,6 +634,10 @@ fn main() {
                 thumbs: Vec::new(),
                 previews: Vec::new(),
                 previews_gen: 0,
+                orb: Orb::demo(),
+                orb_at: None,
+                radius_track: (0.0, 1.0),
+                radius_drag: None,
             },
             fx_running: false,
         };

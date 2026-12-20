@@ -108,3 +108,130 @@ again); the private heap grows by about 0.16 MB in the bar. The bar's
 first paint goes from 1.3 ms to 1.9 ms with a warm cache (3.6 ms cold); the
 settings' first frame is shorter than before, because its dock grid now scrolls
 below the fold.
+
+## MCP servers
+
+`lite-<app> --mcp` ([mcp.md](mcp.md)) reads no theme, fonts, icons or
+translations and connects to no display; the database is opened on the first
+tool call. `scripts/mcp-bench.py` starts each server in an empty home and times
+it. On the development laptop (x86-64, glibc release build, median of 15 runs):
+
+| App | Spawn to `initialize` answer | `tools/list` | VmRSS after `tools/list` | Binary growth |
+|---|---|---|---|---|
+| lite-calculator | 0.5 ms | 0.13 ms | 3.6 MB | +80 KB (4.0 MB) |
+| lite-clock | 3.3 ms | 0.55 ms | 5.8 MB | +230 KB (8.4 MB) |
+| lite-notes | 2.5 ms | 0.86 ms | 4.6 MB | +156 KB (7.0 MB) |
+| lite-tasks | 2.4 ms | 0.86 ms | 4.4 MB | +141 KB (6.6 MB) |
+| lite-monitor | 2.2 ms | 0.41 ms | 3.9 MB | +149 KB (4.5 MB) |
+| lite-contacts | 2.5 ms | 0.96 ms | 4.3 MB | +208 KB (10.0 MB) |
+| lite-calendar | 0.8 ms | 0.37 ms | 4.5 MB | +212 KB (9.2 MB) |
+
+Binary growth is against the same tree without the servers. Most of the RSS is
+the binary's own pages (file pages, shared with a running window of the same
+app); the private memory is 0.3 to 0.5 MB, except Clock: 1.2 MB of its binary's
+relocated read-only data (chrono-tz's tables, written once at start by the
+dynamic loader), which its window pays too. A server runs only while a client
+uses it and stops after 60 s idle ([mcp.md](mcp.md#the-client-and-the-lazy-pool)).
+Not measured on the netbook yet.
+
+## The AI button (lite-dock)
+
+Measured on the development laptop (16 threads, release build, a 44 px button
+with a 6×6 grid, sway headless), not yet on the netbook:
+
+| | 60 frames/s (the display) | 30 frames/s (`LITE_DOTS_FPS=30`) |
+|---|---|---|
+| idle | 0 % CPU, no frame after the first | same |
+| processing (thinking dots) | dock 2.1 %, sway 5.9 % | dock 1.0 %, sway 2.9 % |
+| tool glyph | dock 2.0 %, sway 5.7 % | dock 1.0 %, sway 3.0 % |
+| audio (level every 50 ms) | dock 2.5 %, sway 5.9 % | dock 1.2 %, sway 2.8 % |
+| paint per frame (48×48 area) | about 0.10 ms, upload 0.01 ms | same |
+
+- The dots sleep: after the still frame of a state, `animating` is false and
+  nothing runs until a message changes something. The error look ends on a timer.
+- At 30 frames a second the dock and sway do half the work and the dots, which
+  move slowly and ease by elapsed time, look the same. Machines with two physical
+  cores or fewer (the netbook) take 30 by themselves.
+- Dots are painted straight into the canvas pixels: 9.5, 13.5 and 17.7 µs for 25,
+  36 and 49 dots, against 73, 106 and 145 µs with tiny-skia circles under a mask
+  (`cargo test --release -p lite-ui bench_paint -- --ignored --nocapture`). The
+  whole button paints in 14 µs, its step in 0.4 µs (`bench_orb`).
+- The plate is drawn once per size, theme and state into a cached pixmap.
+- The dock background under the button (shadow, edge and body layers) is kept
+  for the button's frames: on a frame every 16 ms the layers cost about 0.27 ms
+  (cold caches, low clock), the copy almost nothing. The frame went from 0.29 ms
+  to 0.10 ms, the dock's CPU from 3.3 % to 2.1 %.
+- A level message does not paint by itself: the next paced frame shows it.
+- Memory: dock RSS 6.1 MB without the button, 6.2 MB with it, 6.3 MB after the
+  animations ran (PSS 3.9 MB, 4.0 MB, 4.1 MB).
+- lite-settings' preview plays LiteAura's demo loop only while the panel is open
+  and the preview is on screen: 2.8 % CPU while visible, 0 % once closed.
+
+## Budgets and measuring
+
+The netbook (Atom N2600 1.6 GHz, 2 cores, 953 MB, no GPU, pixman sway) is the
+reference machine: every app is measured there, and a change that breaks a
+budget is fixed before it is installed. On a faster PC the same numbers become
+negligible.
+
+`scripts/bench.sh` runs on the target machine (POSIX sh, busybox is enough).
+It starts each app twice, cold and warm, in a temporary HOME and runtime
+directory (real data is never touched), and also its widgets process with a
+one-widget layout. For each run it reports the time to the first frame, the
+first paint, VmRSS, PSS and the CPU used while idle with the window open
+(utime + stime over `-i` seconds, default 30). Copy it over and run it:
+
+```sh
+scp scripts/bench.sh netbook:/tmp/ && ssh netbook 'sh /tmp/bench.sh'
+sh scripts/bench.sh -i 10 lite-notes lite-tasks     # some apps, shorter idle
+```
+
+`apps/monitor/core/examples/sample_cost.rs` times each source Monitor reads
+(`cargo build --release --target x86_64-unknown-linux-musl -p lite-monitor-core
+--example sample_cost`, then run it on the netbook).
+
+### Budgets per app (netbook)
+
+| | Budget |
+|---|---|
+| First frame, cold | under 150 ms |
+| First paint | under 50 ms |
+| PSS, app window | under 12 MB |
+| PSS, widgets process | under 8 MB |
+| Idle CPU, window open | 0 % for apps that show nothing live; under 3 % for live views (Monitor) |
+| Interaction frame (hover, click) | under 16 ms |
+
+### Results, 2026-12-20
+
+| App | First frame cold / warm (ms) | First paint (ms) | PSS (MB) | Idle CPU |
+|---|---|---|---|---|
+| Calculator | 50 / 60 | 31 | 5.2 | 0 % |
+| Clock | 80 / 60 | 25 | 7.1 | 0.1 % (the seconds) |
+| Clock widgets | 40 | 8 | 4.7 | 0 % |
+| Notes | 100 / 90 | 40 | 9.4 | 0 % |
+| Notes widgets | 50 | 10 | 3.7 | 0 % |
+| Tasks | 100 / 90 | 44 | 8.4 | 0 % |
+| Tasks widgets | 50 | 10 | 3.3 | 0 % |
+| Monitor | 90 / 140 | 28 | 8.9 | about 3 % (see below) |
+| Monitor widgets | 60 | 8 | 2.6 | 0.5 % |
+| Contacts | 110 / 90 | 52 cold, 33 warm | 11.7 | 0 % |
+| Contacts widgets | 50 | 12 | 6.9 | 0 % |
+| Calendar | 110 / 90 | 37 | 9.6 | 0 % |
+| Calendar widgets | 50 | 9 | 4.0 | 0 % |
+
+The icon library added about 1 MB of PSS per app (resvg and PNG code pages) and
+5 to 10 ms of first paint on a cold icon cache; the disk cache brings warm starts
+back.
+
+**Monitor**, the only live view, reads the system every second:
+
+| Step | Before | After |
+|---|---|---|
+| Repaint of the overview | 34 ms (whole body) | about 9.5 ms (only the figures, charts and rows that changed, as separate areas) |
+| Upload to the compositor | 2.4 ms (bounding box) | under 1 ms (only the changed areas) |
+| Reading `/proc` and `/sys` | about 40 ms | about 20 ms (each process's command line, owner and name read once, not every second) |
+| Idle CPU, overview open | 6.5 % | about 3 % (estimate from the parts; the bench shows 5 % because it includes the start-up spinner) |
+
+Two changes in lite-ui made this possible and help every app: a frame now
+repaints up to eight separate damaged areas instead of their bounding box, and
+each buffer uploads only the areas it misses.

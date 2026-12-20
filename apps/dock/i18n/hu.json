@@ -1,0 +1,14 @@
+{
+  "lite.dock.ai.name": "Asszisztens",
+  "lite.dock.ai.new_chat": "Új beszélgetés",
+  "lite.dock.ai.history": "Beszélgetés előzményei",
+  "lite.dock.ai.type": "Írjon üzenetet",
+  "lite.dock.ai.thinking": "Gondolkodás",
+  "lite.dock.ai.thinking_unavailable": "Gondolkodás: nem elérhető ennél a modellnél",
+  "lite.dock.ai.close": "Beszélgetés bezárása",
+  "lite.dock.ai.voice": "Beszéd",
+  "lite.dock.ai.listen": "Figyelés most",
+  "lite.dock.ai.stop_listening": "Figyelés leállítása",
+  "lite.dock.ai.wake_word": "Ébresztőszó",
+  "lite.dock.ai.settings": "Beállítások"
+}
