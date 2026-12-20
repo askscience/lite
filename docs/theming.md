@@ -280,3 +280,15 @@ words).
 | `chat.chip_hover` | color | `@veil/16%` | Model chip hover |
 | `chat.toast` | color | `#343a4a` | Notices |
 | `chat.toast_text` | color | `@text` | Notice text |
+| `chat.card` | color | `@veil/5%` | Tool and ask cards |
+| `chat.card_edge` | color | `@veil/10%` | Card edges, field rules |
+| `chat.card_label` | color | `@muted` | Card labels (app, field names) |
+| `chat.card_error` | color | `@danger/12%` | A failed tool's card |
+| `chat.code` | color | `@shade/22%` | The call shown on an approval card |
+| `chat.ok` | color | `#3fb96e` | The outcome check of an answered card |
+| `chat.spinner_track` | color | `@veil/14%` | The working spinner's track |
+| `chat.gauge_track` | color | `@veil/16%` | The context gauge's track |
+| `chat.gauge_fill` | color | `@accent` | The context gauge (near the summary it turns `control.warn`, near the limit `palette.danger`) |
+
+The last nine are lite-ui's (`ui/src/theme.rs`, for the controls of
+`lite_ui::chat`); the others are the shell's.

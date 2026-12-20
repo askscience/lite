@@ -1,0 +1,165 @@
+# The assistant (lite-chat)
+
+lite-chat is Lite's AI assistant: LiteAura's text chat, rebuilt natively on
+lite-ui, with every Lite app's MCP server as its tools ([mcp.md](mcp.md)). It
+talks to any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local
+server) through `curl`, so the binary carries no TLS stack and no async runtime.
+
+The window side (panel, detach, Markdown, settings) is in
+[apps.md](apps.md#lite-chat); this page is about how a turn works.
+
+## Code
+
+| File | What it holds |
+|---|---|
+| `apps/chat/src/main.rs` | the app on the lite-ui runtime: panel or window, painting, input, the turn's live state |
+| `apps/chat/src/view.rs` | the thread: rows laid out into blocks (bubbles, tool cards, ask cards, thinking folds), painted with damage |
+| `apps/chat/src/agent/mod.rs` | the agent loop, on a worker thread per turn |
+| `apps/chat/src/agent/tools.rs` | the tool box: built-in tools, the app index, loaded apps' schemas |
+| `apps/chat/src/agent/prompt.rs` | the words the model reads: system prompt, `## Context`, the loop's notes |
+| `apps/chat/src/agent/context.rs` | fitting the window: clipping old results, the summary of older turns |
+| `apps/chat/src/agent/parse.rs` | tool calls written as text (JSON or markup), for models without native calls |
+| `apps/chat/src/agent/stream.rs` | server-sent events into an answer (text, reasoning, calls, usage) |
+| `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
+| `apps/chat/src/store.rs` | conversations on disk |
+| `apps/chat/src/ai.rs` | the link with lite-dock's AI button |
+| `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, tool card, ask card, stopped mark, context gauge |
+
+## A turn
+
+Send starts a turn on a worker thread. The thread streams the model's answer and
+sends events back through a channel and a wake pipe, so the UI thread sleeps in
+`poll` like every Lite app. Closing the panel does not stop the turn.
+
+1. The user's message gets a `## Context` block in front: the local date, time
+   and time zone, the open windows (from sway, the focused one marked) and the
+   interface language. The system prompt never changes during a chat (the name,
+   the app index, and the summary when there is one), so a provider can cache it.
+2. The request carries the tools: four built-ins and the tools of the apps
+   already loaded in this chat.
+3. The model answers with text, tool calls, or both. Text streams onto the
+   screen. Reasoning (`reasoning_content`) streams into a Thinking fold.
+4. Each call runs, its result goes back, and the loop asks the model again, up
+   to 40 steps. Then a closing request without tools asks for a short reply of
+   what was done and what is left.
+
+### Tools and tokens
+
+The model first sees only an **index**: one line per installed app (its id, its
+desktop entry's summary, its tool names), read from the MCP catalog cache
+without starting any server. The tools it can call are:
+
+| Tool | What it does |
+|---|---|
+| `use_app` | loads an app: its rules (the server's `instructions`) come back as the result, its tools join the request |
+| `ask_user` | a question card: options as buttons, a free answer field (`allow_text`), `secret` for a password |
+| `plan_propose` | a plan card: Approve, Ask for changes (with a note), Cancel |
+| `choose` | a choice card: one row per option, with a hint; unavailable options are dimmed |
+
+Calling an app's tool directly loads the app too. Loaded apps are remembered in
+the conversation, so the next turn starts with them.
+
+Measured with all seven apps installed (the fake service logs every body):
+
+| Part of a request | Characters | About |
+|---|---|---|
+| system prompt with the index | 2,711 | 960 tokens |
+| tools, nothing loaded (built-ins and `use_app`) | 1,610 | 400 tokens |
+| tools, Notes loaded | 6,855 | 1,700 tokens |
+| tools, every app loaded | 30,976 | 7,700 tokens |
+
+LiteAura sent 52.9K characters of prompt for five plugins.
+
+### The loop's rules (from LiteAura)
+
+- **Repeats:** the same call with the same arguments three times in a row ends
+  the loop with a closing reply.
+- **Results:** a result goes back as a `tool` message (for calls written as
+  text, as a user message starting `[Done]`). A call to an unknown tool gets the
+  three closest names; a call with wrong arguments gets `Correct use:` with the
+  tool's parameters.
+- **Unreadable answers:** a call the parser cannot read is sent back with a hint,
+  twice at most, then the loop closes.
+- **Text calls:** a model without native function calling can write a call as
+  JSON or as `<tool_call>` markup; it is parsed and run the same way, and the
+  text around it is shown.
+- **Old results** over 2,000 characters are clipped to their head and tail once
+  five newer results exist, with a note saying how much was cut.
+- **The window:** the request is kept under 80 % of the model's context window
+  (from a table of known models, 32K when unknown). Past 60 % (or 40 messages),
+  older turns are summarized in the background by a request of their own; the
+  notes go at the end of the system prompt and the summarized messages leave the
+  log. The gauge beside the model name shows how full the window is.
+- **Titles:** after the first answer a short request asks for a 2 to 4 word
+  title.
+- **Stop:** Stop (the Send button while working, Escape, or `lite-chat stop`)
+  kills the request. What was already written stays, dimmed, marked Stopped; the
+  log gets a note that the user stopped it, and calls not run yet get `Stopped`.
+- **Steering:** a message sent while the assistant works shows as a queued
+  bubble and goes to the model before its next step. One that arrives after the
+  last step starts the next turn.
+
+### Approvals
+
+A tool that is not read-only and not marked `destructiveHint: false` in its MCP
+annotations (MCP's default is destructive) asks first. The approval card shows the
+app, the call and its arguments, and three buttons: **Deny** (the model is told
+not to try again), **Allow for this chat** (no more approvals in this
+conversation), **Allow**. A card that waits while the panel is closed makes the
+AI button's ring breathe (`ai asks 1`).
+
+Every card goes inert once answered and shows its outcome (Allowed, Denied,
+the chosen option, Approved...). A card left waiting when the turn ends (Stop)
+shows Expired.
+
+### Thinking
+
+The header's brain button switches thinking. On: `reasoning_effort: "medium"`
+(and DeepSeek's `thinking: {"type": "enabled"}`). Off: DeepSeek's `disabled`,
+otherwise `reasoning_effort: "none"` and `chat_template_kwargs.enable_thinking:
+false` (for local servers). Every request also asks for
+`stream_options.include_usage`. A service that answers 400 or 422 gets the request again without
+these fields; the chat then remembers that this service and model refuse them,
+greys the button and tells lite-dock `ai think unsupported`.
+
+## The MCP pool
+
+The servers start on the first call of one of their tools (`lite-<app> --mcp`)
+and stop after 60 s unused. The chat wakes at the pool's next reap time; nothing
+polls. The catalog (summaries, tool names) comes from the cache in
+`~/.cache/lite/mcp/`, refreshed when a desktop entry or binary changed.
+
+## Files
+
+| Path | What |
+|---|---|
+| `~/.config/lite/chat.conf` (0600) | `base_url`, `api_key`, `model`, `name` (the assistant's), `think`, `detached`, `current` (the open chat) |
+| `~/.local/share/lite/chat/chats.json` | the history list: id, title, last message, time |
+| `~/.local/share/lite/chat/<id>.json` (0600) | one chat: what the screen shows (rows), what the model reads (log), loaded apps, summary, Allow for this chat |
+
+The single `~/.local/share/lite/chat.json` of earlier versions becomes the first
+chat of the history (the old file is renamed `chat.json.migrated`).
+
+## Commands and messages
+
+```sh
+lite-chat ask "write a note that says milk and bread"    # opens the panel and sends it
+lite-chat [show|hide|toggle|new|history|stop|think on|think off]
+```
+
+`ask` starts lite-chat when it is not running. The messages it takes and the
+ones it sends to lite-dock are in [messages.md](messages.md).
+
+## Testing
+
+- `cargo test -p lite-chat` runs the unit tests and two live tests against
+  `apps/chat/tests/fake_openai.py`, a scripted OpenAI-compatible service
+  (streaming, reasoning, native and text calls, errors, refused fields, delays).
+  The second live test builds a sandbox with the seven apps' real MCP servers
+  (from `target/debug`: build them first) and prints the request sizes.
+- Visual checks run in a headless sway (`scripts/sway-headless.sh` in LiteAura's
+  tree) with the fake service: point `base_url` at it in a private
+  `XDG_CONFIG_HOME`.
+- Real services: put `LITE_TEST_AI_BASE_URL`, `LITE_TEST_AI_KEY` and
+  `LITE_TEST_AI_MODEL` in a private file and write them into a sandbox
+  `chat.conf`; keep such runs few and short.

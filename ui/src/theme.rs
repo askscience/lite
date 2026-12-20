@@ -150,6 +150,16 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.meter_track", "@text/10%"),
     Entry::color("control.meter_fill", "@accent"),
     Entry::color("control.warn", "#d98a1c"),
+    // The assistant's chat ([`crate::chat`]): tool and ask cards, the gauge.
+    Entry::color("chat.card", "@veil/5%"),
+    Entry::color("chat.card_edge", "@veil/10%"),
+    Entry::color("chat.card_label", "@muted"),
+    Entry::color("chat.card_error", "@danger/12%"),
+    Entry::color("chat.code", "@shade/22%"),
+    Entry::color("chat.ok", "#3fb96e"),
+    Entry::color("chat.spinner_track", "@veil/14%"),
+    Entry::color("chat.gauge_track", "@veil/16%"),
+    Entry::color("chat.gauge_fill", "@accent"),
     // Icons ([`crate::icon`]): the set and the accent tint, like LiteAura's
     // Settings > Appearance.
     Entry::choice("icons.set", "slot-beauty", crate::icon::SETS),

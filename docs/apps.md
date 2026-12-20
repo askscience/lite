@@ -200,32 +200,48 @@ lite-theme [open|close|toggle]
 
 ## lite-chat
 
-A chat with any OpenAI-compatible service. It is a rounded card like the panels,
-docked on the left edge (a layer surface that keeps its width free of windows)
-or detached as a floating window; dragging its header moves the window.
+The AI assistant: a chat with any OpenAI-compatible service that acts through
+every Lite app's MCP tools. It is a rounded card like the panels, docked on the
+left edge (a layer surface that keeps its width free of windows) or detached as
+a floating window; dragging its header moves the window. How a turn works
+(tools, approvals, thinking, the context window) is in [chat.md](chat.md).
 
 - Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
   strikethrough, inline code, code blocks, quotes, lists, task lists, tables (as
   cards when the panel is too narrow), links, footnotes.
-- Enter sends, Shift+Enter starts a new line, Ctrl+V pastes, a right click copies
-  a message, the copy button copies an answer.
-- The settings view asks for the base URL, the API key (stored with mode 0600,
-  shown masked) and the model, chosen from the service's model list.
+- While it works, a spinner and a status line say what it does (Thinking,
+  Writing with the size so far, the app it uses); the model's reasoning goes into
+  a Thinking fold; each tool call shows as a card (app, what it did, the main
+  fields of the result, a button that opens the app). Identical calls in a row
+  fold into one card with ×N.
+- Approval, question, plan and choice cards wait for an answer; typing while it
+  works steers the next step. Stop (the Send button turns into it, or Escape)
+  keeps what was written, marked Stopped.
+- Header: settings, new chat, thinking on or off, history, detach or dock,
+  close. History lists the chats (title, last message, time); a click shows one,
+  Continue opens it, the bin deletes it after a confirmation.
+- Composer: grows to six lines; Enter sends, Shift+Enter starts a new line,
+  Ctrl+V pastes, Ctrl+N starts a new chat, Page Up and Down scroll. Under it the
+  model name opens the service's model list, and a gauge shows how full the
+  model's context window is.
+- A right click copies a message; the copy button copies an answer.
+- The settings ask for the base URL, the API key (stored with mode 0600, left
+  empty to keep the saved one), the model and the assistant's name.
 
 ```sh
 lite-chat [toggle|show|hide]     # open and close mean show and hide
-lite-chat new                    # a new chat (also: history, stop, listen single, think on, ...)
+lite-chat ask <text>             # open the panel and send <text>
+lite-chat new                    # also: history, stop, think on|off, listen single, ...
 ```
 
-It tells lite-dock's AI button whether the panel is open (`ai open 0|1`) and
-whether an answer is running (`ai state processing`, then `idle`, or `error` when
-the answer failed); the button's commands are in [messages.md](messages.md). Voice,
-thinking and a history view are not there yet: `listen` says voice is
-unavailable, `think` and `wake-word` are ignored, `history` shows the chat.
+It keeps lite-dock's AI button up to date: panel open or not, working, the tool
+it runs, a card waiting while closed, thinking on, off or unsupported, the
+assistant's name ([messages.md](messages.md)). Voice is not there yet: `listen`
+says voice is unavailable and `wake-word` is ignored.
 
 Requests go through `curl`, so the binary has no TLS stack. The API key is passed
 in a private header file, never on a command line. Files: see
-[configuration.md](configuration.md).
+[configuration.md](configuration.md) and [chat.md](chat.md#files).
 
 ## lite-calculator
 

@@ -73,6 +73,11 @@ impl Toast {
         self.until.is_some()
     }
 
+    /// Hides it before its time (what it said is over).
+    pub fn hide(&mut self) {
+        self.until = None;
+    }
+
     /// Where it shows in a `w`×`h` window.
     pub fn place(&mut self, text: &Text, w: f32, h: f32) -> R {
         let tw = (text.width(&self.msg, TOAST, Weight::Medium) + 34.0).ceil().min(w - 32.0);

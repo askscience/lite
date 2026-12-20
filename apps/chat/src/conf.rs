@@ -1,22 +1,26 @@
-//! Chat configuration (~/.config/lite/chat.conf, mode 0600 because it holds the
-//! API key) and the saved conversation (~/.local/share/lite/chat.json).
+//! Chat settings (~/.config/lite/chat.conf, mode 0600 because it holds the API
+//! key). Conversations are kept apart, in store.rs.
 
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
+use crate::net::Endpoint;
 
 pub const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 
-#[derive(Clone, PartialEq, Default)]
+#[derive(Clone, PartialEq, Default, Debug)]
 pub struct Conf {
     /// OpenAI-compatible base URL, up to and including `/v1`.
     pub base_url: String,
     pub api_key: String,
     pub model: String,
+    /// The assistant's name (the AI button menu's heading); empty: none.
+    pub name: String,
+    /// Thinking asked for (the service may not have it).
+    pub think: bool,
     /// The panel was last used as a separate window.
     pub detached: bool,
+    /// The chat that is open (its id in the history).
+    pub current: String,
 }
 
 fn home() -> PathBuf {
@@ -24,35 +28,11 @@ fn home() -> PathBuf {
 }
 
 fn conf_path() -> PathBuf {
-    std::env::var("XDG_CONFIG_HOME")
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join(".config"))
+        .unwrap_or_else(|| home().join(".config"))
         .join("lite/chat.conf")
-}
-
-fn history_path() -> PathBuf {
-    std::env::var("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join(".local/share"))
-        .join("lite/chat.json")
-}
-
-/// Writes `data` to `path` through a private temporary file and a rename.
-fn write_private(path: &PathBuf, data: &[u8]) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = path.with_extension("tmp");
-    let ok = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(data));
-    if ok.is_ok() {
-        let _ = std::fs::rename(&tmp, path);
-    }
 }
 
 impl Conf {
@@ -66,7 +46,10 @@ impl Conf {
                     "base_url" if !v.is_empty() => c.base_url = v,
                     "api_key" => c.api_key = v,
                     "model" => c.model = v,
+                    "name" => c.name = v,
+                    "think" => c.think = v == "1",
                     "detached" => c.detached = v == "1",
+                    "current" => c.current = v,
                     _ => {}
                 }
             }
@@ -75,14 +58,19 @@ impl Conf {
     }
 
     pub fn save(&self) {
+        let b = |v: bool| if v { 1 } else { 0 };
+        let one = |s: &str| s.trim().replace(['\n', '\r'], " ");
         let s = format!(
-            "base_url={}\napi_key={}\nmodel={}\ndetached={}\n",
-            self.base_url.trim(),
-            self.api_key.trim(),
-            self.model.trim(),
-            if self.detached { 1 } else { 0 }
+            "base_url={}\napi_key={}\nmodel={}\nname={}\nthink={}\ndetached={}\ncurrent={}\n",
+            one(&self.base_url),
+            one(&self.api_key),
+            one(&self.model),
+            one(&self.name),
+            b(self.think),
+            b(self.detached),
+            one(&self.current)
         );
-        write_private(&conf_path(), s.as_bytes());
+        crate::store::write_private(&conf_path(), s.as_bytes());
     }
 
     /// Base URL without a trailing slash.
@@ -93,43 +81,8 @@ impl Conf {
     pub fn ready(&self) -> bool {
         !self.base().is_empty() && !self.model.trim().is_empty()
     }
-}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Role {
-    User,
-    Assistant,
-    /// An error shown in the conversation; never sent to the API.
-    Error,
-}
-
-#[derive(Clone)]
-pub struct Msg {
-    pub role: Role,
-    pub content: String,
-}
-
-pub fn load_history() -> Vec<Msg> {
-    let Ok(s) = std::fs::read_to_string(history_path()) else { return Vec::new() };
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&s) else { return Vec::new() };
-    items
-        .iter()
-        .filter_map(|m| {
-            let role = match m.get("role")?.as_str()? {
-                "user" => Role::User,
-                "assistant" => Role::Assistant,
-                _ => return None,
-            };
-            Some(Msg { role, content: m.get("content")?.as_str()?.to_string() })
-        })
-        .collect()
-}
-
-pub fn save_history(msgs: &[Msg]) {
-    let items: Vec<Value> = msgs
-        .iter()
-        .filter(|m| m.role != Role::Error && !m.content.is_empty())
-        .map(|m| json!({ "role": if m.role == Role::User { "user" } else { "assistant" }, "content": m.content }))
-        .collect();
-    write_private(&history_path(), serde_json::to_string(&items).unwrap_or_default().as_bytes());
+    pub fn endpoint(&self) -> Endpoint {
+        Endpoint { base: self.base(), key: self.api_key.trim().to_string(), model: self.model.trim().to_string() }
+    }
 }

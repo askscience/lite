@@ -8,7 +8,7 @@
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.config/lite/theme.json` | lite-theme, the user | every Lite app (watched) |
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
-| `~/.local/share/lite/chat.json` | lite-chat (mode 0600) | lite-chat |
+| `~/.local/share/lite/chat/` | lite-chat (mode 0600) | lite-chat |
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
@@ -40,13 +40,18 @@ lite-dock reload; lite-background reload
 base_url=https://api.openai.com/v1
 api_key=...
 model=gpt-4o-mini
+name=Lite              # the assistant's name
+think=0                # 1: ask the model to think
 detached=0             # 1: a normal window instead of the left panel
+current=1a2b3c4d5e6f   # the open chat
 ```
 
 `base_url` is any OpenAI-compatible endpoint (`/chat/completions` and `/models`
 are appended). The chat writes the file itself from its settings view.
 
-`chat.json` holds the conversation; the + button starts a new one.
+`~/.local/share/lite/chat/` holds the chats: `chats.json` (the history list) and
+one `<id>.json` per chat ([chat.md](chat.md#files)). The single `chat.json` of
+earlier versions becomes the first chat of the history.
 
 ## Installed apps
 

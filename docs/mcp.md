@@ -242,6 +242,31 @@ stdin, waits up to `grace`, then kills; dropping a client does the same with a
 - `describe_all()` gives every app's description, starting only the servers
   whose cache is missing or stale.
 
+## lite-chat as the client
+
+lite-chat ([chat.md](chat.md)) is the client the servers are made for:
+
+- **Index first.** Its system prompt lists every app in one line (id, the
+  desktop entry's summary, the tool names) from the catalog cache; no server
+  starts for it. The system prompt stays the same through a chat, so a provider
+  can cache it.
+- **Schemas on demand.** The request carries only four built-in tools
+  (`use_app`, `ask_user`, `plan_propose`, `choose`) until the model loads an
+  app with `use_app`, whose result is the server's `instructions`; from then on
+  that app's tools go with every request of the chat. A direct call to a tool of
+  an app not loaded yet loads it as well.
+- **Annotations drive approvals.** A tool that is not `readOnlyHint` and not
+  `destructiveHint: false` asks the user before it runs.
+- **Results** go back as the text content, capped at 64 KB (an error adds the
+  tool's correct use); the card on screen shows up to four meaningful fields of
+  the structured content (ids and `*_at` times left out). Old results are clipped as the chat grows.
+- **One pool per chat process**, shared by the turns: a server started for one
+  turn serves the next, and stops after 60 s unused. The chat reaps from its own
+  timer and is otherwise asleep.
+
+With all seven apps the first request of a chat carries about 2,700 characters
+of system prompt and 1,600 of tools; loading Notes adds about 5,200.
+
 ## Testing a server from a shell
 
 A raw session, one request per line:

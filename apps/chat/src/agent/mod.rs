@@ -1,0 +1,1032 @@
+//! The agent loop (LiteAura's `agent_runner.rs`), on a worker thread: one turn
+//! asks the model, runs the tools it calls through the apps' MCP servers, and
+//! asks again, until the model answers in words, the user stops it or a limit
+//! is reached. It never touches the UI: it sends [`Ev`]s through an [`Outbox`]
+//! (a channel and a pipe that wakes the UI's loop) and waits for the user's
+//! answers (approvals, ask cards) on a [`Ctl`] channel.
+
+pub mod context;
+pub mod parse;
+pub mod prompt;
+pub mod stream;
+pub mod tools;
+
+use std::collections::{HashMap, VecDeque};
+use std::os::fd::OwnedFd;
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use lite_mcp::catalog::AppEntry;
+use lite_mcp::Pool;
+use serde_json::{json, Value};
+
+use crate::net::{self, Cancel, Endpoint, NetError};
+use stream::{Answer, Call};
+use tools::Toolbox;
+
+/// LiteAura's limits.
+pub const MAX_STEPS: usize = 40;
+pub const MAX_REPEATS: usize = 3;
+const MAX_UNREADABLE: usize = 2;
+/// A tool result longer than this is cut (LiteAura capped MCP results at 64 KB).
+const RESULT_CAP: usize = 64 * 1024;
+/// MCP servers unused this long are stopped.
+pub const SERVER_IDLE: Duration = Duration::from_secs(60);
+
+/// The status line while a turn runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Thinking,
+    /// The answer (or a call) is being written: characters so far.
+    Writing(usize),
+    /// A tool of an app runs (`app` is its name in the user's language).
+    Tool { app: String, tool: String },
+    /// Waiting for the user's approval or answer.
+    Waiting,
+}
+
+/// What a card that waits for the user asks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AskKind {
+    Approval,
+    Question,
+    Plan,
+    Choice,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskOpt {
+    pub label: String,
+    pub hint: String,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskReq {
+    pub id: u64,
+    pub kind: AskKind,
+    pub title: String,
+    pub text: String,
+    /// An approval: the tool and its arguments, as they will run.
+    pub code: String,
+    pub app: String,
+    pub icon: String,
+    pub steps: Vec<String>,
+    pub options: Vec<AskOpt>,
+    pub allow_text: bool,
+    pub secret: bool,
+}
+
+/// The user's answer to a card.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reply {
+    Allow,
+    AllowChat,
+    Deny,
+    Option(usize),
+    Text(String),
+    Approve,
+    Changes(String),
+    Cancel,
+}
+
+pub enum Ctl {
+    Reply(u64, Reply),
+    Stop,
+}
+
+/// How a turn ended.
+#[derive(Debug, Default)]
+pub struct TurnEnd {
+    pub reply: String,
+    pub thinking: String,
+    pub stopped: bool,
+    pub error: Option<String>,
+    /// The model's log after the turn (the input log plus this turn).
+    pub log: Vec<Value>,
+    pub apps: Vec<String>,
+    pub allow_all: bool,
+    /// Estimated tokens of the last request.
+    pub used: usize,
+    pub stats: Vec<RequestStat>,
+}
+
+/// One request of a turn, measured.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RequestStat {
+    pub chars: usize,
+    pub tools_chars: usize,
+    pub system_chars: usize,
+    pub est_tokens: usize,
+    pub usage: Option<stream::Usage>,
+    pub ms: u128,
+}
+
+pub enum Ev {
+    Step(Step, Option<String>),
+    Thinking(String),
+    /// Answer text as it streams.
+    Delta(String),
+    /// The text shown so far was the preamble of a tool call: drop it.
+    LiveReset,
+    /// A finished tool: its card record.
+    Tool(Value),
+    Ask(AskReq),
+    /// Steering messages taken into the turn.
+    Steered(usize),
+    /// The model's thinking fields were refused by the service.
+    ThinkUnsupported,
+    Done(Box<TurnEnd>),
+    Title(String, String),
+    /// A summary of conversation `.0`: the notes and how many log messages it folds.
+    Summary(String, String, usize),
+    Models(Result<Vec<String>, String>),
+    /// When the next idle MCP server is due to be stopped.
+    Reap(Option<Instant>),
+}
+
+/// The worker's side of the link to the UI.
+#[derive(Clone)]
+pub struct Outbox {
+    tx: Sender<Ev>,
+    wake: Arc<OwnedFd>,
+}
+
+impl Outbox {
+    pub fn new(tx: Sender<Ev>, wake: Arc<OwnedFd>) -> Outbox {
+        Outbox { tx, wake }
+    }
+
+    pub fn send(&self, ev: Ev) {
+        if self.tx.send(ev).is_ok() {
+            let _ = rustix::io::write(&*self.wake, b"e");
+        }
+    }
+}
+
+/// Thinking: what the request asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Think {
+    On,
+    Off,
+}
+
+/// Everything a turn needs, prepared by the UI thread.
+pub struct TurnInput {
+    pub ep: Endpoint,
+    pub think: Think,
+    /// Send the optional fields (thinking, usage); false after a service refused them.
+    pub extras: bool,
+    pub limit: usize,
+    pub name: String,
+    /// The UI language code, for the app names on the cards.
+    pub lang: String,
+    pub log: Vec<Value>,
+    pub summary: String,
+    pub apps: Vec<String>,
+    pub allow_all: bool,
+    /// The user's words and the context lines.
+    pub text: String,
+    pub context: String,
+    /// The conversation's id, for its title and summary.
+    pub conversation: String,
+    /// The apps with servers and their names in the UI language; `None`: found
+    /// on disk ([`discover`]).
+    pub catalog: Option<(Vec<AppEntry>, HashMap<String, String>)>,
+}
+
+/// The MCP servers, shared by turns and the UI's idle timer.
+pub type SharedPool = Arc<Mutex<Option<Pool>>>;
+
+/// The apps with servers, for the model (English) and with their names in the
+/// UI language.
+pub fn discover(lang: &str) -> (Vec<AppEntry>, HashMap<String, String>) {
+    let entries = lite_mcp::catalog::discover("en");
+    let labels = if lang == "en" {
+        entries.iter().map(|e| (e.id.clone(), e.name.clone())).collect()
+    } else {
+        lite_mcp::catalog::discover(lang).into_iter().map(|e| (e.id, e.name)).collect()
+    };
+    (entries, labels)
+}
+
+struct Turn<'a> {
+    inp: TurnInput,
+    out: &'a Outbox,
+    ctl: &'a Receiver<Ctl>,
+    cancel: &'a Cancel,
+    steer: &'a Mutex<VecDeque<String>>,
+    pool: &'a SharedPool,
+    tb: Toolbox,
+    entries: Vec<AppEntry>,
+    stats: Vec<RequestStat>,
+    used: usize,
+    thinking: String,
+    next_ask: u64,
+    extras: bool,
+    stopped: bool,
+    /// What the user saw of an answer that was stopped.
+    partial: String,
+}
+
+/// Runs one turn to its end and sends [`Ev::Done`]. Afterwards, on the same
+/// thread, the title of a new chat and a summary when the chat got long.
+pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, steer: Arc<Mutex<VecDeque<String>>>, pool: SharedPool) {
+    let (entries, labels) = inp.catalog.take().unwrap_or_else(|| discover(&inp.lang));
+    let tb = Toolbox::load(&entries, &labels);
+    let first = inp.log.is_empty() && inp.summary.is_empty();
+    let conversation = inp.conversation.clone();
+    let first_text = inp.text.clone();
+    let mut t = Turn {
+        extras: inp.extras,
+        inp,
+        out: &out,
+        ctl: &ctl,
+        cancel: &cancel,
+        steer: &steer,
+        pool: &pool,
+        tb,
+        entries,
+        stats: Vec::new(),
+        used: 0,
+        thinking: String::new(),
+        next_ask: 1,
+        stopped: false,
+        partial: String::new(),
+    };
+    let end = t.turn();
+    let ep = t.inp.ep.clone();
+    let limit = t.inp.limit;
+    let summary_wanted = end.error.is_none() && context::wants_summary(&end.log, end.used, limit);
+    let old_summary = t.inp.summary.clone();
+    let fold = if summary_wanted { context::keep_from(&end.log, limit).map(|k| (k, context::fold_text(&end.log[..k]))) } else { None };
+    let failed = end.error.is_some();
+    out.send(Ev::Done(Box::new(end)));
+    let next = pool.lock().ok().and_then(|p| p.as_ref().and_then(Pool::next_reap));
+    out.send(Ev::Reap(next));
+    if first && !failed {
+        if let Some(title) = title(&ep, &first_text) {
+            out.send(Ev::Title(conversation.clone(), title));
+        }
+    }
+    if let Some((k, part)) = fold {
+        if let Some(notes) = summarize(&ep, &old_summary, &part) {
+            out.send(Ev::Summary(conversation, notes, k));
+        }
+    }
+}
+
+fn msg(role: &str, content: impl Into<String>) -> Value {
+    json!({ "role": role, "content": content.into() })
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut cut = max;
+    while !s.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}\n[… {} more bytes cut]", &s[..cut], s.len() - cut)
+}
+
+/// The identity of a call: its name and its arguments with sorted keys.
+fn repeat_key(name: &str, args: &Value) -> String {
+    format!("{name}\u{1f}{}", serde_json::to_string(args).unwrap_or_default())
+}
+
+/// Up to four plain fields of a result for its card, and the length of the
+/// first list when there is no plain field (LiteAura's generic card).
+fn card_fields(data: &Value) -> Vec<(String, String)> {
+    // What a person reads first: names and dates before flags and counters.
+    const FIRST: [&str; 12] = ["title", "name", "subject", "summary", "date", "when", "start", "due", "path", "query", "text", "body"];
+    let mut out = Vec::new();
+    let Some(obj) = data.as_object() else { return out };
+    // Ids and bookkeeping times mean nothing to a person.
+    let is_id = |k: &str| k == "id" || k.ends_with("_id") || k.ends_with("uuid") || k.ends_with("_at");
+    let rank = |k: &str| FIRST.iter().position(|f| *f == k).unwrap_or(FIRST.len());
+    let mut keys: Vec<&String> = obj.keys().filter(|k| !is_id(k)).collect();
+    keys.sort_by_key(|k| rank(k));
+    for k in keys {
+        if out.len() >= 4 {
+            break;
+        }
+        let s = match &obj[k.as_str()] {
+            Value::String(s) if !s.is_empty() => s.chars().take(60).collect(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(true) => "true".to_string(),
+            _ => continue,
+        };
+        out.push((k.clone(), s.replace('\n', " ")));
+    }
+    if out.is_empty() {
+        if let Some((k, Value::Array(a))) = obj.iter().find(|(_, v)| v.is_array()) {
+            out.push((k.clone(), a.len().to_string()));
+        }
+    }
+    out
+}
+
+enum Outcome {
+    /// The text the model gets back.
+    Result(String),
+    /// The user stopped the turn.
+    Stopped,
+}
+
+impl Turn<'_> {
+    fn step(&self, s: Step, action: Option<&str>) {
+        self.out.send(Ev::Step(s, action.map(str::to_string)));
+    }
+
+    fn turn(&mut self) -> TurnEnd {
+        let mut log = std::mem::take(&mut self.inp.log);
+        let turn_start = log.len();
+        log.push(msg("user", prompt::user_message(&self.inp.context, &self.inp.text)));
+        self.step(Step::Thinking, None);
+        let mut reply = String::new();
+        let mut earlier: Vec<String> = Vec::new();
+        let mut error = None;
+        let mut last_ok: Option<String> = None;
+        let mut repeats = 0;
+        let mut unreadable = 0;
+        let mut nudged = false;
+        let mut stuck = false;
+        let mut iteration = 0;
+        while iteration < MAX_STEPS {
+            iteration += 1;
+            if self.cancel.is_cancelled() {
+                self.stopped = true;
+                break;
+            }
+            self.take_steering(&mut log);
+            context::clip_old_results(&mut log[..]);
+            let answer = match self.ask(&log, turn_start, true, None) {
+                Ok(a) => a,
+                Err(Some(e)) => {
+                    error = Some(e);
+                    break;
+                }
+                Err(None) => {
+                    self.stopped = true;
+                    // What arrived stays, dimmed, as the answer.
+                    break;
+                }
+            };
+            if !answer.reasoning.is_empty() {
+                if !self.thinking.is_empty() {
+                    self.thinking.push_str("\n\n");
+                }
+                self.thinking.push_str(&answer.reasoning);
+            }
+            let native = answer.named_calls();
+            let text_calls = if native.is_empty() { parse::parse_calls(&answer.text) } else { Vec::new() };
+            if !native.is_empty() || !text_calls.is_empty() {
+                self.out.send(Ev::LiveReset);
+                let mut assistant = msg("assistant", answer.text.trim());
+                if !native.is_empty() {
+                    assistant["tool_calls"] = Value::Array(
+                        native.iter().map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}})).collect(),
+                    );
+                    if !answer.reasoning.is_empty() {
+                        assistant["reasoning_content"] = Value::String(answer.reasoning.clone());
+                    }
+                }
+                log.push(assistant);
+                let calls: Vec<(Option<String>, String, Value)> = if native.is_empty() {
+                    text_calls.into_iter().map(|c| (None, c.name, c.args)).collect()
+                } else {
+                    native.iter().map(|c: &Call| (Some(c.id.clone()), c.name.clone(), parse_args(&c.args))).collect()
+                };
+                let mut notes: Vec<String> = Vec::new();
+                for (id, name, args) in calls {
+                    let result = if self.stopped || self.cancel.is_cancelled() {
+                        self.stopped = true;
+                        prompt::STOPPED.to_string()
+                    } else if stuck {
+                        prompt::repeat_note(&name)
+                    } else {
+                        let key = repeat_key(&name, &args);
+                        if last_ok.as_deref() == Some(key.as_str()) {
+                            repeats += 1;
+                            if repeats >= MAX_REPEATS {
+                                stuck = true;
+                            }
+                            prompt::repeat_note(&name)
+                        } else {
+                            match self.call(&name, &args) {
+                                Outcome::Stopped => {
+                                    self.stopped = true;
+                                    prompt::STOPPED.to_string()
+                                }
+                                Outcome::Result(r) => {
+                                    if r.starts_with("Error") || r.starts_with("Denied") {
+                                        last_ok = None;
+                                    } else {
+                                        last_ok = Some(key);
+                                        repeats = 0;
+                                    }
+                                    r
+                                }
+                            }
+                        }
+                    };
+                    match id {
+                        Some(id) => log.push(json!({"role": "tool", "tool_call_id": id, "content": result})),
+                        None => notes.push(if result.starts_with("[Done]") { result } else { format!("[Done] {name}: {result}") }),
+                    }
+                }
+                if !notes.is_empty() {
+                    log.push(msg("user", notes.join("\n\n")));
+                }
+                if self.stopped || stuck {
+                    break;
+                }
+                continue;
+            }
+            // No call: an answer in words (or a call that could not be read).
+            if prompt::is_self_summary(&answer.text) {
+                if nudged {
+                    break;
+                }
+                nudged = true;
+                log.push(msg("user", prompt::SELF_SUMMARY_NUDGE));
+                self.out.send(Ev::LiveReset);
+                continue;
+            }
+            let trimmed = answer.text.trim();
+            let broken = parse::has_call_shape(trimmed) || (parse::may_be_call(trimmed) && serde_json::from_str::<Value>(trimmed).is_ok());
+            if broken {
+                self.out.send(Ev::LiveReset);
+                if unreadable < MAX_UNREADABLE {
+                    unreadable += 1;
+                    let names = self.tb.names();
+                    let usage = tools::guess_tool(trimmed, &names).and_then(|t| self.tb.usage(&t));
+                    log.push(msg("assistant", trimmed));
+                    log.push(msg("user", prompt::unreadable_note(usage.as_deref())));
+                    continue;
+                }
+                break;
+            }
+            let text = parse::strip_calls(&answer.text, &[]);
+            log.push(msg("assistant", answer.text.trim()));
+            if !text.is_empty() && self.has_steering() {
+                // The user wrote meanwhile: this answer stands, the model goes on.
+                earlier.push(text);
+                self.out.send(Ev::Delta("\n\n".into()));
+                continue;
+            }
+            reply = text;
+            break;
+        }
+        if self.stopped {
+            // A partial answer stays as it is; the tool calls left answered.
+            if !self.partial.is_empty() {
+                reply = std::mem::take(&mut self.partial);
+                log.push(msg("assistant", reply.clone()));
+            }
+            log.push(msg("user", prompt::INTERRUPTED_NOTE));
+        } else if error.is_none() && reply.is_empty() {
+            // The loop ended with no answer: one more call, tools off.
+            reply = self.closing(&mut log, turn_start);
+        }
+        if !earlier.is_empty() {
+            earlier.push(reply);
+            reply = earlier.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        }
+        // The trace stays only with the turn that made it.
+        for m in log.iter_mut() {
+            if let Some(o) = m.as_object_mut() {
+                o.remove("reasoning_content");
+            }
+        }
+        TurnEnd {
+            reply,
+            thinking: std::mem::take(&mut self.thinking),
+            stopped: self.stopped,
+            error,
+            log,
+            apps: self.inp.apps.clone(),
+            allow_all: self.inp.allow_all,
+            used: self.used,
+            stats: std::mem::take(&mut self.stats),
+        }
+    }
+
+    fn has_steering(&self) -> bool {
+        self.steer.lock().is_ok_and(|q| !q.is_empty())
+    }
+
+    fn take_steering(&mut self, log: &mut Vec<Value>) {
+        let taken: Vec<String> = match self.steer.lock() {
+            Ok(mut q) => q.drain(..).collect(),
+            Err(_) => return,
+        };
+        if taken.is_empty() {
+            return;
+        }
+        for t in &taken {
+            log.push(msg("user", prompt::steering(t)));
+        }
+        self.out.send(Ev::Steered(taken.len()));
+    }
+
+    /// The messages of a request: the system prompt and the log, fitted.
+    fn messages(&mut self, log: &[Value], turn_start: usize) -> Vec<Value> {
+        let system = prompt::system(&self.inp.name, &self.tb.index(), &self.inp.summary);
+        let think = self.inp.think == Think::On && self.extras;
+        let mut ms = Vec::with_capacity(log.len() + 1);
+        ms.push(msg("system", system));
+        for (i, m) in log.iter().enumerate() {
+            let mut m = m.clone();
+            if !(think && i >= turn_start) {
+                if let Some(o) = m.as_object_mut() {
+                    o.remove("reasoning_content");
+                }
+            }
+            ms.push(m);
+        }
+        let (ms, used) = context::fit(ms, self.inp.limit);
+        self.used = used;
+        ms
+    }
+
+    /// One request, streamed. `Err(None)`: stopped; `Err(Some(msg))`: failed.
+    fn ask(&mut self, log: &[Value], turn_start: usize, with_tools: bool, tool_choice: Option<&str>) -> Result<Answer, Option<String>> {
+        let messages = self.messages(log, turn_start);
+        let tools = if with_tools { self.tb.schemas(&self.inp.apps) } else { Vec::new() };
+        loop {
+            let body = request_body(&self.inp.ep, &messages, &tools, tool_choice, self.inp.think, self.extras, true, None);
+            let mut stat = RequestStat {
+                chars: body.len(),
+                tools_chars: if tools.is_empty() { 0 } else { Value::Array(tools.clone()).to_string().len() },
+                system_chars: messages.first().and_then(|m| m["content"].as_str()).map(str::len).unwrap_or(0),
+                est_tokens: self.used,
+                ..Default::default()
+            };
+            let started = Instant::now();
+            let mut a = Answer::default();
+            let mut held = String::new();
+            let mut live = false;
+            let mut last_label = Instant::now() - Duration::from_secs(1);
+            let out = self.out;
+            let r = net::request(&self.inp.ep, "chat/completions", Some(body), self.cancel, |data| {
+                let p = a.feed(data);
+                if !p.reasoning.is_empty() {
+                    out.send(Ev::Thinking(p.reasoning));
+                }
+                if let Some(name) = &p.calling {
+                    if last_label.elapsed() >= Duration::from_millis(500) {
+                        last_label = Instant::now();
+                        out.send(Ev::Step(Step::Writing(a.calls.iter().map(|c| c.args.len()).sum()), Some(name.clone())));
+                    }
+                }
+                if !p.text.is_empty() {
+                    if live {
+                        out.send(Ev::Delta(p.text));
+                    } else {
+                        held.push_str(&p.text);
+                        // Words go to the screen as they come; what may be a call
+                        // written as text waits until it is clearly prose.
+                        let t = held.trim_start();
+                        if t.len() >= 12 && !parse::may_be_call(t) {
+                            live = true;
+                            out.send(Ev::Delta(std::mem::take(&mut held)));
+                        } else if last_label.elapsed() >= Duration::from_millis(500) && t.len() >= 12 {
+                            last_label = Instant::now();
+                            out.send(Ev::Step(Step::Writing(held.len()), None));
+                        }
+                    }
+                }
+            });
+            stat.ms = started.elapsed().as_millis();
+            let answer = match r {
+                Err(NetError::Cancelled) => {
+                    // What the user saw of the answer stays.
+                    if live {
+                        self.partial = a.text.trim().to_string();
+                        if !a.reasoning.trim().is_empty() {
+                            if !self.thinking.is_empty() {
+                                self.thinking.push_str("\n\n");
+                            }
+                            self.thinking.push_str(a.reasoning.trim());
+                        }
+                    }
+                    return Err(None);
+                }
+                Err(NetError::NoCurl) => return Err(Some("curl is missing: install curl".into())),
+                Err(NetError::Transport(m)) => return Err(Some(m)),
+                Ok(answer) => answer,
+            };
+            if (answer.status == 400 || answer.status == 422) && self.extras {
+                // A service that does not know the optional fields: ask again
+                // without them, and never send them again.
+                self.extras = false;
+                self.out.send(Ev::ThinkUnsupported);
+                continue;
+            }
+            if answer.status >= 400 {
+                return Err(Some(net::api_error(&answer.raw, answer.status)));
+            }
+            if !a.got_events {
+                match Answer::from_whole(&answer.raw) {
+                    Some(w) => {
+                        a = w;
+                        if !a.text.is_empty() && !parse::may_be_call(&a.text) {
+                            self.out.send(Ev::Delta(a.text.clone()));
+                        }
+                    }
+                    None if !answer.raw.trim().is_empty() => return Err(Some(net::api_error(&answer.raw, answer.status))),
+                    None => return Err(Some("empty answer".into())),
+                }
+            } else if !live && !held.is_empty() && a.calls.is_empty() && parse::parse_calls(&held).is_empty() && !parse::has_call_shape(&held) {
+                // A short answer that never went live.
+                self.out.send(Ev::Delta(held));
+            }
+            if let Some(e) = a.error.take() {
+                return Err(Some(e));
+            }
+            stat.usage = a.usage;
+            if std::env::var_os("LITE_CHAT_DEBUG").is_some() {
+                eprintln!(
+                    "lite-chat: request {} chars (system {}, tools {}), ~{} tokens, {} ms, usage {:?}",
+                    stat.chars, stat.system_chars, stat.tools_chars, stat.est_tokens, stat.ms, stat.usage
+                );
+            }
+            self.stats.push(stat);
+            return Ok(a);
+        }
+    }
+
+    /// The last call of a turn that ended with no answer: tools off.
+    fn closing(&mut self, log: &mut Vec<Value>, turn_start: usize) -> String {
+        log.push(msg("user", prompt::CLOSING));
+        self.step(Step::Thinking, None);
+        match self.ask(log, turn_start, true, Some("none")) {
+            Ok(a) => {
+                let calls = parse::parse_calls(&a.text);
+                let text = parse::strip_calls(&a.text, &calls);
+                log.push(msg("assistant", text.clone()));
+                text
+            }
+            Err(_) => String::new(),
+        }
+    }
+
+    /// Waits for the user's answer to card `id`. `None`: stopped.
+    fn wait(&mut self, id: u64) -> Option<Reply> {
+        loop {
+            match self.ctl.recv() {
+                Ok(Ctl::Reply(i, r)) if i == id => return Some(r),
+                Ok(Ctl::Reply(..)) => continue,
+                Ok(Ctl::Stop) | Err(_) => {
+                    self.cancel.cancel();
+                    return None;
+                }
+            }
+        }
+    }
+
+    fn ask_user(&mut self, mut req: AskReq) -> Option<Reply> {
+        req.id = self.next_ask;
+        self.next_ask += 1;
+        let id = req.id;
+        self.step(Step::Waiting, None);
+        self.out.send(Ev::Ask(req));
+        let r = self.wait(id);
+        self.step(Step::Thinking, None);
+        r
+    }
+
+    /// Runs one call and says what the model gets back.
+    fn call(&mut self, name: &str, args: &Value) -> Outcome {
+        match name {
+            tools::USE_APP => {
+                let key = args.get("app").and_then(Value::as_str).unwrap_or("");
+                match self.tb.app(key) {
+                    Some(app) => {
+                        let (id, doc) = (app.id.clone(), self.tb.app_doc(app));
+                        if !self.inp.apps.contains(&id) {
+                            self.inp.apps.push(id);
+                        }
+                        Outcome::Result(doc)
+                    }
+                    None => {
+                        let ids: Vec<&str> = self.tb.apps.iter().map(|a| a.id.as_str()).collect();
+                        Outcome::Result(format!("Error: no app is called {key}. The apps are: {}.", ids.join(", ")))
+                    }
+                }
+            }
+            tools::ASK_USER => self.builtin_question(args),
+            tools::PLAN_PROPOSE => self.builtin_plan(args),
+            tools::CHOOSE => self.builtin_choice(args),
+            _ => self.app_call(name, args),
+        }
+    }
+
+    fn builtin_question(&mut self, args: &Value) -> Outcome {
+        let question = args.get("question").and_then(Value::as_str).unwrap_or("").to_string();
+        let options: Vec<String> = args.get("options").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let req = AskReq {
+            id: 0,
+            kind: AskKind::Question,
+            title: String::new(),
+            text: question,
+            code: String::new(),
+            app: String::new(),
+            icon: "ui/message-circle".into(),
+            steps: Vec::new(),
+            options: options.iter().map(|o| AskOpt { label: o.clone(), hint: String::new(), available: true }).collect(),
+            allow_text: args.get("allow_text").and_then(Value::as_bool).unwrap_or(true) || options.is_empty(),
+            secret: args.get("secret").and_then(Value::as_bool).unwrap_or(false),
+        };
+        match self.ask_user(req) {
+            None => Outcome::Stopped,
+            Some(Reply::Option(i)) => Outcome::Result(json!({"answer": options.get(i).cloned().unwrap_or_default()}).to_string()),
+            Some(Reply::Text(t)) => Outcome::Result(json!({"answer": t}).to_string()),
+            Some(_) => Outcome::Result(json!({"answer": null, "note": "The user did not answer."}).to_string()),
+        }
+    }
+
+    fn builtin_plan(&mut self, args: &Value) -> Outcome {
+        let steps: Vec<String> = args.get("steps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let req = AskReq {
+            id: 0,
+            kind: AskKind::Plan,
+            title: args.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
+            text: args.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+            code: String::new(),
+            app: String::new(),
+            icon: "ui/list-ordered".into(),
+            steps,
+            options: Vec::new(),
+            allow_text: true,
+            secret: false,
+        };
+        Outcome::Result(match self.ask_user(req) {
+            None => return Outcome::Stopped,
+            Some(Reply::Approve) => "The user approved the plan. Carry it out.".into(),
+            Some(Reply::Changes(r)) => format!("The user asks for changes to the plan: {}", if r.trim().is_empty() { "(no details)" } else { r.trim() }),
+            Some(_) => "The user cancelled the plan. Do not carry it out.".into(),
+        })
+    }
+
+    fn builtin_choice(&mut self, args: &Value) -> Outcome {
+        let options: Vec<AskOpt> = args
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|o| match o {
+                        Value::String(s) => Some(AskOpt { label: s.clone(), hint: String::new(), available: true }),
+                        Value::Object(_) => Some(AskOpt {
+                            label: o.get("label").and_then(Value::as_str)?.to_string(),
+                            hint: o.get("hint").and_then(Value::as_str).unwrap_or("").to_string(),
+                            available: o.get("available").and_then(Value::as_bool).unwrap_or(true),
+                        }),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let labels: Vec<String> = options.iter().map(|o| o.label.clone()).collect();
+        let req = AskReq {
+            id: 0,
+            kind: AskKind::Choice,
+            title: String::new(),
+            text: args.get("question").and_then(Value::as_str).unwrap_or("").to_string(),
+            code: String::new(),
+            app: String::new(),
+            icon: "ui/puzzle".into(),
+            steps: Vec::new(),
+            options,
+            allow_text: false,
+            secret: false,
+        };
+        match self.ask_user(req) {
+            None => Outcome::Stopped,
+            Some(Reply::Option(i)) => Outcome::Result(json!({"chosen": labels.get(i).cloned().unwrap_or_default()}).to_string()),
+            Some(_) => Outcome::Result(json!({"chosen": null, "note": "The user did not choose."}).to_string()),
+        }
+    }
+
+    fn app_call(&mut self, name: &str, args: &Value) -> Outcome {
+        let Some((app, info)) = self.tb.tool(name) else {
+            let names = self.tb.names();
+            let near = tools::closest(name, &names, 3);
+            let mut s = format!("Error: no tool is called {name}.");
+            if !near.is_empty() {
+                s.push_str(&format!(" Closest names: {}.", near.join(", ")));
+            }
+            if let Some(u) = near.first().and_then(|n| self.tb.usage(n)) {
+                s.push_str(&format!("\nCorrect use: {u}"));
+            }
+            return Outcome::Result(s);
+        };
+        let (app_id, app_label, icon, destructive) = (app.id.clone(), app.label.clone(), app.icon.clone(), info.destructive());
+        // First use of the app in this chat: its rules go with the result, its
+        // schemas into the next requests.
+        let doc = if self.inp.apps.contains(&app_id) {
+            None
+        } else {
+            self.inp.apps.push(app_id.clone());
+            Some(self.tb.app_doc(app))
+        };
+        if destructive && !self.inp.allow_all {
+            let code = format!("{name} {}", serde_json::to_string(args).unwrap_or_default());
+            let req = AskReq {
+                id: 0,
+                kind: AskKind::Approval,
+                title: String::new(),
+                text: String::new(),
+                code: clip(&code, 600),
+                app: app_label.clone(),
+                icon: icon.clone(),
+                steps: Vec::new(),
+                options: Vec::new(),
+                allow_text: false,
+                secret: false,
+            };
+            match self.ask_user(req) {
+                None => return Outcome::Stopped,
+                Some(Reply::Allow) => {}
+                Some(Reply::AllowChat) => self.inp.allow_all = true,
+                Some(_) => return Outcome::Result(prompt::DENIED.into()),
+            }
+        }
+        self.step(Step::Tool { app: app_label.clone(), tool: name.to_string() }, Some(name));
+        let r = {
+            let mut guard = match self.pool.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
+            let pool = guard.get_or_insert_with(|| Pool::new(self.entries.clone()).with_idle(SERVER_IDLE));
+            if pool.entry(&app_id).is_none() {
+                *pool = Pool::new(self.entries.clone()).with_idle(SERVER_IDLE);
+            }
+            pool.call(&app_id, name, args.clone())
+        };
+        self.step(Step::Thinking, None);
+        let mut record = json!({"action": name, "app": app_id, "app_label": app_label, "icon": icon, "params": args});
+        let result = match r {
+            Ok(res) => {
+                let text = res.text();
+                if res.is_error {
+                    record["ok"] = json!(false);
+                    record["error"] = json!(text.chars().take(300).collect::<String>());
+                    let usage = self.tb.usage(name).map(|u| format!("\nCorrect use: {u}")).unwrap_or_default();
+                    format!("Error: {}{usage}", clip(&text, RESULT_CAP))
+                } else {
+                    record["ok"] = json!(true);
+                    let data = res.structured.clone().or_else(|| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
+                    let fields: Vec<Value> = card_fields(&data).into_iter().map(|(k, v)| json!([k, v])).collect();
+                    record["fields"] = Value::Array(fields);
+                    clip(&text, RESULT_CAP)
+                }
+            }
+            Err(e) => {
+                record["ok"] = json!(false);
+                record["error"] = json!(e.to_string());
+                format!("Error: {e}")
+            }
+        };
+        self.out.send(Ev::Tool(record));
+        Outcome::Result(match doc {
+            Some(d) => format!("{result}\n\n{d}"),
+            None => result,
+        })
+    }
+}
+
+/// Native arguments as an object; text that is not JSON is mended once.
+fn parse_args(raw: &str) -> Value {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return json!({});
+    }
+    serde_json::from_str::<Value>(raw)
+        .or_else(|_| serde_json::from_str::<Value>(&parse::repair_json(raw)))
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+/// The JSON body of a `/chat/completions` request.
+#[allow(clippy::too_many_arguments)]
+pub fn request_body(ep: &Endpoint, messages: &[Value], tools: &[Value], tool_choice: Option<&str>, think: Think, extras: bool, stream: bool, max_tokens: Option<u32>) -> String {
+    let mut b = json!({ "model": ep.model.trim(), "messages": messages, "stream": stream });
+    if !tools.is_empty() {
+        b["tools"] = Value::Array(tools.to_vec());
+        b["tool_choice"] = json!(tool_choice.unwrap_or("auto"));
+    }
+    if let Some(n) = max_tokens {
+        b["max_tokens"] = json!(n);
+    }
+    if extras {
+        if stream {
+            b["stream_options"] = json!({"include_usage": true});
+        }
+        let deepseek = ep.model.to_ascii_lowercase().contains("deepseek") || ep.base.contains("deepseek.com");
+        match think {
+            Think::On => {
+                b["reasoning_effort"] = json!("medium");
+                if deepseek {
+                    b["thinking"] = json!({"type": "enabled"});
+                }
+            }
+            Think::Off => {
+                if deepseek {
+                    b["thinking"] = json!({"type": "disabled"});
+                } else {
+                    b["reasoning_effort"] = json!("none");
+                    b["chat_template_kwargs"] = json!({"enable_thinking": false});
+                }
+            }
+        }
+    }
+    b.to_string()
+}
+
+/// A short request with no tools and no streaming; its text.
+fn quick(ep: &Endpoint, messages: Vec<Value>, max_tokens: u32) -> Option<String> {
+    let cancel = Cancel::new();
+    for extras in [true, false] {
+        let body = request_body(ep, &messages, &[], None, Think::Off, extras, false, Some(max_tokens));
+        let a = net::request(ep, "chat/completions", Some(body), &cancel, |_| {}).ok()?;
+        if (a.status == 400 || a.status == 422) && extras {
+            continue;
+        }
+        if a.status >= 400 {
+            return None;
+        }
+        let w = Answer::from_whole(&a.raw)?;
+        return Some(w.text);
+    }
+    None
+}
+
+/// A 2 to 4 word title for a chat that starts with `text`.
+pub fn title(ep: &Endpoint, text: &str) -> Option<String> {
+    let t = quick(ep, vec![msg("system", prompt::TITLE), msg("user", text.chars().take(1_000).collect::<String>())], 24)?;
+    let t = t.lines().map(str::trim).find(|l| !l.is_empty())?.trim_matches(['"', '\'', '*', '#', '.', ' ']).to_string();
+    (!t.is_empty() && t.chars().count() <= 60).then_some(t)
+}
+
+/// Whether notes follow the summary's headings.
+fn well_formed(notes: &str) -> bool {
+    let has = |h: &str| {
+        notes.lines().any(|l| {
+            let l = l.trim().trim_start_matches('#').trim().trim_matches('*').trim();
+            l.strip_prefix(h).is_some_and(|rest| rest.trim_start().starts_with(':') || rest.trim().is_empty())
+        })
+    };
+    has("GOAL") && has("NEXT")
+}
+
+/// Notes on `part` (updating `old`), LiteAura's headings.
+pub fn summarize(ep: &Endpoint, old: &str, part: &str) -> Option<String> {
+    let mut messages = vec![msg("system", prompt::SUMMARY_PROMPT), msg("user", prompt::summary_request(old, part))];
+    let notes = quick(ep, messages.clone(), 1_800)?;
+    if well_formed(&notes) {
+        return Some(notes.trim().to_string());
+    }
+    messages.push(msg("assistant", notes));
+    messages.push(msg("user", "Those notes do not follow the headings. Write them again: each heading (GOAL, USER ASKED, RULES, DECIDED, DONE, DOING, BLOCKED, NEXT, FILES, FACTS) alone on its line, short \"- \" lines under it. No tools, nothing else."));
+    let notes = quick(ep, messages, 1_800)?;
+    well_formed(&notes).then(|| notes.trim().to_string())
+}
+
+#[cfg(test)]
+mod live_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_carries_tools_and_thinking_fields() {
+        let ep = Endpoint { base: "https://api.example.com/v1".into(), key: String::new(), model: "m".into() };
+        let b: Value = serde_json::from_str(&request_body(&ep, &[msg("user", "hi")], &[json!({"type": "function"})], None, Think::Off, true, true, None)).unwrap();
+        assert_eq!(b["tool_choice"], "auto");
+        assert_eq!(b["reasoning_effort"], "none");
+        assert_eq!(b["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(b["stream_options"]["include_usage"], true);
+        let b: Value = serde_json::from_str(&request_body(&ep, &[], &[], None, Think::On, false, true, None)).unwrap();
+        assert!(b.get("reasoning_effort").is_none() && b.get("tools").is_none());
+        let ds = Endpoint { model: "deepseek-chat".into(), ..ep };
+        let b: Value = serde_json::from_str(&request_body(&ds, &[], &[], None, Think::On, true, true, None)).unwrap();
+        assert_eq!(b["thinking"]["type"], "enabled");
+    }
+
+    #[test]
+    fn card_fields_skip_ids_and_count_lists() {
+        let f = card_fields(&json!({"note_id": "n1", "pinned": false, "starred": true, "title": "Milk", "tags": ["a"]}));
+        assert_eq!(f, vec![("title".to_string(), "Milk".to_string()), ("starred".to_string(), "true".to_string())]);
+        let f = card_fields(&json!({"notes": [1, 2, 3], "x": {"a": 1}}));
+        assert_eq!(f, vec![("notes".to_string(), "3".to_string())]);
+        assert_eq!(parse_args("{\"a\":\"x\ny\"}")["a"], "x\ny");
+        assert_eq!(parse_args("nonsense"), json!({}));
+    }
+}

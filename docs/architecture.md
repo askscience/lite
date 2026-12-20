@@ -51,8 +51,9 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   ([mcp.md](mcp.md)): it depends on `serde_json` only, not on lite-ui. Every
   ported app links it to serve its tools with `lite-<app> --mcp`; lite-chat
   links it as the client.
-- **Each app** is one binary with one job. lite-chat uses lite-ui only: it has its
-  own Wayland loop, because it can also be a normal xdg-shell window.
+- **Each app** is one binary with one job, on lite-ui's runtime (layer surfaces
+  and ordinary windows alike). lite-chat runs its agent loop on a worker thread
+  per turn ([chat.md](chat.md)).
 
 ## One process per part
 

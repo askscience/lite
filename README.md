@@ -15,7 +15,7 @@ Every part of the shell is its own program and its own package:
 | [lite-quick](apps/quick) | Wi-Fi, volume, brightness |
 | [lite-power](apps/power) | lock, suspend, log out, restart, shut down |
 | [lite-settings](apps/settings) | dock, icon size, background, icon set, pinned apps |
-| [lite-chat](apps/chat) | chat with any OpenAI-compatible service |
+| [lite-chat](apps/chat) | the AI assistant: any OpenAI-compatible service, acting through the apps' MCP tools |
 | [lite-theme](apps/theme) | theme editor: themes, every color, size and switch |
 | [lite-calculator](apps/calculator) | basic and scientific calculator, ported from LiteAura |
 | [lite-clock](apps/clock) | alarms, timers, stopwatch and world clock, ported from LiteAura |

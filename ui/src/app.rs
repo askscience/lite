@@ -27,7 +27,7 @@
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixDatagram;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::event::{poll, PollFd, PollFlags};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
@@ -247,6 +247,12 @@ pub struct Cx<A: App> {
     px: f32,
     py: f32,
     quit: bool,
+    /// The surface with the keyboard focus.
+    keyboard_on: Option<Id>,
+    /// Key repeat as the compositor gives it: rate (keys a second) and delay (ms).
+    repeat: (i32, i32),
+    /// The key held down for repeating (raw code) and when it next repeats.
+    held: Option<(u32, Instant)>,
 }
 
 impl<A: App> Cx<A> {
@@ -332,6 +338,10 @@ impl<A: App> Cx<A> {
         if self.pointer_on == Some(id) {
             self.pointer_on = None;
         }
+        if self.keyboard_on == Some(id) {
+            self.keyboard_on = None;
+            self.held = None;
+        }
     }
 
     /// Repaints all of surface `id` on the next frame.
@@ -380,6 +390,28 @@ impl<A: App> Cx<A> {
         self.pointer_on.map(|id| (id, self.px, self.py))
     }
 
+    /// The surface that has the keyboard, if any.
+    pub fn keyboard_focus(&self) -> Option<Id> {
+        self.keyboard_on
+    }
+
+    /// Sets the part of layer surface `id` that takes the pointer (`None`: all of
+    /// it). A surface drawn as a card with a shadow passes clicks on the shadow
+    /// through this way. Windows get theirs from the runtime.
+    pub fn set_input_region(&mut self, id: Id, r: Option<R>) {
+        let (compositor, qh) = (self.compositor.clone(), self.qh.clone());
+        let Some(w) = self.win(id) else { return };
+        match r {
+            Some(r) => {
+                let region = compositor.create_region(&qh, ());
+                region.add(r.0 as i32, r.1 as i32, r.2 as i32, r.3 as i32);
+                w.ui.wl.set_input_region(Some(&region));
+                region.destroy();
+            }
+            None => w.ui.wl.set_input_region(None),
+        }
+    }
+
     /// Ends [`run`] after this loop turn.
     pub fn quit(&mut self) {
         self.quit = true;
@@ -405,6 +437,13 @@ pub trait App: Sized + 'static {
     }
     fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, _ev: Pointer) {}
     fn key(&mut self, _cx: &mut Cx<Self>, _key: Key) {}
+    /// Whether a key held down repeats (at the compositor's rate and delay), as
+    /// in a text editor. Off by default: a held key is one press.
+    fn key_repeat(&self) -> bool {
+        false
+    }
+    /// Surface `id` got (`true`) or lost the keyboard.
+    fn focus(&mut self, _cx: &mut Cx<Self>, _id: Id, _on: bool) {}
     /// A message from another process (see [`send`]).
     fn message(&mut self, _cx: &mut Cx<Self>, _msg: &str) {}
     /// Called once per loop turn, before painting: advance animations, mark areas.
@@ -484,8 +523,9 @@ impl<A: App> Runtime<A> {
 /// Paints a window: the card's shadow and edge under the damaged area, then the
 /// app's inside on a canvas whose (0, 0) is the card's corner, cut to the card's
 /// rounded corners. Only the damaged part of the card is painted, in a buffer kept
-/// between frames.
-fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint: impl FnOnce(&mut Canvas)) {
+/// between frames. A layer surface drawn as a card the same way (a panel with its
+/// shadow, [`FRAME`] pixels around a `size` card) paints itself with it too.
+pub fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint: impl FnOnce(&mut Canvas)) {
     let m = FRAME as f32;
     let (w, h) = (size.0 as f32, size.1 as f32);
     let radius = crate::theme::current().num("style.radius").round();
@@ -579,6 +619,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             px: 0.0,
             py: 0.0,
             quit: false,
+            keyboard_on: None,
+            repeat: (25, 600),
+            held: None,
         },
     };
     rt.app = Some(init(&mut rt.cx));
@@ -607,6 +650,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         // stops sending them (a hidden output), so a motion still ends.
         if (0..rt.cx.wins.len()).any(|id| rt.cx.exists(id) && app.animating(id)) {
             timeout = if timeout < 0 { 40 } else { timeout.min(40) };
+        }
+        if let Some((_, at)) = rt.cx.held {
+            let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         let (wl_ready, sock_ready, theme_ready, extra) = {
             let fd = guard.connection_fd();
@@ -641,7 +688,8 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         }
         queue.dispatch_pending(&mut rt).expect("wayland dispatch");
         if sock_ready {
-            let mut buf = [0u8; 512];
+            // Room for a sentence (`lite-chat ask <text>`).
+            let mut buf = [0u8; 8192];
             while let Ok(n) = sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
                 rt.with(|app, cx| app.message(cx, &msg));
@@ -662,6 +710,16 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         for (i, ready) in extra.into_iter().enumerate() {
             if ready {
                 rt.with(|app, cx| app.fd_ready(cx, i));
+            }
+        }
+        // A held key repeats once its time comes.
+        if let Some((raw, at)) = rt.cx.held {
+            let now = Instant::now();
+            if now >= at {
+                let every = Duration::from_millis((1000 / rt.cx.repeat.0.max(1)) as u64);
+                rt.cx.held = Some((raw, now + every));
+                let k = rt.cx.keymap.press(raw);
+                rt.with(|app, cx| app.key(cx, k));
             }
         }
     }
@@ -882,9 +940,28 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
                 rt.cx.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group);
             }
-            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
+            wl_keyboard::Event::Enter { serial, surface, .. } => {
+                rt.cx.serial = serial;
+                let Some(id) = rt.id_of(&surface) else { return };
+                rt.cx.keyboard_on = Some(id);
+                rt.with(|app, cx| app.focus(cx, id, true));
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                rt.cx.held = None;
+                if let Some(id) = rt.cx.keyboard_on.take() {
+                    rt.with(|app, cx| app.focus(cx, id, false));
+                }
+            }
+            wl_keyboard::Event::RepeatInfo { rate, delay } => rt.cx.repeat = (rate, delay),
+            wl_keyboard::Event::Key { serial, key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
+                rt.cx.serial = serial;
                 let k = rt.cx.keymap.press(key);
+                let repeat = rt.app.as_ref().is_some_and(|a| a.key_repeat()) && k.repeats() && rt.cx.repeat.0 > 0;
+                rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
                 rt.with(|app, cx| app.key(cx, k));
+            }
+            wl_keyboard::Event::Key { key, .. } if rt.cx.held.is_some_and(|(k, _)| k == key) => {
+                rt.cx.held = None;
             }
             _ => {}
         }

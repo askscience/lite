@@ -48,8 +48,9 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
-| lite-chat | `new`, `history` | start a new chat, show the chat history (today: the conversation) | AI button menu |
-| lite-chat | `think <on\|off>` | thinking on or off (not supported yet: ignored) | AI button menu |
+| lite-chat | `new`, `history` | start a new chat, show the chat history | AI button menu |
+| lite-chat | `think <on\|off>` | thinking on or off (ignored when the service refuses it) | AI button menu |
+| lite-chat | `ask <text>` | show the panel and send `<text>` (steers the running turn if one works) | `lite-chat ask`, any app |
 | lite-chat | `listen <single\|wake>`, `stop-listening` | start listening once (or for the wake word), stop listening; no voice yet: the chat shows itself, says voice is unavailable and answers `ai state error` | AI button |
 | lite-chat | `stop` | stop the running answer | AI button (double tap during an answer) |
 | lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | AI button menu |
@@ -94,13 +95,18 @@ lite-dock ──reload──► lite-dock, lite-background, lite-settings
 
 ```
 lite-dock starts ──ai sync──► lite-chat         (if it runs; else nothing)
-lite-chat ──ai think unsupported, ai step, ai asks 0, ai open 0|1, ai state idle──► lite-dock
+lite-chat ──ai think on|off|unsupported, ai name Lite, ai step, ai asks 0, ai open 0|1, ai state idle──► lite-dock
 tap:         lite-dock ──show──► lite-chat       (started as "lite-chat show" if not running)
 lite-chat ──ai open 1──► lite-dock
 a question:  lite-chat ──ai state processing──► lite-dock   ... ──ai state idle (or error)──►
+a tool:      lite-chat ──ai step notes_create──► lite-dock  ... ──ai step──►   (none)
+an approval while closed: lite-chat ──ai asks 1──► lite-dock  ... answered ──ai asks 0──►
 double tap:  lite-dock ──stop (during an answer), listen single──► lite-chat
 lite-chat ──ai state error──► lite-dock          (no voice yet: red for two seconds)
 ```
+
+lite-chat sends an `ai ...` message only when its value changed; `ai sync`
+makes it send them all again.
 
 **The gear in the quick panel**
 

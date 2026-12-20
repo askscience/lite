@@ -24,7 +24,8 @@ a new program can use it without lite-core.
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
-| `feedback` | `Toast`, `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
+| `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
+| `feedback` | `Toast` (`hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
@@ -58,6 +59,9 @@ pub trait App {
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {}
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {}
     fn key(&mut self, cx: &mut Cx<Self>, key: Key) {}
+    fn key_repeat(&self) -> bool { false }                           // true: held keys repeat (sway's rate)
+    fn focus(&mut self, cx: &mut Cx<Self>, id: Id, on: bool) {}      // keyboard focus came or went
+    fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) { .. }  // a window's close key or button
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {}
     fn tick(&mut self, cx: &mut Cx<Self>) {}
     fn animating(&self, id: Id) -> bool { false }
@@ -102,6 +106,8 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 | `mark_area(id, r)` | repaint only `r` |
 | `alpha_manager()` | `wp_alpha_modifier_v1`, for fades done by the compositor |
 | `pointer()` | which surface the pointer is on, and where |
+| `keyboard_focus()` | which surface has the keyboard |
+| `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
 | `quit()` | leave the loop |
 
 ### LayerSpec
@@ -142,6 +148,8 @@ if app::command_line("my-app", &["reload"]) {   // false: a command was sent, ex
 }
 app::send("other-app", "reload");               // false: not running
 ```
+
+A message is at most 8 KB (room for a sentence: `lite-chat ask <text>`).
 
 ## Drawing
 
@@ -701,13 +709,21 @@ Values follow the clock, not frames: a slow frame skips ahead instead of slowing
 the animation. Return `true` from `animating` while one runs and the runtime
 paces frames by the compositor's frame callbacks.
 
+A layer surface drawn as a card with the windows' frame (the docked chat) paints
+through `app::paint_window(cv, size, buf, |cv| ...)`, which adds the corners,
+shadow and edge around the app's plain area.
+
+Pointer and keyboard devices that appear after the app started (a mouse plugged
+in, a virtual pointer) are bound when the seat announces them, and released when
+they go away.
+
 `Fades<K>` keeps a hover fade per key: `hover(Some(k))` starts fading `k` in and
 the previous one out, `get(k)` gives 0..1, `running()` lists the keys still
 moving (to mark their areas).
 
 ## Surface without the runtime
 
-lite-chat has its own loop (it can be an xdg-shell window). Such a client creates
+A client with its own loop creates
 `Surface::new(wl_surface)`, calls `resize`, `invalidate(r)` and
 `draw(&shm, &qh, animating, |cv| paint(cv))`, and routes lite-ui's Wayland events
 with `lite_ui::delegate_ui!(State);`.

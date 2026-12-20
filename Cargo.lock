@@ -1423,7 +1423,9 @@ dependencies = [
 name = "lite-chat"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "lite-core",
+ "lite-mcp",
  "lite-ui",
  "memmap2",
  "pulldown-cmark",

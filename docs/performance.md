@@ -167,6 +167,35 @@ with a 6×6 grid, sway headless), not yet on the netbook:
 - lite-settings' preview plays LiteAura's demo loop only while the panel is open
   and the preview is on screen: 2.8 % CPU while visible, 0 % once closed.
 
+## The assistant (lite-chat)
+
+Measured on the development laptop (release build, headless sway 1024×600, the
+docked 384×600 panel, the fake service of `apps/chat/tests`), not yet on the
+netbook, where the numbers in the memory table above are from the chat before
+the assistant:
+
+| | |
+|---|---|
+| RSS, panel shown, idle | 9.4 MB |
+| RSS / PSS after a turn with two apps (Notes, Tasks) | 13.8 MB / 10.5 MB |
+| the two MCP servers while running | about 11 MB RSS each (debug builds), stopped 60 s after their last call |
+| CPU while idle, panel open, after a turn | 0 ticks in 10 s |
+| full repaint of the panel | 5.8 to 10.6 ms |
+| a streaming answer (4.3K characters, 150 pieces) | 122 tail frames, 3.9 ms on average, 8.0 ms at most |
+| the spinner (40×40) and the status line | 0.15 to 0.2 ms a frame, at most 15 frames a second |
+
+- **Streaming.** The live answer is laid out at most every 50 ms. The part up to
+  the last blank line outside a code block is laid out once and kept; only the
+  tail is laid out again, and only the lines from the first one that changed
+  are repainted. While streaming, the view scrolls with a margin of 0.4 of its
+  height, so it does not scroll every frame.
+- **The worker thread** sends events through a channel and a wake pipe; the UI
+  thread stays in `poll` between them. The pool's reap is a timer, not a thread.
+- **Partial repaints keep their hits.** A frame that repaints only a part of the
+  card keeps the click areas of the parts it skipped (the header, the composer,
+  the thread), so a click is never lost after a hover repaint.
+- Request sizes, token by token, are in [chat.md](chat.md#tools-and-tokens).
+
 ## Budgets and measuring
 
 The netbook (Atom N2600 1.6 GHz, 2 cores, 953 MB, no GPU, pixman sway) is the
