@@ -133,6 +133,7 @@ Italian.
 | `control.row_selected` | color | `@accent/18%` | Selected row |
 | `control.badge_danger` | color | `@danger/20%` | Danger badge |
 | `control.check_ring` | color | `@text/35%` | Check ring |
+| `control.pane_shadow` | color | `@shade/22%` | Pane shadow |
 
 ### Bar (lite-bar)
 

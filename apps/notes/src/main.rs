@@ -10,6 +10,10 @@
 //! shows the rendered note, whose checklist boxes tick the item in the source; a
 //! pane wide enough shows it beside the source while writing.
 //!
+//! A narrow window (700 px and under) shows one pane at a time with lite-ui's
+//! pane stack: the note slides in over the list and its bar has a Back button;
+//! the toolbars are compact and fold what does not fit into a "More" menu.
+//!
 //! Every change saves itself after a short pause, and when the note changes or
 //! the window closes; a note left empty is removed.
 //!
@@ -32,6 +36,9 @@ use lite_notes_core::store::{self, ListQuery, NewNote, Note, Patch};
 use lite_notes_core::{text as ntext, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
+use lite_ui::button::{Button, ButtonKind};
+use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix, rgba};
 use lite_ui::geom::inflate;
@@ -56,8 +63,6 @@ const FMT_H: f32 = 36.0;
 const SIDE_ROW: f32 = 34.0;
 /// From this width the sidebar always shows.
 const WIDE: f32 = 900.0;
-/// Under this width one pane shows at a time (the list or the note).
-const NARROW: f32 = 620.0;
 /// From this note pane width the rendered note sits beside the source.
 const SIDE_BY_SIDE: f32 = 860.0;
 const ROW_PAD: f32 = 18.0;
@@ -149,6 +154,18 @@ enum Fmt {
 
 const FORMATS: [Fmt; 10] = [Fmt::H2, Fmt::Bold, Fmt::Italic, Fmt::Strike, Fmt::Task, Fmt::Bullet, Fmt::Number, Fmt::Quote, Fmt::Code, Fmt::Link];
 
+/// The panes: in a narrow window (lite_ui::compact::COMPACT_MAX) one shows at
+/// a time, the list under the note.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pane {
+    List,
+    Note,
+}
+
+/// The note's toolbars.
+const BAR: u8 = 0;
+const FMT: u8 = 1;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
     Close,
@@ -173,6 +190,9 @@ enum Hit {
     MenuItem(u8),
     ConfirmOk,
     ConfirmCancel,
+    /// The More button of a toolbar (BAR or FMT), and a row of its menu.
+    More(u8),
+    MoreRow(u8, u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -330,7 +350,10 @@ struct Notes {
     preview_scroll: Scroll,
     focus: Focus,
     side_open: bool,
-    show_note: bool,
+    panes: PaneStack<Pane>,
+    /// The note's actions and its formatting row.
+    bar: Toolbar<Hit>,
+    fmt_bar: Toolbar<Hit>,
     lay: Lay,
     hits: Vec<(R, Hit)>,
     fx: Fades<Hit>,
@@ -342,6 +365,82 @@ struct Notes {
     clip: Option<Clipboard>,
     clip_local: String,
     paste_to: Focus,
+}
+
+/// The note bar's actions, in bar order (the last ones fold first), and how
+/// many there are.
+fn note_actions_of(cur: Option<&Cur>) -> ([Action<'static, Hit>; 5], usize) {
+    let t = i18n::t;
+    let none = Action::icon(Hit::Close, icons::doc, "");
+    let Some(cur) = cur else { return ([none; 5], 0) };
+    if cur.trashed {
+        let acts = [
+            Action::icon(Hit::Restore, icons::undo, t("plugin.notes.action.restore")),
+            Action::icon(Hit::Purge, icons::trash, t("plugin.notes.action.purge")).kind(ButtonKind::Danger),
+            none,
+            none,
+            none,
+        ];
+        return (acts, 2);
+    }
+    let acts = [
+        Action::icon(Hit::Pin, icons::pin, t(if cur.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" })).active(cur.pinned),
+        Action::icon(Hit::Color, palette_icon, t("plugin.notes.action.color")),
+        Action::icon(Hit::Archive, icons::archive, t(if cur.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" })),
+        Action::icon(Hit::Export, icons::download, t("plugin.notes.action.export")),
+        Action::icon(Hit::Delete, icons::trash, t("plugin.notes.action.delete")).kind(ButtonKind::Danger),
+    ];
+    (acts, 5)
+}
+
+fn palette_icon(cv: &mut Canvas, x: f32, y: f32, s: f32, color: Color) {
+    uicons::palette(cv, x, y, s, color, c("palette.panel"));
+}
+
+/// The formatting row, in bar order.
+fn format_actions() -> [Action<'static, Hit>; 10] {
+    FORMATS.map(|f| {
+        let key = match f {
+            Fmt::H2 => "plugin.notes.format.heading",
+            Fmt::Bold => "plugin.notes.format.bold",
+            Fmt::Italic => "plugin.notes.format.italic",
+            Fmt::Strike => "plugin.notes.format.strike",
+            Fmt::Task => "plugin.notes.format.checklist",
+            Fmt::Bullet => "plugin.notes.format.bullets",
+            Fmt::Number => "plugin.notes.format.numbers",
+            Fmt::Quote => "plugin.notes.format.quote",
+            Fmt::Code => "plugin.notes.format.code",
+            Fmt::Link => "plugin.notes.format.link",
+        };
+        Action::icon(Hit::Format(f), icons::doc, i18n::t(key))
+    })
+}
+
+/// Draws the mark of a formatting action centered at (x, y); false for any
+/// other hit. `size` is the size of the letters.
+fn draw_format(cv: &mut Canvas, text: &mut Text, h: Hit, x: f32, y: f32, fg: Color, size: f32) -> bool {
+    let Hit::Format(f) = h else { return false };
+    let icon = size * 4.0 / 3.0;
+    let mut glyph = |s: &str, w: Weight| {
+        let tw = text.width(s, size, w);
+        text.draw(cv, s, (x - tw / 2.0).round(), (y + size * 0.36).round(), size, w, fg);
+    };
+    match f {
+        Fmt::H2 => glyph("H", Weight::Medium),
+        Fmt::Bold => glyph("B", Weight::Medium),
+        Fmt::Italic => glyph("I", Weight::Italic),
+        Fmt::Strike => {
+            glyph("S", Weight::Regular);
+            fill_rect(cv, x - 6.0 * size / 15.0, y - 0.5, 12.0 * size / 15.0, 1.4, fg);
+        }
+        Fmt::Task => icons::checklist(cv, x, y, icon, fg),
+        Fmt::Bullet => icons::bullets(cv, x, y, icon, fg),
+        Fmt::Number => glyph("1.", Weight::Medium),
+        Fmt::Quote => icons::quote(cv, x, y, icon, fg),
+        Fmt::Code => glyph("</>", Weight::Mono),
+        Fmt::Link => icons::link(cv, x, y, icon, fg),
+    }
+    true
 }
 
 // ---------- Text helpers ----------
@@ -758,13 +857,13 @@ impl Notes {
     fn open_note(&mut self, cx: &mut Cx<Self>, id: &str) {
         self.flush(cx);
         if self.is_current(id) {
-            self.show_note = true;
+            self.panes.show(Pane::Note);
             return self.relayout(cx);
         }
         let prev = self.cur_id();
         match store::get(&self.db, USER, id) {
             Ok(Some(n)) => {
-                self.show_note = true;
+                self.panes.show(Pane::Note);
                 self.set_current(cx, Some(&n));
                 if prev.is_some() {
                     self.drop_if_empty(prev);
@@ -794,7 +893,7 @@ impl Notes {
             updated_at: String::new(),
         };
         self.read_mode = false;
-        self.show_note = true;
+        self.panes.show(Pane::Note);
         self.set_current(cx, Some(&draft));
         self.drop_if_empty(prev);
         self.load_list(cx);
@@ -861,7 +960,7 @@ impl Notes {
             ViewId::Notes => !c.trashed && !c.archived,
         };
         if !in_view && c.id.is_some() {
-            self.show_note = false;
+            self.panes.reset();
             self.set_current(cx, None);
         }
     }
@@ -910,7 +1009,7 @@ impl Notes {
                     Some(id) => id,
                     None => {
                         // A draft: nothing stored to delete.
-                        self.show_note = false;
+                        self.panes.reset();
                         return self.set_current(cx, None);
                     }
                 }
@@ -920,7 +1019,7 @@ impl Notes {
             Ok(_) => {
                 notify_widgets();
                 if self.is_current(&id) {
-                    self.show_note = false;
+                    self.panes.reset();
                     self.set_current(cx, None);
                 }
                 self.load_list(cx);
@@ -963,7 +1062,7 @@ impl Notes {
             Ok(_) => {
                 notify_widgets();
                 if self.is_current(id) {
-                    self.show_note = false;
+                    self.panes.reset();
                     self.set_current(cx, None);
                 }
                 self.load_list(cx);
@@ -978,7 +1077,7 @@ impl Notes {
             Ok(_) => {
                 notify_widgets();
                 if self.cur.as_ref().is_some_and(|c| c.trashed) {
-                    self.show_note = false;
+                    self.panes.reset();
                     self.set_current(cx, None);
                 }
                 self.load_list(cx);
@@ -1041,7 +1140,7 @@ impl Notes {
         if self.w < WIDE {
             self.side_open = false;
         }
-        self.show_note = false;
+        self.panes.reset();
         self.load_list(cx);
         self.relayout(cx);
     }
@@ -1056,7 +1155,7 @@ impl Notes {
         if self.w < WIDE {
             self.side_open = false;
         }
-        self.show_note = false;
+        self.panes.reset();
         self.load_list(cx);
         self.relayout(cx);
     }
@@ -1114,7 +1213,7 @@ impl Notes {
         self.side_open = false;
         self.load_list(cx);
         self.open_note(cx, id);
-        self.show_note = true;
+        self.panes.show(Pane::Note);
         if let Some(i) = self.rows.iter().position(|r| r.id == id) {
             let (top, bottom) = (self.rows[i].y, self.rows[i].y + self.rows[i].h);
             self.list_scroll.reveal(top, bottom);
@@ -1161,7 +1260,7 @@ impl Notes {
                 cx.mark(self.id);
             }
             Ok(None) => {
-                self.show_note = false;
+                self.panes.reset();
                 self.set_current(cx, None);
             }
             Err(_) => {}
@@ -1334,7 +1433,7 @@ impl Notes {
         let (w, h) = (self.w, self.h);
         let mut l = Lay::default();
         let wide = w >= WIDE;
-        let narrow = w < NARROW;
+        let stacked = self.panes.is_stacked();
         let top = HEADER;
         let bh = h - HEADER;
         // The header: [sidebar] Notes .......... [search] [New note] [x]
@@ -1347,37 +1446,45 @@ impl Notes {
             l.side = Some((0.0, top, SIDE_W, bh));
             x = SIDE_W;
         }
-        if narrow {
-            if self.show_note && self.cur.is_some() {
+        if stacked {
+            // Both panes at rest fill the body; the stack shows one at a time.
+            l.list = Some((0.0, top, w, bh));
+            if self.cur.is_some() {
                 l.note = Some((0.0, top, w, bh));
-            } else {
-                l.list = Some((0.0, top, w, bh));
             }
         } else {
             let lw = if wide { LIST_W } else { (w * 0.4).clamp(240.0, LIST_W).round() };
             l.list = Some((x, top, lw, bh));
             l.note = Some((x + lw, top, w - x - lw, bh));
         }
-        if !wide && self.side_open && l.list.is_some() {
+        if !wide && self.side_open && l.list.is_some() && self.pane_live(Pane::List) {
             l.side = Some((0.0, top, SIDE_W.min(w), bh));
             l.side_over = true;
         }
         if let (Some(n), Some(cur)) = (l.note, self.cur.as_ref()) {
             l.bar = (n.0, n.1, n.2, BAR_H);
-            let back = if narrow { 40.0 } else { 0.0 };
+            let back = if stacked { 40.0 } else { 0.0 };
+            // A compact window shows the Write | Read switch as icons.
             let seg_w = if cur.trashed {
                 0.0
-            } else if n.2 < 480.0 {
+            } else if n.2 < 480.0 || compact::is_compact(w) {
                 84.0
             } else {
                 172.0
             };
             l.seg = (n.0 + 12.0 + back, n.1 + (BAR_H / 2.0 - 15.0).round(), seg_w, 30.0);
             l.status = (n.0 + 12.0 + back + seg_w + 12.0, n.1 + 13.0, 96.0, 20.0);
+            let start = if self.status_shown(n.2) { l.status.0 + l.status.2 } else { l.seg.0 + seg_w + 8.0 };
+            let right = n.0 + n.2 - 12.0;
+            let (acts, k) = self.note_actions();
+            self.bar.layout(&self.text, &acts[..k], (start, n.1 + (BAR_H / 2.0 - 16.0).round(), right - start, 32.0), compact::is_compact(w));
             let mut y = n.1 + BAR_H;
             let write = !self.read_mode && !cur.trashed;
             if write {
                 l.fmt = Some((n.0, y, n.2, FMT_H));
+                let fy = y + FMT_H / 2.0;
+                let acts = format_actions();
+                self.fmt_bar.layout(&self.text, &acts, (n.0 + 10.0, fy - 15.0, n.2 - 20.0, 30.0), compact::is_compact(w));
                 y += FMT_H + 1.0;
             }
             let padx = (n.2 * 0.04).clamp(16.0, 44.0).round();
@@ -1401,6 +1508,12 @@ impl Notes {
                 l.preview = Some(body);
             }
         }
+        if l.note.is_none() || self.cur.is_none() {
+            self.bar.layout(&self.text, &[], (0.0, 0.0, 0.0, 0.0), false);
+        }
+        if l.fmt.is_none() {
+            self.fmt_bar.layout(&self.text, &[], (0.0, 0.0, 0.0, 0.0), false);
+        }
         self.lay = l;
         self.search.set_rect((l.search.0 + 32.0, l.search.1 + 1.0, l.search.2 - 62.0, l.search.3 - 2.0), &self.text);
         self.title.set_rect(l.title, &self.text);
@@ -1413,12 +1526,74 @@ impl Notes {
         self.ensure_preview();
     }
 
+    /// New note: icon and label, the icon alone when compact.
+    fn new_button(&self) -> Button<'static> {
+        let label = if compact::is_compact(self.w) { "" } else { i18n::t("plugin.notes.action.new") };
+        Button::new(label, ButtonKind::Primary).icon(uicons::plus).size(13.5)
+    }
+
     fn new_button_w(&self) -> f32 {
-        if self.w < NARROW {
+        if compact::is_compact(self.w) {
             36.0
         } else {
-            (self.text.width(i18n::t("plugin.notes.action.new"), 13.5, Weight::Medium) + 46.0).round()
+            self.new_button().width(&self.text)
         }
+    }
+
+    /// Whether the save status shows in a note pane `w` wide: it steps back
+    /// when the pane or the window is narrow.
+    fn status_shown(&self, w: f32) -> bool {
+        w >= 520.0 && !compact::is_compact(self.w)
+    }
+
+    /// Whether pane `p` takes input now: always while wide; stacked, only the top one.
+    fn pane_live(&self, p: Pane) -> bool {
+        !self.panes.is_stacked() || self.panes.top() == p
+    }
+
+    fn note_actions(&self) -> ([Action<'static, Hit>; 5], usize) {
+        note_actions_of(self.cur.as_ref())
+    }
+
+    /// Where a popup of a note action opens: under its button, or under More
+    /// when it folded.
+    fn tool_anchor(&self, h: Hit) -> Option<R> {
+        self.bar.rect_of(h).or(self.bar.more)
+    }
+
+    fn toolbar(&self, which: u8) -> &Toolbar<Hit> {
+        if which == FMT {
+            &self.fmt_bar
+        } else {
+            &self.bar
+        }
+    }
+
+    /// Opens or closes the More menu of toolbar `which`.
+    fn toggle_more(&mut self, cx: &mut Cx<Self>, which: u8) {
+        let bounds = (self.w, self.h);
+        let r = if which == FMT {
+            self.bar.close_menu();
+            self.fmt_bar.toggle_menu(&self.text, &format_actions(), bounds)
+        } else {
+            self.fmt_bar.close_menu();
+            let (acts, k) = self.note_actions();
+            self.bar.toggle_menu(&self.text, &acts[..k], bounds)
+        };
+        self.fx.reset();
+        if r.is_some() {
+            cx.mark(self.id);
+        }
+    }
+
+    /// Closes an open More menu; true when one was open.
+    fn close_more(&mut self, cx: &mut Cx<Self>) -> bool {
+        let closed = self.bar.close_menu().or(self.fmt_bar.close_menu()).is_some();
+        if closed {
+            self.fx.reset();
+            cx.mark(self.id);
+        }
+        closed
     }
 
     fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -1441,17 +1616,70 @@ impl Notes {
         cv.fill(c("palette.panel"));
         self.hits.clear();
         self.paint_header(cv);
-        if let Some(r) = self.lay.list {
-            self.paint_list(cv, r);
-        }
-        if let Some(r) = self.lay.note {
-            self.paint_note(cv, r);
+        if self.panes.is_stacked() {
+            let area = (0.0, HEADER, self.w, self.h - HEADER);
+            match self.panes.frame(self.w) {
+                Frame::Still(p) => self.paint_pane(cv, p),
+                Frame::Slide { under, over, dx } => {
+                    self.paint_pane(cv, under);
+                    panes::edge(cv, area, dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, area.0, area.1, area.2, area.3, c("palette.panel"));
+                        self.paint_pane(cv, over);
+                    });
+                }
+            }
+        } else {
+            self.paint_pane(cv, Pane::List);
+            self.paint_pane(cv, Pane::Note);
         }
         if let Some(r) = self.lay.side {
             self.paint_side(cv, r);
         }
         self.paint_popup(cv);
+        self.paint_more(cv);
         self.paint_toast(cv);
+    }
+
+    fn paint_pane(&mut self, cv: &mut Canvas, p: Pane) {
+        match p {
+            Pane::List => {
+                if let Some(r) = self.lay.list {
+                    self.paint_list(cv, r);
+                }
+            }
+            Pane::Note => {
+                if let Some(r) = self.lay.note {
+                    self.paint_note(cv, r);
+                }
+            }
+        }
+    }
+
+    /// The open More menu, over everything.
+    fn paint_more(&mut self, cv: &mut Canvas) {
+        for which in [BAR, FMT] {
+            if !self.toolbar(which).menu_open() {
+                continue;
+            }
+            let Notes { bar, fmt_bar, text, fx, cur, hits, .. } = self;
+            let tb = if which == FMT { &*fmt_bar } else { &*bar };
+            hits.extend(tb.menu_rows().map(|(r, i)| (r, Hit::MoreRow(which, i as u8))));
+            let hover = |i: usize| fx.get(Hit::MoreRow(which, i as u8));
+            if which == FMT {
+                fmt_bar.paint_menu_with(cv, text, &format_actions(), hover, |cv, text, id, x, y, fg| draw_format(cv, text, id, x, y, fg, 16.0));
+            } else {
+                let color = cur.as_ref().and_then(|c| note_color(&c.color));
+                let (acts, k) = note_actions_of(cur.as_ref());
+                bar.paint_menu_with(cv, text, &acts[..k], hover, |cv, _, id, x, y, _| match (id, color) {
+                    (Hit::Color, Some(col)) => {
+                        fill_circle(cv, x, y, 6.0, col);
+                        true
+                    }
+                    _ => false,
+                });
+            }
+        }
     }
 
     /// Registers an icon button and draws its hover; false when it is not on the canvas.
@@ -1496,18 +1724,7 @@ impl Notes {
         let nw = self.new_button_w();
         let r = (self.w - 12.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
         self.hits.push((r, Hit::New));
-        if cv.visible(r.0, r.1, r.2, r.3) {
-            let th = theme::current();
-            let bg = mix(th.color("control.button"), th.color("control.button_hover"), self.fx.get(Hit::New));
-            fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius").min(16.0), bg);
-            let on = th.color("control.button_text");
-            if self.w < NARROW {
-                uicons::plus(cv, r.0 + r.2 / 2.0, cy, 20.0, on);
-            } else {
-                uicons::plus(cv, r.0 + 18.0, cy, 18.0, on);
-                self.text.draw(cv, i18n::t("plugin.notes.action.new"), r.0 + 32.0, cy + 5.0, 13.5, Weight::Medium, on);
-            }
-        }
+        self.new_button().paint(cv, &mut self.text, r, self.fx.get(Hit::New));
         let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
         if self.icon_btn(cv, r, Hit::Close) {
             uicons::close(cv, r.0 + 17.0, cy, 20.0, dim);
@@ -1713,14 +1930,13 @@ impl Notes {
             draw_centered(&mut self.text, cv, i18n::t("plugin.notes.empty.noNoteBody"), n, y + 4.0, 13.0, Weight::Regular, dim);
             return;
         };
-        let (trashed, pinned, archived, color) = (cur.trashed, cur.pinned, cur.archived, note_color(&cur.color));
+        let (trashed, archived, color) = (cur.trashed, cur.archived, note_color(&cur.color));
         let bar = self.lay.bar;
         let cy = bar.1 + bar.3 / 2.0;
-        if self.w < NARROW {
+        if self.panes.is_stacked() {
             let r = (bar.0 + 6.0, cy - 17.0, 34.0, 34.0);
-            if self.icon_btn(cv, r, Hit::Back) {
-                uicons::back(cv, r.0 + 17.0, cy, 20.0, fg);
-            }
+            self.hits.push((r, Hit::Back));
+            panes::back_button(cv, r.0 + 17.0, cy, self.fx.get(Hit::Back));
         }
         if !trashed {
             let r = self.lay.seg;
@@ -1742,7 +1958,7 @@ impl Notes {
         }
         // The save status steps back when the pane is narrow.
         let st = self.lay.status;
-        if cv.visible(st.0, st.1, st.2, st.3) && bar.2 >= 520.0 {
+        if cv.visible(st.0, st.1, st.2, st.3) && self.status_shown(bar.2) {
             let (s, col) = match self.status {
                 Status::None => ("", dim),
                 Status::Saved => (i18n::t("plugin.notes.status.saved"), dim),
@@ -1753,75 +1969,34 @@ impl Notes {
                 self.text.draw(cv, &s, st.0, st.1 + 14.0, 10.5, Weight::Mono, col);
             }
         }
-        // The actions, right to left.
-        let mut rx = bar.0 + bar.2 - 10.0;
-        let mut btn = |me: &mut Notes, cv: &mut Canvas, hit: Hit| -> Option<(f32, f32)> {
-            rx -= 34.0;
-            let r = (rx, cy - 16.0, 32.0, 32.0);
-            me.icon_btn(cv, r, hit).then_some((r.0 + 16.0, cy))
-        };
-        let danger = c("palette.danger");
-        let accent = c("palette.accent");
-        if trashed {
-            if let Some((x, y)) = btn(self, cv, Hit::Purge) {
-                icons::trash(cv, x, y, 20.0, danger);
-            }
-            if let Some((x, y)) = btn(self, cv, Hit::Restore) {
-                icons::undo(cv, x, y, 20.0, fg);
-            }
-        } else {
-            if let Some((x, y)) = btn(self, cv, Hit::Delete) {
-                icons::trash(cv, x, y, 20.0, danger);
-            }
-            if let Some((x, y)) = btn(self, cv, Hit::Export) {
-                icons::download(cv, x, y, 20.0, fg);
-            }
-            if let Some((x, y)) = btn(self, cv, Hit::Archive) {
-                icons::archive(cv, x, y, 20.0, if archived { accent } else { fg });
-            }
-            if let Some((x, y)) = btn(self, cv, Hit::Color) {
-                match color {
-                    Some(col) => fill_circle(cv, x, y, 8.0, col),
-                    None => uicons::palette(cv, x, y, 20.0, fg, c("palette.panel")),
-                }
-            }
-            if let Some((x, y)) = btn(self, cv, Hit::Pin) {
-                if pinned {
-                    fill_circle(cv, x, y, 14.0, fade(accent, 0.2));
-                }
-                icons::pin(cv, x, y, 20.0, if pinned { accent } else { fg });
-            }
+        // The actions, then the formatting row: what does not fit folds into More.
+        {
+            let Notes { bar, fmt_bar, hits, .. } = self;
+            hits.extend(bar.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(BAR)))));
+            hits.extend(fmt_bar.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(FMT)))));
         }
-        // The formatting row.
-        if let Some(f) = self.lay.fmt {
-            let fy = f.1 + f.3 / 2.0;
-            let mut fx = f.0 + 10.0;
-            for fm in FORMATS {
-                let r = (fx, fy - 15.0, 32.0, 30.0);
-                fx += 34.0;
-                if fx > f.0 + f.2 {
-                    break;
-                }
-                if !self.icon_btn(cv, r, Hit::Format(fm)) {
-                    continue;
-                }
-                let (ix, iy) = (r.0 + 16.0, fy);
-                match fm {
-                    Fmt::H2 => self.glyph(cv, "H", ix, iy, Weight::Medium, fg),
-                    Fmt::Bold => self.glyph(cv, "B", ix, iy, Weight::Medium, fg),
-                    Fmt::Italic => self.glyph(cv, "I", ix, iy, Weight::Italic, fg),
-                    Fmt::Strike => {
-                        self.glyph(cv, "S", ix, iy, Weight::Regular, fg);
-                        fill_rect(cv, ix - 6.0, iy - 0.5, 12.0, 1.4, fg);
+        {
+            let accent = c("palette.accent");
+            let (acts, k) = note_actions_of(self.cur.as_ref());
+            let Notes { bar, text, fx, .. } = self;
+            bar.paint_with(cv, text, &acts[..k], |h| fx.get(h), fx.get(Hit::More(BAR)), |cv, _, id, x, y, fg| match id {
+                Hit::Color => {
+                    match color {
+                        Some(col) => fill_circle(cv, x, y, 8.0, col),
+                        None => uicons::palette(cv, x, y, 20.0, fg, c("palette.panel")),
                     }
-                    Fmt::Task => icons::checklist(cv, ix, iy, 20.0, fg),
-                    Fmt::Bullet => icons::bullets(cv, ix, iy, 20.0, fg),
-                    Fmt::Number => self.glyph(cv, "1.", ix, iy, Weight::Medium, fg),
-                    Fmt::Quote => icons::quote(cv, ix, iy, 20.0, fg),
-                    Fmt::Code => self.glyph(cv, "</>", ix, iy, Weight::Mono, fg),
-                    Fmt::Link => icons::link(cv, ix, iy, 20.0, fg),
+                    true
                 }
-            }
+                Hit::Archive => {
+                    icons::archive(cv, x, y, 20.0, if archived { accent } else { fg });
+                    true
+                }
+                _ => false,
+            });
+        }
+        if let Some(f) = self.lay.fmt {
+            let Notes { fmt_bar, text, fx, .. } = self;
+            fmt_bar.paint_with(cv, text, &format_actions(), |h| fx.get(h), fx.get(Hit::More(FMT)), |cv, text, id, x, y, fg| draw_format(cv, text, id, x, y, fg, 15.0));
             fill_rect(cv, n.0, f.1 + f.3, n.2, 1.0, c("notes.line"));
         }
         // The page: colour stripe, title, meta, source and rendered note.
@@ -1844,12 +2019,6 @@ impl Notes {
             }
             self.paint_preview(cv, p);
         }
-    }
-
-    fn glyph(&mut self, cv: &mut Canvas, s: &str, cx: f32, cy: f32, w: Weight, color: Color) {
-        let size = 15.0;
-        let tw = self.text.width(s, size, w);
-        self.text.draw(cv, s, (cx - tw / 2.0).round(), (cy + size * 0.36).round(), size, w, color);
     }
 
     fn paint_preview(&mut self, cv: &mut Canvas, r: R) {
@@ -2026,6 +2195,8 @@ impl Notes {
             Hit::Close => self.quit(cx),
             Hit::New => self.new_note(cx),
             Hit::SideToggle => {
+                // Stacked, the drawer opens over the list.
+                self.panes.reset();
                 self.side_open = !self.side_open;
                 self.relayout(cx);
             }
@@ -2058,7 +2229,7 @@ impl Notes {
             Hit::Back => {
                 self.flush(cx);
                 let id = self.cur_id();
-                self.show_note = false;
+                self.panes.back();
                 self.set_focus(cx, Focus::None);
                 self.drop_if_empty(id);
                 self.load_list(cx);
@@ -2067,7 +2238,7 @@ impl Notes {
             Hit::Mode(read) => self.set_mode(cx, read),
             Hit::Pin => self.toggle_pin(cx, None),
             Hit::Color => {
-                if let Some(r) = self.rect_of(Hit::Color) {
+                if let Some(r) = self.tool_anchor(Hit::Color) {
                     self.popup = Popup::Color(r);
                     self.fx.reset();
                     cx.mark(self.id);
@@ -2075,7 +2246,7 @@ impl Notes {
             }
             Hit::Archive => self.toggle_archive(cx, None),
             Hit::Export => {
-                if let Some(r) = self.rect_of(Hit::Export) {
+                if let Some(r) = self.tool_anchor(Hit::Export) {
                     let t = i18n::t;
                     let items = vec![
                         MenuItem { label: t("plugin.notes.export.markdown"), act: Act::ExportMd, danger: false },
@@ -2111,6 +2282,19 @@ impl Notes {
             Hit::ConfirmCancel => {
                 self.popup = Popup::None;
                 cx.mark(self.id);
+            }
+            Hit::More(which) => self.toggle_more(cx, which),
+            Hit::MoreRow(which, i) => {
+                let act = if which == FMT {
+                    self.fmt_bar.menu_action(&format_actions(), i as usize)
+                } else {
+                    let (acts, k) = self.note_actions();
+                    self.bar.menu_action(&acts[..k], i as usize)
+                };
+                self.close_more(cx);
+                if let Some(h) = act {
+                    self.press(cx, h);
+                }
             }
         }
     }
@@ -2229,6 +2413,7 @@ impl App for Notes {
         }
         self.w = w as f32;
         self.h = h as f32;
+        self.panes.resize(self.w);
         self.layout();
     }
 
@@ -2269,6 +2454,21 @@ impl App for Notes {
             }
             Pointer::Press { button, x, y } if button == BTN_LEFT || button == BTN_RIGHT => {
                 self.pointer = (x, y);
+                // A press during a slide ends it; the panes at rest take the next one.
+                if self.panes.running() {
+                    self.panes.settle();
+                    cx.mark(id);
+                    return;
+                }
+                if self.bar.menu_open() || self.fmt_bar.menu_open() {
+                    match self.hit_at(x, y) {
+                        Some(h @ Hit::MoreRow(..)) if button == BTN_LEFT => self.press(cx, h),
+                        _ => {
+                            self.close_more(cx);
+                        }
+                    }
+                    return;
+                }
                 if !matches!(self.popup, Popup::None) {
                     match self.hit_at(x, y) {
                         Some(h @ (Hit::Swatch(_) | Hit::MenuItem(_) | Hit::ConfirmOk | Hit::ConfirmCancel)) if button == BTN_LEFT => self.press(cx, h),
@@ -2286,7 +2486,7 @@ impl App for Notes {
                     return;
                 }
                 let side_cover = self.lay.side.filter(|_| self.lay.side_over).is_some_and(|s| inside(s, x, y));
-                let note_open = self.cur.is_some() && self.lay.note.is_some() && !side_cover;
+                let note_open = self.cur.is_some() && self.lay.note.is_some() && !side_cover && self.pane_live(Pane::Note);
                 // The editors take the presses inside them.
                 let editors = [(Focus::Search, self.lay.search, true), (Focus::Title, self.lay.title, note_open), (Focus::Body, self.lay.body.unwrap_or_default(), note_open)];
                 let hit = self.hit_at(x, y);
@@ -2307,7 +2507,7 @@ impl App for Notes {
                         return;
                     }
                 }
-                if let Some(ph) = self.lay.preview.filter(|r| inside(*r, x, y) && !side_cover).and_then(|_| self.preview_hit(x, y)) {
+                if let Some(ph) = self.lay.preview.filter(|r| inside(*r, x, y) && !side_cover && self.pane_live(Pane::Note)).and_then(|_| self.preview_hit(x, y)) {
                     match ph {
                         PreviewHit::Task(line) => self.toggle_task(cx, line),
                         PreviewHit::Link(url) => open_link(&url),
@@ -2335,7 +2535,7 @@ impl App for Notes {
                     if self.side_scroll.by(dy) {
                         cx.mark_area(id, s);
                     }
-                } else if let Some(l) = self.lay.list.filter(|r| inside(*r, x, y)) {
+                } else if let Some(l) = self.lay.list.filter(|r| inside(*r, x, y) && self.pane_live(Pane::List)) {
                     if self.list_scroll.by(dy) {
                         cx.mark_area(id, l);
                     }
@@ -2354,6 +2554,10 @@ impl App for Notes {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        // Escape closes what is on top first: a menu, a popup, then a pane.
+        if k.code == keys::code::ESC && self.close_more(cx) {
+            return;
+        }
         if !matches!(self.popup, Popup::None) {
             match k.code {
                 keys::code::ESC => {
@@ -2431,7 +2635,7 @@ impl App for Notes {
                     self.side_open = false;
                     self.relayout(cx);
                 }
-                keys::code::ESC if self.show_note && self.w < NARROW => self.press(cx, Hit::Back),
+                keys::code::ESC if self.panes.is_stacked() && self.panes.top() == Pane::Note => self.press(cx, Hit::Back),
                 keys::code::ENTER if self.cur.is_some() && self.lay.body.is_some() => self.set_focus(cx, Focus::Body),
                 _ => {
                     // Typing outside the editors searches.
@@ -2447,14 +2651,17 @@ impl App for Notes {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        // A pane sliding: the body repaints each frame until it rests.
+        if self.panes.tick() {
+            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+        }
         if self.save_at.is_some_and(|t| now >= t) {
             self.flush(cx);
         }
         if self.search_at.is_some_and(|t| now >= t) {
             self.search_at = None;
             self.list_scroll.reset();
-            if self.w < NARROW && self.show_note {
-                self.show_note = false;
+            if self.panes.is_stacked() && self.panes.reset() {
                 self.layout();
             }
             self.load_list(cx);
@@ -2497,7 +2704,7 @@ impl App for Notes {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.list_scroll.running() || self.side_scroll.running() || self.preview_scroll.running() || self.body.scrolling()
+        self.panes.running() || self.fx_running || self.list_scroll.running() || self.side_scroll.running() || self.preview_scroll.running() || self.body.scrolling()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -2607,7 +2814,17 @@ fn main() {
             preview_scroll: Scroll::default(),
             focus: Focus::None,
             side_open: false,
-            show_note: false,
+            panes: PaneStack::new(&[Pane::List, Pane::Note]),
+            bar: {
+                let mut b = Toolbar::new(Align::End);
+                (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 20.0);
+                b
+            },
+            fmt_bar: {
+                let mut b = Toolbar::new(Align::Start);
+                (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 20.0);
+                b
+            },
             lay: Lay::default(),
             hits: Vec::new(),
             fx: Fades::default(),

@@ -38,7 +38,9 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   client can use it. Its controls (buttons, fields, a text editor, menus,
   dialogs, toasts, ...) are shared by every app, in modules named after
   LiteAura's web UI components ([lite-ui.md](lite-ui.md)); an app never draws a
-  control of its own.
+  control of its own. The rules for narrow windows live there too (`compact`,
+  `panes`, `back`): a window made small switches to the same compact layout as
+  LiteAura's, without code of its own for it.
 - **lite-core** holds what two or more apps need: the settings file, installed
   apps, sway IPC, machine status, strings, the shell's theme keys and built-in
   themes, the panel host and the message helpers.

@@ -21,6 +21,9 @@
 //! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
 //!   confirmation.
 //! - [`clipboard`]: copy and paste through wlr-data-control.
+//! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
+//!   drop their labels and fold into a "More" menu, panes shown one at a time
+//!   with a sliding stack, and one order for Escape.
 //!
 //! The control modules follow LiteAura's shared web UI (`web/ui/components`): a
 //! component of `feedback.js` is in [`feedback`], and so on.
@@ -42,10 +45,12 @@
 
 pub mod anim;
 pub mod app;
+pub mod back;
 pub mod button;
 pub mod canvas;
 pub mod clipboard;
 pub mod color;
+pub mod compact;
 pub mod data;
 pub mod datepicker;
 pub mod dialog;
@@ -59,6 +64,7 @@ pub mod image;
 pub mod keys;
 pub mod menu;
 pub mod overlay;
+pub mod panes;
 pub mod picker;
 pub mod scroll;
 pub mod surface;

@@ -148,6 +148,18 @@ impl<'a> Canvas<'a> {
     pub fn offset(&self) -> Transform {
         self.shift(Transform::identity())
     }
+
+    /// Runs `draw` with everything it paints moved `dx` pixels right and `dy`
+    /// down (whole pixels): a pane laid out at rest is painted where a slide has
+    /// it, with no new layout. What lands outside the surface is cut off.
+    pub fn shifted(&mut self, dx: f32, dy: f32, draw: impl FnOnce(&mut Canvas)) {
+        let (dx, dy) = (dx.round(), dy.round());
+        self.ox -= dx;
+        self.oy -= dy;
+        draw(self);
+        self.ox += dx;
+        self.oy += dy;
+    }
 }
 
 // ---------- shapes ----------

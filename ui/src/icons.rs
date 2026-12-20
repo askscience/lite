@@ -269,6 +269,14 @@ pub fn back(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     stroke(pm, pb, s * 0.1, color);
 }
 
+/// Three dots in a row (⋯): a "More" menu.
+pub fn more(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let (d, r) = (s * 0.3, (s * 0.085).max(1.2));
+    for x in [cx - d, cx, cx + d] {
+        fill_circle(pm, x, cy, r, color);
+    }
+}
+
 /// Window with an arrow leaving it (detach), or a panel docked left (attach).
 pub fn detach(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, docked: bool) {
     let w = s * 0.72;

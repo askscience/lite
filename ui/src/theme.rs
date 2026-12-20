@@ -131,6 +131,7 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.row_selected", "@accent/18%"),
     Entry::color("control.badge_danger", "@danger/20%"),
     Entry::color("control.check_ring", "@text/35%"),
+    Entry::color("control.pane_shadow", "@shade/22%"),
 ];
 
 /// A resolved value.

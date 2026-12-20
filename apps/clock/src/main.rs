@@ -389,7 +389,9 @@ impl Clock {
         }
         let tr = self.tabs_rect();
         let tabs = self.tabs();
-        self.tab_labels = tabs::labels_fit(&self.text, tr, &tabs);
+        // The shared rule for a tab strip with icons: icons only in a compact
+        // window, else the labels when they fit.
+        self.tab_labels = tabs::labels_shown(&self.text, tr, &tabs, lite_ui::compact::is_compact(self.w));
         for i in 0..4 {
             self.hits.push((tabs::rect(tr, 4, i), Hit::Tab(i as u8), false));
         }

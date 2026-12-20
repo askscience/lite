@@ -38,6 +38,12 @@ pub fn labels_fit(text: &Text, r: R, tabs: &[Tab]) -> bool {
     tabs.iter().all(|t| text.width(t.label, SIZE, Weight::Medium) + ICON + 6.0 + 16.0 <= w)
 }
 
+/// Whether the strip shows its labels: never in a compact window (LiteAura's
+/// rule for a segmented control with icons), else when they fit.
+pub fn labels_shown(text: &Text, r: R, tabs: &[Tab], compact: bool) -> bool {
+    !compact && labels_fit(text, r, tabs)
+}
+
 /// Paints the strip in `r` (a pill), `selected` filled; with `labels` false, icons
 /// only. `hover(i)` goes from 0 to 1.
 pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usize, labels: bool, hover: impl Fn(usize) -> f32) {

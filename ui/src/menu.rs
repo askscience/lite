@@ -16,6 +16,8 @@
 //! m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
 //! ```
 
+use resvg::tiny_skia::Color;
+
 use crate::canvas::{fill_rrect, Canvas};
 use crate::geom::{inside, R};
 use crate::overlay;
@@ -51,27 +53,42 @@ pub struct Menu {
     pub rect: R,
     /// First row shown (a long menu scrolls by rows).
     pub first: usize,
+    /// Room before the labels for a leading icon ([`Menu::open_with_icons`]).
+    pub lead: f32,
 }
+
+/// Room a leading icon takes before a label.
+pub const ICON_LEAD: f32 = 26.0;
 
 impl Menu {
     /// A menu for `items` under (or over) `anchor`, inside a window of `bounds`
     /// (`text` measures the labels). A long menu shows nine rows, scrolled so the
     /// selected one shows.
     pub fn open(text: &impl Metrics, items: &[String], selected: Option<usize>, anchor: R, bounds: (f32, f32)) -> Menu {
+        Menu::open_lead(text, items, selected, anchor, bounds, 0.0)
+    }
+
+    /// Like [`Menu::open`], with room for an icon before each label: an action
+    /// menu (the "More" menu of a toolbar), painted with [`Menu::paint_actions`].
+    pub fn open_with_icons(text: &impl Metrics, items: &[String], anchor: R, bounds: (f32, f32)) -> Menu {
+        Menu::open_lead(text, items, None, anchor, bounds, ICON_LEAD)
+    }
+
+    fn open_lead(text: &impl Metrics, items: &[String], selected: Option<usize>, anchor: R, bounds: (f32, f32), lead: f32) -> Menu {
         let widest = items.iter().map(|s| text.width(s, 13.5, Weight::Regular)).fold(0.0, f32::max);
-        let w = (widest + 44.0).max(anchor.2).min(bounds.0 - 16.0);
+        let w = (widest + lead + 44.0).max(anchor.2).min(bounds.0 - 16.0);
         let rows = items.len().min(MAX_ROWS);
         let h = rows as f32 * ROW_H + 2.0 * PAD;
         let rect = overlay::popover(anchor, w, h, bounds);
         let fitted = items
             .iter()
-            .map(|s| match cut_with(text, s, 13.5, Weight::Regular, w - 44.0) {
+            .map(|s| match cut_with(text, s, 13.5, Weight::Regular, w - lead - 44.0) {
                 None => s.clone(),
                 Some(i) => format!("{}…", &s[..i]),
             })
             .collect();
         let first = selected.map(|s| s.saturating_sub(MAX_ROWS - 1)).unwrap_or(0).min(items.len().saturating_sub(rows));
-        Menu { items: fitted, selected, rect, first }
+        Menu { items: fitted, selected, rect, first, lead }
     }
 
     fn rows(&self) -> usize {
@@ -102,18 +119,37 @@ impl Menu {
 
     /// Paints the menu; `mark(cv, cx, cy)` draws the check of the chosen item.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, mut mark: impl FnMut(&mut Canvas, f32, f32)) {
+        let fg = theme::current().color("palette.text");
+        self.paint_rows(cv, text, hover, |_| fg, |cv, _, i, rr, _| {
+            if self.selected == Some(i) {
+                mark(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0);
+            }
+        });
+    }
+
+    /// Paints an action menu: `color(i)` colors row `i` (text and icon: the
+    /// danger color for Delete, faint for an action not available now) and
+    /// `icon(cv, text, i, cx, cy, color)` draws its icon in the lead.
+    pub fn paint_actions(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, color: impl Fn(usize) -> Color, mut icon: impl FnMut(&mut Canvas, &mut Text, usize, f32, f32, Color)) {
+        let lead = self.lead;
+        self.paint_rows(cv, text, hover, &color, |cv, text, i, rr, fg| {
+            if lead > 0.0 {
+                icon(cv, text, i, rr.0 + 10.0 + 8.0, rr.1 + rr.3 / 2.0, fg);
+            }
+        });
+    }
+
+    fn paint_rows(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, color: impl Fn(usize) -> Color, mut extra: impl FnMut(&mut Canvas, &mut Text, usize, R, Color)) {
         let th = theme::current();
         let r = self.rect;
         widgets::card(cv, r, th.num("style.control_radius") + 2.0, th.color("palette.panel"));
-        let fg = th.color("palette.text");
         for i in self.first..self.first + self.rows() {
             let Some(rr) = self.row_rect(i) else { continue };
             widgets::highlight(cv, rr, th.num("style.control_radius") - 2.0, 0.09, hover(i));
             let base = (rr.1 + rr.3 / 2.0 + 13.5 * 0.36).round();
-            text.draw(cv, &self.items[i], rr.0 + 10.0, base, 13.5, Weight::Regular, fg);
-            if self.selected == Some(i) {
-                mark(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0);
-            }
+            let fg = color(i);
+            text.draw(cv, &self.items[i], rr.0 + 10.0 + self.lead, base, 13.5, Weight::Regular, fg);
+            extra(cv, text, i, rr, fg);
         }
     }
 }

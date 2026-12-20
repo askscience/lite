@@ -17,7 +17,7 @@ a new program can use it without lite-core.
 | `field` | form controls: `TextField` (one line), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels |
-| `menu` | `select_button` and `Menu`, its drop-down list |
+| `menu` | `select_button` and `Menu`, its drop-down list (also an action menu with icons) |
 | `datepicker` | `DatePicker`, a month calendar, and `Date`, a small calendar date |
 | `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines` |
@@ -27,6 +27,9 @@ a new program can use it without lite-core.
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view |
+| `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
+| `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
+| `back` | `BackStack`: one order for Escape, newest layer first |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
@@ -117,6 +120,10 @@ plain `w`×`h` area.
 - The close key or button calls `App::close_requested`, which by default closes
   the window and ends the app when no window is left.
 - A window has no title bar: a press on the app's header calls `cx.begin_move`.
+- The user can make a window as small as its `min_size` (Super and the right
+  button drag in sway); `configured` gives every new size. A window at or under
+  700 px wide follows LiteAura's narrow rules: compact toolbars
+  ([compact](#compact)) and one pane at a time ([panes](#panes)).
 
 Lite's sway config floats windows whose app id starts with `lite-` and gives them
 no border ([session.md](session.md)).
@@ -176,7 +183,8 @@ button::round_button(cv, cx, cy, 32.0, icons::plus, hover);                 // a
 ```
 
 `ButtonKind`: `Primary` (accent), `Secondary` (faint fill), `Ghost` (no fill
-until hovered), `Danger` (ghost in the danger color).
+until hovered), `Danger` (ghost in the danger color). `Button::width` measures
+with any `text::Metrics`, so layout code is tested without fonts.
 
 ### field
 
@@ -222,7 +230,7 @@ borderless one-line field that scrolls sideways) and `framed`.
 
 ```rust
 let tabs = [Tab { label: "Alarms", icon: my::alarm }, Tab { label: "Timers", icon: my::timer }];
-let labels = tabs::labels_fit(&text, r, &tabs);        // at layout: icons only when narrow
+let labels = tabs::labels_shown(&text, r, &tabs, compact::is_compact(w)); // at layout
 tabs::paint(cv, &mut text, r, &tabs, selected, labels, |i| fx.get(i));
 let hit = tabs::rect(r, tabs.len(), i);
 ```
@@ -236,6 +244,98 @@ let m = Menu::open(&text, &names, Some(chosen), r, (w, h));   // under r, or ove
 m.row_rect(i);                                                 // hit areas; m.scroll(dy) for long lists
 m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
 ```
+
+An action menu has an icon before each label and colors its rows (danger,
+faint): `Menu::open_with_icons(&text, &labels, anchor, (w, h))`, then
+`m.paint_actions(cv, &mut text, hover, |i| color(i), |cv, text, i, x, y, fg| icon(cv, x, y, 16.0, fg))`.
+
+### compact
+
+LiteAura's rule for narrow windows: at or under `COMPACT_MAX` (700 px) a window
+is compact. Its toolbars keep every command but take less room: an action with
+an icon drops its label and shows a round icon, captions and status text step
+back (the app asks `compact::is_compact(w)`), and the trailing actions that
+still do not fit fold, from the end backwards, into one "More" (⋯) menu at the
+end of the bar. Nothing is removed and no bar scrolls sideways. Put the primary
+actions first and mark an action `keep()` to pin it. A bar that overflows while
+wide folds the same way.
+
+```rust
+let mut bar: Toolbar<Hit> = Toolbar::new(Align::End);   // kept in the app: its lists are reused
+(bar.gap, bar.icon_w, bar.icon_size) = (2.0, 32.0, 20.0);
+let acts = [
+    Action::icon(Hit::Pin, my::pin, "Pin").active(pinned),
+    Action::button(Hit::Save, "Save", ButtonKind::Primary).with_icon(my::save).keep(),
+    Action::icon(Hit::Delete, my::trash, "Delete").kind(ButtonKind::Danger),
+];
+bar.layout(&text, &acts, r, compact::is_compact(w));           // placed + folded + more
+for (r, id) in bar.hits() { hits.push((r, id.unwrap_or(Hit::More))) }
+bar.paint(cv, &mut text, &acts, |h| fx.get(h), fx.get(Hit::More));
+// a press on More:
+if let Some(r) = bar.toggle_menu(&text, &acts, (w, h)) { cx.mark_area(id, inflate(r, 14.0)) }
+// over everything, and the rows' hits:
+for (r, i) in bar.menu_rows() { hits.push((r, Hit::MoreRow(i as u8))) }
+bar.paint_menu(cv, &mut text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+let chosen = bar.menu_action(&acts, i);                         // None when disabled
+```
+
+`paint_with` and `paint_menu_with` take a closure that may draw an icon itself
+(a color swatch, a letter). `Compact::new(max)` follows the width and says when
+the window switches. A tab strip with icons follows the same rule with
+`tabs::labels_shown(&text, r, &tabs, compact)`: icons only when compact.
+
+### panes
+
+LiteAura's `paneStack`. A window with a rail or a list and a detail lays them out
+side by side while wide (with its own code). Narrow (at or under 700 px, or
+`max_width(px)`), they are a stack: the first pane is the floor and fills the
+area; a pane opened with `show` slides in over it from the right (the theme's
+`style.animation_speed`; none when animations are off) and has an icon-only
+Back at the start of its header bar; Back and Escape pop it. While wide `show`
+moves nothing but is remembered, so a window made narrow opens on the same pane.
+A strip that is not a pane (a header, a row of sections) keeps its place above.
+
+```rust
+let mut nav = PaneStack::new(&[Pane::List, Pane::Note]);   // floor first
+nav.resize(w);                       // in configured: true when the layout switched
+nav.show(Pane::Note);                // a row was opened
+nav.back();                          // its Back button, Escape: slides out
+nav.close(Pane::Note);               // the note was deleted: it and the panes above
+nav.reset();                         // back to the floor at once
+nav.is_stacked(); nav.top(); nav.shows(p); nav.running();
+
+// Layout: stacked, every pane fills the area at rest. Painting:
+match nav.frame(area.2) {
+    Frame::Still(p) => paint_pane(cv, p),
+    Frame::Slide { under, over, dx } => {
+        paint_pane(cv, under);
+        panes::edge(cv, area, dx);                     // the moving pane's shade
+        cv.shifted(dx, 0.0, |cv| { fill_bg(cv, area); paint_pane(cv, over) });
+    }
+}
+panes::back_button(cv, cx, cy, fx.get(Hit::Back));    // stacked, in the top pane's bar
+// tick: if nav.tick() { cx.mark_area(id, area) }; animating: nav.running()
+// a press while nav.running(): nav.settle() and repaint
+```
+
+Only input for the top pane counts while stacked (hit areas come from what was
+painted; scroll handlers check the top pane). `Canvas::shifted` paints a pane
+laid out at rest where the slide has it, so a slide costs no new layout.
+
+### back
+
+```rust
+back.push(Layer::Menu);              // opened
+back.remove(Layer::Menu);            // closed by itself
+match back.pop() {                   // on Escape: the newest layer first
+    Some(Layer::Menu) => close_menu(),
+    Some(Layer::Pane) => { nav.back(); }
+    _ => close_window(),
+}
+```
+
+An app that keeps its popups in its own state can follow the same order by
+hand: menus and popups close first on Escape, then panes, then the window.
 
 ### datepicker
 
@@ -331,18 +431,20 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`; spinner, skeleton: not yet |
 | `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); toggleRow, searchBar: not yet |
 | `glow.js` | not yet (costly on the CPU) |
-| `layout.js` | not yet |
+| `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGrid, controlCard, controlGroup: not yet |
 | `levelMeter.js` | not yet |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
 | `overlay.js` | `overlay`: `veil` (under modal); modal: `dialog`; `popover` (popover.js); sheet, floating, tooltip: not yet |
-| `panes.js` | not yet |
+| `panes.js` | `panes::PaneStack` (paneStack) |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip, tab) |
 | `timeline.js`, `timeScale.js` | not yet |
 | `waveform.js` | not yet |
 | `widget.js`, `widgetRecent.js` | lite-core `widgets` (the desktop widget host) |
+| `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
+| `../backStack.js` | `back::BackStack` (pushBack, removeBack, popBack) |
 
 ## Text
 

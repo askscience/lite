@@ -12,7 +12,7 @@ use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::color::{fade, mix};
 use crate::geom::R;
 use crate::icons::IconFn;
-use crate::text::{Text, Weight};
+use crate::text::{Metrics, Text, Weight};
 use crate::theme;
 use crate::widgets::highlight;
 
@@ -73,7 +73,7 @@ impl<'a> Button<'a> {
         Button { disabled, ..self }
     }
 
-    fn label_w(&self, text: &Text) -> f32 {
+    fn label_w(&self, text: &impl Metrics) -> f32 {
         if self.label.is_empty() {
             0.0
         } else {
@@ -90,7 +90,7 @@ impl<'a> Button<'a> {
     }
 
     /// The width the button needs for its label and icon.
-    pub fn width(&self, text: &Text) -> f32 {
+    pub fn width(&self, text: &impl Metrics) -> f32 {
         (self.label_w(text) + self.icon_w() + 2.0 * BUTTON_PAD).ceil()
     }
 

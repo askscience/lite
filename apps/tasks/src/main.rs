@@ -7,7 +7,9 @@
 //! user's lists), the stage (the quick-add field, which reads dates in words, and
 //! the tasks grouped by day) and the detail of the open task, edited in place.
 //! Wide, the panes sit side by side; narrower, the detail takes the stage's place;
-//! narrow, one pane shows at a time and the header has a Back button.
+//! narrow (760 px and under, as LiteAura's window), the panes are a stack: the
+//! rail is the floor, the stage slides over it (the window opens on it) and the
+//! detail over the stage; the header's Back and Escape pop the top pane.
 //!
 //! Reminders: while the window is open, fired reminders are collected every 30 s
 //! and shown as cards at the top right, with Done and "In 10 minutes".
@@ -32,6 +34,8 @@ use lite_tasks_core::store::{self, Filter, Task, TaskList, INBOX};
 use lite_tasks_core::{dates, parse, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
+use lite_ui::compact;
+use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_ring, fill_rrect};
 use lite_ui::color::{fade, mix, rgba};
 use lite_ui::field::{self, FieldEvent, TextField};
@@ -66,6 +70,8 @@ const NAV_H: f32 = 36.0;
 const WIDE3: f32 = 860.0;
 /// From this width the rail stays beside the stage or the detail.
 const WIDE2: f32 = 600.0;
+/// At or under this width one pane shows at a time (LiteAura's Tasks window).
+const STACKED: f32 = 760.0;
 const SNOOZE_MINUTES: i64 = 10;
 const POLL: Duration = Duration::from_secs(30);
 const REFRESH: Duration = Duration::from_secs(60);
@@ -140,7 +146,16 @@ enum Focus {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Back {
     CloseDetail,
-    ShowRail,
+    /// Stacked: pops the top pane.
+    Pane,
+}
+
+/// The panes, floor first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pane {
+    Rail,
+    Stage,
+    Detail,
 }
 
 #[derive(Default)]
@@ -436,8 +451,8 @@ struct Tasks {
     view: View,
     tasks: Vec<Task>,
     show_completed: bool,
-    /// Narrow window: the rail shows instead of the stage.
-    show_rail: bool,
+    /// Narrow window: one pane at a time.
+    panes: PaneStack<Pane>,
     detail: Option<Detail>,
     lay: Layout,
     nav: Vec<NavRow>,
@@ -594,7 +609,7 @@ impl Tasks {
             self.search.set("");
         }
         self.view = view;
-        self.show_rail = false;
+        self.panes.show(Pane::Stage);
         self.popup = None;
         self.scroll_list.reset();
         self.reload();
@@ -616,7 +631,7 @@ impl Tasks {
             } else {
                 l.stage = Some((RAIL_W, HEADER, w - RAIL_W, body.3));
             }
-        } else if w >= WIDE2 {
+        } else if w >= WIDE2 && !self.panes.is_stacked() {
             l.rail = Some((0.0, HEADER, RAIL_W, body.3));
             let rest = (RAIL_W, HEADER, w - RAIL_W, body.3);
             if open {
@@ -625,14 +640,14 @@ impl Tasks {
             } else {
                 l.stage = Some(rest);
             }
-        } else if open {
-            l.detail = Some(body);
-            l.back = Some(Back::CloseDetail);
-        } else if self.show_rail {
-            l.rail = Some(body);
         } else {
+            // Stacked: every pane at rest fills the body; the stack shows one.
+            l.rail = Some(body);
             l.stage = Some(body);
-            l.back = Some(Back::ShowRail);
+            l.detail = open.then_some(body);
+            if self.panes.top() != Pane::Rail {
+                l.back = Some(Back::Pane);
+            }
         }
 
         // Header: Back, the title, then from the right Close, New list, New task
@@ -646,7 +661,8 @@ impl Tasks {
         l.new_list = (rx, cy - 16.0, 32.0, 32.0);
         let label = i18n::t("plugin.tasks.action.newTask");
         let lw = self.text.width(label, 13.5, Weight::Medium);
-        let with_label = w >= 520.0;
+        // The label steps back in a compact window.
+        let with_label = w >= 520.0 && !compact::is_compact(w);
         let bw = if with_label { lw + 44.0 } else { 32.0 };
         rx -= bw + 6.0;
         l.new_task = (rx, cy - 16.0, bw, 32.0);
@@ -668,6 +684,42 @@ impl Tasks {
         self.layout();
         self.fx.reset();
         cx.mark(self.id);
+    }
+
+    /// Whether pane `p` takes input now: while stacked, only the top one.
+    fn pane_live(&self, p: Pane) -> bool {
+        if self.panes.is_stacked() {
+            self.panes.top() == p
+        } else {
+            match p {
+                Pane::Rail => self.lay.rail.is_some(),
+                Pane::Stage => self.lay.stage.is_some(),
+                Pane::Detail => self.lay.detail.is_some(),
+            }
+        }
+    }
+
+    /// Stacked: pops the top pane (Back, Escape). Leaving the detail closes the
+    /// task once it has slid out.
+    fn pane_back(&mut self, cx: &mut Cx<Self>) {
+        if self.panes.top() == Pane::Detail {
+            self.blur(cx);
+            self.flush_save();
+            self.popup = None;
+        }
+        self.panes.back();
+        self.settle_panes();
+        self.relayout(cx);
+    }
+
+    /// Closes the task whose detail left the stack (at once, or when its slide
+    /// ended). True when it closed one.
+    fn settle_panes(&mut self) -> bool {
+        if self.panes.is_stacked() && self.detail.is_some() && !self.panes.is_open(Pane::Detail) && !self.panes.shows(Pane::Detail) {
+            self.detail = None;
+            return true;
+        }
+        false
     }
 
     /// Rebuilds every cache that depends on the data or the sizes.
@@ -966,9 +1018,25 @@ impl Tasks {
         cv.fill(th.color("palette.panel"));
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        self.paint_rail(cv, &mut hits);
-        self.paint_stage(cv, &mut hits);
-        self.paint_detail(cv, &mut hits);
+        if self.panes.is_stacked() {
+            let area = (0.0, HEADER, self.w, self.h - HEADER);
+            match self.panes.frame(self.w) {
+                Frame::Still(p) => self.paint_pane(cv, &mut hits, p),
+                Frame::Slide { under, over, dx } => {
+                    self.paint_pane(cv, &mut hits, under);
+                    panes::edge(cv, area, dx);
+                    let bg = th.color("palette.panel");
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, area.0, area.1, area.2, area.3, bg);
+                        self.paint_pane(cv, &mut hits, over);
+                    });
+                }
+            }
+        } else {
+            self.paint_rail(cv, &mut hits);
+            self.paint_stage(cv, &mut hits);
+            self.paint_detail(cv, &mut hits);
+        }
         let line = th.color("control.separator");
         for r in [self.lay.stage, self.lay.detail].into_iter().flatten() {
             if r.0 > 0.0 {
@@ -984,6 +1052,14 @@ impl Tasks {
         self.hits = hits;
     }
 
+    fn paint_pane(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, p: Pane) {
+        match p {
+            Pane::Rail => self.paint_rail(cv, hits),
+            Pane::Stage => self.paint_stage(cv, hits),
+            Pane::Detail => self.paint_detail(cv, hits),
+        }
+    }
+
     fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         self.header_hits(hits);
         let w = self.w;
@@ -997,8 +1073,7 @@ impl Tasks {
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         if self.lay.back.is_some() {
-            widgets::icon_button(cv, 26.0, cy, 32.0, self.fx.get(Hit::Back));
-            icons::draw(cv, Icon::Back, 26.0, cy, 20.0, fg);
+            panes::back_button(cv, 26.0, cy, self.fx.get(Hit::Back));
         }
         self.text.draw(cv, &self.lay.title, self.lay.title_x, cy + 5.0, 15.0, Weight::Medium, fg);
         if let Some(r) = self.lay.search {
@@ -1743,7 +1818,9 @@ impl Tasks {
         self.flush_save();
         match store::get_task(&self.db, USER, id) {
             Ok(Some(task)) => {
-                let had = self.detail.is_some();
+                // A detail slid in over the stage needs the whole layout.
+                let slid = self.panes.show(Pane::Detail);
+                let had = self.detail.is_some() && !slid;
                 self.detail = Some(Detail::new(task, &self.lists, &self.text));
                 self.scroll_detail.reset();
                 self.popup = None;
@@ -1766,6 +1843,8 @@ impl Tasks {
         self.flush_save();
         self.detail = None;
         self.popup = None;
+        self.panes.close(Pane::Detail);
+        self.panes.settle();
         self.relayout(cx);
     }
 
@@ -1949,11 +2028,12 @@ impl Tasks {
         if !self.view.has_quick_add() {
             self.go(cx, View::List(INBOX.into()));
         }
-        if self.lay.stage.is_none() {
+        if !self.pane_live(Pane::Stage) {
             if self.detail.is_some() {
                 self.close_detail(cx);
             }
-            self.show_rail = false;
+            self.panes.show(Pane::Stage);
+            self.panes.settle();
             self.relayout(cx);
         }
         self.set_focus(cx, Focus::Quick);
@@ -2269,10 +2349,7 @@ impl Tasks {
         match hit {
             Hit::Back => match self.lay.back {
                 Some(Back::CloseDetail) => self.close_detail(cx),
-                Some(Back::ShowRail) => {
-                    self.show_rail = true;
-                    self.relayout(cx);
-                }
+                Some(Back::Pane) => self.pane_back(cx),
                 None => {}
             },
             Hit::Close => {
@@ -2530,7 +2607,7 @@ impl Tasks {
             FieldEvent::Changed => {
                 if !self.search.text().trim().is_empty() {
                     self.view = View::Search;
-                    self.show_rail = false;
+                    self.panes.show(Pane::Stage);
                     self.scroll_list.reset();
                     self.reload();
                     self.relayout(cx);
@@ -2576,11 +2653,8 @@ impl Tasks {
 
     fn key_plain(&mut self, cx: &mut Cx<Self>, k: Key) {
         match k.code {
+            keys::code::ESC if self.lay.back == Some(Back::Pane) => self.pane_back(cx),
             keys::code::ESC if self.detail.is_some() => self.close_detail(cx),
-            keys::code::ESC if self.lay.back == Some(Back::ShowRail) => {
-                self.show_rail = true;
-                self.relayout(cx);
-            }
             keys::code::UP | keys::code::DOWN if k.alt => self.reorder(cx, if k.code == keys::code::UP { -1 } else { 1 }),
             keys::code::UP => self.step_selection(cx, -1),
             keys::code::DOWN => self.step_selection(cx, 1),
@@ -2608,6 +2682,9 @@ impl App for Tasks {
         self.w = w as f32;
         self.h = h as f32;
         self.popup = None;
+        if self.panes.resize(self.w) {
+            self.settle_panes();
+        }
         self.layout();
         if let Some(id) = self.open_later.take() {
             self.focus_task(cx, &id);
@@ -2646,6 +2723,15 @@ impl App for Tasks {
                 self.fx.hover(None);
             }
             Pointer::Press { button: BTN_LEFT, x, y } => {
+                // A press during a slide ends it; the panes at rest take the next one.
+                if self.panes.running() {
+                    self.panes.settle();
+                    if self.settle_panes() {
+                        self.layout();
+                    }
+                    cx.mark(id);
+                    return;
+                }
                 let outside = match &self.popup {
                     Some(Popup::Menu(_, m)) => !m.contains(x, y),
                     Some(Popup::Date(p)) => !p.contains(x, y),
@@ -2678,11 +2764,11 @@ impl App for Tasks {
                     return;
                 }
                 let detail_body = self.lay.detail.map(|r| (r.0, r.1 + DBAR, r.2, r.3 - DBAR));
-                if let Some(r) = self.lay.rail.filter(|r| inside(*r, x, y)) {
+                if let Some(r) = self.lay.rail.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Rail)) {
                     if self.scroll_rail.by(dy) {
                         cx.mark_area(id, r);
                     }
-                } else if let Some(r) = self.list_rect().filter(|r| inside(*r, x, y)) {
+                } else if let Some(r) = self.list_rect().filter(|r| inside(*r, x, y) && self.pane_live(Pane::Stage)) {
                     if self.scroll_list.by(dy) {
                         cx.mark_area(id, r);
                     }
@@ -2728,6 +2814,13 @@ impl App for Tasks {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        // A pane sliding: the body repaints each frame until it rests.
+        if self.panes.tick() {
+            if !self.panes.running() && self.settle_panes() {
+                self.layout();
+            }
+            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+        }
         if self.save_at.is_some_and(|t| now >= t) {
             self.flush_save();
             self.mark_stage(cx);
@@ -2770,7 +2863,7 @@ impl App for Tasks {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll_rail.running() || self.scroll_list.running() || self.scroll_detail.running()
+        self.panes.running() || self.fx_running || self.scroll_rail.running() || self.scroll_list.running() || self.scroll_detail.running()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -2832,7 +2925,12 @@ fn main() {
             view: View::Today,
             tasks: Vec::new(),
             show_completed: false,
-            show_rail: false,
+            panes: {
+                let mut p = PaneStack::new(&[Pane::Rail, Pane::Stage, Pane::Detail]).max_width(STACKED);
+                // The window opens on the tasks; Back shows the lists.
+                p.show(Pane::Stage);
+                p
+            },
             detail: None,
             lay: Layout::default(),
             nav: Vec::new(),
