@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use lite_core::overlay::Overlay;
 use lite_core::theme::{accent, c, card, card_under, dim, fg, n};
-use lite_core::{bus, status, system, Lang};
+use lite_core::{bus, status, system};
+use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect};
@@ -31,7 +32,6 @@ enum Hit {
 
 struct View {
     text: Text,
-    lang: Lang,
     hits: Vec<(R, Hit)>,
     tracks: Vec<(Slider, f32, f32)>,
     panel: Option<R>,
@@ -82,10 +82,10 @@ impl View {
         let on = if level > 0 { accent() } else { dim() };
         fill_circle(cv, x + 28.0, y + 28.0, 18.0, if level > 0 { c("panel.icon_on") } else { c("panel.icon_off") });
         icons::wifi(cv, x + 28.0, y + 28.0, 20.0, level, on, c("panel.icon_dim"));
-        self.text.draw(cv, self.lang.t("wifi"), x + 56.0, y + 25.0, 14.0, Weight::Medium, c("panel.label"));
+        self.text.draw(cv, i18n::t("lite.quick.wifi"), x + 56.0, y + 25.0, 14.0, Weight::Medium, c("panel.label"));
         let sub = match (&self.ssid, &wifi) {
             (Some(s), Some(_)) => s.clone(),
-            _ => self.lang.t("offline").to_string(),
+            _ => i18n::t("lite.quick.offline").to_string(),
         };
         let sub = self.text.fit(&sub, 12.0, Weight::Regular, inner - 110.0);
         self.text.draw(cv, &sub, x + 56.0, y + 43.0, 12.0, Weight::Regular, dim());
@@ -120,9 +120,9 @@ impl View {
         if let Some((cap, charging)) = bat {
             let label = format!(
                 "{} {}%{}",
-                self.lang.t("battery"),
+                i18n::t("lite.quick.battery"),
                 cap,
-                if charging { format!(", {}", self.lang.t("charging")) } else { String::new() }
+                if charging { format!(", {}", i18n::t("lite.quick.charging")) } else { String::new() }
             );
             self.text.draw(cv, &label, x + 4.0, y + 26.0, 13.0, Weight::Regular, dim());
             y += 40.0;
@@ -283,13 +283,13 @@ impl App for Quick {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-quick", include_str!("../i18n/en.json"));
     let start_open = bus::panel_command_line(bus::QUICK);
     app::run(bus::QUICK, |cx: &mut Cx<Quick>| {
         let mut q = Quick {
             ov: Overlay::new("lite-quick", "panel.backdrop"),
             v: View {
                 text: Text::new(),
-                lang: Lang::from_env(),
                 hits: Vec::new(),
                 tracks: Vec::new(),
                 panel: None,

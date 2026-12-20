@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Asetukset",
+  "lite.settings.dock": "Telakka",
+  "lite.settings.show_dock": "Näytä Dock",
+  "lite.settings.intellihide": "Piilota, kun ikkuna peittää sen",
+  "lite.settings.icon_size": "Kuvakkeiden koko",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Keskitaso",
+  "lite.settings.large": "Suuret",
+  "lite.settings.background": "Tausta",
+  "lite.settings.wp0": "Yö",
+  "lite.settings.wp1": "Aamunkoitto",
+  "lite.settings.wp2": "Metsä",
+  "lite.settings.dock_apps": "Dockin sovellukset"
+}

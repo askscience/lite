@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Iestatījumi",
+  "lite.settings.dock": "Doks",
+  "lite.settings.show_dock": "Rādīt Dock",
+  "lite.settings.intellihide": "Paslēpt, kad to aizsedz logs",
+  "lite.settings.icon_size": "Ikonu izmērs",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Vidējs",
+  "lite.settings.large": "Lielas",
+  "lite.settings.background": "Fons",
+  "lite.settings.wp0": "Nakts",
+  "lite.settings.wp1": "Rītausma",
+  "lite.settings.wp2": "Mežs",
+  "lite.settings.dock_apps": "Lietotnes Dock joslā"
+}

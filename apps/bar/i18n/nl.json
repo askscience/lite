@@ -1,0 +1,5 @@
+{
+  "lite.bar.date": "{weekday} {day} {month}",
+  "lite.bar.weekdays": "ma,di,wo,do,vr,za,zo",
+  "lite.bar.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec"
+}

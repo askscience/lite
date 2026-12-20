@@ -99,7 +99,10 @@ Rules the existing panels keep:
 ## Style of the code
 
 - Logic in Rust, small functions, one job per app.
-- Strings the user sees go through `lite_core::Lang` (Italian and English).
+- Strings the user sees go through `lite_ui::i18n`: English in `apps/<app>/i18n/en.json`
+  (built in), the other languages next to it; keys are `lite.<app>.<name>` for shell
+  apps and `plugin.<name>.*` for ported ones. `scripts/i18n-fill.py` fills missing
+  keys from LiteAura's catalogs where the English text is the same.
 - Colors through `lite_core::theme` or `lite_ui::Theme` where possible (see
   [theming.md](theming.md)).
 - Before committing: `cargo clippy --workspace`, `cargo test --workspace`.

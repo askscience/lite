@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use lite_ui::anim::{self, Anim, Ease};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::{icons, Canvas, Keymap, Surface, Text, Weight, R};
+use lite_ui::{i18n, icons, Canvas, Keymap, Surface, Text, Weight, R};
 use rustix::event::{poll, PollFd, PollFlags};
 use wayland_client::{
     delegate_noop, event_created_child,
@@ -94,44 +94,6 @@ fn bg() -> Color {
 
 fn inside(r: R, x: f32, y: f32) -> bool {
     x >= r.0 && y >= r.1 && x < r.0 + r.2 && y < r.1 + r.3
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Lang {
-    It,
-    En,
-}
-
-impl Lang {
-    fn from_env() -> Lang {
-        let l = std::env::var("LC_ALL")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .or_else(|| std::env::var("LANG").ok())
-            .unwrap_or_default();
-        if l.starts_with("en") { Lang::En } else { Lang::It }
-    }
-    fn t(self, key: &str) -> &'static str {
-        let it = self == Lang::It;
-        match key {
-            "title" => "Chat",
-            "placeholder" => if it { "Scrivi un messaggio" } else { "Write a message" },
-            "empty" => if it { "Chiedi qualcosa" } else { "Ask anything" },
-            "configure" => if it { "Configura il servizio" } else { "Set up the service" },
-            "settings" => if it { "Servizio" } else { "Service" },
-            "base" => if it { "Indirizzo API" } else { "API address" },
-            "key" => if it { "Chiave API" } else { "API key" },
-            "model" => if it { "Modello" } else { "Model" },
-            "models" => if it { "Modelli disponibili" } else { "Available models" },
-            "loading" => if it { "Caricamento…" } else { "Loading…" },
-            "no_models" => if it { "Nessun modello trovato" } else { "No models found" },
-            "copied" => if it { "Copiato" } else { "Copied" },
-            "link_copied" => if it { "Link copiato" } else { "Link copied" },
-            "empty_answer" => if it { "Risposta vuota" } else { "Empty answer" },
-            "no_curl" => if it { "Manca curl: installa il pacchetto curl" } else { "curl is missing: install curl" },
-            _ => "",
-        }
-    }
 }
 
 // ---------- surfaces ----------
@@ -242,7 +204,6 @@ struct State {
     text: Text,
     widths: HashMap<(char, Weight, u32), f32>,
     md_cache: HashMap<usize, ((u64, u32), Rc<Answer>)>,
-    lang: Lang,
     conf: Conf,
     conf_dirty: bool,
 
@@ -756,12 +717,12 @@ impl State {
         if self.msgs.is_empty() {
             let cy = area.1 + area.3 / 2.0;
             if self.conf.ready() {
-                let t = self.lang.t("empty");
+                let t = i18n::t("lite.chat.empty");
                 let tw = self.sw(t, 16.0, Weight::Regular);
                 icons::chat(pm, w / 2.0, cy - 30.0, 34.0, dim());
                 self.text.draw(pm, t, ((w - tw) / 2.0).round(), cy + 20.0, 16.0, Weight::Regular, dim());
             } else {
-                let t = self.lang.t("configure");
+                let t = i18n::t("lite.chat.configure");
                 let tw = self.sw(t, 14.0, Weight::Medium);
                 let r = ((w - tw) / 2.0 - 16.0, cy - 18.0, tw + 32.0, 36.0);
                 fill_rrect(pm, r.0, r.1, r.2, r.3, 10.0, if self.hover == Some(Hit::Configure) { c("control.button_hover") } else { c("control.button") });
@@ -772,7 +733,7 @@ impl State {
 
         // Header and input are drawn last, over any message that runs under them.
         let sub = if self.conf.model.trim().is_empty() { None } else { Some(self.conf.model.trim().to_string()) };
-        self.paint_header(pm, self.lang.t("title"), sub, false);
+        self.paint_header(pm, i18n::t("lite.chat.title"), sub, false);
         fill_rect(pm, 0.0, iy - 8.0, w, h - iy + 8.0, bg());
 
         let ir = (PAD, iy, iw, ih);
@@ -781,7 +742,7 @@ impl State {
         fill_rrect(pm, ir.0 + 1.0, ir.1 + 1.0, ir.2 - 2.0, ir.3 - 2.0, 11.0, c("control.field"));
         self.hits.push((ir, Hit::Input));
         if self.input.is_empty() {
-            self.text.draw(pm, self.lang.t("placeholder"), ir.0 + 12.0, ir.1 + 9.0 + 15.0, SIZE, Weight::Regular, dim());
+            self.text.draw(pm, i18n::t("lite.chat.placeholder"), ir.0 + 12.0, ir.1 + 9.0 + 15.0, SIZE, Weight::Regular, dim());
         }
         for (k, &(s, e)) in lines[first..first + vis].iter().enumerate() {
             let ly = ir.1 + 9.0 + k as f32 * LH;
@@ -897,7 +858,7 @@ impl State {
         }
 
         let mut y = fields_y;
-        let labels = [self.lang.t("base"), self.lang.t("key"), self.lang.t("model")];
+        let labels = [i18n::t("lite.chat.base"), i18n::t("lite.chat.key"), i18n::t("lite.chat.model")];
         for (i, label) in labels.iter().enumerate() {
             self.text.draw(pm, label, PAD + 2.0, y + 12.0, 12.0, Weight::Medium, dim());
             let r = (PAD, y + 18.0, w - 2.0 * PAD, 34.0);
@@ -925,11 +886,11 @@ impl State {
             self.hits.push((r, Hit::Field(i)));
             y += 64.0;
         }
-        self.text.draw(pm, self.lang.t("models"), PAD + 2.0, label_y + 14.0, 12.0, Weight::Medium, dim());
+        self.text.draw(pm, i18n::t("lite.chat.models"), PAD + 2.0, label_y + 14.0, 12.0, Weight::Medium, dim());
         let rr = (w - PAD - 28.0, label_y - 2.0, 28.0, 26.0);
         self.icon_button(pm, rr, Hit::Reload);
         icons::reload(pm, rr.0 + 14.0, rr.1 + 13.0, 18.0, fg());
-        self.paint_header(pm, self.lang.t("settings"), None, true);
+        self.paint_header(pm, i18n::t("lite.chat.settings"), None, true);
     }
 
     fn render(&mut self) {
@@ -967,7 +928,7 @@ impl State {
         self.scroll_reset();
         match api::Job::start(&self.conf, api::Kind::Chat, Some(body)) {
             Ok(j) => self.job = Some(j),
-            Err(e) => self.fail(if e.contains("No such file") { self.lang.t("no_curl").into() } else { e }),
+            Err(e) => self.fail(if e.contains("No such file") { i18n::t("lite.chat.no_curl").into() } else { e }),
         }
         self.mark();
     }
@@ -1031,7 +992,7 @@ impl State {
         match api::Job::start(&self.conf, api::Kind::Models, None) {
             Ok(j) => {
                 self.mjob = Some(j);
-                self.models_note = Some(self.lang.t("loading").into());
+                self.models_note = Some(i18n::t("lite.chat.loading").into());
             }
             Err(e) => self.models_note = Some(e),
         }
@@ -1051,7 +1012,7 @@ impl State {
                     }
                 }
                 api::Ev::Models(list) => {
-                    self.models_note = if list.is_empty() { Some(self.lang.t("no_models").into()) } else { None };
+                    self.models_note = if list.is_empty() { Some(i18n::t("lite.chat.no_models").into()) } else { None };
                     self.models = list;
                 }
                 api::Ev::Done(r) => {
@@ -1064,7 +1025,7 @@ impl State {
                         self.job = None;
                         match r {
                             Ok(()) if self.msgs.last().is_some_and(|m| m.role == Role::Assistant && m.content.is_empty()) => {
-                                self.fail(self.lang.t("empty_answer").into())
+                                self.fail(i18n::t("lite.chat.empty_answer").into())
                             }
                             Ok(()) => {}
                             Err(e) => self.fail(e),
@@ -1090,7 +1051,7 @@ impl State {
         }
         dev.set_selection(Some(&src), self.serial);
         self.source = Some((src, text));
-        self.toast = Some((self.lang.t("copied").into(), Instant::now() + Duration::from_millis(1400)));
+        self.toast = Some((i18n::t("lite.chat.copied").into(), Instant::now() + Duration::from_millis(1400)));
         self.mark();
     }
 
@@ -1358,7 +1319,7 @@ impl State {
                 .spawn();
         } else {
             self.copy(url);
-            self.toast = Some((self.lang.t("link_copied").into(), Instant::now() + Duration::from_millis(1600)));
+            self.toast = Some((i18n::t("lite.chat.link_copied").into(), Instant::now() + Duration::from_millis(1600)));
         }
     }
 
@@ -1616,6 +1577,7 @@ fn socket_path() -> PathBuf {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-chat", include_str!("../i18n/en.json"));
     let args: Vec<String> = std::env::args().collect();
     let mut start_shown = false;
     if let Some(cmd) = args.get(1) {
@@ -1683,7 +1645,6 @@ fn main() {
         text: Text::rich(),
         widths: HashMap::new(),
         md_cache: HashMap::new(),
-        lang: Lang::from_env(),
         conf,
         conf_dirty: false,
         msgs: conf::load_history(),

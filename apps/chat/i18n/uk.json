@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Напишіть повідомлення",
+  "lite.chat.empty": "Запитайте будь-що",
+  "lite.chat.configure": "Налаштувати сервіс",
+  "lite.chat.settings": "Послуга",
+  "lite.chat.base": "Адреса API",
+  "lite.chat.key": "Ключ API",
+  "lite.chat.model": "Модель",
+  "lite.chat.models": "Доступні моделі",
+  "lite.chat.loading": "Завантаження…",
+  "lite.chat.no_models": "Моделі не знайдено",
+  "lite.chat.copied": "Скопійовано",
+  "lite.chat.link_copied": "Посилання скопійовано",
+  "lite.chat.empty_answer": "Порожня відповідь",
+  "lite.chat.no_curl": "Бракує curl: встановіть curl",
+  "lite.chat.title": "Чати"
+}

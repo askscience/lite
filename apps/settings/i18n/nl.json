@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Instellingen",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Dock tonen",
+  "lite.settings.intellihide": "Verbergen als een venster het bedekt",
+  "lite.settings.icon_size": "Pictogramgrootte",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Gemiddeld",
+  "lite.settings.large": "Groot",
+  "lite.settings.background": "Achtergrond",
+  "lite.settings.wp0": "Nacht",
+  "lite.settings.wp1": "Dageraad",
+  "lite.settings.wp2": "Bos",
+  "lite.settings.dock_apps": "Apps in het dock"
+}

@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Ikteb messaġġ",
+  "lite.chat.empty": "Staqsi kwalunkwe ħaġa",
+  "lite.chat.configure": "Issettja s-servizz",
+  "lite.chat.settings": "Servizz",
+  "lite.chat.base": "Indirizz tal-API",
+  "lite.chat.key": "Ċavetta API",
+  "lite.chat.model": "Mudell",
+  "lite.chat.models": "Mudelli disponibbli",
+  "lite.chat.loading": "Qed jitgħabba…",
+  "lite.chat.no_models": "Ma nstab l-ebda mudell",
+  "lite.chat.copied": "Ikkupjat",
+  "lite.chat.link_copied": "Il-link ġie kkopjat",
+  "lite.chat.empty_answer": "Tweġiba vojta",
+  "lite.chat.no_curl": "Nieqes curl: installa curl",
+  "lite.chat.title": "Chat"
+}

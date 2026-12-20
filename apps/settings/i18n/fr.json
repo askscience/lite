@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Paramètres",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Afficher le Dock",
+  "lite.settings.intellihide": "Masquer quand une fenêtre le recouvre",
+  "lite.settings.icon_size": "Taille des icônes",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Moyen",
+  "lite.settings.large": "Grandes",
+  "lite.settings.background": "Arrière-plan",
+  "lite.settings.wp0": "Nuit",
+  "lite.settings.wp1": "Aube",
+  "lite.settings.wp2": "Forêt",
+  "lite.settings.dock_apps": "Applications du Dock"
+}

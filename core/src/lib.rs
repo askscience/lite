@@ -5,7 +5,6 @@
 //! - [`sway`]: a minimal sway IPC client (window list, commands, events).
 //! - [`system`]: backlight, volume, Wi-Fi, power actions.
 //! - [`status`]: battery and Wi-Fi level as the bar shows them.
-//! - [`lang`]: Italian and English strings.
 //! - [`theme`]: colors, the panel card, app icons, the bar height.
 //! - [`wallpaper`]: background presets.
 //! - [`bus`]: app names and the messages between apps.
@@ -13,7 +12,6 @@
 
 pub mod apps;
 pub mod bus;
-pub mod lang;
 pub mod overlay;
 pub mod paths;
 pub mod settings;
@@ -23,5 +21,4 @@ pub mod system;
 pub mod theme;
 pub mod wallpaper;
 
-pub use lang::Lang;
 pub use settings::Settings;

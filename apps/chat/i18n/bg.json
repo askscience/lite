@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Напишете съобщение",
+  "lite.chat.empty": "Попитайте каквото и да е",
+  "lite.chat.configure": "Настройване на услугата",
+  "lite.chat.settings": "Услуга",
+  "lite.chat.base": "Адрес на API",
+  "lite.chat.key": "API ключ",
+  "lite.chat.model": "Модел",
+  "lite.chat.models": "Налични модели",
+  "lite.chat.loading": "Зареждане…",
+  "lite.chat.no_models": "Няма намерени модели",
+  "lite.chat.copied": "Копирано",
+  "lite.chat.link_copied": "Връзката е копирана",
+  "lite.chat.empty_answer": "Празен отговор",
+  "lite.chat.no_curl": "Липсва curl: инсталирайте curl",
+  "lite.chat.title": "Чат"
+}

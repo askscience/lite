@@ -44,7 +44,7 @@ pub fn close_parens(src: &str) -> String {
         }
     }
     let mut s = src.to_string();
-    s.extend(std::iter::repeat(')').take(open));
+    s.extend(std::iter::repeat_n(')', open));
     s
 }
 

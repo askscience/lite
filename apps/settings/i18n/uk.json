@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Налаштування",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Показувати Dock",
+  "lite.settings.intellihide": "Ховати, коли його закриває вікно",
+  "lite.settings.icon_size": "Розмір значків",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Середній",
+  "lite.settings.large": "Великі",
+  "lite.settings.background": "Фон",
+  "lite.settings.wp0": "Ніч",
+  "lite.settings.wp1": "Світанок",
+  "lite.settings.wp2": "Ліс",
+  "lite.settings.dock_apps": "Застосунки в Dock"
+}

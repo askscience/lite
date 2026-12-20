@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Postavke",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Prikaži Dock",
+  "lite.settings.intellihide": "Sakrij kad ga prozor prekrije",
+  "lite.settings.icon_size": "Veličina ikona",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Srednje",
+  "lite.settings.large": "Velike",
+  "lite.settings.background": "Pozadina",
+  "lite.settings.wp0": "Noć",
+  "lite.settings.wp1": "Zora",
+  "lite.settings.wp2": "Šuma",
+  "lite.settings.dock_apps": "Aplikacije na Docku"
+}

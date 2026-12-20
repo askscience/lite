@@ -1,0 +1,7 @@
+{
+  "lite.power.lock": "Заблокировать",
+  "lite.power.suspend": "Спящий режим",
+  "lite.power.logout": "Выйти",
+  "lite.power.reboot": "Перезагрузка",
+  "lite.power.poweroff": "Выключить"
+}

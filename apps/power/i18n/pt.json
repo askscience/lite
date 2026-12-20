@@ -1,0 +1,7 @@
+{
+  "lite.power.lock": "Bloquear",
+  "lite.power.suspend": "Suspender",
+  "lite.power.logout": "Terminar sessão",
+  "lite.power.reboot": "Reiniciar",
+  "lite.power.poweroff": "Desligar"
+}

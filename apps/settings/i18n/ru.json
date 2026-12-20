@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Настройки",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Показывать Dock",
+  "lite.settings.intellihide": "Скрывать, когда его закрывает окно",
+  "lite.settings.icon_size": "Размер значков",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Средний",
+  "lite.settings.large": "Крупные",
+  "lite.settings.background": "Фон",
+  "lite.settings.wp0": "Ночь",
+  "lite.settings.wp1": "Рассвет",
+  "lite.settings.wp2": "Лес",
+  "lite.settings.dock_apps": "Приложения в Dock"
+}

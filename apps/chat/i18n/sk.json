@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Napíšte správu",
+  "lite.chat.empty": "Opýtajte sa na čokoľvek",
+  "lite.chat.configure": "Nastaviť službu",
+  "lite.chat.settings": "Služba",
+  "lite.chat.base": "Adresa API",
+  "lite.chat.key": "Kľúč API",
+  "lite.chat.model": "Model",
+  "lite.chat.models": "Dostupné modely",
+  "lite.chat.loading": "Načítava sa…",
+  "lite.chat.no_models": "Nenašli sa žiadne modely",
+  "lite.chat.copied": "Skopírované",
+  "lite.chat.link_copied": "Odkaz bol skopírovaný",
+  "lite.chat.empty_answer": "Prázdna odpoveď",
+  "lite.chat.no_curl": "Chýba curl: nainštalujte curl",
+  "lite.chat.title": "Chat"
+}

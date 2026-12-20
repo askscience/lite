@@ -9,7 +9,8 @@
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
 use lite_core::theme::{app_icon, c, n};
-use lite_core::{bus, Lang, Settings};
+use lite_core::{bus, Settings};
+use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rect, fill_rrect, paint as solid};
@@ -22,7 +23,6 @@ const TILE_H: f32 = 108.0;
 /// What the panel shows: the search, the grid and their state.
 struct View {
     text: Text,
-    lang: Lang,
     apps: Vec<DesktopApp>,
     query: String,
     selected: usize,
@@ -63,7 +63,7 @@ impl View {
         }
         let tx = sx + 42.0;
         if self.query.is_empty() {
-            self.text.draw(cv, self.lang.t("search"), tx, sy + 26.0, 15.0, Weight::Regular, c("launcher.placeholder"));
+            self.text.draw(cv, i18n::t("lite.launcher.search"), tx, sy + 26.0, 15.0, Weight::Regular, c("launcher.placeholder"));
             fill_rect(cv, tx - 2.0, sy + 11.0, 1.5, 18.0, c("control.cursor"));
         } else {
             let end = self.text.draw(cv, &self.query, tx, sy + 26.0, 15.0, Weight::Regular, c("palette.text"));
@@ -76,7 +76,7 @@ impl View {
             self.selected = list.len().saturating_sub(1);
         }
         if list.is_empty() {
-            let msg = self.lang.t("nothing");
+            let msg = i18n::t("lite.launcher.nothing");
             let mw = self.text.width(msg, 15.0, Weight::Regular);
             self.text.draw(cv, msg, ((w - mw) / 2.0).round(), 120.0, 15.0, Weight::Regular, c("launcher.placeholder"));
             return;
@@ -128,7 +128,7 @@ impl Launcher {
             return;
         }
         // New installs show up; the dock learns about them too.
-        self.v.apps = apps::load(self.v.lang.code());
+        self.v.apps = apps::load(i18n::language());
         bus::send(bus::DOCK, "reload");
         self.v.query.clear();
         self.v.selected = 0;
@@ -270,13 +270,13 @@ impl App for Launcher {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-launcher", include_str!("../i18n/en.json"));
     let start_open = bus::panel_command_line(bus::LAUNCHER);
     app::run(bus::LAUNCHER, |cx: &mut Cx<Launcher>| {
         let mut l = Launcher {
             ov: Overlay::new("lite-launcher", "launcher.backdrop"),
             v: View {
                 text: Text::new(),
-                lang: Lang::from_env(),
                 apps: Vec::new(),
                 query: String::new(),
                 selected: 0,

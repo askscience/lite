@@ -10,9 +10,14 @@ What it does, for plugin <name>:
 
 1. The core. Every Rust file of the plugin's src/ that does not depend on the
    LiteAura host (shiny-plugin-sdk, axum, sqlx, tokio, async-trait), and whose
-   own `crate::` modules are core too, is copied to apps/<name>/core/src/. They
+   own `crate::` modules are core too, is copied to apps/<name>/core/src/. The
+   host-free SDK parts (errors, util, odt, ods, odp) are taken from lite-compat
+   instead: their paths are rewritten to lite_compat. They
    become the crate lite-<name>-core, with only the dependencies they use, and keep
    their tests. The host files (routes, plugin glue, agent tools, main) stay behind.
+   LiteAura's own library crates the core uses (shiny-dsp, say) are copied to
+   crates/<crate> with the crates they use; one that needs the host keeps the
+   modules using it behind.
 2. Translations. web/i18n/*.json are copied as they are to apps/<name>/i18n/: Lite
    reads LiteAura's catalogs with the same keys (lite_ui::i18n).
 3. The app. data/lite-<name>.desktop (names and comments in every language from the
@@ -21,16 +26,20 @@ What it does, for plugin <name>:
    be written with lite-ui.
 4. PORTING.md. What is left to port by hand: the host files, the HTTP routes the old
    interface called, the database tables and the agent tools.
-5. The workspace. apps/<name> and apps/<name>/core are added to Cargo.toml.
+5. The workspace. apps/<name> and apps/<name>/core are added to Cargo.toml, and
+   the dependencies this adds to Cargo.lock get the versions in LiteAura's own
+   Cargo.lock (those it builds and tests with); what Lite already used is kept.
+   LiteAura's [patch.crates-io] forks are copied for the packages Lite now uses.
 
-Running it again refreshes the core, the catalogs, the icon and PORTING.md. Core
-files edited in Lite since the last run are kept (a note is printed) unless
+Running it again refreshes the core, the copied crates, the catalogs, the icon and
+PORTING.md. Core and crate files edited in Lite since the last run are kept (a note is printed) unless
 --force-core is given; the app's own code is never overwritten. --test runs the
 core's tests at the end.
 """
 
 import argparse
 import hashlib
+import os
 import json
 import re
 import shutil
@@ -43,6 +52,21 @@ HOST_CRATES = {"shiny_plugin_sdk", "axum", "sqlx", "tokio", "async_trait", "towe
 # Dependencies a core never takes from the plugin's Cargo.toml.
 HOST_DEPS = {"shiny-plugin-sdk", "axum", "sqlx", "tokio", "async-trait", "tower", "tower-http", "hyper"}
 LANG_ORDER = ["en", "it"]
+# Parts of shiny_plugin_sdk with no host behind them, provided by lite-compat.
+LIGHT = r"(?:errors|util|odt|ods|odp|odp_spec|AppError|DbValue|db::Value)\b"
+OFFICE = re.compile(r"\blite_compat::(?:odt|ods|odp|odp_spec)\b|\blite_compat::\{[^}]*\b(?:odt|ods|odp|odp_spec)::")
+
+
+def to_compat(text: str) -> str:
+    """Points the host-free SDK paths at lite-compat."""
+    text = re.sub(rf"\bshiny_plugin_sdk::(?={LIGHT})", "lite_compat::", text)
+
+    def group(m):
+        items = [i.strip() for i in m.group(1).split(",") if i.strip()]
+        if items and all(re.match(LIGHT, i) for i in items):
+            return "lite_compat::{" + m.group(1) + "}"
+        return m.group(0)
+    return re.sub(r"\bshiny_plugin_sdk::\{([^{}]*)\}", group, text)
 
 
 def rust_files(src: Path):
@@ -55,10 +79,10 @@ def module_of(src: Path, f: Path) -> str:
     return rel.parts[0].removesuffix(".rs")
 
 
-def uses_host(text: str) -> bool:
+def uses_host(text: str, host_crates=HOST_CRATES) -> bool:
     code = strip_comments(text)
     return any(re.search(rf"\b{c}\s*::", code) or re.search(rf"\buse\s+{c}\b", code) or re.search(rf"#\[{c}::", code)
-               for c in HOST_CRATES)
+               for c in host_crates)
 
 
 def strip_comments(text: str) -> str:
@@ -88,13 +112,13 @@ def file_hash(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def classify(src: Path):
-    files = {f: f.read_text(encoding="utf-8") for f in rust_files(src)}
+def classify(src: Path, host_crates=HOST_CRATES):
+    files = {f: to_compat(f.read_text(encoding="utf-8")) for f in rust_files(src)}
     modules = {}
     for f, text in files.items():
         modules.setdefault(module_of(src, f), []).append(f)
     entry = {"lib", "main"}
-    host = {m for m, fs in modules.items() if m in entry or any(uses_host(files[f]) for f in fs)}
+    host = {m for m, fs in modules.items() if m in entry or any(uses_host(files[f], host_crates) for f in fs)}
     # A module that needs a host module is host too, until nothing changes.
     changed = True
     while changed:
@@ -115,10 +139,12 @@ def plugin_deps(cargo: dict):
     return {k: v for k, v in deps.items() if k not in HOST_DEPS}
 
 
-def dep_line(name: str, spec) -> str:
+def dep_line(name: str, spec, crates_rel: str = "") -> str:
+    """One dependency line. A local path dependency (one of LiteAura's own crates)
+    points at its copy under `crates/`, `crates_rel` being the way there."""
     if isinstance(spec, str):
         return f'{name} = "{spec}"'
-    parts = []
+    parts = [f'path = "{crates_rel}crates/{name}"'] if "path" in spec and crates_rel else []
     for k, v in spec.items():
         if k == "path":
             continue
@@ -129,6 +155,98 @@ def dep_line(name: str, spec) -> str:
         else:
             parts.append(f"{k} = {json.dumps(v)}")
     return f"{name} = {{ {', '.join(parts)} }}"
+
+
+def local_crate(base: Path, spec):
+    """The folder of a path dependency, or None."""
+    if isinstance(spec, dict) and "path" in spec:
+        return (base / spec["path"]).resolve()
+    return None
+
+
+def host_bound(folder: Path, seen=None) -> bool:
+    """Whether a local crate, or one it uses, needs the LiteAura host."""
+    seen = seen if seen is not None else set()
+    if folder in seen:
+        return False
+    seen.add(folder)
+    deps = tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8")).get("dependencies", {})
+    if set(deps) & HOST_DEPS:
+        return True
+    return any(host_bound(d, seen) for d in (local_crate(folder, s) for s in deps.values()) if d)
+
+
+VENDOR_SKIP = {"target", ".git", "node_modules"}
+
+
+def vendor_crate(folder: Path, lite: Path, ws_package: dict, state: dict, kept: list) -> list:
+    """Copies one of LiteAura's library crates to `crates/<name>` (and the local
+    crates it uses), so the app builds without a LiteAura checkout. A file edited in
+    Lite since the last copy is kept. Returns the workspace members it added."""
+    name = folder.name
+    dst = lite / "crates" / name
+    members = [f"crates/{name}"]
+    recorded = state.setdefault("crates", {})
+    cargo = tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8"))
+    for f in sorted(folder.rglob("*")):
+        rel = f.relative_to(folder)
+        if not f.is_file() or rel.parts[0] in VENDOR_SKIP or rel.name == "Cargo.toml" and len(rel.parts) == 1:
+            continue
+        out = dst / rel
+        key = f"{name}/{rel}"
+        if out.exists() and recorded.get(key) not in (None, file_hash(out)) and out.read_bytes() != f.read_bytes():
+            kept.append(f"crates/{key}")
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, out)
+        recorded[key] = file_hash(out)
+    # Cargo.toml: workspace-inherited fields resolved, path dependencies vendored too.
+    text = (folder / "Cargo.toml").read_text(encoding="utf-8")
+    for k, v in ws_package.items():
+        text = re.sub(rf"^{k}\.workspace\s*=\s*true\s*$", f"{k} = {json.dumps(v)}", text, flags=re.M)
+    for dep, spec in cargo.get("dependencies", {}).items():
+        sub = local_crate(folder, spec)
+        if sub:
+            text = re.sub(rf'(^{re.escape(dep)}\s*=\s*\{{[^}}\n]*path\s*=\s*")[^"]*(")', rf"\g<1>../{sub.name}\2", text, flags=re.M)
+            members += vendor_crate(sub, lite, ws_package, state, kept)
+    text = "# Copied from LiteAura by scripts/port-plugin.py.\n" + text
+    (dst / "Cargo.toml").write_text(text, encoding="utf-8")
+    return members
+
+
+INCLUDE = re.compile(r'(include_(?:str|bytes)!\(\s*")([^"]+)("\s*\))')
+
+
+def copy_includes(text: str, src_file: Path, dst_file: Path, core: Path, liteaura: Path) -> str:
+    """Copies the files a core file embeds with include_str!/include_bytes! to
+    core/assets/ (their path under LiteAura's tree) and points the macro there."""
+    def one(m):
+        target = (src_file.parent / m.group(2)).resolve()
+        if not target.is_file():
+            return m.group(0)
+        try:
+            rel = target.relative_to(liteaura)
+        except ValueError:
+            rel = Path(target.name)
+        out = core / "assets" / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(target, out)
+        return m.group(1) + os.path.relpath(out, dst_file.parent) + m.group(3)
+    return INCLUDE.sub(one, text)
+
+
+def lib_name(dep: str, spec, lock_versions: dict) -> str:
+    """The name code uses for a dependency: its [lib] name when the registry copy
+    has one (kamadak-exif is `exif`), else the package name with underscores."""
+    pkg = spec.get("package", dep) if isinstance(spec, dict) else dep
+    if isinstance(spec, dict) and "package" in spec:
+        return dep.replace("-", "_")
+    for ver in lock_versions.get(pkg, []):
+        for reg in Path.home().glob(f".cargo/registry/src/*/{pkg}-{ver}/Cargo.toml"):
+            lib = tomllib.loads(reg.read_text(encoding="utf-8")).get("lib", {}).get("name")
+            if lib:
+                return lib.replace("-", "_")
+    return dep.replace("-", "_")
 
 
 def load_catalogs(plugin: Path):
@@ -208,6 +326,65 @@ def web_keys(plugin: Path, name: str):
     return keys
 
 
+def lock_packages(lock: Path):
+    """(name, version) of every package in a Cargo.lock."""
+    if not lock.exists():
+        return set()
+    data = tomllib.loads(lock.read_text(encoding="utf-8"))
+    return {(p["name"], p["version"]) for p in data.get("package", [])}
+
+
+def pin_like_liteaura(lite: Path, liteaura_lock: Path, before: set):
+    """Gives the packages this port added to Lite's Cargo.lock the versions LiteAura
+    builds with (known to work together); packages Lite already had are left alone."""
+    shiny = {}
+    for name, ver in lock_packages(liteaura_lock):
+        shiny.setdefault(name, set()).add(ver)
+    pinned = []
+    for _ in range(3):
+        subprocess.run(["cargo", "metadata", "-q", "--format-version", "1"], cwd=lite, stdout=subprocess.DEVNULL)
+        changed = add_patches(lite, liteaura_lock.parent / "Cargo.toml")
+        if changed:
+            subprocess.run(["cargo", "metadata", "-q", "--format-version", "1"], cwd=lite, stdout=subprocess.DEVNULL)
+        for name, ver in sorted(lock_packages(lite / "Cargo.lock") - before):
+            want = shiny.get(name)
+            if not want or len(want) != 1 or ver in want:
+                continue
+            target = next(iter(want))
+            r = subprocess.run(["cargo", "update", "-q", "-p", f"{name}@{ver}", "--precise", target], cwd=lite,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if r.returncode == 0:
+                pinned.append(f"{name} {ver} -> {target}")
+                changed = True
+        if not changed:
+            break
+    return pinned
+
+
+def add_patches(lite: Path, liteaura_toml: Path) -> bool:
+    """Copies LiteAura's [patch.crates-io] entries (forks it builds with) for the
+    packages Lite's Cargo.lock now holds. Local path patches are left out."""
+    if not liteaura_toml.exists():
+        return False
+    patches = tomllib.loads(liteaura_toml.read_text(encoding="utf-8")).get("patch", {}).get("crates-io", {})
+    names = {n for n, _ in lock_packages(lite / "Cargo.lock")}
+    cargo = lite / "Cargo.toml"
+    text = cargo.read_text(encoding="utf-8")
+    have = tomllib.loads(text).get("patch", {}).get("crates-io", {})
+    lines = [dep_line(n, spec) for n, spec in sorted(patches.items())
+             if n in names and n not in have and isinstance(spec, dict) and "path" not in spec]
+    if not lines:
+        return False
+    if "[patch.crates-io]" not in text:
+        text = text.rstrip() + "\n\n# Forks LiteAura builds with, for the cores ported from it\n# (copied by scripts/port-plugin.py).\n[patch.crates-io]\n"
+        text += "\n".join(lines) + "\n"
+    else:
+        i = text.index("[patch.crates-io]") + len("[patch.crates-io]\n")
+        text = text[:i] + "\n".join(lines) + "\n" + text[i:]
+    cargo.write_text(text, encoding="utf-8")
+    return True
+
+
 def add_members(lite: Path, members):
     cargo = lite / "Cargo.toml"
     text = cargo.read_text(encoding="utf-8")
@@ -243,7 +420,9 @@ def main():
 
     # 1. The core.
     src = plugin / "src"
-    files, modules, core_mods, host_mods = classify(src)
+    local = {k: local_crate(plugin, v) for k, v in plugin_deps(pcargo).items() if local_crate(plugin, v)}
+    bound = {k.replace("-", "_") for k, d in local.items() if host_bound(d)}
+    files, modules, core_mods, host_mods = classify(src, HOST_CRATES | bound)
     (core / "src").mkdir(parents=True, exist_ok=True)
     kept, copied = [], []
     used = set()
@@ -253,15 +432,35 @@ def main():
             dst = core / "src" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             used |= external_crates(files[f])
+            text = copy_includes(files[f], f, dst, core, plugin.parent.parent)
             if dst.exists() and not a.force_core and state["core"].get(str(rel)) not in (None, file_hash(dst)):
-                if dst.read_bytes() != f.read_bytes():
+                if dst.read_text(encoding="utf-8") != text:
                     kept.append(str(rel))
                     continue
-            shutil.copyfile(f, dst)
+            dst.write_text(text, encoding="utf-8")
             state["core"][str(rel)] = file_hash(dst)
             copied.append(str(rel))
     deps = plugin_deps(pcargo)
-    core_deps = {k: v for k, v in deps.items() if k.replace("-", "_") in used}
+    lock_versions = {}
+    for n, v in lock_packages(plugin.parent.parent / "Cargo.lock"):
+        lock_versions.setdefault(n, []).append(v)
+    core_deps = {k: v for k, v in deps.items() if lib_name(k, v, lock_versions) in used}
+    dev = {k: v for k, v in pcargo.get("dev-dependencies", {}).items() if k not in HOST_DEPS}
+    core_dev = {k: v for k, v in dev.items() if k not in core_deps and lib_name(k, v, lock_versions) in used}
+    liteaura_root = plugin.parent.parent
+    ws_package = {}
+    if (liteaura_root / "Cargo.toml").exists():
+        ws_package = tomllib.loads((liteaura_root / "Cargo.toml").read_text(encoding="utf-8")).get("workspace", {}).get("package", {})
+    vendored = []
+    for k in list(core_deps) + list(core_dev):
+        if k in local:
+            vendored += vendor_crate(local[k], a.lite, ws_package, state, kept)
+    compat = None
+    if "lite_compat" in used:
+        core_text = "".join(files[f] for m in core_mods for f in modules[m])
+        feats = (["office"] if OFFICE.search(core_text) else []) + (["http"] if "reqwest" in used else [])
+        compat = 'lite-compat = { path = "../../../compat", version = "0.1.0"' + (
+            f", features = [{', '.join(json.dumps(x) for x in feats)}]" if feats else "") + " }"
     version = manifest.get("version", "0.1.0")
     doc = manifest.get("description", "")
     lib = [f"//! The core of {name}: the plugin's logic without the LiteAura host, used by",
@@ -273,7 +472,9 @@ def main():
         "[package]", f'name = "lite-{name}-core"', f'version = "{version}"', 'edition = "2021"',
         f"description = {json.dumps('Core of lite-' + name + ': ' + doc)}", 'license = "MIT"', "",
         "[lib]", f'name = "lite_{crate}_core"', 'path = "src/lib.rs"', "", "[dependencies]",
-    ] + [dep_line(k, v) for k, v in sorted(core_deps.items())]
+    ] + [dep_line(k, v, "../../../") for k, v in sorted(core_deps.items())] + ([compat] if compat else [])
+    if core_dev:
+        core_toml += ["", "[dev-dependencies]"] + [dep_line(k, v, "../../../") for k, v in sorted(core_dev.items())]
     (core / "Cargo.toml").write_text("\n".join(core_toml) + "\n", encoding="utf-8")
 
     # 2. Translations, as they are.
@@ -364,13 +565,21 @@ fn main() {{
 
     state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
-    # 5. The workspace.
-    add_members(a.lite, [f"apps/{name}", f"apps/{name}/core"])
+    # 5. The workspace, with the new dependencies at LiteAura's versions.
+    before = lock_packages(a.lite / "Cargo.lock")
+    add_members(a.lite, list(dict.fromkeys(vendored)) + [f"apps/{name}", f"apps/{name}/core"])
+    liteaura_lock = plugin.parent.parent / "Cargo.lock"
+    pinned = pin_like_liteaura(a.lite, liteaura_lock, before) if liteaura_lock.exists() else []
 
     print(f"lite-{name}: core {', '.join(core_mods) or '(none)'}; left in LiteAura: {', '.join(host_mods)}")
     print(f"  {len(copied)} core files copied, {len(catalogs)} catalogs, {len(r)} routes, {len(t)} tables, {len(tl)} tools to port")
+    if pinned:
+        print(f"  {len(pinned)} new dependencies set to LiteAura's versions")
+    if vendored:
+        print(f"  LiteAura crates copied: {', '.join(dict.fromkeys(m.split('/')[1] for m in vendored))}")
     for k in kept:
-        print(f"  kept core/src/{k}: edited in Lite (--force-core overwrites it)")
+        where = k if k.startswith("crates/") else f"core/src/{k}"
+        print(f"  kept {where}: edited in Lite (--force-core overwrites core files)")
     if a.test:
         rc = subprocess.call(["cargo", "test", "-q", "-p", f"lite-{name}-core"], cwd=a.lite)
         sys.exit(rc)

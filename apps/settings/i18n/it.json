@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Impostazioni",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Mostra la dock",
+  "lite.settings.intellihide": "Nascondi quando una finestra la copre",
+  "lite.settings.icon_size": "Dimensione icone",
+  "lite.settings.small": "Piccole",
+  "lite.settings.medium": "Medie",
+  "lite.settings.large": "Grandi",
+  "lite.settings.background": "Sfondo",
+  "lite.settings.wp0": "Notte",
+  "lite.settings.wp1": "Alba",
+  "lite.settings.wp2": "Bosco",
+  "lite.settings.dock_apps": "App nella dock"
+}

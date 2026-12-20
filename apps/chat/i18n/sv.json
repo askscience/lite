@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Skriv ett meddelande",
+  "lite.chat.empty": "Fråga vad som helst",
+  "lite.chat.configure": "Konfigurera tjänsten",
+  "lite.chat.settings": "Tjänst",
+  "lite.chat.base": "API-adress",
+  "lite.chat.key": "API-nyckel",
+  "lite.chat.model": "Modell",
+  "lite.chat.models": "Tillgängliga modeller",
+  "lite.chat.loading": "Laddar…",
+  "lite.chat.no_models": "Inga modeller hittades",
+  "lite.chat.copied": "Kopierad",
+  "lite.chat.link_copied": "Länken kopierad",
+  "lite.chat.empty_answer": "Tomt svar",
+  "lite.chat.no_curl": "curl saknas: installera curl",
+  "lite.chat.title": "Chatt"
+}

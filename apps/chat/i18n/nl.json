@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Schrijf een bericht",
+  "lite.chat.empty": "Stel een vraag",
+  "lite.chat.configure": "Dienst instellen",
+  "lite.chat.settings": "Dienst",
+  "lite.chat.base": "API-adres",
+  "lite.chat.key": "API-sleutel",
+  "lite.chat.model": "Model",
+  "lite.chat.models": "Beschikbare modellen",
+  "lite.chat.loading": "Laden…",
+  "lite.chat.no_models": "Geen modellen gevonden",
+  "lite.chat.copied": "Gekopieerd",
+  "lite.chat.link_copied": "Link gekopieerd",
+  "lite.chat.empty_answer": "Leeg antwoord",
+  "lite.chat.no_curl": "curl ontbreekt: installeer curl",
+  "lite.chat.title": "Chat"
+}

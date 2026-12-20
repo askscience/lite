@@ -1,0 +1,7 @@
+{
+  "lite.power.lock": "Lock",
+  "lite.power.suspend": "Suspend",
+  "lite.power.logout": "Log out",
+  "lite.power.reboot": "Restart",
+  "lite.power.poweroff": "Shut down"
+}

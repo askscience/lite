@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Indstillinger",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Vis Dock",
+  "lite.settings.intellihide": "Skjul, når et vindue dækker den",
+  "lite.settings.icon_size": "Ikonstørrelse",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Middel",
+  "lite.settings.large": "Store",
+  "lite.settings.background": "Baggrund",
+  "lite.settings.wp0": "Nat",
+  "lite.settings.wp1": "Daggry",
+  "lite.settings.wp2": "Skov",
+  "lite.settings.dock_apps": "Apps i Dock"
+}

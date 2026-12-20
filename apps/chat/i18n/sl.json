@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Napišite sporočilo",
+  "lite.chat.empty": "Vprašajte karkoli",
+  "lite.chat.configure": "Nastavi storitev",
+  "lite.chat.settings": "Storitev",
+  "lite.chat.base": "Naslov API",
+  "lite.chat.key": "Ključ API",
+  "lite.chat.model": "Model",
+  "lite.chat.models": "Razpoložljivi modeli",
+  "lite.chat.loading": "Nalaganje…",
+  "lite.chat.no_models": "Ni najdenih modelov",
+  "lite.chat.copied": "Kopirano",
+  "lite.chat.link_copied": "Povezava kopirana",
+  "lite.chat.empty_answer": "Prazen odgovor",
+  "lite.chat.no_curl": "Manjka curl: namestite curl",
+  "lite.chat.title": "Klepet"
+}

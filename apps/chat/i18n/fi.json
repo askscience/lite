@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Kirjoita viesti",
+  "lite.chat.empty": "Kysy mitä tahansa",
+  "lite.chat.configure": "Määritä palvelu",
+  "lite.chat.settings": "Palvelu",
+  "lite.chat.base": "API-osoite",
+  "lite.chat.key": "API-avain",
+  "lite.chat.model": "Malli",
+  "lite.chat.models": "Saatavilla olevat mallit",
+  "lite.chat.loading": "Ladataan…",
+  "lite.chat.no_models": "Malleja ei löytynyt",
+  "lite.chat.copied": "Kopioitu",
+  "lite.chat.link_copied": "Linkki kopioitu",
+  "lite.chat.empty_answer": "Tyhjä vastaus",
+  "lite.chat.no_curl": "curl puuttuu: asenna curl",
+  "lite.chat.title": "Chat"
+}

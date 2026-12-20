@@ -1,0 +1,7 @@
+{
+  "lite.power.lock": "Verrouiller",
+  "lite.power.suspend": "Veille",
+  "lite.power.logout": "Se déconnecter",
+  "lite.power.reboot": "Redémarrer",
+  "lite.power.poweroff": "Éteindre"
+}

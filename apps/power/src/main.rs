@@ -8,7 +8,8 @@
 
 use lite_core::overlay::Overlay;
 use lite_core::theme::{c, card, card_under, n};
-use lite_core::{bus, system, Lang};
+use lite_core::{bus, system};
+use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::fill_rect;
@@ -33,7 +34,6 @@ const ITEMS: [(Item, &str); 5] = [
 
 struct View {
     text: Text,
-    lang: Lang,
     hits: Vec<(R, Item)>,
     panel: Option<R>,
     fx: Fades<Item>,
@@ -70,7 +70,7 @@ impl View {
                 Item::Reboot => icons::restart(cv, icx, icy, 18.0, col),
                 Item::Poweroff => icons::power(cv, icx, icy, 18.0, col),
             }
-            self.text.draw(cv, self.lang.t(key), ir.0 + 44.0, y + 25.0, 14.0, Weight::Regular, col);
+            self.text.draw(cv, i18n::tn("lite.power", key), ir.0 + 44.0, y + 25.0, 14.0, Weight::Regular, col);
             self.hits.push((ir, item));
             y += ih;
         }
@@ -169,11 +169,12 @@ impl App for Power {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-power", include_str!("../i18n/en.json"));
     let start_open = bus::panel_command_line(bus::POWER);
     app::run(bus::POWER, |cx: &mut Cx<Power>| {
         let mut p = Power {
             ov: Overlay::new("lite-power", "panel.backdrop"),
-            v: View { text: Text::new(), lang: Lang::from_env(), hits: Vec::new(), panel: None, fx: Fades::default() },
+            v: View { text: Text::new(), hits: Vec::new(), panel: None, fx: Fades::default() },
             fx_running: false,
         };
         if start_open {

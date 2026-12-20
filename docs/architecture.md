@@ -6,6 +6,7 @@
 lite/                    Cargo workspace
 ├── ui/          lite-ui      library: drawing, text, widgets, animations, app runtime
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
+├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
 ├── apps/
 │   ├── background/  lite-background   the desktop background
 │   ├── bar/         lite-bar          the top bar
@@ -15,9 +16,12 @@ lite/                    Cargo workspace
 │   ├── power/       lite-power        the power menu
 │   ├── settings/    lite-settings     the settings panel
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
-│   └── theme/       lite-theme        the theme editor
+│   ├── theme/       lite-theme        the theme editor
+│   └── calculator/  lite-calculator   ported from LiteAura (core/ = its logic)
 ├── session/     lite-session sway config, session script, login screen, system rules
 ├── scripts/package.sh        one archive per package
+├── scripts/port-plugin.py    detaches a LiteAura plugin's core (docs/porting.md)
+├── scripts/i18n-fill.py      fills app catalogs from LiteAura's translations
 └── docs/
 ```
 

@@ -9,7 +9,8 @@
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
 use lite_core::theme::{accent, app_icon, c, card, dim, fg, n};
-use lite_core::{bus, wallpaper, Lang, Settings};
+use lite_core::{bus, wallpaper, Settings};
+use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect, paint as solid};
@@ -36,7 +37,6 @@ enum Hit {
 
 struct View {
     text: Text,
-    lang: Lang,
     settings: Settings,
     apps: Vec<DesktopApp>,
     hits: Vec<(R, Hit)>,
@@ -60,7 +60,7 @@ impl View {
         let (x0, inner) = (r.0 + 24.0, pw - 48.0);
         let mut y = r.1 + 22.0;
 
-        self.text.draw(cv, self.lang.t("settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+        self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
         // Close button.
         let cb = (r.0 + pw - 48.0, r.1 + 14.0, 32.0, 32.0);
         widgets::highlight(cv, cb, 16.0, 0.10, self.fx.get(Hit::Close));
@@ -84,12 +84,12 @@ impl View {
         y += 44.0;
 
         let section = |v: &mut View, cv: &mut Canvas, y: f32, key: &str| {
-            v.text.draw(cv, v.lang.t(key), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
+            v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
         };
         let row = |v: &mut View, cv: &mut Canvas, y: f32, key: &str, hit: Hit, t: f32| {
             let rr = (x0 - 8.0, y, inner + 16.0, 40.0);
             widgets::highlight(cv, rr, 10.0, 0.05, v.fx.get(hit));
-            v.text.draw(cv, v.lang.t(key), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
+            v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
             widgets::switch(cv, x0 + inner - 40.0, y + 9.0, t);
             v.hits.push((rr, hit));
         };
@@ -103,7 +103,7 @@ impl View {
         let t = self.switches[1].value();
         row(self, cv, y, "intellihide", Hit::Toggle(Switch::Intellihide), t);
         y += 42.0;
-        self.text.draw(cv, self.lang.t("icon_size"), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
+        self.text.draw(cv, i18n::t("lite.settings.icon_size"), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
         let seg_w = 78.0;
         let sx = x0 + inner - 3.0 * seg_w;
         fill_rrect(cv, sx, y + 6.0, 3.0 * seg_w, 28.0, 14.0, c("control.segment"));
@@ -114,7 +114,7 @@ impl View {
             } else {
                 widgets::highlight(cv, (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0), 12.0, n("panel.hover"), self.fx.get(Hit::Size(i)));
             }
-            let label = self.lang.t(key);
+            let label = i18n::tn("lite.settings", key);
             let lw = self.text.width(label, 13.0, Weight::Regular);
             self.text.draw(cv, label, (sr.0 + (seg_w - lw) / 2.0).round(), sr.1 + 19.0, 13.0, Weight::Regular, c("panel.label"));
             self.hits.push((sr, Hit::Size(i)));
@@ -153,7 +153,7 @@ impl View {
                     cv.stroke_path(&p, &solid(c), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
                 }
             }
-            let label = self.lang.t(wallpaper::NAMES[i]);
+            let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
             self.text.draw(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim());
             self.hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
         }
@@ -222,7 +222,7 @@ impl SettingsPanel {
     fn open(&mut self, cx: &mut Cx<Self>) {
         if !self.ov.is_open() {
             self.v.settings = Settings::load();
-            self.v.apps = apps::load(self.v.lang.code());
+            self.v.apps = apps::load(i18n::language());
             self.v.sync_switches(false);
             self.v.fx.reset();
             self.ov.open(cx);
@@ -348,13 +348,13 @@ impl App for SettingsPanel {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-settings", include_str!("../i18n/en.json"));
     let start_open = bus::panel_command_line(bus::SETTINGS);
     app::run(bus::SETTINGS, |cx: &mut Cx<SettingsPanel>| {
         let mut p = SettingsPanel {
             ov: Overlay::new("lite-settings", "panel.settings_backdrop"),
             v: View {
                 text: Text::new(),
-                lang: Lang::from_env(),
                 settings: Settings::load(),
                 apps: Vec::new(),
                 hits: Vec::new(),

@@ -141,6 +141,22 @@ pub fn t(key: &str) -> &str {
     lookup(key).unwrap_or(key)
 }
 
+/// The message for `<prefix>.<name>`, for keys picked at run time (a menu item's
+/// name). The key is built in a buffer kept between calls: no allocation.
+pub fn tn(prefix: &str, name: &str) -> &'static str {
+    thread_local! {
+        static KEY: RefCell<String> = RefCell::new(String::with_capacity(64));
+    }
+    KEY.with(|k| {
+        let mut k = k.borrow_mut();
+        k.clear();
+        k.push_str(prefix);
+        k.push('.');
+        k.push_str(name);
+        lookup(&k).unwrap_or("")
+    })
+}
+
 /// Whether `key` has a message (in the active language or English).
 pub fn has(key: &str) -> bool {
     lookup(key).is_some()

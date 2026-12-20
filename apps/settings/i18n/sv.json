@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Inställningar",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Visa Dock",
+  "lite.settings.intellihide": "Dölj när ett fönster täcker den",
+  "lite.settings.icon_size": "Ikonstorlek",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Medel",
+  "lite.settings.large": "Stora",
+  "lite.settings.background": "Bakgrund",
+  "lite.settings.wp0": "Natt",
+  "lite.settings.wp1": "Gryning",
+  "lite.settings.wp2": "Skog",
+  "lite.settings.dock_apps": "Appar i Dock"
+}

@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Nastavenia",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Zobraziť Dock",
+  "lite.settings.intellihide": "Skryť, keď ho prekryje okno",
+  "lite.settings.icon_size": "Veľkosť ikon",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Stredné",
+  "lite.settings.large": "Veľké",
+  "lite.settings.background": "Pozadie",
+  "lite.settings.wp0": "Noc",
+  "lite.settings.wp1": "Úsvit",
+  "lite.settings.wp2": "Les",
+  "lite.settings.dock_apps": "Aplikácie v Docku"
+}

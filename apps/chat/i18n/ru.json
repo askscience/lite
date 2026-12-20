@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Напишите сообщение",
+  "lite.chat.empty": "Спросите что угодно",
+  "lite.chat.configure": "Настроить сервис",
+  "lite.chat.settings": "Услуга",
+  "lite.chat.base": "Адрес API",
+  "lite.chat.key": "Ключ API",
+  "lite.chat.model": "Модель",
+  "lite.chat.models": "Доступные модели",
+  "lite.chat.loading": "Загрузка…",
+  "lite.chat.no_models": "Модели не найдены",
+  "lite.chat.copied": "Скопировано",
+  "lite.chat.link_copied": "Ссылка скопирована",
+  "lite.chat.empty_answer": "Пустой ответ",
+  "lite.chat.no_curl": "curl не найден: установите curl",
+  "lite.chat.title": "Чаты"
+}

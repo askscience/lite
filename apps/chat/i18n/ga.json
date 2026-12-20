@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Scríobh teachtaireacht",
+  "lite.chat.empty": "Cuir ceist ar bith",
+  "lite.chat.configure": "Socraigh an tseirbhís",
+  "lite.chat.settings": "Seirbhís",
+  "lite.chat.base": "Seoladh API",
+  "lite.chat.key": "Eochair API",
+  "lite.chat.model": "Múnla",
+  "lite.chat.models": "Samhlacha atá ar fáil",
+  "lite.chat.loading": "Á lódáil…",
+  "lite.chat.no_models": "Níor aimsíodh aon samhail",
+  "lite.chat.copied": "Cóipeáilte",
+  "lite.chat.link_copied": "Cóipeáladh an nasc",
+  "lite.chat.empty_answer": "Freagra folamh",
+  "lite.chat.no_curl": "Tá curl ar iarraidh: suiteáil curl",
+  "lite.chat.title": "Comhrá"
+}

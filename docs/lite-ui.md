@@ -16,7 +16,7 @@ a new program can use it without lite-core.
 | `field` | `TextField`: a one-line text field (typing, cursor keys, delete, allowed chars, length) and its drawing |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view |
-| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp` ([porting.md](porting.md#translations)) |
+| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes |

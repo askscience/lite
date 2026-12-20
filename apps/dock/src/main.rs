@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::settings::DOCK_SIZES;
 use lite_core::theme::{app_icon, n};
-use lite_core::{bus, sway, Lang, Settings};
+use lite_core::{bus, sway, Settings};
+use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
@@ -49,7 +50,6 @@ struct Geom {
 
 struct Dock {
     text: Text,
-    lang: Lang,
     settings: Settings,
     apps: Vec<DesktopApp>,
     ipc: Option<sway::Ipc>,
@@ -353,7 +353,7 @@ impl App for Dock {
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         if msg == "reload" {
             self.settings = Settings::load();
-            self.apps = apps::load(self.lang.code());
+            self.apps = apps::load(i18n::language());
             self.geom = None; // the size may have changed
             self.rebuild(cx);
             if let Some(id) = self.id {
@@ -407,12 +407,10 @@ fn main() {
     lite_core::theme::init();
     if app::command_line(bus::DOCK, &["reload"]) {
         app::run(bus::DOCK, |cx: &mut Cx<Dock>| {
-            let lang = Lang::from_env();
             let mut dock = Dock {
                 text: Text::new(),
-                lang,
                 settings: Settings::load(),
-                apps: apps::load(lang.code()),
+                apps: apps::load(i18n::language()),
                 ipc: sway::Ipc::connect(),
                 windows: Vec::new(),
                 output: (1024, 600),

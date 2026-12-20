@@ -24,6 +24,10 @@ They share two libraries: [lite-ui](ui) (drawing, text, widgets, animations, the
 translations and the Wayland app runtime) and [lite-core](core) (settings, installed apps, sway
 IPC, machine status, messages between the apps).
 
+Every app is translated with LiteAura's catalog format, in the same 26 languages.
+LiteAura plugins are ported with [scripts/port-plugin.py](docs/porting.md), which
+detaches their Rust core and translations; the interface is redrawn with lite-ui.
+
 The apps talk through short text messages on Unix sockets, so any of them can be
 left out, replaced or restarted on its own.
 

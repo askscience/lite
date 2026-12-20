@@ -9,4 +9,3 @@ readme = "README.md"
 [dependencies]
 lite-ui = { path = "../ui", version = "0.1.0" }
 serde_json = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

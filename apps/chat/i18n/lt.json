@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Rašykite žinutę",
+  "lite.chat.empty": "Klauskite ko tik norite",
+  "lite.chat.configure": "Nustatyti paslaugą",
+  "lite.chat.settings": "Paslauga",
+  "lite.chat.base": "API adresas",
+  "lite.chat.key": "API raktas",
+  "lite.chat.model": "Modelis",
+  "lite.chat.models": "Prieinami modeliai",
+  "lite.chat.loading": "Įkeliama…",
+  "lite.chat.no_models": "Modelių nerasta",
+  "lite.chat.copied": "Nukopijuota",
+  "lite.chat.link_copied": "Nuoroda nukopijuota",
+  "lite.chat.empty_answer": "Tuščias atsakymas",
+  "lite.chat.no_curl": "Trūksta curl: įdiekite curl",
+  "lite.chat.title": "Pokalbiai"
+}

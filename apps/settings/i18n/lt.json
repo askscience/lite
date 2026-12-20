@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Nustatymai",
+  "lite.settings.dock": "Dokas",
+  "lite.settings.show_dock": "Rodyti Dock",
+  "lite.settings.intellihide": "Slėpti, kai jį uždengia langas",
+  "lite.settings.icon_size": "Piktogramų dydis",
+  "lite.settings.small": "Mažas",
+  "lite.settings.medium": "Vidutinis",
+  "lite.settings.large": "Didelės",
+  "lite.settings.background": "Fonas",
+  "lite.settings.wp0": "Naktis",
+  "lite.settings.wp1": "Aušra",
+  "lite.settings.wp2": "Miškas",
+  "lite.settings.dock_apps": "Programos Dock juostoje"
+}

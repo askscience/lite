@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "ui",
     "core",
+    "compat",
     "apps/background",
     "apps/bar",
     "apps/dock",

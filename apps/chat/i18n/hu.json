@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Írjon üzenetet",
+  "lite.chat.empty": "Kérdezzen bármit",
+  "lite.chat.configure": "Szolgáltatás beállítása",
+  "lite.chat.settings": "Szolgáltatás",
+  "lite.chat.base": "API-cím",
+  "lite.chat.key": "API-kulcs",
+  "lite.chat.model": "Modell",
+  "lite.chat.models": "Elérhető modellek",
+  "lite.chat.loading": "Betöltés…",
+  "lite.chat.no_models": "Nem található modell",
+  "lite.chat.copied": "Másolva",
+  "lite.chat.link_copied": "Hivatkozás másolva",
+  "lite.chat.empty_answer": "Üres válasz",
+  "lite.chat.no_curl": "A curl hiányzik: telepítse a curl csomagot",
+  "lite.chat.title": "Csevegés"
+}

@@ -1,0 +1,20 @@
+[package]
+name = "lite-compat"
+version = "0.1.0"
+edition = "2021"
+description = "The host-free parts of LiteAura's plugin SDK, for cores ported to Lite"
+license = "GPL-3.0-only"
+
+[features]
+default = []
+# OpenDocument codecs: ODT, ODS, ODP.
+office = ["dep:zip", "dep:roxmltree", "dep:serde"]
+# AppError from reqwest's errors.
+http = ["dep:reqwest"]
+
+[dependencies]
+serde_json = "1"
+serde = { version = "1", features = ["derive"], optional = true }
+zip = { version = "0.6", optional = true }
+roxmltree = { version = "0.20", optional = true }
+reqwest = { version = "0.12", default-features = false, optional = true }

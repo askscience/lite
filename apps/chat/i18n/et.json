@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Kirjuta sõnum",
+  "lite.chat.empty": "Küsi mida tahes",
+  "lite.chat.configure": "Seadista teenus",
+  "lite.chat.settings": "Teenus",
+  "lite.chat.base": "API aadress",
+  "lite.chat.key": "API-võti",
+  "lite.chat.model": "Mudel",
+  "lite.chat.models": "Saadaolevad mudelid",
+  "lite.chat.loading": "Laadimine…",
+  "lite.chat.no_models": "Mudeleid ei leitud",
+  "lite.chat.copied": "Kopeeritud",
+  "lite.chat.link_copied": "Link kopeeritud",
+  "lite.chat.empty_answer": "Tühi vastus",
+  "lite.chat.no_curl": "curl puudub: paigalda curl",
+  "lite.chat.title": "Vestlus"
+}

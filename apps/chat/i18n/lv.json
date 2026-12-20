@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Rakstiet ziņu",
+  "lite.chat.empty": "Jautājiet jebko",
+  "lite.chat.configure": "Iestatīt pakalpojumu",
+  "lite.chat.settings": "Pakalpojums",
+  "lite.chat.base": "API adrese",
+  "lite.chat.key": "API atslēga",
+  "lite.chat.model": "Modelis",
+  "lite.chat.models": "Pieejamie modeļi",
+  "lite.chat.loading": "Ielāde…",
+  "lite.chat.no_models": "Nav atrasts neviens modelis",
+  "lite.chat.copied": "Nokopēts",
+  "lite.chat.link_copied": "Saite nokopēta",
+  "lite.chat.empty_answer": "Tukša atbilde",
+  "lite.chat.no_curl": "Trūkst curl: instalējiet curl",
+  "lite.chat.title": "Tērzēšana"
+}

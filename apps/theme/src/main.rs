@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use lite_core::overlay::Overlay;
 use lite_core::theme::{c, card, n};
-use lite_core::{bus, Lang};
+use lite_core::bus;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
@@ -61,7 +61,6 @@ enum Hit {
 
 struct View {
     text: Text,
-    lang: Lang,
     /// Section names, in schema order. Page 0 is the theme list, page i is section i - 1.
     sections: Vec<&'static str>,
     page: usize,
@@ -193,15 +192,15 @@ impl View {
 
         // Header: title, theme name and number of changes, reset all, close.
         let tx = r.0 + 24.0;
-        let end = self.text.draw(cv, labels::ui(self.lang, "title"), tx, r.1 + 35.0, 18.0, Weight::Medium, fg);
+        let end = self.text.draw(cv, labels::ui("title"), tx, r.1 + 35.0, 18.0, Weight::Medium, fg);
         let name = match self.themes.iter().find(|(i, _)| i.id == self.base) {
-            Some((i, _)) => labels::theme_name(self.lang, &i.id, &i.name),
+            Some((i, _)) => labels::theme_name(&i.id, &i.name),
             None => self.base.clone(),
         };
         let mut sub = name;
         if !self.values.is_empty() {
             let k = self.values.len();
-            sub = format!("{sub} · {k} {}", labels::ui(self.lang, if k == 1 { "change" } else { "changes" }));
+            sub = format!("{sub} · {}", labels::changes(k));
         }
         self.text.draw(cv, &sub, end + 12.0, r.1 + 35.0, 13.0, Weight::Regular, dim);
         let (cx, cy) = (r.0 + pw - 34.0, r.1 + 29.0);
@@ -218,7 +217,7 @@ impl View {
         // Navigation.
         let nx = r.0 + 12.0;
         let mut ny = r.1 + HEADER_H;
-        let pages: Vec<String> = std::iter::once("themes").chain(self.sections.iter().copied()).map(|s| labels::section(self.lang, s)).collect();
+        let pages: Vec<String> = std::iter::once("themes").chain(self.sections.iter().copied()).map(labels::section).collect();
         for (i, label) in pages.iter().enumerate() {
             let rr = (nx, ny, NAV_W, 34.0);
             if i == self.page {
@@ -249,7 +248,7 @@ impl View {
 
         if let Some((msg, until)) = self.toast {
             if Instant::now() < until {
-                let msg = labels::ui(self.lang, msg);
+                let msg = labels::ui(msg);
                 let tw = self.text.width(msg, 13.0, Weight::Medium);
                 let tr = (r.0 + (pw - tw) / 2.0 - 14.0, r.1 + ph - 46.0, tw + 28.0, 30.0);
                 fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 15.0, c("chat.toast"));
@@ -284,7 +283,7 @@ impl View {
                 fill_rrect(cv, pr.0 - 1.0, pr.1 - 1.0, pr.2 + 2.0, pr.3 + 2.0, 11.0, t.color("panel.card"));
             }
             mini(cv, pr, &self.themes[i].1);
-            let name = labels::theme_name(self.lang, &self.themes[i].0.id, &self.themes[i].0.name);
+            let name = labels::theme_name(&self.themes[i].0.id, &self.themes[i].0.name);
             let label = self.text.fit(&name, 13.0, Weight::Regular, THEME_W - 16.0);
             self.text.draw(cv, &label, x + 8.0, y + 107.0, 13.0, if selected { Weight::Medium } else { Weight::Regular }, fg);
             self.content_hits.push((tile, Hit::Theme(i)));
@@ -299,7 +298,7 @@ impl View {
         }
         // Save as a new theme.
         let mut y = bottom + 24.0;
-        self.text.draw(cv, labels::ui(self.lang, "new_name"), x0 + 2.0, y + 12.0, 12.0, Weight::Medium, t.color("palette.muted"));
+        self.text.draw(cv, labels::ui("new_name"), x0 + 2.0, y + 12.0, 12.0, Weight::Medium, t.color("palette.muted"));
         y += 22.0;
         let fr = (x0, y, (self.content.2 - 56.0).min(320.0), 36.0);
         self.name.paint(cv, &mut self.text, fr, 14.0, "");
@@ -335,7 +334,7 @@ impl View {
                 } else {
                     widgets::highlight(cv, row, 10.0, n("panel.hover") * 0.7, self.fx.get(Hit::Row(i)));
                 }
-                let label = labels::key(self.lang, e.key);
+                let label = labels::key(e.key);
                 let label = self.text.fit(&label, 14.0, Weight::Regular, w * 0.45);
                 self.text.draw(cv, &label, x0 + 12.0, y + 27.0, 14.0, Weight::Regular, fg);
                 let right = x0 + w - 12.0;
@@ -405,10 +404,10 @@ impl View {
         self.content_hits.push((hr, Hit::Hex));
         let mut ly = hr.1 + hr.3 + 20.0;
         if self.hex_bad {
-            self.text.draw(cv, labels::ui(self.lang, "bad_color"), cx + 2.0, ly - 4.0, 12.0, Weight::Regular, t.color("palette.danger"));
+            self.text.draw(cv, labels::ui("bad_color"), cx + 2.0, ly - 4.0, 12.0, Weight::Regular, t.color("palette.danger"));
             ly += 14.0;
         }
-        self.text.draw(cv, labels::ui(self.lang, "palette_refs"), cx + 2.0, ly, 12.0, Weight::Medium, t.color("palette.muted"));
+        self.text.draw(cv, labels::ui("palette_refs"), cx + 2.0, ly, 12.0, Weight::Medium, t.color("palette.muted"));
         let spec = self.spec(key);
         let spec = spec.as_str().unwrap_or("");
         let per_row = ((cw + 8.0) / 34.0).floor().max(1.0) as usize;
@@ -830,13 +829,13 @@ impl App for ThemePanel {
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    lite_ui::i18n::load("lite-theme", include_str!("../i18n/en.json"));
     let start_open = bus::panel_command_line(bus::THEME);
     app::run(bus::THEME, |cx: &mut Cx<ThemePanel>| {
         let mut p = ThemePanel {
             ov: Overlay::new("lite-theme", "panel.settings_backdrop"),
             v: View {
                 text: Text::new(),
-                lang: Lang::from_env(),
                 sections: sections(),
                 page: 0,
                 themes: Vec::new(),

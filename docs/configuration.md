@@ -56,10 +56,10 @@ Adwaita and AdwaitaLegacy themes and `/usr/share/pixmaps`, SVG or PNG.
 
 ## Language
 
-The shell apps: `LC_ALL` or `LANG`, English when it starts with `en`, Italian
-otherwise. Apps ported from LiteAura (lite-calculator) use `lite_ui::i18n` and its
-26 catalogs: `LITE_LANG`, else `LC_ALL`, `LC_MESSAGES`, `LANG`, falling back to
-English ([porting.md](porting.md#translations)).
+Every Lite app uses `lite_ui::i18n` and the same 26 languages as LiteAura:
+`LITE_LANG`, else `LC_ALL`, `LC_MESSAGES`, `LANG`, falling back to English
+([porting.md](porting.md#translations)). The bar's date uses the weekday and month
+names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 
 ## Environment variables
 

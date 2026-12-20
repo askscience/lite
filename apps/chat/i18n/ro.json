@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Scrie un mesaj",
+  "lite.chat.empty": "Întreabă orice",
+  "lite.chat.configure": "Configurează serviciul",
+  "lite.chat.settings": "Serviciu",
+  "lite.chat.base": "Adresa API",
+  "lite.chat.key": "Cheie API",
+  "lite.chat.model": "Model",
+  "lite.chat.models": "Modele disponibile",
+  "lite.chat.loading": "Se încarcă…",
+  "lite.chat.no_models": "Nu s-au găsit modele",
+  "lite.chat.copied": "Copiat",
+  "lite.chat.link_copied": "Link copiat",
+  "lite.chat.empty_answer": "Răspuns gol",
+  "lite.chat.no_curl": "Lipsește curl: instalează curl",
+  "lite.chat.title": "Chat"
+}

@@ -723,11 +723,9 @@ impl<A: App> Dispatch<ZwlrLayerSurfaceV1, Id> for Runtime<A> {
                     rt.with(|app, cx| app.configured(cx, id, w, h));
                 }
             }
-            zwlr_layer_surface_v1::Event::Closed => {
-                if rt.cx.win(id).is_some_and(|w| w.layer.as_ref() == Some(ls)) {
-                    rt.cx.destroy(id);
-                    rt.with(|app, cx| app.closed(cx, id));
-                }
+            zwlr_layer_surface_v1::Event::Closed if rt.cx.win(id).is_some_and(|w| w.layer.as_ref() == Some(ls)) => {
+                rt.cx.destroy(id);
+                rt.with(|app, cx| app.closed(cx, id));
             }
             _ => {}
         }

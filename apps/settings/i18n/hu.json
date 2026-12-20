@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Beállítások",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Dock megjelenítése",
+  "lite.settings.intellihide": "Elrejtés, ha egy ablak eltakarja",
+  "lite.settings.icon_size": "Ikonméret",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Közepes",
+  "lite.settings.large": "Nagy",
+  "lite.settings.background": "Háttér",
+  "lite.settings.wp0": "Éjszaka",
+  "lite.settings.wp1": "Hajnal",
+  "lite.settings.wp2": "Erdő",
+  "lite.settings.dock_apps": "Alkalmazások a Dockban"
+}

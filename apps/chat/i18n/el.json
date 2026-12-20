@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Γράψτε ένα μήνυμα",
+  "lite.chat.empty": "Ρωτήστε οτιδήποτε",
+  "lite.chat.configure": "Ρύθμιση της υπηρεσίας",
+  "lite.chat.settings": "Υπηρεσία",
+  "lite.chat.base": "Διεύθυνση API",
+  "lite.chat.key": "Κλειδί API",
+  "lite.chat.model": "Μοντέλο",
+  "lite.chat.models": "Διαθέσιμα μοντέλα",
+  "lite.chat.loading": "Φόρτωση…",
+  "lite.chat.no_models": "Δεν βρέθηκαν μοντέλα",
+  "lite.chat.copied": "Αντιγράφηκε",
+  "lite.chat.link_copied": "Ο σύνδεσμος αντιγράφηκε",
+  "lite.chat.empty_answer": "Κενή απάντηση",
+  "lite.chat.no_curl": "Λείπει το curl: εγκαταστήστε το curl",
+  "lite.chat.title": "Συνομιλία"
+}

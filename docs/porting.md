@@ -47,12 +47,53 @@ The app's own code is never overwritten. `--test` runs the core's tests.
   SQLite tables moves to files under `~/.local/share/lite/<name>/`
   (`lite_core::paths::data_dir`, `write_atomic`).
 - **Agent tools** are not ported: Lite has no agent host yet.
-- **Host-bound modules.** On LiteAura's plugins today, 71 modules come out as core.
-  Another 30 use only small parts of the SDK (`errors::AppError`, `util`, `odt`):
-  a small compatibility crate with those parts would free them too (Word's engine,
-  PDF's composer, Contacts' crypto and photos, Updates' jobs). Modules built on
-  tokio (Files' file system code, Music's library) need their I/O rewritten
-  without async.
+- **Host-bound modules.** Modules built on the host's async runtime or database
+  (routes, Files' file system code, Music's library) stay in LiteAura; their work
+  is rewritten in the app without async.
+
+## lite-compat
+
+`compat/` is a small crate with the parts of LiteAura's SDK that have no host
+behind them: `errors::AppError`, `util`, the `db::Value` type and, with the
+`office` feature, the ODF readers and writers (`odt`, `ods`, `odp`, `odp_spec`).
+The script rewrites `shiny_plugin_sdk::errors::...` and the like to `lite_compat::`
+and turns on the features a core needs (`http` for `reqwest` errors). It keeps
+LiteAura's license (GPL-3.0-only), since it is LiteAura's code.
+
+## Dependencies
+
+- New crates get the versions in LiteAura's `Cargo.lock` (the ones it is tested
+  with); crates Lite already uses keep theirs.
+- LiteAura's `[patch.crates-io]` forks are copied for the crates Lite now uses.
+- LiteAura's own library crates a core uses (`shiny-dsp`) are copied to
+  `crates/<crate>`; one that needs the host keeps the modules using it behind.
+- Files a core embeds with `include_str!`/`include_bytes!` are copied to
+  `core/assets/` and the macro points there.
+- Test-only crates (`tempfile`) go to `[dev-dependencies]`.
+
+## Result on LiteAura 0.6.2
+
+Run over all 34 plugins in a scratch workspace: 27 have a core, 101 modules in
+all, and every core builds and passes its own tests (407 tests). The other 7
+(Browser, Happy Walk, Hello, Installer, Oorbit, Screenshot, Traveler) are all
+host or interface.
+
+| Plugin | Core modules | Plugin | Core modules |
+|---|---|---|---|
+| calc | 5 | music | 4 |
+| calculator | 1 | notes | 1 |
+| calendar | 3 | pdf | 7 |
+| capture | 13 | photos | 3 |
+| clock | 2 | reader | 3 |
+| contacts | 8 | recorder | 4 |
+| editor | 1 | scanprint | 2 |
+| feeds | 4 | studio | 9 |
+| files | 1 | tasks | 2 |
+| impress | 1 | terminal | 2 |
+| keyboard | 3 | updates | 8 |
+| mail | 1 | videos | 2 |
+| monitor | 5 | word | 4 |
+| | | youtube | 2 |
 
 ## Translations
 
@@ -74,6 +115,17 @@ i18n::tp("plugin.files.count", 3, &[]);                     // the plural form f
   `LANG`).
 - A lookup is a hash probe returning a `&'static str`: no allocation.
 - Plural categories follow CLDR for the 26 languages LiteAura ships.
+- `i18n::tn(prefix, name)` looks up `<prefix>.<name>` without allocating (for keys
+  built from a table, like theme sections); it returns `""` when there is no message.
+- The shell apps use the same method, with keys `lite.<app>.*`.
+
+### Filling catalogs
+
+`scripts/i18n-fill.py apps/<app>/i18n` adds, for each language, the keys whose
+English text LiteAura already translates (core `web/i18n` first, then plugins), plus
+weekday and month names from the glibc locales. It never changes an existing
+message; `--check` only prints the coverage. Keys LiteAura does not have are
+translated by hand.
 
 ## LiteAura's web UI and lite-ui
 

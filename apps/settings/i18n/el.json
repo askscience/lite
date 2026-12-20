@@ -1,0 +1,15 @@
+{
+  "lite.settings.settings": "Ρυθμίσεις",
+  "lite.settings.dock": "Dock",
+  "lite.settings.show_dock": "Εμφάνιση του Dock",
+  "lite.settings.intellihide": "Απόκρυψη όταν το καλύπτει ένα παράθυρο",
+  "lite.settings.icon_size": "Μέγεθος εικονιδίων",
+  "lite.settings.small": "Small",
+  "lite.settings.medium": "Μεσαίο",
+  "lite.settings.large": "Μεγάλα",
+  "lite.settings.background": "Φόντο",
+  "lite.settings.wp0": "Νύχτα",
+  "lite.settings.wp1": "Αυγή",
+  "lite.settings.wp2": "Δάσος",
+  "lite.settings.dock_apps": "Εφαρμογές στο Dock"
+}

@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Scrivi un messaggio",
+  "lite.chat.empty": "Chiedi qualcosa",
+  "lite.chat.configure": "Configura il servizio",
+  "lite.chat.settings": "Servizio",
+  "lite.chat.base": "Indirizzo API",
+  "lite.chat.key": "Chiave API",
+  "lite.chat.model": "Modello",
+  "lite.chat.models": "Modelli disponibili",
+  "lite.chat.loading": "Caricamento…",
+  "lite.chat.no_models": "Nessun modello trovato",
+  "lite.chat.copied": "Copiato",
+  "lite.chat.link_copied": "Link copiato",
+  "lite.chat.empty_answer": "Risposta vuota",
+  "lite.chat.no_curl": "Manca curl: installa il pacchetto curl",
+  "lite.chat.title": "Chat"
+}

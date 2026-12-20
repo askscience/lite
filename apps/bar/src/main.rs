@@ -10,12 +10,13 @@
 use std::time::Duration;
 
 use lite_core::theme::{c, n, BAR_H};
-use lite_core::{bus, status, system, Lang};
+use lite_core::{bus, status, system};
+use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::{icons, inside, widgets, Canvas, Text, Weight, R};
-use chrono::{Local, Timelike};
+use chrono::{DateTime, Datelike, Local, Timelike};
 
 /// The bar's buttons, each opening one app.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -39,7 +40,6 @@ impl Button {
 
 struct Bar {
     text: Text,
-    lang: Lang,
     buttons: Vec<(R, Button)>,
     hover: Option<Button>,
     fx: Fades<Button>,
@@ -137,7 +137,7 @@ impl App for Bar {
         }
         self.buttons.push((sb, Button::Quick));
 
-        let date = self.lang.date(&now);
+        let date = short_date(&now);
         let dw = self.text.width(&date, 13.0, Weight::Regular);
         self.text.draw(cv, &date, (sb.0 - 10.0 - dw).round(), 20.0, 13.0, Weight::Regular, dim);
     }
@@ -202,15 +202,23 @@ impl App for Bar {
     }
 }
 
+/// The bar's date, "sab 19 dic" or "Sat Dec 19": names and order from the catalog.
+fn short_date(d: &DateTime<Local>) -> String {
+    let wd = i18n::t("lite.bar.weekdays").split(',').nth(d.weekday().num_days_from_monday() as usize).unwrap_or("");
+    let m = i18n::t("lite.bar.months").split(',').nth(d.month0() as usize).unwrap_or("");
+    let day = d.day().to_string();
+    i18n::tf("lite.bar.date", &[("weekday", wd), ("day", &day), ("month", m)])
+}
+
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
+    i18n::load("lite-bar", include_str!("../i18n/en.json"));
     if app::command_line(bus::BAR, &["status"]) {
         app::run(bus::BAR, |cx: &mut Cx<Bar>| {
             cx.create(LayerSpec::bar(BAR_H));
             let mut bar = Bar {
                 text: Text::new(),
-                lang: Lang::from_env(),
                 buttons: Vec::new(),
                 hover: None,
                 fx: Fades::default(),

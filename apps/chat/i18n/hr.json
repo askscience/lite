@@ -1,0 +1,17 @@
+{
+  "lite.chat.placeholder": "Napišite poruku",
+  "lite.chat.empty": "Pitajte bilo što",
+  "lite.chat.configure": "Postavi uslugu",
+  "lite.chat.settings": "Usluga",
+  "lite.chat.base": "Adresa API-ja",
+  "lite.chat.key": "API ključ",
+  "lite.chat.model": "Model",
+  "lite.chat.models": "Dostupni modeli",
+  "lite.chat.loading": "Učitavanje…",
+  "lite.chat.no_models": "Nema pronađenih modela",
+  "lite.chat.copied": "Kopirano",
+  "lite.chat.link_copied": "Poveznica kopirana",
+  "lite.chat.empty_answer": "Prazan odgovor",
+  "lite.chat.no_curl": "Nedostaje curl: instalirajte curl",
+  "lite.chat.title": "Chat"
+}
