@@ -1,0 +1,15 @@
+[package]
+name = "lite-theme"
+version = "0.1.0"
+edition = "2021"
+description = "Lite theme editor: pick a theme, change any color, size or switch of it, save it as a new theme"
+license = "MIT"
+
+[[bin]]
+name = "lite-theme"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+serde_json = "1"

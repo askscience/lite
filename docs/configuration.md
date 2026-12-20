@@ -1,0 +1,67 @@
+# Configuration
+
+## Files
+
+| File | Written by | Read by |
+|---|---|---|
+| `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher | lite-dock, lite-background, lite-settings, lite-launcher |
+| `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
+| `~/.config/lite/theme.json` | lite-theme, the user | every Lite app (watched) |
+| `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
+| `~/.local/share/lite/chat.json` | lite-chat (mode 0600) | lite-chat |
+| `~/.config/lite/sway-config` | the user (optional) | lite-session |
+| `/etc/lite/sway-config` | lite-session package | lite-session |
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` replace `~/.config` and `~/.local/share`
+when set.
+
+### settings.conf
+
+```
+dock=1                 # show the dock
+intellihide=1          # hide it while a window covers it
+dock_size=0            # icon size: 0 small (36 px), 1 medium (44), 2 large (52)
+wallpaper=0            # 0 Night, 1 Dawn, 2 Forest
+pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
+```
+
+`pinned` lists desktop entry names (the file name without `.desktop`), in dock
+order. After editing it by hand, tell the apps:
+
+```sh
+lite-dock reload; lite-background reload
+```
+
+### chat.conf
+
+```
+base_url=https://api.openai.com/v1
+api_key=...
+model=gpt-4o-mini
+detached=0             # 1: a normal window instead of the left panel
+```
+
+`base_url` is any OpenAI-compatible endpoint (`/chat/completions` and `/models`
+are appended). The chat writes the file itself from its settings view.
+
+`chat.json` holds the conversation; the + button starts a new one.
+
+## Installed apps
+
+The launcher and the dock read desktop entries from `XDG_DATA_DIRS`
+(`/usr/local/share:/usr/share` when unset, plus the Flatpak exports added by
+lite-session) and `~/.local/share/applications`. Icons come from the hicolor,
+Adwaita and AdwaitaLegacy themes and `/usr/share/pixmaps`, SVG or PNG.
+
+## Language
+
+`LC_ALL` or `LANG`: English when it starts with `en`, Italian otherwise.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `LITE_UI_FONT_DIR` | folder searched first for the Roboto files |
+| `LITE_UI_TRACE=1` | every frame's area and time on stderr |
+| `LITE_UI_SWIZZLE=1` | always convert buffers to BGRA |
+| `LITE_UI_CPU_FADE=1` | panels fade on the CPU instead of by the compositor |

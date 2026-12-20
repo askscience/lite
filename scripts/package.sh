@@ -1,0 +1,128 @@
+#!/bin/sh
+# Builds Lite packages, one archive per app, ready to unpack at /.
+#
+#   scripts/package.sh [-t TARGET] [-c CPU] [-p PREFIX] [-o DIR] [PACKAGE...]
+#
+#   -t  Rust target (default x86_64-unknown-linux-musl: static, runs on any distro)
+#   -c  CPU to optimize for, passed as -C target-cpu (default: generic x86-64)
+#   -p  install prefix inside the archive (default /usr/local; /usr for distros)
+#   -o  output folder (default dist/)
+#
+# PACKAGE is any of: lite-background lite-bar lite-dock lite-launcher lite-quick
+# lite-power lite-settings lite-chat lite-session. None means all of them.
+# Each archive is dist/<name>-<version>-<arch>.tar.gz with a MANIFEST of its files.
+# See docs/packaging.md.
+set -eu
+# Directories and files in the archives get standard modes (755 and 644), whatever
+# the umask of the person building: unpacking into / must not widen /, /etc or /usr.
+umask 022
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TARGET=x86_64-unknown-linux-musl
+CPU=
+PREFIX=/usr/local
+OUT="$ROOT/dist"
+while getopts t:c:p:o: opt; do
+    case $opt in
+        t) TARGET=$OPTARG ;;
+        c) CPU=$OPTARG ;;
+        p) PREFIX=$OPTARG ;;
+        o) OUT=$OPTARG ;;
+        *) sed -n '2,16p' "$0"; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+APPS="lite-background lite-bar lite-dock lite-launcher lite-quick lite-power lite-settings lite-chat lite-theme"
+PACKAGES=${*:-$APPS lite-session}
+ARCH=${TARGET%%-*}
+case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
+
+# One cargo call for every binary needed: the workspace shares the build.
+crates=""
+for p in $PACKAGES; do
+    case " $APPS " in *" $p "*) crates="$crates -p $p" ;; esac
+done
+[ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
+TARGET_DIR="$ROOT/target/package-${CPU:-generic}"
+if [ -n "$crates" ]; then
+    flags=${CPU:+-C target-cpu=$CPU}
+    # shellcheck disable=SC2086
+    (cd "$ROOT" && RUSTFLAGS="${RUSTFLAGS:-} $flags" CARGO_TARGET_DIR="$TARGET_DIR" \
+        cargo build --release --locked --target "$TARGET" $crates)
+fi
+BIN="$TARGET_DIR/$TARGET/release"
+
+version_of() { sed -n 's/^version = "\(.*\)"/\1/p' "$1" | head -1; }
+
+# stage <package> <version>: an empty root for the package's files.
+stage() {
+    STAGE="$OUT/stage/$1"
+    rm -rf "$STAGE"
+    mkdir -p "$STAGE"
+    PKG=$1
+    VER=$2
+}
+
+put() { # put <mode> <source> <path inside the root>
+    mkdir -p "$STAGE$(dirname "$3")"
+    install -m "$1" "$2" "$STAGE$3"
+}
+
+# Text files name their own paths: /usr/local becomes the chosen prefix.
+put_text() {
+    put "$1" "$2" "$3"
+    [ "$PREFIX" = /usr/local ] || sed -i "s#/usr/local#$PREFIX#g" "$STAGE$3"
+}
+
+finish() {
+    put 644 "$ROOT/LICENSE" "$PREFIX/share/licenses/$PKG/LICENSE"
+    (cd "$STAGE" && find . -type f -o -type l | sed 's#^\.##' | sort > "$OUT/$PKG-$VER-$ARCH.MANIFEST")
+    tar -C "$STAGE" --owner=0 --group=0 --numeric-owner --mode=go-w -czf "$OUT/$PKG-$VER-$ARCH.tar.gz" .
+    printf '%-17s %s\n' "$PKG" "$OUT/$PKG-$VER-$ARCH.tar.gz"
+}
+
+mkdir -p "$OUT"
+for p in $PACKAGES; do
+    case $p in
+        lite-session)
+            S="$ROOT/session"
+            stage lite-session "$(version_of "$ROOT/session/VERSION.toml")"
+            put_text 755 "$S/lite-session" "$PREFIX/bin/lite-session"
+            put_text 644 "$S/sway-config" /etc/lite/sway-config
+            put_text 644 "$S/lite.desktop" /usr/share/wayland-sessions/lite.desktop
+            put_text 755 "$S/greeter/lite-greeter" "$PREFIX/bin/lite-greeter"
+            put_text 644 "$S/greeter/sway-greeter.conf" /etc/greetd/sway-greeter.conf
+            put_text 644 "$S/greeter/gtkgreet.css" /etc/greetd/gtkgreet.css
+            # greetd's own config.toml and environments belong to greetd: shipped as
+            # examples, copied by hand (docs/session.md).
+            put_text 644 "$S/greeter/greetd-config.toml" "$PREFIX/share/lite/greetd/config.toml"
+            put 644 "$S/greeter/environments" "$PREFIX/share/lite/greetd/environments"
+            put_text 755 "$S/system/lite-powerctl" "$PREFIX/sbin/lite-powerctl"
+            put_text 400 "$S/system/lite-doas.conf" "$PREFIX/share/lite/doas/lite.conf"
+            put 644 "$S/system/90-lite-backlight.rules" /etc/udev/rules.d/90-lite-backlight.rules
+            # The login screen's background: the Night preset at the netbook's size.
+            mkdir -p "$STAGE$PREFIX/share/lite"
+            "$BIN/lite-background" png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||
+                echo "note: $TARGET binaries do not run here, wallpaper.png left out" >&2
+            put 644 "$S/README.md" "$PREFIX/share/doc/lite-session/README.md"
+            finish
+            ;;
+        lite-*)
+            dir="$ROOT/apps/${p#lite-}"
+            [ -d "$dir" ] || { echo "unknown package: $p" >&2; exit 2; }
+            stage "$p" "$(version_of "$dir/Cargo.toml")"
+            put 755 "$BIN/$p" "$PREFIX/bin/$p"
+            for f in "$dir"/data/*.desktop; do
+                [ -e "$f" ] && put_text 644 "$f" "$PREFIX/share/applications/$(basename "$f")"
+            done
+            for f in "$dir"/data/*.svg; do
+                [ -e "$f" ] && put 644 "$f" "$PREFIX/share/icons/hicolor/scalable/apps/$(basename "$f")"
+            done
+            put 644 "$dir/README.md" "$PREFIX/share/doc/$p/README.md"
+            finish
+            ;;
+        *) echo "unknown package: $p" >&2; exit 2 ;;
+    esac
+done
+rm -rf "$OUT/stage"

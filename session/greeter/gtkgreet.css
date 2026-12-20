@@ -1,0 +1,46 @@
+/* lite login screen (gtkgreet): the Lite wallpaper and a dark card. */
+window {
+    background-image: url("file:///usr/local/share/lite/wallpaper.png");
+    background-size: cover;
+    background-position: center;
+    font-family: Roboto, sans-serif;
+    font-size: 15px;
+    color: #e8ebf2;
+}
+box#body {
+    background-color: rgba(20, 23, 32, 0.86);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 30px 36px;
+}
+label { color: #e8ebf2; }
+entry {
+    background-color: rgba(255, 255, 255, 0.07);
+    background-image: none;
+    color: #ffffff;
+    caret-color: #6fa8ff;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 8px 12px;
+    min-height: 22px;
+    box-shadow: none;
+}
+entry:focus { border-color: #6fa8ff; }
+button, combobox button {
+    background-color: #6fa8ff;
+    background-image: none;
+    color: #0c1222;
+    border: none;
+    border-radius: 10px;
+    padding: 7px 16px;
+    box-shadow: none;
+    text-shadow: none;
+    font-weight: 500;
+}
+button:hover { background-color: #8bbaff; }
+combobox button {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #e8ebf2;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+menu, .menu, popover { background-color: #1a1d27; color: #e8ebf2; }

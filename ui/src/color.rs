@@ -1,4 +1,4 @@
-//! Colors and the shared palette.
+//! Colors: building, mixing, fading. The palette lives in [`crate::theme`].
 
 use resvg::tiny_skia::Color;
 
@@ -20,35 +20,67 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
     Color::from_rgba(l(a.red(), b.red()), l(a.green(), b.green()), l(a.blue(), b.blue()), l(a.alpha(), b.alpha())).unwrap_or(b)
 }
 
-/// The Aura palette: dark panels, light text, a blue accent.
-pub struct Theme;
+/// `top` laid over the opaque `base`: the color a translucent layer shows.
+pub fn over(base: Color, top: Color) -> Color {
+    let a = top.alpha();
+    let l = |b: f32, t: f32| b + (t - b) * a;
+    Color::from_rgba(l(base.red(), top.red()), l(base.green(), top.green()), l(base.blue(), top.blue()), 1.0).unwrap_or(base)
+}
 
-impl Theme {
-    pub fn fg() -> Color {
-        rgba(232, 235, 242, 1.0)
-    }
-    pub fn dim() -> Color {
-        rgba(160, 167, 182, 1.0)
-    }
-    pub fn faint() -> Color {
-        rgba(150, 157, 172, 1.0)
-    }
-    pub fn accent() -> Color {
-        rgba(111, 168, 255, 1.0)
-    }
-    pub fn danger() -> Color {
-        rgba(240, 96, 96, 1.0)
-    }
-    /// Opaque panel body.
-    pub fn panel() -> Color {
-        rgba(26, 29, 39, 1.0)
-    }
-    /// Window and side-panel background.
-    pub fn surface() -> Color {
-        rgba(20, 23, 32, 1.0)
-    }
-    /// Light layer for hover and selection, at `a` opacity.
-    pub fn veil(a: f32) -> Color {
-        rgba(255, 255, 255, a)
+/// Hue (0..360), saturation and value (0..=1) of `c`; alpha is left out.
+pub fn to_hsv(c: Color) -> (f32, f32, f32) {
+    let (r, g, b) = (c.red(), c.green(), c.blue());
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let h = if d <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let s = if max <= f32::EPSILON { 0.0 } else { d / max };
+    (h, s, max)
+}
+
+/// The color of hue `h` (degrees), saturation `s`, value `v` and alpha `a`.
+pub fn from_hsv(h: f32, s: f32, v: f32, a: f32) -> Color {
+    let (r, g, b) = hsv_rgb(h, s, v);
+    Color::from_rgba(r, g, b, a.clamp(0.0, 1.0)).unwrap_or(Color::BLACK)
+}
+
+/// Red, green and blue (0..=1) of a hue, saturation and value.
+pub fn hsv_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
+    let (s, v) = (s.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
+    let h = h.rem_euclid(360.0) / 60.0;
+    let c = v * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    (r + m, g + m, b + m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hsv_round_trip() {
+        for (r, g, b) in [(255, 0, 0), (111, 168, 255), (20, 23, 32), (128, 128, 128), (240, 96, 96), (0, 255, 128)] {
+            let c = rgba(r, g, b, 1.0);
+            let (h, s, v) = to_hsv(c);
+            let back = from_hsv(h, s, v, 1.0).to_color_u8();
+            assert_eq!((back.red(), back.green(), back.blue()), (r, g, b));
+        }
     }
 }

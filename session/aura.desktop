@@ -1,5 +1,0 @@
-[Desktop Entry]
-Name=Aura
-Comment=sway with the aura-lite shell
-Exec=aura-session
-Type=Application

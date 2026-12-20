@@ -1,0 +1,26 @@
+//! lite-core: the parts the Lite shell apps share.
+//!
+//! - [`apps`]: installed apps from desktop entries, their icons, launching.
+//! - [`settings`]: the shell settings file (dock, icon size, wallpaper, pinned apps).
+//! - [`sway`]: a minimal sway IPC client (window list, commands, events).
+//! - [`system`]: backlight, volume, Wi-Fi, power actions.
+//! - [`status`]: battery and Wi-Fi level as the bar shows them.
+//! - [`lang`]: Italian and English strings.
+//! - [`theme`]: colors, the panel card, app icons, the bar height.
+//! - [`wallpaper`]: background presets.
+//! - [`bus`]: app names and the messages between apps.
+//! - [`overlay`]: the host of a full-screen panel, with its fades.
+
+pub mod apps;
+pub mod bus;
+pub mod lang;
+pub mod overlay;
+pub mod settings;
+pub mod status;
+pub mod sway;
+pub mod system;
+pub mod theme;
+pub mod wallpaper;
+
+pub use lang::Lang;
+pub use settings::Settings;

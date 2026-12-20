@@ -1,0 +1,9 @@
+# greetd for Lite: a small sway (lite-greeter) shows gtkgreet on the Lite
+# background; gtkgreet asks for user and password and starts lite-session.
+# Install as /etc/greetd/config.toml.
+[terminal]
+vt = 7
+
+[default_session]
+command = "lite-greeter"
+user = "greetd"

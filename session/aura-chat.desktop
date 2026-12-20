@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Chat
-Comment=Chat with an AI service (OpenAI compatible)
-Comment[it]=Chat con un servizio di IA (compatibile OpenAI)
-Exec=aura-chat toggle
-Icon=aura-chat
-Categories=Utility;
-StartupWMClass=aura-chat

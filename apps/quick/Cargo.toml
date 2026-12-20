@@ -1,0 +1,15 @@
+[package]
+name = "lite-quick"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell quick panel: Wi-Fi, brightness and volume"
+license = "MIT"
+
+[[bin]]
+name = "lite-quick"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+

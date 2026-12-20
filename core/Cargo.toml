@@ -1,0 +1,12 @@
+[package]
+name = "lite-core"
+version = "0.1.0"
+edition = "2021"
+description = "Shared parts of the Lite shell apps: installed apps, settings, sway IPC, machine status, strings, theme, wallpapers, app messages and the overlay panel host"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+lite-ui = { path = "../ui", version = "0.1.0" }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

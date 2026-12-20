@@ -1,11 +1,14 @@
-//! Text with fontdue: glyphs are rasterized once per (font, char, size) and blended
-//! straight into the canvas with integer math; advance widths are cached too.
+//! Text with ab_glyph: fonts are mapped from disk and parsed lazily, so a font
+//! costs its file pages (shared by every process that maps it) and nothing per
+//! glyph until the glyph is drawn. Each face loads on first use. Glyphs are
+//! rasterized once per (weight, char, size) and blended straight into the canvas
+//! with integer math; advance widths are cached too.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use fontdue::{Font, FontSettings, Metrics};
+use ab_glyph::{point, Font as _, FontRef, PxScale, ScaleFont as _};
 use resvg::tiny_skia::Color;
 
 use crate::canvas::Canvas;
@@ -14,7 +17,6 @@ use crate::canvas::Canvas;
 pub enum Weight {
     Regular,
     Medium,
-    // Only with Text::rich(); otherwise they draw as Regular or Medium.
     Italic,
     MediumItalic,
     Mono,
@@ -66,20 +68,107 @@ pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 type Key = (Weight, char, u32);
 
+/// A rasterized glyph: coverage bytes, placed relative to the pen and baseline.
 struct Glyph {
-    m: Metrics,
+    /// Left edge from the pen, pixels.
+    left: i32,
+    /// Top edge from the baseline (negative is above), pixels.
+    top: i32,
+    width: i32,
+    height: i32,
+    advance: f32,
     bmp: Vec<u8>,
 }
 
+/// One font file, mapped read-only and parsed on demand.
+struct Face {
+    font: FontRef<'static>,
+    /// From an em size in pixels to ab_glyph's scale (ascent minus descent).
+    k: f32,
+}
+
+impl Face {
+    fn open(path: &str) -> Option<Face> {
+        let file = std::fs::File::open(path).ok()?;
+        // SAFETY: font files are replaced by renaming (package updates), never
+        // rewritten in place, so the mapping stays valid. It lives as long as the
+        // process: a handful of faces, loaded once.
+        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        let map: &'static memmap2::Mmap = Box::leak(Box::new(map));
+        let font = FontRef::try_from_slice(&map[..]).ok()?;
+        let k = font.height_unscaled() / font.units_per_em()?;
+        Some(Face { font, k })
+    }
+
+    fn scale(&self, size: f32) -> PxScale {
+        PxScale::from(size * self.k)
+    }
+
+    fn has(&self, c: char) -> bool {
+        self.font.glyph_id(c).0 != 0
+    }
+
+    fn advance(&self, c: char, size: f32) -> f32 {
+        self.font.as_scaled(self.scale(size)).h_advance(self.font.glyph_id(c))
+    }
+
+    fn raster(&self, c: char, size: f32) -> Glyph {
+        let scale = self.scale(size);
+        let id = self.font.glyph_id(c);
+        let advance = self.font.as_scaled(scale).h_advance(id);
+        let Some(og) = self.font.outline_glyph(id.with_scale_and_position(scale, point(0.0, 0.0))) else {
+            return Glyph { left: 0, top: 0, width: 0, height: 0, advance, bmp: Vec::new() };
+        };
+        let b = og.px_bounds();
+        let (width, height) = (b.width() as i32, b.height() as i32);
+        let mut bmp = vec![0u8; (width * height).max(0) as usize];
+        og.draw(|x, y, cov| {
+            if let Some(px) = bmp.get_mut((y as i32 * width + x as i32) as usize) {
+                *px = (cov * 255.0 + 0.5).min(255.0) as u8;
+            }
+        });
+        Glyph { left: b.min.x as i32, top: b.min.y as i32, width, height, advance, bmp }
+    }
+}
+
+/// Where Roboto lives on Alpine, Debian and Arch; `LITE_UI_FONT_DIR` comes first.
+const FONT_DIRS: &[&str] = &[
+    "/usr/share/fonts/roboto",
+    "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF",
+    "/usr/share/fonts/truetype/roboto/unhinted",
+    "/usr/share/fonts/TTF",
+];
+
+/// Where DejaVu lives on Alpine, Arch and Debian.
+const DEJAVU_DIRS: &[&str] = &["/usr/share/fonts/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu"];
+
+fn open_in(dirs: &[&str], names: &[&str]) -> Option<Face> {
+    let custom = std::env::var("LITE_UI_FONT_DIR").ok();
+    for dir in custom.as_deref().into_iter().chain(dirs.iter().copied()) {
+        for name in names {
+            if let Some(f) = Face::open(&format!("{dir}/{name}")) {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// The faces, each opened the first time it is needed.
+#[derive(Default)]
+struct Faces {
+    regular: OnceCell<Option<Face>>,
+    medium: OnceCell<Option<Face>>,
+    italic: OnceCell<Option<Face>>,
+    medium_italic: OnceCell<Option<Face>>,
+    mono: OnceCell<Option<Face>>,
+    mono_bold: OnceCell<Option<Face>>,
+    /// For characters the chosen face lacks (arrows, boxes, math signs).
+    fallback: OnceCell<Option<Face>>,
+}
+
 pub struct Text {
-    regular: Font,
-    medium: Font,
-    italic: Option<Font>,
-    medium_italic: Option<Font>,
-    mono: Option<Font>,
-    mono_bold: Option<Font>,
-    /// Used for characters the chosen font lacks (arrows, boxes, math signs).
-    fallback: Option<Font>,
+    faces: Faces,
     cache: FxMap<Key, Glyph>,
     advances: RefCell<FxMap<Key, f32>>,
 }
@@ -97,92 +186,55 @@ fn mul255(x: u32, y: u32) -> u32 {
     (t + (t >> 8)) >> 8
 }
 
-fn load_path(path: &str) -> Option<Font> {
-    let data = std::fs::read(path).ok()?;
-    Font::from_bytes(data, FontSettings::default()).ok()
-}
-
-fn load_any(paths: &[&str]) -> Option<Font> {
-    paths.iter().find_map(|p| load_path(p))
-}
-
-/// Where Roboto lives on Alpine, Debian and Arch; `AURA_UI_FONT_DIR` comes first.
-const FONT_DIRS: &[&str] = &[
-    "/usr/share/fonts/roboto",
-    "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF",
-    "/usr/share/fonts/truetype/roboto/unhinted",
-    "/usr/share/fonts/TTF",
-];
-
-fn load(names: &[&str]) -> Option<Font> {
-    let custom = std::env::var("AURA_UI_FONT_DIR").ok();
-    for dir in custom.as_deref().into_iter().chain(FONT_DIRS.iter().copied()) {
-        for name in names {
-            if let Ok(data) = std::fs::read(format!("{dir}/{name}")) {
-                if let Ok(f) = Font::from_bytes(data, FontSettings::default()) {
-                    return Some(f);
-                }
-            }
-        }
-    }
-    for path in ["/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"] {
-        if let Ok(data) = std::fs::read(path) {
-            if let Ok(f) = Font::from_bytes(data, FontSettings::default()) {
-                return Some(f);
-            }
-        }
-    }
-    None
-}
-
 impl Text {
-    fn with(regular: Font, medium: Font) -> Text {
-        Text {
-            regular,
-            medium,
-            italic: None,
-            medium_italic: None,
-            mono: None,
-            mono_bold: None,
-            fallback: None,
-            cache: FxMap::default(),
-            advances: RefCell::new(FxMap::default()),
-        }
-    }
-
+    /// Text drawing. Nothing is read from disk until the first character is measured.
     pub fn new() -> Text {
-        let regular = load(&["Roboto-Regular.ttf"]).expect("no usable font (install font-roboto or font-dejavu)");
-        let medium = load(&["Roboto-Medium.ttf"]).unwrap_or_else(|| load(&["Roboto-Regular.ttf"]).unwrap());
-        Text::with(regular, medium)
+        Text { faces: Faces::default(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()) }
     }
 
-    /// Text with italic, monospace and a fallback font, for rich text (Markdown).
+    /// Same as [`Text::new`]: every weight loads on demand. Kept for callers that
+    /// draw Markdown, to say so.
     pub fn rich() -> Text {
-        let mut t = Text::new();
-        t.italic = load(&["Roboto-Italic.ttf"]);
-        t.medium_italic = load(&["Roboto-MediumItalic.ttf", "Roboto-BoldItalic.ttf"]);
-        t.mono = load_any(&["/usr/share/fonts/dejavu/DejaVuSansMono.ttf", "/usr/share/fonts/TTF/DejaVuSansMono.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]);
-        t.mono_bold = load_any(&["/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]);
-        t.fallback = load_any(&["/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]);
-        t
+        Text::new()
     }
 
-    fn primary(&self, w: Weight) -> &Font {
-        match w {
-            Weight::Regular => &self.regular,
-            Weight::Medium => &self.medium,
-            Weight::Italic => self.italic.as_ref().unwrap_or(&self.regular),
-            Weight::MediumItalic => self.medium_italic.as_ref().unwrap_or(&self.medium),
-            Weight::Mono => self.mono.as_ref().unwrap_or(&self.regular),
-            Weight::MonoBold => self.mono_bold.as_ref().or(self.mono.as_ref()).unwrap_or(&self.medium),
+    fn regular(&self) -> &Face {
+        self.faces
+            .regular
+            .get_or_init(|| open_in(FONT_DIRS, &["Roboto-Regular.ttf"]).or_else(|| open_in(DEJAVU_DIRS, &["DejaVuSans.ttf"])))
+            .as_ref()
+            .expect("no usable font (install font-roboto or font-dejavu)")
+    }
+
+    fn medium(&self) -> &Face {
+        let f = self.faces.medium.get_or_init(|| open_in(FONT_DIRS, &["Roboto-Medium.ttf"]).or_else(|| open_in(DEJAVU_DIRS, &["DejaVuSans-Bold.ttf"])));
+        f.as_ref().unwrap_or_else(|| self.regular())
+    }
+
+    fn face(&self, w: Weight) -> &Face {
+        let f = &self.faces;
+        let got = match w {
+            Weight::Regular => return self.regular(),
+            Weight::Medium => return self.medium(),
+            Weight::Italic => f.italic.get_or_init(|| open_in(FONT_DIRS, &["Roboto-Italic.ttf"])),
+            Weight::MediumItalic => f.medium_italic.get_or_init(|| open_in(FONT_DIRS, &["Roboto-MediumItalic.ttf", "Roboto-BoldItalic.ttf"])),
+            Weight::Mono => f.mono.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono.ttf"])),
+            Weight::MonoBold => f.mono_bold.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono-Bold.ttf"])),
+        };
+        match (got, w) {
+            (Some(face), _) => face,
+            (None, Weight::Italic | Weight::Mono) => self.regular(),
+            (None, Weight::MonoBold) => self.face(Weight::Mono),
+            (None, _) => self.medium(),
         }
     }
 
-    /// The font that draws `c` in weight `w`: the weight's own, or the fallback.
-    fn font_for(&self, w: Weight, c: char) -> &Font {
-        let f = self.primary(w);
-        if !c.is_ascii() && f.lookup_glyph_index(c) == 0 && !c.is_whitespace() {
-            if let Some(fb) = self.fallback.as_ref().filter(|fb| fb.lookup_glyph_index(c) != 0) {
+    /// The face that draws `c` in weight `w`: the weight's own, or the fallback.
+    fn face_for(&self, w: Weight, c: char) -> &Face {
+        let f = self.face(w);
+        if !c.is_ascii() && !c.is_whitespace() && !f.has(c) {
+            let fb = self.faces.fallback.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSans.ttf"]));
+            if let Some(fb) = fb.as_ref().filter(|fb| fb.has(c)) {
                 return fb;
             }
         }
@@ -192,11 +244,13 @@ impl Text {
     /// Advance width of one character.
     #[inline]
     pub fn advance(&self, c: char, size: f32, w: Weight) -> f32 {
+        // Sizes are scaled by the theme's style.text_scale.
+        let size = size * crate::theme::text_scale();
         let key = (w, c, skey(size));
         if let Some(a) = self.advances.borrow().get(&key) {
             return *a;
         }
-        let a = self.font_for(w, c).metrics(c, size).advance_width;
+        let a = self.face_for(w, c).advance(c, size);
         self.advances.borrow_mut().insert(key, a);
         a
     }
@@ -227,9 +281,12 @@ impl Text {
 
     /// Draws `s` with its baseline at `y`, starting at `x`. Returns the end x.
     pub fn draw(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
+        // Sizes are scaled by the theme's style.text_scale.
+        let unscaled = size;
+        let size = size * crate::theme::text_scale();
         // A line outside the clip only advances the pen.
         if !cv.visible(x - size, y - size * 1.3, f32::MAX / 4.0, size * 1.8) {
-            return x + self.width(s, size, w);
+            return x + self.width(s, unscaled, w);
         }
         let sk = skey(size);
         let (ox, oy) = cv.origin();
@@ -246,23 +303,22 @@ impl Text {
             }
             let key = (w, ch, sk);
             if !self.cache.contains_key(&key) {
-                let (m, bmp) = self.font_for(w, ch).rasterize(ch, size);
-                self.cache.insert(key, Glyph { m, bmp });
+                let g = self.face_for(w, ch).raster(ch, size);
+                self.cache.insert(key, g);
             }
             let g = &self.cache[&key];
-            let m = &g.m;
-            let advance = m.advance_width;
-            if m.width == 0 || m.height == 0 {
+            let advance = g.advance;
+            if g.width == 0 || g.height == 0 {
                 pen += advance;
                 continue;
             }
-            let gx = (pen + m.xmin as f32).round() as i32 - ox;
-            let gy = (y - m.height as f32 - m.ymin as f32).round() as i32 - oy;
-            let gw = m.width as i32;
+            let gx = pen.round() as i32 + g.left - ox;
+            let gy = y.round() as i32 + g.top - oy;
+            let gw = g.width;
             let c0 = (-gx).max(0);
             let c1 = (pw - gx).min(gw);
             let r0 = (-gy).max(0);
-            let r1 = (ph - gy).min(m.height as i32);
+            let r1 = (ph - gy).min(g.height);
             if c0 < c1 && r0 < r1 {
                 let data = cv.data_mut();
                 for row in r0..r1 {

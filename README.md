@@ -1,0 +1,36 @@
+# Lite
+
+A light desktop shell for sway, written in Rust and drawn on the CPU. It is made
+for old machines without a usable GPU: the reference is an Atom N2600 netbook
+with 1 GB of RAM, where the whole shell (nine processes) takes about 22 MB.
+
+Every part of the shell is its own program and its own package:
+
+| Package | What it is |
+|---|---|
+| [lite-background](apps/background) | the desktop background |
+| [lite-bar](apps/bar) | the top bar: launcher, chat, clock, status, power |
+| [lite-dock](apps/dock) | pinned and running apps, with intellihide |
+| [lite-launcher](apps/launcher) | app search and grid |
+| [lite-quick](apps/quick) | Wi-Fi, volume, brightness |
+| [lite-power](apps/power) | lock, suspend, log out, restart, shut down |
+| [lite-settings](apps/settings) | dock, icon size, background, pinned apps |
+| [lite-chat](apps/chat) | chat with any OpenAI-compatible service |
+| [lite-theme](apps/theme) | theme editor: themes, every color, size and switch |
+| [lite-session](session) | sway config, session start, login screen, system rules |
+
+They share two libraries: [lite-ui](ui) (drawing, text, widgets, animations, themes and
+the Wayland app runtime) and [lite-core](core) (settings, installed apps, sway
+IPC, machine status, messages between the apps).
+
+The apps talk through short text messages on Unix sockets, so any of them can be
+left out, replaced or restarted on its own.
+
+```sh
+cargo build --release                 # everything
+scripts/package.sh                    # one .tar.gz per package in dist/
+```
+
+Documentation: [docs/](docs/README.md).
+
+Licensed under MIT.

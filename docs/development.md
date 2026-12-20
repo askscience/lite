@@ -1,0 +1,105 @@
+# Writing a new app
+
+An Lite app is a binary crate in `apps/` that depends on `lite-ui` (and on
+`lite-core` if it needs shell settings, apps, status or panels).
+
+## A new app
+
+1. Create the crate:
+
+   ```toml
+   # apps/clock/Cargo.toml
+   [package]
+   name = "lite-clock"
+   version = "0.1.0"
+   edition = "2021"
+   description = "..."
+   license = "MIT"
+
+   [[bin]]
+   name = "lite-clock"
+   path = "src/main.rs"
+
+   [dependencies]
+   lite-ui = { path = "../../ui", version = "0.1.0" }
+   lite-core = { path = "../../core", version = "0.1.0" }
+   ```
+
+2. Add `"apps/clock"` to `members` in the root `Cargo.toml`.
+3. Add its name to `lite_core::bus` if other apps will message it.
+4. Write `src/main.rs` with `App` and `app::run` (see [lite-ui.md](lite-ui.md) and
+   `ui/examples/hello.rs`).
+5. Put its desktop entry and SVG icon, if it has any, in `apps/clock/data/`.
+6. Add a `README.md` (the package ships it) and a section in [apps.md](apps.md).
+7. Add `exec lite-clock` to `session/sway-config`, and the name to `APPS` in
+   `scripts/package.sh`.
+
+## A new panel
+
+Panels (launcher, quick, power, settings) follow one shape. Copy
+`apps/power/src/main.rs`, the smallest, and change the view:
+
+```rust
+struct View { text: Text, hits: Vec<(R, Hit)>, panel: Option<R>, fx: Fades<Hit> }
+
+impl View {
+    fn paint(&mut self, cv: &mut Canvas) { /* card, rows, push hit rects */ }
+}
+
+struct MyPanel { ov: Overlay, v: View, fx_running: bool }
+
+impl App for MyPanel {
+    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+        let v = &mut self.v;
+        self.ov.paint(cv, |cv| v.paint(cv));      // the overlay adds backdrop and fades
+    }
+    fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        match msg {
+            "open" => self.ov.open(cx),
+            "close" => self.ov.close(cx),
+            "toggle" if self.ov.is_open() => self.ov.close(cx),
+            "toggle" => self.ov.open(cx),
+            _ => {}
+        }
+    }
+    fn tick(&mut self, cx: &mut Cx<Self>) {
+        self.ov.tick(cx);
+        let running = self.v.fx.running();
+        self.fx_running = !running.is_empty();
+        // mark_area the hit rects of `running`
+    }
+    fn animating(&self, id: Id) -> bool {
+        self.ov.is(id) && (self.ov.animating() || self.fx_running)
+    }
+}
+
+fn main() {
+    let start_open = bus::panel_command_line("lite-mypanel");
+    app::run("lite-mypanel", |cx: &mut Cx<MyPanel>| {
+        let mut p = MyPanel { ov: Overlay::new("lite-mypanel", rgba(0, 0, 0, 0.18)), /* ... */ };
+        if start_open { p.ov.open(cx); }
+        p
+    });
+}
+```
+
+To make it one of the panels that close each other, add its name to
+`bus::PANELS`. To give it a bar button, add a `Button` in `apps/bar`.
+
+Rules the existing panels keep:
+
+- The panel's card starts 6 px below the overlay's top edge (the overlay itself
+  starts below the bar).
+- Hover fades go through `Fades`, and only the hovered rects are marked, never the
+  whole panel.
+- A click outside the card closes; Esc closes.
+- Settings that other apps read are saved through `lite_core::Settings`, then
+  `bus::settings_changed()`.
+
+## Style of the code
+
+- Logic in Rust, small functions, one job per app.
+- Strings the user sees go through `lite_core::Lang` (Italian and English).
+- Colors through `lite_core::theme` or `lite_ui::Theme` where possible (see
+  [theming.md](theming.md)).
+- Before committing: `cargo clippy --workspace`, `cargo test --workspace`.

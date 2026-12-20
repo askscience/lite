@@ -1,0 +1,15 @@
+[package]
+name = "lite-bar"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell top bar: launcher, chat, clock, date, status and power buttons"
+license = "MIT"
+
+[[bin]]
+name = "lite-bar"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

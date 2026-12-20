@@ -28,7 +28,7 @@ pub use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1:
 use crate::canvas::Canvas;
 use crate::geom::{IRect, R};
 
-/// Receives the events aura-ui handles; see [`crate::delegate_ui!`].
+/// Receives the events lite-ui handles; see [`crate::delegate_ui!`].
 pub struct Ui;
 
 /// Set while the compositor holds a buffer.
@@ -43,15 +43,15 @@ pub struct PoolData;
 
 static ABGR: AtomicBool = AtomicBool::new(false);
 
-/// `AURA_UI_TRACE=1` prints the area and time of every frame on stderr.
+/// `LITE_UI_TRACE=1` prints the area and time of every frame on stderr.
 fn trace() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *T.get_or_init(|| std::env::var_os("AURA_UI_TRACE").is_some())
+    *T.get_or_init(|| std::env::var_os("LITE_UI_TRACE").is_some())
 }
 
 /// Whether buffers go to the compositor as RGBA, with no per-pixel conversion.
 pub fn zero_copy() -> bool {
-    ABGR.load(Ordering::Relaxed) && std::env::var_os("AURA_UI_SWIZZLE").is_none()
+    ABGR.load(Ordering::Relaxed) && std::env::var_os("LITE_UI_SWIZZLE").is_none()
 }
 
 impl<D> Dispatch<WlShm, (), D> for Ui
@@ -297,7 +297,7 @@ impl Surface {
         if let (Some(t0), Some(t1)) = (t0, t1) {
             let c = copied.map_or(0, |c| c.area());
             eprintln!(
-                "aura-ui: {}x{}+{}+{} paint {:.2} ms, upload {} px {:.2} ms ({})",
+                "lite-ui: {}x{}+{}+{} paint {:.2} ms, upload {} px {:.2} ms ({})",
                 d.w, d.h, d.x, d.y,
                 (t1 - t0).as_secs_f64() * 1e3,
                 c,
@@ -361,7 +361,7 @@ impl Surface {
         let (w, h) = (self.w, self.h);
         let stride = w * 4;
         let size = stride as u64 * h as u64;
-        let fd = rustix::fs::memfd_create("aura-ui", rustix::fs::MemfdFlags::CLOEXEC).ok()?;
+        let fd = rustix::fs::memfd_create("lite-ui", rustix::fs::MemfdFlags::CLOEXEC).ok()?;
         let file = std::fs::File::from(fd);
         file.set_len(size).ok()?;
         let map = unsafe { MmapMut::map_mut(&file) }.ok()?;

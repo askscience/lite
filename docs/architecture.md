@@ -1,0 +1,98 @@
+# Architecture
+
+## The pieces
+
+```
+lite/                    Cargo workspace
+├── ui/          lite-ui      library: drawing, text, widgets, animations, app runtime
+├── core/        lite-core    library: settings, apps, sway IPC, status, messages
+├── apps/
+│   ├── background/  lite-background   the desktop background
+│   ├── bar/         lite-bar          the top bar
+│   ├── dock/        lite-dock         the dock
+│   ├── launcher/    lite-launcher     app search and grid
+│   ├── quick/       lite-quick        Wi-Fi, volume, brightness
+│   ├── power/       lite-power        the power menu
+│   ├── settings/    lite-settings     the settings panel
+│   ├── chat/        lite-chat         chat with OpenAI-compatible services
+│   └── theme/       lite-theme        the theme editor
+├── session/     lite-session sway config, session script, login screen, system rules
+├── scripts/package.sh        one archive per package
+└── docs/
+```
+
+Dependencies only go downwards:
+
+```
+ apps (9 binaries)
+   │ └──────────────┐
+   ▼                ▼
+lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via resvg), ab_glyph, kbvm
+```
+
+- **lite-ui** knows nothing about Lite: no settings, no app names. Any Wayland
+  client can use it.
+- **lite-core** holds what two or more apps need: the settings file, installed
+  apps, sway IPC, machine status, strings, the shell's theme keys and built-in
+  themes, the panel host and the message helpers.
+- **Each app** is one binary with one job. lite-chat uses lite-ui only: it has its
+  own Wayland loop, because it can also be a normal xdg-shell window.
+
+## One process per part
+
+Each part of the shell is a separate process, started by the sway config
+(`exec lite-bar`, ...). This gives:
+
+- **Separate packages.** Install only the parts you want. Without lite-dock there
+  is no dock; without lite-chat the bar's chat button starts nothing.
+- **Separate failures.** A crash in the chat does not take the bar with it;
+  sway keeps running and `swaymsg exec lite-chat` brings it back.
+- **Separate updates.** Replace one binary and restart that one process.
+
+The cost is memory: each process has its own Wayland connection and glyph cache.
+Fonts are mapped from disk, so their pages are shared between processes; at
+start the nine processes take about 22 MB together (see
+[performance.md](performance.md)).
+
+## Talking between apps
+
+The apps never call each other's code. They send short text messages to Unix
+datagram sockets at `$XDG_RUNTIME_DIR/lite/<app>.sock` (see
+[messages.md](messages.md)). State that several apps read lives in files:
+`~/.config/lite/settings.conf` is written by lite-settings, the dock and the
+launcher, and read by the dock, the background and the settings; a `reload`
+message tells them to read it again.
+
+## Surfaces
+
+All shell parts are wlr-layer-shell surfaces:
+
+| App | Layer | Placement |
+|---|---|---|
+| lite-background | background | whole output |
+| lite-bar | top | top edge, 30 px, keeps its height free of windows |
+| lite-dock | top | bottom center; slides by its margin when it hides |
+| lite-launcher, lite-quick, lite-power, lite-settings, lite-theme | overlay | whole output below the bar; unmapped when closed |
+| lite-chat | top (docked) or xdg-shell window (detached) | left edge, keeps its width free; detached it floats (sway rule) |
+
+Windows of Lite apps draw their own rounded card and shadow
+(`lite_ui::widgets::window`): the surface keeps a transparent margin for the
+shadow, only the card takes the pointer (input region), and a detached window
+sets its window geometry to the card. The sway config gives them no border and
+makes them float.
+
+The overlay panels start 30 px down, so the bar stays visible and clickable while a
+panel is open: clicking another bar button switches panel in one click.
+
+## Panels
+
+The four overlay panels share one pattern, from `lite_core::overlay::Overlay`:
+
+- The surface is created at start, configured once, and unmapped while closed.
+  Opening maps it again with the buffers it already had.
+- Opening and closing fade: by the compositor when it supports
+  `wp_alpha_modifier_v1` (no repaint at all while fading), otherwise by blending
+  a cached picture of the panel each frame.
+- On open the panel tells the others to close and the bar to light its button
+  (`bus::panel_opened`); on close it tells the bar (`bus::panel_closed`).
+- Esc or a click outside the panel's card closes it.

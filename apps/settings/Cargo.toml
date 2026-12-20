@@ -1,0 +1,15 @@
+[package]
+name = "lite-settings"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell settings: dock, icon size, background and pinned apps"
+license = "MIT"
+
+[[bin]]
+name = "lite-settings"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+

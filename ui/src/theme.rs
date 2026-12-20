@@ -1,0 +1,821 @@
+//! Themes: every color, size and switch of the look, read from JSON files.
+//!
+//! A theme is a set of keys such as `palette.accent` or `dock.radius`. Each key has
+//! a kind and a default in a schema ([`Entry`]). lite-ui registers the keys of its
+//! own controls ([`BASE`]); an application adds its own with [`register`].
+//!
+//! # Files
+//!
+//! - `$XDG_CONFIG_HOME/lite/theme.json` (or `~/.config/lite/theme.json`): the
+//!   user's theme. `"extends"` names the theme it starts from; every other key
+//!   overrides that theme.
+//! - Themes by id: `<config>/lite/themes/<id>.json`, then
+//!   `/usr/local/share/lite/themes/<id>.json`, `/usr/share/lite/themes/<id>.json`,
+//!   then the built-in ones ([`add_builtin`]). A theme can extend another.
+//!
+//! Keys are written nested (`{"dock": {"radius": 20}}`) or flat
+//! (`{"dock.radius": 20}`). Lines starting with `//` are comments.
+//!
+//! # Values
+//!
+//! - Colors: `"#rgb"`, `"#rrggbb"`, `"#rrggbbaa"`; a reference to another key,
+//!   `"@accent"` (a palette key) or `"@dock.dot"` (any key); either one followed by
+//!   an opacity, `"#000000/35%"`, `"@text/8%"`.
+//! - Numbers, kept inside the range of their entry.
+//! - Flags: `true` or `false`.
+//!
+//! A bad value never stops anything: the key keeps its default and a line on
+//! stderr says which key and why.
+//!
+//! # Use
+//!
+//! ```no_run
+//! let t = lite_ui::theme::current();
+//! let accent = t.color("palette.accent");
+//! let radius = t.num("style.radius");
+//! ```
+//!
+//! [`Watcher`] tells when the files change; [`invalidate`] has them read again on
+//! the next use ([`reload`] reads them at once). The app runtime ([`crate::app`])
+//! does this and asks the app to repaint ([`crate::app::App::theme_changed`]).
+
+use std::cell::{Cell, RefCell};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use resvg::tiny_skia::Color;
+use serde_json::{Map, Value};
+
+use crate::text::FxMap;
+
+/// What a key holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Color,
+    Number { min: f32, max: f32, step: f32 },
+    Flag,
+}
+
+/// One key of the schema: its name, kind and default (written as in a theme file).
+#[derive(Debug)]
+pub struct Entry {
+    pub key: &'static str,
+    pub kind: Kind,
+    pub default: &'static str,
+}
+
+impl Entry {
+    pub const fn color(key: &'static str, default: &'static str) -> Entry {
+        Entry { key, kind: Kind::Color, default }
+    }
+    pub const fn number(key: &'static str, default: &'static str, min: f32, max: f32, step: f32) -> Entry {
+        Entry { key, kind: Kind::Number { min, max, step }, default }
+    }
+    pub const fn flag(key: &'static str, default: &'static str) -> Entry {
+        Entry { key, kind: Kind::Flag, default }
+    }
+
+    /// The section of the key: `dock` for `dock.radius`.
+    pub fn section(&self) -> &'static str {
+        self.key.split_once('.').map(|(s, _)| s).unwrap_or(self.key)
+    }
+}
+
+/// The keys of lite-ui's own controls.
+pub const BASE: &[Entry] = &[
+    // The palette: the few colors everything else refers to.
+    Entry::color("palette.background", "#141720"),
+    Entry::color("palette.panel", "#1a1d27"),
+    Entry::color("palette.field", "#1e222d"),
+    Entry::color("palette.text", "#e8ebf2"),
+    Entry::color("palette.muted", "#a0a7b6"),
+    Entry::color("palette.faint", "#969dac"),
+    Entry::color("palette.accent", "#6fa8ff"),
+    Entry::color("palette.on_accent", "#0c1222"),
+    Entry::color("palette.danger", "#f06060"),
+    Entry::color("palette.shade", "#000000"),
+    Entry::color("palette.veil", "#ffffff"),
+    // Shapes, text and motion.
+    Entry::number("style.radius", "16", 0.0, 28.0, 1.0),
+    Entry::number("style.control_radius", "10", 0.0, 20.0, 1.0),
+    Entry::number("style.text_scale", "1", 0.85, 1.25, 0.05),
+    Entry::number("style.animation_speed", "1", 0.0, 3.0, 0.25),
+    Entry::flag("style.shadows", "true"),
+    Entry::number("style.shadow_strength", "1", 0.0, 3.0, 0.25),
+    Entry::color("style.edge", "@veil/10%"),
+    // Controls.
+    Entry::color("control.hover", "@veil"),
+    Entry::color("control.switch_off", "@veil/16%"),
+    Entry::color("control.switch_on", "@accent"),
+    Entry::color("control.knob", "@text"),
+    Entry::color("control.slider_track", "@veil/12%"),
+    Entry::color("control.slider_fill", "@accent"),
+    Entry::color("control.slider_inactive", "@faint"),
+    Entry::color("control.separator", "@veil/14%"),
+    Entry::color("control.field", "@field"),
+    Entry::color("control.field_border", "@veil/14%"),
+    Entry::color("control.field_focus", "@accent"),
+    Entry::color("control.cursor", "@accent"),
+    Entry::color("control.selection", "@accent/35%"),
+    Entry::color("control.button", "@accent"),
+    Entry::color("control.button_hover", "#8bbaff"),
+    Entry::color("control.button_text", "@on_accent"),
+    Entry::color("control.button_secondary", "@veil/8%"),
+    Entry::color("control.segment", "@veil/7%"),
+    Entry::color("control.segment_selected", "@accent"),
+    Entry::color("control.scrollbar", "@veil/22%"),
+];
+
+/// A resolved value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Val {
+    C(Color),
+    N(f32),
+    F(bool),
+}
+
+/// Shown for a key nobody registered, so the mistake is seen.
+fn missing_color() -> Color {
+    Color::from_rgba8(255, 0, 255, 255)
+}
+
+/// A theme with every key resolved.
+#[derive(Debug)]
+pub struct Theme {
+    /// Display name of the theme the user's file extends.
+    pub name: String,
+    /// Id of the theme the user's file extends.
+    pub base: String,
+    vals: FxMap<&'static str, Val>,
+    /// The value each key gets from the theme files, before resolving.
+    specs: FxMap<String, Value>,
+    /// The keys the user's file sets, as written there.
+    user: FxMap<String, Value>,
+}
+
+impl Theme {
+    pub fn color(&self, key: &str) -> Color {
+        match self.vals.get(key) {
+            Some(Val::C(c)) => *c,
+            _ => missing(key, missing_color()),
+        }
+    }
+
+    pub fn num(&self, key: &str) -> f32 {
+        match self.vals.get(key) {
+            Some(Val::N(n)) => *n,
+            _ => missing(key, 0.0),
+        }
+    }
+
+    pub fn flag(&self, key: &str) -> bool {
+        match self.vals.get(key) {
+            Some(Val::F(b)) => *b,
+            _ => missing(key, false),
+        }
+    }
+
+    /// What decides the key: the user's file, else the theme files, else the default.
+    pub fn spec(&self, key: &str) -> Value {
+        if let Some(v) = self.specs.get(key) {
+            return v.clone();
+        }
+        entry(key).map(|e| default_value(e)).unwrap_or(Value::Null)
+    }
+
+    /// The value the key would have without the user's file.
+    pub fn base_spec(&self, key: &str) -> Value {
+        if let Some(v) = self.specs.get(key).filter(|_| !self.user.contains_key(key)) {
+            return v.clone();
+        }
+        preview(&self.base).and_then(|t| t.specs.get(key).cloned()).unwrap_or_else(|| entry(key).map(default_value).unwrap_or(Value::Null))
+    }
+
+    /// Whether the user's file sets this key.
+    pub fn is_user(&self, key: &str) -> bool {
+        self.user.contains_key(key)
+    }
+
+    /// The keys the user's file sets, with their values as written.
+    pub fn user_values(&self) -> &FxMap<String, Value> {
+        &self.user
+    }
+}
+
+fn missing<T>(key: &str, v: T) -> T {
+    debug_assert!(false, "theme key not registered: {key}");
+    v
+}
+
+thread_local! {
+    static SCHEMA: RefCell<Vec<&'static Entry>> = RefCell::new(BASE.iter().collect());
+    static BUILTIN: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
+    static CURRENT: RefCell<Option<Rc<Theme>>> = const { RefCell::new(None) };
+    /// The files changed since the theme was read: read them on the next use.
+    static STALE: Cell<bool> = const { Cell::new(false) };
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
+    static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    static ANIM_FACTOR: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// Adds keys to the schema (an application's own). Keys already there are kept.
+pub fn register(entries: &'static [Entry]) {
+    SCHEMA.with(|s| {
+        let mut s = s.borrow_mut();
+        for e in entries {
+            if !s.iter().any(|x| x.key == e.key) {
+                s.push(e);
+            }
+        }
+    });
+    // The next `current()` resolves the new keys too.
+    CURRENT.with(|c| c.borrow_mut().take());
+}
+
+/// Adds a theme compiled into the program. The first one added is the one a
+/// user's file without `extends` starts from.
+pub fn add_builtin(id: &'static str, json: &'static str) {
+    BUILTIN.with(|b| {
+        let mut b = b.borrow_mut();
+        if !b.iter().any(|(i, _)| *i == id) {
+            b.push((id, json));
+        }
+    });
+    CURRENT.with(|c| c.borrow_mut().take());
+}
+
+/// Every registered key, in registration order.
+pub fn entries() -> Vec<&'static Entry> {
+    SCHEMA.with(|s| s.borrow().clone())
+}
+
+/// The registered entry of `key`.
+pub fn entry(key: &str) -> Option<&'static Entry> {
+    SCHEMA.with(|s| s.borrow().iter().copied().find(|e| e.key == key))
+}
+
+/// The theme in use, read from the files the first time.
+pub fn current() -> Rc<Theme> {
+    if STALE.with(|s| s.replace(false)) {
+        reload();
+    }
+    if let Some(t) = CURRENT.with(|c| c.borrow().clone()) {
+        return t;
+    }
+    let t = Rc::new(load().unwrap_or_else(|e| {
+        eprintln!("lite-ui theme: {e}; using the defaults");
+        resolve(String::new(), String::new(), FxMap::default(), FxMap::default())
+    }));
+    set_current(t.clone());
+    t
+}
+
+fn set_current(t: Rc<Theme>) {
+    TEXT_SCALE.with(|s| s.set(t.num("style.text_scale")));
+    let speed = t.num("style.animation_speed");
+    ANIM_FACTOR.with(|a| a.set(if speed <= 0.0 { 0.0 } else { 1.0 / speed }));
+    GENERATION.with(|g| g.set(g.get() + 1));
+    CURRENT.with(|c| *c.borrow_mut() = Some(t));
+}
+
+/// Marks the theme files as changed: they are read again the next time the theme is
+/// used. An app that is not on screen then pays nothing for an edit.
+pub fn invalidate() {
+    STALE.with(|s| s.set(true));
+}
+
+/// Reads the theme files again. True when the theme changed; a file that does not
+/// parse leaves the current theme as it is.
+pub fn reload() -> bool {
+    match load() {
+        Ok(t) => {
+            let same = CURRENT.with(|c| c.borrow().as_ref().is_some_and(|o| o.vals == t.vals && o.user == t.user && o.base == t.base));
+            if !same {
+                set_current(Rc::new(t));
+            }
+            !same
+        }
+        Err(e) => {
+            eprintln!("lite-ui theme: {e}; keeping the current theme");
+            false
+        }
+    }
+}
+
+/// Counts theme changes, for caches drawn with theme colors.
+pub fn generation() -> u64 {
+    current();
+    GENERATION.with(|g| g.get())
+}
+
+/// `style.text_scale`, read on every text call without a lookup.
+#[inline]
+pub(crate) fn text_scale() -> f32 {
+    if STALE.with(|s| s.get()) {
+        current();
+    }
+    TEXT_SCALE.with(|s| s.get())
+}
+
+/// How much longer animations last: 1 / `style.animation_speed`, 0 when off.
+#[inline]
+pub(crate) fn anim_factor() -> f32 {
+    if STALE.with(|s| s.get()) {
+        current();
+    }
+    ANIM_FACTOR.with(|a| a.get())
+}
+
+// ---------- files ----------
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into()))
+}
+
+/// `$XDG_CONFIG_HOME/lite`, or `~/.config/lite`.
+pub fn config_dir() -> PathBuf {
+    std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".config")).join("lite")
+}
+
+/// The user's theme file.
+pub fn user_file() -> PathBuf {
+    config_dir().join("theme.json")
+}
+
+/// Where the user's own saved themes go.
+pub fn user_themes_dir() -> PathBuf {
+    config_dir().join("themes")
+}
+
+fn theme_dirs() -> [PathBuf; 3] {
+    [user_themes_dir(), PathBuf::from("/usr/local/share/lite/themes"), PathBuf::from("/usr/share/lite/themes")]
+}
+
+/// The text of theme `id`: a file, else a built-in theme.
+fn source(id: &str) -> Option<String> {
+    if id.is_empty() || id.contains('/') || id.starts_with('.') {
+        return None;
+    }
+    for dir in theme_dirs() {
+        if let Ok(s) = std::fs::read_to_string(dir.join(format!("{id}.json"))) {
+            return Some(s);
+        }
+    }
+    BUILTIN.with(|b| b.borrow().iter().find(|(i, _)| *i == id).map(|(_, j)| j.to_string()))
+}
+
+fn default_base() -> String {
+    BUILTIN.with(|b| b.borrow().first().map(|(i, _)| i.to_string())).unwrap_or_default()
+}
+
+/// Parses a theme file: JSON with `//` comment lines.
+pub fn parse(text: &str) -> Result<Map<String, Value>, String> {
+    let clean: Vec<&str> = text.lines().map(|l| if l.trim_start().starts_with("//") { "" } else { l }).collect();
+    match serde_json::from_str::<Value>(&clean.join("\n")) {
+        Ok(Value::Object(m)) => Ok(m),
+        Ok(_) => Err("the file is not a JSON object".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// `{"bar": {"height": 30}}` and `{"bar.height": 30}` both become `bar.height`.
+/// `name` and `extends` at the top are not keys.
+fn flatten(m: &Map<String, Value>, prefix: &str, out: &mut FxMap<String, Value>) {
+    for (k, v) in m {
+        if prefix.is_empty() && (k == "name" || k == "extends") {
+            continue;
+        }
+        let key = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+        match v {
+            Value::Object(inner) => flatten(inner, &key, out),
+            _ => {
+                out.insert(key, v.clone());
+            }
+        }
+    }
+}
+
+/// The keys of theme `id` and the ones it extends; returns its display name.
+fn chain(id: &str, depth: u8, out: &mut FxMap<String, Value>) -> Result<String, String> {
+    let text = source(id).ok_or_else(|| format!("no theme named {id:?}"))?;
+    let m = parse(&text).map_err(|e| format!("theme {id}: {e}"))?;
+    if let Some(parent) = m.get("extends").and_then(Value::as_str) {
+        if depth < 8 && parent != id {
+            if let Err(e) = chain(parent, depth + 1, out) {
+                eprintln!("lite-ui theme: {e}");
+            }
+        }
+    }
+    flatten(&m, "", out);
+    Ok(m.get("name").and_then(Value::as_str).unwrap_or(id).to_string())
+}
+
+fn load() -> Result<Theme, String> {
+    let path = user_file();
+    let user_map = match std::fs::read_to_string(&path) {
+        Ok(t) => parse(&t).map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(_) => Map::new(),
+    };
+    let base = user_map.get("extends").and_then(Value::as_str).map(str::to_string).unwrap_or_else(default_base);
+    let mut specs = FxMap::default();
+    let name = if base.is_empty() {
+        String::new()
+    } else {
+        chain(&base, 0, &mut specs).unwrap_or_else(|e| {
+            eprintln!("lite-ui theme: {e}");
+            base.clone()
+        })
+    };
+    let mut user = FxMap::default();
+    flatten(&user_map, "", &mut user);
+    Ok(resolve(name, base, specs, user))
+}
+
+/// Theme `id` on its own, without the user's file: for previews.
+pub fn preview(id: &str) -> Option<Theme> {
+    let mut specs = FxMap::default();
+    let name = chain(id, 0, &mut specs).ok()?;
+    Some(resolve(name, id.to_string(), specs, FxMap::default()))
+}
+
+/// A theme that can be chosen.
+#[derive(Clone, Debug)]
+pub struct ThemeInfo {
+    pub id: String,
+    pub name: String,
+    /// Saved by the user (in [`user_themes_dir`]), so it can be deleted.
+    pub user: bool,
+}
+
+/// Built-in themes first, then the files, each id once.
+pub fn list() -> Vec<ThemeInfo> {
+    let mut out: Vec<ThemeInfo> = Vec::new();
+    let mut add = |id: String, user: bool| {
+        if out.iter().any(|t| t.id == id) {
+            return;
+        }
+        let name = source(&id).and_then(|s| parse(&s).ok()).and_then(|m| m.get("name").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| id.clone());
+        out.push(ThemeInfo { id, name, user });
+    };
+    for id in BUILTIN.with(|b| b.borrow().iter().map(|(i, _)| i.to_string()).collect::<Vec<_>>()) {
+        add(id, false);
+    }
+    for (i, dir) in theme_dirs().iter().enumerate() {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let mut ids: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(str::to_string))
+            .collect();
+        ids.sort();
+        for id in ids {
+            add(id, i == 0);
+        }
+    }
+    out
+}
+
+// ---------- writing ----------
+
+/// Nests flat keys back into sections, sorted, for a readable file.
+fn nest(values: &FxMap<String, Value>) -> Map<String, Value> {
+    let mut keys: Vec<&String> = values.keys().collect();
+    keys.sort();
+    let mut out = Map::new();
+    for k in keys {
+        let v = values[k].clone();
+        match k.split_once('.') {
+            Some((section, rest)) => {
+                let s = out.entry(section.to_string()).or_insert_with(|| Value::Object(Map::new()));
+                if let Value::Object(m) = s {
+                    m.insert(rest.to_string(), v);
+                }
+            }
+            None => {
+                out.insert(k.clone(), v);
+            }
+        }
+    }
+    out
+}
+
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Writes the user's theme: theme `base` with `values` (flat keys) on top. The
+/// file is rewritten whole, so comments in it are lost.
+pub fn write_user(base: &str, values: &FxMap<String, Value>) -> std::io::Result<()> {
+    let mut m = Map::new();
+    m.insert("extends".into(), Value::String(base.to_string()));
+    m.extend(nest(values));
+    write_atomic(&user_file(), &(serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default() + "\n"))
+}
+
+/// Turns a display name into a file id: `My blue` gives `my-blue`.
+pub fn id_for(name: &str) -> String {
+    let mut id = String::new();
+    for c in name.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.ends_with('-') && !id.is_empty() {
+            id.push('-');
+        }
+    }
+    id.trim_end_matches('-').to_string()
+}
+
+/// Saves the theme in use, the user's changes included, as a new theme `name` in
+/// [`user_themes_dir`]. Returns its id.
+pub fn save_as(name: &str) -> std::io::Result<String> {
+    let id = id_for(name);
+    if id.is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty name"));
+    }
+    let t = current();
+    let mut m = Map::new();
+    m.insert("name".into(), Value::String(name.trim().to_string()));
+    if !t.base.is_empty() && t.base != id {
+        m.insert("extends".into(), Value::String(t.base.clone()));
+    }
+    m.extend(nest(&t.user));
+    write_atomic(&user_themes_dir().join(format!("{id}.json")), &(serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default() + "\n"))?;
+    Ok(id)
+}
+
+/// Deletes a theme the user saved.
+pub fn delete(id: &str) -> std::io::Result<()> {
+    if id_for(id) != id {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad id"));
+    }
+    std::fs::remove_file(user_themes_dir().join(format!("{id}.json")))
+}
+
+// ---------- resolving ----------
+
+fn default_value(e: &Entry) -> Value {
+    match e.kind {
+        Kind::Color => Value::String(e.default.to_string()),
+        Kind::Number { .. } => e.default.parse::<f64>().ok().and_then(serde_json::Number::from_f64).map(Value::Number).unwrap_or(Value::Null),
+        Kind::Flag => Value::Bool(e.default == "true"),
+    }
+}
+
+struct Resolver<'a> {
+    index: FxMap<&'static str, &'static Entry>,
+    specs: &'a FxMap<String, Value>,
+    vals: FxMap<&'static str, Val>,
+}
+
+impl Resolver<'_> {
+    fn key(&mut self, key: &str, depth: u8) -> Option<Val> {
+        let e = *self.index.get(key)?;
+        if let Some(v) = self.vals.get(e.key) {
+            return Some(*v);
+        }
+        let spec = self.specs.get(e.key);
+        let v = match spec.map(|s| self.value(e, s, depth)) {
+            Some(Ok(v)) => v,
+            other => {
+                if let Some(Err(why)) = other {
+                    eprintln!("lite-ui theme: {}: {why}; using the default", e.key);
+                }
+                match self.value(e, &default_value(e), depth) {
+                    Ok(v) => v,
+                    Err(_) => match e.kind {
+                        Kind::Color => Val::C(missing_color()),
+                        Kind::Number { min, .. } => Val::N(min),
+                        Kind::Flag => Val::F(false),
+                    },
+                }
+            }
+        };
+        self.vals.insert(e.key, v);
+        Some(v)
+    }
+
+    fn value(&mut self, e: &Entry, spec: &Value, depth: u8) -> Result<Val, String> {
+        match e.kind {
+            Kind::Color => {
+                let s = spec.as_str().ok_or("a color is a string such as \"#6fa8ff\"")?;
+                self.color(s, depth).map(Val::C)
+            }
+            Kind::Number { min, max, .. } => {
+                let n = spec.as_f64().ok_or("not a number")? as f32;
+                Ok(Val::N(n.clamp(min, max)))
+            }
+            Kind::Flag => spec.as_bool().map(Val::F).ok_or_else(|| "not true or false".into()),
+        }
+    }
+
+    fn color(&mut self, s: &str, depth: u8) -> Result<Color, String> {
+        let s = s.trim();
+        let (head, opacity) = match s.split_once('/') {
+            Some((h, o)) => (h.trim(), Some(parse_opacity(o)?)),
+            None => (s, None),
+        };
+        let mut c = if let Some(name) = head.strip_prefix('@') {
+            if depth > 8 {
+                return Err("references go too deep (a loop?)".into());
+            }
+            let key = if name.contains('.') { name.to_string() } else { format!("palette.{name}") };
+            match self.key(&key, depth + 1) {
+                Some(Val::C(c)) => c,
+                Some(_) => return Err(format!("{key} is not a color")),
+                None => return Err(format!("no key {key}")),
+            }
+        } else {
+            parse_hex(head)?
+        };
+        if let Some(o) = opacity {
+            c.apply_opacity(o);
+        }
+        Ok(c)
+    }
+}
+
+/// Reads a color as written in a theme file (`#rrggbb`, `@accent/20%`...) against
+/// the current theme: for editors that check what the user types.
+pub fn check_color(spec: &str) -> Result<Color, String> {
+    let s = spec.trim();
+    let (head, opacity) = match s.split_once('/') {
+        Some((h, o)) => (h.trim(), Some(parse_opacity(o)?)),
+        None => (s, None),
+    };
+    let mut c = if let Some(name) = head.strip_prefix('@') {
+        let key = if name.contains('.') { name.to_string() } else { format!("palette.{name}") };
+        match entry(&key) {
+            Some(e) if e.kind == Kind::Color => current().color(&key),
+            Some(_) => return Err(format!("{key} is not a color")),
+            None => return Err(format!("no key {key}")),
+        }
+    } else {
+        parse_hex(head)?
+    };
+    if let Some(o) = opacity {
+        c.apply_opacity(o);
+    }
+    Ok(c)
+}
+
+/// `40%` or `0.4`.
+fn parse_opacity(s: &str) -> Result<f32, String> {
+    let s = s.trim();
+    let v = match s.strip_suffix('%') {
+        Some(p) => p.trim().parse::<f32>().map(|v| v / 100.0),
+        None => s.parse::<f32>(),
+    };
+    v.map(|v| v.clamp(0.0, 1.0)).map_err(|_| format!("bad opacity {s:?}"))
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+pub fn parse_hex(s: &str) -> Result<Color, String> {
+    let h = s.strip_prefix('#').ok_or_else(|| format!("{s:?} is not a color"))?;
+    let byte = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("x"), 16);
+    let nib = |i: usize| u8::from_str_radix(h.get(i..i + 1).unwrap_or("x"), 16).map(|v| v * 17);
+    let (r, g, b, a) = match h.len() {
+        3 => (nib(0), nib(1), nib(2), Ok(255)),
+        6 => (byte(0), byte(2), byte(4), Ok(255)),
+        8 => (byte(0), byte(2), byte(4), byte(6)),
+        _ => return Err(format!("{s:?} is not #rgb, #rrggbb or #rrggbbaa")),
+    };
+    match (r, g, b, a) {
+        (Ok(r), Ok(g), Ok(b), Ok(a)) => Ok(Color::from_rgba8(r, g, b, a)),
+        _ => Err(format!("{s:?} has a non-hex digit")),
+    }
+}
+
+/// `#rrggbb`, or `#rrggbbaa` when not opaque.
+pub fn to_hex(c: Color) -> String {
+    let c = c.to_color_u8();
+    if c.alpha() == 255 {
+        format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+    } else {
+        format!("#{:02x}{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue(), c.alpha())
+    }
+}
+
+fn resolve(name: String, base: String, mut specs: FxMap<String, Value>, user: FxMap<String, Value>) -> Theme {
+    for (k, v) in &user {
+        specs.insert(k.clone(), v.clone());
+    }
+    let schema = entries();
+    for k in specs.keys() {
+        if !schema.iter().any(|e| e.key == k) {
+            eprintln!("lite-ui theme: unknown key {k}");
+        }
+    }
+    let mut r = Resolver { index: schema.iter().map(|e| (e.key, *e)).collect(), specs: &specs, vals: FxMap::default() };
+    for e in &schema {
+        r.key(e.key, 0);
+    }
+    let vals = r.vals;
+    Theme { name, base, vals, specs, user }
+}
+
+// ---------- watching ----------
+
+/// Wakes up when a file in the config folder (or its `themes`) changes.
+pub struct Watcher {
+    fd: OwnedFd,
+}
+
+impl Watcher {
+    pub fn new() -> Option<Watcher> {
+        use rustix::fs::inotify::{add_watch, init, CreateFlags, WatchFlags};
+        let dir = config_dir();
+        let themes = user_themes_dir();
+        std::fs::create_dir_all(&themes).ok()?;
+        let fd = init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).ok()?;
+        // Not CREATE: a new file is reported again when it is closed after writing.
+        let flags = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::DELETE;
+        add_watch(&fd, &dir, flags).ok()?;
+        add_watch(&fd, &themes, flags).ok()?;
+        Some(Watcher { fd })
+    }
+
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+
+    /// Drains the pending events; true when one may concern a theme file.
+    pub fn changed(&self) -> bool {
+        let mut buf = [0u8; 4096];
+        let mut any = false;
+        loop {
+            match rustix::io::read(&self.fd, &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    // Event names are NUL-padded file names: look for a name ending
+                    // in ".json" (not "theme.json.tmp", written before a rename).
+                    any |= buf[..n].windows(6).any(|w| w == b".json\0");
+                }
+            }
+        }
+        any
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn theme(json: &str) -> Theme {
+        let mut user = FxMap::default();
+        flatten(&parse(json).unwrap(), "", &mut user);
+        resolve(String::new(), String::new(), FxMap::default(), user)
+    }
+
+    #[test]
+    fn defaults_and_references() {
+        let t = theme("{}");
+        assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
+        assert_eq!(t.color("control.switch_on"), t.color("palette.accent"));
+        assert_eq!(t.num("style.radius"), 16.0);
+        assert!(t.flag("style.shadows"));
+    }
+
+    #[test]
+    fn overrides_follow_the_palette() {
+        let t = theme(
+            r##"{
+            // a comment line
+            "palette": { "accent": "#ff0000" },
+            "control.selection": "@accent/50%",
+            "style": { "radius": 99, "shadows": false }
+        }"##,
+        );
+        assert_eq!(t.color("control.switch_on"), parse_hex("#ff0000").unwrap());
+        let sel = t.color("control.selection").to_color_u8();
+        assert_eq!((sel.red(), sel.alpha()), (255, 128));
+        assert_eq!(t.num("style.radius"), 28.0, "clamped to the range");
+        assert!(!t.flag("style.shadows"));
+    }
+
+    #[test]
+    fn bad_values_fall_back() {
+        let t = theme(r##"{ "palette": { "accent": "blue", "text": "@nothing" }, "style": { "radius": "big" } }"##);
+        assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
+        assert_eq!(t.color("palette.text"), parse_hex("#e8ebf2").unwrap());
+        assert_eq!(t.num("style.radius"), 16.0);
+    }
+
+    #[test]
+    fn loops_do_not_hang() {
+        let t = theme(r#"{ "palette": { "accent": "@text", "text": "@accent" } }"#);
+        let _ = t.color("palette.accent");
+    }
+
+    #[test]
+    fn hex_forms() {
+        assert_eq!(parse_hex("#fff").unwrap(), Color::WHITE);
+        assert_eq!(to_hex(parse_hex("#12345678").unwrap()), "#12345678");
+        assert!(parse_hex("123456").is_err());
+        assert_eq!(id_for("  My Blue theme! "), "my-blue-theme");
+    }
+}

@@ -1,0 +1,592 @@
+//! A ready event loop for layer-shell apps.
+//!
+//! An app implements [`App`] and hands it to [`run`]. The runtime binds the Wayland
+//! globals, creates layer surfaces on request ([`Cx::create`]), routes pointer and
+//! keyboard input to the app, repaints only damaged areas, paces animations on frame
+//! callbacks and listens on the app's message socket ([`send`]), so the app itself
+//! only paints and reacts.
+//!
+//! ```no_run
+//! use lite_ui::app::{self, App, Cx, Id, LayerSpec};
+//! use lite_ui::Canvas;
+//!
+//! struct Hello;
+//! impl App for Hello {
+//!     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+//!         let (w, h) = (cv.width() as f32, cv.height() as f32);
+//!         lite_ui::canvas::fill_rect(cv, 0.0, 0.0, w, h, lite_ui::rgba(20, 30, 50, 1.0));
+//!     }
+//! }
+//! app::run("hello", |cx: &mut Cx<Hello>| {
+//!     cx.create(LayerSpec::bar(30));
+//!     Hello
+//! });
+//! ```
+
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::net::UnixDatagram;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use rustix::event::{poll, PollFd, PollFlags};
+use wayland_client::globals::{registry_queue_init, GlobalListContents};
+use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
+use wayland_client::protocol::wl_pointer::{self, WlPointer};
+use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_seat::{self, WlSeat};
+use wayland_client::protocol::wl_shm::WlShm;
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{self, WpCursorShapeDeviceV1};
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
+pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1};
+
+use crate::geom::R;
+use crate::keys::{Key, Keymap};
+use crate::surface::{AlphaManager, AlphaSurface, BufFlag, FrameFlag, PoolData, Surface, Ui};
+use crate::Canvas;
+
+/// Linux input button codes.
+pub const BTN_LEFT: u32 = 0x110;
+pub const BTN_RIGHT: u32 = 0x111;
+pub const BTN_MIDDLE: u32 = 0x112;
+
+/// A surface of the app, as returned by [`Cx::create`].
+pub type Id = usize;
+
+/// How a layer surface sits on the output.
+#[derive(Clone, Copy, Debug)]
+pub struct LayerSpec {
+    pub layer: Layer,
+    pub namespace: &'static str,
+    pub anchor: Anchor,
+    /// 0 means "stretch between the anchored edges".
+    pub size: (u32, u32),
+    /// Space kept free for this surface; -1 ignores other surfaces' zones.
+    pub exclusive: i32,
+    /// top, right, bottom, left.
+    pub margin: (i32, i32, i32, i32),
+    pub keyboard: KeyboardInteractivity,
+}
+
+impl LayerSpec {
+    /// A full-screen surface below the windows.
+    pub fn background(namespace: &'static str) -> LayerSpec {
+        LayerSpec {
+            layer: Layer::Background,
+            namespace,
+            anchor: Anchor::all(),
+            size: (0, 0),
+            exclusive: -1,
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::None,
+        }
+    }
+
+    /// A strip along the top edge that keeps its height free of windows.
+    pub fn bar(height: u32) -> LayerSpec {
+        LayerSpec {
+            layer: Layer::Top,
+            namespace: "lite-bar",
+            anchor: Anchor::Top | Anchor::Left | Anchor::Right,
+            size: (0, height),
+            exclusive: height as i32,
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::None,
+        }
+    }
+
+    /// A full-screen surface above everything that takes the keyboard, starting
+    /// `top` pixels down (so a bar above stays visible and clickable).
+    pub fn overlay(namespace: &'static str, top: i32) -> LayerSpec {
+        LayerSpec {
+            layer: Layer::Overlay,
+            namespace,
+            anchor: Anchor::all(),
+            size: (0, 0),
+            exclusive: -1,
+            margin: (top, 0, 0, 0),
+            keyboard: KeyboardInteractivity::Exclusive,
+        }
+    }
+}
+
+/// A layer surface and its drawing state.
+pub struct Win {
+    pub ui: Surface,
+    pub layer: ZwlrLayerSurfaceV1,
+    pub configured: bool,
+}
+
+/// Pointer input on one of the app's surfaces, in surface coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    Enter { x: f32, y: f32 },
+    Leave,
+    Motion { x: f32, y: f32 },
+    Press { button: u32, x: f32, y: f32 },
+    Release { button: u32, x: f32, y: f32 },
+    /// Vertical wheel or touchpad scroll, in surface pixels (positive: down).
+    Scroll { dy: f32 },
+}
+
+/// What the runtime gives the app: its surfaces and the Wayland objects.
+pub struct Cx<A: App> {
+    pub qh: QueueHandle<Runtime<A>>,
+    pub shm: WlShm,
+    compositor: WlCompositor,
+    layer_shell: ZwlrLayerShellV1,
+    cursor_mgr: Option<WpCursorShapeManagerV1>,
+    alpha_mgr: Option<AlphaManager>,
+    cursor_dev: Option<WpCursorShapeDeviceV1>,
+    pointer: Option<WlPointer>,
+    keyboard: Option<WlKeyboard>,
+    wins: Vec<Option<Win>>,
+    keymap: Keymap,
+    pointer_on: Option<Id>,
+    px: f32,
+    py: f32,
+    quit: bool,
+}
+
+impl<A: App> Cx<A> {
+    /// Creates a layer surface. It is painted once the compositor has sized it.
+    pub fn create(&mut self, spec: LayerSpec) -> Id {
+        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let wl = self.compositor.create_surface(&self.qh, ());
+        let ls = self.layer_shell.get_layer_surface(&wl, None, spec.layer, spec.namespace.into(), &self.qh, id);
+        ls.set_anchor(spec.anchor);
+        ls.set_size(spec.size.0, spec.size.1);
+        ls.set_exclusive_zone(spec.exclusive);
+        let (t, r, b, l) = spec.margin;
+        ls.set_margin(t, r, b, l);
+        ls.set_keyboard_interactivity(spec.keyboard);
+        wl.commit();
+        let win = Win { ui: Surface::new(wl), layer: ls, configured: false };
+        if id == self.wins.len() {
+            self.wins.push(Some(win));
+        } else {
+            self.wins[id] = Some(win);
+        }
+        id
+    }
+
+    pub fn win(&mut self, id: Id) -> Option<&mut Win> {
+        self.wins.get_mut(id).and_then(Option::as_mut)
+    }
+
+    pub fn exists(&self, id: Id) -> bool {
+        self.wins.get(id).is_some_and(Option::is_some)
+    }
+
+    pub fn destroy(&mut self, id: Id) {
+        if let Some(w) = self.wins.get_mut(id).and_then(Option::take) {
+            w.layer.destroy();
+            w.ui.destroy();
+        }
+        if self.pointer_on == Some(id) {
+            self.pointer_on = None;
+        }
+    }
+
+    /// Repaints all of surface `id` on the next frame.
+    pub fn mark(&mut self, id: Id) {
+        if let Some(w) = self.win(id) {
+            w.ui.invalidate_all();
+        }
+    }
+
+    /// Whether any surface is on screen (configured).
+    pub fn any_shown(&self) -> bool {
+        self.wins.iter().flatten().any(|w| w.configured)
+    }
+
+    /// Repaints every surface on the next frame (surfaces off screen wait until
+    /// they are shown again).
+    pub fn mark_all(&mut self) {
+        for id in 0..self.wins.len() {
+            if self.exists(id) {
+                self.mark(id);
+            }
+        }
+    }
+
+    /// Repaints only `r` of surface `id`.
+    pub fn mark_area(&mut self, id: Id, r: R) {
+        if let Some(w) = self.win(id) {
+            w.ui.invalidate(r);
+        }
+    }
+
+    /// The alpha-modifier global, for fades done by the compositor (none when
+    /// `LITE_UI_CPU_FADE` is set or the compositor lacks it).
+    pub fn alpha_manager(&self) -> Option<&AlphaManager> {
+        self.alpha_mgr.as_ref()
+    }
+
+    /// The surface under the pointer and the pointer position on it.
+    pub fn pointer(&self) -> Option<(Id, f32, f32)> {
+        self.pointer_on.map(|id| (id, self.px, self.py))
+    }
+
+    /// Ends [`run`] after this loop turn.
+    pub fn quit(&mut self) {
+        self.quit = true;
+    }
+}
+
+/// An app run by [`run`]. Only [`App::paint`] is required.
+pub trait App: Sized + 'static {
+    /// Paints surface `id`. The canvas may stand for a part of it only (the damaged
+    /// area): drawing outside it is skipped.
+    fn paint(&mut self, id: Id, cv: &mut Canvas);
+    /// Surface `id` got its size (first time, or a new one). It is repainted whole.
+    fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, _w: u32, _h: u32) {}
+    /// The compositor closed surface `id` (output gone); it is already destroyed.
+    fn closed(&mut self, _cx: &mut Cx<Self>, _id: Id) {}
+    fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, _ev: Pointer) {}
+    fn key(&mut self, _cx: &mut Cx<Self>, _key: Key) {}
+    /// A message from another process (see [`send`]).
+    fn message(&mut self, _cx: &mut Cx<Self>, _msg: &str) {}
+    /// Called once per loop turn, before painting: advance animations, mark areas.
+    fn tick(&mut self, _cx: &mut Cx<Self>) {}
+    /// Whether surface `id` is moving: frames are then paced by the display.
+    fn animating(&self, _id: Id) -> bool {
+        false
+    }
+    /// The longest the loop may sleep (clock, timers). `None`: until an event.
+    fn wake_in(&self) -> Option<Duration> {
+        None
+    }
+    /// Extra file descriptors to wait on (sockets, pipes).
+    fn fds(&self) -> Vec<BorrowedFd<'_>> {
+        Vec::new()
+    }
+    /// Extra descriptor `index` (in [`App::fds`] order) is readable.
+    fn fd_ready(&mut self, _cx: &mut Cx<Self>, _index: usize) {}
+    /// Whether the app draws with the theme. One that does not (a wallpaper) skips
+    /// the theme files entirely: an edit costs it nothing.
+    fn uses_theme(&self) -> bool {
+        true
+    }
+    /// The theme files were edited. The default repaints every surface (the theme
+    /// is read again by the first one painted); an app whose look does not depend on
+    /// the theme does nothing here, and one that caches drawings drops them first.
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        cx.mark_all();
+    }
+}
+
+/// The Wayland state of a running app: the app and its context.
+pub struct Runtime<A: App> {
+    pub app: Option<A>,
+    pub cx: Cx<A>,
+}
+
+impl<A: App> Runtime<A> {
+    fn with<T>(&mut self, f: impl FnOnce(&mut A, &mut Cx<A>) -> T) -> Option<T> {
+        let mut app = self.app.take()?;
+        let r = f(&mut app, &mut self.cx);
+        self.app = Some(app);
+        Some(r)
+    }
+
+    fn id_of(&self, s: &WlSurface) -> Option<Id> {
+        self.cx.wins.iter().position(|w| w.as_ref().is_some_and(|w| &w.ui.wl == s))
+    }
+
+    fn render(&mut self) {
+        let Some(app) = self.app.as_mut() else { return };
+        let (shm, qh) = (self.cx.shm.clone(), self.cx.qh.clone());
+        for (id, slot) in self.cx.wins.iter_mut().enumerate() {
+            let Some(w) = slot.as_mut() else { continue };
+            if w.configured && w.ui.ready() {
+                let animate = app.animating(id);
+                w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
+            }
+        }
+    }
+}
+
+/// The message socket of app `name`: `$XDG_RUNTIME_DIR/lite/<name>.sock`.
+pub fn socket_path(name: &str) -> PathBuf {
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    PathBuf::from(dir).join("lite").join(format!("{name}.sock"))
+}
+
+/// Sends `msg` to the running app `name`. False when it is not running.
+pub fn send(name: &str, msg: &str) -> bool {
+    UnixDatagram::unbound().and_then(|s| s.send_to(msg.as_bytes(), socket_path(name))).is_ok()
+}
+
+/// Command-line control: `<app> <command>` sends the command to the running app
+/// and exits; `true` means "no command, run the app". Unknown commands print usage.
+pub fn command_line(name: &str, commands: &[&str]) -> bool {
+    let Some(cmd) = std::env::args().nth(1) else { return true };
+    if !commands.contains(&cmd.as_str()) {
+        eprintln!("usage: {name} [{}]", commands.join("|"));
+        std::process::exit(2);
+    }
+    if !send(name, &cmd) {
+        eprintln!("{name} is not running");
+        std::process::exit(1);
+    }
+    std::process::exit(0);
+}
+
+/// Runs app `name` until the compositor goes away or [`Cx::quit`] is called.
+/// `init` builds the app and creates its first surfaces.
+pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
+    let conn = Connection::connect_to_env().expect("no Wayland compositor (WAYLAND_DISPLAY)");
+    let (globals, mut queue) = registry_queue_init::<Runtime<A>>(&conn).expect("registry");
+    let qh = queue.handle();
+    let compositor: WlCompositor = globals.bind(&qh, 4..=6, ()).expect("wl_compositor");
+    let shm: WlShm = globals.bind(&qh, 1..=1, ()).expect("wl_shm");
+    let layer_shell: ZwlrLayerShellV1 = globals.bind(&qh, 1..=4, ()).expect("the compositor has no wlr-layer-shell");
+    let cursor_mgr: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let alpha_mgr = if std::env::var_os("LITE_UI_CPU_FADE").is_some() { None } else { globals.bind(&qh, 1..=1, ()).ok() };
+    let _seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
+
+    let mut rt = Runtime {
+        app: None,
+        cx: Cx {
+            qh: qh.clone(),
+            shm,
+            compositor,
+            layer_shell,
+            cursor_mgr,
+            alpha_mgr,
+            cursor_dev: None,
+            pointer: None,
+            keyboard: None,
+            wins: Vec::new(),
+            keymap: Keymap::default(),
+            pointer_on: None,
+            px: 0.0,
+            py: 0.0,
+            quit: false,
+        },
+    };
+    rt.app = Some(init(&mut rt.cx));
+
+    let path = socket_path(name);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::remove_file(&path);
+    let sock = UnixDatagram::bind(&path).expect("message socket");
+    sock.set_nonblocking(true).ok();
+    // Theme files are watched: an edit shows in every app at once.
+    let watcher = if rt.app.as_ref().is_some_and(|a| a.uses_theme()) { crate::theme::Watcher::new() } else { None };
+
+    while !rt.cx.quit {
+        rt.with(|app, cx| app.tick(cx));
+        rt.render();
+        queue.flush().ok();
+        let Some(guard) = queue.prepare_read() else {
+            queue.dispatch_pending(&mut rt).expect("wayland dispatch");
+            continue;
+        };
+        let app = rt.app.as_ref().expect("app");
+        let mut timeout = app.wake_in().map(|d| d.as_millis().min(i32::MAX as u128) as i32).unwrap_or(-1);
+        // Animations advance on frame callbacks; this only covers a compositor that
+        // stops sending them (a hidden output), so a motion still ends.
+        if (0..rt.cx.wins.len()).any(|id| rt.cx.exists(id) && app.animating(id)) {
+            timeout = if timeout < 0 { 40 } else { timeout.min(40) };
+        }
+        let (wl_ready, sock_ready, theme_ready, extra) = {
+            let fd = guard.connection_fd();
+            let extra_fds = app.fds();
+            let mut fds = vec![PollFd::new(&fd, PollFlags::IN), PollFd::new(&sock, PollFlags::IN)];
+            let theme_fd = watcher.as_ref().map(|w| w.fd());
+            if let Some(t) = &theme_fd {
+                fds.push(PollFd::new(t, PollFlags::IN));
+            }
+            let first_extra = fds.len();
+            fds.extend(extra_fds.iter().map(|f| PollFd::new(f, PollFlags::IN)));
+            match poll(&mut fds, timeout) {
+                Ok(_) => (
+                    !fds[0].revents().is_empty(),
+                    fds[1].revents().contains(PollFlags::IN),
+                    theme_fd.is_some() && fds[2].revents().contains(PollFlags::IN),
+                    fds[first_extra..].iter().map(|f| !f.revents().is_empty()).collect::<Vec<_>>(),
+                ),
+                Err(_) => (false, false, false, Vec::new()),
+            }
+        };
+        if wl_ready {
+            if let Err(e) = guard.read() {
+                if matches!(&e, wayland_client::backend::WaylandError::Io(io) if io.kind() == std::io::ErrorKind::WouldBlock) {
+                    continue;
+                }
+                eprintln!("{name}: lost the compositor");
+                break;
+            }
+        } else {
+            drop(guard);
+        }
+        queue.dispatch_pending(&mut rt).expect("wayland dispatch");
+        if sock_ready {
+            let mut buf = [0u8; 512];
+            while let Ok(n) = sock.recv(&mut buf) {
+                let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+                rt.with(|app, cx| app.message(cx, &msg));
+            }
+        }
+        if theme_ready && watcher.as_ref().is_some_and(|w| w.changed()) {
+            if rt.cx.any_shown() {
+                // On screen: read now, and repaint only when the look changed.
+                if crate::theme::reload() {
+                    rt.with(|app, cx| app.theme_changed(cx));
+                }
+            } else {
+                // Nothing on screen: read when something is shown again.
+                crate::theme::invalidate();
+                rt.with(|app, cx| app.theme_changed(cx));
+            }
+        }
+        for (i, ready) in extra.into_iter().enumerate() {
+            if ready {
+                rt.with(|app, cx| app.fd_ready(cx, i));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+// ---------- Wayland events ----------
+
+impl<A: App> Dispatch<WlRegistry, GlobalListContents> for Runtime<A> {
+    fn event(_: &mut Self, _: &WlRegistry, _: <WlRegistry as wayland_client::Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+macro_rules! ignore {
+    ($($iface:ty),*) => {$(
+        impl<A: App> Dispatch<$iface, ()> for Runtime<A> {
+            fn event(_: &mut Self, _: &$iface, _: <$iface as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(WlCompositor, ZwlrLayerShellV1, WpCursorShapeManagerV1, WpCursorShapeDeviceV1, WlSurface);
+
+macro_rules! to_ui {
+    ($($iface:ty : $data:ty),*) => {$(
+        impl<A: App> Dispatch<$iface, $data> for Runtime<A> {
+            fn event(state: &mut Self, proxy: &$iface, event: <$iface as wayland_client::Proxy>::Event, data: &$data, conn: &Connection, qh: &QueueHandle<Self>) {
+                <Ui as Dispatch<$iface, $data, Self>>::event(state, proxy, event, data, conn, qh)
+            }
+        }
+    )*};
+}
+to_ui!(WlShm: (), wayland_client::protocol::wl_shm_pool::WlShmPool: PoolData, wayland_client::protocol::wl_buffer::WlBuffer: BufFlag,
+    wayland_client::protocol::wl_callback::WlCallback: FrameFlag, AlphaManager: (), AlphaSurface: ());
+
+impl<A: App> Dispatch<ZwlrLayerSurfaceV1, Id> for Runtime<A> {
+    fn event(rt: &mut Self, ls: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, id: &Id, _: &Connection, _: &QueueHandle<Self>) {
+        let id = *id;
+        match event {
+            zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
+                ls.ack_configure(serial);
+                let Some(w) = rt.cx.win(id).filter(|w| &w.layer == ls) else { return };
+                // Only a new size repaints: configures that just move the surface
+                // (a margin slide) cost nothing.
+                let first = !w.configured;
+                let changed = w.ui.resize(width, height);
+                w.configured = true;
+                if changed || first {
+                    let (w, h) = w.ui.size();
+                    rt.with(|app, cx| app.configured(cx, id, w, h));
+                }
+            }
+            zwlr_layer_surface_v1::Event::Closed => {
+                if rt.cx.win(id).is_some_and(|w| &w.layer == ls) {
+                    rt.cx.destroy(id);
+                    rt.with(|app, cx| app.closed(cx, id));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
+    fn event(rt: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event {
+            let cx = &mut rt.cx;
+            if caps.contains(wl_seat::Capability::Pointer) && cx.pointer.is_none() {
+                let p = seat.get_pointer(qh, ());
+                cx.cursor_dev = cx.cursor_mgr.as_ref().map(|m| m.get_pointer(&p, qh, ()));
+                cx.pointer = Some(p);
+            }
+            if caps.contains(wl_seat::Capability::Keyboard) && cx.keyboard.is_none() {
+                cx.keyboard = Some(seat.get_keyboard(qh, ()));
+            }
+        }
+    }
+}
+
+impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
+    fn event(rt: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        let (id, ev) = match event {
+            wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
+                let Some(id) = rt.id_of(&surface) else { return };
+                if let Some(d) = &rt.cx.cursor_dev {
+                    d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+                }
+                rt.cx.pointer_on = Some(id);
+                (rt.cx.px, rt.cx.py) = (surface_x as f32, surface_y as f32);
+                (id, Pointer::Enter { x: rt.cx.px, y: rt.cx.py })
+            }
+            wl_pointer::Event::Leave { .. } => {
+                let Some(id) = rt.cx.pointer_on.take() else { return };
+                (id, Pointer::Leave)
+            }
+            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+                let Some(id) = rt.cx.pointer_on else { return };
+                (rt.cx.px, rt.cx.py) = (surface_x as f32, surface_y as f32);
+                (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
+            }
+            wl_pointer::Event::Button { button, state: WEnum::Value(bs), .. } => {
+                let Some(id) = rt.cx.pointer_on else { return };
+                let (x, y) = (rt.cx.px, rt.cx.py);
+                match bs {
+                    wl_pointer::ButtonState::Pressed => (id, Pointer::Press { button, x, y }),
+                    _ => (id, Pointer::Release { button, x, y }),
+                }
+            }
+            wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } => {
+                let Some(id) = rt.cx.pointer_on else { return };
+                (id, Pointer::Scroll { dy: value as f32 })
+            }
+            _ => return,
+        };
+        rt.with(|app, cx| app.pointer(cx, id, ev));
+    }
+}
+
+impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
+    fn event(rt: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
+                rt.cx.keymap.load(fd, size);
+            }
+            wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
+                rt.cx.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group);
+            }
+            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
+                let k = rt.cx.keymap.press(key);
+                rt.with(|app, cx| app.key(cx, k));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Keeps `AsFd` in scope for apps that return sockets from [`App::fds`].
+pub fn fd<T: AsFd>(t: &T) -> BorrowedFd<'_> {
+    t.as_fd()
+}

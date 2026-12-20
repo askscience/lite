@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Settings
-Name[it]=Impostazioni
-Comment=Dock, background and apps of the aura-lite shell
-Exec=aura-lite settings
-Icon=aura-settings
-Categories=Settings;

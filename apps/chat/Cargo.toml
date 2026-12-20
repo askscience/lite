@@ -1,0 +1,21 @@
+[package]
+name = "lite-chat"
+version = "0.1.0"
+edition = "2021"
+description = "Lite chat: an OpenAI-compatible chat docked on the left or in its own window, with full Markdown"
+license = "MIT"
+
+[[bin]]
+name = "lite-chat"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+rustix = { version = "0.38", features = ["event", "fs", "pipe"] }
+memmap2 = "0.9"
+serde_json = "1"
+pulldown-cmark = { version = "0.13", default-features = false }

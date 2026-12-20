@@ -1,0 +1,7 @@
+// Plain: Night without shadows or animations, for the slowest machines.
+{
+  "name": "Plain",
+  "extends": "night",
+  "style": { "shadows": false, "animation_speed": 0, "radius": 10 },
+  "dock": { "radius": 12 }
+}

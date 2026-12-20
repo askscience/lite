@@ -1,0 +1,177 @@
+# The apps
+
+Every app is a single static binary. It runs on its own, listens on
+`$XDG_RUNTIME_DIR/lite/<name>.sock` and can be packaged on its own
+([packaging.md](packaging.md)). All of them need a compositor with
+wlr-layer-shell (sway, or another wlroots compositor).
+
+Command-line commands of a running app are sent to it as messages and the command
+exits at once. A panel that is not running starts in the asked state:
+`lite-launcher open` with no launcher running starts one, already open.
+
+## lite-background
+
+The desktop background: one of three gradient presets (Night, Dawn, Forest), two
+soft lights each, dithered against banding. It is painted once per preset and
+output size, then only copied to the screen.
+
+```sh
+lite-background [reload]                 # run, or tell the running one to reload
+lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and exit
+```
+
+- Messages: `reload` (read the settings: the preset may have changed).
+- Reads: `settings.conf` (`wallpaper`).
+- The login screen uses a PNG export of the Night preset.
+
+## lite-bar
+
+The top bar, 30 px high, kept free of windows.
+
+- Left: launcher button, chat button.
+- Center: the clock (repainted once a minute, nothing in between).
+- Right: the date, the status button (Wi-Fi level, volume, battery only when it is
+  in use) and the power button.
+
+`lite-bar status` tells the running bar to read the status again.
+
+A click on a button sends `toggle` to its app, starting the app if needed
+(`bus::send_or_start`). The button of the open panel stays lit.
+
+- Messages: `opened <app>`, `closed <app>` (from the panels), `status` (volume or
+  network changed: read them again).
+- Opens: lite-launcher, lite-chat, lite-quick, lite-power.
+
+## lite-dock
+
+Pinned apps in the user's order, then running apps that are not pinned. Under a
+running app, one dot per window (up to three), blue when it has the focus.
+
+| Input | Action |
+|---|---|
+| left click | open the app; if it runs, focus it; if focused, go to its next window |
+| middle click | open a new window of the app |
+| right click | pin or unpin |
+
+With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
+and comes back when the pointer touches the bottom edge. It slides by its layer
+margin, so sway moves the picture and nothing is repainted. Hidden, it is a
+transparent strip along the bottom edge that catches the pointer.
+
+- Messages: `reload` (settings or installed apps changed).
+- Reads: `settings.conf` (`dock`, `intellihide`, `dock_size`, `pinned`), desktop
+  entries, sway's window list and events.
+- Writes: `settings.conf` (pins), then sends `reload` to the others.
+
+## lite-launcher
+
+A full-screen panel: a search field and the grid of installed apps (from desktop
+entries, Flatpak exports included).
+
+| Input | Action |
+|---|---|
+| typing | filters by name |
+| arrows | move the selection |
+| Enter | opens the selected app |
+| Esc, click outside | closes |
+| right click on an app | pin to the dock or unpin |
+
+```sh
+lite-launcher [open|close|toggle]
+```
+
+The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
+
+## lite-quick
+
+The quick panel under the status button:
+
+- Wi-Fi card: network name and signal.
+- Volume slider; the speaker icon mutes. Changes go through `amixer`, at most one
+  every 80 ms while dragging.
+- Brightness slider, only when there is a backlight to drive (none with simpledrm).
+- Battery, only when one is in use.
+- A gear button that opens lite-settings.
+
+```sh
+lite-quick [open|close|toggle]
+```
+
+Needs `amixer` (alsa-utils) and, for brightness, the udev rule of lite-session.
+
+## lite-power
+
+The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
+
+- Lock runs swaylock.
+- Suspend locks first, then suspends.
+- Log out ends sway (`swaymsg exit`), so the login screen comes back.
+- Restart, Shut down and Suspend run `doas -n <prefix>/sbin/lite-powerctl`; the
+  doas rule of lite-session allows exactly that script without a password.
+
+```sh
+lite-power [open|close|toggle]
+```
+
+## lite-settings
+
+The settings panel:
+
+- Dock: show it, intellihide, icon size (small, medium, large).
+- Background: Night, Dawn, Forest.
+- Apps in the dock: every installed app; click to pin or unpin.
+- The palette button in the header opens the theme editor (lite-theme).
+
+Every change is saved at once to `settings.conf` and announced with `reload`
+to the dock, the background and the settings itself.
+
+```sh
+lite-settings [open|close|toggle]
+```
+
+## lite-theme
+
+The theme editor (see [theming.md](theming.md)). A panel like lite-settings:
+
+- **Themes:** every theme with a small preview of the desktop drawn in its
+  colors; a click applies it as it is (your changes are dropped). Themes you saved
+  show a delete button on hover. The field at the bottom saves the current look,
+  your changes included, as a new theme.
+- **One page per section of keys**, in the order the apps register them: Colors,
+  Style, Controls, Bar, Dock, Launcher, Panels, Power menu, Chat. Each key is a
+  row: a color has a swatch and its value as written (`@accent/22%`), a number a
+  slider, a switch a switch. A changed key shows its value in full color and a
+  reset button; the header counts the changes and has a button to reset them all.
+- **Color editor** (click a color row): a saturation and brightness square, hue
+  and opacity bars, a field that takes any value a theme file takes
+  (`#6fa8ff`, `#00000059`, `@danger/40%`, checked as you type) and the palette
+  colors, to make the key follow one of them.
+
+Every change is written to `~/.config/lite/theme.json` at most about ten times a
+second while dragging, and every Lite app follows it at once.
+
+```sh
+lite-theme [open|close|toggle]
+```
+
+## lite-chat
+
+A chat with any OpenAI-compatible service. It is a rounded card like the panels,
+docked on the left edge (a layer surface that keeps its width free of windows)
+or detached as a floating window; dragging its header moves the window.
+
+- Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
+  strikethrough, inline code, code blocks, quotes, lists, task lists, tables (as
+  cards when the panel is too narrow), links, footnotes.
+- Enter sends, Shift+Enter starts a new line, Ctrl+V pastes, a right click copies
+  a message, the copy button copies an answer.
+- The settings view asks for the base URL, the API key (stored with mode 0600,
+  shown masked) and the model, chosen from the service's model list.
+
+```sh
+lite-chat [toggle|show|hide]     # open and close mean show and hide
+```
+
+Requests go through `curl`, so the binary has no TLS stack. The API key is passed
+in a private header file, never on a command line. Files: see
+[configuration.md](configuration.md).

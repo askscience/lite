@@ -1,8 +1,8 @@
-# sway configuration for aura-lite (netbook, CPU rendering).
+# sway configuration for lite (netbook, CPU rendering).
 set $mod Mod4
 set $term foot
 
-# No swaybg: aura-lite draws the background. No Xwayland: Wayland apps only.
+# No swaybg: lite-background draws it. No Xwayland: Wayland apps only.
 xwayland disable
 swaybg_command -
 font pango:Roboto 10
@@ -16,18 +16,21 @@ input type:touchpad {
     dwt enabled
 }
 
-# Thin borders, small gaps, no title bars: the bar is aura-lite's.
+# Thin borders, small gaps, no title bars: lite-bar is the only bar.
 default_border pixel 2
 default_floating_border pixel 2
+# Lite windows draw their own rounded card and shadow: no sway border around them,
+# and they float at their own size like the panels.
+for_window [app_id="^lite-"] border none, floating enable
 gaps inner 4
 client.focused          #6fa8ff #6fa8ff #ffffff #6fa8ff #6fa8ff
 client.focused_inactive #2a3040 #2a3040 #c0c6d4 #2a3040 #2a3040
 client.unfocused        #1c2130 #1c2130 #9aa1b2 #1c2130 #1c2130
 
 bindsym $mod+Return exec $term
-bindsym $mod+d exec aura-lite toggle
-bindsym $mod+c exec aura-chat toggle
-bindsym --release Super_L exec aura-lite toggle
+bindsym $mod+d exec lite-launcher toggle
+bindsym $mod+c exec lite-chat toggle
+bindsym --release Super_L exec lite-launcher toggle
 bindsym $mod+q kill
 bindsym $mod+f fullscreen
 bindsym $mod+Shift+space floating toggle
@@ -51,5 +54,14 @@ bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 floating_modifier $mod normal
 
-exec aura-lite
-exec aura-chat
+# The shell: one process per part. The panels start hidden and wait for
+# messages; any of them can be left out (see docs/apps.md).
+exec lite-background
+exec lite-bar
+exec lite-dock
+exec lite-launcher
+exec lite-quick
+exec lite-power
+exec lite-settings
+exec lite-chat
+exec lite-theme

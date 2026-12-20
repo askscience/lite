@@ -1,0 +1,9 @@
+#!/bin/sh
+# Power actions for the Lite session, run as root through doas without a
+# password (/etc/doas.d/lite.conf allows exactly this script).
+case "$1" in
+    poweroff) exec /sbin/poweroff ;;
+    reboot) exec /sbin/reboot ;;
+    suspend) echo mem > /sys/power/state ;;
+    *) echo "usage: lite-powerctl poweroff|reboot|suspend" >&2; exit 2 ;;
+esac

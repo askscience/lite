@@ -1,0 +1,103 @@
+# Packaging
+
+Every app is its own package, and so is the session. A system can install only
+some of them: the shell works with whatever parts are there.
+
+| Package | Contents | Needs |
+|---|---|---|
+| lite-background | binary | sway |
+| lite-bar | binary | sway, fonts |
+| lite-dock | binary | sway, fonts |
+| lite-launcher | binary | sway, fonts |
+| lite-quick | binary | sway, fonts, alsa-utils |
+| lite-power | binary | sway, fonts, swaylock, lite-session (for lite-powerctl) |
+| lite-settings | binary, desktop entry, icon | sway, fonts |
+| lite-chat | binary, desktop entry, icon | sway, fonts, curl |
+| lite-session | session script, sway config, login screen, root helper, rules | sway, seatd, dbus, greetd and gtkgreet (for the login screen), doas |
+
+Fonts: Roboto (`font-roboto` on Alpine, `fonts-roboto` on Debian) and DejaVu
+(`font-dejavu`, `fonts-dejavu`).
+
+Each package also installs its README and the MIT license.
+
+## Archives
+
+```sh
+scripts/package.sh                          # every package, generic x86-64
+scripts/package.sh -c bonnell               # tuned for the Atom
+scripts/package.sh lite-dock lite-chat      # only these
+scripts/package.sh -p /usr                  # for /usr instead of /usr/local
+```
+
+For every package it writes to `dist/`:
+
+- `<name>-<version>-<arch>.tar.gz`: the files, laid out from `/`;
+- `<name>-<version>-<arch>.MANIFEST`: the list of files.
+
+Install one by unpacking it at `/`, remove it with its manifest:
+
+```sh
+tar -C / -xzf dist/lite-dock-0.1.0-x86_64.tar.gz
+xargs rm -f < dist/lite-dock-0.1.0-x86_64.MANIFEST
+```
+
+Directories in the archives are 755 and files 644 (755 for programs), whatever
+the umask of whoever builds them: `package.sh` sets `umask 022` and tar strips
+group and other write bits. Unpacking into `/` then never widens `/`, `/etc` or
+`/usr`. (busybox tar, as on Alpine, has no `--no-overwrite-dir`; the fixed modes
+are what keep it safe.)
+
+With `-p` the script also rewrites `/usr/local` inside the text files it ships
+(session script, greeter, doas rule) to the chosen prefix. The root helper is
+looked up in `/usr/local/sbin` and `/usr/sbin` at run time, so both work.
+
+The binaries are built once for all packages in `target/package-<cpu>/`.
+
+## Versions
+
+Each crate has its own version in its `Cargo.toml`; lite-session's is in
+`session/VERSION.toml`. Raise only the version of what changed. An app that
+needs a newer lite-ui or lite-core raises the `version` of that dependency.
+
+## Distribution packages
+
+The archives map one to one onto distribution packages. For an Alpine
+`APKBUILD`, `package()` is the same steps as the script for that package, with
+`pkgdir` as the root:
+
+```sh
+pkgname=lite-dock
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Lite shell dock: pinned and running apps, with intellihide"
+url="https://example.invalid/lite"
+arch="x86_64"
+license="MIT"
+depends="sway font-roboto font-dejavu"
+makedepends="cargo"
+source="lite-$pkgver.tar.gz"
+builddir="$srcdir/lite-$pkgver"
+
+build() {
+    cargo build --release --locked -p lite-dock
+}
+
+package() {
+    install -Dm755 target/release/lite-dock "$pkgdir"/usr/bin/lite-dock
+    install -Dm644 apps/dock/README.md "$pkgdir"/usr/share/doc/lite-dock/README.md
+    install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/lite-dock/LICENSE
+}
+```
+
+A Debian package follows the same list of files.
+
+## Publishing the libraries
+
+`lite-ui` and `lite-core` carry both a `path` and a `version` in the apps'
+dependencies, so they can be published to a registry and the apps built from it
+without the workspace:
+
+```sh
+cargo publish -p lite-ui
+cargo publish -p lite-core
+```

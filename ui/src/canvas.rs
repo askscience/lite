@@ -6,7 +6,7 @@
 //! same painting code serves a full frame and a small damaged area.
 
 use resvg::tiny_skia::{
-    Color, FillRule, Mask, Paint, Path, PathBuilder, PixmapMut, PixmapPaint, PixmapRef, Rect, Shader, Stroke,
+    Color, FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Rect, Shader, Stroke,
     Transform,
 };
 
@@ -376,3 +376,49 @@ mod tests {
         }
     }
 }
+
+/// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
+/// the result on `cv`. For content that scrolls under a fixed frame: what `draw`
+/// paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
+pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
+    let c = cv.clip();
+    let x0 = r.0.max(c.0).floor().max(0.0);
+    let y0 = r.1.max(c.1).floor().max(0.0);
+    let x1 = (r.0 + r.2).min(c.0 + c.2).ceil();
+    let y1 = (r.1 + r.3).min(c.1 + c.3).ceil();
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+    let Some(mut layer) = Pixmap::new(w, h) else { return };
+    {
+        let mut sub = Canvas::new(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height());
+        draw(&mut sub);
+    }
+    blend_pixmap_px(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
+}
+
+/// Fades out the pixels of `p` outside a rounded rectangle of radius `r` that
+/// fills it: rounds the corners of a picture.
+pub fn round_corners(p: &mut Pixmap, r: f32) {
+    let (pw, ph) = (p.width(), p.height());
+    let n = (r.ceil() as u32).min(pw / 2).min(ph / 2);
+    let pixels = p.pixels_mut();
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (i as f32 + 0.5, j as f32 + 0.5);
+            let d = ((x - r).powi(2) + (y - r).powi(2)).sqrt();
+            let keep = (r + 0.5 - d).clamp(0.0, 1.0);
+            if keep >= 1.0 {
+                continue;
+            }
+            for (cx, cy) in [(i, j), (pw - 1 - i, j), (i, ph - 1 - j), (pw - 1 - i, ph - 1 - j)] {
+                let k = &mut pixels[(cy * pw + cx) as usize];
+                let q = |c: u8| (c as f32 * keep) as u8;
+                *k = resvg::tiny_skia::PremultipliedColorU8::from_rgba(q(k.red()), q(k.green()), q(k.blue()), q(k.alpha()))
+                    .unwrap_or(resvg::tiny_skia::PremultipliedColorU8::TRANSPARENT);
+            }
+        }
+    }
+}
+

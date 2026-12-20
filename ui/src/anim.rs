@@ -79,6 +79,8 @@ impl Anim {
         if to == self.to {
             return;
         }
+        // style.animation_speed of the theme: 0 makes every motion instant.
+        let dur = dur.mul_f32(crate::theme::anim_factor());
         let now = Instant::now();
         let cur = self.value_at(now);
         // A partly done motion that turns back takes only the part it needs.

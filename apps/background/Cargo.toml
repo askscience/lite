@@ -1,0 +1,15 @@
+[package]
+name = "lite-background"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell background: gradient wallpapers drawn once on the CPU"
+license = "MIT"
+
+[[bin]]
+name = "lite-background"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+

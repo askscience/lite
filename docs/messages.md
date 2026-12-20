@@ -1,0 +1,81 @@
+# Messages between the apps
+
+Every app listens on a Unix datagram socket:
+
+```
+$XDG_RUNTIME_DIR/lite/<app>.sock      e.g. /run/user/1000/lite/lite-dock.sock
+```
+
+A message is one datagram of UTF-8 text, a word and optional arguments separated
+by a space. There are no replies: an app that wants to know something reads the
+shared files or waits for a message back.
+
+Send one from code with `lite_ui::app::send(name, msg)` (false when the app is
+not running) or `lite_core::bus::send_or_start(name, msg)`, which starts the app
+as `<name> <msg>` when it is not running. From a shell, an app's own command line
+sends its commands:
+
+```sh
+lite-launcher toggle
+lite-settings open
+```
+
+or any datagram tool:
+
+```sh
+printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
+```
+
+## Messages by app
+
+| App | Message | Meaning | Sent by |
+|---|---|---|---|
+| lite-background | `reload` | settings changed | settings, dock, launcher |
+| lite-bar | `opened <app>` | a panel opened: light its button | panels |
+| lite-bar | `closed <app>` | a panel closed: unlight its button | panels |
+| lite-bar | `status` | volume or network changed | lite-quick |
+| lite-dock | `reload` | settings or installed apps changed | settings, launcher |
+| lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
+| lite-quick | `open`, `close`, `toggle` | show or hide | bar |
+| lite-power | `open`, `close`, `toggle` | show or hide | bar |
+| lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
+| lite-settings | `reload` | pins changed elsewhere | dock, launcher |
+| lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys |
+| lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
+
+Each panel, when it opens, sends `close` to the other panels: one panel is open
+at a time.
+
+The theme is not a message: every app watches the theme files itself (inotify),
+see [theming.md](theming.md).
+
+## Exchanges
+
+**A click on the bar's status button**
+
+```
+lite-bar ──toggle──► lite-quick            (started as "lite-quick toggle" if not running)
+lite-quick ──close──► lite-launcher, lite-power, lite-settings
+lite-quick ──opened lite-quick──► lite-bar
+```
+
+**A pin from the dock**
+
+```
+lite-dock writes settings.conf
+lite-dock ──reload──► lite-dock, lite-background, lite-settings
+```
+
+**The gear in the quick panel**
+
+```
+lite-quick ──open──► lite-settings
+lite-settings ──close──► lite-quick, ...     (it is a panel too)
+```
+
+## Adding a message
+
+1. Handle it in the app's `App::message`.
+2. If other apps send it, add a helper in `lite_core::bus` rather than spelling
+   the message in several places.
+3. List it in the table above.

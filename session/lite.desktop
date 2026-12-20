@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Lite
+Comment=sway with the lite shell
+Exec=lite-session
+Type=Application

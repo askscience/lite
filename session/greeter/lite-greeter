@@ -1,0 +1,8 @@
+#!/bin/sh
+# Graphical login for greetd: a small sway on the CPU renderer that shows
+# gtkgreet (config /etc/greetd/sway-greeter.conf). Run as the greetd user,
+# which needs the seat and input groups.
+export XDG_RUNTIME_DIR="/tmp/xdg-$(id -u)"
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+export WLR_RENDERER=pixman LIBSEAT_BACKEND=seatd LANG=it_IT.UTF-8
+exec sway --config /etc/greetd/sway-greeter.conf

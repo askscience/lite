@@ -1,0 +1,16 @@
+# lite-launcher
+
+A full-screen panel with a search field and the grid of installed apps. Typing filters, arrows move, Enter opens, Esc or a click outside closes. A right click pins an app to the dock or unpins it.
+
+Part of the Lite shell; it runs on its own and can be packaged on its own.
+
+```sh
+lite-launcher [open|close|toggle]
+```
+
+- **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-launcher.sock`): `open`, `close`, `toggle`.
+- **Needs at run time:** a wlr-layer-shell compositor (sway), nothing.
+- **Build:** `cargo build --release -p lite-launcher`
+- **Package:** `scripts/package.sh lite-launcher`
+
+See [docs/apps.md](../../docs/apps.md#lite-launcher). Licensed under MIT.

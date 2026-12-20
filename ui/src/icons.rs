@@ -317,3 +317,29 @@ pub fn reload(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
     pb.line_to(ax - s * 0.02, ay - s * 0.18);
     stroke(pm, pb, s * 0.09, color);
 }
+
+/// Check mark.
+pub fn check(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color) {
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - s * 0.30, cy + s * 0.02);
+    pb.line_to(cx - s * 0.08, cy + s * 0.24);
+    pb.line_to(cx + s * 0.32, cy - s * 0.22);
+    stroke(pm, pb, s * 0.1, color);
+}
+
+/// Painter's palette: a round board with a thumb hole and three paint dots.
+/// `bg` is the color under it, used for the hole.
+pub fn palette(pm: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, bg: Color) {
+    let r = s * 0.42;
+    let mut pb = PathBuilder::new();
+    arc(&mut pb, cx, cy, r, PI * 0.30, PI * 2.0, true);
+    // The notch at the lower right, where the thumb goes.
+    pb.quad_to(cx + r * 0.55, cy + r * 0.05, cx + r * 0.62, cy + r * 0.38);
+    pb.quad_to(cx + r * 0.70, cy + r * 0.80, cx + r * 0.33, cy + r * 0.92);
+    pb.close();
+    fill(pm, pb, color);
+    let d = s * 0.075;
+    for (dx, dy) in [(-0.45, -0.25), (-0.05, -0.55), (0.40, -0.35), (-0.50, 0.25)] {
+        fill_circle(pm, cx + dx * r, cy + dy * r, d, bg);
+    }
+}

@@ -3,16 +3,26 @@
 version = 4
 
 [[package]]
+name = "ab_glyph"
+version = "0.2.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "owned_ttf_parser",
+]
+
+[[package]]
+name = "ab_glyph_rasterizer"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-
-[[package]]
-name = "allocator-api2"
-version = "0.2.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "android_system_properties"
@@ -34,34 +44,6 @@ name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-
-[[package]]
-name = "aura-lite"
-version = "0.1.0"
-dependencies = [
- "aura-ui",
- "chrono",
- "memmap2",
- "pulldown-cmark",
- "rustix 0.38.44",
- "serde_json",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-wlr",
-]
-
-[[package]]
-name = "aura-ui"
-version = "0.1.0"
-dependencies = [
- "fontdue",
- "kbvm",
- "memmap2",
- "resvg",
- "rustix 0.38.44",
- "wayland-client",
- "wayland-protocols",
-]
 
 [[package]]
 name = "autocfg"
@@ -249,12 +231,6 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "foldhash"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
-
-[[package]]
-name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
@@ -279,16 +255,6 @@ dependencies = [
  "memmap2",
  "slotmap",
  "tinyvec",
- "ttf-parser",
-]
-
-[[package]]
-name = "fontdue"
-version = "0.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e796cb6894e6418daacea84b28dd4f98d3b32c74d5bb452ba1ecfbf5ad8e84ca"
-dependencies = [
- "hashbrown 0.15.5",
  "ttf-parser",
 ]
 
@@ -328,22 +294,11 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.15.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
-dependencies = [
- "allocator-api2",
- "equivalent",
- "foldhash 0.1.5",
-]
-
-[[package]]
-name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
- "foldhash 0.2.0",
+ "foldhash",
 ]
 
 [[package]]
@@ -393,7 +348,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
- "hashbrown 0.17.2",
+ "hashbrown",
 ]
 
 [[package]]
@@ -429,7 +384,7 @@ dependencies = [
  "bstr",
  "cfg-if",
  "debug-fn",
- "hashbrown 0.17.2",
+ "hashbrown",
  "indexmap",
  "isnt",
  "kbvm-proc",
@@ -510,6 +465,111 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "lite-background"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-bar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-chat"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+ "memmap2",
+ "pulldown-cmark",
+ "rustix 0.38.44",
+ "serde_json",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "lite-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lite-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "lite-dock"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-launcher"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-power"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-quick"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-settings"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-theme"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "lite-ui"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "kbvm",
+ "memmap2",
+ "resvg",
+ "rustix 0.38.44",
+ "serde_json",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -557,6 +617,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "owned_ttf_parser"
+version = "0.25.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
+dependencies = [
+ "ttf-parser",
 ]
 
 [[package]]

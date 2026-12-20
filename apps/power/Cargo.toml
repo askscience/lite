@@ -1,0 +1,15 @@
+[package]
+name = "lite-power"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell power menu: lock, suspend, log out, restart, shut down"
+license = "MIT"
+
+[[bin]]
+name = "lite-power"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+
