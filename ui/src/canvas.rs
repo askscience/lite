@@ -392,6 +392,9 @@ mod tests {
 /// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
 /// the result on `cv`. For content that scrolls under a fixed frame: what `draw`
 /// paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
+///
+/// When the damaged area does not touch `r`, `draw` does not run at all, so never
+/// collect hit zones (or any other state) inside it: build them from the layout.
 pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
     let c = cv.clip();
     let x0 = r.0.max(c.0).floor().max(0.0);

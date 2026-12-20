@@ -132,6 +132,8 @@ pub struct DatePicker {
     pub shortcuts: Vec<String>,
     /// Each footer button's x offset and width, sized to its label.
     spans: Vec<(f32, f32)>,
+    /// The grid's first column: 0 for Monday (the default) to 6 for Sunday.
+    pub first_weekday: u32,
 }
 
 /// Footer button offsets and widths: each gets its label's width plus padding and
@@ -164,7 +166,7 @@ impl DatePicker {
     pub fn open(text: &impl Metrics, selected: Option<Date>, today: Date, anchor: R, bounds: (f32, f32), shortcuts: Vec<String>) -> DatePicker {
         let rect = overlay::popover(anchor, W, H, bounds);
         let spans = spans(text, &shortcuts);
-        DatePicker { month: selected.unwrap_or(today).first_of_month(), selected, today, rect, title: String::new(), shortcuts, spans }
+        DatePicker { month: selected.unwrap_or(today).first_of_month(), selected, today, rect, title: String::new(), shortcuts, spans, first_weekday: 0 }
     }
 
     /// Shows the month `delta` months away. Set `title` again after.
@@ -172,9 +174,10 @@ impl DatePicker {
         self.month = self.month.add_months(delta).first_of_month();
     }
 
-    /// The first day in the grid: the Monday on or before the 1st.
+    /// The first day in the grid: the `first_weekday` on or before the 1st.
     fn grid_start(&self) -> Date {
-        self.month.add_days(-(self.month.weekday() as i64))
+        let back = (self.month.weekday() + 7 - self.first_weekday.min(6)) % 7;
+        self.month.add_days(-(back as i64))
     }
 
     fn cell_w(&self) -> f32 {
@@ -202,7 +205,8 @@ impl DatePicker {
         inside(self.rect, x, y)
     }
 
-    /// Paints the picker. `weekdays` are seven short names, Monday first; `arrow(cv,
+    /// Paints the picker. `weekdays` are seven short names in the grid's order
+    /// (Monday first unless `first_weekday` moves it); `arrow(cv,
     /// cx, cy, next)` draws the month arrows; `hover(part)` is 0..=1.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, weekdays: &[&str], hover: impl Fn(Part) -> f32, mut arrow: impl FnMut(&mut Canvas, f32, f32, bool)) {
         let th = theme::current();
@@ -310,6 +314,17 @@ mod tests {
         let days: Vec<Date> = p.parts().filter_map(|(_, q)| if let Part::Day(x) = q { Some(x) } else { None }).collect();
         assert_eq!(days.len(), 42);
         assert_eq!(days[41], d(2026, 1, 11));
+    }
+
+    #[test]
+    fn grid_can_start_on_sunday() {
+        let mut p = DatePicker::open(&Text::new(), None, d(2026, 12, 20), (0.0, 0.0, 100.0, 30.0), (800.0, 600.0), vec![]);
+        p.first_weekday = 6;
+        // 1 December 2026 is a Tuesday: the grid starts on Sunday 29 November.
+        assert_eq!(p.grid_start(), d(2026, 11, 29));
+        p.step(-2);
+        // 1 October 2026 is a Thursday.
+        assert_eq!(p.grid_start(), d(2026, 9, 27));
     }
 
     #[test]

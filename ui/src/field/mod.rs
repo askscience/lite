@@ -3,6 +3,8 @@
 //! - [`TextField`]: a one-line text field (`input`), here.
 //! - [`checkbox`], [`round_check`], [`text_box`]: check controls (`checkbox`).
 //! - [`Spin`], [`spin`]: a number spinner (`input type="number"`, `"time"`).
+//! - [`search_bar`]: a search field in a pill with a clear button (`searchBar`).
+//! - [`ToggleRow`]: a switch with its label and hint (`toggleRow`).
 //!
 //! The multi-line editor (`textarea`) is [`crate::textarea`]; the select control
 //! is in [`crate::menu`].
@@ -23,16 +25,33 @@
 //! ```
 
 mod check;
+mod search;
 mod spin;
+mod toggle;
 
 pub use check::{checkbox, round_check, text_box};
+pub use search::{search_bar, search_parts, SearchParts, SEARCH_H};
 pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
+pub use toggle::{ToggleRow, TOGGLE_ROW_H};
 
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
 use crate::keys::{code, Key};
 use crate::text::{Text, Weight};
 use crate::theme;
+
+/// Text size and height of a field's label (LiteAura `.ui-label`), and the gap
+/// under it (`.ui-field`).
+pub const LABEL_SIZE: f32 = 13.0;
+pub const LABEL_H: f32 = 16.0;
+pub const LABEL_GAP: f32 = 7.0;
+
+/// A field's label over its control (LiteAura `field({ label })`), its top at
+/// `y`, cut to `w`. The control goes at `y + LABEL_H + LABEL_GAP`.
+pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) {
+    let th = theme::current();
+    text.draw_fit(cv, label, x, (y + 12.0).round(), LABEL_SIZE, Weight::Medium, th.color("palette.text"), w);
+}
 
 /// What a key did to the field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +76,8 @@ pub struct TextField {
     pub max_len: usize,
     /// Which chars may be typed; `None` takes any.
     pub allow: Option<fn(char) -> bool>,
+    /// A password: every char shows as a dot.
+    pub secret: bool,
 }
 
 impl TextField {
@@ -76,6 +97,15 @@ impl TextField {
 
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
+    }
+
+    /// The text as drawn: dots for a secret field.
+    fn shown(&self) -> std::borrow::Cow<'_, str> {
+        if self.secret {
+            std::borrow::Cow::Owned("\u{2022}".repeat(self.text.chars().count()))
+        } else {
+            std::borrow::Cow::Borrowed(&self.text)
+        }
     }
 
     fn byte(&self, ch: usize) -> usize {
@@ -153,7 +183,7 @@ impl TextField {
     pub fn click(&mut self, text: &Text, r: R, x: f32, size: f32) {
         let mut pos = r.0 + 10.0 - self.shift(text, r, size);
         let mut best = 0;
-        for (i, c) in self.text.chars().enumerate() {
+        for (i, c) in self.shown().chars().enumerate() {
             let w = text.advance(c, size, Weight::Regular);
             if x < pos + w / 2.0 {
                 break;
@@ -166,7 +196,7 @@ impl TextField {
 
     /// How far the text moves left so the cursor stays inside the field.
     fn shift(&self, text: &Text, r: R, size: f32) -> f32 {
-        let before: String = self.text.chars().take(self.cursor).collect();
+        let before: String = self.shown().chars().take(self.cursor).collect();
         let cx = text.width(&before, size, Weight::Regular);
         (cx - (r.2 - 20.0)).max(0.0)
     }
@@ -181,6 +211,20 @@ impl TextField {
         let border = th.color(if self.focused { "control.field_focus" } else { "control.field_border" });
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
         fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+        self.paint_text(cv, text, r, size, placeholder, (r.0 + 4.0, r.1, r.2 - 8.0, r.3));
+    }
+
+    /// Draws only the text, the cursor and the placeholder of a field laid out
+    /// at `r` (the text starts 10 px in, as in [`TextField::paint`]), for a
+    /// control that draws its own frame (a search bar). `click` takes the same `r`.
+    pub fn paint_bare(&self, cv: &mut Canvas, text: &mut Text, r: R, size: f32, placeholder: &str) {
+        if cv.visible(r.0, r.1, r.2, r.3) {
+            self.paint_text(cv, text, r, size, placeholder, (r.0 + 8.0, r.1, r.2 - 16.0, r.3));
+        }
+    }
+
+    fn paint_text(&self, cv: &mut Canvas, text: &mut Text, r: R, size: f32, placeholder: &str, inner: R) {
+        let th = theme::current();
         let base = (r.1 + r.3 / 2.0 + size * 0.36).round();
         let x = r.0 + 10.0;
         if self.text.is_empty() {
@@ -193,9 +237,8 @@ impl TextField {
             return;
         }
         let shift = self.shift(text, r, size);
-        let inner = (r.0 + 4.0, r.1, r.2 - 8.0, r.3);
-        let s = self.text.clone();
-        let before: String = self.text.chars().take(self.cursor).collect();
+        let s = self.shown().into_owned();
+        let before: String = s.chars().take(self.cursor).collect();
         let cx = x - shift + text.width(&before, size, Weight::Regular);
         let fg = th.color("palette.text");
         let cursor = th.color("control.cursor");
@@ -231,6 +274,15 @@ mod tests {
         assert_eq!(f.text(), "ac");
         assert_eq!(f.key(key(code::ENTER, None)), FieldEvent::Submit);
         assert_eq!(f.key(key(code::ESC, None)), FieldEvent::Ignored);
+    }
+
+    #[test]
+    fn secret_fields_show_dots() {
+        let mut f = TextField::new("pw");
+        assert_eq!(f.shown(), "pw");
+        f.secret = true;
+        assert_eq!(f.shown(), "\u{2022}\u{2022}");
+        assert_eq!(f.text(), "pw");
     }
 
     #[test]

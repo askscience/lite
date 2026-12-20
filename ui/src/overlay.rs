@@ -5,11 +5,15 @@
 //! ```ignore
 //! overlay::veil(cv, (0.0, 0.0, w, h));
 //! let r = overlay::popover(field_rect, 260.0, 300.0, (w, h)); // under the field, or over it
+//! let m = Modal::place((w, h), true, content_h);              // a modal card, its body scrolls
+//! m.paint(cv, &mut text, (w, h), "Edit event", close_hover);
 //! ```
 
 use crate::canvas::{fill_rect, Canvas};
 use crate::geom::R;
+use crate::text::{Text, Weight};
 use crate::theme;
+use crate::widgets;
 
 /// A translucent layer over `r` (`control.backdrop`) that dims what is under a
 /// dialog.
@@ -27,6 +31,79 @@ pub fn popover(anchor: R, w: f32, h: f32, bounds: (f32, f32)) -> R {
     (x, y, w, h)
 }
 
+// ---------- Modal ----------
+
+/// Text size of a modal's title (LiteAura `ui-title--lg`).
+pub const MODAL_TITLE: f32 = 18.0;
+const MODAL_HEAD: f32 = 34.0;
+const MODAL_GAP: f32 = 20.0;
+
+/// A modal card over a window (LiteAura `modal`): centered, 430 px wide or 560
+/// wide, as tall as its content up to the window less 20 px around (720 at most);
+/// a title with a close button; the body under it scrolls when it is longer.
+/// The app paints the body's content inside [`Modal::body`], clipped, and keeps
+/// its scroll.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Modal {
+    pub card: R,
+    /// The close button (a round icon button).
+    pub close: R,
+    /// Where the title's baseline starts.
+    pub title: (f32, f32),
+    /// The body's viewport.
+    pub body: R,
+}
+
+impl Modal {
+    /// Padding inside the card: LiteAura's 28 x 26, less in a narrow window.
+    pub fn padding(win_w: f32) -> (f32, f32) {
+        if win_w <= 480.0 {
+            (18.0, 18.0)
+        } else {
+            (26.0, 26.0)
+        }
+    }
+
+    /// The width a modal's body gets in a window of `win_w`.
+    pub fn body_width(win_w: f32, wide: bool) -> f32 {
+        let (px, _) = Self::padding(win_w);
+        Self::card_width(win_w, wide) - 2.0 * px
+    }
+
+    fn card_width(win_w: f32, wide: bool) -> f32 {
+        (if wide { 560.0_f32 } else { 430.0 }).min(win_w - 24.0).max(0.0).round()
+    }
+
+    /// Places a modal whose body content is `content_h` tall.
+    pub fn place(win: (f32, f32), wide: bool, content_h: f32) -> Modal {
+        let (px, py) = Self::padding(win.0);
+        let w = Self::card_width(win.0, wide);
+        let max_h = (win.1 - 24.0).clamp(0.0, 720.0);
+        let h = (py + MODAL_HEAD + MODAL_GAP + content_h + py).min(max_h).round();
+        let card = (((win.0 - w) / 2.0).round(), ((win.1 - h) / 2.0).round(), w, h);
+        let body_top = card.1 + py + MODAL_HEAD + MODAL_GAP;
+        Modal {
+            card,
+            close: (card.0 + w - px - 32.0 + 6.0, card.1 + py + 1.0, 32.0, 32.0),
+            title: (card.0 + px, (card.1 + py + MODAL_HEAD / 2.0 + MODAL_TITLE * 0.36).round()),
+            body: (card.0 + px, body_top, w - 2.0 * px, (card.1 + h - py - body_top).max(0.0)),
+        }
+    }
+
+    /// Paints the veil over the window, the card, the title and the close button
+    /// (`close_hover` 0..=1). The app paints the body after it.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, win: (f32, f32), title: &str, close_hover: f32) {
+        veil(cv, (0.0, 0.0, win.0, win.1));
+        let th = theme::current();
+        widgets::card(cv, self.card, th.num("style.radius"), th.color("palette.panel"));
+        let room = self.close.0 - 8.0 - self.title.0;
+        text.draw_fit(cv, title, self.title.0, self.title.1, MODAL_TITLE, Weight::Medium, th.color("palette.text"), room);
+        let c = self.close;
+        crate::button::icon_button(cv, c.0 + c.2 / 2.0, c.1 + c.3 / 2.0, c.2, close_hover);
+        crate::icons::close(cv, c.0 + c.2 / 2.0, c.1 + c.3 / 2.0, 16.0, th.color("palette.muted"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,5 +118,19 @@ mod tests {
         assert_eq!(popover((700.0, 50.0, 120.0, 30.0), 200.0, 100.0, b).0, 592.0);
         // Taller than the window: kept at the top.
         assert_eq!(popover((100.0, 50.0, 120.0, 30.0), 200.0, 700.0, b).1, 8.0);
+    }
+
+    #[test]
+    fn modal_fits_its_content_and_the_window() {
+        let m = Modal::place((800.0, 600.0), true, 100.0);
+        assert_eq!(m.card.2, 560.0);
+        assert_eq!(m.body.3, 100.0);
+        assert_eq!(m.card.0, 120.0);
+        // Taller than the window: the body is cut and scrolls.
+        let m = Modal::place((360.0, 500.0), false, 900.0);
+        assert_eq!(m.card.2, 336.0);
+        assert_eq!(m.card.3, 476.0);
+        assert!(m.body.1 + m.body.3 <= m.card.1 + m.card.3);
+        assert_eq!(Modal::body_width(360.0, false), m.body.2);
     }
 }

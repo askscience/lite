@@ -1,0 +1,71 @@
+{
+  "app": "lite-monitor",
+  "widgets": [
+    {
+      "id": "system",
+      "icon": "ui/monitor",
+      "sizes": [
+        "2x1",
+        "4x1",
+        "4x2"
+      ],
+      "default": "4x1",
+      "name": "System",
+      "description": "Processor and memory use right now, with their last minute; disk, temperature, network and battery at the large size",
+      "names": {
+        "bg": "Система",
+        "cs": "Systém",
+        "da": "System",
+        "de": "System",
+        "el": "Σύστημα",
+        "es": "Sistema",
+        "et": "Süsteem",
+        "fi": "Järjestelmä",
+        "fr": "Système",
+        "ga": "Córas",
+        "hr": "Sustav",
+        "hu": "Rendszer",
+        "it": "Sistema",
+        "lt": "Sistema",
+        "lv": "Sistēma",
+        "mt": "Sistema",
+        "nl": "Systeem",
+        "pl": "System",
+        "pt": "Sistema",
+        "ro": "Sistem",
+        "ru": "Система",
+        "sk": "Systém",
+        "sl": "Sistem",
+        "sv": "System",
+        "uk": "Система"
+      },
+      "descriptions": {
+        "bg": "Натоварване на процесора и паметта сега и през последната минута; диск, температура, мрежа и батерия в големия размер",
+        "cs": "Vytížení procesoru a paměti teď a za poslední minutu; ve velké velikosti disk, teplota, síť a baterie",
+        "da": "Processor- og hukommelsesforbrug nu og det seneste minut; disk, temperatur, netværk og batteri i den store størrelse",
+        "de": "Prozessor- und Speicherauslastung jetzt und in der letzten Minute; in der großen Größe Festplatte, Temperatur, Netzwerk und Akku",
+        "el": "Χρήση επεξεργαστή και μνήμης τώρα και το τελευταίο λεπτό· δίσκος, θερμοκρασία, δίκτυο και μπαταρία στο μεγάλο μέγεθος",
+        "es": "Uso del procesador y la memoria ahora y en el último minuto; disco, temperatura, red y batería en el tamaño grande",
+        "et": "Protsessori ja mälu kasutus praegu ja viimasel minutil; suures suuruses ketas, temperatuur, võrk ja aku",
+        "fi": "Suorittimen ja muistin käyttö nyt ja viimeisen minuutin ajalta; suuressa koossa levy, lämpötila, verkko ja akku",
+        "fr": "Utilisation du processeur et de la mémoire maintenant et sur la dernière minute ; disque, température, réseau et batterie en grande taille",
+        "ga": "Úsáid an phróiseálaí agus na cuimhne anois agus san nóiméad deireanach; diosca, teocht, líonra agus ceallra sa mhéid mhór",
+        "hr": "Opterećenje procesora i memorije sada i u zadnjoj minuti; disk, temperatura, mreža i baterija u velikoj veličini",
+        "hu": "Processzor- és memóriahasználat most és az elmúlt percben; nagy méretben lemez, hőmérséklet, hálózat és akkumulátor",
+        "it": "Uso di processore e memoria adesso e nell’ultimo minuto; disco, temperatura, rete e batteria nella misura grande",
+        "lt": "Procesoriaus ir atminties naudojimas dabar ir per paskutinę minutę; dideliame dydyje diskas, temperatūra, tinklas ir baterija",
+        "lv": "Procesora un atmiņas noslodze tagad un pēdējā minūtē; lielajā izmērā disks, temperatūra, tīkls un akumulators",
+        "mt": "L-użu tal-proċessur u tal-memorja issa u fl-aħħar minuta; diska, temperatura, netwerk u batterija fid-daqs il-kbir",
+        "nl": "Processor- en geheugengebruik nu en in de laatste minuut; schijf, temperatuur, netwerk en batterij in het grote formaat",
+        "pl": "Użycie procesora i pamięci teraz i w ostatniej minucie; w dużym rozmiarze dysk, temperatura, sieć i bateria",
+        "pt": "Uso do processador e da memória agora e no último minuto; disco, temperatura, rede e bateria no tamanho grande",
+        "ro": "Utilizarea procesorului și a memoriei acum și în ultimul minut; disc, temperatură, rețea și baterie la dimensiunea mare",
+        "ru": "Загрузка процессора и памяти сейчас и за последнюю минуту; в большом размере диск, температура, сеть и батарея",
+        "sk": "Vyťaženie procesora a pamäte teraz a za poslednú minútu; vo veľkej veľkosti disk, teplota, sieť a batéria",
+        "sl": "Obremenitev procesorja in pomnilnika zdaj in v zadnji minuti; v veliki velikosti disk, temperatura, omrežje in baterija",
+        "sv": "Processor- och minnesanvändning just nu och den senaste minuten; disk, temperatur, nätverk och batteri i den stora storleken",
+        "uk": "Навантаження процесора й пам’яті зараз і за останню хвилину; у великому розмірі диск, температура, мережа й батарея"
+      }
+    }
+  ]
+}

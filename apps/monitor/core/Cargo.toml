@@ -1,0 +1,15 @@
+[package]
+name = "lite-monitor-core"
+version = "0.1.3"
+edition = "2021"
+description = "Core of lite-monitor: Monitor: CPU, memory, GPU and processes"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_monitor_core"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }

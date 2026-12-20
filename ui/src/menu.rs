@@ -30,8 +30,9 @@ pub const ROW_H: f32 = 32.0;
 const PAD: f32 = 6.0;
 const MAX_ROWS: usize = 9;
 
-/// The closed control in `r`: the field look with `label` (fitted by the caller).
-/// Returns the center of the chevron's place, at the right.
+/// The closed control in `r`: the field look with `label`, cut with an ellipsis
+/// before the chevron's place when too long. Returns the center of the chevron's
+/// place, at the right.
 pub fn select_button(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover: f32, open: bool) -> (f32, f32) {
     let th = theme::current();
     let radius = th.num("style.control_radius").min(r.3 / 2.0);
@@ -39,7 +40,7 @@ pub fn select_button(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover:
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
     fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
     widgets::highlight(cv, r, radius, 0.05, hover);
-    text.draw(cv, label, r.0 + 10.0, (r.1 + r.3 / 2.0 + 13.5 * 0.36).round(), 13.5, Weight::Regular, th.color("palette.text"));
+    text.draw_fit(cv, label, r.0 + 10.0, (r.1 + r.3 / 2.0 + 13.5 * 0.36).round(), 13.5, Weight::Regular, th.color("palette.text"), r.2 - 40.0);
     (r.0 + r.2 - 16.0, r.1 + r.3 / 2.0)
 }
 

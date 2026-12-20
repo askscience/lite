@@ -8,25 +8,28 @@ a new program can use it without lite-core.
 | Module | What it gives |
 |---|---|
 | `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
-| `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content), `round_corners`, `round_corners_at` (on a part of a card) |
+| `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it), `round_corners`, `round_corners_at` (on a part of a card) |
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icons` | hand-drawn vector icons (gear, wifi, speaker, power, moon, chevrons, backspace, history, ...); `IconFn`, the shape every icon-taking control accepts |
 | `image` | SVG and PNG icon loading at a given size |
 | `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
-| `field` | form controls: `TextField` (one line), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner) |
+| `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels |
-| `menu` | `select_button` and `Menu`, its drop-down list (also an action menu with icons) |
-| `datepicker` | `DatePicker`, a month calendar, and `Date`, a small calendar date |
-| `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`) |
-| `editorial` | `eyebrow`, `hairline`, `two_lines` |
-| `feedback` | `Toast`, `Snack`, `progress`, `badge`, `Empty` (empty state) |
-| `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control) |
-| `dialog` | `Confirm`; `place`, `frame`, `body`, `buttons` for any modal dialog |
+| `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons) |
+| `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
+| `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
+| `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
+| `feedback` | `Toast`, `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
+| `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
+| `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll) |
+| `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
+| `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action`, `meter`, `fit_rows`, `initials` |
+| `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
-| `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view |
+| `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
 | `back` | `BackStack`: one order for Escape, newest layer first |
@@ -191,6 +194,7 @@ with any `text::Metrics`, so layout code is tested without fonts.
 `TextField` is the one-line field. Next to it:
 
 ```rust
+field::label(cv, &mut text, x, y, w, "Title");                  // LABEL_H tall, then LABEL_GAP to the control
 field::checkbox(cv, (x, y, 18.0, 18.0), done, hover);           // square
 field::round_check(cv, cx, cy, 22.0, done, None, 1.5, hover);    // a task's ring
 field::text_box(cv, r, done, None, 1.5, ink, hover);             // text-colored, over the wallpaper
@@ -199,6 +203,21 @@ let mut min = Spin::new(30, 59, true);                           // value, max, 
 min.step(1);                                                     // a click on spin_parts(r).up, or the wheel
 min.key(&key);                                                   // Up, Down, digits, Backspace
 field::spin(cv, &mut text, r, two_digits(min.value), focused, [h_up, h_value, h_down]);
+```
+
+A search field (LiteAura `searchBar`): a pill with a magnifier, the clear button
+once it holds text. Hit-test with `search_parts` before painting. Everything stays
+inside the pill: a placeholder too long for it ends in an ellipsis, typed text is
+clipped, so no `clipped` wrapper is needed on narrow windows.
+
+```rust
+let parts = field::search_bar(cv, &mut text, r, &search, "Search contacts", hover, clear_hover);
+if let Some(c) = parts.clear { hits.push((c, Hit::Clear)) }        // r is SEARCH_H tall
+search.click(&text, field::search_parts(r, !search.is_empty()).field, x, 13.5);
+
+let mut row = ToggleRow::new("Birthday reminders", "A notification on the day");
+let h = row.layout(&text, w);                                       // TOGGLE_ROW_H without a hint
+row.paint(cv, &mut text, (x, y, w, h), on_t, hover);                // on_t 0..=1 (the switch's slide)
 ```
 
 ### textarea
@@ -267,6 +286,7 @@ let acts = [
     Action::icon(Hit::Pin, my::pin, "Pin").active(pinned),
     Action::button(Hit::Save, "Save", ButtonKind::Primary).with_icon(my::save).keep(),
     Action::icon(Hit::Delete, my::trash, "Delete").kind(ButtonKind::Danger),
+    Action::icon(Hit::Month, my::grid, "Month").in_menu(),          // only in the More menu (a view switch narrow)
 ];
 bar.layout(&text, &acts, r, compact::is_compact(w));           // placed + folded + more
 for (r, id) in bar.hits() { hits.push((r, id.unwrap_or(Hit::More))) }
@@ -346,6 +366,9 @@ p.paint(cv, &mut text, &weekday_names, |part| fx.get(part), |cv, x, y, next| arr
 for (r, part) in p.parts() { /* Part::Prev, Next, Day(Date), Shortcut(i) */ }
 ```
 
+The grid starts on Monday; `p.first_weekday = 6` (0 Monday to 6 Sunday) starts it
+on Sunday, and `weekdays` are then given in that order.
+
 `Date { year, month, day }` has `new`, `add_days`, `add_months`, `weekday`
 (Monday 0), `first_of_month`, `to_days` and `from_days`, so lite-ui needs no date
 library; an app converts from its own type in two lines.
@@ -361,12 +384,28 @@ let fg = data::nav_row(cv, &mut text, row, "Today", "3", Tone::Neutral, active, 
 my::icon(cv, row.0 + data::NAV_ICON_X, row.1 + row.3 / 2.0, 16.0, fg);
 ```
 
+An avatar is a round photo, or initials on a color worked out from the name
+(`control.avatar_saturation`, `control.avatar_brightness`). Make the round photo
+once, at the size it is shown, and keep it: `avatar` then only copies pixels.
+
+```rust
+let photo = data::avatar_photo(&rgba, w, h, 36);                    // Option<Pixmap>, keep it
+data::avatar(cv, &mut text, cx, cy, 36.0, &name, &data::initials(&name), photo.as_ref());
+
+// Label and value rows (keyValue): keys in small capitals, values wrapped,
+// room at the right for a control (a copy button).
+let h = kv.layout(&text, [("mobile", "+39 333 1234567"), ("work", "0471 123456")], w, 36.0);
+kv.paint(cv, &mut text, x, y, w, |i| fx.get(Hit::Row(i)), |_| fg);
+let (bx, by) = kv.trail_center(i, x, y, w);                          // where the copy button goes
+```
+
 ### editorial
 
 ```rust
 editorial::eyebrow(cv, &mut text, x, y, "OVERDUE", Some(danger));
 editorial::two_lines(cv, &mut text, x, row.1, row.3, &title, &subtitle, fg, max_w);
 editorial::hairline(cv, row.0, row.1 + row.3 - 0.5, row.2);
+let end = editorial::large_title(cv, &mut text, x, baseline, w, "December", "2026"); // LARGE_TITLE_H tall
 ```
 
 ### feedback
@@ -384,7 +423,33 @@ feedback::badge(cv, &mut text, right, cy, "12", Tone::Danger);
 
 let h = empty.layout(&text, body, w);    // feedback::Empty keeps its line breaks
 empty.paint(cv, &mut text, (0.0, y, w, h), my::alarm, title, body);
+
+// While loading: mark the spinner's square on every tick (animating = true).
+feedback::spinner(cv, cx, cy, 22.0, feedback::spinner_angle(started.elapsed()), muted);
 ```
+
+### chart
+
+A history keeps its samples in a `Series` (pushed once per reading, never
+reallocated); painting builds one path of at most `slots` points, so a repaint
+after a reading costs the chart's rectangle and nothing else.
+
+```rust
+let mut cpu = Series::new(chart::SLOTS);           // 90 samples
+cpu.push(usage);                                   // or cpu.assign(history)
+let max = chart::scale_max(cpu.iter(), true, 0.0); // 100 for a percentage, else a round ceiling
+chart::sparkline(cv, r, &cpu, max, chart::SLOTS, cross); // cross: Some(sample) under the pointer
+if let Some(i) = chart::nearest(r, chart::SLOTS, cpu.len(), x) { /* the sample under x */ }
+let tip = chart::tip_rect(&text, r, x, &label);    // then chart::tip(cv, &mut text, tip, &label)
+
+let t = chart::tone(pct, 75.0, 90.0);              // Tone::Normal, Warn, Hot
+chart::meter(cv, (x, y, w, chart::METER_H), pct / 100.0, t);
+chart::bars(cv, r, cpu.iter().map(|v| Some(v / 100.0)), 24, 3.0, 0.04, fill, track);
+```
+
+Colors: `control.chart_line`, `control.chart_area`, `control.chart_base`,
+`control.meter_track`, `control.meter_fill`, and `control.warn` and
+`palette.danger` for the warm and hot tones.
 
 ### overlay and dialog
 
@@ -400,6 +465,71 @@ let mut c = Confirm::new(question, "Delete", "Cancel", true); // danger
 c.layout(&text, w, h);                                        // c.ok_r, c.cancel_r
 c.paint(cv, &mut text, (0.0, 0.0, w, h), [hover_cancel, hover_ok]);
 ```
+
+`Modal` (LiteAura's `modal`) is the card a bigger editor sits in: placed from the
+content's height, the body scrolls when it does not fit (paint it inside
+`canvas::clipped` then, with the `Scroll`'s bar).
+
+```rust
+let m = Modal::place((w, h), true, content_h);                 // 560 px wide (430 not wide), the window less 24 px when narrow
+let body_w = Modal::body_width(w, true);                       // to lay the content out before placing
+m.paint(cv, &mut text, (w, h), "Edit event", close_hover);     // veil, card, title, close button
+hits.push((m.close, Hit::Close)); hits.push((m.card, Hit::Card)); // m.body: where the content goes
+```
+
+`card` mirrors `card.js`: surfaces and groups inside a view.
+
+```rust
+card::card(cv, r);                                              // a raised surface
+card::panel(cv, r);                                             // a flat, bordered one
+let s = card::Section { eyebrow: "SYNC", title: "Accounts", subtitle: "" };
+let top = card::section(cv, &mut text, x, y, w, &s);            // section_height(&s) tall; the content goes from top
+card::divider(cv, x, y, w);
+let mut d = card::Disclosure::new(false);
+let r = d.head(x, y, w);                                        // d.toggle() on a press in r
+d.paint_head(cv, &mut text, r, "Advanced", hover);
+```
+
+`Prompt` (promptDialog) asks for one line; `Form` (formDialog) for labelled
+fields. Both take the keys while open and answer with a `DialogEvent`.
+
+```rust
+let mut p = Prompt::new("Group name".into(), "Friends", "Save", "Cancel");
+p.layout(&text, w, h);                                        // p.field_r, p.ok_r, p.cancel_r
+match p.key(key) { DialogEvent::Submit => save(p.value()), DialogEvent::Cancel => close(), _ => {} }
+
+let mut f = Form::new("Add an account", "Connect", "Cancel")
+    .text("Server address", "https://", "The address book URL")
+    .password("Password", "Stored encrypted")
+    .toggle("Upload the contacts on this device", "", false);
+f.layout(&text, w, h);
+f.paint(cv, &mut text, (0.0, 0.0, w, h), |part| fx.get(Hit::Form(part)));
+for (r, part) in f.parts() { hits.push((r, Hit::Form(part))) }
+match f.press(&text, x, y) { DialogEvent::Submit => connect(f.value(0), f.value(1), f.is_on(2)), _ => {} }
+// f.busy blocks it while the work runs; f.error shows a message over the buttons
+```
+
+### widget
+
+The content of a desktop widget, inside the card lite-core's `widgets::paint_card`
+draws. Lay out once (data or size changed), paint on every frame.
+
+```rust
+let card = lw::paint_card(cv, w, h);
+let b = widget::body(card);                                   // 14 px x 16 px padding
+let top = widget::head(cv, &mut text, b, Some(my::calendar), &label_upper, "3", hover_head);
+let e = widget::empty_layout(&text, (b.0, top, b.2, b.1 + b.3 - top), Some(open_label)); // keep it
+widget::empty(cv, &mut text, &e, my::calendar, msg, Some(open_label), hover_button);
+widget::row(cv, &mut text, r, Some(Art::Dot(color)), title, "Tomorrow 10:00", 0.0, hover);
+let n = widget::fit_rows(rows.iter().map(|_| widget::ROW_H), widget::ROW_GAP, room);
+widget::meter(cv, (b.0, y, b.2, 4.0), 0.4);
+widget::tiles_layout(area, people.len(), 0, true, &mut rects); // then widget::tile(...) each
+widget::action(cv, cx, cy, my::record, widget::Tone::Danger, hover);
+```
+
+The head is drawn in `widget.title` when the app registered it (lite-core does),
+else `palette.muted`; its label is shown in capitals: pass `widget::upper(label)`
+made once at layout.
 
 ### clipboard
 
@@ -420,29 +550,30 @@ added to the matching module when an app needs them, never drawn inside one app.
 |---|---|
 | `autocomplete.js` | not yet |
 | `button.js` | `button`: `button`/`Button` (button), `icon_button` and `tool_button` (iconButton, toolButton), `round_button`; controlButton: window chrome comes from the runtime; menuButton: not yet |
-| `card.js` | `widgets::card`, `widgets::separator` (divider); panel, section, stack, row, disclosure: not yet |
+| `card.js` | `card`: `card`, `panel`, `Section`/`section` (section), `divider`, `Disclosure` (disclosure); `widgets::card` for a plain surface; stack, row: not needed (layout is code) |
 | `choice.js` | `widgets::segmented`, `widgets::swatch`; with icons: `tabs` |
 | `composites.js` | not yet (LiteAura artifacts) |
-| `data.js` | `data`: `chip`, list rows (`row_hover`, `nav_row`); avatar: `widgets::icon_tile` (initials); stat, keyValue: not yet |
+| `data.js` | `data`: `chip`, list rows (`row_hover`, `nav_row`), `avatar` (avatar), `KeyValue` (keyValue); stat: not yet |
 | `dial.js` | not yet (a rotary knob); a stepped number is `field::Spin` |
-| `dialog.js` | `dialog`: `Confirm` (confirmDialog), `place`/`frame`/`body`/`buttons` (formDialog; promptDialog with a `TextField`) |
-| `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow); metaLine, largeTitle: not yet |
+| `dialog.js` | `dialog`: `Confirm` (confirmDialog), `Prompt` (promptDialog), `Form` (formDialog); `place`/`frame`/`body`/`buttons` for other dialogs |
+| `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow), `large_title` (largeTitle); metaLine: not yet |
 | `element.js` | not needed (a DOM helper) |
-| `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`; spinner, skeleton: not yet |
-| `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); toggleRow, searchBar: not yet |
+| `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`, `spinner` (spinner); skeleton: not yet |
+| `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); `ToggleRow` (toggleRow); `search_bar` (searchBar) |
 | `glow.js` | not yet (costly on the CPU) |
 | `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGrid, controlCard, controlGroup: not yet |
-| `levelMeter.js` | not yet |
+| `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
-| `overlay.js` | `overlay`: `veil` (under modal); modal: `dialog`; `popover` (popover.js); sheet, floating, tooltip: not yet |
+| `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip, tab) |
 | `timeline.js`, `timeScale.js` | not yet |
 | `waveform.js` | not yet |
-| `widget.js`, `widgetRecent.js` | lite-core `widgets` (the desktop widget host) |
+| `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
+| `widgetRecent.js` | not yet |
 | `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
 | `../backStack.js` | `back::BackStack` (pushBack, removeBack, popBack) |
 

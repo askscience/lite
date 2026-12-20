@@ -15,6 +15,8 @@
 //!   and scrolling.
 //! - [`tabs`], [`menu`], [`datepicker`]: a tab strip, a select with its drop-down
 //!   menu, a month calendar.
+//! - [`chart`]: live histories (a ring buffer of samples), sparklines, bars and
+//!   meters.
 //! - [`data`], [`editorial`], [`feedback`]: chips and list rows; headings,
 //!   hairlines and two-line rows; toasts, snackbars, progress bars, badges and
 //!   empty states.
@@ -48,6 +50,8 @@ pub mod app;
 pub mod back;
 pub mod button;
 pub mod canvas;
+pub mod card;
+pub mod chart;
 pub mod clipboard;
 pub mod color;
 pub mod compact;
@@ -73,6 +77,7 @@ pub mod text;
 pub mod textarea;
 pub mod theme;
 pub mod widgets;
+pub mod widget;
 
 pub use canvas::Canvas;
 pub use color::rgba;

@@ -1,0 +1,22 @@
+[package]
+name = "lite-contacts"
+version = "0.1.5"
+edition = "2021"
+description = "Contacts: your address book"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-contacts"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-contacts-core = { path = "core", version = "0.1.5" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+chrono = "0.4"
+serde_json = "1"
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+uuid = { version = "1", features = ["v4"] }

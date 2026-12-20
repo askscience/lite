@@ -1,0 +1,22 @@
+[package]
+name = "lite-calendar-core"
+version = "0.2.0"
+edition = "2021"
+description = "Core of lite-calendar: Calendar: schedule, list and organize events in the Calendar window"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_calendar_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+hex = "0.4"
+iana-time-zone = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+ring = "0.17"
+roxmltree = "0.20"
+serde_json = "1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["http", "db"] }

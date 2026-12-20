@@ -22,6 +22,12 @@ members = [
     "apps/notes/core",
     "apps/tasks",
     "apps/tasks/core",
+    "apps/monitor",
+    "apps/monitor/core",
+    "apps/contacts",
+    "apps/contacts/core",
+    "apps/calendar",
+    "apps/calendar/core",
 ]
 
 [profile.release]

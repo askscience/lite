@@ -1,0 +1,20 @@
+[package]
+name = "lite-calendar"
+version = "0.2.0"
+edition = "2021"
+description = "Calendar: schedule, list and organize events in the Calendar window"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-calendar"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-calendar-core = { path = "core", version = "0.2.0" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+chrono = "0.4"
+serde_json = "1"
+# CalDAV sync runs on a small runtime in its own thread.
+tokio = { version = "1", default-features = false, features = ["rt"] }

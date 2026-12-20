@@ -1,0 +1,67 @@
+# lite-calendar
+
+Calendar: schedule, list and organize events in the Calendar window
+
+Ported from LiteAura's `calendar` plugin: see PORTING.md.
+
+## Views
+
+Month, Week, Day and Agenda, as in LiteAura, with the last one chosen kept for
+the next start. The month shows each day's events as chips (all-day and
+multi-day events tinted across their days); a press selects a day and shows its
+events under the grid, a double press makes a new event there, and a chip can
+be dragged to another day. Week and Day are a time grid from 07:00 with the
+all-day strip on top: a press on an hour makes a one-hour event, blocks are
+moved by dragging and lengthened from their lower edge, a weekday's head opens
+that day. Agenda lists 60 days from the selected one, with "Show more days".
+A change to an event of a series asks whether it goes to this one, this and the
+following ones, or all of them.
+
+The Calendars panel (the stack button) shows, hides, renames, recolours,
+deletes and exports calendars, makes new ones and imports a `.ics` file, and
+keeps the CalDAV accounts. Lite has no file dialog yet: import and export ask
+for a path, `~/Documents` first.
+
+Keys: Left and Right step, T goes to today, 1 to 4 choose the view, Ctrl+N
+makes an event, Ctrl+R reads the data again, Escape goes back or closes; in the
+editor Ctrl+S or Enter saves and Tab moves between fields.
+
+## Reminders
+
+Reminders fire with the window closed. While one is ahead the app stays
+running without a window after its window closes; when it is not running, its
+widget process wakes at the next reminder and starts it with `remind` (the way
+Clock does for alarms). Lite has no notification daemon yet, so a reminder is
+the app's own small card at the top right of the screen ("In 15 min", the
+event, its time and place), up to three at a time, until closed or opened;
+Open shows the event in the window. A reminder missed while nothing ran is
+shown at the next start, as LiteAura's process did.
+
+## CalDAV
+
+Accounts are added, edited, removed and synced as in LiteAura (the password is
+encrypted with `calendar.key` next to the database). Sync runs on a thread with
+its own database connection; accounts sync on their interval while the app
+runs. It has only been tested against the core's code paths, not a real server.
+
+## Narrow windows
+
+The window can be made as small as 340 x 420 px. Up to 700 px the header is
+compact: New event shows its icon alone and the four views move into the More
+(⋯) menu. In the month view the grid and the selected day are then a pane
+stack: a press on a day slides its events in, Back (or Escape) slides them
+out. Up to 620 px the week shows three days from the selected one; up to
+560 px month cells show dots instead of chips and lists drop the place. The
+editor, the panel and the dialogs become full-width cards whose body scrolls.
+
+## Widgets
+
+`today` (2x2, 2x3, 4x3), from LiteAura's `widgets.json`, drawn by
+`lite-calendar --widgets`: today's events at 2x2, today and the next six days
+grouped by day at 2x3, and the same beside a mini month at 4x3 (today in the
+accent, a dot in the colour of a day's first event). Each event has its
+calendar's colour bar, title, time and place; what is over today is dimmed and
+left out first when rows do not fit, then the latest, and the head counts what
+was left out. A press on an event opens it in the window, anywhere else opens
+the app. The app sends `refresh` after each change; the widget also reads again
+every minute.

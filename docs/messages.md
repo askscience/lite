@@ -43,6 +43,10 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
 | lite-widgets | `edit`, `add`, `done` | widget edit mode (see [widgets.md](widgets.md)) | background (right click) |
+| lite-contacts | `show`, `open <id>`, `new`, `refresh` | raise the window, open a contact, start a new one, read the data again | its widget |
+| lite-calendar | `show`, `open <id> [date]`, `refresh` | raise the window, open an event (on that occurrence), read the data again | its widget, a reminder |
+| lite-calendar | `remind` | a reminder is due: show it (starts the app windowless when needed) | its widget process |
+| lite-calendar | `synced` | its CalDAV thread finished: read what it wrote | itself |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open

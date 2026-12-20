@@ -1,0 +1,71 @@
+{
+  "app": "lite-calendar",
+  "widgets": [
+    {
+      "id": "today",
+      "icon": "ui/calendar",
+      "sizes": [
+        "2x2",
+        "2x3",
+        "4x3"
+      ],
+      "default": "2x2",
+      "name": "Today",
+      "description": "Today's events and the next few days, each in its calendar's colour",
+      "names": {
+        "bg": "Днес",
+        "cs": "Dnes",
+        "da": "I dag",
+        "de": "Heute",
+        "el": "Σήμερα",
+        "es": "Hoy",
+        "et": "Täna",
+        "fi": "Tänään",
+        "fr": "Aujourd’hui",
+        "ga": "Inniu",
+        "hr": "Danas",
+        "hu": "Ma",
+        "it": "Oggi",
+        "lt": "Šiandien",
+        "lv": "Šodien",
+        "mt": "Illum",
+        "nl": "Vandaag",
+        "pl": "Dzisiaj",
+        "pt": "Hoje",
+        "ro": "Astăzi",
+        "ru": "Сегодня",
+        "sk": "Dnes",
+        "sl": "Danes",
+        "sv": "Idag",
+        "uk": "Сьогодні"
+      },
+      "descriptions": {
+        "bg": "Днешните събития и следващите дни, всяко в цвета на своя календар",
+        "cs": "Dnešní události a příští dny, každá v barvě svého kalendáře",
+        "da": "Dagens begivenheder og de næste dage, hver i sin kalenders farve",
+        "de": "Die heutigen Termine und die nächsten Tage, jeder in der Farbe seines Kalenders",
+        "el": "Τα σημερινά γεγονότα και οι επόμενες μέρες, το καθένα στο χρώμα του ημερολογίου του",
+        "es": "Los eventos de hoy y de los próximos días, cada uno con el color de su calendario",
+        "et": "Tänased sündmused ja järgmised päevad, igaüks oma kalendri värvis",
+        "fi": "Tämän päivän tapahtumat ja seuraavat päivät, kukin kalenterinsa värillä",
+        "fr": "Les événements du jour et des prochains jours, chacun de la couleur de son agenda",
+        "ga": "Imeachtaí an lae inniu agus na laethanta seo romhainn, gach ceann i ndath a fhéilire",
+        "hr": "Današnji događaji i sljedeći dani, svaki u boji svojeg kalendara",
+        "hu": "A mai események és a következő napok, mindegyik a naptára színével",
+        "it": "Gli eventi di oggi e dei prossimi giorni, ciascuno nel colore del suo calendario",
+        "lt": "Šiandienos ir artimiausių dienų įvykiai, kiekvienas savo kalendoriaus spalva",
+        "lv": "Šodienas un nākamo dienu notikumi, katrs sava kalendāra krāsā",
+        "mt": "L-avvenimenti tal-lum u tal-ġranet li ġejjin, kull wieħed bil-kulur tal-kalendarju tiegħu",
+        "nl": "De afspraken van vandaag en de komende dagen, elk in de kleur van zijn agenda",
+        "pl": "Dzisiejsze wydarzenia i najbliższe dni, każde w kolorze swojego kalendarza",
+        "pt": "Os eventos de hoje e dos próximos dias, cada um na cor do seu calendário",
+        "ro": "Evenimentele de azi și din zilele următoare, fiecare în culoarea calendarului său",
+        "ru": "События сегодня и в ближайшие дни, каждое в цвете своего календаря",
+        "sk": "Dnešné udalosti a nasledujúce dni, každá vo farbe svojho kalendára",
+        "sl": "Današnji dogodki in naslednji dnevi, vsak v barvi svojega koledarja",
+        "sv": "Dagens händelser och de närmaste dagarna, var och en i sin kalenders färg",
+        "uk": "Сьогоднішні події та найближчі дні, кожна в кольорі свого календаря"
+      }
+    }
+  ]
+}

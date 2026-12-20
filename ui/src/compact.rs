@@ -97,18 +97,21 @@ pub struct Action<'a, K> {
     pub active: bool,
     /// Drawn faint; its menu row does nothing.
     pub disabled: bool,
+    /// Always in the More menu, never on the bar (a section switch that folded
+    /// whole, say).
+    pub in_menu: bool,
 }
 
 impl<'a, K> Action<'a, K> {
     /// A round icon button, named `label` in the More menu.
     pub fn icon(id: K, icon: IconFn, label: &'a str) -> Action<'a, K> {
-        Action { id, label, icon: Some(icon), kind: ButtonKind::Ghost, icon_only: true, keep: false, active: false, disabled: false }
+        Action { id, label, icon: Some(icon), kind: ButtonKind::Ghost, icon_only: true, keep: false, active: false, disabled: false, in_menu: false }
     }
 
     /// A button with a label (and an icon from [`Action::with_icon`], which it
     /// keeps alone when compact).
     pub fn button(id: K, label: &'a str, kind: ButtonKind) -> Action<'a, K> {
-        Action { id, label, icon: None, kind, icon_only: false, keep: false, active: false, disabled: false }
+        Action { id, label, icon: None, kind, icon_only: false, keep: false, active: false, disabled: false, in_menu: false }
     }
 
     pub fn with_icon(self, icon: IconFn) -> Action<'a, K> {
@@ -130,6 +133,11 @@ impl<'a, K> Action<'a, K> {
 
     pub fn disabled(self, disabled: bool) -> Action<'a, K> {
         Action { disabled, ..self }
+    }
+
+    /// Only in the More menu (it never shows on the bar).
+    pub fn in_menu(self) -> Action<'a, K> {
+        Action { in_menu: true, ..self }
     }
 }
 
@@ -236,19 +244,21 @@ impl<K: Copy + PartialEq> Toolbar<K> {
             self.widths.push(w);
         }
         self.fold.clear();
-        self.fold.resize(actions.len(), false);
+        self.fold.extend(actions.iter().map(|a| a.in_menu));
         let gap = self.gap;
-        let (mut sum, mut count) = (self.widths.iter().sum::<f32>(), actions.len());
+        let mut sum: f32 = self.widths.iter().zip(&self.fold).filter(|(_, &f)| !f).map(|(w, _)| w).sum();
+        let mut count = self.fold.iter().filter(|&&f| !f).count();
+        let menu_only = count < actions.len();
         let used = |sum: f32, count: usize, more: bool| {
             let items = count + more as usize;
             sum + if more { round } else { 0.0 } + gap * items.saturating_sub(1) as f32
         };
-        if used(sum, count, false) > r.2 {
+        if used(sum, count, menu_only) > r.2 {
             for i in (0..actions.len()).rev() {
                 if used(sum, count, true) <= r.2 {
                     break;
                 }
-                if actions[i].keep {
+                if actions[i].keep || self.fold[i] {
                     continue;
                 }
                 self.fold[i] = true;
@@ -524,6 +534,22 @@ mod tests {
         let ids: Vec<u8> = bar.placed.iter().map(|p| p.id).collect();
         assert_eq!(ids, [3, 4]);
         assert_eq!(bar.folded, [0, 1, 2]);
+    }
+
+    #[test]
+    fn menu_only_actions_stay_in_the_menu() {
+        let mut bar = Toolbar::new(Align::Start);
+        let mut acts = five();
+        acts[1] = acts[1].in_menu();
+        // Room for everything, yet one is only in the menu: four buttons and More.
+        bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), false);
+        let ids: Vec<u8> = bar.placed.iter().map(|p| p.id).collect();
+        assert_eq!(ids, [0, 2, 3, 4]);
+        assert_eq!(bar.folded, [1]);
+        assert_eq!(bar.more, Some((144.0, 0.0, 32.0, 32.0)));
+        // Narrow: the others fold after it, in bar order.
+        bar.layout(&Fixed, &acts, (0.0, 0.0, 104.0, 32.0), true);
+        assert_eq!(bar.folded, [1, 3, 4]);
     }
 
     #[test]

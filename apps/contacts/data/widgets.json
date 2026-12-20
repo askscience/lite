@@ -1,0 +1,71 @@
+{
+  "app": "lite-contacts",
+  "widgets": [
+    {
+      "id": "favorites",
+      "icon": "ui/user",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Favourites",
+      "description": "Your favourite contacts as round tiles; tap one to open it",
+      "names": {
+        "bg": "Любими",
+        "cs": "Oblíbené",
+        "da": "Favoritter",
+        "de": "Favoriten",
+        "el": "Αγαπημένα",
+        "es": "Favoritos",
+        "et": "Lemmikud",
+        "fi": "Suosikit",
+        "fr": "Favoris",
+        "ga": "Ceanáin",
+        "hr": "Favoriti",
+        "hu": "Kedvencek",
+        "it": "Preferiti",
+        "lt": "Mėgstami",
+        "lv": "Izlase",
+        "mt": "Favoriti",
+        "nl": "Favorieten",
+        "pl": "Ulubione",
+        "pt": "Favoritos",
+        "ro": "Favorite",
+        "ru": "Избранное",
+        "sk": "Obľúbené",
+        "sl": "Priljubljeni",
+        "sv": "Favoriter",
+        "uk": "Обране"
+      },
+      "descriptions": {
+        "bg": "Любимите ви контакти като кръгли плочки; докоснете един, за да го отворите",
+        "cs": "Oblíbené kontakty jako kulaté dlaždice; klepnutím kontakt otevřete",
+        "da": "Dine foretrukne kontakter som runde felter; tryk på en for at åbne den",
+        "de": "Deine Lieblingskontakte als runde Kacheln; tippe auf einen, um ihn zu öffnen",
+        "el": "Οι αγαπημένες σας επαφές σε στρογγυλά πλακίδια· πατήστε μία για να την ανοίξετε",
+        "es": "Tus contactos favoritos en círculos; toca uno para abrirlo",
+        "et": "Sinu lemmikkontaktid ümarate paanidena; puuduta avamiseks",
+        "fi": "Suosikkiyhteystietosi pyöreinä ruutuina; avaa napauttamalla",
+        "fr": "Vos contacts favoris en vignettes rondes ; touchez-en un pour l’ouvrir",
+        "ga": "Na teagmhálaithe is fearr leat mar thíleanna cruinne; tapáil ceann chun é a oscailt",
+        "hr": "Omiljeni kontakti kao okrugle pločice; dodirnite jedan da ga otvorite",
+        "hu": "Kedvenc névjegyeid kerek csempékként; koppints egyre a megnyitásához",
+        "it": "I tuoi contatti preferiti in riquadri rotondi; toccane uno per aprirlo",
+        "lt": "Mėgstamiausi kontaktai apvaliose plytelėse; palieskite, kad atidarytumėte",
+        "lv": "Tavi izlases kontakti apaļās flīzēs; pieskaries, lai atvērtu",
+        "mt": "Il-kuntatti favoriti tiegħek f'madum tond; agħfas wieħed biex tiftħu",
+        "nl": "Je favoriete contacten als ronde tegels; tik op een contact om het te openen",
+        "pl": "Ulubione kontakty jako okrągłe kafelki; dotknij, aby otworzyć",
+        "pt": "Os seus contactos favoritos em círculos; toque num para o abrir",
+        "ro": "Contactele tale preferate ca dale rotunde; atinge unul ca să-l deschizi",
+        "ru": "Избранные контакты круглыми плитками; нажмите, чтобы открыть",
+        "sk": "Obľúbené kontakty ako okrúhle dlaždice; ťuknutím kontakt otvoríte",
+        "sl": "Priljubljeni stiki kot okrogle ploščice; tapnite stik, da ga odprete",
+        "sv": "Dina favoritkontakter som runda rutor; tryck på en för att öppna den",
+        "uk": "Улюблені контакти круглими плитками; торкніться, щоб відкрити"
+      }
+    }
+  ]
+}

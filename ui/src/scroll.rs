@@ -57,6 +57,11 @@ impl Scroll {
         true
     }
 
+    /// Jumps to `y` (kept in range), with no glide: a view that opens scrolled.
+    pub fn jump(&mut self, y: f32) {
+        self.pos.set(y.clamp(0.0, self.max()));
+    }
+
     /// Jumps to the top.
     pub fn reset(&mut self) {
         self.pos.set(0.0);
@@ -113,5 +118,16 @@ mod tests {
         assert!(s.reveal(350.0, 390.0));
         assert_eq!(s.pos.target(), 90.0);
         assert!(!s.reveal(100.0, 120.0));
+    }
+
+    #[test]
+    fn jump_lands_at_once_and_in_range() {
+        let mut s = Scroll::default();
+        s.layout(1000.0, 300.0);
+        s.jump(300.0);
+        assert_eq!(s.offset(), 300.0);
+        assert!(!s.running());
+        s.jump(5000.0);
+        assert_eq!(s.offset(), 700.0);
     }
 }

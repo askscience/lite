@@ -1,7 +1,8 @@
 //! Modal dialogs drawn inside a window: a veil over it ([`crate::overlay::veil`]), a
-//! card with a title, a body the app fills and a row of buttons; and a ready-made
-//! confirmation ([`Confirm`]). LiteAura: `dialog.js` (`confirmDialog`,
-//! `formDialog`).
+//! card with a title, a body the app fills and a row of buttons; and ready-made
+//! ones: a confirmation ([`Confirm`]), a question with a text field ([`Prompt`])
+//! and a small form of labelled fields ([`Form`]). LiteAura: `dialog.js`
+//! (`confirmDialog`, `promptDialog`, `formDialog`).
 //!
 //! The app keeps what a dialog holds (fields, choices), paints it last and
 //! hit-tests the rectangles these return.
@@ -16,7 +17,10 @@
 //! ```
 
 use crate::canvas::{fill_rrect, Canvas};
-use crate::geom::R;
+use crate::field::{FieldEvent, TextField, ToggleRow};
+use crate::geom::{inside, R};
+use crate::keys::{code, Key};
+use crate::scroll::Scroll;
 use crate::text::{Text, Weight};
 use crate::theme;
 use crate::button::{Button, ButtonKind};
@@ -151,6 +155,464 @@ impl Confirm {
     }
 }
 
+// ---------- Prompt ----------
+
+/// What a key or a press did to a [`Prompt`] or a [`Form`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DialogEvent {
+    /// Nothing for the app to do (a cursor move, a press on nothing).
+    None,
+    /// A field's text or a switch changed.
+    Changed,
+    /// Enter or the main button: the app reads the values and closes it.
+    Submit,
+    /// Escape or the cancel button.
+    Cancel,
+}
+
+const FIELD_H: f32 = 36.0;
+const FIELD_TEXT: f32 = 13.5;
+
+fn field_key(f: &mut TextField, k: Key) -> DialogEvent {
+    match k.code {
+        code::ESC => DialogEvent::Cancel,
+        _ => match f.key(k) {
+            FieldEvent::Submit => DialogEvent::Submit,
+            FieldEvent::Changed => DialogEvent::Changed,
+            _ => DialogEvent::None,
+        },
+    }
+}
+
+/// A message with a one-line text field, Cancel and OK (LiteAura:
+/// `promptDialog`). The field has the keyboard while it is open.
+///
+/// ```ignore
+/// let mut p = Prompt::new("Group name".into(), "Friends", "Save", "Cancel");
+/// p.layout(&text, w, h);
+/// p.paint(cv, &mut text, (0.0, 0.0, w, h), [hover_cancel, hover_ok]);
+/// match p.key(key) { DialogEvent::Submit => use_it(p.value()), DialogEvent::Cancel => close(), _ => {} }
+/// ```
+#[derive(Debug)]
+pub struct Prompt {
+    pub message: String,
+    pub field: TextField,
+    pub ok: String,
+    pub cancel: String,
+    lines: Vec<(usize, usize)>,
+    pub card: R,
+    pub field_r: R,
+    pub cancel_r: R,
+    pub ok_r: R,
+}
+
+impl Prompt {
+    /// A prompt asking `message`, its field holding `value` (cursor at the end).
+    pub fn new(message: String, value: &str, ok: &str, cancel: &str) -> Prompt {
+        let zero = (0.0, 0.0, 0.0, 0.0);
+        let mut field = TextField::new(value);
+        field.focused = true;
+        Prompt { message, field, ok: ok.to_string(), cancel: cancel.to_string(), lines: Vec::new(), card: zero, field_r: zero, cancel_r: zero, ok_r: zero }
+    }
+
+    /// The text typed.
+    pub fn value(&self) -> &str {
+        self.field.text()
+    }
+
+    /// Places the dialog in a `w`×`h` window.
+    pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
+        let cw = (w - 48.0).clamp(220.0, 380.0).min(w - 16.0);
+        text.wrap(&self.message, MSG, Weight::Medium, cw - 40.0, &mut self.lines);
+        let ch = 24.0 + self.lines.len() as f32 * LINE + 12.0 + FIELD_H + 20.0 + 36.0 + 18.0;
+        self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).max(8.0).round(), cw, ch.round());
+        let c = self.card;
+        self.field_r = (c.0 + 20.0, c.1 + 24.0 + self.lines.len() as f32 * LINE + 12.0 - 6.0, cw - 40.0, FIELD_H);
+        let ok = Button::new(&self.ok, ButtonKind::Primary).size(CONFIRM_TEXT);
+        let cancel = Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT);
+        let (bw_ok, bw_cancel) = (ok.width(text).max(88.0), cancel.width(text).max(88.0));
+        let by = c.1 + c.3 - 18.0 - 36.0;
+        let right = c.0 + cw - 18.0;
+        self.ok_r = (right - bw_ok, by, bw_ok, 36.0);
+        self.cancel_r = (self.ok_r.0 - 8.0 - bw_cancel, by, bw_cancel, 36.0);
+    }
+
+    /// Paints the veil over `window` and the dialog; `hover` of cancel and ok.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, window: R, hover: [f32; 2]) {
+        veil(cv, window);
+        let th = theme::current();
+        let c = self.card;
+        widgets::card(cv, c, th.num("style.radius"), th.color("palette.panel"));
+        let fg = th.color("palette.text");
+        let mut y = c.1 + 24.0 + MSG;
+        for &(a, b) in &self.lines {
+            if let Some(line) = self.message.get(a..b) {
+                text.draw(cv, line, c.0 + 20.0, y.round(), MSG, Weight::Medium, fg);
+            }
+            y += LINE;
+        }
+        self.field.paint(cv, text, self.field_r, FIELD_TEXT, "");
+        Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT).paint(cv, text, self.cancel_r, hover[0]);
+        Button::new(&self.ok, ButtonKind::Primary).size(CONFIRM_TEXT).paint(cv, text, self.ok_r, hover[1]);
+    }
+
+    /// Handles a key: typing, Enter (submit) and Escape (cancel).
+    pub fn key(&mut self, k: Key) -> DialogEvent {
+        field_key(&mut self.field, k)
+    }
+
+    /// Handles a press at (x, y): the buttons, or the cursor in the field.
+    pub fn press(&mut self, text: &Text, x: f32, y: f32) -> DialogEvent {
+        if inside(self.ok_r, x, y) {
+            DialogEvent::Submit
+        } else if inside(self.cancel_r, x, y) {
+            DialogEvent::Cancel
+        } else {
+            if inside(self.field_r, x, y) {
+                self.field.click(text, self.field_r, x, FIELD_TEXT);
+            }
+            DialogEvent::None
+        }
+    }
+}
+
+// ---------- Form ----------
+
+/// The kind of a [`Form`] field.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FormKind {
+    Text,
+    /// Text shown as dots.
+    Password,
+    /// An on/off switch ([`ToggleRow`]).
+    Toggle,
+}
+
+/// One field of a [`Form`].
+#[derive(Clone, Debug)]
+pub struct FormField {
+    pub kind: FormKind,
+    pub label: String,
+    pub hint: String,
+    pub field: TextField,
+    pub on: bool,
+    toggle: ToggleRow,
+    hint_lines: Vec<(usize, usize)>,
+    /// The control's rectangle (the text box, or the whole toggle row), in the
+    /// form's content (scrolled with [`Form::scroll`]).
+    pub rect: R,
+    top: f32,
+}
+
+/// What a press hit in a [`Form`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FormPart {
+    Field(usize),
+    Cancel,
+    Submit,
+}
+
+const FORM_LABEL: f32 = 12.5;
+const FORM_HINT: f32 = 12.0;
+const FORM_HINT_LINE: f32 = 16.0;
+const FORM_GAP: f32 = 14.0;
+
+/// A small form in a dialog: text, password and on/off fields with labels and
+/// hints, an optional note and an error line, Cancel and a submit button
+/// (LiteAura: `formDialog`). The body scrolls when the window is short.
+///
+/// ```ignore
+/// let mut f = Form::new("Add an account", "Connect", "Cancel")
+///     .text("Server address", "", "https://...")
+///     .password("Password", "")
+///     .toggle("Upload the contacts on this device", "", false);
+/// f.layout(&text, w, h);
+/// f.paint(cv, &mut text, (0.0, 0.0, w, h), |part| fx.get(part));
+/// for (r, part) in f.parts() { /* hits */ }
+/// if f.key(key) == DialogEvent::Submit { connect(f.value(0), f.value(1), f.is_on(2)) }
+/// ```
+#[derive(Debug)]
+pub struct Form {
+    pub title: String,
+    pub note: String,
+    /// Shown in the danger color under the fields (a wrong password, say).
+    pub error: String,
+    pub submit: String,
+    pub cancel: String,
+    /// The submit button is a destructive action.
+    pub danger: bool,
+    /// While true the buttons are drawn disabled and ignore presses (the app
+    /// works on the values).
+    pub busy: bool,
+    pub fields: Vec<FormField>,
+    focus: Option<usize>,
+    note_lines: Vec<(usize, usize)>,
+    error_lines: Vec<(usize, usize)>,
+    pub card: R,
+    /// The scrolled area between the title and the buttons.
+    pub body: R,
+    pub cancel_r: R,
+    pub submit_r: R,
+    pub scroll: Scroll,
+}
+
+impl Form {
+    pub fn new(title: &str, submit: &str, cancel: &str) -> Form {
+        let zero = (0.0, 0.0, 0.0, 0.0);
+        Form {
+            title: title.to_string(),
+            note: String::new(),
+            error: String::new(),
+            submit: submit.to_string(),
+            cancel: cancel.to_string(),
+            danger: false,
+            busy: false,
+            fields: Vec::new(),
+            focus: None,
+            note_lines: Vec::new(),
+            error_lines: Vec::new(),
+            card: zero,
+            body: zero,
+            cancel_r: zero,
+            submit_r: zero,
+            scroll: Scroll::default(),
+        }
+    }
+
+    fn push(mut self, kind: FormKind, label: &str, value: &str, hint: &str, on: bool) -> Form {
+        let mut field = TextField::new(value);
+        field.secret = kind == FormKind::Password;
+        let toggle = ToggleRow::new(label, hint);
+        let zero = (0.0, 0.0, 0.0, 0.0);
+        self.fields.push(FormField { kind, label: label.to_string(), hint: hint.to_string(), field, on, toggle, hint_lines: Vec::new(), rect: zero, top: 0.0 });
+        if self.focus.is_none() && kind != FormKind::Toggle {
+            let i = self.fields.len() - 1;
+            self.set_focus(Some(i));
+        }
+        self
+    }
+
+    /// Adds a text field with `value` and a `hint` under it ("" for none).
+    pub fn text(self, label: &str, value: &str, hint: &str) -> Form {
+        self.push(FormKind::Text, label, value, hint, false)
+    }
+
+    /// Adds a password field.
+    pub fn password(self, label: &str, hint: &str) -> Form {
+        self.push(FormKind::Password, label, "", hint, false)
+    }
+
+    /// Adds an on/off switch.
+    pub fn toggle(self, label: &str, hint: &str, on: bool) -> Form {
+        self.push(FormKind::Toggle, label, "", hint, on)
+    }
+
+    /// The text of field `i` ("" for a switch or no such field).
+    pub fn value(&self, i: usize) -> &str {
+        self.fields.get(i).map(|f| f.field.text()).unwrap_or("")
+    }
+
+    /// Whether switch `i` is on.
+    pub fn is_on(&self, i: usize) -> bool {
+        self.fields.get(i).is_some_and(|f| f.on)
+    }
+
+    /// The field with the keyboard.
+    pub fn focus(&self) -> Option<usize> {
+        self.focus
+    }
+
+    pub fn set_focus(&mut self, i: Option<usize>) {
+        for (k, f) in self.fields.iter_mut().enumerate() {
+            f.field.focused = Some(k) == i;
+        }
+        self.focus = i;
+    }
+
+    /// Places the dialog in a `w`×`h` window.
+    pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
+        let cw = (w - 48.0).clamp(240.0, 440.0).min(w - 16.0);
+        let inner = cw - 2.0 * PAD;
+        text.wrap(&self.note, FORM_HINT, Weight::Regular, inner, &mut self.note_lines);
+        text.wrap(&self.error, FORM_HINT, Weight::Medium, inner, &mut self.error_lines);
+        let mut y = 0.0;
+        if !self.note_lines.is_empty() {
+            y += self.note_lines.len() as f32 * FORM_HINT_LINE + FORM_GAP;
+        }
+        for f in &mut self.fields {
+            f.top = y;
+            match f.kind {
+                FormKind::Toggle => {
+                    let th = f.toggle.layout(text, inner);
+                    f.rect = (0.0, y, inner, th);
+                    y += th + FORM_GAP;
+                }
+                _ => {
+                    y += 20.0;
+                    f.rect = (0.0, y, inner, FIELD_H);
+                    y += FIELD_H;
+                    text.wrap(&f.hint, FORM_HINT, Weight::Regular, inner, &mut f.hint_lines);
+                    if !f.hint_lines.is_empty() {
+                        y += 4.0 + f.hint_lines.len() as f32 * FORM_HINT_LINE;
+                    }
+                    y += FORM_GAP;
+                }
+            }
+        }
+        if !self.error_lines.is_empty() {
+            y += self.error_lines.len() as f32 * FORM_HINT_LINE + 4.0;
+        }
+        let content = (y - FORM_GAP).max(0.0) + 4.0;
+        let ch = (TITLE_H + content + 2.0 * PAD + BUTTON_H).min(h - 16.0);
+        self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).max(8.0).round(), cw.round(), ch.round());
+        let c = self.card;
+        self.body = (c.0 + PAD, c.1 + TITLE_H, inner, (c.3 - TITLE_H - BUTTON_H - 2.0 * PAD + 4.0).max(0.0));
+        self.scroll.layout(content, self.body.3);
+        for f in &mut self.fields {
+            f.rect.0 = self.body.0;
+            f.rect.1 += self.body.1;
+            f.top += self.body.1;
+        }
+        let bs = buttons(text, c, &[&self.cancel, &self.submit]);
+        self.cancel_r = bs[0];
+        self.submit_r = bs[1];
+    }
+
+    /// Rectangles to hit-test, on screen (the visible part of the fields).
+    pub fn parts(&self) -> Vec<(R, FormPart)> {
+        let off = self.scroll.offset();
+        let mut out = Vec::with_capacity(self.fields.len() + 2);
+        for (i, f) in self.fields.iter().enumerate() {
+            let r = (f.rect.0, f.rect.1 - off, f.rect.2, f.rect.3);
+            let top = r.1.max(self.body.1);
+            let bottom = (r.1 + r.3).min(self.body.1 + self.body.3);
+            if bottom > top {
+                out.push(((r.0, top, r.2, bottom - top), FormPart::Field(i)));
+            }
+        }
+        out.push((self.cancel_r, FormPart::Cancel));
+        out.push((self.submit_r, FormPart::Submit));
+        out
+    }
+
+    /// Paints the veil over `window` and the form; `hover` of each part.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, window: R, hover: impl Fn(FormPart) -> f32) {
+        frame(cv, text, (window.2, window.3), self.card, &self.title);
+        let th = theme::current();
+        let off = self.scroll.offset();
+        let (fg, muted, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.danger"));
+        let b = self.body;
+        crate::canvas::clipped(cv, b, |cv| {
+            cv.shifted(0.0, -off, |cv| {
+                let mut y = b.1;
+                for &(s, e) in &self.note_lines {
+                    if let Some(line) = self.note.get(s..e) {
+                        text.draw(cv, line, b.0, (y + FORM_HINT).round(), FORM_HINT, Weight::Regular, muted);
+                    }
+                    y += FORM_HINT_LINE;
+                }
+                let mut bottom = y;
+                for (i, f) in self.fields.iter().enumerate() {
+                    let hv = hover(FormPart::Field(i));
+                    match f.kind {
+                        FormKind::Toggle => f.toggle.paint(cv, text, f.rect, if f.on { 1.0 } else { 0.0 }, hv),
+                        _ => {
+                            text.draw_fit(cv, &f.label, b.0, (f.top + 14.0).round(), FORM_LABEL, Weight::Medium, fg, b.2);
+                            f.field.paint(cv, text, f.rect, FIELD_TEXT, "");
+                            let mut hy = f.rect.1 + f.rect.3 + 4.0;
+                            for &(s, e) in &f.hint_lines {
+                                if let Some(line) = f.hint.get(s..e) {
+                                    text.draw(cv, line, b.0, (hy + FORM_HINT).round(), FORM_HINT, Weight::Regular, muted);
+                                }
+                                hy += FORM_HINT_LINE;
+                            }
+                        }
+                    }
+                    bottom = f.rect.1 + f.rect.3 + if f.hint_lines.is_empty() { 0.0 } else { 4.0 + f.hint_lines.len() as f32 * FORM_HINT_LINE };
+                }
+                let mut y = bottom + FORM_GAP;
+                for &(s, e) in &self.error_lines {
+                    if let Some(line) = self.error.get(s..e) {
+                        text.draw(cv, line, b.0, (y + FORM_HINT).round(), FORM_HINT, Weight::Medium, danger);
+                    }
+                    y += FORM_HINT_LINE;
+                }
+            });
+        });
+        if self.scroll.scrolls() {
+            self.scroll.paint_bar(cv, (b.0, b.1, b.2 + PAD - 4.0, b.3));
+        }
+        Button::new(&self.cancel, ButtonKind::Secondary).disabled(self.busy).paint(cv, text, self.cancel_r, hover(FormPart::Cancel));
+        let kind = if self.danger { ButtonKind::Danger } else { ButtonKind::Primary };
+        Button::new(&self.submit, kind).disabled(self.busy).paint(cv, text, self.submit_r, hover(FormPart::Submit));
+    }
+
+    /// Handles a key: typing in the focused field, Tab and Shift+Tab between
+    /// fields, Space on a focused switch, Enter (submit), Escape (cancel).
+    pub fn key(&mut self, k: Key) -> DialogEvent {
+        if k.code == code::ESC {
+            return DialogEvent::Cancel;
+        }
+        if self.busy {
+            return DialogEvent::None;
+        }
+        if k.code == code::TAB && !self.fields.is_empty() {
+            let n = self.fields.len();
+            let cur = self.focus.unwrap_or(if k.shift { 0 } else { n - 1 });
+            let next = if k.shift { (cur + n - 1) % n } else { (cur + 1) % n };
+            self.set_focus(Some(next));
+            self.reveal(next);
+            return DialogEvent::None;
+        }
+        let Some(i) = self.focus else {
+            return if k.code == code::ENTER { DialogEvent::Submit } else { DialogEvent::None };
+        };
+        let f = &mut self.fields[i];
+        if f.kind == FormKind::Toggle {
+            return match k.code {
+                code::ENTER => DialogEvent::Submit,
+                _ if k.ch == Some(' ') => {
+                    f.on = !f.on;
+                    DialogEvent::Changed
+                }
+                _ => DialogEvent::None,
+            };
+        }
+        field_key(&mut f.field, k)
+    }
+
+    /// Scrolls the body so field `i` shows.
+    fn reveal(&mut self, i: usize) {
+        if let Some(f) = self.fields.get(i) {
+            let (top, bottom) = (f.top - self.body.1, f.rect.1 + f.rect.3 - self.body.1);
+            self.scroll.reveal(top, bottom);
+        }
+    }
+
+    /// Handles a press at (x, y): a button, a field (focus and cursor), a
+    /// switch (flipped).
+    pub fn press(&mut self, text: &Text, x: f32, y: f32) -> DialogEvent {
+        let hit = self.parts().into_iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, p)| p);
+        match hit {
+            Some(FormPart::Submit) if !self.busy => DialogEvent::Submit,
+            Some(FormPart::Cancel) if !self.busy => DialogEvent::Cancel,
+            Some(FormPart::Field(i)) if !self.busy => {
+                self.set_focus(Some(i));
+                let off = self.scroll.offset();
+                let f = &mut self.fields[i];
+                if f.kind == FormKind::Toggle {
+                    f.on = !f.on;
+                    return DialogEvent::Changed;
+                }
+                let r = (f.rect.0, f.rect.1 - off, f.rect.2, f.rect.3);
+                f.field.click(text, r, x, FIELD_TEXT);
+                DialogEvent::None
+            }
+            _ => DialogEvent::None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,4 +625,37 @@ mod tests {
         assert_eq!(b, (PAD, TITLE_H, 400.0 - 2.0 * PAD, 300.0 - TITLE_H - BUTTON_H - 2.0 * PAD + 4.0));
     }
 
+    fn key(code: u32, ch: Option<char>) -> Key {
+        Key { code, ch, letter: ch, ctrl: false, shift: false, alt: false }
+    }
+
+    #[test]
+    fn prompt_types_submits_and_cancels() {
+        let mut p = Prompt::new("Name".into(), "Fr", "Save", "Cancel");
+        assert!(p.field.focused);
+        assert_eq!(p.key(key(0, Some('x'))), DialogEvent::Changed);
+        assert_eq!(p.value(), "Frx");
+        assert_eq!(p.key(key(code::ENTER, None)), DialogEvent::Submit);
+        assert_eq!(p.key(key(code::ESC, None)), DialogEvent::Cancel);
+    }
+
+    #[test]
+    fn form_moves_focus_and_flips_switches() {
+        let mut f = Form::new("Account", "Connect", "Cancel").text("URL", "https://", "").password("Password", "").toggle("Upload", "", false);
+        // The first text field takes the keyboard.
+        assert_eq!(f.focus(), Some(0));
+        assert!(f.fields[1].field.secret);
+        f.key(key(code::TAB, None));
+        assert_eq!(f.focus(), Some(1));
+        f.key(key(0, Some('p')));
+        assert_eq!(f.value(1), "p");
+        f.key(key(code::TAB, None));
+        assert_eq!(f.key(key(0, Some(' '))), DialogEvent::Changed);
+        assert!(f.is_on(2));
+        f.key(key(code::TAB, None));
+        assert_eq!(f.focus(), Some(0));
+        f.busy = true;
+        assert_eq!(f.key(key(code::ENTER, None)), DialogEvent::None);
+        assert_eq!(f.key(key(code::ESC, None)), DialogEvent::Cancel);
+    }
 }

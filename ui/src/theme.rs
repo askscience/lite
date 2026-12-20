@@ -132,6 +132,17 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.badge_danger", "@danger/20%"),
     Entry::color("control.check_ring", "@text/35%"),
     Entry::color("control.pane_shadow", "@shade/22%"),
+    Entry::color("control.search", "@veil/8%"),
+    Entry::color("control.search_hover", "@veil/12%"),
+    Entry::color("control.avatar_text", "#ffffff"),
+    Entry::number("control.avatar_saturation", "0.42", 0.0, 1.0, 0.05),
+    Entry::number("control.avatar_brightness", "0.62", 0.2, 1.0, 0.05),
+    Entry::color("control.chart_line", "@accent"),
+    Entry::color("control.chart_area", "@accent/16%"),
+    Entry::color("control.chart_base", "@text/9%"),
+    Entry::color("control.meter_track", "@text/10%"),
+    Entry::color("control.meter_fill", "@accent"),
+    Entry::color("control.warn", "#d98a1c"),
 ];
 
 /// A resolved value.

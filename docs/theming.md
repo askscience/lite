@@ -134,6 +134,17 @@ Italian.
 | `control.badge_danger` | color | `@danger/20%` | Danger badge |
 | `control.check_ring` | color | `@text/35%` | Check ring |
 | `control.pane_shadow` | color | `@shade/22%` | Pane shadow |
+| `control.search` | color | `@veil/8%` | Search field |
+| `control.search_hover` | color | `@veil/12%` | Search field under the pointer |
+| `control.avatar_text` | color | `#ffffff` | Avatar initials |
+| `control.avatar_saturation` | number 0.0 to 1.0, step 0.05 | `0.42` | Avatar color saturation |
+| `control.avatar_brightness` | number 0.2 to 1.0, step 0.05 | `0.62` | Avatar color brightness |
+| `control.chart_line` | color | `@accent` | Chart line |
+| `control.chart_area` | color | `@accent/16%` | Chart area |
+| `control.chart_base` | color | `@text/9%` | Chart baseline |
+| `control.meter_track` | color | `@text/10%` | Meter track |
+| `control.meter_fill` | color | `@accent` | Meter fill |
+| `control.warn` | color | `#d98a1c` | Warning (a warm figure, between normal and the danger color) |
 
 ### Bar (lite-bar)
 

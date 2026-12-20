@@ -1,6 +1,7 @@
 //! Feedback: a toast (a short message at the bottom that goes away by itself), a
-//! snackbar (a message with an action), a progress bar, an empty state and count
-//! badges. LiteAura: `feedback.js` (`toast`, `progress`, `emptyState`, `badge`).
+//! snackbar (a message with an action), a progress bar, an empty state, count
+//! badges and a loading spinner. LiteAura: `feedback.js` (`toast`, `progress`,
+//! `emptyState`, `badge`, `spinner`).
 //!
 //! ```ignore
 //! toast.show(msg, false);
@@ -8,12 +9,15 @@
 //! toast.paint(cv, &mut text);
 //! feedback::progress(cv, bar, 0.4, false);
 //! feedback::badge(cv, &mut text, right, cy, "12", Tone::Danger);
+//! feedback::spinner(cv, cx, cy, 22.0, feedback::spinner_angle(started.elapsed()), muted);
 //! ```
 
 use std::hash::Hasher;
 use std::time::{Duration, Instant};
 
-use crate::canvas::{fill_rrect, Canvas};
+use resvg::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
+
+use crate::canvas::{fill_rrect, paint, Canvas};
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Fx, Text, Weight};
@@ -156,6 +160,8 @@ pub fn progress(cv: &mut Canvas, r: R, frac: f32, dim: bool) {
 pub enum Tone {
     Neutral,
     Danger,
+    /// Tinted with the accent (a kind or a tag, "ollama").
+    Accent,
 }
 
 /// The width a badge with `label` takes.
@@ -170,11 +176,51 @@ pub fn badge(cv: &mut Canvas, text: &mut Text, right: f32, cy: f32, label: &str,
     let (bg, fg) = match tone {
         Tone::Neutral => (th.color("control.button_secondary"), th.color("palette.muted")),
         Tone::Danger => (th.color("control.badge_danger"), th.color("palette.danger")),
+        Tone::Accent => (th.color("control.chip_active"), th.color("palette.accent")),
     };
     let r = (right - w, cy - 9.0, w, 18.0);
     fill_rrect(cv, r.0, r.1, r.2, r.3, 9.0, bg);
     let lw = text.width(label, 11.5, Weight::Medium);
     text.draw(cv, label, (r.0 + (w - lw) / 2.0).round(), (cy + 4.0).round(), 11.5, Weight::Medium, fg);
+}
+
+// ---------- Spinner ----------
+
+/// One turn of a [`spinner`] at the theme's normal animation speed.
+pub const SPIN_TURN: Duration = Duration::from_millis(700);
+
+/// The angle of a spinner that started `elapsed` ago, in radians: one turn per
+/// [`SPIN_TURN`], slower or faster with `style.animation_speed`, still when
+/// animations are off.
+pub fn spinner_angle(elapsed: Duration) -> f32 {
+    let factor = theme::anim_factor();
+    if factor <= 0.0 {
+        return 0.0;
+    }
+    let turn = SPIN_TURN.as_secs_f32() * factor;
+    (elapsed.as_secs_f32() / turn).fract() * std::f32::consts::TAU
+}
+
+/// A loading spinner of diameter `size` centered on (`cx`, `cy`): a quarter of a
+/// ring, 2 px wide, turned by `angle` ([`spinner_angle`]). While it shows the
+/// app repaints its square every frame (`App::animating`).
+pub fn spinner(cv: &mut Canvas, cx: f32, cy: f32, size: f32, angle: f32, color: Color) {
+    if !cv.visible(cx - size / 2.0 - 1.0, cy - size / 2.0 - 1.0, size + 2.0, size + 2.0) {
+        return;
+    }
+    let r = (size - 2.0) / 2.0;
+    // A quarter arc as one cubic, centered on the top at angle 0.
+    let (a0, a1) = (angle - std::f32::consts::FRAC_PI_4 * 3.0, angle - std::f32::consts::FRAC_PI_4);
+    let k = 4.0 / 3.0 * ((a1 - a0) / 4.0).tan() * r;
+    let (x0, y0) = (cx + r * a0.cos(), cy + r * a0.sin());
+    let (x1, y1) = (cx + r * a1.cos(), cy + r * a1.sin());
+    let mut pb = PathBuilder::new();
+    pb.move_to(x0, y0);
+    pb.cubic_to(x0 - k * a0.sin(), y0 + k * a0.cos(), x1 + k * a1.sin(), y1 - k * a1.cos(), x1, y1);
+    if let Some(path) = pb.finish() {
+        let st = Stroke { width: 2.0, line_cap: LineCap::Butt, ..Stroke::default() };
+        cv.stroke_path(&path, &paint(color), &st, Transform::identity(), None);
+    }
 }
 
 // ---------- Empty state ----------
@@ -242,5 +288,13 @@ mod tests {
         assert!(t.expire(now + TOAST_TIME + Duration::from_millis(1)));
         assert!(!t.shown());
         assert!(!t.expire(now + TOAST_TIME * 2));
+    }
+
+    #[test]
+    fn spinner_turns_once_per_turn_time() {
+        assert_eq!(spinner_angle(Duration::ZERO), 0.0);
+        let half = spinner_angle(SPIN_TURN / 2);
+        assert!((half - std::f32::consts::PI).abs() < 1e-3);
+        assert!(spinner_angle(SPIN_TURN * 3 + SPIN_TURN / 4) < std::f32::consts::PI);
     }
 }
