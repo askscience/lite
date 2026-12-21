@@ -390,6 +390,22 @@ impl<A: App> Cx<A> {
         self.pointer_on.map(|id| (id, self.px, self.py))
     }
 
+    /// Changes how layer surface `id` takes the keyboard, at once.
+    ///
+    /// sway 1.10 and 1.11 take the keyboard from an on-demand surface whenever a
+    /// layer surface changes state, and so never leave it one when it maps: a
+    /// panel that takes the keyboard when it opens is made exclusive, and on
+    /// demand (or none) when it should let the keyboard go.
+    pub fn set_keyboard(&mut self, id: Id, mode: KeyboardInteractivity) {
+        let Some(w) = self.win(id) else { return };
+        let Some(l) = w.layer.as_ref() else { return };
+        l.set_keyboard_interactivity(mode);
+        // Before its first configure the state goes with the first frame.
+        if w.configured {
+            w.ui.wl.commit();
+        }
+    }
+
     /// The surface that has the keyboard, if any.
     pub fn keyboard_focus(&self) -> Option<Id> {
         self.keyboard_on

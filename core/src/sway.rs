@@ -135,6 +135,16 @@ impl Ipc {
     /// Reads whatever events arrived. Returns whether there was at least one, and
     /// false with `alive = false` when sway closed the socket.
     pub fn drain_events(&mut self) -> (bool, bool) {
+        self.drain(|_| true)
+    }
+
+    /// Like [`Ipc::drain_events`], but true only when the focus moved (to another
+    /// window, or the same one clicked again, or another workspace).
+    pub fn drain_focus(&mut self) -> (bool, bool) {
+        self.drain(|body| serde_json::from_slice::<Value>(body).is_ok_and(|v| v["change"] == "focus"))
+    }
+
+    fn drain(&mut self, wanted: impl Fn(&[u8]) -> bool) -> (bool, bool) {
         let mut chunk = [0u8; 8192];
         let mut alive = true;
         loop {
@@ -157,8 +167,8 @@ impl Ipc {
             if self.buf.len() < 14 + len {
                 break;
             }
+            any |= wanted(&self.buf[14..14 + len]);
             self.buf.drain(..14 + len);
-            any = true;
         }
         (any, alive)
     }

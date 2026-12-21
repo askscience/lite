@@ -21,6 +21,8 @@ pub enum Weight {
     MediumItalic,
     Mono,
     MonoBold,
+    /// DejaVu Sans, which has the math signs, scripts and Greek letters.
+    Math,
 }
 
 /// A fast hasher for small keys (FxHash): glyph lookups happen for every character
@@ -220,10 +222,12 @@ impl Text {
             Weight::MediumItalic => f.medium_italic.get_or_init(|| open_in(FONT_DIRS, &["Roboto-MediumItalic.ttf", "Roboto-BoldItalic.ttf"])),
             Weight::Mono => f.mono.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono.ttf"])),
             Weight::MonoBold => f.mono_bold.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono-Bold.ttf"])),
+            // The same face as the fallback: loaded once for both.
+            Weight::Math => f.fallback.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSans.ttf"])),
         };
         match (got, w) {
             (Some(face), _) => face,
-            (None, Weight::Italic | Weight::Mono) => self.regular(),
+            (None, Weight::Italic | Weight::Mono | Weight::Math) => self.regular(),
             (None, Weight::MonoBold) => self.face(Weight::Mono),
             (None, _) => self.medium(),
         }

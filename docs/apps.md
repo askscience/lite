@@ -209,6 +209,18 @@ a floating window; dragging its header moves the window. How a turn works
 - Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
   strikethrough, inline code, code blocks, quotes, lists, task lists, tables (as
   cards when the panel is too narrow), links, footnotes.
+- LaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, `\begin{aligned}` and the
+  like) shows as Unicode text in DejaVu Sans, without a TeX engine: `\frac{a}{b}`
+  as a/b, `x^{2}` as x², `\approx` as ≈, Greek letters, roots, arrows. Display
+  math gets its own centered lines, with fractions stacked over a rule and the
+  limits of ∑, ∏ and lim above and below; a row too wide for the panel breaks
+  between its pieces. Dollars follow pandoc's rules, so "5$ e 10$" stays text; code
+  is left alone; a span still being written shows raw until it closes.
+- Opening takes the keyboard: the docked panel holds it (exclusive) until sway
+  reports a click on a window, a new window or another workspace, then lets it
+  go; a click on the panel takes it back, and closing gives it back at once.
+  `show` on an open chat gives it the keyboard again (the detached window is
+  focused through sway).
 - While it works, a spinner and a status line say what it does (Thinking,
   Writing with the size so far, the app it uses); the model's reasoning goes into
   a Thinking fold; each tool call shows as a card (app, what it did, the main

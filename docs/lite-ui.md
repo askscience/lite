@@ -107,6 +107,7 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 | `alpha_manager()` | `wp_alpha_modifier_v1`, for fades done by the compositor |
 | `pointer()` | which surface the pointer is on, and where |
 | `keyboard_focus()` | which surface has the keyboard |
+| `set_keyboard(id, mode)` | how a layer surface takes the keyboard, changed at once (see below) |
 | `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
 | `quit()` | leave the loop |
 
@@ -115,6 +116,13 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 `LayerSpec::background(ns)`, `LayerSpec::bar(height)` and
 `LayerSpec::overlay(ns, top)` cover the usual cases; the fields (layer, anchor,
 size, exclusive zone, margins, keyboard) can be set directly for anything else.
+
+Keyboard: sway 1.10 and 1.11 take the keyboard away from an on-demand surface
+each time any layer surface changes state, so one never keeps the keyboard when
+it maps (fixed in sway's main branch). A panel that should take the keyboard
+when it opens is exclusive, the way the full-screen panels are; a docked one that
+must let the keyboard go when the user clicks a window switches to on demand
+with `set_keyboard` (the docked chat does, on sway's focus events).
 
 ### Windows
 
@@ -665,9 +673,10 @@ added to the matching module when an app needs them, never drawn inside one app.
 ## Text
 
 `Text::new()` reads nothing from disk until the first character. Each face
-(Regular, Medium, Italic, MediumItalic, Mono, MonoBold) is mapped from its font
+(Regular, Medium, Italic, MediumItalic, Mono, MonoBold, Math) is mapped from its font
 file the first time that weight is used; characters missing from a face come from
-DejaVu Sans. Glyphs are rasterized once per (weight, char, size) and kept.
+DejaVu Sans. Math is DejaVu Sans itself (the same mapping as the fallback), which
+has the math signs, super- and subscripts and Greek letters. Glyphs are rasterized once per (weight, char, size) and kept.
 
 | Call | Does |
 |---|---|

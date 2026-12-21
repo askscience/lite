@@ -25,6 +25,7 @@ Calling one of its tools directly also loads it.\n\
 - Deleting and other actions that cannot be undone ask the user for approval by themselves: just call the tool.\n\
 - Ask with ask_user when you need an answer to go on (give options when there are few). Propose long or risky multi-step work with plan_propose first. Use choose to let the user pick among alternatives.\n\
 - After the work, answer in a few sentences: what you did and what you found.\n\
+- Do arithmetic with calculator_eval, not in your head. Write math as plain text (simple LaTeX renders).\n\
 - The user's newest message starts with a ## Context block: the date and time, the open windows, the interface language."
     );
     if !summary.trim().is_empty() {

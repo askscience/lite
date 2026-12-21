@@ -87,7 +87,7 @@ pub fn first_change(a: &Md, b: &Md) -> usize {
     a.lines
         .iter()
         .zip(&b.lines)
-        .position(|(x, y)| x.y != y.y || x.frags.len() != y.frags.len() || x.frags.iter().zip(&y.frags).any(|(f, g)| f.text != g.text || f.x != g.x))
+        .position(|(x, y)| x.y != y.y || x.frags.len() != y.frags.len() || x.frags.iter().zip(&y.frags).any(|(f, g)| f.text != g.text || f.x != g.x || f.dy != g.dy))
         .unwrap_or(a.lines.len().min(b.lines.len()))
 }
 
@@ -130,7 +130,11 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
         for f in &line.frags {
             let st = f.style;
             let size = st.size();
-            let (fx, base) = (ox + f.x, ly + line.base);
+            let (fx, base) = (ox + f.x, ly + line.base + f.dy);
+            if st.rule {
+                fill_rect(cv, fx, base, f.w, 1.0, fg);
+                continue;
+            }
             if st.mono && !in_code {
                 fill_rrect(cv, fx - 3.0, ly + 2.0, f.w + 6.0, line.h - 4.0, 4.0, c("chat.inline_code"));
             }
@@ -618,5 +622,40 @@ mod tests {
         assert!(!q.field && q.buttons.is_empty() && q.options.len() == 2);
         let done = ask_look(&json!({"kind": "plan", "steps": ["a"], "outcome": {"label": "Approved", "ok": true}}));
         assert_eq!(done.outcome, Some(("Approved".to_string(), true)));
+    }
+
+    /// What an answer with math costs to lay out and paint, against the same
+    /// answer without math (`cargo test --release -p lite-chat paint_cost -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn paint_cost_of_math() {
+        use std::time::Instant;
+        let math = "Il risultato della divisione:\n\n\\[ \\frac{4.848.487.575.783.893.894.985.857}{94.949.585.885.939.393} \\approx 51.063.809{,}6053 \\]\n\nQuindi $x^2 + y^2 = r^2$ e \\(\\alpha \\le \\beta\\), con $$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$ come prima.";
+        let plain = "Il risultato della divisione:\n\n4.848.487.575.783.893.894.985.857 / 94.949.585.885.939.393 = 51.063.809,6053\n\nQuindi x2 + y2 = r2 e alfa minore di beta, con la somma di i da 1 a n = n(n+1)/2 come prima.";
+        let mut text = Text::rich();
+        let (w, h) = (360u32, 400u32);
+        let mut pm = lite_ui::tiny_skia::Pixmap::new(w, h).unwrap();
+        for (name, src) in [("plain", plain), ("math", math)] {
+            let n = 200;
+            let t0 = Instant::now();
+            let mut a = Md::default();
+            for _ in 0..n {
+                a = md_layout(&text, src, w as f32 - 20.0);
+            }
+            let lay = t0.elapsed() / n;
+            let mut paint = |text: &mut Text| {
+                let mut cv = Canvas::new(pm.as_mut(), 0, 0, w, h);
+                md_paint(&mut cv, text, &a, 10.0, 10.0, w as f32 - 20.0, (0.0, h as f32), |_, _| {});
+            };
+            let t1 = Instant::now();
+            paint(&mut text);
+            let first = t1.elapsed();
+            let t2 = Instant::now();
+            for _ in 0..n {
+                paint(&mut text);
+            }
+            let warm = t2.elapsed() / n;
+            println!("{name}: parse+layout {lay:?}, first paint {first:?}, paint {warm:?}, {} lines, {} px tall", a.lines.len(), a.height);
+        }
     }
 }

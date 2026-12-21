@@ -12,6 +12,7 @@
 mod agent;
 mod ai;
 mod conf;
+mod math;
 mod md;
 mod net;
 mod store;
@@ -162,6 +163,13 @@ struct Chat {
     ask_field: TextField,
     ask_focus: bool,
     has_keyboard: bool,
+    /// The docked panel holds the keyboard (exclusive), until sway reports the
+    /// focus moving to a window ([`Chat::take_keyboard`]).
+    kb_held: bool,
+    /// sway's events, from the first time the panel takes the keyboard on (kept,
+    /// so the descriptors' order stays the same; read without parsing while the
+    /// keyboard is not held).
+    kb_watch: Option<lite_core::sway::Ipc>,
     dragging: bool,
     fx: Fades<Hit>,
     fx_running: bool,
@@ -363,14 +371,25 @@ impl Chat {
 
     // ---------- show, hide, detach ----------
 
+    /// Shows the chat with the keyboard in it, as LiteAura's panel opens; an open
+    /// chat is given the keyboard again.
     fn show(&mut self, cx: &mut Cx<Self>) {
         if self.hiding {
             self.hiding = false;
             self.slide.to(0.0, anim::SLOW, Ease::OutCubic);
-            return;
         }
-        if self.place != Place::Hidden {
-            return;
+        match (self.place, self.id) {
+            (Place::Docked, Some(_)) => return self.take_keyboard(cx),
+            // sway focuses a new window by itself; one already open is asked to.
+            (Place::Window, Some(_)) => {
+                if !self.has_keyboard {
+                    if let Some(mut s) = lite_core::sway::Ipc::connect() {
+                        s.command(&format!("[app_id=\"^{APP}$\"] focus"));
+                    }
+                }
+                return;
+            }
+            _ => {}
         }
         self.create(cx, if self.conf.detached { Place::Window } else { Place::Docked });
     }
@@ -394,17 +413,47 @@ impl Chat {
                     size: (DOCK_W, 0),
                     exclusive: DOCK_W as i32,
                     margin: (0, 0, 0, -(DOCK_W as i32)),
-                    keyboard: KeyboardInteractivity::OnDemand,
+                    keyboard: KeyboardInteractivity::Exclusive,
                 })
             }
         };
         self.id = Some(id);
         self.place = place;
+        if place == Place::Docked {
+            self.take_keyboard(cx);
+        }
         self.update_link();
+    }
+
+    /// The docked panel takes the keyboard, as LiteAura's does when it opens.
+    /// sway 1.10 and 1.11 keep no keyboard on an on-demand layer surface (see
+    /// `Cx::set_keyboard`), so the panel is exclusive while it holds it, and lets
+    /// it go when sway reports the focus moving (a click on a window, even the one
+    /// that had it, a new window, another workspace). A click on the panel takes it again.
+    fn take_keyboard(&mut self, cx: &mut Cx<Self>) {
+        let Some(id) = self.id.filter(|_| self.place == Place::Docked) else { return };
+        cx.set_keyboard(id, KeyboardInteractivity::Exclusive);
+        if self.kb_watch.is_none() {
+            self.kb_watch = lite_core::sway::Ipc::connect();
+        }
+        // Moves from before do not count.
+        if let Some(w) = self.kb_watch.as_mut() {
+            let _ = w.drain_focus();
+        }
+        self.kb_held = true;
+    }
+
+    fn let_keyboard_go(&mut self, cx: &mut Cx<Self>, mode: KeyboardInteractivity) {
+        if let Some(id) = self.id.filter(|_| self.place == Place::Docked) {
+            cx.set_keyboard(id, mode);
+        }
+        self.kb_held = false;
     }
 
     fn hide(&mut self, cx: &mut Cx<Self>) {
         if self.place == Place::Docked && self.id.is_some() && !self.hiding {
+            // The keyboard goes back at once, not after the slide.
+            self.let_keyboard_go(cx, KeyboardInteractivity::None);
             self.hiding = true;
             self.slide.to(1.0, anim::NORMAL, Ease::InCubic);
             self.update_link();
@@ -420,6 +469,7 @@ impl Chat {
         self.place = Place::Hidden;
         self.hiding = false;
         self.has_keyboard = false;
+        self.kb_held = false;
         self.menu = None;
         self.update_link();
     }
@@ -1825,6 +1875,9 @@ impl App for Chat {
                 }
             }
             Pointer::Press { button, x, y } => {
+                if self.place == Place::Docked && !self.kb_held && !self.hiding {
+                    self.take_keyboard(cx);
+                }
                 let (x, y) = (x - m, y - m);
                 self.pointer = (x, y);
                 if button == BTN_RIGHT {
@@ -2189,6 +2242,7 @@ impl App for Chat {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.wake_rd.as_fd()];
+        v.extend(self.kb_watch.as_ref().map(|w| w.events.as_fd()));
         if let Some(c) = &self.clip {
             v.push(c.fd());
             v.extend(c.paste_fd());
@@ -2205,7 +2259,19 @@ impl App for Chat {
                     self.event(cx, ev);
                 }
             }
-            1 => {
+            1 if self.kb_watch.is_some() => {
+                let held = self.kb_held;
+                if let Some(w) = self.kb_watch.as_mut() {
+                    let (moved, alive) = if held { w.drain_focus() } else { w.drain_events() };
+                    if !alive {
+                        self.kb_watch = None;
+                    }
+                    if moved && held {
+                        self.let_keyboard_go(cx, KeyboardInteractivity::OnDemand);
+                    }
+                }
+            }
+            i if i == 1 + self.kb_watch.is_some() as usize => {
                 if let Some(c) = self.clip.as_mut() {
                     c.dispatch();
                 }
@@ -2290,6 +2356,8 @@ fn main() {
             ask_field: TextField::default(),
             ask_focus: false,
             has_keyboard: false,
+            kb_held: false,
+            kb_watch: None,
             dragging: false,
             fx: Fades::default(),
             fx_running: false,

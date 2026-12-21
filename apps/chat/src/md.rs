@@ -3,15 +3,21 @@
 //!
 //! Covered: headings, paragraphs, emphasis, strong, strikethrough, inline code,
 //! code blocks, block quotes, bullet, numbered and task lists (nested), tables,
-//! links, images (as a link with their description, after a ▣), rules, footnotes, math
-//! (shown in monospace), definition lists and raw HTML (shown as text).
+//! links, images (as a link with their description, after a ▣), rules, footnotes,
+//! definition lists and raw HTML (shown as text). LaTeX math is taken out before
+//! parsing and drawn as Unicode text ([`crate::math`]): inline in place, display
+//! math on its own centered line with stacked fractions.
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use lite_ui::Weight;
 
+use crate::math::{self, Found, Item};
+
 pub const SIZE: f32 = 14.0;
 pub const LH: f32 = 20.0;
+/// Math text: DejaVu Sans runs wider than Roboto, so a little smaller.
+const MATH_SIZE: f32 = 13.5;
 const INDENT: f32 = 20.0;
 const QUOTE: f32 = 14.0;
 const CELL_PAD: f32 = 8.0;
@@ -26,10 +32,19 @@ pub struct Style {
     pub link: Option<u16>,
     /// Heading level (1..=6), 0 for body text.
     pub heading: u8,
+    /// Math, in the math font.
+    pub math: bool,
+    /// A fraction's rule: a line `w` wide at the baseline, no text.
+    pub rule: bool,
+    /// Math size: -1 for limits, 1 for a big sign (∑).
+    pub step: i8,
 }
 
 impl Style {
     pub fn weight(&self) -> Weight {
+        if self.math {
+            return Weight::Math;
+        }
         match (self.mono, self.bold || self.heading > 0, self.italic) {
             (true, true, _) => Weight::MonoBold,
             (true, false, _) => Weight::Mono,
@@ -45,6 +60,11 @@ impl Style {
             2 => 17.0,
             3 => 15.5,
             _ if self.mono => 13.0,
+            _ if self.math => match self.step {
+                -1 => MATH_SIZE * 0.72,
+                1 => MATH_SIZE * 1.45,
+                _ => MATH_SIZE,
+            },
             _ => SIZE,
         }
     }
@@ -61,6 +81,8 @@ enum Block {
     Para { spans: Vec<Span>, indent: u8, quote: u8, marker: Option<String> },
     Code { text: String, indent: u8, quote: u8 },
     Rule { quote: u8 },
+    /// Display math: rows of text and stacked fractions.
+    Math { rows: Vec<Vec<Item>>, indent: u8, quote: u8 },
     Table { aligns: Vec<Alignment>, head: Vec<Vec<Span>>, rows: Vec<Vec<Vec<Span>>>, quote: u8 },
     /// Vertical space between blocks.
     Gap,
@@ -96,6 +118,8 @@ struct Builder {
     code: Option<String>,
     table: Option<TableBuild>,
     image: Option<(String, usize)>,
+    /// The math spans taken out of the source, by placeholder.
+    math: Vec<Found>,
 }
 
 impl Builder {
@@ -124,6 +148,32 @@ impl Builder {
             }
         }
         self.spans.push(Span { text: text.to_string(), style });
+    }
+
+    /// Body text, with the math placeholders in it drawn as math.
+    fn text(&mut self, t: &str) {
+        if self.math.is_empty() {
+            return self.push(t, self.style());
+        }
+        let mut rest = t;
+        while let Some((at, c, i)) = rest.char_indices().find_map(|(at, c)| math::index_of(c, &self.math).map(|i| (at, c, i))) {
+            self.push(&rest[..at], self.style());
+            rest = &rest[at + c.len_utf8()..];
+            let f = &self.math[i];
+            // Display math is a block of its own, except where only a line fits.
+            if f.display && self.table.is_none() && self.heading == 0 && self.image.is_none() {
+                let rows = math::display(&f.body);
+                self.flush();
+                if !rows.is_empty() {
+                    let indent = self.lists.len() as u8;
+                    self.blocks.push(Block::Math { rows, indent, quote: self.quote });
+                }
+            } else {
+                let s = math::inline(&f.body);
+                self.push(&s, Style { math: true, ..self.style() });
+            }
+        }
+        self.push(rest, self.style());
     }
 
     fn gap(&mut self) {
@@ -233,13 +283,14 @@ impl Builder {
             Tag::Superscript => self.push("^", self.style()),
             Tag::Subscript => self.push("_", self.style()),
             Tag::Link { dest_url, .. } => {
-                self.links.push(dest_url.to_string());
+                self.links.push(math::restore(&dest_url, &self.math).into_owned());
                 self.link.push((self.links.len() - 1) as u16);
             }
             Tag::Image { dest_url, .. } => {
-                self.links.push(dest_url.to_string());
+                let url = math::restore(&dest_url, &self.math).into_owned();
+                self.links.push(url.clone());
                 self.link.push((self.links.len() - 1) as u16);
-                self.image = Some((dest_url.to_string(), self.spans.len()));
+                self.image = Some((url, self.spans.len()));
                 self.push("▣ ", self.style());
             }
             Tag::MetadataBlock(_) => {}
@@ -334,11 +385,12 @@ impl Builder {
 }
 
 pub fn parse(src: &str) -> Doc {
+    // Math first, so its backslashes and underscores reach the converter intact.
+    let (src, found) = math::extract(src);
     let opts = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_MATH
         | Options::ENABLE_DEFINITION_LIST
         | Options::ENABLE_GFM
         | Options::ENABLE_SUPERSCRIPT
@@ -358,36 +410,29 @@ pub fn parse(src: &str) -> Doc {
         code: None,
         table: None,
         image: None,
+        math: found,
     };
-    for ev in Parser::new_ext(src, opts) {
+    for ev in Parser::new_ext(&src, opts) {
         match ev {
             Event::Start(t) => b.start(t),
             Event::End(t) => b.end(t),
             Event::Text(t) => {
                 if let Some(c) = b.code.as_mut() {
-                    c.push_str(&t);
+                    c.push_str(&math::restore(&t, &b.math));
                 } else {
-                    b.push(&t, b.style());
+                    b.text(&t);
                 }
             }
             // Thin spaces around inline code leave room for its background.
             Event::Code(t) => {
                 b.push("\u{2009}", b.style());
-                b.push(&t, Style { mono: true, ..b.style() });
+                b.push(&math::restore(&t, &b.math), Style { mono: true, ..b.style() });
                 b.push("\u{2009}", b.style());
             }
-            Event::InlineMath(t) => {
-                b.push("\u{2009}", b.style());
-                b.push(&t, Style { mono: true, italic: true, ..b.style() });
-                b.push("\u{2009}", b.style());
-            }
-            Event::DisplayMath(t) => {
-                b.flush();
-                let indent = b.lists.len() as u8;
-                b.blocks.push(Block::Code { text: t.trim().to_string(), indent, quote: b.quote });
-            }
+            // Not enabled: math is found before parsing.
+            Event::InlineMath(t) | Event::DisplayMath(t) => b.push(&t, b.style()),
             Event::Html(t) | Event::InlineHtml(t) => {
-                let t = t.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n");
+                let t = math::restore(&t, &b.math).replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n");
                 b.push(&t, Style { dim: true, ..b.style() });
             }
             Event::FootnoteReference(l) => b.push(&format!("[{l}]"), Style { dim: true, ..b.style() }),
@@ -420,6 +465,8 @@ pub struct Frag {
     pub w: f32,
     pub text: String,
     pub style: Style,
+    /// Baseline shift from the line's (a fraction's numerator and denominator).
+    pub dy: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -528,7 +575,7 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
                     let mut b = [0u8; 4];
                     let cw = m(c.encode_utf8(&mut b), size, w);
                     if x + pw + cw > maxw && !piece.is_empty() {
-                        cur.push(Frag { x: x0 + x, w: pw, text: std::mem::take(&mut piece), style: span.style });
+                        cur.push(Frag { x: x0 + x, w: pw, text: std::mem::take(&mut piece), style: span.style, dy: 0.0 });
                         size_max = size_max.max(size);
                         push_line(&mut lines, &mut cur, &mut size_max);
                         x = 0.0;
@@ -538,7 +585,7 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
                     pw += cw;
                 }
                 if !piece.is_empty() {
-                    cur.push(Frag { x: x0 + x, w: pw, text: piece, style: span.style });
+                    cur.push(Frag { x: x0 + x, w: pw, text: piece, style: span.style, dy: 0.0 });
                     size_max = size_max.max(size);
                     x += pw;
                 }
@@ -552,7 +599,7 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
                     last.text.push_str(tok);
                     last.w += tw;
                 }
-                _ => cur.push(Frag { x: x0 + x, w: tw, text: tok.to_string(), style: span.style }),
+                _ => cur.push(Frag { x: x0 + x, w: tw, text: tok.to_string(), style: span.style, dy: 0.0 }),
             }
             x += tw;
         }
@@ -585,6 +632,138 @@ fn spans_width(spans: &[Span], m: &mut Measure) -> f32 {
     best.max(cur)
 }
 
+/// One line of display math: its pieces and their widths, or text to wrap.
+enum MathLine {
+    Items(Vec<(Item, f32)>),
+    Wrap(String),
+}
+
+/// Display math between `ix` and `maxw`, from `y`: each row on a line, fractions
+/// and limits stacked; the lines share a left edge, the block is centered. A row
+/// too wide for the column breaks between its pieces (before ≈ in a = b ≈ c), and
+/// a piece too wide wraps as one line of text. Returns the new `y`.
+fn math_block(rows: &[Vec<Item>], ix: f32, maxw: f32, mut y: f32, quote: u8, out: &mut Vec<Line>, m: &mut Measure) -> f32 {
+    let st = Style { math: true, ..Style::default() };
+    let small = Style { step: -1, ..st };
+    let large = Style { step: 1, ..st };
+    let mut w_of = |s: &str, st: Style| m(s, st.size(), st.weight());
+    let avail = (maxw - ix).max(40.0);
+    let is_sym = |op: &str| !op.chars().next().is_some_and(char::is_alphabetic);
+    let mut lines: Vec<MathLine> = Vec::new();
+    for row in rows {
+        let pieces: Vec<(Item, f32)> = row
+            .iter()
+            .map(|it| {
+                let w = match it {
+                    Item::Text(t) => w_of(t, st),
+                    Item::Frac(a, b) => w_of(a, st).max(w_of(b, st)) + 4.0,
+                    Item::Op { op, lo, hi } => w_of(op, if is_sym(op) { large } else { st }).max(w_of(lo, small)).max(w_of(hi, small)) + 4.0,
+                };
+                (it.clone(), w)
+            })
+            .collect();
+        if pieces.iter().any(|(_, w)| *w > avail) {
+            lines.push(MathLine::Wrap(math::flat_row(row)));
+            continue;
+        }
+        let mut cur: Vec<(Item, f32)> = Vec::new();
+        let mut cw = 0.0;
+        for (it, w) in pieces {
+            let (it, w) = if cw + w > avail && !cur.is_empty() {
+                lines.push(MathLine::Items(std::mem::take(&mut cur)));
+                cw = 0.0;
+                match it {
+                    Item::Text(t) => {
+                        let t = t.trim_start().to_string();
+                        let w = w_of(&t, st);
+                        (Item::Text(t), w)
+                    }
+                    it => (it, w),
+                }
+            } else {
+                (it, w)
+            };
+            cw += w;
+            cur.push((it, w));
+        }
+        if !cur.is_empty() {
+            lines.push(MathLine::Items(cur));
+        }
+    }
+    let widest = lines
+        .iter()
+        .map(|l| match l {
+            MathLine::Items(p) => p.iter().map(|(_, w)| *w).sum(),
+            MathLine::Wrap(_) => 0.0,
+        })
+        .fold(0.0f32, f32::max);
+    let left = ix + ((avail - widest) / 2.0).max(0.0).round();
+    y += 4.0;
+    for line in lines {
+        let pieces = match line {
+            MathLine::Wrap(text) => {
+                let span = Span { text, style: st };
+                for (mut frags, sz) in flow(std::slice::from_ref(&span), ix, avail, m) {
+                    let used: f32 = frags.iter().map(|f| f.w).sum();
+                    let shift = ((avail - used) / 2.0).max(0.0).round();
+                    for f in frags.iter_mut() {
+                        f.x += shift;
+                    }
+                    let (h, base) = line_metrics(sz);
+                    out.push(Line { y, h, base, frags, quote, deco: Deco::None, marker: None });
+                    y += h;
+                }
+                continue;
+            }
+            MathLine::Items(p) => p,
+        };
+        // Stacked pieces sit around the text's axis: numerator, rule, denominator;
+        // a limit above, the big sign, a limit below.
+        let tall = pieces.iter().any(|(it, _)| matches!(it, Item::Op { op, .. } if is_sym(op)));
+        let stacked = tall || pieces.iter().any(|(it, _)| !matches!(it, Item::Text(_)));
+        let (h, base) = if tall {
+            (50.0, 29.0)
+        } else if stacked {
+            (44.0, 27.0)
+        } else {
+            line_metrics(st.size())
+        };
+        let mut frags = Vec::new();
+        let mut x = left;
+        let mut put = |frags: &mut Vec<Frag>, x: f32, w: f32, s: &str, style: Style, dy: f32| {
+            if !s.is_empty() {
+                let sw = m(s, style.size(), style.weight());
+                frags.push(Frag { x: x + ((w - sw) / 2.0).round(), w: sw, text: s.to_string(), style, dy });
+            }
+        };
+        for (it, w) in &pieces {
+            match it {
+                Item::Text(t) => frags.push(Frag { x, w: *w, text: t.clone(), style: st, dy: 0.0 }),
+                Item::Frac(a, b) => {
+                    put(&mut frags, x, *w, a, st, -11.0);
+                    put(&mut frags, x, *w, b, st, 11.0);
+                    frags.push(Frag { x: x + 1.0, w: w - 2.0, text: String::new(), style: Style { rule: true, ..st }, dy: -5.0 });
+                }
+                Item::Op { op, lo, hi } => {
+                    if is_sym(op) {
+                        put(&mut frags, x, *w, hi, small, -17.0);
+                        put(&mut frags, x, *w, op, large, 2.0);
+                        put(&mut frags, x, *w, lo, small, 15.0);
+                    } else {
+                        put(&mut frags, x, *w, op, st, 0.0);
+                        put(&mut frags, x, *w, lo, small, 12.0);
+                        put(&mut frags, x, *w, hi, small, -13.0);
+                    }
+                }
+            }
+            x += w;
+        }
+        out.push(Line { y, h, base, frags, quote, deco: Deco::None, marker: None });
+        y += h;
+    }
+    y + 4.0
+}
+
 /// Lays the document out in a column of width `maxw`. Returns the lines and the height.
 pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
     let mut out: Vec<Line> = Vec::new();
@@ -602,7 +781,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                         marker.as_ref().map(|t| {
                             let st = Style { dim: true, ..Style::default() };
                             let w = m(t, SIZE, Weight::Regular);
-                            Frag { x: ix - w - 6.0, w, text: t.clone(), style: st }
+                            Frag { x: ix - w - 6.0, w, text: t.clone(), style: st, dy: 0.0 }
                         })
                     } else {
                         None
@@ -642,11 +821,15 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                     let h = LH - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
                     let base = if first { 20.0 } else { 14.0 };
                     let w = m(&r, 13.0, Weight::Mono);
-                    let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: ix + 10.0, w, text: r, style: st }] };
+                    let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: ix + 10.0, w, text: r, style: st, dy: 0.0 }] };
                     out.push(Line { y, h, base, frags, quote: *quote, deco: Deco::Code { first, last, x: ix }, marker: None });
                     y += h;
                 }
                 y += 2.0;
+            }
+            Block::Math { rows, indent, quote } => {
+                let ix = *quote as f32 * QUOTE + *indent as f32 * INDENT;
+                y = math_block(rows, ix, maxw, y, *quote, &mut out, m);
             }
             Block::Rule { quote } => {
                 let qx = *quote as f32 * QUOTE;
@@ -852,5 +1035,108 @@ mod tests {
     fn links_are_collected() {
         let doc = parse("[a](https://x.y) ![i](https://p/q.png)");
         assert_eq!(doc.links, vec!["https://x.y", "https://p/q.png"]);
+    }
+
+    const DIVISION: &str = "Il risultato:\n\n\\[ \\frac{4.848.487.575.783.893.894.985.857}{94.949.585.885.939.393} \\approx 51.063.809{,}6053 \\]\n\nCirca 51 milioni.";
+
+    #[test]
+    fn display_math_is_a_centered_line_with_a_stacked_fraction() {
+        let (lines, _) = lay(DIVISION, 600.0);
+        let t = texts(&lines);
+        assert!(!t.iter().any(|l| l.contains('\\') || l.contains("frac") || l.contains('[')), "{t:?}");
+        let row = lines.iter().find(|l| l.frags.iter().any(|f| f.style.rule)).expect("a fraction rule");
+        let num = row.frags.iter().find(|f| f.dy < 0.0 && !f.style.rule).unwrap();
+        let den = row.frags.iter().find(|f| f.dy > 0.0).unwrap();
+        assert_eq!(num.text, "4.848.487.575.783.893.894.985.857");
+        assert_eq!(den.text, "94.949.585.885.939.393");
+        assert!(row.frags.iter().any(|f| f.text == " ≈ 51.063.809,6053"));
+        assert!(row.frags.iter().all(|f| f.style.math));
+        // Centered: as much room on the left as on the right.
+        let x0 = row.frags.iter().map(|f| f.x).fold(f32::MAX, f32::min);
+        let x1 = row.frags.iter().map(|f| f.x + f.w).fold(0.0, f32::max);
+        assert!((x0 - (600.0 - x1)).abs() < 3.0, "{x0} {x1}");
+        // The paragraphs around it stay.
+        assert_eq!(t.first().map(String::as_str), Some("Il risultato:"));
+        assert_eq!(t.last().map(String::as_str), Some("Circa 51 milioni."));
+    }
+
+    #[test]
+    fn a_wide_row_breaks_after_its_fraction() {
+        // The panel's bubble: the fraction fits, the rest goes under it.
+        let (lines, _) = lay(DIVISION, 300.0);
+        let k = lines.iter().position(|l| l.frags.iter().any(|f| f.style.rule)).expect("stacked");
+        assert_eq!(texts(&lines[k + 1..k + 2]), vec!["≈ 51.063.809,6053"]);
+        // Both lines start at the block's left edge.
+        let rule = lines[k].frags.iter().find(|f| f.style.rule).unwrap();
+        assert_eq!(rule.x - 1.0, lines[k + 1].frags[0].x);
+        for l in &lines {
+            for f in &l.frags {
+                assert!(f.x + f.w <= 301.0, "{} at {} + {}", f.text, f.x, f.w);
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_display_math_wraps_as_text() {
+        let (lines, _) = lay(DIVISION, 200.0);
+        assert!(!lines.iter().any(|l| l.frags.iter().any(|f| f.style.rule)));
+        let t = texts(&lines).concat();
+        assert!(t.contains("4.848.487.575.783.893.894.985.857") && t.contains('/') && t.contains('≈'), "{t}");
+        for l in &lines {
+            for f in &l.frags {
+                assert!(f.x + f.w <= 201.0, "{} at {} + {}", f.text, f.x, f.w);
+            }
+        }
+    }
+
+    #[test]
+    fn inline_math_stays_in_the_sentence() {
+        let (lines, _) = lay("L'area è $\\pi r^2$, cioè \\(A \\approx 3{,}14\\) m².", 600.0);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(texts(&lines)[0], "L'area è πr², cioè A ≈ 3,14 m².");
+        let math: Vec<&str> = lines[0].frags.iter().filter(|f| f.style.math).map(|f| f.text.as_str()).collect();
+        assert_eq!(math, vec!["πr²", "A ≈ 3,14"]);
+    }
+
+    #[test]
+    fn money_and_code_keep_their_dollars() {
+        let (lines, _) = lay("Costa 5$ e 10$, o $5 e $10. `$x$`", 600.0);
+        let t = texts(&lines).join("|");
+        assert!(t.contains("5$ e 10$") && t.contains("$5 e $10") && t.contains("$x$"), "{t}");
+        assert!(lines.iter().all(|l| l.frags.iter().all(|f| !f.style.math)));
+        let (code, _) = lay("```\n\\[ x \\]\n```", 600.0);
+        assert_eq!(texts(&code), vec!["\\[ x \\]"]);
+    }
+
+    #[test]
+    fn math_in_lists_tables_and_quotes() {
+        let (lines, _) = lay("- uno $x_1$\n- due\n  $$\\frac{a}{b}$$\n\n| a | b |\n|---|---|\n| $\\alpha$ | $$\\beta$$ |\n\n> $$y = 2$$", 600.0);
+        let t = texts(&lines).join("|");
+        assert!(t.contains("uno x₁") && t.contains('α') && t.contains('β') && t.contains("y = 2"), "{t}");
+        assert!(lines.iter().any(|l| l.frags.iter().any(|f| f.style.rule)));
+        assert!(lines.iter().any(|l| l.quote == 1 && texts(std::slice::from_ref(l))[0] == "y = 2"));
+    }
+
+    #[test]
+    fn half_written_math_does_not_break() {
+        let full = format!("{DIVISION}\n\nE poi $x^{{2}}$ e \\(\\sqrt{{2}}\\), $$\\begin{{aligned}} a &= 1 \\\\ b &= 2 \\end{{aligned}}$$ fine.");
+        let mut shown = 0;
+        for end in 0..=full.len() {
+            if full.is_char_boundary(end) {
+                let (lines, h) = lay(&full[..end], 600.0);
+                assert!(h.is_finite());
+                for l in &lines {
+                    for f in &l.frags {
+                        assert!(f.x >= -1.0 && f.x + f.w <= 601.0, "{end}: {} at {} + {}", f.text, f.x, f.w);
+                    }
+                }
+                shown += lines.iter().any(|l| l.frags.iter().any(|f| f.style.rule)) as usize;
+            }
+        }
+        // While the division is still open it stays raw, then it is drawn stacked.
+        let open = DIVISION.find("\\]").unwrap();
+        let (raw, _) = lay(&DIVISION[..open], 600.0);
+        assert!(texts(&raw).join(" ").contains("\\frac"));
+        assert!(shown > 0);
     }
 }

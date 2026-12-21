@@ -13,6 +13,8 @@ The window side (panel, detach, Markdown, settings) is in
 | File | What it holds |
 |---|---|
 | `apps/chat/src/main.rs` | the app on the lite-ui runtime: panel or window, painting, input, the turn's live state |
+| `apps/chat/src/md.rs` | Markdown answers into styled spans, laid out into lines (display math too) |
+| `apps/chat/src/math.rs` | LaTeX math: found before the Markdown is parsed, turned into Unicode text and stacked pieces |
 | `apps/chat/src/view.rs` | the thread: rows laid out into blocks (bubbles, tool cards, ask cards, thinking folds), painted with damage |
 | `apps/chat/src/agent/mod.rs` | the agent loop, on a worker thread per turn |
 | `apps/chat/src/agent/tools.rs` | the tool box: built-in tools, the app index, loaded apps' schemas |
@@ -63,7 +65,7 @@ Measured with all seven apps installed (the fake service logs every body):
 
 | Part of a request | Characters | About |
 |---|---|---|
-| system prompt with the index | 2,711 | 960 tokens |
+| system prompt with the index | 2,816 | 1,000 tokens |
 | tools, nothing loaded (built-ins and `use_app`) | 1,610 | 400 tokens |
 | tools, Notes loaded | 6,855 | 1,700 tokens |
 | tools, every app loaded | 30,976 | 7,700 tokens |
