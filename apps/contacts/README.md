@@ -37,11 +37,12 @@ new contact and `refresh` reads the database again.
 
 ## Files
 
-Lite has no file chooser yet: Import, Export and Choose photo ask for a path
-in a prompt that starts at `~/Documents/` (the home folder when it does not
-exist): Import asks for a `.vcf` file there, Export proposes
-`~/Documents/<name>.vcf` (`contacts`, or the contact's name), Choose photo
-starts at `~/Pictures/`; `~` is expanded.
+Import, Export and Choose photo open lite-ui's file chooser
+(`lite_ui::filechooser`) over the window. Import opens a `.vcf` file, starting
+in `~/Documents` (the home folder when it does not exist); Export saves as
+`<name>.vcf` (`contacts`, or the contact's name) there, asking before it
+replaces a file; Choose photo opens a picture, starting in `~/Pictures`, then
+the crop dialog.
 
 ## MCP server
 

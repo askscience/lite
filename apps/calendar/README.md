@@ -19,8 +19,9 @@ following ones, or all of them.
 
 The Calendars panel (the stack button) shows, hides, renames, recolours,
 deletes and exports calendars, makes new ones and imports a `.ics` file, and
-keeps the CalDAV accounts. Lite has no file dialog yet: import and export ask
-for a path, `~/Documents` first.
+keeps the CalDAV accounts. Import and export open lite-ui's file chooser over
+the window, in `~/Documents` first (export saves as the event's or the
+calendar's `.ics` name and asks before replacing a file).
 
 Keys: Left and Right step, T goes to today, 1 to 4 choose the view, Ctrl+N
 makes an event, Ctrl+R reads the data again, Escape goes back or closes; in the

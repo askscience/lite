@@ -180,8 +180,5 @@
   "plugin.contacts.date.monthsLong": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Conair an chomhaid vCard le hiompórtáil",
-  "plugin.contacts.file.exportPrompt": "Sábháil an comhad vCard mar",
-  "plugin.contacts.file.exported": "Sábháilte i {path}",
-  "plugin.contacts.file.photoPrompt": "Conair na híomhá"
+  "plugin.contacts.file.exported": "Sábháilte i {path}"
 }

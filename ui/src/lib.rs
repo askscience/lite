@@ -22,6 +22,8 @@
 //!   empty states.
 //! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
 //!   confirmation.
+//! - [`filechooser`]: open files, save as or choose a folder inside the app's
+//!   window.
 //! - [`clipboard`]: copy and paste through wlr-data-control.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
 //!   drop their labels and fold into a "More" menu, panes shown one at a time
@@ -63,6 +65,7 @@ pub mod dialog;
 pub mod editorial;
 pub mod feedback;
 pub mod field;
+pub mod filechooser;
 pub mod geom;
 pub mod icon;
 pub mod icons;

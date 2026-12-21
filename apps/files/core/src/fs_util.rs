@@ -689,14 +689,6 @@ fn search_skips(dir_name: &str) -> bool {
         || matches!(dir_name, "node_modules" | "target" | "__pycache__")
 }
 
-/// The most recently modified files under the classic home folders (Desktop,
-/// Documents, …), newest first — the Files window's "Recent" place and the
-/// launcher's recent files.
-///
-/// Only the classic folders are walked, never the whole home: a real OS home
-/// holds source trees and build output whose churn is not "recent work".
-/// Hidden entries are skipped, and the walk is bounded by depth and node count
-/// so a huge Downloads folder cannot stall the request.
 /// Total and available bytes of the filesystem holding `path` (statvfs;
 /// "available" is what an unprivileged user may still write).
 pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
@@ -711,6 +703,14 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     Some((st.f_blocks as u64 * frsize, st.f_bavail as u64 * frsize))
 }
 
+/// The most recently modified files under the classic home folders (Desktop,
+/// Documents, …), newest first: the Files window's "Recent" place and the
+/// launcher's recent files.
+///
+/// Only the classic folders are walked, never the whole home: a real OS home
+/// holds source trees and build output whose churn is not "recent work".
+/// Hidden entries are skipped, and the walk is bounded by depth and node count
+/// so a huge Downloads folder cannot stall the request.
 pub async fn recent(home: &Path, limit: usize) -> Result<Vec<Value>, AppError> {
     const MAX_DEPTH: usize = 6;
     const MAX_NODES: usize = 20_000;

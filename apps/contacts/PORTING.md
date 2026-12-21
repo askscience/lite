@@ -145,8 +145,9 @@ Done, as in LiteAura's window:
 
 Different from LiteAura:
 
-- No file chooser in Lite yet: Import, Export and Choose photo ask for a path
-  in a prompt (`~/Documents/` by default, `~/Pictures/` for photos).
+- Import, Export and Choose photo use lite-ui's file chooser inside the
+  window (LiteAura used the shell's picker and the browser's download):
+  `~/Documents` first, `~/Pictures` for photos.
 - Adding a CardDAV account is a form dialog over the settings, not a form
   inside them.
 

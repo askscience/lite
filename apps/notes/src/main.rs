@@ -39,6 +39,7 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::{Button, ButtonKind};
 use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix, rgba};
@@ -172,6 +173,7 @@ const FMT: u8 = 1;
 enum Hit {
     Close,
     New,
+    Import,
     SideToggle,
     SearchClear,
     View(ViewId),
@@ -367,6 +369,37 @@ struct Notes {
     clip: Option<Clipboard>,
     clip_local: String,
     paste_to: Focus,
+    /// The file chooser, while it is open (over everything but the toast).
+    chooser: Option<(FileChooser, ChooseFor)>,
+}
+
+/// What the open file chooser is for.
+enum ChooseFor {
+    Import,
+    /// Saving this Markdown text.
+    Export(String),
+}
+
+/// A file's change time in the file chooser, in local time.
+fn file_date(secs: i64) -> String {
+    DateTime::from_timestamp(secs, 0).map(|d| d.with_timezone(&Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// `~/Documents`, or home when it has none: where the file chooser starts.
+fn documents() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/".into());
+    let docs = home.join("Documents");
+    if docs.is_dir() {
+        docs
+    } else {
+        home
+    }
+}
+
+/// `path` with the home folder written `~`.
+fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    lite_ui::filechooser::tilde(path, &home)
 }
 
 /// The note bar's actions, in bar order (the last ones fold first), and how
@@ -1073,15 +1106,90 @@ impl Notes {
         Some((store::export_name(&n), md))
     }
 
-    /// Saves the note as `.md` in ~/Documents (what `GET /api/notes/:id/export`
-    /// and the browser's download did).
+    /// Asks where to save the note as `.md` (LiteAura's download), in ~/Documents first.
     fn export_md(&mut self, cx: &mut Cx<Self>, target: Option<String>) {
         let Some((name, md)) = self.markdown_of(cx, target) else { return };
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp".into());
-        match store::save_into_home(&home, "Documents", &name, md.as_bytes()) {
-            Ok(rel) => self.toast(cx, i18n::tf("plugin.notes.toast.exported", &[("path", &rel)]), false),
-            Err(_) => self.toast_key(cx, "plugin.notes.toast.exportFailed", true),
+        let opts = Options::save(&name).title(i18n::t("plugin.notes.export.markdown")).filter(FileFilter::new("Markdown", &["md", "markdown"]));
+        self.choose(cx, opts, ChooseFor::Export(md));
+    }
+
+    /// Asks for Markdown or text files to import (several at once, as in LiteAura).
+    fn ask_import(&mut self, cx: &mut Cx<Self>) {
+        self.flush(cx);
+        let opts = Options::open(true).title(i18n::t("plugin.notes.action.import")).filter(FileFilter::new("Markdown", &["md", "markdown", "txt", "text"]));
+        self.choose(cx, opts, ChooseFor::Import);
+    }
+
+    fn choose(&mut self, cx: &mut Cx<Self>, opts: Options, what: ChooseFor) {
+        let mut fc = FileChooser::open(opts.start(documents()).dates(file_date));
+        fc.layout(&self.text, self.w, self.h);
+        self.popup = Popup::None;
+        self.close_more(cx);
+        self.fx.reset();
+        self.chooser = Some((fc, what));
+        cx.mark(self.id);
+    }
+
+    /// What the file chooser answered.
+    fn chooser_event(&mut self, cx: &mut Cx<Self>, ev: ChooserEvent) {
+        match ev {
+            ChooserEvent::None => {}
+            ChooserEvent::Repaint(Some(r)) => cx.mark_area(self.id, r),
+            ChooserEvent::Repaint(None) => cx.mark(self.id),
+            ChooserEvent::Cancel => {
+                self.chooser = None;
+                cx.mark(self.id);
+            }
+            ChooserEvent::Chosen(paths) => {
+                let Some((_, what)) = self.chooser.take() else { return };
+                cx.mark(self.id);
+                match what {
+                    ChooseFor::Export(md) => match paths.first().map(|p| (p, lite_core::paths::write_atomic(p, md.as_bytes()))) {
+                        Some((p, Ok(()))) => self.toast(cx, i18n::tf("plugin.notes.toast.exported", &[("path", &tilde(p))]), false),
+                        Some((_, Err(_))) => self.toast_key(cx, "plugin.notes.toast.exportFailed", true),
+                        None => {}
+                    },
+                    ChooseFor::Import => self.import_files(cx, &paths),
+                }
+            }
         }
+    }
+
+    /// Makes a note of each file (`.md` or `.txt`, 2 MB at most), then opens the last one.
+    fn import_files(&mut self, cx: &mut Cx<Self>, paths: &[std::path::PathBuf]) {
+        let mut last = None;
+        let mut done = 0;
+        for p in paths {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let res = match std::fs::metadata(p) {
+                Ok(m) if m.len() > 2 * 1024 * 1024 => Err(i18n::t("plugin.notes.toast.importTooLarge").to_string()),
+                Ok(_) => std::fs::read(p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| store::import_text(&self.db, USER, &name, &String::from_utf8_lossy(&b)).map_err(|e| e.to_string())),
+                Err(e) => Err(e.to_string()),
+            };
+            match res {
+                Ok(n) => {
+                    last = Some(n.id);
+                    done += 1;
+                }
+                Err(_) => {
+                    let msg = format!("{name}: {}", i18n::t("plugin.notes.toast.importFailed"));
+                    self.toast(cx, msg, true);
+                }
+            }
+        }
+        if done == 0 {
+            return;
+        }
+        if self.view != ViewId::Notes {
+            self.set_view(cx, ViewId::Notes);
+        }
+        self.load_list(cx);
+        if let Some(id) = last {
+            self.open_note(cx, &id);
+        }
+        self.toast(cx, i18n::tp("plugin.notes.toast.imported", done, &[("count", &done.to_string())]), false);
     }
 
     fn copy_md(&mut self, cx: &mut Cx<Self>, target: Option<String>) {
@@ -1357,6 +1465,10 @@ impl Notes {
     }
 
     fn insert_into(&mut self, cx: &mut Cx<Self>, target: Focus, s: &str) {
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.paste(s);
+            return self.chooser_event(cx, ev);
+        }
         let ta = match target {
             Focus::Search => &mut self.search,
             Focus::Title => &mut self.title,
@@ -1407,8 +1519,8 @@ impl Notes {
         let stacked = self.panes.is_stacked();
         let top = HEADER;
         let bh = h - HEADER;
-        // The header: [sidebar] Notes .......... [search] [New note] [x]
-        let right = w - 12.0 - 34.0 - 8.0 - self.new_button_w() - 10.0;
+        // The header: [sidebar] Notes .......... [search] [New note] [Import] [x]
+        let right = w - 12.0 - 34.0 - 4.0 - 34.0 - 8.0 - self.new_button_w() - 10.0;
         let left = if wide { 16.0 } else { 52.0 } + self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0;
         let sw = (right - left).clamp(60.0, 380.0);
         l.search = ((right - sw).round(), 9.0, sw.round(), 32.0);
@@ -1609,6 +1721,9 @@ impl Notes {
         }
         self.paint_popup(cv);
         self.paint_more(cv);
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.paint(cv, &mut self.text);
+        }
         self.paint_toast(cv);
     }
 
@@ -1691,11 +1806,15 @@ impl Notes {
                 uicons::close(cv, r.0 + 14.0, r.1 + 14.0, 16.0, dim);
             }
         }
-        // New note, then close.
+        // New note, Import, then close.
         let nw = self.new_button_w();
-        let r = (self.w - 12.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
+        let r = (self.w - 12.0 - 34.0 - 4.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
         self.hits.push((r, Hit::New));
         self.new_button().paint(cv, &mut self.text, r, self.fx.get(Hit::New));
+        let r = (self.w - 12.0 - 34.0 - 4.0 - 34.0, cy - 17.0, 34.0, 34.0);
+        if self.icon_btn(cv, r, Hit::Import) {
+            uicons::upload(cv, r.0 + 17.0, cy, 19.0, dim);
+        }
         let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
         if self.icon_btn(cv, r, Hit::Close) {
             uicons::close(cv, r.0 + 17.0, cy, 20.0, dim);
@@ -2165,6 +2284,7 @@ impl Notes {
         match hit {
             Hit::Close => self.quit(cx),
             Hit::New => self.new_note(cx),
+            Hit::Import => self.ask_import(cx),
             Hit::SideToggle => {
                 // Stacked, the drawer opens over the list.
                 self.panes.reset();
@@ -2386,6 +2506,9 @@ impl App for Notes {
         self.h = h as f32;
         self.panes.resize(self.w);
         self.layout();
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.layout(&self.text, self.w, self.h);
+        }
     }
 
     fn close_requested(&mut self, cx: &mut Cx<Self>, _id: Id) {
@@ -2393,6 +2516,10 @@ impl App for Notes {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.pointer(&self.text, ev, cx.modifiers());
+            return self.chooser_event(cx, ev);
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
@@ -2525,6 +2652,13 @@ impl App for Notes {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if let Some((fc, _)) = &mut self.chooser {
+            if k.ctrl && k.letter.map(|c| c.to_ascii_lowercase()) == Some('v') {
+                return self.paste(cx);
+            }
+            let ev = fc.key(k);
+            return self.chooser_event(cx, ev);
+        }
         // Escape closes what is on top first: a menu, a popup, then a pane.
         if k.code == keys::code::ESC && self.close_more(cx) {
             return;
@@ -2672,10 +2806,20 @@ impl App for Notes {
                 cx.mark_area(id, r);
             }
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.tick();
+            self.chooser_event(cx, ev);
+        }
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.panes.running() || self.fx_running || self.list_scroll.running() || self.side_scroll.running() || self.preview_scroll.running() || self.body.scrolling()
+        self.panes.running()
+            || self.fx_running
+            || self.list_scroll.running()
+            || self.side_scroll.running()
+            || self.preview_scroll.running()
+            || self.body.scrolling()
+            || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -2811,6 +2955,7 @@ fn main() {
             clip: Clipboard::connect(),
             clip_local: String::new(),
             paste_to: Focus::None,
+            chooser: None,
         };
         me.layout();
         me.load_list(cx);

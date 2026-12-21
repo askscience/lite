@@ -100,6 +100,19 @@ pub fn load(app: &str, english: &str) {
     });
 }
 
+/// Loads catalogs a library carries inside the binary (lite-ui's file
+/// chooser): `english` is the fallback, `active` the active language's text
+/// when the library has one. Later keys win, as with [`load`].
+pub fn load_str(english: &str, active: Option<&str>) {
+    let en = parse(english);
+    let active = active.map(parse).unwrap_or_default();
+    TABLE.with(|t| {
+        let mut t = t.borrow_mut();
+        t.english.extend(en);
+        t.active.extend(active);
+    });
+}
+
 /// Loads catalogs from a directory directly (tests, tools): `en.json` and the
 /// active language's file.
 pub fn load_dir(dir: &std::path::Path) {

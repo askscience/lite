@@ -38,6 +38,7 @@ mod sync;
 mod views;
 mod widget;
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate};
@@ -54,6 +55,7 @@ use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::datepicker::{Date, DatePicker, Part};
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::Toast;
+use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::geom::inflate;
 use lite_ui::menu::Menu;
 use lite_ui::panes::{self, Frame, PaneStack};
@@ -244,7 +246,12 @@ pub enum Confirmed {
 pub enum Asked {
     NewCalendar,
     Rename(String),
-    ImportPath,
+}
+
+/// What the open file chooser is for.
+#[derive(Clone, Debug)]
+pub enum ChooseFor {
+    Import,
     ExportEvent(String),
     ExportCalendar(String),
 }
@@ -318,6 +325,8 @@ pub struct Cal {
     grid_scroll: Scroll,
     grid_scrolled: bool,
     layers: Vec<Layer>,
+    /// The file chooser, while it is open (over everything but the toast).
+    chooser: Option<(FileChooser, ChooseFor)>,
     popup: Option<Popup>,
     drag: Option<Drag>,
     hits: Vec<(R, Hit)>,
@@ -363,11 +372,14 @@ pub fn documents_dir() -> std::path::PathBuf {
     }
 }
 
-fn expand_home(p: &str) -> std::path::PathBuf {
-    match p.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(rest),
-        None => std::path::PathBuf::from(p),
-    }
+/// A file's change time in the file chooser, in local time.
+fn file_date(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(secs, 0).map(|d| d.with_timezone(&Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// The iCalendar type of the file chooser.
+fn ics_filter() -> FileFilter {
+    FileFilter::new("iCalendar", &["ics", "ical", "ifb"])
 }
 
 fn window_spec() -> WindowSpec {
@@ -685,46 +697,66 @@ impl Cal {
 
     // ---------- ICS ----------
 
-    /// Asks for a file path in `~/Documents` (Lite has no file dialog yet).
-    pub fn ask_path(&mut self, asked: Asked, file: &str) {
-        // Shown as ~/Documents/<file>, shorter to read and edit.
-        let full = documents_dir().join(file);
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        let value = match home.as_deref().and_then(|h| full.strip_prefix(h).ok()) {
-            Some(rest) => format!("~/{}", rest.to_string_lossy()),
-            None => full.to_string_lossy().into_owned(),
-        };
-        let (title, ok) = match asked {
-            Asked::ImportPath => (i18n::t("plugin.calendar.import.title"), i18n::t("plugin.calendar.import.action")),
-            Asked::ExportCalendar(_) => (i18n::t("plugin.calendar.calendars.export"), i18n::t("plugin.calendar.accounts.save")),
-            _ => (i18n::t("plugin.calendar.dialog.export"), i18n::t("plugin.calendar.accounts.save")),
-        };
-        let p = Prompt::new(title.to_string(), &value, ok, i18n::t("plugin.calendar.dialog.cancel"));
-        self.layers.push(Layer::Prompt(p, asked));
-        self.layout_layers();
+    /// Opens the file chooser over the window, in `~/Documents`.
+    fn choose(&mut self, cx: &mut Cx<Self>, opts: Options, what: ChooseFor) {
+        let mut fc = FileChooser::open(opts.start(documents_dir()).dates(file_date));
+        fc.layout(&self.text, self.w, self.h);
+        self.popup = None;
+        self.bar.close_menu();
+        self.fx.reset();
+        self.chooser = Some((fc, what));
+        self.mark_all(cx);
+    }
+
+    /// Asks for an ICS file to import.
+    pub fn ask_import(&mut self, cx: &mut Cx<Self>) {
+        let opts = Options::open(false).title(i18n::t("plugin.calendar.import.title")).filter(ics_filter());
+        self.choose(cx, opts, ChooseFor::Import);
+    }
+
+    /// What the file chooser answered.
+    fn chooser_event(&mut self, cx: &mut Cx<Self>, ev: ChooserEvent) {
+        match ev {
+            ChooserEvent::None => {}
+            ChooserEvent::Repaint(Some(r)) => self.mark_area(cx, r),
+            ChooserEvent::Repaint(None) => self.mark_all(cx),
+            ChooserEvent::Cancel => {
+                self.chooser = None;
+                self.mark_all(cx);
+            }
+            ChooserEvent::Chosen(paths) => {
+                let Some((_, what)) = self.chooser.take() else { return };
+                if let Some(p) = paths.first() {
+                    match what {
+                        ChooseFor::Import => self.import_from(cx, p),
+                        _ => self.export_to(p, &what),
+                    }
+                }
+                self.mark_all(cx);
+            }
+        }
     }
 
     /// Asks where to save an event's or a calendar's ICS file.
-    pub fn ask_export(&mut self, asked: Asked) {
-        let (ev, cal) = match &asked {
-            Asked::ExportEvent(id) => (Some(id.as_str()), None),
-            Asked::ExportCalendar(id) => (None, Some(id.as_str())),
-            _ => return,
+    pub fn ask_export(&mut self, cx: &mut Cx<Self>, what: ChooseFor) {
+        let (ev, cal, title) = match &what {
+            ChooseFor::ExportEvent(id) => (Some(id.as_str()), None, "plugin.calendar.dialog.export"),
+            ChooseFor::ExportCalendar(id) => (None, Some(id.as_str()), "plugin.calendar.calendars.export"),
+            ChooseFor::Import => return,
         };
         match transfer::export_text(&self.db, USER, ev, cal) {
-            Ok((name, _, _)) => self.ask_path(asked, &name),
+            Ok((name, _, _)) => self.choose(cx, Options::save(&name).title(i18n::t(title)).filter(ics_filter()), what),
             Err(e) => self.fail("plugin.calendar.toast.exportFailed", e),
         }
     }
 
-    fn export_to(&mut self, path: &str, what: &Asked) {
+    fn export_to(&mut self, path: &Path, what: &ChooseFor) {
         let (ev, cal) = match what {
-            Asked::ExportEvent(id) => (Some(id.as_str()), None),
-            Asked::ExportCalendar(id) => (None, Some(id.as_str())),
-            _ => return,
+            ChooseFor::ExportEvent(id) => (Some(id.as_str()), None),
+            ChooseFor::ExportCalendar(id) => (None, Some(id.as_str())),
+            ChooseFor::Import => return,
         };
-        let path = expand_home(path);
-        let res = transfer::export_text(&self.db, USER, ev, cal).map_err(|e| e.to_string()).and_then(|(_, ics, _)| std::fs::write(&path, ics).map_err(|e| e.to_string()));
+        let res = transfer::export_text(&self.db, USER, ev, cal).map_err(|e| e.to_string()).and_then(|(_, ics, _)| std::fs::write(path, ics).map_err(|e| e.to_string()));
         match res {
             Ok(()) => {
                 let shown = path.to_string_lossy().into_owned();
@@ -735,8 +767,8 @@ impl Cal {
     }
 
     /// Reads an ICS file and asks for the calendar when there is a choice.
-    fn import_from(&mut self, cx: &mut Cx<Self>, path: &str) {
-        let text = match std::fs::read_to_string(expand_home(path)) {
+    fn import_from(&mut self, cx: &mut Cx<Self>, path: &Path) {
+        let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => return self.fail("plugin.calendar.import.failed", e),
         };
@@ -895,6 +927,9 @@ impl Cal {
         }
         self.paint_layers(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.paint(cv, &mut self.text);
+        }
         if self.toast.shown() {
             self.toast.paint(cv, &mut self.text);
         }
@@ -1249,8 +1284,6 @@ impl Cal {
                 Ok(_) => self.changed(cx),
                 Err(e) => self.fail("plugin.calendar.toast.saveFailed", e),
             },
-            Asked::ImportPath => self.import_from(cx, &value),
-            Asked::ExportEvent(_) | Asked::ExportCalendar(_) => self.export_to(&value, &asked),
         }
         self.layout_layers();
     }
@@ -1457,6 +1490,9 @@ impl App for Cal {
             self.load();
         }
         self.layout();
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.layout(&self.text, self.w, self.h);
+        }
         if let Some((ev, date)) = self.open_later.take() {
             self.show_event(cx, &ev, date);
         }
@@ -1526,6 +1562,10 @@ impl App for Cal {
                 cx.quit();
             }
             return;
+        }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.pointer(&self.text, ev, cx.modifiers());
+            return self.chooser_event(cx, ev);
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
@@ -1623,6 +1663,10 @@ impl App for Cal {
         if self.id.is_none() {
             return;
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.key(k);
+            return self.chooser_event(cx, ev);
+        }
         if self.popup.is_some() {
             if k.code == keys::code::ESC {
                 self.popup = None;
@@ -1676,11 +1720,21 @@ impl App for Cal {
         if self.scroll.running() || self.grid_scroll.running() || self.detail_scroll.running() || self.layer_scrolling() {
             self.mark_area(cx, all);
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.tick();
+            self.chooser_event(cx, ev);
+        }
     }
 
     fn animating(&self, id: Id) -> bool {
         Some(id) == self.id
-            && (self.panes.running() || self.fx_running || self.scroll.running() || self.grid_scroll.running() || self.detail_scroll.running() || self.layer_scrolling())
+            && (self.panes.running()
+                || self.fx_running
+                || self.scroll.running()
+                || self.grid_scroll.running()
+                || self.detail_scroll.running()
+                || self.layer_scrolling()
+                || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating()))
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1774,6 +1828,7 @@ fn main() {
             grid_scroll: Scroll::default(),
             grid_scrolled: false,
             layers: Vec::new(),
+            chooser: None,
             popup: None,
             drag: None,
             hits: Vec::new(),

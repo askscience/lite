@@ -10,7 +10,7 @@ Command-line commands of a running app are sent to it as messages and the comman
 exits at once.
 
 The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
-contacts, calendar) also run as MCP servers: `lite-<app> --mcp` serves the
+contacts, calendar, files) also run as MCP servers: `lite-<app> --mcp` serves the
 app's tools to AI clients on stdin and stdout, opens no window and tells a
 running window to `refresh` after a change. Their desktop entries say so with
 `X-Lite-MCP=--mcp`. Tools per app: [mcp.md](mcp.md#per-app-tools). A panel that is not running starts in the asked state:
@@ -279,3 +279,31 @@ lite-calculator --mcp     # the MCP server: calculator_eval, calculator_history,
 
 Files: `~/.local/share/lite/calculator/history.json` (the last 200 calculations,
 with their UTC time) and `settings.json`.
+
+## lite-files
+
+The file browser, ported from LiteAura's Files plugin
+([apps/files/README.md](../apps/files/README.md)): the same core
+(`lite-files-core`: listing, search, Recent, Trash, archives, drives,
+bookmarks), gallery and translations.
+
+- Places sidebar (a rail until opened), crumbs, list and gallery views, type
+  filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
+  context menu; copy, cut and paste, rename, new folder, Trash, compress and
+  extract, properties, quick look; drag onto a folder or a place to move.
+- Files open in the app their type belongs to (desktop entries and
+  `mimeapps.list`, then `xdg-open`), else in the quick look.
+- Thumbnails are made in a worker thread for the items on screen only and kept
+  in `~/.cache/lite/thumbnails`.
+- At 700 px and under the places and the folder are a pane stack.
+
+```sh
+lite-files [PATH]         # the window (a running one shows PATH)
+lite-files --widgets      # the Recent widget
+lite-files --mcp          # the MCP server: file_list, file_read, file_write, file_move, ...
+```
+
+- Messages: `open <path>`, `look <path>` (with the quick look), `refresh`.
+
+Files: `~/.local/share/lite/files/settings.json` and `files.db` (pinned
+folders), `~/.Trash`, `~/.cache/lite/thumbnails`.

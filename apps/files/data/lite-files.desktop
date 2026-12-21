@@ -31,3 +31,5 @@ Exec=lite-files
 Icon=lite-files
 Categories=System;
 StartupWMClass=lite-files
+X-Lite-Icon=apps/files
+X-Lite-MCP=--mcp

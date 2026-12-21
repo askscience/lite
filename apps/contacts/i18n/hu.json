@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
   "plugin.contacts.date.full": "{year}. {month} {day}.",
   "plugin.contacts.date.dayMonth": "{month} {day}.",
-  "plugin.contacts.file.importPrompt": "Az importálandó vCard-fájl elérési útja",
-  "plugin.contacts.file.exportPrompt": "A vCard-fájl mentése másként",
-  "plugin.contacts.file.exported": "Mentve ide: {path}",
-  "plugin.contacts.file.photoPrompt": "A kép elérési útja"
+  "plugin.contacts.file.exported": "Mentve ide: {path}"
 }

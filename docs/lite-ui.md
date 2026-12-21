@@ -31,16 +31,17 @@ a new program can use it without lite-core.
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
 | `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action`, `meter`, `fit_rows`, `initials` |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
+| `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
 | `back` | `BackStack`: one order for Escape, newest layer first |
-| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)) |
+| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
-| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes |
+| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F2` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
 | `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
@@ -106,6 +107,7 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 | `mark_area(id, r)` | repaint only `r` |
 | `alpha_manager()` | `wp_alpha_modifier_v1`, for fades done by the compositor |
 | `pointer()` | which surface the pointer is on, and where |
+| `modifiers()` | Ctrl and Shift held now `(ctrl, shift)`, for Ctrl+click and Shift+click (a pointer event carries no modifiers) |
 | `keyboard_focus()` | which surface has the keyboard |
 | `set_keyboard(id, mode)` | how a layer surface takes the keyboard, changed at once (see below) |
 | `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
@@ -176,6 +178,14 @@ fn paint(&mut self, _id: Id, cv: &mut Canvas) {
 Colors and sizes come from the theme: `theme::current().color("palette.accent")`,
 `theme::current().num("style.radius")`. An app adds its own keys with
 `theme::register` (see [theming.md](theming.md)).
+
+`canvas::blend_pixmap_px` lays a premultiplied pixmap on the canvas (thumbnails,
+cached sheets, and every window's inside, which the runtime paints apart and
+then copies into the buffer under its rounded corners). It works out the
+visible part once and copies runs of opaque pixels whole, so the copy is close
+to a `memcpy` for a window's opaque inside. It was 35 % of a Files scroll
+frame; with the row copy a list scroll frame went from 9.6 to 4.2 ms on a
+throttled laptop (800 MHz), and every app's window paint gains the same.
 
 To repaint less, mark only what changed:
 
@@ -596,6 +606,48 @@ match f.press(&text, x, y) { DialogEvent::Submit => connect(f.value(0), f.value(
 // f.busy blocks it while the work runs; f.error shows a message over the buttons
 ```
 
+### filechooser
+
+A file chooser drawn inside the app's own window (LiteAura's `filePicker.js`):
+a card over a veil, or a sheet filling the window under 700 px (the places
+move into a menu then). It lists with `std::fs` (folders first, natural
+case-insensitive order, hidden names with Ctrl+H) and paints only the visible
+rows. Its strings are built in for the 26 languages (`ui/i18n/filechooser`,
+keys `files.picker*`, LiteAura's where they exist).
+
+```rust
+use lite_ui::filechooser::{Event, FileChooser, Filter, Options};
+
+let opts = Options::save("Contacts.vcf")                       // or Options::open(multiple), Options::folder()
+    .title("Export vCard")                                     // else "Open a file", "Save as", "Choose a folder"
+    .filter(Filter::new("vCard", &["vcf", "vcard"]))           // "All files" comes after; Filter::images()
+    .start(home.join("Documents"))                             // else the last folder chosen in, else home
+    .dates(|secs| local_date(secs));                           // the date column (lite-ui has no time zones)
+let mut fc = FileChooser::open(opts);
+fc.layout(&text, w, h);                                         // and on every resize
+fc.paint(cv, &mut text);                                        // last, over the app's content
+let ev = fc.pointer(&text, ev, cx.modifiers());                 // also fc.key(k), fc.paste(s), fc.tick()
+match ev {
+    Event::Chosen(paths) => { /* open them, or write paths[0] */ }
+    Event::Cancel => { /* drop it, cx.mark(id) */ }
+    Event::Repaint(Some(r)) => cx.mark_area(id, r),
+    Event::Repaint(None) => cx.mark(id),
+    Event::None => {}
+}
+// fc.animating() keeps the frames coming while hovers fade and the list glides
+```
+
+Saving, the field starts with the name's stem selected (typing replaces it and
+keeps the extension); a name without the type's extension gets it; a name that
+is a folder opens it; an existing file asks "{name} already exists. Replace
+it?" first. Choosing adds the folder to the recent locations
+(`$XDG_DATA_HOME/lite/filechooser.json`, eight kept). Keys: Up and Down (Shift
+extends with `multiple`), Page Up and Down, Enter opens a folder or chooses,
+Backspace or Alt+Up goes up (Backspace edits the name when saving), Ctrl+A,
+Ctrl+H, typing a name's first letters goes to it, Escape cancels (a question
+first). `cargo run -p lite-ui --example filechooser -- open|multi|save|folder [DIR]`
+shows it alone.
+
 ### widget
 
 The content of a desktop widget, inside the card lite-core's `widgets::paint_card`
@@ -652,6 +704,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
+| `../filePicker.js` | `filechooser`: `FileChooser` (pickPaths, pickFolder, pickFilesFromShell; acceptMatcher as `Filter`), and the save mode LiteAura gets from the browser's download; `folder_icon`/`file_icon` (folderIconFor, entryIcon) |
 | `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item` (headings, separators, checked, disabled, submenus) |
 | `../voiceDots.js` | `dots`: `Grid`, `Signal`, `Dots`, `Demo` (the settings preview), `now_ms` |
 | `../voiceDotGlyphs.js` | `dots::glyphs`: `GLYPHS`, `dot_glyph` (dotGlyph) |

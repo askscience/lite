@@ -168,8 +168,5 @@
   "plugin.contacts.date.monthsLong": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Putanja vCard datoteke za uvoz",
-  "plugin.contacts.file.exportPrompt": "Spremi vCard datoteku kao",
-  "plugin.contacts.file.exported": "Spremljeno u {path}",
-  "plugin.contacts.file.photoPrompt": "Putanja slike"
+  "plugin.contacts.file.exported": "Spremljeno u {path}"
 }

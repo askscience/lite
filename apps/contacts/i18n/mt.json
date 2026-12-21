@@ -180,8 +180,5 @@
   "plugin.contacts.date.monthsLong": "Jannar,Frar,Marzu,April,Mejju,Ġunju,Lulju,Awwissu,Settembru,Ottubru,Novembru,Diċembru",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Il-mogħdija tal-fajl vCard li se jiġi importat",
-  "plugin.contacts.file.exportPrompt": "Issejvja l-fajl vCard bħala",
-  "plugin.contacts.file.exported": "Issejvjat f'{path}",
-  "plugin.contacts.file.photoPrompt": "Il-mogħdija tal-istampa"
+  "plugin.contacts.file.exported": "Issejvjat f'{path}"
 }

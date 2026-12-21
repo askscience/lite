@@ -894,6 +894,15 @@ impl Contacts {
         }
     }
 
+    /// The picture chosen for the contact's photo: opens the crop dialog.
+    pub fn photo_from(&mut self, cx: &mut Cx<Self>, p: &std::path::Path) {
+        let crop = std::fs::read(p).ok().filter(|b| b.len() <= 15 * 1024 * 1024).and_then(|b| Crop::open(&b));
+        match crop {
+            Some(c) => self.push_dialog(cx, Dialog::Crop(c)),
+            None => self.error(t("plugin.contacts.photo.unsupported").to_string()),
+        }
+    }
+
     fn prompt_done(&mut self, cx: &mut Cx<Self>, v: String, what: PromptFor) {
         match what {
             PromptFor::RenameGroup(old) => match store::rename_group(&self.db, USER, &old, &v) {
@@ -923,27 +932,6 @@ impl Contacts {
                     e.set_label(target, &v);
                 }
                 cx.mark_area(self.id, self.lay.dbody);
-            }
-            PromptFor::Import => {
-                if !v.is_empty() {
-                    self.import_from(cx, &v);
-                }
-            }
-            PromptFor::Export(ids) => {
-                if !v.is_empty() {
-                    self.export_to(&ids, &v);
-                }
-            }
-            PromptFor::Photo => {
-                if v.is_empty() {
-                    return;
-                }
-                let p = crate::expand(&v);
-                let crop = std::fs::read(&p).ok().filter(|b| b.len() <= 15 * 1024 * 1024).and_then(|b| Crop::open(&b));
-                match crop {
-                    Some(c) => self.push_dialog(cx, Dialog::Crop(c)),
-                    None => self.error(t("plugin.contacts.photo.unsupported").to_string()),
-                }
             }
         }
     }

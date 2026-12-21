@@ -174,8 +174,5 @@
   "plugin.contacts.date.monthsLong": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio",
   "plugin.contacts.date.full": "{year} m. {month} {day} d.",
   "plugin.contacts.date.dayMonth": "{month} {day} d.",
-  "plugin.contacts.file.importPrompt": "Importuojamo vCard failo kelias",
-  "plugin.contacts.file.exportPrompt": "Įrašyti vCard failą kaip",
-  "plugin.contacts.file.exported": "Įrašyta į {path}",
-  "plugin.contacts.file.photoPrompt": "Paveikslėlio kelias"
+  "plugin.contacts.file.exported": "Įrašyta į {path}"
 }

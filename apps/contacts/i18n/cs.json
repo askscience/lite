@@ -174,8 +174,5 @@
   "plugin.contacts.date.monthsLong": "ledna,února,března,dubna,května,června,července,srpna,září,října,listopadu,prosince",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Cesta k souboru vCard pro import",
-  "plugin.contacts.file.exportPrompt": "Uložit soubor vCard jako",
-  "plugin.contacts.file.exported": "Uloženo do {path}",
-  "plugin.contacts.file.photoPrompt": "Cesta k obrázku"
+  "plugin.contacts.file.exported": "Uloženo do {path}"
 }

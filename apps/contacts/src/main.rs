@@ -10,8 +10,9 @@
 //! the panes sit side by side; at 700 px and under they are a stack: the list
 //! is the floor and the detail slides over it with a Back button.
 //!
-//! Files: Lite has no file chooser yet, so importing, exporting and choosing a
-//! photo ask for a path in a prompt (`~/Documents/...` by default).
+//! Files: importing, exporting and choosing a photo use lite-ui's file chooser
+//! (`lite_ui::filechooser`), drawn inside the window; Import and Export start
+//! in `~/Documents`, the photo in `~/Pictures`.
 //!
 //! CardDAV accounts sync in a worker thread (see `sync`); the window stays live.
 //!
@@ -32,7 +33,7 @@ mod widget;
 
 use std::collections::HashSet;
 use std::os::fd::BorrowedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
@@ -49,6 +50,7 @@ use lite_ui::datepicker::DatePicker;
 use lite_ui::dialog::{Confirm, Form, FormPart, Prompt};
 use lite_ui::feedback::Toast;
 use lite_ui::field::{self, FieldEvent, TextField};
+use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::Menu;
@@ -163,6 +165,10 @@ pub enum PromptFor {
     RenameGroup(String),
     BulkGroup,
     CustomLabel(editor::LabelTarget),
+}
+
+/// What the open file chooser is for.
+pub enum ChooseFor {
     Import,
     Export(Vec<String>),
     Photo,
@@ -249,6 +255,8 @@ pub struct Contacts {
     pub drag: Drag,
     pub focus: Focus,
     pub dialogs: Vec<Dialog>,
+    /// The file chooser, while it is open (over everything but the toast).
+    pub chooser: Option<(FileChooser, ChooseFor)>,
     pub popup: Option<Popup>,
     pub toast: Toast,
     /// A toast was shown since the last tick: it gets placed there.
@@ -287,27 +295,28 @@ pub fn baseline(r: R, size: f32) -> f32 {
     (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
-/// `~/Documents` (or the home folder when it does not exist), for the file prompts.
-fn documents() -> PathBuf {
+/// The vCard type of the file chooser.
+fn vcard_filter() -> FileFilter {
+    FileFilter::new("vCard", &["vcf", "vcard"])
+}
+
+/// A file's change time in the file chooser, in local time.
+fn file_date(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(secs, 0).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+/// `~/<name>` (or the home folder when it does not exist): where the file chooser starts.
+pub fn home_folder(name: &str) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-    let docs = home.join("Documents");
-    if docs.is_dir() {
-        docs
+    let dir = home.join(name);
+    if dir.is_dir() {
+        dir
     } else {
         home
     }
 }
 
-/// A path typed in a prompt: `~` expanded.
-pub fn expand(path: &str) -> PathBuf {
-    let p = path.trim();
-    match p.strip_prefix("~/").or(if p == "~" { Some("") } else { None }) {
-        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
-        None => PathBuf::from(p),
-    }
-}
-
-/// A path as shown in a prompt: the home folder as `~`.
+/// A path as shown in a message: the home folder as `~`.
 fn tilde(p: &std::path::Path) -> String {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     match p.strip_prefix(&home) {
@@ -598,6 +607,9 @@ impl Contacts {
         self.paint_menus(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
         self.paint_dialogs(cv, &mut hits);
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.paint(cv, &mut self.text);
+        }
         self.toast.paint(cv, &mut self.text);
         self.hits = hits;
     }
@@ -751,8 +763,8 @@ impl Contacts {
                 self.relayout(cx);
             }
             Act::Import => {
-                let path = format!("{}/", tilde(&documents()));
-                self.prompt(cx, t("plugin.contacts.file.importPrompt").to_string(), &path, t("plugin.contacts.action.import"), PromptFor::Import);
+                let opts = Options::open(false).title(t("plugin.contacts.action.import")).filter(vcard_filter()).start(home_folder("Documents"));
+                self.choose(cx, opts, ChooseFor::Import);
             }
             Act::ExportAll => self.ask_export(cx, Vec::new()),
             Act::Birthdays => self.open_birthdays(cx),
@@ -848,6 +860,39 @@ impl Contacts {
         cx.mark(self.id);
     }
 
+    /// Opens the file chooser over the window.
+    pub fn choose(&mut self, cx: &mut Cx<Self>, opts: Options, what: ChooseFor) {
+        let mut fc = FileChooser::open(opts.dates(file_date));
+        fc.layout(&self.text, self.w, self.h);
+        self.close_menus();
+        self.chooser = Some((fc, what));
+        self.fx.reset();
+        cx.mark(self.id);
+    }
+
+    /// What the file chooser answered.
+    pub fn chooser_event(&mut self, cx: &mut Cx<Self>, ev: ChooserEvent) {
+        match ev {
+            ChooserEvent::None => {}
+            ChooserEvent::Repaint(Some(r)) => cx.mark_area(self.id, r),
+            ChooserEvent::Repaint(None) => cx.mark(self.id),
+            ChooserEvent::Cancel => {
+                self.chooser = None;
+                cx.mark(self.id);
+            }
+            ChooserEvent::Chosen(paths) => {
+                let Some((_, what)) = self.chooser.take() else { return };
+                cx.mark(self.id);
+                let Some(p) = paths.into_iter().next() else { return };
+                match what {
+                    ChooseFor::Import => self.import_from(cx, &p),
+                    ChooseFor::Export(ids) => self.export_to(&ids, &p),
+                    ChooseFor::Photo => self.photo_from(cx, &p),
+                }
+            }
+        }
+    }
+
     fn close_menus(&mut self) -> bool {
         let a = self.head_bar.close_menu().is_some();
         let b = self.detail_bar.close_menu().is_some();
@@ -862,11 +907,11 @@ impl Contacts {
             _ => String::new(),
         };
         let base: String = if name.trim().is_empty() { "contacts".into() } else { name.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c }).collect() };
-        let path = format!("{}/{base}.vcf", tilde(&documents()));
-        self.prompt(cx, t("plugin.contacts.file.exportPrompt").to_string(), &path, t("plugin.contacts.action.exportOne"), PromptFor::Export(ids));
+        let opts = Options::save(&format!("{base}.vcf")).title(t("plugin.contacts.action.exportOne")).filter(vcard_filter()).start(home_folder("Documents"));
+        self.choose(cx, opts, ChooseFor::Export(ids));
     }
 
-    fn export_to(&mut self, ids: &[String], path: &str) {
+    fn export_to(&mut self, ids: &[String], p: &Path) {
         let version = vcard::Version::parse(if self.vcard4 { "4.0" } else { "3.0" });
         let res = ops::select(&self.db, USER, ids, None).and_then(|list| {
             if list.is_empty() {
@@ -876,9 +921,8 @@ impl Contacts {
         });
         match res {
             Ok(text) => {
-                let p = expand(path);
-                match lite_core::paths::write_atomic(&p, text.as_bytes()) {
-                    Ok(()) => self.info(i18n::tf("plugin.contacts.file.exported", &[("path", &tilde(&p))])),
+                match lite_core::paths::write_atomic(p, text.as_bytes()) {
+                    Ok(()) => self.info(i18n::tf("plugin.contacts.file.exported", &[("path", &tilde(p))])),
                     Err(e) => self.fail("plugin.contacts.toast.exportFailed", e),
                 }
             }
@@ -886,9 +930,8 @@ impl Contacts {
         }
     }
 
-    fn import_from(&mut self, cx: &mut Cx<Self>, path: &str) {
-        let p = expand(path);
-        let text = match std::fs::read(&p) {
+    fn import_from(&mut self, cx: &mut Cx<Self>, p: &Path) {
+        let text = match std::fs::read(p) {
             Ok(b) if b.len() <= 64 * 1024 * 1024 => String::from_utf8_lossy(&b).into_owned(),
             Ok(_) => return self.fail("plugin.contacts.toast.importFailed", "too large"),
             Err(e) => return self.fail("plugin.contacts.toast.importFailed", e),
@@ -1302,6 +1345,10 @@ impl Contacts {
     }
 
     fn paste(&mut self, cx: &mut Cx<Self>, s: &str) {
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.paste(s);
+            return self.chooser_event(cx, ev);
+        }
         let line: String = s.replace(['\n', '\r'], " ");
         if let Some(Dialog::Prompt(p, _)) = self.dialogs.last_mut() {
             p.field.insert(&line);
@@ -1346,6 +1393,9 @@ impl App for Contacts {
         self.panes.resize(self.w);
         self.layout();
         self.layout_dialogs();
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.layout(&self.text, self.w, self.h);
+        }
         if let Some(id) = self.open_later.take() {
             self.open_contact(cx, &id);
         }
@@ -1380,6 +1430,10 @@ impl App for Contacts {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.pointer(&self.text, ev, cx.modifiers());
+            return self.chooser_event(cx, ev);
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
@@ -1461,6 +1515,10 @@ impl App for Contacts {
             }
             return;
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.key(k);
+            return self.chooser_event(cx, ev);
+        }
         if !self.dialogs.is_empty() {
             return self.key_dialog(cx, k);
         }
@@ -1527,10 +1585,14 @@ impl App for Contacts {
         if self.dialog_scrolling() {
             cx.mark(self.id);
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let ev = fc.tick();
+            self.chooser_event(cx, ev);
+        }
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.panes.running() || self.fx_running || self.list_scroll.running() || self.detail_scroll.running() || self.dialog_scrolling()
+        self.panes.running() || self.fx_running || self.list_scroll.running() || self.detail_scroll.running() || self.dialog_scrolling() || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1662,6 +1724,7 @@ fn main() {
             drag: Drag::None,
             focus: Focus::None,
             dialogs: Vec::new(),
+            chooser: None,
             popup: None,
             toast: Toast::default(),
             toast_new: false,

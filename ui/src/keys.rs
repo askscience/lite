@@ -25,6 +25,8 @@ pub mod code {
     pub const DOWN: u32 = 108;
     pub const PAGE_DOWN: u32 = 109;
     pub const DELETE: u32 = 111;
+    /// F2 (rename in a file manager).
+    pub const F2: u32 = 60;
 }
 
 /// One key press, decoded.
@@ -91,6 +93,11 @@ impl Keymap {
         self.mods & MOD_CTRL != 0
     }
 
+    /// Whether Shift is held now (for Shift+click).
+    pub fn shift(&self) -> bool {
+        self.mods & MOD_SHIFT != 0
+    }
+
     /// Decodes the evdev key `raw`.
     pub fn press(&self, raw: u32) -> Key {
         let ctrl = self.mods & MOD_CTRL != 0;
@@ -119,6 +126,7 @@ impl Keymap {
                     0xff55 | 0xff9a => code::PAGE_UP,
                     0xff56 | 0xff9b => code::PAGE_DOWN,
                     0xff09 => code::TAB,
+                    0xffbf => code::F2,
                     0xfe20 => {
                         shift = true;
                         code::TAB // ISO_Left_Tab

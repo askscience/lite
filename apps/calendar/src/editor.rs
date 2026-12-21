@@ -19,7 +19,7 @@ use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
 use lite_ui::{i18n, keys, theme, Canvas, Key, Text, Weight, R};
 
 use crate::model::{self, Ends, Form, Freq, Item};
-use crate::{icons, Asked, Cal, DateFor, Hit, LHit, MenuFor};
+use crate::{icons, Cal, ChooseFor, DateFor, Hit, LHit, MenuFor};
 
 // Text fields.
 const F_TITLE: u8 = 0;
@@ -808,7 +808,7 @@ pub fn press(c: &mut Cal, cx: &mut Cx<Cal>, h: LHit, x: f32, y: f32) {
             let id = e.item.as_ref().map(|it| it.event_id.clone());
             put_back(c, e);
             if let Some(id) = id {
-                c.ask_export(Asked::ExportEvent(id));
+                c.ask_export(cx, ChooseFor::ExportEvent(id));
             }
             return c.mark_all(cx);
         }

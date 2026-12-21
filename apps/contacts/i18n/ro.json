@@ -168,8 +168,5 @@
   "plugin.contacts.date.monthsLong": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Calea fișierului vCard de importat",
-  "plugin.contacts.file.exportPrompt": "Salvează fișierul vCard ca",
-  "plugin.contacts.file.exported": "Salvat în {path}",
-  "plugin.contacts.file.photoPrompt": "Calea imaginii"
+  "plugin.contacts.file.exported": "Salvat în {path}"
 }

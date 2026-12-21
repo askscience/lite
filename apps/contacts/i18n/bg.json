@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Път до vCard файла за импортиране",
-  "plugin.contacts.file.exportPrompt": "Запазване на vCard файла като",
-  "plugin.contacts.file.exported": "Запазено в {path}",
-  "plugin.contacts.file.photoPrompt": "Път до изображението"
+  "plugin.contacts.file.exported": "Запазено в {path}"
 }

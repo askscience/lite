@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Imporditava vCard-faili asukoht",
-  "plugin.contacts.file.exportPrompt": "Salvesta vCard-fail nimega",
-  "plugin.contacts.file.exported": "Salvestatud: {path}",
-  "plugin.contacts.file.photoPrompt": "Pildi asukoht"
+  "plugin.contacts.file.exported": "Salvestatud: {path}"
 }

@@ -22,6 +22,8 @@ of the Lite shell: any layer-shell or xdg-shell client can use it.
   `datepicker`, `data` (chips, list rows), `editorial` (headings, hairlines),
   `feedback` (toast, snackbar, progress, badge, empty state), `overlay` (veil,
   popover placement) and `dialog` (dialogs, confirmation).
+- `filechooser`: a file chooser drawn inside the app's window (open files, save
+  as, choose a folder), with its strings built in for 26 languages.
 - `clipboard`: copy and paste through wlr-data-control.
 - `picker`, `scroll`: a color picker and gliding scroll with a scrollbar.
 - `theme`: every color, size and switch from JSON theme files, with references

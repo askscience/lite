@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Sti til vCard-filen, der skal importeres",
-  "plugin.contacts.file.exportPrompt": "Gem vCard-filen som",
-  "plugin.contacts.file.exported": "Gemt i {path}",
-  "plugin.contacts.file.photoPrompt": "Sti til billedet"
+  "plugin.contacts.file.exported": "Gemt i {path}"
 }

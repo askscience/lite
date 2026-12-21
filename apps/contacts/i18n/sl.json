@@ -174,8 +174,5 @@
   "plugin.contacts.date.monthsLong": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Pot do datoteke vCard za uvoz",
-  "plugin.contacts.file.exportPrompt": "Shrani datoteko vCard kot",
-  "plugin.contacts.file.exported": "Shranjeno v {path}",
-  "plugin.contacts.file.photoPrompt": "Pot do slike"
+  "plugin.contacts.file.exported": "Shranjeno v {path}"
 }

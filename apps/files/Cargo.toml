@@ -13,4 +13,10 @@ path = "src/main.rs"
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 lite-files-core = { path = "core", version = "0.2.4" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
 lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+# Thumbnails: JPEG decoded at a reduced scale, cached as PNG.
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+libc = "0.2"

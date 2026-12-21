@@ -125,8 +125,16 @@ it. On the development laptop (x86-64, glibc release build, median of 15 runs):
 | lite-monitor | 2.2 ms | 0.41 ms | 3.9 MB | +149 KB (4.5 MB) |
 | lite-contacts | 2.5 ms | 0.96 ms | 4.3 MB | +208 KB (10.0 MB) |
 | lite-calendar | 0.8 ms | 0.37 ms | 4.5 MB | +212 KB (9.2 MB) |
+| lite-files | 0.8 ms | 0.19 ms | 3.7 MB | +1.4 MB (4.9 MB), see below |
+| lite-files, with the window | 3.3 ms (800 MHz) | 0.86 ms (800 MHz) | 4.4 MB | 9.9 MB in all |
 
-Binary growth is against the same tree without the servers. Most of the RSS is
+Binary growth is against the same tree without the servers. For lite-files the
+growth is against a window that did not call the core yet (the skeleton of
+2026-12-20): most of the 1.4 MB is the Files core the window now shares
+(tokio, zip, tar, flate2 for the archives), not the 14 tools. With the finished
+window the binary is 9.9 MB; its second row was measured on the same laptop
+held at 800 MHz by its thermal limit, so its times are not comparable with
+the rows above. Most of the RSS is
 the binary's own pages (file pages, shared with a running window of the same
 app); the private memory is 0.3 to 0.5 MB, except Clock: 1.2 MB of its binary's
 relocated read-only data (chrono-tz's tables, written once at start by the
@@ -195,6 +203,81 @@ the assistant:
   card keeps the click areas of the parts it skipped (the header, the composer,
   the thread), so a click is never lost after a hover repaint.
 - Request sizes, token by token, are in [chat.md](chat.md#tools-and-tokens).
+
+## The file chooser (lite-ui)
+
+`lite_ui::filechooser` lists a folder once when it opens (one `read_dir` and
+one stat per entry, then the natural sort), keeps the size and date texts of
+the rows painted so far, and paints only the visible rows. A damage inside the
+list or the sidebar (a scroll frame, a hover) paints straight into the window
+buffer, clipped by the damage; only a repaint wider than the list goes through
+a layer cut to it (`canvas::clipped`). Measured on the development laptop
+(release build, headless sway, 1024 x 600, a folder of 2,000 files,
+`LITE_FC_TIMING=1 cargo run --release -p lite-ui --example filechooser -- multi DIR`):
+
+| | Laptop |
+|---|---|
+| Open (list and sort 2,000 entries, warm dentries) | 1.7 to 5.6 ms |
+| First frame after start (fonts, theme, listing, paint) | 6 ms warm, 10 to 17 ms with a cold icon cache |
+| First full paint (1024 x 600) | 1.9 to 2.3 ms |
+| Scroll frame (the list, 621 x 406) | 0.8 to 1.0 ms mean, 1.3 ms max (1.35 to 1.9 ms through a layer) |
+| Hover frame (two rows) | 0.1 to 0.5 ms (1.4 ms through a layer) |
+| Hover frame (two sidebar rows) | 0.2 to 0.4 ms |
+| RSS / PSS of the demo window | 14 MB / 11 MB |
+
+The netbook is about ten times slower on these paths, so a scroll frame stays
+near 10 ms, inside the 16 ms budget. The built-in strings of the 26 languages
+add 34 KB to a binary that uses the chooser. The chooser has no thumbnails
+(LiteAura's picker showed live ones for images): file type glyphs only.
+
+## Files (lite-files)
+
+The window lists a folder in one pass (`read_dir`, one `stat` per entry, the
+item count of the first 24 subfolders), sorts it once and keeps the order; a
+frame paints only the rows (list) or cells (gallery, laid out once per folder
+and width, looked up by binary search) inside the damaged area, with the size
+and date texts made once per row. Slow work runs in two threads: thumbnails
+and picture sizes (the queue is replaced by what is on screen at each frame,
+so scrolled-past items are never made) and file operations, archives, search,
+Recent, drives and folder sizes. Page sheets and their shadows are drawn once
+per size and copied. Measured on the development laptop (i9-9980HK, release
+build, headless sway at 1024 x 600):
+
+| | Full clock | Held at 800 MHz |
+|---|---|---|
+| First frame, empty home, cold / warm | 10 / 40 ms | 70 / 60 ms |
+| First paint | 7 to 23 ms | 20 to 25 ms |
+| VmRSS / PSS, empty home | 19 to 21 / 16 to 18 MB | same |
+| List a folder of 2,040 entries | 5.3 ms | 19 ms |
+| Scroll frame, list of 2,040 (1048 x 496) | 2.3 to 10 ms (before the row copy) | 4.2 ms median, 4.5 ms p90 |
+| Scroll frame, gallery of 2,040 pages (1048 x 526) | 4.7 to 8.4 ms (before) | 5.6 ms median, 6.3 ms p90 |
+| VmRSS with the 2,040 entries, list / gallery | 20.8 / 21.5 MB | 21.9 / 23.9 MB |
+| VmRSS after a folder of 9 pictures' thumbnails | 29.3 MB | 34.7 MB |
+| Thumbnail of a 1600 x 1200 JPEG (DCT scaling) | 8 to 12 ms | 40 to 63 ms |
+| Thumbnail of a 1920 x 1080 PNG | 17 ms | 62 to 88 ms |
+| Thumbnail of a PDF page (`pdftoppm`) | 18 ms | 100 ms |
+| Thumbnail of a video frame (`ffmpeg`) | 146 ms | 767 ms |
+| Thumbnail read back from the disk cache | 2.7 ms | |
+| Widgets process (three Recent widgets), VmRSS | | 15.1 MB |
+| Widget first paint, 2 x 2 / 4 x 2 / 4 x 4 | | 3.6 / 4.7 / 7.6 ms, then 0.8 to 2.7 ms |
+
+The scroll frames were measured with the window's `debug scroll` message,
+twelve 900 px glides each; at full clock a frame got slower along each glide
+as the CPU clocked down between 60 Hz frames (its upload, a plain copy, slowed
+in step). Three changes, each measured at 800 MHz on the same scroll:
+
+| Change | List frame | Gallery frame |
+|---|---|---|
+| Before (the body painted through a `clipped` layer) | 13.3 ms | 27.6 ms |
+| Body painted straight when the damage stays inside its height | 9.6 ms | 22.5 ms |
+| `blend_pixmap_px` copies opaque runs whole; page sheets cached | 4.2 ms | 5.6 ms |
+
+`blend_pixmap_px` is lite-ui's (it copies every window's inside into its
+buffer), so every app's frames gain from it. Two thirds of the PSS is the
+binary's own pages (8 MB, shared with the widgets process and the MCP server
+of the same binary), the rest the heap, glyph and icon caches and the window
+buffers (980 x 600 opens larger than Contacts). The netbook numbers are still
+to be taken there.
 
 ## Budgets and measuring
 

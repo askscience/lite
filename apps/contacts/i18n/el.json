@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "Ιανουαρίου,Φεβρουαρίου,Μαρτίου,Απριλίου,Μαΐου,Ιουνίου,Ιουλίου,Αυγούστου,Σεπτεμβρίου,Οκτωβρίου,Νοεμβρίου,Δεκεμβρίου",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Διαδρομή του αρχείου vCard για εισαγωγή",
-  "plugin.contacts.file.exportPrompt": "Αποθήκευση του αρχείου vCard ως",
-  "plugin.contacts.file.exported": "Αποθηκεύτηκε στο {path}",
-  "plugin.contacts.file.photoPrompt": "Διαδρομή της εικόνας"
+  "plugin.contacts.file.exported": "Αποθηκεύτηκε στο {path}"
 }

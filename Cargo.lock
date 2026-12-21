@@ -1529,10 +1529,15 @@ dependencies = [
 name = "lite-files"
 version = "0.2.4"
 dependencies = [
+ "chrono",
+ "image",
+ "libc",
  "lite-compat",
  "lite-core",
  "lite-files-core",
+ "lite-mcp",
  "lite-ui",
+ "serde_json",
 ]
 
 [[package]]

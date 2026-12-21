@@ -19,6 +19,14 @@ button drag). It follows LiteAura's rules for narrow windows, from lite-ui:
 
 Wider than 700 px the window keeps its side by side layout.
 
+## Files
+
+Import (the upload button in the header, as LiteAura's list bar) opens
+lite-ui's file chooser on `~/Documents`: one or more `.md` or `.txt` files
+(2 MB at most each) become notes, and the last one opens. Export as Markdown
+(the note's Export menu, or a row's right-click menu) saves the note as
+`<title>.md` through the same chooser, asking before it replaces a file.
+
 ## MCP server
 
 `lite-notes --mcp` serves the Notes tools to AI clients over MCP on stdin and

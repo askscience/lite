@@ -214,38 +214,49 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
 pub fn blend_pixmap_px(cv: &mut Canvas, src: PixmapRef, sx: u32, sy: u32, w: u32, h: u32, x: i32, y: i32) {
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    // The part of the source that lands on the canvas, worked out once.
+    let (i0, i1) = ((ox - x).max(0), (rw + ox - x).min(w as i32));
+    let (j0, j1) = ((oy - y).max(0), (rh + oy - y).min(h as i32));
+    if i0 >= i1 || j0 >= j1 {
+        return;
+    }
     let sw = src.width() as usize;
     let sdata = src.data();
     let stride = rw as usize * 4;
     let data = cv.data_mut();
-    for j in 0..h as i32 {
-        let ty = y + j - oy;
-        if ty < 0 || ty >= rh {
+    let n = (i1 - i0) as usize * 4;
+    for j in j0..j1 {
+        let si = ((sy as usize + j as usize) * sw + sx as usize + i0 as usize) * 4;
+        let di = (y + j - oy) as usize * stride + (x + i0 - ox) as usize * 4;
+        blend_row(&mut data[di..di + n], &sdata[si..si + n]);
+    }
+}
+
+/// Lays a row of premultiplied pixels over another: runs of opaque pixels are
+/// copied whole (a window's inside is mostly opaque), clear ones skipped.
+#[inline]
+fn blend_row(d: &mut [u8], s: &[u8]) {
+    let len = s.len();
+    let mut k = 0;
+    while k < len {
+        let a = s[k + 3];
+        if a == 255 {
+            let mut e = k + 4;
+            while e < len && s[e + 3] == 255 {
+                e += 4;
+            }
+            d[k..e].copy_from_slice(&s[k..e]);
+            k = e;
             continue;
         }
-        for i in 0..w as i32 {
-            let tx = x + i - ox;
-            if tx < 0 || tx >= rw {
-                continue;
-            }
-            let si = ((sy as usize + j as usize) * sw + sx as usize + i as usize) * 4;
-            let s = &sdata[si..si + 4];
-            let a = s[3] as u16;
-            if a == 0 {
-                continue;
-            }
-            let di = ty as usize * stride + tx as usize * 4;
-            let d = &mut data[di..di + 4];
-            if a == 255 {
-                d.copy_from_slice(s);
-                continue;
-            }
-            let inv = 255 - a;
-            for k in 0..4 {
-                let t = d[k] as u16 * inv + 128;
-                d[k] = s[k].wrapping_add(((t + (t >> 8)) >> 8) as u8);
+        if a != 0 {
+            let inv = 255 - a as u16;
+            for c in 0..4 {
+                let t = d[k + c] as u16 * inv + 128;
+                d[k + c] = s[k + c].wrapping_add(((t + (t >> 8)) >> 8) as u8);
             }
         }
+        k += 4;
     }
 }
 
@@ -365,6 +376,73 @@ pub fn shadow(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, layers: u
 mod tests {
     use super::*;
     use resvg::tiny_skia::Pixmap;
+
+    /// The row blend gives the very bytes of the plain per-pixel loop, clipped
+    /// at every side of the canvas.
+    #[test]
+    fn blend_pixmap_matches_reference() {
+        #[allow(clippy::too_many_arguments)]
+        fn reference(dst: &mut [u8], dw: i32, dh: i32, ox: i32, oy: i32, src: &[u8], sw: usize, (sx, sy, w, h, x, y): (u32, u32, u32, u32, i32, i32)) {
+            for j in 0..h as i32 {
+                let ty = y + j - oy;
+                if ty < 0 || ty >= dh {
+                    continue;
+                }
+                for i in 0..w as i32 {
+                    let tx = x + i - ox;
+                    if tx < 0 || tx >= dw {
+                        continue;
+                    }
+                    let si = ((sy as usize + j as usize) * sw + sx as usize + i as usize) * 4;
+                    let s = &src[si..si + 4];
+                    let a = s[3] as u16;
+                    if a == 0 {
+                        continue;
+                    }
+                    let di = (ty * dw + tx) as usize * 4;
+                    let d = &mut dst[di..di + 4];
+                    if a == 255 {
+                        d.copy_from_slice(s);
+                        continue;
+                    }
+                    let inv = 255 - a;
+                    for k in 0..4 {
+                        let t = d[k] as u16 * inv + 128;
+                        d[k] = s[k].wrapping_add(((t + (t >> 8)) >> 8) as u8);
+                    }
+                }
+            }
+        }
+        // A source with opaque, clear and translucent runs (premultiplied).
+        let (sw, sh) = (23u32, 17u32);
+        let mut src = Pixmap::new(sw, sh).unwrap();
+        let mut seed = 7u32;
+        let data = src.data_mut();
+        for k in (0..data.len()).step_by(4) {
+            let px = &mut data[k..k + 4];
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let a = match (seed >> 16) % 4 {
+                0 | 1 => 255,
+                2 => 0,
+                _ => ((seed >> 8) & 0xff) as u8,
+            };
+            for c in &mut px[..3] {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                *c = (((seed >> 16) & 0xff) as u16 * a as u16 / 255) as u8;
+            }
+            px[3] = a;
+        }
+        for (ox, oy, x, y, sx, sy, w, h) in [(0, 0, 0, 0, 0, 0, 23, 17), (5, 3, 0, 0, 2, 1, 20, 15), (0, 0, -4, -6, 0, 0, 23, 17), (10, 8, 12, 9, 3, 2, 18, 12), (0, 0, 40, 40, 0, 0, 5, 5)] {
+            let (dw, dh) = (19, 13);
+            let mut base = Pixmap::new(dw, dh).unwrap();
+            base.fill(Color::from_rgba8(30, 60, 90, 255));
+            let mut want = base.data().to_vec();
+            reference(&mut want, dw as i32, dh as i32, ox, oy, src.data(), sw as usize, (sx, sy, w, h, x, y));
+            let mut got = base.clone();
+            blend_pixmap_px(&mut Canvas::new(got.as_mut(), ox as u32, oy as u32, 64, 64), src.as_ref(), sx, sy, w, h, x, y);
+            assert_eq!(got.data(), &want[..], "case {ox},{oy} at {x},{y}");
+        }
+    }
 
     /// The integer blend matches tiny-skia within one step per channel.
     #[test]

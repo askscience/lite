@@ -168,8 +168,5 @@
   "plugin.contacts.date.monthsLong": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Percorso del file vCard da importare",
-  "plugin.contacts.file.exportPrompt": "Salva il file vCard come",
-  "plugin.contacts.file.exported": "Salvato in {path}",
-  "plugin.contacts.file.photoPrompt": "Percorso dell’immagine"
+  "plugin.contacts.file.exported": "Salvato in {path}"
 }

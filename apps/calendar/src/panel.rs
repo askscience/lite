@@ -24,7 +24,7 @@ use lite_ui::{i18n, keys, theme, Canvas, Key, Text, Weight, R};
 
 use crate::model;
 use crate::sync::Job;
-use crate::{icons, Asked, Cal, Confirmed, Hit, LHit, Layer, MenuFor, USER};
+use crate::{icons, Asked, Cal, ChooseFor, Confirmed, Hit, LHit, Layer, MenuFor, USER};
 
 const ROW_H: f32 = 52.0;
 const SWATCH: f32 = 24.0;
@@ -462,7 +462,7 @@ pub fn press_panel(c: &mut Cal, cx: &mut Cx<Cal>, h: LHit) {
             c.layers.push(Layer::Prompt(p, Asked::NewCalendar));
             c.layout_layers();
         }
-        LHit::Button(T_IMPORT) => c.ask_path(Asked::ImportPath, ""),
+        LHit::Button(T_IMPORT) => c.ask_import(cx),
         LHit::Button(T_ACCOUNT) => {
             c.layers.push(Layer::Account(Box::new(AccountForm::new(None))));
             c.layout_layers();
@@ -498,7 +498,7 @@ pub fn press_panel(c: &mut Cal, cx: &mut Cx<Cal>, h: LHit) {
                         c.layers.push(Layer::Prompt(p, Asked::Rename(cal.id.clone())));
                         c.layout_layers();
                     }
-                    P_SECOND => c.ask_export(Asked::ExportCalendar(cal.id.clone())),
+                    P_SECOND => c.ask_export(cx, ChooseFor::ExportCalendar(cal.id.clone())),
                     P_DELETE if !cal.is_default => {
                         let q = i18n::tf("plugin.calendar.calendars.confirmDelete", &[("name", model::calendar_name(&cal))]);
                         let d = Confirm::new(q, i18n::t("plugin.calendar.detail.delete"), i18n::t("plugin.calendar.dialog.cancel"), true);

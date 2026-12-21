@@ -220,3 +220,4 @@ not drawn inside one app.
 | App | Core | Notes |
 |---|---|---|
 | [lite-calculator](../apps/calculator) | `eval` (8 tests) | history in `history.json`, settings in `settings.json`; agent tools served over MCP |
+| [lite-files](../apps/files) | `archive`, `bookmarks`, `fs_util`, `preview`, `volumes`, `actions` | window (places, list and gallery, clipboard, Trash, archives, quick look, thumbnails in a worker), Recent widget; agent tools served over MCP |

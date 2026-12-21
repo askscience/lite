@@ -78,9 +78,78 @@ Kept in SQLite at `~/.local/share/lite/files/files.db` (the migrations above).
 
 ### Agent tools
 
-Not ported (Lite has no agent host yet): `file_archive_contents`, `file_bookmarks`, `file_compress`, `file_copy`, `file_delete`, `file_extract`, `file_info`, `file_list`, `file_mkdir`, `file_move`, `file_read`, `file_restore`, `file_search`, `file_write`.
+All 14 ported to `lite-files --mcp` (`src/mcp.rs`, docs/mcp.md): `file_list`,
+`file_read`, `file_write`, `file_mkdir`, `file_move`, `file_copy`,
+`file_delete`, `file_restore`, `file_search`, `file_info`, `file_compress`,
+`file_extract`, `file_archive_contents`, `file_bookmarks`, with LiteAura's
+names, aliases, parameters, results and error messages, through the same core
+as the window (`fs_util`, `actions`, `bookmarks`). The skill text
+(`mcp/skill.md`) became the short `mcp/instructions.md`.
+
+- [x] Home: the real `$HOME`, drives as `@volumes/<id>/…`.
+- [x] Hints: R for list, read, search, info, archive contents; D for write,
+  move, copy, delete, bookmarks (it removes); I for mkdir.
+- [x] `files.db` opened only by `file_bookmarks` (and a folder move when it
+  exists); bookmarks follow a moved folder.
+- [x] `refresh` to the window and the widgets after a change, the window only
+  after a bookmark change, nothing after a read.
+- [x] New guards: the home itself cannot be moved or replaced, a folder cannot
+  be copied into itself, the Trash folder itself is not deleted.
+- [x] Tests through the real binary in a sandbox (`tests/mcp.rs`).
 
 ## Translations
 
-26 catalogs, 205 English keys, copied to `i18n/` and read with `lite_ui::i18n`
-under the same keys. 141 keys are used by the old web interface.
+26 catalogs, 248 English keys, copied to `i18n/` and read with `lite_ui::i18n`
+under the same keys. 43 keys are new in Lite (the clipboard, Open with,
+properties, copy names, toasts, dialog buttons, date names): their
+translations came from LiteAura's catalogs where the English text matched
+(`scripts/i18n-fill.py`), the rest were written by hand. `--check` reports
+248/248 for every language.
+
+## Status of the app
+
+Done, as in LiteAura's window:
+
+- [x] Places: Home, Recent, Trash, the classic folders, pinned folders (pin,
+  rename, remove, greyed when missing), drives with mount on open, eject and
+  automount; the rail and the open sidebar.
+- [x] Header: back, forward, crumbs with "…" and the folder menu, type
+  filter, search, view switch and menu, More.
+- [x] List view (columns, sorting) and the gallery (`src/gallery.rs`, a port
+  of `gallery.js`: folder strip, day and month groups, justified rows,
+  captioned document groups).
+- [x] Selection (click, Ctrl, Shift, rubber band, Select mode), context menu
+  (`filesContextMenu` without upload, download and share), keyboard
+  (`onKeyDown`), type-ahead.
+- [x] Rename, new folder, Trash (move, restore, delete for good, empty),
+  compress and extract, archive contents, properties.
+- [x] Quick look (pictures, PDF pages, video frames, text, archives) with
+  stepping.
+- [x] Search, Recent, the Trash view, empty states.
+- [x] Thumbnails off the UI thread with a disk cache (`src/thumbs.rs`).
+- [x] Recent widget in its three sizes (`src/widget.rs`).
+- [x] Narrow windows: pane stack and compact header from 700 px down.
+- [x] 26 languages.
+
+Added in Lite:
+
+- Copy, cut and paste between folders (LiteAura's window had no file
+  clipboard); a paste never overwrites, it names the copy.
+- Open with: the desktop entries for the file's type (`src/open.rs`, XDG
+  data dirs, Flatpak exports, `mimeapps.list` defaults), `xdg-open` as the
+  fallback; LiteAura opened files in its own plugins.
+- Properties (LiteAura showed name, size and time in the status line only).
+- Drag onto a folder or a place to move, with Ctrl to copy.
+- The folder and the drives follow changes through inotify (LiteAura's
+  `hud.js` polled the drive list).
+
+Not done:
+
+- Upload, download and share links (`share/`): they belong to LiteAura's web
+  server; a local window has the files already.
+- Dragging files out of the window to other apps (Lite has no drag and drop
+  between clients yet).
+- Video length badges in the gallery (LiteAura asked ffprobe for each video):
+  too costly on the netbook for a folder of videos.
+- Miniatures of ODF documents (LiteAura drew their text from
+  `/api/files/render`): they show a blank page with their glyph and extension.

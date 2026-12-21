@@ -168,8 +168,5 @@
   "plugin.contacts.date.monthsLong": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
   "plugin.contacts.date.full": "{year}. gada {day}. {month}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Importējamā vCard faila ceļš",
-  "plugin.contacts.file.exportPrompt": "Saglabāt vCard failu kā",
-  "plugin.contacts.file.exported": "Saglabāts: {path}",
-  "plugin.contacts.file.photoPrompt": "Attēla ceļš"
+  "plugin.contacts.file.exported": "Saglabāts: {path}"
 }

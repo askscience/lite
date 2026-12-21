@@ -92,8 +92,8 @@ Kept in SQLite at `~/.local/share/lite/calendar/calendar.db` (the migrations abo
   reads them from the other plugins; Lite's Tasks and Contacts have no shared
   store for it yet).
 - The desktop search entry for events (`search` stays a stand-in).
-- Dropping a `.ics` file on the window, and a real file dialog: Lite has
-  neither, so a path is asked for.
+- Dropping a `.ics` file on the window (import and export use lite-ui's file
+  chooser).
 - Reminders as desktop notifications: there is no notification daemon; the app
   shows its own card instead.
 - The agent tools listed above.

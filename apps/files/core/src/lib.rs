@@ -2,6 +2,7 @@
 //! the lite-files app. Detached from LiteAura's plugins/files by
 //! scripts/port-plugin.py; this copy is now Lite's own.
 
+pub mod actions;
 pub mod archive;
 pub mod bookmarks;
 pub mod fs_util;

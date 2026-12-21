@@ -174,8 +174,5 @@
   "plugin.contacts.date.monthsLong": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.importPrompt": "Ścieżka pliku vCard do zaimportowania",
-  "plugin.contacts.file.exportPrompt": "Zapisz plik vCard jako",
-  "plugin.contacts.file.exported": "Zapisano w {path}",
-  "plugin.contacts.file.photoPrompt": "Ścieżka obrazu"
+  "plugin.contacts.file.exported": "Zapisano w {path}"
 }

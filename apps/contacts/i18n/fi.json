@@ -162,8 +162,5 @@
   "plugin.contacts.date.monthsLong": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.importPrompt": "Tuotavan vCard-tiedoston polku",
-  "plugin.contacts.file.exportPrompt": "Tallenna vCard-tiedosto nimellä",
-  "plugin.contacts.file.exported": "Tallennettu: {path}",
-  "plugin.contacts.file.photoPrompt": "Kuvan polku"
+  "plugin.contacts.file.exported": "Tallennettu: {path}"
 }

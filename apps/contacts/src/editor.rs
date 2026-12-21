@@ -17,6 +17,7 @@ use lite_ui::data::{self, CHIP_H};
 use lite_ui::datepicker::{Date, DatePicker, Part};
 use lite_ui::editorial;
 use lite_ui::field::{self, FieldEvent, TextField, ToggleRow, LABEL_GAP, LABEL_H};
+use lite_ui::filechooser::{Filter as FileFilter, Options};
 use lite_ui::keys::code;
 use lite_ui::menu::{self, Menu};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
@@ -25,7 +26,7 @@ use lite_ui::{i18n, theme, Canvas, Key, Text, Weight, R};
 use serde_json::{json, Value};
 
 use crate::model::{self, Filter, OTHER_LABELS, PHONE_LABELS};
-use crate::{icons, photos, t, Contacts, Focus, Hit, Mode, Pane, Popup, PromptFor, USER};
+use crate::{icons, photos, t, ChooseFor, Contacts, Focus, Hit, Mode, Pane, Popup, USER};
 
 const FIELD_H: f32 = 34.0;
 const SIZE: f32 = 13.5;
@@ -869,9 +870,8 @@ impl Contacts {
                 let Some(e) = &mut self.editor else { return };
                 match h {
                     EHit::PhotoChoose => {
-                        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-                        let pics = if home.join("Pictures").is_dir() { "~/Pictures/" } else { "~/" };
-                        self.prompt(cx, t("plugin.contacts.file.photoPrompt").to_string(), pics, t("plugin.contacts.photo.choose"), PromptFor::Photo);
+                        let opts = Options::open(false).title(t("plugin.contacts.photo.choose")).filter(FileFilter::images()).start(crate::home_folder("Pictures"));
+                        self.choose(cx, opts, ChooseFor::Photo);
                         return;
                     }
                     EHit::PhotoRemove => {

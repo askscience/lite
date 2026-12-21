@@ -82,7 +82,8 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-monitor | 3 | 611 | 2,082, ~520 | 49 |
 | lite-contacts | 13 | 640 | 7,529, ~1,880 | 224 |
 | lite-calendar | 15 | 687 | 8,997, ~2,250 | 299 |
-| all seven | 59 | 4,263 | 36,620, ~9,150 | 973 (+ summaries) |
+| lite-files | 14 | 590 | 5,430, ~1,360 | 187 |
+| all eight | 73 | 4,853 | 42,050, ~10,510 | 1,160 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -438,3 +439,36 @@ against each other.
 | `calendar_account_update` | account, name?, password?, sync_minutes? | I | Change a CalDAV account's name, password or sync interval. |
 | `calendar_account_remove` | account, confirm? | D | Disconnect a CalDAV account; its calendars leave this device (the server keeps them). Needs confirm true. |
 | `calendar_sync` | account? | N | Sync CalDAV accounts now (default: all); returns pushed, pulled, removed and errors per account. |
+
+### lite-files
+
+Data: the files in the user's real home (`$HOME`) and on mounted drives
+(`@volumes/<id>/…`); the sidebar bookmarks in
+`~/.local/share/lite/files/files.db`, the window's database, opened only by
+`file_bookmarks` and by a `file_move` of a folder when it already exists (the
+bookmarks follow the folder). Paths are home-relative; absolute paths, `..`
+and symlinks out of the home are refused. Deleting moves to `~/.Trash`; only a
+path already inside it is deleted for good, and nothing on a drive is deleted
+(no Trash there: the user deletes it in the window). `file_move` and
+`file_copy` refuse the home itself as source or target, `file_copy` a folder
+into itself (two guards LiteAura lacked). A change refreshes the window and the
+widgets; a bookmark change only the window. The `action` enum of
+`file_bookmarks` is checked by the schema, so `"Add"` is refused where LiteAura
+lowercased it.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `file_list` | path? | R | List a folder, folders first; each entry has name, path, kind, size, modified (Unix seconds) and type flags. |
+| `file_read` | path | R | Read a text file, cut at 256 KB (`truncated`). Binary files and non-regular files are refused. |
+| `file_write` | append?, content, path | D | Create or overwrite a text file, or add to its end; missing parent folders are made. |
+| `file_mkdir` | path | I | Create a folder and its missing parents. |
+| `file_move` | from, to | D | Move or rename; `to` is the full new path. A file already there is replaced. |
+| `file_copy` | from, to | D | Copy a file or a whole folder to the full path `to`. |
+| `file_delete` | path | D | Move to the Trash (`trashed`: its `.Trash/…` path); a path inside `.Trash` is deleted for good (`deleted`). |
+| `file_restore` | name?, path? |  | Put a trashed entry back in the home folder, by its name in `.Trash` or the path `file_delete` returned. |
+| `file_search` | path?, query | R | Up to 100 entries whose name contains query (2 characters at least, any case), nearest first; skips the Trash. |
+| `file_info` | path | R | Kind, size, modified, MIME type, is_image, is_text, is_pdf, is_office. |
+| `file_compress` | format?, name?, path?, paths?, to? |  | Pack into a new .zip, .tar or .tar.gz next to the first item (or in folder `to`); never overwrites. |
+| `file_extract` | path, to? |  | Extract into a new folder beside the archive (or in `to`); unsafe paths and zip bombs are refused. |
+| `file_archive_contents` | path | R | The first 200 entries of an archive (`truncated` beyond), total_entries, total_size. |
+| `file_bookmarks` | action?, name?, path? | D | List, add or remove the folders pinned to the Files sidebar; returns the list with `exists` per folder. |

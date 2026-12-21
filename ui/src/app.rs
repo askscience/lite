@@ -390,6 +390,12 @@ impl<A: App> Cx<A> {
         self.pointer_on.map(|id| (id, self.px, self.py))
     }
 
+    /// Ctrl and Shift held now, as the last keyboard event left them (for
+    /// Ctrl+click and Shift+click; a pointer event carries no modifiers).
+    pub fn modifiers(&self) -> (bool, bool) {
+        (self.keymap.ctrl(), self.keymap.shift())
+    }
+
     /// Changes how layer surface `id` takes the keyboard, at once.
     ///
     /// sway 1.10 and 1.11 take the keyboard from an on-demand surface whenever a
