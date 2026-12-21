@@ -48,14 +48,26 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 
 loads `/etc/lite/sway-swayfx.conf` under SwayFX only (sway skips a missing
 include quietly; plain sway would refuse SwayFX's commands). That file turns
-blur on for Lite's windows (`for_window [app_id="^lite-"] blur enable`) and
-layer surfaces (`layer_effects` for `lite-bar`, `lite-dock`, their menus and
-the panels, with `blur_ignore_transparent` so only painted pixels blur) and
-leaves other programs' windows, shadows and corners as SwayFX's defaults
-without them. A copied `~/.config/lite/sway-config` needs the `include` line
-too. lite-bar sends the theme's blur radius and passes (and blur off for
-`style.blur` off) to SwayFX when it starts and whenever the theme changes
-([theming.md](theming.md#glass)).
+blur and SwayFX's shadow on for Lite's windows (`for_window [app_id="^lite-"]
+blur enable, shadows enable`) and blur on for the layer surfaces (`layer_effects`
+for `lite-bar`, `lite-dock`, their menus and the panels, with
+`blur_ignore_transparent` so only painted pixels blur). Under SwayFX the
+compositor draws the corners and the shadow of Lite's windows: a window has no
+shadow margin, its geometry is its card ([lite-ui.md](lite-ui.md#windows)),
+because SwayFX blurs and dims a window's whole geometry and a shadow drawn by
+the window showed as a dark blurred box around it. `corner_radius`,
+`shadow_blur_radius`, `shadow_offset` and `shadow_color` match the theme's
+card; SwayFX's `corner_radius` is global, so other programs' windows get the
+same corners (no blur, no shadow). Windows have no `blur_ignore_transparent`
+in SwayFX: the corner radius keeps the blur inside the card, and `blur_xray`
+stays off so a window blurs what is really behind it. Layer surfaces keep
+their own corners and shadows. A copied `~/.config/lite/sway-config` needs the
+`include` line too. lite-bar sends the theme's blur radius and passes (and blur
+off for `style.blur` off), corner radius and shadow (color alpha 0 with
+`style.shadows` off) to SwayFX when it starts and whenever the theme changes
+([theming.md](theming.md#glass)). The apps and this file go together: apps
+built before it keep their shadow margin (the dark box), and with an older
+file the windows' corners show square blurred patches.
 
 The apps read `LITE_COMPOSITOR` to know that the compositor blurs; on other
 compositors they look for `ext-background-effect-v1` instead.

@@ -141,6 +141,14 @@ pub fn compositor_blur() -> bool {
     mode() == Mode::Compositor
 }
 
+/// The compositor draws the corners and the shadow of Lite's windows (SwayFX
+/// started by lite-session): windows keep no shadow margin, their geometry is
+/// the card (see `app::window_frame`). Independent of `style.blur`, so the
+/// window size never changes with the theme.
+pub fn compositor_frames() -> bool {
+    swayfx()
+}
+
 /// The body color of `kind`: `color` itself, or at the kind's glass opacity.
 pub fn body(kind: Kind, color: Color) -> Color {
     if mode_for(kind) == Mode::Off {
@@ -807,9 +815,13 @@ pub fn invalidate() {
 
 // ---------- SwayFX ----------
 
-/// The sway commands that bring SwayFX's blur in line with the theme: the
-/// radius and passes, and blur on or off for Lite's windows and layer surfaces.
-/// Empty when the session does not run SwayFX.
+/// The sway commands that bring SwayFX in line with the theme: the blur radius
+/// and passes, blur on or off for Lite's windows and layer surfaces, and the
+/// windows' corners (`style.radius`) and shadow (`style.shadows`,
+/// `style.shadow_strength`; only Lite's windows have SwayFX shadows enabled,
+/// sway-swayfx.conf, so the color is global). SwayFX's `corner_radius` is
+/// global: other programs' windows get the same corners. Empty when the
+/// session does not run SwayFX.
 pub fn swayfx_commands() -> Vec<String> {
     if !swayfx() {
         return Vec::new();
@@ -822,6 +834,13 @@ pub fn swayfx_commands() -> Vec<String> {
         format!("blur_passes {}", t.num("style.blur_passes").round() as i32),
         format!("[app_id=\"^lite-\"] blur {state}"),
     ];
+    let (sigma, dy, alpha) = crate::widgets::compositor_shadow(&t);
+    let color = format!("#000000{:02x}", (alpha * 255.0).round() as u8);
+    v.push(format!("corner_radius {}", t.num("style.radius").round().clamp(0.0, 99.0) as i32));
+    v.push(format!("shadow_blur_radius {sigma}"));
+    v.push(format!("shadow_offset 0 {dy}"));
+    v.push(format!("shadow_color {color}"));
+    v.push(format!("shadow_inactive_color {color}"));
     for ns in LAYER_NAMESPACES {
         v.push(format!("layer_effects \"{ns}\" \"blur {state}\""));
     }
@@ -919,6 +938,25 @@ impl<A: App> Dispatch<ExtBackgroundEffectSurfaceV1, ()> for Runtime<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// sway-swayfx.conf starts SwayFX with what lite-bar sends for the default
+    /// theme: corners and the card's shadow.
+    #[test]
+    fn swayfx_conf_matches_the_default_card() {
+        let conf = include_str!("../../session/sway-swayfx.conf");
+        let t = theme::current();
+        let (sigma, dy, alpha) = crate::widgets::compositor_shadow(&t);
+        let color = format!("#000000{:02x}", (alpha * 255.0).round() as u8);
+        for line in [
+            format!("corner_radius {}", t.num("style.radius").round() as i32),
+            format!("shadow_blur_radius {sigma}"),
+            format!("shadow_offset 0 {dy}"),
+            format!("shadow_color {color}"),
+            format!("shadow_inactive_color {color}"),
+        ] {
+            assert!(conf.lines().any(|l| l == line), "{line}");
+        }
+    }
 
     #[test]
     fn staircase_covers_the_middle_and_narrows_at_corners() {

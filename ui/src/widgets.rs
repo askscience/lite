@@ -25,6 +25,18 @@ fn shadow_alpha(t: &theme::Theme) -> f32 {
         0.0
     }
 }
+/// The card's shadow as SwayFX draws it around a window whose corners and
+/// shadow the compositor draws ([`crate::glass::swayfx_commands`]): its blur
+/// radius (the client shadow's spread), its drop and the alpha of its color.
+/// With the drop, SwayFX's blurred box is about as dark as its color just
+/// below the card, so the color takes the alpha of the client shadow's stacked
+/// rings there (measured at scale 2 on SwayFX 0.5.3: same reach, same depth).
+pub fn compositor_shadow(t: &theme::Theme) -> (u32, u32, f32) {
+    let a = shadow_alpha(t);
+    let edge = 1.0 - (1.0 - a).powi(SHADOW_LAYERS as i32);
+    (SHADOW_LAYERS * 2, SHADOW_DY as u32, edge.min(1.0))
+}
+
 /// Margin of the frame around the body: shadow spread plus its drop.
 const FRAME_PAD: u32 = SHADOW_LAYERS * 2 + SHADOW_DY as u32 + 1;
 /// Room a [`card`] needs around it for its shadow: the margin a surface that is
@@ -139,6 +151,22 @@ pub fn card_shell(cv: &mut Canvas, r: R, radius: f32) -> bool {
     // The light edge: a 1 px band around the body.
     fill_ring(cv, (r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, radius + 1.0), (r.0, r.1, r.2, r.3, radius), t.color("style.edge"));
     true
+}
+
+/// The card's light edge as a 1 px band just inside `r`, for a card whose
+/// shadow the compositor draws (a window under SwayFX has no room around it).
+/// Painted only where the damaged area touches the card's border.
+pub fn card_edge_inside(cv: &mut Canvas, r: R, radius: f32) {
+    let b = radius.max(1.0) + 1.0;
+    let near = cv.visible(r.0, r.1, r.2, b)
+        || cv.visible(r.0, r.1 + r.3 - b, r.2, b)
+        || cv.visible(r.0, r.1, b, r.3)
+        || cv.visible(r.0 + r.2 - b, r.1, b, r.3);
+    if !near {
+        return;
+    }
+    let inner = (r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0));
+    fill_ring(cv, (r.0, r.1, r.2, r.3, radius), inner, theme::current().color("style.edge"));
 }
 
 /// A whole window drawn as a card: the theme's shadow, edge, radius and `body`

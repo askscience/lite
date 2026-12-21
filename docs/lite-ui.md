@@ -13,7 +13,7 @@ a new program can use it without lite-core.
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
 | `image` | SVG and PNG icon files (other programs' icons) at a given size |
-| `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
+| `widgets` | card, `card_shell` (shadow and edge only), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
 | `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
@@ -158,6 +158,17 @@ plain `w`×`h` area.
   corner"). The runtime takes the shadow margin off every size sway gives and
   adds it to `min_size`; clicks on the shadow reach what is under it. In full
   screen the card has no shadow and no rounded corners.
+- Under SwayFX started by lite-session (`LITE_COMPOSITOR=swayfx`,
+  `glass::compositor_frames`) a window has no shadow margin
+  (`app::window_frame` is 0): the window geometry, the surface and the input
+  region are the card, and SwayFX draws the shadow and clips the corners
+  (`corner_radius`, `shadows` in sway-swayfx.conf, values from
+  `widgets::compositor_shadow` and `style.radius`). SwayFX blurs and dims the
+  whole geometry, so a shadow drawn by the window would show as a dark blurred
+  box. The runtime still rounds the corners at the same radius, and draws the
+  card's light edge 1 px inside the card (`widgets::card_edge_inside`, only
+  where the damage touches the border). The choice does not follow
+  `style.blur`, so a theme change never resizes a window.
 - Only the damaged part of the card is painted, into a buffer kept between
   frames; the corners are rounded only where the damage touches them.
 - The close key or button calls `App::close_requested`, which by default closes

@@ -89,7 +89,13 @@ bodies (`ui/src/glass.rs`); what it draws depends on the machine and on
   behind. Under SwayFX ([session.md](session.md#compositor)) the blur follows
   layer namespaces and app ids (`/etc/lite/sway-swayfx.conf`); lite-bar sends
   `style.blur_radius` and `style.blur_passes` (SwayFX's `blur_radius` and
-  `blur_passes`) and turns blur off for `style.blur` off. On a compositor with
+  `blur_passes`) and turns blur off for `style.blur` off. SwayFX also draws
+  the windows' corners and shadows (Lite windows keep no shadow margin there):
+  lite-bar sends `style.radius` as `corner_radius` and the card's shadow
+  (`style.shadows`, `style.shadow_strength`) as `shadow_blur_radius` 8,
+  `shadow_offset 0 3` and a black `shadow_color` at the alpha the client
+  shadow has at the card's edge (`#00000040` at strength 1, measured to match
+  at scale 2). On a compositor with
   `ext-background-effect-v1` the bar and the dock ask for their exact areas
   (rounded corners as small steps) and the panels for their whole surface.
 - **The wallpaper copy** (no GPU compositor, `style.blur` on). The wallpaper

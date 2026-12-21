@@ -153,8 +153,21 @@ impl WindowRole {
         if self.fullscreen {
             0
         } else {
-            FRAME
+            window_frame()
         }
+    }
+}
+
+/// The shadow margin of a floating window: [`FRAME`], or none where the
+/// compositor draws the window's corners and shadow itself (SwayFX started by
+/// lite-session, [`crate::glass::compositor_frames`]). SwayFX blurs and dims the
+/// whole window geometry, so a shadow drawn by the window would turn into a
+/// blurred square box around it.
+pub fn window_frame() -> u32 {
+    if crate::glass::compositor_frames() {
+        0
+    } else {
+        FRAME
     }
 }
 
@@ -328,7 +341,8 @@ impl<A: App> Cx<A> {
         top.set_app_id(spec.app_id.into());
         top.set_title(spec.title);
         // The window geometry includes the shadow around the card (WindowRole::margin).
-        top.set_min_size((spec.min_size.0 + 2 * FRAME) as i32, (spec.min_size.1 + 2 * FRAME) as i32);
+        let m = window_frame();
+        top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
         let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), configured: false, frac })
@@ -742,7 +756,10 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     let t = crate::theme::current();
     // Full screen: the card fills the output, square, its shadow off screen.
     let radius = if look.full { 0.0 } else { t.num("style.radius").round() };
-    if !look.full {
+    // Without a margin (SwayFX draws the shadow) the light edge goes inside the
+    // card, over the app's paint, below.
+    let edge_inside = !look.full && look.margin == 0;
+    if !look.full && !edge_inside {
         crate::widgets::card_shell(cv, (m, m, w, h), radius);
     }
     // The card and the damaged part of it, in device pixels.
@@ -775,6 +792,9 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
         paint(&mut inner);
         if let Some(cy) = look.controls {
             chrome::paint(&mut inner, cy, look.full, look.hover);
+        }
+        if edge_inside {
+            crate::widgets::card_edge_inside(&mut inner, (0.0, 0.0, w, h), radius);
         }
     }
     crate::glass::window_painted();
