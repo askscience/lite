@@ -1,6 +1,6 @@
 [package]
 name = "lite-editor"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Editor: plain text and code"
 license = "GPL-3.0-only"

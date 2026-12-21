@@ -86,7 +86,7 @@ files = [
 
 # The whole desktop. Its version is the release: a v<version> tag publishes it.
 [package.lite-desktop]
-version = "0.1.1"
+version = "0.1.2"
 summary = "Lite desktop: the shell, the session and every Lite app"
 # Filled in by the generator: lite-session and every app package.
 depends = ["@all", "lite-archive-keyring"]
