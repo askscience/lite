@@ -265,9 +265,9 @@ pub fn list(db: &Db, uid: &str, q: &ListQuery) -> Result<Vec<Hit>, AppError> {
         filters.push(format!("n.tags LIKE ?{}", params.len()));
     }
     let order = if view == View::Trash {
-        "n.trashed_at DESC"
+        "n.trashed_at DESC, n.rowid DESC"
     } else {
-        "n.pinned DESC, n.updated_at DESC"
+        "n.pinned DESC, n.updated_at DESC, n.rowid DESC"
     };
     let cols = COLS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ");
 

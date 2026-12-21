@@ -369,3 +369,73 @@ lite-editor --mcp         # the MCP server: editor_open, editor_read, editor_pat
 
 Files: `~/.local/share/lite/editor/editor.db` (tabs, drafts, recent files,
 the open queue) and `prefs.json` (wrap, text size, preview).
+
+## lite-pdf
+
+The PDF viewer and editor, ported from LiteAura's PDF plugin
+([apps/pdf/README.md](../apps/pdf/README.md)): the same core (`lite-pdf-core`:
+page operations, annotations, header and footer, watermark, text replace, the
+version history) and translations. Pages are drawn by PdfCraft's renderer on
+worker threads instead of pdf.js; the page area is lite-ui's `pages`
+control, the thumbnail rail `pagestrip`.
+
+- Continuous pages with zoom (fit width, fit page, 25 to 400%), page thumbnails
+  (drag to reorder), bookmarks, find with highlights, text selection (double
+  click a word, triple a line) and copy, links followed.
+- Highlight, underline, strike, notes, text boxes, boxes, ovals, freehand ink,
+  links; a Comments panel with replies. Rotate, delete, duplicate, insert a
+  blank page, extract a page, append a PDF, header and footer, watermark, find
+  and replace; undo and redo, Save and Save a copy.
+- Only the pages on screen are rendered, at the zoom shown, a blurred
+  thumbnail first; a bounded cache of rendered pages (LRU). A 300-page file
+  shows page 1 in about 50 ms on the laptop.
+- At 700 px and under the toolbar keeps its main buttons (the rest in More),
+  the side panes cover the pages.
+
+```sh
+lite-pdf [FILE]           # the window (a running one opens the file)
+lite-pdf --widgets        # the Recent PDFs widget
+lite-pdf --mcp            # the MCP server: pdf_list, pdf_read, pdf_rotate, ...
+```
+
+- Messages: `show`, `open <path>`, `changed <path>` (from the MCP server:
+  reload), `debug …` (tests).
+
+Files: `~/.local/share/lite/pdf/recent.json` (the PDFs opened lately) and
+`history/<key>/` (the versions a save replaced, which `pdf_undo` steps back
+through).
+
+## lite-photos
+
+The photo and video library, ported from LiteAura's Photos plugin
+([apps/photos/README.md](../apps/photos/README.md)): the same core
+(`lite-photos-core`: the index, EXIF, albums, places, trash, rotation) and
+store, made synchronous, plus a non-destructive editor recipe in place of the
+Image editor. The viewer's picture is lite-ui's `imageview` control, the
+editor's dials `dial`.
+
+- Timeline by day, month or year, Recent, Favourites, Videos, Albums, Places
+  and Trash; search over names, folders, cameras, places, albums and dates;
+  selection with favourite, album, rotate, copy, trash; import with the file
+  chooser.
+- An indexer thread at idle priority (nice 19, idle I/O), incremental, paced,
+  following the folders with inotify; nothing runs while the library is still.
+- Viewer with zoom and pan, next and previous, the info panel, slideshow;
+  editor with the eight dials, turns, flips and crop, kept as a recipe per
+  photo, Save a copy renders a new file.
+- Thumbnails from the cache Files keeps (`~/.cache/lite/thumbnails`), JPEGs
+  decoded at a DCT scale, only what is on screen; bounded LRU memory.
+- At 700 px and under the rail shows icons, the tools fold into More, the info
+  panel is a bottom sheet.
+
+```sh
+lite-photos               # the window
+lite-photos --widgets     # the Photo frame widget
+lite-photos --mcp         # the MCP server: photos_search, photos_show, ...
+```
+
+- Messages: `show`, `open <id>`, `view <json>` (from `photos_show`),
+  `refresh`, `scan`, `debug …` (tests).
+
+Files: `~/.local/share/lite/photos/photos.db` (index, albums, places, edit
+recipes, settings) and `settings.json` (the timeline's size).

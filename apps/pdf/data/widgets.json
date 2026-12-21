@@ -1,0 +1,71 @@
+{
+  "app": "lite-pdf",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "apps/pdf",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Recent PDFs",
+      "description": "Your latest PDFs: tap one to read it",
+      "names": {
+        "bg": "Последни PDF файлове",
+        "cs": "Nedávná PDF",
+        "da": "Seneste PDF'er",
+        "de": "Letzte PDFs",
+        "el": "Πρόσφατα PDF",
+        "es": "PDF recientes",
+        "et": "Viimased PDF-id",
+        "fi": "Viimeisimmät PDF:t",
+        "fr": "PDF récents",
+        "ga": "PDFanna le déanaí",
+        "hr": "Nedavni PDF-ovi",
+        "hu": "Legutóbbi PDF-ek",
+        "it": "PDF recenti",
+        "lt": "Naujausi PDF",
+        "lv": "Nesenie PDF",
+        "mt": "PDFs riċenti",
+        "nl": "Recente pdf's",
+        "pl": "Ostatnie pliki PDF",
+        "pt": "PDF recentes",
+        "ro": "PDF-uri recente",
+        "ru": "Недавние PDF",
+        "sk": "Nedávne PDF",
+        "sl": "Nedavni PDF-ji",
+        "sv": "Senaste PDF:er",
+        "uk": "Нещодавні PDF"
+      },
+      "descriptions": {
+        "bg": "Най-новите ви PDF файлове: докоснете някой, за да го прочетете",
+        "cs": "Vaše nejnovější PDF: klepnutím jedno přečtete",
+        "da": "Dine nyeste PDF'er: tryk på en for at læse den",
+        "de": "Deine neuesten PDFs: tippe auf eins, um es zu lesen",
+        "el": "Τα πιο πρόσφατα PDF σας: πατήστε ένα για να το διαβάσετε",
+        "es": "Tus últimos PDF: toca uno para leerlo",
+        "et": "Sinu uusimad PDF-id: puuduta ühte, et seda lugeda",
+        "fi": "Uusimmat PDF-tiedostosi: lue napauttamalla",
+        "fr": "Vos derniers PDF : touchez-en un pour le lire",
+        "ga": "Na PDFanna is déanaí agat: tapáil ceann chun é a léamh",
+        "hr": "Vaši najnoviji PDF-ovi: dodirnite jedan da ga pročitate",
+        "hu": "A legújabb PDF-jei: koppintson egyre az olvasáshoz",
+        "it": "I tuoi ultimi PDF: toccane uno per leggerlo",
+        "lt": "Jūsų naujausi PDF: bakstelėkite vieną, kad perskaitytumėte",
+        "lv": "Jūsu jaunākie PDF: pieskarieties vienam, lai to izlasītu",
+        "mt": "L-aħħar PDFs tiegħek: agħfas wieħed biex taqrah",
+        "nl": "Je nieuwste pdf's: tik erop om er een te lezen",
+        "pl": "Twoje najnowsze pliki PDF: dotknij jednego, aby go przeczytać",
+        "pt": "Os seus PDF mais recentes: toque num para o ler",
+        "ro": "Cele mai noi PDF-uri: atinge unul ca să-l citești",
+        "ru": "Ваши последние PDF: коснитесь, чтобы прочитать",
+        "sk": "Vaše najnovšie PDF: ťuknutím jedno prečítate",
+        "sl": "Vaši najnovejši PDF-ji: tapnite enega, da ga preberete",
+        "sv": "Dina senaste PDF:er: tryck på en för att läsa den",
+        "uk": "Ваші останні PDF: торкніться, щоб прочитати"
+      }
+    }
+  ]
+}

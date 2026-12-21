@@ -85,7 +85,9 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-files | 14 | 590 | 5,430, ~1,360 | 187 |
 | lite-feeds | 16 | 407 | 7,496, ~1,870 | 240 |
 | lite-editor | 6 | 550 | 3,891, ~970 | 83 |
-| all ten | 95 | 5,810 | 53,437, ~13,360 | 1,480 (+ summaries) |
+| lite-pdf | 12 | 417 | 6,331, ~1,580 | 157 |
+| lite-photos | 15 | 682 | 8,166, ~2,040 | 210 |
+| all twelve | 122 | 6,909 | 67,934, ~16,980 | 1,847 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -526,3 +528,62 @@ edits shows the "changed on disk" banner. Every change refreshes the widget.
 | `editor_patch` | dry_run?, edits, path | D | Apply edits in order (exact snippet, find and replace, whole lines, insert); returns the changed ranges and a numbered preview. |
 | `editor_read` | end_line?, path, start_line?, unsaved? | R | Numbered lines, at most 2000 or 200,000 characters per call; `unsaved` reads the window's draft. |
 | `editor_write` | content, path | D | Create a file (and its folders) or replace its whole content. |
+
+### lite-pdf
+
+Data: the user's PDF files, `~/.local/share/lite/pdf/recent.json` (the PDFs
+opened lately) and `history/<key>/` (earlier versions of each file, written
+before every save by the window or a tool). A `pdf_id` is the file's path
+(home-relative or with `~`), a title or a file name from the recent list; when
+it is missing the tools use the PDF opened last. Every change is written to
+the file, labelled in its history (author "Assistant") and announced with
+`changed <path>` to the window (which reloads it) and a widgets refresh.
+`pdf_undo` steps back through anyone's saves. `pdf_delete` moves the file to
+the Trash (freedesktop, restorable). `pdf_to_word` is not ported.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `pdf_add_note` | page?, pdf_id?, text, x?, y? |  | Add a sticky note to a page; x and y are PDF points from the bottom-left (default: near the top-left). |
+| `pdf_annotate` | color?, kind, page?, pdf_id?, rect, text? |  | Add an annotation. rect is [x, y, width, height] in PDF points from the bottom-left (Letter is 612x792); text is the URL (link) or the note text; color is 0..1 RGB. |
+| `pdf_delete` | pdf_id | D | Move a PDF to the Trash and drop it from the recent list. |
+| `pdf_delete_pages` | pages, pdf_id? | D | Remove pages (0-based indexes). pdf_undo brings them back. |
+| `pdf_list` |  | R | List the user's PDFs (opened lately): pdf_id (the path), title, page_count, updated_at. |
+| `pdf_merge` | other_id, pdf_id? |  | Append another PDF's pages (other_id) to the end of this one. |
+| `pdf_read` | page?, pdf_id? | R | Read a PDF's text: one page, or every page joined under "--- Page N ---" heads. Returns content and page_count. |
+| `pdf_reorder` | order, pdf_id? |  | Reorder or keep pages: the document becomes exactly these 0-based pages, in this order. |
+| `pdf_replace_text` | new, old, page?, pdf_id? |  | Replace every occurrence of old with new, on page or on every page. Fails (nothing saved) when old is not found; new characters must exist in the PDF's font. |
+| `pdf_rotate` | all?, degrees, pages?, pdf_id? |  | Rotate pages by a multiple of 90 degrees (positive clockwise). Omit pages (or set all) for every page. |
+| `pdf_undo` | pdf_id?, redo? |  | Undo the last change saved to a PDF (yours or the user's); redo: true re-applies an undone one. |
+| `pdf_watermark` | all?, pages?, pdf_id?, text |  | Add a diagonal text watermark to pages (0-based), or every page when pages is omitted. Replaces an earlier watermark. |
+
+### lite-photos
+
+Data: `~/.local/share/lite/photos/photos.db`, the window's store (index,
+albums, favourites, place names, settings, edit recipes), and the photo files.
+Ids are the store's photo ids from `photos_search`. `photos_show` sends the
+window `view {json}` with the ids found (a place name already resolved),
+starting it when a display is there. `photos_library` with `scan` asks a
+running window's indexer, else scans in the server. LiteAura's editor tools
+work on the photo's edit recipe (`image_id` is the photo id): the dials,
+quarter turns, flips, crop and reset; looks, text, drawings, resize,
+straighten and undo are not in Lite's editor and answer with an error.
+`image_export` renders the edit into Pictures; `image_delete` drops the edit,
+not the photo. Every change refreshes the window and the widget.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `image_delete` | confirm, image_id | D | Drop a photo's saved edit (the photo itself stays). Needs confirm: true. |
+| `image_edit` | image_id?, operations |  | Edit a photo non-destructively with an ordered list of operations: the dials, rotate, flip_h, flip_v, crop, reset. |
+| `image_export` | format?, image_id?, name?, quality? |  | Save the edited photo as a new file (default in Pictures); returns the path. |
+| `image_get` | image_id? | R | A photo's edit: image_id, title, width and height of the result, adjust dials, rotate, flips, crop. |
+| `image_list` |  | R | The photos with a saved edit, newest first. |
+| `photos_albums` | action?, album?, name?, ids?, the search filters | N | List, create, add to, remove from, rename, delete albums or set a cover; add and create also take the search filters. |
+| `photos_export` | folder, ids |  | Copy photos into a folder of the home. |
+| `photos_favorite` | ids, on? | I | Mark photos as favourites or unmark them. |
+| `photos_get` | id | R | Everything about one photo or video: date, place and coordinates, camera, lens, exposure, size, path, albums, favourite. |
+| `photos_library` | action?, folder?, include_drives?, online_places? |  | The library's state and folders; scan, add or remove a folder, cameras and cards, online place names. |
+| `photos_places` |  | R | Where the geotagged photos were taken (place, country, count) and the cameras used. |
+| `photos_rotate` | direction?, id, turns? |  | Rotate a photo a quarter turn (lossless in JPEG files). |
+| `photos_search` | album?, camera?, favorites?, from?, ids?, kind?, limit?, place?, text?, to?, view? | R N | Find photos and videos; returns the count, the date span and the first photos. |
+| `photos_show` | the search filters, slideshow?, title?, viewer? | N | Open the Photos window on photos. No filter opens the library. |
+| `photos_trash` | action?, ids? | D | Move to the trash, restore, delete for good or empty the trash. |

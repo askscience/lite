@@ -380,3 +380,81 @@ development laptop (i9-9980HK, release build, headless sway at 1024 x 600):
 The netbook is about ten times slower on these paths: a key in a 5 MB file
 stays near 5 to 9 ms, inside one frame. `lite-editor "debug keys N"` types N
 characters into the active tab and prints the timings (stderr).
+
+## PDF (lite-pdf)
+
+Pages are rendered by PdfCraft (hayro) on a pool of worker threads (two on
+the Atom, three at most), most urgent first: the window lists the pages on
+screen on every scroll, at the zoom shown, and the pool drops what scrolled
+away. A page first shows its 96 px thumbnail scaled up, then the sharp
+render; pages over 3 megapixels come in 512 px tiles. Rendered pages are kept
+within 28 MB (about seven A4 pages at 120%), thumbnails within 6 MB, both
+LRU. Opening reads only the page sizes; text, outline and comments are read
+in the background. The heap is trimmed (`malloc_trim`) when the workers go
+idle. `LITE_PDF_TIMING=1` prints the timings to stderr. Measured on the
+development laptop (i9-9980HK, release build, headless sway at 1024 x 600),
+not yet on the netbook:
+
+| | Laptop |
+|---|---|
+| First frame, a 310-page PDF given on the command line | 4 ms |
+| Read it and its 310 page sizes | 3 ms |
+| Its page 1 sharp, from start | 49 ms (render 35 ms) |
+| A text page at 100% (a 246-page manual, page 2; a paper, page 1) | 5.3 ms; 9.4 ms |
+| An image-heavy page at 100% (two brochures) | 61 to 63 ms; 107 to 151 ms |
+| The manual's page 1 as a thumbnail, at 100%, at 150% | 32, 18, 20 ms (the first render loads its fonts) |
+| PSS idle, no file | 12.4 MB |
+| PSS with the 310-page file open, page 1 shown | 49 to 50 MB (anon 40, shmem 10) |
+| Idle CPU | 0 (no timer while nothing is due) |
+| The MCP server: start, `tools/list`, RSS | 0.8 ms, 0.24 ms, 4.7 MB |
+
+The PSS with a file open is mostly the page cache and PdfCraft's parsed
+document (fonts, images of the pages shown); `debug stats` prints the cache
+sizes.
+
+## Photos (lite-photos)
+
+The library is held as 20 bytes a photo (id, date, kind, favourite, length)
+and laid out once per listing and width into rows found by binary search; a
+frame paints only the rows in the damaged area. Thumbnails are asked for the
+cells on screen only (the worker's list is replaced on every frame) and come
+from the cache Files keeps; a miss decodes the JPEG at a DCT scale. Grid
+pixmaps are kept within 12 MB, the viewer's decodes within three pictures and
+40 MB (LRU); closing the viewer or the editor drops them and trims the heap,
+and pictures get their own mappings (`M_MMAP_THRESHOLD` 256 KB on glibc) so a
+freed one goes back to the system. The indexer runs at nice 19 and in the idle
+I/O class, sleeps as long as each batch took, and waits in `poll` on inotify
+while nothing changes. Measured on the development laptop (i9-9980HK, release
+build, headless sway at 1024 x 600) with a generated library of 5,005 JPEGs
+(5,000 at 1024 x 768 and 5 at 4000 x 3000, EXIF dates, cameras and GPS:
+`cargo run --release -p lite-photos-core --example gen_library`), not yet on
+the netbook:
+
+| | Laptop |
+|---|---|
+| First frame, empty home | 12 to 18 ms (first paint 2.9 to 3.7 ms) |
+| First frame, 5,005 photos indexed | 20 ms (first paint 5 ms; the listing 3.4 to 5.2 ms) |
+| Indexing 5,005 new photos (EXIF, paced, idle priority) | 3 s, 1 s of CPU |
+| PSS idle, empty home / 5,005 photos | 14.2 MB / 23.8 MB |
+| PSS after scrolling the whole timeline (grid cache full) | 34.8 MB |
+| PSS with the viewer open / after closing it | 39.6 MB / 30.2 MB |
+| PSS with the editor open / after closing it | 33.3 MB / 30.2 MB |
+| Idle CPU, window open (5,005 photos) | 0 |
+| Scroll frame (paint + upload), day / month / year grid | 2.3 / 2.4 / 2.9 ms median, 5.4 / 3.8 / 3.8 ms p90 |
+| Thumbnail made, 1024 x 768 JPEG, 256 / 384 px | 3.3 / 10 ms |
+| Thumbnail made, 12 MP JPEG, 256 / 384 px | 22 / 27 ms |
+| Thumbnail read back from the shared cache | 0.4 to 0.6 ms (1.4 ms in the window, with the crop to the cell) |
+| Viewer decode for the 1024 x 600 screen, 1024 x 768 / 12 MP | 4 / 22 ms |
+| Viewer decode at 4x zoom, 12 MP (2923 x 2192) | 274 ms |
+| Full-size decode, 12 MP | 38 ms |
+| Editor preview render (547 x 410, three dials) | 8 to 16 ms |
+| Album of 563, search "Oslo", search "2022" | 1.0, 4.9, 1.8 ms |
+| Widgets process (three Photo frames), first frame, PSS | 12 ms, 12 MB |
+| Widgets process, CPU with slides every 5 and 10 s | 2.3 % (8-step crossfades) |
+| The MCP server: start, `tools/list`, RSS | 0.8 ms, 0.33 ms, 4.2 MB |
+
+The generated pictures are smooth gradients, so they compress and decode
+faster than camera photos (a 12 MP one is 390 KB here, 3 to 5 MB from a
+phone): real decodes are a few times slower, and the netbook about ten times
+slower again. `debug stats` prints the decode counts and averages and the
+memory held; `LITE_UI_TRACE=1` also prints every decode.

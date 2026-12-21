@@ -386,6 +386,11 @@ impl<K: Copy + PartialEq> Toolbar<K> {
         self.menu.is_some()
     }
 
+    /// Scrolls a long More menu (nine rows show) by a row; whether it moved.
+    pub fn scroll_menu(&mut self, dy: f32) -> bool {
+        self.menu.as_mut().is_some_and(|m| m.scroll(dy))
+    }
+
     /// The rows of the open menu: their hit areas and row numbers.
     pub fn menu_rows(&self) -> impl Iterator<Item = (R, usize)> + '_ {
         self.menu.iter().flat_map(|m| (0..m.items.len()).filter_map(move |i| m.row_rect(i).map(|r| (r, i))))

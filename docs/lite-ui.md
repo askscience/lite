@@ -39,6 +39,10 @@ a new program can use it without lite-core.
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
+| `pages` | `PageView`: a document's pages in one scrolling column at a zoom (fit width, fit page, zoom about a point, page and screen coordinates, `reveal`, binary-searched visible pages); `blit`, `blit_scaled`, `fill_cut` (pixels cut to a view without a layer) |
+| `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
+| `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
+| `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
@@ -441,6 +445,7 @@ if let Some(r) = bar.toggle_menu(&text, &acts, (w, h)) { cx.mark_area(id, inflat
 for (r, i) in bar.menu_rows() { hits.push((r, Hit::MoreRow(i as u8))) }
 bar.paint_menu(cv, &mut text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
 let chosen = bar.menu_action(&acts, i);                         // None when disabled
+if bar.scroll_menu(dy) { cx.mark(id) }                          // the wheel over a long menu (nine rows show)
 ```
 
 `paint_with` and `paint_menu_with` take a closure that may draw an icon itself
@@ -485,6 +490,67 @@ panes::back_button(cv, cx, cy, fx.get(Hit::Back));    // stacked, in the top pan
 Only input for the top pane counts while stacked (hit areas come from what was
 painted; scroll handlers check the top pane). `Canvas::shifted` paints a pane
 laid out at rest where the slide has it, so a slide costs no new layout.
+
+### pages and pagestrip
+
+The canvas and the rail of a paged document (LiteAura's PDF window, drawn there
+by pdf.js). `PageView` holds no pixels: it places the pages (sizes in points,
+rotation applied by the app), scrolls (gliding up and down, sideways when wider
+than the view) and maps points; the app draws each visible page in `paint`'s
+closure, from whatever pictures it has. `PageStrip` lays out thumbnails the
+same way and says which are visible, so only those are rendered.
+
+```rust
+let mut view = PageView::default();
+view.set_pages(sizes);                    // (w, h) in points, per page
+view.set_view(area);                      // on resize
+view.set_zoom(view.fit_width(), None);    // or fit_page(i), or 1.5 about the pointer: Some((x, y))
+view.scroll_by(0.0, dy); view.go_to(page, y_in_page); view.reveal(page, [x0, y0, x1, y1]);
+view.visible(); view.current();           // what to render; the page being read
+view.at(x, y);                            // Some((page, px, py)) in page points
+view.rect_to_screen(page, [x0, y0, x1, y1]);
+view.paint(cv, |cv, i, r| match picture(i) {
+    Some(pm) if pm.width() as f32 == r.2 => pages::blit(cv, pm.as_ref(), r.0, r.1, area),
+    Some(pm) => pages::blit_scaled(cv, pm.as_ref(), r, area),   // a thumbnail standing in
+    None => {}                                                 // the paper is drawn already
+});
+view.paint_bar(cv);
+
+let mut strip = PageStrip::new(96.0);     // the thumbnail box (width down a side, height across)
+strip.set_pages(sizes, labels);
+strip.set_view(rail, horizontal);
+strip.visible(); strip.at(x, y); strip.slot(i); strip.reveal(i); strip.active = page;
+strip.begin_drag(i); strip.drag_to(x, y); strip.end_drag();   // Some((from, to))
+strip.paint(cv, &mut text, |i| fx.get(Hit::Thumb(i)), |cv, i, r| draw_thumbnail(cv, i, r));
+```
+
+`blit` copies a pixmap at whole pixels, `blit_scaled` stretches one
+(bilinear) and `fill_cut` fills a rectangle, each cut to a clip rectangle
+without allocating a layer, so a page repaints in the time of one copy.
+
+### imageview and dial
+
+The Photos viewer's stage and the photo editor's controls (LiteAura's viewer
+and `dial.js`). `ImageView` holds no pixels: it knows the picture's full size
+and the view, and paints whatever decode the app has of it (a thumbnail first,
+a screen-sized decode at fit, a finer one when zoomed), sampling only the
+damaged part straight into the canvas.
+
+```rust
+let mut iv = ImageView::default();
+iv.set_source(4000, 3000);                    // the picture's own pixels
+iv.layout(stage);                             // on resize: fitted again
+if iv.wheel(dy, x, y) { cx.mark_area(id, stage) }
+iv.zoom_at(iv.zoom() * 2.0, x, y); iv.toggle(x, y); iv.pan(dx, dy);
+iv.paint(cv, pm.as_ref(), if moving { Quality::Fast } else { Quality::Best });
+let want = iv.wanted_scale();                 // decode again when the held one is coarser
+imageview::paint_scaled(cv, pm.as_ref(), dest, clip, Quality::Best);  // any pixmap into a rect
+
+let mut d = Dial::new(-100.0, 100.0, 1.0, 0.0);   // min, max, step, rest
+d.press(y); if d.drag(y, shift) { preview(d.value()) } if d.release() { commit(d.value()) }
+d.wheel(dy, shift); d.reset();
+dial::paint(cv, &mut text, r, &d, "Brightness", "+30", hover);   // r is dial::W x dial::H
+```
 
 ### back
 
@@ -762,7 +828,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `choice.js` | `widgets::segmented`, `widgets::swatch`; with icons: `tabs` |
 | `composites.js` | not yet (LiteAura artifacts) |
 | `data.js` | `data`: `chip`, list rows (`row_hover`, `nav_row`), `avatar` (avatar), `KeyValue` (keyValue); stat: not yet |
-| `dial.js` | not yet (a rotary knob); a stepped number is `field::Spin` |
+| `dial.js` | `dial`: `Dial` (a rotary knob); a stepped number is `field::Spin` |
 | `dialog.js` | `dialog`: `Confirm` (confirmDialog), `Prompt` (promptDialog), `Form` (formDialog); `place`/`frame`/`body`/`buttons` for other dialogs |
 | `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow), `large_title` (largeTitle); metaLine: not yet |
 | `element.js` | not needed (a DOM helper) |
@@ -782,6 +848,8 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
 | `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
+| plugin `pdf/web` pages and rail (pdf.js, no shared component) | `pages`: `PageView`; `pagestrip`: `PageStrip` |
+| plugin `photos/web` viewer stage (no shared component) | `imageview`: `ImageView` |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | not yet |

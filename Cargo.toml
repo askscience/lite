@@ -35,6 +35,10 @@ members = [
     "apps/editor/core",
     "apps/feeds",
     "apps/feeds/core",
+    "apps/photos",
+    "apps/photos/core",
+    "apps/pdf",
+    "apps/pdf/core",
 ]
 
 [profile.release]
@@ -45,3 +49,16 @@ panic = "abort"
 strip = true
 debug = false
 incremental = false
+
+# Forks LiteAura builds with, for the cores ported from it
+# (copied by scripts/port-plugin.py).
+[patch.crates-io]
+hayro = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+hayro-cmap = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+hayro-interpret = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+hayro-jbig2 = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+hayro-postscript = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+hayro-syntax = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+lopdf = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+vello_common = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+vello_cpu = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }

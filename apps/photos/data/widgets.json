@@ -1,0 +1,71 @@
+{
+  "app": "lite-photos",
+  "widgets": [
+    {
+      "id": "frame",
+      "icon": "ui/image",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Photo frame",
+      "description": "Your photos one after another, from all of them, an album or this day in past years",
+      "names": {
+        "bg": "Фоторамка",
+        "cs": "Fotorámeček",
+        "da": "Fotoramme",
+        "de": "Bilderrahmen",
+        "el": "Κορνίζα",
+        "es": "Marco de fotos",
+        "et": "Fotoraam",
+        "fi": "Valokuvakehys",
+        "fr": "Cadre photo",
+        "ga": "Fráma grianghraf",
+        "hr": "Okvir za fotografije",
+        "hu": "Fotókeret",
+        "it": "Cornice",
+        "lt": "Nuotraukų rėmelis",
+        "lv": "Foto rāmis",
+        "mt": "Gwarnić tar-ritratti",
+        "nl": "Fotolijst",
+        "pl": "Ramka na zdjęcia",
+        "pt": "Moldura",
+        "ro": "Ramă foto",
+        "ru": "Фоторамка",
+        "sk": "Fotorámik",
+        "sl": "Okvir za fotografije",
+        "sv": "Fotoram",
+        "uk": "Фоторамка"
+      },
+      "descriptions": {
+        "bg": "Снимките ви една след друга: всички, албум или този ден през минали години",
+        "cs": "Vaše fotky jedna po druhé: všechny, album nebo tento den v minulých letech",
+        "da": "Dine fotos efter hinanden: alle, et album eller denne dag i tidligere år",
+        "de": "Deine Fotos nacheinander: alle, ein Album oder dieser Tag in früheren Jahren",
+        "el": "Οι φωτογραφίες σας η μία μετά την άλλη: όλες, ένα άλμπουμ ή αυτή η μέρα τα προηγούμενα χρόνια",
+        "es": "Tus fotos una tras otra: todas, un álbum o este día en años anteriores",
+        "et": "Sinu fotod üksteise järel: kõik, album või see päev varasematel aastatel",
+        "fi": "Kuvasi peräkkäin: kaikki, albumi tai tämä päivä aiempina vuosina",
+        "fr": "Vos photos l'une après l'autre : toutes, un album ou ce jour les années passées",
+        "ga": "Do ghrianghraif ceann i ndiaidh a chéile: iad uile, albam nó an lá seo sna blianta roimhe",
+        "hr": "Vaše fotografije jedna za drugom: sve, album ili ovaj dan prijašnjih godina",
+        "hu": "A fotóid egymás után: mind, egy album vagy ez a nap a korábbi években",
+        "it": "Le tue foto una dopo l'altra: tutte, un album o questo giorno negli anni passati",
+        "lt": "Jūsų nuotraukos viena po kitos: visos, albumas arba ši diena ankstesniais metais",
+        "lv": "Tavas fotogrāfijas cita pēc citas: visas, albums vai šī diena iepriekšējos gados",
+        "mt": "Ir-ritratti tiegħek wieħed wara l-ieħor: kollha, album jew dan il-jum fis-snin li għaddew",
+        "nl": "Je foto's na elkaar: allemaal, een album of deze dag in eerdere jaren",
+        "pl": "Twoje zdjęcia jedno po drugim: wszystkie, album lub ten dzień w poprzednich latach",
+        "pt": "As suas fotos umas atrás das outras: todas, um álbum ou este dia em anos anteriores",
+        "ro": "Fotografiile tale una după alta: toate, un album sau această zi din anii trecuți",
+        "ru": "Ваши фото одно за другим: все, альбом или этот день в прошлые годы",
+        "sk": "Vaše fotky jedna po druhej: všetky, album alebo tento deň v minulých rokoch",
+        "sl": "Vaše fotografije ena za drugo: vse, album ali ta dan v preteklih letih",
+        "sv": "Dina foton efter varandra: alla, ett album eller den här dagen tidigare år",
+        "uk": "Ваші фото одне за одним: усі, альбом або цей день у минулі роки"
+      }
+    }
+  ]
+}

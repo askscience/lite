@@ -1,0 +1,22 @@
+[package]
+name = "lite-photos"
+version = "0.2.2"
+edition = "2021"
+description = "Photos: your photo and video library by date, place and album, with a viewer and a non-destructive editor"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-photos"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-photos-core = { path = "core", version = "0.2.2" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Thumbnails and the viewer: JPEG decoded at a reduced DCT scale.
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+libc = "0.2"
