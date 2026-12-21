@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Verktyg",
   "lite.theme.choice.orb.react.both": "Båda",
   "lite.theme.choice.orb.style.aurora": "Norrsken",
-  "lite.theme.key.style.reduced_motion": "Minskad rörelse"
+  "lite.theme.key.style.reduced_motion": "Minskad rörelse",
+  "lite.theme.key.style.window_opacity": "Fönstrens opacitet (med oskärpa)",
+  "lite.theme.key.style.text_antialias": "Textutjämning",
+  "lite.theme.choice.style.text_antialias.grayscale": "Gråskala",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Glas",
+  "lite.theme.key.style.blur": "Bakgrundsoskärpa",
+  "lite.theme.choice.style.blur.auto": "Automatiskt",
+  "lite.theme.choice.style.blur.on": "På",
+  "lite.theme.choice.style.blur.off": "Av",
+  "lite.theme.key.style.blur_radius": "Oskärperadie",
+  "lite.theme.key.style.blur_passes": "Oskärpepass",
+  "lite.theme.key.glass.tint": "Glasets ton",
+  "lite.theme.key.glass.bar": "Fältets opacitet",
+  "lite.theme.key.glass.dock": "Dockans opacitet",
+  "lite.theme.key.glass.panel": "Panelernas opacitet",
+  "lite.theme.key.glass.menu": "Menyernas opacitet"
 }

@@ -195,6 +195,33 @@ impl Ipc {
         }
     }
 
+    /// Turns off outputs that sway reports active but with no mode (0x0).
+    /// Some dual-GPU laptops (Apple gmux) expose the second GPU's eDP that
+    /// way; left on, it takes the focus and layer surfaces open on it, so the
+    /// real panel stays black. Returns the names it disabled.
+    pub fn disable_phantom_outputs(&mut self) -> Vec<String> {
+        let mut off = Vec::new();
+        if send(&mut self.cmd, GET_OUTPUTS, "").is_err() {
+            return off;
+        }
+        let Ok((_, body)) = recv(&mut self.cmd) else { return off };
+        let Ok(outs) = serde_json::from_slice::<Value>(&body) else { return off };
+        let list = outs.as_array().cloned().unwrap_or_default();
+        let real = list.iter().filter(|o| o["active"].as_bool() == Some(true) && mode_width(o) > 0).count();
+        if real == 0 {
+            return off;
+        }
+        for o in &list {
+            if o["active"].as_bool() == Some(true) && mode_width(o) == 0 {
+                if let Some(name) = o["name"].as_str() {
+                    self.command(&format!("output \"{name}\" disable"));
+                    off.push(name.to_string());
+                }
+            }
+        }
+        off
+    }
+
     /// Size of the focused output (logical pixels), or of the first active one.
     pub fn output_size(&mut self) -> Option<(u32, u32)> {
         send(&mut self.cmd, GET_OUTPUTS, "").ok()?;
@@ -309,5 +336,25 @@ mod tests {
         assert!(w[1].urgent && !w[1].windows);
         assert_eq!(w[2].name, "web");
         assert!(parse_workspaces(b"{}").is_empty());
+    }
+}
+
+/// The width of an output's current mode, 0 when it has none.
+fn mode_width(o: &Value) -> u64 {
+    o.pointer("/current_mode/width").and_then(Value::as_u64).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod phantom_tests {
+    use super::*;
+
+    #[test]
+    fn mode_width_reads_zero_and_real_modes() {
+        let phantom: Value = serde_json::from_str(r#"{"name":"eDP-2","active":true,"current_mode":{"width":0,"height":0}}"#).unwrap();
+        let panel: Value = serde_json::from_str(r#"{"name":"eDP-1","active":true,"current_mode":{"width":3072,"height":1920}}"#).unwrap();
+        let none: Value = serde_json::from_str(r#"{"name":"HDMI-A-1","active":false}"#).unwrap();
+        assert_eq!(mode_width(&phantom), 0);
+        assert_eq!(mode_width(&panel), 3072);
+        assert_eq!(mode_width(&none), 0);
     }
 }

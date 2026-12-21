@@ -271,7 +271,7 @@ pub fn paint(ed: &mut Editor, cv: &mut Canvas) {
     // The text area paints its own paper: skip the fill for a typing frame.
     let in_text = ed.tab().is_some() && inside_r(ed.lay.edit, clip);
     if !in_text {
-        cv.fill(panel);
+        lite_ui::glass::fill_window(cv, panel);
     }
     if cv.visible(0.0, 0.0, w, HEADER + TOOLBAR) {
         paint_header(ed, cv);

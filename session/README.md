@@ -5,9 +5,10 @@ scripts.
 
 | File | Installed as | What it does |
 |---|---|---|
-| `lite-session` | `<prefix>/bin/lite-session` | starts sway on the CPU renderer with a D-Bus session |
+| `lite-session` | `<prefix>/bin/lite-session` | picks the renderer (GPU or CPU) and the compositor (SwayFX with a GPU and `lite-swayfx` installed, else sway), starts it with a D-Bus session |
 | `session-env.sh` | `<prefix>/share/lite/session-env.sh` | the system's language and keyboard layout, read by the session and the login screen |
 | `sway-config` | `/etc/lite/sway-config` | keys, looks, and the `exec` of every Lite app |
+| `sway-swayfx.conf` | `/etc/lite/sway-swayfx.conf` | SwayFX only (included by `sway-config` under `lite-swayfx`): blur behind Lite's windows, bar, dock, menus and panels |
 | `lite.desktop` | `/usr/share/wayland-sessions/` | the session entry login screens list |
 | `greeter/lite-greeter` | `<prefix>/bin/lite-greeter` | the login screen: a small sway with gtkgreet |
 | `greeter/sway-greeter.conf`, `gtkgreet.css` | `/etc/greetd/` | its sway config and style |

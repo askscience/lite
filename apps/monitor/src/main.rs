@@ -756,7 +756,7 @@ impl Monitor {
             return;
         }
         let th = theme::current();
-        cv.fill(th.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         let body = self.body();
         if cv.visible(body.0, body.1, body.2, body.3) {
             match self.view {

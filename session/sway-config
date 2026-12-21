@@ -1,4 +1,4 @@
-# sway configuration for lite (netbook, CPU rendering).
+# sway configuration for Lite (sway and SwayFX; CPU or GPU rendering).
 set $mod Mod4
 # Lite's own terminal; foot where it is not installed.
 set $term sh -c 'command -v lite-terminal >/dev/null && exec lite-terminal || exec foot'
@@ -81,26 +81,28 @@ bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 floating_modifier $mod normal
 
-# The shell: one process per part. The panels start hidden and wait for
-# messages; any of them can be left out (see docs/apps.md).
-exec lite-background
-exec lite-bar
-exec lite-dock
-exec lite-launcher
-exec lite-quick
-exec lite-power
-exec lite-settings
-exec lite-chat
-exec lite-theme
-# Starts the widget process of each app with widgets on the desktop, then quits.
-exec lite-widgets
-# Keeps the Files share links reachable when file sharing is on; quits at
-# once when it is off.
-exec lite-files --share-daemon
-# Keeps Lite's private Tailscale running when the user started it in
-# Settings > Tailscale; quits at once otherwise.
-exec lite-settings --tailscale-daemon
-# The polkit agent: asks the password when an app needs administrator rights
-# (lite-store installing apps); idle until polkit asks. Quits at once when
-# another agent is registered or polkit is missing (docs/store.md).
-exec lite-polkit-agent
+# SwayFX's own settings (blur behind Lite's surfaces): lite-session sets
+# LITE_COMPOSITOR to swayfx or sway, and only sway-swayfx.conf exists, so plain
+# sway includes nothing here (a missing include is skipped quietly).
+include /etc/lite/sway-$LITE_COMPOSITOR.conf
+
+# The shell: one process per part, started by one ordered command. First
+# `lite-background fix-outputs` turns off outputs that sway reports active
+# without a mode (a phantom eDP-2 on some Macs that would take the focus); it
+# changes nothing on other machines and returns at once. Then every part starts
+# in the background. The panels start hidden and wait for messages; any part
+# can be left out by removing its word (see docs/apps.md and docs/session.md):
+#   lite-widgets starts the widget process of each app with widgets on the
+#     desktop, then quits.
+#   lite-files --share-daemon keeps the Files share links reachable when file
+#     sharing is on; quits at once when it is off.
+#   lite-settings --tailscale-daemon keeps Lite's private Tailscale running
+#     when the user started it in Settings > Tailscale; quits at once otherwise.
+#   lite-polkit-agent asks the password when an app needs administrator rights
+#     (lite-store installing apps); idle until polkit asks. Quits at once when
+#     another agent is registered or polkit is missing (docs/store.md).
+exec sh -c 'lite-background fix-outputs; \
+    lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
+    lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
+    lite-files --share-daemon & lite-settings --tailscale-daemon & \
+    lite-polkit-agent &'

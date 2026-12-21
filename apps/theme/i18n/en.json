@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.effect.firefly": "Fireflies",
   "lite.theme.choice.orb.react.voice": "Voice",
   "lite.theme.choice.orb.react.tools": "Tools",
-  "lite.theme.choice.orb.react.both": "Both"
+  "lite.theme.choice.orb.react.both": "Both",
+  "lite.theme.key.style.window_opacity": "Window opacity (with blur)",
+  "lite.theme.key.style.text_antialias": "Text smoothing",
+  "lite.theme.choice.style.text_antialias.grayscale": "Grayscale",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Glass",
+  "lite.theme.key.style.blur": "Background blur",
+  "lite.theme.choice.style.blur.auto": "Automatic",
+  "lite.theme.choice.style.blur.on": "On",
+  "lite.theme.choice.style.blur.off": "Off",
+  "lite.theme.key.style.blur_radius": "Blur radius",
+  "lite.theme.key.style.blur_passes": "Blur passes",
+  "lite.theme.key.glass.tint": "Glass tint",
+  "lite.theme.key.glass.bar": "Bar opacity",
+  "lite.theme.key.glass.dock": "Dock opacity",
+  "lite.theme.key.glass.panel": "Panel opacity",
+  "lite.theme.key.glass.menu": "Menu opacity"
 }

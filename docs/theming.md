@@ -70,6 +70,55 @@ What is not themed: the wallpapers (`core/src/wallpaper.rs`), the login screen
 `LITE_UI_FONT_DIR` first), and windows of other programs (sway's `client.*`,
 `gaps` and `default_border`).
 
+## Glass
+
+The bar, the dock, menus, panels and windows can be frosted glass: what is
+behind them shows through, blurred. lite-ui's `glass` module paints their
+bodies (`ui/src/glass.rs`); what it draws depends on the machine and on
+`style.blur`:
+
+| | Compositor blurs (SwayFX, or `ext-background-effect-v1`) | No blur in the compositor (sway, the netbook) |
+|---|---|---|
+| `auto` (default) | glass: real blur | off: the theme's colors as they are |
+| `on` | glass: real blur | bar, dock, menus, panels and window bodies copy a blurred wallpaper |
+| `off` | off | off |
+
+- **Real blur.** Each surface paints its own color at its kind's opacity
+  (`glass.bar`, `glass.dock`, `glass.panel`, `glass.menu`; window bodies at
+  `style.window_opacity`) over `glass.tint`, and the compositor blurs what is
+  behind. Under SwayFX ([session.md](session.md#compositor)) the blur follows
+  layer namespaces and app ids (`/etc/lite/sway-swayfx.conf`); lite-bar sends
+  `style.blur_radius` and `style.blur_passes` (SwayFX's `blur_radius` and
+  `blur_passes`) and turns blur off for `style.blur` off. On a compositor with
+  `ext-background-effect-v1` the bar and the dock ask for their exact areas
+  (rounded corners as small steps) and the panels for their whole surface.
+- **The wallpaper copy** (no GPU compositor, `style.blur` on). The wallpaper
+  is painted once at a quarter of the screen size, blurred as much as SwayFX
+  would and written to `~/.cache/lite/glass/frost-v1-w<wallpaper>-<w>x<h>-r<radius>-p<passes>.rgba`
+  (about 150 KB at 1024x600); the first app that needs it makes it, the others
+  read it. Each glass area then bakes its slice once (enlarged, tint and body
+  laid over, corners rounded) and copies it on every repaint, as cheaply as a
+  plain fill. It is made again when the wallpaper (Settings), the screen size
+  or the blur keys change. The copy shows the wallpaper, not the windows: a
+  panel over a window looks frosted over the desktop.
+- **Windows over the wallpaper copy.** A window body is see-through only when
+  what is behind it is blurred: with the wallpaper copy, lite-ui lays the
+  window's slice of it under the body (`palette.panel` at
+  `style.window_opacity`, over `glass.tint`). It learns where its windows are
+  from sway: one IPC connection subscribed to window and key binding events,
+  opened only in this mode. sway sends no event when a floating window is
+  dragged or placed with `move position`, so the places are asked again (one
+  `get_tree`) when the pointer comes back after a drag, when it enters a
+  window, on a new size and after a key binding that moves, resizes or floats.
+  The window repaints only then: nothing runs while it stays still. While its
+  place is unknown (the first frame, a move sway did not report) the body is
+  opaque. Window apps paint their body with `glass::fill_window`, which keeps
+  the base lite-ui laid.
+- Apps paint glass with `glass::fill(cv, Kind, rect, radius, color)` or
+  `glass::card` (with the card's shadow and edge), after telling it where the
+  surface sits on the screen (`glass::set_origin`; lite-core's panel host does
+  it for the panels).
+
 ## All keys
 
 The names are the ones lite-theme shows in English; it also shows them in
@@ -103,6 +152,25 @@ Italian.
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
 | `style.edge` | color | `@veil/10%` | Panel edge |
+| `style.window_opacity` | number 0.5 to 1.0, step 0.05 | `1` | Window opacity over the blur; without compositor blur window bodies are always opaque (the runtime paints `palette.panel` under every window, so a translucent panel color never shows the desktop) |
+| `style.text_antialias` | one of `grayscale`, `rgb`, `bgr` | `grayscale` | Text smoothing: grayscale suits every screen; `rgb`/`bgr` use an LCD's subpixels in that order |
+
+### Glass (lite-ui)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `style.blur` | one of `auto`, `on`, `off` | `auto` | Background blur: on where the compositor blurs (`auto`), also as a blurred wallpaper copy elsewhere (`on`), or never |
+| `style.blur_radius` | number 1 to 10, step 1 | `5` | Blur radius (SwayFX's `blur_radius`) |
+| `style.blur_passes` | number 1 to 6, step 1 | `2` | Blur passes (SwayFX's `blur_passes`) |
+| `glass.tint` | color | `@shade/0%` | Glass tint: laid over the blur, under the body |
+| `glass.bar` | number 0.2 to 1.0, step 0.05 | `0.6` | Bar opacity over the blur |
+| `glass.dock` | number 0.2 to 1.0, step 0.05 | `0.6` | Dock opacity over the blur |
+| `glass.panel` | number 0.2 to 1.0, step 0.05 | `0.75` | Panel opacity over the blur (quick panel, power menu, settings, theme editor cards) |
+| `glass.menu` | number 0.2 to 1.0, step 0.05 | `0.8` | Menu opacity over the blur (the bar's and the dock's menus, the quick panel's popups) |
+
+Window bodies use `style.window_opacity`, where the compositor blurs or over
+the wallpaper copy; elsewhere they are opaque.
+lite-theme lists them under Style and Glass.
 
 ### Controls (lite-ui)
 

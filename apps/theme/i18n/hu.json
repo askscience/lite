@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Eszközök",
   "lite.theme.choice.orb.react.both": "Mindkettő",
   "lite.theme.choice.orb.style.aurora": "Sarki fény",
-  "lite.theme.key.style.reduced_motion": "Csökkentett mozgás"
+  "lite.theme.key.style.reduced_motion": "Csökkentett mozgás",
+  "lite.theme.key.style.window_opacity": "Ablakok átlátszatlansága (elmosással)",
+  "lite.theme.key.style.text_antialias": "Szövegsimítás",
+  "lite.theme.choice.style.text_antialias.grayscale": "Szürkeárnyalatos",
+  "lite.theme.choice.style.text_antialias.rgb": "Alpixeles (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Alpixeles (BGR)",
+  "lite.theme.section.glass": "Üveg",
+  "lite.theme.key.style.blur": "Háttér elmosása",
+  "lite.theme.choice.style.blur.auto": "Automatikus",
+  "lite.theme.choice.style.blur.on": "Be",
+  "lite.theme.choice.style.blur.off": "Ki",
+  "lite.theme.key.style.blur_radius": "Elmosás sugara",
+  "lite.theme.key.style.blur_passes": "Elmosási menetek",
+  "lite.theme.key.glass.tint": "Üveg színezése",
+  "lite.theme.key.glass.bar": "Sáv átlátszatlansága",
+  "lite.theme.key.glass.dock": "Dokk átlátszatlansága",
+  "lite.theme.key.glass.panel": "Panelek átlátszatlansága",
+  "lite.theme.key.glass.menu": "Menük átlátszatlansága"
 }

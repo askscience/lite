@@ -210,7 +210,7 @@ polkit asks for passwords through an authentication agent registered by the
 session; Lite had none, so `pkexec`, PackageKit and apk-polkit-rs could not ask.
 lite-polkit-agent is one:
 
-- It starts with the session (`exec lite-polkit-agent` in `session/sway-config`),
+- It starts with the session (`lite-polkit-agent` in the shell start command of `session/sway-config`),
   registers with `org.freedesktop.PolicyKit1` for the session
   (`unix-session` from `XDG_SESSION_ID` or logind; else `unix-process` for
   itself) and sleeps on the bus. It quits at once when polkit is not

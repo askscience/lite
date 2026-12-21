@@ -293,6 +293,10 @@ impl Dock {
         };
         if self.geom != Some(geom) {
             let m = if geom.shown { -((h as f32) * self.slide.value()).round() as i32 } else { 0 };
+            // Compositors with ext-background-effect blur exactly the body.
+            let body = (PAD, PAD, geom.w as f32 - 2.0 * PAD, geom.h as f32 - 2.0 * PAD - MARGIN as f32);
+            let areas = if geom.shown { vec![(body, lite_ui::theme::current().num("dock.radius"))] } else { Vec::new() };
+            lite_ui::glass::set_region(cx, id, &areas);
             if let Some(d) = cx.win(id) {
                 d.layer().set_size(geom.w, geom.h);
                 d.layer().set_exclusive_zone(geom.exclusive);
@@ -537,6 +541,16 @@ impl Dock {
 
 impl App for Dock {
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        // Menus are full-screen surfaces; the dock sits centered at the bottom,
+        // lowered by its slide.
+        let origin = match self.geom {
+            Some(g) if self.menu.as_ref().is_none_or(|m| m.id != id) => {
+                let slide = (g.h as f32 * self.slide.value()).round();
+                (((self.output.0 as f32 - g.w as f32) / 2.0).floor(), self.output.1 as f32 - g.h as f32 + slide)
+            }
+            _ => (0.0, 0.0),
+        };
+        lite_ui::glass::set_origin(Some(origin));
         if let Some(ms) = self.menu.as_ref().filter(|m| m.id == id) {
             if let Some(m) = &ms.menu {
                 m.paint(cv, &mut self.text);
@@ -569,8 +583,9 @@ impl App for Dock {
                     fill_rrect(cv, body.0 - d, body.1 - d + 3.0, body.2 + 2.0 * d, body.3 + 2.0 * d, radius + d, shade);
                 }
             }
-            fill_rrect(cv, body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0, t.color("dock.edge"));
-            fill_rrect(cv, body.0, body.1, body.2, body.3, radius, t.color("dock.background"));
+            // A ring, not a filled shape under the body: a glass body shows what is under it.
+            lite_ui::canvas::fill_ring(cv, (body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0), (body.0, body.1, body.2, body.3, radius), t.color("dock.edge"));
+            lite_ui::glass::fill(cv, lite_ui::glass::Kind::Dock, body, radius, t.color("dock.background"));
             if orb_frame {
                 let px = cv.data_mut();
                 self.under_orb.px.clear();

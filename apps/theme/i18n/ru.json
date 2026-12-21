@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Инструменты",
   "lite.theme.choice.orb.react.both": "Оба",
   "lite.theme.choice.orb.style.aurora": "Аврора",
-  "lite.theme.key.style.reduced_motion": "Уменьшение движения"
+  "lite.theme.key.style.reduced_motion": "Уменьшение движения",
+  "lite.theme.key.style.window_opacity": "Непрозрачность окон (с размытием)",
+  "lite.theme.key.style.text_antialias": "Сглаживание текста",
+  "lite.theme.choice.style.text_antialias.grayscale": "Оттенки серого",
+  "lite.theme.choice.style.text_antialias.rgb": "Субпиксели (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Субпиксели (BGR)",
+  "lite.theme.section.glass": "Стекло",
+  "lite.theme.key.style.blur": "Размытие фона",
+  "lite.theme.choice.style.blur.auto": "Автоматически",
+  "lite.theme.choice.style.blur.on": "Вкл.",
+  "lite.theme.choice.style.blur.off": "Выкл.",
+  "lite.theme.key.style.blur_radius": "Радиус размытия",
+  "lite.theme.key.style.blur_passes": "Проходы размытия",
+  "lite.theme.key.glass.tint": "Оттенок стекла",
+  "lite.theme.key.glass.bar": "Непрозрачность панели",
+  "lite.theme.key.glass.dock": "Непрозрачность дока",
+  "lite.theme.key.glass.panel": "Непрозрачность панелей",
+  "lite.theme.key.glass.menu": "Непрозрачность меню"
 }

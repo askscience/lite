@@ -1012,7 +1012,7 @@ impl Tasks {
             return;
         }
         let th = theme::current();
-        cv.fill(th.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         if self.panes.is_stacked() {

@@ -6,6 +6,7 @@
 //! overlay::veil(cv, (0.0, 0.0, w, h));
 //! let r = overlay::popover(field_rect, 260.0, 300.0, (w, h)); // under the field, or over it
 //! let m = Modal::place((w, h), true, content_h);              // a modal card, its body scrolls
+//! let s = Sheet::place((w, h), content_h);                    // narrow windows: a bottom sheet
 //! m.paint(cv, &mut text, (w, h), "Edit event", close_hover);
 //! ```
 
@@ -104,6 +105,57 @@ impl Modal {
     }
 }
 
+/// A sheet over a narrow window (LiteAura `sheet`): it rises from the bottom
+/// edge, full width, as tall as its content up to 82% of the window, its top
+/// corners rounded, a grip on top and no title. A press outside it closes it;
+/// the body scrolls when it is longer. The app paints the body's content
+/// inside [`Sheet::body`], clipped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sheet {
+    pub card: R,
+    pub grip: R,
+    /// The body's viewport.
+    pub body: R,
+}
+
+/// LiteAura's sheet padding (22 px top and bottom, 20 at the sides) and grip.
+const SHEET_PAD: (f32, f32) = (20.0, 22.0);
+const GRIP: (f32, f32) = (36.0, 4.0);
+const GRIP_GAP: f32 = 16.0;
+
+impl Sheet {
+    /// The width a sheet's body gets in a window of `win_w`.
+    pub fn body_width(win_w: f32) -> f32 {
+        (win_w - 2.0 * SHEET_PAD.0).max(0.0)
+    }
+
+    /// Places a sheet whose body content is `content_h` tall.
+    pub fn place(win: (f32, f32), content_h: f32) -> Sheet {
+        let (px, py) = SHEET_PAD;
+        let head = py + GRIP.1 + GRIP_GAP;
+        let h = (head + content_h + py).min((win.1 * 0.82).floor()).round();
+        let card = (0.0, (win.1 - h).round(), win.0, h);
+        Sheet {
+            card,
+            grip: (((win.0 - GRIP.0) / 2.0).round(), card.1 + py, GRIP.0, GRIP.1),
+            body: (px, card.1 + head, Self::body_width(win.0), (h - head - py).max(0.0)),
+        }
+    }
+
+    /// Paints the veil over the window, the card and its grip. The app paints
+    /// the body after it.
+    pub fn paint(&self, cv: &mut Canvas, win: (f32, f32)) {
+        veil(cv, (0.0, 0.0, win.0, win.1));
+        let th = theme::current();
+        let radius = th.num("style.radius");
+        let c = self.card;
+        // The bottom corners hang below the window: only the top ones show.
+        widgets::card(cv, (c.0, c.1, c.2, c.3 + radius), radius, th.color("palette.panel"));
+        let g = self.grip;
+        crate::canvas::fill_rrect(cv, g.0, g.1, g.2, g.3, g.3 / 2.0, th.color("control.separator"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +184,17 @@ mod tests {
         assert_eq!(m.card.3, 476.0);
         assert!(m.body.1 + m.body.3 <= m.card.1 + m.card.3);
         assert_eq!(Modal::body_width(360.0, false), m.body.2);
+    }
+
+    #[test]
+    fn sheet_sits_on_the_bottom_edge() {
+        let s = Sheet::place((400.0, 600.0), 200.0);
+        assert_eq!(s.card.1 + s.card.3, 600.0);
+        assert_eq!(s.body.3, 200.0);
+        assert_eq!(s.body.2, Sheet::body_width(400.0));
+        // Never more than 82% of the window: the body is cut and scrolls.
+        let s = Sheet::place((400.0, 600.0), 2000.0);
+        assert_eq!(s.card.3, 492.0);
+        assert!(s.body.1 + s.body.3 <= 600.0);
     }
 }

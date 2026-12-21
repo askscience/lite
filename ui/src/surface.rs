@@ -24,6 +24,7 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 pub use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1 as AlphaSurface;
 pub use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::WpAlphaModifierV1 as AlphaManager;
+pub use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
 use crate::canvas::Canvas;
 use crate::geom::{IRect, R};
@@ -88,8 +89,9 @@ where
     D: Dispatch<WlCallback, FrameFlag>,
 {
     fn event(_: &mut D, _: &WlCallback, event: wl_callback::Event, flag: &FrameFlag, _: &Connection, _: &QueueHandle<D>) {
-        if let wl_callback::Event::Done { .. } = event {
+        if let wl_callback::Event::Done { callback_data } = event {
             flag.0.store(false, Ordering::Release);
+            crate::anim::frame_done(callback_data);
         }
     }
 }
@@ -124,8 +126,17 @@ const MAX_AREAS: usize = 8;
 
 pub struct Surface {
     pub wl: WlSurface,
+    /// Size in logical pixels (what the compositor configures, what the app lays out).
     w: u32,
     h: u32,
+    /// Device pixels per logical pixel, and the buffer size in device pixels.
+    s: f32,
+    dw: u32,
+    dh: u32,
+    /// For fractional scales: the buffer is shown at the logical size.
+    viewport: Option<WpViewport>,
+    /// What the compositor was last told: buffer scale, viewport destination.
+    told: (i32, (u32, u32)),
     back: Vec<u8>,
     scratch: Vec<u8>,
     bufs: Vec<Buf>,
@@ -134,11 +145,13 @@ pub struct Surface {
     abgr: bool,
     alpha: Option<(AlphaSurface, u32)>,
     mapped: bool,
+    /// When the last frame was drawn (traces only: the gap between frames).
+    last: Option<std::time::Instant>,
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -153,8 +166,50 @@ impl Surface {
         self.h
     }
 
-    /// Sets the size from a configure. Returns whether it changed (then all of it
-    /// is repainted).
+    /// Device pixels per logical pixel.
+    pub fn scale(&self) -> f32 {
+        self.s
+    }
+
+    /// The buffer size in device pixels.
+    pub fn device_size(&self) -> (u32, u32) {
+        (self.dw, self.dh)
+    }
+
+    /// Lets the surface show a buffer of any size at its logical size (a
+    /// fractional scale). Without one, only integer scales are used.
+    pub fn set_viewport(&mut self, vp: WpViewport) {
+        self.viewport = Some(vp);
+    }
+
+    /// Whether the surface can take a fractional scale.
+    pub fn has_viewport(&self) -> bool {
+        self.viewport.is_some()
+    }
+
+    /// Sets the scale the surface is drawn at (from the compositor's preferred
+    /// scale). Returns whether it changed (then all of it is repainted, at the new
+    /// resolution, with the next frame).
+    pub fn set_scale(&mut self, s: f32) -> bool {
+        let s = if s > 0.0 { s } else { 1.0 };
+        // Without a viewport the buffer scale is an integer: round up, the
+        // compositor scales down (sharper than scaling up).
+        let s = if self.viewport.is_none() { s.ceil() } else { s };
+        if s == self.s {
+            return false;
+        }
+        self.s = s;
+        let (w, h) = (self.w, self.h);
+        self.w = 0;
+        self.h = 0;
+        if w > 0 && h > 0 {
+            self.resize(w, h);
+        }
+        true
+    }
+
+    /// Sets the size from a configure (logical pixels). Returns whether it
+    /// changed (then all of it is repainted).
     pub fn resize(&mut self, w: u32, h: u32) -> bool {
         if (w, h) == (self.w, self.h) {
             return false;
@@ -164,23 +219,47 @@ impl Surface {
         }
         self.w = w;
         self.h = h;
-        self.back = vec![0; (w as usize) * (h as usize) * 4];
+        self.dw = dev_len(w, self.s);
+        self.dh = dev_len(h, self.s);
+        self.back = vec![0; (self.dw as usize) * (self.dh as usize) * 4];
         self.damage.clear();
         self.invalidate_all();
         true
     }
 
-    /// Marks `r` (surface pixels) for repainting.
+    /// Marks `r` (logical surface pixels) for repainting.
     pub fn invalidate(&mut self, r: R) {
-        if let Some(d) = IRect::cover(r, self.w, self.h) {
+        let s = self.s;
+        let r = if s == 1.0 { r } else { (r.0 * s, r.1 * s, r.2 * s, r.3 * s) };
+        if let Some(d) = IRect::cover(r, self.dw, self.dh) {
             add_area(&mut self.damage, d);
         }
     }
 
     pub fn invalidate_all(&mut self) {
-        if self.w > 0 && self.h > 0 {
+        if self.dw > 0 && self.dh > 0 {
             self.damage.clear();
-            self.damage.push(IRect::full(self.w, self.h));
+            self.damage.push(IRect::full(self.dw, self.dh));
+        }
+    }
+
+    /// Tells the compositor how the buffer maps to the surface, when that changed.
+    fn tell_scale(&mut self) {
+        match &self.viewport {
+            Some(vp) => {
+                let dest = (self.w, self.h);
+                if self.told.1 != dest {
+                    vp.set_destination(dest.0 as i32, dest.1 as i32);
+                    self.told.1 = dest;
+                }
+            }
+            None => {
+                let k = self.s as i32;
+                if self.told.0 != k {
+                    self.wl.set_buffer_scale(k);
+                    self.told.0 = k;
+                }
+            }
         }
     }
 
@@ -279,7 +358,7 @@ impl Surface {
         if !self.ready() {
             return false;
         }
-        let w = self.w;
+        let w = self.dw;
         let Some(idx) = self.free_buffer(shm, qh) else { return false };
         let t0 = trace().then(std::time::Instant::now);
         let mut areas = std::mem::take(&mut self.damage);
@@ -313,17 +392,22 @@ impl Surface {
         if let (Some(t0), Some(t1)) = (t0, t1) {
             let c = copied;
             let list: Vec<String> = merged.iter().map(|d| format!("{}x{}+{}+{}", d.w, d.h, d.x, d.y)).collect();
+            let gap = self.last.map_or(0.0, |l| (t0 - l).as_secs_f64() * 1e3);
+            self.last = Some(t0);
             eprintln!(
-                "lite-ui: {} paint {:.2} ms, upload {} px {:.2} ms ({})",
+                "lite-ui: {} paint {:.2} ms, upload {} px {:.2} ms ({}), scale {}, gap {:.1} ms",
                 list.join(","),
                 (t1 - t0).as_secs_f64() * 1e3,
                 c,
                 t1.elapsed().as_secs_f64() * 1e3,
-                if abgr { "rgba" } else { "swizzle" }
+                if abgr { "rgba" } else { "swizzle" },
+                self.s,
+                gap
             );
         }
         b.busy.0.store(true, Ordering::Release);
-        self.wl.attach(Some(&b.wl), 0, 0);
+        self.tell_scale();
+        self.wl.attach(Some(&self.bufs[idx].wl), 0, 0);
         for d in &merged {
             self.wl.damage_buffer(d.x as i32, d.y as i32, d.w as i32, d.h as i32);
         }
@@ -337,14 +421,16 @@ impl Surface {
     }
 
     fn paint_area(&mut self, d: IRect, paint: &mut impl FnMut(&mut Canvas)) {
-        let (w, h) = (self.w, self.h);
-        let stride = w as usize * 4;
-        if d.x == 0 && d.w == w {
+        let (w, h, s) = (self.w, self.h, self.s);
+        crate::canvas::set_paint_scale(s);
+        let dw = self.dw;
+        let stride = dw as usize * 4;
+        if d.x == 0 && d.w == dw {
             // Full rows are contiguous in the back buffer: paint in place.
             let rows = &mut self.back[d.y as usize * stride..(d.y + d.h) as usize * stride];
             rows.fill(0);
-            if let Some(pm) = PixmapMut::from_bytes(rows, w, d.h) {
-                paint(&mut Canvas::new(pm, 0, d.y, w, h));
+            if let Some(pm) = PixmapMut::from_bytes(rows, dw, d.h) {
+                paint(&mut Canvas::scaled(pm, 0, d.y, w, h, s));
             }
             return;
         }
@@ -355,7 +441,7 @@ impl Surface {
         let area = &mut self.scratch[..len];
         area.fill(0);
         if let Some(pm) = PixmapMut::from_bytes(area, d.w, d.h) {
-            paint(&mut Canvas::new(pm, d.x, d.y, w, h));
+            paint(&mut Canvas::scaled(pm, d.x, d.y, w, h, s));
         }
         let row = d.w as usize * 4;
         for r in 0..d.h as usize {
@@ -368,7 +454,11 @@ impl Surface {
     where
         D: Dispatch<WlBuffer, BufFlag> + Dispatch<WlShmPool, PoolData> + 'static,
     {
-        if let Some(i) = self.bufs.iter().position(|b| !b.busy.0.load(Ordering::Acquire)) {
+        // Of the free buffers, the one that misses least: after a full repaint
+        // a buffer the compositor has already given back needs only the new
+        // damage, where the first free one in order may need everything.
+        let free = self.bufs.iter().enumerate().filter(|(_, b)| !b.busy.0.load(Ordering::Acquire));
+        if let Some((i, _)) = free.min_by_key(|(_, b)| b.stale.iter().map(|a| a.area()).sum::<u64>()) {
             return Some(i);
         }
         if self.bufs.len() >= MAX_BUFS {
@@ -378,7 +468,7 @@ impl Surface {
             // Formats arrive after wl_shm is bound: decide with the first buffer.
             self.abgr = zero_copy();
         }
-        let (w, h) = (self.w, self.h);
+        let (w, h) = (self.dw, self.dh);
         let stride = w * 4;
         let size = stride as u64 * h as u64;
         let fd = rustix::fs::memfd_create("lite-ui", rustix::fs::MemfdFlags::CLOEXEC).ok()?;
@@ -399,6 +489,9 @@ impl Surface {
         if let Some((a, _)) = self.alpha.take() {
             a.destroy();
         }
+        if let Some(vp) = self.viewport.take() {
+            vp.destroy();
+        }
         for b in self.bufs.drain(..) {
             b.wl.destroy();
         }
@@ -408,6 +501,15 @@ impl Surface {
     /// The current picture, premultiplied RGBA (for screenshots and tests).
     pub fn pixels(&self) -> &[u8] {
         &self.back
+    }
+}
+
+/// A logical length in device pixels.
+fn dev_len(v: u32, s: f32) -> u32 {
+    if s == 1.0 {
+        v
+    } else {
+        (v as f32 * s).round() as u32
     }
 }
 

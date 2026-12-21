@@ -9,6 +9,73 @@ use std::time::{Duration, Instant};
 
 use crate::text::FxMap;
 
+// ---------- the frame clock ----------
+
+/// The compositor's time of the last frame callback (milliseconds of
+/// CLOCK_MONOTONIC, as wlroots sends it), and whether it came since the last
+/// loop turn.
+static FRAME_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FRAME_FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    /// The time motions are sampled at while a frame is made (see [`now`]).
+    static FRAME_NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    /// The last frame time handed out: the clock never goes back.
+    static FRAME_LAST: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// A frame callback came back at `ms` (compositor time).
+pub(crate) fn frame_done(ms: u32) {
+    use std::sync::atomic::Ordering;
+    FRAME_MS.store(ms, Ordering::Relaxed);
+    FRAME_FRESH.store(true, Ordering::Relaxed);
+}
+
+/// Starts a loop turn of the runtime: when a frame callback came since the
+/// last turn, motions are sampled at the time the compositor gave it (when the
+/// previous frame was shown), not at the moment painting happens to start, so
+/// every frame of an animation moves by one refresh however late the client
+/// wakes. Other turns (input, timers) use the real time.
+pub(crate) fn begin_turn() {
+    use std::sync::atomic::Ordering;
+    let real = Instant::now();
+    let mut at = None;
+    if FRAME_FRESH.swap(false, Ordering::Relaxed) {
+        let ms = FRAME_MS.load(Ordering::Relaxed);
+        {
+            let ts = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+            let now_ms = (ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000) as u32;
+            let age = now_ms.wrapping_sub(ms);
+            // Only a recent one (a hidden output sends none, a clock of another
+            // kind would give nonsense).
+            if age < 34 {
+                at = real.checked_sub(Duration::from_millis(age as u64));
+            }
+        }
+    }
+    let at = at.map(|t| match FRAME_LAST.with(|l| l.get()) {
+        Some(last) if last > t => last,
+        _ => t,
+    });
+    if let Some(t) = at {
+        FRAME_LAST.with(|l| l.set(Some(t)));
+    }
+    FRAME_NOW.with(|n| n.set(at));
+}
+
+/// Ends the frame part of a loop turn: what follows (input, messages) is
+/// timed with the real clock.
+pub(crate) fn end_turn() {
+    FRAME_NOW.with(|n| n.set(None));
+}
+
+/// The time motions are sampled at: the current frame's time while the
+/// runtime makes a frame, else the real time.
+#[inline]
+pub fn now() -> Instant {
+    FRAME_NOW.with(|n| n.get()).unwrap_or_else(Instant::now)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ease {
     Linear,
@@ -65,7 +132,7 @@ pub struct Anim {
 impl Anim {
     /// A value at rest.
     pub fn new(v: f32) -> Anim {
-        Anim { from: v, to: v, start: Instant::now(), dur: Duration::ZERO, ease: Ease::Linear }
+        Anim { from: v, to: v, start: now(), dur: Duration::ZERO, ease: Ease::Linear }
     }
 
     /// Jumps to `v` without animating.
@@ -81,7 +148,7 @@ impl Anim {
         }
         // style.animation_speed of the theme: 0 makes every motion instant.
         let dur = dur.mul_f32(crate::theme::anim_factor());
-        let now = Instant::now();
+        let now = now();
         let cur = self.value_at(now);
         // A partly done motion that turns back takes only the part it needs.
         let span = (to - cur).abs() / (to - self.from).abs().max(1e-6);
@@ -108,7 +175,7 @@ impl Anim {
     }
 
     pub fn value(&self) -> f32 {
-        self.value_at(Instant::now())
+        self.value_at(now())
     }
 
     pub fn target(&self) -> f32 {
@@ -116,7 +183,7 @@ impl Anim {
     }
 
     pub fn running(&self) -> bool {
-        self.running_at(Instant::now())
+        self.running_at(now())
     }
 }
 
@@ -176,7 +243,7 @@ impl<K: Copy + Eq + Hash> Fades<K> {
 
     /// Keys still fading; finished fades to zero are forgotten.
     pub fn running(&mut self) -> Vec<K> {
-        let now = Instant::now();
+        let now = now();
         self.map.retain(|_, a| a.running_at(now) || a.to > 0.0);
         self.map.iter().filter(|(_, a)| a.running_at(now)).map(|(k, _)| *k).collect()
     }

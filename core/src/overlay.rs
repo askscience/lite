@@ -84,7 +84,14 @@ impl Overlay {
                 }
                 id
             }
-            _ => cx.create(LayerSpec::overlay(self.name, BAR_H as i32)),
+            _ => {
+                let id = cx.create(LayerSpec::overlay(self.name, BAR_H as i32));
+                // Compositors with ext-background-effect: blur where the panel
+                // paints, as SwayFX's layer_effects do (the whole surface; the
+                // backdrop is clear where nothing dims it).
+                lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, 1.0e5), 0.0)]);
+                id
+            }
         };
         self.id = Some(id);
         if !self.shown {
@@ -180,6 +187,14 @@ impl Overlay {
     /// Paints the backdrop and the panel drawn by `view`. While the panel fades on
     /// the CPU, `view` runs once into a cached layer that is then only blended.
     pub fn paint(&mut self, cv: &mut Canvas, view: impl FnOnce(&mut Canvas)) {
+        // Glass cards and popups copy the wallpaper under them: the surface
+        // starts below the bar.
+        lite_ui::glass::set_origin(Some((0.0, BAR_H as f32)));
+        self.paint_inner(cv, view);
+        lite_ui::glass::set_origin(None);
+    }
+
+    fn paint_inner(&mut self, cv: &mut Canvas, view: impl FnOnce(&mut Canvas)) {
         let (w, h) = (cv.width(), cv.height());
         let backdrop = crate::theme::c(self.backdrop);
         if !self.cpu_fade() {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts sway with the Lite shell on the local seat.
+# Starts sway (or SwayFX) with the Lite shell on the local seat.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-$(id -u)}"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 # The renderer: the GPU when a render node belongs to a driver Mesa (or
@@ -20,11 +20,34 @@ lite_renderer() {
     done
     echo pixman
 }
-if [ "$(lite_renderer)" = pixman ]; then
+RENDERER=$(lite_renderer)
+if [ "$RENDERER" = pixman ]; then
     export WLR_RENDERER=pixman
 else
     unset WLR_RENDERER
 fi
+# The compositor: SwayFX (lite-swayfx: sway with blur, docs/session.md) when
+# the GPU draws and it is installed, else sway. LITE_COMPOSITOR=sway|swayfx
+# overrides; SwayFX draws with the GPU only, so forcing it on a machine
+# without one leaves nothing on screen. The same sway config serves both:
+# it includes /etc/lite/sway-$LITE_COMPOSITOR.conf, which exists for SwayFX
+# only. Apps read LITE_COMPOSITOR to know whether blur is there.
+case "${LITE_COMPOSITOR:-auto}" in
+    sway) COMPOSITOR=sway ;;
+    swayfx) COMPOSITOR=swayfx ;;
+    *) if [ "$RENDERER" = gpu ] && command -v lite-swayfx >/dev/null; then COMPOSITOR=swayfx; else COMPOSITOR=sway; fi ;;
+esac
+if [ "$COMPOSITOR" = swayfx ] && ! command -v lite-swayfx >/dev/null; then
+    echo "lite-session: LITE_COMPOSITOR=swayfx, but lite-swayfx is not installed; starting sway" >&2
+    COMPOSITOR=sway
+fi
+if [ "$COMPOSITOR" = swayfx ]; then
+    unset WLR_RENDERER
+    SWAY=lite-swayfx
+else
+    SWAY=sway
+fi
+export LITE_COMPOSITOR="$COMPOSITOR"
 # The same session on every distribution: seatd where it runs (Alpine),
 # otherwise libseat finds systemd-logind by itself (Debian, Fedora).
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd
@@ -42,6 +65,6 @@ CONFIG="$HOME/.config/lite/sway-config"
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 # A session bus for the apps (Flatpak needs one), alive as long as sway.
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null; then
-    exec dbus-run-session -- sway -c "$CONFIG" "$@"
+    exec dbus-run-session -- "$SWAY" -c "$CONFIG" "$@"
 fi
-exec sway -c "$CONFIG" "$@"
+exec "$SWAY" -c "$CONFIG" "$@"

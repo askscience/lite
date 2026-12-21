@@ -73,6 +73,60 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # lite-swayfx: SwayFX links the system's libraries, so it is built in each
+  # distribution's own container (packaging/swayfx/build.sh, about 3 to 5
+  # minutes each). Kept in the Actions cache per format, distribution release
+  # and build script: a release that changes neither only restores it.
+  swayfx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - format: deb
+            image: debian:13
+          - format: rpm
+            image: fedora:latest
+          - format: apk
+            image: alpine:3.24
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -eu
+          docker pull -q "$IMAGE" >/dev/null
+          v=$(docker run --rm "$IMAGE" sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE is $v"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: swayfx-out
+          key: swayfx-${{ matrix.format }}-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/swayfx/build.sh') }}
+
+      - name: Build SwayFX in ${{ matrix.image }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" -e JOBS="$(nproc)" \
+            "$IMAGE" sh "$PWD/packaging/swayfx/build.sh" "$FORMAT" "$PWD/swayfx-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swayfx-${{ matrix.format }}
+          path: swayfx-out/lite-swayfx-*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   # One build for every distribution: static musl programs for generic x86-64.
   build:
     needs: voice-native
@@ -144,7 +198,7 @@ jobs:
   # Per distribution: packages, signed repository, then an install test in a
   # fresh container of that distribution. One job each, containers run by docker.
   repo:
-    needs: build
+    needs: [build, swayfx]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -164,6 +218,11 @@ jobs:
           name: lite-archives
           path: dist
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: swayfx-${{ matrix.format }}
+          path: dist
+
       - name: Fetch nfpm
         run: |
           set -eu
@@ -174,7 +233,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C work/bin nfpm
 
       - name: Write the nfpm configs
-        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm"
+        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --format "${{ matrix.format }}"
 
       # Only the key this format needs, in a folder deleted right after use.
       - name: Signing key

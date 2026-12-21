@@ -89,11 +89,17 @@ impl WindowMenu {
         }
         let before = self.focus.clone();
         let mut reread = false;
+        // Under SwayFX, Lite windows blur only while the theme's glass is on
+        // (sway-swayfx.conf turns it on for every new one).
+        let mut glass = Vec::new();
         for (ty, body) in events {
             match ty {
                 sway::EVENT_WINDOW => {
                     let Some((change, w)) = sway::window_event(&body) else { continue };
                     let mine = self.focus.as_ref().is_some_and(|f| f.con == w.id);
+                    if change == "new" && w.app_id.starts_with("lite-") && lite_ui::glass::swayfx() && !lite_ui::glass::compositor_blur() {
+                        glass.push(format!("[con_id={}] blur disable", w.id));
+                    }
                     match change.as_str() {
                         "focus" => self.focus = Some(Focus { con: w.id, app_id: w.app_id, fullscreen: w.fullscreen }),
                         "close" if mine => self.focus = None,
@@ -108,6 +114,11 @@ impl WindowMenu {
                 // Another workspace: its focused window, or none (rare: read the tree).
                 sway::EVENT_WORKSPACE if sway::workspace_change(&body).as_deref() == Some("focus") => reread = true,
                 _ => {}
+            }
+        }
+        if let Some(ipc) = self.ipc.as_mut() {
+            for c in &glass {
+                ipc.command(c);
             }
         }
         if reread {

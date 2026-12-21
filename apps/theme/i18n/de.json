@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Werkzeuge",
   "lite.theme.choice.orb.react.both": "Beides",
   "lite.theme.choice.orb.style.aurora": "Polarlicht",
-  "lite.theme.key.style.reduced_motion": "Reduzierte Bewegung"
+  "lite.theme.key.style.reduced_motion": "Reduzierte Bewegung",
+  "lite.theme.key.style.window_opacity": "Fensterdeckkraft (mit Unschärfe)",
+  "lite.theme.key.style.text_antialias": "Textglättung",
+  "lite.theme.choice.style.text_antialias.grayscale": "Graustufen",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Glas",
+  "lite.theme.key.style.blur": "Hintergrundunschärfe",
+  "lite.theme.choice.style.blur.auto": "Automatisch",
+  "lite.theme.choice.style.blur.on": "An",
+  "lite.theme.choice.style.blur.off": "Aus",
+  "lite.theme.key.style.blur_radius": "Unschärferadius",
+  "lite.theme.key.style.blur_passes": "Unschärfedurchgänge",
+  "lite.theme.key.glass.tint": "Glastönung",
+  "lite.theme.key.glass.bar": "Deckkraft der Leiste",
+  "lite.theme.key.glass.dock": "Deckkraft des Docks",
+  "lite.theme.key.glass.panel": "Deckkraft der Bedienfelder",
+  "lite.theme.key.glass.menu": "Deckkraft der Menüs"
 }

@@ -77,6 +77,10 @@ pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shap
     }
     let th = theme::current();
     match art {
+        // Made at the device size (HiDPI): one pixel per device pixel.
+        Some(pm) if cv.scale() != 1.0 && (pm.width() as f32 - a.2 * cv.scale()).abs() < 1.5 => {
+            cv.draw_device_pixmap(a.0.round(), a.1.round(), pm.as_ref(), &resvg::tiny_skia::PixmapPaint::default())
+        }
         Some(pm) => blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width().min(a.2 as u32 + 1), pm.height().min(a.3 as u32 + 1), a.0.round() as i32, a.1.round() as i32),
         None => {
             let tint = th.color("control.button_secondary");

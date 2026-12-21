@@ -43,6 +43,10 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{self, WpCursorShapeDeviceV1};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
+use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
@@ -187,6 +191,7 @@ impl<A: App> Dispatch<WlOutput, ()> for Runtime<A> {
             wl_output::Event::Scale { factor } => rt.cx.screen.scale = factor.max(1) as u32,
             _ => {}
         }
+        crate::glass::set_screen(rt.cx.screen.logical());
     }
 }
 
@@ -218,6 +223,8 @@ pub struct Win {
     pub layer: Option<ZwlrLayerSurfaceV1>,
     pub window: Option<WindowRole>,
     pub configured: bool,
+    /// The compositor's preferred (fractional) scale for this surface.
+    frac: Option<WpFractionalScaleV1>,
 }
 
 impl Win {
@@ -258,6 +265,9 @@ pub struct Cx<A: App> {
     serial: u32,
     cursor_mgr: Option<WpCursorShapeManagerV1>,
     alpha_mgr: Option<AlphaManager>,
+    /// HiDPI: fractional scales through a viewport; else integer buffer scales.
+    frac_mgr: Option<WpFractionalScaleManagerV1>,
+    viewporter: Option<WpViewporter>,
     cursor_dev: Option<WpCursorShapeDeviceV1>,
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
@@ -282,10 +292,20 @@ pub struct Cx<A: App> {
 }
 
 impl<A: App> Cx<A> {
+    /// Window surfaces and their sizes (logical), for [`crate::glass`].
+    pub(crate) fn window_sizes(&self) -> Vec<(Id, (u32, u32))> {
+        self.wins.iter().enumerate().filter_map(|(i, w)| w.as_ref().filter(|w| w.window.is_some()).map(|w| (i, w.ui.size()))).collect()
+    }
+
+    /// The compositor global (regions for [`crate::glass`]).
+    pub(crate) fn compositor(&self) -> &WlCompositor {
+        &self.compositor
+    }
+
     /// Creates a layer surface. It is painted once the compositor has sized it.
     pub fn create(&mut self, spec: LayerSpec) -> Id {
         let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
-        let wl = self.compositor.create_surface(&self.qh, ());
+        let (wl, ui, frac) = self.new_surface(id);
         let ls = self.layer_shell.as_ref().expect("the compositor has no wlr-layer-shell").get_layer_surface(&wl, None, spec.layer, spec.namespace.into(), &self.qh, id);
         ls.set_anchor(spec.anchor);
         ls.set_size(spec.size.0, spec.size.1);
@@ -294,15 +314,15 @@ impl<A: App> Cx<A> {
         ls.set_margin(t, r, b, l);
         ls.set_keyboard_interactivity(spec.keyboard);
         wl.commit();
-        self.put(id, Win { ui: Surface::new(wl), layer: Some(ls), window: None, configured: false })
+        self.put(id, Win { ui, layer: Some(ls), window: None, configured: false, frac })
     }
 
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
     /// shadow); the app paints its inside, painted once the window manager sized it.
     pub fn open_window(&mut self, spec: WindowSpec) -> Id {
         let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let (wl, ui, frac) = self.new_surface(id);
         let wm = self.wm.as_ref().expect("the compositor has no xdg-shell");
-        let wl = self.compositor.create_surface(&self.qh, ());
         let xdg = wm.get_xdg_surface(&wl, &self.qh, id);
         let top = xdg.get_toplevel(&self.qh, id);
         top.set_app_id(spec.app_id.into());
@@ -311,7 +331,23 @@ impl<A: App> Cx<A> {
         top.set_min_size((spec.min_size.0 + 2 * FRAME) as i32, (spec.min_size.1 + 2 * FRAME) as i32);
         wl.commit();
         let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, controls: None, ctl_hover: None, ctl_press: None };
-        self.put(id, Win { ui: Surface::new(wl), layer: None, window: Some(role), configured: false })
+        self.put(id, Win { ui, layer: None, window: Some(role), configured: false, frac })
+    }
+
+    /// A new wl_surface with its drawing state, at the output's scale until the
+    /// compositor says which scale it prefers for it.
+    fn new_surface(&mut self, id: Id) -> (WlSurface, Surface, Option<WpFractionalScaleV1>) {
+        let wl = self.compositor.create_surface(&self.qh, ());
+        let mut ui = Surface::new(wl.clone());
+        let frac = match (&self.frac_mgr, &self.viewporter) {
+            (Some(fm), Some(vp)) => {
+                ui.set_viewport(vp.get_viewport(&wl, &self.qh, ()));
+                Some(fm.get_fractional_scale(&wl, &self.qh, id))
+            }
+            _ => None,
+        };
+        ui.set_scale(forced_scale().unwrap_or(self.screen.scale.max(1) as f32));
+        (wl, ui, frac)
     }
 
     fn put(&mut self, id: Id, win: Win) -> Id {
@@ -333,6 +369,7 @@ impl<A: App> Cx<A> {
     pub fn begin_move(&mut self, id: Id) {
         let (seat, serial) = (self.seat.clone(), self.serial);
         if let Some(r) = self.win(id).and_then(|w| w.window.as_ref()) {
+            crate::glass::moving();
             r.top._move(&seat, serial);
         }
     }
@@ -386,6 +423,10 @@ impl<A: App> Cx<A> {
 
     pub fn destroy(&mut self, id: Id) {
         if let Some(w) = self.wins.get_mut(id).and_then(Option::take) {
+            crate::glass::forget(id);
+            if let Some(f) = w.frac {
+                f.destroy();
+            }
             if let Some(l) = w.layer {
                 l.destroy();
             }
@@ -663,7 +704,7 @@ impl<A: App> Runtime<A> {
                         w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
                     }
                     Some(role) => {
-                        let look = WindowLook { margin: role.margin(), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
+                        let look = WindowLook { margin: role.margin(), at: crate::glass::window_origin(id), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
                         let (size, buf) = (role.size, &mut role.buf);
                         w.ui.draw(&shm, &qh, animate, |cv| paint_card(cv, size, buf, look, |inner| app.paint(id, inner)));
                     }
@@ -688,6 +729,8 @@ pub fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint:
 struct WindowLook {
     /// Space around the card (its shadow).
     margin: u32,
+    /// Where the surface sits on the screen, when known ([`crate::glass`]).
+    at: Option<(f32, f32)>,
     full: bool,
     controls: Option<f32>,
     hover: Option<Control>,
@@ -696,17 +739,19 @@ struct WindowLook {
 fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: WindowLook, paint: impl FnOnce(&mut Canvas)) {
     let m = look.margin as f32;
     let (w, h) = (size.0 as f32, size.1 as f32);
+    let t = crate::theme::current();
     // Full screen: the card fills the output, square, its shadow off screen.
-    let radius = if look.full { 0.0 } else { crate::theme::current().num("style.radius").round() };
+    let radius = if look.full { 0.0 } else { t.num("style.radius").round() };
     if !look.full {
         crate::widgets::card_shell(cv, (m, m, w, h), radius);
     }
-    // The damaged part of the card, in card pixels.
-    let c = cv.clip();
-    let x0 = (c.0 - m).floor().max(0.0);
-    let y0 = (c.1 - m).floor().max(0.0);
-    let x1 = (c.0 + c.2 - m).ceil().min(w);
-    let y1 = (c.1 + c.3 - m).ceil().min(h);
+    // The card and the damaged part of it, in device pixels.
+    let s = cv.scale();
+    let (cx0, cy0, cx1, cy1) = (cv.dev(m), cv.dev(m), cv.dev(m + w), cv.dev(m + h));
+    let (ox, oy) = cv.origin();
+    let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    let (x0, y0) = (ox.max(cx0), oy.max(cy0));
+    let (x1, y1) = ((ox + rw).min(cx1), (oy + rh).min(cy1));
     if x1 <= x0 || y1 <= y0 {
         return;
     }
@@ -716,17 +761,42 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
         buf.resize(len, 0);
     }
     let area = &mut buf[..len];
-    area.fill(0);
+    // The body starts opaque (or at the theme's window opacity where windows are
+    // blurred): what the app paints translucent is laid over it, so nothing of
+    // the desktop shows through a window. Same cost as clearing the area.
+    // Without a GPU compositor and with glass on: the frosted wallpaper under
+    // the card instead ([`crate::glass::window_base`]).
+    let off = ((x0 - cx0) as u32, (y0 - cy0) as u32);
+    if !crate::glass::window_base(area, lw, lh, off, s, look.at, m, t.color("palette.panel")) {
+        fill_base(area, t.color("palette.panel"), t.window_opacity());
+    }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
-        let mut inner = Canvas::new(pm, x0 as u32, y0 as u32, size.0, size.1);
+        let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s);
         paint(&mut inner);
         if let Some(cy) = look.controls {
             chrome::paint(&mut inner, cy, look.full, look.hover);
         }
     }
-    crate::canvas::round_corners_at(area, lw, x0 as u32, y0 as u32, size.0, size.1, radius);
+    crate::glass::window_painted();
+    let (dw, dh) = ((cx1 - cx0) as u32, (cy1 - cy0) as u32);
+    crate::canvas::round_corners_at(area, lw, (x0 - cx0) as u32, (y0 - cy0) as u32, dw, dh, radius * s);
     if let Some(src) = resvg::tiny_skia::PixmapRef::from_bytes(area, lw, lh) {
-        crate::canvas::blend_pixmap_px(cv, src, 0, 0, lw, lh, (x0 + m) as i32, (y0 + m) as i32);
+        crate::canvas::blend_device(cv, src, 0, 0, lw, lh, x0, y0);
+    }
+}
+
+/// Fills `area` (premultiplied RGBA) with `color` at opacity `a`.
+fn fill_base(area: &mut [u8], color: resvg::tiny_skia::Color, a: f32) {
+    let mut c = color;
+    c.set_alpha(a.clamp(0.0, 1.0));
+    let p = c.premultiply().to_color_u8();
+    let px = [p.red(), p.green(), p.blue(), p.alpha()];
+    if px == [0; 4] {
+        area.fill(0);
+        return;
+    }
+    for d in area.chunks_exact_mut(4) {
+        d.copy_from_slice(&px);
     }
 }
 
@@ -768,6 +838,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     let wm: Option<XdgWmBase> = globals.bind(&qh, 1..=5, ()).ok();
     let cursor_mgr: Option<WpCursorShapeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let alpha_mgr = if std::env::var_os("LITE_UI_CPU_FADE").is_some() { None } else { globals.bind(&qh, 1..=1, ()).ok() };
+    let frac_mgr: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
+    crate::glass::bind(&globals, &qh);
     let seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
     let output: Option<WlOutput> = globals.bind(&qh, 2..=4, ()).ok();
 
@@ -783,6 +856,8 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             serial: 0,
             cursor_mgr,
             alpha_mgr,
+            frac_mgr,
+            viewporter,
             cursor_dev: None,
             pointer: None,
             keyboard: None,
@@ -800,6 +875,12 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             held: None,
         },
     };
+    // The output's scale before the first surface: surfaces start at it, so the
+    // first frame is drawn at the right resolution (one round trip, well under
+    // a millisecond).
+    if rt.cx._output.is_some() {
+        let _ = queue.roundtrip(&mut rt);
+    }
     rt.app = Some(init(&mut rt.cx));
 
     let path = socket_path(name);
@@ -813,8 +894,11 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     let watcher = if rt.app.as_ref().is_some_and(|a| a.uses_theme()) { crate::theme::Watcher::new() } else { None };
 
     while !rt.cx.quit {
+        crate::anim::begin_turn();
         rt.with(|app, cx| app.tick(cx));
         rt.render();
+        // Input and messages that wake the loop see the real time.
+        crate::anim::end_turn();
         queue.flush().ok();
         let Some(guard) = queue.prepare_read() else {
             queue.dispatch_pending(&mut rt).expect("wayland dispatch");
@@ -831,13 +915,20 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
-        let (wl_ready, sock_ready, theme_ready, extra) = {
+        let (wl_ready, sock_ready, theme_ready, extra, glass_ready) = {
             let fd = guard.connection_fd();
             let extra_fds = app.fds();
             let mut fds = vec![PollFd::new(&fd, PollFlags::IN), PollFd::new(&sock, PollFlags::IN)];
             let theme_fd = watcher.as_ref().map(|w| w.fd());
             if let Some(t) = &theme_fd {
                 fds.push(PollFd::new(t, PollFlags::IN));
+            }
+            // sway's window events while glass follows the windows' places.
+            // SAFETY: the tracker keeps the socket open until the next call.
+            let glass_fd = crate::glass::tracker_fd().map(|f| unsafe { std::os::fd::BorrowedFd::borrow_raw(f) });
+            let glass_at = fds.len();
+            if let Some(g) = &glass_fd {
+                fds.push(PollFd::new(g, PollFlags::IN));
             }
             let first_extra = fds.len();
             fds.extend(extra_fds.iter().map(|f| PollFd::new(f, PollFlags::IN)));
@@ -847,8 +938,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                     fds[1].revents().contains(PollFlags::IN),
                     theme_fd.is_some() && fds[2].revents().contains(PollFlags::IN),
                     fds[first_extra..].iter().map(|f| !f.revents().is_empty()).collect::<Vec<_>>(),
+                    glass_fd.is_some() && !fds[glass_at].revents().is_empty(),
                 ),
-                Err(_) => (false, false, false, Vec::new()),
+                Err(_) => (false, false, false, Vec::new(), false),
             }
         };
         if wl_ready {
@@ -885,6 +977,14 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 rt.with(|app, cx| app.theme_changed(cx));
             }
         }
+        if glass_ready {
+            for id in crate::glass::tracker_ready(&mut rt.cx) {
+                rt.cx.mark(id);
+            }
+        }
+        for id in crate::glass::tracker_resync(&mut rt.cx) {
+            rt.cx.mark(id);
+        }
         for (i, ready) in extra.into_iter().enumerate() {
             if ready {
                 rt.with(|app, cx| app.fd_ready(cx, i));
@@ -917,7 +1017,47 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(WlCompositor, ZwlrLayerShellV1, WpCursorShapeManagerV1, WpCursorShapeDeviceV1, WlSurface, WlRegion);
+ignore!(WlCompositor, ZwlrLayerShellV1, WpCursorShapeManagerV1, WpCursorShapeDeviceV1, WlRegion, WpFractionalScaleManagerV1, WpViewporter, WpViewport);
+
+/// `LITE_UI_SCALE`: draws every surface at this scale whatever the compositor
+/// prefers (tests, screenshots).
+fn forced_scale() -> Option<f32> {
+    static S: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("LITE_UI_SCALE").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0 && *s <= 4.0))
+}
+
+impl<A: App> Runtime<A> {
+    /// The compositor prefers scale `s` for surface `id`: draw it at that
+    /// resolution from the next frame (sizes stay logical, nothing is laid out
+    /// again).
+    fn set_scale(&mut self, id: Id, s: f32) {
+        let s = forced_scale().unwrap_or(s);
+        if let Some(w) = self.cx.win(id) {
+            w.ui.set_scale(s);
+        }
+    }
+}
+
+impl<A: App> Dispatch<WlSurface, ()> for Runtime<A> {
+    fn event(rt: &mut Self, surface: &WlSurface, event: wayland_client::protocol::wl_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        // Integer scales, when there is no fractional-scale protocol.
+        if let wayland_client::protocol::wl_surface::Event::PreferredBufferScale { factor } = event {
+            if rt.cx.frac_mgr.is_none() || rt.cx.viewporter.is_none() {
+                if let Some(id) = rt.id_of(surface) {
+                    rt.set_scale(id, factor.max(1) as f32);
+                }
+            }
+        }
+    }
+}
+
+impl<A: App> Dispatch<WpFractionalScaleV1, Id> for Runtime<A> {
+    fn event(rt: &mut Self, _: &WpFractionalScaleV1, event: wp_fractional_scale_v1::Event, id: &Id, _: &Connection, _: &QueueHandle<Self>) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            rt.set_scale(*id, scale as f32 / 120.0);
+        }
+    }
+}
 
 impl<A: App> Dispatch<XdgWmBase, ()> for Runtime<A> {
     fn event(_: &mut Self, wm: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
@@ -984,6 +1124,7 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
                 let mut mark = None;
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
+                    crate::glass::configured();
                     if r.fullscreen != full {
                         r.fullscreen = full;
                         // The window moved under the pointer: no hover until it moves.
@@ -1087,6 +1228,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
         let (id, ev) = match event {
             wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
                 let Some(id) = rt.id_of(&surface) else { return };
+                crate::glass::pointer(true);
                 if let Some(d) = &rt.cx.cursor_dev {
                     d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
                 }
@@ -1100,11 +1242,13 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
                 let Some(id) = rt.cx.pointer_on else { return };
+                crate::glass::pointer(false);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
                 (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Button { serial, button, state: WEnum::Value(bs), .. } => {
                 let Some(id) = rt.cx.pointer_on else { return };
+                crate::glass::pointer(false);
                 rt.cx.serial = serial;
                 let (x, y) = (rt.cx.px, rt.cx.py);
                 match bs {

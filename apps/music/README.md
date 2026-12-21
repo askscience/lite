@@ -62,12 +62,19 @@ sleeps in `poll`.
 - **Search** (the bar, Ctrl+F): titles, artists, albums, genres and file names,
   300 ms after the last key.
 - **Radio**: Popular in a country (the user's by default, a menu for the
-  others or worldwide), tags, Favourites and Recent; a card tunes in, its menu
+  others or worldwide), genres, Favourites and Recent; a card tunes in, its menu
   keeps or drops a favourite. The in-stream title shows under the station.
 - **Discover**: Audius (trending, playlists), the Internet Archive (live
   concerts, 78 rpm records, netlabels) and Jamendo (with the user's own client
   ID, saved in Settings), by genre and mood. Tracks stream; playing them
   stores them, so they work in the queue and the favourites like files.
+- **Chip rows** (Home, Radio, Discover): one row that never wraps; wider than
+  the window it scrolls sideways (wheel, drag) and fades at the edge with
+  more. On Radio and Discover the row holds the filter chip (an icon), the
+  genre or mood in use (a chip with a cross removes it), the country or the
+  source (a menu), then the lists or views. The filter chip opens the genres
+  and moods in titled groups, in a dialog, or a sheet under 700 px; a pick
+  closes it. The Archive takes genres only, Audius playlists neither.
 - **Player bar**: cover, title, artist or station, previous, play, next,
   shuffle, repeat (off, all, one), favourite, the progress (drag to seek),
   mute and volume, the queue. Under 700 px it is a mini player (a progress

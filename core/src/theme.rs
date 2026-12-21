@@ -110,6 +110,8 @@ pub fn init() {
     for (id, json) in BUILTIN {
         theme::add_builtin(id, json);
     }
+    // Glass areas copy a blurred wallpaper where the compositor does not blur.
+    lite_ui::glass::set_wallpaper(|pm, which| crate::wallpaper::paint(pm, which, false), || crate::Settings::load().wallpaper);
 }
 
 /// A color of the current theme.
@@ -137,7 +139,7 @@ pub fn accent() -> Color {
 /// A panel card, with the theme's radius, shadow and edge.
 pub fn card(cv: &mut Canvas, r: lite_ui::R) {
     let t = theme::current();
-    widgets::card(cv, r, t.num("style.radius").round(), t.color("panel.card"));
+    lite_ui::glass::card(cv, lite_ui::glass::Kind::Panel, r, t.num("style.radius").round(), t.color("panel.card"));
 }
 
 /// Draws an app icon at (x, y) with side `s`, or a colored tile with its initial.
@@ -145,6 +147,7 @@ pub fn app_icon(cv: &mut Canvas, text: &mut Text, app: Option<&App>, name: &str,
     if !cv.visible(x, y, s, s) {
         return;
     }
-    let icon = app.and_then(|a| a.icon_at(s.round() as u32));
+    // Made at the device size, so it stays sharp on HiDPI.
+    let icon = app.and_then(|a| a.icon_at((s.round() * cv.scale()).round() as u32));
     widgets::icon_tile(cv, text, icon.as_deref(), name, x, y, s.round(), 1.0);
 }

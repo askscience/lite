@@ -74,9 +74,43 @@ impl Fx {
 
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
-type Key = (Weight, char, u32);
+/// Weight, character, size in quarter device pixels, and smoothing.
+type Key = (Weight, char, u32, Aa);
+
+/// How glyph edges are smoothed (`style.text_antialias`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Aa {
+    /// One coverage value per pixel: right on every screen.
+    Gray,
+    /// One coverage value per subpixel (LCD panels with red, green, blue
+    /// stripes from the left; `Bgr` the other way round).
+    Rgb,
+    Bgr,
+}
+
+impl Aa {
+    fn current() -> Aa {
+        match crate::theme::text_antialias() {
+            1 => Aa::Rgb,
+            2 => Aa::Bgr,
+            _ => Aa::Gray,
+        }
+    }
+}
+
+/// Below this size (device pixels) the x-height of each glyph is snapped to
+/// the pixel grid: the tops of lowercase letters fall on a pixel edge instead
+/// of smearing over two rows (what light hinting does).
+const SNAP_BELOW: f32 = 28.0;
+
+/// `LITE_UI_TEXT_PLAIN=1`: coverage as rasterized, no grid snapping (to compare).
+fn plain() -> bool {
+    static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *P.get_or_init(|| std::env::var_os("LITE_UI_TEXT_PLAIN").is_some())
+}
 
 /// A rasterized glyph: coverage bytes, placed relative to the pen and baseline.
+/// Subpixel glyphs hold three bytes per pixel (red, green, blue coverage).
 struct Glyph {
     /// Left edge from the pen, pixels.
     left: i32,
@@ -93,6 +127,8 @@ struct Face {
     font: FontRef<'static>,
     /// From an em size in pixels to ab_glyph's scale (ascent minus descent).
     k: f32,
+    /// The x-height in font units (the top of `x`); 0 when the face has no `x`.
+    xh: f32,
 }
 
 impl Face {
@@ -105,7 +141,8 @@ impl Face {
         let map: &'static memmap2::Mmap = Box::leak(Box::new(map));
         let font = FontRef::try_from_slice(&map[..]).ok()?;
         let k = font.height_unscaled() / font.units_per_em()?;
-        Some(Face { font, k })
+        let xh = font.outline(font.glyph_id('x')).map_or(0.0, |o| o.bounds.max.y.max(0.0));
+        Some(Face { font, k, xh })
     }
 
     fn scale(&self, size: f32) -> PxScale {
@@ -120,12 +157,29 @@ impl Face {
         self.font.as_scaled(self.scale(size)).h_advance(self.font.glyph_id(c))
     }
 
-    fn raster(&self, c: char, size: f32) -> Glyph {
+    /// The glyph's scale at `size`: the em size, with the vertical scale nudged
+    /// (by at most a few percent) so that the x-height is a whole number of
+    /// pixels at small sizes. Widths are untouched, so layout does not change.
+    fn snapped(&self, size: f32) -> PxScale {
         let scale = self.scale(size);
+        if size >= SNAP_BELOW || self.xh <= 0.0 || plain() {
+            return scale;
+        }
+        let xh = self.xh * scale.y / self.font.height_unscaled();
+        let target = xh.round().max(1.0);
+        PxScale { x: scale.x, y: scale.y * target / xh }
+    }
+
+    fn raster(&self, c: char, size: f32, aa: Aa) -> Glyph {
+        let scale = self.snapped(size);
         let id = self.font.glyph_id(c);
-        let advance = self.font.as_scaled(scale).h_advance(id);
+        let advance = self.font.as_scaled(self.scale(size)).h_advance(id);
+        let empty = Glyph { left: 0, top: 0, width: 0, height: 0, advance, bmp: Vec::new() };
+        if aa != Aa::Gray {
+            return self.raster_lcd(id, scale, advance, aa == Aa::Bgr).unwrap_or(empty);
+        }
         let Some(og) = self.font.outline_glyph(id.with_scale_and_position(scale, point(0.0, 0.0))) else {
-            return Glyph { left: 0, top: 0, width: 0, height: 0, advance, bmp: Vec::new() };
+            return empty;
         };
         let b = og.px_bounds();
         let (width, height) = (b.width() as i32, b.height() as i32);
@@ -136,6 +190,93 @@ impl Face {
             }
         });
         Glyph { left: b.min.x as i32, top: b.min.y as i32, width, height, advance, bmp }
+    }
+
+    /// A subpixel glyph: drawn three times as wide, filtered across subpixels
+    /// (FreeType's default LCD filter, which keeps color fringes faint), then
+    /// three samples per pixel.
+    fn raster_lcd(&self, id: ab_glyph::GlyphId, scale: PxScale, advance: f32, bgr: bool) -> Option<Glyph> {
+        let wide = PxScale { x: scale.x * 3.0, y: scale.y };
+        let og = self.font.outline_glyph(id.with_scale_and_position(wide, point(0.0, 0.0)))?;
+        let b = og.px_bounds();
+        let (sw, height) = (b.width() as i32, b.height() as i32);
+        if sw <= 0 || height <= 0 {
+            return None;
+        }
+        // Samples start on a whole pixel: pad on the left to a multiple of 3,
+        // and 2 samples on each side for the filter.
+        let lead = (b.min.x as i32).rem_euclid(3);
+        let left = (b.min.x as i32 - lead).div_euclid(3) - 1;
+        let width = (lead + sw + 2).div_euclid(3) + 2 + 1;
+        let row = (width * 3) as usize;
+        let mut raw = vec![0u8; row * height as usize];
+        let off = 3 + lead;
+        og.draw(|x, y, cov| {
+            if let Some(px) = raw.get_mut(y as usize * row + (x as i32 + off) as usize) {
+                *px = (cov * 255.0 + 0.5).min(255.0) as u8;
+            }
+        });
+        const F: [u32; 5] = [8, 77, 86, 77, 8];
+        let mut bmp = vec![0u8; raw.len()];
+        for y in 0..height as usize {
+            let src = &raw[y * row..(y + 1) * row];
+            let dst = &mut bmp[y * row..(y + 1) * row];
+            for i in 0..row {
+                let mut acc = 0;
+                for (k, f) in F.iter().enumerate() {
+                    let j = i as i64 + k as i64 - 2;
+                    if j >= 0 && (j as usize) < row {
+                        acc += src[j as usize] as u32 * f;
+                    }
+                }
+                dst[i] = (acc >> 8).min(255) as u8;
+            }
+            if bgr {
+                for px in dst.chunks_exact_mut(3) {
+                    px.swap(0, 2);
+                }
+            }
+        }
+        Some(Glyph { left, top: b.min.y as i32, width, height, advance, bmp })
+    }
+}
+
+/// Coverage curves (256 bytes each) by text lightness: light text on a dark
+/// ground loses weight when coverage is blended as is in sRGB (edge pixels come
+/// out too dark), so its coverage is lifted towards what linear-light blending
+/// gives; dark text gets a small lift only (full correction would thin it).
+/// Small sizes get a little more (stem darkening), which keeps 1 px stems solid.
+struct Curves {
+    tables: [[u8; 256]; CURVES],
+}
+
+const CURVES: usize = 8;
+
+impl Curves {
+    fn new() -> Curves {
+        let mut tables = [[0u8; 256]; CURVES];
+        for (n, t) in tables.iter_mut().enumerate() {
+            // Exponent from 1.0 (no change) to 1.0 + (CURVES-1) * 0.12.
+            let g = 1.0 + n as f32 * 0.12;
+            for (i, v) in t.iter_mut().enumerate() {
+                *v = ((i as f32 / 255.0).powf(1.0 / g) * 255.0 + 0.5) as u8;
+            }
+        }
+        Curves { tables }
+    }
+
+    /// The curve for text of `color` at `size` device pixels.
+    fn pick(&self, color: Color, size: f32) -> &[u8; 256] {
+        if plain() {
+            return &self.tables[0];
+        }
+        // sRGB luma of the text color: 0 dark, 1 light.
+        let l = 0.2126 * color.red() + 0.7152 * color.green() + 0.0722 * color.blue();
+        let mut n = l * 4.0 + 0.5;
+        if size < 15.0 {
+            n += 1.0;
+        }
+        &self.tables[(n as usize).min(CURVES - 1)]
     }
 }
 
@@ -200,7 +341,8 @@ struct Faces {
 pub struct Text {
     faces: Faces,
     cache: FxMap<Key, Glyph>,
-    advances: RefCell<FxMap<Key, f32>>,
+    advances: RefCell<FxMap<(Weight, char, u32), f32>>,
+    curves: OnceCell<Curves>,
 }
 
 /// Size key: quarter pixels.
@@ -219,7 +361,7 @@ fn mul255(x: u32, y: u32) -> u32 {
 impl Text {
     /// Text drawing. Nothing is read from disk until the first character is measured.
     pub fn new() -> Text {
-        Text { faces: Faces::default(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()) }
+        Text { faces: Faces::default(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()), curves: OnceCell::new() }
     }
 
     /// Same as [`Text::new`]: every weight loads on demand. Kept for callers that
@@ -353,6 +495,10 @@ impl Text {
     }
 
     /// Draws `s` with its baseline at `y`, starting at `x`. Returns the end x.
+    ///
+    /// Glyphs are drawn at the canvas's device resolution, each on a whole
+    /// device pixel, with the baseline on a pixel edge; their coverage goes
+    /// through a contrast curve picked by the text's lightness and size.
     pub fn draw(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
         // Sizes are scaled by the theme's style.text_scale.
         let unscaled = size;
@@ -361,22 +507,27 @@ impl Text {
         if !cv.visible(x - size, y - size * 1.3, f32::MAX / 4.0, size * 1.8) {
             return x + self.width(s, unscaled, w);
         }
-        let sk = skey(size);
+        let k = cv.scale();
+        let dsize = size * k;
+        let sk = skey(dsize);
+        let aa = Aa::current();
         let (ox, oy) = cv.origin();
         let (pw, ph) = (cv.raw_width() as i32, cv.raw_height() as i32);
         let clip_right = (ox + pw) as f32;
         // Premultiplied color, 0..=255.
         let c = color.premultiply().to_color_u8();
         let (cr, cg, cb, ca) = (c.red() as u32, c.green() as u32, c.blue() as u32, c.alpha() as u32);
-        let mut pen = x;
+        let curve = *self.curves.get_or_init(Curves::new).pick(color, dsize);
+        let base_y = (y * k).round() as i32;
+        let mut pen = x * k;
         for ch in s.chars() {
             if pen > clip_right {
                 // Past the right edge of the clip: nothing more to draw.
                 break;
             }
-            let key = (w, ch, sk);
+            let key = (w, ch, sk, aa);
             if !self.cache.contains_key(&key) {
-                let g = self.face_for(w, ch).raster(ch, size);
+                let g = self.face_for(w, ch).raster(ch, dsize, aa);
                 self.cache.insert(key, g);
             }
             let g = &self.cache[&key];
@@ -386,7 +537,7 @@ impl Text {
                 continue;
             }
             let gx = pen.round() as i32 + g.left - ox;
-            let gy = y.round() as i32 + g.top - oy;
+            let gy = base_y + g.top - oy;
             let gw = g.width;
             let c0 = (-gx).max(0);
             let c1 = (pw - gx).min(gw);
@@ -394,36 +545,74 @@ impl Text {
             let r1 = (ph - gy).min(g.height);
             if c0 < c1 && r0 < r1 {
                 let data = cv.data_mut();
-                for row in r0..r1 {
-                    let src = &g.bmp[(row * gw) as usize..((row + 1) * gw) as usize];
-                    let base = (((gy + row) * pw + gx) * 4) as usize;
-                    for col in c0..c1 {
-                        let cov = src[col as usize] as u32;
-                        if cov == 0 {
-                            continue;
-                        }
-                        let i = base + (col * 4) as usize;
-                        let px = &mut data[i..i + 4];
-                        if cov == 255 && ca == 255 {
-                            px[0] = cr as u8;
-                            px[1] = cg as u8;
-                            px[2] = cb as u8;
-                            px[3] = 255;
-                            continue;
-                        }
-                        // src-over with premultiplied source scaled by coverage.
-                        let sa = mul255(ca, cov);
-                        let inv = 255 - sa;
-                        px[0] = (mul255(cr, cov) + mul255(px[0] as u32, inv)).min(255) as u8;
-                        px[1] = (mul255(cg, cov) + mul255(px[1] as u32, inv)).min(255) as u8;
-                        px[2] = (mul255(cb, cov) + mul255(px[2] as u32, inv)).min(255) as u8;
-                        px[3] = (sa + mul255(px[3] as u32, inv)).min(255) as u8;
-                    }
+                if aa == Aa::Gray {
+                    blend_gray(data, g, (gx, gy, pw), (c0, c1, r0, r1), (cr, cg, cb, ca), &curve);
+                } else {
+                    blend_lcd(data, g, (gx, gy, pw), (c0, c1, r0, r1), (cr, cg, cb, ca), &curve);
                 }
             }
             pen += advance;
         }
-        pen
+        pen / k
+    }
+}
+
+/// Lays a grayscale glyph: src-over of the color scaled by the curved coverage.
+#[inline]
+fn blend_gray(data: &mut [u8], g: &Glyph, (gx, gy, pw): (i32, i32, i32), (c0, c1, r0, r1): (i32, i32, i32, i32), (cr, cg, cb, ca): (u32, u32, u32, u32), curve: &[u8; 256]) {
+    let gw = g.width;
+    for row in r0..r1 {
+        let src = &g.bmp[(row * gw) as usize..((row + 1) * gw) as usize];
+        let base = (((gy + row) * pw + gx) * 4) as usize;
+        for col in c0..c1 {
+            let raw = src[col as usize];
+            if raw == 0 {
+                continue;
+            }
+            let cov = curve[raw as usize] as u32;
+            let i = base + (col * 4) as usize;
+            let px = &mut data[i..i + 4];
+            if cov == 255 && ca == 255 {
+                px[0] = cr as u8;
+                px[1] = cg as u8;
+                px[2] = cb as u8;
+                px[3] = 255;
+                continue;
+            }
+            // src-over with premultiplied source scaled by coverage.
+            let sa = mul255(ca, cov);
+            let inv = 255 - sa;
+            px[0] = (mul255(cr, cov) + mul255(px[0] as u32, inv)).min(255) as u8;
+            px[1] = (mul255(cg, cov) + mul255(px[1] as u32, inv)).min(255) as u8;
+            px[2] = (mul255(cb, cov) + mul255(px[2] as u32, inv)).min(255) as u8;
+            px[3] = (sa + mul255(px[3] as u32, inv)).min(255) as u8;
+        }
+    }
+}
+
+/// Lays a subpixel glyph: each channel blends with its own coverage.
+#[inline]
+fn blend_lcd(data: &mut [u8], g: &Glyph, (gx, gy, pw): (i32, i32, i32), (c0, c1, r0, r1): (i32, i32, i32, i32), (cr, cg, cb, ca): (u32, u32, u32, u32), curve: &[u8; 256]) {
+    let row_len = (g.width * 3) as usize;
+    for row in r0..r1 {
+        let src = &g.bmp[row as usize * row_len..(row as usize + 1) * row_len];
+        let base = (((gy + row) * pw + gx) * 4) as usize;
+        for col in c0..c1 {
+            let s3 = &src[col as usize * 3..col as usize * 3 + 3];
+            if s3 == [0, 0, 0] {
+                continue;
+            }
+            let cov = [curve[s3[0] as usize] as u32, curve[s3[1] as usize] as u32, curve[s3[2] as usize] as u32];
+            let i = base + (col * 4) as usize;
+            let px = &mut data[i..i + 4];
+            for (k, cc) in [cr, cg, cb].into_iter().enumerate() {
+                let sa = mul255(ca, cov[k]);
+                px[k] = (mul255(cc, cov[k]) + mul255(px[k] as u32, 255 - sa)).min(255) as u8;
+            }
+            let m = cov[0].max(cov[1]).max(cov[2]);
+            let sa = mul255(ca, m);
+            px[3] = (sa + mul255(px[3] as u32, 255 - sa)).min(255) as u8;
+        }
     }
 }
 

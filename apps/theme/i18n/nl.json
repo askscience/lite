@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Tools",
   "lite.theme.choice.orb.react.both": "Beide",
   "lite.theme.choice.orb.style.aurora": "Poollicht",
-  "lite.theme.key.style.reduced_motion": "Minder beweging"
+  "lite.theme.key.style.reduced_motion": "Minder beweging",
+  "lite.theme.key.style.window_opacity": "Dekking van vensters (met vervaging)",
+  "lite.theme.key.style.text_antialias": "Tekstafvlakking",
+  "lite.theme.choice.style.text_antialias.grayscale": "Grijstinten",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Glas",
+  "lite.theme.key.style.blur": "Achtergrondvervaging",
+  "lite.theme.choice.style.blur.auto": "Automatisch",
+  "lite.theme.choice.style.blur.on": "Aan",
+  "lite.theme.choice.style.blur.off": "Uit",
+  "lite.theme.key.style.blur_radius": "Vervagingsstraal",
+  "lite.theme.key.style.blur_passes": "Vervagingsrondes",
+  "lite.theme.key.glass.tint": "Glastint",
+  "lite.theme.key.glass.bar": "Dekking van de balk",
+  "lite.theme.key.glass.dock": "Dekking van het dock",
+  "lite.theme.key.glass.panel": "Dekking van de panelen",
+  "lite.theme.key.glass.menu": "Dekking van de menu’s"
 }

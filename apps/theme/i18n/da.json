@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Værktøjer",
   "lite.theme.choice.orb.react.both": "Begge",
   "lite.theme.choice.orb.style.aurora": "Nordlys",
-  "lite.theme.key.style.reduced_motion": "Reduceret bevægelse"
+  "lite.theme.key.style.reduced_motion": "Reduceret bevægelse",
+  "lite.theme.key.style.window_opacity": "Vinduers uigennemsigtighed (med sløring)",
+  "lite.theme.key.style.text_antialias": "Tekstudjævning",
+  "lite.theme.choice.style.text_antialias.grayscale": "Gråtoner",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Glas",
+  "lite.theme.key.style.blur": "Sløring af baggrund",
+  "lite.theme.choice.style.blur.auto": "Automatisk",
+  "lite.theme.choice.style.blur.on": "Til",
+  "lite.theme.choice.style.blur.off": "Fra",
+  "lite.theme.key.style.blur_radius": "Sløringsradius",
+  "lite.theme.key.style.blur_passes": "Sløringsgennemløb",
+  "lite.theme.key.glass.tint": "Glasfarvetone",
+  "lite.theme.key.glass.bar": "Bjælkens uigennemsigtighed",
+  "lite.theme.key.glass.dock": "Dockens uigennemsigtighed",
+  "lite.theme.key.glass.panel": "Panelernes uigennemsigtighed",
+  "lite.theme.key.glass.menu": "Menuernes uigennemsigtighed"
 }

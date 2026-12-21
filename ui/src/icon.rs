@@ -51,7 +51,7 @@ use resvg::tiny_skia::{Color, Pixmap, PremultipliedColorU8, Transform};
 use resvg::usvg;
 use serde_json::Value;
 
-use crate::canvas::{blend_pixmap_px, Canvas};
+use crate::canvas::{blend_device, Canvas};
 use crate::text::{Fx, FxMap};
 use crate::theme;
 
@@ -336,7 +336,8 @@ fn colorize(side: u32, alpha: &[u8], color: Color) -> Option<Pixmap> {
     Some(pm)
 }
 
-/// src-over of a coverage mask in one color, on whole pixels.
+/// src-over of a coverage mask in one color, on whole device pixels (`x`, `y`
+/// in device pixels).
 pub fn blend_mask_px(cv: &mut Canvas, alpha: &[u8], side: u32, x: i32, y: i32, color: Color) {
     let c = color.premultiply().to_color_u8();
     let src = [c.red() as u16, c.green() as u16, c.blue() as u16, c.alpha() as u16];
@@ -371,10 +372,11 @@ pub fn blend_mask_px(cv: &mut Canvas, alpha: &[u8], side: u32, x: i32, y: i32, c
     }
 }
 
-/// src-over of a premultiplied pixmap at an opacity (0..=255).
+/// src-over of a premultiplied pixmap at an opacity (0..=255), on whole device
+/// pixels.
 fn blend_faded_px(cv: &mut Canvas, pm: &Pixmap, x: i32, y: i32, opacity: u8) {
     if opacity == 255 {
-        return blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width(), pm.height(), x, y);
+        return blend_device(cv, pm.as_ref(), 0, 0, pm.width(), pm.height(), x, y);
     }
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
@@ -704,12 +706,16 @@ pub fn draw(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color)
     if s <= 0.0 {
         return false;
     }
-    let side = s.ceil() as u32 + 2;
-    let (x, y) = ((cx - side as f32 / 2.0).round() as i32, (cy - side as f32 / 2.0).round() as i32);
-    if !cv.visible(x as f32, y as f32, side as f32, side as f32) {
+    let lside = s.ceil() + 2.0;
+    if !cv.visible(cx - lside / 2.0, cy - lside / 2.0, lside, lside) {
         // Off the damaged area: nothing to paint, and the name is not looked up.
         return true;
     }
+    // Rendered at the device resolution: sharp at any scale.
+    let k = cv.scale();
+    let (s, cx, cy) = (s * k, cx * k, cy * k);
+    let side = s.ceil() as u32 + 2;
+    let (x, y) = ((cx - side as f32 / 2.0).round() as i32, (cy - side as f32 / 2.0).round() as i32);
     let Some((g, paint)) = LIB.with(|l| l.borrow_mut().glyph(name, side, s, color)) else { return false };
     match g {
         Glyph::Mask { side, alpha } => blend_mask_px(cv, &alpha, side, x, y, color),

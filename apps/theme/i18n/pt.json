@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Ferramentas",
   "lite.theme.choice.orb.react.both": "Ambos",
   "lite.theme.choice.orb.style.aurora": "Aurora",
-  "lite.theme.key.style.reduced_motion": "Movimento reduzido"
+  "lite.theme.key.style.reduced_motion": "Movimento reduzido",
+  "lite.theme.key.style.window_opacity": "Opacidade das janelas (com desfoque)",
+  "lite.theme.key.style.text_antialias": "Suavização do texto",
+  "lite.theme.choice.style.text_antialias.grayscale": "Escala de cinzentos",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Vidro",
+  "lite.theme.key.style.blur": "Desfoque do fundo",
+  "lite.theme.choice.style.blur.auto": "Automático",
+  "lite.theme.choice.style.blur.on": "Ligado",
+  "lite.theme.choice.style.blur.off": "Desligado",
+  "lite.theme.key.style.blur_radius": "Raio do desfoque",
+  "lite.theme.key.style.blur_passes": "Passagens do desfoque",
+  "lite.theme.key.glass.tint": "Tom do vidro",
+  "lite.theme.key.glass.bar": "Opacidade da barra",
+  "lite.theme.key.glass.dock": "Opacidade da dock",
+  "lite.theme.key.glass.panel": "Opacidade dos painéis",
+  "lite.theme.key.glass.menu": "Opacidade dos menus"
 }

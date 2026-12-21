@@ -6,18 +6,36 @@
 //! same painting code serves a full frame and a small damaged area.
 
 use resvg::tiny_skia::{
-    Color, FillRule, Mask, Paint, Path, PathBuilder, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Rect, Shader, Stroke,
-    Transform,
+    Color, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint, PixmapRef, Rect, Shader,
+    SpreadMode, Stroke, Transform,
 };
 
 use crate::geom::R;
 
 pub struct Canvas<'a> {
     pm: PixmapMut<'a>,
+    /// Clip origin in device pixels.
     ox: f32,
     oy: f32,
+    /// Surface size in logical pixels.
     w: u32,
     h: u32,
+    /// Device pixels per logical pixel (the output's scale; 1 on the netbook).
+    s: f32,
+}
+
+thread_local! {
+    static PAINT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// The scale of the surface being painted (or last painted): for code that
+/// prepares pictures (covers, thumbnails) at the device size outside a canvas.
+pub fn paint_scale() -> f32 {
+    PAINT_SCALE.with(|s| s.get())
+}
+
+pub(crate) fn set_paint_scale(s: f32) {
+    PAINT_SCALE.with(|c| c.set(s));
 }
 
 pub fn paint(color: Color) -> Paint<'static> {
@@ -30,12 +48,21 @@ pub fn paint(color: Color) -> Paint<'static> {
 }
 
 impl<'a> Canvas<'a> {
-    /// A canvas whose pixels are the area at (`ox`, `oy`) of a `w`×`h` surface.
+    /// A canvas whose pixels are the area at (`ox`, `oy`) of a `w`×`h` surface,
+    /// one pixel per logical pixel.
     pub fn new(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0 }
     }
 
-    /// Surface width (not the clip's).
+    /// A canvas for a surface of `w`×`h` logical pixels drawn at `scale` device
+    /// pixels per logical pixel (HiDPI): `pm` holds the device pixels at
+    /// (`ox`, `oy`), in device pixels. Painting code keeps logical coordinates;
+    /// shapes, text and icons are drawn at the device resolution.
+    pub fn scaled(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32, scale: f32) -> Canvas<'a> {
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 } }
+    }
+
+    /// Surface width in logical pixels (not the clip's).
     pub fn width(&self) -> u32 {
         self.w
     }
@@ -44,19 +71,38 @@ impl<'a> Canvas<'a> {
         self.h
     }
 
-    /// The area of the surface this canvas paints.
-    pub fn clip(&self) -> R {
-        (self.ox, self.oy, self.pm.width() as f32, self.pm.height() as f32)
+    /// Device pixels per logical pixel: 1, 2, or a fraction (1.25, 1.5).
+    #[inline]
+    pub fn scale(&self) -> f32 {
+        self.s
     }
 
-    /// Whether anything inside `(x, y, w, h)` can show on this canvas.
+    /// The area of the surface this canvas paints, in logical pixels.
+    pub fn clip(&self) -> R {
+        let s = self.s;
+        (self.ox / s, self.oy / s, self.pm.width() as f32 / s, self.pm.height() as f32 / s)
+    }
+
+    /// Whether anything inside `(x, y, w, h)` (logical) can show on this canvas.
     #[inline]
     pub fn visible(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
-        x < self.ox + self.pm.width() as f32 && y < self.oy + self.pm.height() as f32 && x + w > self.ox && y + h > self.oy
+        let s = self.s;
+        x * s < self.ox + self.pm.width() as f32 && y * s < self.oy + self.pm.height() as f32 && (x + w) * s > self.ox && (y + h) * s > self.oy
+    }
+
+    /// A logical coordinate in device pixels, rounded: where a whole-pixel edge lands.
+    #[inline]
+    pub fn dev(&self, v: f32) -> i32 {
+        if self.s == 1.0 {
+            v.round() as i32
+        } else {
+            (v * self.s).round() as i32
+        }
     }
 
     #[inline]
     fn shift(&self, t: Transform) -> Transform {
+        let t = if self.s == 1.0 { t } else { t.post_scale(self.s, self.s) };
         if self.ox == 0.0 && self.oy == 0.0 {
             t
         } else {
@@ -72,9 +118,17 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Fills the whole clip.
+    /// Fills the whole clip: an opaque or clear color replaces what is there, a
+    /// translucent one is laid over it (so a translucent window body painted on
+    /// the runtime's opaque base stays opaque; on a cleared area both are the same).
     pub fn fill(&mut self, c: Color) {
-        self.pm.fill(c);
+        if c.alpha() >= 1.0 || c.alpha() <= 0.0 {
+            self.pm.fill(c);
+        } else {
+            let (ox, oy) = self.origin();
+            let (w, h) = (self.pm.width() as i32, self.pm.height() as i32);
+            blend_px(self, ox, oy, w, h, c);
+        }
     }
 
     pub fn fill_rect(&mut self, r: Rect, paint: &Paint, t: Transform, mask: Option<&Mask>) {
@@ -101,6 +155,9 @@ impl<'a> Canvas<'a> {
         self.pm.stroke_path(path, paint, stroke, t, mask);
     }
 
+    /// Draws `src` (one pixel per logical pixel) at logical (`x`, `y`). On a
+    /// scaled canvas it is enlarged: pictures that should stay sharp at HiDPI
+    /// are made at the device size and laid with [`blend_device`].
     pub fn draw_pixmap(&mut self, x: i32, y: i32, src: PixmapRef, paint: &PixmapPaint, t: Transform, mask: Option<&Mask>) {
         let (sw, sh) = (src.width() as f32, src.height() as f32);
         if let Some(b) = Rect::from_xywh(x as f32, y as f32, sw, sh).and_then(|r| r.transform(t)) {
@@ -112,6 +169,15 @@ impl<'a> Canvas<'a> {
         if t.is_identity() && mask.is_none() && paint.opacity >= 1.0 && paint.blend_mode == resvg::tiny_skia::BlendMode::SourceOver {
             return blend_pixmap_px(self, src, 0, 0, src.width(), src.height(), x, y);
         }
+        if self.s != 1.0 {
+            let mut p = paint.clone();
+            if p.quality == FilterQuality::Nearest && self.s.fract() != 0.0 {
+                p.quality = FilterQuality::Bilinear;
+            }
+            let t = self.shift(t.pre_translate(x as f32, y as f32));
+            self.pm.draw_pixmap(0, 0, src, &p, t, mask);
+            return;
+        }
         // Whole-pixel moves without scaling: blit with integer offsets.
         if t.is_identity() {
             self.pm.draw_pixmap(x - self.ox as i32, y - self.oy as i32, src, paint, Transform::identity(), mask);
@@ -121,20 +187,37 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Raw premultiplied RGBA pixels of the clip, `raw_width()` pixels per row.
+    /// Draws `src`, made at the device resolution (its size is the logical size
+    /// times [`Canvas::scale`]), with its top left at logical (`x`, `y`): one
+    /// source pixel per device pixel, so it stays sharp at any scale.
+    pub fn draw_device_pixmap(&mut self, x: f32, y: f32, src: PixmapRef, paint: &PixmapPaint) {
+        let (dx, dy) = (self.dev(x), self.dev(y));
+        let s = self.s;
+        if !self.visible(dx as f32 / s, dy as f32 / s, src.width() as f32 / s, src.height() as f32 / s) {
+            return;
+        }
+        if paint.opacity >= 1.0 && paint.blend_mode == resvg::tiny_skia::BlendMode::SourceOver {
+            return blend_device(self, src, 0, 0, src.width(), src.height(), dx, dy);
+        }
+        self.pm.draw_pixmap(dx - self.ox as i32, dy - self.oy as i32, src, paint, Transform::identity(), None);
+    }
+
+    /// Raw premultiplied RGBA pixels of the clip, `raw_width()` device pixels per row.
     pub fn data_mut(&mut self) -> &mut [u8] {
         self.pm.data_mut()
     }
 
+    /// Clip width in device pixels.
     pub fn raw_width(&self) -> u32 {
         self.pm.width()
     }
 
+    /// Clip height in device pixels.
     pub fn raw_height(&self) -> u32 {
         self.pm.height()
     }
 
-    /// Clip origin in surface pixels.
+    /// Clip origin in device pixels (surface pixels at scale 1).
     pub fn origin(&self) -> (i32, i32) {
         (self.ox as i32, self.oy as i32)
     }
@@ -144,7 +227,7 @@ impl<'a> Canvas<'a> {
         &mut self.pm
     }
 
-    /// The transform that brings surface coordinates into the pixmap.
+    /// The transform that brings logical surface coordinates into the pixmap.
     pub fn offset(&self) -> Transform {
         self.shift(Transform::identity())
     }
@@ -153,7 +236,7 @@ impl<'a> Canvas<'a> {
     /// down (whole pixels): a pane laid out at rest is painted where a slide has
     /// it, with no new layout. What lands outside the surface is cut off.
     pub fn shifted(&mut self, dx: f32, dy: f32, draw: impl FnOnce(&mut Canvas)) {
-        let (dx, dy) = (dx.round(), dy.round());
+        let (dx, dy) = ((dx.round() * self.s).round(), (dy.round() * self.s).round());
         self.ox -= dx;
         self.oy -= dy;
         draw(self);
@@ -163,6 +246,12 @@ impl<'a> Canvas<'a> {
 }
 
 // ---------- shapes ----------
+
+/// src-over of `color` on a rectangle of whole device pixels (`x`, `y`, `w`,
+/// `h` in device pixels): for drawings made at the device resolution.
+pub fn fill_device_rect(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: Color) {
+    blend_px(cv, x, y, w, h, color);
+}
 
 /// src-over of one premultiplied color on whole pixels, two channels per multiply
 /// (SWAR): several times faster than the general pipeline for translucent fills.
@@ -210,8 +299,73 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
     }
 }
 
-/// src-over of an area of a premultiplied pixmap on whole pixels.
+/// src-over of an area of a premultiplied pixmap (one pixel per logical pixel)
+/// at logical (`x`, `y`). At scale 1 a straight integer blend; on a scaled
+/// canvas the area is enlarged (each pixel a block at integer scales, filtered
+/// at fractional ones). Pictures made at the device size go through
+/// [`blend_device`] instead and stay sharp.
 pub fn blend_pixmap_px(cv: &mut Canvas, src: PixmapRef, sx: u32, sy: u32, w: u32, h: u32, x: i32, y: i32) {
+    let s = cv.scale();
+    if s == 1.0 {
+        return blend_device(cv, src, sx, sy, w, h, x, y);
+    }
+    if !cv.visible(x as f32, y as f32, w as f32, h as f32) {
+        return;
+    }
+    if s.fract() == 0.0 {
+        return blend_blocks(cv, src, sx, sy, w, h, x, y, s as i32);
+    }
+    let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) else { return };
+    let shader = Pattern::new(src, SpreadMode::Pad, FilterQuality::Bilinear, 1.0, Transform::from_translate(x as f32 - sx as f32, y as f32 - sy as f32));
+    let p = Paint { shader, anti_alias: false, ..Paint::default() };
+    cv.fill_rect(rect, &p, Transform::identity(), None);
+}
+
+/// [`blend_pixmap_px`] at an integer scale `k`: each source pixel becomes a
+/// `k`×`k` block, with the same integer blend.
+#[allow(clippy::too_many_arguments)]
+fn blend_blocks(cv: &mut Canvas, src: PixmapRef, sx: u32, sy: u32, w: u32, h: u32, x: i32, y: i32, k: i32) {
+    let (ox, oy) = cv.origin();
+    let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    let (dx, dy) = (x * k, y * k);
+    let (i0, i1) = ((ox - dx).max(0), (rw + ox - dx).min(w as i32 * k));
+    let (j0, j1) = ((oy - dy).max(0), (rh + oy - dy).min(h as i32 * k));
+    if i0 >= i1 || j0 >= j1 {
+        return;
+    }
+    let sw = src.width() as usize;
+    let sdata = src.data();
+    let stride = rw as usize * 4;
+    let data = cv.data_mut();
+    for j in j0..j1 {
+        let srow = (sy as usize + (j / k) as usize) * sw + sx as usize;
+        let drow = (dy + j - oy) as usize * stride;
+        for i in i0..i1 {
+            let si = (srow + (i / k) as usize) * 4;
+            let s = &sdata[si..si + 4];
+            let a = s[3];
+            if a == 0 {
+                continue;
+            }
+            let di = drow + (dx + i - ox) as usize * 4;
+            let d = &mut data[di..di + 4];
+            if a == 255 {
+                d.copy_from_slice(s);
+                continue;
+            }
+            let inv = 255 - a as u16;
+            for c in 0..4 {
+                let t = d[c] as u16 * inv + 128;
+                d[c] = s[c].wrapping_add(((t + (t >> 8)) >> 8) as u8);
+            }
+        }
+    }
+}
+
+/// src-over of an area of a premultiplied pixmap on whole device pixels, with
+/// (`x`, `y`) in device pixels: for pictures made at the canvas's own
+/// resolution (layers, glyphs, icons rendered at the device size).
+pub fn blend_device(cv: &mut Canvas, src: PixmapRef, sx: u32, sy: u32, w: u32, h: u32, x: i32, y: i32) {
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
     // The part of the source that lands on the canvas, worked out once.
@@ -264,9 +418,15 @@ pub fn fill_rect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, color: Color) 
     if !cv.visible(x, y, w, h) {
         return;
     }
-    // Whole pixels: no anti-aliasing to do, blend directly.
+    // Whole pixels: no anti-aliasing to do, blend directly. On a scaled canvas
+    // the edges snap to device pixels (rounded the same way for every shape, so
+    // rectangles that touch still touch).
     if x.fract() == 0.0 && y.fract() == 0.0 && w.fract() == 0.0 && h.fract() == 0.0 {
-        return blend_px(cv, x as i32, y as i32, w as i32, h as i32, color);
+        if cv.scale() == 1.0 {
+            return blend_px(cv, x as i32, y as i32, w as i32, h as i32, color);
+        }
+        let (x0, y0, x1, y1) = (cv.dev(x), cv.dev(y), cv.dev(x + w), cv.dev(y + h));
+        return blend_px(cv, x0, y0, (x1 - x0).max(1), (y1 - y0).max(1), color);
     }
     if let Some(r) = Rect::from_xywh(x, y, w, h) {
         let mut p = paint(color);
@@ -303,7 +463,7 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
     }
     let r = r.min(w / 2.0).min(h / 2.0);
     let whole = |v: f32| v.fract() == 0.0;
-    if color.alpha() < 1.0 && whole(x) && whole(y) && whole(w) && whole(h) && whole(r) && w > 2.0 * r && h > 2.0 * r {
+    if color.alpha() < 1.0 && cv.scale().fract() == 0.0 && whole(x) && whole(y) && whole(w) && whole(h) && whole(r) && w > 2.0 * r && h > 2.0 * r {
         // Translucent on whole pixels: the straight parts are plain rectangles (fast
         // blend), only the four corners go through the rasterizer. Their straight
         // sides fall on pixel edges, so there is no seam.
@@ -444,6 +604,45 @@ mod tests {
         }
     }
 
+    /// On a scaled canvas, logical shapes land on device pixels: a 3×2 logical
+    /// rectangle at (1, 1) covers 6×4 device pixels at (2, 2) at scale 2, and a
+    /// logical pixmap is laid as 2×2 blocks.
+    #[test]
+    fn scaled_canvas_draws_in_device_pixels() {
+        let mut pm = Pixmap::new(20, 20).unwrap();
+        {
+            let mut cv = Canvas::scaled(pm.as_mut(), 0, 0, 10, 10, 2.0);
+            assert_eq!(cv.clip(), (0.0, 0.0, 10.0, 10.0));
+            fill_rect(&mut cv, 1.0, 1.0, 3.0, 2.0, Color::from_rgba8(255, 0, 0, 255));
+        }
+        let red = |x: u32, y: u32| pm.pixel(x, y).unwrap().red() == 255;
+        assert!(red(2, 2) && red(7, 5) && !red(1, 2) && !red(8, 2) && !red(2, 6));
+        let mut src = Pixmap::new(1, 1).unwrap();
+        src.fill(Color::from_rgba8(0, 0, 255, 255));
+        {
+            let mut cv = Canvas::scaled(pm.as_mut(), 0, 0, 10, 10, 2.0);
+            blend_pixmap_px(&mut cv, src.as_ref(), 0, 0, 1, 1, 5, 5);
+        }
+        let blue = |x: u32, y: u32| pm.pixel(x, y).unwrap().blue() == 255;
+        assert!(blue(10, 10) && blue(11, 11) && !blue(12, 10) && !blue(9, 10));
+        // A clip at device (4, 6) of the same surface: logical clip (2, 3, ...).
+        let mut part = Pixmap::new(4, 4).unwrap();
+        let cv = Canvas::scaled(part.as_mut(), 4, 6, 10, 10, 2.0);
+        assert_eq!(cv.clip(), (2.0, 3.0, 2.0, 2.0));
+        assert!(cv.visible(3.5, 4.5, 1.0, 1.0) && !cv.visible(4.0, 3.0, 1.0, 1.0));
+    }
+
+    /// A translucent fill is laid over what is there (an opaque base stays opaque).
+    #[test]
+    fn translucent_fill_blends() {
+        let mut pm = Pixmap::new(2, 2).unwrap();
+        pm.fill(Color::from_rgba8(0, 0, 0, 255));
+        Canvas::new(pm.as_mut(), 0, 0, 2, 2).fill(Color::from_rgba8(255, 255, 255, 128));
+        let p = pm.pixel(0, 0).unwrap();
+        assert_eq!(p.alpha(), 255);
+        assert!((p.red() as i32 - 128).abs() <= 1);
+    }
+
     /// The integer blend matches tiny-skia within one step per channel.
     #[test]
     fn blend_matches_pipeline() {
@@ -474,21 +673,25 @@ mod tests {
 /// When the damaged area does not touch `r`, `draw` does not run at all, so never
 /// collect hit zones (or any other state) inside it: build them from the layout.
 pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
-    let c = cv.clip();
-    let x0 = r.0.max(c.0).floor().max(0.0);
-    let y0 = r.1.max(c.1).floor().max(0.0);
-    let x1 = (r.0 + r.2).min(c.0 + c.2).ceil();
-    let y1 = (r.1 + r.3).min(c.1 + c.3).ceil();
+    // In device pixels: the layer has the canvas's resolution.
+    let s = cv.scale();
+    let (ox, oy) = cv.origin();
+    let (ox, oy) = (ox as f32, oy as f32);
+    let (cw, ch) = (cv.raw_width() as f32, cv.raw_height() as f32);
+    let x0 = (r.0 * s).floor().max(ox).max(0.0);
+    let y0 = (r.1 * s).floor().max(oy).max(0.0);
+    let x1 = ((r.0 + r.2) * s).ceil().min(ox + cw);
+    let y1 = ((r.1 + r.3) * s).ceil().min(oy + ch);
     if x1 <= x0 || y1 <= y0 {
         return;
     }
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
     let Some(mut layer) = Pixmap::new(w, h) else { return };
     {
-        let mut sub = Canvas::new(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height());
+        let mut sub = Canvas::scaled(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height(), s);
         draw(&mut sub);
     }
-    blend_pixmap_px(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
+    blend_device(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
 }
 
 /// Rounds the corners of a `w`×`h` card on a part of it: `data` holds premultiplied

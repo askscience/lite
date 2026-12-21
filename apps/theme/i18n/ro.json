@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Instrumente",
   "lite.theme.choice.orb.react.both": "Ambele",
   "lite.theme.choice.orb.style.aurora": "Auroră",
-  "lite.theme.key.style.reduced_motion": "Mișcare redusă"
+  "lite.theme.key.style.reduced_motion": "Mișcare redusă",
+  "lite.theme.key.style.window_opacity": "Opacitatea ferestrelor (cu estompare)",
+  "lite.theme.key.style.text_antialias": "Netezirea textului",
+  "lite.theme.choice.style.text_antialias.grayscale": "Tonuri de gri",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Sticlă",
+  "lite.theme.key.style.blur": "Estomparea fundalului",
+  "lite.theme.choice.style.blur.auto": "Automat",
+  "lite.theme.choice.style.blur.on": "Activat",
+  "lite.theme.choice.style.blur.off": "Dezactivat",
+  "lite.theme.key.style.blur_radius": "Raza estompării",
+  "lite.theme.key.style.blur_passes": "Treceri de estompare",
+  "lite.theme.key.glass.tint": "Nuanța sticlei",
+  "lite.theme.key.glass.bar": "Opacitatea barei",
+  "lite.theme.key.glass.dock": "Opacitatea dock-ului",
+  "lite.theme.key.glass.panel": "Opacitatea panourilor",
+  "lite.theme.key.glass.menu": "Opacitatea meniurilor"
 }

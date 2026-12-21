@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Rīki",
   "lite.theme.choice.orb.react.both": "Abi",
   "lite.theme.choice.orb.style.aurora": "Ziemeļblāzma",
-  "lite.theme.key.style.reduced_motion": "Samazināta kustība"
+  "lite.theme.key.style.reduced_motion": "Samazināta kustība",
+  "lite.theme.key.style.window_opacity": "Logu necaurredzamība (ar izpludināšanu)",
+  "lite.theme.key.style.text_antialias": "Teksta nogludināšana",
+  "lite.theme.choice.style.text_antialias.grayscale": "Pelēktoņi",
+  "lite.theme.choice.style.text_antialias.rgb": "Apakšpikseļi (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Apakšpikseļi (BGR)",
+  "lite.theme.section.glass": "Stikls",
+  "lite.theme.key.style.blur": "Fona izpludināšana",
+  "lite.theme.choice.style.blur.auto": "Automātiski",
+  "lite.theme.choice.style.blur.on": "Ieslēgts",
+  "lite.theme.choice.style.blur.off": "Izslēgts",
+  "lite.theme.key.style.blur_radius": "Izpludināšanas rādiuss",
+  "lite.theme.key.style.blur_passes": "Izpludināšanas piegājieni",
+  "lite.theme.key.glass.tint": "Stikla tonis",
+  "lite.theme.key.glass.bar": "Joslas necaurredzamība",
+  "lite.theme.key.glass.dock": "Doka necaurredzamība",
+  "lite.theme.key.glass.panel": "Paneļu necaurredzamība",
+  "lite.theme.key.glass.menu": "Izvēlņu necaurredzamība"
 }

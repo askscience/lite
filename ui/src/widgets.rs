@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use resvg::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
 
-use crate::canvas::{blend_pixmap_px, fill_circle, fill_rect, fill_ring, fill_rrect, shadow, Canvas};
+use crate::canvas::{blend_device, fill_circle, fill_device_rect, fill_rect, fill_ring, fill_rrect, shadow, Canvas};
 use crate::text::FxMap;
 use crate::color::{fade, mix, rgba};
 use crate::theme;
@@ -32,18 +32,19 @@ const FRAME_PAD: u32 = SHADOW_LAYERS * 2 + SHADOW_DY as u32 + 1;
 pub const CARD_MARGIN: f32 = FRAME_PAD as f32;
 
 thread_local! {
-    /// Card frames (shadow and light edge around an empty body) by corner radius,
-    /// for the theme generation they were drawn with.
-    static FRAMES: RefCell<(u64, FxMap<u32, Pixmap>)> = RefCell::new((0, FxMap::default()));
+    /// Card frames (shadow and light edge around an empty body) by corner radius
+    /// and scale, for the theme generation they were drawn with.
+    static FRAMES: RefCell<(u64, FxMap<(u32, u32), Pixmap>)> = RefCell::new((0, FxMap::default()));
 }
 
-/// Paints shadow and edge around a body of `radius` once, small: (2r+1)² body.
-fn frame(radius: u32) -> Option<Pixmap> {
+/// Paints shadow and edge around a body of `radius` once, small: (2r+1)² body,
+/// at `k` device pixels per logical pixel.
+fn frame(radius: u32, k: u32) -> Option<Pixmap> {
     let b = 2 * radius + 1;
     let c = b + 2 * FRAME_PAD;
-    let mut pm = Pixmap::new(c, c)?;
+    let mut pm = Pixmap::new(c * k, c * k)?;
     {
-        let mut cv = Canvas::new(pm.as_mut(), 0, 0, c, c);
+        let mut cv = Canvas::scaled(pm.as_mut(), 0, 0, c, c, k as f32);
         let (p, b, r) = (FRAME_PAD as f32, b as f32, radius as f32);
         let t = theme::current();
         let a = shadow_alpha(&t);
@@ -56,11 +57,17 @@ fn frame(radius: u32) -> Option<Pixmap> {
 }
 
 /// Shadow and edge of a card on whole pixels, from the cached frame: corners are
-/// copied, the straight parts are rows and columns of one color each.
+/// copied, the straight parts are rows and columns of one color each. Works in
+/// device pixels, at integer scales (a fractional one draws the shapes).
 fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
-    let (x, y, w, h) = (r.0 as i32, r.1 as i32, r.2 as i32, r.3 as i32);
-    let rad = radius as i32;
-    if w < 2 * rad + 1 || h < 2 * rad + 1 {
+    let s = cv.scale();
+    if s.fract() != 0.0 {
+        return false;
+    }
+    let k = s as i32;
+    let (x, y, w, h) = (r.0 as i32 * k, r.1 as i32 * k, r.2 as i32 * k, r.3 as i32 * k);
+    let rad = radius as i32 * k;
+    if w < 2 * rad + k || h < 2 * rad + k {
         return false;
     }
     let gen = theme::generation();
@@ -70,37 +77,37 @@ fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
             *f = (gen, FxMap::default());
         }
         let f = &mut f.1;
-        if !f.contains_key(&radius) {
-            match frame(radius) {
-                Some(p) => f.insert(radius, p),
+        if !f.contains_key(&(radius, k as u32)) {
+            match frame(radius, k as u32) {
+                Some(p) => f.insert((radius, k as u32), p),
                 None => return false,
             };
         }
-        let pm = &f[&radius];
-        let p = FRAME_PAD as i32;
+        let pm = &f[&(radius, k as u32)];
+        let p = FRAME_PAD as i32 * k;
         let c = pm.width() as i32;
         let corner = (p + rad) as u32;
         let far = c - p - rad; // first cache column/row of the right/bottom corners
         // Corners.
-        blend_pixmap_px(cv, pm.as_ref(), 0, 0, corner, corner, x - p, y - p);
-        blend_pixmap_px(cv, pm.as_ref(), far as u32, 0, corner, corner, x + w - rad, y - p);
-        blend_pixmap_px(cv, pm.as_ref(), 0, far as u32, corner, corner, x - p, y + h - rad);
-        blend_pixmap_px(cv, pm.as_ref(), far as u32, far as u32, corner, corner, x + w - rad, y + h - rad);
+        blend_device(cv, pm.as_ref(), 0, 0, corner, corner, x - p, y - p);
+        blend_device(cv, pm.as_ref(), far as u32, 0, corner, corner, x + w - rad, y - p);
+        blend_device(cv, pm.as_ref(), 0, far as u32, corner, corner, x - p, y + h - rad);
+        blend_device(cv, pm.as_ref(), far as u32, far as u32, corner, corner, x + w - rad, y + h - rad);
         // Straight parts: the cache's middle row and column, stretched.
         let px = |cx: i32, cy: i32| pm.pixel(cx as u32, cy as u32).map(|q| q.demultiply()).map(|q| Color::from_rgba8(q.red(), q.green(), q.blue(), q.alpha()));
-        let mid = p + rad;
+        let mid = p + rad + k / 2;
         for j in 0..corner as i32 {
             if let Some(col) = px(mid, j).filter(|c| c.alpha() > 0.0) {
-                fill_rect(cv, (x + rad) as f32, (y - p + j) as f32, (w - 2 * rad) as f32, 1.0, col);
+                fill_device_rect(cv, x + rad, y - p + j, w - 2 * rad, 1, col);
             }
             if let Some(col) = px(mid, far + j).filter(|c| c.alpha() > 0.0) {
-                fill_rect(cv, (x + rad) as f32, (y + h - rad + j) as f32, (w - 2 * rad) as f32, 1.0, col);
+                fill_device_rect(cv, x + rad, y + h - rad + j, w - 2 * rad, 1, col);
             }
             if let Some(col) = px(j, mid).filter(|c| c.alpha() > 0.0) {
-                fill_rect(cv, (x - p + j) as f32, (y + rad) as f32, 1.0, (h - 2 * rad) as f32, col);
+                fill_device_rect(cv, x - p + j, y + rad, 1, h - 2 * rad, col);
             }
             if let Some(col) = px(far + j, mid).filter(|c| c.alpha() > 0.0) {
-                fill_rect(cv, (x + w - rad + j) as f32, (y + rad) as f32, 1.0, (h - 2 * rad) as f32, col);
+                fill_device_rect(cv, x + w - rad + j, y + rad, 1, h - 2 * rad, col);
             }
         }
         true
@@ -142,14 +149,18 @@ pub fn window(cv: &mut Canvas, layer: &mut Option<Pixmap>, r: R, body: Color, dr
     let (w, h) = (r.2.max(1.0) as u32, r.3.max(1.0) as u32);
     let radius = theme::current().num("style.radius").round();
     card(cv, r, radius, body);
-    if !layer.as_ref().is_some_and(|p| p.width() == w && p.height() == h) {
-        *layer = Pixmap::new(w, h);
+    // The inside at the device resolution.
+    let s = cv.scale();
+    let (x0, y0) = (cv.dev(r.0), cv.dev(r.1));
+    let (dw, dh) = ((cv.dev(r.0 + w as f32) - x0).max(1) as u32, (cv.dev(r.1 + h as f32) - y0).max(1) as u32);
+    if !layer.as_ref().is_some_and(|p| p.width() == dw && p.height() == dh) {
+        *layer = Pixmap::new(dw, dh);
     }
     let Some(pm) = layer.as_mut() else { return };
     pm.fill(Color::TRANSPARENT);
-    draw(&mut Canvas::new(pm.as_mut(), 0, 0, w, h));
-    crate::canvas::round_corners(pm, radius);
-    blend_pixmap_px(cv, pm.as_ref(), 0, 0, w, h, r.0 as i32, r.1 as i32);
+    draw(&mut Canvas::scaled(pm.as_mut(), 0, 0, w, h, s));
+    crate::canvas::round_corners(pm, radius * s);
+    blend_device(cv, pm.as_ref(), 0, 0, dw, dh, x0, y0);
 }
 
 /// Hover or selection highlight: a light rounded layer at strength `t`.
@@ -199,7 +210,11 @@ pub fn icon_tile(cv: &mut Canvas, text: &mut Text, icon: Option<&Pixmap>, name: 
     if let Some(icon) = icon {
         let k = s / icon.width() as f32;
         let (x, y) = (x.round(), y.round());
-        if (k - 1.0).abs() < 1e-3 {
+        // An icon made at the device size (HiDPI): one pixel per device pixel.
+        if cv.scale() != 1.0 && ((s * cv.scale()).round() - icon.width() as f32).abs() < 0.5 {
+            let paint = PixmapPaint { opacity, ..PixmapPaint::default() };
+            cv.draw_device_pixmap(x, y, icon.as_ref(), &paint);
+        } else if (k - 1.0).abs() < 1e-3 {
             // Same size: a plain blit, no filtering.
             let paint = PixmapPaint { opacity, ..PixmapPaint::default() };
             cv.draw_pixmap(x as i32, y as i32, icon.as_ref(), &paint, Transform::identity(), None);
@@ -291,6 +306,9 @@ pub fn swatch(cv: &mut Canvas, r: R, radius: f32, color: Color) {
 
 /// Makes the four corners of `r` outside a rounded rectangle transparent again.
 fn clear_corners(cv: &mut Canvas, r: R, radius: f32) {
+    // In device pixels.
+    let k = cv.scale();
+    let (r, radius) = ((r.0 * k, r.1 * k, r.2 * k, r.3 * k), radius * k);
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
     let stride = rw as usize * 4;

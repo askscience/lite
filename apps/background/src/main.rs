@@ -72,6 +72,15 @@ fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("fix-outputs") {
+        // Run by the session before the shell starts: see Ipc::disable_phantom_outputs.
+        if let Some(mut ipc) = lite_core::sway::Ipc::connect_to("[]") {
+            for name in ipc.disable_phantom_outputs() {
+                eprintln!("lite-background: disabled output {name} (no mode)");
+            }
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("png") {
         export_png(&args);
     }

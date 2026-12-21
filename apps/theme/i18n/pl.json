@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Narzędzia",
   "lite.theme.choice.orb.react.both": "Oba",
   "lite.theme.choice.orb.style.aurora": "Zorza",
-  "lite.theme.key.style.reduced_motion": "Ograniczony ruch"
+  "lite.theme.key.style.reduced_motion": "Ograniczony ruch",
+  "lite.theme.key.style.window_opacity": "Krycie okien (z rozmyciem)",
+  "lite.theme.key.style.text_antialias": "Wygładzanie tekstu",
+  "lite.theme.choice.style.text_antialias.grayscale": "Skala szarości",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpiksele (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpiksele (BGR)",
+  "lite.theme.section.glass": "Szkło",
+  "lite.theme.key.style.blur": "Rozmycie tła",
+  "lite.theme.choice.style.blur.auto": "Automatycznie",
+  "lite.theme.choice.style.blur.on": "Włączone",
+  "lite.theme.choice.style.blur.off": "Wyłączone",
+  "lite.theme.key.style.blur_radius": "Promień rozmycia",
+  "lite.theme.key.style.blur_passes": "Przebiegi rozmycia",
+  "lite.theme.key.glass.tint": "Odcień szkła",
+  "lite.theme.key.glass.bar": "Krycie paska",
+  "lite.theme.key.glass.dock": "Krycie doku",
+  "lite.theme.key.glass.panel": "Krycie paneli",
+  "lite.theme.key.glass.menu": "Krycie menu"
 }

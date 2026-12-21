@@ -24,12 +24,13 @@ a new program can use it without lite-core.
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
+| `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag with a click slop, `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
 | `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
 | `feedback` | `Toast` (`hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
-| `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll) |
+| `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
 | `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action`, `meter`, `fit_rows`, `initials` |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
@@ -51,6 +52,7 @@ a new program can use it without lite-core.
 | `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
+| `glass` | frosted glass behind the bar, dock, menus, panels and windows: `fill`, `card`, `fill_window` (a window body), `body`, `mode`; the compositor's blur (SwayFX commands, `ext-background-effect-v1` regions) or a blurred wallpaper copy cached on disk, with the windows' places followed through sway IPC ([theming.md](theming.md#glass)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
@@ -246,6 +248,56 @@ visible part once and copies runs of opaque pixels whole, so the copy is close
 to a `memcpy` for a window's opaque inside. It was 35 % of a Files scroll
 frame; with the row copy a list scroll frame went from 9.6 to 4.2 ms on a
 throttled laptop (800 MHz), and every app's window paint gains the same.
+
+### HiDPI: logical and device pixels
+
+Every size an app sees is in logical pixels: the canvas's `width()`/`height()`,
+`clip()`, pointer positions, layer and window sizes. The runtime draws each
+surface at the scale the compositor prefers for it, so on a scale 2 output a
+1024 x 600 surface has a 2048 x 1200 buffer and nothing is enlarged by the
+compositor:
+
+- With `wp_fractional_scale_v1` and `wp_viewporter` (sway 1.10 and later) a
+  surface takes any scale (1.25, 1.5, 2) and shows its buffer at its logical
+  size through a viewport. Otherwise the buffer scale is an integer
+  (`wl_surface.preferred_buffer_scale`, rounded up). A surface starts at the
+  output's scale (read with one round trip at start), so the first frame is
+  already at the right resolution. `LITE_UI_SCALE` forces a scale (tests).
+- `Canvas::scale()` is the device pixels per logical pixel; `cv.dev(v)` a
+  logical coordinate in device pixels. Shapes, text, icons (`icon::draw`),
+  dots, card frames and the window card are drawn at the device resolution.
+  Rectangles on whole logical pixels snap to device pixels the same way, so
+  shapes that touch still touch at fractional scales.
+- `blend_pixmap_px(cv, pm, ...)` treats `pm` as one pixel per logical pixel:
+  at scale 2 it is laid as 2 x 2 blocks (filtered at fractional scales). A
+  picture that should stay sharp is made at the device size and laid with
+  `cv.draw_device_pixmap(x, y, pm, paint)` (logical position) or
+  `canvas::blend_device(cv, pm, sx, sy, w, h, dx, dy)` (device position).
+  `canvas::paint_scale()` tells code that prepares pictures outside a canvas
+  (covers, app icons) the scale of the surface being painted;
+  `widgets::icon_tile`, `media::artwork` and `lite_core::theme::app_icon`
+  use the device size when the picture has it.
+- Code that writes `cv.data_mut()` itself works in device pixels:
+  `origin()`, `raw_width()` and `raw_height()` are device pixels.
+- `Canvas::scaled(pm, ox, oy, w, h, scale)` makes a canvas for a layer at the
+  device resolution (`Canvas::new` is scale 1).
+
+At scale 1 (the netbook) every path is the one it was: no extra work.
+
+### Window bodies
+
+The runtime fills a window's card with `palette.panel` before the app paints
+it, at `Theme::window_opacity()`: `style.window_opacity` where the compositor
+blurs what is behind windows (`glass::compositor_blur()`, see
+[theming.md](theming.md#glass)), else 1. So a translucent
+`palette.panel` in a theme never lets the desktop show through a window
+sharp. With the blurred wallpaper copy (`style.blur` `on` without a blurring
+compositor) the runtime lays the window's slice of that copy under the body
+instead, once it knows where the window is (`glass::window_base`); apps paint
+their body with `glass::fill_window(cv, color)`, which keeps that base.
+`Canvas::fill` lays a translucent color over what is there (on a cleared area
+that is the same as replacing it), so an app's `cv.fill(panel)` keeps the
+opaque base. Filling the base costs what clearing the area did.
 
 To repaint less, mark only what changed:
 
@@ -1014,6 +1066,30 @@ for &(a, b) in &lines {
 }
 ```
 
+Glyphs are drawn at the canvas's device resolution, each on a whole device
+pixel, the baseline on a pixel edge. Two things keep small text crisp on a
+1024 x 600 screen at scale 1:
+
+- **x-height snapping.** Below 28 device pixels, each glyph's vertical scale
+  is nudged (a few percent at most) so that the x-height is a whole number of
+  pixels: the tops of `n`, `m`, `e` fall on a pixel edge instead of smearing
+  over two rows. Widths are not touched, so layout does not change. This is
+  what light hinting does, without a hinter.
+- **Contrast curve.** Coverage goes through a curve picked by the text's
+  lightness and size (one of eight 256-byte tables, made once): light text on
+  a dark ground is lifted towards what linear-light blending gives (plain sRGB
+  blending makes it thin and grey at the edges), dark text only a little, and
+  text under 15 px a little more (stem darkening). The glyph cache stores the
+  raw coverage, so its size does not change.
+
+`style.text_antialias` (`grayscale`, `rgb`, `bgr`) picks the smoothing:
+grayscale by default; `rgb`/`bgr` draw with the LCD's subpixels (rendered
+three times as wide, FreeType's default LCD filter), for LCD panels in that
+order. Subpixel glyphs take three bytes per pixel in the cache, only when on.
+`LITE_UI_TEXT_PLAIN=1` turns the snapping and the curve off, to compare
+(`cargo run --release --example textshot -p lite-ui -- out.png [scale]` draws
+samples).
+
 Fonts are looked up in `LITE_UI_FONT_DIR`, then the Roboto folders of Alpine,
 Debian and Arch; DejaVu is the fallback and the source of the monospace faces.
 
@@ -1029,6 +1105,13 @@ a.running();                                // still moving?
 Values follow the clock, not frames: a slow frame skips ahead instead of slowing
 the animation. Return `true` from `animating` while one runs and the runtime
 paces frames by the compositor's frame callbacks.
+
+The clock is the frame's: when a frame callback came back, `anim::now()` (and
+so `value()`, `running()` and new motions) is the time the compositor gave the
+callback, that is when the previous frame was shown, not the moment the client
+got round to painting. Each frame of a motion then moves by one refresh even
+when the client wakes late. Input and messages see the real time; the clock
+never goes back.
 
 A layer surface drawn as a card with the windows' frame (the docked chat) paints
 through `app::paint_window(cv, size, buf, |cv| ...)`, which adds the corners,
@@ -1054,7 +1137,9 @@ with `lite_ui::delegate_ui!(State);`.
 | Variable | Effect |
 |---|---|
 | `LITE_UI_FONT_DIR` | a folder searched first for the Roboto files |
-| `LITE_UI_TRACE=1` | prints the area and time of every frame on stderr |
+| `LITE_UI_TRACE=1` | prints the area, time, scale and the gap since the previous frame of every frame on stderr |
+| `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |
+| `LITE_UI_TEXT_PLAIN=1` | text without x-height snapping and contrast curve (to compare) |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |
 | `LITE_DOTS_FPS` | the most frames a second for the dots of `orb` (0: the display's pace; unset: 30 on machines with two cores or fewer) |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |

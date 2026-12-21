@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Uirlisí",
   "lite.theme.choice.orb.react.both": "An dá cheann",
   "lite.theme.choice.orb.style.aurora": "Aurora",
-  "lite.theme.key.style.reduced_motion": "Gluaiseacht laghdaithe"
+  "lite.theme.key.style.reduced_motion": "Gluaiseacht laghdaithe",
+  "lite.theme.key.style.window_opacity": "Teimhneacht na bhfuinneog (le doiléiriú)",
+  "lite.theme.key.style.text_antialias": "Mínú téacs",
+  "lite.theme.choice.style.text_antialias.grayscale": "Scála liath",
+  "lite.theme.choice.style.text_antialias.rgb": "Fophicteilíní (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Fophicteilíní (BGR)",
+  "lite.theme.section.glass": "Gloine",
+  "lite.theme.key.style.blur": "Doiléiriú an chúlra",
+  "lite.theme.choice.style.blur.auto": "Uathoibríoch",
+  "lite.theme.choice.style.blur.on": "Ar siúl",
+  "lite.theme.choice.style.blur.off": "As",
+  "lite.theme.key.style.blur_radius": "Ga an doiléirithe",
+  "lite.theme.key.style.blur_passes": "Pasanna doiléirithe",
+  "lite.theme.key.glass.tint": "Imir na gloine",
+  "lite.theme.key.glass.bar": "Teimhneacht an bharra",
+  "lite.theme.key.glass.dock": "Teimhneacht an duga",
+  "lite.theme.key.glass.panel": "Teimhneacht na bpainéal",
+  "lite.theme.key.glass.menu": "Teimhneacht na roghchlár"
 }

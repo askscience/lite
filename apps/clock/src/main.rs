@@ -437,7 +437,7 @@ impl Clock {
     fn paint_all(&mut self, cv: &mut Canvas) {
         let th = lite_ui::theme::current();
         let panel = th.color("palette.panel");
-        cv.fill(panel);
+        lite_ui::glass::fill_window(cv, panel);
         let body = self.body();
         let off = self.offset();
         match self.page.take() {

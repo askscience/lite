@@ -95,6 +95,7 @@ catalog! {
     folder_plus => "ui/folder-plus",
     image => "ui/image",
     music => "ui/music",
+    filter => "ui/filter",
     network => "ui/network",
     monitor => "ui/monitor",
     warning => "ui/warning",

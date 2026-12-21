@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes one nfpm config per Lite package, for deb, rpm and apk at once.
 
-    scripts/release/nfpm-configs.py [--dist DIR] [--out DIR] [--unsigned]
+    scripts/release/nfpm-configs.py [--dist DIR] [--out DIR] [--format FMT] [--unsigned]
 
 Reads packaging/packages.toml (names, dependencies per distribution) and the
 archives scripts/package.sh made in DIR (default dist/, built with -p /usr).
@@ -13,6 +13,11 @@ run nfpm (scripts/release/build-repo.sh).
 The configs name the signing keys through environment variables, expanded by
 nfpm: LITE_RPM_KEY_FILE (armored OpenPGP key) and LITE_APK_KEY_FILE (PEM RSA
 key). --unsigned leaves the signatures out (local tests).
+
+Packages built once per distribution (PER_FORMAT: lite-swayfx, from
+packaging/swayfx/build.sh) are written only with --format: their archive is
+DIR/<name>-<version>-<format>.tar.gz, their dependencies the lines of
+DIR/<name>-<version>-<format>.depends (names that format resolves).
 """
 
 import argparse
@@ -31,7 +36,7 @@ FORMATS = ("deb", "rpm", "apk")
 MAINTAINER = "Lite <askscience@users.noreply.github.com>"
 HOMEPAGE = "https://askscience.github.io/lite-packages/"
 # Directories that belong to Lite (owned by its packages, so rpm removes them).
-OWN_DIRS = ("/usr/share/lite", "/etc/lite", "/usr/share/doc/lite-", "/usr/share/licenses/lite-")
+OWN_DIRS = ("/usr/share/lite", "/usr/lib/lite", "/etc/lite", "/usr/share/doc/lite-", "/usr/share/licenses/lite-")
 
 
 def die(msg):
@@ -44,6 +49,9 @@ def toml_field(path, key):
     m = re.search(rf'^{key}\s*=\s*"(.*)"', path.read_text(), re.M)
     return m.group(1) if m else None
 
+
+# Built per distribution, not by scripts/package.sh: package name -> license.
+PER_FORMAT = {"lite-swayfx": "MIT"}
 
 # Programs outside apps/: package name -> source folder.
 EXTRA_PROGRAMS = {"lite-voice": "voice"}
@@ -105,10 +113,50 @@ def contents_of(archive, stage):
     return items
 
 
+def per_format(name, fmt, p, dist, out, mtime, unsigned):
+    """The nfpm config of a package built for one distribution; its packages.tsv row."""
+    matches = sorted(dist.glob(f"{name}-*-{fmt}.tar.gz"))
+    if len(matches) != 1:
+        die(f"{dist}/{name}-<version>-{fmt}.tar.gz: {len(matches)} found, want 1 (packaging/swayfx/build.sh)")
+    archive = matches[0]
+    version = archive.name[len(name) + 1:-len(f"-{fmt}.tar.gz")]
+    deps_file = archive.with_name(archive.name.removesuffix(".tar.gz") + ".depends")
+    if not deps_file.is_file():
+        die(f"{deps_file} missing")
+    depends = [l.strip() for l in deps_file.read_text().splitlines() if l.strip()]
+    contents = contents_of(archive, out / "stage" / name)
+    release = int(p.get("release", 1))
+    summary = p.get("summary") or name
+    cfg = {
+        "name": name,
+        "arch": "amd64",
+        "platform": "linux",
+        "version": version,
+        "release": str(release),
+        "section": "x11",
+        "priority": "optional",
+        "maintainer": MAINTAINER,
+        "vendor": "Lite",
+        "homepage": HOMEPAGE,
+        "license": PER_FORMAT[name],
+        "description": summary,
+        "mtime": mtime,
+        "contents": contents,
+        "overrides": {fmt: {"depends": depends}},
+        "rpm": {"summary": summary, "group": "User Interface/Desktops"},
+    }
+    if not unsigned:
+        cfg["rpm"]["signature"] = {"key_file": "${LITE_RPM_KEY_FILE}"}
+        cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
+    (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
+    return f"{name}\t{version}\t{release}\tamd64"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dist", default=str(ROOT / "dist"))
     ap.add_argument("--out", default=str(ROOT / "dist/nfpm"))
+    ap.add_argument("--format", choices=FORMATS, help="also the per-distribution packages of this format")
     ap.add_argument("--unsigned", action="store_true")
     args = ap.parse_args()
     dist, out = Path(args.dist), Path(args.out)
@@ -118,7 +166,7 @@ def main():
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
     apps = app_packages()
     extras = sorted(EXTRA_PROGRAMS)
-    unknown = set(pkgs) - set(apps) - set(extras) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    unknown = set(pkgs) - set(apps) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + ["lite-session", "lite-icons"]
@@ -190,6 +238,8 @@ def main():
         # JSON is valid YAML: no YAML library needed.
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")
+    for name in sorted(PER_FORMAT) if args.format else []:
+        rows.append(per_format(name, args.format, pkgs.get(name, {}), dist, out, mtime, args.unsigned))
     (out / "packages.tsv").write_text("\n".join(rows) + "\n")
     print(f"{len(rows)} nfpm configs in {out}")
 

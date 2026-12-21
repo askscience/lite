@@ -45,7 +45,8 @@ use lite_ui::field::{TextField, ToggleRow};
 use lite_ui::filechooser::FileChooser;
 use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
-use lite_ui::overlay::Modal;
+use lite_ui::chipstrip::ChipStrip;
+use lite_ui::overlay::{Modal, Sheet};
 use lite_ui::scroll::Scroll;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde::{Deserialize, Serialize};
@@ -341,6 +342,8 @@ pub enum Hit {
     More,
     Back,
     Chip(u16, u16),
+    /// A chip row (a press there may start a sideways drag).
+    Strip(u16),
     Card(u16, u32),
     ShelfPrev(u16),
     ShelfNext(u16),
@@ -373,6 +376,10 @@ pub enum DHit {
     Online,
     JamendoField,
     JamendoSave,
+    /// A chip of the filters dialog: group, chip.
+    FilterChip(u8, u8),
+    /// The veil around the filters dialog (a press closes it).
+    Outside,
 }
 
 pub enum ConfirmFor {
@@ -403,6 +410,41 @@ pub enum Dialog {
     Confirm(Confirm, ConfirmFor),
     Prompt(Prompt, PromptFor),
     Settings(Box<Settings>),
+    Filters(Box<Filters>),
+}
+
+/// Where the filters show: a dialog, or a sheet in a narrow window.
+pub enum FilterSurface {
+    Modal(Modal),
+    Sheet(Sheet),
+}
+
+impl FilterSurface {
+    pub fn body(&self) -> R {
+        match self {
+            FilterSurface::Modal(m) => m.body,
+            FilterSurface::Sheet(s) => s.body,
+        }
+    }
+
+    pub fn card(&self) -> R {
+        match self {
+            FilterSurface::Modal(m) => m.card,
+            FilterSurface::Sheet(s) => s.card,
+        }
+    }
+}
+
+/// The genres and moods (LiteAura's `openFilters`): titled groups of chips
+/// that wrap. A pick closes it.
+pub struct Filters {
+    pub groups: Vec<model::FilterGroup>,
+    pub surface: FilterSurface,
+    /// Each group's title baseline, from the content's top.
+    pub titles: Vec<f32>,
+    /// Each group's chips, from the content's top-left.
+    pub chips: Vec<Vec<R>>,
+    pub scroll: Scroll,
 }
 
 /// What the open menu is about.
@@ -413,6 +455,7 @@ pub enum MenuFor {
     Folded,
     Queue(u32),
     Country,
+    Source,
 }
 
 /// Window geometry, from `view::layout`.
@@ -493,6 +536,10 @@ pub struct Music {
     pub menu: Option<(ContextMenu, MenuFor)>,
     pub dialog: Option<Dialog>,
     pub chooser: Option<FileChooser>,
+    /// The chip rows of the page, by block (sideways offset, drag).
+    pub strips: Vec<ChipStrip>,
+    /// A press held on a chip row: block, chip (none: between chips).
+    pub strip_press: Option<(u16, Option<u16>)>,
     pub toast: Toast,
     pub toast_new: bool,
     pub empty: Empty,
@@ -564,6 +611,8 @@ impl Music {
             menu: None,
             dialog: None,
             chooser: None,
+            strips: Vec::new(),
+            strip_press: None,
             toast: Toast::default(),
             toast_new: false,
             empty: Empty::default(),
@@ -614,6 +663,11 @@ impl Music {
         self.disc_offset = 0;
         self.save_state();
         self.scroll.reset();
+        self.strips.clear();
+        // The filters belong to the page left.
+        if matches!(self.dialog, Some(Dialog::Filters(_))) {
+            self.dialog = None;
+        }
         self.reload(cx);
     }
 
@@ -1071,6 +1125,11 @@ impl App for Music {
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
+        for b in 0..self.strips.len() {
+            if self.strips[b].running() {
+                cx.mark_area(self.id, view::strip_view(self, b));
+            }
+        }
         if self.qscroll.running() {
             cx.mark_area(self.id, self.lay.queue);
         }
@@ -1081,7 +1140,7 @@ impl App for Music {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.strips.iter().any(ChipStrip::running) || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {

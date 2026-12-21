@@ -1696,7 +1696,7 @@ impl Notes {
     // ---------- Painting ----------
 
     fn paint_all(&mut self, cv: &mut Canvas) {
-        cv.fill(c("palette.panel"));
+        lite_ui::glass::fill_window(cv, c("palette.panel"));
         self.hits.clear();
         self.paint_header(cv);
         if self.panes.is_stacked() {

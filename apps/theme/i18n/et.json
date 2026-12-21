@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Tööriistad",
   "lite.theme.choice.orb.react.both": "Mõlemad",
   "lite.theme.choice.orb.style.aurora": "Virmalised",
-  "lite.theme.key.style.reduced_motion": "Vähendatud liikumine"
+  "lite.theme.key.style.reduced_motion": "Vähendatud liikumine",
+  "lite.theme.key.style.window_opacity": "Akende läbipaistmatus (hägustusega)",
+  "lite.theme.key.style.text_antialias": "Teksti silumine",
+  "lite.theme.choice.style.text_antialias.grayscale": "Halltoonid",
+  "lite.theme.choice.style.text_antialias.rgb": "Alampikslid (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Alampikslid (BGR)",
+  "lite.theme.section.glass": "Klaas",
+  "lite.theme.key.style.blur": "Tausta hägustus",
+  "lite.theme.choice.style.blur.auto": "Automaatne",
+  "lite.theme.choice.style.blur.on": "Sees",
+  "lite.theme.choice.style.blur.off": "Väljas",
+  "lite.theme.key.style.blur_radius": "Hägustuse raadius",
+  "lite.theme.key.style.blur_passes": "Hägustuse läbimid",
+  "lite.theme.key.glass.tint": "Klaasi toon",
+  "lite.theme.key.glass.bar": "Riba läbipaistmatus",
+  "lite.theme.key.glass.dock": "Doki läbipaistmatus",
+  "lite.theme.key.glass.panel": "Paneelide läbipaistmatus",
+  "lite.theme.key.glass.menu": "Menüüde läbipaistmatus"
 }

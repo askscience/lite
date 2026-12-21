@@ -123,6 +123,8 @@ for p in $PACKAGES; do
             put_text 755 "$S/lite-session" "$PREFIX/bin/lite-session"
             put 644 "$S/session-env.sh" "$PREFIX/share/lite/session-env.sh"
             put_text 644 "$S/sway-config" /etc/lite/sway-config
+            # SwayFX's part of it, included only when lite-session starts lite-swayfx.
+            put 644 "$S/sway-swayfx.conf" /etc/lite/sway-swayfx.conf
             put_text 644 "$S/lite.desktop" /usr/share/wayland-sessions/lite.desktop
             put_text 755 "$S/greeter/lite-greeter" "$PREFIX/bin/lite-greeter"
             put_text 644 "$S/greeter/sway-greeter.conf" /etc/greetd/sway-greeter.conf

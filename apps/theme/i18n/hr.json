@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Alati",
   "lite.theme.choice.orb.react.both": "Oboje",
   "lite.theme.choice.orb.style.aurora": "Polarna svjetlost",
-  "lite.theme.key.style.reduced_motion": "Smanjeno kretanje"
+  "lite.theme.key.style.reduced_motion": "Smanjeno kretanje",
+  "lite.theme.key.style.window_opacity": "Neprozirnost prozora (sa zamućenjem)",
+  "lite.theme.key.style.text_antialias": "Zaglađivanje teksta",
+  "lite.theme.choice.style.text_antialias.grayscale": "Sivi tonovi",
+  "lite.theme.choice.style.text_antialias.rgb": "Podpikseli (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Podpikseli (BGR)",
+  "lite.theme.section.glass": "Staklo",
+  "lite.theme.key.style.blur": "Zamućenje pozadine",
+  "lite.theme.choice.style.blur.auto": "Automatski",
+  "lite.theme.choice.style.blur.on": "Uključeno",
+  "lite.theme.choice.style.blur.off": "Isključeno",
+  "lite.theme.key.style.blur_radius": "Polumjer zamućenja",
+  "lite.theme.key.style.blur_passes": "Prolazi zamućenja",
+  "lite.theme.key.glass.tint": "Nijansa stakla",
+  "lite.theme.key.glass.bar": "Neprozirnost trake",
+  "lite.theme.key.glass.dock": "Neprozirnost docka",
+  "lite.theme.key.glass.panel": "Neprozirnost ploča",
+  "lite.theme.key.glass.menu": "Neprozirnost izbornika"
 }

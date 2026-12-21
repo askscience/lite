@@ -12,7 +12,7 @@ categories = ["gui", "graphics"]
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-rustix = { version = "0.38", features = ["event", "fs"] }
+rustix = { version = "0.38", features = ["event", "fs", "time"] }
 memmap2 = "0.9"
 serde_json = "1"
 ab_glyph = "0.2"

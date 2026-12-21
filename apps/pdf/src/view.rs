@@ -357,7 +357,7 @@ impl Pdf {
 pub fn paint(me: &mut Pdf, cv: &mut Canvas) {
     let th = theme::current();
     let (w, h) = (me.w, me.h);
-    cv.fill(th.color("palette.panel"));
+    lite_ui::glass::fill_window(cv, th.color("palette.panel"));
     paint_header(me, cv);
     let body = me.lay.body;
     if me.doc.is_none() {

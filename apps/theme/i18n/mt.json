@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Għodod",
   "lite.theme.choice.orb.react.both": "It-tnejn",
   "lite.theme.choice.orb.style.aurora": "Awrora",
-  "lite.theme.key.style.reduced_motion": "Moviment imnaqqas"
+  "lite.theme.key.style.reduced_motion": "Moviment imnaqqas",
+  "lite.theme.key.style.window_opacity": "Opaċità tat-twieqi (bl-imċajpar)",
+  "lite.theme.key.style.text_antialias": "Twittija tat-test",
+  "lite.theme.choice.style.text_antialias.grayscale": "Skala griża",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixel (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixel (BGR)",
+  "lite.theme.section.glass": "Ħġieġ",
+  "lite.theme.key.style.blur": "Ċpar tal-isfond",
+  "lite.theme.choice.style.blur.auto": "Awtomatiku",
+  "lite.theme.choice.style.blur.on": "Mixgħul",
+  "lite.theme.choice.style.blur.off": "Mitfi",
+  "lite.theme.key.style.blur_radius": "Raġġ taċ-ċpar",
+  "lite.theme.key.style.blur_passes": "Passaġġi taċ-ċpar",
+  "lite.theme.key.glass.tint": "Lewn tal-ħġieġ",
+  "lite.theme.key.glass.bar": "Opaċità tal-bar",
+  "lite.theme.key.glass.dock": "Opaċità tad-dock",
+  "lite.theme.key.glass.panel": "Opaċità tal-pannelli",
+  "lite.theme.key.glass.menu": "Opaċità tal-menus"
 }

@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Nástroje",
   "lite.theme.choice.orb.react.both": "Oboje",
   "lite.theme.choice.orb.style.aurora": "Polárna žiara",
-  "lite.theme.key.style.reduced_motion": "Obmedzený pohyb"
+  "lite.theme.key.style.reduced_motion": "Obmedzený pohyb",
+  "lite.theme.key.style.window_opacity": "Krytie okien (s rozmazaním)",
+  "lite.theme.key.style.text_antialias": "Vyhladzovanie textu",
+  "lite.theme.choice.style.text_antialias.grayscale": "Odtiene sivej",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixely (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixely (BGR)",
+  "lite.theme.section.glass": "Sklo",
+  "lite.theme.key.style.blur": "Rozmazanie pozadia",
+  "lite.theme.choice.style.blur.auto": "Automaticky",
+  "lite.theme.choice.style.blur.on": "Zapnuté",
+  "lite.theme.choice.style.blur.off": "Vypnuté",
+  "lite.theme.key.style.blur_radius": "Polomer rozmazania",
+  "lite.theme.key.style.blur_passes": "Prechody rozmazania",
+  "lite.theme.key.glass.tint": "Tónovanie skla",
+  "lite.theme.key.glass.bar": "Krytie lišty",
+  "lite.theme.key.glass.dock": "Krytie doku",
+  "lite.theme.key.glass.panel": "Krytie panelov",
+  "lite.theme.key.glass.menu": "Krytie ponúk"
 }

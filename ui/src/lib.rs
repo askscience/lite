@@ -39,6 +39,8 @@
 //!   for animations paced by the display, and fades done by the compositor
 //!   (alpha-modifier) so a fading surface is not redrawn.
 //! - [`Keymap`]: keys read through the XKB keymap (layouts, accents, Ctrl shortcuts).
+//! - [`glass`]: frosted translucent bodies for the bar, dock, menus, panels and
+//!   windows: the compositor's blur (SwayFX) or a cached blurred wallpaper copy.
 //! - [`theme`]: every color, size and switch of the look, from JSON files that are
 //!   watched and applied while the apps run.
 //!
@@ -58,6 +60,7 @@ pub mod canvas;
 pub mod card;
 pub mod chart;
 pub mod chat;
+pub mod chipstrip;
 pub mod chrome;
 pub mod clipboard;
 pub mod code;
@@ -73,6 +76,7 @@ pub mod feedback;
 pub mod field;
 pub mod filechooser;
 pub mod geom;
+pub mod glass;
 pub mod hudmenu;
 pub mod icon;
 pub mod icons;

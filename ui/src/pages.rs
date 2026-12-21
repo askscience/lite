@@ -343,6 +343,9 @@ pub fn blit(cv: &mut Canvas, src: PixmapRef, x: f32, y: f32, clip: R) {
 /// Opaque sources only (a page): the pixels are written, not blended.
 pub fn blit_scaled(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R) {
     let Some(c) = cut(dst, clip).and_then(|c| cut(c, cv.clip())) else { return };
+    // In device pixels.
+    let k = cv.scale();
+    let (c, dst) = if k == 1.0 { (c, dst) } else { ((c.0 * k, c.1 * k, c.2 * k, c.3 * k), (dst.0 * k, dst.1 * k, dst.2 * k, dst.3 * k)) };
     let (sw, sh) = (src.width() as usize, src.height() as usize);
     if sw == 0 || sh == 0 || dst.2 < 1.0 || dst.3 < 1.0 {
         return;

@@ -111,6 +111,12 @@ pub const BASE: &[Entry] = &[
     Entry::color("style.edge", "@veil/10%"),
     // Reduced motion (CSS `prefers-reduced-motion`): what loops stands still.
     Entry::flag("style.reduced_motion", "false"),
+    // Window bodies: their opacity where the compositor blurs what is behind
+    // them (`style.blur`, [`crate::glass`]); without blur they are opaque.
+    Entry::number("style.window_opacity", "1", 0.5, 1.0, 0.05),
+    // Text: how glyph edges are smoothed. `rgb`/`bgr` use the screen's
+    // subpixels (LCD panels in that order); `grayscale` suits every screen.
+    Entry::choice("style.text_antialias", "grayscale", TEXT_ANTIALIAS),
     // Controls.
     Entry::color("control.hover", "@veil"),
     Entry::color("control.switch_off", "@veil/16%"),
@@ -194,6 +200,9 @@ pub const BASE: &[Entry] = &[
     Entry::color("orb.ring", "@accent/70%"),
 ];
 
+/// The words of `style.text_antialias`.
+pub const TEXT_ANTIALIAS: &[&str] = &["grayscale", "rgb", "bgr"];
+
 /// A resolved value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Val {
@@ -235,6 +244,18 @@ impl Theme {
         match self.vals.get(key) {
             Some(Val::N(n)) => *n,
             _ => missing(key, 0.0),
+        }
+    }
+
+    /// How opaque window bodies are: `style.window_opacity` where the compositor
+    /// blurs behind windows ([`crate::glass::compositor_blur`]), else 1. One
+    /// value for every window, applied by the runtime under the app's own
+    /// painting.
+    pub fn window_opacity(&self) -> f32 {
+        if crate::glass::compositor_blur() {
+            self.num("style.window_opacity").clamp(0.5, 1.0)
+        } else {
+            1.0
         }
     }
 
@@ -290,13 +311,15 @@ fn missing<T>(key: &str, v: T) -> T {
 }
 
 thread_local! {
-    static SCHEMA: RefCell<Vec<&'static Entry>> = RefCell::new(BASE.iter().collect());
+    static SCHEMA: RefCell<Vec<&'static Entry>> = RefCell::new(BASE.iter().chain(crate::glass::ENTRIES).collect());
     static BUILTIN: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
     static CURRENT: RefCell<Option<Rc<Theme>>> = const { RefCell::new(None) };
     /// The files changed since the theme was read: read them on the next use.
     static STALE: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    /// `style.text_antialias` as its index in [`TEXT_ANTIALIAS`].
+    static TEXT_AA: Cell<u8> = const { Cell::new(0) };
     static ANIM_FACTOR: Cell<f32> = const { Cell::new(1.0) };
 }
 
@@ -354,6 +377,8 @@ pub fn current() -> Rc<Theme> {
 
 fn set_current(t: Rc<Theme>) {
     TEXT_SCALE.with(|s| s.set(t.num("style.text_scale")));
+    let aa = TEXT_ANTIALIAS.iter().position(|w| *w == t.choice("style.text_antialias")).unwrap_or(0);
+    TEXT_AA.with(|a| a.set(aa as u8));
     let speed = t.num("style.animation_speed");
     ANIM_FACTOR.with(|a| a.set(if speed <= 0.0 { 0.0 } else { 1.0 / speed }));
     GENERATION.with(|g| g.set(g.get() + 1));
@@ -363,6 +388,7 @@ fn set_current(t: Rc<Theme>) {
 /// Marks the theme files as changed: they are read again the next time the theme is
 /// used. An app that is not on screen then pays nothing for an edit.
 pub fn invalidate() {
+    crate::glass::invalidate();
     STALE.with(|s| s.set(true));
 }
 
@@ -375,7 +401,8 @@ pub fn reload() -> bool {
             if !same {
                 set_current(Rc::new(t));
             }
-            !same
+            // The wallpaper copy behind glass areas follows the shell settings.
+            crate::glass::reload() | !same
         }
         Err(e) => {
             eprintln!("lite-ui theme: {e}; keeping the current theme");
@@ -397,6 +424,16 @@ pub(crate) fn text_scale() -> f32 {
         current();
     }
     TEXT_SCALE.with(|s| s.get())
+}
+
+/// `style.text_antialias`, read on every text call without a lookup: 0 grayscale,
+/// 1 rgb, 2 bgr.
+#[inline]
+pub(crate) fn text_antialias() -> u8 {
+    if STALE.with(|s| s.get()) {
+        current();
+    }
+    TEXT_AA.with(|a| a.get())
 }
 
 /// How much longer animations last: 1 / `style.animation_speed`, 0 when off.
@@ -853,6 +890,8 @@ impl Watcher {
                     // Event names are NUL-padded file names: look for a name ending
                     // in ".json" (not "theme.json.tmp", written before a rename).
                     any |= buf[..n].windows(6).any(|w| w == b".json\0");
+                    // The shell settings name the wallpaper (glass areas copy it).
+                    any |= buf[..n].windows(14).any(|w| w == b"settings.conf\0");
                 }
             }
         }

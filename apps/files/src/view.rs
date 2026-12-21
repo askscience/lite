@@ -284,7 +284,7 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
     }
     let th = theme::current();
     let bg = th.color("palette.panel");
-    cv.fill(bg);
+    lite_ui::glass::fill_window(cv, bg);
     let mut hits = std::mem::take(&mut f.hits);
     hits.clear();
     paint_header(f, cv, &mut hits);

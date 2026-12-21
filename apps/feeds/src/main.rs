@@ -1184,7 +1184,7 @@ impl Feeds {
         }
         let th = theme::current();
         let bg = th.color("palette.panel");
-        cv.fill(bg);
+        lite_ui::glass::fill_window(cv, bg);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         self.paint_header(cv, &mut hits);

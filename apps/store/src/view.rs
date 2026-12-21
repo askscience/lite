@@ -87,7 +87,7 @@ impl Store {
 
     pub fn paint_all(&mut self, cv: &mut Canvas) {
         let t = theme::current();
-        cv.fill(t.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, t.color("palette.panel"));
         self.hits.clear();
         let body = self.body();
         let off = self.scroll.offset();

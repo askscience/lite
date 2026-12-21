@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Įrankiai",
   "lite.theme.choice.orb.react.both": "Abu",
   "lite.theme.choice.orb.style.aurora": "Pašvaistė",
-  "lite.theme.key.style.reduced_motion": "Sumažintas judėjimas"
+  "lite.theme.key.style.reduced_motion": "Sumažintas judėjimas",
+  "lite.theme.key.style.window_opacity": "Langų neskaidrumas (su suliejimu)",
+  "lite.theme.key.style.text_antialias": "Teksto glotninimas",
+  "lite.theme.choice.style.text_antialias.grayscale": "Pilkumo tonai",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpikseliai (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpikseliai (BGR)",
+  "lite.theme.section.glass": "Stiklas",
+  "lite.theme.key.style.blur": "Fono suliejimas",
+  "lite.theme.choice.style.blur.auto": "Automatiškai",
+  "lite.theme.choice.style.blur.on": "Įjungta",
+  "lite.theme.choice.style.blur.off": "Išjungta",
+  "lite.theme.key.style.blur_radius": "Suliejimo spindulys",
+  "lite.theme.key.style.blur_passes": "Suliejimo praėjimai",
+  "lite.theme.key.glass.tint": "Stiklo atspalvis",
+  "lite.theme.key.glass.bar": "Juostos nepermatomumas",
+  "lite.theme.key.glass.dock": "Doko nepermatomumas",
+  "lite.theme.key.glass.panel": "Skydelių nepermatomumas",
+  "lite.theme.key.glass.menu": "Meniu nepermatomumas"
 }

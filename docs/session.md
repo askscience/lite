@@ -3,10 +3,13 @@
 ## Start
 
 `lite-session` (from the lite-session package) prepares the environment and starts
-sway:
+sway, or SwayFX ([Compositor](#compositor)):
 
 - `XDG_RUNTIME_DIR` (created under `/tmp` when the login did not make one);
-- `WLR_RENDERER=pixman`: sway draws on the CPU;
+- the renderer: the GPU when a render node belongs to a driver Mesa (or
+  NVIDIA's) can draw with, else `WLR_RENDERER=pixman` (the CPU: a firmware
+  framebuffer, the netbook); `LITE_RENDERER=gpu|pixman` overrides;
+- `LITE_COMPOSITOR=swayfx` or `sway`, the compositor it chose;
 - `LIBSEAT_BACKEND=seatd` when seatd runs (`/run/seatd.sock`, as on Alpine);
   otherwise libseat uses systemd-logind (Debian, Fedora);
 - `LANG` and `XKB_DEFAULT_LAYOUT` (with `XKB_DEFAULT_VARIANT`) from the system's
@@ -21,6 +24,41 @@ sway:
 
 The sway config is `~/.config/lite/sway-config` when the user has one,
 otherwise `/etc/lite/sway-config`.
+
+## Compositor
+
+| Machine | Compositor |
+|---|---|
+| GPU renderer and `lite-swayfx` installed | SwayFX (`lite-swayfx`): blur behind Lite's translucent surfaces |
+| GPU renderer, no `lite-swayfx` | sway |
+| CPU renderer (pixman) | sway: SwayFX draws with the GPU only |
+
+`LITE_COMPOSITOR=sway` or `swayfx` in the environment of `lite-session`
+overrides the choice (forcing SwayFX on a machine without a GPU leaves nothing
+on screen; without `lite-swayfx` installed the session falls back to sway).
+`lite-swayfx` is SwayFX built for each distribution and kept in
+`/usr/lib/lite/swayfx`, so the distribution's sway stays as it is
+([packaging.md](packaging.md#swayfx)); lite-session recommends it.
+
+Both read the same config. Its line
+
+```
+include /etc/lite/sway-$LITE_COMPOSITOR.conf
+```
+
+loads `/etc/lite/sway-swayfx.conf` under SwayFX only (sway skips a missing
+include quietly; plain sway would refuse SwayFX's commands). That file turns
+blur on for Lite's windows (`for_window [app_id="^lite-"] blur enable`) and
+layer surfaces (`layer_effects` for `lite-bar`, `lite-dock`, their menus and
+the panels, with `blur_ignore_transparent` so only painted pixels blur) and
+leaves other programs' windows, shadows and corners as SwayFX's defaults
+without them. A copied `~/.config/lite/sway-config` needs the `include` line
+too. lite-bar sends the theme's blur radius and passes (and blur off for
+`style.blur` off) to SwayFX when it starts and whenever the theme changes
+([theming.md](theming.md#glass)).
+
+The apps read `LITE_COMPOSITOR` to know that the compositor blurs; on other
+compositors they look for `ext-background-effect-v1` instead.
 
 ## The sway config
 
@@ -65,32 +103,38 @@ themselves; see [parity.md](parity.md#gestures)). A touchpad that reports two
 fingers only (many netbook pads; `libinput list-devices` shows it) has the keys
 instead.
 
-Then it starts the shell, one `exec` per app. Remove a line to run without that
-part.
+Then it starts the shell with one ordered command. Remove a name to run
+without that part.
 
 ```
-exec lite-background
-exec lite-bar
-exec lite-dock
-exec lite-launcher
-exec lite-quick
-exec lite-power
-exec lite-settings
-exec lite-chat
+exec sh -c 'lite-background fix-outputs; \
+    lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
+    lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
+    lite-files --share-daemon & lite-settings --tailscale-daemon & \
+    lite-polkit-agent &'
 ```
 
-Two more lines start helpers that are not panels: `exec lite-widgets` starts the
+`lite-background fix-outputs` runs first and the shell waits for it: it turns
+off outputs that sway reports active with no mode (`0x0`). Some Macs show such a
+phantom `eDP-2` next to the real panel, and it would take the focus and the
+new windows. It asks sway once and changes nothing on machines whose outputs
+all have a mode, so on one screen it only costs that query. One command keeps
+the order: separate `exec` lines start at the same time, so the bar could
+place itself on the phantom output before it is gone. sway reads the `\` line
+continuations as one line.
+
+Some names start helpers that are not panels: `lite-widgets` starts the
 widget process of each app with widgets on the desktop, and
-`exec lite-files --share-daemon` keeps the Files share links reachable. The
+`lite-files --share-daemon` keeps the Files share links reachable. The
 share daemon quits at once when file sharing is off; when it is on it holds only
 a small gate on the share port and starts Gokapi on the first request (see
-[apps/files/README.md](../apps/files/README.md#share-links)). Without the line,
-the links answer only after Files has shared or listed links in the session.
-`exec lite-settings --tailscale-daemon` keeps Lite's private Tailscale running
+[apps/files/README.md](../apps/files/README.md#share-links)). Without it, the
+links answer only after Files has shared or listed links in the session.
+`lite-settings --tailscale-daemon` keeps Lite's private Tailscale running
 when the user started it in Settings > Tailscale (it supervises a user-level
 `tailscaled`, see [tailscale/README.md](../tailscale/README.md)); it quits at
 once when the private Tailscale is off or the machine's own Tailscale is used.
-`exec lite-polkit-agent` is the session's polkit agent: it asks the password
+`lite-polkit-agent` is the session's polkit agent: it asks the password
 when an app needs administrator rights (lite-store installing apps, `pkexec`),
 and otherwise only waits on the system bus. It quits at once when polkit is
 missing or another agent (a desktop's own) serves the session; on Alpine,

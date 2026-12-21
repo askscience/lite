@@ -63,7 +63,9 @@ depends = ["fonts", "lite-icons"]
 [package.lite-session]
 summary = "Lite session: sway config, session start, login screen and system rules"
 depends = ["sway", "dbus", "seat", "doas"]
-recommends = ["swaylock", "terminal", "polkit"]
+# lite-swayfx: blur behind the bar, dock, panels and windows on machines with
+# a GPU; the session starts plain sway without it (docs/session.md).
+recommends = ["swaylock", "terminal", "polkit", "lite-swayfx"]
 suggests = ["greeter"]
 
 [package.lite-icons]
@@ -172,6 +174,14 @@ recommends = ["package-service", "polkit-agent", "appstream-data", "lite-polkit-
 
 [package.lite-polkit-agent]
 recommends = ["polkit-agent"]
+
+# SwayFX (sway with blur, shadows and rounded corners), built per
+# distribution by packaging/swayfx/build.sh because it links the system's
+# libraries: its version and dependencies come from that build, not from here
+# (docs/packaging.md#swayfx). In /usr/lib/lite/swayfx with the launcher
+# /usr/bin/lite-swayfx, beside the distribution's sway. MIT.
+[package.lite-swayfx]
+summary = "SwayFX for Lite: sway with background blur, used by the Lite session on machines with a GPU"
 
 # Speech: the voice daemon (Vosk and eSpeak NG built in) and eSpeak NG's data.
 # Not an app under apps/: no icons or fonts needed. arecord is the last

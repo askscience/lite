@@ -956,12 +956,14 @@ impl Dots {
             return;
         }
         let (mx, my) = (area.0 + area.2 / 2.0, area.1 + area.3 / 2.0);
+        // Dots are drawn in device pixels: sharp at any scale.
+        let k = cv.scale();
         let clip = Shape {
-            cx: mx,
-            cy: my + dy,
-            hw: area.2 / 2.0 * press,
-            hh: area.3 / 2.0 * press,
-            r: (radius * press).min(area.2.min(area.3) / 2.0 * press),
+            cx: mx * k,
+            cy: (my + dy) * k,
+            hw: area.2 / 2.0 * press * k,
+            hh: area.3 / 2.0 * press * k,
+            r: (radius * press).min(area.2.min(area.3) / 2.0 * press) * k,
         };
         let r_min = g.pitch * 0.17;
         let r_max = g.pitch * (0.25 + 0.22 * self.effect.size());
@@ -977,7 +979,7 @@ impl Dots {
                 let x = mx + (area.0 + px - mx) * press;
                 let y = my + dy + (area.1 + py - my) * press;
                 let rad = (r_min + (r_max - r_min) * v) * press;
-                disc(data, stride, (ox, oy, rw, rh), x, y, rad, &clip, base, (0.2 + 0.8 * v) * opacity);
+                disc(data, stride, (ox, oy, rw, rh), x * k, y * k, rad * k, &clip, base, (0.2 + 0.8 * v) * opacity);
             }
         }
     }

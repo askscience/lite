@@ -14,12 +14,13 @@ use lite_ui::field::{FieldEvent, TextField, ToggleRow};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
 use lite_ui::geom::{inflate, inside};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
-use lite_ui::overlay::Modal;
+use lite_ui::overlay::{Modal, Sheet};
+use lite_ui::scroll::Scroll;
 use lite_ui::{keys::code, Key, R};
 
 use crate::model::{self, Block, CardKind, ChipAct};
 use crate::net::{Job, Then};
-use crate::{bar, indexer, proto, t, view, Act, ConfirmFor, DHit, Detail, Dialog, Drag, FolderRow, Hit, LibView, MenuFor, Music, PHit, PromptFor, RadioList, Section, Settings, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
+use crate::{bar, indexer, proto, t, view, Act, ConfirmFor, DHit, Detail, Dialog, Drag, FilterSurface, Filters, FolderRow, Hit, LibView, MenuFor, Music, PHit, PromptFor, RadioList, Section, Settings, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
 
 const ALL: [Act; 24] = [
     Act::Rescan,
@@ -62,6 +63,7 @@ fn item(a: Act) -> Entry {
 const PLAYLIST_ID: u32 = 1000;
 /// Menu ids of the countries (the first is "Worldwide").
 const COUNTRY_ID: u32 = 2000;
+const SOURCE_ID: u32 = 3000;
 
 /// Opens a link in the desktop's browser.
 fn open_link(url: &str) {
@@ -88,6 +90,11 @@ impl Music {
                 return;
             }
         }
+        if let (Pointer::Motion { x, .. }, Some((b, _))) = (ev, self.strip_press) {
+            if self.strips.get_mut(b as usize).is_some_and(|s| s.drag(x)) {
+                cx.mark_area(self.id, view::strip_view(self, b as usize));
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => self.motion(cx, x, y),
             Pointer::Leave => {
@@ -95,7 +102,14 @@ impl Music {
                     self.mark_hit(cx, h);
                 }
             }
-            Pointer::Release { button: BTN_LEFT, x, .. } => {
+            Pointer::Release { button: BTN_LEFT, x, y } => {
+                // A chip acts on release, unless its row was dragged.
+                if let Some((b, chip)) = self.strip_press.take() {
+                    let dragged = self.strips.get_mut(b as usize).is_some_and(|s| s.release());
+                    if let (false, Some(i)) = (dragged, chip) {
+                        self.chip(cx, b as usize, i as usize, x, y);
+                    }
+                }
                 if let Some(Drag::Seek(_)) = self.drag {
                     self.drag_to(cx, Drag::Seek(0.0), x);
                     if let Some(Drag::Seek(f)) = self.drag {
@@ -158,10 +172,23 @@ impl Music {
             }
             Pointer::Scroll { dy } => {
                 let (x, y) = self.pointer;
+                if let Some(Dialog::Filters(f)) = &mut self.dialog {
+                    if f.scroll.by(dy) {
+                        cx.mark_area(self.id, f.surface.card());
+                    }
+                    return;
+                }
                 if self.menu.is_some() || self.dialog.is_some() || self.now_open {
                     return;
                 }
-                if inside(self.lay.queue, x, y) {
+                // Over a chip row that is wider than the window: sideways.
+                let strip = self.hits.iter().rev().find_map(|(r, h)| match h {
+                    Hit::Strip(b) if inside(*r, x, y) => Some(*b as usize),
+                    _ => None,
+                });
+                if let Some(b) = strip.filter(|b| self.strips.get_mut(*b).is_some_and(|s| s.wheel(dy))) {
+                    cx.mark_area(self.id, view::strip_view(self, b));
+                } else if inside(self.lay.queue, x, y) {
                     if self.qscroll.by(dy) {
                         cx.mark_area(self.id, self.lay.queue);
                     }
@@ -271,7 +298,18 @@ impl Music {
                     cx.mark_area(self.id, inflate(r, 16.0));
                 }
             }
-            Hit::Chip(b, i) => self.chip(cx, b as usize, i as usize, x, y),
+            Hit::Chip(b, i) => {
+                self.strip_press = Some((b, Some(i)));
+                if let Some(s) = self.strips.get_mut(b as usize) {
+                    s.press(x);
+                }
+            }
+            Hit::Strip(b) => {
+                self.strip_press = Some((b, None));
+                if let Some(s) = self.strips.get_mut(b as usize) {
+                    s.press(x);
+                }
+            }
             Hit::Card(b, i) => self.card(cx, b as usize, i as usize),
             Hit::ShelfPrev(b) | Hit::ShelfNext(b) => {
                 let cols = self.lay.shelf_cols;
@@ -391,7 +429,13 @@ impl Music {
     fn chip(&mut self, cx: &mut Cx<Self>, b: usize, i: usize, x: f32, y: f32) {
         let Some(Block::Chips(chips)) = self.blocks.get(b) else { return };
         let Some(c) = chips.get(i).cloned() else { return };
-        match c.act {
+        let anchor = self.hits.iter().find(|(_, h)| *h == Hit::Chip(b as u16, i as u16)).map(|(r, _)| *r).unwrap_or((x, y, 1.0, 1.0));
+        self.chip_act(cx, c.act, anchor);
+    }
+
+    /// Does what a chip (of a row or of the filters dialog) stands for.
+    fn chip_act(&mut self, cx: &mut Cx<Self>, act: ChipAct, anchor: R) {
+        match act {
             ChipAct::Go(s) => return self.set_section(cx, s),
             ChipAct::Topic(g, m) => {
                 model::topic(self, g, m);
@@ -400,6 +444,7 @@ impl Music {
             }
             ChipAct::RadioList(l) => {
                 self.saved.radio.list = l;
+                self.saved.radio.tag = None;
                 self.query.clear();
                 self.search.set("");
             }
@@ -408,7 +453,7 @@ impl Music {
                 self.saved.radio.tag = if self.saved.radio.tag == tag { None } else { tag };
             }
             ChipAct::Country => {
-                let r = self.hits.iter().find(|(_, h)| *h == Hit::Chip(b as u16, i as u16)).map(|(r, _)| *r).unwrap_or((x, y, 1.0, 1.0));
+                let r = anchor;
                 let cur = model::radio_country(self);
                 let mut entries = vec![Entry::Item(Item::new(COUNTRY_ID, t("plugin.music.radio.worldwide"), "ui/globe").checked(cur.is_empty()))];
                 for (k, code) in model::RADIO_COUNTRIES.iter().enumerate() {
@@ -417,6 +462,18 @@ impl Music {
                     entries.push(Entry::Item(it));
                 }
                 self.menu = Some((ContextMenu::open(&self.text, entries, r, (self.w, self.h)), MenuFor::Country));
+                cx.mark(self.id);
+                return;
+            }
+            ChipAct::Filters => return self.open_filters(cx),
+            ChipAct::Source => {
+                let cur = self.saved.discover.source.clone();
+                let entries = discover::sources(&self.db, USER)
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| Entry::Item(Item::new(SOURCE_ID + k as u32, s.name(), lite_ui::icons::name_of(model::source_icon(s.key())).unwrap_or("")).checked(s.key() == cur)))
+                    .collect();
+                self.menu = Some((ContextMenu::open(&self.text, entries, anchor, (self.w, self.h)), MenuFor::Source));
                 cx.mark(self.id);
                 return;
             }
@@ -582,6 +639,13 @@ impl Music {
     }
 
     fn menu_command(&mut self, cx: &mut Cx<Self>, id: u32, w: MenuFor) {
+        if let MenuFor::Source = w {
+            let list = discover::sources(&self.db, USER);
+            if let Some(s) = list.get(id.wrapping_sub(SOURCE_ID) as usize) {
+                return self.chip_act(cx, ChipAct::DSource(s.key()), (0.0, 0.0, 1.0, 1.0));
+            }
+            return;
+        }
         if let MenuFor::Country = w {
             self.saved.radio.country = if id == COUNTRY_ID { "*".into() } else { model::RADIO_COUNTRIES.get((id - COUNTRY_ID - 1) as usize).map(|c| c.to_string()).unwrap_or_default() };
             self.save_state();
@@ -765,11 +829,25 @@ impl Music {
     pub fn layout_dialogs(&mut self) {
         let (w, h) = (self.w, self.h);
         match &mut self.dialog {
+            Some(Dialog::Filters(f)) => view::place_filters(&self.text, (w, h), f),
             Some(Dialog::Confirm(c, _)) => c.layout(&self.text, w, h),
             Some(Dialog::Prompt(p, _)) => p.layout(&self.text, w, h),
             Some(Dialog::Settings(s)) => view::place_settings(&self.text, (w, h), s),
             None => {}
         }
+    }
+
+    /// The genres and moods of the page shown: a dialog, a sheet in a narrow window.
+    pub fn open_filters(&mut self, cx: &mut Cx<Self>) {
+        let groups = model::filter_groups(self);
+        if groups.is_empty() {
+            return;
+        }
+        let mut f = Filters { groups, surface: FilterSurface::Sheet(Sheet::place((self.w, self.h), 0.0)), titles: Vec::new(), chips: Vec::new(), scroll: Scroll::default() };
+        view::place_filters(&self.text, (self.w, self.h), &mut f);
+        self.dialog = Some(Dialog::Filters(Box::new(f)));
+        self.fx.reset();
+        cx.mark(self.id);
     }
 
     pub fn open_settings(&mut self, cx: &mut Cx<Self>) {
@@ -799,7 +877,19 @@ impl Music {
 
     fn dialog_press(&mut self, cx: &mut Cx<Self>, d: DHit, x: f32) {
         match d {
-            DHit::Cancel | DHit::Close => {
+            DHit::FilterChip(g, i) => {
+                let act = match &self.dialog {
+                    Some(Dialog::Filters(f)) => f.groups.get(g as usize).and_then(|gr| gr.chips.get(i as usize)).map(|c| c.act.clone()),
+                    _ => None,
+                };
+                self.dialog = None;
+                self.fx.reset();
+                cx.mark(self.id);
+                if let Some(a) = act {
+                    self.chip_act(cx, a, (0.0, 0.0, 1.0, 1.0));
+                }
+            }
+            DHit::Cancel | DHit::Close | DHit::Outside => {
                 if let Some(Dialog::Settings(s)) = &self.dialog {
                     if s.jamendo.text().trim() != discover::jamendo_key(&self.db, USER).unwrap_or_default() && s.jamendo.text().trim().is_empty() {
                         // Leaving an emptied field keeps the saved key.
@@ -976,6 +1066,13 @@ impl Music {
                     code::ESC => cx.mark(self.id),
                     _ => self.dialog = Some(Dialog::Confirm(c, what)),
                 },
+                Dialog::Filters(f) => {
+                    if k.code == code::ESC {
+                        cx.mark(self.id);
+                    } else {
+                        self.dialog = Some(Dialog::Filters(f));
+                    }
+                }
                 Dialog::Settings(mut s) => {
                     if k.code == code::ESC {
                         cx.mark(self.id);
@@ -1060,7 +1157,8 @@ impl Music {
     /// `debug album <name>|<artist>`, `debug artist <name>`, `debug search <q>`,
     /// `debug now`, `debug queue`, `debug settings`, `debug menu <block> <row>`,
     /// `debug scroll <dy>`, `debug hero <i>`, `debug click <x> <y>`,
-    /// `debug rclick <x> <y>`.
+    /// `debug rclick <x> <y>`, `debug filters`, `debug discover <source> [view]
+    /// [genre] [mood]`, `debug wheel <x> <y> <dy>`, `debug drag <x0> <y> <x1>`.
     pub fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
         let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
         match verb {
@@ -1092,6 +1190,19 @@ impl Music {
                 self.relayout(cx);
             }
             "settings" => self.open_settings(cx),
+            "filters" => self.open_filters(cx),
+            "discover" => {
+                // `debug discover <source> [view] [genre] [mood]` (`-` for none).
+                let mut it = arg.split_whitespace();
+                let mut d = crate::DiscoverState::default();
+                let some = |v: Option<&str>| v.filter(|v| *v != "-").map(str::to_string);
+                d.source = it.next().unwrap_or("audius").into();
+                d.view = it.next().unwrap_or(if d.source == "archive" { "live" } else { "trending" }).into();
+                d.genre = some(it.next());
+                d.mood = some(it.next());
+                self.saved.discover = d;
+                self.set_section(cx, Section::Discover);
+            }
             "radio" => {
                 self.saved.radio.list = match arg {
                     "favorites" => RadioList::Favorites,
@@ -1124,6 +1235,24 @@ impl Music {
                 self.on_pointer(cx, id, Pointer::Motion { x, y });
                 self.on_pointer(cx, id, Pointer::Press { button, x, y });
                 self.on_pointer(cx, id, Pointer::Release { button, x, y });
+            }
+            "wheel" => {
+                // `debug wheel <x> <y> <dy>`: a wheel move with the pointer there.
+                let mut it = arg.split_whitespace().filter_map(|s| s.parse::<f32>().ok());
+                let (x, y, dy) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
+                let id = self.id;
+                self.on_pointer(cx, id, Pointer::Motion { x, y });
+                self.on_pointer(cx, id, Pointer::Scroll { dy });
+            }
+            "drag" => {
+                // `debug drag <x0> <y> <x1>`: a press, a move sideways, a release.
+                let mut it = arg.split_whitespace().filter_map(|s| s.parse::<f32>().ok());
+                let (x0, y, x1) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
+                let id = self.id;
+                self.on_pointer(cx, id, Pointer::Motion { x: x0, y });
+                self.on_pointer(cx, id, Pointer::Press { button: BTN_LEFT, x: x0, y });
+                self.on_pointer(cx, id, Pointer::Motion { x: x1, y });
+                self.on_pointer(cx, id, Pointer::Release { button: BTN_LEFT, x: x1, y });
             }
             "hero" => {
                 self.hero = arg.parse().unwrap_or(0);

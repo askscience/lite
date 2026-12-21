@@ -371,6 +371,8 @@ struct PlateKey {
     gen: u64,
     muted: bool,
     error: bool,
+    /// Device pixels per logical pixel, in hundredths.
+    scale: u32,
 }
 
 /// The frame pace while the dots move: the display's own (0), or at most one
@@ -612,10 +614,13 @@ impl Orb {
             asks_ring(cv, r, rad, t.color("orb.ring"), p);
         }
         // The plate, drawn once per size, theme and state.
-        let key = PlateKey { w: r.2.round() as u32, h: r.3.round() as u32, gen: theme::generation(), muted, error };
+        // At the device resolution.
+        let k = cv.scale();
+        let key = PlateKey { w: r.2.round() as u32, h: r.3.round() as u32, gen: theme::generation(), muted, error, scale: (k * 100.0) as u32 };
         if self.plate.as_ref().map(|(k, _)| k) != Some(&key) {
-            self.plate = Pixmap::new(key.w.max(1), key.h.max(1)).map(|mut pm| {
-                let mut c = Canvas::new(pm.as_mut(), 0, 0, key.w, key.h);
+            let (dw, dh) = ((key.w as f32 * k).round().max(1.0) as u32, (key.h as f32 * k).round().max(1.0) as u32);
+            self.plate = Pixmap::new(dw, dh).map(|mut pm| {
+                let mut c = Canvas::scaled(pm.as_mut(), 0, 0, key.w, key.h, k);
                 plate(&mut c, (0.0, 0.0, r.2, r.3), &self.look, muted, error);
                 (key, pm)
             });
@@ -625,10 +630,10 @@ impl Orb {
             if pressed {
                 p.quality = resvg::tiny_skia::FilterQuality::Bilinear;
                 let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                let tr = Transform::from_translate(-r.2 / 2.0, -r.3 / 2.0).post_scale(press, press).post_translate(cx, cy + dy);
+                let tr = Transform::from_scale(1.0 / k, 1.0 / k).post_translate(-r.2 / 2.0, -r.3 / 2.0).post_scale(press, press).post_translate(cx, cy + dy);
                 cv.draw_pixmap(0, 0, pm.as_ref(), &p, tr, None);
             } else {
-                cv.draw_pixmap(r.0 as i32, r.1 as i32, pm.as_ref(), &p, Transform::identity(), None);
+                cv.draw_device_pixmap(r.0, r.1, pm.as_ref(), &p);
             }
         }
         let inner = (r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0);

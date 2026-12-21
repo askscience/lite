@@ -4,8 +4,9 @@ Every app is its own package, and so is the session. A system can install only
 some of them: the shell works with whatever parts are there.
 
 Lite is built once for every distribution: each app is a static musl program
-for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`. Only
-the package metadata differs, and it comes from one description,
+for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`
+(the one exception is `lite-swayfx`, built per distribution: see
+[SwayFX](#swayfx)). Only the package metadata differs, and it comes from one description,
 [`packaging/packages.toml`](../packaging/packages.toml). The packages are
 published as signed repositories for Debian 13, Fedora and Alpine 3.24 at
 <https://askscience.github.io/lite-packages/>.
@@ -36,6 +37,7 @@ doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/li
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
 doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils
+doas apk add lite-swayfx      # machines with a GPU: blur behind the shell (docs/session.md)
 ```
 
 apk has no recommended packages, so the extras the other formats recommend are
@@ -69,7 +71,8 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | Package | Contents | Depends on (Recommends, Suggests) |
 |---|---|---|
 | lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
-| lite-session | session script, sway config, login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit; greetd, gtkgreet) |
+| lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit, lite-swayfx; greetd, gtkgreet) |
+| lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
@@ -198,7 +201,12 @@ The jobs:
      installs with the published key, that `lite-calculator --mcp` and
      `lite-files --mcp` answer `initialize` and `tools/list`, and that
      everything removes cleanly.
-3. **publish**, only when all three passed and publishing was asked:
+   The job also installs `lite-swayfx` and checks that `lite-swayfx --version`
+   runs, that no library is missing and that its licenses are there.
+3. **swayfx**, once per format, before **repo**: `packaging/swayfx/build.sh`
+   in the distribution's container ([SwayFX](#swayfx)), kept in the Actions
+   cache; **repo** takes its archive.
+4. **publish**, only when all three passed and publishing was asked:
    `scripts/release/site.sh` adds the index page, the keys, `lite.repo` and
    `SHA256SUMS`; the site is pushed to `askscience/lite-packages` as one commit
    on `main`, replacing the previous one (GitHub Pages serves `main`), so the
@@ -218,7 +226,10 @@ A dry run (everything but publishing): Actions, Publish Lite packages, Run
 workflow, publish off.
 
 Actions minutes (the source repository is private, so they count, and its
-runners have 2 CPUs): the build is the bulk. On a 16-thread laptop a build from
+runners have 2 CPUs): the build is the bulk. The **swayfx** jobs cost about 5
+to 10 minutes each when they build (three in parallel, billed separately) and
+under a minute when the cache has the archive (same script and distribution
+release). On a 16-thread laptop a build from
 nothing takes 18 minutes, most of it fat-LTO links, the longest (Reader) about
 10 minutes on one core; on the runner expect about 45 minutes from an empty
 cache and about 20 with the cargo cache. Each format then takes about 4 to 5
@@ -228,6 +239,64 @@ cache, about 60 with a cold one. There is no CI on every push: a build of the
 release binaries costs most of a release, and pushes are many a day; run the
 workflow by hand instead (publish off). Artifacts are kept one day, and the
 site artifacts are only uploaded when publishing.
+
+## SwayFX
+
+`lite-swayfx` is [SwayFX](https://github.com/WillPower3309/swayfx) (sway with
+blur, shadows and rounded corners; MIT), which lite-session starts instead of
+sway on machines with a GPU ([session.md](session.md#compositor)). Unlike the
+rest of Lite it links the system's libraries (libinput, libdrm, Mesa, pango,
+wayland), so it is built in each distribution's own container by
+[`packaging/swayfx/build.sh`](../packaging/swayfx/build.sh):
+
+```sh
+packaging/swayfx/build.sh deb|rpm|apk OUT    # as root in debian:13, fedora, alpine:3.24
+# OUT/lite-swayfx-<version>-<fmt>.tar.gz   the files, laid out from /
+# OUT/lite-swayfx-<version>-<fmt>.depends  what the programs link, one per line
+```
+
+The pins (sources checked by SHA-256, in the script):
+
+| Format | SwayFX | scenefx | wlroots | Why |
+|---|---|---|---|---|
+| deb (Debian 13) | 0.5.3 (sway 1.11) | 0.4.1 | 0.19.3, built in | Debian 13 has wayland 1.23 and libdrm 2.4.124, older than SwayFX 0.6 needs (1.24, 2.4.129), and wlroots 0.18 only |
+| rpm (Fedora 45) | 0.6.2 (sway 1.12) | 0.5 | Fedora's 0.20.x | Fedora ships the same wlroots series |
+| apk (Alpine 3.24) | 0.6.2 (sway 1.12) | 0.5 | 0.20.3, built in | Alpine 3.24 has wlroots 0.19 only |
+
+- Everything goes in `/usr/lib/lite/swayfx` (prefix of the meson build) plus
+  `/usr/bin/lite-swayfx`, which puts that `bin/` first on `PATH` (so the
+  `swaymsg` and `swaynag` sway runs are SwayFX's) and runs its `sway`. The
+  distribution's sway is never touched; both can be installed.
+- scenefx is in no distribution and is always linked in statically. wlroots is
+  the distribution's when it has the series SwayFX needs (any patch release:
+  same ABI), else built in statically; the distribution's other wlroots is
+  then removed from the build container, or scenefx would link both. The
+  static wlroots and scenefx both define two wlroots-internal helpers (the
+  same code; the shared libwlroots hides them), so the link takes
+  `--allow-multiple-definition`.
+- Options: DRM and libinput backends, GLES2 renderer (scenefx needs it), GBM,
+  libseat; no Xwayland (as Lite's config), Vulkan, libliftoff, color
+  management, swaybar, tray, man pages, completions or wallpaper. musl lacks
+  glibc's `__always_inline`, which scenefx uses: the Alpine build gets it from
+  a one-line header (`-include`). SwayFX's `-Werror` is off (a warning of
+  newer compilers would fail a release).
+- Dependencies come from the programs' `DT_NEEDED` entries: sonames on Fedora
+  (`libinput.so.10()(64bit)`, rpm's own provides) and Alpine
+  (`so:libinput.so.10`), the owning packages on Debian (`dpkg -S`, names that
+  carry the soname). `nfpm-configs.py --format FMT` reads them from the
+  `.depends` file.
+- Licenses: `/usr/share/licenses/lite-swayfx/LICENSE.swayfx`,
+  `LICENSE.scenefx`, `LICENSE.wlroots` (MIT, each with its copyright notices)
+  and a README naming the versions and sources. The package's license field is
+  MIT.
+- Size: 0.4 MB (Fedora, shared wlroots) to 0.8 MB (Alpine) compressed, 1.9 MB
+  installed on Debian.
+
+To raise a pin: new version, URL and SHA-256 in the script, then build it in
+each container (the workflow's cache key includes the script, so the next run
+builds again). Locally, without docker, the distribution images as root file
+systems work as in [Testing locally](#testing-locally); the build takes 3 to 5
+minutes per distribution on the laptop.
 
 ## Package description
 

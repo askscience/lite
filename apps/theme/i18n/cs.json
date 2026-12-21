@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Nástroje",
   "lite.theme.choice.orb.react.both": "Obojí",
   "lite.theme.choice.orb.style.aurora": "Polární záře",
-  "lite.theme.key.style.reduced_motion": "Omezený pohyb"
+  "lite.theme.key.style.reduced_motion": "Omezený pohyb",
+  "lite.theme.key.style.window_opacity": "Krytí oken (s rozmazáním)",
+  "lite.theme.key.style.text_antialias": "Vyhlazování textu",
+  "lite.theme.choice.style.text_antialias.grayscale": "Odstíny šedi",
+  "lite.theme.choice.style.text_antialias.rgb": "Subpixely (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Subpixely (BGR)",
+  "lite.theme.section.glass": "Sklo",
+  "lite.theme.key.style.blur": "Rozmazání pozadí",
+  "lite.theme.choice.style.blur.auto": "Automaticky",
+  "lite.theme.choice.style.blur.on": "Zapnuto",
+  "lite.theme.choice.style.blur.off": "Vypnuto",
+  "lite.theme.key.style.blur_radius": "Poloměr rozmazání",
+  "lite.theme.key.style.blur_passes": "Průchody rozmazání",
+  "lite.theme.key.glass.tint": "Tónování skla",
+  "lite.theme.key.glass.bar": "Krytí lišty",
+  "lite.theme.key.glass.dock": "Krytí doku",
+  "lite.theme.key.glass.panel": "Krytí panelů",
+  "lite.theme.key.glass.menu": "Krytí nabídek"
 }

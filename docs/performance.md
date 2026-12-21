@@ -301,6 +301,122 @@ So with sharing on and no visitor the cost is the daemon's half megabyte;
 Gokapi's 32 MB are paid only for ten minutes after a link is used. The
 netbook has not been measured: its Gokapi start will be slower than 0.1 s.
 
+## HiDPI, text, window bodies and frame pacing (lite-ui)
+
+Changes of 2026-12-21 ([lite-ui.md](lite-ui.md#hidpi-logical-and-device-pixels)):
+surfaces drawn at the output's scale (integer, or fractional through
+`wp_fractional_scale_v1` and `wp_viewporter`), x-height snapping and a
+contrast curve for text, opaque window bodies, animations sampled at the
+frame callback's time, and `LITE_UI_TRACE` showing the gap between frames.
+Screenshots before and after are in the change's report.
+
+**Moving a window.** A move is compositor work only: no Lite client repaints
+(0 CPU ticks for lite-music over every run below, `LITE_UI_TRACE` shows no
+frame). What a move costs the compositor depends on whether it has to scale
+the client's buffers:
+
+| Machine | Renderer, scale | 60 moves (laptop) / 30 moves (netbook), sway CPU | Before | After |
+|---|---|---|---|---|
+| laptop, headless sway | pixman, 2 | sway CPU | 18.3 s (31.7 s wall) | 0.85 s (3.7 s wall) |
+| laptop, headless sway | GLES2 (GPU), 2 | sway CPU | 0.08 s | 0.09 s |
+| laptop, headless sway | pixman, 1 | sway CPU | 0.26 s | 0.38 s (noise: other builds were running) |
+| netbook, live session | pixman, 1 | sway CPU | 0.58 s | 0.51 s |
+
+Before, at scale 2 every buffer was 1x and pixman scaled each one on every
+composite (the slow path): 20 times the CPU of a move. With buffers at the
+output's scale nothing is scaled. With the GPU renderer scaling is free
+either way, so the Mac's high CPU on moves came from the renderer, which
+lite-session now picks (not from the clients).
+
+**Cost of drawing at scale 2.** Four times the pixels: a Music frame that
+repaints the hero artwork (356 x 356 device pixels) takes about 12 ms on the
+laptop (loaded by parallel builds) against 2 to 3 ms at scale 1. Machines
+with a scale 2 screen have the CPU for it; the netbook (scale 1) runs the
+exact code paths of before.
+
+**Text.** The glyph cache keeps the same bytes per glyph (raw coverage; the
+curve is applied while blending, one table lookup per pixel), so its memory
+is unchanged. `bench` (laptop): "text 30 chars 14px" 0.005 to 0.03 ms with or
+without the curve (`LITE_UI_TEXT_PLAIN=1`), no measurable difference. Subpixel
+smoothing (`style.text_antialias` `rgb`) costs three bytes per pixel in the
+cache, only when chosen.
+
+**Window bodies.** The runtime's opaque base replaces the clearing of the
+card area it did before: no added pass.
+
+Netbook (Atom N2600, live session, scale 1, release `bonnell` builds of the
+same tree with and without the change; Music with the Discover page; numbers
+per frame, paint plus upload):
+
+| | Before | After |
+|---|---|---|
+| launcher, first open (full 1024 x 570) | 42.6 + 10.0 ms | 42.7 + 9.8 ms |
+| launcher, next opens (full repaint) | 12.7 to 14.6 + 3.0 ms | 13.7 to 16.7 + 3.0 ms |
+| launcher, second frame of an open (hover, full upload of the other buffer) | 1.6 to 2.3 + 3.1 to 5.3 ms | 1.2 to 2.1 + 5.3 ms |
+| Music, list scroll frame (760 x 318) | 23.2 ms avg, 32.2 max | 21.2 ms avg, 27.9 max |
+| Music, upload of a scroll frame | 1.5 ms | 1.1 ms |
+| dock hide and show | no repaint (layer margin) | no repaint |
+
+The worst stalls left on the netbook, by the traces:
+
+- **Reopening a panel repaints all of it** (13 to 17 ms for the launcher),
+  and the next frame uploads the whole buffer again (3 to 5 ms): the overlay
+  marks the whole surface on open, and the buffer the compositor still holds
+  is the only one up to date. A free buffer is now chosen by how little it
+  misses (helps where the compositor gives buffers back early, as the GPU
+  renderers do); keeping the picture across an unmap would remove the
+  repaint itself.
+- **A Music list scroll frame repaints the whole list** (21 ms): scrolling
+  by copying the rows that stay, as Files does, would cut it to the strip
+  that comes in.
+- **First opens** (launcher 43 ms, Music's first frame 30 to 74 ms) are
+  icon and cover loading.
+
+## Glass (lite-ui, SwayFX)
+
+Background blur ([theming.md](theming.md#glass)) costs nothing in the clients
+where the compositor blurs (SwayFX on a GPU): they paint their bodies with an
+alpha, as before. Where it does not (the netbook), `style.blur` `on` copies a
+blurred wallpaper, made once and kept on disk; the default `auto` leaves glass
+off there, so the netbook pays nothing unless it is turned on.
+
+Microbenchmarks (laptop, release, one core):
+
+| Step | Time |
+|---|---|
+| blur of the quarter-size wallpaper (256 x 150, 3 box passes per axis) | 2.55 ms |
+| bar slice baked (1024 x 30: enlarge, tint, body) | 0.165 ms |
+| dock slice baked and rounded | 0.19 ms |
+
+Netbook (Atom N2600, live session, pixman, 1024 x 600; release `bonnell`
+builds; CPU in ticks of 10 ms; memory in KB):
+
+| Process | Run | RSS / anon at start | CPU at start | CPU after 120 s idle |
+|---|---|---|---|---|
+| lite-bar | glass off (`auto`) | 4864 / 772 | 7 | 9 |
+| lite-bar | `style.blur` `on` | 5316 / 1044 | 15 | 16 |
+| lite-dock | glass off (`auto`) | 3556 / 656 | 6 | 6 |
+| lite-dock | `style.blur` `on` | 4772 / 1064 | 9 | 9 |
+| lite-quick (sound panel open) | `on` | 10100 / 3548 | 9 | |
+
+| lite-calculator window | RSS / anon | CPU at start | CPU after 60 s idle | 10 resizes |
+|---|---|---|---|---|
+| glass off | 7392 / 2188 | 7 | +0 | 17 |
+| `on`, `style.window_opacity` 0.7 | 8856 / 2352 | 26 (made the frost file: no cache yet) | +0 | 16 |
+
+- `on` costs no idle CPU: the slices are baked once and copied on repaint,
+  as cheaply as a plain fill. About 300 to 400 KB more anonymous memory per
+  process (the quarter-size image and the slices). The first process to need
+  the frost makes it (about 0.2 s on the netbook) and writes the 150 KB file;
+  the others read it.
+- A window over the wallpaper copy repaints only when sway's places change
+  (a drag ending, a binding that moves it, a new size): one `get_tree` and a
+  full repaint, as a resize already costs. Standing still costs nothing; the
+  IPC connection is opened only in that mode.
+- Laptop, headless sway with pixman, bar / dock RSS: 7072 / 6428 KB off,
+  7792 / 6504 KB on.
+- SwayFX itself (GPU) blurs in the compositor's shaders: no client cost.
+
 ## Budgets and measuring
 
 The netbook (Atom N2600 1.6 GHz, 2 cores, 953 MB, no GPU, pixman sway) is the

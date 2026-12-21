@@ -93,7 +93,8 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
 ## One process per part
 
 Each part of the shell is a separate process, started by the sway config
-(`exec lite-bar`, ...). This gives:
+(one ordered `exec sh -c '... lite-bar & lite-dock & ...'`, see
+[session.md](session.md#the-sway-config)). This gives:
 
 - **Separate packages.** Install only the parts you want. Without lite-dock there
   is no dock; without lite-chat the bar's chat button starts nothing.

@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Työkalut",
   "lite.theme.choice.orb.react.both": "Molemmat",
   "lite.theme.choice.orb.style.aurora": "Revontulet",
-  "lite.theme.key.style.reduced_motion": "Vähennetty liike"
+  "lite.theme.key.style.reduced_motion": "Vähennetty liike",
+  "lite.theme.key.style.window_opacity": "Ikkunoiden peittävyys (sumennuksella)",
+  "lite.theme.key.style.text_antialias": "Tekstin pehmennys",
+  "lite.theme.choice.style.text_antialias.grayscale": "Harmaasävy",
+  "lite.theme.choice.style.text_antialias.rgb": "Alipikseli (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Alipikseli (BGR)",
+  "lite.theme.section.glass": "Lasi",
+  "lite.theme.key.style.blur": "Taustan sumennus",
+  "lite.theme.choice.style.blur.auto": "Automaattinen",
+  "lite.theme.choice.style.blur.on": "Päällä",
+  "lite.theme.choice.style.blur.off": "Pois",
+  "lite.theme.key.style.blur_radius": "Sumennuksen säde",
+  "lite.theme.key.style.blur_passes": "Sumennuksen kierrokset",
+  "lite.theme.key.glass.tint": "Lasin sävy",
+  "lite.theme.key.glass.bar": "Palkin peittävyys",
+  "lite.theme.key.glass.dock": "Telakan peittävyys",
+  "lite.theme.key.glass.panel": "Paneelien peittävyys",
+  "lite.theme.key.glass.menu": "Valikoiden peittävyys"
 }

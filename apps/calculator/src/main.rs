@@ -292,7 +292,7 @@ impl Calc {
 
     fn paint_all(&mut self, cv: &mut Canvas) {
         let th = lite_ui::theme::current();
-        cv.fill(th.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         self.hits.clear();
         self.paint_header(cv);
         if !self.lay.history_over {

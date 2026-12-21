@@ -23,7 +23,7 @@
 
 use resvg::tiny_skia::PixmapRef;
 
-use crate::canvas::{blend_pixmap_px, Canvas};
+use crate::canvas::{blend_device, Canvas};
 use crate::geom::R;
 
 /// The most a picture is enlarged, against its actual size.
@@ -230,6 +230,9 @@ pub fn paint_scaled(cv: &mut Canvas, pm: PixmapRef, dest: R, clip: R, q: Quality
     if pw == 0 || ph == 0 || dest.2 < 1.0 || dest.3 < 1.0 {
         return;
     }
+    // In device pixels: a picture bigger than its logical box stays sharp on HiDPI.
+    let k = cv.scale();
+    let (dest, clip) = if k == 1.0 { (dest, clip) } else { ((dest.0 * k, dest.1 * k, dest.2 * k, dest.3 * k), (clip.0 * k, clip.1 * k, clip.2 * k, clip.3 * k)) };
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
     let (dx, dy, dw, dh) = (dest.0.round() as i32, dest.1.round() as i32, dest.2.round() as i32, dest.3.round() as i32);
@@ -242,7 +245,7 @@ pub fn paint_scaled(cv: &mut Canvas, pm: PixmapRef, dest: R, clip: R, q: Quality
         return;
     }
     if dw as usize == pw && dh as usize == ph {
-        blend_pixmap_px(cv, pm, (x0 - dx) as u32, (y0 - dy) as u32, (x1 - x0) as u32, (y1 - y0) as u32, x0, y0);
+        blend_device(cv, pm, (x0 - dx) as u32, (y0 - dy) as u32, (x1 - x0) as u32, (y1 - y0) as u32, x0, y0);
         return;
     }
     let src = pm.data();

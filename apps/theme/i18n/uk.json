@@ -170,5 +170,22 @@
   "lite.theme.choice.orb.react.tools": "Інструменти",
   "lite.theme.choice.orb.react.both": "Обидва",
   "lite.theme.choice.orb.style.aurora": "Аврора",
-  "lite.theme.key.style.reduced_motion": "Зменшення руху"
+  "lite.theme.key.style.reduced_motion": "Зменшення руху",
+  "lite.theme.key.style.window_opacity": "Непрозорість вікон (з розмиттям)",
+  "lite.theme.key.style.text_antialias": "Згладжування тексту",
+  "lite.theme.choice.style.text_antialias.grayscale": "Відтінки сірого",
+  "lite.theme.choice.style.text_antialias.rgb": "Субпікселі (RGB)",
+  "lite.theme.choice.style.text_antialias.bgr": "Субпікселі (BGR)",
+  "lite.theme.section.glass": "Скло",
+  "lite.theme.key.style.blur": "Розмиття тла",
+  "lite.theme.choice.style.blur.auto": "Автоматично",
+  "lite.theme.choice.style.blur.on": "Увімк.",
+  "lite.theme.choice.style.blur.off": "Вимк.",
+  "lite.theme.key.style.blur_radius": "Радіус розмиття",
+  "lite.theme.key.style.blur_passes": "Проходи розмиття",
+  "lite.theme.key.glass.tint": "Відтінок скла",
+  "lite.theme.key.glass.bar": "Непрозорість панелі",
+  "lite.theme.key.glass.dock": "Непрозорість дока",
+  "lite.theme.key.glass.panel": "Непрозорість панелей",
+  "lite.theme.key.glass.menu": "Непрозорість меню"
 }

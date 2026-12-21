@@ -15,7 +15,9 @@
 #   2. every system package Lite names exists in the distribution;
 #   3. lite-desktop installs with the published key;
 #   4. two MCP servers answer `initialize`;
-#   5. everything removes cleanly.
+#   5. lite-swayfx (built for this distribution) installs and its programs
+#      find every library;
+#   6. everything removes cleanly.
 set -eu
 
 FMT=${1:?usage: smoke-test.sh deb|rpm|apk URL SITE}
@@ -46,6 +48,18 @@ mcp_check() {
         echo "$out" | grep -q '"tools"' || fail "$app --mcp: no tools/list answer"
         ok "$app --mcp answers initialize and tools/list"
     done
+}
+
+swayfx_check() {
+    out=$(lite-swayfx --version 2>&1) || { echo "$out" >&2; fail "lite-swayfx --version"; }
+    echo "$out" | grep -q '^swayfx version' || fail "lite-swayfx: unexpected version: $out"
+    for f in /usr/lib/lite/swayfx/bin/*; do
+        if ldd "$f" 2>&1 | grep 'not found'; then fail "$f: missing libraries"; fi
+    done
+    for f in LICENSE.swayfx LICENSE.scenefx LICENSE.wlroots; do
+        [ -s "/usr/share/licenses/lite-swayfx/$f" ] || fail "lite-swayfx: no $f"
+    done
+    ok "lite-swayfx: $out"
 }
 
 files_check() {
@@ -92,8 +106,10 @@ deb)
     ok "lite-desktop installed ($(dpkg-query -W -f '${Version}' lite-desktop))"
     files_check
     mcp_check
+    apt-get install -y -qq lite-swayfx >/dev/null
+    swayfx_check
     apt-get purge -y -qq $(dpkg-query -W -f '${Package}\n' 'lite-*') >/dev/null
-    [ -z "$(ls /usr/bin/lite-* 2>/dev/null)" ] || fail "files left after purge"
+    [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after purge"
     ok "purged"
     ;;
 rpm)
@@ -134,8 +150,10 @@ rpm)
     rpm -q --qf '%{NAME}: %{RSAHEADER:pgpsig}\n' lite-calculator
     files_check
     mcp_check
+    dnf install -y -q lite-swayfx </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-swayfx"; }
+    swayfx_check
     dnf remove -y -q $(rpm -qa --qf '%{NAME}\n' 'lite-*') >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf remove"; }
-    [ -z "$(ls /usr/bin/lite-* 2>/dev/null)" ] || fail "files left after removal"
+    [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"
     ;;
 apk)
@@ -166,8 +184,10 @@ apk)
     ok "lite-desktop installed ($(apk info -e -v lite-desktop))"
     files_check
     mcp_check
+    apk add -q lite-swayfx
+    swayfx_check
     apk del -q $(apk info -q | grep '^lite-')
-    [ -z "$(ls /usr/bin/lite-* 2>/dev/null)" ] || fail "files left after removal"
+    [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"
     ;;
 *) fail "unknown format: $FMT" ;;

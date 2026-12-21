@@ -203,7 +203,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas) {
     } else if p.viewer.is_some() {
         crate::viewer::paint(p, cv, &mut hits);
     } else {
-        cv.fill(th.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         paint_bar(p, cv, &mut hits);
         paint_rail(p, cv, &mut hits);
         let r = p.lay.rail;

@@ -78,11 +78,29 @@ struct Bar {
     minute: u32,
     /// The focused window's menu.
     wmenu: appmenu::WindowMenu,
+    /// The SwayFX commands last sent for the theme's blur.
+    glass_sent: String,
+}
+
+/// Under SwayFX: brings its blur (radius, passes, on or off) in line with the
+/// theme; sends only what changed since `sent`.
+fn sync_swayfx(sent: &mut String) {
+    let cmds = lite_ui::glass::swayfx_commands();
+    if cmds.is_empty() {
+        return;
+    }
+    let all = cmds.join("; ");
+    if *sent != all {
+        lite_core::sway::run_once(&all);
+        *sent = all;
+    }
 }
 
 
 impl App for Bar {
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        // The bar and its menu surface both start at the screen's corner.
+        lite_ui::glass::set_origin(Some((0.0, 0.0)));
         if self.wmenu.is_menu(id) {
             return self.wmenu.paint(id, cv, &mut self.text);
         }
@@ -90,7 +108,7 @@ impl App for Bar {
         let bg = c("bar.background");
         let (fg, dim, ink) = (c("bar.text"), c("bar.date"), c("bar.icon"));
         let (hover, open_k) = (n("bar.hover"), n("bar.open"));
-        fill_rect(cv, 0.0, 0.0, w, BAR_H as f32, bg);
+        lite_ui::glass::fill(cv, lite_ui::glass::Kind::Bar, (0.0, 0.0, w, BAR_H as f32), 0.0, bg);
         fill_rect(cv, 0.0, BAR_H as f32 - 1.0, w, 1.0, c("bar.border"));
         self.buttons.clear();
         let open = self.open.clone();
@@ -190,6 +208,11 @@ impl App for Bar {
             }
             _ => {}
         }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        sync_swayfx(&mut self.glass_sent);
+        cx.mark_all();
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
@@ -308,8 +331,12 @@ fn main() {
     }
     if app::command_line(bus::BAR, &["status", "weather"]) {
         app::run(bus::BAR, |cx: &mut Cx<Bar>| {
-            cx.create(LayerSpec::bar(BAR_H));
+            let id = cx.create(LayerSpec::bar(BAR_H));
+            lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, BAR_H as f32), 0.0)]);
+            let mut glass_sent = String::new();
+            sync_swayfx(&mut glass_sent);
             Bar {
+                glass_sent,
                 text: Text::new(),
                 buttons: Vec::new(),
                 hover: None,

@@ -81,7 +81,7 @@ impl Dialog {
     fn paint_all(&mut self, cv: &mut Canvas) {
         let th = lite_ui::theme::current();
         let (fg, muted, accent, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"), th.color("palette.danger"));
-        cv.fill(th.color("palette.panel"));
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         self.hits.clear();
         let inner = self.w - 2.0 * PAD;
         // The lock and the title.

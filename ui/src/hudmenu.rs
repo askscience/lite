@@ -46,7 +46,7 @@ fn muted() -> Color {
 
 /// The popup card at `r`.
 pub fn popup(cv: &mut Canvas, r: R, body: Color) {
-    widgets::card(cv, r, RADIUS, body);
+    crate::glass::card(cv, crate::glass::Kind::Menu, r, RADIUS, body);
 }
 
 /// The hero: `value` big (a percentage), or as a name when `is_text`.

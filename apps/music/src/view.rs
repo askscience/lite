@@ -11,13 +11,14 @@ use lite_ui::feedback::{self, Tone};
 use lite_ui::field::{self, SEARCH_H};
 use lite_ui::geom::R;
 use lite_ui::media::{self, HeroItem, Shape, SHELF_HEAD_H};
-use lite_ui::overlay::Modal;
+use lite_ui::chipstrip::ChipStrip;
+use lite_ui::overlay::{Modal, Sheet};
 use lite_ui::tiny_skia::Color;
-use lite_ui::{i18n, icon, icons, rgba, theme, widgets, Canvas, Text, Weight};
+use lite_ui::{editorial, i18n, icon, icons, rgba, theme, widgets, Canvas, Text, Weight};
 
 use crate::covers::{self, Key};
 use crate::model::{self, Block, CardKind};
-use crate::{bar, t, Act, DHit, Dialog, Hit, Music, Section, Settings, BAR, LIB_VIEWS, PAD, RAIL_ICONS, RAIL_OPEN, SECTIONS};
+use crate::{bar, t, Act, DHit, Dialog, FilterSurface, Filters, Hit, Music, Section, Settings, BAR, LIB_VIEWS, PAD, RAIL_ICONS, RAIL_OPEN, SECTIONS};
 
 pub const ROW_H: f32 = 52.0;
 pub const FOLDER_H: f32 = 48.0;
@@ -153,15 +154,18 @@ fn layout_blocks(p: &mut Music) {
     p.lay.shelf_w = sw;
     p.lay.blocks.clear();
     p.lay.parts.clear();
+    p.strips.resize_with(p.blocks.len(), ChipStrip::default);
     let x0 = body.0 + PAD;
     let mut y = 10.0;
-    for b in &p.blocks {
+    for (bi, b) in p.blocks.iter().enumerate() {
         let mut parts = Vec::new();
         let h = match b {
             Block::Chips(chips) => {
-                let widths: Vec<f32> = chips.iter().map(|c| data::chip_width(&p.text, &c.label, false, false)).collect();
-                let bottom = data::flow(widths, x0, y, cw, data::CHIP_H, 6.0, &mut parts);
-                bottom - y + 10.0
+                // One row that never wraps: it scrolls sideways (LiteAura's `filterStrip`).
+                let text = &p.text;
+                p.strips[bi].layout(chips.iter().map(|c| chip_width(text, c)), cw);
+                parts.push((x0, y, cw, data::CHIP_H));
+                data::CHIP_H + 10.0
             }
             Block::Hero { items, .. } => {
                 let hh = media::hero_height(cw);
@@ -216,6 +220,28 @@ fn layout_blocks(p: &mut Music) {
     p.lay.content_h = y + 12.0;
 }
 
+/// A chip's width: an icon alone makes a round-ended square, a menu chip
+/// has a chevron after its label.
+fn chip_width(text: &Text, c: &model::Chip) -> f32 {
+    if c.label.is_empty() && c.icon.is_some() {
+        return data::CHIP_H + 8.0;
+    }
+    data::chip_width(text, &chip_label(c), c.icon.is_some(), c.close)
+}
+
+fn chip_label(c: &model::Chip) -> std::borrow::Cow<'_, str> {
+    if c.menu {
+        format!("{} ▾", c.label).into()
+    } else {
+        c.label.as_str().into()
+    }
+}
+
+/// The row of chip block `b` on screen.
+pub fn strip_view(p: &Music, b: usize) -> R {
+    p.lay.parts.get(b).and_then(|v| v.first()).map(|r| shift(p, *r)).unwrap_or_default()
+}
+
 /// A block's rect on screen.
 pub fn block_rect(p: &Music, i: usize) -> R {
     let body = p.lay.body;
@@ -243,8 +269,14 @@ pub fn body_items(p: &Music) -> Vec<(R, Hit)> {
         let parts = &p.lay.parts[bi];
         match b {
             Block::Chips(_) => {
-                for (i, r) in parts.iter().enumerate() {
-                    out.push((shift(p, *r), Hit::Chip(b16, i as u16)));
+                let v = strip_view(p, bi);
+                out.push((v, Hit::Strip(b16)));
+                if let Some(s) = p.strips.get(bi) {
+                    for (i, r) in s.visible(v) {
+                        if let Some(r) = intersect(r, v) {
+                            out.push((r, Hit::Chip(b16, i as u16)));
+                        }
+                    }
                 }
             }
             Block::Hero { items, .. } => {
@@ -333,7 +365,7 @@ pub fn paint(p: &mut Music, cv: &mut Canvas) {
     let mut hits = std::mem::take(&mut p.hits);
     hits.clear();
     let mut want: Vec<Key> = Vec::new();
-    cv.fill(th.color("palette.panel"));
+    lite_ui::glass::fill_window(cv, th.color("palette.panel"));
     if p.now_open {
         bar::paint_now(p, cv, &mut hits, &mut want);
     } else {
@@ -387,8 +419,11 @@ fn ask_covers(p: &mut Music, want: Vec<Key>) {
 /// The cover pixmap of `url` at `side` px, or a note that it is wanted.
 pub fn cover(covers: &mut Option<covers::Covers>, want: &mut Vec<Key>, url: &str, side: f32, shape: Shape) -> Option<std::rc::Rc<lite_ui::tiny_skia::Pixmap>> {
     let src = covers::source_of(url)?;
-    let side = side.round().max(1.0) as u32;
-    let key: Key = (src, side, shape.radius(side as f32) as u32);
+    // At the device size of the surface being painted: sharp on HiDPI.
+    let k = lite_ui::canvas::paint_scale();
+    let logical = side.round().max(1.0);
+    let side = (logical * k).round() as u32;
+    let key: Key = (src, side, (shape.radius(logical) * k).round() as u32);
     let c = covers.as_mut()?;
     match c.get(&key) {
         Some(pm) => Some(pm),
@@ -577,6 +612,17 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
             Block::Title(s) => {
                 p.text.draw_fit(cv, s, x0, (br.1 + 26.0).round(), 16.0, Weight::Medium, fg, cw);
             }
+            Block::Chips(chips) => {
+                let v = strip_view(p, bi);
+                let (Some(strip), text, fx) = (p.strips.get(bi), &mut p.text, &p.fx) else { continue };
+                let b16 = bi as u16;
+                clipped(cv, v, |cv| {
+                    for (i, r) in strip.visible(v) {
+                        paint_chip(cv, text, r, &chips[i], fx.get(Hit::Chip(b16, i as u16)));
+                    }
+                    strip.paint_fades(cv, v, th.color("palette.panel"));
+                });
+            }
             Block::Shelf { title, cards, first, .. } => {
                 let head = if title.is_empty() { 34.0 } else { SHELF_HEAD_H };
                 let hr = (x0, br.1, cw, head);
@@ -649,14 +695,6 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
         }
         let hover = p.fx.get(*h);
         match *h {
-            Hit::Chip(b, i) => {
-                if let Some(Block::Chips(chips)) = p.blocks.get(b as usize) {
-                    if let Some(c) = chips.get(i as usize) {
-                        let label = if c.act == model::ChipAct::Country { format!("{} ▾", c.label) } else { c.label.clone() };
-                        data::chip(cv, &mut p.text, *r, &label, None, c.on, hover, None);
-                    }
-                }
-            }
             Hit::Card(b, i) => {
                 let (cards, shape) = match &p.blocks[b as usize] {
                     Block::Shelf { cards, shape, .. } | Block::Grid { cards, shape } => (cards, *shape),
@@ -747,7 +785,52 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
     }
 }
 
+/// A chip of a row or of the filters dialog.
+fn paint_chip(cv: &mut Canvas, text: &mut Text, r: R, c: &model::Chip, hover: f32) {
+    let close = c.close.then_some(0.0);
+    if c.label.is_empty() {
+        data::chip(cv, text, r, "", None, c.on, hover, None);
+        if let Some(draw) = c.icon {
+            let th = theme::current();
+            draw(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 15.0, if c.on { th.color("palette.accent") } else { th.color("palette.text") });
+        }
+    } else {
+        data::chip(cv, text, r, &chip_label(c), c.icon, c.on, hover, close);
+    }
+}
+
 // ---------- dialogs ----------
+
+/// Lays out the filters dialog: the groups' titles and wrapping chips, in a
+/// dialog, or a sheet in a narrow window.
+pub fn place_filters(text: &Text, win: (f32, f32), f: &mut Filters) {
+    let compact = is_compact(win.0);
+    let w = if compact { Sheet::body_width(win.0) } else { Modal::body_width(win.0, false) };
+    f.titles.clear();
+    f.chips.clear();
+    let mut y = 0.0;
+    for (k, g) in f.groups.iter().enumerate() {
+        if k > 0 {
+            y += 14.0;
+        }
+        f.titles.push(y + 12.0);
+        y += 24.0;
+        let mut rects = Vec::new();
+        y = data::flow(g.chips.iter().map(|c| chip_width(text, c)), 0.0, y, w, data::CHIP_H, 6.0, &mut rects);
+        f.chips.push(rects);
+    }
+    let content = y + 4.0;
+    f.surface = if compact { FilterSurface::Sheet(Sheet::place(win, content)) } else { FilterSurface::Modal(Modal::place(win, false, content)) };
+    let view = f.surface.body().3;
+    f.scroll.layout(content, view);
+}
+
+/// A chip of the filters dialog on screen (it may lie outside the body).
+pub fn filter_chip_rect(f: &Filters, g: usize, i: usize) -> R {
+    let b = f.surface.body();
+    let r = f.chips[g][i];
+    (b.0 + r.0, b.1 + r.1 - f.scroll.offset(), r.2, r.3)
+}
 
 pub fn place_settings(text: &Text, win: (f32, f32), s: &mut Settings) {
     let bw = Modal::body_width(win.0, true);
@@ -802,6 +885,36 @@ fn paint_dialogs(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             pr.paint(cv, &mut p.text, (0.0, 0.0, win.0, win.1), [hv(DHit::Cancel), hv(DHit::Ok)]);
             hits.push((pr.cancel_r, Hit::Dlg(DHit::Cancel)));
             hits.push((pr.ok_r, Hit::Dlg(DHit::Ok)));
+        }
+        Some(Dialog::Filters(f)) => {
+            hits.push(((0.0, 0.0, win.0, win.1), Hit::Dlg(DHit::Outside)));
+            hits.push((f.surface.card(), Hit::Modal));
+            match &f.surface {
+                FilterSurface::Modal(m) => {
+                    m.paint(cv, &mut p.text, win, t("plugin.music.filters"), hv(DHit::Close));
+                    hits.push((m.close, Hit::Dlg(DHit::Close)));
+                }
+                FilterSurface::Sheet(s) => s.paint(cv, win),
+            }
+            let body = f.surface.body();
+            for (g, rects) in f.chips.iter().enumerate() {
+                for i in 0..rects.len() {
+                    if let Some(r) = intersect(filter_chip_rect(f, g, i), body) {
+                        hits.push((r, Hit::Dlg(DHit::FilterChip(g as u8, i as u8))));
+                    }
+                }
+            }
+            let text = &mut p.text;
+            clipped(cv, body, |cv| {
+                let top = body.1 - f.scroll.offset();
+                for (g, grp) in f.groups.iter().enumerate() {
+                    editorial::eyebrow(cv, text, body.0, (top + f.titles[g]).round(), &grp.title.to_uppercase(), None);
+                    for (i, c) in grp.chips.iter().enumerate() {
+                        paint_chip(cv, text, filter_chip_rect(f, g, i), c, hv(DHit::FilterChip(g as u8, i as u8)));
+                    }
+                }
+            });
+            f.scroll.paint_bar(cv, body);
         }
         Some(Dialog::Settings(s)) => {
             hits.push(((0.0, 0.0, win.0, win.1), Hit::Modal));
