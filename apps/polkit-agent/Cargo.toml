@@ -1,6 +1,6 @@
 [package]
 name = "lite-polkit-agent"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Password prompts: the session's polkit authentication agent, asking for the password when an app needs administrator rights"
 license = "GPL-3.0-only"

@@ -1,6 +1,6 @@
 [package]
 name = "lite-calendar"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Calendar: schedule, list and organize events in the Calendar window"
 license = "GPL-3.0-only"
