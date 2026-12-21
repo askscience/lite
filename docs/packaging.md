@@ -183,12 +183,10 @@ The jobs:
 3. **publish**, only when all three passed and publishing was asked:
    `scripts/release/site.sh` adds the index page, the keys, `lite.repo` and
    `SHA256SUMS`; the site is pushed to `askscience/lite-packages` as one commit
-   on `main`, replacing the previous one (GitHub Pages serves `main`). Then a
-   tag `v<version>` is pushed there on a small commit of its own that carries
-   [`packaging/site/release.yml`](../packaging/site/release.yml); that workflow
-   runs in `lite-packages` and attaches every package and `SHA256SUMS` to the
-   GitHub release of the tag. The tag commit holds no packages, so the
-   repository stays small: old packages live only in the release assets.
+   on `main`, replacing the previous one (GitHub Pages serves `main`), so the
+   repository stays small. There is no GitHub release: a deploy key may not
+   push workflow files, so `lite-packages` cannot run a release workflow, and
+   the signed repositories are the way to install anyway.
 
 To release:
 
@@ -257,7 +255,7 @@ release with sway.
 |---|---|---|---|
 | OpenPGP, RSA 4096, fingerprint `4B9656CA2D237EB6C912718F5EB06E36B6D9A434` | `packaging/lite-archive.asc`, `packaging/lite-archive.gpg` | `LITE_GPG_PRIVATE_KEY` (armored) | apt `InRelease`/`Release.gpg`, every rpm, `repomd.xml` |
 | RSA (abuild style) | `packaging/lite-packages.rsa.pub` | `LITE_APK_PRIVATE_KEY` (PEM) | `APKINDEX.tar.gz`, every apk |
-| ssh deploy key | in askscience/lite-packages, Settings, Deploy keys (write) | `LITE_PACKAGES_DEPLOY_KEY` | pushes the site and the release tag |
+| ssh deploy key | in askscience/lite-packages, Settings, Deploy keys (write) | `LITE_PACKAGES_DEPLOY_KEY` | pushes the site |
 
 The secrets reach only the job of the format that needs them, as a file that
 is deleted after signing. `build-repo.sh` refuses a private key whose public
@@ -309,7 +307,7 @@ LITE_APK_PUBLIC=test.rsa.pub scripts/release/smoke-test.sh apk http://127.0.0.1:
 
 `build-repo.sh` refuses a private key whose public half is not the one given,
 so the real public keys need the real secrets. The workflow is checked with
-`actionlint` (`packaging/site/release.yml` too).
+`actionlint`.
 
 ## Archives
 

@@ -179,8 +179,7 @@ jobs:
           compression-level: 0
 
   # Only when every distribution passed: the site to askscience/lite-packages
-  # (one commit on main, replaced each time) and a tag there whose workflow
-  # (packaging/site/release.yml) makes the GitHub release.
+  # (one commit on main, replaced each time; GitHub Pages serves it).
   publish:
     needs: [build, repo]
     if: needs.build.outputs.publish == 'true'
@@ -223,15 +222,4 @@ jobs:
           git commit -q -m "Lite $VERSION"
           git push -q --force "$remote" HEAD:main
           cd "$GITHUB_WORKSPACE"
-
-          # The release: a small commit that only carries the release workflow.
-          t="$RUNNER_TEMP/tag"
-          mkdir -p "$t/.github/workflows"
-          cp packaging/site/release.yml "$t/.github/workflows/release.yml"
-          printf '# Lite %s\n\nThe packages are attached to the release of this tag.\nInstall instructions: https://askscience.github.io/lite-packages/\n' "$VERSION" > "$t/README.md"
-          cd "$t"
-          git init -q
-          git add -A
-          git commit -q -m "Lite $VERSION"
-          git push -q --force "$remote" "HEAD:refs/tags/v$VERSION"
           rm -f ~/.ssh/lite-packages
