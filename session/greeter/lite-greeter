@@ -8,6 +8,6 @@ mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 export WLR_RENDERER=pixman
 # seatd where it runs (Alpine), otherwise libseat finds systemd-logind.
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd
-# Language and keyboard layout: the system's, Italian when it names none.
+# Language and keyboard layout: the system's, English (US) when it names none.
 [ -r /usr/local/share/lite/session-env.sh ] && . /usr/local/share/lite/session-env.sh
 exec sway --config /etc/greetd/sway-greeter.conf

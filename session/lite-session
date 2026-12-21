@@ -7,7 +7,7 @@ export WLR_RENDERER=pixman
 # otherwise libseat finds systemd-logind by itself (Debian, Fedora).
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd
 export XDG_CURRENT_DESKTOP=sway
-# Language and keyboard layout: the system's, Italian when it names none.
+# Language and keyboard layout: the system's, English (US) when it names none.
 [ -r /usr/local/share/lite/session-env.sh ] && . /usr/local/share/lite/session-env.sh
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
 export XDG_SESSION_TYPE=wayland

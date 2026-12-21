@@ -11,8 +11,8 @@ sway:
   otherwise libseat uses systemd-logind (Debian, Fedora);
 - `LANG` and `XKB_DEFAULT_LAYOUT` (with `XKB_DEFAULT_VARIANT`) from the system's
   settings (`session-env.sh`: `/etc/locale.conf`, `/etc/default/locale`,
-  `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmaps`),
-  Italian when the system names none; sway takes the layout from them because
+  `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmap`),
+  English with a US keyboard when the system names none; sway takes the layout from them because
   the system sway config sets none;
 - `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
 - `XDG_DATA_DIRS` with the Flatpak export folders, so Flatpak apps show in the

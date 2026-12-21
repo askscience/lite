@@ -49,6 +49,14 @@ doas adduser $USER seat; doas adduser $USER video; doas adduser $USER input; doa
 sed "s/eev/$USER/" /usr/share/lite/doas/lite.conf | doas tee /etc/doas.d/lite.conf && doas chmod 400 /etc/doas.d/lite.conf
 ```
 
+Alpine keeps no system language, so Lite starts in English; the keyboard
+follows the console keymap `setup-alpine` chose (`/etc/conf.d/loadkmap`), US
+when there is none. To choose the language (Italian here):
+
+```sh
+echo 'LANG=it_IT.UTF-8' | doas tee /etc/locale.conf
+```
+
 Then choose **Lite** on the login screen, or run `lite-session` on a text
 console. Lite's own login screen needs greetd and gtkgreet (suggested, never
 installed or enabled by the packages): see [session.md](session.md#login-screen).
@@ -117,7 +125,7 @@ what the system has:
 | seat for sway | systemd-logind | seatd (`LIBSEAT_BACKEND=seatd` when `/run/seatd.sock` exists) | `lite-session`, `lite-greeter` |
 | restart, shut down, suspend | `systemctl`, allowed by polkit to the active session | `doas -n lite-powerctl` (or `sudo -n`) with the rule in `/usr/share/lite/doas/lite.conf` | `core/src/system.rs` (`/run/systemd/system`) |
 | brightness | sysfs when writable (video group, udev rule), else logind's `SetBrightness` | sysfs: the user must be in `video` | `core/src/system.rs` |
-| language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmaps`; Italian otherwise | `session/session-env.sh` |
+| language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmap`, `/etc/locale.conf`; English (US) otherwise | `session/session-env.sh` |
 | fonts | Roboto and DejaVu folders of each distribution | | `ui/src/text.rs` |
 
 What is left, and only documented:
