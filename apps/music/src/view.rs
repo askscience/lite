@@ -87,8 +87,8 @@ pub fn layout(p: &mut Music) {
     let compact = is_compact(w);
     p.lay.compact = compact;
     p.lay.bar = (0.0, 0.0, w, BAR);
-    // Back, the sections, the search, the tools.
-    let mut x = 8.0;
+    // The window controls (lite-ui's chrome), Back, the sections, the search, the tools.
+    let mut x = lite_ui::chrome::INSET - 4.0;
     p.lay.back = None;
     if !p.trail.is_empty() || !p.query.is_empty() {
         p.lay.back = Some((x, ((BAR - 36.0) / 2.0).round(), 36.0, 36.0));

@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Eșuat",
   "lite.chat.tool.failed_body": "Instrumentul nu a terminat.",
   "lite.chat.tool.yes": "Da",
-  "lite.chat.tool.no": "Nu"
+  "lite.chat.tool.no": "Nu",
+  "voice.didntCatchThat": "Nu am înțeles",
+  "voice.micNotFound": "Nu s-a găsit niciun microfon",
+  "voice.modelLoadFailedHint": "Modelul vocal nu a putut fi încărcat. Alege alt motor în Setări → Voce",
+  "voice.recognitionFailed": "Recunoașterea vocală a eșuat",
+  "voice.playbackUnavailable": "Redarea vocală nu este disponibilă",
+  "voice.unavailable": "Vocea nu este disponibilă. Poți totuși să atingi o dată pentru a scrie",
+  "common.downloadingModel": "Se descarcă modelul {model}… {percent}%"
 }

@@ -1,0 +1,16 @@
+{
+  "common.close": "Zavrieť",
+  "common.more": "Viac",
+  "ctx.fullscreen": "Celá obrazovka",
+  "ctx.exitFullscreen": "Ukončiť celú obrazovku",
+  "hud.windowMenu": "Ponuka okna",
+  "hud.windowSections": "Sekcie",
+  "hud.windowGroup": "Okno",
+  "plugins.open": "Otvoriť",
+  "ctx.openWindow": "Otvoriť okno",
+  "ctx.bringToFront": "Posunúť do popredia",
+  "touchbar.closeWindow": "Zavrieť okno",
+  "lite.window.newWindow": "Nové okno",
+  "lite.window.closeAll": "Zavrieť všetky okná",
+  "lite.window.keepInDock": "Ponechať v doku"
+}

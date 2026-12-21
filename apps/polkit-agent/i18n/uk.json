@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Потрібна автентифікація",
+  "polkit.as": "Автентифікуватися як",
+  "polkit.password": "Пароль",
+  "polkit.passwordFor": "Пароль користувача {user}",
+  "polkit.program": "Запит від {program}",
+  "polkit.authenticate": "Автентифікувати",
+  "polkit.cancel": "Скасувати",
+  "polkit.wrong": "Неправильний пароль",
+  "polkit.failed": "Не вдалося перевірити пароль",
+  "polkit.noHelper": "Бракує перевірки паролів polkit: встановіть polkit"
+}

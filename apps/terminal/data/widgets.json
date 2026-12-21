@@ -1,0 +1,71 @@
+{
+  "app": "lite-terminal",
+  "widgets": [
+    {
+      "id": "command",
+      "icon": "ui/keyboard",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Command",
+      "description": "Your favourite commands: a tap runs one in Terminal and the output shows here",
+      "names": {
+        "bg": "Команда",
+        "cs": "Příkaz",
+        "da": "Kommando",
+        "de": "Befehl",
+        "el": "Εντολή",
+        "es": "Comando",
+        "et": "Käsk",
+        "fi": "Komento",
+        "fr": "Commande",
+        "ga": "Ordú",
+        "hr": "Naredba",
+        "hu": "Parancs",
+        "it": "Comando",
+        "lt": "Komanda",
+        "lv": "Komanda",
+        "mt": "Kmand",
+        "nl": "Opdracht",
+        "pl": "Polecenie",
+        "pt": "Comando",
+        "ro": "Comandă",
+        "ru": "Команда",
+        "sk": "Príkaz",
+        "sl": "Ukaz",
+        "sv": "Kommando",
+        "uk": "Команда"
+      },
+      "descriptions": {
+        "bg": "Любимите ви команди: едно докосване изпълнява команда в Терминал и резултатът се показва тук",
+        "cs": "Vaše oblíbené příkazy: klepnutím spustíte příkaz v Terminálu a výstup se zobrazí zde",
+        "da": "Dine foretrukne kommandoer: et tryk kører en i Terminal, og outputtet vises her",
+        "de": "Ihre Lieblingsbefehle: Ein Tippen führt einen im Terminal aus, die Ausgabe erscheint hier",
+        "el": "Οι αγαπημένες σας εντολές: ένα πάτημα εκτελεί μία στο Τερματικό και η έξοδος εμφανίζεται εδώ",
+        "es": "Tus comandos favoritos: un toque ejecuta uno en Terminal y la salida aparece aquí",
+        "et": "Sinu lemmikkäsud: puudutus käivitab käsu Terminalis ja väljund kuvatakse siin",
+        "fi": "Suosikkikomentosi: napautus suorittaa komennon Päätteessä ja tuloste näkyy tässä",
+        "fr": "Vos commandes favorites : un appui en lance une dans le Terminal et la sortie s'affiche ici",
+        "ga": "Na horduithe is fearr leat: rith ceann i dTeirminéal le tadhall agus taispeántar an t-aschur anseo",
+        "hr": "Vaše omiljene naredbe: dodir pokreće naredbu u Terminalu, a izlaz se prikazuje ovdje",
+        "hu": "Kedvenc parancsai: egy koppintás futtat egyet a Terminálban, a kimenet itt jelenik meg",
+        "it": "I tuoi comandi preferiti: un tocco ne esegue uno in Terminale e l'output compare qui",
+        "lt": "Mėgstamos komandos: palietus komanda paleidžiama Terminale, o išvestis rodoma čia",
+        "lv": "Jūsu iecienītās komandas: pieskāriens palaiž komandu Terminālī, un izvade parādās šeit",
+        "mt": "Il-kmandi favoriti tiegħek: mess wieħed iħaddem kmand fit-Terminal u l-output jidher hawn",
+        "nl": "Je favoriete opdrachten: een tik voert er een uit in Terminal en de uitvoer verschijnt hier",
+        "pl": "Ulubione polecenia: dotknięcie uruchamia polecenie w Terminalu, a wynik pojawia się tutaj",
+        "pt": "Os seus comandos favoritos: um toque executa um no Terminal e o resultado aparece aqui",
+        "ro": "Comenzile tale preferate: o atingere rulează una în Terminal, iar rezultatul apare aici",
+        "ru": "Ваши любимые команды: одно касание запускает команду в Терминале, а вывод появляется здесь",
+        "sk": "Vaše obľúbené príkazy: ťuknutím spustíte príkaz v Termináli a výstup sa zobrazí tu",
+        "sl": "Vaši priljubljeni ukazi: dotik zažene ukaz v Terminalu, izpis pa se prikaže tukaj",
+        "sv": "Dina favoritkommandon: ett tryck kör ett i Terminal och utdata visas här",
+        "uk": "Ваші улюблені команди: дотик запускає команду в Терміналі, а вивід з'являється тут"
+      }
+    }
+  ]
+}

@@ -1,0 +1,646 @@
+//! Listening and speaking, whatever the engines: the [`Voice`] a daemon or
+//! a command keeps. It chooses engines with [`crate::plan`], records with
+//! `lite_audio::capture`, finds the end of speech with [`crate::vad`],
+//! plays with `lite_audio::sink`, and reports through [`Event`]s.
+//!
+//! Nothing is loaded until it is needed: the Vosk model on the first
+//! listen (while the microphone already records, so nothing said is lost),
+//! eSpeak NG on the first sentence. The model leaves memory after an idle
+//! time ([`Voice::unload_idle`], by tier: a minute on the netbook).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use lite_audio::capture::{self, SourceSpec};
+use lite_audio::sink::{self, Spec};
+use lite_hw::Tier;
+
+use crate::config::Config;
+use crate::lang::{self, Lang, VoskModel};
+use crate::offline::{Espeak, Model, Recognizer};
+use crate::plan::{self, Facts, Stt, Tts};
+use crate::remote::{self, Endpoint};
+use crate::vad::{self, Endpointer, Event as Vad, Preroll};
+use crate::{models, text};
+
+/// Speech is recognized at this rate.
+pub const RATE: u32 = 16_000;
+/// Frames of 30 ms.
+const FRAME: usize = 480;
+/// Levels for the dots at most this often.
+const LEVEL_EVERY: Duration = Duration::from_millis(66);
+/// Partial words at most this often.
+const PARTIAL_EVERY: Duration = Duration::from_millis(300);
+/// Vosk gets the sound in chunks of 250 ms: each call costs a decoder step
+/// and an i-vector update, so 30 ms calls would cost several times more.
+const VOSK_CHUNK: usize = 4000;
+
+/// What a running job reports.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// `loading` (a model), `downloading`, `listening`, `processing`, `speaking`.
+    State(&'static str),
+    /// A model download: percent.
+    Download(u8),
+    /// 0..1, for the dots.
+    Level(f32),
+    /// Words heard so far.
+    Partial(String),
+}
+
+/// Why a job ended without its result.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    /// No engine can listen in this language (or speak).
+    NoEngine(String),
+    /// The microphone could not be opened.
+    Microphone(String),
+    /// A model could not be downloaded or loaded.
+    Model(String),
+    /// The remote engine failed (and nothing local could take over).
+    Remote(String),
+    /// Playback failed.
+    Audio(String),
+    Cancelled,
+}
+
+impl Error {
+    /// A word for messages: `no-engine`, `microphone`, `model`, `remote`, `audio`, `cancelled`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Error::NoEngine(_) => "no-engine",
+            Error::Microphone(_) => "microphone",
+            Error::Model(_) => "model",
+            Error::Remote(_) => "remote",
+            Error::Audio(_) => "audio",
+            Error::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NoEngine(s) | Error::Microphone(s) | Error::Model(s) | Error::Remote(s) | Error::Audio(s) => write!(f, "{s}"),
+            Error::Cancelled => write!(f, "cancelled"),
+        }
+    }
+}
+
+struct Loaded {
+    name: &'static str,
+    model: Arc<Model>,
+    used: Instant,
+}
+
+/// The voice of one process: settings, machine, the model kept loaded.
+pub struct Voice {
+    pub cfg: Config,
+    pub tier: Tier,
+    model: Mutex<Option<Loaded>>,
+    stt_ep: Option<Endpoint>,
+    tts_ep: Option<Endpoint>,
+}
+
+/// Seconds the Vosk model stays loaded unused, by tier.
+pub fn unload_after(tier: Tier) -> Duration {
+    Duration::from_secs(match tier {
+        Tier::Minimal => 60,
+        Tier::Mid => 300,
+        Tier::Strong | Tier::Gpu => 600,
+    })
+}
+
+impl Voice {
+    /// The settings on disk and this machine's tier.
+    pub fn new() -> Voice {
+        Voice::with(Config::load(), lite_hw::machine().tier)
+    }
+
+    pub fn with(cfg: Config, tier: Tier) -> Voice {
+        let (stt_ep, tts_ep) = remote::endpoints(&cfg);
+        Voice { cfg, tier, model: Mutex::new(None), stt_ep, tts_ep }
+    }
+
+    /// Reads the settings again (the model stays loaded).
+    pub fn reload(&mut self) {
+        self.cfg = Config::load();
+        let (s, t) = remote::endpoints(&self.cfg);
+        self.stt_ep = s;
+        self.tts_ep = t;
+    }
+
+    pub fn lang(&self) -> Option<&'static Lang> {
+        lang::find(&self.cfg.language())
+    }
+
+    pub fn facts(&self, lang: Option<&Lang>) -> Facts {
+        Facts {
+            tier: self.tier,
+            remote_stt: self.stt_ep.is_some(),
+            remote_tts: self.tts_ep.is_some(),
+            large_installed: lang.and_then(|l| l.large).is_some_and(|m| models::installed(&m)),
+            offline: crate::offline::BUILT,
+        }
+    }
+
+    /// Listening engines for the current language, best first.
+    pub fn stt_plan(&self) -> Vec<Stt> {
+        match self.lang() {
+            Some(l) => plan::stt(&self.cfg, l, &self.facts(Some(l))),
+            None => self.stt_ep.as_ref().map(|_| vec![Stt::Remote]).unwrap_or_default(),
+        }
+    }
+
+    pub fn tts_plan(&self) -> Vec<Tts> {
+        plan::tts(&self.cfg, &self.facts(self.lang()))
+    }
+
+    fn unload_secs(&self) -> Duration {
+        if self.cfg.unload_seconds > 0 {
+            Duration::from_secs(self.cfg.unload_seconds as u64)
+        } else {
+            unload_after(self.tier)
+        }
+    }
+
+    /// Frees the model when unused long enough. True when one was freed.
+    pub fn unload_idle(&self) -> bool {
+        let mut g = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|l| l.used.elapsed() >= self.unload_secs()) {
+            *g = None;
+            return true;
+        }
+        false
+    }
+
+    /// When the loaded model should be freed (None: none loaded).
+    pub fn unload_in(&self) -> Option<Duration> {
+        let g = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_ref().map(|l| self.unload_secs().saturating_sub(l.used.elapsed()))
+    }
+
+    pub fn loaded(&self) -> Option<&'static str> {
+        self.model.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.name)
+    }
+
+    /// Takes the model `other` holds (settings read again, same model).
+    pub fn adopt_model(&self, other: &Voice) {
+        let taken = other.model.lock().unwrap_or_else(|e| e.into_inner()).take();
+        *self.model.lock().unwrap_or_else(|e| e.into_inner()) = taken;
+    }
+
+    pub fn unload(&self) {
+        *self.model.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The model `m`, loaded (downloaded first when missing and `download` is on).
+    pub fn model(&self, m: &VoskModel, download: bool, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<Arc<Model>, Error> {
+        {
+            let mut g = self.model.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(l) = g.as_mut().filter(|l| l.name == m.name) {
+                l.used = Instant::now();
+                return Ok(l.model.clone());
+            }
+            // Another model is dropped first: two never sit in memory together.
+            *g = None;
+        }
+        if !models::installed(m) {
+            if !download {
+                return Err(Error::Model(format!("{} is not downloaded", m.name)));
+            }
+            ev(Event::State("downloading"));
+            let mut last = 255u8;
+            models::download(m, stop, |done, total| {
+                let pct = (done * 100 / total.max(1)) as u8;
+                if pct != last {
+                    last = pct;
+                    ev(Event::Download(pct));
+                }
+            })
+            .map_err(|e| if stop.load(Ordering::Relaxed) { Error::Cancelled } else { Error::Model(e) })?;
+        }
+        ev(Event::State("loading"));
+        let model = Arc::new(Model::load(&models::dir_of(m)).map_err(Error::Model)?);
+        *self.model.lock().unwrap_or_else(|e| e.into_inner()) = Some(Loaded { name: m.name, model: model.clone(), used: Instant::now() });
+        Ok(model)
+    }
+
+    /// Listens once: records until the speaker stops, then the words heard.
+    /// `Ok(None)`: nothing was said within the wait.
+    pub fn listen_once(&self, src: &SourceSpec, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<Option<String>, Error> {
+        let engines = self.stt_plan();
+        let lang = self.lang();
+        let Some(first) = engines.first().copied() else {
+            return Err(Error::NoEngine(no_stt_reason(&self.cfg.language(), lang)));
+        };
+        let wait_ms = self.cfg.silence_seconds * 1000;
+
+        // The microphone opens first and records on its own thread while the
+        // model loads; frames wait in the channel.
+        let (tx, rx) = mpsc::channel::<Vec<i16>>();
+        let done = Arc::new(AtomicBool::new(false));
+        let (open_tx, open_rx) = mpsc::channel::<Result<(), String>>();
+        let src = src.clone();
+        let d = done.clone();
+        let reader = std::thread::spawn(move || {
+            let mut cap = match capture::open(&src, RATE) {
+                Ok(c) => {
+                    let _ = open_tx.send(Ok(()));
+                    c
+                }
+                Err(e) => {
+                    let _ = open_tx.send(Err(e));
+                    return;
+                }
+            };
+            let mut buf = Vec::with_capacity(FRAME * 2);
+            while !d.load(Ordering::Relaxed) {
+                match cap.read(FRAME, &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        while buf.len() >= FRAME {
+                            let rest = buf.split_off(FRAME);
+                            if tx.send(std::mem::replace(&mut buf, rest)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let finish = |r| {
+            done.store(true, Ordering::Relaxed);
+            r
+        };
+        match open_rx.recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return finish(Err(Error::Microphone(e))),
+            Err(_) => return finish(Err(Error::Microphone("the microphone did not open".into()))),
+        }
+
+        // Vosk listens as the words come; a remote engine gets the utterance at the end.
+        let mut rec = match first {
+            Stt::Vosk(m) => match self.model(&m, true, stop, ev).and_then(|model| Recognizer::new(&model, RATE).map_err(Error::Model)) {
+                Ok(r) => Some(r),
+                Err(Error::Cancelled) => return finish(Err(Error::Cancelled)),
+                // The next engine (remote) takes over.
+                Err(e) if engines.len() > 1 => {
+                    eprintln!("lite-voice: {e}; trying {}", engines[1].name());
+                    None
+                }
+                Err(e) => return finish(Err(e)),
+            },
+            Stt::Remote => None,
+        };
+        ev(Event::State("listening"));
+        let mut ep = Endpointer::new(RATE, wait_ms);
+        let mut pre = Preroll::new(RATE);
+        let mut utterance: Vec<i16> = Vec::new();
+        let mut words = String::new();
+        let mut last_level = Instant::now() - LEVEL_EVERY;
+        let mut last_partial = Instant::now();
+        let mut partial_sent = String::new();
+        let mut pending: Vec<i16> = Vec::with_capacity(VOSK_CHUNK + FRAME);
+        let outcome = loop {
+            if stop.load(Ordering::Relaxed) {
+                break Vad::None;
+            }
+            let frame = match rx.recv_timeout(Duration::from_millis(500)) {
+                Ok(f) => f,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                // The source ended (a file): what was heard is the utterance.
+                Err(mpsc::RecvTimeoutError::Disconnected) => break if ep.speaking() { Vad::End } else { Vad::Timeout },
+            };
+            let e = ep.push(&frame);
+            if last_level.elapsed() >= LEVEL_EVERY {
+                last_level = Instant::now();
+                ev(Event::Level(ep.level()));
+            }
+            if !ep.speaking() && e != Vad::Start {
+                pre.push(&frame);
+                if e == Vad::Timeout {
+                    break e;
+                }
+                continue;
+            }
+            if e == Vad::Start {
+                let head = pre.take();
+                if rec.is_some() {
+                    pending.extend_from_slice(&head);
+                }
+                utterance.extend_from_slice(&head);
+            }
+            utterance.extend_from_slice(&frame);
+            if rec.is_some() {
+                pending.extend_from_slice(&frame);
+            }
+            if let Some(r) = rec.as_mut().filter(|_| pending.len() >= VOSK_CHUNK) {
+                if r.accept(&pending) {
+                    push_words(&mut words, &r.result());
+                }
+                pending.clear();
+                if last_partial.elapsed() >= PARTIAL_EVERY {
+                    last_partial = Instant::now();
+                    let mut p = words.clone();
+                    push_words(&mut p, &r.partial());
+                    if p != partial_sent && !p.is_empty() {
+                        partial_sent = p.clone();
+                        ev(Event::Partial(p));
+                    }
+                }
+            }
+            if matches!(e, Vad::End | Vad::Max) {
+                break e;
+            }
+        };
+        done.store(true, Ordering::Relaxed);
+        drop(rx);
+        let _ = reader.join();
+        if stop.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        if outcome == Vad::Timeout {
+            return Ok(None);
+        }
+        ev(Event::Level(0.0));
+        ev(Event::State("processing"));
+        if let Some(mut r) = rec {
+            if !pending.is_empty() && r.accept(&pending) {
+                push_words(&mut words, &r.result());
+            }
+            push_words(&mut words, &r.finish());
+            self.touch();
+            return Ok(Some(words).filter(|w| !w.is_empty()));
+        }
+        self.recognize(&engines, &utterance, stop, ev).map(|t| Some(t).filter(|w| !w.is_empty()))
+    }
+
+    fn touch(&self) {
+        if let Some(l) = self.model.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            l.used = Instant::now();
+        }
+    }
+
+    /// Recognizes recorded speech with the first engine that works.
+    pub fn recognize(&self, engines: &[Stt], samples: &[i16], stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<String, Error> {
+        let iso = self.lang().map(|l| l.iso).unwrap_or("");
+        let mut last = Error::NoEngine(no_stt_reason(&self.cfg.language(), self.lang()));
+        for e in engines {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let r = match e {
+                Stt::Remote => match &self.stt_ep {
+                    Some(ep) => remote::transcribe(ep, &self.cfg.remote_stt_model, iso, samples, RATE).map_err(Error::Remote),
+                    None => continue,
+                },
+                // Offline fallback after a remote failure: only a model already on disk.
+                Stt::Vosk(m) => {
+                    let first = std::ptr::eq(e, &engines[0]);
+                    self.model(m, first, stop, ev).and_then(|model| {
+                        let mut r = Recognizer::new(&model, RATE).map_err(Error::Model)?;
+                        let mut words = String::new();
+                        for chunk in samples.chunks(VOSK_CHUNK) {
+                            if stop.load(Ordering::Relaxed) {
+                                return Err(Error::Cancelled);
+                            }
+                            if r.accept(chunk) {
+                                push_words(&mut words, &r.result());
+                            }
+                        }
+                        push_words(&mut words, &r.finish());
+                        self.touch();
+                        Ok(words)
+                    })
+                }
+            };
+            match r {
+                Ok(t) => return Ok(t),
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(err) => {
+                    eprintln!("lite-voice: {}: {err}", e.name());
+                    last = err;
+                }
+            }
+        }
+        Err(last)
+    }
+
+    /// The words in a sound file (any format lite-audio decodes).
+    pub fn transcribe_file(&self, path: &std::path::Path, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<String, Error> {
+        let engines = self.stt_plan();
+        if engines.is_empty() {
+            return Err(Error::NoEngine(no_stt_reason(&self.cfg.language(), self.lang())));
+        }
+        let mut cap = capture::open(&SourceSpec::File(path.to_path_buf(), true), RATE).map_err(Error::Microphone)?;
+        let mut samples = Vec::new();
+        while cap.read(RATE as usize, &mut samples).map_err(|e| Error::Microphone(e.to_string()))? > 0 {}
+        self.recognize(&engines, &samples, stop, ev)
+    }
+
+    /// Synthesizes `text` with the first engine that works, piece by piece:
+    /// `piece(samples, rate)` gets each one as soon as it is ready.
+    pub fn synthesize(&self, text: &str, stop: &AtomicBool, piece: &mut dyn FnMut(Vec<i16>, u32) -> Result<(), Error>) -> Result<(), Error> {
+        let engines = self.tts_plan();
+        if engines.is_empty() {
+            return Err(Error::NoEngine("no voice can speak (text to speech is off)".into()));
+        }
+        let voice = self.lang().map(|l| l.espeak).unwrap_or("en-us");
+        let words = text::speakable(text);
+        for p in text::pieces(&words) {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            let mut last = None;
+            let mut sound = None;
+            for e in &engines {
+                let r = match e {
+                    Tts::Espeak => Espeak::synth(&p, voice, self.cfg.rate, self.cfg.pitch).map_err(Error::Audio),
+                    Tts::Remote => match &self.tts_ep {
+                        Some(ep) => remote::speech(ep, &self.cfg.remote_tts_model, &self.cfg.remote_tts_voice, self.cfg.rate, &p).map_err(Error::Remote).and_then(|bytes| decode_mono(bytes).map_err(Error::Remote)),
+                        None => continue,
+                    },
+                };
+                match r {
+                    Ok(s) => {
+                        sound = Some(s);
+                        break;
+                    }
+                    Err(err) => {
+                        eprintln!("lite-voice: {}: {err}", e.name());
+                        last = Some(err);
+                    }
+                }
+            }
+            match sound {
+                Some((s, rate)) => piece(s, rate)?,
+                None => return Err(last.unwrap_or(Error::NoEngine("no voice".into()))),
+            }
+        }
+        Ok(())
+    }
+
+    /// Speaks `text` on `out`: synthesis runs a sentence ahead of playback.
+    pub fn say(&self, text: &str, out: &Spec, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<(), Error> {
+        let (tx, rx) = mpsc::sync_channel::<(Vec<i16>, u32)>(2);
+        std::thread::scope(|s| {
+            let producer = s.spawn(move || {
+                self.synthesize(text, stop, &mut |samples, rate| tx.send((samples, rate)).map_err(|_| Error::Cancelled))
+            });
+            let played = play(rx, out, stop, ev);
+            let made = producer.join().unwrap_or(Err(Error::Audio("synthesis thread".into())));
+            match (made, played) {
+                (Err(Error::Cancelled), Err(e)) | (Err(e), _) | (Ok(()), Err(e)) => Err(e),
+                (Ok(()), Ok(())) => Ok(()),
+            }
+        })
+    }
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Voice::new()
+    }
+}
+
+/// Why nothing can listen in `code`.
+fn no_stt_reason(code: &str, lang: Option<&Lang>) -> String {
+    match lang {
+        Some(l) if l.small.is_none() && l.large.is_none() => format!("no offline model for {code}: set up a remote speech engine"),
+        Some(_) if !crate::offline::BUILT => "offline engines not built in: set up a remote speech engine".into(),
+        Some(_) => format!("speech to text is off or has no engine for {code}"),
+        None => format!("no speech engine for {code}"),
+    }
+}
+
+fn push_words(acc: &mut String, more: &str) {
+    let more = more.trim();
+    if more.is_empty() {
+        return;
+    }
+    if !acc.is_empty() {
+        acc.push(' ');
+    }
+    acc.push_str(more);
+}
+
+/// A sound file from a remote engine as mono samples.
+fn decode_mono(bytes: Vec<u8>) -> Result<(Vec<i16>, u32), String> {
+    let mut d = lite_audio::decode::Decoder::open(Box::new(std::io::Cursor::new(bytes)), Some("wav"))?;
+    let mut stereo = Vec::new();
+    while d.next(&mut stereo, 1.0)? {}
+    let mono = stereo.as_chunks::<2>().0.iter().map(|f| ((f[0] as i32 + f[1] as i32) / 2) as i16).collect();
+    Ok((mono, d.rate))
+}
+
+/// Plays mono pieces as they arrive; levels for the dots.
+fn play(rx: mpsc::Receiver<(Vec<i16>, u32)>, out: &Spec, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<(), Error> {
+    let mut sink: Option<Box<dyn sink::Sink>> = None;
+    let mut res: Option<lite_audio::resample::Resampler> = None;
+    let mut started = false;
+    let mut stereo = Vec::new();
+    let mut conv = Vec::new();
+    for (samples, rate) in rx.iter() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if sink.is_none() {
+            sink = Some(sink::open(out, rate, 300).map_err(Error::Audio)?);
+        }
+        let s = sink.as_mut().expect("sink");
+        let card = s.format().rate;
+        if card != rate && res.as_ref().is_none_or(|r| r.rates() != (rate, card)) {
+            res = Some(lite_audio::resample::Resampler::new(rate, card));
+        }
+        if !started {
+            started = true;
+            ev(Event::State("speaking"));
+        }
+        // 50 ms at a time: a level for the dots and a check for stop.
+        for chunk in samples.chunks(rate as usize / 20) {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            stereo.clear();
+            stereo.extend(chunk.iter().flat_map(|&v| [v, v]));
+            let data = if card != rate {
+                conv.clear();
+                res.as_mut().expect("resampler").process(&stereo, &mut conv);
+                &conv
+            } else {
+                &stereo
+            };
+            s.write(data).map_err(|e| Error::Audio(e.to_string()))?;
+            ev(Event::Level(vad::level_of(vad::rms(chunk))));
+        }
+    }
+    if let Some(mut s) = sink {
+        if stop.load(Ordering::Relaxed) {
+            let _ = s.flush();
+            return Err(Error::Cancelled);
+        }
+        s.drain().map_err(|e| Error::Audio(e.to_string()))?;
+        ev(Event::Level(0.0));
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_join_with_spaces() {
+        let mut w = String::new();
+        push_words(&mut w, " apri ");
+        push_words(&mut w, "");
+        push_words(&mut w, "il calendario");
+        assert_eq!(w, "apri il calendario");
+    }
+
+    #[test]
+    fn a_language_without_a_model_says_why() {
+        let v = Voice::with(Config { language: "fi".into(), ..Config::default() }, Tier::Mid);
+        assert!(v.stt_plan().is_empty());
+        let stop = AtomicBool::new(false);
+        let e = v.listen_once(&SourceSpec::Null, &stop, &|_| {}).unwrap_err();
+        assert_eq!(e.code(), "no-engine");
+        assert!(e.to_string().contains("fi"));
+    }
+
+    #[test]
+    fn tts_off_refuses() {
+        let v = Voice::with(Config { tts: "off".into(), ..Config::default() }, Tier::Mid);
+        let stop = AtomicBool::new(false);
+        let e = v.say("ciao", &Spec::Null, &stop, &|_| {}).unwrap_err();
+        assert_eq!(e.code(), "no-engine");
+    }
+
+    #[cfg(feature = "offline")]
+    #[test]
+    fn espeak_speaks_into_a_wav_file() {
+        if !Espeak::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("say.wav");
+        let v = Voice::with(Config { language: "it".into(), ..Config::default() }, Tier::Mid);
+        let stop = AtomicBool::new(false);
+        let levels = std::sync::Mutex::new(0usize);
+        v.say("Buongiorno. Questa è una prova.", &Spec::File(wav.clone(), true), &stop, &|e| {
+            if matches!(e, Event::Level(_)) {
+                *levels.lock().unwrap() += 1;
+            }
+        })
+        .unwrap();
+        let len = std::fs::metadata(&wav).unwrap().len();
+        assert!(len > 44_100, "{len}");
+        assert!(*levels.lock().unwrap() > 10);
+    }
+}

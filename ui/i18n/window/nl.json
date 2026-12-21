@@ -1,0 +1,16 @@
+{
+  "common.close": "Sluiten",
+  "common.more": "Meer",
+  "ctx.fullscreen": "Volledig scherm",
+  "ctx.exitFullscreen": "Volledig scherm sluiten",
+  "hud.windowMenu": "Venstermenu",
+  "hud.windowSections": "Secties",
+  "hud.windowGroup": "Venster",
+  "plugins.open": "Openen",
+  "ctx.openWindow": "Venster openen",
+  "ctx.bringToFront": "Naar voren halen",
+  "touchbar.closeWindow": "Venster sluiten",
+  "lite.window.newWindow": "Nieuw venster",
+  "lite.window.closeAll": "Alle vensters sluiten",
+  "lite.window.keepInDock": "In het dock houden"
+}

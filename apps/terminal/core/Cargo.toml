@@ -1,0 +1,18 @@
+[package]
+name = "lite-terminal-core"
+version = "0.1.1"
+edition = "2021"
+description = "Core of lite-terminal: the PTY, the VT/xterm emulator, shell integration, settings, the command guard and the assistant's command runs"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_terminal_core"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-width = "0.2"
+vte = { version = "0.15", default-features = false }
+regex-lite = "0.1"

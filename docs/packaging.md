@@ -75,12 +75,15 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
 | lite-power | binary | sway, swaylock, lite-session, fonts, lite-icons |
-| lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils) |
+| lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils, lite-voice) |
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
 | lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
 | lite-music, lite-feeds | binary, desktop entry, icon | fonts, lite-icons (alsa-utils, xdg-utils) |
 | lite-reader | binary, desktop entry, icon | fonts, lite-icons (xdg-utils, a serif font) |
+| lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
+| lite-polkit-agent | binary, desktop entry (hidden) | fonts, lite-icons (polkit) |
 | every other app | binary, desktop entry, icon | fonts, lite-icons (xdg-utils where it opens links) |
+| lite-voice | the speech daemon (Vosk and eSpeak NG linked in), eSpeak NG's data for 26 languages in `share/lite/voice/` | nothing (alsa-utils: `arecord` when a sound server holds the card) |
 
 The names of the system packages, checked against Debian 13, Fedora 45 and
 Alpine 3.24:
@@ -101,6 +104,9 @@ Alpine 3.24:
 | PDF thumbnails | poppler-utils | poppler-utils | poppler-utils |
 | video | ffmpeg | ffmpeg-free | ffmpeg |
 | login screen | greetd, gtkgreet | greetd, gtkgreet | greetd, greetd-gtkgreet |
+| package service (store) | packagekit | PackageKit | apk-polkit-rs |
+| password prompt (store) | polkitd | polkit | polkit, polkit-elogind (and elogind running) |
+| app catalogue (store) | appstream | appstream-data | alpine-appstream-downloader (run it once) |
 
 The apps ported from LiteAura carry their MCP server in the same binary
 (`--mcp`, [mcp.md](mcp.md)); their desktop entries carry `X-Lite-MCP=--mcp`,
@@ -109,6 +115,17 @@ Nothing else is installed for it: the tool cache is written per user in
 `~/.cache/lite/mcp/` and follows each binary's modification time and size. The
 `lite-mcp` library is linked in; its `lite-mcp` command is a developer tool and
 is not packaged.
+
+Every app package also carries its AppStream metainfo in
+`/usr/share/metainfo/<package>.metainfo.xml` (written by
+`scripts/release/appstream.py` while packaging; needs python3), so lite-store
+and any software centre show Lite's apps with their names, descriptions in 26
+languages, screenshots and release notes. A program an app runs as root
+through pkexec goes in `data/libexec/` (installed in `libexec/lite/`), its
+polkit action in `data/*.policy` (`/usr/share/polkit-1/actions/`) and files it
+reads in `data/keys/` (`share/lite/<app>/keys/`). In `packages.toml`, `tier`
+(minimal, mid, strong, gpu) and `memory` (MiB) of a package go into its
+metainfo for lite-store's hardware check ([store.md](store.md#lites-apps)).
 
 Each package also installs its README and the GPL-3.0 license. Files under
 `/etc` are configuration files (kept when changed: `dpkg` conffiles, rpm
@@ -124,6 +141,7 @@ what the system has:
 |---|---|---|---|
 | seat for sway | systemd-logind | seatd (`LIBSEAT_BACKEND=seatd` when `/run/seatd.sock` exists) | `lite-session`, `lite-greeter` |
 | restart, shut down, suspend | `systemctl`, allowed by polkit to the active session | `doas -n lite-powerctl` (or `sudo -n`) with the rule in `/usr/share/lite/doas/lite.conf` | `core/src/system.rs` (`/run/systemd/system`) |
+| Wi-Fi and Bluetooth radio on/off | NetworkManager or BlueZ over D-Bus, else `/dev/rfkill` | `/dev/rfkill` when writable, else `doas -n lite-powerctl rfkill` (or `sudo -n`) | `sys/src/rfkill.rs`, `sys/src/helper.rs` |
 | brightness | sysfs when writable (video group, udev rule), else logind's `SetBrightness` | sysfs: the user must be in `video` | `core/src/system.rs` |
 | language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmap`, `/etc/locale.conf`; English (US) otherwise | `session/session-env.sh` |
 | fonts | Roboto and DejaVu folders of each distribution | | `ui/src/text.rs` |
@@ -220,7 +238,8 @@ site artifacts are only uploaded when publishing.
 - `[package.<name>]`: `depends`, `recommends`, `suggests` (roles or
   `lite-*` names), `summary` where the package has no `Cargo.toml`, `version`
   for lite-desktop and lite-archive-keyring, `files` for packages made of
-  files from the source tree, and `release`.
+  files from the source tree, `release`, and `tier` and `memory` for
+  lite-store's hardware check (only in the AppStream metainfo).
 
 Versions come from each app's `Cargo.toml`, `session/VERSION.toml` and
 `icons/VERSION.toml`. `release` (default 1) is the packaging revision: raise it
@@ -238,6 +257,8 @@ lite-archive.gpg/.asc    OpenPGP key: apt Release, rpm packages, repomd.xml
 lite-packages.rsa.pub    RSA key: APKINDEX and apk packages
 lite.repo                for /etc/yum.repos.d/
 SHA256SUMS               every package
+appstream/lite.xml.gz    AppStream catalogue of every app package (lite-store), scripts/release/appstream.py
+appstream/media/<package>/  its screenshots
 apt/dists/lite/{InRelease,Release,Release.gpg}
 apt/dists/lite/main/binary-amd64/Packages{,.gz,.xz}   (+ by-hash)
 apt/pool/main/l/<package>/*.deb
@@ -371,6 +392,40 @@ unshare --user --map-root-user --map-auto --mount --fork sh -c \
   "tar xzf alpine-minirootfs-*.tar.gz -C $R && cp /etc/resolv.conf $R/etc/ && \
    /usr/sbin/chroot $R /sbin/apk add musl-dev linux-headers"
 ```
+
+## The voice engines (Vosk, eSpeak NG)
+
+lite-voice links Vosk (with Kaldi, OpenFst, OpenBLAS and CLAPACK) and
+eSpeak NG statically, so the one binary hears and speaks on every distribution
+with nothing installed beside it ([voice.md](voice.md)). The C and C++ code is
+not built by cargo: `voice/native/build.sh` builds it once, inside Alpine (musl,
+`-march=bonnell`), from sources pinned by URL and SHA-256, and merges it into
+one archive:
+
+```sh
+sh voice/native/build.sh WORK OUT     # in an Alpine root or container, about 40 minutes
+# OUT: lib/liblitevoice.a, lib/libstdc++.a, lib/libgcc.a, include/,
+#      share/espeak-ng-data, VERSION; beside it
+#      lite-voice-native-<N>-x86_64-musl.tar.zst and its .sha256
+```
+
+`NATIVE_VERSION` in the script (now 1) names the archive; raise it when a
+pinned source or a flag changes. The `offline` feature of lite-voice links it
+from `LITE_VOICE_NATIVE` (default `~/.cache/lite-voice-native/<N>-<arch>-musl`,
+the unpacked archive); without the feature lite-voice builds with the remote
+engines only. `scripts/package.sh` builds lite-voice with the feature and puts
+the eSpeak NG data in the package; `LITE_VOICE_OFFLINE=0` skips both (a
+machine without the archive).
+
+The release workflow's `voice-native` job looks for the release
+`voice-native-<N>` first and downloads its archive (seconds); only when it is
+missing does it build the archive in an `alpine:3.24` container and publish it
+as that release, so the long build runs once per `NATIVE_VERSION`. The `build`
+job unpacks it and sets `LITE_VOICE_NATIVE`.
+
+Sizes: `liblitevoice.a` 98 MB, `libstdc++.a` 7 MB, `libgcc.a` 3.3 MB, the
+eSpeak NG data 12 MB, the compressed archive 17.8 MB; the stripped lite-voice
+binary 22.8 MB.
 
 ## Versions
 

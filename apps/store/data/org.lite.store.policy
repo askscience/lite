@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- lite-store adds Lite's package repository through pkexec (docs/store.md). -->
+<policyconfig>
+  <vendor>Lite</vendor>
+  <vendor_url>https://askscience.github.io/lite-packages/</vendor_url>
+  <action id="org.lite.store.add-repository">
+    <description>Add the Lite package repository</description>
+    <message>Adding the Lite package repository needs your password</message>
+    <icon_name>lite-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/lite/lite-store-repo</annotate>
+  </action>
+</policyconfig>

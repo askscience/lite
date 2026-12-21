@@ -190,8 +190,13 @@ impl View {
         let t = theme::current();
         let (fg, dim) = (t.color("palette.text"), t.color("palette.muted"));
 
-        // Header: title, theme name and number of changes, reset all, close.
-        let tx = r.0 + 24.0;
+        // Header: close (on the left, like the window controls), title, theme name
+        // and number of changes, reset all.
+        let (cx, cy) = (r.0 + 30.0, r.1 + 29.0);
+        widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::Close));
+        icons::close(cv, cx, cy, 20.0, fg);
+        self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::Close));
+        let tx = r.0 + 56.0;
         let end = self.text.draw(cv, labels::ui("title"), tx, r.1 + 35.0, 18.0, Weight::Medium, fg);
         let name = match self.themes.iter().find(|(i, _)| i.id == self.base) {
             Some((i, _)) => labels::theme_name(&i.id, &i.name),
@@ -203,12 +208,8 @@ impl View {
             sub = format!("{sub} · {}", labels::changes(k));
         }
         self.text.draw(cv, &sub, end + 12.0, r.1 + 35.0, 13.0, Weight::Regular, dim);
-        let (cx, cy) = (r.0 + pw - 34.0, r.1 + 29.0);
-        widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::Close));
-        icons::close(cv, cx, cy, 20.0, fg);
-        self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::Close));
         if !self.values.is_empty() {
-            let cx = cx - 42.0;
+            let cx = r.0 + pw - 34.0;
             widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::ResetAll));
             icons::refresh(cv, cx, cy, 18.0, fg);
             self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::ResetAll));

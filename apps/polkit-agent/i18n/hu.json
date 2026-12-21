@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Hitelesítés szükséges",
+  "polkit.as": "Hitelesítés mint",
+  "polkit.password": "Jelszó",
+  "polkit.passwordFor": "{user} jelszava",
+  "polkit.program": "Kérte: {program}",
+  "polkit.authenticate": "Hitelesítés",
+  "polkit.cancel": "Mégse",
+  "polkit.wrong": "A jelszó nem megfelelő",
+  "polkit.failed": "A jelszót nem sikerült ellenőrizni",
+  "polkit.noHelper": "Hiányzik a polkit jelszóellenőrzője: telepítse a polkitet"
+}

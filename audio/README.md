@@ -54,6 +54,23 @@ sink: `pw-cat`, `pacat` or `aplay` reading raw PCM on stdin.
 | `null` | nothing heard, played at the real pace (tests) |
 | `file:<path>`, `file-fast:<path>` | a WAV file, at the real pace or as fast as decoded (tests) |
 
+## The microphone
+
+`lite_audio::capture` records through the same kernel interface
+(`SNDRV_PCM_IOCTL_READI_FRAMES` on `pcmC<card>D<dev>c`), in the card's own
+format (16 or 32 bits, its smallest channel count, the asked rate or the
+nearest it offers), and converts to mono 16-bit at the asked rate (averaging
+when it lowers the rate). lite-voice asks for 16 kHz. `LITE_AUDIO_IN` (or
+`source = ...` in `~/.config/lite/audio.conf`) picks the source:
+
+| Value | Source |
+|---|---|
+| `auto` (default) | a sound server's recorder when one runs, else `alsa` on the first card with a capture device, else a recorder |
+| `alsa`, `alsa:hw:1,0` | the kernel interface, first capture device or the one named |
+| `pipe`, `pipe:<command>` | a recorder writing raw mono s16 on stdout: `pw-record`, `parec` or `arecord` by default |
+| `null` | silence at the real pace (tests) |
+| `file:<path>`, `file-fast:<path>` | any file the decoder reads, at the real pace or as fast as decoded (tests) |
+
 ## The engine
 
 - One thread decodes and writes to the sink; opening a file or connecting to

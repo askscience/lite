@@ -133,7 +133,8 @@ pub fn layout(p: &mut Photos) {
     // The bar: the search, then the tools at the right.
     let tools_w = 6.0 * 36.0 + 5.0 * 4.0;
     let search_w = if compact { (w - 16.0 - 2.0 * 40.0).clamp(120.0, 420.0) } else { (w - rail_w - 24.0 - tools_w).clamp(160.0, 420.0) };
-    let sx = if compact { 8.0 } else { rail_w + 8.0 };
+    // The window controls (lite-ui's chrome) sit at the start of the bar.
+    let sx = if compact { lite_ui::chrome::INSET } else { (rail_w + 8.0).max(lite_ui::chrome::INSET) };
     l.search = (sx, ((BAR - SEARCH_H) / 2.0).round(), search_w.min(w - sx - 56.0).max(80.0), SEARCH_H);
     let tx = l.search.0 + l.search.2 + 8.0;
     let main_x = rail_w + 1.0;

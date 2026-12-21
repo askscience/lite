@@ -102,6 +102,16 @@ impl TextField {
         self.text.is_empty()
     }
 
+    /// The cursor's position, in chars.
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Moves the cursor to char `at` (clamped to the text).
+    pub fn set_cursor(&mut self, at: usize) {
+        self.cursor = at.min(self.text.chars().count());
+    }
+
     /// The text as drawn: dots for a secret field.
     fn shown(&self) -> std::borrow::Cow<'_, str> {
         if self.secret {

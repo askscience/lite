@@ -19,6 +19,8 @@ fpr=$(gpg --batch --show-keys --with-colons "$P/lite-archive.gpg" | awk -F: '/^f
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@FINGERPRINT@/$fpr/g" "$P/site/index.html" > "$SITE/index.html"
 install -m 0644 "$P/site/lite.repo" "$P/lite-archive.gpg" "$P/lite-archive.asc" "$P/lite-packages.rsa.pub" "$SITE/"
 : > "$SITE/.nojekyll"
+# Lite's AppStream catalogue and screenshots, read by lite-store (docs/store.md).
+python3 "$ROOT/scripts/release/appstream.py" catalog "$SITE/appstream"
 (cd "$SITE" && find apt/pool rpm/packages apk -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.apk' \) |
     sort | xargs sha256sum | sed 's#  .*/#  #') > "$SITE/SHA256SUMS"
 echo "site: $SITE ($(wc -l < "$SITE/SHA256SUMS") packages, $(du -sh "$SITE" | cut -f1))"

@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Помилка",
   "lite.chat.tool.failed_body": "Інструмент не завершив роботу.",
   "lite.chat.tool.yes": "Так",
-  "lite.chat.tool.no": "Ні"
+  "lite.chat.tool.no": "Ні",
+  "voice.didntCatchThat": "Не вдалося розчути",
+  "voice.micNotFound": "Мікрофон не знайдено",
+  "voice.modelLoadFailedHint": "Не вдалося завантажити мовну модель. Виберіть інший рушій у Налаштування → Голос",
+  "voice.recognitionFailed": "Не вдалося розпізнати мовлення",
+  "voice.playbackUnavailable": "Відтворення голосу недоступне",
+  "voice.unavailable": "Голос недоступний. Торкніться, щоб ввести текст",
+  "common.downloadingModel": "Завантаження моделі {model}… {percent}%"
 }

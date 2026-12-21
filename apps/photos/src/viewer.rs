@@ -184,7 +184,8 @@ impl Viewer {
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
         let compact = lite_ui::compact::is_compact(w);
         let bar = (0.0, 0.0, w, BAR_H);
-        let back = (6.0, 7.0, 38.0, 38.0);
+        // After the window controls (lite-ui's chrome).
+        let back = (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0);
         let info_w = if self.info && !compact { INFO_W.min(w * 0.45) } else { 0.0 };
         let stage = (0.0, BAR_H, w - info_w, (h - BAR_H).max(1.0));
         let info = if self.info {

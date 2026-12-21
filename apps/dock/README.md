@@ -1,6 +1,6 @@
 # lite-dock
 
-The AI button first (when lite-chat is installed), then the pinned apps, then the running apps that are not pinned. Left click opens the app, focuses it, or goes to its next window; middle click opens a new window; right click pins or unpins. With intellihide the dock slides away while a window covers it and comes back when the pointer touches the bottom edge.
+The AI button first (when lite-chat is installed), then the pinned apps, then the running apps that are not pinned. Left click opens the app, focuses it, or goes to its next window; middle click opens a new window; right click opens the app's menu (Open or New window, Keep in the dock, Full screen, Close window, Close all windows). With intellihide the dock slides away while a window covers it and comes back when the pointer touches the bottom edge.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 

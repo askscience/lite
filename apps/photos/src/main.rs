@@ -1533,6 +1533,7 @@ fn main() {
     let home = home_dir();
     app::run(APP, |cx: &mut Cx<Photos>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.photos.title").to_string(), size: (980, 620), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(BAR / 2.0));
         let mut me = Photos::new(id, home.clone(), db, db_path());
         me.thumbs = thumbs::Thumbs::start();
         me.indexer = indexer::Indexer::start(me.db_path.clone(), home.clone());
@@ -1551,7 +1552,54 @@ fn main() {
 
 // ---------- the App ----------
 
+/// What a row of the top bar's window menu does.
+#[derive(Clone, Copy)]
+enum MenuKey {
+    Section(Kind),
+    Act(Act),
+}
+
+impl Photos {
+    /// The top bar's window menu: the rail's sections and the bars' actions,
+    /// or the open photo's (viewer or editor).
+    fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
+        use lite_ui::chrome::MenuEntry;
+        let acts = if let Some(e) = &self.editor {
+            e.actions()
+        } else if let Some(v) = &self.viewer {
+            v.actions()
+        } else {
+            let mut a = view::top_actions(self);
+            a.extend(view::head_actions(self));
+            a
+        };
+        let mut v: Vec<(MenuKey, MenuEntry)> = Vec::new();
+        if self.editor.is_none() && self.viewer.is_none() {
+            v.extend(SECTIONS.iter().map(|(k, icon, key)| (MenuKey::Section(*k), MenuEntry::section(0, t(key), Some(icon), self.view.kind == *k))));
+        }
+        for (a, mut e) in lite_ui::chrome::from_actions(&acts) {
+            e.icon = Some(a.icon().to_string());
+            v.push((MenuKey::Act(a), e));
+        }
+        v
+    }
+}
+
 impl App for Photos {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Section(k)) => self.set_view(cx, View::section(k), false),
+            // Popups an action opens sit under the top bar's middle.
+            Some(MenuKey::Act(a)) => self.act(cx, a, self.w / 2.0, BAR),
+            None => return,
+        }
+        cx.mark(self.id);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

@@ -28,6 +28,13 @@ macro_rules! catalog {
         )*
         /// Every function of this module with its catalog name, for tests and docs.
         pub const NAMES: &[(&str, &str)] = &[$((stringify!($f), $name),)*];
+
+        /// The catalog name an [`IconFn`] of this module draws (`None` for any
+        /// other drawing): the window menu sends names, not functions.
+        pub fn name_of(f: IconFn) -> Option<&'static str> {
+            let fns: &[(IconFn, &'static str)] = &[$(($f as IconFn, $name),)*];
+            fns.iter().find(|(g, _)| *g as usize == f as usize).map(|(_, n)| *n)
+        }
     };
 }
 

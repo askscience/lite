@@ -8,6 +8,12 @@
 //!
 //! `lite-chat` runs it hidden; `lite-chat toggle|show|hide|new|history|ask <text>`
 //! drives the running one (and starts it when none runs).
+//!
+//! Voice goes through the voice daemon (lite-voice, [`voice`]): `listen`
+//! asks it to listen once, the words heard become the question, and the
+//! reply is read aloud after a spoken question (or always, or never:
+//! `speak_replies` in `voice.json`). The dock's dots follow the levels the
+//! daemon sends, relayed as `ai level`.
 
 mod agent;
 mod ai;
@@ -17,6 +23,7 @@ mod md;
 mod net;
 mod store;
 mod view;
+mod voice;
 
 use std::collections::{HashSet, VecDeque};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -189,6 +196,8 @@ struct Chat {
     history: Option<History>,
     link: ai::Link,
     failed: bool,
+    /// The voice daemon's side: listening, speaking, the spoken question.
+    voice: voice::Voice,
     /// Services that refused the optional fields (thinking, usage), by base and model.
     no_extras: HashSet<String>,
     used: usize,
@@ -401,7 +410,12 @@ impl Chat {
         self.hiding = false;
         self.fx.reset();
         let id = match place {
-            Place::Window => cx.open_window(WindowSpec { app_id: APP, title: t("lite.chat.title").to_string(), size: WIN_SIZE, min_size: (300, 360) }),
+            Place::Window => {
+                let id = cx.open_window(WindowSpec { app_id: APP, title: t("lite.chat.title").to_string(), size: WIN_SIZE, min_size: (300, 360) });
+                // Close and Full screen at the left of the header (lite-ui's chrome).
+                cx.set_window_controls(id, Some(HEADER / 2.0));
+                id
+            }
             _ => {
                 self.slide.set(1.0);
                 self.slide.to(0.0, anim::SLOW, Ease::OutCubic);
@@ -512,6 +526,7 @@ impl Chat {
             asks: !self.shown() && self.live.as_ref().is_some_and(|l| l.ask.is_some()),
             think: self.think_ok().then_some(self.conf.think),
             name: self.conf.name.clone(),
+            voice: self.voice.phase(),
         };
         self.link.update(&st);
     }
@@ -662,6 +677,13 @@ impl Chat {
             self.conv.rows.push(Row::new(Kind::Error, t("lite.chat.empty_answer")));
         }
         self.failed = end.error.is_some();
+        // A spoken question gets a spoken answer (voice.json's `speak_replies`).
+        let spoken = self.voice.take_spoken();
+        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.reply.trim()) {
+            // Heard, not read: the panel stays as it was.
+        } else if spoken && !self.shown() {
+            self.show(cx);
+        }
         self.conv.log = end.log;
         self.conv.apps = end.apps;
         self.conv.allow_all = end.allow_all;
@@ -1091,6 +1113,46 @@ impl Chat {
         }
     }
 
+    /// A `voice ...` message from the voice daemon.
+    fn voice_reply(&mut self, cx: &mut Cx<Self>, r: lite_voice::client::Reply) {
+        let out = self.voice.reply(r);
+        // The dock's state first: an error below then shows for its two seconds.
+        self.update_link();
+        match out {
+            voice::Outcome::None => {}
+            voice::Outcome::Level(l) => {
+                lite_ui::app::send("lite-dock", &format!("ai level {l:.2}"));
+            }
+            voice::Outcome::Ask(text) => {
+                // An answer that will not be heard is read in the panel.
+                if !voice::will_speak(&lite_voice::Config::load(), true) {
+                    self.show(cx);
+                }
+                self.ask_text(cx, text);
+                if self.live.is_none() {
+                    // No service yet (its setup opened): no turn to answer aloud.
+                    self.voice.take_spoken();
+                }
+            }
+            voice::Outcome::Notice(key) => {
+                if self.shown() {
+                    self.notice(cx, t(key));
+                }
+            }
+            voice::Outcome::Error(key) => {
+                self.show(cx);
+                self.notice(cx, t(key));
+                lite_ui::app::send("lite-dock", "ai state error");
+            }
+            voice::Outcome::Download(p) => {
+                if self.shown() {
+                    let msg = i18n::tf("common.downloadingModel", &[("model", "Vosk"), ("percent", &p.to_string())]);
+                    self.notice(cx, &msg);
+                }
+            }
+        }
+    }
+
     fn notice(&mut self, cx: &mut Cx<Self>, msg: &str) {
         self.toast.show(msg.to_string(), false);
         let r = self.toast.place(&self.text, self.w, self.h);
@@ -1269,18 +1331,30 @@ impl Chat {
                 self.open_history(cx);
             }
             Cmd::Think(on) => self.set_think(cx, on),
-            Cmd::Stop => self.stop(cx),
+            Cmd::Stop => {
+                self.voice.stop_speaking();
+                self.update_link();
+                self.stop(cx);
+            }
             Cmd::Listen => {
-                // No speech service yet: say so where the user can type instead.
-                self.show(cx);
-                self.notice(cx, t("lite.chat.voice_unavailable"));
-                lite_ui::app::send("lite-dock", "ai state error");
+                if !self.voice.listen() {
+                    // No voice daemon installed: say so where the user can type instead.
+                    self.show(cx);
+                    self.notice(cx, t("lite.chat.voice_unavailable"));
+                    lite_ui::app::send("lite-dock", "ai state error");
+                }
+                self.update_link();
             }
             Cmd::Ask(text) => {
                 self.show(cx);
                 self.ask_text(cx, text);
             }
-            Cmd::StopListening | Cmd::WakeWord(_) => {}
+            Cmd::StopListening => {
+                self.voice.stop_listening();
+                self.update_link();
+            }
+            // The wake word comes with the next step of the voice work.
+            Cmd::WakeWord(_) => {}
             Cmd::Reload => {
                 // Settings › Assistant saved: the service, model, name or thinking.
                 if self.conf.reload() {
@@ -1372,10 +1446,15 @@ impl Chat {
         fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, c("chat.header_line"));
         let fg = c("chat.text");
         let faint = c("palette.faint");
-        let mut x = w - 6.0 - 32.0;
         let step = 32.0;
-        self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Close, "ui/close", fg);
-        x -= step;
+        let window = self.place == Place::Window;
+        let mut x = w - 6.0 - 32.0;
+        // Docked, the panel closes with its own X; a window has the runtime's
+        // controls at the left instead.
+        if !window {
+            self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Close, "ui/close", fg);
+            x -= step;
+        }
         let r = (x, 7.0, 32.0, 32.0);
         button::icon_button(cv, r.0 + 16.0, r.1 + 16.0, 32.0, self.fx.get(Hit::Detach));
         icons::detach(cv, r.0 + 16.0, r.1 + 16.0, 18.0, fg, self.place == Place::Docked);
@@ -1396,7 +1475,8 @@ impl Chat {
         x -= step;
         self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Settings, "ui/settings", fg);
         let title = if self.conv.title.trim().is_empty() { t("lite.chat.title").to_string() } else { self.conv.title.clone() };
-        self.text.draw_fit(cv, &title, PAD, 28.0, 15.0, Weight::Medium, fg, x - PAD - 4.0);
+        let left = if window { lite_ui::chrome::INSET } else { PAD };
+        self.text.draw_fit(cv, &title, left, 28.0, 15.0, Weight::Medium, fg, x - left - 4.0);
     }
 
     fn paint_composer(&mut self, cv: &mut Canvas) {
@@ -1861,6 +1941,28 @@ impl App for Chat {
         }
     }
 
+    /// The top bar's menu for the detached window: the header's actions.
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        use lite_ui::chrome::MenuEntry;
+        vec![
+            MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")),
+            MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")),
+            MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think),
+            MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")),
+        ]
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        let hit = match action {
+            1 => Hit::New,
+            2 => Hit::History,
+            3 => Hit::Think,
+            4 => Hit::Settings,
+            _ => return,
+        };
+        self.press(cx, hit);
+    }
+
     fn close_requested(&mut self, cx: &mut Cx<Self>, _id: Id) {
         // The window's close hides the chat; it keeps running for the dock.
         self.hide_now(cx);
@@ -2145,6 +2247,9 @@ impl App for Chat {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if let Some(r) = lite_voice::client::Reply::parse(msg) {
+            return self.voice_reply(cx, r);
+        }
         if let Some(cmd) = ai::parse(msg) {
             self.command(cx, cmd);
         }
@@ -2403,6 +2508,7 @@ fn main() {
             history: None,
             link: ai::Link::default(),
             failed: false,
+            voice: voice::Voice::default(),
             no_extras: HashSet::new(),
             used,
             tx,

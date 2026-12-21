@@ -1,9 +1,28 @@
 #!/bin/sh
-# Power actions for the Lite session, run as root through doas without a
-# password (/etc/doas.d/lite.conf allows exactly this script).
+# Power and radio actions for the Lite session, run as root through doas
+# without a password (/etc/doas.d/lite.conf allows exactly this script).
+# `rfkill block|unblock wlan|bluetooth` is the top bar's Wi-Fi and Bluetooth
+# switch on a machine where the user cannot write /dev/rfkill.
 case "$1" in
     poweroff) exec /sbin/poweroff ;;
     reboot) exec /sbin/reboot ;;
     suspend) echo mem > /sys/power/state ;;
-    *) echo "usage: lite-powerctl poweroff|reboot|suspend" >&2; exit 2 ;;
+    rfkill)
+        case "$2:$3" in
+            block:wlan | unblock:wlan | block:bluetooth | unblock:bluetooth) ;;
+            *) echo "usage: lite-powerctl rfkill block|unblock wlan|bluetooth" >&2; exit 2 ;;
+        esac
+        # The kernel's interface, no rfkill tool needed: soft-block every
+        # radio of that type.
+        want=0
+        [ "$2" = block ] && want=1
+        found=1
+        for r in /sys/class/rfkill/rfkill*; do
+            [ -e "$r/type" ] || continue
+            [ "$(cat "$r/type")" = "$3" ] || continue
+            echo "$want" > "$r/soft" && found=0
+        done
+        exit "$found"
+        ;;
+    *) echo "usage: lite-powerctl poweroff|reboot|suspend|rfkill block|unblock wlan|bluetooth" >&2; exit 2 ;;
 esac

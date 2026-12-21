@@ -48,6 +48,8 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.card", "@panel"),
     Entry::color("panel.backdrop", "@shade/18%"),
     Entry::color("panel.settings_backdrop", "@shade/35%"),
+    // Behind a top-bar status menu: clear, a click there only closes it.
+    Entry::color("panel.menu_backdrop", "@shade/0%"),
     Entry::color("panel.tile", "@veil/5%"),
     Entry::color("panel.separator", "@veil/8%"),
     Entry::color("panel.icon_on", "@accent/18%"),

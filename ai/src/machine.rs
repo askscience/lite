@@ -2,9 +2,11 @@
 //!
 //! Lite must stay weightless on the netbook class (an Atom with two cores and
 //! 1 GB, no GPU): there the local options say why they are not offered
-//! instead of offering a download that cannot run. The caller says whether
-//! the machine is slow (`lite_ui::machine::is_slow`, two physical cores or
-//! fewer); the RAM is read here.
+//! instead of offering a download that cannot run. The machine comes from
+//! [lite-hw](../../hw/README.md), the probe lite-voice shares: [`slow`] is
+//! its minimal tier (under 3 GiB of RAM, or two physical cores or fewer
+//! without AVX), [`mem_total`] its memory reading, [`gpu_backend`] what a GPU
+//! engine would load.
 
 use std::path::Path;
 
@@ -13,11 +15,13 @@ use serde::Serialize;
 /// Less than this, a useful local model does not fit beside the desktop.
 pub const MIN_RAM: u64 = 7 << 30;
 
+pub use lite_hw::{Backend, Tier};
+
 /// Why local models are not offered here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum Unfit {
-    /// Two physical cores or fewer.
+    /// The netbook class ([`slow`]).
     Slow,
     /// Too little RAM (the bytes it has).
     Ram { bytes: u64 },
@@ -25,11 +29,29 @@ pub enum Unfit {
 
 /// Total RAM from `<sys_root>/proc/meminfo`, in bytes (0 when unknown).
 pub fn mem_total(sys_root: &Path) -> u64 {
-    std::fs::read_to_string(sys_root.join("proc/meminfo"))
-        .ok()
-        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("MemTotal:").and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())))
-        .map(|kib| kib * 1024)
-        .unwrap_or(0)
+    lite_hw::mem_total(sys_root)
+}
+
+/// This machine is of the netbook class: lite-hw's minimal tier (probed once
+/// per process; `LITE_HW_TIER` forces it).
+pub fn slow() -> bool {
+    lite_hw::machine().is_minimal()
+}
+
+/// This machine's tier.
+pub fn tier() -> Tier {
+    lite_hw::machine().tier
+}
+
+/// What a GPU engine would load here (CUDA, ROCm or Vulkan), `None` without
+/// a usable card.
+pub fn gpu_backend() -> Option<Backend> {
+    lite_hw::machine().gpu_backend()
+}
+
+/// An AMD RDNA1 card (Navi 10, 12, 14) is in the machine, whatever ROCm sees.
+pub fn has_rdna1() -> bool {
+    lite_hw::machine().gpus.iter().any(|g| g.rdna1)
 }
 
 /// `None` when local models can run here, else why not.
@@ -43,7 +65,7 @@ pub fn unfit(slow: bool, ram: u64) -> Option<Unfit> {
     None
 }
 
-/// This machine, read now.
+/// This machine, read now. `slow`: usually [`slow()`].
 pub fn unfit_here(slow: bool) -> Option<Unfit> {
     unfit(slow, mem_total(Path::new("/")))
 }

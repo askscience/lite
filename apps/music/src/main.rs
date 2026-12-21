@@ -929,6 +929,7 @@ fn main() {
     picture_friendly_malloc();
     app::run(APP, |cx: &mut Cx<Music>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.music.title").to_string(), size: (980, 640), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(BAR / 2.0));
         let mut me = Music::new(id, home.clone(), db, db_path());
         me.indexer = indexer::Indexer::start(me.db_path.clone(), home.clone());
         me.net = net::Net::new(me.db_path.clone(), home.clone());
@@ -941,7 +942,43 @@ fn main() {
 
 // ---------- the App ----------
 
+/// What a row of the top bar's window menu does.
+#[derive(Clone, Copy)]
+enum MenuKey {
+    Section(Section),
+    Act(Act),
+}
+
+impl Music {
+    /// The top bar's window menu: the sections, then the bar's actions.
+    fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
+        use lite_ui::chrome::MenuEntry;
+        let mut v: Vec<(MenuKey, MenuEntry)> = SECTIONS
+            .iter()
+            .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
+            .collect();
+        for (a, mut e) in lite_ui::chrome::from_actions(&view::top_actions(self)) {
+            e.icon = Some(a.icon().to_string());
+            v.push((MenuKey::Act(a), e));
+        }
+        v
+    }
+}
+
 impl App for Music {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Section(s)) => self.set_section(cx, s),
+            Some(MenuKey::Act(a)) => self.act(cx, a),
+            None => return,
+        }
+        cx.mark(self.id);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

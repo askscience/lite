@@ -21,10 +21,15 @@
 //! `lite-settings --ollama-daemon` is the supervisor of the Ollama Lite
 //! downloaded (`lite_ai::ollama::daemon`), not a panel.
 //!
+//! Settings › Voice ([`voice`]) is LiteAura's Settings › Voice for Lite's
+//! engines (`lite_voice`): the language, speech recognition and speech
+//! output; `lite-settings voice` opens it.
+//!
 //! `lite-settings open|close|toggle` controls the running panel (or starts it open).
 
 mod assistant;
 mod tailscale;
+mod voice;
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
@@ -42,6 +47,7 @@ use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text
 use std::time::{Duration, Instant};
 use assistant::AiHit;
 use tailscale::{Effect as TsEffect, TsHit};
+use voice::VHit;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Switch {
@@ -65,6 +71,9 @@ enum Hit {
     /// Opens the Assistant page.
     Assistant,
     Ai(AiHit),
+    /// Opens the Voice page.
+    Voice,
+    Vc(VHit),
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
@@ -96,6 +105,7 @@ enum Page {
     Main,
     Tailscale,
     Assistant,
+    Voice,
 }
 
 struct View {
@@ -107,6 +117,10 @@ struct View {
     ai: assistant::Page,
     /// The line beside the Assistant row ("Off", or the setup in use).
     ai_summary: String,
+    /// The Voice page (it asks the voice daemon when it shows).
+    vc: voice::Page,
+    /// The line beside the Voice row (the voice language).
+    vc_summary: String,
     settings: Settings,
     apps: Vec<DesktopApp>,
     /// The fixed header's hits.
@@ -180,7 +194,11 @@ impl View {
             widgets::highlight(cv, bb, 16.0, 0.10, self.fx.get(Hit::Back));
             icons::back(cv, bb.0 + 16.0, bb.1 + 16.0, 20.0, fg());
             self.hits.push((bb, Hit::Back));
-            let title = if self.page == Page::Tailscale { i18n::t("settings.remote.ts.program") } else { i18n::t("settings.section.assistant") };
+            let title = match self.page {
+                Page::Tailscale => i18n::t("settings.remote.ts.program"),
+                Page::Voice => i18n::t("settings.section.voice"),
+                _ => i18n::t("settings.section.assistant"),
+            };
             self.text.draw_fit(cv, title, x0 + 32.0, y + 18.0, 18.0, Weight::Medium, c("panel.title"), inner - 112.0);
         } else {
             self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
@@ -220,6 +238,13 @@ impl View {
                     self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
                     end
                 }
+                Page::Voice => {
+                    let fx = &self.fx;
+                    let mut hits = Vec::new();
+                    let end = self.vc.paint(cv, &mut self.text, x0, inner, top + 4.0, &|h| fx.get(Hit::Vc(h)), &mut hits);
+                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Vc(h))));
+                    end
+                }
             };
             height = Some(end - top);
         });
@@ -256,6 +281,24 @@ impl View {
             if let Some([cancel, ok]) = self.ai.dialog_buttons() {
                 let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
                 self.ai.paint_dialog(cv, &mut self.text, w, h, hover);
+                self.hits.push((cancel, Hit::DialogCancel));
+                self.hits.push((ok, Hit::DialogOk));
+            }
+        }
+        if self.page == Page::Voice {
+            if self.vc.toast.shown() {
+                let t = self.vc.toast.place(&self.text, pw, ph);
+                self.vc.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
+                self.vc.toast.paint(cv, &mut self.text);
+            }
+            let fx = &self.fx;
+            self.vc.paint_menu(cv, &mut self.text, &|h| fx.get(Hit::Vc(h)));
+            if let Some(rows) = self.vc.menu_rows() {
+                self.hits.splice(0..0, rows.into_iter().map(|(r, i)| (r, Hit::Vc(VHit::Item(i)))));
+            }
+            if let Some([cancel, ok]) = self.vc.dialog_buttons() {
+                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
+                self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
                 self.hits.push((cancel, Hit::DialogCancel));
                 self.hits.push((ok, Hit::DialogOk));
             }
@@ -378,6 +421,20 @@ impl View {
         }
         icons::chevron_right(cv, x0 + inner - 8.0, rr.1 + 22.0, 18.0, dim());
         self.body_hits.push((rr, Hit::Assistant));
+        y += 44.0 + 4.0;
+        // Listening and speaking: the Voice page (LiteAura's Settings › Voice).
+        let rr = (x0 - 8.0, y - 6.0, inner + 16.0, 44.0);
+        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Voice));
+        icon::draw(cv, "ui/mic", x0 + 10.0, rr.1 + 22.0, 20.0, fg());
+        let label = i18n::t("settings.section.voice.desc");
+        let lw = self.text.draw_fit(cv, label, x0 + 32.0, rr.1 + 27.0, 14.0, Weight::Regular, c("panel.label"), inner - 120.0) - (x0 + 32.0);
+        let room = inner - 32.0 - lw - 40.0;
+        if room > 40.0 && !self.vc_summary.is_empty() {
+            let sw = self.text.width(&self.vc_summary, 12.5, Weight::Regular).min(room);
+            self.text.draw_fit(cv, &self.vc_summary, x0 + inner - 24.0 - sw, rr.1 + 27.0, 12.5, Weight::Regular, dim(), room);
+        }
+        icons::chevron_right(cv, x0 + inner - 8.0, rr.1 + 22.0, 18.0, dim());
+        self.body_hits.push((rr, Hit::Voice));
         y += 44.0 + 8.0;
 
         // Remote access: the Tailscale page.
@@ -509,7 +566,7 @@ impl View {
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        if self.ts.dialog.is_some() || self.ai.dialog.is_some() {
+        if self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() {
             // Only the dialog's buttons take the pointer while it is open.
             return self.hits.iter().find(|(r, h)| matches!(h, Hit::DialogCancel | Hit::DialogOk) && inside(*r, x, y)).map(|(_, h)| *h);
         }
@@ -569,6 +626,10 @@ impl SettingsPanel {
             self.v.fx.reset();
             self.ov.open(cx);
             self.v.ai_summary = assistant::summary_of(&lite_ai::Config::load());
+            self.v.vc_summary = voice::summary_of(&lite_voice::Config::load());
+            if self.v.page == Page::Voice {
+                self.v.vc.show();
+            }
             if self.v.page == Page::Tailscale {
                 self.v.ts.show(None);
             }
@@ -582,6 +643,7 @@ impl SettingsPanel {
         self.ov.close(cx);
         self.v.ts.hidden();
         self.v.ai.hidden();
+        self.v.vc.hidden();
     }
 
     /// Shows `page` (the Tailscale one with `target` when it is `Some`).
@@ -605,6 +667,13 @@ impl SettingsPanel {
             if let Some(s) = &self.v.ai.snap {
                 self.v.ai_summary = assistant::summary_of(&s.cfg);
             }
+        }
+        if page == Page::Voice {
+            self.v.vc.show();
+        } else {
+            self.v.vc.hidden();
+            self.v.vc.dialog = None;
+            self.v.vc_summary = voice::summary_of(&self.v.vc.cfg);
         }
         if let Some(id) = self.ov.id {
             cx.mark(id);
@@ -660,6 +729,11 @@ impl SettingsPanel {
         self.ov.is_open() && self.v.page == Page::Assistant
     }
 
+    /// The Voice page is on screen.
+    fn vc_visible(&self) -> bool {
+        self.ov.is_open() && self.v.page == Page::Voice
+    }
+
     fn mark(&self, cx: &mut Cx<Self>) {
         if let Some(id) = self.ov.id {
             cx.mark(id);
@@ -686,6 +760,11 @@ impl SettingsPanel {
             self.v.fx.reset();
             return self.mark(cx);
         }
+        if self.v.vc.dialog.is_some() {
+            self.v.vc.dialog_press(x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         let hit = self.v.hit_at(x, y);
         if self.v.ai.menu_open() && !matches!(hit, Some(Hit::Ai(AiHit::Item(_)))) {
             // A press beside an open menu closes it, and only that.
@@ -693,7 +772,15 @@ impl SettingsPanel {
             self.v.fx.reset();
             return self.mark(cx);
         }
+        if self.v.vc.menu_open() && !matches!(hit, Some(Hit::Vc(VHit::Item(_)))) {
+            self.v.vc.close_menu();
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         if !matches!(hit, Some(Hit::Ai(_))) && self.v.ai.click_elsewhere() {
+            self.mark(cx);
+        }
+        if !matches!(hit, Some(Hit::Vc(_))) && self.v.vc.click_elsewhere() {
             self.mark(cx);
         }
         let s = &mut self.v.settings;
@@ -702,6 +789,14 @@ impl SettingsPanel {
             Some(Hit::Back) => return self.show_page(cx, Page::Main, None),
             Some(Hit::Tailscale) => return self.show_page(cx, Page::Tailscale, None),
             Some(Hit::Assistant) => return self.show_page(cx, Page::Assistant, None),
+            Some(Hit::Voice) => return self.show_page(cx, Page::Voice, None),
+            Some(Hit::Vc(h)) => {
+                if self.v.vc.click(h, &self.v.text, x, self.v.win) {
+                    self.v.fx.reset();
+                    self.mark(cx);
+                }
+                return;
+            }
             Some(Hit::Ai(h)) => {
                 if self.v.ai.click(h, &self.v.text, x, self.v.win) {
                     self.v.fx.reset();
@@ -798,6 +893,11 @@ impl App for SettingsPanel {
                     cx.mark(id);
                 }
             }
+            Pointer::Scroll { dy } if self.v.vc.menu_open() => {
+                if self.v.vc.scroll_menu(dy) {
+                    cx.mark(id);
+                }
+            }
             Pointer::Scroll { dy } if self.v.scroll.by(dy) => cx.mark(id),
             _ => {}
         }
@@ -808,6 +908,9 @@ impl App for SettingsPanel {
             return self.mark(cx);
         }
         if self.v.page == Page::Assistant && self.v.ai.key(k) {
+            return self.mark(cx);
+        }
+        if self.v.page == Page::Voice && self.v.vc.key(k) {
             return self.mark(cx);
         }
         if k.code == keys::code::ESC {
@@ -823,6 +926,14 @@ impl App for SettingsPanel {
         if let Some(d) = msg.strip_prefix("debug ") {
             return self.debug(cx, d);
         }
+        // The voice daemon's answers to the Voice page.
+        if msg.starts_with("voice ") {
+            let visible = self.vc_visible();
+            if self.v.vc.message(msg, visible) && self.ov.is_open() {
+                self.mark(cx);
+            }
+            return;
+        }
         if let Some(rest) = msg.strip_prefix("tailscale") {
             // `tailscale [PORT[:HTTPS_PORT][/PATH]]`: the page, for that app's port.
             let target = Some(rest.trim()).filter(|t| !t.is_empty()).map(lite_tailscale::Target::parse);
@@ -833,6 +944,10 @@ impl App for SettingsPanel {
             "assistant" => {
                 self.open(cx);
                 self.show_page(cx, Page::Assistant, None);
+            }
+            "voice" => {
+                self.open(cx);
+                self.show_page(cx, Page::Voice, None);
             }
             "open" => self.open(cx),
             "close" => self.close(cx),
@@ -869,7 +984,7 @@ impl App for SettingsPanel {
         if self.ai_visible() {
             self.v.ai.tick(now);
         }
-        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast] {
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast] {
             if toast.expire(now) {
                 if let (Some(id), Some(r)) = (self.ov.id, toast.rect) {
                     cx.mark_area(id, r);
@@ -932,7 +1047,8 @@ impl App for SettingsPanel {
         let ai_poll = self.v.ai.deadline().filter(|_| self.ai_visible());
         let toast = self.v.ts.toast.deadline();
         let ai_toast = self.v.ai.toast.deadline();
-        let ts = [poll, ai_poll, toast, ai_toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
+        let vc_toast = self.v.vc.toast.deadline();
+        let ts = [poll, ai_poll, toast, ai_toast, vc_toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
 
@@ -969,6 +1085,9 @@ fn main() {
     if arg.as_deref() == Some("assistant") && bus::send(bus::SETTINGS, "assistant") {
         return;
     }
+    if arg.as_deref() == Some("voice") && bus::send(bus::SETTINGS, "voice") {
+        return;
+    }
     // `lite-settings tailscale [TARGET]` (one argument or two).
     let ts_msg = arg.as_deref().filter(|a| a.split_whitespace().next() == Some("tailscale")).map(|a| {
         let rest: Vec<String> = std::env::args().skip(2).collect();
@@ -985,7 +1104,8 @@ fn main() {
     lite_core::theme::init();
     i18n::load("lite-settings", include_str!("../i18n/en.json"));
     let ai_msg = arg.as_deref() == Some("assistant");
-    let start_open = ts_msg.is_none() && !ai_msg && bus::panel_command_line(bus::SETTINGS);
+    let vc_msg = arg.as_deref() == Some("voice");
+    let start_open = ts_msg.is_none() && !ai_msg && !vc_msg && bus::panel_command_line(bus::SETTINGS);
     app::run(bus::SETTINGS, |cx: &mut Cx<SettingsPanel>| {
         let mut p = SettingsPanel {
             ov: Overlay::new("lite-settings", "panel.settings_backdrop"),
@@ -1012,6 +1132,8 @@ fn main() {
                 ts: tailscale::Page::default(),
                 ai: assistant::Page::default(),
                 ai_summary: String::new(),
+                vc: voice::Page::default(),
+                vc_summary: String::new(),
             },
             fx_running: false,
         };
@@ -1023,6 +1145,9 @@ fn main() {
         }
         if ai_msg {
             p.message(cx, "assistant");
+        }
+        if vc_msg {
+            p.message(cx, "voice");
         }
         p
     });

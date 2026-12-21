@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Vyžaduje sa overenie",
+  "polkit.as": "Overiť ako",
+  "polkit.password": "Heslo",
+  "polkit.passwordFor": "Heslo pre {user}",
+  "polkit.program": "Žiada {program}",
+  "polkit.authenticate": "Overiť",
+  "polkit.cancel": "Zrušiť",
+  "polkit.wrong": "Heslo nie je správne",
+  "polkit.failed": "Heslo sa nepodarilo overiť",
+  "polkit.noHelper": "Chýba kontrola hesiel polkit: nainštalujte polkit"
+}

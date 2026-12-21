@@ -15,6 +15,11 @@
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
+| `~/.config/lite/weather.conf` | the user (optional) | lite-bar (the weather's place) |
+| `~/.cache/lite/weather.json` | `lite-bar-weather` (started by lite-bar) | lite-bar, lite-quick (the last reading, 30 min) |
+| `~/.config/lite/audio.conf` | lite-quick's sound menu (ALSA: the chosen output and input), the user | lite-audio, lite-quick |
+| `~/.config/lite/voice.json` | lite-settings (Voice), the user | lite-voice (engines, language, speed, pitch), lite-chat (`speak_replies`) ([voice.md](voice.md#settings)) |
+| `~/.local/share/lite/voice/vosk/` | lite-voice (`download`) | lite-voice: the Vosk models |
 
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` replace `~/.config`,
 `~/.local/share` and `~/.cache` when set.
@@ -35,6 +40,30 @@ order. After editing it by hand, tell the apps:
 ```sh
 lite-dock reload; lite-background reload
 ```
+
+### weather.conf
+
+```
+place = Bologna            # the name shown, and geocoded when no coordinates
+latitude = 44.49           # optional: skips the geocoding
+longitude = 11.34
+```
+
+Without the file the place is the city of the system's time zone
+(`Europe/Rome` → Rome), geocoded once through Open-Meteo and kept in the cache.
+The bar fetches a reading when the last one is 30 minutes old and a default
+route exists, and never while offline.
+
+### audio.conf
+
+```
+sink = alsa:hw:1,0         # the output lite-audio plays to and the sound menu shows
+source = alsa:hw:0,0       # the input the sound menu shows and lite-voice records from
+```
+
+Written by the sound menu when the mixer is ALSA's (no sound server); with a
+sound server the menu sets the server's default device instead. Other lines
+are kept.
 
 ### ai.json
 
@@ -102,3 +131,9 @@ names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 | `LITE_AI_CONFIG` | the assistant's settings file instead of `~/.config/lite/ai.json` |
 | `LITE_OLLAMA_DIR` | the folder of the Ollama Lite downloads instead of `~/.local/share/lite/ollama` |
 | `LITE_STRATA_DIR`, `LITE_STRATA_MODEL` | an engine and a model of the local model (Strata) to adopt, besides LiteAura's places |
+| `LITE_AUDIO`, `LITE_AUDIO_IN` | lite-audio's output and input instead of `audio.conf` (`null`, `file:<path>` for tests; [audio/README.md](../audio/README.md)) |
+| `LITE_STORE_ROOT`, `LITE_STORE_REPO`, `LITE_STORE_OFFLINE`, `LITE_STORE_TIMING` | lite-store: the root its catalogues are read under, Lite's repository, no downloads, start times on stderr ([store.md](store.md)) |
+| `LITE_POLKIT_HELPER` | the program lite-polkit-agent runs instead of polkit's helper (tests) |
+| `LITE_HW_TIER` | the machine's tier for lite-hw (`minimal`, `mid`, `strong`, `gpu`) instead of the probe |
+| `LITE_VOICE_CONFIG`, `LITE_VOICE_DIR` | lite-voice's settings file and data folder instead of `~/.config/lite/voice.json` and `~/.local/share/lite/voice` |
+| `LITE_VOICE_ESPEAK_DATA` | the `espeak-ng-data` folder lite-voice uses before the installed one |

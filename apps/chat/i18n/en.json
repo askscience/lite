@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Failed",
   "lite.chat.tool.failed_body": "The tool did not finish.",
   "lite.chat.tool.yes": "Yes",
-  "lite.chat.tool.no": "No"
+  "lite.chat.tool.no": "No",
+  "voice.didntCatchThat": "Didn't catch that",
+  "voice.micNotFound": "No microphone found",
+  "voice.modelLoadFailedHint": "Speech model failed to load. Pick another engine in Settings → Voice",
+  "voice.recognitionFailed": "Speech recognition failed",
+  "voice.playbackUnavailable": "Voice playback unavailable",
+  "voice.unavailable": "Voice unavailable. You can still tap to type",
+  "common.downloadingModel": "Downloading the {model} model… {percent}%"
 }

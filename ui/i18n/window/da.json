@@ -1,0 +1,16 @@
+{
+  "common.close": "Luk",
+  "common.more": "Mere",
+  "ctx.fullscreen": "Fuldskærm",
+  "ctx.exitFullscreen": "Forlad fuldskærm",
+  "hud.windowMenu": "Vinduesmenu",
+  "hud.windowSections": "Sektioner",
+  "hud.windowGroup": "Vindue",
+  "plugins.open": "Åbn",
+  "ctx.openWindow": "Åbn vindue",
+  "ctx.bringToFront": "Bring i forgrunden",
+  "touchbar.closeWindow": "Luk vindue",
+  "lite.window.newWindow": "Nyt vindue",
+  "lite.window.closeAll": "Luk alle vinduer",
+  "lite.window.keepInDock": "Behold i docken"
+}

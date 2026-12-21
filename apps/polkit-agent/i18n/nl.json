@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Authenticatie vereist",
+  "polkit.as": "Authenticeren als",
+  "polkit.password": "Wachtwoord",
+  "polkit.passwordFor": "Wachtwoord voor {user}",
+  "polkit.program": "Gevraagd door {program}",
+  "polkit.authenticate": "Authenticeren",
+  "polkit.cancel": "Annuleren",
+  "polkit.wrong": "Dat wachtwoord klopt niet",
+  "polkit.failed": "Het wachtwoord kon niet worden gecontroleerd",
+  "polkit.noHelper": "De wachtwoordcontrole van polkit ontbreekt: installeer polkit"
+}

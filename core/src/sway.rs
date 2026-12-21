@@ -9,9 +9,13 @@ use serde_json::Value;
 
 const MAGIC: &[u8; 6] = b"i3-ipc";
 const RUN_COMMAND: u32 = 0;
+const GET_WORKSPACES: u32 = 1;
 const SUBSCRIBE: u32 = 2;
 const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
+/// Event types of a subscribed socket ([`Ipc::drain_each`]).
+pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
+pub const EVENT_WINDOW: u32 = 0x8000_0003;
 
 #[derive(Clone, Debug)]
 pub struct Win {
@@ -90,6 +94,71 @@ fn walk(node: &Value, out: &mut Vec<Win>) {
     }
 }
 
+/// A window event's change (`focus`, `close`, `fullscreen_mode`, `title`...) and
+/// its window.
+pub fn window_event(body: &[u8]) -> Option<(String, Win)> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let change = v.get("change")?.as_str()?.to_string();
+    let mut out = Vec::new();
+    walk(v.get("container")?, &mut out);
+    out.into_iter().next().map(|w| (change, w))
+}
+
+/// A workspace, as sway's `get_workspaces` reports it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Workspace {
+    /// Its number (-1 for a named workspace without one).
+    pub num: i32,
+    pub name: String,
+    pub focused: bool,
+    pub visible: bool,
+    pub urgent: bool,
+    /// Whether it holds windows (tiled or floating).
+    pub windows: bool,
+}
+
+/// The workspaces in a `get_workspaces` reply, by number.
+pub fn parse_workspaces(body: &[u8]) -> Vec<Workspace> {
+    let Ok(Value::Array(list)) = serde_json::from_slice::<Value>(body) else { return Vec::new() };
+    let mut out: Vec<Workspace> = list
+        .iter()
+        .map(|w| Workspace {
+            num: w["num"].as_i64().unwrap_or(-1) as i32,
+            name: w["name"].as_str().unwrap_or("").to_string(),
+            focused: w["focused"].as_bool().unwrap_or(false),
+            visible: w["visible"].as_bool().unwrap_or(false),
+            urgent: w["urgent"].as_bool().unwrap_or(false),
+            windows: w["focus"].as_array().is_some_and(|f| !f.is_empty()),
+        })
+        .collect();
+    out.sort_by_key(|w| if w.num < 0 { i32::MAX } else { w.num });
+    out
+}
+
+/// One request on a connection of its own, for a one-shot process (a
+/// gesture's step): the reply's body.
+fn request_once(ty: u32, payload: &str) -> Option<Vec<u8>> {
+    let mut s = UnixStream::connect(socket_path()?).ok()?;
+    send(&mut s, ty, payload).ok()?;
+    recv(&mut s).ok().map(|(_, body)| body)
+}
+
+/// The workspaces now, without a subscribed connection.
+pub fn workspaces_now() -> Vec<Workspace> {
+    request_once(GET_WORKSPACES, "").map(|b| parse_workspaces(&b)).unwrap_or_default()
+}
+
+/// Runs a sway command without a subscribed connection.
+pub fn run_once(c: &str) -> bool {
+    request_once(RUN_COMMAND, c).is_some()
+}
+
+/// A workspace event's change (`focus`, `init`, `empty`...).
+pub fn workspace_change(body: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    Some(v.get("change")?.as_str()?.to_string())
+}
+
 impl Ipc {
     pub fn connect() -> Option<Ipc> {
         let path = socket_path()?;
@@ -99,6 +168,25 @@ impl Ipc {
         recv(&mut events).ok()?;
         events.set_nonblocking(true).ok()?;
         Some(Ipc { cmd, events, buf: Vec::new() })
+    }
+
+    /// A connection subscribed to `events` only (a JSON list, `["workspace"]`).
+    pub fn connect_to(events: &str) -> Option<Ipc> {
+        let path = socket_path()?;
+        let cmd = UnixStream::connect(&path).ok()?;
+        let mut ev = UnixStream::connect(&path).ok()?;
+        send(&mut ev, SUBSCRIBE, events).ok()?;
+        recv(&mut ev).ok()?;
+        ev.set_nonblocking(true).ok()?;
+        Some(Ipc { cmd, events: ev, buf: Vec::new() })
+    }
+
+    /// The workspaces, by number.
+    pub fn workspaces(&mut self) -> Vec<Workspace> {
+        if send(&mut self.cmd, GET_WORKSPACES, "").is_err() {
+            return Vec::new();
+        }
+        recv(&mut self.cmd).map(|(_, body)| parse_workspaces(&body)).unwrap_or_default()
     }
 
     pub fn command(&mut self, c: &str) {
@@ -144,6 +232,38 @@ impl Ipc {
         self.drain(|body| serde_json::from_slice::<Value>(body).is_ok_and(|v| v["change"] == "focus"))
     }
 
+    /// Reads whatever events arrived and hands each one to `each` with its type
+    /// (`EVENT_WINDOW`, `EVENT_WORKSPACE`) and its JSON body. False when sway
+    /// closed the socket.
+    pub fn drain_each(&mut self, mut each: impl FnMut(u32, &[u8])) -> bool {
+        let mut chunk = [0u8; 8192];
+        let mut alive = true;
+        loop {
+            match self.events.read(&mut chunk) {
+                Ok(0) => {
+                    alive = false;
+                    break;
+                }
+                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    alive = false;
+                    break;
+                }
+            }
+        }
+        while self.buf.len() >= 14 {
+            let len = u32::from_le_bytes(self.buf[6..10].try_into().unwrap()) as usize;
+            let ty = u32::from_le_bytes(self.buf[10..14].try_into().unwrap());
+            if self.buf.len() < 14 + len {
+                break;
+            }
+            each(ty, &self.buf[14..14 + len]);
+            self.buf.drain(..14 + len);
+        }
+        alive
+    }
+
     fn drain(&mut self, wanted: impl Fn(&[u8]) -> bool) -> (bool, bool) {
         let mut chunk = [0u8; 8192];
         let mut alive = true;
@@ -171,5 +291,23 @@ impl Ipc {
             self.buf.drain(..14 + len);
         }
         (any, alive)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_workspaces() {
+        let body = br#"[{"num":3,"name":"3","focused":false,"visible":false,"urgent":true,"focus":[]},
+            {"num":1,"name":"1","focused":true,"visible":true,"urgent":false,"focus":[7,9]},
+            {"num":-1,"name":"web","focused":false,"visible":false,"urgent":false,"focus":[4]}]"#;
+        let w = parse_workspaces(body);
+        assert_eq!(w.iter().map(|w| w.num).collect::<Vec<_>>(), [1, 3, -1]);
+        assert!(w[0].focused && w[0].windows);
+        assert!(w[1].urgent && !w[1].windows);
+        assert_eq!(w[2].name, "web");
+        assert!(parse_workspaces(b"{}").is_empty());
     }
 }

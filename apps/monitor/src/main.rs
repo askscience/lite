@@ -97,7 +97,6 @@ pub enum Hit {
     Pause,
     More,
     MoreRow(u8),
-    Close,
     Col(u8),
     Row(u32),
     Back,
@@ -120,7 +119,7 @@ impl Hit {
     fn on_top(self) -> bool {
         matches!(
             self,
-            Hit::Tab(_) | Hit::Search | Hit::SearchClear | Hit::Close | Hit::Tree | Hit::Refresh | Hit::Pause | Hit::More | Hit::MoreRow(_) | Hit::DlgOk | Hit::DlgCancel
+            Hit::Tab(_) | Hit::Search | Hit::SearchClear | Hit::Tree | Hit::Refresh | Hit::Pause | Hit::More | Hit::MoreRow(_) | Hit::DlgOk | Hit::DlgCancel
         )
     }
 }
@@ -183,7 +182,6 @@ pub struct Monitor {
     tabs_r: R,
     tab_labels: bool,
     search_r: Option<R>,
-    close_r: R,
     bar: Toolbar<Hit>,
     pub fx: Fades<Hit>,
     fx_running: bool,
@@ -288,11 +286,11 @@ impl Monitor {
         let label_w = tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max);
         let seg = if compact { 44.0 } else { (label_w + 16.0 + 6.0 + 28.0).ceil() };
         let ty = ((BAR - 34.0) / 2.0).round();
-        self.tabs_r = (12.0, ty, seg * 2.0, 34.0);
+        // The window controls come first (lite-ui's chrome).
+        self.tabs_r = (lite_ui::chrome::INSET, ty, seg * 2.0, 34.0);
         self.tab_labels = tabs::labels_shown(&self.text, self.tabs_r, &tabs, compact);
-        self.close_r = (self.w - 12.0 - 32.0, ((BAR - 32.0) / 2.0).round(), 32.0, 32.0);
         let left = self.tabs_r.0 + self.tabs_r.2 + 12.0;
-        let right = self.close_r.0 - 6.0;
+        let right = self.w - 12.0;
         let acts = self.actions();
         (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 32.0, 18.0);
         let full = acts.len() as f32 * 32.0 + (acts.len() - 1) as f32 * 2.0;
@@ -571,9 +569,6 @@ impl Monitor {
             if let Some((_, h)) = self.bar.hits().find(|(r, _)| inside(*r, x, y)) {
                 return Some(h.unwrap_or(Hit::More));
             }
-            if inside(self.close_r, x, y) {
-                return Some(Hit::Close);
-            }
             return None;
         }
         match self.view {
@@ -603,7 +598,6 @@ impl Monitor {
         let r = match h {
             Hit::Tab(i) => tabs::rect(self.tabs_r, 2, i as usize),
             Hit::Search | Hit::SearchClear => self.search_r?,
-            Hit::Close => self.close_r,
             Hit::Tree | Hit::Refresh | Hit::Pause => self.bar.rect_of(h)?,
             Hit::More => self.bar.more?,
             Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, k)| *k == i as usize)?.0,
@@ -720,7 +714,6 @@ impl Monitor {
                     self.press(cx, a, x);
                 }
             }
-            Hit::Close => cx.quit(),
             Hit::Sensors(_) => {
                 self.all_sensors = !self.all_sensors;
                 self.rebuild();
@@ -805,8 +798,6 @@ impl Monitor {
         }
         let acts = self.actions();
         self.bar.paint(cv, &mut self.text, &acts, |h| fx.get(h), fx.get(Hit::More));
-        let c = self.close_r;
-        lite_ui::button::tool_button(cv, c.0 + c.2 / 2.0, c.1 + c.3 / 2.0, c.2, icons::close, th.color("palette.muted"), fx.get(Hit::Close));
     }
 
     fn paint_overview(&mut self, cv: &mut Canvas) {
@@ -851,7 +842,28 @@ impl Monitor {
     }
 }
 
+impl Monitor {
+    /// The top bar's window menu: the two views, then the bar's actions.
+    fn menu_list(&self) -> Vec<(Hit, lite_ui::chrome::MenuEntry)> {
+        let shown = if self.view == View::Overview { 0 } else { 1 };
+        let mut v = lite_ui::chrome::from_tabs(&self.tabs(), shown, |i| Hit::Tab(i as u8));
+        v.extend(lite_ui::chrome::from_actions(&self.actions()));
+        v
+    }
+}
+
 impl App for Monitor {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = lite_ui::chrome::pick(self.menu_list(), action) {
+            self.press(cx, hit, 0.0);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         // This frame carries the reading: the compositor will say when it shows.
         self.want_frame.set(false);
@@ -1095,6 +1107,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Monitor>| {
         let title = i18n::t("plugin.monitor.title").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (860, 600), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(BAR / 2.0));
         let mut search = TextField::new("");
         search.max_len = 200;
         Monitor {
@@ -1131,7 +1144,6 @@ fn main() {
             tabs_r: (0.0, 0.0, 0.0, 0.0),
             tab_labels: true,
             search_r: None,
-            close_r: (0.0, 0.0, 0.0, 0.0),
             bar: Toolbar::new(Align::End),
             fx: Fades::default(),
             fx_running: false,

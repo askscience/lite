@@ -1,0 +1,16 @@
+{
+  "common.close": "Zamknij",
+  "common.more": "Więcej",
+  "ctx.fullscreen": "Pełny ekran",
+  "ctx.exitFullscreen": "Wyjdź z pełnego ekranu",
+  "hud.windowMenu": "Menu okna",
+  "hud.windowSections": "Sekcje",
+  "hud.windowGroup": "Okno",
+  "plugins.open": "Otwórz",
+  "ctx.openWindow": "Otwórz okno",
+  "ctx.bringToFront": "Przenieś na wierzch",
+  "touchbar.closeWindow": "Zamknij okno",
+  "lite.window.newWindow": "Nowe okno",
+  "lite.window.closeAll": "Zamknij wszystkie okna",
+  "lite.window.keepInDock": "Zachowaj w doku"
+}

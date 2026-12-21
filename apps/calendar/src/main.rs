@@ -49,7 +49,7 @@ use lite_calendar_core::{transfer, MIGRATIONS};
 use lite_compat::Db;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::button::{self, ButtonKind};
+use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rect;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::datepicker::{Date, DatePicker, Part};
@@ -61,7 +61,7 @@ use lite_ui::menu::Menu;
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
 use lite_ui::tabs::{self, Tab};
-use lite_ui::{i18n, inside, keys, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, i18n, inside, keys, theme, Canvas, Key, Text, Weight, R};
 
 use editor::Editor;
 use model::Item;
@@ -130,7 +130,6 @@ pub enum Pane {
 /// What the pointer is on.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Close,
     Tab(u8),
     NewEvent,
     Prev,
@@ -289,7 +288,6 @@ struct HeaderLay {
     tab_labels: bool,
     title: String,
     title_r: R,
-    close: R,
     back: bool,
 }
 
@@ -815,14 +813,15 @@ impl Cal {
         }
         let compact = compact::is_compact(w);
         let cy = HEADER / 2.0;
-        let mut l = HeaderLay { close: (w - 8.0 - 32.0, cy - 16.0, 32.0, 32.0), ..Default::default() };
-        l.back = self.view == View::Month && self.panes.is_stacked() && self.panes.top() == Pane::Day;
-        let right = l.close.0 - 4.0;
+        let back = self.view == View::Month && self.panes.is_stacked() && self.panes.top() == Pane::Day;
+        let mut l = HeaderLay { back, ..HeaderLay::default() };
+        let right = w - 8.0;
         let tabs = view_tabs();
         let label_w = tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max);
         let full = 4.0 * (label_w + 46.0);
         let icons_w = 4.0 * 38.0;
-        let left = if l.back { 48.0 } else { 10.0 };
+        // The window controls come first (lite-ui's chrome).
+        let left = if l.back { chrome::INSET + 34.0 } else { chrome::INSET };
         // What the bar needs with Today and Calendars folded.
         let new_w = if compact { 32.0 } else { self.text.width(i18n::t("plugin.calendar.toolbar.newEvent"), 13.5, Weight::Medium) + 46.0 };
         let least = new_w + 3.0 * 36.0;
@@ -963,7 +962,7 @@ impl Cal {
         let w = self.w;
         let cy = HEADER / 2.0;
         if self.head.back {
-            hits.push(((10.0, cy - 16.0, 32.0, 32.0), Hit::Back));
+            hits.push(((chrome::INSET - 6.0, cy - 16.0, 32.0, 32.0), Hit::Back));
         }
         if let Some(r) = self.head.tabs {
             for i in 0..4 {
@@ -973,7 +972,6 @@ impl Cal {
         for (r, h) in self.bar.hits() {
             hits.push((r, h.unwrap_or(Hit::More)));
         }
-        hits.push((self.head.close, Hit::Close));
         if !cv.visible(0.0, 0.0, w, HEADER) {
             return;
         }
@@ -984,7 +982,7 @@ impl Cal {
             fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
         }
         if self.head.back {
-            panes::back_button(cv, 26.0, cy, self.fx.get(Hit::Back));
+            panes::back_button(cv, chrome::INSET + 10.0, cy, self.fx.get(Hit::Back));
         }
         if let Some(r) = self.head.tabs {
             let sel = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
@@ -1004,8 +1002,6 @@ impl Cal {
         let acts = actions(self.view, self.head.tabs.is_none());
         let fx = &self.fx;
         self.bar.paint(cv, &mut self.text, &acts, |h| fx.get(h), fx.get(Hit::More));
-        let r = self.head.close;
-        button::tool_button(cv, r.0 + 16.0, cy, 32.0, icons::close, th.color("palette.muted"), self.fx.get(Hit::Close));
     }
 
     fn paint_layers(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -1125,7 +1121,6 @@ impl Cal {
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32) {
         match hit {
-            Hit::Close => self.close_window(cx),
             Hit::Tab(i) | Hit::ViewAction(i) => self.set_view(cx, View::ALL[i as usize]),
             Hit::NewEvent => {
                 let d = self.selected;
@@ -1195,7 +1190,9 @@ impl Cal {
 
     fn open_window(&mut self, cx: &mut Cx<Self>) {
         if self.id.is_none() {
-            self.id = Some(cx.open_window(window_spec()));
+            let id = cx.open_window(window_spec());
+            cx.set_window_controls(id, Some(HEADER / 2.0));
+            self.id = Some(id);
             self.w = 0.0;
             self.today = today();
             self.selected = self.today;
@@ -1464,7 +1461,28 @@ impl Cal {
     }
 }
 
+impl Cal {
+    /// The top bar's window menu: the four views, then the bar's actions.
+    fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
+        let shown = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
+        let mut v = chrome::from_tabs(&view_tabs(), shown, |i| Hit::Tab(i as u8));
+        v.extend(chrome::from_actions(&actions(self.view, false)));
+        v
+    }
+}
+
 impl App for Cal {
+    fn window_menu(&self, _id: Id) -> Vec<chrome::MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = chrome::pick(self.menu_list(), action) {
+            self.press(cx, hit, 0.0, 0.0);
+            self.mark_all(cx);
+        }
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if Some(id) == self.id {
             self.paint_window(cv);
@@ -1796,6 +1814,9 @@ fn main() {
     let windowless = msg == "remind";
     app::run(APP, |cx: &mut Cx<Cal>| {
         let id = (!windowless).then(|| cx.open_window(window_spec()));
+        if let Some(id) = id {
+            cx.set_window_controls(id, Some(HEADER / 2.0));
+        }
         let open_later = msg.strip_prefix("open ").map(|rest| {
             let mut p = rest.split_whitespace();
             (p.next().unwrap_or("").to_string(), p.next().and_then(model::parse_date))

@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Este necesară autentificarea",
+  "polkit.as": "Autentificare ca",
+  "polkit.password": "Parolă",
+  "polkit.passwordFor": "Parola pentru {user}",
+  "polkit.program": "Cerut de {program}",
+  "polkit.authenticate": "Autentifică",
+  "polkit.cancel": "Anulează",
+  "polkit.wrong": "Parola nu este corectă",
+  "polkit.failed": "Parola nu a putut fi verificată",
+  "polkit.noHelper": "Lipsește verificatorul de parole polkit: instalează polkit"
+}

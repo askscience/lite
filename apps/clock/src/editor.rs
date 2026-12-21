@@ -272,7 +272,7 @@ impl Clock {
     }
 
     pub fn layout_city(&mut self, c: &mut CitySearch, top: f32) -> f32 {
-        c.field_r = (PAD + 34.0, 10.0, (self.w - 2.0 * PAD - 34.0 - 42.0).max(60.0), 32.0);
+        c.field_r = (crate::LEFT + 34.0, 10.0, (self.w - crate::LEFT - PAD - 34.0).max(60.0), 32.0);
         self.hits.push((c.field_r, Hit::Search, false));
         let mut y = top;
         for (i, item) in c.results.iter_mut().enumerate() {

@@ -1,0 +1,244 @@
+//! `lite-voice`: the voice daemon and its command line.
+//!
+//! ```text
+//! lite-voice listen --once [--source SPEC]   listen once, print the words
+//! lite-voice transcribe FILE [--stats]       print the words in a sound file
+//! lite-voice say TEXT [--out SPEC]           speak TEXT
+//! lite-voice tier [--json]                   this machine and the engines it gets
+//! lite-voice models                          languages, models, what is downloaded
+//! lite-voice download LANG [small|large]     download a model
+//! lite-voice remove LANG [small|large]       delete a model
+//! lite-voice --daemon [REQUEST]              run the daemon (started on demand)
+//! lite-voice listen APP | speak APP TEXT | stop | preload | unload | reload | quit
+//!                                            a request to the daemon (started when needed)
+//! ```
+//!
+//! `SPEC` is lite-audio's source or sink: `auto`, `alsa:hw:0,0`, `pipe`,
+//! `file:PATH`, `file-fast:PATH`, `null` (`LITE_AUDIO_IN`, `LITE_AUDIO`).
+
+mod daemon;
+
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use lite_audio::capture::SourceSpec;
+use lite_audio::sink::Spec;
+use lite_voice::engine::Event;
+use lite_voice::{lang, models, Voice};
+
+const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
+
+/// Requests the daemon understands.
+const REQUESTS: [&str; 10] = ["listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::exit(run(&args));
+}
+
+fn opt(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+}
+
+fn verbose_events(e: Event) {
+    match e {
+        Event::State(s) => eprintln!("[{s}]"),
+        Event::Download(p) => eprint!("\rdownload {p}%{}", if p == 100 { "\n" } else { "" }),
+        Event::Partial(t) => eprintln!("… {t}"),
+        Event::Level(_) => {}
+    }
+}
+
+fn run(args: &[String]) -> i32 {
+    let Some(cmd) = args.first().map(String::as_str) else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let stop = AtomicBool::new(false);
+    match cmd {
+        "--daemon" => daemon::run((args.len() > 1).then(|| args[1..].join(" "))),
+        "listen" if args.iter().any(|a| a == "--once") => {
+            let src = opt(args, "--source").map(|s| SourceSpec::parse(&s)).unwrap_or_else(SourceSpec::from_env);
+            let v = Voice::new();
+            match v.listen_once(&src, &stop, &verbose_events) {
+                Ok(Some(t)) => {
+                    println!("{t}");
+                    0
+                }
+                Ok(None) => {
+                    eprintln!("lite-voice: nothing heard");
+                    1
+                }
+                Err(e) => {
+                    eprintln!("lite-voice: {e}");
+                    1
+                }
+            }
+        }
+        "transcribe" => {
+            let Some(file) = args.get(1) else {
+                eprintln!("{USAGE}");
+                return 2;
+            };
+            let v = Voice::new();
+            let stats = args.iter().any(|a| a == "--stats");
+            // With --stats the model loads first, so loading and decoding are timed apart.
+            let t0 = Instant::now();
+            if stats {
+                if let Some(lite_voice::plan::Stt::Vosk(m)) = v.stt_plan().first().copied() {
+                    let _ = v.model(&m, true, &stop, &verbose_events);
+                }
+            }
+            let load = t0.elapsed().as_secs_f64();
+            let t0 = Instant::now();
+            let r = v.transcribe_file(std::path::Path::new(file), &stop, &verbose_events);
+            let took = t0.elapsed().as_secs_f64();
+            match r {
+                Ok(t) => {
+                    println!("{t}");
+                    if stats {
+                        let secs = audio_seconds(file);
+                        eprintln!(
+                            "engine {} · load {load:.2} s · decode {took:.2} s for {secs:.2} s of audio (RTF {:.3}) · peak RSS {} MB",
+                            v.stt_plan().first().map(|s| s.name()).unwrap_or_default(),
+                            took / secs.max(0.001),
+                            peak_rss_mb()
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("lite-voice: {e}");
+                    1
+                }
+            }
+        }
+        "say" => {
+            let text: Vec<&str> = args[1..].iter().take_while(|a| *a != "--out").map(String::as_str).collect();
+            let text = text.join(" ");
+            if text.trim().is_empty() {
+                eprintln!("{USAGE}");
+                return 2;
+            }
+            let out = opt(args, "--out").map(|s| Spec::parse(&s)).unwrap_or_else(Spec::from_env);
+            let v = Voice::new();
+            match v.say(&text, &out, &stop, &|_| {}) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("lite-voice: {e}");
+                    1
+                }
+            }
+        }
+        "tier" => {
+            let m = lite_hw::machine();
+            let v = Voice::new();
+            if args.iter().any(|a| a == "--json") {
+                let j = serde_json::json!({
+                    "machine": m,
+                    "cpu_tier": m.cpu_tier(),
+                    "gpu_backend": m.gpu_backend(),
+                    "language": v.cfg.language(),
+                    "stt": v.stt_plan().iter().map(|s| s.name()).collect::<Vec<_>>(),
+                    "tts": v.tts_plan().iter().map(|t| t.name()).collect::<Vec<_>>(),
+                    "offline": lite_voice::offline::BUILT,
+                });
+                println!("{}", serde_json::to_string_pretty(&j).unwrap_or_default());
+            } else {
+                println!("{}", m.summary());
+                println!("language {} · listens with {} · speaks with {}", v.cfg.language(), names(v.stt_plan().iter().map(|s| s.name())), names(v.tts_plan().iter().map(|t| t.name().to_string())));
+                if !lite_voice::offline::BUILT {
+                    println!("offline engines: not in this build");
+                }
+            }
+            0
+        }
+        "models" => {
+            for l in lang::LANGS.iter() {
+                let show = |m: Option<lang::VoskModel>| match m {
+                    Some(m) => format!("{} ({} MB{})", m.name, m.size >> 20, if models::installed(&m) { ", downloaded" } else { "" }),
+                    None => "-".into(),
+                };
+                println!("{:3} small {} · large {} · voice {}", l.code, show(l.small), show(l.large), l.espeak);
+            }
+            0
+        }
+        "download" | "remove" if args.len() >= 2 && lang::find(&args[1]).is_some() => {
+            let l = lang::find(&args[1]).expect("language");
+            let large = args.get(2).map(String::as_str) == Some("large");
+            let Some(m) = (if large { l.large } else { l.small }) else {
+                eprintln!("lite-voice: no {} model for {}", if large { "large" } else { "small" }, l.code);
+                return 1;
+            };
+            if cmd == "remove" {
+                return match models::remove(&m) {
+                    Ok(()) => 0,
+                    Err(e) => {
+                        eprintln!("lite-voice: {e}");
+                        1
+                    }
+                };
+            }
+            let mut last = u64::MAX;
+            let show = |d: u64, t: u64| {
+                let p = d * 100 / t.max(1);
+                if p != last {
+                    last = p;
+                    eprint!("\r{} {p}%", m.name);
+                }
+            };
+            match models::download(&m, &stop, show) {
+                Ok(p) => {
+                    eprintln!();
+                    println!("{}", p.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("\nlite-voice: {e}");
+                    1
+                }
+            }
+        }
+        c if REQUESTS.contains(&c) => {
+            lite_voice::client::send_or_start(&args.join(" "));
+            0
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    }
+}
+
+fn names(it: impl Iterator<Item = String>) -> String {
+    let v: Vec<String> = it.collect();
+    if v.is_empty() {
+        "nothing".into()
+    } else {
+        v.join(", then ")
+    }
+}
+
+/// Seconds of sound in a file (decoded once).
+fn audio_seconds(file: &str) -> f64 {
+    let Ok(mut c) = lite_audio::capture::open(&SourceSpec::File(file.into(), true), 16_000) else { return 0.0 };
+    let mut n = 0usize;
+    let mut buf = Vec::new();
+    while let Ok(k) = c.read(16_000, &mut buf) {
+        if k == 0 {
+            break;
+        }
+        n += k;
+        buf.clear();
+    }
+    n as f64 / 16_000.0
+}
+
+/// `VmHWM` of this process, in MB.
+fn peak_rss_mb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("VmHWM:").and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())))
+        .map(|kib| kib / 1024)
+        .unwrap_or(0)
+}

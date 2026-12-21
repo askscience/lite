@@ -1,0 +1,183 @@
+//! Which engine listens and which speaks, by the machine's tier
+//! ([`lite_hw::Tier`]), the settings and what is installed.
+//!
+//! | Tier | Listening (auto) | Speaking (auto) |
+//! |---|---|---|
+//! | minimal | remote when set up, Vosk small | remote when set up, eSpeak NG |
+//! | mid | Vosk small, remote when set up | eSpeak NG |
+//! | strong, gpu | Vosk large when downloaded (else small), remote when set up | eSpeak NG |
+//!
+//! A setting other than `auto` puts its engine first and keeps the others
+//! as fallbacks (`off` turns the direction off). A language without a Vosk
+//! model listens remotely only, and says so when no remote engine is set up.
+//! eSpeak NG speaks every language of Lite and is always the last resort.
+
+use lite_hw::Tier;
+
+use crate::config::Config;
+use crate::lang::{Lang, VoskModel};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stt {
+    Vosk(VoskModel),
+    Remote,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tts {
+    Espeak,
+    Remote,
+}
+
+impl Stt {
+    pub fn name(&self) -> String {
+        match self {
+            Stt::Vosk(m) => format!("vosk {}", m.name),
+            Stt::Remote => "remote".into(),
+        }
+    }
+}
+
+impl Tts {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Tts::Espeak => "espeak",
+            Tts::Remote => "remote",
+        }
+    }
+}
+
+/// What the plan needs to know about this machine.
+#[derive(Clone, Copy, Debug)]
+pub struct Facts {
+    pub tier: Tier,
+    /// A remote speech-to-text endpoint is set up.
+    pub remote_stt: bool,
+    pub remote_tts: bool,
+    /// The language's large model is downloaded.
+    pub large_installed: bool,
+    /// Vosk and eSpeak NG are built into this binary.
+    pub offline: bool,
+}
+
+/// The Vosk model to use for `lang`, if any.
+pub fn vosk_model(cfg: &Config, lang: &Lang, f: &Facts) -> Option<VoskModel> {
+    match cfg.vosk_size.as_str() {
+        "large" => lang.large.or(lang.small),
+        "small" => lang.small.or(lang.large),
+        _ => {
+            let strong = f.tier >= Tier::Strong;
+            if strong && f.large_installed {
+                lang.large.or(lang.small)
+            } else if lang.small.is_some() {
+                lang.small
+            } else if strong {
+                // Greek: only a large model exists.
+                lang.large
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Listening engines, best first. Empty: nothing can listen in this language.
+pub fn stt(cfg: &Config, lang: &Lang, f: &Facts) -> Vec<Stt> {
+    let vosk = if f.offline { vosk_model(cfg, lang, f).map(Stt::Vosk) } else { None };
+    let remote = f.remote_stt.then_some(Stt::Remote);
+    let order: [Option<Stt>; 2] = match cfg.stt.as_str() {
+        "off" => [None, None],
+        "vosk" => [vosk, remote],
+        "remote" => [remote, vosk],
+        _ if f.tier == Tier::Minimal => [remote, vosk],
+        _ => [vosk, remote],
+    };
+    order.into_iter().flatten().collect()
+}
+
+/// Speaking engines, best first.
+pub fn tts(cfg: &Config, f: &Facts) -> Vec<Tts> {
+    let espeak = f.offline.then_some(Tts::Espeak);
+    let remote = f.remote_tts.then_some(Tts::Remote);
+    let order: [Option<Tts>; 2] = match cfg.tts.as_str() {
+        "off" => [None, None],
+        "espeak" => [espeak, remote],
+        "remote" => [remote, espeak],
+        _ if f.tier == Tier::Minimal => [remote, espeak],
+        // Remote speech is optional above the netbook: only when nothing local speaks.
+        _ => [espeak, if espeak.is_none() { remote } else { None }],
+    };
+    order.into_iter().flatten().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::find;
+
+    fn facts(tier: Tier, remote: bool) -> Facts {
+        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true }
+    }
+
+    #[test]
+    fn the_netbook_prefers_remote_when_set_up() {
+        let c = Config::default();
+        let it = find("it").unwrap();
+        assert_eq!(stt(&c, it, &facts(Tier::Minimal, true)), vec![Stt::Remote, Stt::Vosk(it.small.unwrap())]);
+        assert_eq!(stt(&c, it, &facts(Tier::Minimal, false)), vec![Stt::Vosk(it.small.unwrap())]);
+        assert_eq!(tts(&c, &facts(Tier::Minimal, true)), vec![Tts::Remote, Tts::Espeak]);
+        assert_eq!(tts(&c, &facts(Tier::Minimal, false)), vec![Tts::Espeak]);
+    }
+
+    #[test]
+    fn mid_machines_stay_local() {
+        let c = Config::default();
+        let it = find("it").unwrap();
+        assert_eq!(stt(&c, it, &facts(Tier::Mid, true)), vec![Stt::Vosk(it.small.unwrap()), Stt::Remote]);
+        assert_eq!(tts(&c, &facts(Tier::Mid, true)), vec![Tts::Espeak]);
+    }
+
+    #[test]
+    fn strong_machines_use_the_large_model_once_downloaded() {
+        let c = Config::default();
+        let en = find("en").unwrap();
+        let mut f = facts(Tier::Strong, false);
+        assert_eq!(stt(&c, en, &f), vec![Stt::Vosk(en.small.unwrap())]);
+        f.large_installed = true;
+        assert_eq!(stt(&c, en, &f), vec![Stt::Vosk(en.large.unwrap())]);
+        // Greek has only a large model: strong machines can use it, others cannot.
+        let el = find("el").unwrap();
+        assert_eq!(stt(&c, el, &f), vec![Stt::Vosk(el.large.unwrap())]);
+        assert!(stt(&c, el, &facts(Tier::Mid, false)).is_empty());
+    }
+
+    #[test]
+    fn languages_without_a_model_listen_remotely_only() {
+        let c = Config::default();
+        let fi = find("fi").unwrap();
+        assert_eq!(stt(&c, fi, &facts(Tier::Mid, true)), vec![Stt::Remote]);
+        assert!(stt(&c, fi, &facts(Tier::Mid, false)).is_empty());
+    }
+
+    #[test]
+    fn settings_override_the_tier() {
+        let it = find("it").unwrap();
+        let c = Config { stt: "remote".into(), tts: "remote".into(), ..Config::default() };
+        assert_eq!(stt(&c, it, &facts(Tier::Strong, true))[0], Stt::Remote);
+        assert_eq!(tts(&c, &facts(Tier::Strong, true)), vec![Tts::Remote, Tts::Espeak]);
+        let c = Config { stt: "off".into(), tts: "off".into(), ..Config::default() };
+        assert!(stt(&c, it, &facts(Tier::Mid, true)).is_empty());
+        assert!(tts(&c, &facts(Tier::Mid, true)).is_empty());
+        let c = Config { vosk_size: "large".into(), ..Config::default() };
+        assert_eq!(stt(&c, it, &facts(Tier::Minimal, false)), vec![Stt::Vosk(it.large.unwrap())]);
+    }
+
+    #[test]
+    fn a_build_without_offline_engines_uses_remote_only() {
+        let c = Config::default();
+        let it = find("it").unwrap();
+        let f = Facts { offline: false, ..facts(Tier::Mid, true) };
+        assert_eq!(stt(&c, it, &f), vec![Stt::Remote]);
+        assert_eq!(tts(&c, &f), vec![Tts::Remote]);
+    }
+}

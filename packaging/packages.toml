@@ -36,16 +36,25 @@ seat = { apk = ["seatd"] }
 polkit = { deb = ["polkitd"], rpm = ["polkit"] }
 doas = { apk = ["doas"] }
 terminal = { deb = ["foot"], rpm = ["foot"], apk = ["foot"] }
-# amixer for the volume, aplay as the last audio output.
+# aplay as the last audio output (and arecord for the voice daemon).
 alsa = { deb = ["alsa-utils"], rpm = ["alsa-utils"], apk = ["alsa-utils"] }
 iw = { deb = ["iw"], rpm = ["iw"], apk = ["iw"] }
 curl = { deb = ["curl"], rpm = ["curl"], apk = ["curl"] }
 xdg-open = { deb = ["xdg-utils"], rpm = ["xdg-utils"], apk = ["xdg-utils"] }
+# The system's certificate store, for TLS that checks against it (lite-mail).
+ca-certificates = { deb = ["ca-certificates"], rpm = ["ca-certificates"], apk = ["ca-certificates"] }
 pdftoppm = { deb = ["poppler-utils"], rpm = ["poppler-utils"], apk = ["poppler-utils"] }
 ffmpeg = { deb = ["ffmpeg"], rpm = ["ffmpeg-free"], apk = ["ffmpeg"] }
 # The login screen. Suggested only: Debian's greetd enables itself on
 # install, and a desktop that already has a display manager must keep it.
 greeter = { deb = ["greetd", "gtkgreet"], rpm = ["greetd", "gtkgreet"], apk = ["greetd", "greetd-gtkgreet"] }
+# lite-store finds these at run time (docs/store.md): the package service on
+# the system bus (PackageKit; apk-polkit-rs on Alpine), polkit with its
+# session tracking for the password prompt, and the AppStream catalogues
+# with the apps' names, pictures and descriptions.
+package-service = { deb = ["packagekit"], rpm = ["PackageKit"], apk = ["apk-polkit-rs"] }
+polkit-agent = { deb = ["polkitd"], rpm = ["polkit"], apk = ["polkit", "polkit-elogind"] }
+appstream-data = { deb = ["appstream"], rpm = ["appstream-data"], apk = ["alpine-appstream-downloader"] }
 
 # What every app package gets unless it says otherwise.
 [defaults]
@@ -92,9 +101,11 @@ depends = ["sway"]
 [package.lite-launcher]
 depends = ["sway"]
 
+# The menus talk to the kernel, D-Bus and the sound server directly (lite-sys):
+# no alsa-utils or iw. The clock menu's events come from lite-calendar.
 [package.lite-quick]
 depends = ["sway"]
-recommends = ["alsa", "iw"]
+suggests = ["lite-calendar"]
 
 [package.lite-power]
 depends = ["sway", "swaylock", "lite-session"]
@@ -110,7 +121,8 @@ depends = ["sway"]
 
 [package.lite-chat]
 depends = ["curl"]
-recommends = ["xdg-open"]
+# lite-voice: listening and spoken replies (the AI button's double tap and long press).
+recommends = ["xdg-open", "lite-voice"]
 
 [package.lite-contacts]
 recommends = ["xdg-open"]
@@ -124,6 +136,12 @@ recommends = ["alsa", "xdg-open"]
 [package.lite-files]
 recommends = ["xdg-open"]
 suggests = ["pdftoppm", "ffmpeg"]
+
+[package.lite-mail]
+# IMAP and SMTP over TLS check the server against the system's certificates.
+depends = ["ca-certificates"]
+# xdg-open: links and attachments; lite-contacts: recipient suggestions.
+recommends = ["xdg-open", "lite-contacts"]
 
 [package.lite-music]
 recommends = ["alsa", "xdg-open"]
@@ -140,3 +158,24 @@ suggests = ["ffmpeg"]
 
 [package.lite-reader]
 recommends = ["xdg-open", "serif-font"]
+
+# The terminal: its own PTY and emulator, DejaVu Sans Mono from the fonts
+# default; xdg-open for Ctrl+click on links. lite-session keeps recommending
+# foot as the fallback for Super+Return.
+[package.lite-terminal]
+recommends = ["xdg-open"]
+
+# The app store: installs through the distribution's package service, asks
+# the password through lite-polkit-agent (docs/store.md).
+[package.lite-store]
+recommends = ["package-service", "polkit-agent", "appstream-data", "lite-polkit-agent"]
+
+[package.lite-polkit-agent]
+recommends = ["polkit-agent"]
+
+# Speech: the voice daemon (Vosk and eSpeak NG built in) and eSpeak NG's data.
+# Not an app under apps/: no icons or fonts needed. arecord is the last
+# recorder when a sound server holds the card.
+[package.lite-voice]
+depends = []
+recommends = ["alsa"]

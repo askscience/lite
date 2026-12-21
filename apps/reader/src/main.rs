@@ -993,7 +993,45 @@ pub fn parse_location(s: &str) -> Option<(usize, u32)> {
 
 // ---------- the App ----------
 
+/// What a row of the top bar's window menu does.
+#[derive(Clone, Copy)]
+enum MenuKey {
+    Filter(u8),
+    Act(Act),
+}
+
+impl Reader {
+    /// The top bar's window menu: the library's filters, or the book's
+    /// actions; then the bar's actions.
+    fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
+        let mut v = if self.open.is_none() {
+            lite_ui::chrome::from_tabs(&view::filter_tabs(self), self.filter, |i| MenuKey::Filter(i as u8))
+        } else {
+            Vec::new()
+        };
+        v.extend(lite_ui::chrome::from_actions(&view::actions(self)).into_iter().map(|(a, e)| (MenuKey::Act(a), e)));
+        v
+    }
+}
+
 impl App for Reader {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Filter(i)) => {
+                self.filter = i as usize;
+                self.lib_scroll.reset();
+                self.load_library(cx);
+            }
+            Some(MenuKey::Act(a)) => input::act(self, cx, a),
+            None => return,
+        }
+        cx.mark(self.id);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
         if let Some(t) = self.turned.take() {
@@ -1205,6 +1243,7 @@ fn main() {
     });
     app::run(APP, |cx: &mut Cx<Reader>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.reader.appName").to_string(), size: (960, 680), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(view::HEADER / 2.0));
         let mut me = Reader::new(id, db, started);
         me.clip = Clipboard::connect();
         me.load_library(cx);

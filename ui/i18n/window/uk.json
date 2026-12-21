@@ -1,0 +1,16 @@
+{
+  "common.close": "Закрити",
+  "common.more": "Ще",
+  "ctx.fullscreen": "На весь екран",
+  "ctx.exitFullscreen": "Вийти з повноекранного режиму",
+  "hud.windowMenu": "Меню вікна",
+  "hud.windowSections": "Розділи",
+  "hud.windowGroup": "Вікно",
+  "plugins.open": "Відкрити",
+  "ctx.openWindow": "Відкрити вікно",
+  "ctx.bringToFront": "Вивести на передній план",
+  "touchbar.closeWindow": "Закрити вікно",
+  "lite.window.newWindow": "Нове вікно",
+  "lite.window.closeAll": "Закрити всі вікна",
+  "lite.window.keepInDock": "Залишити в доці"
+}

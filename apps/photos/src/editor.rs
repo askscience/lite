@@ -174,7 +174,7 @@ impl Editor {
                 r.0 += dx;
             }
         }
-        self.lay = ELay { bar, back: (6.0, 7.0, 38.0, 38.0), stage, dock, tabs, dials, ratios, tools };
+        self.lay = ELay { bar, back: (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0), stage, dock, tabs, dials, ratios, tools };
         let pad = if compact { 8.0 } else { 24.0 };
         let mut view = (stage.0 + pad, stage.1 + pad, stage.2 - 2.0 * pad, stage.3 - 2.0 * pad);
         if self.mode == Mode::Crop {

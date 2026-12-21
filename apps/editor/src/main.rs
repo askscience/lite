@@ -113,7 +113,6 @@ pub enum Act {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Close,
     Tab(usize),
     TabClose(usize),
     TabAdd,
@@ -222,7 +221,6 @@ pub struct FindBar {
 pub struct Lay {
     pub compact: bool,
     pub strip: R,
-    pub close: R,
     pub bar: R,
     pub find: R,
     pub parts: Vec<(R, Hit)>,
@@ -1163,7 +1161,25 @@ fn documents(home: &std::path::Path) -> PathBuf {
 
 // ---------- the App ----------
 
+impl Editor {
+    /// The top bar's window menu: the toolbar's actions.
+    fn menu_list(&self) -> Vec<(Act, lite_ui::chrome::MenuEntry)> {
+        lite_ui::chrome::from_actions(&view::actions(self))
+    }
+}
+
 impl App for Editor {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(a) = lite_ui::chrome::pick(self.menu_list(), action) {
+            input::act(self, cx, a);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }
@@ -1361,6 +1377,7 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Editor>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.editor.meta.description").to_string(), size: (900, 620), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(view::HEADER / 2.0));
         let mut me = Editor::new(id, db, home);
         me.clip = Clipboard::connect();
         me.watch = watch::Watch::new();

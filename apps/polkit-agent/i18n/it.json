@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Autenticazione richiesta",
+  "polkit.as": "Autenticati come",
+  "polkit.password": "Password",
+  "polkit.passwordFor": "Password di {user}",
+  "polkit.program": "Richiesto da {program}",
+  "polkit.authenticate": "Autentica",
+  "polkit.cancel": "Annulla",
+  "polkit.wrong": "La password non è corretta",
+  "polkit.failed": "Impossibile verificare la password",
+  "polkit.noHelper": "Manca il verificatore di password di polkit: installa polkit"
+}

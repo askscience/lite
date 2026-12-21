@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Fehlgeschlagen",
   "lite.chat.tool.failed_body": "Das Werkzeug wurde nicht abgeschlossen.",
   "lite.chat.tool.yes": "Ja",
-  "lite.chat.tool.no": "Nein"
+  "lite.chat.tool.no": "Nein",
+  "voice.didntCatchThat": "Das habe ich nicht verstanden",
+  "voice.micNotFound": "Kein Mikrofon gefunden",
+  "voice.modelLoadFailedHint": "Das Sprachmodell konnte nicht geladen werden. Wählen Sie eine andere Engine in Einstellungen → Sprache",
+  "voice.recognitionFailed": "Spracherkennung fehlgeschlagen",
+  "voice.playbackUnavailable": "Sprachausgabe nicht verfügbar",
+  "voice.unavailable": "Sprache nicht verfügbar. Tippen Sie, um stattdessen zu schreiben",
+  "common.downloadingModel": "Das Modell {model} wird heruntergeladen… {percent} %"
 }

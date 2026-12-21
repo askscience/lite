@@ -1,0 +1,16 @@
+{
+  "common.close": "Zatvori",
+  "common.more": "Više",
+  "ctx.fullscreen": "Cijeli zaslon",
+  "ctx.exitFullscreen": "Izađi iz cijelog zaslona",
+  "hud.windowMenu": "Izbornik prozora",
+  "hud.windowSections": "Odjeljci",
+  "hud.windowGroup": "Prozor",
+  "plugins.open": "Otvori",
+  "ctx.openWindow": "Otvori prozor",
+  "ctx.bringToFront": "Stavi u prvi plan",
+  "touchbar.closeWindow": "Zatvori prozor",
+  "lite.window.newWindow": "Novi prozor",
+  "lite.window.closeAll": "Zatvori sve prozore",
+  "lite.window.keepInDock": "Zadrži u doku"
+}

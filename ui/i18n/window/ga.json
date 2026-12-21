@@ -1,0 +1,16 @@
+{
+  "common.close": "Dún",
+  "common.more": "Tuilleadh",
+  "ctx.fullscreen": "Lánscáileán",
+  "ctx.exitFullscreen": "Scoir de lánscáileán",
+  "hud.windowMenu": "Roghchlár na fuinneoige",
+  "hud.windowSections": "Ranna",
+  "hud.windowGroup": "Fuinneog",
+  "plugins.open": "Oscail",
+  "ctx.openWindow": "Oscail an fhuinneog",
+  "ctx.bringToFront": "Tabhair chun tosaigh",
+  "touchbar.closeWindow": "Dún an fhuinneog",
+  "lite.window.newWindow": "Fuinneog nua",
+  "lite.window.closeAll": "Dún na fuinneoga go léir",
+  "lite.window.keepInDock": "Coinnigh sa duga"
+}

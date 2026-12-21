@@ -11,9 +11,12 @@
 //!   pause, volume, events on a pipe for a `poll` loop.
 //! - [`resample`]: for a card that refuses the track's rate.
 //! - [`tone`]: test signals as WAV files.
+//! - [`capture`]: recording, mono at the asked rate (16 kHz for speech),
+//!   from the kernel's capture device, a sound server's recorder or a file.
 //!
 //! See `audio/README.md` for the choices (why no libasound) and the numbers.
 
+pub mod capture;
 pub mod decode;
 pub mod http;
 pub mod player;

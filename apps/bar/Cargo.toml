@@ -2,14 +2,21 @@
 name = "lite-bar"
 version = "0.1.0"
 edition = "2021"
-description = "Lite shell top bar: launcher, chat, clock, date, status and power buttons"
+description = "Lite shell top bar: launcher, window menu, clock and calendar, weather, workspaces, status chips and power"
 license = "GPL-3.0-only"
 
 [[bin]]
 name = "lite-bar"
 path = "src/main.rs"
 
+# The weather download, a program of its own so that the bar never maps the
+# HTTP and TLS code (about 0.5 MB of PSS on the bar when it was inside).
+[[bin]]
+name = "lite-bar-weather"
+path = "src/weather_fetch.rs"
+
 [dependencies]
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+lite-sys = { path = "../../sys", version = "0.1.0", features = ["fetch"] }

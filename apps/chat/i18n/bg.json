@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Неуспешно",
   "lite.chat.tool.failed_body": "Инструментът не завърши.",
   "lite.chat.tool.yes": "Да",
-  "lite.chat.tool.no": "Не"
+  "lite.chat.tool.no": "Не",
+  "voice.didntCatchThat": "Не ви разбрах",
+  "voice.micNotFound": "Не е намерен микрофон",
+  "voice.modelLoadFailedHint": "Речевият модел не можа да се зареди. Изберете друг двигател в Настройки → Глас",
+  "voice.recognitionFailed": "Разпознаването на реч не успя",
+  "voice.playbackUnavailable": "Възпроизвеждането на глас е недостъпно",
+  "voice.unavailable": "Гласът е недостъпен. Все още можете да докоснете, за да пишете",
+  "common.downloadingModel": "Изтегляне на модела {model}… {percent}%"
 }

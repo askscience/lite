@@ -1,0 +1,42 @@
+[package]
+name = "lite-mail-core"
+version = "0.2.1"
+edition = "2021"
+description = "Core of lite-mail: Mail client: IMAP inbox and SMTP compose, backed by io-email"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_mail_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+io-email = { version = "0.1", default-features = false, features = ["client", "imap", "smtp", "rustls-ring", "serde", "search"] }
+io-imap = { version = "0.1", default-features = false, features = ["client"] }
+io-smtp = "0.1"
+mail-builder = "0.5"
+mail-parser = "0.11"
+pimalaya-stream = "0.0.1"
+ring = "0.17"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }
+
+[features]
+# An in-process IMAP and SMTP server for tests, benchmarks and screenshots
+# (never in a packaged build).
+fake-server = []
+
+[[example]]
+name = "fake_mail"
+required-features = ["fake-server"]
+
+[[test]]
+name = "fake_server"
+required-features = ["fake-server"]

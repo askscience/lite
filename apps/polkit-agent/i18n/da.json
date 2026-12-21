@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Godkendelse påkrævet",
+  "polkit.as": "Godkend som",
+  "polkit.password": "Adgangskode",
+  "polkit.passwordFor": "Adgangskode til {user}",
+  "polkit.program": "Anmodet af {program}",
+  "polkit.authenticate": "Godkend",
+  "polkit.cancel": "Annuller",
+  "polkit.wrong": "Adgangskoden er forkert",
+  "polkit.failed": "Adgangskoden kunne ikke kontrolleres",
+  "polkit.noHelper": "polkits kontrol af adgangskoder mangler: installer polkit"
+}

@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Autentisering krävs",
+  "polkit.as": "Autentisera som",
+  "polkit.password": "Lösenord",
+  "polkit.passwordFor": "Lösenord för {user}",
+  "polkit.program": "Begärt av {program}",
+  "polkit.authenticate": "Autentisera",
+  "polkit.cancel": "Avbryt",
+  "polkit.wrong": "Lösenordet är fel",
+  "polkit.failed": "Lösenordet kunde inte kontrolleras",
+  "polkit.noHelper": "polkits lösenordskontroll saknas: installera polkit"
+}

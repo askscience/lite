@@ -1,0 +1,18 @@
+[package]
+name = "lite-sys"
+version = "0.1.0"
+edition = "2021"
+description = "The machine behind the Lite top bar: Wi-Fi (NetworkManager, iwd or wpa_supplicant), Bluetooth (BlueZ), the ALSA mixer or a sound server, rfkill, link events and the weather, found at run time with no per-distribution code"
+license = "GPL-3.0-only"
+readme = "README.md"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+# The weather download, only in the short-lived fetch program
+# (`lite-bar-weather`): the same version and TLS stack the workspace already locks.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+
+[features]
+default = []
+fetch = ["dep:reqwest"]

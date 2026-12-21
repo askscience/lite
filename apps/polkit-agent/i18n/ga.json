@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Fíordheimhniú ag teastáil",
+  "polkit.as": "Fíordheimhnigh mar",
+  "polkit.password": "Pasfhocal",
+  "polkit.passwordFor": "Focal faire do {user}",
+  "polkit.program": "Iarrtha ag {program}",
+  "polkit.authenticate": "Fíordheimhnigh",
+  "polkit.cancel": "Cealaigh",
+  "polkit.wrong": "Níl an pasfhocal sin ceart",
+  "polkit.failed": "Níorbh fhéidir an focal faire a sheiceáil",
+  "polkit.noHelper": "Tá seiceálaí focal faire polkit ar iarraidh: suiteáil polkit"
+}

@@ -1226,7 +1226,28 @@ pub fn documents() -> PathBuf {
 
 // ---------- the App ----------
 
+impl Pdf {
+    /// The top bar's window menu: the bar's actions but the page and zoom
+    /// boxes, which are fields.
+    fn menu_list(&self) -> Vec<(Act, lite_ui::chrome::MenuEntry)> {
+        let mut v = lite_ui::chrome::from_actions(&view::actions(self, "", ""));
+        v.retain(|(a, _)| !matches!(a, Act::PageBox | Act::ZoomBox));
+        v
+    }
+}
+
 impl App for Pdf {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(a) = lite_ui::chrome::pick(self.menu_list(), action) {
+            input::act(self, cx, a);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
         if !self.timing.0 {
@@ -1418,6 +1439,7 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Pdf>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "PDF".to_string(), size: (980, 680), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(view::HEADER / 2.0));
         let mut me = Pdf::new(id, started);
         me.clip = Clipboard::connect();
         me.recent = store::recent();

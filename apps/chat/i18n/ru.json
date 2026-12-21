@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Ошибка",
   "lite.chat.tool.failed_body": "Инструмент не завершил работу.",
   "lite.chat.tool.yes": "Да",
-  "lite.chat.tool.no": "Нет"
+  "lite.chat.tool.no": "Нет",
+  "voice.didntCatchThat": "Не расслышал",
+  "voice.micNotFound": "Микрофон не найден",
+  "voice.modelLoadFailedHint": "Не удалось загрузить речевую модель. Выберите другой движок в Настройках → Голос",
+  "voice.recognitionFailed": "Не удалось распознать речь",
+  "voice.playbackUnavailable": "Воспроизведение голоса недоступно",
+  "voice.unavailable": "Голос недоступен. Нажмите, чтобы ввести текст",
+  "common.downloadingModel": "Скачивание модели {model}… {percent}%"
 }

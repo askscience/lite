@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Nepieciešama autentifikācija",
+  "polkit.as": "Autentificēties kā",
+  "polkit.password": "Parole",
+  "polkit.passwordFor": "{user} parole",
+  "polkit.program": "Pieprasīja {program}",
+  "polkit.authenticate": "Autentificēt",
+  "polkit.cancel": "Atcelt",
+  "polkit.wrong": "Parole nav pareiza",
+  "polkit.failed": "Paroli neizdevās pārbaudīt",
+  "polkit.noHelper": "Trūkst polkit paroļu pārbaudītāja: instalējiet polkit"
+}

@@ -1,0 +1,18 @@
+[package]
+name = "lite-polkit-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Password prompts: the session's polkit authentication agent, asking for the password when an app needs administrator rights"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-polkit-agent"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-store-core = { path = "../store/core", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"

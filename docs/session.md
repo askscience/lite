@@ -31,14 +31,39 @@ draws the background).
 |---|---|
 | Super (released alone), Super+D | launcher |
 | Super+C | chat |
-| Super+Return | terminal (foot) |
+| Super+Return | terminal (lite-terminal, else foot) |
 | Super+Q | close the window |
 | Super+F | full screen |
 | Super+Shift+Space | floating on or off |
 | Super+arrows, Super+Shift+arrows | focus, move |
-| Super+1..4, Super+Shift+1..4 | workspaces |
+| Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
+| Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
+| Super+N | a new workspace (`lite-bar workspace new`) |
+| Ctrl+Alt+Down, Ctrl+Alt+Up | open the launcher, close it |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
+
+### Gestures
+
+LiteAura's touchpad gestures, as sway's `bindgesture` lines:
+
+| Three-finger swipe | Action |
+|---|---|
+| left | next workspace |
+| right | previous workspace |
+| down | open the launcher |
+| up | close the launcher (LiteAura opens the window overview; Lite has none yet) |
+
+The steps run `lite-bar workspace next|prev`, which follows LiteAura's rule:
+past the last workspace a new one when the current holds windows (up to 9),
+else back to the first; from the first, back to the last. It talks to sway
+directly, so it works without the bar.
+
+sway runs a gesture once, when the fingers lift: the workspace does not follow
+the fingers as in LiteAura (continuous gestures need the touchpad's events
+themselves; see [parity.md](parity.md#gestures)). A touchpad that reports two
+fingers only (many netbook pads; `libinput list-devices` shows it) has the keys
+instead.
 
 Then it starts the shell, one `exec` per app. Remove a line to run without that
 part.
@@ -65,6 +90,11 @@ the links answer only after Files has shared or listed links in the session.
 when the user started it in Settings > Tailscale (it supervises a user-level
 `tailscaled`, see [tailscale/README.md](../tailscale/README.md)); it quits at
 once when the private Tailscale is off or the machine's own Tailscale is used.
+`exec lite-polkit-agent` is the session's polkit agent: it asks the password
+when an app needs administrator rights (lite-store installing apps, `pkexec`),
+and otherwise only waits on the system bus. It quits at once when polkit is
+missing or another agent (a desktop's own) serves the session; on Alpine,
+polkit needs elogind for it ([store.md](store.md#what-each-distribution-needs)).
 
 The panels could also start on demand (the bar starts a panel that is not running
 on the first click), at the cost of a slower first opening.

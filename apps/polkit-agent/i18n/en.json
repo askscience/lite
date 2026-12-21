@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Authentication required",
+  "polkit.as": "Authenticate as",
+  "polkit.password": "Password",
+  "polkit.passwordFor": "Password for {user}",
+  "polkit.program": "Asked by {program}",
+  "polkit.authenticate": "Authenticate",
+  "polkit.cancel": "Cancel",
+  "polkit.wrong": "That password is not right",
+  "polkit.failed": "The password could not be checked",
+  "polkit.noHelper": "polkit's password checker is missing: install polkit"
+}

@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Niepowodzenie",
   "lite.chat.tool.failed_body": "Narzędzie nie zakończyło działania.",
   "lite.chat.tool.yes": "Tak",
-  "lite.chat.tool.no": "Nie"
+  "lite.chat.tool.no": "Nie",
+  "voice.didntCatchThat": "Nie udało się tego usłyszeć",
+  "voice.micNotFound": "Nie znaleziono mikrofonu",
+  "voice.modelLoadFailedHint": "Nie udało się wczytać modelu mowy. Wybierz inny silnik w Ustawieniach → Głos",
+  "voice.recognitionFailed": "Rozpoznawanie mowy nie powiodło się",
+  "voice.playbackUnavailable": "Odtwarzanie głosu niedostępne",
+  "voice.unavailable": "Głos niedostępny. Nadal możesz kliknąć raz, aby wpisać tekst",
+  "common.downloadingModel": "Pobieranie modelu {model}… {percent}%"
 }

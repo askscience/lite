@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Vyžadováno ověření",
+  "polkit.as": "Ověřit jako",
+  "polkit.password": "Heslo",
+  "polkit.passwordFor": "Heslo pro {user}",
+  "polkit.program": "Žádá {program}",
+  "polkit.authenticate": "Ověřit",
+  "polkit.cancel": "Zrušit",
+  "polkit.wrong": "Heslo není správné",
+  "polkit.failed": "Heslo se nepodařilo ověřit",
+  "polkit.noHelper": "Chybí kontrola hesel polkit: nainstalujte polkit"
+}

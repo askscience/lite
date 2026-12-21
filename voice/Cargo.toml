@@ -1,0 +1,46 @@
+[package]
+name = "lite-voice"
+version = "0.1.0"
+edition = "2021"
+description = "Lite's voice: speech to text (Vosk offline, OpenAI-compatible remote) and text to speech (eSpeak NG offline, OpenAI-compatible remote), chosen by the machine's tier; a daemon the dock and the chat talk to"
+license = "GPL-3.0-only"
+readme = "README.md"
+build = "build.rs"
+
+[lib]
+name = "lite_voice"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lite-voice"
+path = "src/main.rs"
+required-features = ["engine"]
+
+[features]
+default = ["engine"]
+# The engines and the daemon. Without it (`default-features = false`) the
+# library is only what the apps talking to the daemon need: the client, the
+# settings file, the languages and the status the daemon reports. The chat
+# and Settings use it that way, so they link no audio, HTTP or TLS code.
+engine = ["dep:lite-hw", "dep:lite-audio", "dep:lite-ai", "dep:libc", "dep:sha2", "dep:zip", "dep:reqwest"]
+# Vosk and eSpeak NG linked statically from the archive native/build.sh
+# makes (LITE_VOICE_NATIVE points at it). Musl targets only.
+offline = ["engine"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lite-hw = { path = "../hw", version = "0.1.0", optional = true }
+lite-audio = { path = "../audio", version = "0.1.1", optional = true }
+# The remote engines use the saved setups of Settings › Assistant (ai.json).
+lite-ai = { path = "../ai", version = "0.1.0", optional = true }
+libc = { version = "0.2", optional = true }
+sha2 = { version = "0.10", optional = true }
+# Vosk models are zip archives (deflate, no other codec).
+zip = { version = "0.6", default-features = false, features = ["deflate"], optional = true }
+# Remote engines and model downloads: the version and TLS stack the
+# workspace already locks (lite-ai's `net`, tsassist).
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"

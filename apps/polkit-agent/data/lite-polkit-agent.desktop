@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Password prompt
+Comment=Asks your password when an app needs administrator rights (polkit)
+Exec=lite-polkit-agent
+X-Lite-Icon=ui/lock
+NoDisplay=true
+StartupWMClass=lite-polkit-agent

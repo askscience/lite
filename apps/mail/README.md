@@ -1,0 +1,124 @@
+# lite-mail
+
+Mail: IMAP and SMTP accounts, a local cache that works offline, threads,
+search, compose with attachments and drafts.
+
+Ported from LiteAura's `mail` plugin: see PORTING.md. The core
+(`lite-mail-core`: IMAP and SMTP sessions, the incremental sync, the SQLite
+cache with full-text search, compose, drafts, attachments, the encrypted
+account store) is the plugin's own.
+
+```sh
+lite-mail                          # the window (a running one comes forward)
+lite-mail compose                  # the window with a new message
+lite-mail open ACCOUNT FOLDER ID   # the window with that message open
+lite-mail folder ACCOUNT FOLDER    # the window on that folder
+lite-mail refresh                  # a running window reads the cache again
+lite-mail --widgets                # the desktop widgets process (Inbox)
+lite-mail --mcp                    # the MCP server
+```
+
+## The window
+
+- **Header**: the account picker (every account, then Mail accounts), the
+  search field (the cache, 300 ms after the last key, then the server's
+  folders not downloaded yet), New message, and the toolbar: unread only,
+  starred only, threads, sync now, Mail accounts. Narrow windows fold the
+  toolbar into a More menu.
+- **Folders**: the account's address, Inbox, Starred (starred mail of every
+  folder), Drafts, Sent, Archive, Junk, Trash, then the other folders, with
+  their unread counts; Mail accounts at the bottom.
+- **List**: newest first, 60 rows at a time (the next page loads near the
+  end): sender, date, subject, a snippet; a dot while unread, a star, a file
+  mark for attachments, the message count of a thread.
+- **Reader**: the folder as an eyebrow, subject, sender and date, From, To,
+  Cc and Date; the body as styled text (below); the attachments, each with
+  Open and Save (to Downloads); the earlier messages of the conversation,
+  folded, each opening in place. Toolbar: reply, forward, archive, delete,
+  star, More (reply all, mark unread, move to a folder), close.
+- **Right click**: new message, sync, mark all as read; on a message also
+  reply, reply all, star, mark unread, archive, delete. Deleting moves to
+  Trash; in Trash (or on an account without one) it asks first.
+- **Keyboard**: j/k or Down/Up the next and previous message, Enter opens,
+  r reply, a reply all, f forward, s star, u unread, e archive, Delete
+  deletes, Page Up/Down scroll the message, / or Ctrl+F search, c, n or
+  Ctrl+N a new message, Ctrl+R sync, Escape closes and goes back.
+
+At 700 px and under, folders, list and message are a pane stack
+(`lite_ui::panes`) with a back button; wider, the panes sit side by side
+(folders 180 to 240 px, list 280 to 420 px, the message only while one is
+open). The window opens at 1040 x 640 px.
+
+## HTML mail without a web engine
+
+The core's allow-list sanitizer runs first (no scripts, styles, forms,
+frames or event handlers; links only for http, https and mailto). The
+result becomes `lite_ui::richtext` blocks: headings, paragraphs, bold,
+italic, struck and monospace text, links (opened in the browser), bullet
+and numbered lists, quotes, preformatted text, rules and pictures. Data
+tables become one line per row with the header in bold; layout tables
+become paragraphs in reading order. A mail with no HTML part is shown as
+text with its quotes and links.
+
+Pictures from the web are held back by default, as in LiteAura: a bar says
+so, with Show pictures (this message) and Always from this sender (kept in
+`settings.json`). Allowed pictures are fetched by a picture thread with no
+cookies, no referrer, a size cap and never from a private address, decoded
+at the size drawn and kept in `~/.cache/lite/mail/images`. Inline `cid:`
+pictures are not shown yet.
+
+## Compose
+
+New message, reply, reply all, forward and drafts open the compose card:
+the sending account, To, Cc and Bcc with suggestions from Lite's Contacts
+(read-only) and the addresses seen in mail, the subject, a formatting bar
+(bold, italic, underline, list, quote, link), the text, the attachments
+(added with the lite-ui file chooser, 18 MB in all) and Discard, Attach and
+Send. Ctrl+Enter sends. The text is saved as a draft two seconds after the
+last change and to the server's Drafts when the card closes; a sent draft
+is deleted and a copy goes to Sent. Replies quote the original, forwards
+carry its attachments.
+
+The formatting bar writes light markup into the text (`**bold**`,
+`*italic*`, `++underline++`, `- ` lists, `> ` quotes, `[text](address)`
+links): lite-ui's text area has no rich editing yet. The message goes out
+as HTML with its plain-text twin, as LiteAura's did.
+
+## Accounts
+
+The add-account form takes a provider (Gmail, Outlook, Yahoo, iCloud,
+Zoho, Fastmail, Proton through its Bridge, or another), which fills the
+IMAP and SMTP servers and shows the provider's help (app passwords);
+typing an address of a known provider picks it. Test connection checks
+without saving; Add account saves and checks. The Mail accounts card lists
+the accounts with their state: test again, edit, signature, remove.
+
+Connections use TLS (implicit or STARTTLS, as the core picks). Passwords
+are kept encrypted in the database (AES-256-GCM, the key in
+`~/.local/share/lite/mail/mail.key`, mode 0600); no part of the app prints
+or logs them.
+
+## Background work
+
+- Network on a small Tokio runtime (one worker, up to four blocking
+  threads): sync, send, attachments, account checks. Answers wake the window
+  through a socket it polls; painting never waits.
+- While the window runs, each account keeps an IMAP IDLE session on INBOX
+  (a STATUS poll every two minutes on servers without IDLE); a change in the
+  cache makes the window reload what it shows and the widgets refresh.
+- A folder is synced when shown if its last sync is older than a minute.
+  The first sync of a folder downloads its newest 300 messages; newer ones
+  always come in, older ones arrive through search.
+- New mail builds a notification (sender and subject, or a count); Lite has
+  no notification service yet, see PORTING.md.
+
+## Widget
+
+Inbox (2x1, 2x2, 4x2, 4x4): the unread count, the newest messages and a
+button for a new one, read from the cache (every two minutes and on
+`refresh`). A tap opens the message, the pencil opens the compose.
+
+## Files
+
+`~/.local/share/lite/mail/mail.db` (accounts, cache, drafts, signatures),
+`mail.key` and `settings.json` there; `~/.cache/lite/mail/images`.

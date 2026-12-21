@@ -29,6 +29,19 @@ pub mod code {
     pub const F2: u32 = 60;
     /// F3 (find the next match).
     pub const F3: u32 = 61;
+    /// The other function keys and Insert, for programs that take every key
+    /// (a terminal).
+    pub const F1: u32 = 59;
+    pub const F4: u32 = 62;
+    pub const F5: u32 = 63;
+    pub const F6: u32 = 64;
+    pub const F7: u32 = 65;
+    pub const F8: u32 = 66;
+    pub const F9: u32 = 67;
+    pub const F10: u32 = 68;
+    pub const F11: u32 = 87;
+    pub const F12: u32 = 88;
+    pub const INSERT: u32 = 110;
 }
 
 /// One key press, decoded.
@@ -130,6 +143,17 @@ impl Keymap {
                     0xff09 => code::TAB,
                     0xffbf => code::F2,
                     0xffc0 => code::F3,
+                    0xffbe => code::F1,
+                    0xffc1 => code::F4,
+                    0xffc2 => code::F5,
+                    0xffc3 => code::F6,
+                    0xffc4 => code::F7,
+                    0xffc5 => code::F8,
+                    0xffc6 => code::F9,
+                    0xffc7 => code::F10,
+                    0xffc8 => code::F11,
+                    0xffc9 => code::F12,
+                    0xff63 | 0xff9e => code::INSERT,
                     0xfe20 => {
                         shift = true;
                         code::TAB // ISO_Left_Tab

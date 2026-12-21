@@ -67,6 +67,9 @@ pub struct Status {
     /// Thinking on or off; `None` when the service cannot think.
     pub think: Option<bool>,
     pub name: String,
+    /// What the voice does between turns: `""`, `listening`, `warming` (a
+    /// model downloads or loads) or `speaking`.
+    pub voice: &'static str,
 }
 
 fn send(msg: &str) {
@@ -107,11 +110,14 @@ impl Link {
         if fresh || old.open != st.open {
             send(if st.open { "ai open 1" } else { "ai open 0" });
         }
-        if fresh || old.busy != st.busy {
+        if fresh || old.busy != st.busy || old.voice != st.voice {
             // The dock shows an error for two seconds, then idles by itself.
+            let voice = format!("ai state {}", st.voice);
             send(if st.busy {
                 "ai state processing"
-            } else if st.failed && !fresh {
+            } else if !st.voice.is_empty() {
+                &voice
+            } else if st.failed && !fresh && old.busy {
                 "ai state error"
             } else {
                 "ai state idle"
@@ -147,6 +153,7 @@ mod tests {
         assert_eq!(parse("reload"), Some(Cmd::Reload));
         assert_eq!(parse("ai state idle"), None);
         assert_eq!(parse("bogus"), None);
+        assert_eq!(parse("voice text apri il calendario"), None);
         assert!(starts_chat(&Cmd::New) && starts_chat(&Cmd::Ask("x".into())) && !starts_chat(&Cmd::Hide) && !starts_chat(&Cmd::Stop));
     }
 }

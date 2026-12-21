@@ -1,0 +1,16 @@
+{
+  "common.close": "Zapri",
+  "common.more": "Več",
+  "ctx.fullscreen": "Celoten zaslon",
+  "ctx.exitFullscreen": "Zapri celoten zaslon",
+  "hud.windowMenu": "Meni okna",
+  "hud.windowSections": "Razdelki",
+  "hud.windowGroup": "Okno",
+  "plugins.open": "Odpri",
+  "ctx.openWindow": "Odpri okno",
+  "ctx.bringToFront": "Postavi v ospredje",
+  "touchbar.closeWindow": "Zapri okno",
+  "lite.window.newWindow": "Novo okno",
+  "lite.window.closeAll": "Zapri vsa okna",
+  "lite.window.keepInDock": "Obdrži v doku"
+}

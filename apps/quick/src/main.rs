@@ -1,224 +1,170 @@
-//! lite-quick: the quick panel under the bar's status button.
+//! lite-quick: the top bar's status menus, as LiteAura's (`clockMenu.js`,
+//! `weatherMenu.js`, `networkMenu.js`, `bluetoothMenu.js`, `audioMenu.js`,
+//! `batteryMenu.js`).
 //!
-//! Wi-Fi network and signal, brightness and volume sliders (the speaker mutes),
-//! battery when one is in use, and a button that opens the settings.
+//! One process hosts them all and shows one at a time, under the bar button that
+//! asked: `lite-quick toggle <menu> [x w]`, where `x w` is the button's place on
+//! the bar. Menus: `calendar`, `weather`, `network`, `bluetooth`, `sound`,
+//! `battery`. A bare `open` or `toggle` (the old quick panel) opens `sound`.
 //!
-//! `lite-quick open|close|toggle` controls the running panel (or starts it open).
+//! The menus' state is read when one opens and watched only while it is open;
+//! worker threads (a scan, a connection) wake the host with `refresh <menu>`.
+
+mod battery;
+mod bluetooth;
+mod calendar;
+mod menu;
+mod network;
+mod sound;
+mod weather;
 
 use std::time::{Duration, Instant};
 
+use lite_core::bus;
 use lite_core::overlay::Overlay;
-use lite_core::theme::{accent, c, card, dim, fg, n};
-use lite_core::{bus, status, system};
-use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, fill_rrect};
-use lite_ui::{icon, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::feedback::{spinner_angle, Toast};
+use lite_ui::{hudmenu, i18n, inside, keys, Canvas, Key, Text, R};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Slider {
-    Brightness,
-    Volume,
+use menu::{hit, Menu, Out, Paint};
+
+const KINDS: [&str; 6] = ["calendar", "weather", "network", "bluetooth", "sound", "battery"];
+const SOUND: usize = 4;
+
+/// The gap between the bar and a popup, and the screen edge margin.
+const MARGIN: f32 = 6.0;
+
+fn kind_index(name: &str) -> Option<usize> {
+    KINDS.iter().position(|k| *k == name)
 }
 
-/// What a point of the panel does when clicked.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit {
-    Slider(Slider),
-    Mute,
-    OpenSettings,
-}
+/// A bar button's x and width.
+type Anchor = Option<(f32, f32)>;
 
-struct View {
-    text: Text,
-    hits: Vec<(R, Hit)>,
-    tracks: Vec<(Slider, f32, f32)>,
-    panel: Option<R>,
-    fx: Fades<Hit>,
-    wifi: Option<(String, f32)>,
-    ssid: Option<String>,
-    battery: Option<(u32, bool)>,
-    backlight: Option<system::Backlight>,
-    /// Brightness as last read or set: reading it can be an ACPI call of tens of ms.
-    bright: f32,
-    volume: Option<(f32, bool)>,
-}
-
-impl View {
-    fn read(&mut self) {
-        self.wifi = system::wifi_quality();
-        self.ssid = self.wifi.as_ref().and_then(|(iface, _)| system::wifi_ssid(iface));
-        self.battery = status::battery();
-        self.bright = self.backlight.as_ref().map(|b| b.get()).unwrap_or(0.0);
-        self.volume = system::volume();
-    }
-
-    fn slider(&mut self, cv: &mut Canvas, x0: f32, x1: f32, cy: f32, value: f32, which: Slider, active: bool) {
-        widgets::slider(cv, x0, x1, cy, value, active);
-        self.tracks.push((which, x0, x1));
-        self.hits.push(((x0 - 10.0, cy - 16.0, x1 - x0 + 20.0, 32.0), Hit::Slider(which)));
-    }
-
-    fn paint(&mut self, cv: &mut Canvas) {
-        self.hits.clear();
-        self.tracks.clear();
-        let w = cv.width() as f32;
-        let pw = 320.0;
-        let bat = self.battery;
-        // No brightness row without a backlight to drive (e.g. on simpledrm).
-        let bright_row = if self.backlight.is_some() { 44.0 } else { 0.0 };
-        let ph = 16.0 + 56.0 + 12.0 + bright_row + 44.0 + if bat.is_some() { 40.0 } else { 0.0 } + 8.0 + 36.0 + 12.0;
-        let r = (w - 12.0 - pw, 6.0, pw, ph);
-        card(cv, r);
-        self.panel = Some(r);
-        let (x, mut y) = (r.0 + 16.0, r.1 + 16.0);
-        let inner = pw - 32.0;
-
-        // Wi-Fi card.
-        let wifi = self.wifi.clone();
-        fill_rrect(cv, x, y, inner, 56.0, 12.0, c("panel.tile"));
-        let linked = wifi.is_some();
-        fill_circle(cv, x + 28.0, y + 28.0, 18.0, if linked { c("panel.icon_on") } else { c("panel.icon_off") });
-        let glyph = status::wifi_icon(wifi.as_ref().map(|(_, q)| *q));
-        icon::draw(cv, glyph, x + 28.0, y + 28.0, 20.0, if linked { accent() } else { dim() });
-        self.text.draw(cv, i18n::t("lite.quick.wifi"), x + 56.0, y + 25.0, 14.0, Weight::Medium, c("panel.label"));
-        let sub = match (&self.ssid, &wifi) {
-            (Some(s), Some(_)) => s.clone(),
-            _ => i18n::t("lite.quick.offline").to_string(),
-        };
-        let sub = self.text.fit(&sub, 12.0, Weight::Regular, inner - 110.0);
-        self.text.draw(cv, &sub, x + 56.0, y + 43.0, 12.0, Weight::Regular, dim());
-        if let Some((_, q)) = wifi {
-            let pct = format!("{}%", (q * 100.0).round());
-            let tw = self.text.width(&pct, 12.0, Weight::Regular);
-            self.text.draw(cv, &pct, x + inner - 14.0 - tw, y + 34.0, 12.0, Weight::Regular, dim());
-        }
-        y += 56.0 + 12.0;
-
-        // Brightness.
-        if self.backlight.is_some() {
-            let row_cy = y + 22.0;
-            icons::brightness(cv, x + 12.0, row_cy, 20.0, fg());
-            let v = self.bright;
-            self.slider(cv, x + 40.0, x + inner - 8.0, row_cy, v, Slider::Brightness, true);
-            y += 44.0;
-        }
-
-        // Volume (the speaker mutes).
-        let row_cy = y + 22.0;
-        let (vol, muted) = self.volume.unwrap_or((0.0, true));
-        let mute_r = (x - 4.0, row_cy - 16.0, 32.0, 32.0);
-        widgets::highlight(cv, mute_r, 10.0, n("panel.hover"), self.fx.get(Hit::Mute));
-        icon::draw(cv, status::volume_icon(vol, muted), x + 12.0, row_cy, 20.0, fg());
-        self.hits.push((mute_r, Hit::Mute));
-        if self.volume.is_some() {
-            self.slider(cv, x + 40.0, x + inner - 8.0, row_cy, vol, Slider::Volume, !muted);
-        }
-        y += 44.0;
-
-        if let Some((cap, charging)) = bat {
-            let label = format!(
-                "{} {}%{}",
-                i18n::t("lite.quick.battery"),
-                cap,
-                if charging { format!(", {}", i18n::t("lite.quick.charging")) } else { String::new() }
-            );
-            icon::draw(cv, status::battery_icon(cap, charging), x + 12.0, y + 22.0, 20.0, fg());
-            self.text.draw(cv, &label, x + 40.0, y + 26.0, 13.0, Weight::Regular, dim());
-            y += 40.0;
-        }
-
-        // Settings button, bottom right.
-        y += 8.0;
-        let gb = (x + inner - 36.0, y, 36.0, 36.0);
-        let hv = self.fx.get(Hit::OpenSettings);
-        let mut button = c("panel.button");
-        button.set_alpha((button.alpha() * (1.0 + hv)).min(1.0));
-        fill_rrect(cv, gb.0, gb.1, gb.2, gb.3, 18.0, button);
-        icons::settings(cv, gb.0 + 18.0, gb.1 + 18.0, 20.0, fg());
-        self.hits.push((gb, Hit::OpenSettings));
-    }
-
-    fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        self.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
-    }
+/// `toggle network 900 40` → (verb, menu, the bar button's place).
+pub fn parse(msg: &str) -> Option<(&str, usize, Anchor)> {
+    let mut it = msg.split_whitespace();
+    let verb = it.next()?;
+    let kind = match it.next() {
+        Some(k) => kind_index(k)?,
+        None => SOUND,
+    };
+    let anchor = match (it.next().and_then(|v| v.parse().ok()), it.next().and_then(|v| v.parse().ok())) {
+        (Some(x), Some(w)) => Some((x, w)),
+        _ => None,
+    };
+    Some((verb, kind, anchor))
 }
 
 struct Quick {
     ov: Overlay,
-    v: View,
-    drag: Option<Slider>,
-    last_volume_set: Instant,
+    text: Text,
+    menus: Vec<Box<dyn Menu>>,
+    kind: usize,
+    anchor: Option<(f32, f32)>,
+    popup: Option<R>,
+    fx: Fades<u32>,
     fx_running: bool,
+    pressed: bool,
+    toast: Toast,
+    started: Instant,
 }
 
 impl Quick {
-    fn open(&mut self, cx: &mut Cx<Self>) {
-        if !self.ov.is_open() {
-            self.v.read();
-            self.v.fx.reset();
-            self.ov.open(cx);
+    fn menu(&mut self) -> &mut dyn Menu {
+        self.menus[self.kind].as_mut()
+    }
+
+    fn repaint(&mut self, cx: &mut Cx<Self>) {
+        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) {
+            cx.mark(id);
         }
     }
 
-    fn set_slider(&mut self, cx: &mut Cx<Self>, which: Slider, x: f32, final_value: bool) {
-        let Some(&(_, x0, x1)) = self.v.tracks.iter().find(|(s, _, _)| *s == which) else { return };
-        let v = ((x - x0) / (x1 - x0)).clamp(0.0, 1.0);
-        match which {
-            Slider::Brightness => {
-                if let Some(b) = &self.v.backlight {
-                    b.set(v);
-                    self.v.bright = v;
-                }
-            }
-            Slider::Volume => {
-                // amixer is a process start: at most one every 80 ms while dragging.
-                if final_value || self.last_volume_set.elapsed() > Duration::from_millis(80) {
-                    system::set_volume(v);
-                    self.last_volume_set = Instant::now();
-                    bus::status_changed();
-                }
-                self.v.volume = Some((v, false));
-            }
+    fn open(&mut self, cx: &mut Cx<Self>, kind: usize, anchor: Option<(f32, f32)>) {
+        if self.ov.is_open() && kind == self.kind {
+            return;
         }
-        // Only the slider row changes while dragging.
-        if let (Some(id), Some(&(r, _))) = (self.ov.id, self.v.hits.iter().find(|(_, h)| *h == Hit::Slider(which))) {
-            cx.mark_area(id, lite_ui::geom::inflate(r, 4.0));
+        if self.ov.is_open() {
+            self.menu().close();
+        }
+        self.kind = kind;
+        if anchor.is_some() {
+            self.anchor = anchor;
+        }
+        self.fx.reset();
+        self.toast.hide();
+        self.pressed = false;
+        self.menu().open();
+        self.ov.open(cx);
+        // After the overlay's own `opened lite-quick`: which bar button to light.
+        bus::send(bus::BAR, &format!("opened {}:{}", bus::QUICK, KINDS[kind]));
+        self.repaint(cx);
+    }
+
+    fn close(&mut self, cx: &mut Cx<Self>) {
+        if self.ov.is_open() {
+            self.menu().close();
+            self.pressed = false;
+            self.ov.close(cx);
         }
     }
 
-    fn click(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
-        match self.v.hit_at(x, y) {
-            Some(Hit::Slider(s)) => {
-                self.drag = Some(s);
-                self.set_slider(cx, s, x, false);
+    fn apply(&mut self, cx: &mut Cx<Self>, out: Out) {
+        match out {
+            Out::None => {}
+            Out::Repaint => self.repaint(cx),
+            Out::Close => self.close(cx),
+            Out::Toast(msg, error) => {
+                self.toast.show(msg, error);
+                self.repaint(cx);
             }
-            Some(Hit::Mute) => {
-                system::toggle_mute();
-                self.v.volume = system::volume();
-                bus::status_changed();
-                if let Some(id) = self.ov.id {
-                    cx.mark(id);
-                }
-            }
-            Some(Hit::OpenSettings) => {
-                // The settings panel opens; it closes this one (one panel at a time).
-                bus::send_or_start(bus::SETTINGS, "open");
-            }
-            None => {
-                if !self.v.panel.is_some_and(|r| inside(r, x, y)) {
-                    self.ov.close(cx);
-                }
-            }
+        }
+    }
+
+    fn press(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let k = self.kind;
+        if self.menus[k].has_dialog() {
+            let out = self.menus[k].press_dialog(&self.text, x, y);
+            return self.apply(cx, out);
+        }
+        if !self.popup.is_some_and(|r| inside(r, x, y)) {
+            return self.close(cx);
+        }
+        let Some(id) = hit(self.menus[k].zones(), x, y) else { return };
+        self.pressed = true;
+        let out = self.menus[k].press(id, x, y);
+        self.apply(cx, out);
+    }
+
+    fn paint_menu(&mut self, cv: &mut Canvas) {
+        let (w, h) = (cv.width() as f32, cv.height() as f32);
+        let menu = self.menus[self.kind].as_mut();
+        let size = (menu.width(), menu.height(&self.text, h - 2.0 * MARGIN));
+        let anchor = self.anchor.unwrap_or((w - MARGIN - size.0, size.0));
+        let r = hudmenu::place(anchor, size, w, MARGIN, menu.right_aligned(), MARGIN);
+        self.popup = Some(r);
+        let fx = &self.fx;
+        let hover = |id: u32| fx.get(id);
+        let mut p = Paint { text: &mut self.text, hover: &hover, spin: spinner_angle(self.started.elapsed()), win: (w, h) };
+        menu.paint(cv, &mut p, r);
+        if self.toast.shown() {
+            let t = self.toast.place(p.text, w, h);
+            self.toast.rect = Some(((r.0 + (r.2 - t.2) / 2.0).round(), r.1 + r.3 + 8.0, t.2, t.3));
+            self.toast.paint(cv, p.text);
+        }
+        if menu.has_dialog() {
+            menu.paint_dialog(cv, &mut p);
         }
     }
 }
 
 impl App for Quick {
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        let v = &mut self.v;
-        self.ov.paint(cv, |cv| v.paint(cv));
+        let mut ov = std::mem::replace(&mut self.ov, Overlay::new("lite-quick", "panel.menu_backdrop"));
+        ov.paint(cv, |cv| self.paint_menu(cv));
+        self.ov = ov;
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -227,56 +173,102 @@ impl App for Quick {
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                if let Some(d) = self.drag {
-                    return self.set_slider(cx, d, x, false);
+                if self.pressed {
+                    let out = self.menu().drag(x);
+                    return self.apply(cx, out);
                 }
-                let h = self.v.hit_at(x, y);
-                self.v.fx.hover(h);
+                let k = self.kind;
+                let h = if self.menus[k].has_dialog() { None } else { hit(self.menus[k].zones(), x, y) };
+                if self.fx.current() != h {
+                    self.fx.hover(h);
+                    self.repaint(cx);
+                }
             }
             Pointer::Leave => {
-                self.v.fx.hover(None);
+                self.fx.hover(None);
             }
-            Pointer::Press { button: BTN_LEFT, x, y } => self.click(cx, x, y),
-            Pointer::Release { button: BTN_LEFT, x, .. } => {
-                if let Some(d) = self.drag.take() {
-                    self.set_slider(cx, d, x, true);
-                }
+            Pointer::Press { button: BTN_LEFT, x, y } => self.press(cx, x, y),
+            Pointer::Release { button: BTN_LEFT, x, .. } if self.pressed => {
+                self.pressed = false;
+                let out = self.menu().release(x);
+                self.apply(cx, out);
             }
             _ => {}
         }
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
-        if k.code == keys::code::ESC {
-            self.ov.close(cx);
+        if !self.ov.is_open() {
+            return;
+        }
+        match self.menu().key(k) {
+            Some(out) => self.apply(cx, out),
+            None if k.code == keys::code::ESC => self.close(cx),
+            None => {}
         }
     }
 
+    fn key_repeat(&self) -> bool {
+        // Typing a passphrase.
+        true
+    }
+
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
-        match msg {
-            "open" => self.open(cx),
-            "close" => self.ov.close(cx),
-            "toggle" if self.ov.is_open() => self.ov.close(cx),
-            "toggle" => self.open(cx),
+        if let Some(kind) = msg.strip_prefix("refresh ") {
+            let Some(k) = kind_index(kind.trim()) else { return };
+            if k == self.kind && self.ov.is_open() && self.menus[k].refresh() {
+                for (m, e) in self.menus[k].toasts() {
+                    self.toast.show(m, e);
+                }
+                self.repaint(cx);
+            }
+            return;
+        }
+        let Some((verb, kind, anchor)) = parse(msg) else { return };
+        match verb {
+            "open" => self.open(cx, kind, anchor),
+            "close" => self.close(cx),
+            "toggle" if self.ov.is_open() && kind == self.kind => self.close(cx),
+            "toggle" => self.open(cx, kind, anchor),
             _ => {}
         }
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
-        let running = self.v.fx.running();
-        self.fx_running = !running.is_empty();
-        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
-            for h in running {
-                for (r, _) in self.v.hits.iter().filter(|(_, x)| *x == h) {
-                    cx.mark_area(id, lite_ui::geom::inflate(*r, 2.0));
-                }
-            }
+        self.fx_running = !self.fx.running().is_empty();
+        let animating = self.ov.is_open() && self.menus[self.kind].animating();
+        if self.fx_running || animating || self.toast.expire(Instant::now()) {
+            self.repaint(cx);
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running)
+        self.ov.is(id) && (self.ov.animating() || self.fx_running || (self.ov.is_open() && self.menus[self.kind].animating()))
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        if !self.ov.is_open() {
+            return None;
+        }
+        let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()));
+        match (self.menus[self.kind].wake_in(), toast) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        if !self.ov.is_open() {
+            return Vec::new();
+        }
+        self.menus[self.kind].fd().into_iter().collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.menu().fd_ready() {
+            self.repaint(cx);
+        }
     }
 }
 
@@ -284,30 +276,55 @@ fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-quick", include_str!("../i18n/en.json"));
-    let start_open = bus::panel_command_line(bus::QUICK);
+    let args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+    let mut start = None;
+    if !args.is_empty() {
+        // The running host takes the command; else start, open when asked to.
+        if bus::send(bus::QUICK, &args) {
+            return;
+        }
+        start = parse(&args).filter(|(v, _, _)| matches!(*v, "open" | "toggle")).map(|(_, k, a)| (k, a));
+        if start.is_none() {
+            return;
+        }
+    }
     app::run(bus::QUICK, |cx: &mut Cx<Quick>| {
         let mut q = Quick {
-            ov: Overlay::new("lite-quick", "panel.backdrop"),
-            v: View {
-                text: Text::new(),
-                hits: Vec::new(),
-                tracks: Vec::new(),
-                panel: None,
-                fx: Fades::default(),
-                wifi: None,
-                ssid: None,
-                battery: None,
-                backlight: system::Backlight::find(),
-                bright: 0.0,
-                volume: None,
-            },
-            drag: None,
-            last_volume_set: Instant::now(),
+            ov: Overlay::new("lite-quick", "panel.menu_backdrop"),
+            text: Text::new(),
+            menus: vec![
+                Box::new(calendar::CalendarMenu::new()),
+                Box::new(weather::WeatherMenu::new()),
+                Box::new(network::NetworkMenu::new()),
+                Box::new(bluetooth::BluetoothMenu::new()),
+                Box::new(sound::Sound::new()),
+                Box::new(battery::BatteryMenu::new()),
+            ],
+            kind: SOUND,
+            anchor: None,
+            popup: None,
+            fx: Fades::default(),
             fx_running: false,
+            pressed: false,
+            toast: Toast::default(),
+            started: Instant::now(),
         };
-        if start_open {
-            q.open(cx);
+        if let Some((kind, anchor)) = start {
+            q.open(cx, kind, anchor);
         }
         q
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_commands() {
+        assert_eq!(parse("toggle network 900 40"), Some(("toggle", 2, Some((900.0, 40.0)))));
+        assert_eq!(parse("open"), Some(("open", SOUND, None)));
+        assert_eq!(parse("toggle calendar"), Some(("toggle", 0, None)));
+        assert_eq!(parse("toggle nothing"), None);
+    }
 }

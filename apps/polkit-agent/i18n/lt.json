@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Reikia tapatybės patvirtinimo",
+  "polkit.as": "Patvirtinti kaip",
+  "polkit.password": "Slaptažodis",
+  "polkit.passwordFor": "{user} slaptažodis",
+  "polkit.program": "Prašo {program}",
+  "polkit.authenticate": "Patvirtinti",
+  "polkit.cancel": "Atšaukti",
+  "polkit.wrong": "Slaptažodis neteisingas",
+  "polkit.failed": "Nepavyko patikrinti slaptažodžio",
+  "polkit.noHelper": "Trūksta polkit slaptažodžių tikrintuvo: įdiekite polkit"
+}

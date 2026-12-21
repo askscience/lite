@@ -19,6 +19,7 @@ a new program can use it without lite-core.
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
@@ -33,6 +34,7 @@ a new program can use it without lite-core.
 | `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action`, `meter`, `fit_rows`, `initials` |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
+| `autocomplete` | `Autocomplete`: the suggestions list under a text field (a combobox: Mail's recipients); the owner looks up and hands over `Suggestion`s (title, second line, avatar initials) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
@@ -46,10 +48,11 @@ a new program can use it without lite-core.
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square or round, with title and subtitle, the current one marked), `artwork`, `grid`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots, `progress_line` |
 | `back` | `BackStack`: one order for Escape, newest layer first |
+| `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
-| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F2` and `code::F3` among them), `Keymap::ctrl`/`shift` |
+| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
 | `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
@@ -79,6 +82,8 @@ pub trait App {
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {}
     fn uses_theme(&self) -> bool { true }                            // false: no theme watch
     fn theme_changed(&mut self, cx: &mut Cx<Self>) { cx.mark_all() } // drop cached drawings here
+    fn window_menu(&self, id: Id) -> Vec<MenuEntry> { Vec::new() }  // the top bar's app menu
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, id: Id, action: u32) {}
 }
 
 app::run("my-app", |cx: &mut Cx<MyApp>| {
@@ -107,6 +112,8 @@ Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU
 | `open_window(WindowSpec) -> Id` | a new ordinary window ([Windows](#windows)) |
 | `begin_move(id)` | move a window with the pointer (from a press on its header) |
 | `set_title(id, title)`, `is_window(id)`, `size(id)` | |
+| `set_window_controls(id, Some(center_y))` | Close and Full screen at the left of the window's header, centred on `center_y` ([Window controls](#window-controls)); `None` hides them |
+| `is_fullscreen(id)`, `set_fullscreen(id, on)` | the window's full screen state (xdg `set_fullscreen`/`unset_fullscreen`; the state comes back in the configure) |
 | `destroy(id)`, `exists(id)` | |
 | `win(id)` | the `Win` (its `Surface` and layer object), e.g. to change margins |
 | `mark(id)` | repaint the whole surface |
@@ -143,12 +150,17 @@ never sees them. Its canvas, pointer positions, `configured` sizes and
 `mark_area` rectangles all start at the card's corner, so a window app paints a
 plain `w`×`h` area.
 
-- The shadow is outside the window geometry and outside the input region: sway
-  sizes and tiles the card, clicks on the shadow reach what is under it.
+- The shadow is inside the window geometry but outside the input region: sway
+  1.10 clips a floating window to its geometry, so a shadow left outside it was
+  cut square and only the part under the rounded corners showed (the "square
+  corner"). The runtime takes the shadow margin off every size sway gives and
+  adds it to `min_size`; clicks on the shadow reach what is under it. In full
+  screen the card has no shadow and no rounded corners.
 - Only the damaged part of the card is painted, into a buffer kept between
   frames; the corners are rounded only where the damage touches them.
 - The close key or button calls `App::close_requested`, which by default closes
   the window and ends the app when no window is left.
+- Window controls: see below. Every window app shows them.
 - A window has no title bar: a press on the app's header calls `cx.begin_move`.
 - The user can make a window as small as its `min_size` (Super and the right
   button drag in sway); `configured` gives every new size. A window at or under
@@ -157,6 +169,46 @@ plain `w`×`h` area.
 
 Lite's sway config floats windows whose app id starts with `lite-` and gives them
 no border ([session.md](session.md)).
+
+### Window controls
+
+LiteAura merges a window's title bar into the app's header and puts the window
+buttons at its left (`.tile-header` and `.tile-header-controls`). Lite does the
+same once, in the runtime: after `open_window` the app calls
+`cx.set_window_controls(id, Some(HEADER / 2.0))` and starts its own header at
+`chrome::INSET` (74 px). The runtime paints Close and Full screen over the app's
+paint, follows the pointer over them and runs them:
+
+- Close calls `App::close_requested` (the app's normal close path: unsaved work
+  questions stay the app's).
+- Full screen asks sway with `xdg_toplevel.set_fullscreen`; the button shows the
+  state sway gives back in the configure (compress icon, accent), and Super+F
+  or the top bar's menu change it the same way.
+
+They stay on narrow and phone sizes (icon-only already); Focus mode has no
+counterpart in Lite, so there is no third button.
+
+The top bar's app menu ([apps.md](apps.md#lite-bar)) asks the focused Lite
+window for its menu with `app-menu ask lite-bar`
+([messages.md](messages.md#window-menus)). The runtime answers from
+`App::window_menu` (sections: views, tabs, places; then actions) and runs a
+chosen row with `App::window_menu_run`. Nothing is built until the menu opens.
+An app usually lists what its bars already have:
+
+```rust
+fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
+    let mut v = chrome::from_tabs(&self.tabs(), self.tab, |i| Hit::Tab(i as u8));
+    v.extend(chrome::from_actions(&self.actions()));   // the toolbar's Actions
+    v
+}
+fn window_menu(&self, _id: Id) -> Vec<MenuEntry> { chrome::numbered(self.menu_list()) }
+fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
+    if let Some(hit) = chrome::pick(self.menu_list(), n) { self.press(cx, hit) }
+}
+```
+
+`chrome::from_menu` turns an app's own More menu (`ContextMenu` entries) into
+rows that keep their ids.
 
 ### Command line and messages
 
@@ -849,6 +901,28 @@ a half times the size, the last line of a paragraph stays ragged).
 | `paint_marks(cv, m, &lay, origin, &[(a, b, color)])` | paints those boxes under the text |
 | `image_box_in(w, h, room, max_h)` | a picture's size in a column |
 
+### autocomplete
+
+Suggestions under a text field as the user types (LiteAura `autocomplete.js`).
+The owner does the lookup (debounced, off the UI thread when slow) and hands the
+matches over; the list opens under the field, inside the window, above any
+dialog. Down and Up move, Enter or Tab picks, Escape closes only the list.
+
+```rust
+ac.set(matches.iter().map(|m| Suggestion::new(&m.name, &m.email)).collect());
+ac.place(&text, field_rect, (w, h));
+match ac.key(&key) {
+    AcKey::Pick(i) => use_it(i),
+    AcKey::Moved | AcKey::Closed => repaint(ac.area()),
+    AcKey::Ignored => field.key(key),
+}
+if let Some(i) = ac.press(x, y) { use_it(i) }    // pointer(x, y) for hover, scroll(dy)
+ac.paint(cv, &mut text);                          // last, over everything
+```
+
+`TextField::cursor()` and `set_cursor(at)` (in chars) let the owner replace the
+address being typed (the text after the last comma) and put the cursor after it.
+
 ### clipboard
 
 ```rust
@@ -866,7 +940,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 
 | LiteAura component | lite-ui |
 |---|---|
-| `autocomplete.js` | not yet |
+| `autocomplete.js` | `autocomplete`: `Autocomplete`, `Suggestion` |
 | `button.js` | `button`: `button`/`Button` (button), `icon_button` and `tool_button` (iconButton, toolButton), `round_button`; controlButton: window chrome comes from the runtime; menuButton: not yet |
 | `card.js` | `card`: `card`, `panel`, `Section`/`section` (section), `divider`, `Disclosure` (disclosure); `widgets::card` for a plain surface; stack, row: not needed (layout is code) |
 | `choice.js` | `widgets::segmented`, `widgets::swatch`; with icons: `tabs` |
@@ -905,6 +979,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |
 | `../iconset-loader.js` | `icon`: `SETS` (iconsetOptions), `set_dir` (the dark Infinity), `Index` (index.json: names and tint palettes), the theme keys `icons.set` and `icons.tint` (setIconset, setTint); `preview` for set pickers |
 | `../backStack.js` | `back::BackStack` (pushBack, removeBack, popBack) |
+| `../hudMenuShared.js` | `hudmenu`: `popup` (the popup), `hero` (menuHero), `label` (menuLabel), `row` (menuRow), `slider_row` (menuSlider), `note` (menuNote), `place` (anchoring under the chip) |
 
 ## Text
 

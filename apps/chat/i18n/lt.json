@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Nepavyko",
   "lite.chat.tool.failed_body": "Įrankis nebaigė darbo.",
   "lite.chat.tool.yes": "Taip",
-  "lite.chat.tool.no": "Ne"
+  "lite.chat.tool.no": "Ne",
+  "voice.didntCatchThat": "Nepavyko išgirsti",
+  "voice.micNotFound": "Nerastas mikrofonas",
+  "voice.modelLoadFailedHint": "Nepavyko įkelti kalbos modelio. Nustatymuose → Balse pasirinkite kitą variklį",
+  "voice.recognitionFailed": "Kalbos atpažinimas nepavyko",
+  "voice.playbackUnavailable": "Balso atkūrimas nepasiekiamas",
+  "voice.unavailable": "Balsas nepasiekiamas. Vis tiek galite bakstelėti vieną kartą ir rašyti",
+  "common.downloadingModel": "Atsisiunčiamas {model} modelis… {percent}%"
 }

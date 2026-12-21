@@ -1,0 +1,17 @@
+[package]
+name = "lite-hw"
+version = "0.1.0"
+edition = "2021"
+description = "What machine Lite runs on: processor (cores, SSE4.1, AVX2, AVX-512), memory, graphics cards (vendor, model, VRAM) and the tier local engines are chosen by (minimal, mid, strong, GPU)"
+license = "GPL-3.0-only"
+readme = "README.md"
+
+[lib]
+name = "lite_hw"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

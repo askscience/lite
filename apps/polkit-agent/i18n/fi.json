@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Tunnistautuminen vaaditaan",
+  "polkit.as": "Tunnistaudu käyttäjänä",
+  "polkit.password": "Salasana",
+  "polkit.passwordFor": "Käyttäjän {user} salasana",
+  "polkit.program": "Pyytäjä: {program}",
+  "polkit.authenticate": "Tunnistaudu",
+  "polkit.cancel": "Peruuta",
+  "polkit.wrong": "Salasana ei ole oikein",
+  "polkit.failed": "Salasanaa ei voitu tarkistaa",
+  "polkit.noHelper": "polkitin salasanantarkistin puuttuu: asenna polkit"
+}

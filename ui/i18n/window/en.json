@@ -1,0 +1,16 @@
+{
+  "common.close": "Close",
+  "common.more": "More",
+  "ctx.fullscreen": "Full screen",
+  "ctx.exitFullscreen": "Exit full screen",
+  "touchbar.closeWindow": "Close window",
+  "hud.windowMenu": "Window menu",
+  "hud.windowSections": "Sections",
+  "hud.windowGroup": "Window",
+  "plugins.open": "Open",
+  "ctx.openWindow": "Open window",
+  "ctx.bringToFront": "Bring to front",
+  "lite.window.newWindow": "New window",
+  "lite.window.closeAll": "Close all windows",
+  "lite.window.keepInDock": "Keep in the dock"
+}

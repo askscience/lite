@@ -10,7 +10,7 @@ Command-line commands of a running app are sent to it as messages and the comman
 exits at once.
 
 The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
-contacts, calendar, files, feeds, editor) also run as MCP servers: `lite-<app> --mcp` serves the
+contacts, calendar, files, feeds, editor, mail) also run as MCP servers: `lite-<app> --mcp` serves the
 app's tools to AI clients on stdin and stdout, opens no window and tells a
 running window to `refresh` after a change. Their desktop entries say so with
 `X-Lite-MCP=--mcp`. Tools per app: [mcp.md](mcp.md#per-app-tools). A panel that is not running starts in the asked state:
@@ -33,21 +33,60 @@ lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and 
 
 ## lite-bar
 
-The top bar, 30 px high, kept free of windows.
+The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
 
-- Left: launcher button, chat button.
-- Center: the clock (repainted once a minute, nothing in between).
-- Right: the date, the status button (Wi-Fi level, volume, battery only when it is
-  in use) and the power button.
+- Left: the launcher button, then the focused window's name and menu.
+- Center: the date and time (repainted once a minute); a click opens the clock
+  menu. The weather after it: icon and temperature, a click opens the forecast.
+- Right: the workspaces as numbered pills (shown from two workspaces on; the
+  focused one in the accent; a click switches), then the sound, network,
+  Bluetooth and battery chips, then the power button. A chip shows only what
+  the machine has: no Bluetooth chip without an adapter, the battery chip as a
+  brightness button on a desktop with a backlight, nothing without either.
 
-`lite-bar status` tells the running bar to read the status again.
+The chips, the clock and the weather open their menus in lite-quick:
+`lite-quick toggle <menu> <x> <w>`, with the button's place so the menu opens
+under it. The launcher and power buttons send `toggle` to their apps. The
+button of the open panel or menu stays lit.
 
-A click on a button sends `toggle` to its app, starting the app if needed
-(`bus::send_or_start`). The button of the open panel stays lit.
+The app menu (LiteAura's window menu, `single` style): the focused window's
+icon and name, from its desktop file (the app id when it has none). A click
+opens a menu under it: the app's name, its sections (views, tabs, places; the
+shown one checked), its actions, then the Window group with Full screen (Exit
+full screen when it is) and Close window. A Lite app gives its sections and
+actions on request (`app-menu ask`, [messages.md](messages.md#window-menus))
+and runs the one chosen; another app (foot, a Flatpak app) gets the Window
+group alone, done through sway. The name follows sway's `window` events
+(focus, title, close, fullscreen_mode) on the connection the workspaces already
+use; the menu and its rows are built only when it opens, and the desktop files
+are read the first time a name is needed. Esc or a click outside closes it.
 
-- Messages: `opened <app>`, `closed <app>` (from the panels), `status` (volume or
-  network changed: read them again).
-- Opens: lite-launcher, lite-chat, lite-quick, lite-power.
+Nothing polls. The network chip follows the kernel (an rtnetlink socket and
+`/dev/rfkill`), the volume the mixer's events (ALSA's control device, or `pactl
+subscribe` when a sound server runs), Bluetooth BlueZ's D-Bus signals (only when
+the kernel has an adapter), the workspaces sway's `workspace` events. The minute
+tick also reads the Wi-Fi signal and the battery (two small files). The weather
+is fetched by a short-lived `lite-bar-weather` child when the cached
+reading is 30 minutes old and a default route exists, and never while offline.
+
+```sh
+lite-bar [status|weather]
+lite-bar workspace next|prev|new    # one step through sway, the bar need not run
+lite-bar-weather                   # one reading into ~/.cache/lite/weather.json
+```
+
+`workspace next` goes as LiteAura's: past the last workspace a new one when the
+current holds windows (up to 9), else back to the first; `prev` from the first
+goes to the last. `new` opens the lowest free number. The touchpad gestures and
+keys of `session/sway-config` run these ([session.md](session.md#gestures)).
+
+- Messages: `opened <app>`, `closed <app>` (from the panels; lite-quick also
+  sends `opened lite-quick:<menu>`), `status` (volume or network changed: read
+  them again), `weather` (a menu found the reading old: fetch one now if online).
+- Opens: lite-launcher, lite-quick, lite-power. The chat is the dock's AI
+  button and Super+C.
+- Reads: `~/.config/lite/weather.conf`, `~/.cache/lite/weather.json`
+  ([configuration.md](configuration.md)).
 
 ## lite-dock
 
@@ -59,7 +98,7 @@ per window (up to three), blue when it has the focus.
 |---|---|
 | left click | open the app; if it runs, focus it; if focused, go to its next window |
 | middle click | open a new window of the app |
-| right click | pin or unpin |
+| right click | the app's menu (LiteAura's tray menu): its name, Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
 
 ### The AI button
 
@@ -85,9 +124,10 @@ What it shows, from lite-chat's `ai ...` messages:
 | error | the error color for two seconds, then idle |
 | the assistant asks (`ai asks 1`) | an accent ring that breathes (still under reduced motion) |
 
-Pressed, it shrinks a little and sinks one pixel. lite-chat has no voice yet: a
-listen request opens the chat, says so, and turns the button red for two
-seconds. lite-settings sets the plate, effect, what the dots react to and the
+Pressed, it shrinks a little and sinks one pixel. Listening and speaking are
+lite-chat's, through the voice daemon ([lite-voice](#lite-voice)); without it a
+listen request opens the chat, says voice is unavailable, and turns the button
+red for two seconds. lite-settings sets the plate, effect, what the dots react to and the
 roundness under Appearance, Assistant, with a live preview.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
@@ -123,20 +163,52 @@ The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
 
 ## lite-quick
 
-The quick panel under the status button:
+The top bar's menus, as LiteAura's (`clockMenu.js`, `weatherMenu.js`,
+`networkMenu.js`, `bluetoothMenu.js`, `audioMenu.js`, `batteryMenu.js`). One
+process hosts them and shows one at a time, under the bar button that asked; a
+click outside or Esc closes it. Each is drawn from lite-ui's `hudmenu` parts
+(the hero with its big value, mono section labels, 40 px rows, slider rows), so
+they look alike.
 
-- Wi-Fi card: network name and signal.
-- Volume slider; the speaker icon mutes. Changes go through `amixer`, at most one
-  every 80 ms while dragging.
-- Brightness slider, only when there is a backlight to drive (none with simpledrm).
-- Battery, only when one is in use.
-- A gear button that opens lite-settings.
+- **calendar**: the month grid with today in the accent and a dot on days with
+  events, the time now (seconds, and the zone), the chosen day's events and Open
+  Calendar. Events come from lite-calendar's own store through `lite-calendar
+  --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
+  or the month changes. Page Up and Page Down change the month. Without
+  lite-calendar the menu says so.
+- **weather**: the conditions now and five days, from the cache the bar writes.
+  Opened with an old reading, it asks the bar for a new one.
+- **network**: the Wi-Fi switch, the connection (signal, security, band,
+  address), the networks around with a password dialog for a secured one,
+  the saved networks with Forget, and a wired line. Works with NetworkManager,
+  iwd or wpa_supplicant, found at run time.
+- **bluetooth**: the switch, connected, paired and nearby devices (a scan of
+  12 s), connect, disconnect, forget with a confirmation. BlueZ over D-Bus.
+- **sound**: the output volume as a big percentage, the output and input
+  sliders with their mute buttons and devices. A sound server through `pactl`
+  when one runs, else ALSA's mixer through the kernel's control device; with
+  ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
+  reads.
+- **battery**: the charge, its state and time left, and the screen brightness
+  (the brightness alone without a battery).
 
 ```sh
-lite-quick [open|close|toggle]
+lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w]
+lite-quick refresh <menu>     # a worker thread finished: repaint that menu
 ```
 
-Needs `amixer` (alsa-utils) and, for brightness, the udev rule of lite-session.
+A bare `open` or `toggle` opens the sound menu. Each menu reads its state when
+it opens and watches it only while open (the mixer's events, NetworkManager's
+or BlueZ's signals); scans, connections and the calendar run on threads that
+wake the host with `refresh <menu>`. Radios are switched through
+`/dev/rfkill`, else `lite-powerctl rfkill` through doas or sudo.
+
+- Messages: `open`, `close`, `toggle` with a menu and the button's place,
+  `refresh <menu>`.
+- Sends: `opened lite-quick:<menu>` to lite-bar, `weather` to lite-bar,
+  `status` to lite-bar after a volume change.
+- Needs: for brightness, the udev rule of lite-session; for the calendar,
+  lite-calendar.
 
 ## lite-power
 
@@ -169,6 +241,10 @@ The settings panel:
   Assistant on a page of its own: AI on or off, name, saved setups, the model
   for summaries, thinking, Ollama or an OpenAI-compatible endpoint, the local
   model ([ai.md](ai.md)).
+- Voice: the row under it opens LiteAura's Settings › Voice for Lite's
+  engines: the language, speech recognition (engine, the language's Vosk
+  models with download and delete, service, how long to wait), speech output
+  (engine, service, speed, reading replies aloud) ([voice.md](voice.md#settings)).
 - The body scrolls under the header when it does not fit.
 - The palette button in the header opens the theme editor (lite-theme).
 
@@ -180,6 +256,7 @@ lite-settings [open|close|toggle]
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
+lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
 ```
 
@@ -268,7 +345,9 @@ a floating window; dragging its header moves the window. How a turn works
   works steers the next step. Stop (the Send button turns into it, or Escape)
   keeps what was written, marked Stopped.
 - Header: settings, new chat, thinking on or off, history, detach or dock,
-  close. History lists the chats (title, last message, time); a click shows one,
+  and close when docked; the detached window has lite-ui's Close and Full
+  screen at the left instead ([lite-ui.md](lite-ui.md#window-controls)) and
+  gives the top bar's menu New chat, History, Thinking and Service. History lists the chats (title, last message, time); a click shows one,
   Continue opens it, the bin deletes it after a confirmation.
 - Composer: grows to six lines; Enter sends, Shift+Enter starts a new line,
   Ctrl+V pastes, Ctrl+N starts a new chat, Page Up and Down scroll. Under it the
@@ -289,8 +368,12 @@ lite-chat new                    # also: history, stop, think on|off, listen sin
 
 It keeps lite-dock's AI button up to date: panel open or not, working, the tool
 it runs, a card waiting while closed, thinking on, off or unsupported, the
-assistant's name ([messages.md](messages.md)). Voice is not there yet: `listen`
-says voice is unavailable and `wake-word` is ignored.
+assistant's name ([messages.md](messages.md)). Voice goes through lite-voice:
+`listen` asks the daemon to listen once (the dots follow its levels, relayed as
+`ai level`), the words heard are the question, and the answer is read aloud
+after a spoken question (or always, or never: Settings › Voice). Without
+lite-voice installed `listen` says voice is unavailable; `wake-word` is
+ignored for now ([voice.md](voice.md#the-chat-and-the-dock)).
 
 Requests go through `curl`, so the binary has no TLS stack. The API key is passed
 in a private header file, never on a command line. Files: see
@@ -384,6 +467,38 @@ lite-feeds --mcp          # the MCP server: feeds_items, feeds_read, feeds_subsc
 
 Files: `~/.local/share/lite/feeds/feeds.db` and `settings.json`,
 `~/.cache/lite/feeds/images`, `~/Podcasts`.
+
+## lite-mail
+
+The mail client, ported from LiteAura's Mail plugin
+([apps/mail/README.md](../apps/mail/README.md)): the same core
+(`lite-mail-core`: IMAP and SMTP, the incremental sync, the SQLite cache with
+full-text search, compose, drafts, attachments, encrypted passwords) and
+translations.
+
+- Folders, message list (threads, unread and starred filters, search), reader;
+  at 700 px and under the three are a pane stack.
+- HTML mail as `lite_ui::richtext` (no web engine), remote pictures blocked
+  until the user allows them for the message or the sender.
+- Compose, reply, reply all, forward, drafts, attachments through the file
+  chooser, recipients from Contacts; the formatting bar writes light markup and
+  the message goes out as HTML and text.
+- Account setup with the provider presets (Gmail, Outlook, Yahoo, iCloud, Zoho,
+  Fastmail, Proton Bridge, other), signatures.
+- Network on a small worker runtime; IMAP IDLE on INBOX while the window runs.
+
+```sh
+lite-mail                 # the window
+lite-mail compose         # with a new message
+lite-mail --widgets       # the Inbox widget
+lite-mail --mcp           # the MCP server: mail_list, mail_read, mail_send, ...
+```
+
+- Messages: `show`, `open <account> <folder> <id>`, `folder <account> <folder>`,
+  `compose`, `refresh`, `debug …` (tests).
+
+Files: `~/.local/share/lite/mail/mail.db`, `mail.key` (0600) and
+`settings.json`, `~/.cache/lite/mail/images`.
 
 ## lite-editor
 
@@ -558,3 +673,116 @@ stations, settings), `queue.json`, `player.json` and `window.json` beside it,
 `~/.cache/lite/music` (covers and thumbnails),
 `$XDG_RUNTIME_DIR/lite/music-player.json` (the player's state),
 `~/.config/lite/audio.conf` (the sound output, see lite-audio).
+
+## lite-terminal
+
+The terminal, ported from LiteAura's Terminal plugin
+([apps/terminal/README.md](../apps/terminal/README.md)): LiteAura's shell
+integration scripts, settings, palettes, guard and agent tools, with Lite's
+own VT/xterm emulator (`lite-terminal-core`, on `vte`) in place of xterm.js.
+Super+Return opens it (foot when it is not installed).
+
+- Tabs, splits (right and down, up to 8 panes per tab), find in the
+  scrollback, font size zoom, eight palettes or the theme's `terminal.*`
+  keys, links opened with Ctrl+click.
+- 256 colours and truecolor, alternate screen, mouse reporting, bracketed
+  paste, the window title, OSC 7 and OSC 133 marks from the bash and zsh
+  hooks.
+- One process for every window; the PTYs are polled in its loop, so idle
+  shells cost nothing. Only changed rows are repainted, output is coalesced
+  to the frame clock and a flood is paced to about half a core.
+- The status line and the find bar's options hide under 700 px.
+
+```sh
+lite-terminal [-d DIR] [-e COMMAND...]   # a window (a running one opens another)
+lite-terminal --widgets                  # the Command widget
+lite-terminal --mcp                      # the MCP server: terminal_exec, terminal_find, ...
+```
+
+- Messages: `window {"cwd":…,"command":[…]}`, `show`, `run {"command":…,"enter":…}`,
+  `find {...}`, `pane {...}`, `widget-edit {...}`, `refresh`.
+
+Files: `~/.local/share/lite/terminal/settings.json` (font size, palette,
+scrollback), `last-run.json` (the Command widget's last run), `agent-cwd` (the
+MCP shell's directory).
+
+## lite-voice
+
+Speech for the whole desktop: a daemon with no window
+([voice/README.md](../voice/README.md), [voice.md](voice.md)). It hears with
+Vosk offline or an OpenAI-compatible `/audio/transcriptions` endpoint and
+speaks with eSpeak NG offline or `/audio/speech`; Vosk and eSpeak NG are
+linked into the static binary, so nothing else is installed. The engines are
+chosen by the machine's tier ([lite-hw](../hw/README.md)) and can be set in
+`voice.json`. The dock and the chat start it on demand; it loads the model
+only while listening and drops it after an idle time.
+
+```sh
+lite-voice listen --once [--source SPEC]   # listen until a pause, print the text
+lite-voice transcribe FILE.wav [--stats]   # a file to text (load time, real-time factor, peak RSS)
+lite-voice say TEXT [--out SPEC]           # speak (to a WAV with --out file:PATH)
+lite-voice tier [--json]                   # the machine and the engines chosen for it
+lite-voice models                          # Vosk models: installed, size, RAM
+lite-voice download LANG [small|large]     # fetch a model (pinned SHA-256)
+lite-voice remove LANG [small|large]
+lite-voice --daemon                        # the daemon (started by any request)
+```
+
+- Messages: `listen <app>`, `speak <app> <text>` (or `@<file>`), `stop`,
+  `download <app> <lang> [small|large]`, `remove <app> <lang> [small|large]`,
+  `status <app>`, `preload`, `unload`, `reload`, `state`, `ping`, `quit`; it
+  answers `<app>` with `voice ...`
+  ([messages.md](messages.md#the-voice-daemon)).
+
+Files: `~/.config/lite/voice.json` (engines, language, rate, pitch),
+`~/.local/share/lite/voice/vosk/` (models), `<prefix>/share/lite/voice/espeak-ng-data`,
+`$XDG_RUNTIME_DIR/lite/voice.json` (the daemon's state),
+`~/.config/lite/audio.conf` (`source =` for the microphone, `sink =` for the
+output).
+
+## lite-store
+
+The app store: every app the distribution packages (GIMP, LibreOffice...) and
+Lite's own, installed, updated and removed through the system's package
+service (PackageKit; apk-polkit-rs on Alpine), with the password asked by
+lite-polkit-agent. Lite's counterpart of LiteAura's Plugins window. Backends,
+AppStream catalogues, Lite's repository and what each distribution needs:
+[store.md](store.md).
+
+- Explore: notices (no package service, no catalogue, Lite's repository to
+  add), today's featured app, Lite's apps first, categories, picks that fit
+  this machine (lite-hw tiers). Installed and Updates (Update all, Check for
+  updates) are tabs; progress shows on the page with Cancel.
+- An app's page: icon, summary, Install, Update, Open, Remove, Keep in the dock,
+  screenshots (a click enlarges them), description, What's new, About.
+- Typing anywhere searches; Ctrl+F focuses the search; Escape and Backspace go
+  back. Under 700 px: icon tabs, a search button, one column.
+
+```sh
+lite-store                 # the window
+lite-store search WORDS    # searching
+lite-store app PKG|ID      # one app's page
+lite-store updates         # the Updates tab
+lite-store installed       # the Installed tab
+lite-store --mcp           # the MCP server: store_search, store_app, store_updates, store_install, store_update, store_remove
+```
+
+- Messages: `search <q>`, `app <id>`, `updates`, `installed`, `reload` (the
+  MCP server changed something).
+
+Files: `~/.cache/lite/store/` (the catalogue index, Lite's catalogue,
+screenshots), pins in `~/.config/lite/settings.json`; without a package
+service, Lite's apps for this user in `~/.local/share/lite/apps/`.
+
+## lite-polkit-agent
+
+The session's polkit authentication agent, started by the sway config: when an
+app needs administrator rights (installing with lite-store, `pkexec`), it shows
+a small window with polkit's message, the program that asks, the identity
+(when several may answer) and the password, and talks to polkit's helper for
+the check. Idle it only waits on the system bus. It exits at once when polkit
+is missing or another agent serves the session ([store.md](store.md#lite-polkit-agent)).
+
+```sh
+lite-polkit-agent            # the agent
+```

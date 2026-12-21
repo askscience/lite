@@ -1,0 +1,16 @@
+{
+  "common.close": "Agħlaq",
+  "common.more": "Aktar",
+  "ctx.fullscreen": "Skrin sħiħ",
+  "ctx.exitFullscreen": "Oħroġ mill-skrin sħiħ",
+  "hud.windowMenu": "Menu tat-tieqa",
+  "hud.windowSections": "Taqsimiet",
+  "hud.windowGroup": "Tieqa",
+  "plugins.open": "Iftaħ",
+  "ctx.openWindow": "Iftaħ tieqa",
+  "ctx.bringToFront": "Ġib quddiem",
+  "touchbar.closeWindow": "Agħlaq it-tieqa",
+  "lite.window.newWindow": "Tieqa ġdida",
+  "lite.window.closeAll": "Agħlaq it-twieqi kollha",
+  "lite.window.keepInDock": "Żomm fid-dock"
+}

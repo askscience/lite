@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Vajalik on autentimine",
+  "polkit.as": "Autendi kasutajana",
+  "polkit.password": "Parool",
+  "polkit.passwordFor": "Kasutaja {user} parool",
+  "polkit.program": "Küsis {program}",
+  "polkit.authenticate": "Autendi",
+  "polkit.cancel": "Loobu",
+  "polkit.wrong": "Parool pole õige",
+  "polkit.failed": "Parooli ei õnnestunud kontrollida",
+  "polkit.noHelper": "polkiti paroolikontroll puudub: paigalda polkit"
+}

@@ -48,6 +48,7 @@ use lite_ui::geom::inflate;
 use lite_ui::icons::IconFn;
 use lite_ui::scroll::Scroll;
 use lite_ui::button::{self, Button, ButtonKind};
+use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::{dialog, editorial, feedback, i18n, inside, keys, tabs, Canvas, Key, Text, Weight, R};
 
 const APP: &str = "lite-clock";
@@ -62,6 +63,8 @@ fn text_button(label: &str, icon: Option<IconFn>, kind: ButtonKind) -> Button<'_
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 const USER: &str = "local";
 const HEADER: f32 = 52.0;
+/// Where the header's own content starts: the window controls come first.
+const LEFT: f32 = lite_ui::chrome::INSET;
 const PAD: f32 = 14.0;
 const RING_H: f32 = 58.0;
 
@@ -71,7 +74,6 @@ const RING_H: f32 = 58.0;
 pub enum Hit {
     Tab(u8),
     Add,
-    Close,
     Back,
     RingSnooze(u16),
     RingStop(u16),
@@ -374,17 +376,17 @@ impl Clock {
     }
 
     fn tabs_rect(&self) -> R {
-        (PAD, 10.0, (self.w - 2.0 * PAD - 80.0).max(120.0), 32.0)
+        (LEFT, 10.0, (self.w - LEFT - PAD - 44.0).max(120.0), 32.0)
     }
 
     fn layout_header(&mut self) {
         let cy = HEADER / 2.0;
-        let close = (self.w - PAD - 28.0, cy - 16.0, 32.0, 32.0);
-        self.hits.push((close, Hit::Close, false));
+        // The last slot on the right (the window controls are on the left).
+        let end = (self.w - PAD - 28.0, cy - 16.0, 32.0, 32.0);
         if self.page.is_some() {
-            self.hits.push(((PAD - 6.0, cy - 16.0, 32.0, 32.0), Hit::Back, false));
+            self.hits.push(((LEFT - 6.0, cy - 16.0, 32.0, 32.0), Hit::Back, false));
             if matches!(&self.page, Some(Page::Alarm(f)) if f.editing.is_some()) {
-                self.hits.push(((close.0 - 36.0, close.1, 32.0, 32.0), Hit::Delete, false));
+                self.hits.push((end, Hit::Delete, false));
             }
             return;
         }
@@ -397,7 +399,7 @@ impl Clock {
             self.hits.push((tabs::rect(tr, 4, i), Hit::Tab(i as u8), false));
         }
         if self.tab != STOPWATCH {
-            self.hits.push(((close.0 - 38.0, close.1, 32.0, 32.0), Hit::Add, false));
+            self.hits.push((end, Hit::Add, false));
         }
     }
 
@@ -481,11 +483,9 @@ impl Clock {
         let th = lite_ui::theme::current();
         let cy = HEADER / 2.0;
         let fg = th.color("palette.text");
-        let muted = th.color("palette.muted");
-        let close_x = self.w - PAD - 12.0;
-        button::tool_button(cv, close_x, cy, 32.0, lite_ui::icons::close, muted, self.fx.get(Hit::Close));
+        let end_x = self.w - PAD - 12.0;
         if let Some(page) = &self.page {
-            button::tool_button(cv, PAD + 10.0, cy, 32.0, lite_ui::icons::back, fg, self.fx.get(Hit::Back));
+            button::tool_button(cv, LEFT + 10.0, cy, 32.0, lite_ui::icons::back, fg, self.fx.get(Hit::Back));
             let editing = matches!(page, Page::Alarm(f) if f.editing.is_some());
             match page {
                 Page::City(c) => c.field.paint(cv, &mut self.text, c.field_r, 14.0, i18n::t("plugin.clock.world.searchPlaceholder")),
@@ -495,12 +495,12 @@ impl Clock {
                         Page::Alarm(_) => i18n::t("plugin.clock.action.newAlarm"),
                         _ => i18n::t("plugin.clock.action.newTimer"),
                     };
-                    let max = self.w - 2.0 * PAD - 120.0;
-                    self.text.draw_fit(cv, title, PAD + 36.0, cy + 5.5, 16.0, Weight::Medium, fg, max);
+                    let max = self.w - LEFT - PAD - 80.0;
+                    self.text.draw_fit(cv, title, LEFT + 36.0, cy + 5.5, 16.0, Weight::Medium, fg, max);
                 }
             }
             if editing {
-                button::tool_button(cv, close_x - 36.0, cy, 32.0, icons::trash, th.color("palette.danger"), self.fx.get(Hit::Delete));
+                button::tool_button(cv, end_x, cy, 32.0, icons::trash, th.color("palette.danger"), self.fx.get(Hit::Delete));
             }
             return;
         }
@@ -509,7 +509,7 @@ impl Clock {
         let fx = &self.fx;
         tabs::paint(cv, &mut self.text, tr, &tabs, self.tab, self.tab_labels, |i| fx.get(Hit::Tab(i as u8)));
         if self.tab != STOPWATCH {
-            button::round_button(cv, close_x - 38.0, cy, 32.0, lite_ui::icons::plus, self.fx.get(Hit::Add));
+            button::round_button(cv, end_x, cy, 32.0, lite_ui::icons::plus, self.fx.get(Hit::Add));
         }
     }
 
@@ -626,7 +626,6 @@ impl Clock {
         match hit {
             Hit::Tab(i) => self.show_tab(cx, i as usize),
             Hit::Add => self.add(cx),
-            Hit::Close => self.close_window(cx),
             Hit::Back => {
                 self.page = None;
                 self.relayout(cx);
@@ -674,6 +673,7 @@ impl Clock {
     fn open_window(&mut self, cx: &mut Cx<Self>) {
         if !self.shown {
             self.id = cx.open_window(window_spec());
+            cx.set_window_controls(self.id, Some(HEADER / 2.0));
             self.shown = true;
             self.reload();
         }
@@ -737,7 +737,38 @@ fn ring_item(ring: Ring) -> RingItem {
     RingItem { ring, title, sub, snooze, r: zero, snooze_r: None, stop_r: zero }
 }
 
+impl Clock {
+    /// What the top bar's window menu offers: the views, then the view's Add.
+    fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
+        let shown = if self.page.is_none() { self.tab } else { usize::MAX };
+        let mut v = chrome::from_tabs(&self.tabs(), shown, |i| Hit::Tab(i as u8));
+        let add = match self.tab {
+            ALARMS => Some("plugin.clock.action.newAlarm"),
+            TIMERS => Some("plugin.clock.action.newTimer"),
+            STOPWATCH => None,
+            _ => Some("plugin.clock.action.addCity"),
+        };
+        if let Some(k) = add.filter(|_| self.page.is_none()) {
+            v.push((Hit::Add, MenuEntry::action(0, i18n::t(k), Some("ui/plus"))));
+        }
+        v
+    }
+}
+
 impl App for Clock {
+    fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = chrome::pick(self.menu_list(), action) {
+            if matches!(hit, Hit::Tab(_)) {
+                self.page = None;
+            }
+            self.press(cx, hit);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }
@@ -920,6 +951,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Clock>| {
         // No window yet: an id no surface has; `open_window` makes the real one.
         let id = if background { Id::MAX } else { cx.open_window(window_spec()) };
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         let mut c = Clock {
             id,
             w: 440.0,

@@ -246,8 +246,40 @@ pub fn load(lang: &str) -> Vec<App> {
     apps
 }
 
+/// The entry whose file is `<app_id>.desktop`, read alone: what a window's app
+/// id names for most apps (Lite's, Flatpak's, foot). `None` when there is no
+/// such file; [`load`] and [`App::owns`] then find it by `StartupWMClass` or
+/// command.
+pub fn find(app_id: &str, lang: &str) -> Option<App> {
+    if app_id.is_empty() || app_id.contains('/') {
+        return None;
+    }
+    let file = format!("{app_id}.desktop");
+    if HIDDEN.contains(&file.as_str()) {
+        return None;
+    }
+    let path = app_dirs().into_iter().map(|d| d.join(&file)).find(|p| p.is_file())?;
+    let e = parse(&path, lang)?;
+    Some(App {
+        id: app_id.to_string(),
+        name: e.name,
+        exec: e.exec,
+        terminal: e.terminal,
+        wm_class: e.wm_class,
+        lite_icon: e.lite_icon,
+        icon_path: RefCell::new(None),
+        icon_name: e.icon,
+        sized: RefCell::new(Vec::new()),
+    })
+}
+
 pub fn launch(app: &App) {
-    let cmd = if app.terminal { format!("foot -e {}", app.exec) } else { app.exec.clone() };
+    // Lite's terminal when installed, foot otherwise (both take `-e`).
+    let cmd = if app.terminal {
+        format!("$(command -v lite-terminal || echo foot) -e {}", app.exec)
+    } else {
+        app.exec.clone()
+    };
     // The shell backgrounds the app and exits at once: nothing is left to reap here.
     let _ = std::process::Command::new("sh")
         .arg("-c")

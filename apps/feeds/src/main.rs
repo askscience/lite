@@ -57,7 +57,7 @@ use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
-use lite_ui::{i18n, inside, theme, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
 use serde_json::{json, Value};
 
 use dialogs::Dialog;
@@ -111,7 +111,6 @@ pub enum Bar {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Close,
     Search,
     SearchClear,
     Act(Act),
@@ -211,7 +210,6 @@ pub struct Lay {
     /// The window title (empty in a compact window).
     pub title: String,
     pub search: R,
-    pub close: R,
     pub side: R,
     pub list: R,
     pub list_bar: R,
@@ -1033,14 +1031,14 @@ impl Feeds {
         let compact = compact::is_compact(w);
         let mut l = Lay { stacked: self.panes.is_stacked(), ..Lay::default() };
         let cy = HEADER / 2.0;
-        l.close = (w - 8.0 - 34.0, cy - 17.0, 34.0, 34.0);
-        let mut x = 12.0;
+        // The window controls come first (lite-ui's chrome).
+        let mut x = chrome::INSET;
         if !compact {
             l.title = t("plugin.feeds.app").to_string();
-            x = 16.0 + self.text.width(&l.title, 15.0, Weight::Medium) + 16.0;
+            x = chrome::INSET + self.text.width(&l.title, 15.0, Weight::Medium) + 16.0;
         }
         let min_search = if compact { 110.0 } else { 160.0 };
-        let right = l.close.0 - 6.0;
+        let right = w - 8.0;
         let acts = self.head_actions();
         let bar_r = (x + min_search + 8.0, cy - 16.0, (right - x - min_search - 8.0).max(0.0), 32.0);
         self.head_bar.layout(&self.text, &acts, bar_r, compact);
@@ -1243,7 +1241,7 @@ impl Feeds {
         if cv.visible(0.0, 0.0, w, HEADER) {
             fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
             if !self.lay.title.is_empty() {
-                self.text.draw(cv, &self.lay.title, 16.0, cy + 5.0, 15.0, Weight::Medium, th.color("palette.text"));
+                self.text.draw(cv, &self.lay.title, chrome::INSET, cy + 5.0, 15.0, Weight::Medium, th.color("palette.text"));
             }
         }
         let s = self.lay.search;
@@ -1272,12 +1270,6 @@ impl Feeds {
             }
         });
         let _ = muted;
-        let r = self.lay.close;
-        hits.push((r, Hit::Close));
-        if cv.visible(r.0, r.1, r.2, r.3) {
-            widgets::icon_button(cv, r.0 + r.2 / 2.0, cy, 32.0, self.fx.get(Hit::Close));
-            icons::close(cv, r.0 + r.2 / 2.0, cy, 20.0, th.color("palette.muted"));
-        }
     }
 
     /// The open More menu of a bar.
@@ -1663,7 +1655,6 @@ impl Feeds {
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32, button: u32) {
         match hit {
-            Hit::Close => self.close_requested(cx, self.id),
             Hit::Search => {
                 self.set_focus(cx, Focus::Search);
                 let parts = field::search_parts(self.lay.search, !self.search.is_empty());
@@ -1939,7 +1930,28 @@ impl Feeds {
     }
 }
 
+impl Feeds {
+    /// The top bar's window menu: the header's actions, then the
+    /// open article's.
+    fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
+        let mut v = chrome::from_actions(&self.head_actions());
+        v.extend(chrome::from_actions(&self.art_actions()));
+        v
+    }
+}
+
 impl App for Feeds {
+    fn window_menu(&self, _id: Id) -> Vec<chrome::MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(a) = chrome::pick(self.menu_list(), action) {
+            self.act(cx, a);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }
@@ -2312,6 +2324,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Feeds>| {
         let title = t("plugin.feeds.app").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 620), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         let mut search = TextField::new("");
         search.max_len = 200;
         let bar = |align| {

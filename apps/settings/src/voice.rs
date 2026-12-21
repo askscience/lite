@@ -1,0 +1,712 @@
+//! Settings › Voice: LiteAura's Settings › Voice for Lite's engines
+//! ([`lite_voice`], `docs/voice.md`).
+//!
+//! The language, then speech recognition (the engine, the offline model of
+//! the language with its download, the remote service and model, how long to
+//! wait for speech) and speech output (the engine, the service, model and
+//! voice, the speed, when the chat reads its replies aloud).
+//!
+//! The settings are `voice.json`, written here at each change and announced
+//! to the daemon (`reload`). What the machine and the daemon have (the tier,
+//! the engines chosen, the models on disk, the saved setups to pick from) is
+//! the daemon's status: asked with `status lite-settings` when the page shows
+//! and after each change, read from its file when `voice status` arrives on
+//! the panel's socket. Downloads run in the daemon, their progress arrives
+//! as `voice download <percent>`. The page asks nothing while it is hidden.
+
+use lite_core::theme::{accent, c, dim, fg};
+use lite_ui::button::tool_button;
+use lite_ui::canvas::fill_rrect;
+use lite_ui::dialog::{Confirm, DialogEvent};
+use lite_ui::feedback::{progress, Toast};
+use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
+use lite_ui::icons;
+use lite_ui::menu::{self, Menu};
+use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
+use lite_voice::client::{self, Reply};
+use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
+use lite_voice::lang;
+use lite_voice::status::{ModelRow, Status};
+
+/// The panel's name on the bus: the daemon answers here.
+const ME: &str = "lite-settings";
+
+/// A text field of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum F {
+    SttModel,
+    TtsModel,
+    TtsVoice,
+}
+
+const FIELDS: [F; 3] = [F::SttModel, F::TtsModel, F::TtsVoice];
+
+/// A select of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Sel {
+    Language,
+    Stt,
+    SttSetup,
+    Silence,
+    Tts,
+    TtsSetup,
+    Speed,
+    Replies,
+}
+
+const SELECTS: usize = 8;
+
+/// A point of the page that does something.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum VHit {
+    Field(F),
+    Select(Sel),
+    /// Download the model of the language's row `i`.
+    Download(usize),
+    /// Delete it.
+    Remove(usize),
+    /// Stop the download.
+    Cancel,
+    /// A row of the open menu.
+    Item(usize),
+}
+
+const GAP: f32 = 14.0;
+const PAD: f32 = 14.0;
+const TEXT: f32 = 13.5;
+const ICON_BTN: f32 = 32.0;
+const SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 1.75];
+const SILENCE: [u32; 5] = [5, 8, 12, 20, 30];
+
+fn tr(key: &str) -> &'static str {
+    i18n::tn("lite.settings.voice", key)
+}
+
+/// The page.
+pub struct Page {
+    pub cfg: Config,
+    pub status: Option<Status>,
+    /// The daemon is installed.
+    installed: bool,
+    /// A download: the model's name and how far.
+    download: Option<(String, u8)>,
+    fields: Vec<TextField>,
+    focus: Option<F>,
+    field_rects: [Option<R>; 3],
+    select_rects: [Option<R>; SELECTS],
+    menu: Option<(Menu, Sel, Vec<String>)>,
+    lines: Vec<(usize, usize)>,
+    /// Deleting a model: the confirmation, the language and the size.
+    pub dialog: Option<(Confirm, String, String)>,
+    pub toast: Toast,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        let mut fields: Vec<TextField> = FIELDS.iter().map(|_| TextField::default()).collect();
+        for f in &mut fields {
+            f.max_len = 80;
+        }
+        Page {
+            cfg: Config::load(),
+            status: None,
+            installed: false,
+            download: None,
+            fields,
+            focus: None,
+            field_rects: [None; 3],
+            select_rects: [None; SELECTS],
+            menu: None,
+            lines: Vec::new(),
+            dialog: None,
+            toast: Toast::default(),
+        }
+    }
+}
+
+/// The line the main page shows beside the Voice row: the voice language.
+pub fn summary_of(cfg: &Config) -> String {
+    lang::endonym(&cfg.language()).to_string()
+}
+
+impl Page {
+    /// The page comes on screen: the settings from the file, the status from the daemon.
+    pub fn show(&mut self) {
+        self.cfg = Config::load();
+        self.sync_fields();
+        self.installed = client::installed();
+        if self.installed {
+            client::status(ME);
+        }
+    }
+
+    /// The page went off screen.
+    pub fn hidden(&mut self) {
+        self.blur();
+        self.menu = None;
+    }
+
+    /// A `voice ...` message from the daemon; true when the page changed.
+    pub fn message(&mut self, msg: &str, visible: bool) -> bool {
+        let Some(r) = Reply::parse(msg) else { return false };
+        match r {
+            Reply::Status => {
+                self.status = lite_voice::status::read();
+                true
+            }
+            Reply::Download(p) => {
+                if let Some(d) = self.download.as_mut() {
+                    d.1 = p;
+                }
+                visible
+            }
+            // A download ended (the daemon is idle again): what is on disk now.
+            Reply::State(s) if s == "idle" && self.download.is_some() => {
+                self.download = None;
+                client::status(ME);
+                true
+            }
+            Reply::Error { code, message } => {
+                let was = self.download.take().is_some();
+                if code != "cancelled" {
+                    let msg = if was { i18n::t("common.downloadFailed").to_string() } else { message };
+                    self.toast.show(msg, true);
+                }
+                client::status(ME);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Writes the settings and tells the daemon, then asks what it chose.
+    fn save(&mut self) {
+        self.cfg.tidy();
+        if let Err(e) = self.cfg.save() {
+            self.toast.show(e.to_string(), true);
+            return;
+        }
+        client::reload();
+        if self.installed {
+            client::status(ME);
+        }
+    }
+
+    fn sync_fields(&mut self) {
+        let values = [self.cfg.remote_stt_model.clone(), self.cfg.remote_tts_model.clone(), self.cfg.remote_tts_voice.clone()];
+        for (f, v) in FIELDS.iter().zip(values) {
+            let i = *f as usize;
+            if self.focus != Some(*f) && self.fields[i].text() != v {
+                self.fields[i].set(&v);
+            }
+        }
+    }
+
+    // ---------- fields ----------
+
+    fn blur(&mut self) {
+        let Some(f) = self.focus.take() else { return };
+        self.fields[f as usize].focused = false;
+        let v = self.fields[f as usize].text().trim().to_string();
+        let slot = match f {
+            F::SttModel => &mut self.cfg.remote_stt_model,
+            F::TtsModel => &mut self.cfg.remote_tts_model,
+            F::TtsVoice => &mut self.cfg.remote_tts_voice,
+        };
+        if *slot != v {
+            *slot = v;
+            self.save();
+            self.sync_fields();
+        }
+    }
+
+    fn focus_field(&mut self, f: F) {
+        if self.focus == Some(f) {
+            return;
+        }
+        self.blur();
+        self.focus = Some(f);
+        self.fields[f as usize].focused = true;
+    }
+
+    /// A key; true when the page took it.
+    pub fn key(&mut self, k: Key) -> bool {
+        if self.dialog.is_some() {
+            let ev = match k.code {
+                keys::code::ESC => DialogEvent::Cancel,
+                keys::code::ENTER => DialogEvent::Submit,
+                _ => DialogEvent::None,
+            };
+            self.dialog_event(ev);
+            return true;
+        }
+        if self.menu.is_some() && k.code == keys::code::ESC {
+            self.menu = None;
+            return true;
+        }
+        let Some(f) = self.focus else { return false };
+        if k.code == keys::code::ESC || k.code == keys::code::TAB {
+            self.blur();
+            return true;
+        }
+        match self.fields[f as usize].key(k) {
+            FieldEvent::Submit => self.blur(),
+            FieldEvent::Ignored => return false,
+            _ => {}
+        }
+        true
+    }
+
+    // ---------- clicks ----------
+
+    /// A press on `hit` at x; true when the page changed.
+    pub fn click(&mut self, hit: VHit, text: &Text, x: f32, win: (f32, f32)) -> bool {
+        if let VHit::Item(i) = hit {
+            return self.pick(i);
+        }
+        self.menu = None;
+        if let VHit::Field(f) = hit {
+            self.focus_field(f);
+            if let Some(r) = self.field_rects[f as usize] {
+                self.fields[f as usize].click(text, r, x, TEXT);
+            }
+            return true;
+        }
+        self.blur();
+        let code = self.cfg.language();
+        let rows = self.model_rows();
+        match hit {
+            VHit::Select(sel) => self.open_menu(sel, text, win),
+            VHit::Download(i) => {
+                if let Some(m) = rows.get(i) {
+                    client::download(ME, &code, &m.size);
+                    self.download = Some((m.name.clone(), 0));
+                }
+            }
+            VHit::Remove(i) => {
+                if let Some(m) = rows.get(i) {
+                    let mut c = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", &m.name)]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                    c.layout(text, win.0, win.1);
+                    self.dialog = Some((c, code, m.size.clone()));
+                }
+            }
+            VHit::Cancel => client::stop(),
+            VHit::Field(_) | VHit::Item(_) => {}
+        }
+        true
+    }
+
+    /// A press outside the page's controls: the field loses the focus.
+    pub fn click_elsewhere(&mut self) -> bool {
+        let had = self.focus.is_some() || self.menu.is_some();
+        self.menu = None;
+        self.blur();
+        had
+    }
+
+    /// The models of the voice language this machine can use (and any on disk).
+    fn model_rows(&self) -> Vec<ModelRow> {
+        let code = self.cfg.language();
+        let Some(st) = &self.status else { return Vec::new() };
+        st.lang(&code).map(|l| l.models.iter().filter(|m| m.suits || m.downloaded).cloned().collect()).unwrap_or_default()
+    }
+
+    /// The saved setups to pick a service from: none, the chat's, the others.
+    fn setups(&self) -> (Vec<String>, Vec<String>) {
+        let mut values = vec![String::new()];
+        let mut labels = vec![i18n::t("settings.assistant.thinkOff").to_string()];
+        for s in self.status.iter().flat_map(|s| s.setups.iter()) {
+            values.push(s.id.clone());
+            labels.push(if s.id == lite_voice::config::CHAT_PROFILE { format!("{} ({})", s.name, i18n::t("settings.section.assistant")) } else { s.name.clone() });
+        }
+        (values, labels)
+    }
+
+    /// The options of a select, their labels and which one is chosen.
+    fn options(&self, sel: Sel) -> (Vec<String>, Vec<String>, Option<usize>) {
+        let cfg = &self.cfg;
+        let (values, labels, current): (Vec<String>, Vec<String>, String) = match sel {
+            Sel::Language => {
+                let mut v = vec![String::new()];
+                let mut l = vec![i18n::t("settings.voice.language.auto").to_string()];
+                for x in lang::LANGS.iter() {
+                    v.push(x.code.to_string());
+                    l.push(lang::endonym(x.code).to_string());
+                }
+                (v, l, cfg.language.clone())
+            }
+            Sel::Stt => (STT.iter().map(|s| s.to_string()).collect(), STT.iter().map(|s| engine_label(s).to_string()).collect(), cfg.stt.clone()),
+            Sel::Tts => (TTS.iter().map(|s| s.to_string()).collect(), TTS.iter().map(|s| engine_label(s).to_string()).collect(), cfg.tts.clone()),
+            Sel::SttSetup | Sel::TtsSetup => {
+                let (v, l) = self.setups();
+                (v, l, if sel == Sel::SttSetup { cfg.remote_stt_profile.clone() } else { cfg.remote_tts_profile.clone() })
+            }
+            Sel::Silence => (SILENCE.iter().map(|s| s.to_string()).collect(), SILENCE.iter().map(|s| seconds(*s)).collect(), cfg.silence_seconds.to_string()),
+            Sel::Speed => (SPEEDS.iter().map(|s| s.to_string()).collect(), SPEEDS.iter().map(|s| speed(*s)).collect(), cfg.rate.to_string()),
+            Sel::Replies => (SPEAK_REPLIES.iter().map(|s| s.to_string()).collect(), SPEAK_REPLIES.iter().map(|s| replies_label(s).to_string()).collect(), cfg.speak_replies.clone()),
+        };
+        let chosen = values.iter().position(|v| *v == current);
+        (values, labels, chosen)
+    }
+
+    fn open_menu(&mut self, sel: Sel, text: &Text, win: (f32, f32)) {
+        let Some(anchor) = self.select_rects[sel as usize] else { return };
+        let (values, labels, chosen) = self.options(sel);
+        if values.is_empty() {
+            return;
+        }
+        self.menu = Some((Menu::open(text, &labels, chosen, anchor, win), sel, values));
+    }
+
+    fn pick(&mut self, i: usize) -> bool {
+        let Some((_, sel, values)) = self.menu.take() else { return false };
+        if let Some(v) = values.get(i).cloned() {
+            self.apply(sel, v);
+        }
+        true
+    }
+
+    /// A select's new value, saved.
+    fn apply(&mut self, sel: Sel, v: String) {
+        let cfg = &mut self.cfg;
+        match sel {
+            Sel::Language => cfg.language = v,
+            Sel::Stt => cfg.stt = v,
+            Sel::Tts => cfg.tts = v,
+            Sel::SttSetup => cfg.remote_stt_profile = v,
+            Sel::TtsSetup => cfg.remote_tts_profile = v,
+            Sel::Silence => cfg.silence_seconds = v.parse().unwrap_or(8),
+            Sel::Speed => cfg.rate = v.parse().unwrap_or(1.0),
+            Sel::Replies => cfg.speak_replies = v,
+        }
+        self.save();
+    }
+
+    pub fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// The open menu's rows (screen coordinates), for the panel's hit list.
+    pub fn menu_rows(&self) -> Option<Vec<(R, usize)>> {
+        let (m, _, _) = self.menu.as_ref()?;
+        Some((0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, i))).collect())
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    pub fn scroll_menu(&mut self, dy: f32) -> bool {
+        self.menu.as_mut().is_some_and(|(m, _, _)| m.scroll(dy))
+    }
+
+    pub fn paint_menu(&self, cv: &mut Canvas, text: &mut Text, hover: &dyn Fn(VHit) -> f32) {
+        if let Some((m, _, _)) = &self.menu {
+            m.paint(cv, text, |i| hover(VHit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, accent()));
+        }
+    }
+
+    // ---------- the dialog ----------
+
+    pub fn dialog_press(&mut self, x: f32, y: f32) {
+        let ev = match &self.dialog {
+            Some((c, _, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some((c, _, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            _ => DialogEvent::None,
+        };
+        self.dialog_event(ev);
+    }
+
+    fn dialog_event(&mut self, ev: DialogEvent) {
+        match ev {
+            DialogEvent::Cancel => self.dialog = None,
+            DialogEvent::Submit => {
+                if let Some((_, code, size)) = self.dialog.take() {
+                    client::remove(ME, &code, &size);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
+        if let Some((c, _, _)) = &self.dialog {
+            c.paint(cv, text, (0.0, 0.0, w, h), hover);
+        }
+    }
+
+    pub fn dialog_buttons(&self) -> Option<[R; 2]> {
+        self.dialog.as_ref().map(|(c, _, _)| [c.cancel_r, c.ok_r])
+    }
+
+    // ---------- painting ----------
+
+    /// Paints the page from `y` in a column `w` wide at `x`; returns where it
+    /// ends. The buttons are icons only, at every width.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+        self.field_rects = [None; 3];
+        self.select_rects = [None; SELECTS];
+        if !self.installed {
+            return y + hint(cv, text, x, y + 4.0, w, tr("missing"), false, &mut self.lines) + 8.0;
+        }
+        let Some(st) = self.status.clone() else {
+            text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
+            return y + 30.0;
+        };
+        let cfg = self.cfg.clone();
+        let narrow = w.min(360.0);
+
+        // The language.
+        y = label(cv, text, x, y, w, i18n::t("settings.voice.language"));
+        let (_, labels, chosen) = self.options(Sel::Language);
+        let l = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_default();
+        self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Language, &l, hover, hits);
+        y += CONTROL_H;
+        y += hint(cv, text, x, y, w, &st.machine, false, &mut self.lines);
+        if !st.offline_built {
+            y += hint(cv, text, x, y, w, tr("noOffline"), true, &mut self.lines);
+        }
+        y += GAP;
+
+        // Speech recognition.
+        y = heading(cv, text, x, y, i18n::t("settings.voice.sttHeading"));
+        y = label(cv, text, x, y, w, i18n::t("settings.voice.sttEngine"));
+        self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Stt, engine_label(&cfg.stt), hover, hits);
+        y += CONTROL_H;
+        let msg = if st.stt.is_empty() {
+            if cfg.stt == "off" {
+                String::new()
+            } else {
+                tr("noStt").to_string()
+            }
+        } else {
+            i18n::tf("lite.settings.voice.inUse", &[("engines", &engines(&st.stt, &st, &cfg.remote_stt_profile))])
+        };
+        y += hint(cv, text, x, y, w, &msg, st.stt.is_empty() && cfg.stt != "off", &mut self.lines);
+        if cfg.stt != "off" && cfg.stt != "remote" {
+            y = self.models_card(cv, text, x, w, y + 6.0, &st, hover, hits);
+        }
+        if cfg.stt != "off" && cfg.stt != "vosk" {
+            y += GAP - 4.0;
+            y = label(cv, text, x, y, w, i18n::t("settings.remote.ts.service"));
+            let (_, labels, chosen) = self.options(Sel::SttSetup);
+            let l = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_default();
+            self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::SttSetup, &l, hover, hits);
+            y += CONTROL_H;
+            if !cfg.remote_stt_profile.is_empty() {
+                y += GAP - 6.0;
+                y = label(cv, text, x, y, w, i18n::t("settings.assistant.model"));
+                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::SttModel, "whisper-1", hits);
+            }
+        }
+        if cfg.stt != "off" {
+            y += GAP - 4.0;
+            y = label(cv, text, x, y, w, i18n::t("settings.voice.stopListening"));
+            self.select(cv, text, (x, y, narrow.min(220.0), CONTROL_H), Sel::Silence, &seconds(cfg.silence_seconds), hover, hits);
+            y += CONTROL_H;
+            y += hint(cv, text, x, y, w, i18n::t("settings.voice.stopListeningHint"), false, &mut self.lines);
+        }
+        y += GAP;
+
+        // Speech output.
+        y = heading(cv, text, x, y, i18n::t("settings.voice.ttsHeading"));
+        y = label(cv, text, x, y, w, i18n::t("settings.voice.ttsEngine"));
+        self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Tts, engine_label(&cfg.tts), hover, hits);
+        y += CONTROL_H;
+        if !st.tts.is_empty() {
+            let msg = i18n::tf("lite.settings.voice.inUse", &[("engines", &engines(&st.tts, &st, &cfg.remote_tts_profile))]);
+            y += hint(cv, text, x, y, w, &msg, false, &mut self.lines);
+        }
+        if cfg.tts != "off" && cfg.tts != "espeak" {
+            y += GAP - 4.0;
+            y = label(cv, text, x, y, w, i18n::t("settings.remote.ts.service"));
+            let (_, labels, chosen) = self.options(Sel::TtsSetup);
+            let l = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_default();
+            self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::TtsSetup, &l, hover, hits);
+            y += CONTROL_H;
+            if !cfg.remote_tts_profile.is_empty() {
+                y += GAP - 6.0;
+                y = label(cv, text, x, y, w, i18n::t("settings.assistant.model"));
+                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::TtsModel, "tts-1", hits);
+                y += GAP - 6.0;
+                y = label(cv, text, x, y, w, i18n::t("settings.voice.voice"));
+                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::TtsVoice, "alloy", hits);
+            }
+        }
+        if cfg.tts != "off" {
+            y += GAP - 4.0;
+            y = label(cv, text, x, y, w, i18n::t("settings.voice.speechSpeed"));
+            self.select(cv, text, (x, y, narrow.min(220.0), CONTROL_H), Sel::Speed, &speed(cfg.rate), hover, hits);
+            y += CONTROL_H + GAP - 4.0;
+            y = label(cv, text, x, y, w, tr("replies"));
+            self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Replies, replies_label(&cfg.speak_replies), hover, hits);
+            y += CONTROL_H;
+        }
+        y + 8.0
+    }
+
+    /// The offline models of the voice language: download, progress, delete.
+    #[allow(clippy::too_many_arguments)]
+    fn models_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, st: &Status, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+        let code = self.cfg.language();
+        let rows = self.model_rows();
+        if st.lang(&code).is_some_and(|l| l.remote_only) || rows.is_empty() {
+            return y + hint(cv, text, x, y, w, tr("remoteOnly"), false, &mut self.lines);
+        }
+        let row_h = 46.0;
+        let h = PAD + rows.len() as f32 * row_h + PAD - 8.0;
+        if cv.visible(x, y, w, h) {
+            fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+        }
+        let tx = x + 46.0;
+        let tw = w - 46.0 - PAD - ICON_BTN - 8.0;
+        for (i, m) in rows.iter().enumerate() {
+            let ry = y + PAD + i as f32 * row_h;
+            let downloading = self.download.as_ref().filter(|d| d.0 == m.name).map(|d| d.1);
+            let (lead, color) = if m.downloaded { ("ui/check", accent()) } else { ("ui/mic", dim()) };
+            icon::draw(cv, lead, x + 24.0, ry + 12.0, 18.0, color);
+            text.draw_fit(cv, &m.name, tx, ry + 13.0, 13.5, Weight::Medium, c("panel.label"), tw);
+            match downloading {
+                Some(p) => {
+                    let line = i18n::tf("common.downloadingModel", &[("model", &m.name), ("percent", &p.to_string())]);
+                    text.draw_fit(cv, &line, tx, ry + 31.0, 12.0, Weight::Regular, dim(), tw);
+                    progress(cv, (tx, ry + 37.0, tw, 4.0), p as f32 / 100.0, false);
+                }
+                None => {
+                    let line = format!("{} MB · RAM ~{} MB", m.mib, m.ram_mib);
+                    text.draw_fit(cv, &line, tx, ry + 31.0, 12.0, Weight::Regular, dim(), tw);
+                }
+            }
+            let (bx, cy) = (x + w - PAD - ICON_BTN / 2.0, ry + 16.0);
+            let rr = (bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN);
+            let busy = self.download.is_some();
+            let (hit, glyph): (VHit, lite_ui::icons::IconFn) = if downloading.is_some() {
+                (VHit::Cancel, icons::close)
+            } else if m.downloaded {
+                (VHit::Remove(i), icons::trash)
+            } else {
+                (VHit::Download(i), icons::download)
+            };
+            let off = busy && downloading.is_none();
+            tool_button(cv, bx, cy, ICON_BTN, glyph, if off { dim() } else { fg() }, if off { 0.0 } else { hover(hit) });
+            if !off {
+                hits.push((rr, hit));
+            }
+        }
+        y + h
+    }
+
+    /// A text field in `r`; returns where it ends.
+    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, r: R, f: F, placeholder: &str, hits: &mut Vec<(R, VHit)>) -> f32 {
+        self.fields[f as usize].paint(cv, text, r, TEXT, placeholder);
+        self.field_rects[f as usize] = Some(r);
+        hits.push((r, VHit::Field(f)));
+        r.1 + r.3
+    }
+
+    /// A closed select in `r` showing `label`.
+    #[allow(clippy::too_many_arguments)]
+    fn select(&mut self, cv: &mut Canvas, text: &mut Text, r: R, sel: Sel, label: &str, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) {
+        let open = self.menu.as_ref().is_some_and(|(_, s, _)| *s == sel);
+        let (cx, cy) = menu::select_button(cv, text, r, label, hover(VHit::Select(sel)), open);
+        icons::chevron_down(cv, cx, cy, 16.0, dim());
+        self.select_rects[sel as usize] = Some(r);
+        hits.push((r, VHit::Select(sel)));
+    }
+}
+
+fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
+    field::label(cv, text, x, y, w, label);
+    y + LABEL_H + LABEL_GAP
+}
+
+fn heading(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, label: &str) -> f32 {
+    text.draw(cv, label, x, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
+    y + 22.0
+}
+
+/// An engine of the selects: automatic, off, or by its name.
+fn engine_label(v: &str) -> &'static str {
+    match v {
+        "auto" => tr("auto"),
+        "off" => i18n::t("settings.assistant.thinkOff"),
+        "vosk" => "Vosk",
+        "espeak" => "eSpeak NG",
+        _ => i18n::t("settings.assistant.providerOpenai"),
+    }
+}
+
+/// The engines in use, in order: `Vosk (vosk-model-small-it-0.22) → DeepSeek`.
+fn engines(plan: &[String], st: &Status, profile: &str) -> String {
+    plan.iter()
+        .map(|e| {
+            if let Some(model) = e.strip_prefix("vosk ") {
+                format!("Vosk ({model})")
+            } else if e.starts_with("vosk") {
+                "Vosk".to_string()
+            } else if e == "espeak" {
+                "eSpeak NG".to_string()
+            } else {
+                st.setups.iter().find(|s| s.id == profile).map(|s| s.name.clone()).unwrap_or_else(|| i18n::t("settings.assistant.providerOpenai").to_string())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" → ")
+}
+
+fn replies_label(v: &str) -> &'static str {
+    match v {
+        "always" => tr("always"),
+        "never" => tr("never"),
+        _ => tr("replies.voice"),
+    }
+}
+
+fn seconds(n: u32) -> String {
+    i18n::tf("settings.voice.seconds", &[("count", &n.to_string())])
+}
+
+fn speed(r: f32) -> String {
+    format!("{r}×")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_label_has_a_message() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        for k in [
+            "lite.settings.voice.auto", "lite.settings.voice.always", "lite.settings.voice.never", "lite.settings.voice.inUse", "lite.settings.voice.noStt",
+            "lite.settings.voice.remoteOnly", "lite.settings.voice.replies", "lite.settings.voice.replies.voice", "lite.settings.voice.noOffline",
+            "lite.settings.voice.missing", "settings.section.voice", "settings.section.voice.desc", "settings.voice.language", "settings.voice.language.auto",
+            "settings.voice.sttHeading", "settings.voice.ttsHeading", "settings.voice.sttEngine", "settings.voice.ttsEngine", "settings.voice.speechSpeed",
+            "settings.voice.stopListening", "settings.voice.stopListeningHint", "settings.voice.seconds", "settings.voice.voice", "settings.remote.ts.service",
+            "settings.assistant.model", "settings.assistant.providerOpenai", "settings.assistant.thinkOff", "common.downloadingModel", "common.downloadFailed",
+            "settings.models.delete", "settings.models.deleteAsk",
+        ] {
+            assert!(en.get(k).is_some(), "{k}");
+        }
+    }
+
+    #[test]
+    fn selects_write_the_settings() {
+        let dir = std::env::temp_dir().join(format!("lite-settings-voice-{}", std::process::id()));
+        std::env::set_var("LITE_VOICE_CONFIG", dir.join("voice.json"));
+        // No daemon in a test: its messages go nowhere.
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        let mut p = Page::default();
+        let (values, labels, chosen) = p.options(Sel::Language);
+        assert_eq!((values.len(), chosen), (27, Some(0)));
+        assert_eq!(labels[14], "Italiano");
+        p.apply(Sel::Language, values[14].clone());
+        assert_eq!(Config::load().language, "it");
+        let (values, _, chosen) = p.options(Sel::Replies);
+        assert_eq!((values, chosen), (SPEAK_REPLIES.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(0)));
+        let (_, _, chosen) = p.options(Sel::Speed);
+        assert_eq!(chosen, Some(1));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

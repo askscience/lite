@@ -2,7 +2,9 @@
 //!
 //! Pinned apps come first (in the user's order), then running apps that are not
 //! pinned. Left click opens the app, or focuses it, or goes to its next window; middle
-//! click opens a new one; right click pins or unpins it.
+//! click opens a new one; right click opens the app's menu (LiteAura's tray menu:
+//! Open or New window, Keep in the dock, Full screen, Close window, Close all
+//! windows), whose window rows go through sway.
 //!
 //! With intellihide the dock slides away while a window covers it and comes back when
 //! the pointer touches the bottom edge. It slides by its layer margin, so the
@@ -30,7 +32,7 @@ use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::dots::now_ms;
-use lite_ui::menu::{Click, ContextMenu};
+use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
 use lite_ui::{inside, keys, overlaps, widgets, Canvas, Key, Text, R};
 
 /// Space around the dock body inside its surface (shadow).
@@ -97,13 +99,72 @@ struct Backdrop {
     px: Vec<u8>,
 }
 
-/// The right-click menu of the AI button, on its own overlay surface (the dock's
-/// is too small to hold it); a click outside the menu closes it.
+/// A right-click menu (the AI button's or an app's), on its own overlay surface
+/// (the dock's is too small to hold it); a click outside the menu closes it.
 struct MenuSurface {
     id: Id,
     menu: Option<ContextMenu>,
     /// The button on the screen, to place the menu next to it.
     anchor: R,
+    of: MenuOf,
+}
+
+/// Whose menu is open.
+#[derive(Clone, Debug, PartialEq)]
+enum MenuOf {
+    Ai,
+    /// An app of the dock, as it was when the menu opened.
+    App(AppMenu),
+}
+
+/// What an app's menu acts on: its desktop entry and its windows.
+#[derive(Clone, Debug, PartialEq)]
+struct AppMenu {
+    name: String,
+    app: Option<usize>,
+    pinnable: bool,
+    pinned: bool,
+    /// Its windows (sway container ids), the focused one first.
+    windows: Vec<i64>,
+    /// The first window is full screen.
+    fullscreen: bool,
+}
+
+/// The app menu's rows (the AI button's are in `ai`).
+mod app_id {
+    pub const OPEN: u32 = 101;
+    pub const NEW_WINDOW: u32 = 102;
+    pub const PIN: u32 = 103;
+    pub const FULLSCREEN: u32 = 104;
+    pub const CLOSE: u32 = 105;
+    pub const CLOSE_ALL: u32 = 106;
+}
+
+impl AppMenu {
+    /// LiteAura's tray menu, for Lite: the window rows act on the focused (or
+    /// first) window of the app.
+    fn entries(&self) -> Vec<Entry> {
+        use lite_ui::i18n::t;
+        let mut v = vec![Entry::Heading(self.name.clone())];
+        if self.windows.is_empty() {
+            v.push(Entry::Item(MenuItem::new(app_id::OPEN, t("plugins.open"), "ui/expand").disabled(self.app.is_none())));
+        } else if self.app.is_some() {
+            v.push(Entry::Item(MenuItem::new(app_id::NEW_WINDOW, t("lite.window.newWindow"), "ui/plus")));
+        }
+        if self.pinnable {
+            v.push(Entry::Item(MenuItem::new(app_id::PIN, t("lite.window.keepInDock"), "ui/pin").checked(self.pinned)));
+        }
+        if !self.windows.is_empty() {
+            v.push(Entry::Separator);
+            let full = if self.fullscreen { t("ctx.exitFullscreen") } else { t("ctx.fullscreen") };
+            v.push(Entry::Item(MenuItem::new(app_id::FULLSCREEN, full, if self.fullscreen { "ui/compress" } else { "ui/expand" }).checked(self.fullscreen)));
+            v.push(Entry::Item(MenuItem::new(app_id::CLOSE, t("touchbar.closeWindow"), "ui/close")));
+            if self.windows.len() > 1 {
+                v.push(Entry::Item(MenuItem::new(app_id::CLOSE_ALL, t("lite.window.closeAll"), "ui/close")));
+            }
+        }
+        v
+    }
 }
 
 impl Dock {
@@ -188,7 +249,8 @@ impl Dock {
                     && (win.fullscreen || overlaps(r, (win.rect.0 as f32, win.rect.1 as f32, win.rect.2 as f32, win.rect.3 as f32)))
             })
         };
-        let holding = self.pointer_in || self.hide_at.is_some_and(|t| Instant::now() < t);
+        // An open menu holds the dock up, as the pointer on it does.
+        let holding = self.pointer_in || self.menu.is_some() || self.hide_at.is_some_and(|t| Instant::now() < t);
         let up = !covered || holding;
         let first = self.id.is_none();
         if up != self.up {
@@ -278,14 +340,8 @@ impl Dock {
         let item = &self.items[i];
         match button {
             BTN_RIGHT => {
-                // Pin or unpin. A running app without a desktop entry cannot be pinned.
-                if let Some(a) = item.app {
-                    let id = self.apps[a].id.clone();
-                    self.settings.toggle_pin(&id);
-                    self.settings.save();
-                    bus::settings_changed();
-                    self.rebuild(cx);
-                }
+                let cell = self.hits.iter().find(|(_, k)| *k == i).map(|(r, _)| *r).unwrap_or_default();
+                self.open_app_menu(cx, i, cell);
             }
             BTN_MIDDLE => {
                 if let Some(a) = item.app {
@@ -341,13 +397,81 @@ impl Dock {
     }
 
     fn open_menu(&mut self, cx: &mut Cx<Self>) {
-        let (Some(r), Some(g)) = (self.orb_rect, self.geom) else { return };
-        if self.menu.is_some() {
-            return self.close_menu(cx);
+        let Some(r) = self.orb_rect else { return };
+        self.open_menu_at(cx, r, MenuOf::Ai);
+    }
+
+    /// Opens the right-click menu of dock item `i`, whose cell is `cell`.
+    fn open_app_menu(&mut self, cx: &mut Cx<Self>, i: usize, cell: R) {
+        let Some(item) = self.items.get(i) else { return };
+        let app = item.app.map(|a| &self.apps[a]);
+        let name = app.map(|a| a.name.clone()).unwrap_or_else(|| item.app_id.rsplit('.').next().unwrap_or("?").to_string());
+        // The focused window first: the window rows act on it.
+        let mut windows = item.windows.clone();
+        if let Some(k) = windows.iter().position(|w| self.windows.iter().any(|s| s.id == *w && s.focused)) {
+            windows.swap(0, k);
         }
+        let fullscreen = windows.first().is_some_and(|w| self.windows.iter().any(|s| s.id == *w && s.fullscreen));
+        let menu = AppMenu { name, app: item.app, pinnable: item.app.is_some(), pinned: item.pinned, windows, fullscreen };
+        self.open_menu_at(cx, cell, MenuOf::App(menu));
+    }
+
+    /// An app menu row was chosen.
+    fn app_menu_action(&mut self, cx: &mut Cx<Self>, m: &AppMenu, action: u32) {
+        let sway = |dock: &mut Dock, cmd: String| {
+            if let Some(ipc) = dock.ipc.as_mut() {
+                ipc.command(&cmd);
+            }
+        };
+        match action {
+            app_id::OPEN | app_id::NEW_WINDOW => {
+                if let Some(a) = m.app {
+                    apps::launch(&self.apps[a]);
+                }
+            }
+            app_id::PIN => {
+                // A running app without a desktop entry cannot be pinned.
+                if let Some(a) = m.app {
+                    let id = self.apps[a].id.clone();
+                    self.settings.toggle_pin(&id);
+                    self.settings.save();
+                    bus::settings_changed();
+                    self.rebuild(cx);
+                }
+            }
+            app_id::FULLSCREEN => {
+                if let Some(w) = m.windows.first() {
+                    sway(self, format!("[con_id={w}] focus, fullscreen toggle"));
+                }
+            }
+            app_id::CLOSE => {
+                // sway asks the window to close: the app's own close path runs.
+                if let Some(w) = m.windows.first() {
+                    sway(self, format!("[con_id={w}] kill"));
+                }
+            }
+            app_id::CLOSE_ALL => {
+                for w in &m.windows {
+                    sway(self, format!("[con_id={w}] kill"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn open_menu_at(&mut self, cx: &mut Cx<Self>, r: R, of: MenuOf) {
+        let Some(g) = self.geom else { return };
         // The dock is centred on the bottom edge: the button on the screen.
         let (sx, sy, _, _) = self.screen_rect(g.w, g.h);
         let anchor = (sx.floor() + r.0, sy + r.1, r.2, r.3);
+        if let Some(m) = self.menu.as_ref() {
+            // A second right click on the same button closes its menu.
+            let same = m.anchor == anchor;
+            self.close_menu(cx);
+            if same {
+                return;
+            }
+        }
         let id = cx.create(LayerSpec {
             layer: Layer::Overlay,
             namespace: "lite-dock-menu",
@@ -357,13 +481,22 @@ impl Dock {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
-        self.menu = Some(MenuSurface { id, menu: None, anchor });
+        self.menu = Some(MenuSurface { id, menu: None, anchor, of });
     }
 
     fn close_menu(&mut self, cx: &mut Cx<Self>) {
         if let Some(m) = self.menu.take() {
             cx.destroy(m.id);
+            self.menu_gone(cx);
         }
+    }
+
+    /// A menu closed: the dock may hide again after the usual delay.
+    fn menu_gone(&mut self, cx: &mut Cx<Self>) {
+        if !self.pointer_in {
+            self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
+        }
+        self.update(cx);
     }
 
     fn menu_pointer(&mut self, cx: &mut Cx<Self>, ev: Pointer) {
@@ -380,9 +513,15 @@ impl Dock {
             }
             Pointer::Press { x, y, .. } => match m.click(&self.text, x, y) {
                 Click::Item(action) => {
+                    let of = ms.of.clone();
                     self.close_menu(cx);
-                    if let Some(ai) = self.ai.as_mut() {
-                        ai.menu_action(action);
+                    match of {
+                        MenuOf::Ai => {
+                            if let Some(ai) = self.ai.as_mut() {
+                                ai.menu_action(action);
+                            }
+                        }
+                        MenuOf::App(m) => self.app_menu_action(cx, &m, action),
                     }
                 }
                 Click::Inside => {
@@ -520,15 +659,21 @@ impl App for Dock {
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
         let Some(ms) = self.menu.as_mut().filter(|m| m.id == id) else { return };
-        if let Some(ai) = &self.ai {
-            ms.menu = Some(ContextMenu::open(&self.text, ai.menu(), ms.anchor, (w as f32, h as f32)));
+        // Built when the menu's surface is sized, never before.
+        let entries = match &ms.of {
+            MenuOf::Ai => self.ai.as_ref().map(ai::Ai::menu),
+            MenuOf::App(m) => Some(m.entries()),
+        };
+        if let Some(entries) = entries {
+            ms.menu = Some(ContextMenu::open(&self.text, entries, ms.anchor, (w as f32, h as f32)));
         }
         cx.mark(id);
     }
 
-    fn closed(&mut self, _cx: &mut Cx<Self>, id: Id) {
+    fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
         if self.menu.as_ref().is_some_and(|m| m.id == id) {
             self.menu = None;
+            self.menu_gone(cx);
         }
     }
 
@@ -640,6 +785,8 @@ fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-dock", include_str!("../i18n/en.json"));
+    // The app menu's strings: LiteAura's keys, built into lite-ui.
+    lite_ui::chrome::load_strings();
     if app::command_line(bus::DOCK, &["reload"]) {
         app::run(bus::DOCK, |cx: &mut Cx<Dock>| {
             let mut dock = Dock {
@@ -669,5 +816,36 @@ fn main() {
             dock.refresh_windows(cx);
             dock
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(m: &AppMenu) -> Vec<u32> {
+        m.entries()
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Item(it) => Some(it.id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn app_menu_rows_follow_the_windows() {
+        let mut m = AppMenu { name: "Notes".into(), app: Some(0), pinnable: true, pinned: true, windows: Vec::new(), fullscreen: false };
+        assert_eq!(ids(&m), [app_id::OPEN, app_id::PIN]);
+        m.windows = vec![7];
+        assert_eq!(ids(&m), [app_id::NEW_WINDOW, app_id::PIN, app_id::FULLSCREEN, app_id::CLOSE]);
+        m.windows = vec![7, 9];
+        m.pinnable = false;
+        assert_eq!(ids(&m), [app_id::NEW_WINDOW, app_id::FULLSCREEN, app_id::CLOSE, app_id::CLOSE_ALL]);
+        let full = m.entries().into_iter().find_map(|e| match e {
+            Entry::Item(it) if it.id == app_id::FULLSCREEN => Some(it.checked),
+            _ => None,
+        });
+        assert_eq!(full, Some(false));
     }
 }

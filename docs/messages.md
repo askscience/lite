@@ -31,9 +31,11 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | App | Message | Meaning | Sent by |
 |---|---|---|---|
 | lite-background | `reload` | settings changed | settings, dock, launcher |
-| lite-bar | `opened <app>` | a panel opened: light its button | panels |
-| lite-bar | `closed <app>` | a panel closed: unlight its button | panels |
+| lite-bar | `opened <app>` | a panel opened: light its button; `opened lite-quick:<menu>` lights the chip of that menu | panels, lite-quick |
+| lite-bar | `closed <app>` | a panel closed: unlight its button (`closed lite-quick` unlights any of its chips) | panels |
+| lite-bar | `app-menu items <app> <json>` | the focused window's menu, the answer to `app-menu ask` ([Window menus](#window-menus)) | any lite-ui window app |
 | lite-bar | `status` | volume or network changed | lite-quick |
+| lite-bar | `weather` | a menu found the weather reading old: fetch one now if online | lite-quick |
 | lite-dock | `reload` | settings or installed apps changed | settings, launcher |
 | lite-dock | `ai state <disabled\|warming\|idle\|listening\|conversation\|processing\|speaking\|error>` | the assistant's state, drawn by the AI button (an error turns back to idle after two seconds by itself) | lite-chat |
 | lite-dock | `ai step <action>`, `ai step` | the tool the assistant runs (its glyph on the button), or none | lite-chat |
@@ -43,7 +45,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-dock | `ai name <text>` | the assistant's name, the menu's heading | lite-chat |
 | lite-dock | `ai level <0..1> <pan>` | the voice level (and pan, -1..1) for the dots while listening or speaking | lite-chat |
 | lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
-| lite-quick | `open`, `close`, `toggle` | show or hide | bar |
+| lite-quick | `open\|toggle <menu> [x w]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide; a bare `open` or `toggle` is the sound menu | bar |
+| lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
 | lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
@@ -71,7 +74,11 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
 | lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |
+| lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
+| any lite-ui window app | `app-menu ask <reply-to>`, `app-menu run <n>` | send the focused window's menu to `<reply-to>`; run its row `n` ([Window menus](#window-menus)) | lite-bar |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
+| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
+| `<app>` | `voice state <s>`, `voice level <0..1>`, `voice partial <text>`, `voice text <text>`, `voice none`, `voice spoken`, `voice download <pct>`, `voice status`, `voice error <code> <message>` | what the voice daemon does for the app that asked (below) | lite-voice |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
 at a time.
@@ -132,14 +139,84 @@ volume, modes and the place in the queue are kept in `player.json` beside it.
 This is the MPRIS-like interface the bar or the quick panel can use to show
 and drive what plays.
 
-## Exchanges
+## The voice daemon
 
-**A click on the bar's status button**
+`lite-voice --daemon` ([voice.md](voice.md), [voice/README.md](../voice/README.md))
+listens on `lite-voice`. `lite_voice::client` sends its requests and starts it
+when it is not running; `lite_voice::client::Reply::parse` reads the answers.
+One job at a time: a request while another runs gets `voice error busy ...`,
+except `listen`, which stops speaking first.
+
+| Request | Does |
+|---|---|
+| `listen <app>` | listen once in the voice language; `<app>` gets the answers |
+| `speak <app> <text>`, `speak <app> @<file>` | speak (Markdown is fine); a long text in a file of the runtime folder, read and removed |
+| `stop` | stop listening or speaking within 50 ms (`voice error cancelled`) |
+| `preload` | load the Vosk model now if it is on disk (a press of the AI button: the words come next) |
+| `download <app> <lang> [small\|large]` | download a model with `voice download <pct>` to `<app>` |
+| `remove <app> <lang> [small\|large]` | delete a model (unloaded first), then the status to `<app>` |
+| `status <app>` | write `$XDG_RUNTIME_DIR/lite/voice-status.json` (`lite_voice::status::Status`), then `voice status` to `<app>` (Settings › Voice) |
+| `unload`, `reload`, `state`, `ping`, `quit` | free the model, read `voice.json` again, write the state file, nothing, leave |
+
+Answers, to `<app>`'s own socket:
+
+| Answer | Meaning |
+|---|---|
+| `voice state <s>` | `downloading`, `loading`, `listening`, `processing`, `speaking`, then `idle` at the end of every job |
+| `voice level <0..1>` | the voice level for the dots, about 15 times a second while listening or speaking |
+| `voice partial <text>` | the words so far (Vosk), about three times a second |
+| `voice text <text>` | the words heard: listening ended |
+| `voice none` | nothing was said within the wait |
+| `voice spoken` | speaking ended |
+| `voice download <pct>` | a model download's progress |
+| `voice error <code> <message>` | `no-engine`, `microphone`, `model`, `remote`, `audio`, `cancelled` or `busy`, and a sentence in English for logs |
+
+After each job the daemon writes `$XDG_RUNTIME_DIR/lite/voice.json`
+(`job`, `model`, `tier`, `language`, `stt`, `tts`, `pid`).
+
+## Window menus
+
+The top bar shows the focused window's app and opens its menu
+([apps.md](apps.md#lite-bar)). A Lite window app publishes that menu through the
+runtime of lite-ui, on the socket it already has, and only when asked:
 
 ```
-lite-bar ──toggle──► lite-quick            (started as "lite-quick toggle" if not running)
+lite-bar ──app-menu ask lite-bar──► lite-notes          (the menu opens)
+lite-notes ──app-menu items lite-notes [{"id":0,"label":"Notes","section":true,"on":true}, ...]──► lite-bar
+a row chosen: lite-bar ──app-menu run 4──► lite-notes  (App::window_menu_run)
+```
+
+The JSON is a list of rows: `id` (what `run` sends back), `label`, `icon` (a
+catalog name such as `ui/plus`), `section` (a view, tab or place: listed first),
+`on` (the shown section, or a switch that is on), `off` (disabled). The answer
+fits one datagram: rows past 8 KB are left out. The menu is asked for each time
+it opens, so it always matches the window; an app that publishes nothing, does
+not answer within the menu's life, or is not a Lite app (foot, Flatpak apps)
+gets only Full screen and Close, which lite-bar asks of sway itself
+(`[con_id=N] fullscreen toggle`, `[con_id=N] kill`). An app with several windows
+answers for the one that last had the keyboard.
+
+## Exchanges
+
+**A click on a chip of the bar (here the network chip at x 868, 30 wide)**
+
+```
+lite-bar ──toggle network 868 30──► lite-quick   (started as "lite-quick toggle network 868 30" if not running)
 lite-quick ──close──► lite-launcher, lite-power, lite-settings
 lite-quick ──opened lite-quick──► lite-bar
+lite-quick ──opened lite-quick:network──► lite-bar     (lights that chip)
+a scan or a connection ends: lite-quick's thread ──refresh network──► lite-quick
+a click on another chip:     lite-bar ──toggle sound 838 30──► lite-quick   (switches menus)
+Esc or a click outside:      lite-quick ──closed lite-quick──► lite-bar
+```
+
+**The weather**
+
+```
+the cached reading is 30 min old and a default route exists (minute tick, network event):
+lite-bar runs "lite-bar-weather"; the child writes ~/.cache/lite/weather.json and exits
+lite-bar ──refresh weather──► lite-quick          (the menu, if it shows, reads the cache)
+the menu opens with an old reading: lite-quick ──weather──► lite-bar
 ```
 
 **A pin from the dock**
@@ -166,10 +243,9 @@ lite-chat ──ai state error──► lite-dock          (no voice yet: red fo
 lite-chat sends an `ai ...` message only when its value changed; `ai sync`
 makes it send them all again.
 
-**The gear in the quick panel**
+**Settings**
 
 ```
-lite-quick ──open──► lite-settings
 lite-settings ──close──► lite-quick, ...     (it is a panel too)
 ```
 

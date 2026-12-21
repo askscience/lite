@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Échec",
   "lite.chat.tool.failed_body": "L'outil ne s'est pas terminé.",
   "lite.chat.tool.yes": "Oui",
-  "lite.chat.tool.no": "Non"
+  "lite.chat.tool.no": "Non",
+  "voice.didntCatchThat": "Je n'ai pas compris",
+  "voice.micNotFound": "Aucun microphone détecté",
+  "voice.modelLoadFailedHint": "Échec du chargement du modèle vocal. Choisissez un autre moteur dans Paramètres → Voix",
+  "voice.recognitionFailed": "Échec de la reconnaissance vocale",
+  "voice.playbackUnavailable": "Lecture vocale indisponible",
+  "voice.unavailable": "Voix indisponible. Vous pouvez toujours appuyer une fois pour écrire",
+  "common.downloadingModel": "Téléchargement du modèle {model}… {percent} %"
 }

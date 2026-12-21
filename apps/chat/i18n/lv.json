@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Neizdevās",
   "lite.chat.tool.failed_body": "Rīks nepabeidza darbu.",
   "lite.chat.tool.yes": "Jā",
-  "lite.chat.tool.no": "Nē"
+  "lite.chat.tool.no": "Nē",
+  "voice.didntCatchThat": "Nesadzirdēju",
+  "voice.micNotFound": "Mikrofons nav atrasts",
+  "voice.modelLoadFailedHint": "Runas modeli neizdevās ielādēt. Iestatījumos → Balss izvēlieties citu dzinēju",
+  "voice.recognitionFailed": "Runas atpazīšana neizdevās",
+  "voice.playbackUnavailable": "Balss atskaņošana nav pieejama",
+  "voice.unavailable": "Balss nav pieejama. Joprojām varat pieskarties, lai rakstītu",
+  "common.downloadingModel": "Lejupielādē {model} modeli… {percent}%"
 }

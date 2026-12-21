@@ -1,0 +1,16 @@
+{
+  "common.close": "Fechar",
+  "common.more": "Mais",
+  "ctx.fullscreen": "Tela cheia",
+  "ctx.exitFullscreen": "Sair da tela cheia",
+  "hud.windowMenu": "Menu da janela",
+  "hud.windowSections": "Secções",
+  "hud.windowGroup": "Janela",
+  "plugins.open": "Abrir",
+  "ctx.openWindow": "Abrir janela",
+  "ctx.bringToFront": "Trazer para a frente",
+  "touchbar.closeWindow": "Fechar janela",
+  "lite.window.newWindow": "Nova janela",
+  "lite.window.closeAll": "Fechar todas as janelas",
+  "lite.window.keepInDock": "Manter na dock"
+}

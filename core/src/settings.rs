@@ -22,7 +22,7 @@ impl Default for Settings {
             intellihide: true,
             dock_size: 1,
             wallpaper: 0,
-            pinned: vec!["ai.storyteller.artcraft-launcher".into(), "lite-settings".into(), "foot".into()],
+            pinned: vec!["ai.storyteller.artcraft-launcher".into(), "lite-settings".into(), "lite-terminal".into()],
         }
     }
 }

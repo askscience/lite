@@ -1,0 +1,72 @@
+{
+  "app": "lite-mail",
+  "widgets": [
+    {
+      "id": "inbox",
+      "icon": "ui/mail",
+      "sizes": [
+        "2x1",
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Inbox",
+      "description": "Unread mail and the latest messages, with a button for a new one",
+      "names": {
+        "bg": "Входящи",
+        "cs": "Doručená pošta",
+        "da": "Indbakke",
+        "de": "Posteingang",
+        "el": "Εισερχόμενα",
+        "es": "Bandeja de entrada",
+        "et": "Sisendkaust",
+        "fi": "Saapuneet",
+        "fr": "Boîte de réception",
+        "ga": "Bosca isteach",
+        "hr": "Ulazna pošta",
+        "hu": "Beérkezett",
+        "it": "Posta in arrivo",
+        "lt": "Gautieji",
+        "lv": "Iesūtne",
+        "mt": "Inbox",
+        "nl": "Postvak IN",
+        "pl": "Odebrane",
+        "pt": "Caixa de entrada",
+        "ro": "Mesaje primite",
+        "ru": "Входящие",
+        "sk": "Doručená pošta",
+        "sl": "Prejeto",
+        "sv": "Inkorg",
+        "uk": "Вхідні"
+      },
+      "descriptions": {
+        "bg": "Непрочетената поща и последните писма, с бутон за ново писмо",
+        "cs": "Nepřečtená pošta a nejnovější zprávy, s tlačítkem pro novou zprávu",
+        "da": "Ulæst post og de seneste beskeder, med en knap til en ny",
+        "de": "Ungelesene E-Mails und die neuesten Nachrichten, mit einer Taste für eine neue",
+        "el": "Τα μη αναγνωσμένα και τα πιο πρόσφατα μηνύματα, με κουμπί για νέο μήνυμα",
+        "es": "El correo sin leer y los últimos mensajes, con un botón para escribir uno nuevo",
+        "et": "Lugemata kirjad ja viimased sõnumid koos nupuga uue kirjutamiseks",
+        "fi": "Lukemattomat ja uusimmat viestit sekä painike uuden viestin kirjoittamiseen",
+        "fr": "Les messages non lus et les plus récents, avec un bouton pour en écrire un nouveau",
+        "ga": "An ríomhphost nár léadh agus na teachtaireachtaí is déanaí, le cnaipe le haghaidh ceann nua",
+        "hr": "Nepročitana pošta i najnovije poruke, s gumbom za novu poruku",
+        "hu": "Az olvasatlan levelek és a legújabb üzenetek, egy gombbal új levélhez",
+        "it": "La posta non letta e gli ultimi messaggi, con un pulsante per scriverne uno nuovo",
+        "lt": "Neperskaityti ir naujausi laiškai, su mygtuku naujam laiškui",
+        "lv": "Nelasītais pasts un jaunākās vēstules, ar pogu jaunas vēstules rakstīšanai",
+        "mt": "Il-posta mhux moqrija u l-aħħar messaġġi, b'buttuna għal wieħed ġdid",
+        "nl": "Ongelezen mail en de nieuwste berichten, met een knop voor een nieuw bericht",
+        "pl": "Nieprzeczytana poczta i najnowsze wiadomości, z przyciskiem nowej wiadomości",
+        "pt": "O correio não lido e as mensagens mais recentes, com um botão para escrever uma nova",
+        "ro": "E-mailurile necitite și cele mai noi mesaje, cu un buton pentru unul nou",
+        "ru": "Непрочитанные и последние письма, с кнопкой для нового письма",
+        "sk": "Neprečítaná pošta a najnovšie správy, s tlačidlom pre novú správu",
+        "sl": "Neprebrana pošta in najnovejša sporočila, z gumbom za novo sporočilo",
+        "sv": "Oläst e-post och de senaste meddelandena, med en knapp för ett nytt",
+        "uk": "Непрочитані й останні листи, з кнопкою для нового листа"
+      }
+    }
+  ]
+}

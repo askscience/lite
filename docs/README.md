@@ -9,9 +9,11 @@ package each part, and how to install the whole session.
 | [architecture.md](architecture.md) | how the workspace is split: libraries, apps, session |
 | [apps.md](apps.md) | every app: what it does, command line, messages, files |
 | [messages.md](messages.md) | the message protocol between the apps |
+| [store.md](store.md) | the app store: package backends, AppStream catalogues, Lite's repository, the polkit agent, what each distribution needs |
 | [mcp.md](mcp.md) | every app's MCP server: tools for AI clients, the catalog cache, the lazy pool |
 | [chat.md](chat.md) | the assistant: its agent loop, tools, approvals, thinking, files |
 | [ai.md](ai.md) | the assistant's models: Settings › Assistant, Ollama, saved setups, the local model, lite-ai |
+| [voice.md](voice.md) | speech: hardware tiers (lite-hw), Vosk and eSpeak NG offline, remote engines, the voice daemon, the upper tiers |
 | [lite-ui.md](lite-ui.md) | the UI library and its app runtime |
 | [development.md](development.md) | writing a new app or panel |
 | [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |
@@ -25,3 +27,4 @@ package each part, and how to install the whole session.
 | [icons.md](icons.md) | the icon library: sets, names, resolution, tint, caches |
 | [performance.md](performance.md) | the optimizations and measured numbers |
 | [netbook.md](netbook.md) | the reference machine (Atom N2600, 1 GB, GMA 3600) |
+| [parity.md](parity.md) | the shell compared with LiteAura's, part by part: what is done, what is missing, the order |

@@ -1,0 +1,16 @@
+{
+  "common.close": "Chiudi",
+  "common.more": "Altro",
+  "ctx.fullscreen": "Schermo intero",
+  "ctx.exitFullscreen": "Esci da schermo intero",
+  "touchbar.closeWindow": "Chiudi finestra",
+  "hud.windowMenu": "Menu della finestra",
+  "hud.windowSections": "Sezioni",
+  "hud.windowGroup": "Finestra",
+  "plugins.open": "Apri",
+  "ctx.openWindow": "Apri finestra",
+  "ctx.bringToFront": "Porta in primo piano",
+  "lite.window.newWindow": "Nuova finestra",
+  "lite.window.closeAll": "Chiudi tutte le finestre",
+  "lite.window.keepInDock": "Tieni nel dock"
+}

@@ -45,8 +45,18 @@ members = [
     "apps/music/core",
     "audio",
     "crates/tsassist",
+    "sys",
     "tailscale",
     "ai",
+    "hw",
+    "voice",
+    "apps/mail",
+    "apps/mail/core",
+    "apps/terminal",
+    "apps/terminal/core",
+    "apps/store",
+    "apps/store/core",
+    "apps/polkit-agent",
 ]
 
 [profile.release]

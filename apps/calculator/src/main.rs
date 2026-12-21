@@ -21,6 +21,7 @@ use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix};
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
+use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::{i18n, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use history::History;
@@ -110,7 +111,6 @@ enum Hit {
     Angle,
     SciToggle,
     HistoryToggle,
-    Close,
     Back,
     Row(usize),
     ClearHistory,
@@ -324,11 +324,11 @@ impl Calc {
         let th = lite_ui::theme::current();
         let cy = HEADER / 2.0;
         let fg = th.color("palette.text");
-        let dim = th.color("palette.muted");
         let accent = th.color("palette.accent");
-        let mut x = PAD + 6.0;
+        // The window controls come first (lite-ui's chrome).
+        let mut x = chrome::INSET;
         if self.lay.history_over {
-            let r = (PAD - 2.0, cy - 16.0, 32.0, 32.0);
+            let r = (chrome::INSET - 6.0, cy - 16.0, 32.0, 32.0);
             widgets::icon_button(cv, r.0 + 16.0, cy, 32.0, self.fx.get(Hit::Back));
             icons::back(cv, r.0 + 16.0, cy, 20.0, fg);
             self.hits.push((r, Hit::Back));
@@ -337,7 +337,7 @@ impl Calc {
         let title = if self.lay.history_over { "plugin.calculator.toolbar.history" } else { "plugin.calculator.widget.calculator.name" };
         self.text.draw(cv, i18n::t(title), x, cy + 5.0, 15.0, Weight::Medium, fg);
 
-        // Right to left: close, history, then the text toggles.
+        // Right to left: history, then the text toggles.
         let mut rx = self.w - PAD + 2.0;
         let mut round = |s: &mut Calc, cv: &mut Canvas, hit: Hit, on: bool| -> f32 {
             rx -= 34.0;
@@ -349,8 +349,6 @@ impl Calc {
             s.hits.push((r, hit));
             rx + 16.0
         };
-        let c = round(self, cv, Hit::Close, false);
-        icons::close(cv, c, cy, 20.0, dim);
         if self.lay.history_over {
             return;
         }
@@ -510,6 +508,18 @@ impl Calc {
         self.hits.push((br, Hit::ClearHistory));
     }
 
+    /// What the top bar's window menu offers: the header's toggles.
+    fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
+        let t = i18n::t;
+        let angle = if self.degrees { "plugin.calculator.toolbar.angleDeg" } else { "plugin.calculator.toolbar.angleRad" };
+        vec![
+            (Hit::HistoryToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.history"), Some("ui/history")).on(self.history_open)),
+            (Hit::SciToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.scientific"), Some("ui/scientific")).on(self.scientific)),
+            (Hit::Angle, MenuEntry::action(0, t(angle), None)),
+            (Hit::ClearHistory, MenuEntry::action(0, t("plugin.calculator.toolbar.clearHistory"), Some("ui/trash")).disabled(self.history.items.is_empty())),
+        ]
+    }
+
     // ---------- Input ----------
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit) {
@@ -539,7 +549,6 @@ impl Calc {
                 self.scroll.reset();
                 self.relayout(cx);
             }
-            Hit::Close => cx.quit(),
             Hit::Row(i) => {
                 // Reuse this result.
                 if let Some(r) = self.history.items.get(i).map(|e| e.result.clone()) {
@@ -606,6 +615,16 @@ fn digit(c: char) -> &'static str {
 }
 
 impl App for Calc {
+    fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = chrome::pick(self.menu_list(), action) {
+            self.press(cx, hit);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }
@@ -720,6 +739,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Calc>| {
         let title = i18n::t("plugin.calculator.widget.calculator.name").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (340, 540), min_size: (280, 420) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         Calc {
             id,
             w: 340.0,

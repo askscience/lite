@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Mislykkedes",
   "lite.chat.tool.failed_body": "Værktøjet blev ikke færdigt.",
   "lite.chat.tool.yes": "Ja",
-  "lite.chat.tool.no": "Nej"
+  "lite.chat.tool.no": "Nej",
+  "voice.didntCatchThat": "Det fik jeg ikke fat i",
+  "voice.micNotFound": "Ingen mikrofon fundet",
+  "voice.modelLoadFailedHint": "Talemodellen kunne ikke indlæses. Vælg en anden motor i Indstillinger → Stemme",
+  "voice.recognitionFailed": "Talegenkendelsen mislykkedes",
+  "voice.playbackUnavailable": "Stemmeafspilning er utilgængelig",
+  "voice.unavailable": "Stemmen er utilgængelig. Du kan stadig trykke én gang for at skrive",
+  "common.downloadingModel": "Overfører modellen {model}… {percent}%"
 }

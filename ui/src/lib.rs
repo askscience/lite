@@ -51,12 +51,14 @@
 
 pub mod anim;
 pub mod app;
+pub mod autocomplete;
 pub mod back;
 pub mod button;
 pub mod canvas;
 pub mod card;
 pub mod chart;
 pub mod chat;
+pub mod chrome;
 pub mod clipboard;
 pub mod code;
 pub mod color;
@@ -71,6 +73,7 @@ pub mod feedback;
 pub mod field;
 pub mod filechooser;
 pub mod geom;
+pub mod hudmenu;
 pub mod icon;
 pub mod icons;
 pub mod i18n;

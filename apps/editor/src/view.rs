@@ -5,7 +5,7 @@
 //! parts inside the damaged area.
 
 use lite_ui::app::Cx;
-use lite_ui::button::{icon_button, tool_button};
+use lite_ui::button::tool_button;
 use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action};
@@ -99,7 +99,6 @@ pub fn status_text(ed: &Editor) -> (String, String) {
 /// Where hit `h` is on screen (to repaint its hover).
 pub fn rect_of(ed: &Editor, h: Hit) -> Option<R> {
     match h {
-        Hit::Close => Some(ed.lay.close),
         Hit::Tab(i) | Hit::TabClose(i) => ed.strip.tabs.get(i).map(|t| t.rect),
         Hit::TabAdd => ed.strip.add,
         Hit::Act(a) => ed.bar.rect_of(a),
@@ -125,8 +124,9 @@ impl Editor {
         let l = &mut self.lay;
         l.compact = compact;
         l.parts.clear();
-        l.close = (w - 42.0, ((HEADER - BTN) / 2.0).round(), BTN, BTN);
-        l.strip = (6.0, ((HEADER - STRIP_H) / 2.0).round(), (w - 6.0 - 50.0).max(40.0), STRIP_H);
+        // The window controls come first (lite-ui's chrome), then the tabs.
+        let left = lite_ui::chrome::INSET - 4.0;
+        l.strip = (left, ((HEADER - STRIP_H) / 2.0).round(), (w - left - 8.0).max(40.0), STRIP_H);
         let titles: Vec<(String, bool)> = self.tabs.iter().map(|t| (t.title(), if t.loaded { t.dirty() } else { t.restore_dirty })).collect();
         self.strip.layout(&self.text, self.lay.strip, titles.iter().map(|(s, d)| (s.as_str(), *d)), self.active, true);
         let mut y = HEADER;
@@ -303,9 +303,6 @@ fn paint_header(ed: &mut Editor, cv: &mut Canvas) {
         StripHit::Add => fx.get(Hit::TabAdd),
     };
     ed.strip.paint(cv, &mut ed.text, ed.active, hover);
-    let r = ed.lay.close;
-    icon_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, BTN, fx.get(Hit::Close));
-    icons::close(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c("palette.muted"));
     fill_rect(cv, 0.0, HEADER - 1.0, ed.w, 1.0, c("code.line"));
     let acts = actions(ed);
     let fx = &ed.fx;

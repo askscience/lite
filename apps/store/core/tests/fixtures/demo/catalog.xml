@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A small distribution catalogue for trying the store by hand (README):
+     @ROOT@ is replaced by the folder the demo is set up in. The icons are
+     plain stand-ins; GIMP's is fetched from gimp.org. -->
+<components version="0.16" origin="demo" media_baseurl="file://@ROOT@/media">
+  <component type="desktop-application">
+    <id>org.gimp.GIMP</id>
+    <pkgname>gimp</pkgname>
+    <name>GNU Image Manipulation Program</name>
+    <name xml:lang="it">Programma di manipolazione immagini GNU</name>
+    <summary>Create images and edit photographs</summary>
+    <summary xml:lang="it">Crea immagini e modifica fotografie</summary>
+    <developer><name>The GIMP team</name></developer>
+    <description>
+      <p>GIMP is an acronym for GNU Image Manipulation Program. It is a freely distributed program for such tasks as photo retouching, image composition and image authoring.</p>
+      <p>It has many capabilities:</p>
+      <ul><li>Layers and masks</li><li>Filters with an on-canvas preview</li><li>Brushes, gradients and patterns</li></ul>
+    </description>
+    <description xml:lang="it">
+      <p>GIMP è un programma libero per il fotoritocco, la composizione e la creazione di immagini.</p>
+      <ul><li>Livelli e maschere</li><li>Filtri con anteprima sulla tela</li></ul>
+    </description>
+    <project_license>GPL-3.0-or-later</project_license>
+    <url type="homepage">https://www.gimp.org/</url>
+    <categories><category>Graphics</category><category>2DGraphics</category><category>RasterGraphics</category></categories>
+    <keywords><keyword>photo</keyword><keyword>paint</keyword><keyword>image</keyword></keywords>
+    <icon type="remote" width="128" height="128">https://www.gimp.org/images/frontpage/wilber-big.png</icon>
+    <screenshots>
+      <screenshot type="default"><caption>Editing a picture</caption><image type="source" width="1280" height="800">gimp-1.png</image></screenshot>
+      <screenshot><caption>Filters</caption><image type="source" width="1280" height="800">gimp-2.png</image></screenshot>
+    </screenshots>
+    <releases>
+      <release version="2.10.38" date="2024-05-02"><description><p>Better support for graphic tablets on Windows and macOS, and fixes for the backport of GTK 3 features.</p></description></release>
+      <release version="2.10.36" date="2023-11-05"/>
+    </releases>
+    <launchable type="desktop-id">gimp.desktop</launchable>
+    <content_rating type="oars-1.1"/>
+    <requires><memory>512</memory></requires>
+  </component>
+  <component type="desktop-application">
+    <id>org.inkscape.Inkscape</id>
+    <pkgname>inkscape</pkgname>
+    <name>Inkscape</name>
+    <summary>Vector graphics editor</summary>
+    <description><p>An open source vector graphics editor, with capabilities similar to Illustrator, CorelDraw or Xara X, using the SVG file format.</p></description>
+    <project_license>GPL-3.0-or-later</project_license>
+    <url type="homepage">https://inkscape.org/</url>
+    <categories><category>Graphics</category><category>VectorGraphics</category></categories>
+    <icon type="cached" width="64" height="64">inkscape.svg</icon>
+    <releases><release version="1.3.2" date="2023-11-25"/></releases>
+    <launchable type="desktop-id">org.inkscape.Inkscape.desktop</launchable>
+    <recommends><memory>2048</memory></recommends>
+  </component>
+  <component type="desktop-application">
+    <id>org.mozilla.firefox</id>
+    <pkgname>firefox-esr</pkgname>
+    <name>Firefox</name>
+    <summary>Browse the web</summary>
+    <description><p>A fast, private web browser from Mozilla.</p></description>
+    <project_license>MPL-2.0</project_license>
+    <categories><category>Network</category><category>WebBrowser</category></categories>
+    <icon type="cached" width="64" height="64">firefox.svg</icon>
+    <requires><memory>2048</memory></requires>
+  </component>
+  <component type="desktop-application">
+    <id>org.libreoffice.LibreOffice.writer</id>
+    <pkgname>libreoffice-writer</pkgname>
+    <name>LibreOffice Writer</name>
+    <summary>Create and edit text and graphics in letters, reports, documents and Web pages</summary>
+    <description><p>Writer is the word processor of LibreOffice.</p></description>
+    <project_license>MPL-2.0</project_license>
+    <categories><category>Office</category><category>WordProcessor</category></categories>
+    <icon type="cached" width="64" height="64">writer.svg</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.videolan.VLC</id>
+    <pkgname>vlc</pkgname>
+    <name>VLC media player</name>
+    <summary>Read, capture, broadcast your multimedia streams</summary>
+    <description><p>VLC plays most multimedia files, discs, devices and network streams.</p></description>
+    <project_license>GPL-2.0-or-later</project_license>
+    <categories><category>AudioVideo</category><category>Player</category></categories>
+    <icon type="cached" width="64" height="64">vlc.svg</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.geany.Geany</id>
+    <pkgname>geany</pkgname>
+    <name>Geany</name>
+    <summary>A fast and lightweight IDE</summary>
+    <description><p>Geany is a small and fast integrated development environment.</p></description>
+    <project_license>GPL-2.0-or-later</project_license>
+    <categories><category>Development</category><category>IDE</category></categories>
+    <icon type="cached" width="64" height="64">geany.svg</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.kde.kstars</id>
+    <pkgname>kstars</pkgname>
+    <name>KStars</name>
+    <summary>Desktop planetarium</summary>
+    <description><p>An accurate graphical simulation of the night sky, from any location on Earth, at any date and time.</p></description>
+    <categories><category>Education</category><category>Science</category><category>Astronomy</category></categories>
+    <icon type="cached" width="64" height="64">kstars.svg</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.gnome.Chess</id>
+    <pkgname>gnome-chess</pkgname>
+    <name>Chess</name>
+    <summary>Play the classic two-player board game of chess</summary>
+    <description><p>A simple chess game against the computer or another player.</p></description>
+    <categories><category>Game</category><category>BoardGame</category></categories>
+    <icon type="cached" width="64" height="64">chess.svg</icon>
+  </component>
+  <component type="console-application">
+    <id>htop</id>
+    <pkgname>htop</pkgname>
+    <name>htop</name>
+    <summary>Interactive process viewer</summary>
+    <description><p>A cross-platform interactive process viewer for the terminal.</p></description>
+    <categories><category>System</category><category>Monitor</category></categories>
+    <icon type="stock">htop</icon>
+  </component>
+  <component type="desktop-application">
+    <id>org.gnome.Calculator</id>
+    <pkgname>gnome-calculator</pkgname>
+    <name>Calculator</name>
+    <summary>Perform arithmetic, scientific or financial calculations</summary>
+    <description><p>A calculator for basic, advanced, financial and programming use.</p></description>
+    <categories><category>Utility</category><category>Calculator</category></categories>
+    <icon type="cached" width="64" height="64">calculator.svg</icon>
+  </component>
+  <component type="font">
+    <id>dejavu</id>
+    <pkgname>fonts-dejavu</pkgname>
+    <name>DejaVu</name>
+  </component>
+</components>

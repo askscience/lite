@@ -162,7 +162,7 @@ pub fn actions(me: &Reader) -> Vec<Action<'static, Act>> {
     }
 }
 
-fn filter_tabs(me: &Reader) -> Vec<UiTab<'static>> {
+pub fn filter_tabs(me: &Reader) -> Vec<UiTab<'static>> {
     let mut v = vec![
         UiTab { label: t("plugin.reader.filter.all"), icon: icons::grid },
         UiTab { label: t("plugin.reader.filter.reading"), icon: icons::eye },
@@ -212,7 +212,8 @@ impl Reader {
         let acts = actions(self);
         let l = &mut self.lay;
         if self.open.is_some() {
-            l.back = (8.0, by, BTN, BTN);
+            // After the window controls (lite-ui's chrome).
+            l.back = (lite_ui::chrome::INSET - 4.0, by, BTN, BTN);
             l.parts.push((l.back, Hit::Back));
             let title_min = if compact { 60.0 } else { 160.0 };
             let bar_x = l.back.0 + BTN + 8.0 + title_min;
@@ -227,7 +228,7 @@ impl Reader {
             let n = ftabs.len();
             let want = if compact { n as f32 * 40.0 } else { n as f32 * 104.0 };
             let l = &mut self.lay;
-            l.tabs = (8.0, by, want.min(w * 0.45), BTN);
+            l.tabs = (lite_ui::chrome::INSET, by, want.min(w * 0.45), BTN);
             l.labels = tabs::labels_shown(&self.text, l.tabs, &ftabs, compact);
             for i in 0..n {
                 l.parts.push((tabs::rect(l.tabs, n, i), Hit::Filter(i as u8)));

@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Non riuscito",
   "lite.chat.tool.failed_body": "Lo strumento non è andato a buon fine.",
   "lite.chat.tool.yes": "Sì",
-  "lite.chat.tool.no": "No"
+  "lite.chat.tool.no": "No",
+  "voice.didntCatchThat": "Non ho capito",
+  "voice.micNotFound": "Nessun microfono trovato",
+  "voice.modelLoadFailedHint": "Caricamento del modello vocale non riuscito. Scegli un altro motore in Impostazioni → Voce",
+  "voice.recognitionFailed": "Riconoscimento vocale non riuscito",
+  "voice.playbackUnavailable": "Riproduzione vocale non disponibile",
+  "voice.unavailable": "Voce non disponibile. Puoi comunque toccare una volta per scrivere",
+  "common.downloadingModel": "Download del modello {model} in corso… {percent}%"
 }

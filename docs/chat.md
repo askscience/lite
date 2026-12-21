@@ -25,6 +25,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
 | `apps/chat/src/store.rs` | conversations on disk |
 | `apps/chat/src/ai.rs` | the link with lite-dock's AI button |
+| `apps/chat/src/voice.rs` | the voice daemon's side: listening once for a question, reading the answer aloud ([voice.md](voice.md#the-chat-and-the-dock)) |
 | `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, tool card, ask card, stopped mark, context gauge |
 
 ## A turn
@@ -172,6 +173,12 @@ lite-chat [show|hide|toggle|new|history|stop|think on|think off]
 
 `ask` starts lite-chat when it is not running. The messages it takes and the
 ones it sends to lite-dock are in [messages.md](messages.md).
+
+`listen single` (the AI button's double tap or long press) asks lite-voice to
+listen once; the words heard become the question, as `ask` would send them,
+and the answer is read aloud after a spoken question (Settings › Voice says
+when). `stop` also stops the reading. The daemon's answers (`voice ...`)
+arrive on the chat's own socket.
 
 ## Testing
 

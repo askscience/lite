@@ -1,0 +1,17 @@
+[package]
+name = "lite-terminal"
+version = "0.1.1"
+edition = "2021"
+description = "A native terminal: tabs, splits, scrollback search and shell integration over a PTY"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-terminal"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-terminal-core = { path = "core", version = "0.1.1" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"

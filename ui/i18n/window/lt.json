@@ -1,0 +1,16 @@
+{
+  "common.close": "Uždaryti",
+  "common.more": "Daugiau",
+  "ctx.fullscreen": "Visas ekranas",
+  "ctx.exitFullscreen": "Išeiti iš viso ekrano",
+  "hud.windowMenu": "Lango meniu",
+  "hud.windowSections": "Skyriai",
+  "hud.windowGroup": "Langas",
+  "plugins.open": "Atidaryti",
+  "ctx.openWindow": "Atidaryti langą",
+  "ctx.bringToFront": "Iškelti į priekį",
+  "touchbar.closeWindow": "Uždaryti langą",
+  "lite.window.newWindow": "Naujas langas",
+  "lite.window.closeAll": "Uždaryti visus langus",
+  "lite.window.keepInDock": "Laikyti doke"
+}

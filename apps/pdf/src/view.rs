@@ -223,7 +223,8 @@ impl Pdf {
         self.lay.parts.clear();
         self.lay.header = (0.0, 0.0, w, HEADER);
         let by = ((HEADER - BTN) / 2.0).round();
-        self.lay.doc_btn = (8.0, by, BTN + 4.0, BTN);
+        // After the window controls (lite-ui's chrome).
+        self.lay.doc_btn = (lite_ui::chrome::INSET - 4.0, by, BTN + 4.0, BTN);
         self.lay.parts.push((self.lay.doc_btn, Hit::DocMenu));
         // The title takes what the bar leaves, at least a little.
         let title_min = if compact { 60.0 } else { 150.0 };

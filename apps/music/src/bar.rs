@@ -113,7 +113,8 @@ pub fn now_parts(p: &Music) -> Parts {
         next: sq(cx + 70.0, y, 44.0),
         shuffle: Some(sq(cx - 136.0, y, 40.0)),
         repeat: Some(sq(cx + 136.0, y, 40.0)),
-        close: Some((10.0, 10.0, 40.0, 40.0)),
+        // After the window controls (lite-ui's chrome).
+        close: Some((lite_ui::chrome::INSET - 6.0, 10.0, 40.0, 40.0)),
         queue: Some((w - 50.0, 10.0, 40.0, 40.0)),
         seek,
         seek_row,

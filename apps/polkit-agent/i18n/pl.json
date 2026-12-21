@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Wymagane uwierzytelnienie",
+  "polkit.as": "Uwierzytelnij jako",
+  "polkit.password": "Hasło",
+  "polkit.passwordFor": "Hasło użytkownika {user}",
+  "polkit.program": "Prośba od {program}",
+  "polkit.authenticate": "Uwierzytelnij",
+  "polkit.cancel": "Anuluj",
+  "polkit.wrong": "Hasło jest nieprawidłowe",
+  "polkit.failed": "Nie udało się sprawdzić hasła",
+  "polkit.noHelper": "Brak narzędzia polkit do sprawdzania haseł: zainstaluj polkit"
+}

@@ -120,6 +120,11 @@ def main():
                         v = liteaura(hit[0], code).get(hit[1])
                 if v:
                     out[k] = v
+            # Keys the language has and English does not: plural forms English
+            # never needs (".zero", ".two", ".few", ".many") and the like.
+            for k, v in have.items():
+                if k not in out:
+                    out[k] = v
             missing = len(en) - len(out)
             report.append(f"{code} {len(out)}/{len(en)}")
             if not a.check and out and out != have:

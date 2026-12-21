@@ -53,6 +53,7 @@ use wayland_protocols::xdg::shell::client::{
     xdg_wm_base::{self, XdgWmBase},
 };
 
+use crate::chrome::{self, Control, MenuEntry};
 use crate::geom::R;
 use crate::keys::{Key, Keymap};
 use crate::surface::{AlphaManager, AlphaSurface, BufFlag, FrameFlag, PoolData, Surface, Ui};
@@ -138,6 +139,21 @@ pub struct WindowSpec {
 /// it: their canvas, pointer and sizes all start at the card's corner.
 pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
 
+impl WindowRole {
+    /// The space around the card, inside the window geometry: [`FRAME`], none in
+    /// full screen. sway (1.10 and later) clips a window to its geometry, so a
+    /// shadow left outside it would be cut and only its part under the rounded
+    /// corners would show, as square corners: the geometry holds the shadow, and
+    /// the input region leaves it to what is under it.
+    fn margin(&self) -> u32 {
+        if self.fullscreen {
+            0
+        } else {
+            FRAME
+        }
+    }
+}
+
 /// Gap kept between a window that chose its own size and the edges of the usable area.
 const BOUNDS_GAP: u32 = 8;
 
@@ -186,6 +202,13 @@ pub struct WindowRole {
     size: (u32, u32),
     /// Scratch pixels for the damaged part of the card, kept between frames.
     buf: Vec<u8>,
+    /// Full screen, as the compositor last configured it.
+    fullscreen: bool,
+    /// The center of the header row that holds the window controls (`None`: none).
+    controls: Option<f32>,
+    /// The control under the pointer, and the one a press started on.
+    ctl_hover: Option<Control>,
+    ctl_press: Option<Control>,
 }
 
 /// A surface of the app and its drawing state: a layer surface (`layer`) or an
@@ -249,6 +272,9 @@ pub struct Cx<A: App> {
     quit: bool,
     /// The surface with the keyboard focus.
     keyboard_on: Option<Id>,
+    /// The window that had the keyboard last (the window menu's window, even
+    /// while the bar's menu holds the keyboard).
+    last_window: Option<Id>,
     /// Key repeat as the compositor gives it: rate (keys a second) and delay (ms).
     repeat: (i32, i32),
     /// The key held down for repeating (raw code) and when it next repeats.
@@ -281,9 +307,10 @@ impl<A: App> Cx<A> {
         let top = xdg.get_toplevel(&self.qh, id);
         top.set_app_id(spec.app_id.into());
         top.set_title(spec.title);
-        top.set_min_size(spec.min_size.0 as i32, spec.min_size.1 as i32);
+        // The window geometry includes the shadow around the card (WindowRole::margin).
+        top.set_min_size((spec.min_size.0 + 2 * FRAME) as i32, (spec.min_size.1 + 2 * FRAME) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new() };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui: Surface::new(wl), layer: None, window: Some(role), configured: false })
     }
 
@@ -316,6 +343,39 @@ impl<A: App> Cx<A> {
         }
     }
 
+    /// Shows the window controls (Close, Full screen; [`chrome`]) on window `id`'s
+    /// header row centered at `cy` (window coordinates), or hides them (`None`).
+    /// The app starts its own header [`chrome::INSET`] px from the left edge.
+    pub fn set_window_controls(&mut self, id: Id, cy: Option<f32>) {
+        let Some(r) = self.win(id).and_then(|w| w.window.as_mut()) else { return };
+        if r.controls == cy {
+            return;
+        }
+        let old = std::mem::replace(&mut r.controls, cy);
+        r.ctl_hover = None;
+        r.ctl_press = None;
+        for y in [old, cy].into_iter().flatten() {
+            self.mark_area(id, chrome::area(y));
+        }
+    }
+
+    /// Whether window `id` is full screen (as the compositor configured it).
+    pub fn is_fullscreen(&self, id: Id) -> bool {
+        self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).is_some_and(|r| r.fullscreen)
+    }
+
+    /// Asks the compositor to put window `id` in full screen, or to take it out.
+    /// The state changes when the compositor configures the window.
+    pub fn set_fullscreen(&mut self, id: Id, on: bool) {
+        if let Some(r) = self.win(id).and_then(|w| w.window.as_ref()) {
+            if on {
+                r.top.set_fullscreen(None);
+            } else {
+                r.top.unset_fullscreen();
+            }
+        }
+    }
+
     pub fn win(&mut self, id: Id) -> Option<&mut Win> {
         self.wins.get_mut(id).and_then(Option::as_mut)
     }
@@ -341,6 +401,9 @@ impl<A: App> Cx<A> {
         if self.keyboard_on == Some(id) {
             self.keyboard_on = None;
             self.held = None;
+        }
+        if self.last_window == Some(id) {
+            self.last_window = None;
         }
     }
 
@@ -369,7 +432,8 @@ impl<A: App> Cx<A> {
     /// Repaints only `r` of surface `id` (a window's `r` starts at its card).
     pub fn mark_area(&mut self, id: Id, r: R) {
         if let Some(w) = self.win(id) {
-            let r = if w.window.is_some() { (r.0 + FRAME as f32, r.1 + FRAME as f32, r.2, r.3) } else { r };
+            let m = w.window.as_ref().map_or(0, WindowRole::margin) as f32;
+            let r = (r.0 + m, r.1 + m, r.2, r.3);
             w.ui.invalidate(r);
         }
     }
@@ -468,6 +532,14 @@ pub trait App: Sized + 'static {
     fn focus(&mut self, _cx: &mut Cx<Self>, _id: Id, _on: bool) {}
     /// A message from another process (see [`send`]).
     fn message(&mut self, _cx: &mut Cx<Self>, _msg: &str) {}
+    /// What window `id` offers to the top bar's window menu: its sections and
+    /// actions ([`chrome::MenuEntry`]; built only when the bar asks). The bar
+    /// adds Full screen and Close itself.
+    fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
+        Vec::new()
+    }
+    /// The entry `action` of [`App::window_menu`] was chosen in the bar.
+    fn window_menu_run(&mut self, _cx: &mut Cx<Self>, _id: Id, _action: u32) {}
     /// Called once per loop turn, before painting: advance animations, mark areas.
     fn tick(&mut self, _cx: &mut Cx<Self>) {}
     /// Whether surface `id` is moving: frames are then paced by the display.
@@ -513,8 +585,66 @@ impl<A: App> Runtime<A> {
 
     /// Surface coordinates as the app sees them (a window's start at its card).
     fn local(&self, id: Id, x: f64, y: f64) -> (f32, f32) {
-        let m = if self.cx.is_window(id) { FRAME as f32 } else { 0.0 };
+        let m = self.cx.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).map_or(0, WindowRole::margin) as f32;
         (x as f32 - m, y as f32 - m)
+    }
+
+    /// Runs the window controls of window `id`: hover, and a press and release
+    /// on one. True when the event was theirs (the app does not get it).
+    fn window_controls(&mut self, id: Id, ev: Pointer) -> bool {
+        let Some(r) = self.cx.win(id).and_then(|w| w.window.as_mut()) else { return false };
+        let Some(cy) = r.controls else { return false };
+        let (hover, own) = match ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => (chrome::hit(cy, x, y), false),
+            Pointer::Leave => (None, false),
+            Pointer::Press { button, x, y } => {
+                let at = chrome::hit(cy, x, y);
+                if button == BTN_LEFT {
+                    r.ctl_press = at;
+                }
+                (at, at.is_some())
+            }
+            Pointer::Release { x, y, .. } => {
+                let at = chrome::hit(cy, x, y);
+                let Some(pressed) = r.ctl_press.take() else { return false };
+                if at == Some(pressed) {
+                    match pressed {
+                        Control::Close => {
+                            self.with(|app, cx| app.close_requested(cx, id));
+                        }
+                        Control::Fullscreen => {
+                            let full = r.fullscreen;
+                            self.cx.set_fullscreen(id, !full);
+                        }
+                    }
+                }
+                return true;
+            }
+            Pointer::Scroll { .. } => return false,
+        };
+        if hover != r.ctl_hover {
+            r.ctl_hover = hover;
+            self.cx.mark_area(id, chrome::area(cy));
+        }
+        own
+    }
+
+    /// A window-menu message (`app-menu ...`, see [`chrome`]): answered here for
+    /// the window with the keyboard, else the first one.
+    fn window_menu(&mut self, name: &str, msg: &str) -> bool {
+        let Some(req) = chrome::request(msg) else { return false };
+        let focus = self.cx.keyboard_on.or(self.cx.last_window).filter(|&i| self.cx.is_window(i));
+        let Some(id) = focus.or_else(|| (0..self.cx.wins.len()).find(|&i| self.cx.is_window(i))) else { return true };
+        match req {
+            chrome::Request::Ask { reply_to } => {
+                let entries = self.app.as_ref().map(|a| a.window_menu(id)).unwrap_or_default();
+                send(reply_to, &chrome::reply(name, &entries));
+            }
+            chrome::Request::Run(action) => {
+                self.with(|app, cx| app.window_menu_run(cx, id, action));
+            }
+        }
+        true
     }
 
     fn id_of(&self, s: &WlSurface) -> Option<Id> {
@@ -533,8 +663,9 @@ impl<A: App> Runtime<A> {
                         w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
                     }
                     Some(role) => {
+                        let look = WindowLook { margin: role.margin(), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
                         let (size, buf) = (role.size, &mut role.buf);
-                        w.ui.draw(&shm, &qh, animate, |cv| paint_window(cv, size, buf, |inner| app.paint(id, inner)));
+                        w.ui.draw(&shm, &qh, animate, |cv| paint_card(cv, size, buf, look, |inner| app.paint(id, inner)));
                     }
                 }
             }
@@ -548,10 +679,28 @@ impl<A: App> Runtime<A> {
 /// between frames. A layer surface drawn as a card the same way (a panel with its
 /// shadow, [`FRAME`] pixels around a `size` card) paints itself with it too.
 pub fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint: impl FnOnce(&mut Canvas)) {
-    let m = FRAME as f32;
+    paint_card(cv, size, buf, WindowLook { margin: FRAME, ..WindowLook::default() }, paint);
+}
+
+/// What the runtime adds to a window's card: its full-screen state (square, no
+/// shadow) and its controls.
+#[derive(Clone, Copy, Default)]
+struct WindowLook {
+    /// Space around the card (its shadow).
+    margin: u32,
+    full: bool,
+    controls: Option<f32>,
+    hover: Option<Control>,
+}
+
+fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: WindowLook, paint: impl FnOnce(&mut Canvas)) {
+    let m = look.margin as f32;
     let (w, h) = (size.0 as f32, size.1 as f32);
-    let radius = crate::theme::current().num("style.radius").round();
-    crate::widgets::card_shell(cv, (m, m, w, h), radius);
+    // Full screen: the card fills the output, square, its shadow off screen.
+    let radius = if look.full { 0.0 } else { crate::theme::current().num("style.radius").round() };
+    if !look.full {
+        crate::widgets::card_shell(cv, (m, m, w, h), radius);
+    }
     // The damaged part of the card, in card pixels.
     let c = cv.clip();
     let x0 = (c.0 - m).floor().max(0.0);
@@ -569,7 +718,11 @@ pub fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint:
     let area = &mut buf[..len];
     area.fill(0);
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
-        paint(&mut Canvas::new(pm, x0 as u32, y0 as u32, size.0, size.1));
+        let mut inner = Canvas::new(pm, x0 as u32, y0 as u32, size.0, size.1);
+        paint(&mut inner);
+        if let Some(cy) = look.controls {
+            chrome::paint(&mut inner, cy, look.full, look.hover);
+        }
     }
     crate::canvas::round_corners_at(area, lw, x0 as u32, y0 as u32, size.0, size.1, radius);
     if let Some(src) = resvg::tiny_skia::PixmapRef::from_bytes(area, lw, lh) {
@@ -642,6 +795,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             py: 0.0,
             quit: false,
             keyboard_on: None,
+            last_window: None,
             repeat: (25, 600),
             held: None,
         },
@@ -714,7 +868,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let mut buf = [0u8; 8192];
             while let Ok(n) = sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-                rt.with(|app, cx| app.message(cx, &msg));
+                if !rt.window_menu(name, &msg) {
+                    rt.with(|app, cx| app.message(cx, &msg));
+                }
             }
         }
         if theme_ready && watcher.as_ref().is_some_and(|w| w.changed()) {
@@ -791,14 +947,16 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         };
         // Without configure_bounds (sway 1.12 sends none) the output's size stands in.
         let bounds = if role.bounds.0 > 0 && role.bounds.1 > 0 { role.bounds } else { screen };
+        // The window geometry holds the card and its shadow (see `WindowRole::margin`):
+        // sizes from the compositor include the margin on both sides.
+        let m = role.margin();
         let size = (
-            if pw == 0 { fit(role.size.0, bounds.0, 0) } else { pw },
-            if ph == 0 { fit(role.size.1, bounds.1, reserve_top()) } else { ph },
+            if pw == 0 { fit(role.size.0 + 2 * m, bounds.0, 0).saturating_sub(2 * m) } else { pw.saturating_sub(2 * m) },
+            if ph == 0 { fit(role.size.1 + 2 * m, bounds.1, reserve_top()).saturating_sub(2 * m) } else { ph.saturating_sub(2 * m) },
         );
+        let size = (size.0.max(1), size.1.max(1));
         let first = !w.configured;
-        let m = FRAME;
-        // The window is the card; the buffer adds the shadow around it.
-        role.xdg.set_window_geometry(m as i32, m as i32, size.0 as i32, size.1 as i32);
+        role.xdg.set_window_geometry(0, 0, (size.0 + 2 * m) as i32, (size.1 + 2 * m) as i32);
         role.size = size;
         let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m);
         // Clicks on the shadow go to what is under it.
@@ -821,9 +979,20 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
             return;
         }
         match event {
-            xdg_toplevel::Event::Configure { width, height, .. } => {
+            xdg_toplevel::Event::Configure { width, height, states } => {
+                let full = states.as_chunks::<4>().0.iter().any(|c| u32::from_ne_bytes(*c) == xdg_toplevel::State::Fullscreen as u32);
+                let mut mark = None;
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
+                    if r.fullscreen != full {
+                        r.fullscreen = full;
+                        // The window moved under the pointer: no hover until it moves.
+                        r.ctl_hover = None;
+                        mark = r.controls;
+                    }
+                }
+                if let Some(cy) = mark {
+                    rt.cx.mark_area(id, chrome::area(cy));
                 }
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => {
@@ -949,6 +1118,9 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             _ => return,
         };
+        if rt.window_controls(id, ev) {
+            return;
+        }
         rt.with(|app, cx| app.pointer(cx, id, ev));
     }
 }
@@ -966,6 +1138,9 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 rt.cx.serial = serial;
                 let Some(id) = rt.id_of(&surface) else { return };
                 rt.cx.keyboard_on = Some(id);
+                if rt.cx.is_window(id) {
+                    rt.cx.last_window = Some(id);
+                }
                 rt.with(|app, cx| app.focus(cx, id, true));
             }
             wl_keyboard::Event::Leave { .. } => {

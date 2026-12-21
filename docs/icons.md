@@ -18,8 +18,9 @@ three of its sets (`web/ui/iconsets/`), made by `scripts/sync-icons.py`:
 
 The base catalog keeps three namespaces: `ui/*` (actions, navigation, files,
 the session), `hud/*` (Wi-Fi, volume and battery levels, the clock) and `apps/*`
-(one identity glyph per app). LiteAura's `artifacts/*` and `insights/*` belong
-to its Traveler and are not copied. `icons/base/INDEX.md` lists every name with
+(one identity glyph per app), plus the eight `insights/weather-*` glyphs of
+the top bar's weather. The rest of LiteAura's `artifacts/*` and `insights/*`
+belongs to its Traveler and is not copied. `icons/base/INDEX.md` lists every name with
 its picture; a name missing there does not exist.
 
 Each folder has an `index.json`: the names it ships and, for every coloured

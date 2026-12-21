@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lite's catalogue as the release pipeline publishes it (shorter). -->
+<components version="0.16" origin="lite" media_baseurl="file://@ROOT@/media">
+  <component type="desktop-application">
+    <id>lite-notes</id>
+    <pkgname>lite-notes</pkgname>
+    <name>Notes</name>
+    <name xml:lang="it">Note</name>
+    <summary>Write down, find and organise markdown notes</summary>
+    <summary xml:lang="it">Scrivi, trova e organizza note in markdown</summary>
+    <description><p>Notes in markdown, with folders, tags, checklists and search.</p></description>
+    <project_license>GPL-3.0-only</project_license>
+    <categories><category>Office</category></categories>
+    <screenshots>
+      <screenshot type="default"><image type="source" width="1280" height="800">notes-1.jpg</image></screenshot>
+      <screenshot><image type="source" width="1280" height="800">notes-2.jpg</image></screenshot>
+    </screenshots>
+    <releases><release version="0.1.3" date="2026-12-01"><description><p>Faster search on large folders.</p></description></release></releases>
+    <launchable type="desktop-id">lite-notes.desktop</launchable>
+    <custom><value key="Lite::icon">apps/notes</value><value key="Lite::tier">minimal</value></custom>
+  </component>
+  <component type="desktop-application">
+    <id>lite-music</id>
+    <pkgname>lite-music</pkgname>
+    <name>Music</name>
+    <summary>Your own music library and internet radio in one player</summary>
+    <description><p>Your music and internet radio.</p></description>
+    <categories><category>AudioVideo</category><category>Audio</category></categories>
+    <launchable type="desktop-id">lite-music.desktop</launchable>
+    <custom><value key="Lite::icon">apps/music</value><value key="Lite::tier">minimal</value></custom>
+  </component>
+  <component type="desktop-application">
+    <id>lite-files</id>
+    <pkgname>lite-files</pkgname>
+    <name>Files</name>
+    <summary>Browse, find and organise your files</summary>
+    <categories><category>System</category><category>FileManager</category></categories>
+    <launchable type="desktop-id">lite-files.desktop</launchable>
+    <custom><value key="Lite::icon">apps/files</value><value key="Lite::tier">minimal</value></custom>
+  </component>
+  <component type="desktop-application">
+    <id>lite-photos</id>
+    <pkgname>lite-photos</pkgname>
+    <name>Photos</name>
+    <summary>Look through, sort and touch up your pictures</summary>
+    <categories><category>Graphics</category><category>Photography</category></categories>
+    <launchable type="desktop-id">lite-photos.desktop</launchable>
+    <custom><value key="Lite::icon">apps/photos</value><value key="Lite::tier">minimal</value></custom>
+  </component>
+  <component type="desktop-application">
+    <id>lite-oorbit</id>
+    <pkgname>lite-oorbit</pkgname>
+    <name>Oorbit</name>
+    <summary>A small space game</summary>
+    <categories><category>Game</category></categories>
+    <custom><value key="Lite::icon">ui/rocket</value><value key="Lite::tier">gpu</value></custom>
+  </component>
+</components>

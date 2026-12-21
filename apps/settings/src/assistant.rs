@@ -361,7 +361,7 @@ pub struct Page {
     clip: Option<Clipboard>,
     /// Waiting for a paste into this field.
     paste_into: Option<F>,
-    /// The machine is of the netbook class (`lite_ui::machine::is_slow`).
+    /// The machine is of the netbook class (`lite_ai::machine::slow`: lite-hw's minimal tier).
     slow: bool,
     /// The page was made narrow (under 700 px): icon-only buttons.
     compact: bool,
@@ -394,7 +394,8 @@ impl Default for Page {
             toast: Toast::default(),
             clip: None,
             paste_into: None,
-            slow: lite_ui::machine::is_slow(),
+            // Probed when the page first shows (lite-hw reads /proc and /sys).
+            slow: false,
             compact: false,
         }
     }
@@ -415,6 +416,7 @@ impl Page {
     /// The page comes on screen: read everything, the lists too.
     pub fn show(&mut self) {
         if self.worker.is_none() {
+            self.slow = lite_ai::machine::slow();
             self.worker = Worker::spawn(self.slow);
         }
         self.send(Req::Refresh { lists: true });

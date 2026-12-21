@@ -50,7 +50,7 @@ use lite_ui::dialog;
 use lite_ui::feedback::{self, Snack, Tone};
 use lite_ui::menu::{self, Menu};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{editorial, i18n, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, editorial, i18n, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use icons::Icon;
 use model::{View, LIST_COLORS, LIST_ICONS, REPEAT_UNITS, SMART};
@@ -97,7 +97,6 @@ enum F {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
     Back,
-    Close,
     NewTask,
     NewList,
     Search,
@@ -173,7 +172,6 @@ struct Layout {
     /// The New task button's label (empty when it shows the icon only).
     new_task_label: String,
     new_list: R,
-    close: R,
 }
 
 /// Open counts for the rail.
@@ -651,14 +649,12 @@ impl Tasks {
             }
         }
 
-        // Header: Back, the title, then from the right Close, New list, New task
-        // and the search field in the room left.
+        // Header: the window controls (lite-ui's chrome), Back, the title, then from
+        // the right New list, New task and the search field in the room left.
         let cy = HEADER / 2.0;
-        let x = if l.back.is_some() { 48.0 } else { 14.0 };
+        let x = if l.back.is_some() { chrome::INSET + 34.0 } else { chrome::INSET };
         let title = if l.back.is_some() { view_title(&self.view, &self.lists) } else { i18n::t("plugin.tasks.app").to_string() };
         let mut rx = w - 10.0 - 32.0;
-        l.close = (rx, cy - 16.0, 32.0, 32.0);
-        rx -= 36.0;
         l.new_list = (rx, cy - 16.0, 32.0, 32.0);
         let label = i18n::t("plugin.tasks.action.newTask");
         let lw = self.text.width(label, 13.5, Weight::Medium);
@@ -1072,9 +1068,8 @@ impl Tasks {
         fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
         let cy = HEADER / 2.0;
         let fg = th.color("palette.text");
-        let muted = th.color("palette.muted");
         if self.lay.back.is_some() {
-            panes::back_button(cv, 26.0, cy, self.fx.get(Hit::Back));
+            panes::back_button(cv, chrome::INSET + 10.0, cy, self.fx.get(Hit::Back));
         }
         self.text.draw(cv, &self.lay.title, self.lay.title_x, cy + 5.0, 15.0, Weight::Medium, fg);
         if let Some(r) = self.lay.search {
@@ -1100,21 +1095,17 @@ impl Tasks {
         let r = self.lay.new_list;
         widgets::icon_button(cv, r.0 + 16.0, cy, 32.0, self.fx.get(Hit::NewList));
         icons::draw(cv, Icon::FolderPlus, r.0 + 16.0, cy, 20.0, fg);
-        let r = self.lay.close;
-        widgets::icon_button(cv, r.0 + 16.0, cy, 32.0, self.fx.get(Hit::Close));
-        icons::draw(cv, Icon::Close, r.0 + 16.0, cy, 20.0, muted);
     }
 
     fn header_hits(&self, hits: &mut Vec<(R, Hit)>) {
         if self.lay.back.is_some() {
-            hits.push(((10.0, HEADER / 2.0 - 16.0, 32.0, 32.0), Hit::Back));
+            hits.push(((chrome::INSET - 6.0, HEADER / 2.0 - 16.0, 32.0, 32.0), Hit::Back));
         }
         if let Some(r) = self.lay.search {
             hits.push((r, Hit::Search));
         }
         hits.push((self.lay.new_task, Hit::NewTask));
         hits.push((self.lay.new_list, Hit::NewList));
-        hits.push((self.lay.close, Hit::Close));
     }
 
     fn paint_rail(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -2353,11 +2344,6 @@ impl Tasks {
                 Some(Back::Pane) => self.pane_back(cx),
                 None => {}
             },
-            Hit::Close => {
-                self.blur(cx);
-                self.flush_save();
-                cx.quit();
-            }
             Hit::NewTask => self.new_task(cx),
             Hit::NewList => self.open_list_dialog(cx, None),
             Hit::Search => {
@@ -2674,7 +2660,34 @@ impl Tasks {
     }
 }
 
+impl Tasks {
+    /// The top bar's window menu: the rail's views and lists, then New task
+    /// and New list.
+    fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
+        let mut v: Vec<(Hit, chrome::MenuEntry)> = self
+            .nav
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (Hit::Nav(i as u16), chrome::MenuEntry::section(0, n.label.as_str(), None, n.view == self.view)))
+            .collect();
+        v.push((Hit::NewTask, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newTask"), Some("ui/plus"))));
+        v.push((Hit::NewList, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newList"), Some("ui/folder-plus"))));
+        v
+    }
+}
+
 impl App for Tasks {
+    fn window_menu(&self, _id: Id) -> Vec<chrome::MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = chrome::pick(self.menu_list(), action) {
+            self.press(cx, hit, 0.0, 0.0);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }
@@ -2914,6 +2927,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Tasks>| {
         let title = i18n::t("plugin.tasks.app").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (900, 540), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         let mut quick = TextField::new("");
         quick.max_len = 500;
         let mut search = TextField::new("");

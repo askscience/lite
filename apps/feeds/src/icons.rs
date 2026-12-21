@@ -5,7 +5,7 @@ use lite_ui::tiny_skia::Color;
 use lite_ui::Canvas;
 
 pub use lite_ui::icons::{
-    check, chevron_down, chevron_right, close, doc, download, eye, link, list_ordered, minus, play, plus, refresh, search, settings, star, stop,
+    check, chevron_down, chevron_right, doc, download, eye, link, list_ordered, minus, play, plus, refresh, search, settings, star, stop,
     upload, warning,
 };
 

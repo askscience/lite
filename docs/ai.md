@@ -63,7 +63,8 @@ The same on every distribution, with no package manager and no init system:
   and Stop on the page drive it; the chat starts it on demand before a request.
   A system Ollama is never stopped by Lite.
 - **Where it cannot run** the page says why instead of offering a download:
-  a slow machine (`lite_ui::machine::is_slow`, the netbook class), less than
+  a slow machine (`lite_ai::machine::slow`: [lite-hw](../hw/README.md)'s
+  minimal tier, the netbook class), less than
   7 GB of RAM, a processor with no official build, or a system without the GNU
   C library (the official binaries need it; such a system installs Ollama from
   its distribution and Lite uses it).
@@ -99,31 +100,28 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   has no portable engine yet, so where none is found the card says so instead
   of offering a download. Lite never builds Strata.
 
-## Voice, images and music (not in Lite yet)
+## Voice
+
+Settings › Voice, the voice daemon (lite-voice: Vosk and eSpeak NG offline,
+OpenAI-compatible `/audio/transcriptions` and `/audio/speech` on the saved
+setups above), the machine tiers they are chosen by, and the design for
+Whisper, Piper and GPU engines are in [voice.md](voice.md). A remote voice
+names a saved setup (or the chat's own service) in `voice.json`; the URL and
+key stay in `ai.json`.
+
+## Images and music (not in Lite yet)
 
 LiteAura's Settings also has these sections; Lite has no such engines yet and
 does not show them.
 
 | LiteAura | Settings |
 |---|---|
-| Voice, speech to text | engine: Faster Whisper (on the server, streams words) or Vosk (in the browser); Whisper model tiny or small (download, ready, loaded); voice language (interface language or a fixed one); stop listening after N seconds of silence; wake word; conversation mode and its window |
-| Voice, text to speech | engine: Supertonic (default) or Qwen3-TTS (experimental, 0.6B or 1.7B CustomVoice, download and restart); voice; speed; spoken replies only |
 | Images | the local model (Z-Image through `sd-cli`): download, checking, ready, with its quality model |
 | Music | YuE2 through `ace-server`: download, steps, method (midpoint or Wasserstein) |
 
-What Lite would need, in order:
-
-1. **Remote speech first.** OpenAI-compatible `/audio/transcriptions` and
-   `/audio/speech` on the same saved setups (DeepSeek has none; OpenAI,
-   Groq and local servers such as faster-whisper-server or Kokoro do).
-   That costs nothing on the netbook: recording is a small PipeWire or ALSA
-   capture, playback goes through lite-audio.
-2. **Local engines only on strong machines,** behind the same checks as
-   Ollama (not `is_slow`, enough RAM): a static or self-contained Whisper
-   (whisper.cpp) and TTS, downloaded with a pinned SHA-256 into
-   `~/.local/share/lite/` and supervised like Ollama.
-3. **Images and music** need a GPU and several GB of models; they would follow
-   the local model's pattern (shown only where the hardware matches).
+They need a GPU and several GB of models; they would follow the local
+model's pattern (shown only where the hardware matches, [lite-hw](../hw/README.md)'s
+GPU tier) and voice.md's GPU helper.
 
 ## Cost
 

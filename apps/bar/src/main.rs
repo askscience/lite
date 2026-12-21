@@ -1,39 +1,63 @@
 //! lite-bar: the top bar.
 //!
-//! Left: the launcher and chat buttons. Center: the clock. Right: the date, the status
-//! button (Wi-Fi, volume, battery: opens the quick panel) and the power button. The
-//! button of the open panel stays lit.
+//! Left: the launcher button. Center: the date and time (a click opens the
+//! calendar) and the weather. Right: the workspaces ([`workspaces`]), the
+//! sound, network, Bluetooth and battery chips ([`status`]) and the power
+//! button. The chips, the clock and the weather open their menus in lite-quick;
+//! the button of the open panel or menu stays lit.
 //!
-//! Messages: `opened <app>` and `closed <app>` (a panel opened or closed), `status`
-//! (volume or network changed elsewhere).
+//! Messages: `opened <app>` and `closed <app>` (a panel opened or closed; a
+//! lite-quick menu reports itself as `lite-quick:<menu>`), `status` (volume or
+//! network changed elsewhere), `weather` (a menu wants a fresh reading).
+//!
+//! `lite-bar workspace next|prev|new` steps through the workspaces (gestures,
+//! keys). The weather is fetched by `lite-bar-weather` ([`status`]).
+//!
+//! After the left buttons: the focused window's name and its menu ([`appmenu`]).
+
+mod appmenu;
+mod status;
+mod workspaces;
 
 use std::time::Duration;
 
 use lite_core::theme::{c, n, BAR_H};
-use lite_core::{bus, status, system};
+use lite_core::bus;
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::canvas::fill_rect;
-use lite_ui::{icon, icons, inside, widgets, Canvas, Text, Weight, R};
+use lite_ui::{icons, inside, widgets, Canvas, Text, Weight, R};
 use chrono::{DateTime, Datelike, Local, Timelike};
 
-/// The bar's buttons, each opening one app.
+/// The bar's buttons: two apps, the clock and the chips (menus of lite-quick),
+/// and the workspaces.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Button {
     Launcher,
-    Chat,
-    Quick,
+    Clock,
+    Chip(status::Chip),
+    Workspace(usize),
     Power,
 }
 
 impl Button {
-    fn app(self) -> &'static str {
+    /// The lite-quick menu it opens.
+    fn menu(self) -> Option<&'static str> {
         match self {
-            Button::Launcher => bus::LAUNCHER,
-            Button::Chat => bus::CHAT,
-            Button::Quick => bus::QUICK,
-            Button::Power => bus::POWER,
+            Button::Clock => Some("calendar"),
+            Button::Chip(k) => Some(k.menu()),
+            _ => None,
+        }
+    }
+
+    /// Whether `open` (what the panels reported) is this button's.
+    fn is_open(self, open: Option<&str>) -> bool {
+        let Some(open) = open else { return false };
+        match self {
+            Button::Launcher => open == bus::LAUNCHER,
+            Button::Power => open == bus::POWER,
+            _ => self.menu().is_some_and(|m| open.strip_prefix(bus::QUICK).and_then(|r| r.strip_prefix(':')) == Some(m)),
         }
     }
 }
@@ -46,22 +70,22 @@ struct Bar {
     fx_running: bool,
     /// The panel app that is open, as the panels report it.
     open: Option<String>,
-    wifi: Option<(String, f32)>,
-    battery: Option<(u32, bool)>,
-    volume: Option<(f32, bool)>,
+    /// The status chips and the weather.
+    st: status::Status,
+    ws: workspaces::Workspaces,
+    /// The workspace pills as painted, with their names.
+    ws_zones: Vec<(R, String)>,
     minute: u32,
+    /// The focused window's menu.
+    wmenu: appmenu::WindowMenu,
 }
 
-impl Bar {
-    fn read_status(&mut self) {
-        self.wifi = system::wifi_quality();
-        self.battery = status::battery();
-        self.volume = system::volume();
-    }
-}
 
 impl App for Bar {
-    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if self.wmenu.is_menu(id) {
+            return self.wmenu.paint(id, cv, &mut self.text);
+        }
         let w = cv.width() as f32;
         let bg = c("bar.background");
         let (fg, dim, ink) = (c("bar.text"), c("bar.date"), c("bar.icon"));
@@ -72,7 +96,7 @@ impl App for Bar {
         let open = self.open.clone();
         let fx = &self.fx;
         let button_bg = |cv: &mut Canvas, r: R, b: Button| {
-            if open.as_deref() == Some(b.app()) {
+            if b.is_open(open.as_deref()) {
                 widgets::highlight(cv, r, 8.0, open_k, 1.0);
             } else {
                 widgets::highlight(cv, r, 8.0, hover, fx.get(b));
@@ -85,16 +109,26 @@ impl App for Bar {
         icons::launcher(cv, lb.0 + lb.2 / 2.0, lb.1 + lb.3 / 2.0, 18.0, ink);
         self.buttons.push((lb, Button::Launcher));
 
-        // Chat button: shows or hides lite-chat on the left.
-        let cb = (lb.0 + lb.2 + 4.0, 3.0, 34.0, 24.0);
-        button_bg(cv, cb, Button::Chat);
-        icons::message(cv, cb.0 + cb.2 / 2.0, cb.1 + cb.3 / 2.0, 18.0, ink);
-        self.buttons.push((cb, Button::Chat));
+        let left_end = self.buttons.iter().map(|(r, _)| r.0 + r.2).fold(0.0, f32::max);
 
+        // The date and time in the middle: a click opens the calendar.
         let now = Local::now();
         let time = format!("{:02}:{:02}", now.hour(), now.minute());
+        let date = short_date(&now);
         let tw = self.text.width(&time, 14.0, Weight::Medium);
-        self.text.draw(cv, &time, ((w - tw) / 2.0).round(), 20.0, 14.0, Weight::Medium, fg);
+        let dw = self.text.width(&date, 13.0, Weight::Regular);
+        let cw = (dw + 8.0 + tw + 20.0).round();
+        let cr = (((w - cw) / 2.0).round(), 3.0, cw, 24.0);
+        button_bg(cv, cr, Button::Clock);
+        self.text.draw(cv, &date, cr.0 + 10.0, 20.0, 13.0, Weight::Regular, dim);
+        self.text.draw(cv, &time, (cr.0 + 10.0 + dw + 8.0).round(), 20.0, 14.0, Weight::Medium, fg);
+        self.buttons.push((cr, Button::Clock));
+        // The weather after it.
+        if let Some(r) = self.st.paint_weather(cv, &mut self.text, cr.0 + cr.2 + 2.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k))) {
+            self.buttons.push((r, Button::Chip(status::Chip::Weather)));
+        }
+        // The focused window's menu, after the left buttons.
+        self.wmenu.paint_trigger(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
 
         // Power button, right edge.
         let pb = (w - 38.0, 3.0, 32.0, 24.0);
@@ -102,51 +136,55 @@ impl App for Bar {
         icons::power(cv, pb.0 + pb.2 / 2.0, pb.1 + pb.3 / 2.0, 18.0, ink);
         self.buttons.push((pb, Button::Power));
 
-        // Status button: Wi-Fi, volume, battery (read once a minute, not per frame),
-        // with LiteAura's top-bar glyphs.
-        let bat = self.battery;
-        let bat_label = bat.map(|(c, _)| format!("{c}%"));
-        let mut sw = 12.0 + 18.0 + 8.0 + 18.0 + 10.0;
-        if let Some(l) = &bat_label {
-            sw += 24.0 + self.text.width(l, 13.0, Weight::Regular);
-        }
-        let sb = (pb.0 - 6.0 - sw, 3.0, sw, 24.0);
-        button_bg(cv, sb, Button::Quick);
-        let mut x = sb.0 + 12.0;
-        let wifi = status::wifi_icon(self.wifi.as_ref().map(|(_, q)| *q));
-        let wifi_ink = if self.wifi.is_some() { ink } else { c("bar.icon_off") };
-        icon::draw(cv, wifi, x + 9.0, 15.0, 18.0, wifi_ink);
-        x += 18.0 + 8.0;
-        let (vol, muted) = self.volume.unwrap_or((0.0, true));
-        icon::draw(cv, status::volume_icon(vol, muted), x + 9.0, 15.0, 18.0, ink);
-        x += 18.0 + 10.0;
-        if let (Some((cap, charging)), Some(label)) = (bat, &bat_label) {
-            let low = cap <= 15 && !charging;
-            icon::draw(cv, status::battery_icon(cap, charging), x + 9.0, 15.0, 18.0, if low { c("bar.battery_low") } else { ink });
-            self.text.draw(cv, label, (x + 24.0).round(), 20.0, 13.0, Weight::Regular, dim);
-        }
-        self.buttons.push((sb, Button::Quick));
-
-        let date = short_date(&now);
-        let dw = self.text.width(&date, 13.0, Weight::Regular);
-        self.text.draw(cv, &date, (sb.0 - 10.0 - dw).round(), 20.0, 13.0, Weight::Regular, dim);
+        // The status chips (LiteAura's glyphs), then the workspaces.
+        let (chips, x) = self.st.paint_right(cv, &mut self.text, pb.0 - 4.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
+        self.buttons.extend(chips.into_iter().map(|(r, k)| (r, Button::Chip(k))));
+        let ww = self.ws.width(&self.text);
+        self.ws_zones = if ww > 0.0 { self.ws.paint(cv, &mut self.text, (x - 10.0 - ww).round(), &|i| fx.get(Button::Workspace(i))) } else { Vec::new() };
+        self.buttons.extend(self.ws_zones.iter().enumerate().map(|(i, (r, _))| (*r, Button::Workspace(i))));
     }
 
-    fn pointer(&mut self, cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
+    fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if self.wmenu.is_menu(id) {
+            self.wmenu.pointer(cx, &self.text, ev);
+            if !self.wmenu.is_open() {
+                cx.mark(0);
+            }
+            return;
+        }
         let at = |b: &Bar, x: f32, y: f32| b.buttons.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, b)| *b);
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.hover = at(self, x, y);
                 self.fx.hover(self.hover);
+                if self.wmenu.hover_at(Some((x, y))) {
+                    cx.mark(id);
+                }
             }
             Pointer::Leave => {
                 self.hover = None;
                 self.fx.hover(None);
+                if self.wmenu.hover_at(None) {
+                    cx.mark(id);
+                }
             }
+            Pointer::Press { button: BTN_LEFT, x, y } if self.wmenu.press(cx, x, y) => cx.mark(id),
             Pointer::Press { button: BTN_LEFT, x, y } => {
-                if let Some(b) = at(self, x, y) {
+                let Some((r, b)) = self.buttons.iter().find(|(r, _)| inside(*r, x, y)).copied() else { return };
+                match b {
                     // A panel's own button closes it; any other opens its app.
-                    bus::send_or_start(b.app(), "toggle");
+                    Button::Launcher => bus::send_or_start(bus::LAUNCHER, "toggle"),
+                    Button::Power => bus::send_or_start(bus::POWER, "toggle"),
+                    // A menu opens under its button.
+                    Button::Clock | Button::Chip(_) => {
+                        let menu = b.menu().unwrap_or("sound");
+                        bus::send_or_start(bus::QUICK, &format!("toggle {menu} {} {}", r.0, r.2));
+                    }
+                    Button::Workspace(i) => {
+                        if let Some((_, name)) = self.ws_zones.get(i).cloned() {
+                            self.ws.switch(&name);
+                        }
+                    }
                 }
                 let _ = cx;
             }
@@ -155,10 +193,18 @@ impl App for Bar {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.wmenu.message(cx, &self.text, msg) {
+            return;
+        }
         match msg.split_once(' ') {
             Some(("opened", app)) => self.open = Some(app.to_string()),
-            Some(("closed", app)) if self.open.as_deref() == Some(app) => self.open = None,
-            _ if msg == "status" => self.read_status(),
+            // lite-quick closing closes the menu it showed.
+            Some(("closed", app)) if self.open.as_deref().is_some_and(|o| o.split(':').next() == Some(app)) => self.open = None,
+            _ if msg == "status" => self.st.reread(),
+            _ if msg == "weather" => {
+                self.st.fetch_weather(true);
+                return;
+            }
             _ => return,
         }
         cx.mark(0);
@@ -174,15 +220,65 @@ impl App for Bar {
         }
         let m = Local::now().minute();
         if m != self.minute {
-            // Once a minute: clock, Wi-Fi level, battery, and a volume set elsewhere.
+            // Once a minute: the clock, the Wi-Fi signal, the battery, the weather when due.
             self.minute = m;
-            self.read_status();
+            self.st.minute();
             cx.mark(0);
         }
     }
 
     fn animating(&self, _id: Id) -> bool {
         self.fx_running
+    }
+
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        self.wmenu.configured(cx, &self.text, id, w, h);
+    }
+
+    fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
+        if self.wmenu.is_menu(id) {
+            self.wmenu.close(cx);
+            cx.mark(0);
+        }
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, key: lite_ui::Key) {
+        if key.code == lite_ui::keys::code::ESC && self.wmenu.is_open() {
+            self.wmenu.close(cx);
+            cx.mark(0);
+        }
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        // In this order: the window menu's sway socket, the workspaces' one, the chips'.
+        let mut v: Vec<_> = self.wmenu.fd().into_iter().chain(self.ws.fd()).collect();
+        v.extend(self.st.fds());
+        v
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        let ws = self.wmenu.fd().is_some() as usize;
+        let chips = ws + self.ws.fd().is_some() as usize;
+        if index >= chips {
+            if self.st.ready(index - chips) {
+                cx.mark(0);
+            }
+            return;
+        }
+        if index >= ws {
+            if self.ws.events() {
+                cx.mark(0);
+            }
+            return;
+        }
+        // The focused window changed: repaint the trigger (and close a menu
+        // that belonged to another window).
+        if self.wmenu.sway_events() {
+            if self.wmenu.is_open() {
+                self.wmenu.close(cx);
+            }
+            cx.mark(0);
+        }
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -204,23 +300,28 @@ fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-bar", include_str!("../i18n/en.json"));
-    if app::command_line(bus::BAR, &["status"]) {
+    // The window menu's strings: LiteAura's keys, built into lite-ui.
+    lite_ui::chrome::load_strings();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("workspace") {
+        std::process::exit(workspaces::command(args.get(1).map(String::as_str).unwrap_or("")));
+    }
+    if app::command_line(bus::BAR, &["status", "weather"]) {
         app::run(bus::BAR, |cx: &mut Cx<Bar>| {
             cx.create(LayerSpec::bar(BAR_H));
-            let mut bar = Bar {
+            Bar {
                 text: Text::new(),
                 buttons: Vec::new(),
                 hover: None,
                 fx: Fades::default(),
                 fx_running: false,
                 open: None,
-                wifi: None,
-                battery: None,
-                volume: None,
+                st: status::Status::new(),
+                ws: workspaces::Workspaces::new(),
+                ws_zones: Vec::new(),
                 minute: u32::MAX,
-            };
-            bar.read_status();
-            bar
+                wmenu: appmenu::WindowMenu::new(),
+            }
         });
     }
 }

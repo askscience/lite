@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Potrebna je provjera autentičnosti",
+  "polkit.as": "Prijavi se kao",
+  "polkit.password": "Lozinka",
+  "polkit.passwordFor": "Lozinka za {user}",
+  "polkit.program": "Zatražio {program}",
+  "polkit.authenticate": "Potvrdi",
+  "polkit.cancel": "Odustani",
+  "polkit.wrong": "Lozinka nije točna",
+  "polkit.failed": "Lozinku nije bilo moguće provjeriti",
+  "polkit.noHelper": "Nedostaje polkitova provjera lozinke: instalirajte polkit"
+}

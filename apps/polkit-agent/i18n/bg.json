@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Необходимо е удостоверяване",
+  "polkit.as": "Удостоверяване като",
+  "polkit.password": "Парола",
+  "polkit.passwordFor": "Парола за {user}",
+  "polkit.program": "Поискано от {program}",
+  "polkit.authenticate": "Удостоверяване",
+  "polkit.cancel": "Отказ",
+  "polkit.wrong": "Паролата не е вярна",
+  "polkit.failed": "Паролата не можа да бъде проверена",
+  "polkit.noHelper": "Липсва проверката на пароли на polkit: инсталирайте polkit"
+}

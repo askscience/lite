@@ -1,8 +1,30 @@
 #!/bin/sh
-# Starts sway with the Lite shell on the local seat, drawing on the CPU (pixman).
+# Starts sway with the Lite shell on the local seat.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-$(id -u)}"
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-export WLR_RENDERER=pixman
+# The renderer: the GPU when a render node belongs to a driver Mesa (or
+# NVIDIA's own) can draw with, the CPU (pixman) otherwise: a firmware
+# framebuffer (simpledrm, efifb, the BIOS mode on the netbook) or a chip
+# without a 3D driver (gma500). LITE_RENDERER=gpu|pixman overrides.
+lite_renderer() {
+    case "${LITE_RENDERER:-auto}" in
+        pixman) echo pixman; return ;;
+        gpu) echo gpu; return ;;
+    esac
+    for drv in /sys/class/drm/renderD*/device/driver; do
+        [ -e "$drv" ] || continue
+        case "$(readlink -f "$drv")" in
+            */i915|*/xe|*/amdgpu|*/radeon|*/nouveau|*/nvidia|*/virtio_gpu|*/vmwgfx|*/msm|*/panfrost|*/panthor|*/v3d|*/vc4|*/etnaviv|*/lima|*/asahi)
+                echo gpu; return ;;
+        esac
+    done
+    echo pixman
+}
+if [ "$(lite_renderer)" = pixman ]; then
+    export WLR_RENDERER=pixman
+else
+    unset WLR_RENDERER
+fi
 # The same session on every distribution: seatd where it runs (Alpine),
 # otherwise libseat finds systemd-logind by itself (Debian, Fedora).
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd

@@ -12,7 +12,7 @@ scripts.
 | `greeter/lite-greeter` | `<prefix>/bin/lite-greeter` | the login screen: a small sway with gtkgreet |
 | `greeter/sway-greeter.conf`, `gtkgreet.css` | `/etc/greetd/` | its sway config and style |
 | `greeter/greetd-config.toml`, `environments` | `<prefix>/share/lite/greetd/` | examples for greetd |
-| `system/lite-powerctl` | `<prefix>/sbin/lite-powerctl` | restart, shut down, suspend as root (systems without systemd-logind) |
+| `system/lite-powerctl` | `<prefix>/sbin/lite-powerctl` | restart, shut down, suspend as root (systems without systemd-logind); `rfkill block\|unblock wlan\|bluetooth` turns a radio off or on when `/dev/rfkill` is not writable by the user. Any other argument is refused (exit 2) |
 | `system/lite-doas.conf` | `<prefix>/share/lite/doas/lite.conf` | the doas rule, to copy into `/etc/doas.d/` |
 | `system/90-lite-backlight.rules` | `/etc/udev/rules.d/` | brightness writable by the `video` group |
 

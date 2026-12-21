@@ -1,0 +1,16 @@
+{
+  "common.close": "Bezárás",
+  "common.more": "Továbbiak",
+  "ctx.fullscreen": "Teljes képernyő",
+  "ctx.exitFullscreen": "Kilépés a teljes képernyőből",
+  "hud.windowMenu": "Ablakmenü",
+  "hud.windowSections": "Szakaszok",
+  "hud.windowGroup": "Ablak",
+  "plugins.open": "Megnyitás",
+  "ctx.openWindow": "Ablak megnyitása",
+  "ctx.bringToFront": "Előtérbe hozás",
+  "touchbar.closeWindow": "Ablak bezárása",
+  "lite.window.newWindow": "Új ablak",
+  "lite.window.closeAll": "Összes ablak bezárása",
+  "lite.window.keepInDock": "Megtartás a dokkban"
+}

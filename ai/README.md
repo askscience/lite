@@ -15,7 +15,7 @@ files and the rules are in [docs/ai.md](../docs/ai.md).
 | `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |
 | `ollama` | the machine's Ollama or Lite's copy: status, models, delete; `install` (download, SHA-256, unpack; `net`), `daemon` (`lite-settings --ollama-daemon`) |
 | `strata` | the local Qwen4 model on an RDNA1 Radeon: hardware probe, adopting an engine and model, start and stop |
-| `machine` | whether this computer can run local models (slow class, RAM) |
+| `machine` | whether this computer can run local models (slow class, RAM), on [lite-hw](../hw/README.md): `slow()`, `tier()`, `gpu_backend()`, `has_rdna1()` |
 | `http`, `url` | a small blocking HTTP/1.1 client for loopback servers; HTTPS through reqwest with `net` |
 
 Every network call blocks: call them from a worker thread. The `net` feature

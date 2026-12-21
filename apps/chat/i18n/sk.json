@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Zlyhalo",
   "lite.chat.tool.failed_body": "Nástroj sa nedokončil.",
   "lite.chat.tool.yes": "Áno",
-  "lite.chat.tool.no": "Nie"
+  "lite.chat.tool.no": "Nie",
+  "voice.didntCatchThat": "Nezachytili sme to",
+  "voice.micNotFound": "Nenašiel sa žiadny mikrofón",
+  "voice.modelLoadFailedHint": "Rečový model sa nepodarilo načítať. Vyberte iný modul v časti Nastavenia → Hlas",
+  "voice.recognitionFailed": "Rozpoznávanie reči zlyhalo",
+  "voice.playbackUnavailable": "Prehrávanie hlasu nie je dostupné",
+  "voice.unavailable": "Hlas nie je dostupný. Jediným klepnutím môžete písať",
+  "common.downloadingModel": "Sťahuje sa model {model}… {percent} %"
 }

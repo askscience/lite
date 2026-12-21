@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Ebaõnnestus",
   "lite.chat.tool.failed_body": "Tööriist ei lõpetanud.",
   "lite.chat.tool.yes": "Jah",
-  "lite.chat.tool.no": "Ei"
+  "lite.chat.tool.no": "Ei",
+  "voice.didntCatchThat": "Ei saanud aru",
+  "voice.micNotFound": "Mikrofoni ei leitud",
+  "voice.modelLoadFailedHint": "Kõnemudelit ei saanud laadida. Vali jaotises Seaded → Hääl teine mootor",
+  "voice.recognitionFailed": "Kõnetuvastus ebaõnnestus",
+  "voice.playbackUnavailable": "Hääle taasesitus pole saadaval",
+  "voice.unavailable": "Hääl pole saadaval. Kirjutamiseks võid siiski üks kord puudutada",
+  "common.downloadingModel": "Mudeli {model} allalaadimine… {percent}%"
 }

@@ -130,6 +130,7 @@ it. On the development laptop (x86-64, glibc release build, median of 15 runs):
 | lite-feeds | 3.3 ms | 1.36 ms | 4.2 MB | 10.0 MB in all (with the window) |
 | lite-editor | 0.7 ms | 0.15 ms | 4.0 MB | 8.4 MB in all (with the window) |
 | lite-reader | 11 ms | 4.3 ms | 4.8 MB | 13.4 MB in all (with the window) |
+| lite-mail | 3.6 ms | 1.45 ms | 5.3 MB | 12.1 MB in all (with the window) |
 
 Binary growth is against the same tree without the servers. For lite-files the
 growth is against a window that did not call the core yet (the skeleton of
@@ -369,6 +370,35 @@ Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and
 each buffer uploads only the areas it misses.
 
+## Top bar and status menus (lite-bar, lite-quick)
+
+Measured on the laptop in a headless sway at 1024x600, release builds, 2026-12-21
+(not yet on the netbook; the netbook numbers in [Memory](#memory) are older):
+
+| | First frame | PSS | Idle CPU |
+|---|---|---|---|
+| lite-bar before (clock, Wi-Fi, battery, volume, chat) | 10 to 100 ms | 3.1 to 3.5 MB | 0 % |
+| lite-bar after (workspaces, weather, five chips) | 30 to 40 ms | 3.5 to 3.6 MB | 0 % |
+| lite-quick before, hidden / after one opening | | 2.2 / 7.5 MB | 0 % |
+| lite-quick after, hidden / after opening several menus | | 2.8 / 8.5 MB | 0 % |
+
+- **The bar polls nothing.** The chips follow rtnetlink, `/dev/rfkill`, the
+  mixer (ALSA's control device, or `pactl subscribe` when a sound server runs:
+  about 1 MB more PSS in that child), BlueZ's signals (only with an adapter) and
+  sway's workspace events. The minute tick reads the Wi-Fi signal and the
+  battery: two small files.
+- **The weather download is its own program.** reqwest and rustls linked into
+  lite-bar cost about 0.5 MB of PSS (4.0 against 3.5 MB) even though the bar
+  never runs them: the pages around the code it does run are faulted in with
+  them. `lite-bar-weather` fetches one reading into `~/.cache/lite/weather.json`
+  and exits, at most every 30 minutes and only with a default route.
+- **Menus cost nothing until opened.** lite-quick builds a menu when it opens;
+  the Wi-Fi and Bluetooth watchers are threads that wait for D-Bus signals and
+  end within 2 s of the menu closing. The calendar asks lite-calendar's MCP
+  server once per month shown. The menus' extra memory over the old panel is
+  the D-Bus, ALSA and calendar code (about 0.6 MB of text); like every panel,
+  the overlay keeps its buffers while hidden.
+
 ## Editor (lite-editor)
 
 The text is a `lite_ui::code::Buffer`: chunks of about 4 KB of whole lines,
@@ -509,6 +539,41 @@ The binary is 13.4 MB (14,085,064 bytes): PdfCraft (reflow) and the HTTP client 
 MCP tools) are most of it. `debug stats` prints the chapters laid out (lines and
 pages) and whether the layout worker is busy.
 
+## Mail (lite-mail)
+
+The window reads the SQLite cache on the UI thread, 60 rows at a time, and
+draws fixed-height rows, so a folder's size changes neither the first frame
+nor the memory. IMAP and SMTP run on a small Tokio runtime (one worker thread,
+up to four blocking threads); the IDLE sessions wait in the kernel, so the
+window takes no CPU while nothing arrives. Each SQLite connection keeps 512 KB
+of pages (the default is 2 MB; the window and the worker have one each) and the
+worker threads share two glibc arenas: together they took the PSS with a
+5,000-message folder from 24.5 to 18.2 MB. `LITE_MAIL_TIMING=1` prints the
+start-up time to stderr.
+
+Measured on the development laptop (i9-9980HK, glibc release build, headless
+sway at 1024 x 600, `LITE_UI_TRACE=1`), not yet on the netbook, against the
+in-process fake IMAP server (`cargo run -p lite-mail-core --features
+fake-server --example fake_mail -- --bulk 5000`) with 5,000 messages cached in
+one folder:
+
+| | Laptop |
+|---|---|
+| First frame, cold / warm | 50 to 60 ms / 10 to 20 ms |
+| State ready (database, accounts, folders, first page) | 2.4 ms warm, 10 ms cold |
+| First paint | 4 to 5 ms warm, 20 to 24 ms cold (icon and font caches) |
+| Opening a message, painted | 2.8 ms; its scroll 0.7 to 0.9 ms a frame (only the reader) |
+| Changing folder, full repaint | 9 to 11 ms |
+| PSS: INBOX / an HTML mail open / the 5,000-message folder with a message open | 15.8 / 16.0 / 18.2 MB |
+| Idle CPU, IDLE sessions connected | 0 (no tick in 60 s) |
+| Inbox widget (2x2): first frame, PSS, idle CPU | 30 ms, 8.3 MB, 0 |
+| The MCP server: start, `tools/list`, RSS | 3.6 ms, 1.45 ms, 5.3 MB |
+
+The binary is 12.1 MB: rustls, the IMAP and SMTP clients, mail-parser and the
+image decoders are most of it. The PSS is over the 12 MB window budget: about
+9.7 MB are the binary's code pages and 2.4 MB the window's buffers; the netbook
+numbers will tell whether the TLS stack needs to be loaded later.
+
 ## Music (lite-music, lite-audio)
 
 Three processes: the window, the player (`lite-music --player`) and the
@@ -597,3 +662,108 @@ state of Ollama and of the local model every 8 seconds while it is on screen
 bytes) before a turn and when Settings sends `reload`; a remote service costs
 it nothing more. On a slow machine or one with less than 7 GB of RAM the
 local options say so and offer no download.
+
+## Voice (lite-voice)
+
+Laptop (i9-9980HK, other builds running, load average about 12), static musl
+release build with the offline engines (`--features lite-voice/offline`,
+`target-cpu=atom`, the C and C++ code at `-march=bonnell`), 2026-12-21. The
+netbook has not been measured with this binary yet; Vosk's own Python wheel
+there gave a load of 4.9 s, a real-time factor of 0.88 to 1.09 and a peak RSS
+of 247 MB with the small Italian model, fed in 30 ms frames (lite-voice feeds
+250 ms, which on the laptop is four times faster for the same audio).
+
+| | Laptop |
+|---|---|
+| lite-voice binary, stripped (Vosk, Kaldi, OpenFst, OpenBLAS, CLAPACK, eSpeak NG, reqwest, rustls) | 22.8 MB |
+| eSpeak NG data, 26 languages (`share/lite/voice/espeak-ng-data`) | 12 MB |
+| Daemon idle, no model | RSS 4 MB, 0 CPU ticks in 5 s; exits after 180 s (minimal tier) or 600 s with nothing loaded |
+| Daemon with the small Italian model loaded | RSS 169 MB |
+| Daemon after the idle unload | RSS 16 MB, no model |
+| Load of vosk-model-small-it-0.22 | 0.40 to 0.41 s (Python glibc wheel: 0.32 s) |
+| `transcribe` k1, k2, k3 (Italian, 16 kHz) | real-time factor 0.081, 0.086, 0.059 (wheel: 0.06 to 0.08), all three word for word |
+| `transcribe` peak RSS | 191 to 213 MB (wheel: 265 MB) |
+| `listen --once` from a WAV at real pace (k2) | text, partials on the way, ended 6.16 s after the start of a 6.0 s clip |
+| `listen --once` from a WAV as fast as it reads (k3) | 1.44 s in all, model load included |
+| `listen --once`, silence | "nothing heard" after 8.07 s, 0.51 s of CPU |
+| `say`, three Italian sentences into a file | 0.019 s for 7.06 s of audio (22,050 Hz) |
+
+Nothing is loaded while idle: the daemon starts on the first request, loads
+the model while the microphone is already recording (the first words are not
+lost), and drops it after `unload_seconds` (60 s on the minimal tier, 300 s
+mid, 600 s strong). eSpeak NG keeps no model in memory.
+
+## Terminal (lite-terminal)
+
+One process holds every window, tab and pane; the PTY masters are
+non-blocking and polled in the window's own loop, so idle shells cost
+nothing and no thread waits on them. The emulator keeps 16-byte cells and
+compacts each line that scrolls off into its text and style runs (5000 lines
+by default). Each frame repaints only the rows the emulator marked and the
+rows the cursor left or reached; while output arrives, painting follows the
+frame clock, so a flood costs one paint per frame whatever its size.
+
+A flood is read in slices of at most 128 KB and 8 ms; a slice that stops on
+the budget (more is waiting) is followed by a rest as long as the slice took,
+so the terminal takes about half a core and the compositor, the other apps
+and a key press keep their turn. The rest is woken to the millisecond
+(lite-ui's poll counts whole milliseconds, so the wake time is rounded up,
+never down to a busy loop). Short lines are the costly case (`yes` scrolls
+65,000 lines per 128 KB), hence the time bound.
+
+Measured on the development laptop (i9-9980HK, release build, headless sway
+at 1024 x 600, one tab), not yet on the netbook:
+
+| | Laptop |
+|---|---|
+| First frame (`scripts/bench.sh`) | 140 ms cold, 50 ms warm (first paint 42 / 14 ms) |
+| PSS, one tab, idle / after 5000 lines of scrollback | 9.7 to 10.7 MB / 13.0 MB |
+| Idle CPU, window open | 0 (no wake-ups) |
+| `cat` of a 30 MB text file | 1.1 to 1.5 s, 0.6 to 0.8 s of CPU, a frame every 16 ms (1.0 to 1.4 ms paint, the whole pane) |
+| `yes` | the terminal about 60 % of a core, `yes` 45 %, sway under 1 %; 33 frames a second |
+| Ctrl+C during `yes` | the program ends 20 to 60 ms after the key |
+| The MCP server: start and `initialize`, `tools/list`, RSS | 7 ms, 3 ms (1.7 KB of tool schemas), 3.6 MB |
+
+The laptop's numbers spread widely while other builds ran (the same `cat`
+took 5 to 19 s with every step, paint included, 5 to 15 times slower: the
+CPU was throttled), so the table keeps the runs on a quiet machine.
+
+## Store (lite-store, lite-polkit-agent)
+
+Opening the store must not wait for the catalogue: a Debian-sized AppStream
+catalogue (about 4,000 components, 6 MB of YAML) takes far too long to parse at
+every start on the netbook. So:
+
+- The window paints at once; a worker thread opens the index
+  (`~/.cache/lite/store/index-<lang>.bin`, the entries only, names in the
+  user's language) and the page fills in when it is there. The index is built
+  once and again only when a catalogue file changes (paths, sizes, times);
+  descriptions, screenshots and releases are in a second file read for one app
+  at a time.
+- Lite's own catalogue is fetched at most every six hours; the indexed copy is
+  replaced only when its content changed, so a warm start never rebuilds.
+- Screenshots and remote icons are fetched and decoded only when on screen, on
+  a thread that ends after 30 s idle; JPEGs are decoded at a reduced DCT scale,
+  at most 640 px wide, and kept on disk that size (60 MB, oldest out); 8 MB of
+  decoded pictures stay in memory.
+- Nothing runs while the window is idle: no timers, no polling of the package
+  service (an operation's progress comes as D-Bus signals).
+- The polkit agent is one thread blocked on the system bus; the password dialog
+  is a separate process that exists only while it asks.
+
+Measured on the development laptop (release build, headless sway at 1024 x
+600, a synthetic 4,000-component DEP-11 catalogue from
+`apps/store/core/tests/large.rs`, other agents' builds running), not yet on the
+netbook:
+
+| | Laptop |
+|---|---|
+| First frame | 3 to 17 ms |
+| Index build, 4,000 components (worker) | 300 to 360 ms quiet, 1.8 s under load; XML 280 ms |
+| Index load, warm start | 5 to 22 ms |
+| Search over 4,000 entries | 0.5 to 4 ms |
+| Index files | 3.3 MB (DEP-11), 2.2 MB (XML) |
+| PSS, home page | 19.7 MB warm, 32 MB right after a cold build |
+| Idle CPU, window open | 0 (no wake-ups); 3 threads |
+| lite-polkit-agent, idle | 2.1 MB PSS, one thread, no wake-ups |
+| The MCP server: start, `tools/list`, RSS | 3 ms, 0.6 ms, 4.1 MB |

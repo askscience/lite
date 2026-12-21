@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Απαιτείται πιστοποίηση",
+  "polkit.as": "Πιστοποίηση ως",
+  "polkit.password": "Κωδικός πρόσβασης",
+  "polkit.passwordFor": "Κωδικός για {user}",
+  "polkit.program": "Ζητήθηκε από {program}",
+  "polkit.authenticate": "Πιστοποίηση",
+  "polkit.cancel": "Άκυρο",
+  "polkit.wrong": "Ο κωδικός πρόσβασης δεν είναι σωστός",
+  "polkit.failed": "Δεν ήταν δυνατός ο έλεγχος του κωδικού",
+  "polkit.noHelper": "Λείπει ο ελεγκτής κωδικών του polkit: εγκαταστήστε το polkit"
+}

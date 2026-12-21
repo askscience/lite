@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Falhou",
   "lite.chat.tool.failed_body": "A ferramenta não terminou.",
   "lite.chat.tool.yes": "Sim",
-  "lite.chat.tool.no": "Não"
+  "lite.chat.tool.no": "Não",
+  "voice.didntCatchThat": "Não entendi",
+  "voice.micNotFound": "Nenhum microfone encontrado",
+  "voice.modelLoadFailedHint": "Falha ao carregar o modelo de fala. Escolha outro mecanismo em Configurações → Voz",
+  "voice.recognitionFailed": "Falha no reconhecimento de fala",
+  "voice.playbackUnavailable": "Reprodução de voz indisponível",
+  "voice.unavailable": "Voz indisponível. Você ainda pode tocar uma vez para digitar",
+  "common.downloadingModel": "Baixando o modelo {model}… {percent}%"
 }

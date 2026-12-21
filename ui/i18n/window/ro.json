@@ -1,0 +1,16 @@
+{
+  "common.close": "Închide",
+  "common.more": "Mai mult",
+  "ctx.fullscreen": "Ecran complet",
+  "ctx.exitFullscreen": "Ieși din ecranul complet",
+  "hud.windowMenu": "Meniul ferestrei",
+  "hud.windowSections": "Secțiuni",
+  "hud.windowGroup": "Fereastră",
+  "plugins.open": "Deschide",
+  "ctx.openWindow": "Deschide fereastra",
+  "ctx.bringToFront": "Adu în față",
+  "touchbar.closeWindow": "Închide fereastra",
+  "lite.window.newWindow": "Fereastră nouă",
+  "lite.window.closeAll": "Închide toate ferestrele",
+  "lite.window.keepInDock": "Păstrează în dock"
+}

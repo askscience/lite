@@ -33,8 +33,49 @@ env:
   NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
 
 jobs:
+  # Vosk and eSpeak NG for lite-voice, built once per NATIVE_VERSION of
+  # voice/native/build.sh (about 40 minutes in an Alpine container) and kept
+  # as the assets of the release voice-native-<version>: later runs download
+  # them (seconds). Raise NATIVE_VERSION when build.sh changes.
+  voice-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download or build the native archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^NATIVE_VERSION=//p' voice/native/build.sh)
+          tag="voice-native-$v"
+          name="lite-voice-native-$v-x86_64-musl.tar.zst"
+          mkdir -p voice-native
+          if gh release download "$tag" -p "$name*" -D voice-native; then
+            (cd voice-native && sha256sum -c "$name.sha256")
+          else
+            docker run --rm -v "$PWD:$PWD" -w "$PWD" alpine:3.24 sh -c \
+              'apk add -q build-base cmake autoconf automake libtool linux-headers bash perl python3 curl zstd coreutils tar &&
+               JOBS=$(nproc) sh voice/native/build.sh /tmp/work "$PWD/voice-native/out"'
+            sudo chown -R "$(id -u)" voice-native
+            gh release create "$tag" "voice-native/$name" "voice-native/$name.sha256" \
+              --title "lite-voice native engines $v" --notes "Vosk and eSpeak NG built by voice/native/build.sh (NATIVE_VERSION=$v)."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-native
+          path: voice-native/lite-voice-native-*.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   # One build for every distribution: static musl programs for generic x86-64.
   build:
+    needs: voice-native
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -72,6 +113,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: lite-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: voice-native
+          path: ${{ runner.temp }}/voice-native
+
+      - name: Unpack the native archive
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/voice-native"
+          mkdir -p "$d/root"
+          tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
+          echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
 
       - name: Build the archives
         env:

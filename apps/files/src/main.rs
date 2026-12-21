@@ -130,7 +130,6 @@ pub enum PlaceKind {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Close,
     Back,
     Fwd,
     Crumb(u16),
@@ -259,7 +258,6 @@ pub enum Drag {
 pub struct Lay {
     pub compact: bool,
     pub stacked: bool,
-    pub close: R,
     pub back: R,
     pub fwd: R,
     pub pane_back: R,
@@ -952,6 +950,7 @@ fn main() {
     let db = open_db();
     app::run(APP, |cx: &mut Cx<Files>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.files.appName").to_string(), size: (980, 600), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         let mut me = Files::new(id, home.clone(), db);
         me.thumbs = thumbs::Thumbs::start();
         me.jobs = jobs::Jobs::start(home.clone());
@@ -980,6 +979,14 @@ fn main() {
 // ---------- the App ----------
 
 impl App for Files {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        self.window_menu_entries()
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        self.window_menu_do(cx, action);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

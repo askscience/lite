@@ -138,21 +138,22 @@ pub fn layout(f: &mut Files) {
     let mut l = crate::Lay { compact, stacked, ..Default::default() };
     let cy = HEADER / 2.0;
     let btn = |x: f32| (x, cy - 17.0, 34.0, 34.0);
-    l.close = btn(w - 8.0 - 34.0);
+    // The window controls come first (lite-ui's chrome): the header starts after them.
+    let left = lite_ui::chrome::INSET;
     let drive = model::volume_id(&f.cwd).and_then(|id| f.volumes.iter().find(|v| v.id == id)).map(|v| v.label.clone());
     l.crumb_items = model::crumbs(&f.cwd, f.home_label(), t("plugin.files.place.trash"), t("plugin.files.place.recent"), drive.as_deref());
     let places_pane = stacked && f.panes.top() == Pane::Places && !f.panes.running();
     if compact {
-        l.more = btn(l.close.0 - 36.0);
+        l.more = btn(w - 8.0 - 34.0);
         let mut right = l.more.0 - 4.0;
         if f.select_mode {
             l.done = btn(right - 34.0);
             right = l.done.0 - 4.0;
         }
-        let mut x = 10.0;
+        let mut x = left;
         if stacked && f.panes.top() == Pane::Folder {
-            l.pane_back = (8.0, cy - 16.0, 32.0, 32.0);
-            x = 44.0;
+            l.pane_back = (left - 2.0, cy - 16.0, 32.0, 32.0);
+            x = left + 34.0;
         }
         if places_pane {
             l.title = t("plugin.files.appName").to_string();
@@ -169,9 +170,9 @@ pub fn layout(f: &mut Files) {
             }
         }
     } else {
-        l.back = btn(8.0);
-        l.fwd = btn(44.0);
-        l.more = btn(l.close.0 - 36.0);
+        l.back = btn(left - 4.0);
+        l.fwd = btn(left + 32.0);
+        l.more = btn(w - 8.0 - 34.0);
         let mut right = l.more.0 - 2.0;
         if f.select_mode {
             l.done = btn(right - 34.0);
@@ -191,7 +192,7 @@ pub fn layout(f: &mut Files) {
         }
         l.filter = fr;
         let end = l.filter.0 - 12.0;
-        layout_crumbs(f, &mut l, 84.0, end);
+        layout_crumbs(f, &mut l, left + 72.0, end);
     }
     // Panes.
     let top = HEADER;
@@ -444,12 +445,6 @@ fn paint_header(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     hits.push((l.more, Hit::More));
     tool(cv, l.more, icons::more, muted, Hit::More);
-    let r = l.close;
-    hits.push((r, Hit::Close));
-    if cv.visible(r.0, r.1, r.2, r.3) {
-        icon_button(cv, r.0 + r.2 / 2.0, cy, 32.0, fx.get(Hit::Close));
-        icons::close(cv, r.0 + r.2 / 2.0, cy, 20.0, muted);
-    }
 }
 
 /// An icon drawn mirrored (Forward is Back's arrow turned round, as in LiteAura).

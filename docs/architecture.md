@@ -8,16 +8,19 @@ lite/                    Cargo workspace
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
-├── audio/       lite-audio   playback: symphonia decoding, ALSA through the kernel, HTTP streams
+├── audio/       lite-audio   playback and recording: symphonia decoding, ALSA through the kernel, HTTP streams
 ├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps
 ├── ai/          lite-ai      the assistant's models: settings, saved setups, Ollama, local servers, the local model
+├── hw/          lite-hw      the machine's tier: processor, memory, graphics cards and VRAM
+├── voice/       lite-voice   speech: Vosk and eSpeak NG linked in, remote engines, the voice daemon
+├── sys/         lite-sys     the machine behind the top bar: Wi-Fi, Bluetooth, mixer, rfkill, links, battery, weather
 ├── crates/      LiteAura library crates copied as they are (tsassist); crates/sync.py refreshes them
 ├── apps/
 │   ├── background/  lite-background   the desktop background
 │   ├── bar/         lite-bar          the top bar
 │   ├── dock/        lite-dock         the dock
 │   ├── launcher/    lite-launcher     app search and grid
-│   ├── quick/       lite-quick        Wi-Fi, volume, brightness
+│   ├── quick/       lite-quick        the top bar's menus: calendar, weather, Wi-Fi, Bluetooth, sound, battery
 │   ├── power/       lite-power        the power menu
 │   ├── settings/    lite-settings     the settings panel
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
@@ -57,17 +60,32 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   links it as the client.
 - **lite-audio** plays sound ([audio/README.md](../audio/README.md)): the
   decoders, the ALSA kernel interface (no libasound, so static musl binaries
-  play), HTTP streams and the playback engine. Music's player process uses it;
-  it depends on neither lite-ui nor lite-core.
+  play), HTTP streams, the playback engine and the microphone
+  (`lite_audio::capture`). Music's player process and lite-voice use it; it
+  depends on neither lite-ui nor lite-core.
 - **lite-tailscale** is Tailscale for Lite ([tailscale/README.md](../tailscale/README.md)):
   LiteAura's distro-neutral setup assistant (`crates/tsassist`, copied) with
   Lite's paths, the supervisor of the private daemon (`lite-settings
   --tailscale-daemon`) and the calls an app uses to put a local port on Funnel.
+- **lite-sys** is the machine behind the top bar ([sys/README.md](../sys/README.md)):
+  Wi-Fi through NetworkManager, iwd or wpa_supplicant, Bluetooth through BlueZ
+  (a small D-Bus client of its own), the mixer through a sound server or ALSA's
+  kernel controls, rfkill, link events, the battery and the weather, all found
+  at run time. lite-bar draws the chips from it and lite-quick the menus, so the
+  logic is written once. No UI.
 - **lite-ai** is the logic of the assistant's models ([ai/README.md](../ai/README.md),
   [ai.md](ai.md)): the settings Settings › Assistant writes and lite-chat
   reads, saved setups, model lists, context windows, Ollama (the machine's or
   a private copy supervised by `lite-settings --ollama-daemon`), local servers
   started on demand and the local model's hardware probe. No UI.
+- **lite-hw** sorts the machine into a tier (minimal, mid, strong, GPU) from
+  the processor's cores and vector extensions, the memory and the graphics
+  cards with their VRAM ([hw/README.md](../hw/README.md)); lite-voice picks
+  its engines by it and lite-ai decides where local models are offered. No UI.
+- **lite-voice** is speech ([voice/README.md](../voice/README.md),
+  [voice.md](voice.md)): Vosk and eSpeak NG linked statically, the remote
+  engines on the assistant's saved setups, models on demand, and the daemon
+  the dock and the chat talk to. No UI.
 - **Each app** is one binary with one job, on lite-ui's runtime (layer surfaces
   and ordinary windows alike). lite-chat runs its agent loop on a worker thread
   per turn ([chat.md](chat.md)).
@@ -97,6 +115,13 @@ datagram sockets at `$XDG_RUNTIME_DIR/lite/<app>.sock` (see
 launcher, and read by the dock, the background and the settings; a `reload`
 message tells them to read it again.
 
+One exchange has an answer: the top bar's app menu. When it opens, lite-bar
+sends `app-menu ask lite-bar` to the focused Lite window's app, whose lite-ui
+runtime answers with the window's sections and actions as one JSON datagram and
+later runs the row chosen (`app-menu run <n>`). Nothing is kept or sent while
+the menu is closed. Windows of other apps get Full screen and Close through
+sway's IPC ([messages.md](messages.md#window-menus)).
+
 ## Tools for AI clients
 
 Each ported app is also an MCP server: `lite-<app> --mcp` serves the app's
@@ -121,9 +146,12 @@ All shell parts are wlr-layer-shell surfaces:
 
 Windows of Lite apps draw their own rounded card and shadow
 (`lite_ui::widgets::window`): the surface keeps a transparent margin for the
-shadow, only the card takes the pointer (input region), and a detached window
-sets its window geometry to the card. The sway config gives them no border and
-makes them float.
+shadow and only the card takes the pointer (input region). The window geometry
+of a lite-ui window covers the shadow too, since sway clips a floating window
+to its geometry (a shadow outside it was cut square at the corners). Close and
+Full screen sit at the left of every window's header, drawn and run by the
+lite-ui runtime ([lite-ui.md](lite-ui.md#window-controls)). The sway config
+gives them no border and makes them float.
 
 The overlay panels start 30 px down, so the bar stays visible and clickable while a
 panel is open: clicking another bar button switches panel in one click.

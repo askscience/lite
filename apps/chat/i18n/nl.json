@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Mislukt",
   "lite.chat.tool.failed_body": "Het hulpmiddel is niet voltooid.",
   "lite.chat.tool.yes": "Ja",
-  "lite.chat.tool.no": "Nee"
+  "lite.chat.tool.no": "Nee",
+  "voice.didntCatchThat": "Dat verstond ik niet",
+  "voice.micNotFound": "Geen microfoon gevonden",
+  "voice.modelLoadFailedHint": "Spraakmodel kon niet worden geladen. Kies een andere engine in Instellingen → Stem",
+  "voice.recognitionFailed": "Spraakherkenning mislukt",
+  "voice.playbackUnavailable": "Weergave van spraak niet beschikbaar",
+  "voice.unavailable": "Stem niet beschikbaar. Je kunt nog steeds tikken om te typen",
+  "common.downloadingModel": "Het {model}-model wordt gedownload… {percent}%"
 }

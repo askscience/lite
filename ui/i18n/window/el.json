@@ -1,0 +1,16 @@
+{
+  "common.close": "Κλείσιμο",
+  "common.more": "Περισσότερα",
+  "ctx.fullscreen": "Πλήρης οθόνη",
+  "ctx.exitFullscreen": "Έξοδος από πλήρη οθόνη",
+  "hud.windowMenu": "Μενού παραθύρου",
+  "hud.windowSections": "Ενότητες",
+  "hud.windowGroup": "Παράθυρο",
+  "plugins.open": "Άνοιγμα",
+  "ctx.openWindow": "Άνοιγμα παραθύρου",
+  "ctx.bringToFront": "Μεταφορά στο προσκήνιο",
+  "touchbar.closeWindow": "Κλείσιμο παραθύρου",
+  "lite.window.newWindow": "Νέο παράθυρο",
+  "lite.window.closeAll": "Κλείσιμο όλων των παραθύρων",
+  "lite.window.keepInDock": "Διατήρηση στο dock"
+}

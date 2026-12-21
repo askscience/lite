@@ -1,6 +1,6 @@
 [package]
 name = "lite-audio"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Audio playback for Lite apps: symphonia decoding, ALSA through the kernel's own interface, HTTP streams"
 license = "GPL-3.0-only"

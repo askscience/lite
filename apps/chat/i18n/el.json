@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Απέτυχε",
   "lite.chat.tool.failed_body": "Το εργαλείο δεν ολοκληρώθηκε.",
   "lite.chat.tool.yes": "Ναι",
-  "lite.chat.tool.no": "Όχι"
+  "lite.chat.tool.no": "Όχι",
+  "voice.didntCatchThat": "Δεν το άκουσα",
+  "voice.micNotFound": "Δεν βρέθηκε μικρόφωνο",
+  "voice.modelLoadFailedHint": "Η φόρτωση του μοντέλου ομιλίας απέτυχε. Επιλέξτε άλλη μηχανή στις Ρυθμίσεις → Φωνή",
+  "voice.recognitionFailed": "Η αναγνώριση ομιλίας απέτυχε",
+  "voice.playbackUnavailable": "Η αναπαραγωγή φωνής δεν είναι διαθέσιμη",
+  "voice.unavailable": "Η φωνή δεν είναι διαθέσιμη. Μπορείτε ακόμη να πατήσετε για πληκτρολόγηση",
+  "common.downloadingModel": "Λήψη του μοντέλου {model}… {percent}%"
 }

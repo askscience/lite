@@ -90,7 +90,33 @@ fn plain(id: u32, label: String, on: bool) -> MEntry {
     MEntry::Item(Item { id, label, checked: on, ..Item::default() })
 }
 
+/// Where the window menu's place rows start (above every command id).
+const PLACE_BASE: u32 = 1 << 20;
+
 impl Files {
+    /// The top bar's window menu: the places as sections, then the More
+    /// menu's rows (their command ids; places after `PLACE_BASE`).
+    pub fn window_menu_entries(&self) -> Vec<lite_ui::chrome::MenuEntry> {
+        let mut v: Vec<lite_ui::chrome::MenuEntry> = self
+            .places
+            .iter()
+            .enumerate()
+            .map(|(i, p)| lite_ui::chrome::MenuEntry::section(PLACE_BASE + i as u32, p.label.as_str(), Some(p.icon), p.path == self.cwd))
+            .collect();
+        v.extend(lite_ui::chrome::from_menu(&self.app_entries()));
+        v
+    }
+
+    /// Runs a row of [`Files::window_menu_entries`].
+    pub fn window_menu_do(&mut self, cx: &mut Cx<Self>, id: u32) {
+        if id >= PLACE_BASE {
+            self.press_place(cx, (id - PLACE_BASE) as usize, false, 0.0, 0.0);
+        } else {
+            self.command(cx, id, MenuFor::App);
+        }
+        cx.mark(self.id);
+    }
+
     // ---------- hits ----------
 
     pub fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -347,10 +373,6 @@ impl Files {
         }
         let right = button == BTN_RIGHT;
         match hit {
-            Hit::Close => {
-                cx.destroy(self.id);
-                cx.quit();
-            }
             Hit::Back => self.go_back(cx),
             Hit::Fwd => self.go_forward(cx),
             Hit::Crumb(i) => {

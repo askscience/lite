@@ -48,7 +48,7 @@ use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
 use lite_ui::icons::IconFn;
-use lite_ui::{i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use lite_ui::clipboard::Clipboard;
 use edit::Prefix;
@@ -1519,9 +1519,9 @@ impl Notes {
         let stacked = self.panes.is_stacked();
         let top = HEADER;
         let bh = h - HEADER;
-        // The header: [sidebar] Notes .......... [search] [New note] [Import] [x]
-        let right = w - 12.0 - 34.0 - 4.0 - 34.0 - 8.0 - self.new_button_w() - 10.0;
-        let left = if wide { 16.0 } else { 52.0 } + self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0;
+        // The header: [controls] [sidebar] Notes .......... [search] [New note] [Import]
+        let right = w - 12.0 - 34.0 - 8.0 - self.new_button_w() - 10.0;
+        let left = if wide { chrome::INSET } else { chrome::INSET + 36.0 } + self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0;
         let sw = (right - left).clamp(60.0, 380.0);
         l.search = ((right - sw).round(), 9.0, sw.round(), 32.0);
         let mut x = 0.0;
@@ -1782,13 +1782,14 @@ impl Notes {
         let fg = c("palette.text");
         let dim = c("palette.muted");
         let cy = HEADER / 2.0;
-        let mut x = 16.0;
+        // The window controls come first (lite-ui's chrome).
+        let mut x = chrome::INSET;
         if self.w < WIDE {
-            let r = (8.0, cy - 17.0, 34.0, 34.0);
+            let r = (chrome::INSET - 6.0, cy - 17.0, 34.0, 34.0);
             if self.icon_btn(cv, r, Hit::SideToggle) {
                 icons::menu(cv, r.0 + 17.0, cy, 20.0, if self.side_open { c("palette.accent") } else { fg });
             }
-            x = 52.0;
+            x = chrome::INSET + 36.0;
         }
         self.text.draw(cv, i18n::t("plugin.notes.widget.notes"), x, cy + 5.5, 16.0, Weight::Medium, fg);
         // The search field: icon, text, clear.
@@ -1806,18 +1807,14 @@ impl Notes {
                 uicons::close(cv, r.0 + 14.0, r.1 + 14.0, 16.0, dim);
             }
         }
-        // New note, Import, then close.
+        // New note, then Import.
         let nw = self.new_button_w();
-        let r = (self.w - 12.0 - 34.0 - 4.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
+        let r = (self.w - 12.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
         self.hits.push((r, Hit::New));
         self.new_button().paint(cv, &mut self.text, r, self.fx.get(Hit::New));
-        let r = (self.w - 12.0 - 34.0 - 4.0 - 34.0, cy - 17.0, 34.0, 34.0);
+        let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
         if self.icon_btn(cv, r, Hit::Import) {
             uicons::upload(cv, r.0 + 17.0, cy, 19.0, dim);
-        }
-        let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
-        if self.icon_btn(cv, r, Hit::Close) {
-            uicons::close(cv, r.0 + 17.0, cy, 20.0, dim);
         }
         fill_rect(cv, 0.0, HEADER - 1.0, self.w, 1.0, c("notes.line"));
     }
@@ -2492,7 +2489,34 @@ impl Notes {
     }
 }
 
+impl Notes {
+    /// The top bar's window menu: the sidebar's views, New and Import, then
+    /// the open note's actions.
+    fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
+        let mut v: Vec<(Hit, chrome::MenuEntry)> = ViewId::ALL
+            .into_iter()
+            .map(|id| (Hit::View(id), chrome::MenuEntry::section(0, id.label(), None, self.view == id && self.tag.is_none())))
+            .collect();
+        v.push((Hit::New, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.new"), Some("ui/plus"))));
+        v.push((Hit::Import, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.import"), Some("ui/upload"))));
+        let (acts, n) = note_actions_of(self.cur.as_ref());
+        v.extend(chrome::from_actions(&acts[..n]));
+        v
+    }
+}
+
 impl App for Notes {
+    fn window_menu(&self, _id: Id) -> Vec<chrome::MenuEntry> {
+        chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        if let Some(hit) = chrome::pick(self.menu_list(), action) {
+            self.press(cx, hit);
+            cx.mark(self.id);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }
@@ -2900,6 +2924,7 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Notes>| {
         let title = i18n::t("plugin.notes.widget.notes").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (980, 580), min_size: (360, 420) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
         let style = |size: f32, weight: Weight, line_h: f32, single_line: bool| TaStyle { size, weight, line_h, pad: (0.0, if single_line { 0.0 } else { 2.0 }), single_line, framed: false };
         let mut me = Notes {
             id,

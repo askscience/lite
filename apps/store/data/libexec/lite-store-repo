@@ -1,0 +1,55 @@
+#!/bin/sh
+# Adds Lite's package repository and its signing key to this system.
+#
+#   pkexec /usr/local/libexec/lite/lite-store-repo
+#
+# Run by lite-store through pkexec (polkit action org.lite.store.add-repository),
+# so it runs as root and takes no arguments: it only writes Lite's own entry,
+# for the package manager the system has, with the keys shipped next to it in
+# share/lite/store/keys. No network is used. Running it again changes nothing.
+#
+# LITE_STORE_REPO_ROOT writes under another root instead of / (tests); it is
+# ignored when running as root, so pkexec callers cannot redirect it.
+set -eu
+umask 022
+
+BASE=https://askscience.github.io/lite-packages
+HERE=$(cd "$(dirname "$0")" && pwd)
+KEYS=$(cd "$HERE/../../share/lite/store/keys" 2>/dev/null && pwd) || { echo "lite-store-repo: keys missing next to $HERE" >&2; exit 2; }
+R=
+[ "$(id -u)" != 0 ] && R=${LITE_STORE_REPO_ROOT:-}
+if [ -z "$R" ] && [ "$(id -u)" != 0 ]; then
+    echo "lite-store-repo: run it through pkexec" >&2
+    exit 2
+fi
+
+has() { [ -f "$1" ] && grep -v '^[[:space:]]*#' "$1" | grep -q 'askscience.github.io/lite-packages'; }
+
+if [ -d "$R/etc/apk" ]; then
+    mkdir -p "$R/etc/apk/keys"
+    install -m 644 "$KEYS/lite-packages.rsa.pub" "$R/etc/apk/keys/lite-packages.rsa.pub"
+    has "$R/etc/apk/repositories" || echo "$BASE/apk" >> "$R/etc/apk/repositories"
+elif [ -d "$R/etc/apt" ]; then
+    mkdir -p "$R/usr/share/keyrings" "$R/etc/apt/sources.list.d"
+    install -m 644 "$KEYS/lite-archive.gpg" "$R/usr/share/keyrings/lite-archive.gpg"
+    has "$R/etc/apt/sources.list.d/lite.list" ||
+        echo "deb [signed-by=/usr/share/keyrings/lite-archive.gpg] $BASE/apt lite main" > "$R/etc/apt/sources.list.d/lite.list"
+elif [ -d "$R/etc/yum.repos.d" ] || [ -d "$R/etc/zypp/repos.d" ]; then
+    mkdir -p "$R/etc/pki/rpm-gpg"
+    install -m 644 "$KEYS/lite-archive.asc" "$R/etc/pki/rpm-gpg/RPM-GPG-KEY-lite"
+    if [ -d "$R/etc/yum.repos.d" ]; then dir="$R/etc/yum.repos.d"; else dir="$R/etc/zypp/repos.d"; fi
+    has "$dir/lite.repo" || cat > "$dir/lite.repo" <<EOF
+[lite]
+name=Lite desktop
+baseurl=$BASE/rpm/
+type=rpm-md
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-lite
+EOF
+else
+    echo "lite-store-repo: no apk, apt, dnf or zypper configuration on this system" >&2
+    exit 3
+fi
+echo "lite-store-repo: Lite repository added"

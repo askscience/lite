@@ -75,5 +75,12 @@
   "lite.chat.tool.failed": "Nije uspjelo",
   "lite.chat.tool.failed_body": "Alat nije završio.",
   "lite.chat.tool.yes": "Da",
-  "lite.chat.tool.no": "Ne"
+  "lite.chat.tool.no": "Ne",
+  "voice.didntCatchThat": "Nisam to uhvatio",
+  "voice.micNotFound": "Mikrofon nije pronađen",
+  "voice.modelLoadFailedHint": "Učitavanje govornog modela nije uspjelo. Odaberite drugi motor u Postavkama → Glas",
+  "voice.recognitionFailed": "Prepoznavanje govora nije uspjelo",
+  "voice.playbackUnavailable": "Reprodukcija glasa nije dostupna",
+  "voice.unavailable": "Glas nije dostupan. I dalje možete jednom dodirnuti za tipkanje",
+  "common.downloadingModel": "Preuzimanje modela {model}… {percent}%"
 }

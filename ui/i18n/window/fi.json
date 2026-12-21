@@ -1,0 +1,16 @@
+{
+  "common.close": "Sulje",
+  "common.more": "Lisää",
+  "ctx.fullscreen": "Koko näyttö",
+  "ctx.exitFullscreen": "Poistu koko näytöstä",
+  "hud.windowMenu": "Ikkunavalikko",
+  "hud.windowSections": "Osiot",
+  "hud.windowGroup": "Ikkuna",
+  "plugins.open": "Avaa",
+  "ctx.openWindow": "Avaa ikkuna",
+  "ctx.bringToFront": "Nosta eteen",
+  "touchbar.closeWindow": "Sulje ikkuna",
+  "lite.window.newWindow": "Uusi ikkuna",
+  "lite.window.closeAll": "Sulje kaikki ikkunat",
+  "lite.window.keepInDock": "Pidä telakassa"
+}

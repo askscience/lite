@@ -1,0 +1,16 @@
+{
+  "common.close": "Aizvērt",
+  "common.more": "Vairāk",
+  "ctx.fullscreen": "Pilnekrāns",
+  "ctx.exitFullscreen": "Iziet no pilnekrāna",
+  "hud.windowMenu": "Loga izvēlne",
+  "hud.windowSections": "Sadaļas",
+  "hud.windowGroup": "Logs",
+  "plugins.open": "Atvērt",
+  "ctx.openWindow": "Atvērt logu",
+  "ctx.bringToFront": "Pārvietot priekšplānā",
+  "touchbar.closeWindow": "Aizvērt logu",
+  "lite.window.newWindow": "Jauns logs",
+  "lite.window.closeAll": "Aizvērt visus logus",
+  "lite.window.keepInDock": "Paturēt dokā"
+}

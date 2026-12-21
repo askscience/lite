@@ -1,0 +1,16 @@
+{
+  "common.close": "Stäng",
+  "common.more": "Mer",
+  "ctx.fullscreen": "Fullskärm",
+  "ctx.exitFullscreen": "Lämna fullskärm",
+  "hud.windowMenu": "Fönstermeny",
+  "hud.windowSections": "Avsnitt",
+  "hud.windowGroup": "Fönster",
+  "plugins.open": "Öppna",
+  "ctx.openWindow": "Öppna fönster",
+  "ctx.bringToFront": "Lägg överst",
+  "touchbar.closeWindow": "Stäng fönster",
+  "lite.window.newWindow": "Nytt fönster",
+  "lite.window.closeAll": "Stäng alla fönster",
+  "lite.window.keepInDock": "Behåll i dockan"
+}

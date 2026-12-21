@@ -46,9 +46,6 @@ pub fn hit_at(ed: &Editor, x: f32, y: f32) -> Option<Hit> {
     if let Some((_, h)) = ed.lay.parts.iter().rev().find(|(r, _)| inside(*r, x, y)) {
         return Some(*h);
     }
-    if inside(ed.lay.close, x, y) {
-        return Some(Hit::Close);
-    }
     if let Some(s) = ed.strip.hit(x, y) {
         return Some(match s {
             StripHit::Tab(i) => Hit::Tab(i),
@@ -257,7 +254,6 @@ fn press(ed: &mut Editor, cx: &mut Cx<Editor>, button: u32, x: f32, y: f32) {
     let Some(h) = h else { return };
     match h {
         Hit::Header => cx.begin_move(ed.id),
-        Hit::Close => ed.close_window(cx, false),
         Hit::Tab(i) => {
             set_focus(ed, cx, Focus::Editor);
             ed.activate(cx, i);

@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Selhalo",
   "lite.chat.tool.failed_body": "Nástroj nedokončil práci.",
   "lite.chat.tool.yes": "Ano",
-  "lite.chat.tool.no": "Ne"
+  "lite.chat.tool.no": "Ne",
+  "voice.didntCatchThat": "Nerozuměl jsem",
+  "voice.micNotFound": "Mikrofon nenalezen",
+  "voice.modelLoadFailedHint": "Načtení řečového modelu se nezdařilo. Zvolte jiný engine v Nastavení → Hlas",
+  "voice.recognitionFailed": "Rozpoznávání řeči se nezdařilo",
+  "voice.playbackUnavailable": "Přehrávání hlasu není dostupné",
+  "voice.unavailable": "Hlas není dostupný. Klepnutím můžete stále psát",
+  "common.downloadingModel": "Stahování modelu {model}… {percent}%"
 }

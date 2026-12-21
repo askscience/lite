@@ -5,9 +5,9 @@
 
 DIR is LiteAura's shared web UI (default ~/shiny/web/ui). It copies:
 
-- the base catalog (`icons/`): the `ui`, `hud` and `apps` namespaces, their
-  index.json (other namespaces dropped) and the catalog page INDEX.md, into
-  icons/base/;
+- the base catalog (`icons/`): the `ui`, `hud` and `apps` namespaces, the
+  `insights/weather-*` glyphs (PICKS), their index.json (other names dropped)
+  and the catalog page INDEX.md, into icons/base/;
 - the sets `iconsets/infinity`, `infinity-dark` and `frostedglass`, with their
   index.json and notices, into icons/<set>/.
 
@@ -26,6 +26,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "icons")
 # The namespaces Lite uses; `artifacts` and `insights` belong to LiteAura's Traveler.
 NAMESPACES = ("ui", "hud", "apps")
+# Single icons taken from the other namespaces (by name prefix): the weather
+# glyphs of the top bar's weather chip and menu.
+PICKS = {"insights": ("weather-",)}
 SETS = ("infinity", "infinity-dark", "frostedglass")
 
 # Credits written next to each copy (the sets ship no notice of their own, except
@@ -71,12 +74,13 @@ def fresh(path):
     os.makedirs(path)
 
 
-def copy_tree(src, dst):
-    """Copies the SVG files of a namespace folder; returns (files, bytes)."""
+def copy_tree(src, dst, prefixes=None):
+    """Copies the SVG files of a namespace folder (those starting with one of
+    `prefixes` when given); returns (files, bytes)."""
     n = size = 0
     os.makedirs(dst, exist_ok=True)
     for name in sorted(os.listdir(src)):
-        if not name.endswith(".svg"):
+        if not name.endswith(".svg") or (prefixes and not name.startswith(prefixes)):
             continue
         shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
         n += 1
@@ -84,11 +88,19 @@ def copy_tree(src, dst):
     return n, size
 
 
-def write_index(src, dst, keep):
-    """index.json with only the namespaces copied (and their tint palettes)."""
+def write_index(src, dst, keep, picks=None):
+    """index.json with only the namespaces and picked names copied (and their
+    tint palettes)."""
+    picks = picks or {}
     with open(src) as f:
         index = json.load(f)
-    index["names"] = {ns: names for ns, names in index.get("names", {}).items() if ns in keep}
+    names = {}
+    for ns, listed in index.get("names", {}).items():
+        if ns in keep:
+            names[ns] = listed
+        elif ns in picks:
+            names[ns] = [n for n in listed if n.split("/", 1)[-1].startswith(picks[ns])]
+    index["names"] = names
     allowed = {n for names in index["names"].values() for n in names}
     index["tint"] = {n: p for n, p in index.get("tint", {}).items() if n in allowed}
     with open(dst, "w") as f:
@@ -136,7 +148,10 @@ def main():
     for ns in NAMESPACES:
         n, s = copy_tree(os.path.join(src, "icons", ns), os.path.join(base, ns))
         files, size = files + n, size + s
-    index = write_index(os.path.join(src, "icons", "index.json"), os.path.join(base, "index.json"), NAMESPACES)
+    for ns, prefixes in PICKS.items():
+        n, s = copy_tree(os.path.join(src, "icons", ns), os.path.join(base, ns), prefixes)
+        files, size = files + n, size + s
+    index = write_index(os.path.join(src, "icons", "index.json"), os.path.join(base, "index.json"), NAMESPACES, PICKS)
     write_catalog(os.path.join(src, "icons", "INDEX.md"), os.path.join(base, "INDEX.md"))
     with open(os.path.join(base, "NOTICE.md"), "w") as f:
         f.write(BASE_NOTICE)

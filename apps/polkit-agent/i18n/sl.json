@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Zahtevana je overitev",
+  "polkit.as": "Overi kot",
+  "polkit.password": "Geslo",
+  "polkit.passwordFor": "Geslo za {user}",
+  "polkit.program": "Zahteva {program}",
+  "polkit.authenticate": "Overi",
+  "polkit.cancel": "Prekliči",
+  "polkit.wrong": "Geslo ni pravilno",
+  "polkit.failed": "Gesla ni bilo mogoče preveriti",
+  "polkit.noHelper": "Manjka preverjevalnik gesel polkit: namestite polkit"
+}

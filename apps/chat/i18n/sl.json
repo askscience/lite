@@ -76,5 +76,12 @@
   "lite.chat.tool.failed": "Ni uspelo",
   "lite.chat.tool.failed_body": "Orodje ni končalo.",
   "lite.chat.tool.yes": "Da",
-  "lite.chat.tool.no": "Ne"
+  "lite.chat.tool.no": "Ne",
+  "voice.didntCatchThat": "Tega nisem ujel",
+  "voice.micNotFound": "Mikrofona ni mogoče najti",
+  "voice.modelLoadFailedHint": "Glasovnega modela ni bilo mogoče naložiti. Izberite drug motor v meniju Nastavitve → Glas",
+  "voice.recognitionFailed": "Prepoznavanje govora ni uspelo",
+  "voice.playbackUnavailable": "Predvajanje glasu ni na voljo",
+  "voice.unavailable": "Glas ni na voljo. Z enim dotikom lahko še vedno tipkate",
+  "common.downloadingModel": "Prenašanje modela {model}… {percent}%"
 }

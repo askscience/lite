@@ -1,0 +1,245 @@
+# Voice
+
+Lite listens and speaks on every machine it runs on: the netbook is the
+floor, a desktop with a graphics card the ceiling, and each machine gets
+the best engines it can carry. The engine is [lite-voice](../voice/README.md)
+(a library and a daemon), the machine's tier comes from
+[lite-hw](../hw/README.md), recording and playback from
+[lite-audio](../audio/README.md).
+
+LiteAura's voice ([docs/core/voice.md] in LiteAura) is the model: the same
+endpointing values, the same engines where the hardware allows, the same
+OpenAI-compatible remote endpoints. What differs is the packaging: Lite has
+no browser and no Python, and every Lite binary is static musl, so engines
+are linked in (Vosk, eSpeak NG) or run as helpers downloaded for the
+machine that can use them (the upper tiers below).
+
+## Tiers
+
+`lite-hw` reads `/proc` and `/sys` once (no library, no root) and gives
+one tier (`lite-voice tier` prints it):
+
+| Tier | Typical machine | Rule |
+|---|---|---|
+| minimal | the netbook: Atom N2600, 2 cores, SSSE3, 1 GB, no GPU | less than 3 GiB of RAM, or two cores or fewer without AVX |
+| mid | an ordinary laptop: 2 to 4 cores, SSE4.1 or AVX, 4 to 8 GB | between |
+| strong | 4+ cores with AVX2, FMA and F16C (x86-64-v3) or NEON with dot product, 8+ GiB | |
+| gpu | a strong or mid machine with a discrete AMD, NVIDIA or Intel card, its driver loaded, 4+ GiB of VRAM (NVIDIA with VRAM unknown counts), 8+ GiB of RAM | |
+
+The GPU backend a helper would load: CUDA with NVIDIA's driver, ROCm on
+AMD when `/opt/rocm` is there, Vulkan otherwise (Mesa's RADV, ANV, NVK).
+An integrated GPU or an APU with a small carve-out does not make the GPU
+tier. `LITE_HW_TIER=minimal|mid|strong|gpu` forces a tier (tests).
+
+## The matrix
+
+What runs where. **Done** is in this release; *next* is designed below.
+
+| Tier | Speech to text | Model, disk | RAM while loaded | Text to speech | RAM |
+|---|---|---|---|---|---|
+| minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG** | about 3 MB |
+| mid | **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **eSpeak NG**; *next*: Piper x_low/low (optional download) | 3 MB; Piper about 100 MB |
+| strong | **Vosk large** once downloaded (an `lgraph` model, or the full one), else small; *next*: Whisper base or small (whisper.cpp, CPU) | 100 MB-2 GB; Whisper 150-490 MB | 1-6 GB; Whisper 0.4-1 GB | **eSpeak NG**; *next*: Piper medium | Piper about 250 MB |
+| gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; *next*: Supertonic, Kokoro or Qwen3-TTS on the card | 1-4 GB of VRAM |
+
+Remote engines (any tier) are OpenAI-compatible endpoints chosen among
+the saved setups of Settings › Assistant: OpenAI, Groq, or a server on the
+LAN (faster-whisper-server, Speaches, Kokoro-FastAPI). Above the netbook a
+remote engine is a fallback for listening and only on request for
+speaking: local first.
+
+### Vosk models
+
+From alphacephei.com, pinned by URL, size and SHA-256 in
+`voice/src/lang.rs`, downloaded the first time a language listens (or from
+Settings, or `lite-voice download LANG [small|large]`), into
+`~/.local/share/lite/voice/vosk/`.
+
+| Language | Small (minimal, mid) | Large (strong, gpu) |
+|---|---|---|
+| cs | small-cs-0.4-rhasspy, 44 MB | |
+| de | small-de-0.15, 44 MB | de-0.21, 1.9 GB |
+| el | | el-gr-0.7, 1.0 GB (strong only) |
+| en | small-en-us-0.15, 39 MB | en-us-0.22-lgraph, 125 MB |
+| es | small-es-0.42, 38 MB | es-0.42, 1.4 GB |
+| fr | small-fr-0.22, 40 MB | fr-0.22, 1.4 GB |
+| it | small-it-0.22, 47 MB | it-0.22, 1.2 GB |
+| nl | small-nl-0.22, 39 MB | nl-spraakherkenning-0.6-lgraph, 101 MB |
+| pl | small-pl-0.22, 51 MB | |
+| pt | small-pt-0.3, 31 MB | pt-fb-v0.1.1-pruned, 1.1 GB |
+| ru | small-ru-0.22, 44 MB | ru-0.42, 1.8 GB |
+| sv | small-sv-rhasspy-0.15, 289 MB | |
+| uk | small-uk-v3-small, 137 MB | uk-v3-lgraph, 325 MB |
+
+bg, da, et, fi, ga, hr, hu, lt, lv, mt, ro, sk and sl have no Vosk model:
+they listen through a remote engine, and without one Lite says "no offline
+model for <language>: set up a remote speech engine". eSpeak NG speaks all
+26.
+
+## Listening once
+
+1. The microphone opens at once (lite-audio's capture: the kernel's ALSA
+   device in the Lite session, a sound server's recorder elsewhere) and
+   records on its own thread at 16 kHz mono; the card's rate and channels
+   are converted on the way.
+2. Meanwhile the model loads (about 5 s on the netbook, under a second on a
+   laptop) or, the first time, downloads with progress. Nothing said is
+   lost: frames wait in a queue.
+3. The endpointer (LiteAura's values): a 30 ms frame is speech above an RMS
+   of 0.012 of full scale and above 2.5 times the room's noise floor;
+   90 ms of speech starts the utterance with the 400 ms before it; 900 ms
+   of silence ends it; nothing for the wait (8 s, 3 to 30 in the settings)
+   ends with nothing; 30 s ends anyway.
+4. Vosk hears the words as they come (partial words go out about three
+   times a second); a remote engine gets the utterance as a WAV at the end.
+   When the remote engine fails and a Vosk model is on disk, Vosk takes the
+   same recording.
+
+Before speech starts nothing is decoded: waiting costs only the RMS of each
+frame.
+
+## Speaking
+
+The text is made speakable (Markdown marks, code blocks and addresses
+dropped, links read by their words), cut into sentences of at most 280
+characters, and synthesized one sentence ahead of playback, so the first
+words play after the first sentence's synthesis (0.15 s on the netbook
+with eSpeak NG). Playback goes through lite-audio's sink with levels for
+the dots; `stop` ends it within 50 ms. A remote voice that fails for a
+sentence falls back to eSpeak NG for it.
+
+## Settings
+
+`~/.config/lite/voice.json` (no secrets: remote engines name a saved setup
+of `ai.json`):
+
+| Key | Values |
+|---|---|
+| `stt` | `auto` (by tier), `vosk`, `remote`, `off` |
+| `tts` | `auto`, `espeak`, `remote`, `off` |
+| `language` | empty: the interface language; else a code (`it`) |
+| `vosk_size` | `auto`, `small`, `large` |
+| `remote_stt_profile`, `remote_stt_model` | a saved setup's id or `chat` (the chat's own endpoint); `whisper-1` |
+| `remote_tts_profile`, `remote_tts_model`, `remote_tts_voice` | the same; `tts-1`, `alloy` |
+| `rate`, `pitch` | 0.5-2.0; eSpeak NG's 0-99 |
+| `silence_seconds` | the wait for speech, 3-30 |
+| `unload_seconds` | when the model leaves memory (0: by tier) |
+| `speak_replies` | when the chat reads its answers aloud: `voice` (after a spoken question), `always`, `never` |
+
+Settings › Voice (`lite-settings voice`, apps/settings/src/voice.rs) writes
+this file and sends `reload` to the daemon. What it shows of the machine
+comes from the daemon (`status lite-settings`, answered with `voice status`
+once `$XDG_RUNTIME_DIR/lite/voice-status.json` is written: the tier, whether
+this lite-voice has its offline engines, the engines chosen, the saved
+setups, every language's models on disk), so the page knows what the
+installed binary can do. From top to bottom:
+
+- the language (Automatic, or one of the 26 by its own name) and the
+  machine's line (`mid · 2 cores/4 threads AVX · 3.8 GiB · ...`);
+- speech recognition: the engine (Automatic, Vosk, OpenAI-compatible, Off)
+  with what is in use (`Vosk (vosk-model-small-it-0.22) → DeepSeek`), the
+  language's models this machine suits (the large one on strong and GPU
+  tiers) with download (progress, cancel) and delete icon buttons, the
+  service (a saved setup of Settings › Assistant, or none) and its model,
+  how long to wait for speech;
+- speech output: the engine (Automatic, eSpeak NG, OpenAI-compatible, Off),
+  the service with its model and voice, the speed, and when the chat reads
+  its replies.
+
+Downloads and deletions run in the daemon (`download lite-settings it
+small`, `remove ...`); the page only draws their progress.
+
+## The chat and the dock
+
+The AI button's gestures go to the chat as before (`listen single`,
+`stop-listening`, `stop`, [apps.md](apps.md#the-ai-button)); the chat asks
+the daemon (`listen lite-chat`), relays the levels to the dock as
+`ai level` and its own phase as `ai state listening|warming|processing|speaking`,
+and sends the words heard as the question. When the answer ends it is read
+aloud (`speak lite-chat <text>`, Markdown made speakable by the daemon)
+after a spoken question, or always, or never (`speak_replies`). An answer
+that will not be heard opens the panel. A double tap while it speaks stops
+it and listens again; Stop in the chat stops it too. The chat and Settings
+link lite-voice without its `engine` feature: only the client, the
+settings file and the status types, no audio, HTTP or engine code.
+
+## Upper tiers (design)
+
+Same rule as everything in Lite: built once, the same on every
+distribution, nothing loaded until needed, nothing downloaded that the
+machine cannot run.
+
+### Strong CPU: Whisper and Piper
+
+- **whisper.cpp** (CPU) and **Piper** (ONNX Runtime) are too large to link
+  into every `lite-voice` (ONNX Runtime alone is about 20 MB) and only pay
+  off on x86-64-v3 machines. They come as one helper, `lite-voice-cpu`: a
+  static musl binary built for x86-64-v3 by the same Alpine job as the
+  native archive, pinned by SHA-256, downloaded to
+  `~/.local/share/lite/voice/bin/` the first time the user picks Whisper
+  or Piper on a strong machine (Settings offers them only there and on mid
+  for Piper x_low).
+- The helper serves OpenAI-compatible `/v1/audio/transcriptions` and
+  `/v1/audio/speech` on a loopback port; lite-voice starts it on demand
+  and stops it after the idle time, the way lite-ai supervises local
+  servers. lite-voice's remote engine code talks to it unchanged.
+- Models: whisper.cpp's `ggml-base` (148 MB) and `ggml-small` (488 MB, or
+  its q5 quantization), Piper's voices of each language (x_low, low,
+  medium; 20-60 MB) from their Hugging Face repositories, pinned like the
+  Vosk models. Measured on the netbook, Piper's Italian x_low voice runs
+  at 1.1-1.45 times real time and takes 14-21 s to load: it is never
+  offered on minimal.
+
+### GPU: a separate dynamically linked helper
+
+- **Why separate.** CUDA, ROCm and Vulkan are loaded from the system's
+  driver at run time, which a static musl binary cannot do. So
+  `lite-voice-gpu` is dynamically linked, built once on an old glibc
+  baseline (manylinux_2_28, glibc 2.28: Debian 10 and later, Fedora,
+  Ubuntu 20.04 and later), and loads `libvulkan.so.1`, `libcuda.so.1`
+  with its own cuBLAS, or ROCm's HIP libraries with `dlopen` when it
+  starts. Its GGML backends are built as loadable modules
+  (`GGML_BACKEND_DL`), so one download serves every vendor.
+- **Only where it can run.** lite-hw's `best_gpu` and `gpu_backend`
+  decide: no card, a card under 4 GiB, or a system without the GNU C
+  library (Alpine: the helper cannot start; the page says why, like
+  lite-ai's Ollama) means no offer.
+- **Engines.** Whisper large-v3 turbo (whisper.cpp, q5_0 about 550 MB,
+  about 1.6 GB of VRAM; streaming with LiteAura's LocalAgreement-2
+  policy), and for speech Supertonic or Kokoro through ONNX Runtime's
+  CUDA, ROCm or WebGPU provider, Qwen3-TTS through qwentts.cpp (GGML),
+  as LiteAura runs them.
+- **Same protocol.** OpenAI-compatible endpoints on loopback, supervised
+  by lite-voice (started on the first request, stopped after 15 idle
+  minutes, VRAM freed). A GPU machine keeps Vosk and eSpeak NG as the
+  fallback when the helper is down.
+
+## Measured
+
+See [performance.md](performance.md#voice-lite-voice).
+
+## Done and next
+
+Done:
+
+- lite-hw: tiers (processor, memory, cards, VRAM, backend), shared.
+- lite-audio: recording through the kernel's ALSA interface, a recorder
+  pipe or a file, converted to 16 kHz mono.
+- lite-voice: Vosk and eSpeak NG linked statically; remote engines on the
+  saved setups; models on demand with SHA-256; endpointing; the plan by
+  tier; the daemon and its messages; the command line.
+
+- Settings › Voice; voice input and spoken replies in the chat; the dock's
+  gestures and dots on the daemon's levels (through the chat).
+- lite-ai's machine probe is lite-hw (`lite_ai::machine::slow`, `tier`,
+  `gpu_backend`, `has_rdna1`).
+
+Next:
+
+1. Preload: the daemon has `preload`, but the dock sees a press only as a
+   gesture once it is recognized (in `apps/dock/src/main.rs`, which calls
+   `orb.gestures.press`); a press hook there could send it. Listening does
+   not need it: the model loads while the microphone already records.
+2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
+3. `lite-voice-cpu` (Whisper, Piper) for strong machines.
+4. `lite-voice-gpu` for machines with a card.

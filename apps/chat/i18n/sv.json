@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Misslyckades",
   "lite.chat.tool.failed_body": "Verktyget blev inte klart.",
   "lite.chat.tool.yes": "Ja",
-  "lite.chat.tool.no": "Nej"
+  "lite.chat.tool.no": "Nej",
+  "voice.didntCatchThat": "Uppfattade inte det",
+  "voice.micNotFound": "Ingen mikrofon hittades",
+  "voice.modelLoadFailedHint": "Talmodellen kunde inte läsas in. Välj en annan motor i Inställningar → Röst",
+  "voice.recognitionFailed": "Taligenkänningen misslyckades",
+  "voice.playbackUnavailable": "Uppspelning av röst är inte tillgänglig",
+  "voice.unavailable": "Rösten är inte tillgänglig. Du kan fortfarande trycka en gång för att skriva",
+  "common.downloadingModel": "Laddar ner modellen {model}… {percent} %"
 }

@@ -1,0 +1,16 @@
+{
+  "common.close": "Sulge",
+  "common.more": "Veel",
+  "ctx.fullscreen": "Täisekraan",
+  "ctx.exitFullscreen": "Välju täisekraanilt",
+  "hud.windowMenu": "Akna menüü",
+  "hud.windowSections": "Jaotised",
+  "hud.windowGroup": "Aken",
+  "plugins.open": "Ava",
+  "ctx.openWindow": "Ava aken",
+  "ctx.bringToFront": "Too ette",
+  "touchbar.closeWindow": "Sulge aken",
+  "lite.window.newWindow": "Uus aken",
+  "lite.window.closeAll": "Sulge kõik aknad",
+  "lite.window.keepInDock": "Hoia dokis"
+}

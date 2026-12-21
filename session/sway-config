@@ -1,6 +1,7 @@
 # sway configuration for lite (netbook, CPU rendering).
 set $mod Mod4
-set $term foot
+# Lite's own terminal; foot where it is not installed.
+set $term sh -c 'command -v lite-terminal >/dev/null && exec lite-terminal || exec foot'
 
 # No swaybg: lite-background draws it. No Xwayland: Wayland apps only.
 xwayland disable
@@ -46,10 +47,36 @@ bindsym $mod+1 workspace number 1
 bindsym $mod+2 workspace number 2
 bindsym $mod+3 workspace number 3
 bindsym $mod+4 workspace number 4
+bindsym $mod+5 workspace number 5
+bindsym $mod+6 workspace number 6
+bindsym $mod+7 workspace number 7
+bindsym $mod+8 workspace number 8
+bindsym $mod+9 workspace number 9
 bindsym $mod+Shift+1 move container to workspace number 1
 bindsym $mod+Shift+2 move container to workspace number 2
 bindsym $mod+Shift+3 move container to workspace number 3
 bindsym $mod+Shift+4 move container to workspace number 4
+bindsym $mod+Shift+5 move container to workspace number 5
+bindsym $mod+Shift+6 move container to workspace number 6
+bindsym $mod+Shift+7 move container to workspace number 7
+bindsym $mod+Shift+8 move container to workspace number 8
+bindsym $mod+Shift+9 move container to workspace number 9
+# Workspaces as LiteAura steps them (past the last: a new one when this one
+# holds windows, else the first); see apps/bar/README.md.
+bindsym $mod+period exec lite-bar workspace next
+bindsym $mod+comma exec lite-bar workspace prev
+bindsym $mod+n exec lite-bar workspace new
+# The touchpad's three-finger swipes (LiteAura's gestures; discrete in sway):
+# left and right step through the workspaces, down opens the launcher, up
+# pulls it back. Ctrl+Alt+arrows do the same from the keyboard.
+bindgesture swipe:3:left exec lite-bar workspace next
+bindgesture swipe:3:right exec lite-bar workspace prev
+bindgesture swipe:3:down exec lite-launcher open
+bindgesture swipe:3:up exec lite-launcher close
+bindsym Ctrl+Mod1+Left exec lite-bar workspace next
+bindsym Ctrl+Mod1+Right exec lite-bar workspace prev
+bindsym Ctrl+Mod1+Down exec lite-launcher open
+bindsym Ctrl+Mod1+Up exec lite-launcher close
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 floating_modifier $mod normal
@@ -73,3 +100,7 @@ exec lite-files --share-daemon
 # Keeps Lite's private Tailscale running when the user started it in
 # Settings > Tailscale; quits at once otherwise.
 exec lite-settings --tailscale-daemon
+# The polkit agent: asks the password when an app needs administrator rights
+# (lite-store installing apps); idle until polkit asks. Quits at once when
+# another agent is registered or polkit is missing (docs/store.md).
+exec lite-polkit-agent

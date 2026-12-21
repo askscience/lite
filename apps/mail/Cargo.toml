@@ -1,0 +1,27 @@
+[package]
+name = "lite-mail"
+version = "0.2.1"
+edition = "2021"
+description = "Mail client: IMAP inbox and SMTP compose, backed by io-email"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-mail"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-mail-core = { path = "core", version = "0.2.1" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+lite-feeds-core = { path = "../feeds/core", version = "0.1.4" }
+lite-contacts-core = { path = "../contacts/core", version = "0.1.5" }
+chrono = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "rt", "net", "time"] }
+libc = "0.2"
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+
+[dev-dependencies]
+lite-mail-core = { path = "core", version = "0.2.1", features = ["fake-server"] }

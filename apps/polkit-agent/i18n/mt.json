@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Meħtieġa awtentikazzjoni",
+  "polkit.as": "Awtentika bħala",
+  "polkit.password": "Password",
+  "polkit.passwordFor": "Password għal {user}",
+  "polkit.program": "Mitlub minn {program}",
+  "polkit.authenticate": "Awtentika",
+  "polkit.cancel": "Ikkanċella",
+  "polkit.wrong": "Il-password mhix korretta",
+  "polkit.failed": "Il-password ma setgħetx tiġi ċċekkjata",
+  "polkit.noHelper": "Il-verifikatur tal-password ta' polkit nieqes: installa polkit"
+}

@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Требуется аутентификация",
+  "polkit.as": "Войти как",
+  "polkit.password": "Пароль",
+  "polkit.passwordFor": "Пароль пользователя {user}",
+  "polkit.program": "Запрос от {program}",
+  "polkit.authenticate": "Подтвердить",
+  "polkit.cancel": "Отмена",
+  "polkit.wrong": "Неверный пароль",
+  "polkit.failed": "Не удалось проверить пароль",
+  "polkit.noHelper": "Нет программы проверки паролей polkit: установите polkit"
+}

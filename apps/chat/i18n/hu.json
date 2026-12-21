@@ -74,5 +74,12 @@
   "lite.chat.tool.failed": "Sikertelen",
   "lite.chat.tool.failed_body": "Az eszköz nem fejeződött be.",
   "lite.chat.tool.yes": "Igen",
-  "lite.chat.tool.no": "Nem"
+  "lite.chat.tool.no": "Nem",
+  "voice.didntCatchThat": "Ezt nem értettem",
+  "voice.micNotFound": "Nem található mikrofon",
+  "voice.modelLoadFailedHint": "A beszédmodell betöltése nem sikerült. Válasszon másik motort a Beállítások → Beszéd menüben",
+  "voice.recognitionFailed": "A beszédfelismerés nem sikerült",
+  "voice.playbackUnavailable": "A hangvisszajátszás nem érhető el",
+  "voice.unavailable": "A beszéd nem érhető el. Gépeléshez továbbra is koppintson egyszer",
+  "common.downloadingModel": "{model} modell letöltése… {percent}%"
 }

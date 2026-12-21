@@ -45,8 +45,15 @@ def toml_field(path, key):
     return m.group(1) if m else None
 
 
+# Programs outside apps/: package name -> source folder.
+EXTRA_PROGRAMS = {"lite-voice": "voice"}
+
+
 def source_of(name):
     """(version, description) of a package, from its source files."""
+    if name in EXTRA_PROGRAMS:
+        cargo = ROOT / EXTRA_PROGRAMS[name] / "Cargo.toml"
+        return toml_field(cargo, "version"), toml_field(cargo, "description")
     if name == "lite-session":
         return toml_field(ROOT / "session/VERSION.toml", "version"), None
     if name == "lite-icons":
@@ -110,10 +117,11 @@ def main():
     spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text())
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
     apps = app_packages()
-    unknown = set(pkgs) - set(apps) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    extras = sorted(EXTRA_PROGRAMS)
+    unknown = set(pkgs) - set(apps) - set(extras) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
-    everything = apps + ["lite-session", "lite-icons"]
+    everything = apps + extras + ["lite-session", "lite-icons"]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
         ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True
@@ -135,7 +143,7 @@ def main():
                 die(f"{dist}/{name}-{version}-<arch>.tar.gz missing (run scripts/package.sh -p /usr)")
             contents = contents_of(matches[0], out / "stage" / name)
             if not any(c["dst"].startswith("/usr/bin/") or c["dst"].startswith("/usr/sbin/") for c in contents) \
-                    and name in apps:
+                    and (name in apps or name in extras):
                 die(f"{name}: no program in the archive")
             if any(c["dst"].startswith("/usr/local/") for c in contents):
                 die(f"{name}: the archive is for /usr/local; build with scripts/package.sh -p /usr")
@@ -148,7 +156,7 @@ def main():
             contents.append({"src": str(ROOT / "LICENSE"), "dst": f"/usr/share/licenses/{name}/LICENSE", "file_info": {"mode": 0o644}})
 
         # Machine code only in the app packages; the rest is the same on any CPU.
-        arch = "amd64" if name in apps else "all"
+        arch = "amd64" if name in apps or name in extras else "all"
         release = int(p.get("release", 1))
         rel = {k: p.get(k, defaults.get(k, []) if name in apps else []) for k in ("depends", "recommends", "suggests")}
         overrides = {}

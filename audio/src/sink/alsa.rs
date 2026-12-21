@@ -462,6 +462,194 @@ impl Sink for Alsa {
     }
 }
 
+/* ── Capture ─────────────────────────────────────────────────── */
+
+const READI: libc::c_ulong = ioc(R, 0x51, std::mem::size_of::<XferI>());
+const START: libc::c_ulong = ioc(NONE, 0x42, 0);
+
+impl Device {
+    /// `/dev/snd/pcmC<card>D<device>c`.
+    pub fn capture_path(&self) -> String {
+        format!("/dev/snd/pcmC{}D{}c", self.card, self.device)
+    }
+
+    /// The first capture device of the first card that has one.
+    pub fn first_capture() -> Option<Device> {
+        let mut found: Vec<Device> = std::fs::read_dir("/dev/snd")
+            .ok()?
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                let rest = n.strip_prefix("pcmC")?.strip_suffix('c')?;
+                let (c, d) = rest.split_once('D')?;
+                Some(Device { card: c.parse().ok()?, device: d.parse().ok()? })
+            })
+            .collect();
+        found.sort_by_key(|d| (d.card, d.device));
+        found.into_iter().next()
+    }
+}
+
+/// A capture device through the kernel interface, read with
+/// `SNDRV_PCM_IOCTL_READI_FRAMES`: 16 or 32-bit, mono when the card has it
+/// (else its smallest channel count), the asked rate when the card takes it.
+/// The caller downmixes and converts the rate (`crate::capture`).
+pub struct AlsaCapture {
+    fd: i32,
+    rate: u32,
+    channels: u16,
+    sample: SampleFormat,
+    wide: Vec<i32>,
+}
+
+impl Drop for AlsaCapture {
+    fn drop(&mut self) {
+        let _ = ioctl0(self.fd, DROP);
+        // SAFETY: the descriptor is ours.
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+impl AlsaCapture {
+    /// Opens `dev` for about `rate` Hz with a buffer of about `buffer_ms`.
+    pub fn open(dev: Device, rate: u32, buffer_ms: u32) -> Result<AlsaCapture, OpenError> {
+        let path = CString::new(dev.capture_path()).unwrap();
+        // SAFETY: a plain open of a path we built.
+        let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+        if fd < 0 {
+            let e = io::Error::last_os_error();
+            return Err(match e.raw_os_error() {
+                Some(libc::EBUSY) => OpenError::Busy,
+                Some(libc::ENOENT) | Some(libc::ENODEV) | Some(libc::ENXIO) => OpenError::NoDevice,
+                _ => OpenError::Other(format!("{}: {e}", dev.capture_path())),
+            });
+        }
+        // SAFETY: fcntl on our descriptor.
+        unsafe {
+            let fl = libc::fcntl(fd, libc::F_GETFL);
+            libc::fcntl(fd, libc::F_SETFL, fl & !libc::O_NONBLOCK);
+        }
+        let close = |e: String| {
+            // SAFETY: our descriptor.
+            unsafe { libc::close(fd) };
+            OpenError::Other(e)
+        };
+        let mut version: i32 = 0;
+        ioctl(fd, PVERSION, &mut version).map_err(|e| close(format!("version: {e}")))?;
+
+        let mut base = HwParams::any();
+        base.set_mask(MASK_ACCESS, ACCESS_RW_INTERLEAVED);
+        base.set_mask(MASK_SUBFORMAT, SUBFORMAT_STD);
+        let mut p = base;
+        ioctl(fd, HW_REFINE, &mut p).map_err(|e| close(format!("interleaved: {e}")))?;
+        let sample = if p.mask_has(MASK_FORMAT, FORMAT_S16_LE) {
+            SampleFormat::S16
+        } else if p.mask_has(MASK_FORMAT, FORMAT_S32_LE) {
+            SampleFormat::S32
+        } else {
+            return Err(close("no 16 or 32-bit format".into()));
+        };
+        base.set_mask(MASK_FORMAT, if sample == SampleFormat::S16 { FORMAT_S16_LE } else { FORMAT_S32_LE });
+        let ch = p.iv(IV_CHANNELS);
+        let channels = ch.min.max(1);
+        base.set_iv(IV_CHANNELS, channels, channels);
+        let mut q = base;
+        ioctl(fd, HW_REFINE, &mut q).map_err(|e| close(format!("{channels} channels: {e}")))?;
+        let range = q.iv(IV_RATE);
+        let mut chosen = None;
+        for r in [rate, 48_000, 44_100, 32_000, 96_000, 22_050, 8_000] {
+            if r < range.min || r > range.max {
+                continue;
+            }
+            let mut t = base;
+            t.set_iv(IV_RATE, r, r);
+            if ioctl(fd, HW_REFINE, &mut t).is_ok() {
+                chosen = Some((r, t));
+                break;
+            }
+        }
+        let (rate, mut p) = chosen.ok_or_else(|| close(format!("no usable rate in {}..{}", range.min, range.max)))?;
+        let want = (rate as u64 * buffer_ms as u64 / 1000) as u32;
+        for (bmin, pmin, pmax) in [(want / 2, want / 5, want / 3), (want / 4, 0, want / 2), (0, 0, u32::MAX)] {
+            let mut t = p;
+            t.set_iv(IV_BUFFER_SIZE, bmin, want.max(1));
+            t.set_iv(IV_PERIOD_SIZE, pmin, pmax);
+            if ioctl(fd, HW_REFINE, &mut t).is_ok() {
+                p = t;
+                break;
+            }
+        }
+        ioctl(fd, HW_PARAMS, &mut p).map_err(|e| close(format!("hw params: {e}")))?;
+        let period = p.iv(IV_PERIOD_SIZE).min.max(1);
+        let buffer = p.iv(IV_BUFFER_SIZE).min.max(period);
+        let mut sw = SwParams {
+            tstamp_mode: 0,
+            period_step: 1,
+            sleep_min: 0,
+            avail_min: period as _,
+            xfer_align: 1,
+            // A read starts the stream; an overrun stops it (recovered on read).
+            start_threshold: 1,
+            stop_threshold: buffer as _,
+            silence_threshold: 0,
+            silence_size: 0,
+            boundary: 0,
+            proto: version as u32,
+            tstamp_type: 0,
+            reserved: [0; 56],
+        };
+        ioctl(fd, SW_PARAMS, &mut sw).map_err(|e| close(format!("sw params: {e}")))?;
+        ioctl0(fd, PREPARE).map_err(|e| close(format!("prepare: {e}")))?;
+        Ok(AlsaCapture { fd, rate, channels: channels as u16, sample, wide: Vec::new() })
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn channels(&self) -> u16 {
+        self.channels
+    }
+
+    /// Fills `out` with whole interleaved frames (16-bit); blocks until the
+    /// card has them. Returns the samples written.
+    pub fn read(&mut self, out: &mut [i16]) -> io::Result<usize> {
+        let ch = self.channels as usize;
+        let frames = out.len() / ch;
+        if frames == 0 {
+            return Ok(0);
+        }
+        loop {
+            let ptr = match self.sample {
+                SampleFormat::S16 => out.as_mut_ptr() as *const libc::c_void,
+                SampleFormat::S32 => {
+                    self.wide.resize(frames * ch, 0);
+                    self.wide.as_mut_ptr() as *const libc::c_void
+                }
+            };
+            let mut x = XferI { result: 0, buf: ptr, frames: frames as _ };
+            match ioctl(self.fd, READI, &mut x) {
+                Ok(()) => {
+                    let got = x.result.max(0) as usize * ch;
+                    if self.sample == SampleFormat::S32 {
+                        for (o, w) in out[..got].iter_mut().zip(&self.wide) {
+                            *o = (*w >> 16) as i16;
+                        }
+                    }
+                    return Ok(got);
+                }
+                Err(e) if e.raw_os_error() == Some(libc::EINTR) || e.raw_os_error() == Some(libc::EAGAIN) => {}
+                // An overrun (the reader was late): prepare and start again.
+                Err(e) if e.raw_os_error() == Some(libc::EPIPE) => {
+                    ioctl0(self.fd, PREPARE)?;
+                    let _ = ioctl0(self.fd, START);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,7 +668,10 @@ mod tests {
             assert_eq!(HW_PARAMS, 0xc260_4111);
             assert_eq!(SW_PARAMS, 0xc088_4113);
             assert_eq!(WRITEI, 0x4018_4150);
+            assert_eq!(READI, 0x8018_4151);
         }
+        assert_eq!(START, 0x4142);
+        assert_eq!(Device { card: 0, device: 1 }.capture_path(), "/dev/snd/pcmC0D1c");
     }
 
     #[test]

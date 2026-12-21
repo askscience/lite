@@ -1,0 +1,25 @@
+[package]
+name = "lite-store"
+version = "0.1.0"
+edition = "2021"
+description = "Store: find, install, update and remove apps from the distribution's packages and Lite's own repository"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-store"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-store-core = { path = "core", version = "0.1.0" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+libc = "0.2"
+# Icons and screenshots: decoded at a reduced size off the UI thread.
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+
+[dev-dependencies]
+# examples/vpointer.rs: scripted clicks for the screenshots.
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

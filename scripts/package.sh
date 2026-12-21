@@ -8,8 +8,11 @@
 #   -p  install prefix inside the archive (default /usr/local; /usr for distros)
 #   -o  output folder (default dist/)
 #
-# PACKAGE is lite-<folder> for any app under apps/, lite-session or lite-icons (the
-# icon library). None means all of them.
+# PACKAGE is lite-<folder> for any app under apps/, lite-session, lite-icons (the
+# icon library) or lite-voice (speech, voice/). None means all of them.
+# lite-voice links Vosk and eSpeak NG from the native archive of
+# voice/native/build.sh (LITE_VOICE_NATIVE, voice/README.md); LITE_VOICE_OFFLINE=0
+# packages it without them (remote engines only).
 # Each archive is dist/<name>-<version>-<arch>.tar.gz with a MANIFEST of its files.
 # See docs/packaging.md.
 set -eu
@@ -35,7 +38,7 @@ shift $((OPTIND - 1))
 
 # Every app under apps/ (a folder with a Cargo.toml) is a package named lite-<folder>.
 APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%s ' "${n##*/}"; done)
-PACKAGES=${*:-$APPS lite-session lite-icons}
+PACKAGES=${*:-$APPS lite-session lite-icons lite-voice}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 
@@ -45,6 +48,16 @@ for p in $PACKAGES; do
     case " $APPS " in *" $p "*) crates="$crates -p $p" ;; esac
 done
 [ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
+features=""
+case " $PACKAGES " in *" lite-voice "*)
+    crates="$crates -p lite-voice"
+    if [ "${LITE_VOICE_OFFLINE:-1}" != 0 ]; then
+        native=${LITE_VOICE_NATIVE:-$HOME/.cache/lite-voice-native/1-${TARGET%%-*}-musl}
+        [ -f "$native/lib/liblitevoice.a" ] || { echo "lite-voice: no native archive at $native (voice/README.md; LITE_VOICE_OFFLINE=0 to package without Vosk and eSpeak NG)" >&2; exit 2; }
+        export LITE_VOICE_NATIVE="$native"
+        features="--features lite-voice/offline"
+    fi ;;
+esac
 # Under CARGO_TARGET_DIR when set (CI caches, a separate build folder), else target/.
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/package-${CPU:-generic}"
 
@@ -68,7 +81,7 @@ if [ -n "$crates" ]; then
     flags=${CPU:+-C target-cpu=$CPU}
     # shellcheck disable=SC2086
     (cd "$ROOT" && RUSTFLAGS="${RUSTFLAGS:-} $flags" CARGO_TARGET_DIR="$TARGET_DIR" \
-        cargo build --release --locked --target "$TARGET" $crates)
+        cargo build --release --locked --target "$TARGET" $crates $features)
 fi
 BIN="$TARGET_DIR/$TARGET/release"
 
@@ -137,11 +150,28 @@ for p in $PACKAGES; do
             put 644 "$ROOT/icons/README.md" "$PREFIX/share/doc/lite-icons/README.md"
             finish
             ;;
+        lite-voice)
+            # The voice daemon and eSpeak NG's data (Lite's languages); Vosk
+            # models are downloaded on demand into ~/.local/share/lite/voice.
+            stage lite-voice "$(version_of "$ROOT/voice/Cargo.toml")"
+            put 755 "$BIN/lite-voice" "$PREFIX/bin/lite-voice"
+            if [ -n "${LITE_VOICE_NATIVE:-}" ]; then
+                (cd "$LITE_VOICE_NATIVE/share" && find espeak-ng-data -type f | sort) |
+                    while read -r f; do put 644 "$LITE_VOICE_NATIVE/share/$f" "$PREFIX/share/lite/voice/$f"; done
+                put 644 "$LITE_VOICE_NATIVE/VERSION" "$PREFIX/share/doc/lite-voice/NATIVE-VERSION"
+            fi
+            put 644 "$ROOT/voice/README.md" "$PREFIX/share/doc/lite-voice/README.md"
+            finish
+            ;;
         lite-*)
             dir="$ROOT/apps/${p#lite-}"
             [ -d "$dir" ] || { echo "unknown package: $p" >&2; exit 2; }
             stage "$p" "$(version_of "$dir/Cargo.toml")"
             put 755 "$BIN/$p" "$PREFIX/bin/$p"
+            # Helper programs of the app (other [[bin]] targets, as lite-bar-weather).
+            for b in $(sed -n 's/^name = "\(lite-[a-z0-9-]*\)"$/\1/p' "$dir/Cargo.toml" | sort -u); do
+                [ "$b" != "$p" ] && [ -e "$BIN/$b" ] && put 755 "$BIN/$b" "$PREFIX/bin/$b"
+            done
             for f in "$dir"/data/*.desktop; do
                 [ -e "$f" ] && put_text 644 "$f" "$PREFIX/share/applications/$(basename "$f")"
             done
@@ -155,6 +185,22 @@ for p in $PACKAGES; do
             done
             # Desktop widgets the app draws (`<app> --widgets`), for lite-widgets.
             [ -e "$dir/data/widgets.json" ] && put 644 "$dir/data/widgets.json" "$PREFIX/share/lite/widgets/$p.json"
+            # Programs the app runs as root through pkexec, their polkit actions,
+            # and files they read (lite-store: the repository keys).
+            for f in "$dir"/data/libexec/*; do
+                [ -e "$f" ] && put_text 755 "$f" "$PREFIX/libexec/lite/${f##*/}"
+            done
+            for f in "$dir"/data/*.policy; do
+                [ -e "$f" ] && put_text 644 "$f" "/usr/share/polkit-1/actions/${f##*/}"
+            done
+            for f in "$dir"/data/keys/*; do
+                [ -e "$f" ] && put 644 "$f" "$PREFIX/share/lite/${p#lite-}/keys/${f##*/}"
+            done
+            # AppStream metainfo, for lite-store and every software centre (docs/store.md).
+            if command -v python3 >/dev/null 2>&1; then
+                mkdir -p "$STAGE$PREFIX/share/metainfo"
+                python3 "$ROOT/scripts/release/appstream.py" metainfo "$p" > "$STAGE$PREFIX/share/metainfo/$p.metainfo.xml"
+            fi
             put 644 "$dir/README.md" "$PREFIX/share/doc/$p/README.md"
             finish
             ;;

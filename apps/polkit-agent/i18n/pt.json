@@ -1,0 +1,12 @@
+{
+  "polkit.title": "Autenticação necessária",
+  "polkit.as": "Autenticar como",
+  "polkit.password": "Senha",
+  "polkit.passwordFor": "Palavra-passe de {user}",
+  "polkit.program": "Pedido por {program}",
+  "polkit.authenticate": "Autenticar",
+  "polkit.cancel": "Cancelar",
+  "polkit.wrong": "A senha não está correta",
+  "polkit.failed": "Não foi possível verificar a palavra-passe",
+  "polkit.noHelper": "Falta o verificador de palavras-passe do polkit: instale o polkit"
+}

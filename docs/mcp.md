@@ -89,7 +89,8 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-photos | 15 | 682 | 8,166, ~2,040 | 210 |
 | lite-reader | 14 | 688 | 10,055, ~2,510 | 227 |
 | lite-music | 20 | 782 | 12,554, ~3,140 | 337 |
-| all fourteen | 156 | 8,379 | 90,543, ~22,640 | 2,411 (+ summaries) |
+| lite-mail | 14 | 389 | 8,373, ~2,090 | 179 |
+| all fifteen | 170 | 8,768 | 98,916, ~24,730 | 2,590 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -656,3 +657,75 @@ the server and answers when it is done.
 | `music_search` | limit?, query | R | Search the library (titles, artists, albums, genres, file names): tracks with ids, albums, artists. |
 | `music_stop` |  | I | Stop whatever plays (a track or a station). |
 | `music_write_tags` | album?, album_artist?, apply_found?, artist?, disc_no?, genre?, title?, track_id?, track_no?, year? | D | Write tags into the user's music file; only when the user asked. apply_found writes what music_lookup found; without track_id, the track playing now. |
+
+### lite-mail
+
+Data: `~/.local/share/lite/mail/mail.db`, the window's database (accounts with
+their passwords encrypted, the message cache, drafts, signatures), and its key
+`mail.key`. Lists, reads and searches answer from the cache; `mail_sync` and
+`mail_search` reach the server for what is not downloaded. Message ids come from
+`mail_list` and `mail_search`. `to`, `cc`, `bcc`, `ids` and `attachments` take a
+list or a comma string. `mail_send` (and `mail_delete`, `mail_drafts`,
+`mail_save_attachment`) ask the user in the chat first; `mail_reply` only writes
+a draft, sent afterwards with `mail_send { draft_id }`. Attachments are
+home-relative paths, 18 MB in all. A change refreshes the window and the Inbox
+widget.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `mail_archive` | account?, folder?, id?, ids? | IN | Move messages to the account's Archive folder (created when missing). |
+| `mail_delete` | account?, folder?, id?, ids? | DN | Move messages to Trash (recoverable). Mail already in Trash, or an account without Trash, is refused. |
+| `mail_drafts` | account?, action?, bcc?, body?, cc?, id?, subject?, to? | DN | List, get, save (no id: new) or delete unsent drafts. Send one with mail_send { draft_id }. |
+| `mail_list` | account?, filter?, folder?, page?, threads? | RN | Up to 60 envelopes of a folder from the local cache, newest first. |
+| `mail_mark` | account?, flagged?, folder?, id?, ids?, seen? | IN | Mark messages read/unread and/or starred/unstarred. Pass seen and/or flagged. |
+| `mail_move` | account?, folder?, id?, ids?, to | IN | Move messages to another existing folder of the same account. |
+| `mail_read` | account?, folder?, id | RN | One full message: subject, from, to, cc, date, body, flags, thread_id, attachments. |
+| `mail_reply` | account?, body?, folder?, id, mode?, to? | N | Prepare a reply, reply-all or forward as a DRAFT (nothing is sent): recipients, subject, quote and signature filled in; body is your text above the quote. Then mail_send with draft_id. |
+| `mail_save_attachment` | account?, dir?, folder?, id, index? | DN | Save an attachment into the home; returns its home-relative path. |
+| `mail_search` | account?, folder?, query | RN | Full-text search of cached mail (word prefixes; from:, to:, subject: narrow a word). No folder: all folders. |
+| `mail_send` | account?, attachments?, bcc?, body?, cc?, draft_id?, forward_of?, reply_to?, subject?, to? | DN | Send an email (the user approves). attachments: home-relative paths, 18 MB total. reply_to/forward_of {folder, id} keep the thread; draft_id sends and deletes that draft. |
+| `mail_status` |  | R | Which mail accounts are configured, verified and connected. |
+| `mail_sync` | account?, folder? | IN | Bring a folder of the cache up to date now (default INBOX). |
+| `mail_thread` | account?, folder?, id | RN | Every cached message of a conversation, oldest first; bodies shortened. |
+
+### lite-terminal
+
+`terminal_exec` runs in the server's own bash, started on the first call and
+kept for the server's life, so `cd` and variables carry over; it never types
+into the window's shells. The directory it ended in is kept in
+`~/.local/share/lite/terminal/agent-cwd`, so a new server starts there. It is
+marked destructive, so lite-chat asks before every command ("Allow for this
+chat" makes that automatic for one conversation). A short list of commands
+that would destroy the system (wiping the root tree, writing raw to a disk,
+repartitioning, power actions, fork bombs) is refused by the guard
+(`apps/terminal/core/src/guard.rs`) whatever was allowed. `terminal_find` and
+`terminal_pane` act on the open window (`find {...}` and `pane {...}` on the
+bus) and fail when none is open; `terminal_appearance` writes the settings
+file and sends `refresh`.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `terminal_appearance` | font_size?, palette? | I | Font size and colour palette of the Terminal window (remembered). No arguments: the current settings. |
+| `terminal_exec` | command | D | Run a short non-interactive shell command in the assistant's own persistent shell and return its output. Not for editors, pagers or REPLs. |
+| `terminal_find` | backwards?, case_sensitive?, query?, regex? |  | Highlight text in the focused pane's scrollback (the window's search bar); an empty query closes it. |
+| `terminal_pane` | action |  | Split, close or move between panes of the window's current tab; each new pane runs its own shell. |
+
+### lite-store
+
+The store's tools work on the system's packages through the same backends as
+the window ([store.md](store.md)): search and details come from the AppStream
+index (built or loaded on the first call) and the package service. The three
+that change the system are not read only, so lite-chat asks before each;
+polkit then asks the password through lite-polkit-agent, and a refusal
+returns `cancelled`. After a change the server tells a running window to
+`reload`. 6 tools, 434 characters of instructions, ~580 tokens in full; it
+starts in 3 ms (4.1 MB RSS).
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `store_search` | query, limit? | R | Find apps to install by words: package, name, summary, installed, fits (false: too heavy for this computer). |
+| `store_app` | package | R | One app: description, version, download size, installed version, update, license, website. |
+| `store_updates` | | R | Packages with an update waiting: package, from, to. |
+| `store_install` | package | | Install a package; the user confirms and may be asked the password. |
+| `store_update` | packages? | | Update the given packages, or everything when none is given. |
+| `store_remove` | package | D | Remove an installed package; its users' files stay. |

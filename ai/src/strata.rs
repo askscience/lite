@@ -219,6 +219,10 @@ pub fn hardware(ctx: &Ctx) -> Hardware {
     let mut problems = Vec::new();
     let mut warnings = Vec::new();
     match &gpu {
+        // The card is there but ROCm's kernel driver (KFD) does not list it.
+        None if ctx.sys_root == Path::new("/") && crate::machine::has_rdna1() => {
+            problems.push("the AMD RDNA1 graphics card is not visible to ROCm (the amdgpu kernel driver's compute interface, /sys/class/kfd, is missing)".into())
+        }
         None => problems.push("no AMD RDNA1 graphics card (Radeon RX 5000 / Pro 5000M series) found".into()),
         Some(g) if g.vram < MIN_VRAM => problems.push(format!("the graphics card has {:.1} GB of memory; 8 GB are needed", g.vram as f64 / 1e9)),
         _ => {}
