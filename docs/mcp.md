@@ -87,7 +87,9 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-editor | 6 | 550 | 3,891, ~970 | 83 |
 | lite-pdf | 12 | 417 | 6,331, ~1,580 | 157 |
 | lite-photos | 15 | 682 | 8,166, ~2,040 | 210 |
-| all twelve | 122 | 6,909 | 67,934, ~16,980 | 1,847 (+ summaries) |
+| lite-reader | 14 | 688 | 10,055, ~2,510 | 227 |
+| lite-music | 20 | 782 | 12,554, ~3,140 | 337 |
+| all fourteen | 156 | 8,379 | 90,543, ~22,640 | 2,411 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -458,7 +460,8 @@ path already inside it is deleted for good, and nothing on a drive is deleted
 into itself (two guards LiteAura lacked). A change refreshes the window and the
 widgets; a bookmark change only the window. The `action` enum of
 `file_bookmarks` is checked by the schema, so `"Add"` is refused where LiteAura
-lowercased it.
+lowercased it. Share links have no tools: LiteAura's plugin has none, and a public
+link is the user's call in the window.
 
 | Tool | Arguments (`?` optional) | Hints | What it does |
 |---|---|---|---|
@@ -587,3 +590,69 @@ not the photo. Every change refreshes the window and the widget.
 | `photos_search` | album?, camera?, favorites?, from?, ids?, kind?, limit?, place?, text?, to?, view? | R N | Find photos and videos; returns the count, the date span and the first photos. |
 | `photos_show` | the search filters, slideshow?, title?, viewer? | N | Open the Photos window on photos. No filter opens the library. |
 | `photos_trash` | action?, ids? | D | Move to the trash, restore, delete for good or empty the trash. |
+
+### lite-reader
+
+Data: `~/.local/share/lite/reader/reader.db` (the library, each book's place,
+bookmarks, highlights and notes, the look, OPDS catalogues) and the books in
+`~/Books` and the other library folders. A `book` is a book_id or a title;
+when it is missing the tools use the book being read. Locations are
+`chapter:offset` as in LiteAura. Changes reach the window with `refresh` and
+the Reading widget with a widgets refresh. `reader_discover` and
+`reader_download` reach Project Gutenberg, Standard Ebooks, arXiv and the
+user's catalogues; `reader_read_aloud` answers that Lite has no
+text-to-speech.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `reader_arxiv` | action?, category?, id? |  | arXiv helpers: the categories, followed categories, a paper's BibTeX or metadata (default the paper being read). Search papers with reader_discover source "arxiv". |
+| `reader_bookmarks` | action?, book?, bookmark_id?, label? |  | List, add (where the user is reading) or delete a book's bookmarks. |
+| `reader_catalogs` | action?, catalog?, confirm?, password?, title?, url?, username? |  | The user's OPDS catalogues (a Calibre server, a library): list, add (checks the feed), rename, remove. Passwords are never returned. |
+| `reader_discover` | author?, catalog?, category?, field?, language?, limit?, list?, page?, query?, sort?, source?, url? | R | Find legally free e-books (Project Gutenberg, Standard Ebooks, the user's OPDS catalogues) or arXiv papers (source arxiv); results in the user's language first. Download one with reader_download. |
+| `reader_download` | format?, id?, open?, url? |  | Download a free e-book (an id from reader_discover, or its address) into ~/Books, add it to the library and open it; arXiv papers go to ~/Books/Papers. A book already downloaded just opens. |
+| `reader_finished` | book, finished? | I | Mark a book as finished or not. |
+| `reader_highlights` | action?, all_books?, book?, color?, highlight_id?, note?, quote?, save? |  | The user's highlights and notes: list (all_books for every book), add (an exact quote), note (change note or colour), delete, export as markdown (save: also write it to ~/Documents). |
+| `reader_library` | filter?, limit?, query?, rescan?, sort? | R | List or search the user's e-books (EPUB, TXT, MD, CBZ, PDF in ~/Books) and the book being read. |
+| `reader_open` | book?, chapter?, location?, path?, percent?, query?, reflow? |  | Open a book in the Reader window, optionally at a chapter, percent, phrase or location. A PDF opens in the PDF app unless reflow is true (then it is converted to text once). |
+| `reader_read` | book?, chapter?, max_chars?, part?, start?, to_chapter? | R | The text of a book (default the chapter the user is on); part read_so_far stops at the user's place (no spoilers). Continue with start = next_start when truncated. |
+| `reader_read_aloud` | action?, book?, chapter?, location?, sleep?, sleep_minutes?, speed? |  | Read the book aloud (not available in Lite: there is no text-to-speech). |
+| `reader_remove` | book, confirm?, delete_file? |  | Remove a book from the library (the file stays); delete_file with confirm also deletes the file and its highlights. |
+| `reader_search` | book?, limit?, query | R | Find words inside a book (case and accents ignored): hits with location and passage; open one with reader_open location. |
+| `reader_settings` | font?, justify?, layout?, line_height?, margins?, publisher_styles?, size?, theme? | I | Read (no params) or change how books look in the Reader. |
+
+### lite-music
+
+Data: `~/.local/share/lite/music/music.db` (the library, playlists,
+favourites, stations, settings) and the files in `~/Music` and the other
+library folders. Playback goes to the player process (`lite-music --player`,
+[messages.md](messages.md#the-music-player)), which starts when a tool needs
+it and keeps playing with the window closed; `music_now_playing` reads its
+state, `music_stop` and the transport commands never start it. Track ids come
+from `music_search`, `music_browse` and `music_playlists`; `discover_ids` from
+`music_discover` are stored as tracks before they play. Changes reach the
+window with `refresh` (folders with `roots`, a scan with `scan`) and the Now
+playing widget with a widgets refresh. A scan with the window closed runs in
+the server and answers when it is done.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `music_browse` | album?, artist?, folder?, genre?, limit?, view? | R | List the library: albums narrow by artist/genre, songs by artist/album/genre, folders lists a folder's sub-folders and tracks. |
+| `music_control` | command, value? |  | Control what plays (a track or a station). seek takes seconds ("+30"/"-10" relative), volume 0 to 100 ("+10" relative), shuffle true/false, repeat off/all/one. |
+| `music_discover` | collection?, genre?, id?, limit?, mood?, query?, source?, view? | RN | Find free, legal music to stream (not the user's library). Returns tracks and collections with ids for music_play discover_ids. |
+| `music_download` | id? | N | Save a streamed track as a file in ~/Music/<Artist>/<Album or Discover>/ and add it to the library, only when its licence allows it (downloadable Jamendo tracks, Creative Commons or public domain Archive items; never Audius). |
+| `music_favorite` | on?, track_ids? | I | Mark tracks as favourites or unmark them; without track_ids, the track playing now. |
+| `music_library` | add_folders?, full?, online_lookup?, remove_folders?, scan? |  | The library's folders, counts and scan state; scan (incremental unless full) or change the folders (~/... in the home, or under /media, /mnt). |
+| `music_lookup` | album?, artist?, track_ids? | N | Look tracks up on MusicBrainz now to fill a missing title, artist, album, year or cover (shown in the library, files untouched). Nothing given: the track playing now. |
+| `music_now_playing` |  | R | What plays now: kind (track, station, none), title, artist, album or station, position, volume, shuffle, repeat, queue length. |
+| `music_play` | album?, artist?, discover_ids?, favorites?, folder?, genre?, path?, paths?, playlist?, query?, shuffle?, start?, track_ids?, view? |  | Play music, replacing the queue: one selection (track_ids, discover_ids, playlist, album with artist, artist, genre, folder, favorites, view, query, path/paths). Nothing named plays the whole library. |
+| `music_playlist_create` | album?, artist?, discover_ids?, favorites?, folder?, genre?, name, path?, paths?, playlist?, query?, track_ids?, view? |  | Create a playlist, filled with an optional music_play selection. |
+| `music_playlist_edit` | album?, artist?, discover_ids?, favorites?, folder?, from?, genre?, name?, op, path?, paths?, playlist, position?, positions?, query?, to?, track_ids?, view? |  | Change a playlist: rename (name), add (a music_play selection, optional position), remove (positions from 0 or track_ids), move (from, to), delete. Ask the user before delete. |
+| `music_playlists` | playlist? | R | The user's playlists, or one playlist's tracks. |
+| `music_queue` | album?, artist?, discover_ids?, favorites?, folder?, genre?, path?, paths?, playlist?, position?, query?, track_ids?, view? |  | Add a music_play selection to the queue without interrupting; position next or end (default). |
+| `music_radio_favorite` | on?, stationuuid? | IN | Keep a station as a favourite or drop it; without stationuuid, the station playing now. |
+| `music_radio_play` | favorite?, query?, stationuuid?, tag? | N | Tune in a station: stationuuid exactly, favorite one of the user's favourites by name, else the most voted match for query ("BBC") or tag ("jazz"). |
+| `music_radio_search` | country?, language?, limit?, query?, tag? | RN | Search internet radio stations (Radio Browser), ranked by votes, with the stationuuid music_radio_play takes. |
+| `music_radio_stations` | list? | R | The user's favourite or recently played stations. |
+| `music_search` | limit?, query | R | Search the library (titles, artists, albums, genres, file names): tracks with ids, albums, artists. |
+| `music_stop` |  | I | Stop whatever plays (a track or a station). |
+| `music_write_tags` | album?, album_artist?, apply_found?, artist?, disc_no?, genre?, title?, track_id?, track_no?, year? | D | Write tags into the user's music file; only when the user asked. apply_found writes what music_lookup found; without track_id, the track playing now. |

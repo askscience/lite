@@ -7,9 +7,9 @@ xwayland disable
 swaybg_command -
 font pango:Roboto 10
 
-input type:keyboard {
-    xkb_layout it
-}
+# The keyboard layout is the system's: lite-session sets XKB_DEFAULT_LAYOUT
+# (session-env.sh). To choose one here, add to a copy in ~/.config/lite/sway-config:
+#   input type:keyboard xkb_layout it
 input type:touchpad {
     tap enabled
     natural_scroll disabled
@@ -67,3 +67,9 @@ exec lite-chat
 exec lite-theme
 # Starts the widget process of each app with widgets on the desktop, then quits.
 exec lite-widgets
+# Keeps the Files share links reachable when file sharing is on; quits at
+# once when it is off.
+exec lite-files --share-daemon
+# Keeps Lite's private Tailscale running when the user started it in
+# Settings > Tailscale; quits at once otherwise.
+exec lite-settings --tailscale-daemon

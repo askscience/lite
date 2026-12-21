@@ -9,6 +9,7 @@ lite-files              # the window, in the home folder
 lite-files ~/Pictures   # the window there (a running one goes there)
 lite-files --widgets    # the desktop widgets process
 lite-files --mcp        # the MCP server
+lite-files --share-daemon   # keeps share links reachable (the session starts it)
 ```
 
 ## The window
@@ -55,6 +56,53 @@ lite-files --mcp        # the MCP server
   a name jumps to it.
 - The folder on screen follows changes made elsewhere (inotify, 150 ms debounce).
 
+## Share links
+
+"Share link…" in the context menu (one file or folder) makes a public
+download link, as in LiteAura: expiry (1 day, 7 days, 30 days, never), a
+download limit, an optional password, the sender's name and a message, and
+end-to-end encryption (on by default). The upload shows its progress; the
+dialog can be closed meanwhile and the link then goes to the clipboard. More,
+Shared links lists the live links with their downloads, Copy and Revoke. More,
+File sharing turns it on or off and picks how recipients reach the links:
+
+- **Tailscale Funnel**: `https://<machine>.ts.net:8443/`, on the Tailscale
+  that Settings › Remote › Tailscale set up (the machine's own or Lite's
+  private copy, through lite-tailscale). Files only reads the tailnet and turns
+  the Funnel on or off; when Tailscale is not ready the dialog says so, offers
+  "Set up Tailscale" (that Settings page) and Funnel cannot be picked.
+- **My own public URL**: a reverse proxy the user already has, forwarding to
+  the local share gate whose address the dialog shows.
+
+The links are served by [Gokapi](https://github.com/Forceu/Gokapi) (AGPL-3),
+run as a separate program and never linked. On first use the dialog offers to
+download the pinned release (Gokapi 2.2.4 and gokapi-cli 1.1.3 from GitHub);
+both archives are checked against their SHA-256 before anything is written.
+`GOKAPI_BIN` and `GOKAPI_CLI_BIN` point at other binaries,
+`LITE_GOKAPI_RELEASE_URL` at another release mirror.
+
+Gokapi binds `127.0.0.1` only. In front of it the share gate passes only the
+download pages and their assets; Gokapi's admin pages and API stay private.
+The gate and Gokapi belong to the share daemon, so links keep working when the
+window is closed:
+
+- The session starts `lite-files --share-daemon` (docs/session.md); it quits
+  at once when sharing is off. Files starts it too when it needs the server.
+- The daemon holds the gate's port, two sleeping threads and nothing else
+  (about 0.5 MB of its own memory, no wakeups). Gokapi starts on the first
+  request for a link or when the window needs it, and stops after 10 minutes
+  without use (`LITE_SHARE_IDLE_SECS`) and with no download going on.
+- The trade-off: the first visitor after a quiet spell waits for Gokapi to
+  start (0.1 s on the laptop, more on the netbook), and Gokapi deletes
+  expired files only while it runs; an expired link is still refused when
+  opened.
+- Messages on `$XDG_RUNTIME_DIR/lite/lite-files-share.sock`: `wake` (start
+  Gokapi now), `restart` (stop it, the next request starts it with a new
+  config), `quit`. Its state is in `lite-files-share.json` next to it.
+
+Gokapi refuses uploads when the disk holding its data is short of space
+("not enough space on server").
+
 ## Narrow windows
 
 The window opens at 980 x 600 px and can be made as small as 320 x 360 px. At
@@ -62,7 +110,9 @@ The window opens at 980 x 600 px and can be made as small as 320 x 360 px. At
 (or Escape) slides it off to show the places; the header shows the folder's
 name (a tap opens the folder menu with the parents), search folds into an
 icon, and the filter and the view switch move into the More menu. The list
-drops its Modified column, the gallery uses smaller boxes.
+drops its Modified column, the gallery uses smaller boxes. The share dialogs fill
+the width, put their paired fields one under the other when narrow, and scroll
+when the window is short.
 
 ## Thumbnails
 
@@ -107,6 +157,10 @@ destructive. After a change the window and the widgets get `refresh`.
 ## Files
 
 - `~/.local/share/lite/files/settings.json`: view, hidden files, sort, places rail.
-- `~/.local/share/lite/files/files.db`: the folders pinned to the sidebar.
+- `~/.local/share/lite/files/files.db`: the folders pinned to the sidebar and
+  the share links made (`file_shares`).
+- `~/.local/share/lite/gokapi/` (`LITE_GOKAPI_DIR`): the Gokapi binaries
+  (`bin/`), its config, database and uploaded copies, `lite.json` (port, API
+  key, public URL, mode), `gokapi.log`.
 - `~/.Trash`: the Trash (LiteAura's); Restore puts an item back in the home.
 - `~/.cache/lite/thumbnails`: thumbnails.

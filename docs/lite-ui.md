@@ -34,6 +34,7 @@ a new program can use it without lite-core.
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
+| `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
@@ -43,6 +44,7 @@ a new program can use it without lite-core.
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
+| `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square or round, with title and subtitle, the current one marked), `artwork`, `grid`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots, `progress_line` |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
@@ -618,6 +620,22 @@ editorial::hairline(cv, row.0, row.1 + row.3 - 0.5, row.2);
 let end = editorial::large_title(cv, &mut text, x, baseline, w, "December", "2026"); // LARGE_TITLE_H tall
 ```
 
+### media
+
+```rust
+let (cols, card_w) = media::grid(area.2, 150.0, 16.0);             // a grid of cards
+media::card(cv, &mut text, r, cover.as_deref(), "ui/music", &title, &artist, Shape::Square, playing, hover);
+let parts = media::shelf_parts(head, can_prev, can_next);          // a row that pages with arrows
+media::shelf_head(cv, &mut text, head, "Recently played", &parts, (can_prev, can_next), [hp, hn]);
+let hp = media::hero_parts(&text, r, &["Listen", "Mix"], 5);       // r is media::hero_height(w) tall
+media::hero(cv, &mut text, r, &hp, art, "ui/music", &item, &["Listen", "Mix"], shown, |i| fx(i));
+media::progress_line(cv, line, 0.4);                               // a 3 px progress line
+```
+
+`Shape::Round` makes circular art (artists, stations). The caller decodes the
+artwork off its thread, at `art_rect` size, and keeps the hit zones from the
+`*_parts` functions.
+
 ### feedback
 
 ```rust
@@ -805,6 +823,27 @@ scaled down to the column, at most 32 times the base size high.
 Code blocks are one rounded band (each line is cut from a taller band, so the
 translucent tint never overlaps).
 
+Book pages (lite-reader) use the styled form: `Block::Text(Para)` is a
+paragraph of `Run`s, each with a `Style`, a `Look` (superscript, subscript,
+underline, small) and its character offset in the
+chapter's text (`NO_OFF` for text that is not counted, such as list
+markers). A `Para` carries its `Align` (`Start`, `Center`, `End`, `Justify`),
+first line indent, left and right margins, space above and below, quote
+depth, a marker and a size. `layout_with(&doc, &Opts { base, width, lead,
+family, image_max_h, center_images }, &metrics)` lays it out with a line
+height factor and a `Family` (`Sans`, `Serif`, `Mono`; serif text uses the
+`Weight::Serif*` faces); justified lines spread their spaces (at most one and
+a half times the size, the last line of a paragraph stays ragged).
+
+| Call | Does |
+|---|---|
+| `lay.pages(page_h)` | the page tops: lines are never cut, a heading goes over with the line after it |
+| `lay.line_of(off)` | the line holding a character offset |
+| `lay.offset_at(x, y, m)` | the offset under a point (selection, taps) |
+| `lay.range_rects(a, b, m)`, `range_rects_in(a, b, lines, m)` | the boxes covering a range (selection, highlights, search hits), the second only over the lines shown |
+| `paint_marks(cv, m, &lay, origin, &[(a, b, color)])` | paints those boxes under the text |
+| `image_box_in(w, h, room, max_h)` | a picture's size in a column |
+
 ### clipboard
 
 ```rust
@@ -865,7 +904,8 @@ added to the matching module when an app needs them, never drawn inside one app.
 ## Text
 
 `Text::new()` reads nothing from disk until the first character. Each face
-(Regular, Medium, Italic, MediumItalic, Mono, MonoBold, Math) is mapped from its font
+(Regular, Medium, Italic, MediumItalic, Mono, MonoBold, Math, and Serif,
+SerifBold, SerifItalic, SerifBoldItalic from Noto Serif or DejaVu Serif) is mapped from its font
 file the first time that weight is used; characters missing from a face come from
 DejaVu Sans. Math is DejaVu Sans itself (the same mapping as the fallback), which
 has the math signs, super- and subscripts and Greek letters. Glyphs are rasterized once per (weight, char, size) and kept.

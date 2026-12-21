@@ -1,8 +1,9 @@
 //! lite-power: the power menu under the bar's power button.
 //!
 //! Lock, suspend, log out, restart and shut down. Suspend locks the screen first;
-//! restart and shut down go through `doas -n lite-powerctl` from the lite-session
-//! package (see `docs/install.md`).
+//! restart and shut down go through systemd-logind where the system runs systemd,
+//! otherwise through `doas -n lite-powerctl` from the lite-session package
+//! (`lite_core::system`, `docs/install.md`).
 //!
 //! `lite-power open|close|toggle` controls the running menu (or starts it open).
 

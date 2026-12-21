@@ -1,0 +1,18 @@
+[package]
+name = "lite-audio"
+version = "0.1.0"
+edition = "2021"
+description = "Audio playback for Lite apps: symphonia decoding, ALSA through the kernel's own interface, HTTP streams"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_audio"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+# Decoders in pure Rust: MP3, FLAC, Ogg Vorbis, AAC (ADTS and MP4/M4A), ALAC, WAV.
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "vorbis", "ogg", "aac", "isomp4", "alac", "wav", "pcm"] }
+# HTTPS for streams, with the same crypto provider as the rest of Lite (ring).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"

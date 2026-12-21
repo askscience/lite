@@ -1,0 +1,72 @@
+{
+  "app": "lite-music",
+  "widgets": [
+    {
+      "id": "now-playing",
+      "icon": "ui/music",
+      "sizes": [
+        "1x1",
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Now playing",
+      "description": "What Music plays, with its controls and what comes next",
+      "names": {
+        "bg": "Сега звучи",
+        "cs": "Právě hraje",
+        "da": "Spiller nu",
+        "de": "Läuft gerade",
+        "el": "Παίζει τώρα",
+        "es": "Sonando ahora",
+        "et": "Praegu mängib",
+        "fi": "Nyt soi",
+        "fr": "En cours de lecture",
+        "ga": "Ag seinm anois",
+        "hr": "Sada svira",
+        "hu": "Most szól",
+        "it": "In riproduzione",
+        "lt": "Dabar groja",
+        "lv": "Tagad skan",
+        "mt": "Qed jindaqq issa",
+        "nl": "Nu aan het spelen",
+        "pl": "Teraz odtwarzane",
+        "pt": "A tocar agora",
+        "ro": "Se redă acum",
+        "ru": "Сейчас играет",
+        "sk": "Práve hrá",
+        "sl": "Zdaj se predvaja",
+        "sv": "Spelas nu",
+        "uk": "Зараз грає"
+      },
+      "descriptions": {
+        "bg": "Какво свири Музика, с бутоните и какво следва",
+        "cs": "Co hraje Hudba, s ovládáním a tím, co přijde dál",
+        "da": "Hvad Musik spiller, med knapperne og det, der kommer bagefter",
+        "de": "Was Musik spielt, mit den Tasten und dem, was als Nächstes kommt",
+        "el": "Τι παίζει η Μουσική, με τα κουμπιά και τι ακολουθεί",
+        "es": "Lo que suena en Música, con sus controles y lo que viene después",
+        "et": "Mida Muusika mängib, koos nuppude ja järgmiste lugudega",
+        "fi": "Mitä Musiikki soittaa, säätimineen ja seuraavine kappaleineen",
+        "fr": "Ce que joue Musique, avec ses commandes et la suite",
+        "ga": "An rud atá á sheinm ag Ceol, lena rialtáin agus an chéad rud eile",
+        "hr": "Što svira Glazba, s kontrolama i onim što slijedi",
+        "hu": "Ami a Zenében szól, a vezérlőkkel és a következő számokkal",
+        "it": "Cosa suona Musica, con i comandi e i prossimi brani",
+        "lt": "Ką groja Muzika, su valdikliais ir tuo, kas toliau",
+        "lv": "Ko atskaņo Mūzika, ar vadīklām un nākamajiem ierakstiem",
+        "mt": "Dak li qed idoqq Mużika, bil-kontrolli u x’ġej wara",
+        "nl": "Wat Muziek speelt, met de knoppen en wat er hierna komt",
+        "pl": "Co gra Muzyka, z przyciskami i tym, co dalej",
+        "pt": "O que a Música está a tocar, com os controlos e o que vem a seguir",
+        "ro": "Ce redă Muzica, cu butoanele și ce urmează",
+        "ru": "Что играет Музыка, с кнопками и тем, что дальше",
+        "sk": "Čo hrá Hudba, s ovládaním a tým, čo príde ďalej",
+        "sl": "Kaj predvaja Glasba, s kontrolniki in tem, kar sledi",
+        "sv": "Vad Musik spelar, med knapparna och det som kommer härnäst",
+        "uk": "Що грає Музика, з кнопками й тим, що далі"
+      }
+    }
+  ]
+}

@@ -1,8 +1,13 @@
 # Installing the session
 
-These steps put the whole Lite session on a machine. They are written for Alpine
-Linux (the reference netbook); other distributions differ only in package names
-and in the service manager.
+On Debian 13, Fedora and Alpine 3.24 the simplest way is the package
+repository: `lite-desktop` brings the whole session, see
+[packaging.md](packaging.md#installing).
+
+The steps below install by hand, from the archives of `scripts/package.sh`
+(how the reference netbook is set up). They are written for Alpine Linux; on a
+distribution with systemd-logind (Debian, Fedora) skip seatd, the groups and the
+doas rule: logind gives the session its seat and allows the power actions.
 
 ## 1. System packages
 
@@ -45,7 +50,8 @@ The lite-session package ships these as files to copy, because they change who m
 do what:
 
 ```sh
-# Restart, shut down and suspend without a password, for one user:
+# Restart, shut down and suspend without a password, for one user
+# (only without systemd-logind: with it the power menu uses systemctl):
 sed "s/eev/$USER/" /usr/local/share/lite/doas/lite.conf > /etc/doas.d/lite.conf
 chmod 400 /etc/doas.d/lite.conf
 doas -C /etc/doas.d/lite.conf          # check the syntax

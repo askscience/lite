@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Writes one nfpm config per Lite package, for deb, rpm and apk at once.
+
+    scripts/release/nfpm-configs.py [--dist DIR] [--out DIR] [--unsigned]
+
+Reads packaging/packages.toml (names, dependencies per distribution) and the
+archives scripts/package.sh made in DIR (default dist/, built with -p /usr).
+Each archive is unpacked to OUT/stage/<name>/ and OUT/<name>.yaml lists its
+files, with the dependencies of each format under `overrides`. OUT/packages.tsv
+lists name, version, release and arch of every package, for the scripts that
+run nfpm (scripts/release/build-repo.sh).
+
+The configs name the signing keys through environment variables, expanded by
+nfpm: LITE_RPM_KEY_FILE (armored OpenPGP key) and LITE_APK_KEY_FILE (PEM RSA
+key). --unsigned leaves the signatures out (local tests).
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FORMATS = ("deb", "rpm", "apk")
+MAINTAINER = "Lite <askscience@users.noreply.github.com>"
+HOMEPAGE = "https://askscience.github.io/lite-packages/"
+# Directories that belong to Lite (owned by its packages, so rpm removes them).
+OWN_DIRS = ("/usr/share/lite", "/etc/lite", "/usr/share/doc/lite-", "/usr/share/licenses/lite-")
+
+
+def die(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def toml_field(path, key):
+    """The first `key = "value"` of a TOML file (the package section comes first)."""
+    m = re.search(rf'^{key}\s*=\s*"(.*)"', path.read_text(), re.M)
+    return m.group(1) if m else None
+
+
+def source_of(name):
+    """(version, description) of a package, from its source files."""
+    if name == "lite-session":
+        return toml_field(ROOT / "session/VERSION.toml", "version"), None
+    if name == "lite-icons":
+        return toml_field(ROOT / "icons/VERSION.toml", "version"), None
+    cargo = ROOT / "apps" / name.removeprefix("lite-") / "Cargo.toml"
+    if not cargo.is_file():
+        return None, None
+    return toml_field(cargo, "version"), toml_field(cargo, "description")
+
+
+def app_packages():
+    return sorted(f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml"))
+
+
+def resolve(names, fmt, system, everything):
+    out = []
+    for n in names:
+        if n == "@all":
+            out += everything
+        elif n.startswith("lite-"):
+            out.append(n)
+        elif n in system:
+            out += system[n].get(fmt, [])
+        else:
+            die(f"unknown dependency {n!r} in packaging/packages.toml")
+    return list(dict.fromkeys(out))
+
+
+def contents_of(archive, stage):
+    """nfpm contents for every file and symlink of an archive, unpacked to stage."""
+    stage.mkdir(parents=True, exist_ok=True)
+    items = []
+    with tarfile.open(archive) as tar:
+        tar.extractall(stage, filter="data")
+        for m in tar.getmembers():
+            dst = "/" + m.name.lstrip("./")
+            if dst == "/":
+                continue
+            if m.isdir():
+                if dst.startswith(OWN_DIRS):
+                    items.append({"dst": dst, "type": "dir", "file_info": {"mode": 0o755}})
+            elif m.issym():
+                items.append({"src": m.linkname, "dst": dst, "type": "symlink"})
+            elif m.isfile():
+                item = {"src": str(stage / m.name), "dst": dst, "file_info": {"mode": m.mode & 0o7777}}
+                if dst.startswith("/etc/"):
+                    item["type"] = "config|noreplace"
+                items.append(item)
+    return items
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dist", default=str(ROOT / "dist"))
+    ap.add_argument("--out", default=str(ROOT / "dist/nfpm"))
+    ap.add_argument("--unsigned", action="store_true")
+    args = ap.parse_args()
+    dist, out = Path(args.dist), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text())
+    system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
+    apps = app_packages()
+    unknown = set(pkgs) - set(apps) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    if unknown:
+        die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
+    everything = apps + ["lite-session", "lite-icons"]
+
+    epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
+        ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True
+    ).stdout.strip() or "0"
+    mtime = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    rows = []
+    for name in everything + ["lite-archive-keyring", "lite-desktop"]:
+        p = pkgs.get(name, {})
+        version, desc = source_of(name)
+        version = p.get("version", version)
+        if not version:
+            die(f"no version for {name}")
+        summary = p.get("summary") or desc or name
+        contents = []
+        if name in everything:
+            matches = sorted(dist.glob(f"{name}-{version}-*.tar.gz"))
+            if not matches:
+                die(f"{dist}/{name}-{version}-<arch>.tar.gz missing (run scripts/package.sh -p /usr)")
+            contents = contents_of(matches[0], out / "stage" / name)
+            if not any(c["dst"].startswith("/usr/bin/") or c["dst"].startswith("/usr/sbin/") for c in contents) \
+                    and name in apps:
+                die(f"{name}: no program in the archive")
+            if any(c["dst"].startswith("/usr/local/") for c in contents):
+                die(f"{name}: the archive is for /usr/local; build with scripts/package.sh -p /usr")
+        for f in p.get("files", []):
+            src = ROOT / f["src"]
+            if not src.is_file():
+                die(f"{name}: missing {f['src']}")
+            contents.append({"src": str(src), "dst": f["dst"], "packager": f["format"], "file_info": {"mode": 0o644}})
+        if name in ("lite-archive-keyring", "lite-desktop"):
+            contents.append({"src": str(ROOT / "LICENSE"), "dst": f"/usr/share/licenses/{name}/LICENSE", "file_info": {"mode": 0o644}})
+
+        # Machine code only in the app packages; the rest is the same on any CPU.
+        arch = "amd64" if name in apps else "all"
+        release = int(p.get("release", 1))
+        rel = {k: p.get(k, defaults.get(k, []) if name in apps else []) for k in ("depends", "recommends", "suggests")}
+        overrides = {}
+        for fmt in FORMATS:
+            o = {k: resolve(v, fmt, system, everything) for k, v in rel.items()}
+            if fmt == "apk":  # no weak dependencies in apk
+                o = {"depends": o["depends"]}
+            overrides[fmt] = {k: v for k, v in o.items() if v}
+
+        cfg = {
+            "name": name,
+            "arch": arch,
+            "platform": "linux",
+            "version": version,
+            "release": str(release),
+            "section": "x11",
+            "priority": "optional",
+            "maintainer": MAINTAINER,
+            "vendor": "Lite",
+            "homepage": HOMEPAGE,
+            "license": "GPL-3.0-only",
+            "description": summary,
+            "mtime": mtime,
+            "contents": contents,
+            "overrides": overrides,
+            "rpm": {"summary": summary, "group": "User Interface/Desktops"},
+        }
+        if not args.unsigned:
+            cfg["rpm"]["signature"] = {"key_file": "${LITE_RPM_KEY_FILE}"}
+            cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
+        # JSON is valid YAML: no YAML library needed.
+        (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
+        rows.append(f"{name}\t{version}\t{release}\t{arch}")
+    (out / "packages.tsv").write_text("\n".join(rows) + "\n")
+    print(f"{len(rows)} nfpm configs in {out}")
+
+
+if __name__ == "__main__":
+    main()

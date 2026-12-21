@@ -3,31 +3,305 @@
 Every app is its own package, and so is the session. A system can install only
 some of them: the shell works with whatever parts are there.
 
-| Package | Contents | Needs |
+Lite is built once for every distribution: each app is a static musl program
+for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`. Only
+the package metadata differs, and it comes from one description,
+[`packaging/packages.toml`](../packaging/packages.toml). The packages are
+published as signed repositories for Debian 13, Fedora and Alpine 3.24 at
+<https://askscience.github.io/lite-packages/>.
+
+## Installing
+
+Debian 13:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/lite-archive.gpg https://askscience.github.io/lite-packages/lite-archive.gpg
+echo 'deb [signed-by=/usr/share/keyrings/lite-archive.gpg] https://askscience.github.io/lite-packages/apt lite main' \
+  | sudo tee /etc/apt/sources.list.d/lite.list
+sudo apt update
+sudo apt install lite-desktop
+```
+
+Fedora:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/lite.repo https://askscience.github.io/lite-packages/lite.repo
+sudo dnf install lite-desktop          # asks once to import the key
+```
+
+Alpine 3.24:
+
+```sh
+doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
+echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
+doas apk update
+doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils
+```
+
+apk has no recommended packages, so the extras the other formats recommend are
+named in the command. Alpine also needs the setup that systemd-logind does
+elsewhere (see [Differences between distributions](#differences-between-distributions)):
+
+```sh
+doas rc-update add seatd && doas rc-service seatd start
+doas rc-update add dbus
+doas adduser $USER seat; doas adduser $USER video; doas adduser $USER input; doas adduser $USER audio
+sed "s/eev/$USER/" /usr/share/lite/doas/lite.conf | doas tee /etc/doas.d/lite.conf && doas chmod 400 /etc/doas.d/lite.conf
+```
+
+Then choose **Lite** on the login screen, or run `lite-session` on a text
+console. Lite's own login screen needs greetd and gtkgreet (suggested, never
+installed or enabled by the packages): see [session.md](session.md#login-screen).
+
+`lite-desktop` pulls everything; any single part installs alone
+(`apt install lite-calculator`).
+
+## Packages
+
+| Package | Contents | Depends on (Recommends, Suggests) |
 |---|---|---|
-| lite-background | binary | sway |
-| lite-bar | binary | sway, fonts |
-| lite-dock | binary | sway, fonts |
-| lite-launcher | binary | sway, fonts |
-| lite-quick | binary | sway, fonts, alsa-utils |
-| lite-power | binary | sway, fonts, swaylock, lite-session (for lite-powerctl) |
-| lite-settings | binary, desktop entry, icon | sway, fonts |
-| lite-chat | binary, desktop entry, icon | sway, fonts, curl |
-| lite-session | session script, sway config, login screen, root helper, rules | sway, seatd, dbus, greetd and gtkgreet (for the login screen), doas |
-| lite-icons | the icon library in `<prefix>/share/lite/icons/` (base catalog, Infinity, FrostedGlass, indexes, notices; about 1 MB, 226 KB packed) | nothing; every app with icons needs it |
+| lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
+| lite-session | session script, sway config, login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit; greetd, gtkgreet) |
+| lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
+| lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
+| lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
+| lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
+| lite-power | binary | sway, swaylock, lite-session, fonts, lite-icons |
+| lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils) |
+| lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
+| lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
+| lite-music, lite-feeds | binary, desktop entry, icon | fonts, lite-icons (alsa-utils, xdg-utils) |
+| lite-reader | binary, desktop entry, icon | fonts, lite-icons (xdg-utils, a serif font) |
+| every other app | binary, desktop entry, icon | fonts, lite-icons (xdg-utils where it opens links) |
 
-The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
-contacts, calendar) carry their MCP server in the same binary (`--mcp`,
-[mcp.md](mcp.md)); their desktop entries carry `X-Lite-MCP=--mcp`, which is how
-clients find them, so a package must install the entry unchanged. Nothing else is
-installed for it: the tool cache is written per user in `~/.cache/lite/mcp/` and
-follows each binary's modification time and size. The `lite-mcp` library is
-linked in; its `lite-mcp` command is a developer tool and is not packaged.
+The names of the system packages, checked against Debian 13, Fedora 45 and
+Alpine 3.24:
 
-Fonts: Roboto (`font-roboto` on Alpine, `fonts-roboto` on Debian) and DejaVu
-(`font-dejavu`, `fonts-dejavu`).
+| Role | Debian 13 | Fedora | Alpine 3.24 |
+|---|---|---|---|
+| compositor, lock | sway, swaylock | sway, swaylock | sway, swaylock |
+| fonts | fonts-roboto-unhinted, fonts-dejavu-core | google-roboto-fonts, dejavu-sans-fonts, dejavu-sans-mono-fonts | font-roboto, font-dejavu |
+| serif font (Reader) | in fonts-dejavu-core | dejavu-serif-fonts | in font-dejavu |
+| session bus | dbus | dbus-daemon | dbus |
+| seat | systemd-logind (nothing to add) | systemd-logind | seatd |
+| power actions | polkitd (Recommends) | polkit (Recommends) | doas |
+| terminal | foot | foot | foot |
+| volume, sound | alsa-utils | alsa-utils | alsa-utils |
+| Wi-Fi name | iw | iw | iw |
+| AI chat | curl | curl | curl |
+| opening links | xdg-utils | xdg-utils | xdg-utils |
+| PDF thumbnails | poppler-utils | poppler-utils | poppler-utils |
+| video | ffmpeg | ffmpeg-free | ffmpeg |
+| login screen | greetd, gtkgreet | greetd, gtkgreet | greetd, greetd-gtkgreet |
 
-Each package also installs its README and the GPL-3.0 license.
+The apps ported from LiteAura carry their MCP server in the same binary
+(`--mcp`, [mcp.md](mcp.md)); their desktop entries carry `X-Lite-MCP=--mcp`,
+which is how clients find them, so a package must install the entry unchanged.
+Nothing else is installed for it: the tool cache is written per user in
+`~/.cache/lite/mcp/` and follows each binary's modification time and size. The
+`lite-mcp` library is linked in; its `lite-mcp` command is a developer tool and
+is not packaged.
+
+Each package also installs its README and the GPL-3.0 license. Files under
+`/etc` are configuration files (kept when changed: `dpkg` conffiles, rpm
+`%config(noreplace)`; apk keeps a changed file and writes the new one as
+`.apk-new`). No package runs a script on install or removal.
+
+## Differences between distributions
+
+The same files are installed everywhere, and the session finds out at run time
+what the system has:
+
+| What | Debian, Fedora (systemd) | Alpine (OpenRC) | Where it is decided |
+|---|---|---|---|
+| seat for sway | systemd-logind | seatd (`LIBSEAT_BACKEND=seatd` when `/run/seatd.sock` exists) | `lite-session`, `lite-greeter` |
+| restart, shut down, suspend | `systemctl`, allowed by polkit to the active session | `doas -n lite-powerctl` (or `sudo -n`) with the rule in `/usr/share/lite/doas/lite.conf` | `core/src/system.rs` (`/run/systemd/system`) |
+| brightness | sysfs when writable (video group, udev rule), else logind's `SetBrightness` | sysfs: the user must be in `video` | `core/src/system.rs` |
+| language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmaps`; Italian otherwise | `session/session-env.sh` |
+| fonts | Roboto and DejaVu folders of each distribution | | `ui/src/text.rs` |
+
+What is left, and only documented:
+
+- **Alpine needs setup by hand**: services (`seatd`, `dbus`, a udev daemon for
+  libinput), the groups `seat`, `video`, `input` and `audio`, and the doas rule
+  for the power menu (it names one user, so no package can install it). On
+  Debian and Fedora logind does all of this.
+- **No weak dependencies in apk**: Recommends and Suggests exist only in the
+  `.deb` and the `.rpm`; the Alpine command above names the extras.
+- **greetd is only suggested** on every distribution: Debian's greetd enables
+  and starts itself on install, which would take the login screen away from a
+  display manager already there. To use Lite's login screen, set
+  `command = "lite-greeter"` in greetd's own `/etc/greetd/config.toml` and keep
+  its `user` line (`_greetd` on Debian, `greetd` on Fedora and Alpine). On
+  Alpine that user also needs the `seat`, `input` and `video` groups.
+- **The udev rule** (`/etc/udev/rules.d/90-lite-backlight.rules`) applies from
+  the next boot, or after `udevadm trigger -s backlight`.
+- **Fedora with SELinux enforcing** has not been tried with Lite's login
+  screen; the session itself runs as the user like any sway session.
+
+## How a release works
+
+Everything runs in GitHub Actions in the source repository,
+[`.github/workflows/publish.yml`](../.github/workflows/publish.yml). Nothing is
+published from a developer machine.
+
+| Trigger | What runs |
+|---|---|
+| tag `v<version>` | build, packages, repositories, install tests, publish |
+| Actions, "Publish Lite packages", Run workflow | the same; publishes only with **publish** ticked |
+
+The jobs:
+
+1. **build** (ubuntu runner, cargo cache): `scripts/package.sh -p /usr`, one
+   cargo build of every app for `x86_64-unknown-linux-musl` (C code with
+   `musl-gcc`), one `.tar.gz` per package. On a tag it first checks that the
+   tag is `v` + the version of `lite-desktop` in `packaging/packages.toml`.
+2. **repo**, once per format, each in its own job:
+   - `scripts/release/nfpm-configs.py` unpacks the archives and writes one nfpm
+     config per package, with each format's dependencies under `overrides`;
+   - in the distribution's own container (`debian:13`, `fedora:latest`,
+     `alpine:3.24`) `scripts/release/build-repo.sh` checks the signing key
+     against the committed public key, runs nfpm (pinned version, checksum
+     checked) and writes the signed repository with that distribution's tools
+     (`dpkg-scanpackages` and `apt-ftparchive`, `createrepo_c`, `apk index` and
+     `abuild-sign`);
+   - in a **fresh** container of the same image `scripts/release/smoke-test.sh`
+     serves the repository over http and checks that a repository signed by
+     another key and an unsigned one are refused, that every system package
+     name the packages use exists in that distribution, that `lite-desktop`
+     installs with the published key, that `lite-calculator --mcp` and
+     `lite-files --mcp` answer `initialize` and `tools/list`, and that
+     everything removes cleanly.
+3. **publish**, only when all three passed and publishing was asked:
+   `scripts/release/site.sh` adds the index page, the keys, `lite.repo` and
+   `SHA256SUMS`; the site is pushed to `askscience/lite-packages` as one commit
+   on `main`, replacing the previous one (GitHub Pages serves `main`). Then a
+   tag `v<version>` is pushed there on a small commit of its own that carries
+   [`packaging/site/release.yml`](../packaging/site/release.yml); that workflow
+   runs in `lite-packages` and attaches every package and `SHA256SUMS` to the
+   GitHub release of the tag. The tag commit holds no packages, so the
+   repository stays small: old packages live only in the release assets.
+
+To release:
+
+```sh
+# raise version in [package.lite-desktop] of packaging/packages.toml, commit
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+A dry run (everything but publishing): Actions, Publish Lite packages, Run
+workflow, publish off.
+
+Actions minutes (the source repository is private, so they count, and its
+runners have 2 CPUs): the build is the bulk. On a 16-thread laptop a build from
+nothing takes 18 minutes, most of it fat-LTO links, the longest (Reader) about
+10 minutes on one core; on the runner expect about 45 minutes from an empty
+cache and about 20 with the cargo cache. Each format then takes about 4 to 5
+minutes (installing sway and its dependencies in the test container is most of
+it) and publishing 1 to 2: about 35 billed minutes per release with a warm
+cache, about 60 with a cold one. There is no CI on every push: a build of the
+release binaries costs most of a release, and pushes are many a day; run the
+workflow by hand instead (publish off). Artifacts are kept one day, and the
+site artifacts are only uploaded when publishing.
+
+## Package description
+
+[`packaging/packages.toml`](../packaging/packages.toml) holds:
+
+- `[system]`: each system package by role, with its name per format;
+- `[defaults]`: what every app depends on (fonts, lite-icons);
+- `[package.<name>]`: `depends`, `recommends`, `suggests` (roles or
+  `lite-*` names), `summary` where the package has no `Cargo.toml`, `version`
+  for lite-desktop and lite-archive-keyring, `files` for packages made of
+  files from the source tree, and `release`.
+
+Versions come from each app's `Cargo.toml`, `session/VERSION.toml` and
+`icons/VERSION.toml`. `release` (default 1) is the packaging revision: raise it
+when only the metadata of a package changes, so installed systems take the new
+one. An app added under `apps/` is packaged with the defaults; give it a
+section when it needs more. Machine code is only in the app packages (`amd64`,
+`x86_64`); lite-session, lite-icons, the keyring and lite-desktop are
+architecture independent.
+
+## Repository layout
+
+```text
+index.html               install instructions
+lite-archive.gpg/.asc    OpenPGP key: apt Release, rpm packages, repomd.xml
+lite-packages.rsa.pub    RSA key: APKINDEX and apk packages
+lite.repo                for /etc/yum.repos.d/
+SHA256SUMS               every package
+apt/dists/lite/{InRelease,Release,Release.gpg}
+apt/dists/lite/main/binary-amd64/Packages{,.gz,.xz}   (+ by-hash)
+apt/pool/main/l/<package>/*.deb
+rpm/repodata/            createrepo_c, repomd.xml.asc
+rpm/packages/*.rpm       each signed
+apk/x86_64/APKINDEX.tar.gz, *.apk   (signed index and packages)
+```
+
+The apt suite is `lite` (not a Debian codename): the same packages serve any
+release with sway.
+
+## Keys and secrets
+
+| Key | Public half (committed) | Secret in askscience/lite | Signs |
+|---|---|---|---|
+| OpenPGP, RSA 4096, fingerprint `4B9656CA2D237EB6C912718F5EB06E36B6D9A434` | `packaging/lite-archive.asc`, `packaging/lite-archive.gpg` | `LITE_GPG_PRIVATE_KEY` (armored) | apt `InRelease`/`Release.gpg`, every rpm, `repomd.xml` |
+| RSA (abuild style) | `packaging/lite-packages.rsa.pub` | `LITE_APK_PRIVATE_KEY` (PEM) | `APKINDEX.tar.gz`, every apk |
+| ssh deploy key | in askscience/lite-packages, Settings, Deploy keys (write) | `LITE_PACKAGES_DEPLOY_KEY` | pushes the site and the release tag |
+
+The secrets reach only the job of the format that needs them, as a file that
+is deleted after signing. `build-repo.sh` refuses a private key whose public
+half differs from the committed one. If the OpenPGP key ever gets a
+passphrase, add it as a secret `LITE_GPG_PASSPHRASE` and pass it to the
+container in the workflow; the script reads it.
+
+Rotating a key:
+
+1. Make the new key and commit its public half next to the old one under a new
+   name, then add it to `lite-archive-keyring`'s `files` (apt reads every key in
+   the keyring file: export both keys into `lite-archive.gpg`; for apk add the
+   new `.rsa.pub` as a second file under `/etc/apk/keys/`), raise the keyring's
+   `version` and release while still signing with the old key. Installed
+   systems now trust both.
+2. Replace the secret, make the new public half the one `build-repo.sh` checks
+   against (`packaging/lite-archive.gpg`, `packaging/lite-packages.rsa.pub`),
+   update the fingerprint here and release. On Fedora, systems that have not
+   imported the new key are asked once by dnf (`gpgkey=` in `lite.repo`).
+3. Once systems have taken both releases, drop the old key from the keyring.
+
+The deploy key is replaced in lite-packages' settings and the secret; nothing
+else knows it.
+
+## Testing locally
+
+The scripts run outside Actions too, always with throwaway keys (never the
+real ones). Without docker, the distribution images can be used as root file
+systems with `unshare --user --map-root-user --map-auto --mount --fork` and
+`chroot` (the Alpine minirootfs, or the single layer of `debian:13` and
+`fedora:latest` from Docker Hub, checked by digest), with the source tree and
+the work folder bind-mounted at the same paths:
+
+```sh
+CARGO_TARGET_DIR=/var/tmp/lite-target scripts/package.sh -p /usr -o /var/tmp/lite-dist
+scripts/release/nfpm-configs.py --dist /var/tmp/lite-dist --out /var/tmp/lite-nfpm
+# a throwaway OpenPGP key (test.key, test.gpg, test.asc) and RSA key (test.rsa, test.rsa.pub)
+export LITE_NFPM=/path/to/nfpm LITE_NFPM_DIR=/var/tmp/lite-nfpm LITE_SITE=/var/tmp/lite-site
+LITE_GPG_KEY_FILE=test.key LITE_GPG_PUBLIC=test.gpg scripts/release/build-repo.sh deb   # host with dpkg-dev, apt-utils
+LITE_GPG_KEY_FILE=test.key LITE_GPG_PUBLIC=test.gpg scripts/release/build-repo.sh rpm   # in Fedora
+LITE_APK_KEY_FILE=test.rsa LITE_APK_PUBLIC=test.rsa.pub scripts/release/build-repo.sh apk # in Alpine
+scripts/release/site.sh /var/tmp/lite-site 0.1.0
+(cd /var/tmp/lite-site && python3 -m http.server 18431 --bind 127.0.0.1 &)
+# then, in a fresh root file system of each distribution:
+LITE_GPG_PUBLIC=test.gpg scripts/release/smoke-test.sh deb http://127.0.0.1:18431 /var/tmp/lite-site
+LITE_GPG_PUBLIC=test.gpg LITE_GPG_PUBLIC_ASC=test.asc scripts/release/smoke-test.sh rpm http://127.0.0.1:18431 /var/tmp/lite-site
+LITE_APK_PUBLIC=test.rsa.pub scripts/release/smoke-test.sh apk http://127.0.0.1:18431 /var/tmp/lite-site
+```
+
+`build-repo.sh` refuses a private key whose public half is not the one given,
+so the real public keys need the real secrets. The workflow is checked with
+`actionlint` (`packaging/site/release.yml` too).
 
 ## Archives
 
@@ -61,7 +335,9 @@ With `-p` the script also rewrites `/usr/local` inside the text files it ships
 (session script, greeter, doas rule) to the chosen prefix. The root helper is
 looked up in `/usr/local/sbin` and `/usr/sbin` at run time, so both work.
 
-The binaries are built once for all packages in `target/package-<cpu>/`.
+The binaries are built once for all packages in `target/package-<cpu>/`
+(under `CARGO_TARGET_DIR` when it is set). The distribution packages are made
+from these archives, built with `-p /usr`.
 
 ## The icon library
 
@@ -77,8 +353,10 @@ The app cores that keep data (Clock, Notes, Tasks) build SQLite from C source
 (`libsqlite3-sys` with `bundled`). For the default static target
 `x86_64-unknown-linux-musl` that needs a C compiler for musl. `scripts/package.sh`
 uses `x86_64-linux-musl-gcc` when it is on PATH; otherwise it uses clang with a
-musl sysroot, `LITE_MUSL_SYSROOT` (default `~/.cache/lite-musl-sysroot`). An
-Alpine minirootfs with `musl-dev` is enough:
+musl sysroot, `LITE_MUSL_SYSROOT` (default `~/.cache/lite-musl-sysroot`). A
+compiler named in `CC_x86_64_unknown_linux_musl` wins over both (the release
+workflow sets `musl-gcc` from Ubuntu's `musl-tools`). An Alpine minirootfs with
+`musl-dev` is enough:
 
 ```sh
 R=~/.cache/lite-musl-sysroot; mkdir -p $R
@@ -94,37 +372,10 @@ Each crate has its own version in its `Cargo.toml`; lite-session's is in
 `session/VERSION.toml`. Raise only the version of what changed. An app that
 needs a newer lite-ui or lite-core raises the `version` of that dependency.
 
-## Distribution packages
-
-The archives map one to one onto distribution packages. For an Alpine
-`APKBUILD`, `package()` is the same steps as the script for that package, with
-`pkgdir` as the root:
-
-```sh
-pkgname=lite-dock
-pkgver=0.1.0
-pkgrel=0
-pkgdesc="Lite shell dock: pinned and running apps, with intellihide"
-url="https://example.invalid/lite"
-arch="x86_64"
-license="GPL-3.0-only"
-depends="sway font-roboto font-dejavu"
-makedepends="cargo"
-source="lite-$pkgver.tar.gz"
-builddir="$srcdir/lite-$pkgver"
-
-build() {
-    cargo build --release --locked -p lite-dock
-}
-
-package() {
-    install -Dm755 target/release/lite-dock "$pkgdir"/usr/bin/lite-dock
-    install -Dm644 apps/dock/README.md "$pkgdir"/usr/share/doc/lite-dock/README.md
-    install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/lite-dock/LICENSE
-}
-```
-
-A Debian package follows the same list of files.
+The release number is the version of `lite-desktop` in
+`packaging/packages.toml`; a tag `v<that version>` publishes it. Packages whose
+version did not change are published again unchanged in content, so installed
+systems do not update them.
 
 ## Publishing the libraries
 

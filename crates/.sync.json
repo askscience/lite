@@ -1,0 +1,19 @@
+{
+ "crates": {
+  "tsassist/examples/status.rs": "8c76fc8d3b1210c2396d12717ac4681f1fa4711bbcbb76b5672d0962b2938676",
+  "tsassist/src/assistant.rs": "3793c531ebecfb73ba2df59e8ce2c5f5c36f5b788e8d646231f63bc96cce6a7e",
+  "tsassist/src/cli.rs": "79441ac759ba1d77c57aeb2040441395e44f1900219e2697bc379c97f06398c9",
+  "tsassist/src/daemon.rs": "c3af10f179e2c8abf55aeaf8671e1f59743f76294c84351dfa89f1ba1ce9c717",
+  "tsassist/src/install.rs": "242a0397f9d171221d8b3d221a63cf21dc88434c8d6e46eacf79fff9a2da81d2",
+  "tsassist/src/layout.rs": "0da09c55d16bbd181aa337c649c709bb9ce4d5ca900b8f1cf9629cd4b5b2dfe8",
+  "tsassist/src/lib.rs": "4d83126d66a72baf7c4cd8722ffd203919675973c6e1843cc6ec0ab9f83ed3f7",
+  "tsassist/src/localapi.rs": "21044592d0a512d2c729a04e5a434efc2110814844e1c0291f44cf99caa3b3e1",
+  "tsassist/src/privilege.rs": "a42ad57cdea4b68e2bb61be308045d9d99cfe11ab905c82a2dbb06bcf7cb88c5",
+  "tsassist/src/qr.rs": "9f662e11687d1d0c59a9a0a74ec06a91eb5efca51cf7d68128dd6b02db35f915",
+  "tsassist/src/types.rs": "a27c52889d3b87deb5864bb490feb91ba7a7958f382d1a394ee6398ee2f76dee",
+  "tsassist/tests/live.rs": "41ff720f8e645ed020a395f10168242f3a1dbc9be9825e0afcdb688465f74287"
+ },
+ "synced": [
+  "tsassist"
+ ]
+}

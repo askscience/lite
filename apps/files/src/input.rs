@@ -57,6 +57,9 @@ pub mod cmd {
     pub const BM_REMOVE: u32 = 33;
     pub const VOL_OPEN: u32 = 34;
     pub const VOL_EJECT: u32 = 35;
+    pub const SHARE_LINK: u32 = 36;
+    pub const SHARED_LINKS: u32 = 37;
+    pub const SHARING: u32 = 38;
     /// + crumb index.
     pub const PARENT: u32 = 2000;
     /// + format index (zip, tar.gz, tar).
@@ -191,6 +194,9 @@ impl Files {
                         cx.mark(self.id);
                     }
                     return;
+                }
+                if matches!(self.dialogs.last(), Some(Dialog::Share(_))) {
+                    return self.share_scroll(cx, dy);
                 }
                 if !self.dialogs.is_empty() {
                     return;
@@ -437,6 +443,7 @@ impl Files {
                 cx.mark_area(self.id, self.lay.status);
             }
             Hit::Dlg(d) => self.press_dialog(cx, d, x, y),
+            Hit::Share(sh) => self.share_press(cx, sh, x),
             Hit::Modal => {}
         }
     }
@@ -574,6 +581,9 @@ impl Files {
         }
         v.push(MEntry::Item(Item::new(cmd::AUTOMOUNT, t("plugin.files.menu.automount"), "ui/usb-drive").checked(self.automount).disabled(!self.can_mount)));
         v.push(MEntry::Separator);
+        v.push(item(cmd::SHARED_LINKS, "plugin.files.menu.sharedLinks", "ui/link"));
+        v.push(item(cmd::SHARING, "settings.remote.share.heading", "ui/settings"));
+        v.push(MEntry::Separator);
         v.push(danger(cmd::EMPTY_TRASH, "plugin.files.menu.emptyTrash", "ui/trash", !trashed));
         v
     }
@@ -632,6 +642,9 @@ impl Files {
             }
             if self.searching || self.cwd == RECENT {
                 v.push(item(cmd::SHOW_IN_FOLDER, "plugin.files.ctx.showInFolder", "ui/folder-open"));
+            }
+            if !trashed {
+                v.push(item(cmd::SHARE_LINK, "plugin.files.ctx.shareLink", "ui/link"));
             }
             v.push(MEntry::Separator);
         }
@@ -840,6 +853,13 @@ impl Files {
                     self.open_volume(cx, v);
                 }
             }
+            cmd::SHARE_LINK => {
+                if let Some(r) = targets.first().cloned() {
+                    self.open_share(cx, &r);
+                }
+            }
+            cmd::SHARED_LINKS => self.open_shares(cx),
+            cmd::SHARING => self.open_sharing(cx),
             cmd::VOL_EJECT => {
                 if let MenuFor::Volume(v) = what {
                     self.eject(cx, v);
@@ -1042,6 +1062,7 @@ impl Files {
                 Dialog::Prompt(p, _) => p.layout(&self.text, w, h),
                 Dialog::Props(p) => view::place_props(&self.text, (w, h), p),
                 Dialog::Look(l) => l.want = look_box(&self.home, &self.entries[l.idx.min(self.entries.len().saturating_sub(1))], w, h),
+                Dialog::Share(d) => d.sheet_mut().layout(&self.text, (w, h)),
             }
         }
     }
@@ -1185,6 +1206,7 @@ impl Files {
                 self.send(if permanent { Job::Delete(paths) } else { Job::Trash(paths) });
             }
             ConfirmFor::EmptyTrash => self.send(Job::EmptyTrash),
+            ConfirmFor::Revoke(id) => self.share_revoke(cx, id),
         }
         self.fx.reset();
         cx.mark(self.id);
@@ -1421,7 +1443,7 @@ impl Files {
     // ---------- keys ----------
 
     pub fn on_key(&mut self, cx: &mut Cx<Self>, k: Key) {
-        if k.ctrl && k.letter == Some('v') && (self.search.focused || matches!(self.dialogs.last(), Some(Dialog::Prompt(..)))) {
+        if k.ctrl && k.letter == Some('v') && (self.search.focused || matches!(self.dialogs.last(), Some(Dialog::Prompt(..) | Dialog::Share(_)))) {
             if let Some(s) = self.clipboard.as_mut().and_then(|c| c.request()) {
                 self.paste_text(cx, &s);
             }
@@ -1443,6 +1465,7 @@ impl Files {
                         self.pop_dialog(cx);
                     }
                 }
+                Dialog::Share(_) => self.share_key(cx, k),
                 Dialog::Look(l) => {
                     let idx = l.idx;
                     match k.code {
@@ -1687,6 +1710,9 @@ impl Files {
 
     pub fn paste_text(&mut self, cx: &mut Cx<Self>, s: &str) {
         let line: String = s.replace(['\n', '\r'], " ");
+        if self.share_paste(cx, &line) {
+            return;
+        }
         if let Some(Dialog::Prompt(p, _)) = self.dialogs.last_mut() {
             p.field.insert(&line);
             cx.mark(self.id);
@@ -1811,6 +1837,45 @@ impl Files {
                 if self.scroll.by(arg.parse().unwrap_or(0.0)) {
                     cx.mark_area(self.id, self.lay.body);
                 }
+            }
+            "share" => {
+                if let Some(r) = self.entries.iter().find(|e| e.name == arg).map(|e| e.rel.clone()) {
+                    self.open_share(cx, &r);
+                }
+            }
+            "shares" => self.open_shares(cx),
+            "sharing" => self.open_sharing(cx),
+            "sharefield" => {
+                // `sharefield <index> <text>`: types into a field of the top share dialog.
+                let (i, v) = arg.split_once(' ').unwrap_or((arg, ""));
+                if let Some(Dialog::Share(d)) = self.dialogs.last_mut() {
+                    if let Some(f) = d.sheet_mut().fields.get_mut(i.parse::<usize>().unwrap_or(99)) {
+                        f.set(v);
+                    }
+                }
+                cx.mark(self.id);
+            }
+            "shareseg" => {
+                if let Some(Dialog::Share(d)) = self.dialogs.last_mut() {
+                    d.sheet_mut().seg = arg.parse().unwrap_or(0);
+                }
+                cx.mark(self.id);
+            }
+            "sharepress" => {
+                // `sharepress btn <id>|toggle <i>|choice <i>|field <i>|copy <i>|revoke <i>`
+                let (what, i) = arg.split_once(' ').unwrap_or((arg, "0"));
+                let i: u16 = i.parse().unwrap_or(0);
+                use crate::share_ui::SHit;
+                let h = match what {
+                    "btn" => SHit::Btn(i as u8),
+                    "toggle" => SHit::Toggle(i as u8),
+                    "choice" => SHit::Choice(i as u8),
+                    "field" => SHit::Field(i as u8),
+                    "copy" => SHit::RowCopy(i),
+                    "revoke" => SHit::RowRevoke(i),
+                    _ => SHit::Close,
+                };
+                self.share_press(cx, h, 0.0);
             }
             "close" => {
                 self.dialogs.clear();

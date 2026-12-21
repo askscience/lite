@@ -1,0 +1,26 @@
+[package]
+name = "lite-reader"
+version = "0.1.4"
+edition = "2021"
+description = "Reader: EPUB e-books, plain text, markdown and comics, with highlights and notes"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-reader"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-reader-core = { path = "core", version = "0.1.4" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+libc = "0.2"
+# Covers and the pictures in books (the decoders the other apps use).
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+# Discover (downloads, catalogues, arXiv): the core's async code on a small runtime.
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+zip = { version = "0.6", default-features = false, features = ["deflate"] }

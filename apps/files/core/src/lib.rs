@@ -7,6 +7,7 @@ pub mod archive;
 pub mod bookmarks;
 pub mod fs_util;
 pub mod preview;
+pub mod share;
 pub mod volumes;
 
 /// The plugin's database migrations, in order: `db.migrate(MIGRATIONS)`.

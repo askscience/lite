@@ -1,9 +1,11 @@
 //! The machine side: backlight, ALSA volume, Wi-Fi link and power actions.
 //!
 //! Brightness is written straight to sysfs (a udev rule gives the `video` group write
-//! access), the volume goes through `amixer`, power actions through
-//! `doas -n <prefix>/sbin/lite-powerctl` (`/usr/local` or `/usr`), which doas allows
-//! without a password.
+//! access; under systemd-logind the session may also ask logind), the volume goes
+//! through `amixer`. Power actions go through systemd-logind when the system runs
+//! systemd (polkit allows them to the active local session), otherwise through
+//! `doas -n <prefix>/sbin/lite-powerctl` (`/usr/local` or `/usr`), which a doas rule
+//! allows without a password (`sudo -n` when there is no doas).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -29,9 +31,19 @@ impl Backlight {
     }
 
     /// Sets the level (0..1). The lowest step stays above zero: a black panel looks off.
+    /// Without write access to sysfs (the user is not in `video`), logind sets it for
+    /// the session's own seat.
     pub fn set(&self, f: f32) {
         let v = ((f.clamp(0.0, 1.0) * self.max as f32).round() as u32).max(1);
-        let _ = std::fs::write(self.path.join("brightness"), v.to_string());
+        if std::fs::write(self.path.join("brightness"), v.to_string()).is_err() && systemd() {
+            let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let _ = Command::new("busctl")
+                .args(["call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto"])
+                .args(["org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", &name, &v.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
     }
 }
 
@@ -83,7 +95,12 @@ pub fn lock() {
 }
 
 pub fn suspend() {
-    detached(&format!("{LOCK} && doas -n {} suspend", powerctl()));
+    detached(&format!("{LOCK} && {}", power_command("suspend")));
+}
+
+/// Whether the system runs systemd (and so systemd-logind), as sd_booted() checks.
+fn systemd() -> bool {
+    std::path::Path::new("/run/systemd/system").is_dir()
 }
 
 /// The root helper of the lite-session package: a hand install (`/usr/local`) or a
@@ -95,12 +112,23 @@ fn powerctl() -> &'static str {
         .unwrap_or("/usr/local/sbin/lite-powerctl")
 }
 
+/// The shell command for `poweroff`, `reboot` or `suspend` on this system: the same
+/// packages run on systemd distributions and on Alpine (OpenRC).
+fn power_command(action: &str) -> String {
+    if systemd() {
+        format!("systemctl {action}")
+    } else {
+        let helper = powerctl();
+        format!("doas -n {helper} {action} || sudo -n {helper} {action}")
+    }
+}
+
 pub fn reboot() {
-    detached(&format!("doas -n {} reboot", powerctl()));
+    detached(&power_command("reboot"));
 }
 
 pub fn poweroff() {
-    detached(&format!("doas -n {} poweroff", powerctl()));
+    detached(&power_command("poweroff"));
 }
 
 pub fn logout() {

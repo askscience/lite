@@ -1,0 +1,173 @@
+//! Decoding with symphonia into interleaved 16-bit stereo, the volume
+//! applied in the same pass.
+
+use std::fs::File;
+use std::path::Path;
+
+use symphonia::core::audio::{AudioBuffer, AudioBufferRef, Signal};
+use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::conv::IntoSample;
+use symphonia::core::errors::Error;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
+use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
+use symphonia::core::sample::Sample;
+use symphonia::core::units::{Time, TimeBase};
+
+pub struct Decoder {
+    format: Box<dyn FormatReader>,
+    dec: Box<dyn symphonia::core::codecs::Decoder>,
+    track: u32,
+    /// The sample rate of what comes out (may change in a stream).
+    pub rate: u32,
+    /// Seconds, when the container knows.
+    pub duration: Option<f64>,
+    time_base: Option<TimeBase>,
+    /// After an accurate seek: frames before this timestamp are dropped.
+    skip_to: Option<u64>,
+    /// The codec, for the status line ("mp3", "flac", ...).
+    pub codec: &'static str,
+}
+
+/// The extension a MIME type stands for, as a hint to the prober.
+pub fn ext_for_mime(mime: &str) -> Option<&'static str> {
+    Some(match mime {
+        "audio/mpeg" | "audio/mp3" | "audio/mpeg3" | "audio/x-mpeg" => "mp3",
+        "audio/aac" | "audio/aacp" | "audio/x-aac" => "aac",
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => "m4a",
+        "audio/ogg" | "application/ogg" | "audio/vorbis" | "audio/x-ogg" => "ogg",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        _ => return None,
+    })
+}
+
+impl Decoder {
+    pub fn open_file(path: &Path) -> Result<Decoder, String> {
+        let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+        Decoder::open(Box::new(f), ext.as_deref())
+    }
+
+    pub fn open(src: Box<dyn MediaSource>, ext: Option<&str>) -> Result<Decoder, String> {
+        let mss = MediaSourceStream::new(src, MediaSourceStreamOptions { buffer_len: 64 * 1024 });
+        let mut hint = Hint::new();
+        if let Some(e) = ext {
+            hint.with_extension(e);
+        }
+        let opts = FormatOptions { enable_gapless: true, ..Default::default() };
+        let probed = symphonia::default::get_probe().format(&hint, mss, &opts, &MetadataOptions::default()).map_err(|e| format!("unsupported format: {e}"))?;
+        let format = probed.format;
+        let track = format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio track")?;
+        let params = track.codec_params.clone();
+        let dec = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|e| format!("unsupported codec: {e}"))?;
+        let codec = symphonia::default::get_codecs().get_codec(params.codec).map(|d| d.short_name).unwrap_or("?");
+        let rate = params.sample_rate.unwrap_or(44_100);
+        let duration = match (params.n_frames, params.time_base) {
+            (Some(n), Some(tb)) => {
+                let t = tb.calc_time(n);
+                Some(t.seconds as f64 + t.frac)
+            }
+            (Some(n), None) => Some(n as f64 / rate as f64),
+            _ => None,
+        };
+        Ok(Decoder { track: track.id, format, dec, rate, duration, time_base: params.time_base, skip_to: None, codec })
+    }
+
+    /// Decodes the next packet onto `out` (stereo, `vol` applied). False at
+    /// the end of the stream.
+    pub fn next(&mut self, out: &mut Vec<i16>, vol: f32) -> Result<bool, String> {
+        let mut errors = 0;
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(p) => p,
+                Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+                Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(false),
+                Err(Error::ResetRequired) => {
+                    self.dec.reset();
+                    continue;
+                }
+                Err(e) => return Err(e.to_string()),
+            };
+            if packet.track_id() != self.track {
+                continue;
+            }
+            let ts = packet.ts();
+            match self.dec.decode(&packet) {
+                Ok(buf) => {
+                    let rate = buf.spec().rate;
+                    if rate != 0 {
+                        self.rate = rate;
+                    }
+                    let mut skip = 0usize;
+                    if let Some(to) = self.skip_to {
+                        if ts + (buf.frames() as u64) <= to {
+                            continue;
+                        }
+                        skip = to.saturating_sub(ts) as usize;
+                        self.skip_to = None;
+                    }
+                    convert(&buf, skip, vol, out);
+                    return Ok(true);
+                }
+                Err(Error::DecodeError(_)) => {
+                    // A damaged frame (or a stream picked up mid-frame): skip it.
+                    errors += 1;
+                    if errors > 100 {
+                        return Err("too many damaged frames".into());
+                    }
+                }
+                Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+    }
+
+    /// Goes to `secs`; returns where it landed.
+    pub fn seek(&mut self, secs: f64) -> Result<f64, String> {
+        let to = self.format.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(secs.max(0.0)), track_id: Some(self.track) }).map_err(|e| e.to_string())?;
+        self.dec.reset();
+        self.skip_to = Some(to.required_ts);
+        Ok(match self.time_base {
+            Some(tb) => {
+                let t = tb.calc_time(to.required_ts);
+                t.seconds as f64 + t.frac
+            }
+            None => to.required_ts as f64 / self.rate as f64,
+        })
+    }
+}
+
+fn convert(buf: &AudioBufferRef, skip: usize, vol: f32, out: &mut Vec<i16>) {
+    match buf {
+        AudioBufferRef::F32(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::S16(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::S32(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::S24(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::F64(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::U8(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::U16(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::U24(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::U32(b) => stereo(b, skip, vol, out),
+        AudioBufferRef::S8(b) => stereo(b, skip, vol, out),
+    }
+}
+
+/// The first two channels (a mono one twice), scaled and clipped.
+fn stereo<S: Sample + IntoSample<f32>>(b: &AudioBuffer<S>, skip: usize, vol: f32, out: &mut Vec<i16>) {
+    let n = b.frames();
+    if skip >= n || b.spec().channels.count() == 0 {
+        return;
+    }
+    let l = &b.chan(0)[skip..n];
+    let r = if b.spec().channels.count() > 1 { &b.chan(1)[skip..n] } else { l };
+    let k = vol * 32767.0;
+    out.reserve(l.len() * 2);
+    for (a, c) in l.iter().zip(r) {
+        let a: f32 = (*a).into_sample();
+        let c: f32 = (*c).into_sample();
+        out.push((a * k).clamp(-32768.0, 32767.0) as i16);
+        out.push((c * k).clamp(-32768.0, 32767.0) as i16);
+    }
+}

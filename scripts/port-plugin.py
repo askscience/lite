@@ -60,7 +60,7 @@ HOST_CRATES = {"shiny_plugin_sdk", "axum", "sqlx", "async_trait", "tower", "towe
 HOST_DEPS = {"shiny-plugin-sdk", "axum", "sqlx", "async-trait", "tower", "tower-http", "hyper"}
 LANG_ORDER = ["en", "it"]
 # Parts of shiny_plugin_sdk with no host behind them, provided by lite-compat.
-LIGHT = r"(?:errors|util|db|Db|odt|ods|odp|odp_spec|AppError|DbValue|services::is_family_child)\b"
+LIGHT = r"(?:errors|util|db|Db|odt|ods|odp|odp_spec|AppError|DbValue|services::is_family_child|services::percent_encode)\b"
 DB = re.compile(r"\blite_compat::(?:db\b|Db\b|\{[^}]*\bDb\b)")
 OFFICE = re.compile(r"\blite_compat::(?:odt|ods|odp|odp_spec)\b|\blite_compat::\{[^}]*\b(?:odt|ods|odp|odp_spec)::")
 

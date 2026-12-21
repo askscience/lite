@@ -39,6 +39,11 @@ mod mcp;
 mod model;
 mod open;
 mod ops;
+mod share;
+mod share_daemon;
+mod share_ui;
+mod share_win;
+mod tailscale;
 mod thumbs;
 mod view;
 mod watch;
@@ -148,6 +153,8 @@ pub enum Hit {
     /// The empty part of the folder.
     Content,
     Dlg(DHit),
+    /// A part of a share dialog.
+    Share(share_ui::SHit),
     /// A card that takes the clicks hitting nothing in it.
     Modal,
 }
@@ -174,6 +181,8 @@ pub enum ConfirmFor {
     /// Move to the Trash (false) or delete for good (true).
     Delete(Vec<String>, bool),
     EmptyTrash,
+    /// Revoke the share link with this Gokapi id.
+    Revoke(String),
 }
 
 #[derive(Debug)]
@@ -217,6 +226,8 @@ pub enum Dialog {
     Prompt(Prompt, PromptFor),
     Props(Box<Props>),
     Look(Box<Look>),
+    /// Share link…, Shared links, File sharing (`share_ui`).
+    Share(Box<share_ui::ShareUi>),
 }
 
 /// What the open menu is about.
@@ -357,6 +368,8 @@ pub struct Files {
     pub labels_day: chrono::NaiveDate,
     /// Blank page sheets of the gallery, by size.
     pub sheets: HashMap<(u32, u32), lite_ui::tiny_skia::Pixmap>,
+    /// The share worker, made by the first share dialog.
+    pub share: Option<share::Worker>,
 }
 
 // ---------- settings ----------
@@ -443,6 +456,7 @@ impl Files {
             labels: Vec::new(),
             labels_day: gallery::today(),
             sheets: HashMap::new(),
+            share: None,
         };
         load_settings(&mut f);
         f.panes.show(Pane::Folder);
@@ -857,8 +871,13 @@ impl Files {
     }
 }
 
+/// `files.db`: the pinned folders and the share links.
+pub fn db_path() -> PathBuf {
+    lite_core::paths::data_dir("files").join("files.db")
+}
+
 fn open_db() -> Option<Db> {
-    let path = lite_core::paths::data_dir("files").join("files.db");
+    let path = db_path();
     match Db::open_file(&path) {
         Ok(db) => {
             if let Err(e) = db.migrate(MIGRATIONS) {
@@ -906,9 +925,13 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
         std::process::exit(mcp::run());
     }
+    // `lite-files --share-daemon`: the owner of the share server, no window.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some(share_daemon::FLAG) {
+        std::process::exit(share_daemon::run(&args[1..]));
+    }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
-    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--widgets") {
         return widget::run();
     }
@@ -1073,6 +1096,9 @@ impl App for Files {
         if let Some(w) = &self.watch {
             v.push(w.fd());
         }
+        if let Some(s) = &self.share {
+            v.push(s.fd());
+        }
         if let Some(c) = &self.clipboard {
             v.push(c.fd());
             v.extend(c.paste_fd());
@@ -1105,6 +1131,12 @@ impl App for Files {
                     self.send(jobs::Job::Volumes);
                 }
                 return;
+            }
+            i -= 1;
+        }
+        if self.share.is_some() {
+            if i == 0 {
+                return self.share_ready(cx);
             }
             i -= 1;
         }

@@ -4,9 +4,10 @@
 //! window's database (`~/.local/share/lite/feeds/feeds.db`). After a change
 //! the window and the widgets read it again.
 //!
-//! Lite has no built-in podcast player: `podcasts_play` opens the episode (the
-//! downloaded file, else its address) in the system's player, and
-//! `podcasts_control` only keeps the speed setting.
+//! `podcasts_play` plays an audio episode (the downloaded file, else its
+//! address) in Lite's music player (`lite-music --player`), a video or an
+//! episode without Music in the system's player; `podcasts_control` drives
+//! the music player and keeps the speed setting.
 
 use std::cell::OnceCell;
 use std::path::{Component, Path, PathBuf};
@@ -243,7 +244,7 @@ pub fn tools() -> Vec<Tool> {
             })),
         tool("podcasts_control", control)
             .title("Playback control")
-            .description("Only speed is kept here; the other controls belong to the media player playing the episode.")
+            .description("Pause, resume, stop, seek (value: seconds) or skip (value: +/- seconds) the episode playing in Music's player; speed is kept as a setting.")
             .aliases(&["podcast_pause", "podcasts_pause", "podcasts_resume", "podcasts_speed", "podcasts_stop"])
             .schema(json!({
                 "type": "object",
@@ -665,16 +666,17 @@ fn play(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
         return Err(ToolError::new(format!("\"{}\" is an article, not an episode", it.title)));
     }
     let target = it.play_url();
-    if !crate::open_external(&target) {
+    let from_start = p.param_bool("from_start").unwrap_or(false);
+    let in_music = crate::play_in_music(&it, from_start);
+    if !in_music && !crate::open_external(&target) {
         return Err(ToolError::new(format!("cannot open {target}")));
     }
-    let from_start = p.param_bool("from_start").unwrap_or(false);
     let mut v = item_brief(&it);
     v["play_url"] = json!(target);
     v["video"] = json!(it.is_video());
     v["image"] = json!(it.image_url);
     v["start_at"] = json!(if from_start || it.played { 0.0 } else { it.position });
-    v["note"] = json!("Opened in the system's media player.");
+    v["note"] = json!(if in_music { "Playing in Music's player." } else { "Opened in the system's media player." });
     Ok(v)
 }
 
@@ -688,7 +690,22 @@ fn control(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
         store::save_settings(c.db()?, USER, &SettingsPatch { speed: Some(speed), ..Default::default() }).map_err(err)?;
         return Ok(json!({ "op": op, "value": speed }));
     }
-    Err(ToolError::new("Feeds has no built-in player here: episodes play in the system's media player, which controls them"))
+    // Audio episodes play in Music's player: drive it when it runs.
+    let cmd = match op.as_str() {
+        "pause" => "pause".to_string(),
+        "resume" | "play" => "play".to_string(),
+        "stop" => "stop".to_string(),
+        "next" => "next".to_string(),
+        "seek" => format!("seek {}", p.param_f64("value").unwrap_or(0.0).max(0.0)),
+        _ => {
+            let by = p.param_f64("value").unwrap_or(30.0);
+            format!("seek {}{}", if by < 0.0 { "-" } else { "+" }, by.abs())
+        }
+    };
+    if lite_core::bus::send("lite-music-player", &cmd) {
+        return Ok(json!({ "op": op, "done": true }));
+    }
+    Err(ToolError::new("nothing is playing in Music's player; a video plays in the system's media player, which controls it"))
 }
 
 fn queue(c: &Ctx, p: &Value) -> Result<Value, ToolError> {

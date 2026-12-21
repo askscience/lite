@@ -8,6 +8,9 @@ lite/                    Cargo workspace
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
+├── audio/       lite-audio   playback: symphonia decoding, ALSA through the kernel, HTTP streams
+├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps
+├── crates/      LiteAura library crates copied as they are (tsassist); crates/sync.py refreshes them
 ├── apps/
 │   ├── background/  lite-background   the desktop background
 │   ├── bar/         lite-bar          the top bar
@@ -51,6 +54,14 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   ([mcp.md](mcp.md)): it depends on `serde_json` only, not on lite-ui. Every
   ported app links it to serve its tools with `lite-<app> --mcp`; lite-chat
   links it as the client.
+- **lite-audio** plays sound ([audio/README.md](../audio/README.md)): the
+  decoders, the ALSA kernel interface (no libasound, so static musl binaries
+  play), HTTP streams and the playback engine. Music's player process uses it;
+  it depends on neither lite-ui nor lite-core.
+- **lite-tailscale** is Tailscale for Lite ([tailscale/README.md](../tailscale/README.md)):
+  LiteAura's distro-neutral setup assistant (`crates/tsassist`, copied) with
+  Lite's paths, the supervisor of the private daemon (`lite-settings
+  --tailscale-daemon`) and the calls an app uses to put a local port on Funnel.
 - **Each app** is one binary with one job, on lite-ui's runtime (layer surfaces
   and ordinary windows alike). lite-chat runs its agent loop on a worker thread
   per turn ([chat.md](chat.md)).

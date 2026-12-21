@@ -2,7 +2,7 @@
 name = "lite-settings"
 version = "0.1.0"
 edition = "2021"
-description = "Lite shell settings: dock, icon size, background, icon set and pinned apps"
+description = "Lite shell settings: dock, icon size, background, icon set, pinned apps and Tailscale"
 license = "GPL-3.0-only"
 
 [[bin]]
@@ -12,5 +12,7 @@ path = "src/main.rs"
 [dependencies]
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
+lite-tailscale = { path = "../../tailscale", version = "0.1.0" }
+libc = "0.2"
 
 serde_json = "1"

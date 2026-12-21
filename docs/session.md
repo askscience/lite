@@ -7,8 +7,14 @@ sway:
 
 - `XDG_RUNTIME_DIR` (created under `/tmp` when the login did not make one);
 - `WLR_RENDERER=pixman`: sway draws on the CPU;
-- `LIBSEAT_BACKEND=seatd`;
-- `LANG` (Italian when unset), `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
+- `LIBSEAT_BACKEND=seatd` when seatd runs (`/run/seatd.sock`, as on Alpine);
+  otherwise libseat uses systemd-logind (Debian, Fedora);
+- `LANG` and `XKB_DEFAULT_LAYOUT` (with `XKB_DEFAULT_VARIANT`) from the system's
+  settings (`session-env.sh`: `/etc/locale.conf`, `/etc/default/locale`,
+  `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmaps`),
+  Italian when the system names none; sway takes the layout from them because
+  the system sway config sets none;
+- `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
 - `XDG_DATA_DIRS` with the Flatpak export folders, so Flatpak apps show in the
   launcher and the dock;
 - a D-Bus session bus (`dbus-run-session`) as long as sway lives.
@@ -48,12 +54,24 @@ exec lite-settings
 exec lite-chat
 ```
 
+Two more lines start helpers that are not panels: `exec lite-widgets` starts the
+widget process of each app with widgets on the desktop, and
+`exec lite-files --share-daemon` keeps the Files share links reachable. The
+share daemon quits at once when file sharing is off; when it is on it holds only
+a small gate on the share port and starts Gokapi on the first request (see
+[apps/files/README.md](../apps/files/README.md#share-links)). Without the line,
+the links answer only after Files has shared or listed links in the session.
+`exec lite-settings --tailscale-daemon` keeps Lite's private Tailscale running
+when the user started it in Settings > Tailscale (it supervises a user-level
+`tailscaled`, see [tailscale/README.md](../tailscale/README.md)); it quits at
+once when the private Tailscale is off or the machine's own Tailscale is used.
+
 The panels could also start on demand (the bar starts a panel that is not running
 on the first click), at the cost of a slower first opening.
 
 ## Login screen
 
-greetd runs `lite-greeter` as the `greetd` user: a sway with
+greetd runs `lite-greeter` as its greeter user (`greetd`; `_greetd` on Debian): a sway with
 `/etc/greetd/sway-greeter.conf` that shows gtkgreet full screen, styled by
 `/etc/greetd/gtkgreet.css` (the Night background from
 `<prefix>/share/lite/wallpaper.png`, a dark card, a blue button).

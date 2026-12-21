@@ -20,11 +20,13 @@
 //! - [`data`], [`editorial`], [`feedback`]: chips and list rows; headings,
 //!   hairlines and two-line rows; toasts, snackbars, progress bars, badges and
 //!   empty states.
+//! - [`media`]: artwork cards, shelves and the hero banner of media homes.
 //! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
 //!   confirmation.
 //! - [`filechooser`]: open files, save as or choose a folder inside the app's
 //!   window.
 //! - [`clipboard`]: copy and paste through wlr-data-control.
+//! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
 //!   drop their labels and fold into a "More" menu, panes shown one at a time
 //!   with a sliding stack, and one order for Escape.
@@ -76,6 +78,7 @@ pub mod image;
 pub mod imageview;
 pub mod keys;
 pub mod machine;
+pub mod media;
 pub mod menu;
 pub mod orb;
 pub mod overlay;
@@ -83,6 +86,7 @@ pub mod pages;
 pub mod pagestrip;
 pub mod panes;
 pub mod picker;
+pub mod qr;
 pub mod richtext;
 pub mod scroll;
 pub mod surface;

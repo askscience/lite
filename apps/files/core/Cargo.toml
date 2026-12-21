@@ -22,4 +22,11 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 zbus = "5"
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
+# Link sharing (src/share): the pinned Gokapi download (SHA-256 checked), its
+# loopback REST API, and the end-to-end registry.
+base64 = "0.22"
+getrandom = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+ring = "0.17"
+sha2 = "0.10"
 lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }

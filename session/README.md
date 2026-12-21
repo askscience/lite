@@ -6,12 +6,13 @@ scripts.
 | File | Installed as | What it does |
 |---|---|---|
 | `lite-session` | `<prefix>/bin/lite-session` | starts sway on the CPU renderer with a D-Bus session |
+| `session-env.sh` | `<prefix>/share/lite/session-env.sh` | the system's language and keyboard layout, read by the session and the login screen |
 | `sway-config` | `/etc/lite/sway-config` | keys, looks, and the `exec` of every Lite app |
 | `lite.desktop` | `/usr/share/wayland-sessions/` | the session entry login screens list |
 | `greeter/lite-greeter` | `<prefix>/bin/lite-greeter` | the login screen: a small sway with gtkgreet |
 | `greeter/sway-greeter.conf`, `gtkgreet.css` | `/etc/greetd/` | its sway config and style |
 | `greeter/greetd-config.toml`, `environments` | `<prefix>/share/lite/greetd/` | examples for greetd |
-| `system/lite-powerctl` | `<prefix>/sbin/lite-powerctl` | restart, shut down, suspend as root |
+| `system/lite-powerctl` | `<prefix>/sbin/lite-powerctl` | restart, shut down, suspend as root (systems without systemd-logind) |
 | `system/lite-doas.conf` | `<prefix>/share/lite/doas/lite.conf` | the doas rule, to copy into `/etc/doas.d/` |
 | `system/90-lite-backlight.rules` | `/etc/udev/rules.d/` | brightness writable by the `video` group |
 

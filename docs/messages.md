@@ -47,6 +47,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
 | lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
+| lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
+| lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
 | lite-chat | `new`, `history` | start a new chat, show the chat history | AI button menu |
 | lite-chat | `think <on\|off>` | thinking on or off (ignored when the service refuses it) | AI button menu |
@@ -62,6 +64,10 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-calendar | `show`, `open <id> [date]`, `refresh` | raise the window, open an event (on that occurrence), read the data again | its widget, a reminder |
 | lite-calendar | `remind` | a reminder is due: show it (starts the app windowless when needed) | its widget process |
 | lite-calendar | `synced` | its CalDAV thread finished: read what it wrote | itself |
+| lite-files-share | `wake`, `restart`, `quit` | start Gokapi now, stop it so the next request starts it with a new config, stop the share daemon | lite-files (window) |
+| lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
+| lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
+| lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
@@ -73,6 +79,55 @@ widgets show the change.
 
 The theme is not a message: every app watches the theme files itself (inotify),
 see [theming.md](theming.md).
+
+## The music player
+
+`lite-music --player` is the process that plays (on
+[lite-audio](../audio/README.md)); it keeps playing with the Music window
+closed and leaves after ten minutes stopped. A command sent while it is not
+running starts it with the command (`setsid lite-music --player <command>`).
+It listens on `lite-music-player`:
+
+| Command | Does |
+|---|---|
+| `play` (`resume`), `pause`, `toggle`, `stop` | the transport; a paused station tunes in again on play |
+| `next`, `previous` | the queue (previous restarts a track past 3 s) |
+| `seek <s>`, `seek +<s>`, `seek -<s>` | absolute or relative, in seconds |
+| `volume <0..100>`, `volume +<n>`, `volume -<n>`, `mute`, `unmute` | applied by the engine (heard after about 0.5 s) |
+| `shuffle on\|off\|toggle`, `repeat off\|all\|one\|cycle` | the modes |
+| `jump <i>`, `remove <i>`, `move <a> <b>`, `clear` | the queue |
+| `load {"tracks":[ids],"start":i,"shuffle":b,"play":b}` | replace the queue with library or stored Discover tracks |
+| `enqueue {"tracks":[ids],"position":"next"\|"end"}` | add without interrupting |
+| `station {"stationuuid","name","stream_url","favicon",...}` | tune in a radio station |
+| `url {"url","title","artist","album","cover","at"}` | play an address or a file outside the library (Feeds' episodes) from `at` seconds |
+| `open <path>`, `open {"paths":[...]}` | play files or folders |
+| `refresh` | the store changed: read the current track again (a favourite) |
+| `state` | publish the state now |
+| `subscribe <name>`, `unsubscribe <name>` | also send `player <json>` to another app |
+| `quit` | stop and leave |
+
+A JSON longer than one datagram goes as `<verb> @<file>` (a file in the
+runtime folder the player reads and deletes).
+
+On every change (track, state, a seek, volume, modes, the queue, a station's
+title) the player writes `$XDG_RUNTIME_DIR/lite/music-player.json` and sends
+`player <json>` to `lite-music`, `lite-music-widgets` and the subscribers:
+
+```json
+{"state":"playing","kind":"track","track_id":"…","title":"…","artist":"…","album":"…",
+ "station":"","stationuuid":"","stream_title":"","cover":"/…/cover.png","position":12.5,
+ "duration":215.0,"at":1797842287265,"live":false,"volume":80,"muted":false,"shuffle":false,
+ "repeat":"off","index":3,"length":12,"queue_gen":7,"favorite":false,"error":""}
+```
+
+`state` is `playing`, `paused`, `loading` or `stopped`; `kind` is `track`,
+`stream` (an address) or `station`. `position` was taken at `at` (ms since
+the epoch): a listener moves its progress bar on its own while playing, so
+nothing is sent while the sound just goes on. The queue itself is in
+`~/.local/share/lite/music/queue.json` (`queue_gen` moves when it changes);
+volume, modes and the place in the queue are kept in `player.json` beside it.
+This is the MPRIS-like interface the bar or the quick panel can use to show
+and drive what plays.
 
 ## Exchanges
 

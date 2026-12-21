@@ -1,0 +1,70 @@
+{
+  "app": "lite-reader",
+  "widgets": [
+    {
+      "id": "reading",
+      "icon": "ui/doc",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Reading",
+      "description": "The book you are reading, how far you got, and a button to go on where you left off",
+      "names": {
+        "bg": "Чета",
+        "cs": "Čtu",
+        "da": "Læser",
+        "de": "Am Lesen",
+        "el": "Διαβάζω",
+        "es": "Leyendo",
+        "et": "Loen",
+        "fi": "Luen",
+        "fr": "En cours",
+        "ga": "Á léamh",
+        "hr": "Čitam",
+        "hu": "Olvasom",
+        "it": "In lettura",
+        "lt": "Skaitau",
+        "lv": "Lasu",
+        "mt": "Qed naqra",
+        "nl": "Aan het lezen",
+        "pl": "Czytam",
+        "pt": "A ler",
+        "ro": "Citesc",
+        "ru": "Читаю",
+        "sk": "Čítam",
+        "sl": "Berem",
+        "sv": "Läser",
+        "uk": "Читаю"
+      },
+      "descriptions": {
+        "bg": "Книгата, която четете, докъде сте стигнали и бутон за продължаване оттам, където сте спрели",
+        "cs": "Kniha, kterou čtete, kam jste se dostali, a tlačítko pro pokračování tam, kde jste skončili",
+        "da": "Bogen, du læser, hvor langt du er nået, og en knap til at fortsætte, hvor du slap",
+        "de": "Das Buch, das du liest, wie weit du bist, und eine Taste, um dort weiterzulesen, wo du aufgehört hast",
+        "el": "Το βιβλίο που διαβάζετε, πόσο έχετε προχωρήσει και ένα κουμπί για να συνεχίσετε από εκεί που σταματήσατε",
+        "es": "El libro que estás leyendo, por dónde vas y un botón para seguir donde lo dejaste",
+        "et": "Raamat, mida loed, kui kaugele oled jõudnud, ja nupp, et jätkata sealt, kus pooleli jäi",
+        "fi": "Kirja, jota luet, kuinka pitkällä olet ja painike, jolla jatkat siitä mihin jäit",
+        "fr": "Le livre que vous lisez, où vous en êtes et un bouton pour reprendre là où vous vous étiez arrêté",
+        "ga": "An leabhar atá á léamh agat, cé chomh fada is atá tú, agus cnaipe le leanúint ar aghaidh ón áit ar stop tú",
+        "hr": "Knjiga koju čitate, dokle ste stigli i gumb za nastavak ondje gdje ste stali",
+        "hu": "A könyv, amit olvasol, hol tartasz, és egy gomb, hogy ott folytasd, ahol abbahagytad",
+        "it": "Il libro che stai leggendo, a che punto sei e un pulsante per riprendere da dove avevi lasciato",
+        "lt": "Knyga, kurią skaitote, kiek perskaitėte, ir mygtukas tęsti ten, kur sustojote",
+        "lv": "Grāmata, ko lasi, cik tālu esi ticis, un poga, lai turpinātu, kur pārtrauci",
+        "mt": "Il-ktieb li qed taqra, kemm wasalt, u buttuna biex tkompli minn fejn ħallejt",
+        "nl": "Het boek dat je leest, hoe ver je bent en een knop om verder te gaan waar je was gebleven",
+        "pl": "Książka, którą czytasz, ile już przeczytałeś i przycisk, by czytać dalej od miejsca, w którym skończyłeś",
+        "pt": "O livro que está a ler, até onde chegou e um botão para continuar onde parou",
+        "ro": "Cartea pe care o citești, cât ai ajuns și un buton pentru a continua de unde ai rămas",
+        "ru": "Книга, которую вы читаете, сколько прочитано и кнопка, чтобы продолжить с того места, где вы остановились",
+        "sk": "Kniha, ktorú čítate, kam ste sa dostali, a tlačidlo na pokračovanie tam, kde ste skončili",
+        "sl": "Knjiga, ki jo berete, kako daleč ste prišli, in gumb za nadaljevanje tam, kjer ste ostali",
+        "sv": "Boken du läser, hur långt du har kommit och en knapp för att fortsätta där du slutade",
+        "uk": "Книжка, яку ви читаєте, скільки прочитано і кнопка, щоб продовжити з місця, де ви зупинилися"
+      }
+    }
+  ]
+}

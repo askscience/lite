@@ -137,9 +137,10 @@ Ticked when `src/mcp.rs` registers the tool with a real handler.
 
 ## Not ported
 
-- The built-in audio and video player (position, speed, sleep timer, media
-  keys): Play opens the episode with `xdg-open`; `podcasts_control` only keeps
-  the speed.
+- The built-in video player, speed, sleep timer and saving the position back:
+  audio episodes play in Music's player (`lite-music --player`, from the saved
+  position), videos open with `xdg-open`; the position reached in Music is not
+  written back to the episode yet.
 - Notifications for new items (the per-feed `notify` switch): the shell has no
   notification service yet. The setting is kept in the database.
 - The widget's feed picker: the widget manager has no settings page yet;

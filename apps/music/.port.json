@@ -1,0 +1,19 @@
+{
+ "core": {
+  "artwork.rs": "2af89e856bf920fda7fe0b5ab214a9eb8b0f057f11de5e61807ed677568d7c15",
+  "covers.rs": "5f637f8012884002bd33cf825033386915afebcb34c2349ada85b69e9e083d3e",
+  "discover/archive.rs": "6a0f95877fbb1266b1ecc3928bd12c0e9854b8884dae006f901da5ac62ef6e78",
+  "discover/audius.rs": "3f6bff07717224b48c6e7e2e9d8741df3946563f07699b787332a4ab4b2b67a7",
+  "discover/jamendo.rs": "b79fe7070978e25dc6f9e461f6d0dda9ab8484c0079a47242666663c9eddccbb",
+  "discover/mod.rs": "6ad03fbc87505640fb5cf6cd8e3459ab8be367a212d04d45a9daf2dc5e5144e0",
+  "enrich.rs": "507690261aefa0cc3b3b2841624aeac7d2bcbd96598339b36d240daa8219ca52",
+  "library.rs": "20bf91086b4e763b0b0abf9a5311feed2b1b3b8f21a2bcbaac8ddfb1e3ce6818",
+  "paths.rs": "4fdb39c794aec6587de14d0dcc42f3f8c22729eeb90931d106b75cdf86f1b074",
+  "radio_browser.rs": "cc15c95d8a9e434d618f056036c9c05e26e2f3c7dc33df8f1b56559d673d00ae",
+  "radio_routes.rs": "5e0c0db9d3b6296d43e56ae89d67bb0c346de5714d74b29ae183183c9ef5d4c7",
+  "search.rs": "dc9a90de93c0b0f8251183ff1393a1e79aac555a653fafa7df182cda12388dd8",
+  "state.rs": "244be9fa36acd6bbc08520043560b8d8bfdfac53606c6c0d7ebcb2051c74659f",
+  "store.rs": "3bbf126a1cb5dc29be73be3118e10c201a382246dcf979c4cb6e086050ba3628",
+  "tags.rs": "1804f009fa8649dea69345f48e9db83f68ec201dc0620ed3185130cf95330d8f"
+ }
+}

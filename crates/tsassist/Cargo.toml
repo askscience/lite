@@ -1,0 +1,30 @@
+# Copied from LiteAura by scripts/port-plugin.py.
+[package]
+name = "tsassist"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Distro-neutral Tailscale setup assistant: drives a system tailscaled or runs a private user-level one, step by step (install, start, sign in, Funnel)"
+publish = false
+
+# Plain blocking Rust: no async runtime in the public API, so a web server
+# (LiteAura) and a native toolkit (Lite) can both drive it from a worker thread.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
+# The tarball download. The blocking client keeps its runtime private; same
+# version and TLS stack the workspace already locks (no new crates).
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+# Optional QR matrix for native UIs that draw the login/enable URL themselves.
+qrcode = { version = "0.14.1", default-features = false, optional = true }
+
+[features]
+default = []
+qr = ["dep:qrcode"]
+
+[dev-dependencies]
+tempfile = "3"

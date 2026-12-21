@@ -45,7 +45,8 @@ for p in $PACKAGES; do
     case " $APPS " in *" $p "*) crates="$crates -p $p" ;; esac
 done
 [ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
-TARGET_DIR="$ROOT/target/package-${CPU:-generic}"
+# Under CARGO_TARGET_DIR when set (CI caches, a separate build folder), else target/.
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/package-${CPU:-generic}"
 
 # Bundled C code (SQLite in the app cores) needs a C compiler for a musl target.
 # Without a <arch>-linux-musl-gcc on PATH, use clang with a musl sysroot
@@ -107,6 +108,7 @@ for p in $PACKAGES; do
             S="$ROOT/session"
             stage lite-session "$(version_of "$ROOT/session/VERSION.toml")"
             put_text 755 "$S/lite-session" "$PREFIX/bin/lite-session"
+            put 644 "$S/session-env.sh" "$PREFIX/share/lite/session-env.sh"
             put_text 644 "$S/sway-config" /etc/lite/sway-config
             put_text 644 "$S/lite.desktop" /usr/share/wayland-sessions/lite.desktop
             put_text 755 "$S/greeter/lite-greeter" "$PREFIX/bin/lite-greeter"

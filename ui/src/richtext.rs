@@ -106,12 +106,122 @@ pub enum Block {
     Image { index: u16, w: u32, h: u32, alt: String, quote: u8 },
     /// Extra space, in body sizes (0.5 = half a line of text).
     Gap(f32),
+    /// A paragraph set like a book's ([`Para`]): alignment, first-line indent,
+    /// margins, and runs that remember where their text came from.
+    Text(Para),
 }
 
 impl Block {
     pub fn para(spans: Vec<Span>) -> Block {
         Block::Para { spans, indent: 0, quote: 0, marker: None }
     }
+}
+
+/// No source offset: the text was added by the app (a separator, a label).
+pub const NO_OFF: u32 = u32::MAX;
+
+/// The typeface family body text is set in ([`Opts::family`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
+pub enum Family {
+    /// Roboto (the interface's face).
+    #[default]
+    Sans,
+    /// Noto Serif or DejaVu Serif ([`Weight::Serif`]).
+    Serif,
+    /// DejaVu Sans Mono for everything.
+    Mono,
+}
+
+impl Family {
+    /// The face a run of `st` is drawn in.
+    pub fn weight(self, st: &Style) -> Weight {
+        let bold = st.bold || st.heading > 0;
+        match self {
+            Family::Sans => st.weight(),
+            Family::Mono => {
+                if bold {
+                    Weight::MonoBold
+                } else {
+                    Weight::Mono
+                }
+            }
+            Family::Serif if st.mono => st.weight(),
+            Family::Serif => match (bold, st.italic) {
+                (true, true) => Weight::SerifBoldItalic,
+                (true, false) => Weight::SerifBold,
+                (false, true) => Weight::SerifItalic,
+                (false, false) => Weight::Serif,
+            },
+        }
+    }
+}
+
+/// What a book's text has beside [`Style`]: raised and lowered text (note
+/// calls, exponents), underlines, small print.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Look {
+    pub sup: bool,
+    pub sub: bool,
+    pub underline: bool,
+    pub small: bool,
+}
+
+impl Look {
+    /// The text size factor.
+    pub fn scale(&self) -> f32 {
+        let s = if self.sup || self.sub { 0.72 } else { 1.0 };
+        if self.small {
+            s * 0.85
+        } else {
+            s
+        }
+    }
+}
+
+/// Text in one style inside a [`Para`]. `off` is where its first character
+/// sits in the app's source text ([`NO_OFF`]: nowhere): every character of
+/// `text` stands for one source character after it, so the laid out lines
+/// map back to source offsets (positions, highlights, search hits).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub text: String,
+    pub style: Style,
+    pub look: Look,
+    pub off: u32,
+}
+
+impl Run {
+    pub fn new(text: impl Into<String>, style: Style, off: u32) -> Run {
+        Run { text: text.into(), style, look: Look::default(), off }
+    }
+}
+
+/// How the lines of a [`Para`] sit in the column.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+    /// Both edges straight: the spaces of every line but the last grow.
+    Justify,
+}
+
+/// A book paragraph. Lengths are in body sizes (em): `indent` moves the first
+/// line (negative hangs it), `left` and `right` narrow the column, `top` and
+/// `bottom` are the space around it (adjoining spaces collapse to the larger).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Para {
+    pub runs: Vec<Run>,
+    pub align: Align,
+    pub indent: f32,
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+    pub quote: u8,
+    /// A list item's marker, left of the first line.
+    pub marker: Option<String>,
 }
 
 /// A document: its blocks, and the targets its links and pictures point at.
@@ -143,6 +253,7 @@ impl Doc {
             Block::Para { spans, .. } => spans.iter().any(|s| !s.text.trim().is_empty()),
             Block::Code { text, .. } => !text.trim().is_empty(),
             Block::Image { .. } => true,
+            Block::Text(p) => p.runs.iter().any(|r| !r.text.trim().is_empty()),
             Block::Rule | Block::Gap(_) => false,
         })
     }
@@ -167,6 +278,32 @@ pub struct Frag {
     pub w: f32,
     pub text: String,
     pub style: Style,
+    pub look: Look,
+    /// The source offset of its first character ([`NO_OFF`]: none).
+    pub off: u32,
+    /// Extra room after each space (justified lines).
+    pub gap: f32,
+}
+
+impl Frag {
+    /// The text size for a body size of `base`.
+    pub fn size(&self, base: f32) -> f32 {
+        run_size(&self.style, &self.look, base)
+    }
+
+    /// Characters in its text.
+    pub fn chars(&self) -> u32 {
+        self.text.chars().count() as u32
+    }
+}
+
+fn run_size(st: &Style, look: &Look, base: f32) -> f32 {
+    let s = st.size(base);
+    if *look == Look::default() {
+        s
+    } else {
+        (s * look.scale()).round()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -190,6 +327,25 @@ pub struct Line {
     pub deco: Deco,
     /// A list marker left of the text.
     pub marker: Option<Frag>,
+    /// The source offset of its first character ([`NO_OFF`]: none).
+    pub off: u32,
+}
+
+impl Line {
+    /// Whether it is a line of a heading.
+    pub fn is_heading(&self) -> bool {
+        self.frags.first().is_some_and(|f| f.style.heading > 0)
+    }
+
+    /// The source offsets it covers, `[first, end)`, when it has any.
+    pub fn span(&self) -> Option<(u32, u32)> {
+        let mut out: Option<(u32, u32)> = None;
+        for f in self.frags.iter().filter(|f| f.off != NO_OFF) {
+            let (a, b) = (f.off, f.off + f.chars());
+            out = Some(out.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+        }
+        out
+    }
 }
 
 /// A laid out document.
@@ -200,6 +356,8 @@ pub struct Layout {
     pub width: f32,
     /// The body text size it was laid out with.
     pub base: f32,
+    /// The family its text is drawn in.
+    pub family: Family,
 }
 
 impl Layout {
@@ -220,6 +378,140 @@ impl Layout {
     pub fn plain_lines(&self) -> Vec<String> {
         self.lines.iter().map(|l| l.frags.iter().map(|f| f.text.as_str()).collect()).collect()
     }
+
+    /// Where pages `page_h` tall start: the `y` of each page's first line
+    /// (always at least one page). Lines are never cut; a heading never ends
+    /// a page when the text after it goes to the next one.
+    pub fn pages(&self, page_h: f32) -> Vec<f32> {
+        let mut out = vec![0.0];
+        let mut start = 0.0f32;
+        for (i, l) in self.lines.iter().enumerate() {
+            if l.y + l.h - start <= page_h + 0.5 || l.y <= start {
+                continue;
+            }
+            let mut at = l.y;
+            if let Some(prev) = i.checked_sub(1).map(|k| &self.lines[k]) {
+                if prev.is_heading() && prev.y > start {
+                    // Take the heading (and the heading lines before it) along.
+                    let mut k = i - 1;
+                    while k > 0 && self.lines[k - 1].is_heading() && self.lines[k - 1].y > start {
+                        k -= 1;
+                    }
+                    at = self.lines[k].y;
+                }
+            }
+            start = at;
+            out.push(start);
+        }
+        out
+    }
+
+    /// The line holding source offset `off`, or the first line after it.
+    pub fn line_of(&self, off: u32) -> Option<usize> {
+        let mut best = None;
+        for (i, l) in self.lines.iter().enumerate() {
+            if let Some((a, b)) = l.span() {
+                if off < b {
+                    return Some(if off >= a { i } else { best.unwrap_or(i) });
+                }
+                best = None;
+            } else if best.is_none() {
+                best = Some(i);
+            }
+        }
+        None
+    }
+
+    /// The source offset at (x, y), relative to the layout's origin: the
+    /// nearest character on the nearest line with text.
+    pub fn offset_at(&self, x: f32, y: f32, m: &impl Metrics) -> Option<u32> {
+        let i = self.first_at(y).min(self.lines.len().checked_sub(1)?);
+        let pick = |i: usize| self.lines.get(i).filter(|l| l.span().is_some());
+        let line = pick(i).or_else(|| (0..i).rev().find_map(pick)).or_else(|| (i + 1..self.lines.len()).find_map(pick))?;
+        let frags: Vec<&Frag> = line.frags.iter().filter(|f| f.off != NO_OFF).collect();
+        let f = frags.iter().find(|f| x < f.x + f.w).copied().unwrap_or(frags.last()?);
+        if x <= f.x {
+            return Some(f.off);
+        }
+        let (size, w) = (f.size(self.base), self.family.weight(&f.style));
+        let mut px = f.x;
+        for (k, c) in f.text.chars().enumerate() {
+            let a = m.adv(c, size, w) + if c == ' ' { f.gap } else { 0.0 };
+            if x < px + a / 2.0 {
+                return Some(f.off + k as u32);
+            }
+            px += a;
+        }
+        Some(f.off + f.chars())
+    }
+
+    /// The x of character `k` of `f` (from its start).
+    pub fn char_x(&self, f: &Frag, k: u32, m: &impl Metrics) -> f32 {
+        let (size, w) = (f.size(self.base), self.family.weight(&f.style));
+        let mut x = f.x;
+        for c in f.text.chars().take(k as usize) {
+            x += m.adv(c, size, w) + if c == ' ' { f.gap } else { 0.0 };
+        }
+        x
+    }
+
+    /// The boxes covering source offsets `[a, b)` on lines `lines`, relative
+    /// to the layout's origin (one per line piece).
+    pub fn range_rects_in(&self, a: u32, b: u32, lines: std::ops::Range<usize>, m: &impl Metrics) -> Vec<R> {
+        let mut out = Vec::new();
+        if b <= a {
+            return out;
+        }
+        for l in &self.lines[lines.start.min(self.lines.len())..lines.end.min(self.lines.len())] {
+            let Some((la, lb)) = l.span() else { continue };
+            if lb <= a || la >= b {
+                continue;
+            }
+            let mut x0 = f32::MAX;
+            let mut x1 = f32::MIN;
+            for f in l.frags.iter().filter(|f| f.off != NO_OFF) {
+                let (fa, fb) = (f.off, f.off + f.chars());
+                if fb <= a || fa >= b {
+                    continue;
+                }
+                let s = self.char_x(f, a.saturating_sub(fa), m);
+                let e = if b >= fb { f.x + f.w } else { self.char_x(f, b - fa, m) };
+                x0 = x0.min(s);
+                x1 = x1.max(e);
+            }
+            if x1 > x0 {
+                out.push((x0, l.y, x1 - x0, l.h));
+            }
+        }
+        out
+    }
+
+    /// [`Layout::range_rects_in`] over every line.
+    pub fn range_rects(&self, a: u32, b: u32, m: &impl Metrics) -> Vec<R> {
+        self.range_rects_in(a, b, 0..self.lines.len(), m)
+    }
+}
+
+/// How [`layout_with`] sets a document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opts {
+    /// The body text size.
+    pub base: f32,
+    /// The column width.
+    pub width: f32,
+    /// Line height of [`Block::Text`] body lines, in text sizes (0: 1.6).
+    pub lead: f32,
+    pub family: Family,
+    /// The tallest a picture may be (0: 32 body sizes).
+    pub image_max_h: f32,
+    /// Pictures in the middle of the column (else at its start).
+    pub center_images: bool,
+}
+
+impl Opts {
+    pub fn new(base: f32, width: f32) -> Opts {
+        Opts { base, width, lead: 0.0, family: Family::Sans, image_max_h: 0.0, center_images: false }
+    }
 }
 
 fn line_metrics(size: f32, base: f32) -> (f32, f32) {
@@ -228,14 +520,31 @@ fn line_metrics(size: f32, base: f32) -> (f32, f32) {
     (h, (h * 0.5 + size * 0.36).round())
 }
 
-/// Wraps spans into lines of fragments between `x0` and `x0 + maxw`. Returns
-/// each line with its largest text size.
-fn flow(spans: &[Span], x0: f32, maxw: f32, base: f32, m: &impl Metrics) -> Vec<(Vec<Frag>, f32)> {
-    let mut lines: Vec<(Vec<Frag>, f32)> = Vec::new();
+/// One piece of text to flow: a span or a run.
+struct Item<'a> {
+    text: &'a str,
+    style: Style,
+    look: Look,
+    off: u32,
+}
+
+/// A flowed line: its fragments, its largest text size, and whether a line
+/// break or the paragraph's end closed it (such lines are not justified).
+struct Flowed {
+    frags: Vec<Frag>,
+    size: f32,
+    hard: bool,
+}
+
+/// Wraps items into lines of fragments between `x0` and `x0 + maxw`, the
+/// first line starting `first` px further in.
+fn flow(items: &[Item<'_>], x0: f32, first: f32, maxw: f32, base: f32, fam: Family, m: &impl Metrics) -> Vec<Flowed> {
+    let mut lines: Vec<Flowed> = Vec::new();
     let mut cur: Vec<Frag> = Vec::new();
-    let mut x = 0.0f32;
+    let mut x = first;
+    let mut at_start = true;
     let mut size_max = 0.0f32;
-    let push_line = |lines: &mut Vec<(Vec<Frag>, f32)>, cur: &mut Vec<Frag>, size_max: &mut f32| {
+    let push_line = |lines: &mut Vec<Flowed>, cur: &mut Vec<Frag>, size_max: &mut f32, hard: bool| {
         if let Some(last) = cur.last_mut() {
             let t = last.text.trim_end();
             if t.len() != last.text.len() {
@@ -243,97 +552,128 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, base: f32, m: &impl Metrics) -> Vec<
             }
         }
         cur.retain(|f| !f.text.is_empty());
-        lines.push((std::mem::take(cur), if *size_max > 0.0 { *size_max } else { base }));
+        lines.push(Flowed { frags: std::mem::take(cur), size: if *size_max > 0.0 { *size_max } else { base }, hard });
         *size_max = 0.0;
     };
-    for span in spans {
-        let size = span.style.size(base);
-        let w = span.style.weight();
-        let t = span.text.as_str();
-        // Tokens: words with the spaces after them, and line breaks.
+    for item in items {
+        let size = run_size(&item.style, &item.look, base);
+        let w = fam.weight(&item.style);
+        let t = item.text;
+        // Tokens: words with the spaces after them, and line breaks (byte ranges).
         let mut start = 0;
-        let mut tokens: Vec<&str> = Vec::new();
+        let mut tokens: Vec<(usize, usize)> = Vec::new();
         let mut it = t.char_indices().peekable();
         while let Some((i, c)) = it.next() {
             if c == '\n' {
                 if i > start {
-                    tokens.push(&t[start..i]);
+                    tokens.push((start, i));
                 }
-                tokens.push("\n");
+                tokens.push((i, i + 1));
                 start = i + 1;
             } else if c == ' ' {
                 while it.peek().is_some_and(|&(_, c)| c == ' ') {
                     it.next();
                 }
                 let end = it.peek().map(|&(j, _)| j).unwrap_or(t.len());
-                tokens.push(&t[start..end]);
+                tokens.push((start, end));
                 start = end;
             }
         }
         if start < t.len() {
-            tokens.push(&t[start..]);
+            tokens.push((start, t.len()));
         }
-        for tok in tokens {
-            if tok == "\n" {
+        // Characters before a byte position (tokens come in order).
+        let (mut cb, mut cc) = (0usize, 0u32);
+        let mut chars_to = |b: usize| -> u32 {
+            cc += t[cb..b].chars().count() as u32;
+            cb = b;
+            cc
+        };
+        let off_at = |n: u32| if item.off == NO_OFF { NO_OFF } else { item.off + n };
+        for (bs, be) in tokens {
+            if &t[bs..be] == "\n" {
                 size_max = size_max.max(size);
-                push_line(&mut lines, &mut cur, &mut size_max);
+                push_line(&mut lines, &mut cur, &mut size_max, true);
                 x = 0.0;
+                at_start = true;
                 continue;
             }
             // A line never starts with spaces.
-            let tok = if x == 0.0 { tok.trim_start() } else { tok };
-            if tok.is_empty() {
+            let mut tb = bs;
+            if at_start {
+                tb = be - t[bs..be].trim_start().len();
+            }
+            if tb >= be {
                 continue;
             }
-            let word = tok.trim_end();
+            let word = t[tb..be].trim_end();
             let ww = m.width(word, size, w);
-            if x + ww > maxw && x > 0.0 {
-                push_line(&mut lines, &mut cur, &mut size_max);
+            if x + ww > maxw && !at_start {
+                push_line(&mut lines, &mut cur, &mut size_max, false);
                 x = 0.0;
+                at_start = true;
             }
-            let tok = if x == 0.0 { tok.trim_start() } else { tok };
+            let tok = &t[tb..be];
+            let tok_off = off_at(chars_to(tb));
             if ww > maxw {
                 // A word longer than the line: cut it by characters.
                 let mut piece = String::new();
                 let mut pw = 0.0;
-                for c in tok.chars() {
+                let mut piece_off = tok_off;
+                for (n, c) in tok.chars().enumerate() {
+                    let n = n as u32;
                     let cw = m.adv(c, size, w);
                     if x + pw + cw > maxw && !piece.is_empty() {
-                        cur.push(Frag { x: x0 + x, w: pw, text: std::mem::take(&mut piece), style: span.style });
+                        cur.push(Frag { x: x0 + x, w: pw, text: std::mem::take(&mut piece), style: item.style, look: item.look, off: piece_off, gap: 0.0 });
                         size_max = size_max.max(size);
-                        push_line(&mut lines, &mut cur, &mut size_max);
+                        push_line(&mut lines, &mut cur, &mut size_max, false);
                         x = 0.0;
                         pw = 0.0;
+                        piece_off = if tok_off == NO_OFF { NO_OFF } else { tok_off + n };
                     }
                     piece.push(c);
                     pw += cw;
                 }
                 if !piece.is_empty() {
-                    cur.push(Frag { x: x0 + x, w: pw, text: piece, style: span.style });
+                    cur.push(Frag { x: x0 + x, w: pw, text: piece, style: item.style, look: item.look, off: piece_off, gap: 0.0 });
                     size_max = size_max.max(size);
                     x += pw;
+                    at_start = false;
                 }
                 continue;
             }
             let tw = m.width(tok, size, w);
             size_max = size_max.max(size);
+            let joins = |last: &Frag| {
+                last.style == item.style
+                    && last.look == item.look
+                    && (last.x + last.w - (x0 + x)).abs() < 0.5
+                    && match (last.off, tok_off) {
+                        (NO_OFF, NO_OFF) => true,
+                        (NO_OFF, _) | (_, NO_OFF) => false,
+                        (a, b) => a + last.chars() == b,
+                    }
+            };
             match cur.last_mut() {
-                Some(last) if last.style == span.style && (last.x + last.w - (x0 + x)).abs() < 0.5 => {
+                Some(last) if joins(last) => {
                     last.text.push_str(tok);
                     last.w += tw;
                 }
-                _ => cur.push(Frag { x: x0 + x, w: tw, text: tok.to_string(), style: span.style }),
+                _ => cur.push(Frag { x: x0 + x, w: tw, text: tok.to_string(), style: item.style, look: item.look, off: tok_off, gap: 0.0 }),
             }
             x += tw;
+            at_start = false;
         }
     }
     if !cur.is_empty() || lines.is_empty() {
-        push_line(&mut lines, &mut cur, &mut size_max);
+        push_line(&mut lines, &mut cur, &mut size_max, true);
+    } else if let Some(l) = lines.last_mut() {
+        l.hard = true;
     }
     // Widths after trimming.
-    for (frags, _) in lines.iter_mut() {
-        for f in frags.iter_mut() {
-            f.w = m.width(&f.text, f.style.size(base), f.style.weight());
+    for l in lines.iter_mut() {
+        for f in l.frags.iter_mut() {
+            f.w = m.width(&f.text, f.size(base), fam.weight(&f.style));
         }
     }
     lines
@@ -341,13 +681,24 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, base: f32, m: &impl Metrics) -> Vec<
 
 /// Lays `doc` out in a column `maxw` wide, body text `base` px.
 pub fn layout(doc: &Doc, base: f32, maxw: f32, m: &impl Metrics) -> Layout {
+    layout_with(doc, &Opts::new(base, maxw), m)
+}
+
+/// Lays `doc` out as `o` says (a book's family, line height and pictures).
+pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
+    let (base, maxw, fam) = (o.base, o.width, o.family);
     let mut out: Vec<Line> = Vec::new();
     let mut y = 0.0f32;
     let para_gap = (base * 0.8).round();
     let mut prev_item = false;
+    // The space already left under the previous block (book paragraphs collapse into it).
+    let mut after = 0.0f32;
     for block in &doc.blocks {
         match block {
-            Block::Gap(k) => y += (base * k).round(),
+            Block::Gap(k) => {
+                y += (base * k).round();
+                after = 0.0;
+            }
             Block::Para { spans, indent, quote, marker } => {
                 if spans.iter().all(|s| s.text.trim().is_empty()) {
                     continue;
@@ -359,23 +710,65 @@ pub fn layout(doc: &Doc, base: f32, maxw: f32, m: &impl Metrics) -> Layout {
                 }
                 let qx = *quote as f32 * QUOTE;
                 let ix = qx + *indent as f32 * INDENT + if item { INDENT } else { 0.0 };
-                let lines = flow(spans, ix, (maxw - ix).max(40.0), base, m);
-                for (k, (frags, size)) in lines.into_iter().enumerate() {
-                    let (h, b) = line_metrics(size, base);
+                let items: Vec<Item<'_>> = spans.iter().map(|s| Item { text: &s.text, style: s.style, look: Look::default(), off: NO_OFF }).collect();
+                let lines = flow(&items, ix, 0.0, (maxw - ix).max(40.0), base, fam, m);
+                for (k, fl) in lines.into_iter().enumerate() {
+                    let (h, b) = line_metrics(fl.size, base);
                     let mk = match marker {
-                        Some(t) if k == 0 => {
-                            let st = Style { dim: !t.ends_with('.'), ..Style::default() };
-                            let w = m.width(t, base, Weight::Regular);
-                            Some(Frag { x: ix - w - 7.0, w, text: t.clone(), style: st })
-                        }
+                        Some(t) if k == 0 => Some(marker_frag(t, ix, base, m)),
                         _ => None,
                     };
-                    out.push(Line { y, h, base: b, frags, quote: *quote, deco: Deco::None, marker: mk });
+                    out.push(Line { y, h, base: b, frags: fl.frags, quote: *quote, deco: Deco::None, marker: mk, off: NO_OFF });
                     y += h;
                 }
                 // List items sit close together; paragraphs get room after them.
-                y += if item { (base * 0.25).round() } else if heading > 0 { (base * 0.35).round() } else { para_gap };
+                after = if item { (base * 0.25).round() } else if heading > 0 { (base * 0.35).round() } else { para_gap };
+                y += after;
                 prev_item = item;
+            }
+            Block::Text(p) => {
+                if p.runs.iter().all(|r| r.text.trim().is_empty()) {
+                    continue;
+                }
+                let heading = p.runs.iter().map(|r| r.style.heading).max().unwrap_or(0);
+                let lead = if o.lead > 0.0 { o.lead } else { 1.6 };
+                let lead = if heading > 0 { lead.min(1.3) } else { lead };
+                let top = (p.top * base).round().min(base * 4.0);
+                if !out.is_empty() {
+                    y += (top - after).max(0.0);
+                } else {
+                    y += top;
+                }
+                let qx = p.quote as f32 * QUOTE;
+                let ix = (qx + p.left * base + if p.marker.is_some() { INDENT } else { 0.0 }).clamp(0.0, maxw * 0.5);
+                let avail = (maxw - ix - (p.right * base).clamp(0.0, maxw * 0.3)).max(40.0);
+                let first = (p.indent * base).clamp(-ix, avail * 0.5);
+                let items: Vec<Item<'_>> = p.runs.iter().map(|r| Item { text: &r.text, style: r.style, look: r.look, off: r.off }).collect();
+                let lines = flow(&items, ix, first, avail, base, fam, m);
+                let n = lines.len();
+                for (k, mut fl) in lines.into_iter().enumerate() {
+                    let h = (fl.size * lead).round();
+                    let b = (h * 0.5 + fl.size * 0.36).round();
+                    let start = ix + if k == 0 { first } else { 0.0 };
+                    let used = fl.frags.last().map_or(0.0, |f| f.x + f.w - start);
+                    let free = (avail - (start - ix) - used).max(0.0);
+                    match p.align {
+                        Align::Center => fl.frags.iter_mut().for_each(|f| f.x += (free / 2.0).floor()),
+                        Align::End => fl.frags.iter_mut().for_each(|f| f.x += free.floor()),
+                        Align::Justify if !fl.hard && k + 1 < n => justify(&mut fl.frags, free, base),
+                        _ => {}
+                    }
+                    let mk = match &p.marker {
+                        Some(t) if k == 0 => Some(marker_frag(t, ix, base, m)),
+                        _ => None,
+                    };
+                    let off = fl.frags.iter().find(|f| f.off != NO_OFF).map_or(NO_OFF, |f| f.off);
+                    out.push(Line { y, h, base: b, frags: fl.frags, quote: p.quote, deco: Deco::None, marker: mk, off });
+                    y += h;
+                }
+                after = (p.bottom * base).round().max(0.0);
+                y += after;
+                prev_item = false;
             }
             Block::Code { text, quote } => {
                 if prev_item {
@@ -408,25 +801,30 @@ pub fn layout(doc: &Doc, base: f32, maxw: f32, m: &impl Metrics) -> Layout {
                     let pad_t = if first { CODE_PAD - 2.0 } else { 0.0 };
                     let h = lh + pad_t + if last { CODE_PAD - 2.0 } else { 0.0 };
                     let w = m.width(&r, size, Weight::Mono);
-                    let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: qx + CODE_PAD, w, text: r, style: st }] };
-                    out.push(Line { y, h, base: pad_t + (lh * 0.5 + size * 0.36).round(), frags, quote: *quote, deco: Deco::Code { first, last }, marker: None });
+                    let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: qx + CODE_PAD, w, text: r, style: st, look: Look::default(), off: NO_OFF, gap: 0.0 }] };
+                    out.push(Line { y, h, base: pad_t + (lh * 0.5 + size * 0.36).round(), frags, quote: *quote, deco: Deco::Code { first, last }, marker: None, off: NO_OFF });
                     y += h;
                 }
-                y += para_gap;
+                after = para_gap;
+                y += after;
                 prev_item = false;
             }
             Block::Rule => {
                 let h = (base * 2.0).round();
-                out.push(Line { y, h, base: 0.0, frags: Vec::new(), quote: 0, deco: Deco::Rule, marker: None });
+                out.push(Line { y, h, base: 0.0, frags: Vec::new(), quote: 0, deco: Deco::Rule, marker: None, off: NO_OFF });
                 y += h;
+                after = 0.0;
                 prev_item = false;
             }
             Block::Image { index, w, h, quote, .. } => {
                 let qx = *quote as f32 * QUOTE;
                 let room = (maxw - qx).max(40.0);
-                let (bw, bh) = image_box(*w, *h, room, base);
-                out.push(Line { y, h: bh, base: 0.0, frags: Vec::new(), quote: *quote, deco: Deco::Image { index: *index, x: qx, w: bw }, marker: None });
-                y += bh + para_gap;
+                let max_h = if o.image_max_h > 0.0 { o.image_max_h } else { IMAGE_MAX_H * base };
+                let (bw, bh) = image_box_in(*w, *h, room, max_h);
+                let x = if o.center_images { qx + ((room - bw) / 2.0).floor() } else { qx };
+                out.push(Line { y, h: bh, base: 0.0, frags: Vec::new(), quote: *quote, deco: Deco::Image { index: *index, x, w: bw }, marker: None, off: NO_OFF });
+                after = para_gap;
+                y += bh + after;
                 prev_item = false;
             }
         }
@@ -435,14 +833,45 @@ pub fn layout(doc: &Doc, base: f32, maxw: f32, m: &impl Metrics) -> Layout {
     if let Some(l) = out.last() {
         y = y.min(l.y + l.h);
     }
-    Layout { lines: out, height: y, width: maxw, base }
+    Layout { lines: out, height: y, width: maxw, base, family: fam }
+}
+
+fn marker_frag(t: &str, ix: f32, base: f32, m: &impl Metrics) -> Frag {
+    let st = Style { dim: !t.ends_with('.'), ..Style::default() };
+    let w = m.width(t, base, Weight::Regular);
+    Frag { x: ix - w - 7.0, w, text: t.to_string(), style: st, look: Look::default(), off: NO_OFF, gap: 0.0 }
+}
+
+/// Spreads `free` px over the spaces of a line (none when the line has no
+/// space, or when they would grow past a body size and a half each).
+fn justify(frags: &mut [Frag], free: f32, base: f32) {
+    let spaces: Vec<u32> = frags.iter().map(|f| f.text.chars().filter(|c| *c == ' ').count() as u32).collect();
+    let total: u32 = spaces.iter().sum();
+    if total == 0 || free <= 0.0 {
+        return;
+    }
+    let gap = free / total as f32;
+    if gap > base * 1.5 {
+        return;
+    }
+    let mut before = 0u32;
+    for (f, n) in frags.iter_mut().zip(spaces) {
+        f.x += before as f32 * gap;
+        f.gap = gap;
+        f.w += n as f32 * gap;
+        before += n;
+    }
 }
 
 /// The box a picture of natural size `w` x `h` takes in `room` px: never wider
 /// than it is, nor than the room, nor taller than [`IMAGE_MAX_H`] body sizes;
 /// unknown sizes get a 16:9 box the width of the room.
 pub fn image_box(w: u32, h: u32, room: f32, base: f32) -> (f32, f32) {
-    let max_h = IMAGE_MAX_H * base;
+    image_box_in(w, h, room, IMAGE_MAX_H * base)
+}
+
+/// [`image_box`] with the tallest box given in pixels (a page's height).
+pub fn image_box_in(w: u32, h: u32, room: f32, max_h: f32) -> (f32, f32) {
     if w == 0 || h == 0 {
         let bw = room.min(max_h * 16.0 / 9.0);
         return (bw.round(), (bw * 9.0 / 16.0).round());
@@ -530,8 +959,14 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, lay: &Layout, o: (f32, f32), c: &
         }
         for f in &line.frags {
             let st = f.style;
-            let size = st.size(base);
-            let (fx, b) = (ox + f.x, ly + line.base);
+            let size = f.size(base);
+            let weight = lay.family.weight(&st);
+            let (fx, mut b) = (ox + f.x, ly + line.base);
+            if f.look.sup {
+                b -= (st.size(base) * 0.38).round();
+            } else if f.look.sub {
+                b += (st.size(base) * 0.18).round();
+            }
             if st.mono && !in_code {
                 fill_rrect(cv, fx - 3.0, b - size * 0.95, f.w + 6.0, size * 1.3, 4.0, c.tint);
             }
@@ -542,13 +977,49 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, lay: &Layout, o: (f32, f32), c: &
             } else {
                 c.text
             };
-            text.draw(cv, &f.text, fx, b, size, st.weight(), color);
+            if f.gap > 0.0 {
+                // A justified line: each space grows by the gap.
+                let space = text.advance(' ', size, weight) + f.gap;
+                let mut pen = fx;
+                for (i, word) in f.text.split(' ').enumerate() {
+                    if i > 0 {
+                        pen += space;
+                    }
+                    if !word.is_empty() {
+                        pen = text.draw(cv, word, pen, b, size, weight, color);
+                    }
+                }
+            } else {
+                text.draw(cv, &f.text, fx, b, size, weight, color);
+            }
             if st.strike {
                 fill_rect(cv, fx, b - size * 0.3, f.w, 1.0, color);
             }
-            if st.link.is_some() {
-                fill_rect(cv, fx, b + 2.0, f.w, 1.0, fade(c.link, 0.6));
+            if st.link.is_some() || f.look.underline {
+                let u = if st.link.is_some() { fade(c.link, 0.6) } else { fade(color, 0.7) };
+                fill_rect(cv, fx, b + 2.0, f.w, 1.0, u);
             }
+        }
+    }
+}
+
+/// Paints tinted boxes behind source ranges (highlights, the selection,
+/// search hits): `(start, end, color)` in source offsets, only on the lines
+/// in the damaged area. Call it before [`paint`], over the background.
+pub fn paint_marks(cv: &mut Canvas, m: &impl Metrics, lay: &Layout, o: (f32, f32), marks: &[(u32, u32, Color)]) {
+    if marks.is_empty() {
+        return;
+    }
+    let (ox, oy) = o;
+    let clip = cv.clip();
+    let first = lay.first_at(clip.1 - oy);
+    let mut last = first;
+    while last < lay.lines.len() && oy + lay.lines[last].y <= clip.1 + clip.3 {
+        last += 1;
+    }
+    for &(a, b, color) in marks {
+        for r in lay.range_rects_in(a, b, first..last, m) {
+            fill_rrect(cv, (ox + r.0 - 1.0).round(), (oy + r.1).round(), (r.2 + 2.0).round(), r.3.round(), 3.0, color);
         }
     }
 }
@@ -689,5 +1160,118 @@ mod tests {
         let lay = layout(&d, 16.0, 400.0, &Fixed);
         let k = lay.first_at(lay.lines[20].y + 1.0);
         assert_eq!(k, 20);
+    }
+
+    fn book(runs: Vec<Run>, align: Align) -> Doc {
+        doc_of(vec![Block::Text(Para { runs, align, ..Para::default() })])
+    }
+
+    #[test]
+    fn book_lines_keep_source_offsets() {
+        // "aaa bbb ccc" from offset 100; a second run after a skipped source character.
+        let d = book(vec![Run::new("aaa bbb ccc ", Style::default(), 100), Run::new("ddd", Style { italic: true, ..Style::default() }, 113)], Align::Start);
+        let lay = layout_with(&d, &Opts::new(10.0, 40.0), &Fixed);
+        assert_eq!(lay.plain_lines(), ["aaa bbb", "ccc ddd"]);
+        assert_eq!(lay.lines[0].off, 100);
+        assert_eq!(lay.lines[1].off, 108);
+        assert_eq!(lay.lines[1].frags[1].off, 113);
+        assert_eq!(lay.lines[1].span(), Some((108, 116)));
+        // Each character is 5 px: the 'b' of "bbb" starts at 20.
+        assert_eq!(lay.offset_at(21.0, 2.0, &Fixed), Some(104));
+        assert_eq!(lay.offset_at(0.0, lay.lines[1].y + 1.0, &Fixed), Some(108));
+        assert_eq!(lay.line_of(105), Some(0));
+        assert_eq!(lay.line_of(113), Some(1));
+        assert_eq!(lay.line_of(999), None);
+        let r = lay.range_rects(104, 110, &Fixed);
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].0, r[0].2), (20.0, 15.0));
+        assert_eq!((r[1].0, r[1].2), (0.0, 10.0));
+    }
+
+    #[test]
+    fn justified_lines_fill_the_column_but_the_last() {
+        let words = "aa bb cc dd ee ff gg hh ii jj kk";
+        let d = book(vec![Run::new(words, Style::default(), 0)], Align::Justify);
+        let lay = layout_with(&d, &Opts::new(10.0, 52.0), &Fixed);
+        let n = lay.lines.len();
+        assert!(n > 2);
+        for l in &lay.lines[..n - 1] {
+            let f = l.frags.last().unwrap();
+            assert!((f.x + f.w - 52.0).abs() < 0.01, "{} {}", f.x, f.w);
+        }
+        let last = lay.lines[n - 1].frags.last().unwrap();
+        assert!(last.x + last.w < 52.0);
+        assert_eq!(last.gap, 0.0);
+        // Offsets account for the wider spaces.
+        let l0 = &lay.lines[0];
+        let f = &l0.frags[0];
+        let second = lay.char_x(f, 3, &Fixed);
+        assert!(second > 15.0, "{second}");
+    }
+
+    #[test]
+    fn centered_indented_and_paged() {
+        let d = doc_of(vec![
+            Block::Text(Para { runs: vec![Run::new("mid", Style { heading: 1, ..Style::default() }, 0)], align: Align::Center, top: 2.0, bottom: 1.0, ..Para::default() }),
+            Block::Text(Para { runs: vec![Run::new("word ".repeat(40), Style::default(), 4)], indent: 2.0, top: 0.5, ..Para::default() }),
+        ]);
+        let mut o = Opts::new(10.0, 100.0);
+        o.lead = 1.5;
+        o.family = Family::Serif;
+        let lay = layout_with(&d, &o, &Fixed);
+        assert_eq!(lay.family, Family::Serif);
+        let h = &lay.lines[0];
+        let hf = &h.frags[0];
+        // 3 characters of a 15 px heading at 7.5 px each, centered in 100 px.
+        assert!((hf.x - (100.0 - hf.w) / 2.0).abs() <= 1.0, "{}", hf.x);
+        assert_eq!(h.y, 20.0);
+        // Body: first line indented 20 px; 15 px lines; one em under the heading, not more.
+        let b0 = &lay.lines[1];
+        assert_eq!(b0.frags[0].x, 20.0);
+        assert_eq!(b0.h, 15.0);
+        assert_eq!(b0.y, h.y + h.h + 10.0);
+        // Pages 60 px tall: no line cut, each page starts on a line.
+        let pages = lay.pages(60.0);
+        assert!(pages.len() > 2);
+        for w in pages.windows(2) {
+            assert!(w[1] - w[0] <= 60.0 + 0.5);
+            assert!(lay.lines.iter().any(|l| l.y == w[1]));
+        }
+        assert_eq!(Family::Serif.weight(&Style { italic: true, ..Style::default() }), Weight::SerifItalic);
+        assert_eq!(Family::Mono.weight(&Style::default()), Weight::Mono);
+    }
+
+    #[test]
+    fn a_heading_does_not_end_a_page() {
+        let mut blocks = vec![Block::Text(Para { runs: vec![Run::new("one two", Style::default(), 0)], ..Para::default() })];
+        blocks.push(Block::Text(Para { runs: vec![Run::new("Head", Style { heading: 2, ..Style::default() }, 8)], ..Para::default() }));
+        blocks.push(Block::Text(Para { runs: vec![Run::new("body", Style::default(), 13)], ..Para::default() }));
+        let lay = layout_with(&doc_of(blocks), &Opts::new(10.0, 200.0), &Fixed);
+        // The page holds the first line and the heading, not the body.
+        let page = lay.lines[2].y + lay.lines[2].h - 1.0;
+        let pages = lay.pages(page);
+        assert_eq!(pages, vec![0.0, lay.lines[1].y]);
+    }
+
+    #[test]
+    fn pictures_center_and_fit_a_page() {
+        let d = doc_of(vec![Block::Image { index: 0, w: 100, h: 400, alt: String::new(), quote: 0 }]);
+        let mut o = Opts::new(10.0, 300.0);
+        o.image_max_h = 200.0;
+        o.center_images = true;
+        let lay = layout_with(&d, &o, &Fixed);
+        let (_, r) = lay.images().next().unwrap();
+        assert_eq!((r.2, r.3), (50.0, 200.0));
+        assert_eq!(r.0, 125.0);
+    }
+
+    #[test]
+    fn raised_text_is_smaller() {
+        let d = book(vec![Run::new("x", Style::default(), 0), Run { text: "2".into(), style: Style::default(), look: Look { sup: true, ..Look::default() }, off: 1 }], Align::Start);
+        let lay = layout_with(&d, &Opts::new(20.0, 200.0), &Fixed);
+        let f = &lay.lines[0].frags;
+        assert_eq!(f.len(), 2);
+        assert!(f[1].size(20.0) < 20.0);
+        assert!(doc_of(vec![Block::Text(Para::default())]).is_empty());
     }
 }

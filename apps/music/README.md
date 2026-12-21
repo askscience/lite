@@ -1,0 +1,122 @@
+# lite-music
+
+Music: your own music library, internet radio and free, legal streaming in
+one player that keeps playing with the window closed.
+
+Ported from LiteAura's `music` plugin: see PORTING.md. LiteAura played in the
+browser's `<audio>`; Lite plays through its own engine,
+[lite-audio](../../audio/README.md) (symphonia decoders, ALSA through the
+kernel interface, HTTP streams).
+
+```sh
+lite-music                # the window
+lite-music /path/song.mp3 # play a file (a running window takes it)
+lite-music --player       # the player process (started by itself when needed)
+lite-music --widgets      # the desktop widgets process (Now playing)
+lite-music --mcp          # the MCP server
+```
+
+## Three processes
+
+- **The player** (`lite-music --player`, bus name `lite-music-player`) holds
+  the queue and the engine. Every command (from the window, the widget, the
+  MCP server, Feeds) starts it when it is not running. It writes its state to
+  `$XDG_RUNTIME_DIR/lite/music-player.json` and sends `player <json>` to the
+  window and the widgets on every change; it sleeps in `poll` while the sound
+  just goes on, and leaves after ten minutes stopped. The commands and the
+  state are in [docs/messages.md](../../docs/messages.md#the-music-player).
+- **The window** browses and sends commands. Closing it does not stop the
+  music; opening it again shows what plays.
+- **The widgets** draw the Now playing card from the same state.
+
+The queue (`queue.json`), volume, modes and place (`player.json`) are kept in
+`~/.local/share/lite/music/`, so a new player resumes where the last one was.
+
+## The library
+
+The library is `~/Music` and the folders added in Settings. An indexer thread
+reads the tags with lofty (title, artists, album, genre, year, track and disc,
+duration, bitrate, the embedded front cover, else a `cover.jpg` or
+`folder.png` beside the files) into `~/.local/share/lite/music/music.db`
+(LiteAura's tables and migrations). It runs at the lowest CPU and I/O
+priority (nice 19, idle I/O class), sleeps as long as each batch took, is
+incremental, and after the first scan follows the folders with inotify,
+scanning again three seconds after the last change; while nothing changes it
+sleeps in `poll`.
+
+## The window
+
+- **Home**: chips (For you, Your music, Radio, Trending, moods and genres),
+  a hero of what to play now (the last played, else Audius' trending), and
+  shelves: recently played albums, recently added, stations of the user's
+  country, Discover. Shelves page with their arrows; nothing rotates by
+  itself.
+- **Library** (the rail, icons only under 700 px): Albums, Artists, Songs,
+  Genres, Folders, Playlists, Favourites, Recently played. An album, artist,
+  genre, playlist or folder opens its page with Play all and Shuffle.
+- **Songs**: number, title, artist, length, the favourite star and a menu:
+  play, play next, add to queue, add to playlist, go to album or artist,
+  remove from the playlist, download (Discover tracks whose licence allows
+  it), the source page. A right click opens the same menu.
+- **Playlists**: new, rename, delete, add and remove tracks.
+- **Search** (the bar, Ctrl+F): titles, artists, albums, genres and file names,
+  300 ms after the last key.
+- **Radio**: Popular in a country (the user's by default, a menu for the
+  others or worldwide), tags, Favourites and Recent; a card tunes in, its menu
+  keeps or drops a favourite. The in-stream title shows under the station.
+- **Discover**: Audius (trending, playlists), the Internet Archive (live
+  concerts, 78 rpm records, netlabels) and Jamendo (with the user's own client
+  ID, saved in Settings), by genre and mood. Tracks stream; playing them
+  stores them, so they work in the queue and the favourites like files.
+- **Player bar**: cover, title, artist or station, previous, play, next,
+  shuffle, repeat (off, all, one), favourite, the progress (drag to seek),
+  mute and volume, the queue. Under 700 px it is a mini player (a progress
+  line, cover, play and next) that opens Now playing.
+- **Now playing**: the big cover, the controls and the progress; the queue
+  panel (right side, a page under 700 px) with jump, remove, move up and
+  down, clear.
+- **Settings**: library folders (added with the file chooser), online
+  lookups, the Jamendo client ID; Rescan and Read every file again in the
+  toolbar.
+
+Keys: Space play/pause, Left and Right seek 10 s, Ctrl+Left and Ctrl+Right
+previous and next, Ctrl+Up and Ctrl+Down the volume, Ctrl+F search, Esc and
+Backspace back, Ctrl+Q quit.
+
+Covers are decoded off the window's thread (JPEG at a DCT scale), cut to the
+size drawn, kept in a 6 MB LRU and on disk in `~/.cache/lite/music/thumbs`
+(40 MB at most). The progress bar repaints its own area four times a second
+while playing and shown; nothing is painted while paused.
+
+## Widget
+
+Now playing: 1x1 the cover and play; 2x2 the cover full-bleed with the title
+and play; 4x2 cover, titles, progress, previous, play, next and the star; 4x4
+the same with Up next, or the cover full-bleed for a station or an empty
+queue. With the player stopped it shows what it would resume, else the last
+played. Its buttons drive the player directly. While playing it repaints
+only the progress strip, once a second; paused it does nothing.
+
+## MCP server
+
+`lite-music --mcp`: the plugin's 20 tools (docs/mcp.md): the library
+(search, browse, playlists, favourites, folders and scans, tags, MusicBrainz
+lookups), playback through the player (play, queue, control, stop, now
+playing), the radio (search, play, favourites) and Discover (search, play,
+download).
+
+## Messages
+
+`show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`,
+`roots` and `player <json>`; `debug …` for tests (`section`, `lib`, `album
+name|artist`, `artist`, `search`, `now`, `queue`, `settings`, `radio`,
+`menu`, `scroll`, `click x y`, `rclick x y`, `hero`).
+
+## Tests
+
+```sh
+cargo test -p lite-music -p lite-music-core -p lite-audio
+```
+
+The engine's tests play generated tones into the null and WAV sinks; nothing
+is heard. `LITE_AUDIO=null` does the same for the whole app.

@@ -9,7 +9,15 @@
 //! background (`reload`); the icon keys (`icons.set`, `icons.tint`) and the AI
 //! button's (`orb.*`) to the user's theme, which every running app follows.
 //!
+//! Settings › Tailscale ([`tailscale`]) is LiteAura's Tailscale setup
+//! assistant: `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]` opens it,
+//! with the Funnel switch for an app's local port when one is given.
+//! `lite-settings --tailscale-daemon` is the supervisor of the private
+//! Tailscale (`lite_tailscale::daemon`), not a panel.
+//!
 //! `lite-settings open|close|toggle` controls the running panel (or starts it open).
+
+mod tailscale;
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
@@ -24,7 +32,8 @@ use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transfo
 use lite_ui::dots::{now_ms, Effect, React};
 use lite_ui::orb::{self, Orb};
 use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text, Weight, R};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tailscale::{Effect as TsEffect, TsHit};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Switch {
@@ -40,6 +49,14 @@ const SWITCHES: [Switch; 3] = [Switch::Dock, Switch::Intellihide, Switch::Tint];
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
     Close,
+    /// Back from a page to the settings.
+    Back,
+    /// Opens the Tailscale page.
+    Tailscale,
+    Ts(TsHit),
+    /// A dialog's cancel and OK buttons.
+    DialogCancel,
+    DialogOk,
     /// Opens the theme editor.
     Theme,
     Toggle(Switch),
@@ -62,8 +79,18 @@ const ORB_PREVIEW: f32 = 44.0;
 const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
 const PREVIEW_PX: u32 = 22;
 
+/// What the panel shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Page {
+    Main,
+    Tailscale,
+}
+
 struct View {
     text: Text,
+    page: Page,
+    /// The Tailscale page (its worker starts the first time it shows).
+    ts: tailscale::Page,
     settings: Settings,
     apps: Vec<DesktopApp>,
     /// The fixed header's hits.
@@ -88,6 +115,8 @@ struct View {
     /// The roundness slider's track, and the value while it is dragged.
     radius_track: (f32, f32),
     radius_drag: Option<f32>,
+    /// The surface's size (dialogs center on it).
+    win: (f32, f32),
 }
 
 /// The AI button's roundness on the slider (0..1 of `orb.radius` 0..50).
@@ -121,6 +150,7 @@ impl View {
     fn paint(&mut self, cv: &mut Canvas) {
         self.hits.clear();
         let (w, h) = (cv.width() as f32, cv.height() as f32);
+        self.win = (w, h);
         let pw = (w - 48.0).min(600.0);
         let ph = (h - 32.0).min(520.0);
         let r = (((w - pw) / 2.0).round(), 16.0, pw, ph);
@@ -129,7 +159,15 @@ impl View {
         let (x0, inner) = (r.0 + 24.0, pw - 48.0);
         let y = r.1 + 22.0;
 
-        self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+        if self.page == Page::Tailscale {
+            let bb = (x0 - 8.0, r.1 + 14.0, 32.0, 32.0);
+            widgets::highlight(cv, bb, 16.0, 0.10, self.fx.get(Hit::Back));
+            icons::back(cv, bb.0 + 16.0, bb.1 + 16.0, 20.0, fg());
+            self.hits.push((bb, Hit::Back));
+            self.text.draw(cv, i18n::t("settings.remote.ts.program"), x0 + 32.0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+        } else {
+            self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+        }
         // Close button.
         let cb = (r.0 + pw - 48.0, r.1 + 14.0, 32.0, 32.0);
         widgets::highlight(cv, cb, 16.0, 0.10, self.fx.get(Hit::Close));
@@ -148,12 +186,36 @@ impl View {
         let top = body.1 - self.scroll.offset();
         clipped(cv, body, |cv| {
             self.body_hits.clear();
-            height = Some(self.paint_body(cv, x0, inner, top) - top);
+            let end = match self.page {
+                Page::Main => self.paint_body(cv, x0, inner, top),
+                Page::Tailscale => {
+                    let fx = &self.fx;
+                    let mut hits = Vec::new();
+                    let end = self.ts.paint(cv, &mut self.text, x0 - 8.0, inner + 16.0, top, &|h| fx.get(Hit::Ts(h)), &mut hits);
+                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ts(h))));
+                    end
+                }
+            };
+            height = Some(end - top);
         });
         if let Some(hgt) = height {
             self.scroll.layout(hgt + 8.0, body.3);
         }
         self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 6.0, body.3));
+        if self.page == Page::Tailscale {
+            // Toasts at the bottom of the panel, a dialog over everything.
+            if self.ts.toast.shown() {
+                let t = self.ts.toast.place(&self.text, pw, ph);
+                self.ts.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
+                self.ts.toast.paint(cv, &mut self.text);
+            }
+            if let Some([cancel, ok]) = self.ts.dialog_buttons() {
+                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
+                self.ts.paint_dialog(cv, &mut self.text, w, h, hover);
+                self.hits.push((cancel, Hit::DialogCancel));
+                self.hits.push((ok, Hit::DialogOk));
+            }
+        }
     }
 
     /// The sections, from `y`; returns where they end.
@@ -259,6 +321,23 @@ impl View {
         // The AI button (LiteAura's Settings > Appearance, voice bar): a live
         // preview, then its plate, effect, what it reacts to and its roundness.
         y = self.paint_orb(cv, x0, inner, y);
+
+        // Remote access: the Tailscale page.
+        self.text.draw(cv, i18n::t("settings.section.remote"), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
+        y += 22.0;
+        let rr = (x0 - 8.0, y, inner + 16.0, 44.0);
+        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Tailscale));
+        icon::draw(cv, "ui/globe", x0 + 10.0, y + 22.0, 20.0, fg());
+        self.text.draw(cv, i18n::t("settings.remote.ts.program"), x0 + 32.0, y + 27.0, 14.0, Weight::Regular, c("panel.label"));
+        if let Some(sum) = self.ts.summary() {
+            let lw = self.text.width(i18n::t("settings.remote.ts.program"), 14.0, Weight::Regular);
+            let room = inner - 32.0 - lw - 40.0;
+            let sw = self.text.width(&sum, 12.5, Weight::Regular).min(room);
+            self.text.draw_fit(cv, &sum, x0 + inner - 24.0 - sw, y + 27.0, 12.5, Weight::Regular, dim(), room);
+        }
+        icons::chevron_right(cv, x0 + inner - 8.0, y + 22.0, 18.0, dim());
+        self.body_hits.push((rr, Hit::Tailscale));
+        y += 44.0 + 14.0;
 
         // Apps in the dock: every app, the pinned ones marked.
         section(self, cv, y, "dock_apps");
@@ -372,6 +451,10 @@ impl View {
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
+        if self.ts.dialog.is_some() {
+            // Only the dialog's buttons take the pointer while it is open.
+            return self.hits.iter().find(|(r, h)| matches!(h, Hit::DialogCancel | Hit::DialogOk) && inside(*r, x, y)).map(|(_, h)| *h);
+        }
         if let Some((_, h)) = self.hits.iter().find(|(r, _)| inside(*r, x, y)) {
             return Some(*h);
         }
@@ -427,6 +510,82 @@ impl SettingsPanel {
             self.v.sync_switches(false);
             self.v.fx.reset();
             self.ov.open(cx);
+            if self.v.page == Page::Tailscale {
+                self.v.ts.show(None);
+            }
+        }
+    }
+
+    fn close(&mut self, cx: &mut Cx<Self>) {
+        self.ov.close(cx);
+        self.v.ts.hidden();
+    }
+
+    /// Shows `page` (the Tailscale one with `target` when it is `Some`).
+    fn show_page(&mut self, cx: &mut Cx<Self>, page: Page, target: Option<Option<lite_tailscale::Target>>) {
+        if page != self.v.page {
+            self.v.page = page;
+            self.v.scroll.jump(0.0);
+            self.v.fx.reset();
+        }
+        if page == Page::Tailscale {
+            self.v.ts.show(target);
+        } else {
+            self.v.ts.hidden();
+            self.v.ts.dialog = None;
+        }
+        if let Some(id) = self.ov.id {
+            cx.mark(id);
+        }
+    }
+
+    /// `debug …` messages drive the panel for the screenshot tests (the
+    /// headless compositor has no pointer): `click X Y`, `scroll DY`,
+    /// `type TEXT`, `key enter|esc|backspace`.
+    fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) else { return };
+        let mut w = d.split(' ');
+        let verb = w.next().unwrap_or("");
+        let num = |s: Option<&str>| s.and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+        match verb {
+            "click" => {
+                let (x, y) = (num(w.next()), num(w.next()));
+                App::pointer(self, cx, id, Pointer::Motion { x, y });
+                App::pointer(self, cx, id, Pointer::Press { button: BTN_LEFT, x, y });
+                App::pointer(self, cx, id, Pointer::Release { button: BTN_LEFT, x, y });
+            }
+            "scroll" => {
+                let dy = num(w.next());
+                if self.v.scroll.by(dy) {
+                    cx.mark(id);
+                }
+            }
+            "type" => {
+                for ch in d["type".len()..].trim_start().chars() {
+                    App::key(self, cx, Key { code: 0, ch: Some(ch), letter: None, ctrl: false, shift: false, alt: false });
+                }
+            }
+            "key" => {
+                let code = match w.next() {
+                    Some("enter") => keys::code::ENTER,
+                    Some("esc") => keys::code::ESC,
+                    Some("backspace") => keys::code::BACKSPACE,
+                    _ => return,
+                };
+                App::key(self, cx, Key { code, ch: None, letter: None, ctrl: false, shift: false, alt: false });
+            }
+            _ => {}
+        }
+    }
+
+    /// The Tailscale page is on screen (its status is asked for).
+    fn ts_visible(&self) -> bool {
+        self.ov.is_open() && self.v.page == Page::Tailscale
+    }
+
+    fn mark(&self, cx: &mut Cx<Self>) {
+        if let Some(id) = self.ov.id {
+            cx.mark(id);
         }
     }
 
@@ -440,10 +599,26 @@ impl SettingsPanel {
     }
 
     fn click(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        if self.v.ts.dialog.is_some() {
+            self.v.ts.dialog_press(&self.v.text, x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         let hit = self.v.hit_at(x, y);
         let s = &mut self.v.settings;
         match hit {
-            Some(Hit::Close) => return self.ov.close(cx),
+            Some(Hit::Close) => return self.close(cx),
+            Some(Hit::Back) => return self.show_page(cx, Page::Main, None),
+            Some(Hit::Tailscale) => return self.show_page(cx, Page::Tailscale, None),
+            Some(Hit::Ts(h)) => {
+                match self.v.ts.click(h, &self.v.text, self.v.win) {
+                    TsEffect::Close => self.close(cx),
+                    TsEffect::Repaint => self.mark(cx),
+                    TsEffect::None => {}
+                }
+                return;
+            }
+            Some(Hit::DialogCancel | Hit::DialogOk) => return,
             Some(Hit::Theme) => {
                 // The editor opens and, as a panel, closes this one.
                 bus::send_or_start(bus::THEME, "open");
@@ -478,7 +653,7 @@ impl SettingsPanel {
             }
             None => {
                 if !self.v.panel.is_some_and(|r| inside(r, x, y)) {
-                    self.ov.close(cx);
+                    self.close(cx);
                 }
                 return;
             }
@@ -525,16 +700,32 @@ impl App for SettingsPanel {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if self.v.ts.key(k) {
+            return self.mark(cx);
+        }
         if k.code == keys::code::ESC {
-            self.ov.close(cx);
+            if self.v.page == Page::Tailscale {
+                self.show_page(cx, Page::Main, None);
+            } else {
+                self.close(cx);
+            }
         }
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if let Some(d) = msg.strip_prefix("debug ") {
+            return self.debug(cx, d);
+        }
+        if let Some(rest) = msg.strip_prefix("tailscale") {
+            // `tailscale [PORT[:HTTPS_PORT][/PATH]]`: the page, for that app's port.
+            let target = Some(rest.trim()).filter(|t| !t.is_empty()).map(lite_tailscale::Target::parse);
+            self.open(cx);
+            return self.show_page(cx, Page::Tailscale, target);
+        }
         match msg {
             "open" => self.open(cx),
-            "close" => self.ov.close(cx),
-            "toggle" if self.ov.is_open() => self.ov.close(cx),
+            "close" => self.close(cx),
+            "toggle" if self.ov.is_open() => self.close(cx),
             "toggle" => self.open(cx),
             "reload" if self.ov.is_open() => {
                 // Pins changed from the dock or the launcher while open.
@@ -560,6 +751,15 @@ impl App for SettingsPanel {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
+        let now = Instant::now();
+        if self.ts_visible() {
+            self.v.ts.tick(now);
+        }
+        if self.v.ts.toast.expire(now) {
+            if let (Some(id), Some(r)) = (self.ov.id, self.v.ts.toast.rect) {
+                cx.mark_area(id, r);
+            }
+        }
         let running = self.v.fx.running();
         let switching = self.v.switches.iter().any(Anim::running);
         let scrolling = self.v.scroll.running();
@@ -608,15 +808,45 @@ impl App for SettingsPanel {
 
     fn wake_in(&self) -> Option<Duration> {
         let now = now_ms();
-        self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500))
+        let orb = self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500));
+        let at = Instant::now();
+        let poll = self.v.ts.deadline().filter(|_| self.ts_visible());
+        let toast = self.v.ts.toast.deadline();
+        let ts = [poll, toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
+        [orb, ts].into_iter().flatten().min()
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        self.v.ts.fds()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        let visible = self.ts_visible();
+        if self.v.ts.fd_ready(index, visible) && self.ov.is_open() {
+            self.mark(cx);
+        }
     }
 }
 
 fn main() {
+    let arg = std::env::args().nth(1);
+    if arg.as_deref() == Some(lite_tailscale::daemon::FLAG) {
+        std::process::exit(lite_tailscale::daemon::run());
+    }
+    // `lite-settings tailscale [TARGET]` (one argument or two).
+    let ts_msg = arg.as_deref().filter(|a| a.split_whitespace().next() == Some("tailscale")).map(|a| {
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        format!("{a} {}", rest.join(" ")).trim().to_string()
+    });
+    if let Some(m) = &ts_msg {
+        if bus::send(bus::SETTINGS, m) {
+            return;
+        }
+    }
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-settings", include_str!("../i18n/en.json"));
-    let start_open = bus::panel_command_line(bus::SETTINGS);
+    let start_open = ts_msg.is_none() && bus::panel_command_line(bus::SETTINGS);
     app::run(bus::SETTINGS, |cx: &mut Cx<SettingsPanel>| {
         let mut p = SettingsPanel {
             ov: Overlay::new("lite-settings", "panel.settings_backdrop"),
@@ -638,11 +868,17 @@ fn main() {
                 orb_at: None,
                 radius_track: (0.0, 1.0),
                 radius_drag: None,
+                win: (0.0, 0.0),
+                page: Page::Main,
+                ts: tailscale::Page::default(),
             },
             fx_running: false,
         };
         if start_open {
             p.open(cx);
+        }
+        if let Some(m) = &ts_msg {
+            p.message(cx, m);
         }
         p
     });

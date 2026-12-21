@@ -1,0 +1,142 @@
+# The distribution packages, one description for Debian (deb), Fedora (rpm) and
+# Alpine (apk). scripts/release/nfpm-configs.py turns it, together with the
+# archives of scripts/package.sh, into one nfpm config per package
+# (docs/packaging.md).
+#
+# Every app under apps/ is a package lite-<folder>, with the version and the
+# description of its Cargo.toml; lite-session and lite-icons take theirs from
+# session/VERSION.toml and icons/VERSION.toml. The binaries are the same static
+# musl build in every format: only this metadata differs.
+#
+# `release` (default 1) is the packaging revision: raise it when a package's
+# metadata changes but its version does not, so installed systems update.
+
+# System packages by their names on each distribution, checked against
+# Debian 13 (trixie), Fedora 45 and Alpine 3.24. A missing format means
+# nothing to install there. Package entries below name these keys, or
+# lite-* packages directly.
+#
+# apk has no weak dependencies: `recommends` and `suggests` are left out of
+# the Alpine packages, and docs/packaging.md lists them in the Alpine install
+# command instead.
+[system]
+sway = { deb = ["sway"], rpm = ["sway"], apk = ["sway"] }
+swaylock = { deb = ["swaylock"], rpm = ["swaylock"], apk = ["swaylock"] }
+fonts = { deb = ["fonts-roboto-unhinted", "fonts-dejavu-core"], rpm = ["google-roboto-fonts", "dejavu-sans-fonts", "dejavu-sans-mono-fonts"], apk = ["font-roboto", "font-dejavu"] }
+# A serif face for long texts; Debian's fonts-dejavu-core and Alpine's
+# font-dejavu already carry DejaVu Serif.
+serif-font = { rpm = ["dejavu-serif-fonts"] }
+# dbus-run-session for the session bus.
+dbus = { deb = ["dbus"], rpm = ["dbus-daemon"], apk = ["dbus"] }
+# Seat access: systemd-logind on Debian and Fedora, seatd on Alpine.
+seat = { apk = ["seatd"] }
+# Power actions (core/src/system.rs): systemd-logind allows them to the
+# active session through polkit on Debian and Fedora; on Alpine the root
+# helper runs through doas.
+polkit = { deb = ["polkitd"], rpm = ["polkit"] }
+doas = { apk = ["doas"] }
+terminal = { deb = ["foot"], rpm = ["foot"], apk = ["foot"] }
+# amixer for the volume, aplay as the last audio output.
+alsa = { deb = ["alsa-utils"], rpm = ["alsa-utils"], apk = ["alsa-utils"] }
+iw = { deb = ["iw"], rpm = ["iw"], apk = ["iw"] }
+curl = { deb = ["curl"], rpm = ["curl"], apk = ["curl"] }
+xdg-open = { deb = ["xdg-utils"], rpm = ["xdg-utils"], apk = ["xdg-utils"] }
+pdftoppm = { deb = ["poppler-utils"], rpm = ["poppler-utils"], apk = ["poppler-utils"] }
+ffmpeg = { deb = ["ffmpeg"], rpm = ["ffmpeg-free"], apk = ["ffmpeg"] }
+# The login screen. Suggested only: Debian's greetd enables itself on
+# install, and a desktop that already has a display manager must keep it.
+greeter = { deb = ["greetd", "gtkgreet"], rpm = ["greetd", "gtkgreet"], apk = ["greetd", "greetd-gtkgreet"] }
+
+# What every app package gets unless it says otherwise.
+[defaults]
+depends = ["fonts", "lite-icons"]
+
+[package.lite-session]
+summary = "Lite session: sway config, session start, login screen and system rules"
+depends = ["sway", "dbus", "seat", "doas"]
+recommends = ["swaylock", "terminal", "polkit"]
+suggests = ["greeter"]
+
+[package.lite-icons]
+summary = "Lite icon library: the base catalog and the icon sets every Lite app draws from"
+depends = []
+
+# Signing keys of the repositories, where each package manager reads them, so
+# that a new key can reach installed systems as an update (docs/packaging.md).
+[package.lite-archive-keyring]
+version = "1.0.0"
+summary = "Signing keys of the Lite package repositories"
+depends = []
+files = [
+    { src = "packaging/lite-archive.gpg", dst = "/usr/share/keyrings/lite-archive.gpg", format = "deb" },
+    { src = "packaging/lite-archive.asc", dst = "/etc/pki/rpm-gpg/RPM-GPG-KEY-lite", format = "rpm" },
+    { src = "packaging/lite-packages.rsa.pub", dst = "/etc/apk/keys/lite-packages.rsa.pub", format = "apk" },
+]
+
+# The whole desktop. Its version is the release: a v<version> tag publishes it.
+[package.lite-desktop]
+version = "0.1.0"
+summary = "Lite desktop: the shell, the session and every Lite app"
+# Filled in by the generator: lite-session and every app package.
+depends = ["@all", "lite-archive-keyring"]
+
+[package.lite-background]
+depends = ["sway"]
+
+[package.lite-bar]
+depends = ["sway"]
+
+[package.lite-dock]
+depends = ["sway"]
+
+[package.lite-launcher]
+depends = ["sway"]
+
+[package.lite-quick]
+depends = ["sway"]
+recommends = ["alsa", "iw"]
+
+[package.lite-power]
+depends = ["sway", "swaylock", "lite-session"]
+
+[package.lite-settings]
+depends = ["sway"]
+
+[package.lite-theme]
+depends = ["sway"]
+
+[package.lite-widgets]
+depends = ["sway"]
+
+[package.lite-chat]
+depends = ["curl"]
+recommends = ["xdg-open"]
+
+[package.lite-contacts]
+recommends = ["xdg-open"]
+
+[package.lite-editor]
+recommends = ["xdg-open"]
+
+[package.lite-feeds]
+recommends = ["alsa", "xdg-open"]
+
+[package.lite-files]
+recommends = ["xdg-open"]
+suggests = ["pdftoppm", "ffmpeg"]
+
+[package.lite-music]
+recommends = ["alsa", "xdg-open"]
+
+[package.lite-notes]
+recommends = ["xdg-open"]
+
+[package.lite-pdf]
+recommends = ["xdg-open"]
+
+[package.lite-photos]
+recommends = ["xdg-open"]
+suggests = ["ffmpeg"]
+
+[package.lite-reader]
+recommends = ["xdg-open", "serif-font"]

@@ -1,0 +1,7 @@
+[lite]
+name=Lite desktop
+baseurl=https://askscience.github.io/lite-packages/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://askscience.github.io/lite-packages/lite-archive.asc

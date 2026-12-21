@@ -1011,6 +1011,12 @@ pub fn paint_dialogs(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, w
             Dialog::Look(_) => {
                 paint_look(f, cv, i, &mut local, want, top);
             }
+            Dialog::Share(d) => {
+                let sheet = d.sheet();
+                sheet.paint(cv, &mut f.text, &|s| if top { fx.get(Hit::Share(s)) } else { 0.0 });
+                local.push((full, Hit::Modal));
+                local.extend(sheet.hits().into_iter().map(|(r, s)| (r, Hit::Share(s))));
+            }
         }
         if top {
             hits.extend(local);

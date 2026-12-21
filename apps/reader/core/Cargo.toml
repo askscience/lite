@@ -1,0 +1,32 @@
+[package]
+name = "lite-reader-core"
+version = "0.1.4"
+edition = "2021"
+description = "Core of lite-reader: Reader: EPUB e-books, plain text, markdown and comics, with highlights and notes"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_reader_core"
+path = "src/lib.rs"
+
+[dependencies]
+futures = "0.3"
+hex = "0.4"
+pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+pdfcraft-create = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+pdfcraft-edit = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+pdfcraft-export = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-native-roots"] }
+ring = "0.17"
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["http", "db"] }
+
+[dev-dependencies]
+tempfile = "3"

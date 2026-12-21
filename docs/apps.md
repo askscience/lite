@@ -163,6 +163,8 @@ The settings panel:
   (`icons.set`, `icons.tint`, [icons.md](icons.md)), written to the user's
   theme: every running app follows.
 - Apps in the dock: every installed app; click to pin or unpin.
+- Remote > Tailscale: LiteAura's Tailscale setup assistant on a page of its own
+  (below).
 - The body scrolls under the header when it does not fit.
 - The palette button in the header opens the theme editor (lite-theme).
 
@@ -171,9 +173,39 @@ Every other change is saved at once to `settings.conf` and announced with
 
 ```sh
 lite-settings [open|close|toggle]
+lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
+lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 ```
 
-## lite-theme
+### Tailscale
+
+The page is LiteAura's Settings > Remote > Public URL, drawn natively on the
+shared `tsassist` crate (through [lite-tailscale](../tailscale/README.md)). It
+works the same on every distribution: no package manager, no init system.
+
+- **Which Tailscale.** The machine's own when its daemon runs (system mode);
+  otherwise a private copy for this user: the official static tarball (pinned
+  version and SHA-256) in `~/.local/share/lite/tailscale`, run as
+  `tailscaled --tun=userspace-networking` with no root.
+- **Steps**, one card each with its actions: Tailscale (Install, a progress
+  bar while it downloads), Service (private copy: Start, Stop, Use this
+  machine's Tailscale), Permission (system mode, when this user is not its
+  operator: Allow through pkexec, doas or sudo, Copy command, Use a private copy
+  instead), Account (Sign in or Connect, Cancel, Rename, Disconnect, Sign out;
+  on the machine's Tailscale the last two ask first). The sign-in link and the
+  tailnet admin's approval link show as a QR code with Open link (xdg-open; the
+  panel closes to make room for the browser) and Copy link.
+- **Funnel.** With an app's port (`lite-settings tailscale 4242:8443`, or
+  `lite_tailscale::open_settings`) the page has the Public URL switch for it,
+  then the `https://…ts.net` URL with its QR code and Copy URL. Without one it
+  lists what the node publishes.
+- **The private daemon** is supervised by `lite-settings --tailscale-daemon`,
+  a separate small process: started by Start and by the session while the user
+  wants it, ended by Stop. Closing or restarting Settings leaves it running.
+- **Cost.** The page asks for the status only while it is on screen (every
+  second while something moves, every three seconds otherwise), on a worker
+  thread made the first time the page opens. Nothing runs while it is closed.
+
 
 The theme editor (see [theming.md](theming.md)). A panel like lite-settings:
 
@@ -296,17 +328,24 @@ bookmarks), gallery and translations.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
 - At 700 px and under the places and the folder are a pane stack.
+- Share links (context menu, Share link…; More, Shared links; More, File
+  sharing) served by a Gokapi server Lite downloads, checks and runs as a
+  separate program, made public through Tailscale Funnel or the user's own
+  URL. The share daemon keeps them reachable with the window closed and
+  starts Gokapi only when a link is opened.
 
 ```sh
 lite-files [PATH]         # the window (a running one shows PATH)
 lite-files --widgets      # the Recent widget
 lite-files --mcp          # the MCP server: file_list, file_read, file_write, file_move, ...
+lite-files --share-daemon # the share links' gate and Gokapi (the session starts it)
 ```
 
 - Messages: `open <path>`, `look <path>` (with the quick look), `refresh`.
 
 Files: `~/.local/share/lite/files/settings.json` and `files.db` (pinned
-folders), `~/.Trash`, `~/.cache/lite/thumbnails`.
+folders, share links), `~/.local/share/lite/gokapi/` (Gokapi and its data),
+`~/.Trash`, `~/.cache/lite/thumbnails`.
 
 ## lite-feeds
 
@@ -322,7 +361,8 @@ fetches, full-text extraction, OPML, the SQLite store) and translations.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
   search, OPML import and export with the file chooser.
 - Feeds refresh on worker threads on their schedule (ETag and Last-Modified);
-  nothing else runs while idle. Episodes play in the system's player.
+  nothing else runs while idle. Audio episodes play in Music's player
+  (`lite-music --player`), videos in the system's player.
 
 ```sh
 lite-feeds                # the window
@@ -439,3 +479,73 @@ lite-photos --mcp         # the MCP server: photos_search, photos_show, ...
 
 Files: `~/.local/share/lite/photos/photos.db` (index, albums, places, edit
 recipes, settings) and `settings.json` (the timeline's size).
+
+## lite-reader
+
+The e-book reader, ported from LiteAura's Reader plugin
+([apps/reader/README.md](../apps/reader/README.md)): the same core
+(`lite-reader-core`: EPUB, TXT, Markdown and CBZ books, the CSS subset, PDF
+reflow through PdfCraft, the library scan, search, the SQLite store, free
+book discovery) and translations. Chapters become `lite_ui::richtext`
+documents with the book's styles.
+
+- Library with covers (decoded in a worker, cached on disk), filters, search,
+  sort, import with the file chooser, card menu.
+- Paginated (one or two columns) or scrolling reading; themes (auto, light,
+  sepia, dark), font, size, line spacing, margins, justified text, publisher
+  styles; contents, bookmarks, highlights with notes and export, search in
+  the book, footnotes in a card, links, pictures.
+- Only the current chapter and its neighbours are laid out, on a worker
+  thread; a page turn paints in about 2 ms on the laptop.
+- At 700 px and under the panel covers the book (pane stack).
+
+```sh
+lite-reader [FILE]        # the window (a running one opens the file)
+lite-reader --widgets     # the Reading widget
+lite-reader --mcp         # the MCP server: reader_library, reader_open, reader_read, ...
+```
+
+- Messages: `show`, `open <id> [chapter:offset]`, `open <path>`,
+  `path <file>`, `refresh`, `debug …` (tests).
+
+Files: `~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
+highlights, settings), `~/.cache/lite/reader` (covers, chapter lengths,
+reflowed PDFs), `~/Books`.
+
+## lite-music
+
+The music player, ported from LiteAura's Music plugin
+([apps/music/README.md](../apps/music/README.md)): the same core
+(`lite-music-core`: the library scan with lofty, covers, playlists,
+favourites, Radio Browser, Discover with Audius, the Internet Archive and
+Jamendo, MusicBrainz lookups, tag writing, the SQLite store) and
+translations. Playback is Lite's own: a player process on
+[lite-audio](../audio/README.md) (symphonia, ALSA through the kernel
+interface, HTTP streams) that keeps playing with the window closed.
+
+- Home (chips, hero, shelves), Library (albums, artists, songs, genres,
+  folders, playlists, favourites, recent), Radio, Discover, search; album,
+  artist and playlist pages; song menus and playlists.
+- Player bar (a mini player at 700 px and under), Now playing, the queue
+  panel, shuffle and repeat, gapless changes between tracks.
+- An indexer thread at idle priority, incremental, paced, following the
+  folders with inotify; covers decoded in a worker and cached on disk.
+- The progress bar repaints only its own area, four times a second while
+  playing; nothing runs while paused.
+
+```sh
+lite-music [FILE]         # the window (a running one plays the file)
+lite-music --player       # the player (started by any command that needs it)
+lite-music --widgets      # the Now playing widget
+lite-music --mcp          # the MCP server: music_play, music_search, music_radio_play, ...
+```
+
+- Messages: `show`, `open <path>`, `refresh`, `scan`, `scan full`, `roots`,
+  `player <json>` (from the player), `debug …` (tests). The player's commands
+  and state: [messages.md](messages.md#the-music-player).
+
+Files: `~/.local/share/lite/music/music.db` (library, playlists, favourites,
+stations, settings), `queue.json`, `player.json` and `window.json` beside it,
+`~/.cache/lite/music` (covers and thumbnails),
+`$XDG_RUNTIME_DIR/lite/music-player.json` (the player's state),
+`~/.config/lite/audio.conf` (the sound output, see lite-audio).

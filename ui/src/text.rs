@@ -23,6 +23,12 @@ pub enum Weight {
     MonoBold,
     /// DejaVu Sans, which has the math signs, scripts and Greek letters.
     Math,
+    /// A serif face for long reading (Noto Serif, else DejaVu Serif): regular,
+    /// bold, italic and bold italic. A system without one draws Roboto.
+    Serif,
+    SerifBold,
+    SerifItalic,
+    SerifBoldItalic,
 }
 
 /// A fast hasher for small keys (FxHash): glyph lookups happen for every character
@@ -133,16 +139,34 @@ impl Face {
     }
 }
 
-/// Where Roboto lives on Alpine, Debian and Arch; `LITE_UI_FONT_DIR` comes first.
+/// Where Roboto lives on Alpine, Debian, Arch and Fedora; `LITE_UI_FONT_DIR` comes first.
 const FONT_DIRS: &[&str] = &[
     "/usr/share/fonts/roboto",
     "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF",
     "/usr/share/fonts/truetype/roboto/unhinted",
     "/usr/share/fonts/TTF",
+    "/usr/share/fonts/google-roboto",
 ];
 
-/// Where DejaVu lives on Alpine, Arch and Debian.
-const DEJAVU_DIRS: &[&str] = &["/usr/share/fonts/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu"];
+/// Where DejaVu lives on Alpine, Arch, Debian and Fedora (one folder per family there).
+const DEJAVU_DIRS: &[&str] = &[
+    "/usr/share/fonts/dejavu",
+    "/usr/share/fonts/TTF",
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/dejavu-sans-fonts",
+    "/usr/share/fonts/dejavu-sans-mono-fonts",
+];
+
+/// Where a serif face is looked for: Noto (Alpine, Debian, Arch), then DejaVu.
+const SERIF_DIRS: &[&str] = &[
+    "/usr/share/fonts/noto",
+    "/usr/share/fonts/truetype/noto",
+    "/usr/share/fonts/opentype/noto",
+    "/usr/share/fonts/dejavu",
+    "/usr/share/fonts/TTF",
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/dejavu-serif-fonts",
+];
 
 fn open_in(dirs: &[&str], names: &[&str]) -> Option<Face> {
     let custom = std::env::var("LITE_UI_FONT_DIR").ok();
@@ -167,6 +191,10 @@ struct Faces {
     mono_bold: OnceCell<Option<Face>>,
     /// For characters the chosen face lacks (arrows, boxes, math signs).
     fallback: OnceCell<Option<Face>>,
+    serif: OnceCell<Option<Face>>,
+    serif_bold: OnceCell<Option<Face>>,
+    serif_italic: OnceCell<Option<Face>>,
+    serif_bold_italic: OnceCell<Option<Face>>,
 }
 
 pub struct Text {
@@ -224,11 +252,18 @@ impl Text {
             Weight::MonoBold => f.mono_bold.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono-Bold.ttf"])),
             // The same face as the fallback: loaded once for both.
             Weight::Math => f.fallback.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSans.ttf"])),
+            Weight::Serif => f.serif.get_or_init(|| open_in(SERIF_DIRS, &["NotoSerif-Regular.ttf", "DejaVuSerif.ttf"])),
+            Weight::SerifBold => f.serif_bold.get_or_init(|| open_in(SERIF_DIRS, &["NotoSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"])),
+            Weight::SerifItalic => f.serif_italic.get_or_init(|| open_in(SERIF_DIRS, &["NotoSerif-Italic.ttf", "DejaVuSerif-Italic.ttf"])),
+            Weight::SerifBoldItalic => f.serif_bold_italic.get_or_init(|| open_in(SERIF_DIRS, &["NotoSerif-BoldItalic.ttf", "DejaVuSerif-BoldItalic.ttf"])),
         };
         match (got, w) {
             (Some(face), _) => face,
-            (None, Weight::Italic | Weight::Mono | Weight::Math) => self.regular(),
+            (None, Weight::Italic | Weight::Mono | Weight::Math | Weight::Serif) => self.regular(),
             (None, Weight::MonoBold) => self.face(Weight::Mono),
+            // A missing serif italic keeps the emphasis in Roboto's italic.
+            (None, Weight::SerifItalic) => self.face(Weight::Italic),
+            (None, Weight::SerifBoldItalic) => self.face(Weight::MediumItalic),
             (None, _) => self.medium(),
         }
     }

@@ -1,0 +1,43 @@
+# Runs in askscience/lite-packages, not in the Lite source repository.
+#
+# Lite's publish workflow (.github/workflows/publish.yml in askscience/lite)
+# replaces this repository's main branch with the package site, then pushes a
+# tag v<version> on a small commit of its own that carries this file. The tag
+# starts this workflow, which attaches the packages on main to a GitHub
+# release of that tag. The tag commit holds no packages, so old releases keep
+# the repository small: their packages live in the release assets only.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          files=(apt/pool/main/*/*/*.deb rpm/packages/*.rpm apk/x86_64/*.apk SHA256SUMS)
+          # The site on main must be the release of this tag.
+          grep -q "<code>${TAG#v}</code>" index.html || { echo "main is not ${TAG}" >&2; exit 1; }
+          (cd /tmp && mkdir -p assets)
+          cp "${files[@]}" /tmp/assets/
+          (cd /tmp/assets && sha256sum -c --quiet SHA256SUMS)
+          notes="Lite ${TAG#v} for Debian 13, Fedora and Alpine 3.24. Install instructions: https://askscience.github.io/lite-packages/"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" /tmp/assets/* --clobber
+          else
+            gh release create "$TAG" /tmp/assets/* --title "Lite ${TAG#v}" --notes "$notes" --verify-tag
+          fi

@@ -5,7 +5,7 @@ Run it again to refresh this file, the core and the catalogs.
 
 ## Core (detached)
 
-Crate `lite-files-core` in `core/`: `archive`, `bookmarks`, `fs_util`, `preview`, `volumes`.
+Crate `lite-files-core` in `core/`: `archive`, `bookmarks`, `fs_util`, `preview`, `share`, `volumes`.
 Dependencies: `flate2`, `futures`, `image`, `libc`, `photon-rs`, `serde`, `serde_json`, `tar`, `tokio`, `tracing`, `zbus`, `zip`.
 
 Database: SQLite through `lite_compat::Db`; open it with `Db::open_file` and run
@@ -20,7 +20,8 @@ what they do has to be done in the app, on local files instead of the server.
 - `main`: `main.rs`
 - `plugin`: `plugin.rs`
 - `routes`: `routes.rs`
-- `share`: `share/cli.rs`, `share/e2e.rs`, `share/gate.rs`, `share/install.rs`, `share/mod.rs`, `share/rest.rs`, `share/routes.rs`, `share/server.rs`, `share/store.rs`, `share/theme.rs`
+- `share/routes.rs` (the rest of `share/` is ported to `core/src/share/`, see
+  "Share links" below)
 - `tools`: `tools/mod.rs`
 
 ### Routes the old interface called
@@ -69,6 +70,36 @@ The app calls the core functions directly, as the handler did.
 | GET | `/api/files/shares` | `files_share_list` | `fs_util::resolve`, `fs_util::list_dir`, `fs_util::rel_display`, `fs_util::home_display_for`, `fs_util::ensure_home_for` |
 | POST | `/api/files/share/revoke` | `files_share_revoke` |  |
 
+### Share links
+
+LiteAura's `share/` module is in `core/src/share/` with the same pinned
+release (Gokapi 2.2.4, gokapi-cli 1.1.3, the same SHA-256 constants), the
+same headless bootstrap, gate rules, theme, E2E registry and `file_shares`
+table. Gokapi stays a separate AGPL program: downloaded, checked and run as a
+child process, never linked, its web UI never used. What changed:
+
+- No server: the routes became plain functions (`src/share.rs`) run by a
+  worker thread per operation, with progress messages; the window never
+  waits on them.
+- The Gokapi child belongs to the share daemon (`lite-files
+  --share-daemon`, `src/share_daemon.rs`) instead of LiteAura's process, so
+  links keep working after the window closes. The gate (`core/src/share/gate.rs`)
+  is ported from tokio to std threads and starts Gokapi on the first
+  request; the daemon stops it after 10 minutes without use.
+- `files_share_job` polling became `Msg::Uploading` progress (bytes written
+  by gokapi-cli, read from `/proc/<pid>/io`).
+- The settings (LiteAura's Settings, Remote, File sharing) are a dialog in
+  Files: More, File sharing. Expiry is a four-way switch (1 day, 7 days, 30
+  days, never) instead of a select; the four optional fields sit in pairs.
+- Tailscale goes through lite-tailscale (the shared setup assistant), in
+  `src/tailscale.rs`: Files reads the tailnet and turns the :8443 Funnel on or
+  off, on the daemon Settings › Remote › Tailscale set up (the machine's own
+  or Lite's private copy). Files never installs, starts or signs in: when
+  Tailscale is not ready, the dialog says so with a "Set up Tailscale" button
+  that opens that page, and Funnel cannot be picked.
+- LiteAura has no agent tools for shares, so `lite-files --mcp` has none
+  either.
+
 ### Database tables
 
 Kept in SQLite at `~/.local/share/lite/files/files.db` (the migrations above).
@@ -99,12 +130,16 @@ as the window (`fs_util`, `actions`, `bookmarks`). The skill text
 
 ## Translations
 
-26 catalogs, 248 English keys, copied to `i18n/` and read with `lite_ui::i18n`
+26 catalogs, 282 English keys, copied to `i18n/` and read with `lite_ui::i18n`
 under the same keys. 43 keys are new in Lite (the clipboard, Open with,
 properties, copy names, toasts, dialog buttons, date names): their
 translations came from LiteAura's catalogs where the English text matched
 (`scripts/i18n-fill.py`), the rest were written by hand. `--check` reports
-248/248 for every language.
+282/282 for every language. The File sharing dialog uses LiteAura's
+`settings.remote.share.*` keys from the host catalogs (`web/i18n`); four
+keys are new and written by hand in every language
+(`settings.remote.share.tsStopped`, `settings.remote.share.notInstalled`,
+`plugin.files.share.offLocal`, `plugin.files.share.notEnabledLocal`).
 
 ## Status of the app
 
@@ -129,6 +164,7 @@ Done, as in LiteAura's window:
 - [x] Thumbnails off the UI thread with a disk cache (`src/thumbs.rs`).
 - [x] Recent widget in its three sizes (`src/widget.rs`).
 - [x] Narrow windows: pane stack and compact header from 700 px down.
+- [x] Share links through a Gokapi server Lite manages (see below).
 - [x] 26 languages.
 
 Added in Lite:
@@ -145,8 +181,8 @@ Added in Lite:
 
 Not done:
 
-- Upload, download and share links (`share/`): they belong to LiteAura's web
-  server; a local window has the files already.
+- Upload and download (`/api/files/upload`, `/api/files/download`): they
+  belong to LiteAura's web server; a local window has the files already.
 - Dragging files out of the window to other apps (Lite has no drag and drop
   between clients yet).
 - Video length badges in the gallery (LiteAura asked ffprobe for each video):

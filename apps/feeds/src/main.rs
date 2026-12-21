@@ -311,6 +311,29 @@ pub fn open_external(target: &str) -> bool {
     ok && std::process::Command::new("xdg-open").arg(target).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
 }
 
+/// Plays an audio episode in Lite's music player (`lite-music --player`, which
+/// keeps playing with the windows closed), from where it was left unless
+/// `from_start`. False for a video, or when Music is not installed.
+pub fn play_in_music(it: &store::Item, from_start: bool) -> bool {
+    const PLAYER: &str = "lite-music-player";
+    if it.is_video() {
+        return false;
+    }
+    let at = if from_start || it.played { 0.0 } else { it.position };
+    let cover = if it.image_url.is_empty() { &it.feed_icon } else { &it.image_url };
+    let msg = format!("url {}", serde_json::json!({ "url": it.play_url(), "title": it.title, "artist": it.feed_title, "album": it.feed_title, "cover": cover, "at": at }));
+    // One datagram (the player's limit is 8 KB).
+    if msg.len() > 7000 {
+        return false;
+    }
+    if lite_core::bus::send(PLAYER, &msg) {
+        return true;
+    }
+    let found = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("lite-music")).find(|f| f.is_file()));
+    let Some(exe) = found else { return false };
+    std::process::Command::new("setsid").arg(exe).arg("--player").arg(msg).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+}
+
 fn opml_filter() -> FileFilter {
     FileFilter::new("OPML", &["opml", "xml"])
 }
@@ -904,12 +927,13 @@ impl Feeds {
         cx.mark_area(self.id, self.lay.art_bar);
     }
 
-    /// Plays an episode in the system's player (Lite has no built-in one):
-    /// the downloaded file, else the publisher's address.
+    /// Plays an episode (the downloaded file, else the publisher's address):
+    /// audio in Lite's music player, video (or audio without Music) in the
+    /// system's player.
     pub fn play(&mut self, id: &str) {
         let Ok(it) = store::item(&self.db, USER, id) else { return };
         let target = it.play_url();
-        if !open_external(&target) {
+        if !play_in_music(&it, false) && !open_external(&target) {
             self.fail("plugin.feeds.toast.playFailed", target);
         }
     }

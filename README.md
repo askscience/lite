@@ -41,6 +41,34 @@ any MCP client, without opening a window. Clients find the servers through the
 desktop entries and read their tools from a cache, so a server only runs while
 it is used ([docs/mcp.md](docs/mcp.md)). The library is [lite-mcp](mcp).
 
+## Install
+
+Signed package repositories for Debian 13, Fedora and Alpine 3.24, built from
+one static build: <https://askscience.github.io/lite-packages/>.
+
+```sh
+# Debian 13
+sudo curl -fsSLo /usr/share/keyrings/lite-archive.gpg https://askscience.github.io/lite-packages/lite-archive.gpg
+echo 'deb [signed-by=/usr/share/keyrings/lite-archive.gpg] https://askscience.github.io/lite-packages/apt lite main' \
+  | sudo tee /etc/apt/sources.list.d/lite.list
+sudo apt update && sudo apt install lite-desktop
+
+# Fedora
+sudo curl -fsSLo /etc/yum.repos.d/lite.repo https://askscience.github.io/lite-packages/lite.repo
+sudo dnf install lite-desktop
+
+# Alpine 3.24 (then the setup in docs/packaging.md#installing)
+doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
+echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
+doas apk update && doas apk add lite-desktop
+```
+
+Then pick **Lite** on the login screen, or run `lite-session` on a console.
+`lite-desktop` is everything; each part installs on its own too. Releases,
+keys and the package list: [docs/packaging.md](docs/packaging.md).
+
+## Build
+
 ```sh
 cargo build --release                 # everything
 scripts/package.sh                    # one .tar.gz per package in dist/

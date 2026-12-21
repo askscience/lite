@@ -39,6 +39,13 @@ members = [
     "apps/photos/core",
     "apps/pdf",
     "apps/pdf/core",
+    "apps/reader",
+    "apps/reader/core",
+    "apps/music",
+    "apps/music/core",
+    "audio",
+    "crates/tsassist",
+    "tailscale",
 ]
 
 [profile.release]

@@ -129,6 +129,7 @@ it. On the development laptop (x86-64, glibc release build, median of 15 runs):
 | lite-files, with the window | 3.3 ms (800 MHz) | 0.86 ms (800 MHz) | 4.4 MB | 9.9 MB in all |
 | lite-feeds | 3.3 ms | 1.36 ms | 4.2 MB | 10.0 MB in all (with the window) |
 | lite-editor | 0.7 ms | 0.15 ms | 4.0 MB | 8.4 MB in all (with the window) |
+| lite-reader | 11 ms | 4.3 ms | 4.8 MB | 13.4 MB in all (with the window) |
 
 Binary growth is against the same tree without the servers. For lite-files the
 growth is against a window that did not call the core yet (the skeleton of
@@ -280,6 +281,24 @@ binary's own pages (8 MB, shared with the widgets process and the MCP server
 of the same binary), the rest the heap, glyph and icon caches and the window
 buffers (980 x 600 opens larger than Contacts). The netbook numbers are still
 to be taken there.
+
+### Share links
+
+The share daemon (`lite-files --share-daemon`) and Gokapi, measured on the
+development laptop (release build, 2026-12-21):
+
+| | |
+|---|---|
+| Daemon with Gokapi stopped: VmRSS / own memory (anonymous) | 5.1 MB / 0.4 MB (the rest are the binary's shared pages) |
+| Daemon threads, wakeups while idle | 3 (socket, gate accept, idle timer), none: 0 CPU ticks and 1 context switch in 10 s |
+| Gokapi 2.2.4 running idle: VmRSS / PSS / anonymous | 32 MB / 32 MB / 14.6 MB, 15 threads |
+| Gokapi idle CPU | 0 ticks in 10 s and in 15 s |
+| First link request with Gokapi stopped (start included) | 0.10 s, then 2 ms |
+| Gokapi stopped after the last use | 10 min (`LITE_SHARE_IDLE_SECS`), with no download open |
+
+So with sharing on and no visitor the cost is the daemon's half megabyte;
+Gokapi's 32 MB are paid only for ten minutes after a link is used. The
+netbook has not been measured: its Gokapi start will be slower than 0.1 s.
 
 ## Budgets and measuring
 
@@ -458,3 +477,98 @@ faster than camera photos (a 12 MP one is 390 KB here, 3 to 5 MB from a
 phone): real decodes are a few times slower, and the netbook about ten times
 slower again. `debug stats` prints the decode counts and averages and the
 memory held; `LITE_UI_TRACE=1` also prints every decode.
+
+## Reader (lite-reader)
+
+A book is parsed once on open (the core reads the EPUB's spine, the CSS and
+the chapter texts); each chapter becomes a `richtext` document and is laid out
+into pages on a worker thread. Only the chapter shown and its two neighbours
+are kept laid out, so the next page, and the first page of the next chapter,
+are always ready when the reader turns. Chapter lengths for the progress are
+counted once per book and cached on disk. Covers and pictures are decoded on
+another worker at the size drawn, kept in bounded LRU caches; covers are also
+cached on disk. Nothing runs while idle: a save waits 800 ms after the last
+turn, the library scan runs on start, Rescan and focus (at most every 5
+minutes). `LITE_READER_TIMING=1` prints the timings to stderr. Measured on the
+development laptop (i9-9980HK, release build, headless sway at 1024 x 600),
+not yet on the netbook; a generated 1 MB EPUB of 60 chapters:
+
+| | Laptop |
+|---|---|
+| First frame, library of five books | 7 to 10 ms (25 to 130 ms with other builds loading the machine) |
+| The 1 MB EPUB parsed | 12 ms (37 ms cold) |
+| A chapter laid out (750 to 850 lines, 45 to 51 pages) | 2 to 5 ms |
+| Its first page on screen, from the click | 15 ms (43 ms cold) |
+| Page turn painted | 1.9 ms median, 6.5 ms at most; into the next chapter 1.5 ms |
+| PSS idle, library | 20 to 23 MB |
+| PSS with the 1 MB book open | 22 to 25 MB |
+| Idle CPU | 0 |
+| The MCP server: start, `tools/list`, RSS | 11 ms (it opens and migrates the store), 4.3 ms, 4.8 MB |
+
+The binary is 13.4 MB (14,085,064 bytes): PdfCraft (reflow) and the HTTP client (Discover in the
+MCP tools) are most of it. `debug stats` prints the chapters laid out (lines and
+pages) and whether the layout worker is busy.
+
+## Music (lite-music, lite-audio)
+
+Three processes: the window, the player (`lite-music --player`) and the
+widgets. The player decodes on its own thread and writes to ALSA through the
+kernel interface with a 500 ms buffer in four periods, so the CPU wakes about
+eight times a second; its loop sleeps in `poll` and publishes its state only
+on changes (a listener moves its progress bar from `position` and `at`). The
+window repaints only the progress bar's area, four times a second while
+playing and shown; the widgets only the progress strip, once a second;
+nothing runs while paused. The indexer runs at nice 19 in the idle I/O
+class, sleeps as long as each batch took, and follows the folders with
+inotify. Covers are decoded by a worker (JPEG at a DCT scale) at the size
+drawn, kept within 6 MB and on disk (40 MB); pictures get their own mappings
+and the heap is trimmed after a listing and after the network answers
+(glibc; two malloc arenas). Measured on the development laptop (i9-9980HK,
+release build, headless sway at 1024 x 600, `LITE_AUDIO=null` except where
+ALSA is named), not yet on the netbook; the 5,000 songs are generated tagged
+MP3s (250 artists, 1,000 albums):
+
+| | Laptop |
+|---|---|
+| First frame, empty home (`scripts/bench.sh`) | 80 ms cold, 60 ms warm (first paint 30 / 23 ms) |
+| First frame, 5,000 songs indexed | 19 to 23 ms (paint 5.4 to 6.2 ms) |
+| Indexing 5,000 new songs (tags, paced, idle priority) | 3.1 s, 1.3 s of CPU |
+| PSS idle, empty home, offline / online home page | 19 / 20 MB (anonymous 7 / 8 MB) |
+| PSS, 5,000 songs: home / Songs, Albums, Artists, search | 25 / 22 MB |
+| Idle CPU, window open | 0 (0.3 % in the first seconds while the home page's network answers arrive) |
+| Player CPU, MP3 320 kbit/s / FLAC / 128 kbit/s station | 0.3 to 0.7 % / 0.2 to 0.3 % / 0.6 % of one core |
+| Player CPU, paused | 0 |
+| Window CPU while playing (progress bar) | 0.2 % |
+| Widgets CPU while playing (four widgets) | under 0.05 % |
+| Player PSS | 4 to 8 MB |
+| Widgets process (four sizes): first frame, PSS | 10 ms, 10.7 MB (anonymous 2.5 MB) |
+| The MCP server: start, `tools/list`, RSS | 0.9 ms, 0.43 ms, 5.8 MB |
+
+The engine alone (`audio/examples/cpu.rs`, ALSA `hw` at volume 0, the whole
+path to the card): MP3 320 kbit/s 0.32 %, FLAC 0.18 %, Vorbis 0.60 %, AAC
+0.51 % (glibc); the static musl build for the netbook (`target-cpu=bonnell`)
+0.56 % and 0.34 %. At about 11.6 million instructions per second of MP3 the
+N2600 should spend 1 to 3 % of a core on an MP3 and less on a FLAC
+([audio/README.md](../audio/README.md)). The test station sends a new title
+every second, so there the window and the widgets repaint every second; a
+real station changes it with the song.
+
+## Tailscale (lite-settings, lite-tailscale)
+
+Laptop, headless sway 1024x600, release build, 2026-12-21. The netbook has
+not been measured yet.
+
+| | |
+|---|---|
+| `lite-settings tailscale`: first frame, first paint | 15 ms, 5.8 ms (the status follows from the worker) |
+| One status probe (LocalAPI reads) | 0.3 to 0.5 ms |
+| Settings PSS, Tailscale page open | 8.8 MB (anonymous 3.4 MB) |
+| Settings PSS, main page | 8.5 MB; 6.9 MB before the page (all of the difference is file pages of the larger binary: reqwest, rustls and tar for the download; anonymous +0.1 MB) |
+| Settings CPU, page open and idle | 0 to 1 tick in 20 s (a 0.3 ms probe every 3 s, no repaint when nothing changed) |
+| Settings CPU, panel closed | 0 (nothing is asked) |
+| Supervisor (`--tailscale-daemon`), idle | RSS 4.9 MB, PSS 2.7 MB (anonymous 0.4 MB), 0 CPU |
+| Private `tailscaled` (userspace), idle, not signed in | RSS 49 MB (anonymous 21 MB), 0.05 % CPU |
+
+The private daemon costs only while the user wants it: Stop ends it and the
+session starts nothing when it is off. A machine with its own Tailscale runs
+no second daemon.

@@ -16,7 +16,7 @@ package each part, and how to install the whole session.
 | [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |
 | [widgets.md](widgets.md) | desktop widgets: the grid, edit mode, manifests, writing an app's widgets |
 | [building.md](building.md) | building, testing, cross-building for old CPUs |
-| [packaging.md](packaging.md) | one package per app: archives, manifests, distro recipes |
+| [packaging.md](packaging.md) | one package per app; deb, rpm and apk repositories, releases, keys |
 | [install.md](install.md) | installing the session on a machine |
 | [session.md](session.md) | session start, sway config, login screen |
 | [configuration.md](configuration.md) | user files and environment variables |

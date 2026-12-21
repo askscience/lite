@@ -127,6 +127,24 @@ LiteAura's license, GPL-3.0-only, like all of Lite.
   `core/assets/` and the macro points there.
 - Test-only crates (`tempfile`) go to `[dev-dependencies]`.
 
+### LiteAura crates used directly
+
+A LiteAura library crate that Lite uses without a plugin core around it (the
+Tailscale assistant `tsassist`, behind `lite-tailscale`) is copied with the same
+step on its own:
+
+```sh
+python3 crates/sync.py tsassist      # the first copy: crates/tsassist joins the workspace
+python3 crates/sync.py               # refresh every crate copied before (crates/.sync.json)
+```
+
+It copies `~/shiny/crates/<name>` (`--liteaura DIR` for another checkout) to
+`crates/<name>`, resolves workspace-inherited fields, adds the copy to the
+workspace and gives the dependencies it brings LiteAura's versions. A file edited
+in Lite since the last copy is kept and named; delete it to take LiteAura's
+again. The copies are not edited in Lite: what Lite needs goes in the crate that
+wraps them (`tailscale/`).
+
 ## Result on LiteAura 0.6.2
 
 Run over all 34 plugins in a scratch workspace (`scripts/port-plugin.py` on each,
@@ -220,8 +238,10 @@ not drawn inside one app.
 | App | Core | Notes |
 |---|---|---|
 | [lite-calculator](../apps/calculator) | `eval` (8 tests) | history in `history.json`, settings in `settings.json`; agent tools served over MCP |
-| [lite-files](../apps/files) | `archive`, `bookmarks`, `fs_util`, `preview`, `volumes`, `actions` | window (places, list and gallery, clipboard, Trash, archives, quick look, thumbnails in a worker), Recent widget; agent tools served over MCP |
+| [lite-files](../apps/files) | `archive`, `bookmarks`, `fs_util`, `preview`, `volumes`, `actions`, `share` (Gokapi share links: tokio gate made std threads, routes made functions) | window (places, list and gallery, clipboard, Trash, archives, quick look, thumbnails in a worker, share links), share daemon, Recent widget; agent tools served over MCP |
 | [lite-feeds](../apps/feeds) | `discover`, `extract`, `fetch`, `html`, `parse`, `service`, `store`, `suggest` | three panes (side, list, reader through `lite_ui::richtext`), refresh and pictures on worker threads, Headlines widget; agent tools served over MCP |
 | [lite-editor](../apps/editor) | `edits`, `fsx` (made blocking: no tokio), `store` | tabs, code area (`lite_ui::code`), highlighting and Markdown preview in Rust, find and replace, 5 MB files, Recent files widget; agent tools served over MCP |
 | [lite-pdf](../apps/pdf) | `ops`, `craft`, `stream_edit`, `store` (the tables became files) | continuous pages rendered by PdfCraft on worker threads (`lite_ui::pages`), thumbnail rail (`lite_ui::pagestrip`), bookmarks, find, selection, annotations, page organizing, Recent PDFs widget; agent tools served over MCP |
 | [lite-photos](../apps/photos) | `library`, `media`, `meta`, `ops`, `paths`, `places`, `store`, `thumbs` (made blocking: no tokio, `stream` dropped), `edit` (new: the editor recipe) | timeline, albums, places, trash, search, indexer thread with inotify, viewer (`lite_ui::imageview`), recipe editor (`lite_ui::dial`), thumbnails shared with Files, Photo frame widget; agent tools served over MCP |
+| [lite-reader](../apps/reader) | `book`, `css`, `discover`, `epub_write`, `html`, `library` (plus blocking wrappers), `markdown`, `paths`, `reading`, `reflow`, `store` | library with covers decoded in a worker, chapters converted to `lite_ui::richtext` with the book's CSS and laid out into pages on a worker (current chapter and neighbours only), themes, contents, bookmarks, highlights and notes, search, footnotes, Reading widget; agent tools served over MCP |
+| [lite-music](../apps/music) | `artwork`, `covers`, `discover`, `enrich`, `library` (plus a paced scan and blocking wrappers), `paths`, `radio_browser`, `radio_routes` (the stream title parser only), `state`, `store`, `tags` | home, library, radio, Discover and search pages (`lite_ui::media` cards, shelves and hero), covers decoded in a worker, indexer thread with inotify; playback moved from the browser's `<audio>` to a player process on the new `lite-audio` crate (ALSA through the kernel interface); Now playing widget; agent tools served over MCP |

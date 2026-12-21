@@ -76,9 +76,11 @@ back button; at a wider size the three panes sit side by side (side 190 to
 ## Podcasts
 
 Episodes have a played state, an Up next queue and downloads (to
-`~/Podcasts/<podcast>/`, resumed when the window starts). Lite has no media
-player of its own: Play opens the download, or the episode's address, with
-`xdg-open`.
+`~/Podcasts/<podcast>/`, resumed when the window starts). Play sends an audio
+episode (the download, else its address) to Music's player
+(`lite-music --player`, see docs/messages.md), from where it was left; it
+keeps playing with the windows closed. A video, or any episode when Music is
+not installed, opens with `xdg-open`.
 
 ## Widgets
 
@@ -90,8 +92,9 @@ icon; 4x4 puts the newest on a picture. A tap opens the article in the window.
 
 `lite-feeds --mcp`: the plugin's 16 tools (docs/mcp.md). After a change the
 window and the widgets reload. `feeds_read` without an id reads the article
-open in the window (`opened` in the data folder). `podcasts_play` opens the
-system's player; `podcasts_control` only keeps the speed.
+open in the window (`opened` in the data folder). `podcasts_play` plays in
+Music's player (a video in the system's player); `podcasts_control` drives
+Music's player and keeps the speed.
 
 ## Messages
 

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lite packages</title>
+<style>
+  body { font: 16px/1.55 Roboto, system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem;
+         background: #141720; color: #e8ebf2; }
+  h1 { font-weight: 500; margin-bottom: .2rem; }
+  h2 { font-weight: 500; margin-top: 2.2rem; border-bottom: 1px solid #2a3040; padding-bottom: .3rem; }
+  pre { background: #1c2130; border: 1px solid #2a3040; border-radius: 10px; padding: .8rem 1rem; overflow-x: auto; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: .9em; }
+  a { color: #6fa8ff; }
+  .muted { color: #9aa1b2; }
+</style>
+</head>
+<body>
+<h1>Lite</h1>
+<p class="muted">A light desktop shell for sway, drawn on the CPU, for old machines without a usable GPU.
+Release <code>@VERSION@</code>.</p>
+
+<p>The same build runs on every distribution below: each app is a static x86-64 program, and only
+the package metadata differs. <code>lite-desktop</code> installs the shell, the session and every app;
+each part is also its own package (<code>lite-bar</code>, <code>lite-calculator</code>, ...).</p>
+
+<h2>Debian 13 (and derivatives)</h2>
+<pre><code>sudo curl -fsSLo /usr/share/keyrings/lite-archive.gpg https://askscience.github.io/lite-packages/lite-archive.gpg
+echo 'deb [signed-by=/usr/share/keyrings/lite-archive.gpg] https://askscience.github.io/lite-packages/apt lite main' \
+  | sudo tee /etc/apt/sources.list.d/lite.list
+sudo apt update
+sudo apt install lite-desktop</code></pre>
+
+<h2>Fedora</h2>
+<pre><code>sudo curl -fsSLo /etc/yum.repos.d/lite.repo https://askscience.github.io/lite-packages/lite.repo
+sudo dnf install lite-desktop</code></pre>
+<p class="muted">dnf asks once to import the key; its fingerprint is below.</p>
+
+<h2>Alpine 3.24</h2>
+<pre><code>doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
+echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
+doas apk update
+doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils</code></pre>
+<p class="muted">apk has no recommended packages, so the useful extras are named in the command.
+Alpine has no logind: add your user to the <code>seat</code>, <code>video</code>, <code>input</code>
+and <code>audio</code> groups, enable <code>seatd</code> and <code>dbus</code>, and allow the power
+menu with the doas rule in <code>/usr/share/lite/doas/lite.conf</code>.</p>
+
+<h2>Starting the session</h2>
+<p>Choose <b>Lite</b> on your login screen, or run <code>lite-session</code> on a text console.
+For Lite's own login screen install <code>greetd</code> and <code>gtkgreet</code>
+(<code>greetd-gtkgreet</code> on Alpine) and set <code>command = "lite-greeter"</code> in
+<code>/etc/greetd/config.toml</code>. Nothing is enabled for you: a display manager you already
+have stays in charge.</p>
+
+<h2>Keys</h2>
+<ul>
+  <li><a href="lite-archive.gpg">lite-archive.gpg</a> / <a href="lite-archive.asc">lite-archive.asc</a>:
+    signs the apt repository and every rpm. Fingerprint <code>@FINGERPRINT@</code>.</li>
+  <li><a href="lite-packages.rsa.pub">lite-packages.rsa.pub</a>: signs the apk index and packages.</li>
+  <li><a href="SHA256SUMS">SHA256SUMS</a> of every package of this release.</li>
+</ul>
+<p class="muted">Lite is free software under the GPL-3.0. The packages of each release are also
+attached to the <a href="https://github.com/askscience/lite-packages/releases">GitHub releases</a>.</p>
+</body>
+</html>

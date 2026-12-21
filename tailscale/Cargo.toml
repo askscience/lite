@@ -1,0 +1,19 @@
+[package]
+name = "lite-tailscale"
+version = "0.1.0"
+edition = "2021"
+description = "Tailscale for Lite: the shared setup assistant (crates/tsassist) with Lite's paths, the supervisor of the private daemon, and Funnel for apps that publish a local port"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_tailscale"
+path = "src/lib.rs"
+
+[dependencies]
+tsassist = { path = "../crates/tsassist", version = "0.1.0", features = ["qr"] }
+lite-core = { path = "../core", version = "0.1.0" }
+lite-ui = { path = "../ui", version = "0.1.0" }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
