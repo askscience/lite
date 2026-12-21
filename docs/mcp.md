@@ -83,7 +83,9 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-contacts | 13 | 640 | 7,529, ~1,880 | 224 |
 | lite-calendar | 15 | 687 | 8,997, ~2,250 | 299 |
 | lite-files | 14 | 590 | 5,430, ~1,360 | 187 |
-| all eight | 73 | 4,853 | 42,050, ~10,510 | 1,160 (+ summaries) |
+| lite-feeds | 16 | 407 | 7,496, ~1,870 | 240 |
+| lite-editor | 6 | 550 | 3,891, ~970 | 83 |
+| all ten | 95 | 5,810 | 53,437, ~13,360 | 1,480 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -472,3 +474,55 @@ lowercased it.
 | `file_extract` | path, to? |  | Extract into a new folder beside the archive (or in `to`); unsafe paths and zip bombs are refused. |
 | `file_archive_contents` | path | R | The first 200 entries of an archive (`truncated` beyond), total_entries, total_size. |
 | `file_bookmarks` | action?, name?, path? | D | List, add or remove the folders pinned to the Files sidebar; returns the list with `exists` per folder. |
+
+### lite-feeds
+
+Data: `~/.local/share/lite/feeds/feeds.db`, the window's database. OPML files
+stay inside `$HOME`; downloads go to `~/Podcasts/<podcast>/`, on the window's
+download thread when it runs, else on a thread of the server (an unfinished one
+resumes when the window starts). `feeds_read` with no id reads the article the
+window opened last (within six hours). Lite has no built-in player:
+`podcasts_play` opens the episode with `xdg-open` and `podcasts_control` keeps
+only the speed (the other ops return an error saying so). A change refreshes
+the window and the widgets.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `feeds_list` |  | R | The subscriptions (news feeds and podcasts) with unread counts and folders, plus totals. |
+| `feeds_subscribe` | folder?, title?, url | N | Subscribe to a news feed or podcast; url may be a website (its feed is found). Several feeds on a site return choices: call again with one url. |
+| `feeds_unsubscribe` | feed | D | Remove a subscription and its items; its downloaded episodes are deleted. |
+| `feeds_update` | feed, folder?, full_text?, keep_days?, keep_items?, title? | I | Change one subscription: only the fields given. |
+| `feeds_folders` | name?, new_name?, op? |  | List, create, rename or delete folders; a deleted folder's feeds move to the top level. |
+| `feeds_items` | feed?, filter?, folder?, limit?, query?, since_hours? | R | Articles and episodes, newest first, with item_id, feed, excerpt and episode state. |
+| `feeds_read` | full?, item_id?, mark_read?, max_chars? | N | The text of one article, to summarise or answer about it; marks it read. Without item_id: the article open in the Feeds window. |
+| `feeds_mark` | all?, feed?, folder?, item_ids?, older_than_hours?, played?, read?, starred? | I | Mark items read, starred or played; or everything read with all: true (optionally one feed, folder or older items). |
+| `feeds_refresh` | feed? | N | Check feeds for new items now (they also refresh by themselves). |
+| `feeds_suggest` | lang? | R | Starter news sources and podcasts for a language; nothing is subscribed. |
+| `feeds_opml` | op?, path? |  | Import subscriptions from an OPML file or export them to one, inside the user's home. |
+| `feeds_settings` | keep_days?, keep_items?, mark_on_scroll?, proxy_images?, refresh_minutes?, speed? | I | Read or change settings; no params reads them. |
+| `podcasts_play` | from_start?, item_id?, podcast?, query? |  | Open an episode in the system's media player (the download when there is one). No params: the first of the queue. |
+| `podcasts_control` | op?, value? |  | Only speed is kept here; the other controls belong to the media player playing the episode. |
+| `podcasts_queue` | index?, item_id?, op? |  | The listening queue: list, add, next (puts it first), remove, move (to index) or clear. |
+| `podcasts_download` | delete?, item_id | N | Download an episode to ~/Podcasts/<podcast>/ in the background, or delete the download with delete: true. |
+
+### lite-editor
+
+Data: the files in the user's home (`$HOME`), and
+`~/.local/share/lite/editor/editor.db`, the window's database (open tabs with
+their unsaved drafts, recent files, the queue of files to open), opened on the
+first call that needs it. Paths are home-relative; `..` and symlinks out of the
+home are refused; files over 16 MB and binaries are refused. `editor_open`
+queues the file and sends the window `pending` (starting it when it is not
+running and there is a display). `editor_write` and `editor_patch` keep the
+file's line endings and encoding and send the window `changed <ranges> <path>`:
+an open tab without edits reloads and flashes the changed lines, one with
+edits shows the "changed on disk" banner. Every change refreshes the widget.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `editor_find` | case_sensitive?, max?, path, query, regex? | R | Matches (line, column, text, line_text) and the total, at most 500. |
+| `editor_list_open` |  | R | The tabs open in the window (path, title, language, dirty, active) and the 15 recent files. |
+| `editor_open` | create?, line?, path | I | Open a file in the window (a new tab or the existing one), selecting `line`; `create` makes an empty file first. |
+| `editor_patch` | dry_run?, edits, path | D | Apply edits in order (exact snippet, find and replace, whole lines, insert); returns the changed ranges and a numbered preview. |
+| `editor_read` | end_line?, path, start_line?, unsaved? | R | Numbered lines, at most 2000 or 200,000 characters per call; `unsaved` reads the window's draft. |
+| `editor_write` | content, path | D | Create a file (and its folders) or replace its whole content. |

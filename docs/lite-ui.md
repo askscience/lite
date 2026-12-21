@@ -17,7 +17,8 @@ a new program can use it without lite-core.
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
 | `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
-| `tabs` | `tabs::paint`: a tab strip with icons and labels |
+| `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
+| `tabs` | `tabs::paint`: a tab strip with icons and labels; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
@@ -34,6 +35,7 @@ a new program can use it without lite-core.
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
+| `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
@@ -41,7 +43,7 @@ a new program can use it without lite-core.
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
-| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F2` among them), `Keymap::ctrl`/`shift` |
+| `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F2` and `code::F3` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
 | `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
@@ -280,6 +282,41 @@ notes.paint(cv, &mut text, "Notes");
 `TaStyle` sets the text size, weight, line height, padding, `single_line` (a
 borderless one-line field that scrolls sideways) and `framed`.
 
+### code
+
+The text area of an editor (LiteAura's Editor surface, `view.js`). The text is
+a `Buffer` of chunks of lines (about 4 KB each; where a chunk's lines start is
+worked out the first time one is asked for), so opening 5 MB is one pass, an
+edit touches one chunk and no edit copies the text. A
+frame paints only the rows in the damaged area: typing repaints one row. The
+app colours the text through `Decor`, asked for the rows on screen only, and
+owns the clipboard and the focus.
+
+```rust
+let mut v = CodeView::new(14.0);                      // text size; line height 1.55x
+v.comment = Some(Comment::Line("//"));                // Ctrl+/ and the context menu
+v.set_wrap(true, &text);                              // off by itself for a big text
+v.set_rect(r, &text);
+v.set_text(&content, &text);                          // a clean, saved state
+match v.key(key, &text) {
+    CodeEvent::Changed => if let Some(line) = v.take_edit() { highlight.invalidate(line) },
+    CodeEvent::Copy(s) | CodeEvent::Cut(s) => clip.set(s),
+    CodeEvent::Paste => paste_into(&mut v),            // v.insert(&text_from_clipboard, &text)
+    _ => {}
+}
+if let Some(r) = v.take_damage() { cx.mark_area(id, r) }
+v.paint(cv, &mut text, &mut deco, &styles);           // deco: impl Decor (spans, marks, line_bg)
+```
+
+`select`, `go_to_line`, `replace_range` (one undo step), `indent`, `outdent`,
+`toggle_comment`, `undo`, `redo`, `is_clean`/`mark_saved`, `revision`,
+`visible_lines`; `press`/`drag`/`release` for the mouse (double and triple
+click select a word and a line; a click in the gutter selects lines). Theme
+keys `code.*` (current line, selection, matches, flash, bracket). Word wrap is
+off for a text over 4,000 lines or 250 KB, as in LiteAura. A reveal asked for
+before the view has a size waits for `set_rect`; a view that gets shorter
+keeps the cursor on screen.
+
 ### tabs
 
 ```rust
@@ -287,6 +324,16 @@ let tabs = [Tab { label: "Alarms", icon: my::alarm }, Tab { label: "Timers", ico
 let labels = tabs::labels_shown(&text, r, &tabs, compact::is_compact(w)); // at layout
 tabs::paint(cv, &mut text, r, &tabs, selected, labels, |i| fx.get(i));
 let hit = tabs::rect(r, tabs.len(), i);
+```
+
+`Strip` is the strip of an editor's open documents (LiteAura's `tabStrip` with
+`tab` items): mono capitals, a dot for unsaved changes, the close button on the
+active and the hovered tab, a + after the last.
+
+```rust
+strip.layout(&text, r, tabs.iter().map(|t| (t.title(), t.dirty())), active, true);
+match strip.hit(x, y) { Some(StripHit::Tab(i)) => activate(i), Some(StripHit::Close(i)) => close(i), Some(StripHit::Add) => new_tab(), None => {} }
+strip.paint(cv, &mut text, active, |h| fx.get(h));
 ```
 
 ### menu
@@ -670,6 +717,28 @@ The head is drawn in `widget.title` when the app registered it (lite-core does),
 else `palette.muted`; its label is shown in capitals: pass `widget::upper(label)`
 made once at layout.
 
+### richtext
+
+A rich text view for text that LiteAura shows as browser HTML (a Feeds article,
+a mail). lite-ui reads no HTML nor Markdown: the app builds the `Doc` (Feeds
+converts its sanitized HTML in `apps/feeds/src/article.rs`), lite-ui lays it out
+and paints it.
+
+```rust
+let mut doc = Doc::default();
+let l = doc.link("https://example.org");
+doc.push(Block::para(vec![Span::plain("Read "), Span::new("this", Style { link: Some(l), ..Style::default() })]));
+let lay = richtext::layout(&doc, 16.0, column_w, &text);     // again only when the width changes
+richtext::paint(cv, &mut text, &lay, (x, y - scroll), &Colors::current(), |cv, i, r| draw_picture(cv, i, r));
+match richtext::hit(&lay, px - x, py - y + scroll) { Some(Hit::Link(i)) => open(&doc.links[i as usize]), _ => {} }
+for (i, r) in lay.images() { /* the picture boxes: fetch the ones near the view */ }
+```
+
+A picture block carries its size when the app knows it (16:9 until then) and is
+scaled down to the column, at most 32 times the base size high.
+Code blocks are one rounded band (each line is cut from a taller band, so the
+translucent tint never overlaps).
+
 ### clipboard
 
 ```rust
@@ -704,6 +773,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
+| article and mail bodies (HTML in the browser) | `richtext`: `Doc`, `layout`, `paint`, `hit` (the app converts its HTML or Markdown to a `Doc`) |
 | `../filePicker.js` | `filechooser`: `FileChooser` (pickPaths, pickFolder, pickFilesFromShell; acceptMatcher as `Filter`), and the save mode LiteAura gets from the browser's download; `folder_icon`/`file_icon` (folderIconFor, entryIcon) |
 | `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item` (headings, separators, checked, disabled, submenus) |
 | `../voiceDots.js` | `dots`: `Grid`, `Signal`, `Dots`, `Demo` (the settings preview), `now_ms` |
@@ -713,11 +783,12 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
 | `resize.js` | not yet |
-| `tabs.js` | `tabs` (tabStrip, tab) |
+| `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | not yet |
 | `waveform.js` | not yet |
 | `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
 | `widgetRecent.js` | not yet |
+| plugin `editor/web/view.js` (no shared component) | `code`: `CodeView`, `Buffer`, `Decor` |
 | `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
 | `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |
 | `../iconset-loader.js` | `icon`: `SETS` (iconsetOptions), `set_dir` (the dark Infinity), `Index` (index.json: names and tint palettes), the theme keys `icons.set` and `icons.tint` (setIconset, setTint); `preview` for set pickers |

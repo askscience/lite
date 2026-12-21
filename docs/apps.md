@@ -10,7 +10,7 @@ Command-line commands of a running app are sent to it as messages and the comman
 exits at once.
 
 The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
-contacts, calendar, files) also run as MCP servers: `lite-<app> --mcp` serves the
+contacts, calendar, files, feeds, editor) also run as MCP servers: `lite-<app> --mcp` serves the
 app's tools to AI clients on stdin and stdout, opens no window and tells a
 running window to `refresh` after a change. Their desktop entries say so with
 `X-Lite-MCP=--mcp`. Tools per app: [mcp.md](mcp.md#per-app-tools). A panel that is not running starts in the asked state:
@@ -307,3 +307,65 @@ lite-files --mcp          # the MCP server: file_list, file_read, file_write, fi
 
 Files: `~/.local/share/lite/files/settings.json` and `files.db` (pinned
 folders), `~/.Trash`, `~/.cache/lite/thumbnails`.
+
+## lite-feeds
+
+The news and podcast reader, ported from LiteAura's Feeds plugin
+([apps/feeds/README.md](../apps/feeds/README.md)): the same core
+(`lite-feeds-core`: RSS, Atom and JSON parsing, feed discovery, conditional
+fetches, full-text extraction, OPML, the SQLite store) and translations.
+
+- Side (views, folders, feeds with unread counts), article list, reader; at
+  700 px and under the three are a pane stack.
+- The reader draws the article with `lite_ui::richtext`: headings, lists,
+  quotes, code, links, pictures decoded in a worker and cached on disk.
+- Add a feed by address or site, feed settings, folders, mark read and starred,
+  search, OPML import and export with the file chooser.
+- Feeds refresh on worker threads on their schedule (ETag and Last-Modified);
+  nothing else runs while idle. Episodes play in the system's player.
+
+```sh
+lite-feeds                # the window
+lite-feeds open ID        # with an article open
+lite-feeds --widgets      # the Headlines widget
+lite-feeds --mcp          # the MCP server: feeds_items, feeds_read, feeds_subscribe, ...
+```
+
+- Messages: `show`, `open <id>`, `refresh`, `download <id>`, `debug …` (tests).
+
+Files: `~/.local/share/lite/feeds/feeds.db` and `settings.json`,
+`~/.cache/lite/feeds/images`, `~/Podcasts`.
+
+## lite-editor
+
+The text and code editor, ported from LiteAura's Editor plugin
+([apps/editor/README.md](../apps/editor/README.md)): the same core
+(`lite-editor-core`: home sandbox, encodings and line endings, atomic writes,
+the agent's edits, the SQLite session), languages and translations. The text
+area is lite-ui's `code` control.
+
+- Tabs of open files (restored with their unsaved drafts), line numbers,
+  syntax highlighting for 18 languages (only the lines on screen, from
+  checkpoints), find and replace (case, whole word, regular expression), go to
+  line, undo and redo, comment, indent, word wrap, text size, Markdown preview.
+- UTF-8 (with BOM) and Latin-1 files, LF and CRLF line endings kept on save; a
+  file changed on disk reloads, or shows a banner when the tab has edits.
+- A 5 MB file opens at once and types without delay: chunked text, line
+  index, only visible lines painted, no reflow per key.
+- At 700 px and under the toolbar keeps its main buttons (the rest in More),
+  the preview covers the text, the find bar wraps.
+
+```sh
+lite-editor [FILE…]       # the window (a running one opens the files)
+lite-editor new           # with a new untitled tab
+lite-editor --widgets     # the Recent files widget
+lite-editor --mcp         # the MCP server: editor_open, editor_read, editor_patch, ...
+```
+
+- Messages: `show`, `new`, `open <path>[<TAB><line>]`, `pending` (open what
+  the MCP server queued), `refresh` (check the open files on disk),
+  `changed <start>-<end>,… <path>` (from the MCP server: reload and flash),
+  `debug …` (tests).
+
+Files: `~/.local/share/lite/editor/editor.db` (tabs, drafts, recent files,
+the open queue) and `prefs.json` (wrap, text size, preview).

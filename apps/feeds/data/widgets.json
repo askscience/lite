@@ -1,0 +1,71 @@
+{
+  "app": "lite-feeds",
+  "widgets": [
+    {
+      "id": "headlines",
+      "icon": "ui/broadcast",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Headlines",
+      "description": "The latest headlines from your feeds; tap one to read it",
+      "names": {
+        "bg": "Заглавия",
+        "cs": "Titulky",
+        "da": "Overskrifter",
+        "de": "Schlagzeilen",
+        "el": "Τίτλοι",
+        "es": "Titulares",
+        "et": "Pealkirjad",
+        "fi": "Otsikot",
+        "fr": "Titres",
+        "ga": "Ceannlínte",
+        "hr": "Naslovi",
+        "hu": "Címek",
+        "it": "Titoli",
+        "lt": "Antraštės",
+        "lv": "Virsraksti",
+        "mt": "Titli",
+        "nl": "Koppen",
+        "pl": "Nagłówki",
+        "pt": "Manchetes",
+        "ro": "Titluri",
+        "ru": "Заголовки",
+        "sk": "Titulky",
+        "sl": "Naslovi",
+        "sv": "Rubriker",
+        "uk": "Заголовки"
+      },
+      "descriptions": {
+        "bg": "Последните заглавия от вашите емисии; докоснете едно, за да го прочетете",
+        "cs": "Nejnovější titulky z vašich kanálů; klepnutím článek přečtete",
+        "da": "De seneste overskrifter fra dine feeds; tryk på en for at læse den",
+        "de": "Die neuesten Schlagzeilen deiner Feeds; tippe auf eine, um sie zu lesen",
+        "el": "Οι πιο πρόσφατοι τίτλοι από τις ροές σας· πατήστε έναν για να τον διαβάσετε",
+        "es": "Los últimos titulares de tus fuentes; toca uno para leerlo",
+        "et": "Sinu voogude viimased pealkirjad; puuduta lugemiseks",
+        "fi": "Syötteidesi uusimmat otsikot; lue napauttamalla",
+        "fr": "Les derniers titres de vos flux ; touchez-en un pour le lire",
+        "ga": "Na ceannlínte is déanaí ó do fhothaí; tapáil ceann chun é a léamh",
+        "hr": "Najnoviji naslovi iz vaših izvora; dodirnite jedan da ga pročitate",
+        "hu": "A hírcsatornáid legújabb címei; koppints egyre az elolvasásához",
+        "it": "Gli ultimi titoli dei tuoi feed; toccane uno per leggerlo",
+        "lt": "Naujausios jūsų kanalų antraštės; palieskite, kad skaitytumėte",
+        "lv": "Jaunākie virsraksti no tavām plūsmām; pieskaries, lai lasītu",
+        "mt": "L-aħħar titli mill-feeds tiegħek; agħfas wieħed biex taqrah",
+        "nl": "De nieuwste koppen uit je feeds; tik op een kop om hem te lezen",
+        "pl": "Najnowsze nagłówki z Twoich kanałów; dotknij, aby przeczytać",
+        "pt": "As últimas manchetes dos seus feeds; toque numa para a ler",
+        "ro": "Cele mai noi titluri din fluxurile tale; atinge unul ca să-l citești",
+        "ru": "Последние заголовки из ваших лент; нажмите, чтобы прочитать",
+        "sk": "Najnovšie titulky z vašich kanálov; ťuknutím článok prečítate",
+        "sl": "Najnovejši naslovi iz vaših virov; tapnite enega, da ga preberete",
+        "sv": "De senaste rubrikerna från dina flöden; tryck på en för att läsa den",
+        "uk": "Останні заголовки з ваших стрічок; торкніться, щоб прочитати"
+      }
+    }
+  ]
+}

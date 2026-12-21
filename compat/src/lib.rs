@@ -4,8 +4,8 @@
 //! feature the OpenDocument codecs (ODT, ODS, ODP).
 //!
 //! `scripts/port-plugin.py` rewrites `shiny_plugin_sdk::errors`, `::util`, `::db`,
-//! `::odt`, `::ods`, `::odp` and `::odp_spec` paths in a detached core to
-//! `lite_compat`. Copied from LiteAura's `crates/shiny-plugin-sdk`.
+//! `::odt`, `::ods`, `::odp`, `::odp_spec` and `::services::is_family_child` paths in a
+//! detached core to `lite_compat`. Copied from LiteAura's `crates/shiny-plugin-sdk`.
 
 #[cfg(feature = "db")]
 pub mod db;
@@ -13,6 +13,7 @@ pub mod db;
 #[path = "value.rs"]
 pub mod db;
 pub mod errors;
+pub mod services;
 pub mod util;
 #[cfg(feature = "office")]
 pub mod odp;

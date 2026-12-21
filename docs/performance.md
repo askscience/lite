@@ -127,6 +127,8 @@ it. On the development laptop (x86-64, glibc release build, median of 15 runs):
 | lite-calendar | 0.8 ms | 0.37 ms | 4.5 MB | +212 KB (9.2 MB) |
 | lite-files | 0.8 ms | 0.19 ms | 3.7 MB | +1.4 MB (4.9 MB), see below |
 | lite-files, with the window | 3.3 ms (800 MHz) | 0.86 ms (800 MHz) | 4.4 MB | 9.9 MB in all |
+| lite-feeds | 3.3 ms | 1.36 ms | 4.2 MB | 10.0 MB in all (with the window) |
+| lite-editor | 0.7 ms | 0.15 ms | 4.0 MB | 8.4 MB in all (with the window) |
 
 Binary growth is against the same tree without the servers. For lite-files the
 growth is against a window that did not call the core yet (the skeleton of
@@ -347,3 +349,34 @@ back.
 Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and
 each buffer uploads only the areas it misses.
+
+## Editor (lite-editor)
+
+The text is a `lite_ui::code::Buffer`: chunks of about 4 KB of whole lines,
+each counting its newlines when made; where a chunk's lines start is worked out
+when one of them is first asked for. A key edits one chunk and brings the chunk
+offsets up to date from there; the view repaints the edited row (all rows below
+when a line is added or removed), and the highlighter is asked only for the
+rows on screen: it restarts from a checkpoint every 32 lines before the edit, a
+far jump (a go to line in a 5 MB file) starts from a guess, never from the top.
+Find runs per chunk with a cap of 20,000 matches, 80 ms after the last key (300
+ms in a big file); the Markdown preview parses 150 ms after typing stops.
+Changes on disk come through inotify on the open files' folders, not polling.
+Tabs restored from the last session are read only when shown. Measured on the
+development laptop (i9-9980HK, release build, headless sway at 1024 x 600):
+
+| | Laptop |
+|---|---|
+| First frame, an Untitled tab, cold / warm | 20 / 30 ms |
+| First frame with a 5 MB, 84,000-line file given on the command line | 25 ms |
+| PSS / RSS idle, one Untitled tab | 10.5 / 13.5 MB |
+| PSS / RSS with the 5 MB file open, after 300 keys typed | 23 / 26 MB |
+| A key in the middle of the 5 MB file (edit, highlight, paint the damage), 300 keys | 0.5 ms mean, 0.6 to 0.9 ms p95, 2.8 ms max |
+| Find in 5 MB (to the 20,000 cap; literal or regex) | 2 ms |
+| Load a 5 MB text into the buffer | 3.4 ms |
+| Idle CPU | 0 (no timer while nothing is due) |
+| The widget process (three sizes shown) | PSS 8.4 MB |
+
+The netbook is about ten times slower on these paths: a key in a 5 MB file
+stays near 5 to 9 ms, inside one frame. `lite-editor "debug keys N"` types N
+characters into the active tab and prints the timings (stderr).

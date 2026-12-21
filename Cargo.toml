@@ -31,6 +31,10 @@ members = [
     "apps/calendar/core",
     "apps/files",
     "apps/files/core",
+    "apps/editor",
+    "apps/editor/core",
+    "apps/feeds",
+    "apps/feeds/core",
 ]
 
 [profile.release]

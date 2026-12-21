@@ -27,6 +27,8 @@ pub mod code {
     pub const DELETE: u32 = 111;
     /// F2 (rename in a file manager).
     pub const F2: u32 = 60;
+    /// F3 (find the next match).
+    pub const F3: u32 = 61;
 }
 
 /// One key press, decoded.
@@ -127,6 +129,7 @@ impl Keymap {
                     0xff56 | 0xff9b => code::PAGE_DOWN,
                     0xff09 => code::TAB,
                     0xffbf => code::F2,
+                    0xffc0 => code::F3,
                     0xfe20 => {
                         shift = true;
                         code::TAB // ISO_Left_Tab

@@ -1,0 +1,71 @@
+{
+  "app": "lite-editor",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "apps/editor",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Recent files",
+      "description": "The files you opened last: tap one to edit it, or start a new file",
+      "names": {
+        "bg": "Последни файлове",
+        "cs": "Nedávné soubory",
+        "da": "Seneste filer",
+        "de": "Zuletzt verwendete Dateien",
+        "el": "Πρόσφατα αρχεία",
+        "es": "Archivos recientes",
+        "et": "Viimased failid",
+        "fi": "Viimeisimmät tiedostot",
+        "fr": "Fichiers récents",
+        "ga": "Comhaid le déanaí",
+        "hr": "Nedavne datoteke",
+        "hu": "Legutóbbi fájlok",
+        "it": "File recenti",
+        "lt": "Naujausi failai",
+        "lv": "Nesenie faili",
+        "mt": "Fajls riċenti",
+        "nl": "Recente bestanden",
+        "pl": "Ostatnie pliki",
+        "pt": "Ficheiros recentes",
+        "ro": "Fișiere recente",
+        "ru": "Недавние файлы",
+        "sk": "Nedávne súbory",
+        "sl": "Nedavne datoteke",
+        "sv": "Senaste filer",
+        "uk": "Нещодавні файли"
+      },
+      "descriptions": {
+        "bg": "Последно отваряните файлове: докоснете някой, за да го редактирате, или създайте нов файл",
+        "cs": "Naposledy otevřené soubory: klepnutím jeden upravíte, nebo vytvořte nový soubor",
+        "da": "De senest åbnede filer: tryk på en for at redigere den, eller start en ny fil",
+        "de": "Die zuletzt geöffneten Dateien: tippe auf eine, um sie zu bearbeiten, oder beginne eine neue Datei",
+        "el": "Τα αρχεία που ανοίξατε τελευταία: πατήστε ένα για να το επεξεργαστείτε ή δημιουργήστε νέο αρχείο",
+        "es": "Los últimos archivos abiertos: toca uno para editarlo o crea un archivo nuevo",
+        "et": "Viimati avatud failid: puuduta ühte, et seda muuta, või alusta uut faili",
+        "fi": "Viimeksi avatut tiedostot: muokkaa napauttamalla tai aloita uusi tiedosto",
+        "fr": "Les derniers fichiers ouverts : touchez-en un pour le modifier ou créez un nouveau fichier",
+        "ga": "Na comhaid a d'oscail tú is déanaí: tapáil ceann chun é a chur in eagar, nó cruthaigh comhad nua",
+        "hr": "Nedavno otvorene datoteke: dodirnite jednu da je uredite ili stvorite novu datoteku",
+        "hu": "A legutóbb megnyitott fájlok: koppintson egyre a szerkesztéshez, vagy hozzon létre új fájlt",
+        "it": "I file aperti per ultimi: toccane uno per modificarlo o crea un nuovo file",
+        "lt": "Paskutiniai atidaryti failai: bakstelėkite vieną, kad redaguotumėte, arba sukurkite naują failą",
+        "lv": "Pēdējie atvērtie faili: pieskarieties vienam, lai to rediģētu, vai izveidojiet jaunu failu",
+        "mt": "L-aħħar fajls li ftaħt: agħfas wieħed biex teditjah, jew oħloq fajl ġdid",
+        "nl": "De laatst geopende bestanden: tik erop om er een te bewerken of begin een nieuw bestand",
+        "pl": "Ostatnio otwarte pliki: dotknij jednego, aby go edytować, lub utwórz nowy plik",
+        "pt": "Os últimos ficheiros abertos: toque num para o editar ou crie um ficheiro novo",
+        "ro": "Fișierele deschise ultima dată: atinge unul ca să-l editezi sau creează un fișier nou",
+        "ru": "Последние открытые файлы: коснитесь, чтобы изменить, или создайте новый файл",
+        "sk": "Naposledy otvorené súbory: ťuknutím jeden upravíte alebo vytvorte nový súbor",
+        "sl": "Nazadnje odprte datoteke: tapnite eno, da jo uredite, ali ustvarite novo datoteko",
+        "sv": "De senast öppnade filerna: tryck på en för att redigera den eller skapa en ny fil",
+        "uk": "Останні відкриті файли: торкніться, щоб редагувати, або створіть новий файл"
+      }
+    }
+  ]
+}

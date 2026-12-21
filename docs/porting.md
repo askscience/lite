@@ -221,3 +221,5 @@ not drawn inside one app.
 |---|---|---|
 | [lite-calculator](../apps/calculator) | `eval` (8 tests) | history in `history.json`, settings in `settings.json`; agent tools served over MCP |
 | [lite-files](../apps/files) | `archive`, `bookmarks`, `fs_util`, `preview`, `volumes`, `actions` | window (places, list and gallery, clipboard, Trash, archives, quick look, thumbnails in a worker), Recent widget; agent tools served over MCP |
+| [lite-feeds](../apps/feeds) | `discover`, `extract`, `fetch`, `html`, `parse`, `service`, `store`, `suggest` | three panes (side, list, reader through `lite_ui::richtext`), refresh and pictures on worker threads, Headlines widget; agent tools served over MCP |
+| [lite-editor](../apps/editor) | `edits`, `fsx` (made blocking: no tokio), `store` | tabs, code area (`lite_ui::code`), highlighting and Markdown preview in Rust, find and replace, 5 MB files, Recent files widget; agent tools served over MCP |

@@ -1,0 +1,16 @@
+[package]
+name = "lite-editor-core"
+version = "0.1.1"
+edition = "2021"
+description = "Core of lite-editor: Editor: plain text and code"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_editor_core"
+path = "src/lib.rs"
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }
