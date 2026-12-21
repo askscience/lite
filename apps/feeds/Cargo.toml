@@ -1,6 +1,6 @@
 [package]
 name = "lite-feeds"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Feeds: news and podcasts"
 license = "GPL-3.0-only"

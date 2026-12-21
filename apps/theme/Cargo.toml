@@ -1,6 +1,6 @@
 [package]
 name = "lite-theme"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Lite theme editor: pick a theme, change any color, size or switch of it, save it as a new theme"
 license = "GPL-3.0-only"
