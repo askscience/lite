@@ -572,3 +572,28 @@ not been measured yet.
 The private daemon costs only while the user wants it: Stop ends it and the
 session starts nothing when it is off. A machine with its own Tailscale runs
 no second daemon.
+
+## Assistant settings (lite-settings, lite-ai)
+
+Laptop, headless sway 1024x600, release build, 2026-12-21, an
+OpenAI-compatible test endpoint on loopback. The netbook has not been
+measured yet.
+
+| | |
+|---|---|
+| `lite-settings assistant`: first frame, first paint | 13.6 ms, 5.8 ms (the page fills in from the worker) |
+| `lite-settings open` (main page): first frame, first paint | 12.6 ms, 9.9 ms |
+| Settings PSS, main page | 9.8 MB (anonymous 3.4 MB) |
+| Settings PSS, Assistant page open | 12.2 MB (anonymous 5.3 MB): the worker thread, the snapshot, the model lists |
+| Settings PSS, panel closed again | 11.4 MB (the worker sleeps on its channel) |
+| Settings CPU, Assistant page open and idle | 2 ticks in 20 s (the local state every 8 s) |
+| Settings CPU, panel closed | 0 (nothing is asked) |
+| A full repaint of the page | 5 to 8 ms; a hover or the switch repaints only its rectangle |
+| lite-chat binary | 5.6 MB, no TLS stack: HTTPS in lite-ai is a switch only Settings turns on (`lite_ai::http::enable_https`), so a workspace build that enables `net` for Settings does not pull reqwest and rustls into the chat |
+
+The page reads the model lists when it opens and after a change, and the
+state of Ollama and of the local model every 8 seconds while it is on screen
+(every second during a download). The chat reads `ai.json` (a few hundred
+bytes) before a turn and when Settings sends `reload`; a remote service costs
+it nothing more. On a slow machine or one with less than 7 GB of RAM the
+local options say so and offer no download.

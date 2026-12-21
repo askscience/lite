@@ -15,7 +15,7 @@ a new program can use it without lite-core.
 | `image` | SVG and PNG icon files (other programs' icons) at a given size |
 | `widgets` | card, `card_shell` (shadow and edge only), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
-| `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint) |
+| `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
@@ -261,6 +261,11 @@ search.click(&text, field::search_parts(r, !search.is_empty()).field, x, 13.5);
 let mut row = ToggleRow::new("Birthday reminders", "A notification on the day");
 let h = row.layout(&text, w);                                       // TOGGLE_ROW_H without a hint
 row.paint(cv, &mut text, (x, y, w, h), on_t, hover);                // on_t 0..=1 (the switch's slide)
+
+// The help line under a control (LiteAura field({ hint })): wrapped, muted,
+// or in the danger color for an error. Returns the height it took.
+y += CONTROL_H;
+y += field::hint(cv, &mut text, x, y, w, "About 64 pages", false, &mut lines);
 ```
 
 ### textarea

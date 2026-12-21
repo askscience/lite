@@ -168,8 +168,23 @@ impl Outbox {
 /// Thinking: what the request asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Think {
+    /// Thinking on at the medium level (`reasoning_effort: medium`).
     On,
     Off,
+    Low,
+    High,
+}
+
+impl Think {
+    /// The level Settings › Assistant chose (`lite_ai::config::THINK_LEVELS`).
+    pub fn of_level(level: &str) -> Think {
+        match level {
+            "off" => Think::Off,
+            "low" => Think::Low,
+            "high" => Think::High,
+            _ => Think::On,
+        }
+    }
 }
 
 /// Everything a turn needs, prepared by the UI thread.
@@ -264,14 +279,18 @@ pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, 
     let failed = end.error.is_some();
     out.send(Ev::Done(Box::new(end)));
     let next = pool.lock().ok().and_then(|p| p.as_ref().and_then(Pool::next_reap));
-    out.send(Ev::Reap(next));
+    let ai = lite_ai::Config::load();
+    out.send(Ev::Reap([next, lite_ai::launch::next_stop(&ai)].into_iter().flatten().min()));
     if first && !failed {
         if let Some(title) = title(&ep, &first_text) {
             out.send(Ev::Title(conversation.clone(), title));
         }
     }
     if let Some((k, part)) = fold {
-        if let Some(notes) = summarize(&ep, &old_summary, &part) {
+        // The model for summaries (Settings › Assistant), else the chat's own.
+        let sum_ep = ai.summary_endpoint().map(|e| Endpoint { base: e.base, key: e.key, model: e.model }).unwrap_or_else(|| ep.clone());
+        let _busy = lite_ai::launch::before_request(&ai, &sum_ep.base, &sum_ep.model);
+        if let Some(notes) = summarize(&sum_ep, &old_summary, &part) {
             out.send(Ev::Summary(conversation, notes, k));
         }
     }
@@ -355,6 +374,17 @@ impl Turn<'_> {
         let mut nudged = false;
         let mut stuck = false;
         let mut iteration = 0;
+        // A server on this machine that Lite starts when asked (lite_ai::launch):
+        // started now if it is down, and not stopped for idleness while the
+        // turn runs. A remote service is none of this.
+        let _busy = match lite_ai::launch::before_request(&lite_ai::Config::load(), &self.inp.ep.base, &self.inp.ep.model) {
+            Ok(b) => b,
+            Err(e) => {
+                error = Some(e);
+                iteration = MAX_STEPS;
+                None
+            }
+        };
         while iteration < MAX_STEPS {
             iteration += 1;
             if self.cancel.is_cancelled() {
@@ -536,7 +566,7 @@ impl Turn<'_> {
     /// The messages of a request: the system prompt and the log, fitted.
     fn messages(&mut self, log: &[Value], turn_start: usize) -> Vec<Value> {
         let system = prompt::system(&self.inp.name, &self.tb.index(), &self.inp.summary);
-        let think = self.inp.think == Think::On && self.extras;
+        let think = self.inp.think != Think::Off && self.extras;
         let mut ms = Vec::with_capacity(log.len() + 1);
         ms.push(msg("system", system));
         for (i, m) in log.iter().enumerate() {
@@ -930,18 +960,22 @@ pub fn request_body(ep: &Endpoint, messages: &[Value], tools: &[Value], tool_cho
         }
         let deepseek = ep.model.to_ascii_lowercase().contains("deepseek") || ep.base.contains("deepseek.com");
         match think {
-            Think::On => {
-                b["reasoning_effort"] = json!("medium");
-                if deepseek {
-                    b["thinking"] = json!({"type": "enabled"});
-                }
-            }
             Think::Off => {
                 if deepseek {
                     b["thinking"] = json!({"type": "disabled"});
                 } else {
                     b["reasoning_effort"] = json!("none");
                     b["chat_template_kwargs"] = json!({"enable_thinking": false});
+                }
+            }
+            level => {
+                b["reasoning_effort"] = json!(match level {
+                    Think::Low => "low",
+                    Think::High => "high",
+                    _ => "medium",
+                });
+                if deepseek {
+                    b["thinking"] = json!({"type": "enabled"});
                 }
             }
         }

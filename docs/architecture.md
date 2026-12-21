@@ -10,6 +10,7 @@ lite/                    Cargo workspace
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
 ├── audio/       lite-audio   playback: symphonia decoding, ALSA through the kernel, HTTP streams
 ├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps
+├── ai/          lite-ai      the assistant's models: settings, saved setups, Ollama, local servers, the local model
 ├── crates/      LiteAura library crates copied as they are (tsassist); crates/sync.py refreshes them
 ├── apps/
 │   ├── background/  lite-background   the desktop background
@@ -62,6 +63,11 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   LiteAura's distro-neutral setup assistant (`crates/tsassist`, copied) with
   Lite's paths, the supervisor of the private daemon (`lite-settings
   --tailscale-daemon`) and the calls an app uses to put a local port on Funnel.
+- **lite-ai** is the logic of the assistant's models ([ai/README.md](../ai/README.md),
+  [ai.md](ai.md)): the settings Settings › Assistant writes and lite-chat
+  reads, saved setups, model lists, context windows, Ollama (the machine's or
+  a private copy supervised by `lite-settings --ollama-daemon`), local servers
+  started on demand and the local model's hardware probe. No UI.
 - **Each app** is one binary with one job, on lite-ui's runtime (layer surfaces
   and ordinary windows alike). lite-chat runs its agent loop on a worker thread
   per turn ([chat.md](chat.md)).

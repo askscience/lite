@@ -15,8 +15,15 @@
 //! `lite-settings --tailscale-daemon` is the supervisor of the private
 //! Tailscale (`lite_tailscale::daemon`), not a panel.
 //!
+//! Settings › Assistant ([`assistant`]) is LiteAura's Settings › Assistant
+//! on `lite_ai`: the provider, the models, saved setups, thinking, and the
+//! local model's card; `lite-settings assistant` opens it.
+//! `lite-settings --ollama-daemon` is the supervisor of the Ollama Lite
+//! downloaded (`lite_ai::ollama::daemon`), not a panel.
+//!
 //! `lite-settings open|close|toggle` controls the running panel (or starts it open).
 
+mod assistant;
 mod tailscale;
 
 use lite_core::apps::{self, App as DesktopApp};
@@ -33,6 +40,7 @@ use lite_ui::dots::{now_ms, Effect, React};
 use lite_ui::orb::{self, Orb};
 use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text, Weight, R};
 use std::time::{Duration, Instant};
+use assistant::AiHit;
 use tailscale::{Effect as TsEffect, TsHit};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -54,6 +62,9 @@ enum Hit {
     /// Opens the Tailscale page.
     Tailscale,
     Ts(TsHit),
+    /// Opens the Assistant page.
+    Assistant,
+    Ai(AiHit),
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
@@ -84,6 +95,7 @@ const PREVIEW_PX: u32 = 22;
 enum Page {
     Main,
     Tailscale,
+    Assistant,
 }
 
 struct View {
@@ -91,6 +103,10 @@ struct View {
     page: Page,
     /// The Tailscale page (its worker starts the first time it shows).
     ts: tailscale::Page,
+    /// The Assistant page (its worker starts the first time it shows).
+    ai: assistant::Page,
+    /// The line beside the Assistant row ("Off", or the setup in use).
+    ai_summary: String,
     settings: Settings,
     apps: Vec<DesktopApp>,
     /// The fixed header's hits.
@@ -159,12 +175,13 @@ impl View {
         let (x0, inner) = (r.0 + 24.0, pw - 48.0);
         let y = r.1 + 22.0;
 
-        if self.page == Page::Tailscale {
+        if self.page != Page::Main {
             let bb = (x0 - 8.0, r.1 + 14.0, 32.0, 32.0);
             widgets::highlight(cv, bb, 16.0, 0.10, self.fx.get(Hit::Back));
             icons::back(cv, bb.0 + 16.0, bb.1 + 16.0, 20.0, fg());
             self.hits.push((bb, Hit::Back));
-            self.text.draw(cv, i18n::t("settings.remote.ts.program"), x0 + 32.0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+            let title = if self.page == Page::Tailscale { i18n::t("settings.remote.ts.program") } else { i18n::t("settings.section.assistant") };
+            self.text.draw_fit(cv, title, x0 + 32.0, y + 18.0, 18.0, Weight::Medium, c("panel.title"), inner - 112.0);
         } else {
             self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
         }
@@ -195,6 +212,14 @@ impl View {
                     self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ts(h))));
                     end
                 }
+                Page::Assistant => {
+                    let fx = &self.fx;
+                    let mut hits = Vec::new();
+                    let compact = lite_ui::compact::is_compact(w);
+                    let end = self.ai.paint(cv, &mut self.text, x0, inner, top + 4.0, compact, &|h| fx.get(Hit::Ai(h)), &mut hits);
+                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
+                    end
+                }
             };
             height = Some(end - top);
         });
@@ -212,6 +237,25 @@ impl View {
             if let Some([cancel, ok]) = self.ts.dialog_buttons() {
                 let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
                 self.ts.paint_dialog(cv, &mut self.text, w, h, hover);
+                self.hits.push((cancel, Hit::DialogCancel));
+                self.hits.push((ok, Hit::DialogOk));
+            }
+        }
+        if self.page == Page::Assistant {
+            if self.ai.toast.shown() {
+                let t = self.ai.toast.place(&self.text, pw, ph);
+                self.ai.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
+                self.ai.toast.paint(cv, &mut self.text);
+            }
+            // An open select's menu over the panel; its rows take the pointer first.
+            let fx = &self.fx;
+            self.ai.paint_menu(cv, &mut self.text, &|h| fx.get(Hit::Ai(h)));
+            if let Some(rows) = self.ai.menu_rows() {
+                self.hits.splice(0..0, rows.into_iter().map(|(r, i)| (r, Hit::Ai(AiHit::Item(i)))));
+            }
+            if let Some([cancel, ok]) = self.ai.dialog_buttons() {
+                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
+                self.ai.paint_dialog(cv, &mut self.text, w, h, hover);
                 self.hits.push((cancel, Hit::DialogCancel));
                 self.hits.push((ok, Hit::DialogOk));
             }
@@ -321,6 +365,20 @@ impl View {
         // The AI button (LiteAura's Settings > Appearance, voice bar): a live
         // preview, then its plate, effect, what it reacts to and its roundness.
         y = self.paint_orb(cv, x0, inner, y);
+        // The assistant's models: the Assistant page (LiteAura's Settings › Assistant).
+        let rr = (x0 - 8.0, y - 6.0, inner + 16.0, 44.0);
+        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Assistant));
+        icon::draw(cv, "ui/brain", x0 + 10.0, rr.1 + 22.0, 20.0, fg());
+        let label = i18n::t("settings.section.assistant.desc");
+        let lw = self.text.draw_fit(cv, label, x0 + 32.0, rr.1 + 27.0, 14.0, Weight::Regular, c("panel.label"), inner - 120.0) - (x0 + 32.0);
+        let room = inner - 32.0 - lw - 40.0;
+        if room > 40.0 && !self.ai_summary.is_empty() {
+            let sw = self.text.width(&self.ai_summary, 12.5, Weight::Regular).min(room);
+            self.text.draw_fit(cv, &self.ai_summary, x0 + inner - 24.0 - sw, rr.1 + 27.0, 12.5, Weight::Regular, dim(), room);
+        }
+        icons::chevron_right(cv, x0 + inner - 8.0, rr.1 + 22.0, 18.0, dim());
+        self.body_hits.push((rr, Hit::Assistant));
+        y += 44.0 + 8.0;
 
         // Remote access: the Tailscale page.
         self.text.draw(cv, i18n::t("settings.section.remote"), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
@@ -451,7 +509,7 @@ impl View {
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        if self.ts.dialog.is_some() {
+        if self.ts.dialog.is_some() || self.ai.dialog.is_some() {
             // Only the dialog's buttons take the pointer while it is open.
             return self.hits.iter().find(|(r, h)| matches!(h, Hit::DialogCancel | Hit::DialogOk) && inside(*r, x, y)).map(|(_, h)| *h);
         }
@@ -510,8 +568,12 @@ impl SettingsPanel {
             self.v.sync_switches(false);
             self.v.fx.reset();
             self.ov.open(cx);
+            self.v.ai_summary = assistant::summary_of(&lite_ai::Config::load());
             if self.v.page == Page::Tailscale {
                 self.v.ts.show(None);
+            }
+            if self.v.page == Page::Assistant {
+                self.v.ai.show();
             }
         }
     }
@@ -519,6 +581,7 @@ impl SettingsPanel {
     fn close(&mut self, cx: &mut Cx<Self>) {
         self.ov.close(cx);
         self.v.ts.hidden();
+        self.v.ai.hidden();
     }
 
     /// Shows `page` (the Tailscale one with `target` when it is `Some`).
@@ -533,6 +596,15 @@ impl SettingsPanel {
         } else {
             self.v.ts.hidden();
             self.v.ts.dialog = None;
+        }
+        if page == Page::Assistant {
+            self.v.ai.show();
+        } else {
+            self.v.ai.hidden();
+            self.v.ai.dialog = None;
+            if let Some(s) = &self.v.ai.snap {
+                self.v.ai_summary = assistant::summary_of(&s.cfg);
+            }
         }
         if let Some(id) = self.ov.id {
             cx.mark(id);
@@ -583,6 +655,11 @@ impl SettingsPanel {
         self.ov.is_open() && self.v.page == Page::Tailscale
     }
 
+    /// The Assistant page is on screen (its state is asked for).
+    fn ai_visible(&self) -> bool {
+        self.ov.is_open() && self.v.page == Page::Assistant
+    }
+
     fn mark(&self, cx: &mut Cx<Self>) {
         if let Some(id) = self.ov.id {
             cx.mark(id);
@@ -604,12 +681,34 @@ impl SettingsPanel {
             self.v.fx.reset();
             return self.mark(cx);
         }
+        if self.v.ai.dialog.is_some() {
+            self.v.ai.dialog_press(&self.v.text, x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         let hit = self.v.hit_at(x, y);
+        if self.v.ai.menu_open() && !matches!(hit, Some(Hit::Ai(AiHit::Item(_)))) {
+            // A press beside an open menu closes it, and only that.
+            self.v.ai.close_menu();
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
+        if !matches!(hit, Some(Hit::Ai(_))) && self.v.ai.click_elsewhere() {
+            self.mark(cx);
+        }
         let s = &mut self.v.settings;
         match hit {
             Some(Hit::Close) => return self.close(cx),
             Some(Hit::Back) => return self.show_page(cx, Page::Main, None),
             Some(Hit::Tailscale) => return self.show_page(cx, Page::Tailscale, None),
+            Some(Hit::Assistant) => return self.show_page(cx, Page::Assistant, None),
+            Some(Hit::Ai(h)) => {
+                if self.v.ai.click(h, &self.v.text, x, self.v.win) {
+                    self.v.fx.reset();
+                    self.mark(cx);
+                }
+                return;
+            }
             Some(Hit::Ts(h)) => {
                 match self.v.ts.click(h, &self.v.text, self.v.win) {
                     TsEffect::Close => self.close(cx),
@@ -694,6 +793,11 @@ impl App for SettingsPanel {
                 self.v.fx.hover(None);
             }
             Pointer::Press { button: BTN_LEFT, x, y } => self.click(cx, x, y),
+            Pointer::Scroll { dy } if self.v.ai.menu_open() => {
+                if self.v.ai.scroll_menu(dy) {
+                    cx.mark(id);
+                }
+            }
             Pointer::Scroll { dy } if self.v.scroll.by(dy) => cx.mark(id),
             _ => {}
         }
@@ -703,8 +807,11 @@ impl App for SettingsPanel {
         if self.v.ts.key(k) {
             return self.mark(cx);
         }
+        if self.v.page == Page::Assistant && self.v.ai.key(k) {
+            return self.mark(cx);
+        }
         if k.code == keys::code::ESC {
-            if self.v.page == Page::Tailscale {
+            if self.v.page != Page::Main {
                 self.show_page(cx, Page::Main, None);
             } else {
                 self.close(cx);
@@ -723,6 +830,10 @@ impl App for SettingsPanel {
             return self.show_page(cx, Page::Tailscale, target);
         }
         match msg {
+            "assistant" => {
+                self.open(cx);
+                self.show_page(cx, Page::Assistant, None);
+            }
             "open" => self.open(cx),
             "close" => self.close(cx),
             "toggle" if self.ov.is_open() => self.close(cx),
@@ -755,13 +866,18 @@ impl App for SettingsPanel {
         if self.ts_visible() {
             self.v.ts.tick(now);
         }
-        if self.v.ts.toast.expire(now) {
-            if let (Some(id), Some(r)) = (self.ov.id, self.v.ts.toast.rect) {
-                cx.mark_area(id, r);
+        if self.ai_visible() {
+            self.v.ai.tick(now);
+        }
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast] {
+            if toast.expire(now) {
+                if let (Some(id), Some(r)) = (self.ov.id, toast.rect) {
+                    cx.mark_area(id, r);
+                }
             }
         }
         let running = self.v.fx.running();
-        let switching = self.v.switches.iter().any(Anim::running);
+        let switching = self.v.switches.iter().any(Anim::running) || self.v.ai.animating();
         let scrolling = self.v.scroll.running();
         self.fx_running = !running.is_empty() || switching || scrolling;
         // The AI button's preview plays only while it shows in the open panel.
@@ -786,7 +902,9 @@ impl App for SettingsPanel {
                 cx.mark(id);
                 return;
             }
-            let moving = |h: Hit| running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running());
+            let moving = |h: Hit| {
+                running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running()) || (h == Hit::Ai(AiHit::Enabled) && self.v.ai.animating())
+            };
             for (r, h) in &self.v.hits {
                 if moving(*h) {
                     cx.mark_area(id, lite_ui::geom::inflate(*r, 2.0));
@@ -811,18 +929,30 @@ impl App for SettingsPanel {
         let orb = self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500));
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.ts_visible());
+        let ai_poll = self.v.ai.deadline().filter(|_| self.ai_visible());
         let toast = self.v.ts.toast.deadline();
-        let ts = [poll, toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
+        let ai_toast = self.v.ai.toast.deadline();
+        let ts = [poll, ai_poll, toast, ai_toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
-        self.v.ts.fds()
+        let mut v = self.v.ts.fds();
+        v.extend(self.v.ai.fds());
+        v
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
-        let visible = self.ts_visible();
-        if self.v.ts.fd_ready(index, visible) && self.ov.is_open() {
+        // The Tailscale page's descriptors first, then the Assistant page's.
+        let ts = self.v.ts.fds().len();
+        let changed = if index < ts {
+            let visible = self.ts_visible();
+            self.v.ts.fd_ready(index, visible)
+        } else {
+            let visible = self.ai_visible();
+            self.v.ai.fd_ready(index - ts, visible)
+        };
+        if changed && self.ov.is_open() {
             self.mark(cx);
         }
     }
@@ -832,6 +962,12 @@ fn main() {
     let arg = std::env::args().nth(1);
     if arg.as_deref() == Some(lite_tailscale::daemon::FLAG) {
         std::process::exit(lite_tailscale::daemon::run());
+    }
+    if arg.as_deref() == Some(lite_ai::ollama::daemon::FLAG) {
+        std::process::exit(lite_ai::ollama::daemon::run());
+    }
+    if arg.as_deref() == Some("assistant") && bus::send(bus::SETTINGS, "assistant") {
+        return;
     }
     // `lite-settings tailscale [TARGET]` (one argument or two).
     let ts_msg = arg.as_deref().filter(|a| a.split_whitespace().next() == Some("tailscale")).map(|a| {
@@ -843,10 +979,13 @@ fn main() {
             return;
         }
     }
+    // Model lists of HTTPS endpoints (the chat does without: it uses curl).
+    lite_ai::http::enable_https();
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-settings", include_str!("../i18n/en.json"));
-    let start_open = ts_msg.is_none() && bus::panel_command_line(bus::SETTINGS);
+    let ai_msg = arg.as_deref() == Some("assistant");
+    let start_open = ts_msg.is_none() && !ai_msg && bus::panel_command_line(bus::SETTINGS);
     app::run(bus::SETTINGS, |cx: &mut Cx<SettingsPanel>| {
         let mut p = SettingsPanel {
             ov: Overlay::new("lite-settings", "panel.settings_backdrop"),
@@ -871,6 +1010,8 @@ fn main() {
                 win: (0.0, 0.0),
                 page: Page::Main,
                 ts: tailscale::Page::default(),
+                ai: assistant::Page::default(),
+                ai_summary: String::new(),
             },
             fx_running: false,
         };
@@ -879,6 +1020,9 @@ fn main() {
         }
         if let Some(m) = &ts_msg {
             p.message(cx, m);
+        }
+        if ai_msg {
+            p.message(cx, "assistant");
         }
         p
     });

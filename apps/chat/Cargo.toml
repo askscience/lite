@@ -13,6 +13,7 @@ path = "src/main.rs"
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 lite-mcp = { path = "../../mcp", version = "0.1.0" }
+lite-ai = { path = "../../ai", version = "0.1.0" }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

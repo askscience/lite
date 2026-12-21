@@ -48,6 +48,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
+| lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
+| lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
 | lite-chat | `new`, `history` | start a new chat, show the chat history | AI button menu |
@@ -56,6 +58,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-chat | `listen <single\|wake>`, `stop-listening` | start listening once (or for the wake word), stop listening; no voice yet: the chat shows itself, says voice is unavailable and answers `ai state error` | AI button |
 | lite-chat | `stop` | stop the running answer | AI button (double tap during an answer) |
 | lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | AI button menu |
+| lite-chat | `reload` | the assistant's settings changed: read `ai.json` again | lite-settings (Assistant page) |
 | lite-chat | `ai sync` | the dock (re)started: send it the whole `ai ...` state again | lite-dock |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
 | lite-widgets | `edit`, `add`, `done` | widget edit mode (see [widgets.md](widgets.md)) | background (right click) |

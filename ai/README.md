@@ -1,0 +1,38 @@
+# lite-ai
+
+The logic behind Settings › Assistant and the chat's endpoint: LiteAura's AI
+model settings (`assistant.js`, `localModel.js`, `ai_profiles.rs`,
+`ai_context.rs`, `local_launch.rs`, `local_ai.rs`) in Rust, with no UI. The
+Settings page draws and calls; lite-chat reads the same setup. The page, the
+files and the rules are in [docs/ai.md](../docs/ai.md).
+
+| Module | What |
+|---|---|
+| `config` | the setup in use in `~/.config/lite/ai.json` (0600; `LITE_AI_CONFIG` moves it), the one-time import of the chat's old `chat.conf`, `update` (read, change, write), `Watch` |
+| `profiles` | saved setups with LiteAura's shape and rules: save, apply, delete, the context window and start and stop commands, the suggested name |
+| `models` | the provider's models and whether it answers; every saved setup's models (for the summary model) |
+| `context` | the context window: fixed by hand, asked of the server, known families, else 32,768; "about N pages" |
+| `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |
+| `ollama` | the machine's Ollama or Lite's copy: status, models, delete; `install` (download, SHA-256, unpack; `net`), `daemon` (`lite-settings --ollama-daemon`) |
+| `strata` | the local Qwen4 model on an RDNA1 Radeon: hardware probe, adopting an engine and model, start and stop |
+| `machine` | whether this computer can run local models (slow class, RAM) |
+| `http`, `url` | a small blocking HTTP/1.1 client for loopback servers; HTTPS through reqwest with `net` |
+
+Every network call blocks: call them from a worker thread. The `net` feature
+(HTTPS, the Ollama download) is for Settings; the chat builds without it
+(its own requests go through curl).
+
+Distribution-neutral: no package manager, no init system. Ollama is the
+machine's when one answers, else the official tarball with a pinned version
+and SHA-256 in `$XDG_DATA_HOME/lite/ollama`, run as the user by a supervisor.
+Strata is only adopted where LiteAura installed it; Lite has no portable
+engine yet and never builds it.
+
+## Tests
+
+`cargo test -p lite-ai --features net`. They use temporary folders and a
+small in-process HTTP server (`src/testing.rs`) for Ollama, OpenAI-compatible
+endpoints and the download (an in-memory `.tar.zst`); no model is ever
+downloaded or run, and the user's `~/.config/lite` is never read.
+
+Licensed under GPL-3.0-only, like LiteAura.

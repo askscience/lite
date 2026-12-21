@@ -46,6 +46,7 @@ members = [
     "audio",
     "crates/tsassist",
     "tailscale",
+    "ai",
 ]
 
 [profile.release]

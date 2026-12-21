@@ -116,7 +116,9 @@ shows Expired.
 
 ### Thinking
 
-The header's brain button switches thinking. On: `reasoning_effort: "medium"`
+The level is Settings › Assistant's (Off, Low, Medium, High,
+[ai.md](ai.md)); the header's brain button turns it off and back to the last
+level. On: `reasoning_effort` `"low"`, `"medium"` or `"high"`
 (and DeepSeek's `thinking: {"type": "enabled"}`). Off: DeepSeek's `disabled`,
 otherwise `reasoning_effort: "none"` and `chat_template_kwargs.enable_thinking:
 false` (for local servers). Every request also asks for
@@ -135,12 +137,31 @@ polls. The catalog (summaries, tool names) comes from the cache in
 
 | Path | What |
 |---|---|
-| `~/.config/lite/chat.conf` (0600) | `base_url`, `api_key`, `model`, `name` (the assistant's), `think`, `detached`, `current` (the open chat) |
+| `~/.config/lite/ai.json` (0600) | the service, key, model, name, thinking level, saved setups: shared with Settings › Assistant ([ai.md](ai.md)) |
+| `~/.config/lite/chat.conf` (0600) | `detached`, `current` (the open chat). An older chat.conf with `base_url`, `api_key`, `model`, `name`, `think` is imported once into `ai.json` |
 | `~/.local/share/lite/chat/chats.json` | the history list: id, title, last message, time |
 | `~/.local/share/lite/chat/<id>.json` (0600) | one chat: what the screen shows (rows), what the model reads (log), loaded apps, summary, Allow for this chat |
 
 The single `~/.local/share/lite/chat.json` of earlier versions becomes the first
 chat of the history (the old file is renamed `chat.json.migrated`).
+
+## The service
+
+The service, model, name and thinking come from Settings › Assistant
+(`lite_ai::Config`, [ai.md](ai.md)): Ollama's `/v1` or an OpenAI-compatible
+endpoint. The settings and Configure buttons open that page
+(`lite-settings assistant`); only where lite-settings is not installed does
+the chat show its own small form (base URL, key, model, name), which writes
+the same file. The chat reads the file again before a turn and when Settings
+sends `reload`. AI off in Settings makes the chat ask to configure.
+
+Before each turn the chat calls `lite_ai::launch::before_request`: a server on
+this machine that Lite knows how to start (Lite's Ollama, the local model, a
+saved setup's start command) is started when it is down, and stopped after
+the idle time; a local server with no way to start it that does not answer
+ends the turn with an error that says so. The context window is the saved
+setup's when it fixes one, else the model family's (`lite_ai::context`).
+Summaries go to the model Settings chose for them, else to the chat's.
 
 ## Commands and messages
 
@@ -160,8 +181,9 @@ ones it sends to lite-dock are in [messages.md](messages.md).
   The second live test builds a sandbox with the seven apps' real MCP servers
   (from `target/debug`: build them first) and prints the request sizes.
 - Visual checks run in a headless sway (`scripts/sway-headless.sh` in LiteAura's
-  tree) with the fake service: point `base_url` at it in a private
-  `XDG_CONFIG_HOME`.
+  tree) with the fake service: point `openai_base_url` at it in a private
+  `XDG_CONFIG_HOME` (`lite/ai.json`, or an old-style `lite/chat.conf` that is
+  imported).
 - Real services: put `LITE_TEST_AI_BASE_URL`, `LITE_TEST_AI_KEY` and
   `LITE_TEST_AI_MODEL` in a private file and write them into a sandbox
-  `chat.conf`; keep such runs few and short.
+  `ai.json`; keep such runs few and short.

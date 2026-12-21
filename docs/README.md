@@ -11,6 +11,7 @@ package each part, and how to install the whole session.
 | [messages.md](messages.md) | the message protocol between the apps |
 | [mcp.md](mcp.md) | every app's MCP server: tools for AI clients, the catalog cache, the lazy pool |
 | [chat.md](chat.md) | the assistant: its agent loop, tools, approvals, thinking, files |
+| [ai.md](ai.md) | the assistant's models: Settings › Assistant, Ollama, saved setups, the local model, lite-ai |
 | [lite-ui.md](lite-ui.md) | the UI library and its app runtime |
 | [development.md](development.md) | writing a new app or panel |
 | [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |

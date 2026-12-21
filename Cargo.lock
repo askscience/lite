@@ -1830,6 +1830,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "lite-ai"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "zstd",
+]
+
+[[package]]
 name = "lite-audio"
 version = "0.1.0"
 dependencies = [
@@ -1906,6 +1920,7 @@ name = "lite-chat"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "lite-ai",
  "lite-core",
  "lite-mcp",
  "lite-ui",
@@ -2319,6 +2334,7 @@ name = "lite-settings"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "lite-ai",
  "lite-core",
  "lite-tailscale",
  "lite-ui",

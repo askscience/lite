@@ -7,8 +7,6 @@
 
 use serde_json::Value;
 
-/// Used when nothing says better: small enough for most local servers.
-pub const DEFAULT_LIMIT: usize = 32_768;
 /// The share of the window a request may fill; the rest is the answer's.
 const PROMPT_SHARE: f64 = 0.80;
 /// Above this share of the window a chat is summarized.
@@ -68,29 +66,6 @@ pub fn gauge_scale(limit: usize) -> usize {
 /// The request size at which a chat with this window is summarized.
 pub fn summary_threshold(limit: usize) -> usize {
     ((limit as f64 * SUMMARY_AT) as usize).min(SUMMARY_CAP)
-}
-
-/// The window of well-known model families (LiteAura's table), else
-/// [`DEFAULT_LIMIT`].
-pub fn window_of(model: &str) -> usize {
-    let m = model.to_ascii_lowercase();
-    const TABLE: &[(&str, usize)] = &[
-        ("gpt-4.1", 1_000_000),
-        ("gpt-5", 400_000),
-        ("gpt-4o", 128_000),
-        ("o3", 200_000),
-        ("o4", 200_000),
-        ("claude", 200_000),
-        ("gemini", 1_000_000),
-        ("deepseek", 1_000_000),
-        ("mistral-large", 128_000),
-        ("llama-3", 128_000),
-        ("llama3", 128_000),
-        ("kimi", 128_000),
-        ("glm", 128_000),
-        ("qwen", 128_000),
-    ];
-    TABLE.iter().find(|(k, _)| m.contains(k)).map(|(_, v)| *v).unwrap_or(DEFAULT_LIMIT)
 }
 
 fn head_tail(text: &str, head: usize, tail: usize, note: &str) -> String {
@@ -310,8 +285,8 @@ mod tests {
 
     #[test]
     fn windows_by_family() {
-        assert_eq!(window_of("deepseek-chat"), 1_000_000);
-        assert_eq!(window_of("my-local"), DEFAULT_LIMIT);
+        // The windows themselves are lite_ai::context's (shared with Settings).
+        assert_eq!(lite_ai::context::limit(0, None, "deepseek-chat"), 1_000_000);
         assert_eq!(summary_threshold(1_000_000), SUMMARY_CAP);
     }
 }

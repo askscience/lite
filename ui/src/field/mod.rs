@@ -5,6 +5,7 @@
 //! - [`Spin`], [`spin`]: a number spinner (`input type="number"`, `"time"`).
 //! - [`search_bar`]: a search field in a pill with a clear button (`searchBar`).
 //! - [`ToggleRow`]: a switch with its label and hint (`toggleRow`).
+//! - [`hint`]: the wrapped help line under a control (`field({ hint })`).
 //!
 //! The multi-line editor (`textarea`) is [`crate::textarea`]; the select control
 //! is in [`crate::menu`].
@@ -25,11 +26,13 @@
 //! ```
 
 mod check;
+mod hint;
 mod search;
 mod spin;
 mod toggle;
 
 pub use check::{checkbox, round_check, text_box};
+pub use hint::{hint, hint_height, CONTROL_H, HINT_GAP, HINT_LINE, HINT_SIZE};
 pub use search::{search_bar, search_parts, SearchParts, SEARCH_H};
 pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
 pub use toggle::{ToggleRow, TOGGLE_ROW_H};

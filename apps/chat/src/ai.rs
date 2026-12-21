@@ -20,6 +20,8 @@ pub enum Cmd {
     Ask(String),
     /// The dock (re)started: tell it everything again.
     Sync,
+    /// Settings › Assistant saved: read the shared settings again.
+    Reload,
 }
 
 /// Reads one message; `None` for anything else.
@@ -39,6 +41,7 @@ pub fn parse(msg: &str) -> Option<Cmd> {
         "wake-word" => Cmd::WakeWord(arg == "on"),
         "ask" if !arg.is_empty() => Cmd::Ask(arg.to_string()),
         "ai" if arg == "sync" => Cmd::Sync,
+        "reload" => Cmd::Reload,
         _ => return None,
     })
 }
@@ -141,6 +144,7 @@ mod tests {
         assert_eq!(parse("ask what is on  my calendar"), Some(Cmd::Ask("what is on  my calendar".into())));
         assert_eq!(parse("ask"), None);
         assert_eq!(parse("ai sync"), Some(Cmd::Sync));
+        assert_eq!(parse("reload"), Some(Cmd::Reload));
         assert_eq!(parse("ai state idle"), None);
         assert_eq!(parse("bogus"), None);
         assert!(starts_chat(&Cmd::New) && starts_chat(&Cmd::Ask("x".into())) && !starts_chat(&Cmd::Hide) && !starts_chat(&Cmd::Stop));

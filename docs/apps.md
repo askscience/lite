@@ -165,6 +165,10 @@ The settings panel:
 - Apps in the dock: every installed app; click to pin or unpin.
 - Remote > Tailscale: LiteAura's Tailscale setup assistant on a page of its own
   (below).
+- Assistant: the row under the AI button's look opens LiteAura's Settings >
+  Assistant on a page of its own: AI on or off, name, saved setups, the model
+  for summaries, thinking, Ollama or an OpenAI-compatible endpoint, the local
+  model ([ai.md](ai.md)).
 - The body scrolls under the header when it does not fit.
 - The palette button in the header opens the theme editor (lite-theme).
 
@@ -175,6 +179,8 @@ Every other change is saved at once to `settings.conf` and announced with
 lite-settings [open|close|toggle]
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
+lite-settings assistant                              # the Assistant page
+lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
 ```
 
 ### Tailscale
@@ -269,8 +275,11 @@ a floating window; dragging its header moves the window. How a turn works
   model name opens the service's model list, and a gauge shows how full the
   model's context window is.
 - A right click copies a message; the copy button copies an answer.
-- The settings ask for the base URL, the API key (stored with mode 0600, left
-  empty to keep the saved one), the model and the assistant's name.
+- The settings button opens Settings › Assistant, where the service, model,
+  name and thinking level are chosen for the chat and the rest of Lite
+  ([ai.md](ai.md)). Only without lite-settings does the chat ask for the base
+  URL, the API key (stored with mode 0600, left empty to keep the saved one),
+  the model and the assistant's name itself.
 
 ```sh
 lite-chat [toggle|show|hide]     # open and close mean show and hide

@@ -1,0 +1,30 @@
+[package]
+name = "lite-ai"
+version = "0.1.0"
+edition = "2021"
+description = "Lite's AI settings, shared by Settings and the chat: the assistant's setup and saved setups, model lists, context windows, local servers started on demand, Ollama (system or a private copy) and the local Strata model"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_ai"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+# `net`: HTTPS (reqwest, the version and TLS stack the workspace already
+# locks through tsassist) and the private Ollama download (SHA-256 checked,
+# a .tar.zst unpacked). Plain-HTTP endpoints (local servers) need none of it,
+# so the chat builds without them.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+sha2 = { version = "0.10", optional = true }
+zstd = { version = "0.11", default-features = false, optional = true }
+tar = { version = "0.4", optional = true }
+
+[features]
+default = []
+net = ["dep:reqwest", "dep:sha2", "dep:zstd", "dep:tar"]
+
+[dev-dependencies]
+tempfile = "3"

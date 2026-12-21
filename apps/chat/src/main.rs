@@ -44,7 +44,7 @@ use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
 use lite_ui::{chat, i18n, icon, icons, inside, Canvas, Key, Text, Weight, R};
 use serde_json::json;
 
-use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, Think, TurnEnd, TurnInput};
+use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, TurnEnd, TurnInput};
 use conf::Conf;
 use net::Cancel;
 use store::{Conversation, Entry, Kind, Row};
@@ -536,6 +536,9 @@ impl Chat {
         if text.is_empty() {
             return;
         }
+        if self.live.is_none() {
+            self.conf.reload();
+        }
         if !self.conf.ready() {
             self.open_settings(cx);
             return;
@@ -547,6 +550,10 @@ impl Chat {
 
     /// Sends `text`: a new turn, or a message for the running one.
     fn ask_text(&mut self, cx: &mut Cx<Self>, text: String) {
+        // Settings › Assistant may have changed the service since.
+        if self.live.is_none() && self.conf.reload() {
+            self.update_link();
+        }
         if !self.conf.ready() {
             self.open_settings(cx);
             return;
@@ -578,12 +585,11 @@ impl Chat {
     fn start_turn(&mut self, text: String) {
         let (ctl_tx, ctl_rx) = mpsc::channel();
         let cancel = Cancel::new();
-        let model = self.conf.model.trim().to_string();
         let inp = TurnInput {
             ep: self.conf.endpoint(),
-            think: if self.conf.think { Think::On } else { Think::Off },
+            think: self.conf.think_mode(),
             extras: !self.no_extras.contains(&self.extras_key()),
-            limit: context::window_of(&model),
+            limit: self.conf.limit(),
             name: self.conf.name.clone(),
             lang: i18n::language().to_string(),
             log: self.conv.log.clone(),
@@ -925,8 +931,14 @@ impl Chat {
 
     // ---------- settings, models ----------
 
+    /// The service and model are Settings › Assistant's: it opens there. The
+    /// chat's own small form stays for a system without lite-settings.
     fn open_settings(&mut self, cx: &mut Cx<Self>) {
         self.menu = None;
+        if lite_core::bus::send(lite_core::bus::SETTINGS, "assistant") || spawn_settings() {
+            self.damage_all(cx);
+            return;
+        }
         let key_hint = if self.conf.api_key.is_empty() { "" } else { t("lite.chat.key_keep") };
         let mut f = Form::new(t("lite.chat.settings"), t("lite.chat.save"), t("lite.chat.cancel"))
             .text(t("lite.chat.base"), &self.conf.base_url, "")
@@ -944,14 +956,9 @@ impl Chat {
         let Some(f) = self.form.take() else { return };
         if save {
             let old = self.conf.clone();
-            self.conf.base_url = f.value(0).trim().to_string();
-            if !f.value(1).trim().is_empty() {
-                self.conf.api_key = f.value(1).trim().to_string();
-            }
-            self.conf.model = f.value(2).trim().to_string();
-            self.conf.name = f.value(3).trim().to_string();
+            let key = Some(f.value(1).trim()).filter(|k| !k.is_empty());
+            self.conf.set_service(f.value(0), key, f.value(2), f.value(3));
             if self.conf != old {
-                self.conf.save();
                 if old.base() != self.conf.base() || old.api_key != self.conf.api_key {
                     self.models.clear();
                     self.fetch_models();
@@ -1097,8 +1104,7 @@ impl Chat {
             return;
         }
         if self.conf.think != on {
-            self.conf.think = on;
-            self.conf.save();
+            self.conf.set_thinking(on);
         }
         self.damage(cx, (0.0, 0.0, self.w, HEADER));
         self.update_link();
@@ -1173,8 +1179,7 @@ impl Chat {
             }
             Hit::MenuRow(i) => {
                 if let Some(m) = self.models.get(i as usize).cloned() {
-                    self.conf.model = m;
-                    self.conf.save();
+                    self.conf.set_model(&m);
                     self.update_link();
                 }
                 self.menu = None;
@@ -1276,6 +1281,15 @@ impl Chat {
                 self.ask_text(cx, text);
             }
             Cmd::StopListening | Cmd::WakeWord(_) => {}
+            Cmd::Reload => {
+                // Settings › Assistant saved: the service, model, name or thinking.
+                if self.conf.reload() {
+                    // The model menu asks the service again when it opens.
+                    self.models.clear();
+                    self.update_link();
+                    self.damage_all(cx);
+                }
+            }
             Cmd::Sync => {
                 self.link.forget();
                 self.update_link();
@@ -1415,7 +1429,7 @@ impl Chat {
         let end = self.text.draw_fit(cv, &label, mr.0 + 4.0, (mr.1 + mr.3 / 2.0 + 12.0 * 0.36).round(), 12.0, Weight::Regular, muted, mr.2 - 22.0);
         icons::chevron_down(cv, end + 8.0, mr.1 + mr.3 / 2.0, 12.0, muted);
         self.hits.push((mr, Hit::Model));
-        let limit = context::window_of(self.conf.model.trim());
+        let limit = self.conf.limit();
         let frac = self.used as f32 / context::gauge_scale(limit).max(1) as f32;
         let tone = if frac >= 0.85 {
             Tone::Hot
@@ -1612,7 +1626,10 @@ impl Chat {
             if let Ok(mut g) = pool.try_lock() {
                 if let Some(p) = g.as_mut() {
                     p.reap();
-                    out.send(Ev::Reap(p.next_reap()));
+                    // The local AI servers Lite started, idle past their time.
+                    let ai = lite_ai::Config::load();
+                    lite_ai::launch::reap(&ai);
+                    out.send(Ev::Reap([p.next_reap(), lite_ai::launch::next_stop(&ai)].into_iter().flatten().min()));
                 }
             }
             // Busy: a turn runs, and says when the next one is due as it ends.
@@ -1762,6 +1779,16 @@ fn context_block() -> String {
         })
         .unwrap_or_default();
     agent::prompt::context_lines(&when, &windows, agent::prompt::language_name(i18n::language()))
+}
+
+/// Starts Settings on its Assistant page when it is installed (beside this
+/// program or on the PATH); false when it is not.
+fn spawn_settings() -> bool {
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(lite_core::bus::SETTINGS))).filter(|p| p.is_file());
+    let on_path = || std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(lite_core::bus::SETTINGS)).find(|p| p.is_file()));
+    let Some(program) = beside.or_else(on_path) else { return false };
+    spawn_quiet(&program.to_string_lossy(), &["assistant"]);
+    true
 }
 
 fn spawn_quiet(cmd: &str, args: &[&str]) {

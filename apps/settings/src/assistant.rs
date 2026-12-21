@@ -1,0 +1,1327 @@
+//! Settings › Assistant: LiteAura's Settings › Assistant (`assistant.js`,
+//! `localModel.js`), drawn natively on [`lite_ai`].
+//!
+//! The same fields in the same order: AI on or off ("No slop"), the
+//! assistant's name, saved setups (save, apply, delete; the chosen one's
+//! context window and, for a server on this machine, its start and stop
+//! commands and the idle time), the model for summaries, the thinking level,
+//! the provider (Ollama: its state, the model picker with delete; an
+//! OpenAI-compatible endpoint: base URL, API key, model, whether it answers),
+//! and the local model card where the hardware can run it.
+//!
+//! Every decision is lite-ai's; this page draws and calls. The calls block
+//! (files, loopback and network requests), so they run on a worker thread
+//! made the first time the page shows; answers come through a channel and a
+//! byte on a socket the window polls. The page asks only while it is on
+//! screen: the model lists when it opens and after a change, the state of
+//! Ollama and of the local model every 8 seconds (every second while a
+//! download runs), nothing while Settings is closed.
+
+use std::io::Read;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use lite_ai::config::{Config, IDLE, THINK_LEVELS};
+use lite_ai::machine::Unfit;
+use lite_ai::models::{Choice, ModelList};
+use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
+use lite_ai::ollama::{self, NoDownload};
+use lite_ai::profiles::{self, ProfileSummary};
+use lite_ai::{context, strata};
+use lite_core::theme::{accent, c, dim, fg};
+use lite_ui::anim::{Anim, Ease};
+use lite_ui::button::{tool_button, Button, ButtonKind};
+use lite_ui::canvas::fill_rrect;
+use lite_ui::clipboard::Clipboard;
+use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
+use lite_ui::feedback::{progress, Toast};
+use lite_ui::field::{self, hint, FieldEvent, TextField, ToggleRow, CONTROL_H, LABEL_GAP, LABEL_H};
+use lite_ui::icons::{self, IconFn};
+use lite_ui::menu::{self, Menu};
+use lite_ui::{anim, i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
+
+/// A text field of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum F {
+    Name,
+    Base,
+    Key,
+    Model,
+    Ctx,
+    Start,
+    Stop,
+}
+
+const FIELDS: [F; 7] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop];
+
+impl F {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A select of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Sel {
+    Saved,
+    Summary,
+    Think,
+    Provider,
+    OllamaModel,
+    /// The idle time, in a saved local setup's details.
+    Idle,
+    /// The idle time, in the local model's card.
+    StrataIdle,
+}
+
+const SELECTS: usize = 7;
+
+/// A point of the page that does something.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum AiHit {
+    Enabled,
+    Field(F),
+    Select(Sel),
+    SaveSetup,
+    DeleteSetup,
+    DeleteModel,
+    OllamaInstall,
+    OllamaCancel,
+    OllamaStart,
+    OllamaStop,
+    StrataUse,
+    StrataStart,
+    StrataStop,
+    /// A row of the open menu.
+    Item(usize),
+}
+
+enum Action {
+    Enabled(bool),
+    Name(String),
+    Provider(&'static str),
+    OllamaModel(String),
+    OpenAi { base: String, key: String, model: String },
+    Think(&'static str),
+    Summary(String, String),
+    Idle(u32),
+    SaveSetup(String),
+    ApplySetup(String),
+    DeleteSetup(String),
+    Extras { id: String, ctx: i64, start: Option<String>, stop: Option<String> },
+    DeleteModel(String),
+    OllamaInstall,
+    OllamaCancel,
+    OllamaStart,
+    OllamaStop,
+    StrataUse,
+    StrataStart,
+    StrataStop,
+}
+
+enum Req {
+    /// Everything, the model lists too when `lists`.
+    Refresh { lists: bool },
+    /// The state of Ollama and of the local model only.
+    Local,
+    Act(Action),
+}
+
+/// What the worker read.
+#[derive(Clone, Default)]
+pub struct Snap {
+    pub cfg: Config,
+    pub profiles: Vec<ProfileSummary>,
+    pub suggested: String,
+    pub models: Option<ModelList>,
+    pub choices: Option<Vec<Choice>>,
+    pub ollama: Option<ollama::Status>,
+    pub job: Job,
+    pub strata: Option<strata::Status>,
+}
+
+enum Reply {
+    Snap(Box<Snap>),
+    Toast(String, bool),
+}
+
+struct Worker {
+    tx: Sender<Req>,
+    rx: Receiver<Reply>,
+    wake: UnixStream,
+    pending: usize,
+}
+
+impl Worker {
+    fn spawn(slow: bool) -> Option<Worker> {
+        let (wake_r, wake_w) = UnixStream::pair().ok()?;
+        wake_r.set_nonblocking(true).ok()?;
+        let (tx, req_rx) = channel::<Req>();
+        let (reply_tx, rx) = channel::<Reply>();
+        std::thread::Builder::new()
+            .name("assistant".into())
+            .spawn(move || {
+                let installer = Installer::default();
+                let unfit = lite_ai::machine::unfit_here(slow);
+                let send = |r: Reply| {
+                    let _ = reply_tx.send(r);
+                    use std::io::Write;
+                    let _ = (&wake_w).write(&[1]);
+                };
+                while let Ok(req) = req_rx.recv() {
+                    let lists = match req {
+                        Req::Refresh { lists } => Some(lists),
+                        Req::Local => None,
+                        Req::Act(a) => {
+                            let (lists, toast) = act(a, &installer);
+                            // A running chat reads the shared settings again.
+                            lite_core::bus::send(lite_core::bus::CHAT, "reload");
+                            if let Some((m, err)) = toast {
+                                send(Reply::Toast(m, err));
+                            }
+                            Some(lists)
+                        }
+                    };
+                    send(Reply::Snap(Box::new(snapshot(lists, &installer, unfit))));
+                }
+            })
+            .ok()?;
+        Some(Worker { tx, rx, wake: wake_r, pending: 0 })
+    }
+
+    fn send(&mut self, r: Req) {
+        if self.tx.send(r).is_ok() {
+            self.pending += 1;
+        }
+    }
+}
+
+/// Reads the state: the settings, Ollama, the local model, and the model
+/// lists when `lists` is `Some(true)` (`None`: the cheap local state only).
+fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) -> Snap {
+    let cfg = Config::load();
+    let (profiles, suggested) = profiles::list(&cfg);
+    let all = lists == Some(true) && cfg.enabled;
+    let models = all.then(|| lite_ai::models::list(&cfg));
+    let choices = all.then(|| lite_ai::models::choices(&cfg));
+    let ollama = (cfg.enabled && !cfg.is_openai()).then(|| ollama::status(&cfg.ollama_url, &ollama::Layout::here(), unfit));
+    let strata = cfg.enabled.then(|| strata::status(&strata::Ctx::from_env()));
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata }
+}
+
+fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
+    match lite_ai::config::update(f) {
+        Ok(_) => None,
+        Err(e) => Some((e.to_string(), true)),
+    }
+}
+
+/// Runs an action; whether the model lists must be read again, and a toast.
+fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
+    let err = |key: &str| Some((i18n::t(key).to_string(), true));
+    match a {
+        Action::Enabled(on) => (on, save(|c| c.enabled = on)),
+        Action::Name(n) => (false, save(|c| c.name = n.trim().chars().take(32).collect())),
+        Action::Provider(p) => (true, save(|c| c.provider = p.into())),
+        Action::OllamaModel(m) => (false, save(|c| c.ollama_model = m)),
+        Action::OpenAi { base, key, model } => {
+            let old = Config::load();
+            let moved = old.openai_base_url.trim() != base.trim() || old.openai_api_key.trim() != key.trim();
+            (
+                moved,
+                save(|c| {
+                    c.openai_base_url = base.trim().to_string();
+                    c.openai_api_key = key.trim().to_string();
+                    c.openai_model = model.trim().to_string();
+                }),
+            )
+        }
+        Action::Think(l) => (false, save(|c| c.set_think_level(l))),
+        Action::Summary(p, m) => (
+            false,
+            save(|c| {
+                c.summary_profile = p;
+                c.summary_model = m;
+            }),
+        ),
+        Action::Idle(m) => (false, save(|c| c.idle_minutes = m)),
+        Action::SaveSetup(name) => match lite_ai::config::update(|c| profiles::save_current(c, &name)) {
+            Ok((_, Ok(_))) => (true, None),
+            _ => (false, err("settings.assistant.setupSaveFailed")),
+        },
+        Action::ApplySetup(id) => match lite_ai::config::update(|c| profiles::apply(c, &id)) {
+            Ok((_, Ok(()))) => (true, None),
+            _ => (false, err("settings.assistant.setupApplyFailed")),
+        },
+        Action::DeleteSetup(id) => {
+            let _ = lite_ai::config::update(|c| profiles::delete(c, &id));
+            (true, None)
+        }
+        Action::Extras { id, ctx, start, stop } => match lite_ai::config::update(|c| profiles::update_extras(c, &id, Some(ctx), start.as_deref(), stop.as_deref())) {
+            Ok((_, Ok(()))) => (true, None),
+            _ => (false, err("settings.assistant.setupSaveFailed")),
+        },
+        Action::DeleteModel(name) => {
+            let cfg = Config::load();
+            match ollama::delete(&cfg.ollama_base(), &name) {
+                Ok(()) => {
+                    let _ = lite_ai::config::update(|c| {
+                        if c.ollama_model == name {
+                            c.ollama_model.clear();
+                        }
+                    });
+                    (true, Some((i18n::t("settings.models.deleted").to_string(), false)))
+                }
+                Err(_) => (true, err("settings.models.deleteFailed")),
+            }
+        }
+        Action::OllamaInstall => {
+            installer.start(ollama::Layout::here(), Source::official());
+            (false, None)
+        }
+        Action::OllamaCancel => {
+            installer.cancel();
+            (false, None)
+        }
+        Action::OllamaStart => {
+            let cfg = Config::load();
+            if !ollama::daemon::start() || !ollama::daemon::wait_answers(&cfg.ollama_base(), Duration::from_secs(30)) {
+                return (true, err("settings.remote.ts.problem.daemon_exited"));
+            }
+            (true, None)
+        }
+        Action::OllamaStop => {
+            ollama::daemon::stop();
+            (true, None)
+        }
+        Action::StrataUse => {
+            let r = lite_ai::config::update(|c| {
+                profiles::save_endpoint_and_apply(c, strata::PROFILE_NAME, &strata::base_url(), strata::MODEL_NAME);
+            });
+            (true, r.err().map(|e| (e.to_string(), true)))
+        }
+        Action::StrataStart => {
+            let cfg = Config::load();
+            match strata::start(&strata::Ctx::from_env(), cfg.idle_minutes) {
+                Ok(()) => (false, None),
+                Err(e) => (false, Some((e, true))),
+            }
+        }
+        Action::StrataStop => {
+            strata::stop(&strata::Ctx::from_env());
+            (false, None)
+        }
+    }
+}
+
+/// A dialog over the panel.
+pub enum Dialog {
+    SaveName(Prompt),
+    DeleteSetup(Confirm, String),
+    DeleteModel(Confirm, String),
+}
+
+/// How often the local state is asked while the page shows.
+const SLOW: Duration = Duration::from_secs(8);
+const FAST: Duration = Duration::from_secs(1);
+
+const GAP: f32 = 14.0;
+const PAD: f32 = 14.0;
+const TEXT: f32 = 13.5;
+const BTN_H: f32 = 30.0;
+const ICON_BTN: f32 = 32.0;
+
+fn tr(key: &str) -> &'static str {
+    i18n::tn("settings.assistant", key)
+}
+
+/// The save glyph (LiteAura's `ui/save`), as a lite-ui icon function.
+fn save_icon(cv: &mut Canvas, x: f32, y: f32, s: f32, c: lite_ui::tiny_skia::Color) {
+    icon::draw(cv, "ui/save", x, y, s, c);
+}
+
+/// The page.
+pub struct Page {
+    worker: Option<Worker>,
+    pub snap: Option<Snap>,
+    acting: bool,
+    next_poll: Option<Instant>,
+    fields: Vec<TextField>,
+    focus: Option<F>,
+    field_rects: [Option<R>; 7],
+    select_rects: [Option<R>; SELECTS],
+    menu: Option<(Menu, Sel, Vec<String>)>,
+    enabled_row: ToggleRow,
+    enabled_anim: Anim,
+    lines: Vec<(usize, usize)>,
+    pub dialog: Option<Dialog>,
+    pub toast: Toast,
+    clip: Option<Clipboard>,
+    /// Waiting for a paste into this field.
+    paste_into: Option<F>,
+    /// The machine is of the netbook class (`lite_ui::machine::is_slow`).
+    slow: bool,
+    /// The page was made narrow (under 700 px): icon-only buttons.
+    compact: bool,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        let mut fields: Vec<TextField> = FIELDS.iter().map(|_| TextField::default()).collect();
+        fields[F::Name.index()].max_len = 32;
+        fields[F::Key.index()].secret = true;
+        fields[F::Ctx.index()].allow = Some(|c| c.is_ascii_digit());
+        fields[F::Ctx.index()].max_len = 8;
+        for f in [F::Start, F::Stop] {
+            fields[f.index()].max_len = 1000;
+        }
+        Page {
+            worker: None,
+            snap: None,
+            acting: false,
+            next_poll: None,
+            fields,
+            focus: None,
+            field_rects: [None; 7],
+            select_rects: [None; SELECTS],
+            menu: None,
+            enabled_row: ToggleRow::default(),
+            enabled_anim: Anim::new(0.0),
+            lines: Vec::new(),
+            dialog: None,
+            toast: Toast::default(),
+            clip: None,
+            paste_into: None,
+            slow: lite_ui::machine::is_slow(),
+            compact: false,
+        }
+    }
+}
+
+/// The line the main page shows beside the Assistant row: "Off", or the
+/// setup in use (`model · host`).
+pub fn summary_of(cfg: &Config) -> String {
+    if !cfg.enabled {
+        return tr("thinkOff").to_string();
+    }
+    profiles::suggested_name(&profiles::current(cfg))
+}
+
+impl Page {
+    // ---------- the worker ----------
+
+    /// The page comes on screen: read everything, the lists too.
+    pub fn show(&mut self) {
+        if self.worker.is_none() {
+            self.worker = Worker::spawn(self.slow);
+        }
+        self.send(Req::Refresh { lists: true });
+        self.next_poll = None;
+    }
+
+    /// The page went off screen: what is typed is kept, nothing more is asked.
+    pub fn hidden(&mut self) {
+        self.blur();
+        self.menu = None;
+        self.next_poll = None;
+    }
+
+    fn send(&mut self, r: Req) {
+        if let Some(w) = &mut self.worker {
+            w.send(r);
+        }
+    }
+
+    fn act(&mut self, a: Action) {
+        self.acting = true;
+        self.send(Req::Act(a));
+    }
+
+    fn job_running(&self) -> bool {
+        self.snap.as_ref().is_some_and(|s| s.job.running())
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.next_poll
+    }
+
+    /// Called on every tick while the page shows.
+    pub fn tick(&mut self, now: Instant) {
+        if self.next_poll.is_some_and(|t| now >= t) && self.worker.as_ref().is_some_and(|w| w.pending == 0) {
+            self.next_poll = None;
+            self.send(Req::Local);
+        }
+    }
+
+    pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
+        let mut v = Vec::new();
+        if let Some(w) = &self.worker {
+            v.push(w.wake.as_fd());
+        }
+        if let Some(c) = &self.clip {
+            v.push(c.paste_fd().unwrap_or(c.fd()));
+        }
+        v
+    }
+
+    /// A descriptor of [`Page::fds`] is readable; true when the page changed.
+    pub fn fd_ready(&mut self, index: usize, visible: bool) -> bool {
+        if index == 1 || self.worker.is_none() {
+            return self.clip_ready();
+        }
+        let Some(w) = self.worker.as_mut() else { return false };
+        let mut buf = [0u8; 64];
+        while matches!((&w.wake).read(&mut buf), Ok(n) if n > 0) {}
+        let mut changed = false;
+        let mut snapped = false;
+        while let Ok(r) = w.rx.try_recv() {
+            match r {
+                Reply::Snap(s) => {
+                    w.pending = w.pending.saturating_sub(1);
+                    snapped = true;
+                    let mut s = *s;
+                    if let Some(old) = &self.snap {
+                        // The lists are kept until they are read again.
+                        if s.models.is_none() && old.cfg.is_openai() == s.cfg.is_openai() {
+                            s.models = old.models.clone();
+                        }
+                        if s.choices.is_none() {
+                            s.choices = old.choices.clone();
+                        }
+                    }
+                    self.snap = Some(s);
+                    changed = true;
+                }
+                Reply::Toast(m, err) => {
+                    self.toast.show(m, err);
+                    changed = true;
+                }
+            }
+        }
+        if snapped && w.pending == 0 {
+            self.acting = false;
+            self.sync_fields();
+            if visible {
+                let fast = self.job_running();
+                self.next_poll = Some(Instant::now() + if fast { FAST } else { SLOW });
+            }
+        }
+        changed
+    }
+
+    fn clip_ready(&mut self) -> bool {
+        let Some(c) = self.clip.as_mut() else { return false };
+        if c.paste_fd().is_none() {
+            c.dispatch();
+            return false;
+        }
+        match c.paste_ready() {
+            Some(t) => {
+                if let Some(f) = self.paste_into.take() {
+                    self.fields[f.index()].insert(t.trim());
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The fields show the settings, except the one being typed in.
+    fn sync_fields(&mut self) {
+        let Some(s) = &self.snap else { return };
+        let active = s.profiles.iter().find(|p| p.active).cloned();
+        let ctx = active.as_ref().map(|p| if p.context_tokens > 0 { p.context_tokens.to_string() } else { String::new() }).unwrap_or_default();
+        let values = [
+            s.cfg.name.clone(),
+            s.cfg.openai_base_url.clone(),
+            s.cfg.openai_api_key.clone(),
+            s.cfg.openai_model.clone(),
+            ctx,
+            active.as_ref().map(|p| p.start_command.clone()).unwrap_or_default(),
+            active.as_ref().map(|p| p.stop_command.clone()).unwrap_or_default(),
+        ];
+        for (f, v) in FIELDS.iter().zip(values) {
+            if self.focus != Some(*f) && self.fields[f.index()].text() != v {
+                self.fields[f.index()].set(&v);
+            }
+        }
+        let on = if s.cfg.enabled { 1.0 } else { 0.0 };
+        if self.enabled_anim.value() != on && !self.enabled_anim.running() {
+            self.enabled_anim.set(on);
+        }
+    }
+
+    // ---------- fields ----------
+
+    /// Leaves the field being typed in, saving what changed.
+    fn blur(&mut self) {
+        let Some(f) = self.focus.take() else { return };
+        self.fields[f.index()].focused = false;
+        self.commit(f);
+    }
+
+    fn focus_field(&mut self, f: F) {
+        if self.focus == Some(f) {
+            return;
+        }
+        self.blur();
+        self.focus = Some(f);
+        self.fields[f.index()].focused = true;
+    }
+
+    fn text_of(&self, f: F) -> String {
+        self.fields[f.index()].text().trim().to_string()
+    }
+
+    fn commit(&mut self, f: F) {
+        let Some(s) = self.snap.clone() else { return };
+        match f {
+            F::Name => {
+                let n = self.text_of(F::Name);
+                if n != s.cfg.name {
+                    self.act(Action::Name(n));
+                }
+            }
+            F::Base | F::Key | F::Model => {
+                let (base, key, model) = (self.text_of(F::Base), self.text_of(F::Key), self.text_of(F::Model));
+                if base != s.cfg.openai_base_url.trim() || key != s.cfg.openai_api_key.trim() || model != s.cfg.openai_model.trim() {
+                    self.act(Action::OpenAi { base, key, model });
+                }
+            }
+            F::Ctx | F::Start | F::Stop => {
+                let Some(p) = s.profiles.iter().find(|p| p.active) else { return };
+                let Some(ctx) = context::parse_tokens(&self.text_of(F::Ctx)).filter(|n| context::check_tokens(*n).is_ok()) else {
+                    self.toast.show(i18n::t("settings.assistant.setupSaveFailed").into(), true);
+                    let v = if p.context_tokens > 0 { p.context_tokens.to_string() } else { String::new() };
+                    self.fields[F::Ctx.index()].set(&v);
+                    return;
+                };
+                let (start, stop) = (self.text_of(F::Start), self.text_of(F::Stop));
+                let changed = ctx != p.context_tokens || (p.local && (start != p.start_command || stop != p.stop_command));
+                if changed {
+                    let local = p.local;
+                    self.act(Action::Extras { id: p.id.clone(), ctx, start: local.then_some(start), stop: local.then_some(stop) });
+                }
+            }
+        }
+    }
+
+    /// A key; true when the page took it.
+    pub fn key(&mut self, k: Key) -> bool {
+        if self.dialog.is_some() {
+            let ev = match &mut self.dialog {
+                Some(Dialog::SaveName(p)) => p.key(k),
+                Some(_) if k.code == keys::code::ESC => DialogEvent::Cancel,
+                Some(_) if k.code == keys::code::ENTER => DialogEvent::Submit,
+                _ => DialogEvent::None,
+            };
+            self.dialog_event(ev);
+            return true;
+        }
+        if self.menu.is_some() && k.code == keys::code::ESC {
+            self.menu = None;
+            return true;
+        }
+        let Some(f) = self.focus else { return false };
+        if k.ctrl && k.letter == Some('v') {
+            if self.clip.is_none() {
+                self.clip = Clipboard::connect();
+            }
+            if let Some(c) = self.clip.as_mut() {
+                match c.request() {
+                    Some(t) => {
+                        self.fields[f.index()].insert(t.trim());
+                    }
+                    None => self.paste_into = Some(f),
+                }
+            }
+            return true;
+        }
+        if k.code == keys::code::TAB {
+            let i = FIELDS.iter().position(|x| *x == f).unwrap_or(0);
+            let next = (1..FIELDS.len()).map(|d| FIELDS[(i + if k.shift { FIELDS.len() - d } else { d }) % FIELDS.len()]).find(|x| self.field_rects[x.index()].is_some());
+            match next {
+                Some(n) => self.focus_field(n),
+                None => self.blur(),
+            }
+            return true;
+        }
+        if k.code == keys::code::ESC {
+            self.blur();
+            return true;
+        }
+        match self.fields[f.index()].key(k) {
+            FieldEvent::Submit => self.blur(),
+            FieldEvent::Ignored => return false,
+            _ => {}
+        }
+        true
+    }
+
+    // ---------- clicks ----------
+
+    /// A press on `hit` at (x, y); true when the page changed.
+    pub fn click(&mut self, hit: AiHit, text: &Text, x: f32, win: (f32, f32)) -> bool {
+        if let AiHit::Item(i) = hit {
+            return self.pick(i);
+        }
+        self.menu = None;
+        if let AiHit::Field(f) = hit {
+            self.focus_field(f);
+            if let Some(r) = self.field_rects[f.index()] {
+                self.fields[f.index()].click(text, r, x, TEXT);
+            }
+            return true;
+        }
+        self.blur();
+        let Some(s) = self.snap.clone() else { return true };
+        match hit {
+            AiHit::Enabled => {
+                let on = !s.cfg.enabled;
+                self.enabled_anim.to(if on { 1.0 } else { 0.0 }, anim::NORMAL, Ease::OutCubic);
+                self.act(Action::Enabled(on));
+                if let Some(snap) = self.snap.as_mut() {
+                    snap.cfg.enabled = on;
+                }
+            }
+            AiHit::Select(sel) => self.open_menu(sel, text, win),
+            AiHit::SaveSetup => {
+                let mut p = Prompt::new(tr("setupName").into(), &s.suggested, i18n::t("common.ok"), i18n::t("common.cancel"));
+                p.layout(text, win.0, win.1);
+                self.dialog = Some(Dialog::SaveName(p));
+            }
+            AiHit::DeleteSetup => {
+                if let Some(p) = s.profiles.iter().find(|p| p.active) {
+                    let msg = i18n::tf("settings.assistant.deleteSetupConfirm", &[("name", &p.name)]);
+                    let mut c = Confirm::new(msg, tr("deleteSetup"), i18n::t("common.cancel"), true);
+                    c.layout(text, win.0, win.1);
+                    self.dialog = Some(Dialog::DeleteSetup(c, p.id.clone()));
+                }
+            }
+            AiHit::DeleteModel => {
+                let m = s.cfg.ollama_model.clone();
+                if !m.is_empty() {
+                    let mut c = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", &m)]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                    c.layout(text, win.0, win.1);
+                    self.dialog = Some(Dialog::DeleteModel(c, m));
+                }
+            }
+            AiHit::OllamaInstall => self.act(Action::OllamaInstall),
+            AiHit::OllamaCancel => self.act(Action::OllamaCancel),
+            AiHit::OllamaStart => self.act(Action::OllamaStart),
+            AiHit::OllamaStop => self.act(Action::OllamaStop),
+            AiHit::StrataUse => self.act(Action::StrataUse),
+            AiHit::StrataStart => self.act(Action::StrataStart),
+            AiHit::StrataStop => self.act(Action::StrataStop),
+            AiHit::Field(_) | AiHit::Item(_) => {}
+        }
+        true
+    }
+
+    /// A press outside the page's controls: the field loses the focus.
+    pub fn click_elsewhere(&mut self) -> bool {
+        let had = self.focus.is_some() || self.menu.is_some();
+        self.menu = None;
+        self.blur();
+        had
+    }
+
+    /// The options of a select, their labels and which one is chosen.
+    fn options(&self, sel: Sel) -> (Vec<String>, Vec<String>, Option<usize>) {
+        let Some(s) = &self.snap else { return (Vec::new(), Vec::new(), None) };
+        let cfg = &s.cfg;
+        let mut values = Vec::new();
+        let mut labels = Vec::new();
+        match sel {
+            Sel::Saved => {
+                values.push(String::new());
+                labels.push(if s.profiles.is_empty() { tr("noSavedSetups") } else { tr("unsavedSetup") }.to_string());
+                for p in &s.profiles {
+                    values.push(p.id.clone());
+                    labels.push(p.name.clone());
+                }
+            }
+            Sel::Summary => {
+                values.push(String::new());
+                labels.push(tr("summarySame").to_string());
+                for p in s.choices.iter().flatten() {
+                    for m in &p.models {
+                        values.push(format!("{}\u{1}{m}", p.id));
+                        labels.push(format!("{} · {m}", p.name));
+                    }
+                }
+            }
+            Sel::Think => {
+                for l in THINK_LEVELS {
+                    values.push(l.to_string());
+                    labels.push(think_label(l).to_string());
+                }
+            }
+            Sel::Provider => {
+                values.extend(["ollama".to_string(), "openai".to_string()]);
+                labels.extend([tr("providerOllama").to_string(), tr("providerOpenai").to_string()]);
+            }
+            Sel::OllamaModel => {
+                for m in s.models.iter().filter(|l| l.provider == "ollama").flat_map(|l| l.models.iter()) {
+                    values.push(m.clone());
+                    labels.push(m.clone());
+                }
+            }
+            Sel::Idle | Sel::StrataIdle => {
+                for m in IDLE {
+                    values.push(m.to_string());
+                    labels.push(idle_label(m));
+                }
+            }
+        }
+        let current = match sel {
+            Sel::Saved => s.profiles.iter().find(|p| p.active).map(|p| p.id.clone()).unwrap_or_default(),
+            Sel::Summary => {
+                let v = if cfg.summary_profile.is_empty() { String::new() } else { format!("{}\u{1}{}", cfg.summary_profile, cfg.summary_model) };
+                if values.contains(&v) {
+                    v
+                } else {
+                    String::new()
+                }
+            }
+            Sel::Think => cfg.think_level.clone(),
+            Sel::Provider => if cfg.is_openai() { "openai" } else { "ollama" }.to_string(),
+            Sel::OllamaModel => cfg.ollama_model.clone(),
+            Sel::Idle | Sel::StrataIdle => cfg.idle_minutes.to_string(),
+        };
+        let chosen = values.iter().position(|v| *v == current);
+        (values, labels, chosen)
+    }
+
+    fn open_menu(&mut self, sel: Sel, text: &Text, win: (f32, f32)) {
+        let Some(anchor) = self.select_rects[sel as usize] else { return };
+        let (values, labels, chosen) = self.options(sel);
+        if values.is_empty() {
+            return;
+        }
+        self.menu = Some((Menu::open(text, &labels, chosen, anchor, win), sel, values));
+    }
+
+    fn pick(&mut self, i: usize) -> bool {
+        let Some((_, sel, values)) = self.menu.take() else { return false };
+        let Some(v) = values.get(i).cloned() else { return true };
+        match sel {
+            Sel::Saved if !v.is_empty() => self.act(Action::ApplySetup(v)),
+            Sel::Saved => {}
+            Sel::Summary => {
+                let (p, m) = v.split_once('\u{1}').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+                self.act(Action::Summary(p, m));
+            }
+            Sel::Think => {
+                if let Some(l) = THINK_LEVELS.iter().find(|l| **l == v) {
+                    self.act(Action::Think(l));
+                }
+            }
+            Sel::Provider => self.act(Action::Provider(if v == "openai" { "openai" } else { "ollama" })),
+            Sel::OllamaModel => self.act(Action::OllamaModel(v)),
+            Sel::Idle | Sel::StrataIdle => {
+                if let Ok(m) = v.parse() {
+                    self.act(Action::Idle(m));
+                }
+            }
+        }
+        true
+    }
+
+    /// Whether a menu is open (it takes the pointer first).
+    pub fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// The open menu's rows (screen coordinates), for the panel's hit list.
+    pub fn menu_rows(&self) -> Option<Vec<(R, usize)>> {
+        let (m, _, _) = self.menu.as_ref()?;
+        Some((0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, i))).collect())
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    pub fn scroll_menu(&mut self, dy: f32) -> bool {
+        self.menu.as_mut().is_some_and(|(m, _, _)| m.scroll(dy))
+    }
+
+    /// The menu over everything (screen coordinates).
+    pub fn paint_menu(&self, cv: &mut Canvas, text: &mut Text, hover: &dyn Fn(AiHit) -> f32) {
+        if let Some((m, _, _)) = &self.menu {
+            m.paint(cv, text, |i| hover(AiHit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, accent()));
+        }
+    }
+
+    // ---------- dialogs ----------
+
+    pub fn dialog_press(&mut self, text: &Text, x: f32, y: f32) {
+        let ev = match &mut self.dialog {
+            Some(Dialog::SaveName(p)) => p.press(text, x, y),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            _ => DialogEvent::None,
+        };
+        self.dialog_event(ev);
+    }
+
+    fn dialog_event(&mut self, ev: DialogEvent) {
+        match ev {
+            DialogEvent::Cancel => self.dialog = None,
+            DialogEvent::Submit => match self.dialog.take() {
+                Some(Dialog::SaveName(p)) => self.act(Action::SaveSetup(p.value().to_string())),
+                Some(Dialog::DeleteSetup(_, id)) => self.act(Action::DeleteSetup(id)),
+                Some(Dialog::DeleteModel(_, m)) => self.act(Action::DeleteModel(m)),
+                None => {}
+            },
+            _ => {}
+        }
+    }
+
+    pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
+        match &self.dialog {
+            Some(Dialog::SaveName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
+            None => {}
+        }
+    }
+
+    pub fn dialog_buttons(&self) -> Option<[R; 2]> {
+        match &self.dialog {
+            Some(Dialog::SaveName(p)) => Some([p.cancel_r, p.ok_r]),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) => Some([c.cancel_r, c.ok_r]),
+            None => None,
+        }
+    }
+
+    /// The switch is sliding.
+    pub fn animating(&self) -> bool {
+        self.enabled_anim.running()
+    }
+
+    // ---------- painting ----------
+
+    /// Paints the page from `y` in a column `w` wide at `x`; returns where it
+    /// ends. `compact`: the window is narrow (icon-only buttons).
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        self.compact = compact;
+        self.field_rects = [None; 7];
+        self.select_rects = [None; SELECTS];
+        let Some(s) = self.snap.clone() else {
+            text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
+            return y + 30.0;
+        };
+        let cfg = &s.cfg;
+
+        // AI on or off.
+        if self.enabled_row.label.is_empty() {
+            self.enabled_row = ToggleRow::new(tr("enabled"), tr("enabledHint"));
+        }
+        let rh = self.enabled_row.layout(&*text, w);
+        let rr = (x, y, w, rh);
+        self.enabled_row.paint(cv, text, rr, self.enabled_anim.value(), hover(AiHit::Enabled));
+        hits.push((rr, AiHit::Enabled));
+        y += rh + GAP;
+        if !cfg.enabled {
+            return y;
+        }
+
+        // The assistant's name.
+        y = self.label(cv, text, x, y, w, tr("name"));
+        y = self.text_field(cv, text, (x, y, w.min(360.0), CONTROL_H), F::Name, "", hits);
+        // LiteAura's hint under the name speaks of the voice command: Lite has no voice yet.
+        y += GAP;
+
+        // Saved setups.
+        y = self.label(cv, text, x, y, w, tr("savedSetups"));
+        let active = s.profiles.iter().find(|p| p.active).cloned();
+        let sw = w - 2.0 * (ICON_BTN + 6.0);
+        let label = match &active {
+            Some(p) => p.name.clone(),
+            None if s.profiles.is_empty() => tr("noSavedSetups").to_string(),
+            None => tr("unsavedSetup").to_string(),
+        };
+        self.select(cv, text, (x, y, sw, CONTROL_H), Sel::Saved, &label, hover, hits);
+        let cy = y + CONTROL_H / 2.0;
+        let bx = x + sw + 6.0 + ICON_BTN / 2.0;
+        tool_button(cv, bx, cy, ICON_BTN, save_icon, fg(), hover(AiHit::SaveSetup));
+        hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), AiHit::SaveSetup));
+        let bx = bx + ICON_BTN + 6.0;
+        let del = active.is_some();
+        tool_button(cv, bx, cy, ICON_BTN, icons::trash, if del { fg() } else { dim() }, if del { hover(AiHit::DeleteSetup) } else { 0.0 });
+        if del {
+            hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), AiHit::DeleteSetup));
+        }
+        y += CONTROL_H;
+        if let Some(p) = &active {
+            // The chosen setup's window and, for a local server, its commands.
+            y += GAP - 4.0;
+            let ix = x + 12.0;
+            let iw = w - 12.0;
+            y = self.label(cv, text, ix, y, iw, tr("contextWindow"));
+            y = self.text_field(cv, text, (ix, y, iw.min(220.0), CONTROL_H), F::Ctx, tr("contextAuto"), hits);
+            let n = context::parse_tokens(self.fields[F::Ctx.index()].text()).unwrap_or(0);
+            let msg = if n > 0 { i18n::tf("settings.assistant.contextPages", &[("pages", &context::pages_of(n).to_string())]) } else { tr("contextAutoHint").to_string() };
+            y += hint(cv, text, ix, y, iw, &msg, false, &mut self.lines);
+            if p.local {
+                y += GAP - 4.0;
+                y = self.label(cv, text, ix, y, iw, tr("startCommand"));
+                y = self.text_field(cv, text, (ix, y, iw, CONTROL_H), F::Start, "~/strata/terminal/start.sh", hits);
+                y += GAP - 6.0;
+                y = self.label(cv, text, ix, y, iw, tr("stopCommand"));
+                y = self.text_field(cv, text, (ix, y, iw, CONTROL_H), F::Stop, "pkill -f strata", hits);
+                y += GAP - 6.0;
+                y = self.label(cv, text, ix, y, iw, i18n::t("settings.assistant.local.idle"));
+                self.select(cv, text, (ix, y, iw.min(220.0), CONTROL_H), Sel::Idle, &idle_label(cfg.idle_minutes), hover, hits);
+                y += CONTROL_H;
+                y += hint(cv, text, ix, y, iw, tr("startStopHint"), false, &mut self.lines);
+            }
+        }
+        y += GAP;
+
+        // The model for summaries.
+        y = self.label(cv, text, x, y, w, tr("summaryModel"));
+        let (_, labels, chosen) = self.options(Sel::Summary);
+        let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| tr("summarySame").to_string());
+        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Summary, &label, hover, hits);
+        y += CONTROL_H;
+        y += hint(cv, text, x, y, w, tr("summaryHint"), false, &mut self.lines) + GAP;
+
+        // Thinking.
+        y = self.label(cv, text, x, y, w, i18n::t("chat.thinking"));
+        self.select(cv, text, (x, y, w.min(220.0), CONTROL_H), Sel::Think, think_label(&cfg.think_level), hover, hits);
+        y += CONTROL_H + GAP;
+
+        // The provider and its details.
+        y = self.label(cv, text, x, y, w, tr("provider"));
+        let label = if cfg.is_openai() { tr("providerOpenai") } else { tr("providerOllama") };
+        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Provider, label, hover, hits);
+        y += CONTROL_H;
+        y += hint(cv, text, x, y, w, tr("providerHint"), false, &mut self.lines) + GAP - 2.0;
+        if cfg.is_openai() {
+            y = self.openai_fields(cv, text, x, w, y, &s, hits);
+        } else {
+            y = self.ollama_fields(cv, text, x, w, y, &s, hover, hits);
+        }
+
+        // The local model, where the hardware can run it.
+        if let Some(st) = s.strata.as_ref().filter(|st| st.relevant()) {
+            y = self.strata_card(cv, text, x, w, y + GAP, cfg, st, hover, hits);
+        }
+        y
+    }
+
+    fn label(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
+        field::label(cv, text, x, y, w, label);
+        y + LABEL_H + LABEL_GAP
+    }
+
+    /// A text field in `r`; returns where it ends.
+    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, r: R, f: F, placeholder: &str, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        self.fields[f.index()].paint(cv, text, r, TEXT, placeholder);
+        self.field_rects[f.index()] = Some(r);
+        hits.push((r, AiHit::Field(f)));
+        r.1 + r.3
+    }
+
+    /// A closed select in `r` showing `label`.
+    #[allow(clippy::too_many_arguments)]
+    fn select(&mut self, cv: &mut Canvas, text: &mut Text, r: R, sel: Sel, label: &str, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) {
+        let open = self.menu.as_ref().is_some_and(|(_, s, _)| *s == sel);
+        let (cx, cy) = menu::select_button(cv, text, r, label, hover(AiHit::Select(sel)), open);
+        icons::chevron_down(cv, cx, cy, 16.0, dim());
+        self.select_rects[sel as usize] = Some(r);
+        hits.push((r, AiHit::Select(sel)));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn openai_fields(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, s: &Snap, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        y = self.label(cv, text, x, y, w, tr("baseUrl"));
+        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Base, "https://api.openai.com/v1", hits) + GAP - 6.0;
+        y = self.label(cv, text, x, y, w, tr("apiKey"));
+        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Key, "sk-…", hits) + GAP - 6.0;
+        y = self.label(cv, text, x, y, w, tr("model"));
+        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Model, "gpt-4o-mini", hits);
+        let msg = match s.models.as_ref().filter(|m| m.provider == "openai") {
+            None => tr("openaiModelHint").to_string(),
+            Some(m) if m.available && !m.models.is_empty() => i18n::tp("settings.assistant.modelsFound", m.models.len() as i64, &[]),
+            Some(m) if m.available => tr("endpointReachable").to_string(),
+            Some(_) => tr("endpointUnreachable").to_string(),
+        };
+        y + hint(cv, text, x, y, w, &msg, false, &mut self.lines)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ollama_fields(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        if let Some(st) = &s.ollama {
+            y = self.ollama_card(cv, text, x, w, y, st, &s.job, hover, hits) + GAP;
+        }
+        let list = s.models.as_ref().filter(|m| m.provider == "ollama");
+        y = self.label(cv, text, x, y, w, tr("aiModel"));
+        let has = !s.cfg.ollama_model.is_empty();
+        let sw = w - ICON_BTN - 6.0;
+        let label = if has { s.cfg.ollama_model.clone() } else { "—".to_string() };
+        self.select(cv, text, (x, y, sw, CONTROL_H), Sel::OllamaModel, &label, hover, hits);
+        let (bx, cy) = (x + sw + 6.0 + ICON_BTN / 2.0, y + CONTROL_H / 2.0);
+        if has {
+            tool_button(cv, bx, cy, ICON_BTN, icons::trash, fg(), hover(AiHit::DeleteModel));
+            hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), AiHit::DeleteModel));
+        }
+        y += CONTROL_H;
+        let msg = match list {
+            None => String::new(),
+            Some(l) if !l.available => {
+                if s.ollama.as_ref().is_some_and(|o| o.local) {
+                    String::new()
+                } else {
+                    tr("ollamaOffline").to_string()
+                }
+            }
+            Some(l) if l.models.is_empty() => tr("noModels").to_string(),
+            Some(_) => tr("modelsHint").to_string(),
+        };
+        y + hint(cv, text, x, y, w, &msg, false, &mut self.lines)
+    }
+
+    /// Ollama itself: the machine's, Lite's private copy, or none yet.
+    #[allow(clippy::too_many_arguments)]
+    fn ollama_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, st: &ollama::Status, job: &Job, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        let ts = |k: &str| i18n::tn("settings.remote.ts", k);
+        let version = |v: &Option<String>| format!("Ollama {}", v.as_deref().unwrap_or(""));
+        let mut lines: Vec<(String, bool)> = Vec::new();
+        let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
+        let mut bar = None;
+        if st.answering {
+            let line = if st.ours {
+                i18n::tf("settings.remote.ts.privateCopy", &[("version", &version(&st.version))])
+            } else {
+                i18n::tf("settings.remote.ts.systemCopy", &[("version", &version(&st.version))])
+            };
+            lines.push((line.trim().to_string(), false));
+            if st.ours {
+                lines.push((ts("running").into(), false));
+                buttons.push((AiHit::OllamaStop, ts("stop"), icons::stop, ButtonKind::Ghost));
+            }
+        } else if job.running() {
+            let line = match job.phase {
+                Phase::Download => i18n::tf("settings.remote.ts.downloading", &[("percent", &((job.fraction() * 100.0) as u32).to_string())]),
+                Phase::Verify => i18n::tf("settings.assistant.local.phaseChecking", &[("file", &format!("Ollama {}", ollama::VERSION))]),
+                _ => i18n::t("lite.settings.ai.unpacking").to_string(),
+            };
+            lines.push((line, false));
+            bar = Some(job.fraction());
+            buttons.push((AiHit::OllamaCancel, i18n::t("common.cancel"), icons::close, ButtonKind::Ghost));
+        } else if let Some(u) = st.unfit {
+            lines.push((unfit_line(u), false));
+        } else if st.program.is_some() {
+            let v = st.private_version.clone();
+            let line = if v.is_some() {
+                i18n::tf("settings.remote.ts.privateCopy", &[("version", &version(&v))])
+            } else {
+                i18n::tf("settings.remote.ts.systemCopy", &[("version", "Ollama")])
+            };
+            lines.push((line, false));
+            lines.push((ts("stopped").into(), false));
+            buttons.push((AiHit::OllamaStart, ts("start"), icons::play, ButtonKind::Secondary));
+        } else if st.local {
+            match st.no_download {
+                Some(NoDownload::Glibc) => lines.push((i18n::t("lite.settings.ai.noGlibc").into(), false)),
+                Some(NoDownload::Arch) => lines.push((i18n::t("lite.settings.ai.noArch").into(), false)),
+                None => {
+                    lines.push((ts("notInstalled").into(), false));
+                    let gb = lite_ai::ollama::install::asset().map_or(0.0, |a| a.size as f64 / 1e9);
+                    lines.push((i18n::tf("lite.settings.ai.downloadSize", &[("size", &format!("{gb:.1}"))]), false));
+                    buttons.push((AiHit::OllamaInstall, ts("install"), icons::download, ButtonKind::Secondary));
+                }
+            }
+        } else {
+            lines.push((tr("ollamaOffline").into(), false));
+        }
+        if !st.answering && !job.running() {
+            match (job.phase, job.failure) {
+                (Phase::Failed, Some(Failure::Checksum)) => lines.push((ts("problem.checksum").into(), true)),
+                (Phase::Failed, Some(Failure::Download)) => lines.push((ts("problem.download").into(), true)),
+                (Phase::Failed, _) => lines.push((i18n::t("common.downloadFailed").into(), true)),
+                (Phase::Cancelled, _) => lines.push((i18n::t("settings.assistant.local.resume").into(), false)),
+                _ => {}
+            }
+        }
+        let title = "Ollama";
+        self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, hover, hits)
+    }
+
+    /// The local model's card (LiteAura's `localModel.js`).
+    #[allow(clippy::too_many_arguments)]
+    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        let l = |k: &str| i18n::tn("settings.assistant.local", k);
+        let mut lines: Vec<(String, bool)> = vec![(strata::head_line(&st.hardware), false)];
+        let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
+        let ready = st.ready();
+        if !ready {
+            if st.hardware.problems.is_empty() {
+                lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
+                lines.push((i18n::t("lite.settings.ai.strataPortable").into(), false));
+            } else {
+                lines.extend(st.hardware.problems.iter().map(|p| (p.clone(), true)));
+            }
+        } else {
+            let state = match st.server {
+                "loaded" => l("loaded"),
+                "unloaded" => l("unloaded"),
+                _ => l("stopped"),
+            };
+            lines.push((state.into(), false));
+            let in_use = cfg.is_openai() && lite_ai::config::trim_base(&cfg.openai_base_url) == st.base_url;
+            if !in_use {
+                buttons.push((AiHit::StrataUse, l("use"), icons::check, ButtonKind::Secondary));
+            }
+            if st.server == "stopped" {
+                buttons.push((AiHit::StrataStart, l("start"), icons::power, ButtonKind::Ghost));
+            } else {
+                buttons.push((AiHit::StrataStop, l("stop"), icons::stop, ButtonKind::Ghost));
+            }
+        }
+        let end = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, hover, hits);
+        if !ready {
+            return end;
+        }
+        // The idle time, under the card's text (one time for every local model).
+        let tx = x + 46.0;
+        let iy = end + 8.0;
+        let lw = text.width(l("idle"), TEXT, Weight::Regular);
+        text.draw(cv, l("idle"), tx, iy + CONTROL_H / 2.0 + TEXT * 0.36, TEXT, Weight::Regular, c("panel.label"));
+        let sx = tx + lw + 12.0;
+        self.select(cv, text, (sx, iy, 140.0f32.min(x + w - sx), CONTROL_H), Sel::StrataIdle, &idle_label(cfg.idle_minutes), hover, hits);
+        iy + CONTROL_H
+    }
+
+    /// A card: icon (a check when `done`), title, lines (error ones in the
+    /// danger color), an optional progress bar and a row of buttons. Returns
+    /// where it ends.
+    #[allow(clippy::too_many_arguments)]
+    fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, lines: &[(String, bool)], bar: Option<f32>, buttons: &[(AiHit, &'static str, IconFn, ButtonKind)], hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        let (x, y, w) = r;
+        let tx = x + 46.0;
+        let tw = w - 46.0 - PAD;
+        let mut h = PAD + 20.0;
+        let mut scratch = Vec::new();
+        for (l, _) in lines {
+            h += field::hint_height(&*text, l, tw, &mut scratch) - field::HINT_GAP + 2.0;
+        }
+        if bar.is_some() {
+            h += 14.0;
+        }
+        let compact = self.compact;
+        let label_of = |l: &'static str| if compact { "" } else { l };
+        let widths: Vec<f32> = buttons.iter().map(|b| Button::new(label_of(b.1), b.3).icon(b.2).size(12.5).width(&*text)).collect();
+        let mut rects = Vec::new();
+        let bh = if buttons.is_empty() { 0.0 } else { lite_ui::data::flow(widths, tx, 0.0, tw, BTN_H, 6.0, &mut rects) + 8.0 };
+        h += bh + PAD - 4.0;
+        if cv.visible(x, y, w, h + 60.0) {
+            fill_rrect(cv, x, y, w, h + if lead == "ui/brain" && bar.is_none() && !buttons.is_empty() { CONTROL_H + 8.0 } else { 0.0 }, 12.0, c("panel.tile"));
+            let (name, color) = if done { ("ui/check", accent()) } else { (lead, fg()) };
+            icon::draw(cv, name, x + 24.0, y + PAD + 9.0, 20.0, color);
+            text.draw_fit(cv, title, tx, y + PAD + 14.0, 14.0, Weight::Medium, c("panel.label"), tw);
+        }
+        let mut cy = y + PAD + 20.0;
+        for (l, err) in lines {
+            cy += hint(cv, text, tx, cy - field::HINT_GAP + 2.0, tw, l, *err, &mut self.lines) - field::HINT_GAP + 2.0;
+        }
+        if let Some(f) = bar {
+            progress(cv, (tx, cy + 6.0, tw, 6.0), f, false);
+            cy += 14.0;
+        }
+        if !buttons.is_empty() {
+            let by = cy + 8.0;
+            for (rr, b) in rects.iter().zip(buttons) {
+                let rr = (rr.0, rr.1 + by, rr.2, rr.3);
+                let off = self.acting && !matches!(b.0, AiHit::OllamaCancel);
+                Button::new(label_of(b.1), b.3).icon(b.2).size(12.5).disabled(off).paint(cv, text, rr, if off { 0.0 } else { hover(b.0) });
+                if !off {
+                    hits.push((rr, b.0));
+                }
+            }
+        }
+        y + h
+    }
+}
+
+fn think_label(level: &str) -> &'static str {
+    match level {
+        "off" => tr("thinkOff"),
+        "low" => tr("thinkLow"),
+        "high" => tr("thinkHigh"),
+        _ => tr("thinkMedium"),
+    }
+}
+
+fn idle_label(m: u32) -> String {
+    if m == 0 {
+        i18n::t("settings.assistant.local.idleNever").to_string()
+    } else {
+        i18n::tf("settings.assistant.local.idleMin", &[("n", &m.to_string())])
+    }
+}
+
+fn unfit_line(u: Unfit) -> String {
+    match u {
+        Unfit::Slow => i18n::t("lite.settings.ai.unfitSlow").to_string(),
+        Unfit::Ram { bytes } => i18n::tf("lite.settings.ai.unfitRam", &[("gb", &format!("{:.0}", bytes as f64 / (1u64 << 30) as f64))]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_label_has_a_message() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        for k in [
+            "enabled", "enabledHint", "name", "nameHint", "savedSetups", "saveSetup", "deleteSetup", "deleteSetupConfirm", "unsavedSetup", "noSavedSetups", "setupName",
+            "setupSaveFailed", "setupApplyFailed", "contextWindow", "contextAuto", "contextAutoHint", "contextPages", "startCommand", "stopCommand", "startStopHint",
+            "summaryModel", "summarySame", "summaryHint", "thinkOff", "thinkLow", "thinkMedium", "thinkHigh", "provider", "providerHint", "providerOllama",
+            "providerOpenai", "aiModel", "modelsHint", "noModels", "ollamaOffline", "baseUrl", "apiKey", "model", "openaiModelHint", "endpointReachable",
+            "endpointUnreachable", "modelsFound.one", "modelsFound.other", "local.title", "local.idle", "local.idleMin", "local.idleNever", "local.use",
+            "local.start", "local.stop", "local.stopped", "local.unloaded", "local.loaded", "local.phaseChecking", "local.resume",
+        ] {
+            assert!(en.get(format!("settings.assistant.{k}")).is_some(), "{k}");
+        }
+        for k in [
+            "lite.settings.ai.downloadSize", "lite.settings.ai.noGlibc", "lite.settings.ai.noArch", "lite.settings.ai.unfitSlow", "lite.settings.ai.unfitRam",
+            "lite.settings.ai.strataPortable", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
+            "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
+            "settings.remote.ts.privateCopy", "settings.remote.ts.systemCopy", "settings.remote.ts.notInstalled", "settings.remote.ts.downloading",
+        ] {
+            assert!(en.get(k).is_some(), "{k}");
+        }
+    }
+
+    #[test]
+    fn selects_offer_liteauras_choices() {
+        let mut p = Page::default();
+        let mut cfg = Config { provider: "openai".into(), openai_base_url: "https://api.deepseek.com/v1".into(), openai_model: "deepseek-chat".into(), ..Config::default() };
+        let id = profiles::save_current(&mut cfg, "DeepSeek").unwrap();
+        cfg.summary_profile = id.clone();
+        cfg.summary_model = "deepseek-chat".into();
+        let (list, suggested) = profiles::list(&cfg);
+        let choices = vec![Choice { id: id.clone(), name: "DeepSeek".into(), provider: "openai".into(), host: "api.deepseek.com".into(), model: "deepseek-chat".into(), active: true, local: false, models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()], reachable: true }];
+        p.snap = Some(Snap { cfg, profiles: list, suggested, choices: Some(choices), ..Snap::default() });
+        let (values, labels, chosen) = p.options(Sel::Saved);
+        assert_eq!((values.len(), chosen), (2, Some(1)));
+        assert_eq!(labels[1], "DeepSeek");
+        let (values, labels, chosen) = p.options(Sel::Summary);
+        assert_eq!(values.len(), 3);
+        assert_eq!(chosen, Some(1));
+        assert_eq!(labels[2], "DeepSeek · deepseek-reasoner");
+        let (values, _, chosen) = p.options(Sel::Think);
+        assert_eq!((values, chosen), (THINK_LEVELS.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(2)));
+        let (values, _, chosen) = p.options(Sel::Idle);
+        assert_eq!((values.len(), chosen), (IDLE.len(), Some(2)));
+        assert_eq!(p.options(Sel::Provider).2, Some(1));
+    }
+}
