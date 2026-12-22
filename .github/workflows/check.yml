@@ -148,25 +148,51 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The games link the C library: the glibc build, for Debian and Fedora.
+  # The games link the C library: the glibc build, for Debian and Fedora. Happy
+  # Walk is a workspace of its own, so its tests run here, in the same container
+  # and with the same profile: its dependencies are compiled once.
   games:
     needs: changed
     if: needs.changed.outputs.games == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      LITE_GAMES_WORK: ${{ github.workspace }}/games-work
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: games-work
+          key: games-check-${{ hashFiles('apps/happywalk/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: games-check-
       - name: Build the games in debian:13
         run: |
           set -eu
-          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
-            debian:13 sh "$PWD/packaging/games/build.sh" glibc "$PWD/games-out"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          mkdir -p games-work
+          docker run -d --name games -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            -e LITE_GAMES_WORK -e LITE_AUDIO=null -e CARGO_INCREMENTAL=0 \
+            -e CARGO_PROFILE_RELEASE_LTO=off -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            -e CARGO_PROFILE_RELEASE_PANIC=unwind \
+            debian:13 sleep infinity
+          docker exec games sh "$PWD/packaging/games/build.sh" glibc "$PWD/games-out"
       - uses: actions/upload-artifact@v4
         with:
           name: games-glibc
           path: games-out/
           if-no-files-found: error
           retention-days: 3
+      - name: Test Happy Walk
+        run: |
+          set -eu
+          docker exec -w "$PWD/apps/happywalk" -e CARGO_HOME="$LITE_GAMES_WORK/cargo" \
+            -e RUSTUP_HOME="$LITE_GAMES_WORK/rustup" -e CARGO_TARGET_DIR="$LITE_GAMES_WORK/target/package-generic" \
+            -e CFLAGS_x86_64_unknown_linux_gnu="-march=x86-64 -mtune=generic" games \
+            sh -c 'PATH="$CARGO_HOME/bin:$PATH" exec cargo test --release --target x86_64-unknown-linux-gnu --workspace --no-fail-fast'
+      # The cache keeps what is slow to make: the toolchain and the dependencies.
+      - name: Hand the folder back
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" games-work && rm -rf games-work/dist games-work/dest games-work/template
 
   swayfx:
     needs: changed
