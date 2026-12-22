@@ -109,3 +109,39 @@ Rules the existing panels keep:
 - Colors through `lite_core::theme` or `lite_ui::Theme` where possible (see
   [theming.md](theming.md)).
 - Before committing: `cargo clippy --workspace`, `cargo test --workspace`.
+
+## Work branches
+
+A branch called `work/<topic>` is built and tested on GitHub at every push
+(`.github/workflows/check.yml`); nothing is published. `scripts/ci-changed.py`
+compares it with where it left master and picks:
+
+- the crates with changed files, new crates included, and every crate that
+  depends on one of them: their programs are built (static, for any x86-64
+  processor) and their tests run;
+- `lite-browser` (Debian's Qt), the games and SwayFX only when the push itself
+  touches `apps/browser` or `packaging/browser`, the games' folders,
+  `packaging/swayfx`.
+
+A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
+`[build: lite-browser]`, `[build: games]` and `[build: swayfx]` those jobs,
+`[build: all]` the whole workspace. The last commit of a push counts.
+
+| Artifact | Holds |
+|---|---|
+| `lite-bin` | the programs, and `COMMIT` with the commit they are from |
+| `browser-deb` | `lite-browser` for Debian 13, as its archive |
+| `games-glibc` | the games for glibc, as their archives |
+| `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |
+
+The programs are uploaded before the tests run, so they are there when a test
+fails. They are optimized like a release but without link-time optimization:
+right for trying things, not for the figures in [performance.md](performance.md).
+Artifacts are kept three days. To fetch one:
+
+```sh
+id=$(gh api "repos/askscience/lite/actions/artifacts?name=lite-bin&per_page=50" \
+    --jq '[.artifacts[] | select(.workflow_run.head_branch == "work/<topic>")][0].id')
+d=$(mktemp -d -p ~/.cache) && gh api "repos/askscience/lite/actions/artifacts/$id/zip" > "$d/a.zip" &&
+    unzip -q "$d/a.zip" -d "$d/bin" && chmod +x "$d"/bin/lite-*
+```
