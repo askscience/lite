@@ -79,6 +79,8 @@ bindsym Ctrl+Mod1+Down exec lite-launcher open
 bindsym Ctrl+Mod1+Up exec lite-launcher close
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
+# The on-screen keyboard (lite-keyboard), shown or hidden.
+bindsym $mod+k exec lite-keyboard toggle
 floating_modifier $mod normal
 
 # SwayFX's own settings (blur behind Lite's surfaces): lite-session sets
@@ -99,10 +101,15 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #   lite-settings --tailscale-daemon keeps Lite's private Tailscale running
 #     when the user started it in Settings > Tailscale; quits at once otherwise.
 #   lite-polkit-agent asks the password when an app needs administrator rights
-#     (lite-store installing apps); idle until polkit asks. Quits at once when
-#     another agent is registered or polkit is missing (docs/store.md).
+#     (lite-store installing apps); idle until polkit asks, and started again
+#     if it dies. Quits at once when another agent is registered or polkit is
+#     missing (docs/store.md).
+#   lite-notifications shows the apps' notifications and keeps their history
+#     (the bar's bell); idle until something is posted (docs/notifications.md).
+#   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
+#     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'

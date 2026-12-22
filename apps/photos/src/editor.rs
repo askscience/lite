@@ -584,6 +584,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 lite_ui::feedback::spinner(cv, r.0 - 14.0, r.1 + r.3 / 2.0, 14.0, 0.0, muted);
             }
         }
+    } else {
+        lite_ui::geom::keep_hits(hits, &p.prev_hits, b);
     }
     // The stage.
     let st = lay.stage;
@@ -631,6 +633,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 fill_rrect(cv, x - 6.0, y - 6.0, 12.0, 12.0, 3.0, rgba(255, 255, 255, 1.0));
             }
         }
+    } else {
+        lite_ui::geom::keep_hits(hits, &p.prev_hits, st);
     }
     // The dock.
     let d = lay.dock;
@@ -664,5 +668,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 }
             }
         }
+    } else {
+        lite_ui::geom::keep_hits(hits, &p.prev_hits, d);
     }
 }

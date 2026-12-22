@@ -1,0 +1,18 @@
+{
+  "notif.title": "Известия",
+  "notif.dnd": "Не безпокойте",
+  "notif.dndOn": "„Не безпокойте“ е включено",
+  "notif.clear": "Изчистване на всички известия",
+  "notif.remove": "Премахни",
+  "notif.empty": "Няма известия",
+  "notif.emptyBody": "Това, което приложенията ви съобщават, идва тук, за да можете да се върнете към него.",
+  "notif.today": "Днес",
+  "notif.earlier": "По-рано",
+  "notif.count.one": "{count} известие",
+  "notif.count.other": "{count} известия",
+  "ui.dismissNotification": "Отхвърли известието",
+  "lite.notifications.yesterday": "Вчера",
+  "lite.notifications.months": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "пн,вт,ср,чт,пт,сб,нд"
+}

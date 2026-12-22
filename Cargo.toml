@@ -57,6 +57,9 @@ members = [
     "apps/store",
     "apps/store/core",
     "apps/polkit-agent",
+    "apps/notifications",
+    "apps/keyboard",
+    "apps/keyboard/core",
 ]
 
 [profile.release]

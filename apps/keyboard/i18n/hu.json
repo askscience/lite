@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Képernyő-billentyűzet, amely bármely szövegmezőbe ír: 27 kiosztás, szójavaslatok 26 nyelven, letölthető szótárak és hosszú nyomás az ékezetekhez",
+  "plugin.keyboard.meta.summary": "Billentyűzet: gépelés a képernyőn 27 kiosztással és szójavaslatokkal",
+  "settings.section.keyboard": "Billentyűzet",
+  "settings.keyboard.virtual": "Képernyő-billentyűzet",
+  "settings.keyboard.enabled": "Képernyő-billentyűzet megjelenítése",
+  "settings.keyboard.suggestions": "Szójavaslatok",
+  "settings.keyboard.autocorrect": "Javítás szóközzel",
+  "settings.keyboard.languages": "Nyelvek",
+  "settings.keyboard.downloading": "Szótár letöltése…",
+  "settings.keyboard.failed": "A letöltés sikertelen",
+  "settings.keyboard.installed": "Szótár · {size}",
+  "settings.keyboard.noDictionary": "Nincs szótár",
+  "settings.keyboard.credits": "Szólisták: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

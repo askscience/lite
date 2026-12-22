@@ -5,8 +5,9 @@ some of them: the shell works with whatever parts are there.
 
 Lite is built once for every distribution: each app is a static musl program
 for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`
-(the one exception is `lite-swayfx`, built per distribution: see
-[SwayFX](#swayfx)). Only the package metadata differs, and it comes from one description,
+(the two exceptions, built per distribution because they link the
+distribution's own libraries, are `lite-swayfx`, see [SwayFX](#swayfx), and
+`lite-browser`, see [Browser](#browser)). Only the package metadata differs, and it comes from one description,
 [`packaging/packages.toml`](../packaging/packages.toml). The packages are
 published as signed repositories for Debian 13, Fedora and Alpine 3.24 at
 <https://askscience.github.io/lite-packages/>.
@@ -36,7 +37,7 @@ Alpine 3.24:
 doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
-doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils
+doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils wl-clipboard libnotify
 doas apk add lite-swayfx      # machines with a GPU: blur behind the shell (docs/session.md)
 ```
 
@@ -73,6 +74,7 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
 | lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit, lite-swayfx; greetd, gtkgreet) |
 | lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
+| lite-browser | binary (desktop entry, icon, translations, widget), built per distribution | Qt 6 WebEngine and Widgets, by soname (rpm, apk) or package (deb), Chromium's helper process and Qt's Wayland plugin; not in lite-desktop |
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
@@ -82,8 +84,13 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
 | lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
 | lite-music, lite-feeds | binary, desktop entry, icon | fonts, lite-icons (alsa-utils, xdg-utils) |
+| lite-videos | binary, desktop entry, icon | curl, ffmpeg, fonts, lite-icons (alsa-utils, xdg-utils); yt-dlp is never packaged: the app downloads it ([video.md](video.md#youtube)) |
 | lite-reader | binary, desktop entry, icon | fonts, lite-icons (xdg-utils, a serif font) |
+| lite-screenshot | binary, desktop entry, icon, widget | fonts, lite-icons (wl-clipboard, libnotify, xdg-utils); no grim or slurp: it reads the screen itself |
+| lite-recorder | binary, desktop entry, icon, widget | fonts, lite-icons (ffmpeg: only for exports other than FLAC and WAV) |
+| lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
+| lite-keyboard | binary, desktop entry, icon | sway, ca-certificates (its dictionaries come over HTTPS), fonts, lite-icons |
 | lite-polkit-agent | binary, desktop entry (hidden) | fonts, lite-icons (polkit) |
 | every other app | binary, desktop entry, icon | fonts, lite-icons (xdg-utils where it opens links) |
 | lite-voice | the speech daemon (Vosk and eSpeak NG linked in), eSpeak NG's data for 26 languages in `share/lite/voice/` | nothing (alsa-utils: `arecord` when a sound server holds the card) |
@@ -106,6 +113,9 @@ Alpine 3.24:
 | opening links | xdg-utils | xdg-utils | xdg-utils |
 | PDF thumbnails | poppler-utils | poppler-utils | poppler-utils |
 | video | ffmpeg | ffmpeg-free | ffmpeg |
+| clipboard pictures (Screenshot) | wl-clipboard | wl-clipboard | wl-clipboard |
+| notifications from the command line | libnotify-bin | libnotify | libnotify |
+| microphone and desktop sound names (Capture) | pulseaudio-utils | pulseaudio-utils | pulseaudio-utils |
 | login screen | greetd, gtkgreet | greetd, gtkgreet | greetd, greetd-gtkgreet |
 | package service (store) | packagekit | PackageKit | apk-polkit-rs |
 | password prompt (store) | polkitd | polkit | polkit, polkit-elogind (and elogind running) |
@@ -203,9 +213,12 @@ The jobs:
      everything removes cleanly.
    The job also installs `lite-swayfx` and checks that `lite-swayfx --version`
    runs, that no library is missing and that its licenses are there.
-3. **swayfx**, once per format, before **repo**: `packaging/swayfx/build.sh`
-   in the distribution's container ([SwayFX](#swayfx)), kept in the Actions
-   cache; **repo** takes its archive.
+3. **swayfx** and **browser**, once per format, before **repo**:
+   `packaging/swayfx/build.sh` and `packaging/browser/build.sh` in the
+   distribution's container ([SwayFX](#swayfx), [Browser](#browser)), kept in
+   the Actions cache; **repo** takes their archives. The install test also
+   installs `lite-browser`, checks that it finds its libraries and that
+   `lite-browser --mcp` answers `initialize`.
 4. **publish**, only when all three passed and publishing was asked:
    `scripts/release/site.sh` adds the index page, the keys, `lite.repo` and
    `SHA256SUMS`; the site is pushed to `askscience/lite-packages` as one commit
@@ -297,6 +310,41 @@ each container (the workflow's cache key includes the script, so the next run
 builds again). Locally, without docker, the distribution images as root file
 systems work as in [Testing locally](#testing-locally); the build takes 3 to 5
 minutes per distribution on the laptop.
+
+## Browser
+
+`lite-browser` draws web pages with Qt WebEngine, which is Chromium inside
+Qt: a set of shared libraries and a helper process (`QtWebEngineProcess`)
+that no distribution ships static or for another C library, each built
+against that distribution's Qt. So it is the one app built per distribution,
+by [`packaging/browser/build.sh`](../packaging/browser/build.sh):
+
+```sh
+packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora, alpine:3.24
+# OUT/lite-browser-<version>-<fmt>.tar.gz   the files, laid out from /
+# OUT/lite-browser-<version>-<fmt>.depends  the system packages it needs
+```
+
+- It installs the C++ compiler, `pkgconf` and Qt 6's base and WebEngine
+  development packages with the distribution's package manager, Rust stable
+  with rustup, then runs `scripts/package.sh -t <system target> -p /usr
+  lite-browser`: the same layout as every app (binary, desktop entry, icon,
+  translations, widget, metainfo). The target is the system's own: glibc on
+  Debian and Fedora, musl linked dynamically on Alpine (`-C
+  target-feature=-crt-static`). `LITE_BROWSER_REQUIRE_QT=1` turns a missing Qt
+  into an error (otherwise the crate builds without the window, which is what
+  the static build gets: `scripts/package.sh` leaves lite-browser out unless
+  it is named).
+- Dependencies: the binary's `DT_NEEDED` entries as for SwayFX (sonames on
+  Fedora and Alpine, owning packages on Debian), plus what it runs but does
+  not link: Chromium's helper process (`libqt6webenginecore6-bin` on Debian)
+  and Qt's Wayland platform plugin (`qt6-wayland`, `qt6-qtwayland`).
+- Not in `lite-desktop`: Qt WebEngine and its dependencies are about 300 MB
+  installed. It installs alone (`apt install lite-browser`) or from lite-store.
+- The workflow keeps the archive in the Actions cache per format,
+  distribution release and the sources it is built from (the build script,
+  `Cargo.lock`, the app and the crates it uses), so a release that changes
+  none of them only restores it.
 
 ## Package description
 

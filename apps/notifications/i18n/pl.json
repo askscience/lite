@@ -1,0 +1,18 @@
+{
+  "notif.title": "Powiadomienia",
+  "notif.dnd": "Nie przeszkadzać",
+  "notif.dndOn": "Tryb Nie przeszkadzać jest włączony",
+  "notif.clear": "Wyczyść wszystkie powiadomienia",
+  "notif.remove": "Usuń",
+  "notif.empty": "Brak powiadomień",
+  "notif.emptyBody": "To, co mówią ci aplikacje, trafia tutaj, żebyś mógł do tego wrócić.",
+  "notif.today": "Dziś",
+  "notif.earlier": "Wcześniej",
+  "notif.count.one": "{count} powiadomienie",
+  "notif.count.other": "{count} powiadomienia",
+  "ui.dismissNotification": "Odrzuć powiadomienie",
+  "lite.notifications.yesterday": "Wczoraj",
+  "lite.notifications.months": "sty,lut,mar,kwi,maj,cze,lip,sie,wrz,paź,lis,gru",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "pon,wto,śro,czw,pią,sob,nie"
+}

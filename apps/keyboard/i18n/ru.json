@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Экранная клавиатура, которая печатает в любое текстовое поле: 27 раскладок, подсказки слов на 26 языках, загружаемые словари и долгое нажатие для диакритики",
+  "plugin.keyboard.meta.summary": "Клавиатура: ввод на экране с 27 раскладками и подсказками слов",
+  "settings.section.keyboard": "Клавиатура",
+  "settings.keyboard.virtual": "Экранная клавиатура",
+  "settings.keyboard.enabled": "Показывать экранную клавиатуру",
+  "settings.keyboard.suggestions": "Подсказки слов",
+  "settings.keyboard.autocorrect": "Исправлять пробелом",
+  "settings.keyboard.languages": "Языки",
+  "settings.keyboard.downloading": "Загрузка словаря…",
+  "settings.keyboard.failed": "Не удалось загрузить",
+  "settings.keyboard.installed": "Словарь · {size}",
+  "settings.keyboard.noDictionary": "Нет словаря",
+  "settings.keyboard.credits": "Списки слов: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

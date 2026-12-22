@@ -5,8 +5,9 @@
 //!
 //! Nothing is loaded until it is needed: the Vosk model on the first
 //! listen (while the microphone already records, so nothing said is lost),
-//! eSpeak NG on the first sentence. The model leaves memory after an idle
-//! time ([`Voice::unload_idle`], by tier: a minute on the netbook).
+//! eSpeak NG on the first sentence, Piper's helper with its voice on the
+//! first sentence Piper speaks. The model and the helper leave memory after
+//! an idle time ([`Voice::unload_idle`], by tier: a minute on the netbook).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -20,6 +21,7 @@ use lite_hw::Tier;
 use crate::config::Config;
 use crate::lang::{self, Lang, VoskModel};
 use crate::offline::{Espeak, Model, Recognizer};
+use crate::piper::{self, PiperVoice};
 use crate::plan::{self, Facts, Stt, Tts};
 use crate::remote::{self, Endpoint};
 use crate::vad::{self, Endpointer, Event as Vad, Preroll};
@@ -95,11 +97,20 @@ struct Loaded {
     used: Instant,
 }
 
+/// Piper's helper running with one voice.
+struct PiperLoaded {
+    key: &'static str,
+    process: piper::Process,
+    cfg: piper::VoiceConfig,
+    used: Instant,
+}
+
 /// The voice of one process: settings, machine, the model kept loaded.
 pub struct Voice {
     pub cfg: Config,
     pub tier: Tier,
     model: Mutex<Option<Loaded>>,
+    piper: Mutex<Option<PiperLoaded>>,
     stt_ep: Option<Endpoint>,
     tts_ep: Option<Endpoint>,
 }
@@ -121,7 +132,7 @@ impl Voice {
 
     pub fn with(cfg: Config, tier: Tier) -> Voice {
         let (stt_ep, tts_ep) = remote::endpoints(&cfg);
-        Voice { cfg, tier, model: Mutex::new(None), stt_ep, tts_ep }
+        Voice { cfg, tier, model: Mutex::new(None), piper: Mutex::new(None), stt_ep, tts_ep }
     }
 
     /// Reads the settings again (the model stays loaded).
@@ -143,7 +154,14 @@ impl Voice {
             remote_tts: self.tts_ep.is_some(),
             large_installed: lang.and_then(|l| l.large).is_some_and(|m| models::installed(&m)),
             offline: crate::offline::BUILT,
+            piper: self.piper_voice(lang),
         }
+    }
+
+    /// The Piper voice that would speak `lang`: downloaded, its helper there.
+    pub fn piper_voice(&self, lang: Option<&Lang>) -> Option<&'static PiperVoice> {
+        let v = piper::pick(&self.cfg.piper_voice, lang?.code, self.tier)?;
+        piper::helper_path().map(|_| v)
     }
 
     /// Listening engines for the current language, best first.
@@ -166,20 +184,48 @@ impl Voice {
         }
     }
 
-    /// Frees the model when unused long enough. True when one was freed.
+    /// Frees the model and stops Piper's helper when unused long enough.
+    /// True when something was freed.
     pub fn unload_idle(&self) -> bool {
+        let after = self.unload_secs();
+        let mut freed = false;
         let mut g = self.model.lock().unwrap_or_else(|e| e.into_inner());
-        if g.as_ref().is_some_and(|l| l.used.elapsed() >= self.unload_secs()) {
+        if g.as_ref().is_some_and(|l| l.used.elapsed() >= after) {
             *g = None;
-            return true;
+            freed = true;
         }
-        false
+        drop(g);
+        // try_lock: a sentence being synthesized keeps it busy, hence in use.
+        if let Ok(mut p) = self.piper.try_lock() {
+            if p.as_ref().is_some_and(|l| l.used.elapsed() >= after) {
+                *p = None;
+                freed = true;
+            }
+        }
+        freed
     }
 
-    /// When the loaded model should be freed (None: none loaded).
+    /// When the loaded model or Piper's helper should be freed (None: nothing loaded).
     pub fn unload_in(&self) -> Option<Duration> {
-        let g = self.model.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_ref().map(|l| self.unload_secs().saturating_sub(l.used.elapsed()))
+        let after = self.unload_secs();
+        let m = self.model.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| after.saturating_sub(l.used.elapsed()));
+        let p = match self.piper.try_lock() {
+            Ok(g) => g.as_ref().map(|l| after.saturating_sub(l.used.elapsed())),
+            Err(_) => Some(after),
+        };
+        match (m, p) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// The Piper voice whose helper runs now.
+    pub fn piper_loaded(&self) -> Option<&'static str> {
+        match self.piper.try_lock() {
+            Ok(g) => g.as_ref().map(|l| l.key),
+            // Busy synthesizing: something is loaded.
+            Err(_) => Some(""),
+        }
     }
 
     pub fn loaded(&self) -> Option<&'static str> {
@@ -192,8 +238,77 @@ impl Voice {
         *self.model.lock().unwrap_or_else(|e| e.into_inner()) = taken;
     }
 
+    /// Takes Piper's helper from `other` when it runs the voice this one would use.
+    pub fn adopt_piper(&self, other: &Voice) {
+        let want = self.piper_voice(self.lang()).map(|v| v.key);
+        let mut g = other.piper.lock().unwrap_or_else(|e| e.into_inner());
+        if want.is_some() && g.as_ref().map(|l| l.key) == want {
+            *self.piper.lock().unwrap_or_else(|e| e.into_inner()) = g.take();
+        }
+    }
+
     pub fn unload(&self) {
         *self.model.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.piper.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Piper's helper with `v` loaded: started when it is not running (or
+    /// runs another voice: two never sit in memory together).
+    fn piper_ready<'a>(&self, g: &'a mut Option<PiperLoaded>, v: &'static PiperVoice) -> Result<&'a mut PiperLoaded, Error> {
+        if g.as_ref().is_some_and(|l| l.key != v.key) {
+            *g = None;
+        }
+        if g.is_none() {
+            let helper = piper::helper_path().ok_or_else(|| Error::Model("the Piper engine is not installed".into()))?;
+            let cfg = piper::VoiceConfig::load(v).map_err(Error::Model)?;
+            let m = lite_hw::machine();
+            let threads = m.cpu.physical_cores.clamp(1, 4);
+            // The netbook gives memory back after each sentence instead of keeping an arena.
+            let process = piper::Process::start(&helper, &piper::model_path(v), threads, self.tier != Tier::Minimal).map_err(Error::Model)?;
+            *g = Some(PiperLoaded { key: v.key, process, cfg, used: Instant::now() });
+        }
+        Ok(g.as_mut().expect("piper"))
+    }
+
+    /// Starts Piper's helper for the voice that would speak now (preload).
+    pub fn preload_piper(&self) -> Result<bool, Error> {
+        let Some(v) = self.tts_plan().iter().find_map(|t| if let Tts::Piper(v) = t { Some(*v) } else { None }) else { return Ok(false) };
+        let mut g = self.piper.lock().unwrap_or_else(|e| e.into_inner());
+        self.piper_ready(&mut g, v)?.used = Instant::now();
+        Ok(true)
+    }
+
+    /// One piece of text in Piper's voice `v`: phonemes from eSpeak NG, a
+    /// run of the model per sentence, Piper's scaling and pause after each.
+    pub fn piper_synth(&self, v: &'static PiperVoice, text: &str, stop: &AtomicBool) -> Result<(Vec<i16>, u32), Error> {
+        let mut g = self.piper.lock().unwrap_or_else(|e| e.into_inner());
+        let l = self.piper_ready(&mut g, v)?;
+        let clauses = Espeak::ipa(text, &l.cfg.espeak).map_err(Error::Audio)?;
+        let rate = l.cfg.rate;
+        let silence = (l.cfg.sentence_silence.max(0.0) * rate as f32) as usize;
+        let scales = [l.cfg.noise_scale, l.cfg.length_scale / self.cfg.rate.clamp(0.5, 2.0), l.cfg.noise_w];
+        let speaker = if l.cfg.speakers > 1 { 0 } else { -1 };
+        let mut out = Vec::new();
+        let mut failed = None;
+        for ids in piper::ids(&clauses, &l.cfg.ids) {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            match l.process.run(&ids, scales, speaker) {
+                Ok(sound) => out.extend(piper::to_pcm(&sound, silence)),
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            }
+        }
+        if let Some(e) = failed {
+            // A helper that failed is not reused.
+            *g = None;
+            return Err(Error::Audio(e));
+        }
+        l.used = Instant::now();
+        Ok((out, rate))
     }
 
     /// The model `m`, loaded (downloaded first when missing and `download` is on).
@@ -459,6 +574,7 @@ impl Voice {
             for e in &engines {
                 let r = match e {
                     Tts::Espeak => Espeak::synth(&p, voice, self.cfg.rate, self.cfg.pitch).map_err(Error::Audio),
+                    Tts::Piper(v) => self.piper_synth(v, &p, stop),
                     Tts::Remote => match &self.tts_ep {
                         Some(ep) => remote::speech(ep, &self.cfg.remote_tts_model, &self.cfg.remote_tts_voice, self.cfg.rate, &p).map_err(Error::Remote).and_then(|bytes| decode_mono(bytes).map_err(Error::Remote)),
                         None => continue,
@@ -469,6 +585,7 @@ impl Voice {
                         sound = Some(s);
                         break;
                     }
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
                     Err(err) => {
                         eprintln!("lite-voice: {}: {err}", e.name());
                         last = Some(err);

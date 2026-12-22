@@ -1,8 +1,8 @@
 [package]
 name = "lite-voice"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
-description = "Lite's voice: speech to text (Vosk offline, OpenAI-compatible remote) and text to speech (eSpeak NG offline, OpenAI-compatible remote), chosen by the machine's tier; a daemon the dock and the chat talk to"
+description = "Lite's voice: speech to text (Vosk offline, OpenAI-compatible remote) and text to speech (eSpeak NG and Piper offline, OpenAI-compatible remote), chosen by the machine's tier; a daemon the dock and the chat talk to"
 license = "GPL-3.0-only"
 readme = "README.md"
 build = "build.rs"
@@ -22,7 +22,7 @@ default = ["engine"]
 # library is only what the apps talking to the daemon need: the client, the
 # settings file, the languages and the status the daemon reports. The chat
 # and Settings use it that way, so they link no audio, HTTP or TLS code.
-engine = ["dep:lite-hw", "dep:lite-audio", "dep:lite-ai", "dep:libc", "dep:sha2", "dep:zip", "dep:reqwest"]
+engine = ["dep:lite-hw", "dep:lite-audio", "dep:lite-ai", "dep:libc", "dep:sha2", "dep:zip", "dep:reqwest", "dep:unicode-normalization"]
 # Vosk and eSpeak NG linked statically from the archive native/build.sh
 # makes (LITE_VOICE_NATIVE points at it). Musl targets only.
 offline = ["engine"]
@@ -41,6 +41,8 @@ zip = { version = "0.6", default-features = false, features = ["deflate"], optio
 # Remote engines and model downloads: the version and TLS stack the
 # workspace already locks (lite-ai's `net`, tsassist).
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+# Piper's phonemes are decomposed (NFD) before they become ids.
+unicode-normalization = { version = "0.1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

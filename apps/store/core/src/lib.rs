@@ -9,10 +9,12 @@
 //!   in the user's home when neither runs;
 //! - [`repo`]: Lite's package repository on this system;
 //! - [`tiers`]: whether the machine can run an app (lite-hw);
+//! - [`agent`]: whether a polkit agent can ask the password now;
 //! - [`bus`]: the D-Bus connection the backends and `lite-polkit-agent` use;
 //! - [`mock`]: test doubles of PackageKit, apk-polkit-rs and the polkit
 //!   authority, served on a private bus (tests, screenshots).
 
+pub mod agent;
 pub mod appstream;
 pub mod backend;
 pub mod bus;

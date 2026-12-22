@@ -21,6 +21,8 @@ pub const EVENT_WINDOW: u32 = 0x8000_0003;
 pub struct Win {
     pub id: i64,
     pub app_id: String,
+    /// The window's title (sway's `name`).
+    pub title: String,
     pub rect: (i32, i32, i32, i32),
     pub focused: bool,
     pub visible: bool,
@@ -79,6 +81,7 @@ fn walk(node: &Value, out: &mut Vec<Win>) {
                 .or_else(|| node.pointer("/window_properties/class").and_then(Value::as_str))
                 .unwrap_or("")
                 .to_string(),
+            title: node.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
             rect: (g("x"), g("y"), g("width"), g("height")),
             focused: node["focused"].as_bool().unwrap_or(false),
             visible: node["visible"].as_bool().unwrap_or(false),
@@ -146,6 +149,46 @@ fn request_once(ty: u32, payload: &str) -> Option<Vec<u8>> {
 /// The workspaces now, without a subscribed connection.
 pub fn workspaces_now() -> Vec<Workspace> {
     request_once(GET_WORKSPACES, "").map(|b| parse_workspaces(&b)).unwrap_or_default()
+}
+
+/// A screen as sway reports it (`get_outputs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    pub name: String,
+    /// Make and model (`Apple Computer Inc Color LCD`), empty when unknown.
+    pub model: String,
+    /// The current mode in device pixels, and its refresh rate in Hz.
+    pub width: u32,
+    pub height: u32,
+    pub refresh: f32,
+    pub scale: f32,
+    pub focused: bool,
+}
+
+/// The active outputs in a `get_outputs` reply (those with a mode).
+pub fn parse_outputs(body: &[u8]) -> Vec<Output> {
+    let Ok(Value::Array(list)) = serde_json::from_slice::<Value>(body) else { return Vec::new() };
+    list.iter()
+        .filter(|o| o["active"].as_bool() == Some(true) && mode_width(o) > 0)
+        .map(|o| {
+            let m = &o["current_mode"];
+            let model = [o["make"].as_str().unwrap_or(""), o["model"].as_str().unwrap_or("")].iter().filter(|s| !s.is_empty() && **s != "Unknown").copied().collect::<Vec<_>>().join(" ");
+            Output {
+                name: o["name"].as_str().unwrap_or("").to_string(),
+                model,
+                width: m["width"].as_u64().unwrap_or(0) as u32,
+                height: m["height"].as_u64().unwrap_or(0) as u32,
+                refresh: m["refresh"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
+                scale: o["scale"].as_f64().unwrap_or(1.0) as f32,
+                focused: o["focused"].as_bool().unwrap_or(false),
+            }
+        })
+        .collect()
+}
+
+/// The active outputs now, without a subscribed connection.
+pub fn outputs_now() -> Vec<Output> {
+    request_once(GET_OUTPUTS, "").map(|b| parse_outputs(&b)).unwrap_or_default()
 }
 
 /// Runs a sway command without a subscribed connection.
@@ -233,6 +276,20 @@ impl Ipc {
         let w = o.pointer("/rect/width")?.as_u64()? as u32;
         let h = o.pointer("/rect/height")?.as_u64()? as u32;
         Some((w, h))
+    }
+
+    /// The active outputs: name, layout rectangle (logical pixels) and scale.
+    pub fn outputs(&mut self) -> Vec<(String, (i32, i32, i32, i32), f64)> {
+        let Some(list) = send(&mut self.cmd, GET_OUTPUTS, "").ok().and_then(|_| recv(&mut self.cmd).ok()).and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok()) else {
+            return Vec::new();
+        };
+        let g = |o: &Value, k: &str| o.pointer(&format!("/rect/{k}")).and_then(Value::as_i64).unwrap_or(0) as i32;
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .filter(|o| o["active"].as_bool() == Some(true) && g(o, "width") > 0)
+            .map(|o| (o["name"].as_str().unwrap_or("").to_string(), (g(o, "x"), g(o, "y"), g(o, "width"), g(o, "height")), o["scale"].as_f64().unwrap_or(1.0)))
+            .collect()
     }
 
     pub fn windows(&mut self) -> Vec<Win> {
@@ -356,5 +413,16 @@ mod phantom_tests {
         assert_eq!(mode_width(&phantom), 0);
         assert_eq!(mode_width(&panel), 3072);
         assert_eq!(mode_width(&none), 0);
+    }
+
+    #[test]
+    fn outputs_keep_active_screens_with_a_mode() {
+        let body = br#"[{"name":"eDP-1","make":"Apple Computer Inc","model":"Color LCD","active":true,"focused":true,"scale":2.0,"current_mode":{"width":3072,"height":1920,"refresh":60000}},
+            {"name":"eDP-2","make":"Unknown","model":"Unknown","active":true,"current_mode":{"width":0,"height":0}},
+            {"name":"HDMI-A-1","active":false}]"#;
+        let o = parse_outputs(body);
+        assert_eq!(o.len(), 1);
+        assert_eq!((o[0].name.as_str(), o[0].model.as_str(), o[0].width, o[0].height), ("eDP-1", "Apple Computer Inc Color LCD", 3072, 1920));
+        assert_eq!((o[0].refresh, o[0].scale, o[0].focused), (60.0, 2.0, true));
     }
 }

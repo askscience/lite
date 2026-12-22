@@ -10,6 +10,7 @@ files and the rules are in [docs/ai.md](../docs/ai.md).
 |---|---|
 | `config` | the setup in use in `~/.config/lite/ai.json` (0600; `LITE_AI_CONFIG` moves it), the one-time import of the chat's old `chat.conf`, `update` (read, change, write), `Watch` |
 | `profiles` | saved setups with LiteAura's shape and rules: save, apply, delete, the context window and start and stop commands, the suggested name |
+| `presets` | the known OpenAI-compatible services (OpenAI, DeepSeek, OpenRouter, Groq, Mistral, Gemini, xAI, Together; LM Studio, llama.cpp, vLLM on this computer), which ones a hardware class offers, `use_endpoint` (switch without losing a key) |
 | `models` | the provider's models and whether it answers; every saved setup's models (for the summary model) |
 | `context` | the context window: fixed by hand, asked of the server, known families, else 32,768; "about N pages" |
 | `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |

@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Teclado na tela que digita em qualquer campo de texto: 27 layouts, sugestões de palavras em 26 idiomas, dicionários para baixar e toque longo para os acentos",
+  "plugin.keyboard.meta.summary": "Teclado: digitação na tela com 27 layouts e sugestões de palavras",
+  "settings.section.keyboard": "Teclado",
+  "settings.keyboard.virtual": "Teclado no ecrã",
+  "settings.keyboard.enabled": "Mostrar o teclado no ecrã",
+  "settings.keyboard.suggestions": "Sugestões de palavras",
+  "settings.keyboard.autocorrect": "Corrigir com espaço",
+  "settings.keyboard.languages": "Idiomas",
+  "settings.keyboard.downloading": "A transferir o dicionário…",
+  "settings.keyboard.failed": "Falha na transferência",
+  "settings.keyboard.installed": "Dicionário · {size}",
+  "settings.keyboard.noDictionary": "Sem dicionário",
+  "settings.keyboard.credits": "Listas de palavras: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

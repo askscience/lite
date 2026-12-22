@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Skärmtangentbord som skriver i alla textfält: 27 layouter, ordförslag på 26 språk, nedladdningsbara ordlistor och långt tryck för accenter",
+  "plugin.keyboard.meta.summary": "Tangentbord: skriv på skärmen med 27 layouter och ordförslag",
+  "settings.section.keyboard": "Tangentbord",
+  "settings.keyboard.virtual": "Skärmtangentbord",
+  "settings.keyboard.enabled": "Visa skärmtangentbordet",
+  "settings.keyboard.suggestions": "Ordförslag",
+  "settings.keyboard.autocorrect": "Rätta med mellanslag",
+  "settings.keyboard.languages": "Språk",
+  "settings.keyboard.downloading": "Hämtar ordlistan…",
+  "settings.keyboard.failed": "Hämtningen misslyckades",
+  "settings.keyboard.installed": "Ordlista · {size}",
+  "settings.keyboard.noDictionary": "Ingen ordlista",
+  "settings.keyboard.credits": "Ordlistor: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

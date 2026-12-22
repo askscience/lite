@@ -1,6 +1,7 @@
 # The apps
 
-Every app is a single static binary. It runs on its own, listens on
+Every app is a single static binary (except lite-browser, which links the
+distribution's Qt WebEngine: [lite-browser](#lite-browser)). It runs on its own, listens on
 `$XDG_RUNTIME_DIR/lite/<name>.sock` and can be packaged on its own
 ([packaging.md](packaging.md)). The shell parts need a compositor with
 wlr-layer-shell (sway, or another wlroots compositor); ordinary apps such as
@@ -40,7 +41,10 @@ The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
   menu. The weather after it: icon and temperature, a click opens the forecast.
 - Right: the workspaces as numbered pills (shown from two workspaces on; the
   focused one in the accent; a click switches), then the sound, network,
-  Bluetooth and battery chips, then the power button. A chip shows only what
+  Bluetooth and battery chips, the notifications bell (when lite-notifications
+  is installed: a dot for unread ones, bell-off during Do not disturb; a click
+  opens the center), the on-screen keyboard's button (when it is on in its
+  settings; lit while it shows), then the power button. A chip shows only what
   the machine has: no Bluetooth chip without an adapter, the battery chip as a
   brightness button on a desktop with a backlight, nothing without either.
 
@@ -82,7 +86,8 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 
 - Messages: `opened <app>`, `closed <app>` (from the panels; lite-quick also
   sends `opened lite-quick:<menu>`), `status` (volume or network changed: read
-  them again), `weather` (a menu found the reading old: fetch one now if online).
+  them again), `weather` (a menu found the reading old: fetch one now if online),
+  `notifications <unread> <dnd>` (the bell's state, from lite-notifications).
 - Opens: lite-launcher, lite-quick, lite-power. The chat is the dock's AI
   button and Super+C.
 - Reads: `~/.config/lite/weather.conf`, `~/.cache/lite/weather.json`
@@ -226,38 +231,52 @@ lite-power [open|close|toggle]
 
 ## lite-settings
 
-The settings panel:
+Settings is an ordinary window (`app_id` `lite-settings`, close and maximize
+buttons, the window menu) with a sidebar of categories and a search field.
+Closing the window keeps the process, so the next open is instant; the session
+starts it with no window.
 
-- Dock: show it, intellihide, icon size (small, medium, large).
-- Background: Night, Dawn, Forest.
-- Appearance: the icon set (Slot-Beauty, Infinity, FrostedGlass, each shown
-  with a few of its glyphs) and accent-tinted icons. These are theme keys
-  (`icons.set`, `icons.tint`, [icons.md](icons.md)), written to the user's
-  theme: every running app follows.
-- Apps in the dock: every installed app; click to pin or unpin.
-- Remote > Tailscale: LiteAura's Tailscale setup assistant on a page of its own
-  (below).
-- Assistant: the row under the AI button's look opens LiteAura's Settings >
-  Assistant on a page of its own: AI on or off, name, saved setups, the model
-  for summaries, thinking, Ollama or an OpenAI-compatible endpoint, the local
-  model ([ai.md](ai.md)).
-- Voice: the row under it opens LiteAura's Settings › Voice for Lite's
-  engines: the language, speech recognition (engine, the language's Vosk
-  models with download and delete, service, how long to wait), speech output
-  (engine, service, speed, reading replies aloud) ([voice.md](voice.md#settings)).
-- The body scrolls under the header when it does not fit.
-- The palette button in the header opens the theme editor (lite-theme).
+| Category | What it holds |
+|---|---|
+| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
+| Desktop | Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
+| Display | Screen brightness (the backlight), the screens sway reports (model, size, rate, scale) |
+| Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
+| Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
+| Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
+| Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
+| Language and region | The interface language: Automatic (the system's) or one of the 26 |
+| Updates | Check for updates, open the Store (lite-store) |
+| About | Hardware class (lite-hw tier), processor, memory, graphics; system, kernel, compositor, version |
 
-Every other change is saved at once to `settings.conf` and announced with
-`reload` to the dock, the background and the settings itself.
+- **Rows.** Every setting is a row of a grouped card: title, an optional
+  description under it, the control on the right (under the text when the
+  column is narrow). The rows are `lite_ui::layout`.
+- **Search.** The field above the categories (Ctrl+F, or just type) matches
+  every word of the query against category names and every setting's title,
+  accents and case folded. A result opens its category, scrolls the setting
+  into view and highlights it for a moment.
+- **Compact.** Under 700 px the window is a pane stack: the category list
+  (with each category's description or current value), then the page with a
+  back button (Esc goes back).
+- **Quick menu duplicates.** Wi-Fi, Bluetooth and sound devices are links to
+  the quick menu (lite-quick) rather than a second copy.
+- **Language.** The choice is written to `~/.config/lite/language` (absent =
+  Automatic); every app reads it at start (`LITE_LANG` still wins).
+
+Every change is saved at once (`settings.conf`, the user theme, `ai.json`,
+`voice.json`) and announced with `reload` to the dock, the background and the
+settings itself.
 
 ```sh
-lite-settings [open|close|toggle]
+lite-settings [open|close|toggle] [CATEGORY]          # appearance, desktop, display, sound, network,
+                                                     # assistant, voice, language, updates, about
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
+lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
 ```
 
 ### Tailscale
@@ -290,7 +309,7 @@ works the same on every distribution: no package manager, no init system.
   thread made the first time the page opens. Nothing runs while it is closed.
 
 
-The theme editor (see [theming.md](theming.md)). A panel like lite-settings:
+The theme editor (see [theming.md](theming.md)). A panel:
 
 - **Themes:** every theme with a small preview of the desktop drawn in its
   colors; a click applies it as it is (your changes are dropped). Themes you saved
@@ -674,6 +693,49 @@ stations, settings), `queue.json`, `player.json` and `window.json` beside it,
 `$XDG_RUNTIME_DIR/lite/music-player.json` (the player's state),
 `~/.config/lite/audio.conf` (the sound output, see lite-audio).
 
+## lite-videos
+
+The video player, ported from LiteAura's Videos plugin
+([apps/videos/README.md](../apps/videos/README.md)), with YouTube inside it
+(LiteAura's separate YouTube plugin is not ported): the same core
+(`lite-videos-core`: the library scan with ffprobe, shows and episodes,
+lists and Watch later, Discover with YouTube, the Internet Archive,
+PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
+store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
+go to a subsurface, the sound to lite-audio ([video.md](video.md)).
+
+- Home (chips, hero, shelves: Continue watching, YouTube topics, your shows,
+  classic films, podcasts, space, TED), Library (overview, continue,
+  shows, films, folders, recent, favourites), Discover (seven sources and
+  their views), Lists, search over YouTube and the library; show, folder,
+  list and topic pages; card menus (Watch later, add to a list,
+  favourite, open the show).
+- The player: header with the title, picture, progress, back and forward
+  10 s, previous and next, volume, subtitles (beside the file, inside it,
+  YouTube and Discover captions), speed, full screen (the bar and the
+  subtitles on an overlay that hides after a few seconds); YouTube "up
+  next" follows the end of a video. Keys: Space or K, arrows or J/L, Up and
+  Down, F, M, C, Shift+N and Shift+P, Escape.
+- Resume where you stopped, watched marks, counted plays; the Continue
+  watching widget.
+- Compact (700 px and under): the side rail folds to icons, the toolbar
+  drops its labels.
+
+```sh
+lite-videos [FILE...]     # the window (plays the files given)
+lite-videos --widgets     # the Continue watching widget
+lite-videos --mcp         # the MCP server: videos_play, videos_search, videos_discover, ...
+```
+
+- Messages: `show`, `refresh`, `scan`, `scan full`, `open <json paths>`,
+  `play <json>`, `control <json>` (its MCP server), `debug …` (tests).
+
+Files: `~/.local/share/lite/videos/videos.db` (library, lists, watch
+positions, settings), `window.json` beside it, `bin/yt-dlp` (Lite's own
+copy, see [video.md](video.md#youtube)), `~/.cache/lite/videos`
+(thumbnails), `$XDG_RUNTIME_DIR/lite/videos-state.json` (what plays, for the
+MCP server and the widget).
+
 ## lite-terminal
 
 The terminal, ported from LiteAura's Terminal plugin
@@ -764,6 +826,7 @@ lite-store search WORDS    # searching
 lite-store app PKG|ID      # one app's page
 lite-store updates         # the Updates tab
 lite-store installed       # the Installed tab
+lite-store --check-updates # post "N updates available" to lite-notifications and exit
 lite-store --mcp           # the MCP server: store_search, store_app, store_updates, store_install, store_update, store_remove
 ```
 
@@ -780,9 +843,122 @@ The session's polkit authentication agent, started by the sway config: when an
 app needs administrator rights (installing with lite-store, `pkexec`), it shows
 a small window with polkit's message, the program that asks, the identity
 (when several may answer) and the password, and talks to polkit's helper for
-the check. Idle it only waits on the system bus. It exits at once when polkit
-is missing or another agent serves the session ([store.md](store.md#lite-polkit-agent)).
+the check. Idle it only waits on the system bus. A supervisor restarts it when
+it crashes; it exits when another agent serves the session and retries later
+when polkit is missing or refuses ([store.md](store.md#lite-polkit-agent)).
 
 ```sh
-lite-polkit-agent            # the agent
+lite-polkit-agent            # the supervisor and its agent
+```
+
+## lite-notifications
+
+The notification daemon: banners at the top right, the history under the bar's
+bell, Do not disturb, `org.freedesktop.Notifications` for every program, and
+the periodic checks (Store updates, Contacts birthdays)
+([notifications.md](notifications.md)).
+
+```sh
+lite-notifications                    # the daemon
+lite-notifications post TITLE [BODY]  # post one from a shell
+```
+
+## lite-browser
+
+The web browser, ported from LiteAura's Browser plugin: Qt WebEngine
+(Chromium) draws the pages, lite-ui draws the tabs, the address bar, the menus,
+the panels and the start page in the Lite theme, with the window controls on
+the left. Qt owns the window and the menus are real popups over the page, so
+no picture of the page is ever made ([apps/browser/README.md](../apps/browser/README.md)).
+
+- Tabs, incognito tabs, the address bar with suggestions and inline
+  completion, back, forward, reload, the ad blocking shield with its count,
+  the bookmark star, downloads and the menu. Under 700 px one row: back, the
+  address, the tab count (a Tabs panel) and the menu.
+- The start page: date, bookmark grid, news related to the user's searches.
+- Panels: History, Bookmarks, Downloads, Passwords (locked by the login
+  password), Tabs, Import (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi,
+  Opera, LibreWolf).
+- Find in page, zoom per site, print to PDF, link previews, a right-click menu
+  on pages, Widevine, ad blocking with the shared filter lists.
+- Small machines: no page process until a page is opened, hidden tabs frozen
+  after a minute and discarded after five on the minimal tier, Chromium's
+  low-end switches, a notice to keep few tabs.
+
+```sh
+lite-browser [URL]          # the window (one per session; a second start hands it the URL)
+lite-browser search WORDS   # a search with the chosen engine
+lite-browser --mcp          # the MCP server: browser_open, browser_search, browser_read, browser_find, browser_zoom, browser_print
+```
+
+- Messages: `open <url>`, `search <words>`, `find <text>`, `find-back <text>`,
+  `zoom in|out|reset|<percent>`, `zoom-refresh`, `print`, `refresh`, `raise`.
+
+Built once per distribution against its Qt 6 WebEngine
+([packaging.md](packaging.md#browser)). Files: `~/.local/share/lite/browser/`
+(the database, the session, the profile, the compiled filter, Widevine) and
+`~/.cache/lite/browser/`.
+
+## lite-keyboard
+
+The on-screen keyboard, LiteAura's Keyboard plugin: a layer surface at the
+bottom of the screen that types into whatever has the focus and never takes it.
+27 layouts, accents behind a long press, three suggestions over the keys from a
+dictionary per language, a row of desktop controls (full screen, workspaces,
+next window, settings, hide). It opens with a text field in programs that speak
+text-input, and from Super+K, the bar's button or the launcher. Passwords are
+neither suggested for nor learned. How it decides, its files and tests:
+[apps/keyboard](../apps/keyboard).
+
+```sh
+lite-keyboard [toggle|open|close|settings|forget]
+lite-keyboard --daemon   # the session: stays only when it is on in its settings
+```
+
+## lite-screenshot
+
+Screenshots, LiteAura's Screenshot plugin: the whole screen, a region or a
+window, read straight from the compositor with wlr-screencopy (no grim or
+slurp), with a delay; the history and an editor (crop, arrow, rectangle,
+highlighter, pen, text, pixelate) whose annotations stay editable; copy
+(`wl-copy`) and save to `~/Pictures/Screenshots`. The session binds Print
+(whole screen), Shift+Print (region) and Alt+Print (focused window): a
+quick shot saves, copies, announces and quits. Widget "Screenshot" (1x1,
+2x2, 4x2). Details: [apps/screenshot](../apps/screenshot/README.md).
+
+```sh
+lite-screenshot [full|region|window|focused] [delay N]
+lite-screenshot --widgets | --mcp
+```
+
+## lite-recorder
+
+Voice memos, LiteAura's Recorder plugin: lite-audio's microphone capture
+written as FLAC while recording (pure Rust, synced every second, repaired
+after a crash), a live waveform and meter (`lite_ui::waveform`), the player
+on lite-audio's engine, trimming and export (FLAC and WAV without ffmpeg),
+searchable Whisper transcripts, tags. Widget "Record" (1x1, 2x2, 4x2).
+Details: [apps/recorder](../apps/recorder/README.md).
+
+```sh
+lite-recorder [record|stop|pause|arm TITLE|open ID]
+lite-recorder --widgets | --mcp
+```
+
+## lite-capture
+
+Screen recording, LiteAura's Capture plugin without its live streaming,
+webcam and editor: the screen, a window (followed when it moves) or a
+region, with the microphone and the desktop sound if wanted, into
+`~/Videos/Screen recordings` as MP4. wlr-screencopy damage, NV12 conversion
+of what changed only, a variable frame rate stream piped to ffmpeg (VA-API,
+else libx264, else OpenH264): a still screen costs nothing. On a slow CPU
+it records at 15 fps and the window warns that recording is heavy. A pill at
+the top right shows the time, pause and stop while recording. Widget
+"Recording" (2x2, 4x2). Why ffmpeg and the numbers:
+[apps/capture](../apps/capture/README.md).
+
+```sh
+lite-capture [record [screen|window|region]|toggle|stop|pause|marker LABEL]
+lite-capture --widgets | --mcp
 ```

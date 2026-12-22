@@ -85,5 +85,12 @@
   "store.cat.office": "Office",
   "store.cat.science": "Science",
   "store.cat.system": "System",
-  "store.cat.utilities": "Utilities"
+  "store.cat.utilities": "Utilities",
+  "store.notify.title.one": "{count} update available",
+  "store.notify.title.other": "{count} updates available",
+  "store.notify.more.one": "{names} and {count} more",
+  "store.notify.more.other": "{names} and {count} more",
+  "store.notify.update": "Update",
+  "store.auth.noAgent": "The password prompt is not running, so nothing was changed. Log out and back in, then try again.",
+  "store.auth.timeout": "No password was given in time, so nothing was changed."
 }

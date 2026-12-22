@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "engine")]
 use crate::lang::{self, VoskModel};
 #[cfg(feature = "engine")]
-use crate::{models, offline, Voice};
+use crate::{models, offline, piper, Voice};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelRow {
@@ -28,12 +28,37 @@ pub struct ModelRow {
     pub suits: bool,
 }
 
+/// A Piper voice of the language.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceRow {
+    /// `it_IT-paola-medium`.
+    pub key: String,
+    /// The speaker, `paola`.
+    pub speaker: String,
+    /// `it_IT`.
+    pub region: String,
+    /// `x_low`, `low`, `medium`, `high`.
+    pub quality: String,
+    /// Bytes to download, in MiB (with the engine the first time).
+    pub mib: u64,
+    pub ram_mib: u32,
+    /// Samples per second.
+    pub rate: u32,
+    pub downloaded: bool,
+    /// How it runs on this machine: `good`, `slow` (offered with a note), `no`.
+    pub suit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LangRow {
     pub code: String,
     pub models: Vec<ModelRow>,
     /// No model at all: listens through a remote engine only.
     pub remote_only: bool,
+    /// Piper's voices of the language (none: eSpeak NG only).
+    pub voices: Vec<VoiceRow>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -49,6 +74,10 @@ pub struct Status {
     pub machine: String,
     pub offline_built: bool,
     pub espeak_data: bool,
+    /// Piper can run here (its engine is installed or can be downloaded).
+    pub piper: bool,
+    /// Piper's engine is on disk.
+    pub piper_engine: bool,
     pub language: String,
     pub stt: Vec<String>,
     pub tts: Vec<String>,
@@ -96,7 +125,20 @@ pub fn status(v: &Voice) -> Status {
             if let Some(m) = &l.large {
                 models.push(row(m, "large", strong));
             }
-            LangRow { code: l.code.into(), remote_only: models.is_empty(), models }
+            let voices = piper::voices_for(l.code)
+                .map(|p| VoiceRow {
+                    key: p.key.into(),
+                    speaker: p.speaker().into(),
+                    region: p.region().into(),
+                    quality: p.quality.name().into(),
+                    mib: piper::download_size(p) >> 20,
+                    ram_mib: p.ram_mib(),
+                    rate: p.rate,
+                    downloaded: piper::installed(p),
+                    suit: piper::suits(p.quality, v.tier).name().into(),
+                })
+                .collect();
+            LangRow { code: l.code.into(), remote_only: models.is_empty(), models, voices }
         })
         .collect();
     let ai = lite_ai::Config::load();
@@ -116,9 +158,11 @@ pub fn status(v: &Voice) -> Status {
         machine: lite_hw::machine().summary(),
         offline_built: offline::BUILT,
         espeak_data: crate::paths::espeak_data().is_some(),
+        piper: offline::BUILT && piper::available(),
+        piper_engine: piper::helper_path().is_some(),
         language: v.cfg.language(),
         stt: stt.iter().map(|s| s.name()).collect(),
-        tts: v.tts_plan().iter().map(|t| t.name().to_string()).collect(),
+        tts: v.tts_plan().iter().map(|t| t.name()).collect(),
         stt_missing,
         setups,
         languages,
@@ -138,6 +182,9 @@ mod tests {
         assert_eq!(it.models.len(), 2);
         assert!(!it.models[1].suits);
         assert!(s.languages.iter().find(|l| l.code == "fi").unwrap().remote_only);
+        assert!(it.voices.iter().any(|v| v.key == "it_IT-riccardo-x_low" && v.suit == "good"));
+        assert!(it.voices.iter().any(|v| v.quality == "high" && v.suit == "no"));
+        assert!(s.languages.iter().find(|l| l.code == "ga").unwrap().voices.is_empty());
         assert_eq!(s.setups[0].id, "chat");
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"tier\":\"mid\""));

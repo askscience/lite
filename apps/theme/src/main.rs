@@ -79,6 +79,8 @@ struct View {
     /// Hits of the fixed frame, and of the scrolled content (valid inside `content`).
     hits: Vec<(R, Hit)>,
     content_hits: Vec<(R, Hit)>,
+    /// The content hits of the paint before (`lite_ui::geom::keep_hits`).
+    prev_content_hits: Vec<(R, Hit)>,
     /// Slider tracks by row: (row, x0, x1).
     tracks: Vec<(usize, f32, f32)>,
     panel: Option<R>,
@@ -238,6 +240,7 @@ impl View {
         // the content: its hits and height stay as last laid out.
         let mut height = None;
         clipped(cv, content, |cv| {
+            std::mem::swap(&mut self.content_hits, &mut self.prev_content_hits);
             self.content_hits.clear();
             self.tracks.clear();
             height = Some(if self.page == 0 { self.paint_themes(cv) } else { self.paint_keys(cv) });
@@ -272,6 +275,10 @@ impl View {
             let tile = (x, y, THEME_W, THEME_H);
             bottom = y + THEME_H;
             if !cv.visible(tile.0 - 4.0, tile.1 - 4.0, tile.2 + 8.0, tile.3 + 8.0) {
+                // Its delete button (shown on hover) stays where it was drawn.
+                if let Some(d) = self.prev_content_hits.iter().find(|(_, h)| *h == Hit::Delete(i)).copied() {
+                    self.content_hits.insert(0, d);
+                }
                 self.content_hits.push((tile, Hit::Theme(i)));
                 continue;
             }
@@ -329,6 +336,14 @@ impl View {
             let row = (x0, y, w, ROW_H);
             let user = self.values.contains_key(e.key);
             let open = self.open_key == Some(e.key);
+            // A slider's track and area go in also when the row is not
+            // repainted: a drag may start on any row.
+            if let Kind::Number { .. } = e.kind {
+                let right = x0 + w - 12.0;
+                let (s0, s1) = (right - 40.0 - 160.0, right - 40.0 - 10.0);
+                self.tracks.push((i, s0, s1));
+                self.content_hits.push(((s0 - 10.0, y, s1 - s0 + 20.0, ROW_H), Hit::Slider(i)));
+            }
             if cv.visible(row.0, row.1, row.2, row.3) {
                 if open {
                     fill_rrect(cv, row.0, row.1, row.2, row.3, 10.0, t.color("panel.tile"));
@@ -356,8 +371,6 @@ impl View {
                         let (s0, s1) = (right - vw - 160.0, right - vw - 10.0);
                         let v = (t.num(e.key) - min) / (max - min).max(1e-6);
                         widgets::slider(cv, s0, s1, y + ROW_H / 2.0, v, true);
-                        self.tracks.push((i, s0, s1));
-                        self.content_hits.push(((s0 - 10.0, y, s1 - s0 + 20.0, ROW_H), Hit::Slider(i)));
                         s0 - 10.0
                     }
                     Kind::Flag => {
@@ -381,6 +394,10 @@ impl View {
                     icons::refresh(cv, rx, ry, 15.0, dim);
                     self.content_hits.push(((rx - 14.0, ry - 14.0, 28.0, 28.0), Hit::Reset(i)));
                 }
+            } else if user {
+                // Its reset button, placed by the texts drawn last time.
+                let kept = self.prev_content_hits.iter().filter(|(r, h)| matches!(h, Hit::Reset(j) if *j == i) && r.1 >= row.1 - 1.0 && r.1 < row.1 + ROW_H);
+                self.content_hits.extend(kept);
             }
             self.content_hits.push((row, Hit::Row(i)));
             y += ROW_H;
@@ -400,6 +417,9 @@ impl View {
         let t = theme::current();
         if !cv.visible(area.0, area.1, area.2, area.3) {
             self.content_hits.push(((x0 + 12.0, y + 14.0, PICKER_W, eh - 24.0), Hit::Picker));
+            // The hex field and the swatches, where the last paint put them.
+            let kept = self.prev_content_hits.iter().filter(|(_, h)| matches!(h, Hit::Hex | Hit::Ref(_)));
+            self.content_hits.extend(kept);
             return y + 2.0 + eh;
         }
         fill_rrect(cv, area.0, area.1, area.2, area.3, 10.0, t.color("panel.tile"));
@@ -871,6 +891,7 @@ fn main() {
                 fx: Fades::default(),
                 hits: Vec::new(),
                 content_hits: Vec::new(),
+                prev_content_hits: Vec::new(),
                 tracks: Vec::new(),
                 panel: None,
                 content: (0.0, 0.0, 0.0, 0.0),

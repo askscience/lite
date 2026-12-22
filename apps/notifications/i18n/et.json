@@ -1,0 +1,18 @@
+{
+  "notif.title": "Teavitused",
+  "notif.dnd": "Ära sega",
+  "notif.dndOn": "Ära sega on sees",
+  "notif.clear": "Kustuta kõik teavitused",
+  "notif.remove": "Eemalda",
+  "notif.empty": "Teavitusi pole",
+  "notif.emptyBody": "Rakenduste teated jõuavad siia, et saaksid nende juurde tagasi tulla.",
+  "notif.today": "Täna",
+  "notif.earlier": "Varem",
+  "notif.count.one": "{count} teavitus",
+  "notif.count.other": "{count} teavitust",
+  "ui.dismissNotification": "Peida teavitus",
+  "lite.notifications.yesterday": "Eile",
+  "lite.notifications.months": "jaan ,veebr,märts,apr  ,mai  ,juuni,juuli,aug  ,sept ,okt  ,nov  ,dets ",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "E,T,K,N,R,L,P"
+}

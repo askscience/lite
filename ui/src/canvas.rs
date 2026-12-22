@@ -518,17 +518,112 @@ pub fn fill_ring(cv: &mut Canvas, outer: (f32, f32, f32, f32, f32), inner: (f32,
     }
 }
 
-/// A soft drop shadow around a rounded rectangle that will be painted opaque on
-/// top: `layers` growing rings of `alpha`, drawn only where they show.
+/// A soft drop shadow around a rounded rectangle, sized as `layers` stacked
+/// rings of `alpha` (what it was drawn as before): reaching `2 × layers` px out,
+/// dropped `dy` px, and about as heavy as the rings in all (a third darker at
+/// the body's edge, where the smooth falloff starts). See [`soft_shadow`].
 pub fn shadow(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, layers: u32, alpha: f32, dy: f32) {
-    let spread = layers as f32 * 2.0;
-    if !cv.visible(x - spread, y - spread + dy, w + 2.0 * spread, h + 2.0 * spread) {
+    let rings = 1.0 - (1.0 - alpha.clamp(0.0, 1.0)).powi(layers as i32);
+    let edge = (rings * 1.3).min(1.0);
+    soft_shadow(cv, (x, y, w, h, r), layers as f32 * 2.0, dy, crate::color::rgba(0, 0, 0, edge));
+}
+
+/// How dark a shadow is at `t` of its reach (0 at the body's edge, 1 at its
+/// end): an S-curve with no slope at either end, the edge of a blurred box
+/// (CSS `box-shadow`), so neither its start nor its end shows as a line.
+#[inline]
+fn shadow_falloff(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Signed distance from (`px`, `py`) to the rounded rectangle `(x, y, w, h, r)`
+/// (negative inside).
+#[inline]
+fn rrect_distance(px: f32, py: f32, (x, y, w, h, r): (f32, f32, f32, f32, f32)) -> f32 {
+    let (hw, hh) = (w / 2.0, h / 2.0);
+    let r = r.min(hw).min(hh).max(0.0);
+    let qx = (px - x - hw).abs() - (hw - r);
+    let qy = (py - y - hh).abs() - (hh - r);
+    let (ox, oy) = (qx.max(0.0), qy.max(0.0));
+    (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
+}
+
+/// A soft drop shadow of `color` (its alpha is the darkness at the body's
+/// edge) around the rounded body `(x, y, w, h, r)`: a smooth falloff
+/// ([`shadow_falloff`]) computed per device pixel, so it shows no rings or
+/// bands at any scale, reaching `spread` px out and dropped `dy` px. Nothing is
+/// laid under the body itself (a see-through body shows no shadow through it).
+/// Only the part of the ring on this canvas is computed; cards drawn often go
+/// through a cached frame instead ([`crate::widgets::card`]).
+pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32, dy: f32, color: Color) {
+    let (x, y, w, h, r) = body;
+    let a0 = color.alpha();
+    if a0 <= 0.0 || spread <= 0.0 || w <= 0.0 || h <= 0.0 {
         return;
     }
-    let c = crate::color::rgba(0, 0, 0, alpha);
-    for i in 1..=layers {
-        let d = i as f32 * 2.0;
-        fill_ring(cv, (x - d, y - d + dy, w + 2.0 * d, h + 2.0 * d, r + d), (x, y, w, h, r), c);
+    let (bx, by, bw, bh) = (x - spread, y - spread + dy.min(0.0), w + 2.0 * spread, h + 2.0 * spread + dy.abs());
+    if !cv.visible(bx, by, bw, bh) {
+        return;
+    }
+    let s = cv.scale();
+    let (ox, oy) = (cv.ox, cv.oy);
+    let (cw, ch) = (cv.pm.width() as i32, cv.pm.height() as i32);
+    // The ring's box in canvas pixels.
+    let i0 = ((bx * s - ox).floor() as i32).max(0);
+    let j0 = ((by * s - oy).floor() as i32).max(0);
+    let i1 = (((bx + bw) * s - ox).ceil() as i32).min(cw);
+    let j1 = (((by + bh) * s - oy).ceil() as i32).min(ch);
+    if i1 <= i0 || j1 <= j0 {
+        return;
+    }
+    // Inside this box nothing shows: under the body, away from its corners.
+    let rr = r.min(w / 2.0).min(h / 2.0);
+    let (hx0, hx1) = ((x + rr) * s - ox, (x + w - rr) * s - ox);
+    let (hy0, hy1) = ((y + 1.0) * s - oy, (y + h - 1.0) * s - oy);
+    let (vx0, vx1) = ((x + 1.0) * s - ox, (x + w - 1.0) * s - ox);
+    let (vy0, vy1) = ((y + rr) * s - oy, (y + h - rr) * s - oy);
+    let c = color.premultiply();
+    let (cr, cg, cb) = (c.red(), c.green(), c.blue());
+    let src = (cr / a0.max(1e-6), cg / a0.max(1e-6), cb / a0.max(1e-6));
+    let shadow_body = (x, y + dy, w, h, r);
+    let stride = cw as usize * 4;
+    let data = cv.pm.data_mut();
+    for j in j0..j1 {
+        let fy = j as f32 + 0.5;
+        let py = (fy + oy) / s;
+        let row = j as usize * stride;
+        let mut i = i0;
+        while i < i1 {
+            let fx = i as f32 + 0.5;
+            // Skip the run hidden under the body.
+            if (fy > hy0 && fy < hy1 && fx > hx0 && fx < hx1) || (fy > vy0 && fy < vy1 && fx > vx0 && fx < vx1) {
+                let end = if fy > vy0 && fy < vy1 { vx1 } else { hx1 };
+                i = (end.floor() as i32).max(i + 1);
+                continue;
+            }
+            let px = (fx + ox) / s;
+            let d = rrect_distance(px, py, shadow_body);
+            if d >= spread {
+                i += 1;
+                continue;
+            }
+            let mut a = if d <= 0.0 { a0 } else { a0 * shadow_falloff(d / spread) };
+            // Cut out under the body, with the body's anti-aliased edge.
+            let inside = (0.5 - rrect_distance(px, py, body) * s).clamp(0.0, 1.0);
+            a *= 1.0 - inside;
+            if a > 0.5 / 255.0 {
+                let k = row + i as usize * 4;
+                let px = &mut data[k..k + 4];
+                let keep = 1.0 - a;
+                let blend = |d: u8, sc: f32| (d as f32 * keep + sc * a * 255.0 + 0.5).min(255.0) as u8;
+                px[0] = blend(px[0], src.0);
+                px[1] = blend(px[1], src.1);
+                px[2] = blend(px[2], src.2);
+                px[3] = blend(px[3], 1.0);
+            }
+            i += 1;
+        }
     }
 }
 

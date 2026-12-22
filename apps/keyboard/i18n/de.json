@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Bildschirmtastatur für jedes Textfeld: 27 Layouts, Wortvorschläge in 26 Sprachen, Wörterbücher zum Herunterladen und langes Drücken für Akzente",
+  "plugin.keyboard.meta.summary": "Tastatur: Tippen am Bildschirm mit 27 Layouts und Wortvorschlägen",
+  "settings.section.keyboard": "Tastatur",
+  "settings.keyboard.virtual": "Bildschirmtastatur",
+  "settings.keyboard.enabled": "Bildschirmtastatur anzeigen",
+  "settings.keyboard.suggestions": "Wortvorschläge",
+  "settings.keyboard.autocorrect": "Mit Leertaste korrigieren",
+  "settings.keyboard.languages": "Sprachen",
+  "settings.keyboard.downloading": "Wörterbuch wird geladen…",
+  "settings.keyboard.failed": "Download fehlgeschlagen",
+  "settings.keyboard.installed": "Wörterbuch · {size}",
+  "settings.keyboard.noDictionary": "Kein Wörterbuch",
+  "settings.keyboard.credits": "Wortlisten: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

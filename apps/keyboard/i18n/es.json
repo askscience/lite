@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Teclado en pantalla que escribe en cualquier campo de texto: 27 distribuciones, sugerencias de palabras en 26 idiomas, diccionarios descargables y pulsación larga para los acentos",
+  "plugin.keyboard.meta.summary": "Teclado: escribe en pantalla con 27 distribuciones y sugerencias de palabras",
+  "settings.section.keyboard": "Teclado",
+  "settings.keyboard.virtual": "Teclado en pantalla",
+  "settings.keyboard.enabled": "Mostrar el teclado en pantalla",
+  "settings.keyboard.suggestions": "Sugerencias de palabras",
+  "settings.keyboard.autocorrect": "Corregir con espacio",
+  "settings.keyboard.languages": "Idiomas",
+  "settings.keyboard.downloading": "Descargando el diccionario…",
+  "settings.keyboard.failed": "Error en la descarga",
+  "settings.keyboard.installed": "Diccionario · {size}",
+  "settings.keyboard.noDictionary": "Sin diccionario",
+  "settings.keyboard.credits": "Listas de palabras: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

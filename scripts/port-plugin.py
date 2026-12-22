@@ -29,7 +29,8 @@ What it does, for plugin <name>:
    text (refreshed every run); and, the first time only, mcp/instructions.md (the
    skill's first paragraph, to be trimmed by hand), src/mcp.rs listing every
    agent tool with a "not ported yet" handler, the `--mcp` hook in main.rs and a
-   tests/mcp.rs. The desktop entry carries X-Lite-MCP=--mcp.
+   tests/mcp.rs. The desktop entry carries X-Lite-MCP=--mcp. A plugin with no
+   agent tools gets none of this.
 5. PORTING.md. What is left to port by hand: the host files, the HTTP routes the old
    interface called, the database tables and, as a checklist, the agent tools
    (names, aliases, doc fragments) and the MCP wiring.
@@ -67,6 +68,8 @@ OFFICE = re.compile(r"\blite_compat::(?:odt|ods|odp|odp_spec)\b|\blite_compat::\
 
 def to_compat(text: str) -> str:
     """Points the host-free SDK paths at lite-compat."""
+    # The SDK root re-exports the slide model of its .odp codec.
+    text = re.sub(r"\bshiny_plugin_sdk::Slide\b", "lite_compat::odp::Slide", text)
     text = re.sub(rf"\bshiny_plugin_sdk::(?={LIGHT})", "lite_compat::", text)
 
     def group(m):
@@ -574,9 +577,9 @@ def library_icon(lite: Path, name: str):
     return wanted if any(wanted in names for names in index.get("names", {}).values()) else None
 
 
-def desktop_entry(name: str, manifest: dict, catalogs: dict, lib_icon=None) -> str:
+def desktop_entry(name: str, manifest: dict, catalogs: dict, lib_icon=None, mcp=True) -> str:
     name_keys = [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name", f"plugin.{name}.title",
-                 f"plugin.{name}.name", f"plugin.{name}.window.title"]
+                 f"plugin.{name}.name", f"plugin.{name}.window.title", f"settings.section.{name}"]
     comment_keys = [f"plugin.{name}.meta.summary"]
     en = catalogs.get("en", {})
     title = first_key(en, name_keys) or name.replace("_", " ").title()
@@ -605,8 +608,8 @@ def desktop_entry(name: str, manifest: dict, catalogs: dict, lib_icon=None) -> s
     # Icon= stays for everything else.
     if lib_icon:
         lines.append(f"X-Lite-Icon={lib_icon}")
-    # Every ported app serves its tools over MCP (docs/mcp.md).
-    lines += [f"Categories={cats}", f"StartupWMClass=lite-{name}", "X-Lite-MCP=--mcp", ""]
+    # A ported app with agent tools serves them over MCP (docs/mcp.md).
+    lines += [f"Categories={cats}", f"StartupWMClass=lite-{name}"] + (["X-Lite-MCP=--mcp"] if mcp else []) + [""]
     return "\n".join(lines)
 
 
@@ -1120,7 +1123,11 @@ def main():
     widgets = widget_manifest(plugin, name, catalogs)
     if widgets:
         (data / "widgets.json").write_text(json.dumps(widgets, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (data / f"lite-{name}.desktop").write_text(desktop_entry(name, manifest, catalogs, library_icon(a.lite, name)), encoding="utf-8")
+    # With the keys added in Lite: a name LiteAura has only outside the plugin.
+    app_catalogs = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in sorted(i18n.glob("*.json"))}
+    specs = tool_specs(plugin)
+    has_tools = bool(specs or tools(plugin))
+    (data / f"lite-{name}.desktop").write_text(desktop_entry(name, manifest, app_catalogs, library_icon(a.lite, name), has_tools), encoding="utf-8")
     icon = plugin / "web" / "icon.svg"
     if icon.exists():
         shutil.copyfile(icon, data / f"lite-{name}.svg")
@@ -1133,9 +1140,7 @@ def main():
             'lite-ui = { path = "../../ui", version = "0.1.0" }',
             'lite-core = { path = "../../core", version = "0.1.0" }',
             f'lite-{name}-core = {{ path = "core", version = "{version}" }}',
-            'lite-mcp = { path = "../../mcp", version = "0.1.0" }',
-            'serde_json = "1"',
-        ] + (['lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }'] if migrations else []) + [
+        ] + (['lite-mcp = { path = "../../mcp", version = "0.1.0" }', 'serde_json = "1"'] if has_tools else []) + (['lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }'] if migrations else []) + [
             "",
         ]), encoding="utf-8")
     if not (app / "src" / "main.rs").exists():
@@ -1154,13 +1159,17 @@ def main():
         eprintln!("lite-{name}: migrations: {{e}}");
     }}
 ''' if migrations else "")
+        mcp_mod = "mod mcp;\n\n" if has_tools else ""
+        mcp_hook = f'''    // `lite-{name} --mcp`: the MCP server on stdin/stdout, no window.
+    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {{
+        std::process::exit(mcp::run());
+    }}
+''' if has_tools else ""
         (app / "src" / "main.rs").write_text(f'''//! lite-{name}: {doc}
 //!
 //! Set up by scripts/port-plugin.py; the interface is written with lite-ui.
 
-mod mcp;
-
-{db_use}use lite_ui::app::{{self, App, Cx, Id, WindowSpec}};
+{mcp_mod}{db_use}use lite_ui::app::{{self, App, Cx, Id, WindowSpec}};
 use lite_ui::{{i18n, Canvas}};
 
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
@@ -1177,11 +1186,7 @@ impl App for Main {{
 }}
 
 fn main() {{
-    // `lite-{name} --mcp`: the MCP server on stdin/stdout, no window.
-    if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {{
-        std::process::exit(mcp::run());
-    }}
-    lite_core::theme::init();
+{mcp_hook}    lite_core::theme::init();
     i18n::load("lite-{name}", include_str!("../i18n/en.json"));
 {db_open}    app::run("lite-{name}", |cx: &mut Cx<Main>| {{
         cx.open_window(WindowSpec {{ app_id: "lite-{name}", title: {title}, size: (420, 560), min_size: (300, 360) }});
@@ -1191,22 +1196,22 @@ fn main() {{
 ''', encoding="utf-8")
     # The MCP server's starting point: LiteAura's skill and tools. Hand-written
     # files (instructions.md, src/mcp.rs, tests/mcp.rs) are made once, never overwritten.
-    specs = tool_specs(plugin)
-    skill = skill_text(plugin, manifest)
-    (app / "mcp").mkdir(exist_ok=True)
-    if skill:
-        (app / "mcp" / "skill.md").write_text(skill + "\n", encoding="utf-8")
-    if not (app / "mcp" / "instructions.md").exists():
-        intro = skill_intro(skill) or f"{name.replace('_', ' ').title()}: {doc}"
-        (app / "mcp" / "instructions.md").write_text(intro + "\n", encoding="utf-8")
-    app_title = first_key(catalogs.get("en", {}), [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name"]) \
-        or name.replace("_", " ").title()
-    if not (app / "src" / "mcp.rs").exists():
-        (app / "src").mkdir(parents=True, exist_ok=True)
-        (app / "src" / "mcp.rs").write_text(mcp_skeleton(name, app_title, specs), encoding="utf-8")
-    if not (app / "tests" / "mcp.rs").exists():
-        (app / "tests").mkdir(parents=True, exist_ok=True)
-        (app / "tests" / "mcp.rs").write_text(mcp_test_skeleton(name, specs), encoding="utf-8")
+    if has_tools:
+        skill = skill_text(plugin, manifest)
+        (app / "mcp").mkdir(exist_ok=True)
+        if skill:
+            (app / "mcp" / "skill.md").write_text(skill + "\n", encoding="utf-8")
+        if not (app / "mcp" / "instructions.md").exists():
+            intro = skill_intro(skill) or f"{name.replace('_', ' ').title()}: {doc}"
+            (app / "mcp" / "instructions.md").write_text(intro + "\n", encoding="utf-8")
+        app_title = first_key(catalogs.get("en", {}), [f"plugin.{name}.meta.name", f"plugin.{name}.widget.{name}.name"]) \
+            or name.replace("_", " ").title()
+        if not (app / "src" / "mcp.rs").exists():
+            (app / "src").mkdir(parents=True, exist_ok=True)
+            (app / "src" / "mcp.rs").write_text(mcp_skeleton(name, app_title, specs), encoding="utf-8")
+        if not (app / "tests" / "mcp.rs").exists():
+            (app / "tests").mkdir(parents=True, exist_ok=True)
+            (app / "tests" / "mcp.rs").write_text(mcp_test_skeleton(name, specs), encoding="utf-8")
     if not (app / "README.md").exists():
         (app / "README.md").write_text(f"# lite-{name}\n\n{doc}\n\nPorted from LiteAura's `{name}` plugin: see PORTING.md.\n", encoding="utf-8")
 
@@ -1248,7 +1253,7 @@ fn main() {{
         md += ["", "### Database tables", "", where, ""]
         md += [f"- `{n}` ({f})" for n, f in t]
     tl = [t["name"] for t in specs] or tools(plugin)
-    md += mcp_checklist(app, name, specs)
+    md += mcp_checklist(app, name, specs) if has_tools else ["", "## MCP server", "", "None: the plugin has no agent tools."]
     md += ["", "## Translations", "",
            f"{len(catalogs)} catalogs, {len(en)} English keys, copied to `i18n/` and read with `lite_ui::i18n`",
            "under the same keys. "

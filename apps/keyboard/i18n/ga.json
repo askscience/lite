@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Méarchlár ar an scáileán a scríobhann in aon réimse téacs: 27 leagan amach, moltaí focal i 26 teanga, foclóirí le híoslódáil agus brú fada le haghaidh síntí",
+  "plugin.keyboard.meta.summary": "Méarchlár: clóscríobh ar an scáileán le 27 leagan amach agus moltaí focal",
+  "settings.section.keyboard": "Méarchlár",
+  "settings.keyboard.virtual": "Méarchlár ar an scáileán",
+  "settings.keyboard.enabled": "Taispeáin an méarchlár ar an scáileán",
+  "settings.keyboard.suggestions": "Moltaí focal",
+  "settings.keyboard.autocorrect": "Ceartaigh le spás",
+  "settings.keyboard.languages": "Teangacha",
+  "settings.keyboard.downloading": "Ag íoslódáil an fhoclóra…",
+  "settings.keyboard.failed": "Theip ar an íoslódáil",
+  "settings.keyboard.installed": "Foclóir · {size}",
+  "settings.keyboard.noDictionary": "Gan foclóir",
+  "settings.keyboard.credits": "Liostaí focal: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

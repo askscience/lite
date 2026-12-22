@@ -16,9 +16,13 @@ pub const SETTINGS: &str = "lite-settings";
 pub const CHAT: &str = "lite-chat";
 pub const THEME: &str = "lite-theme";
 pub const WIDGETS: &str = "lite-widgets";
+pub const NOTIFICATIONS: &str = "lite-notifications";
+pub const KEYBOARD: &str = "lite-keyboard";
 
-/// The full-screen panels: at most one is open at a time.
-pub const PANELS: [&str; 5] = [LAUNCHER, QUICK, POWER, SETTINGS, THEME];
+/// The full-screen panels: at most one is open at a time (the notification
+/// center counts as one). (Settings is an ordinary window: a panel opening
+/// does not close it.)
+pub const PANELS: [&str; 5] = [LAUNCHER, QUICK, POWER, THEME, NOTIFICATIONS];
 
 /// Sends `msg` to app `name`. False when it is not running.
 pub fn send(name: &str, msg: &str) -> bool {

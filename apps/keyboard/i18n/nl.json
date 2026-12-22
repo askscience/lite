@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Schermtoetsenbord dat in elk tekstveld typt: 27 indelingen, woordsuggesties in 26 talen, downloadbare woordenboeken en lang drukken voor accenten",
+  "plugin.keyboard.meta.summary": "Toetsenbord: typen op het scherm met 27 indelingen en woordsuggesties",
+  "settings.section.keyboard": "Toetsenbord",
+  "settings.keyboard.virtual": "Schermtoetsenbord",
+  "settings.keyboard.enabled": "Schermtoetsenbord tonen",
+  "settings.keyboard.suggestions": "Woordsuggesties",
+  "settings.keyboard.autocorrect": "Verbeteren met spatie",
+  "settings.keyboard.languages": "Talen",
+  "settings.keyboard.downloading": "Woordenboek downloaden…",
+  "settings.keyboard.failed": "Downloaden mislukt",
+  "settings.keyboard.installed": "Woordenboek · {size}",
+  "settings.keyboard.noDictionary": "Geen woordenboek",
+  "settings.keyboard.credits": "Woordenlijsten: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

@@ -85,5 +85,12 @@
   "store.cat.office": "Birou",
   "store.cat.science": "Știință",
   "store.cat.system": "Sistem",
-  "store.cat.utilities": "Utilitare"
+  "store.cat.utilities": "Utilitare",
+  "store.notify.title.one": "{count} actualizare disponibilă",
+  "store.notify.title.other": "{count} de actualizări disponibile",
+  "store.notify.update": "Actualizează",
+  "store.notify.more.one": "{names} și încă {count}",
+  "store.notify.more.other": "{names} și încă {count}",
+  "store.auth.noAgent": "Solicitarea parolei nu rulează, așa că nu s-a schimbat nimic. Deconectați-vă, conectați-vă din nou, apoi încercați iar.",
+  "store.auth.timeout": "Parola nu a fost introdusă la timp, așa că nu s-a schimbat nimic."
 }

@@ -85,5 +85,12 @@
   "store.cat.office": "Uffiċċju",
   "store.cat.science": "Xjenza",
   "store.cat.system": "Sistema",
-  "store.cat.utilities": "Għodod"
+  "store.cat.utilities": "Għodod",
+  "store.notify.title.one": "{count} aġġornament disponibbli",
+  "store.notify.title.other": "{count} aġġornament disponibbli",
+  "store.notify.update": "Aġġorna",
+  "store.notify.more.one": "{names} u {count} oħra",
+  "store.notify.more.other": "{names} u {count} oħra",
+  "store.auth.noAgent": "It-talba għall-password mhix qed taħdem, għalhekk ma nbidel xejn. Oħroġ u erġa' idħol, imbagħad erġa' pprova.",
+  "store.auth.timeout": "Il-password ma ngħatatx fil-ħin, għalhekk ma nbidel xejn."
 }

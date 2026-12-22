@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Zaslonska tipkovnica, ki piše v katero koli besedilno polje: 27 razporeditev, predlogi besed v 26 jezikih, slovarji za prenos in dolg pritisk za naglasna znamenja",
+  "plugin.keyboard.meta.summary": "Tipkovnica: tipkanje na zaslonu s 27 razporeditvami in predlogi besed",
+  "settings.section.keyboard": "Tipkovnica",
+  "settings.keyboard.virtual": "Zaslonska tipkovnica",
+  "settings.keyboard.enabled": "Prikaži zaslonsko tipkovnico",
+  "settings.keyboard.suggestions": "Predlogi besed",
+  "settings.keyboard.autocorrect": "Popravi s presledkom",
+  "settings.keyboard.languages": "Jeziki",
+  "settings.keyboard.downloading": "Prenašanje slovarja…",
+  "settings.keyboard.failed": "Prenos ni uspel",
+  "settings.keyboard.installed": "Slovar · {size}",
+  "settings.keyboard.noDictionary": "Ni slovarja",
+  "settings.keyboard.credits": "Seznami besed: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

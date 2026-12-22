@@ -40,13 +40,16 @@ pub enum Shape {
     Square,
     /// Artists, stations: a circle.
     Round,
+    /// Videos: a 16:9 frame with rounded corners (LiteAura's `mediaCard`
+    /// with `aspect: 'video'`).
+    Wide,
 }
 
 impl Shape {
     /// Corner radius of the artwork for a side of `side` px.
     pub fn radius(self, side: f32) -> f32 {
         match self {
-            Shape::Square => (side * 0.06).clamp(4.0, 10.0).round(),
+            Shape::Square | Shape::Wide => (side * 0.06).clamp(4.0, 10.0).round(),
             Shape::Round => (side / 2.0).floor(),
         }
     }
@@ -70,6 +73,61 @@ pub fn art_rect(r: R) -> R {
     (r.0, r.1, r.2, r.2)
 }
 
+/// The artwork's height for a card `w` px wide of shape `shape`.
+pub fn art_height(w: f32, shape: Shape) -> f32 {
+    match shape {
+        Shape::Wide => (w * 9.0 / 16.0).round(),
+        _ => w,
+    }
+}
+
+/// [`card_height`] for any shape.
+pub fn card_height_for(w: f32, shape: Shape) -> f32 {
+    art_height(w, shape) + CARD_TEXT_H
+}
+
+/// [`art_rect`] for any shape.
+pub fn art_rect_for(r: R, shape: Shape) -> R {
+    (r.0, r.1, r.2, art_height(r.2, shape))
+}
+
+/// A progress line along the bottom of artwork `a` (a video started).
+pub fn art_progress(cv: &mut Canvas, a: R, frac: f32) {
+    if frac <= 0.0 || !cv.visible(a.0, a.1 + a.3 - 4.0, a.2, 4.0) {
+        return;
+    }
+    let th = theme::current();
+    let inset = Shape::Wide.radius(a.2).min(8.0);
+    let (x, w, y) = (a.0 + inset, a.2 - 2.0 * inset, a.1 + a.3 - 7.0);
+    fill_rrect(cv, x, y, w, 3.0, 1.5, faded(Color::BLACK, 0.45));
+    fill_rrect(cv, x, y, (w * frac.clamp(0.0, 1.0)).max(3.0), 3.0, 1.5, th.color("palette.accent"));
+}
+
+/// A small label on artwork `a`'s bottom right corner (a length, `LIVE`),
+/// with an optional icon before it (a tick for a watched video).
+pub fn art_badge(cv: &mut Canvas, text: &mut Text, a: R, label: &str, icon_name: Option<&str>) {
+    if label.is_empty() && icon_name.is_none() {
+        return;
+    }
+    let size = 11.0;
+    let iw = if icon_name.is_some() { 14.0 } else { 0.0 };
+    let w = (text.width(label, size, Weight::Medium) + iw + if label.is_empty() { 8.0 } else { 12.0 }).ceil();
+    let (x, y) = (a.0 + a.2 - w - 6.0, a.1 + a.3 - 26.0);
+    if !cv.visible(x, y, w, 18.0) {
+        return;
+    }
+    fill_rrect(cv, x, y, w, 18.0, 5.0, faded(Color::BLACK, 0.68));
+    let white = Color::from_rgba8(255, 255, 255, 255);
+    let mut tx = x + 6.0;
+    if let Some(n) = icon_name {
+        icon::draw(cv, n, tx + 5.0, y + 9.0, 11.0, white);
+        tx += iw;
+    }
+    if !label.is_empty() {
+        text.draw(cv, label, tx, y + 13.0, size, Weight::Medium, white);
+    }
+}
+
 /// Paints artwork in `a` (a square): the pixmap, or `fallback` on a tint.
 pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shape: Shape) {
     if !cv.visible(a.0, a.1, a.2, a.3) {
@@ -85,7 +143,7 @@ pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shap
         None => {
             let tint = th.color("control.button_secondary");
             match shape {
-                Shape::Square => fill_rrect(cv, a.0, a.1, a.2, a.3, shape.radius(a.2), tint),
+                Shape::Square | Shape::Wide => fill_rrect(cv, a.0, a.1, a.2, a.3, shape.radius(a.2), tint),
                 Shape::Round => fill_circle(cv, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, a.2 / 2.0, tint),
             }
             icon::draw(cv, fallback, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, (a.2 * 0.34).clamp(14.0, 64.0).round(), th.color("palette.muted"));
@@ -101,7 +159,7 @@ pub fn card(cv: &mut Canvas, text: &mut Text, r: R, art: Option<&Pixmap>, fallba
         return;
     }
     let th = theme::current();
-    let a = art_rect(r);
+    let a = art_rect_for(r, shape);
     artwork(cv, a, art, fallback, shape);
     let radius = shape.radius(a.2);
     if hover > 0.0 {
@@ -200,15 +258,25 @@ pub fn hero_height(w: f32) -> f32 {
 /// Lays out a hero in `r` with buttons labelled `actions` (the first is the
 /// primary one) and `dots` items to rotate through (no dots for one).
 pub fn hero_parts(text: &impl Metrics, r: R, actions: &[&str], dots: usize) -> HeroParts {
+    hero_parts_for(text, r, actions, dots, Shape::Square)
+}
+
+/// [`hero_parts`] with artwork of `shape` ([`Shape::Wide`] for a video's
+/// frame; it gives up to 45% of the width).
+pub fn hero_parts_for(text: &impl Metrics, r: R, actions: &[&str], dots: usize, shape: Shape) -> HeroParts {
     let pad = if r.2 < 520.0 { 14.0 } else { 22.0 };
     // Dots get a strip of their own at the bottom.
     let strip = if dots > 1 { 14.0 } else { 0.0 };
     let side = (r.3 - 2.0 * pad - strip).max(40.0);
-    let art = (r.0 + pad, r.1 + pad, side, side);
-    let text_x = art.0 + side + pad;
+    let art_w = match shape {
+        Shape::Wide => (side * 16.0 / 9.0).min(r.2 * 0.45).round(),
+        _ => side,
+    };
+    let art = (r.0 + pad, r.1 + pad, art_w, if shape == Shape::Wide { (art_w * 9.0 / 16.0).round() } else { side });
+    let text_x = art.0 + art_w + pad;
     let mut actions_r = Vec::new();
     let mut x = text_x;
-    let by = art.1 + side - 36.0;
+    let by = r.1 + pad + side - 36.0;
     for (i, label) in actions.iter().enumerate() {
         let kind = if i == 0 { ButtonKind::Primary } else { ButtonKind::Secondary };
         let w = Button::new(label, kind).width(text).min((r.0 + r.2 - pad - x).max(36.0));
@@ -242,7 +310,8 @@ pub fn hero(cv: &mut Canvas, text: &mut Text, r: R, parts: &HeroParts, art: Opti
     let radius = th.num("style.radius").max(10.0);
     let acc = th.color("palette.accent");
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("palette.panel"), acc, 0.14));
-    artwork(cv, parts.art, art, fallback, Shape::Square);
+    let shape = if parts.art.2 > parts.art.3 + 1.0 { Shape::Wide } else { Shape::Square };
+    artwork(cv, parts.art, art, fallback, shape);
     let x = parts.text_x;
     let room = (r.0 + r.2 - x - 14.0).max(10.0);
     let mut y = parts.art.1 + 14.0;
@@ -316,6 +385,17 @@ mod tests {
         assert_eq!(shelf_parts((0.0, 0.0, 400.0, 40.0), false, false), ShelfParts::default());
         let p = shelf_parts((0.0, 0.0, 400.0, 40.0), false, true);
         assert!(p.next.unwrap().0 > p.prev.unwrap().0);
+    }
+
+    #[test]
+    fn wide_cards_are_sixteen_by_nine() {
+        assert_eq!(art_height(160.0, Shape::Wide), 90.0);
+        assert_eq!(card_height_for(160.0, Shape::Wide), 90.0 + CARD_TEXT_H);
+        assert_eq!(card_height_for(160.0, Shape::Square), card_height(160.0));
+        let t = Text::new();
+        let p = hero_parts_for(&t, (0.0, 0.0, 900.0, 232.0), &["Watch"], 1, Shape::Wide);
+        assert!(p.art.2 > p.art.3);
+        assert!(p.actions[0].0 > p.art.0 + p.art.2);
     }
 
     #[test]

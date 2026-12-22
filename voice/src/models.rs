@@ -57,48 +57,61 @@ pub fn download(m: &VoskModel, stop: &AtomicBool, mut progress: impl FnMut(u64, 
         }
     }
     let zip = root.join(format!(".{}.zip.part", m.name));
-    let client = reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(None).build().map_err(|e| e.to_string())?;
-    let mut resp = client.get(m.url()).send().map_err(|e| format!("download: {}", e.without_url()))?;
-    if !resp.status().is_success() {
-        return Err(format!("download: HTTP {}", resp.status().as_u16()));
-    }
-    let mut file = std::fs::File::create(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
-    let mut hash = Sha256::new();
-    let mut done = 0u64;
-    let mut buf = vec![0u8; 64 * 1024];
-    let result = (|| {
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return Err("cancelled".to_string());
-            }
-            let n = resp.read(&mut buf).map_err(|e| format!("download: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-            done += n as u64;
-            if done > m.size {
-                return Err("download: larger than expected".into());
-            }
-            progress(done, m.size);
-        }
-        file.flush().map_err(|e| e.to_string())?;
-        if done != m.size {
-            return Err(format!("download: {done} of {} bytes", m.size));
-        }
-        let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if sum != m.sha256 {
-            return Err("download: checksum mismatch".into());
-        }
-        unpack(&zip, &root, m.name, stop)
-    })();
+    let result = fetch(&m.url(), m.size, m.sha256, &zip, stop, &mut progress).and_then(|_| unpack(&zip, &root, m.name, stop));
     let _ = std::fs::remove_file(&zip);
     result
 }
 
+/// Downloads `url` into `dest`, checking the size and SHA-256 while the
+/// bytes arrive; `dest` is removed when anything is wrong.
+pub fn fetch(url: &str, size: u64, sha256: &str, dest: &Path, stop: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    let client = reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(None).build().map_err(|e| e.to_string())?;
+    let mut resp = client.get(url).send().map_err(|e| format!("download: {}", e.without_url()))?;
+    if !resp.status().is_success() {
+        return Err(format!("download: HTTP {}", resp.status().as_u16()));
+    }
+    let r = write_checked(&mut resp, size, sha256, dest, stop, &mut progress);
+    if r.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    r
+}
+
+/// Copies `src` into `dest`: exactly `size` bytes whose SHA-256 is `sha256`.
+pub fn write_checked(src: &mut impl Read, size: u64, sha256: &str, dest: &Path, stop: &AtomicBool, progress: &mut impl FnMut(u64, u64)) -> Result<(), String> {
+    let mut file = std::fs::File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    let mut hash = Sha256::new();
+    let mut done = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        let n = src.read(&mut buf).map_err(|e| format!("download: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        if done > size {
+            return Err("download: larger than expected".into());
+        }
+        progress(done, size);
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    if done != size {
+        return Err(format!("download: {done} of {size} bytes"));
+    }
+    let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if sum != sha256 {
+        return Err("download: checksum mismatch".into());
+    }
+    Ok(())
+}
+
 /// Unzips `zip` into `root/<name>` through a temporary folder.
-fn unpack(zip: &Path, root: &Path, name: &str, stop: &AtomicBool) -> Result<PathBuf, String> {
+pub fn unpack(zip: &Path, root: &Path, name: &str, stop: &AtomicBool) -> Result<PathBuf, String> {
     let tmp = root.join(format!(".{name}.unpack"));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
@@ -184,5 +197,18 @@ mod tests {
         assert!(!dir.path().join(".vosk-model-x.unpack").exists());
         assert!(disk_usage(&out) >= 5);
         assert!(free_space(&dir.path().join("not/yet")).unwrap() > 0);
+    }
+
+    #[test]
+    fn downloads_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("f");
+        let stop = AtomicBool::new(false);
+        let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"; // "hello"
+        write_checked(&mut &b"hello"[..], 5, sha, &dest, &stop, &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"hello");
+        assert!(write_checked(&mut &b"hellO"[..], 5, sha, &dest, &stop, &mut |_, _| {}).unwrap_err().contains("checksum"));
+        assert!(write_checked(&mut &b"hello!"[..], 5, sha, &dest, &stop, &mut |_, _| {}).unwrap_err().contains("larger"));
+        assert!(write_checked(&mut &b"hell"[..], 5, sha, &dest, &stop, &mut |_, _| {}).is_err());
     }
 }

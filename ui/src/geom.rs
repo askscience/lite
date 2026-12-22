@@ -28,6 +28,20 @@ pub fn inflate(r: R, d: f32) -> R {
     (r.0 - d, r.1 - d, r.2 + 2.0 * d, r.3 + 2.0 * d)
 }
 
+/// Puts back into `hits` the clickable areas of `region` from the last paint
+/// (`prev`, the list before this paint started), for a paint that skips
+/// `region` because it does not redraw it.
+///
+/// The runtime paints only damaged areas, one call each, and an app rebuilds
+/// its hit list on every call: a part skipped with `cv.visible(..)` before its
+/// hits were pushed would lose them, and a click there would find nothing
+/// until that part is painted again. Push hits before such an early return, or
+/// call this there. An area belongs to `region` when its center is inside it
+/// and it is no bigger than `region` (a modal's whole-window area never does).
+pub fn keep_hits<H: Copy>(hits: &mut Vec<(R, H)>, prev: &[(R, H)], region: R) {
+    hits.extend(prev.iter().filter(|(r, _)| r.2 <= region.2 && r.3 <= region.3 && inside(region, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)));
+}
+
 /// An integer rectangle, clipped to a surface.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IRect {
@@ -61,5 +75,20 @@ impl IRect {
 
     pub fn area(self) -> u64 {
         self.w as u64 * self.h as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_hits_puts_back_the_areas_of_a_skipped_part() {
+        let prev = [((0.0, 0.0, 100.0, 100.0), 0), ((10.0, 10.0, 20.0, 20.0), 1), ((60.0, 10.0, 20.0, 20.0), 2), ((45.0, 10.0, 20.0, 20.0), 3)];
+        let mut hits = Vec::new();
+        keep_hits(&mut hits, &prev, (0.0, 0.0, 50.0, 50.0));
+        // The small area in the part, not the whole-window one nor the one
+        // whose center lies outside.
+        assert_eq!(hits.iter().map(|h| h.1).collect::<Vec<_>>(), [1]);
     }
 }

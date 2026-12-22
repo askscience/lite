@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Klawiatura ekranowa, która pisze w każdym polu tekstowym: 27 układów, podpowiedzi słów w 26 językach, słowniki do pobrania i przytrzymanie dla znaków diakrytycznych",
+  "plugin.keyboard.meta.summary": "Klawiatura: pisanie na ekranie z 27 układami i podpowiedziami słów",
+  "settings.section.keyboard": "Klawiatura",
+  "settings.keyboard.virtual": "Klawiatura ekranowa",
+  "settings.keyboard.enabled": "Pokaż klawiaturę ekranową",
+  "settings.keyboard.suggestions": "Podpowiedzi słów",
+  "settings.keyboard.autocorrect": "Poprawiaj spacją",
+  "settings.keyboard.languages": "Języki",
+  "settings.keyboard.downloading": "Pobieranie słownika…",
+  "settings.keyboard.failed": "Pobieranie nie powiodło się",
+  "settings.keyboard.installed": "Słownik · {size}",
+  "settings.keyboard.noDictionary": "Brak słownika",
+  "settings.keyboard.credits": "Listy słów: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

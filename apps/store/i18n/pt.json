@@ -85,5 +85,12 @@
   "store.cat.office": "Escritório",
   "store.cat.science": "Ciência",
   "store.cat.system": "Sistema",
-  "store.cat.utilities": "Utilitários"
+  "store.cat.utilities": "Utilitários",
+  "store.notify.title.one": "{count} atualização disponível",
+  "store.notify.title.other": "{count} atualizações disponíveis",
+  "store.notify.update": "Atualizar",
+  "store.notify.more.one": "{names} e mais {count}",
+  "store.notify.more.other": "{names} e mais {count}",
+  "store.auth.noAgent": "O pedido de palavra-passe não está em execução, por isso nada foi alterado. Termine a sessão, volte a entrar e tente novamente.",
+  "store.auth.timeout": "A palavra-passe não foi introduzida a tempo, por isso nada foi alterado."
 }

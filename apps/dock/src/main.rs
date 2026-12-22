@@ -30,7 +30,7 @@ use lite_core::{bus, sway, Settings};
 use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
-use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
+use lite_ui::canvas::{fill_circle, fill_rect};
 use lite_ui::dots::now_ms;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
 use lite_ui::{inside, keys, overlaps, widgets, Canvas, Key, Text, R};
@@ -577,11 +577,12 @@ impl App for Dock {
             cv.data_mut().copy_from_slice(&self.under_orb.px);
         } else {
             if t.flag("style.shadows") {
-                let shade = lite_ui::color::fade(t.color("dock.shadow"), t.num("style.shadow_strength"));
-                for i in 1..=3 {
-                    let d = i as f32 * 2.0;
-                    fill_rrect(cv, body.0 - d, body.1 - d + 3.0, body.2 + 2.0 * d, body.3 + 2.0 * d, radius + d, shade);
-                }
+                // A smooth falloff from the darkness of four layers of
+                // `dock.shadow` at the body's edge (the three stacked rings it
+                // replaces, in all), and none under the (glass) body.
+                let mut shade = lite_ui::color::fade(t.color("dock.shadow"), t.num("style.shadow_strength"));
+                shade.set_alpha(1.0 - (1.0 - shade.alpha()).powi(4));
+                lite_ui::canvas::soft_shadow(cv, (body.0, body.1, body.2, body.3, radius), PAD - 1.0, 3.0, shade);
             }
             // A ring, not a filled shape under the body: a glass body shows what is under it.
             lite_ui::canvas::fill_ring(cv, (body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0), (body.0, body.1, body.2, body.3, radius), t.color("dock.edge"));

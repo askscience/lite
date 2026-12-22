@@ -1,6 +1,6 @@
 [package]
 name = "lite-photos"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2021"
 description = "Photos: your photo and video library by date, place and album, with a viewer and a non-destructive editor"
 license = "GPL-3.0-only"

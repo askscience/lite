@@ -85,5 +85,12 @@
   "store.cat.office": "Офис",
   "store.cat.science": "Наука",
   "store.cat.system": "Система",
-  "store.cat.utilities": "Помощни програми"
+  "store.cat.utilities": "Помощни програми",
+  "store.notify.title.one": "{count} налична актуализация",
+  "store.notify.title.other": "{count} налични актуализации",
+  "store.notify.update": "Актуализирай",
+  "store.notify.more.one": "{names} и още {count}",
+  "store.notify.more.other": "{names} и още {count}",
+  "store.auth.noAgent": "Подканата за парола не работи, затова нищо не е променено. Излезте и влезте отново, после опитайте пак.",
+  "store.auth.timeout": "Паролата не беше въведена навреме, затова нищо не е променено."
 }

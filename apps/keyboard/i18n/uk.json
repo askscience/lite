@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Екранна клавіатура, що друкує в будь-яке текстове поле: 27 розкладок, підказки слів 26 мовами, словники для завантаження й довге натискання для діакритики",
+  "plugin.keyboard.meta.summary": "Клавіатура: введення на екрані з 27 розкладками й підказками слів",
+  "settings.section.keyboard": "Клавіатура",
+  "settings.keyboard.virtual": "Екранна клавіатура",
+  "settings.keyboard.enabled": "Показувати екранну клавіатуру",
+  "settings.keyboard.suggestions": "Підказки слів",
+  "settings.keyboard.autocorrect": "Виправляти пробілом",
+  "settings.keyboard.languages": "Мови",
+  "settings.keyboard.downloading": "Завантаження словника…",
+  "settings.keyboard.failed": "Не вдалося завантажити",
+  "settings.keyboard.installed": "Словник · {size}",
+  "settings.keyboard.noDictionary": "Немає словника",
+  "settings.keyboard.credits": "Списки слів: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

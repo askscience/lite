@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use super::{Backend, Kind, OnProgress, OpError, OpResult, Package, Progress, Stage, Update};
+use super::{Backend, Kind, OnProgress, OpError, OpResult, Package, Progress, Stage, Update, AUTH_MAX};
+use crate::agent;
 use crate::bus::{strings, Conn, Value, PROPERTIES, SIGNAL};
 
 pub const NAME: &str = "org.freedesktop.PackageKit";
@@ -101,15 +102,44 @@ impl PackageKit {
     fn wait(&mut self, path: &str, method: &str, args: Vec<Value>, progress: &mut Option<OnProgress>) -> OpResult<Outcome> {
         if let Err(e) = self.c.call(NAME, path, TX, method, args) {
             let denied = e.name.ends_with("RefusedByPolicy") || e.name.ends_with("NotAuthorized") || e.name.contains("AccessDenied");
-            return Err(OpError { message: e.to_string(), cancelled: denied && e.message.to_lowercase().contains("dismiss") });
+            if denied {
+                return Err(OpError::refused(e.to_string(), e.message.to_lowercase().contains("dismiss")));
+            }
+            return Err(OpError::new(e.to_string()));
         }
         let mut out = Outcome::default();
         let mut state = Progress { can_cancel: true, ..Default::default() };
         let mut error: Option<(u32, String)> = None;
-        let mut cancel_sent = false;
+        let mut cancel_sent: Option<Instant> = None;
         let mut quiet = Instant::now();
+        // Since when the transaction waits for the password.
+        let mut auth_since: Option<Instant> = None;
+        let no_agent_wait = super::no_agent_wait();
         loop {
             let m = self.c.next(Duration::from_secs(1)).map_err(|e| OpError::new(e.to_string()))?;
+            // Once a second while nothing comes, and after each signal: the
+            // password wait and the user's cancel are looked at even when
+            // PackageKit says nothing (it is silent while polkit asks).
+            if let Some(since) = auth_since {
+                let waited = since.elapsed();
+                let missing = waited >= no_agent_wait && agent::state() == agent::State::Missing;
+                if missing || waited >= AUTH_MAX {
+                    let _ = self.c.call(NAME, path, TX, "Cancel", vec![]);
+                    return Err(if missing { OpError::no_agent() } else { OpError::auth_timeout() });
+                }
+            }
+            if let Some(t) = cancel_sent {
+                // PackageKit did not end the transaction: the user asked, the
+                // store stops waiting.
+                if t.elapsed() > Duration::from_secs(5) {
+                    return Err(OpError::cancelled());
+                }
+            } else if let Some(cb) = progress.as_mut() {
+                if m.is_none() && !cb(&state) && state.can_cancel {
+                    cancel_sent = Some(Instant::now());
+                    let _ = self.c.call(NAME, path, TX, "Cancel", vec![]);
+                }
+            }
             let Some(m) = m else {
                 if quiet.elapsed() > Duration::from_secs(30) {
                     if !self.c.has_owner(NAME) {
@@ -149,9 +179,14 @@ impl PackageKit {
                     if exit == EXIT_SUCCESS {
                         return Ok(out);
                     }
-                    let cancelled = exit == EXIT_CANCELLED || exit == EXIT_CANCELLED_PRIORITY || matches!(error, Some((ERROR_TRANSACTION_CANCELLED | ERROR_NOT_AUTHORIZED, _)));
+                    let not_authorized = matches!(error, Some((ERROR_NOT_AUTHORIZED, _)));
+                    let cancelled = exit == EXIT_CANCELLED || exit == EXIT_CANCELLED_PRIORITY || not_authorized || matches!(error, Some((ERROR_TRANSACTION_CANCELLED, _)));
                     let message = error.map(|(_, d)| d).filter(|d| !d.is_empty()).unwrap_or_else(|| format!("{method} failed"));
-                    return Err(OpError { message, cancelled });
+                    if not_authorized && cancel_sent.is_none() {
+                        // Refused without an agent: no prompt was ever shown.
+                        return Err(OpError::refused(message, true));
+                    }
+                    return Err(OpError { message, cancelled, code: "" });
                 }
                 (TX, "Destroy") => return Err(OpError::new(format!("{method}: the transaction ended"))),
                 (PROPERTIES, "PropertiesChanged") => {
@@ -168,6 +203,14 @@ impl PackageKit {
                         state.can_cancel = c;
                         changed = true;
                     }
+                    if state.stage == Stage::Authorizing {
+                        // Nothing has changed yet: the wait for the password
+                        // can always be left.
+                        state.can_cancel = true;
+                        auth_since.get_or_insert_with(Instant::now);
+                    } else {
+                        auth_since = None;
+                    }
                     if let Some(id) = props.get("LastPackage").and_then(Value::as_str) {
                         let n = split_id(id).0;
                         if !n.is_empty() {
@@ -180,8 +223,8 @@ impl PackageKit {
             }
             if changed {
                 if let Some(cb) = progress.as_mut() {
-                    if !cb(&state) && !cancel_sent && state.can_cancel {
-                        cancel_sent = true;
+                    if !cb(&state) && cancel_sent.is_none() && state.can_cancel {
+                        cancel_sent = Some(Instant::now());
                         let _ = self.c.call(NAME, path, TX, "Cancel", vec![]);
                     }
                 }

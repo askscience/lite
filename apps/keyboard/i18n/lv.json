@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Ekrāna tastatūra, kas raksta jebkurā teksta laukā: 27 izkārtojumi, vārdu ieteikumi 26 valodās, lejupielādējamas vārdnīcas un ilga nospiešana diakritiskajām zīmēm",
+  "plugin.keyboard.meta.summary": "Tastatūra: rakstīšana ekrānā ar 27 izkārtojumiem un vārdu ieteikumiem",
+  "settings.section.keyboard": "Tastatūra",
+  "settings.keyboard.virtual": "Ekrāna tastatūra",
+  "settings.keyboard.enabled": "Rādīt ekrāna tastatūru",
+  "settings.keyboard.suggestions": "Vārdu ieteikumi",
+  "settings.keyboard.autocorrect": "Labot ar atstarpi",
+  "settings.keyboard.languages": "Valodas",
+  "settings.keyboard.downloading": "Lejupielādē vārdnīcu…",
+  "settings.keyboard.failed": "Lejupielāde neizdevās",
+  "settings.keyboard.installed": "Vārdnīca · {size}",
+  "settings.keyboard.noDictionary": "Nav vārdnīcas",
+  "settings.keyboard.credits": "Vārdu saraksti: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

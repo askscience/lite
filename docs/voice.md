@@ -12,7 +12,7 @@ endpointing values, the same engines where the hardware allows, the same
 OpenAI-compatible remote endpoints. What differs is the packaging: Lite has
 no browser and no Python, and every Lite binary is static musl, so engines
 are linked in (Vosk, eSpeak NG) or run as helpers downloaded for the
-machine that can use them (the upper tiers below).
+machine that can use them (Piper below, and the upper tiers).
 
 ## Tiers
 
@@ -37,9 +37,9 @@ What runs where. **Done** is in this release; *next* is designed below.
 
 | Tier | Speech to text | Model, disk | RAM while loaded | Text to speech | RAM |
 |---|---|---|---|---|---|
-| minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG** | about 3 MB |
-| mid | **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **eSpeak NG**; *next*: Piper x_low/low (optional download) | 3 MB; Piper about 100 MB |
-| strong | **Vosk large** once downloaded (an `lgraph` model, or the full one), else small; *next*: Whisper base or small (whisper.cpp, CPU) | 100 MB-2 GB; Whisper 150-490 MB | 1-6 GB; Whisper 0.4-1 GB | **eSpeak NG**; *next*: Piper medium | Piper about 250 MB |
+| minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG**; **Piper** x_low or low only when chosen ("slow on this machine") | about 3 MB; Piper about 220 MB |
+| mid | **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **Piper** x_low to medium once a voice is downloaded, else **eSpeak NG** | 3 MB; Piper 200-300 MB, freed after 5 min |
+| strong | **Vosk large** once downloaded (an `lgraph` model, or the full one), else small; *next*: Whisper base or small (whisper.cpp, CPU) | 100 MB-2 GB; Whisper 150-490 MB | 1-6 GB; Whisper 0.4-1 GB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
 | gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; *next*: Supertonic, Kokoro or Qwen3-TTS on the card | 1-4 GB of VRAM |
 
 Remote engines (any tier) are OpenAI-compatible endpoints chosen among
@@ -75,6 +75,93 @@ bg, da, et, fi, ga, hr, hu, lt, lv, mt, ro, sk and sl have no Vosk model:
 they listen through a remote engine, and without one Lite says "no offline
 model for <language>: set up a remote speech engine". eSpeak NG speaks all
 26.
+
+### Piper voices
+
+Piper is the neural voice made for the Raspberry Pi: VITS models in ONNX
+format, trained on eSpeak NG's phonemes. Lite offers it beside eSpeak NG,
+never instead of it: eSpeak NG still speaks every language, is the
+fallback for any sentence Piper fails on, and stays the default on the
+netbook.
+
+**Voices.** From the official source, rhasspy/piper-voices on Hugging
+Face, at one pinned revision; each `.onnx` and `.onnx.json` pinned by size
+and SHA-256 in `voice/src/piper_voices.rs` (written by
+`voice/native/piper-voices.py`, which reads the Hugging Face API: the
+model's hash is its Git LFS object id). Downloaded on demand into
+`~/.local/share/lite/voice/piper/<voice>/`, checked while the bytes
+arrive, moved into place only whole. Never in a package. 59 voices for 23
+of the 26 languages (ga, hr and mt have none, lt's voices use their own
+phonemizer and are left out), a few per language across the qualities:
+
+| Quality | Sound | Model | Offered on |
+|---|---|---|---|
+| x_low | 16 kHz | about 20 MB | every tier (minimal: with "slow on this machine") |
+| low | 16 kHz | about 60 MB | every tier (minimal: with the note) |
+| medium | 22 kHz | about 60 MB | mid and up |
+| high | 22 kHz | about 110 MB | strong and GPU |
+
+Italian: `it_IT-riccardo-x_low`, `it_IT-paola-medium`,
+`it_IT-serena-medium`, `it_IT-serena-high` (`lite-voice voices it` lists
+any language's).
+
+**The engine: why a helper.** Piper needs ONNX Runtime and eSpeak NG's
+phonemes. The routes weighed:
+
+- *The official piper binaries* (rhasspy/piper releases): glibc, with
+  their own shared ONNX Runtime and a patched eSpeak NG. They do not start
+  on musl (Alpine, the netbook) and the project is archived; its successor
+  (piper1-gpl) is Python. Not distribution-agnostic.
+- *ONNX Runtime linked into lite-voice*: one binary, but every machine
+  would carry about 15 MB of runtime that most never use, and the
+  runtime's memory would stay in the daemon.
+- *A pure Rust ONNX engine* (tract): no C++, but slower than ONNX
+  Runtime's MLAS kernels, and on the netbook Piper x_low is already at
+  real time.
+- **Chosen: `lite-voice-piper`**, ONNX Runtime 1.24.4 (CPU only, standard
+  operators only: no contrib, ML, sparse or float8 kernels) linked
+  statically with a page of C (`voice/native/piper/lite-voice-piper.c`),
+  built once on Alpine by `voice/native/piper.sh`: a static musl binary,
+  the same on every distribution, `-march=bonnell` with MLAS choosing
+  SSE4.1, AVX, AVX2 or AVX-512 kernels at run time. Phonemes are
+  lite-voice's job (it already links eSpeak NG), so the helper is only the
+  model. It is found installed by a package (`<prefix>/lib/lite/lite-voice-piper`,
+  or `LITE_VOICE_PIPER`), else downloaded with the first voice from
+  `https://askscience.github.io/lite-packages/voice/lite-voice-piper-1-x86_64-musl.zip`,
+  pinned by size and SHA-256 in `voice/src/piper.rs`, into
+  `~/.local/share/lite/voice/bin/lite-voice-piper-1/`; it goes away with
+  the last voice. Other architectures: Piper only with a packaged helper.
+  The zip is an asset of the private release `piper-helper-<version>`; the
+  publish job checks it against the pin and puts it on the package site at
+  every release, with ONNX Runtime's license files. After a rebuild: raise
+  `PIPER_VERSION`, make that release, update the pins.
+
+**Phonemes to ids** (`piper::ids`, piper-phonemize's rules): eSpeak NG's
+`espeak_TextToPhonemes` in IPA mode, clause by clause; the punctuation that
+ended each clause is read from the text it consumed (upstream eSpeak NG
+has no `espeak_TextToPhonemesWithTerminator`, Piper's patch); the
+phonemes decomposed (NFD), one code point each, through the voice's
+`phoneme_id_map`; `^` and the pad first, the pad after every symbol, `$`
+last; `.`, `?` and `!` end a sentence, `,`, `:` and `;` are kept with a
+space after. Each sentence is one run of the model; the sound is scaled
+like Piper's (the loudest sample at full scale) and followed by the
+voice's `sentence_silence` (0.2 s).
+
+**Light when unused.** Nothing of Piper is loaded until the first
+sentence it speaks: then lite-voice starts the helper with the voice
+(`--threads` the physical cores up to four, no memory arena on the
+minimal tier) and keeps it for the tier's idle time (60 s, 5 min,
+10 min), then ends the process, which gives all its memory back. ONNX
+Runtime's threads do not spin: waiting costs no CPU. `preload` starts it
+ahead when Piper speaks first. Two voices never run together. Streaming
+is the same as eSpeak NG's: synthesis runs a sentence ahead of playback,
+so speech starts after the first sentence. A stop is seen between
+sentences (a sentence in the model is not interrupted).
+
+**Choice.** `tts`: `auto` speaks with Piper above the netbook once a voice
+of the language is downloaded; `piper` asks for it on any tier; `espeak`
+never uses it. `piper_voice` names the voice; empty, or a voice of another
+language, means the best downloaded one the tier runs well.
 
 ## Listening once
 
@@ -116,7 +203,8 @@ of `ai.json`):
 | Key | Values |
 |---|---|
 | `stt` | `auto` (by tier), `vosk`, `remote`, `off` |
-| `tts` | `auto`, `espeak`, `remote`, `off` |
+| `tts` | `auto`, `espeak`, `piper`, `remote`, `off` |
+| `piper_voice` | a Piper voice (`it_IT-paola-medium`); empty: the best downloaded for the language |
 | `language` | empty: the interface language; else a code (`it`) |
 | `vosk_size` | `auto`, `small`, `large` |
 | `remote_stt_profile`, `remote_stt_model` | a saved setup's id or `chat` (the chat's own endpoint); `whisper-1` |
@@ -142,12 +230,19 @@ installed binary can do. From top to bottom:
   tiers) with download (progress, cancel) and delete icon buttons, the
   service (a saved setup of Settings › Assistant, or none) and its model,
   how long to wait for speech;
-- speech output: the engine (Automatic, eSpeak NG, OpenAI-compatible, Off),
-  the service with its model and voice, the speed, and when the chat reads
-  its replies.
+- speech output: the engine (Automatic, eSpeak NG, Piper where it can run,
+  OpenAI-compatible, Off) with what is in use (`Piper (it_IT-paola-medium) → eSpeak NG`);
+  with Piper chosen (or Automatic above the netbook) the language's Piper
+  voices this machine runs: speaker and region, quality, download size
+  (with the engine the first time) and RAM, the "slow on this machine"
+  note on the netbook, download (progress, cancel) and delete icon
+  buttons, a tap on a downloaded voice to speak with it (a check marks the
+  one in use); the service with its model and voice, the speed, and when
+  the chat reads its replies.
 
 Downloads and deletions run in the daemon (`download lite-settings it
-small`, `remove ...`); the page only draws their progress.
+small`, `download lite-settings piper it_IT-paola-medium`, `remove ...`);
+the page only draws their progress.
 
 ## The chat and the dock
 
@@ -171,24 +266,19 @@ machine cannot run.
 
 ### Strong CPU: Whisper and Piper
 
-- **whisper.cpp** (CPU) and **Piper** (ONNX Runtime) are too large to link
-  into every `lite-voice` (ONNX Runtime alone is about 20 MB) and only pay
-  off on x86-64-v3 machines. They come as one helper, `lite-voice-cpu`: a
-  static musl binary built for x86-64-v3 by the same Alpine job as the
-  native archive, pinned by SHA-256, downloaded to
-  `~/.local/share/lite/voice/bin/` the first time the user picks Whisper
-  or Piper on a strong machine (Settings offers them only there and on mid
-  for Piper x_low).
+- Piper is done (above, `lite-voice-piper`). **whisper.cpp** (CPU) is too
+  large to link into every `lite-voice` and only pays off on x86-64-v3
+  machines. It comes as a helper, `lite-voice-cpu`, the way
+  `lite-voice-piper` does: a static musl binary built for x86-64-v3 by
+  the same Alpine job as the native archive, pinned by SHA-256, downloaded
+  to `~/.local/share/lite/voice/bin/` the first time the user picks
+  Whisper on a strong machine.
 - The helper serves OpenAI-compatible `/v1/audio/transcriptions` and
   `/v1/audio/speech` on a loopback port; lite-voice starts it on demand
   and stops it after the idle time, the way lite-ai supervises local
   servers. lite-voice's remote engine code talks to it unchanged.
 - Models: whisper.cpp's `ggml-base` (148 MB) and `ggml-small` (488 MB, or
-  its q5 quantization), Piper's voices of each language (x_low, low,
-  medium; 20-60 MB) from their Hugging Face repositories, pinned like the
-  Vosk models. Measured on the netbook, Piper's Italian x_low voice runs
-  at 1.1-1.45 times real time and takes 14-21 s to load: it is never
-  offered on minimal.
+  its q5 quantization), pinned like the Vosk models.
 
 ### GPU: a separate dynamically linked helper
 
@@ -228,6 +318,9 @@ Done:
 - lite-voice: Vosk and eSpeak NG linked statically; remote engines on the
   saved setups; models on demand with SHA-256; endpointing; the plan by
   tier; the daemon and its messages; the command line.
+- Piper: `lite-voice-piper` (ONNX Runtime, static musl), voices on demand
+  with SHA-256, phonemes from the linked eSpeak NG, the helper started on
+  the first sentence and stopped when idle; Settings › Voice's voices.
 
 - Settings › Voice; voice input and spoken replies in the chat; the dock's
   gestures and dots on the daemon's levels (through the chat).
@@ -241,5 +334,9 @@ Next:
    `orb.gestures.press`); a press hook there could send it. Listening does
    not need it: the model loads while the microphone already records.
 2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
-3. `lite-voice-cpu` (Whisper, Piper) for strong machines.
-4. `lite-voice-gpu` for machines with a card.
+3. `lite-voice-cpu` (Whisper) for strong machines.
+4. Piper: stop inside a long sentence (end the helper), a cache of the
+   optimized model (ONNX Runtime's optimized model file) for a shorter
+   load on the netbook, an operator-reduced ONNX Runtime build for a
+   smaller helper.
+5. `lite-voice-gpu` for machines with a card.

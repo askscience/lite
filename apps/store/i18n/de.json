@@ -85,5 +85,12 @@
   "store.cat.office": "Büro",
   "store.cat.science": "Wissenschaft",
   "store.cat.system": "System",
-  "store.cat.utilities": "Zubehör"
+  "store.cat.utilities": "Zubehör",
+  "store.notify.title.one": "{count} Update verfügbar",
+  "store.notify.title.other": "{count} Updates verfügbar",
+  "store.notify.update": "Aktualisieren",
+  "store.notify.more.one": "{names} und {count} weitere",
+  "store.notify.more.other": "{names} und {count} weitere",
+  "store.auth.noAgent": "Die Passwortabfrage läuft nicht, daher wurde nichts geändert. Melde dich ab und wieder an und versuche es dann erneut.",
+  "store.auth.timeout": "Das Passwort wurde nicht rechtzeitig eingegeben, daher wurde nichts geändert."
 }

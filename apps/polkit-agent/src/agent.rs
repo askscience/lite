@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lite_store_core::bus::{Conn, Message, Value, METHOD_CALL, SIGNAL};
 
@@ -27,6 +27,8 @@ const AGENT: &str = "org.freedesktop.PolicyKit1.AuthenticationAgent";
 pub const PATH: &str = "/org/lite/PolicyKit1/AuthenticationAgent";
 const CANCELLED: &str = "org.freedesktop.PolicyKit1.Error.Cancelled";
 const FAILED: &str = "org.freedesktop.PolicyKit1.Error.Failed";
+const RETRY_FIRST: Duration = Duration::from_secs(15);
+const RETRY_MAX: Duration = Duration::from_secs(600);
 
 /// A request waiting for its dialog, or shown in it.
 struct Pending {
@@ -40,36 +42,76 @@ struct Shown {
     child: Child,
 }
 
-/// The subject this agent answers for: the login session when one is known
-/// (`XDG_SESSION_ID`, else logind/elogind for this process), otherwise this
-/// process.
-fn subject(c: &mut Conn) -> Value {
-    let session = std::env::var("XDG_SESSION_ID").ok().filter(|s| !s.is_empty()).or_else(|| {
+/// The login session this agent answers for: `XDG_SESSION_ID`, else the
+/// session logind (or elogind) knows this process by.
+fn session_id(c: &mut Conn) -> Option<String> {
+    std::env::var("XDG_SESSION_ID").ok().filter(|s| !s.is_empty()).or_else(|| {
         let path = c.call("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "GetSessionByPID", vec![Value::U32(std::process::id())]).ok()?;
         let path = path.first()?.as_str()?.to_string();
         c.get_prop("org.freedesktop.login1", &path, "org.freedesktop.login1.Session", "Id").ok()?.as_str().map(String::from)
-    });
-    match session {
-        Some(id) => Value::Struct(vec![Value::str("unix-session"), Value::dict(vec![("session-id", Value::var(Value::str(id)))])]),
-        None => {
-            // Field 22 of /proc/self/stat: the start time, as polkit wants it.
-            let start: u64 = std::fs::read_to_string("/proc/self/stat").ok().and_then(|s| s.rsplit(')').next().and_then(|r| r.split_whitespace().nth(19)).and_then(|v| v.parse().ok())).unwrap_or(0);
-            // SAFETY: getuid has no preconditions.
-            let uid = unsafe { libc::getuid() } as i32;
-            Value::Struct(vec![
-                Value::str("unix-process"),
-                Value::dict(vec![("pid", Value::var(Value::U32(std::process::id()))), ("start-time", Value::var(Value::U64(start))), ("uid", Value::var(Value::I32(uid)))]),
-            ])
-        }
-    }
+    })
+}
+
+/// polkit's `unix-session` subject. `Value::dict` wraps each value in its
+/// variant itself: wrapping it again here (as 0.1.3 did) sends `v` inside
+/// `v`, which polkitd refuses ("type v and type s was expected").
+pub fn session_subject(id: &str) -> Value {
+    Value::Struct(vec![Value::str("unix-session"), Value::dict(vec![("session-id", Value::str(id))])])
+}
+
+/// polkit's `unix-process` subject for this process: polkitd finds the
+/// session from the process itself (when no session id is known, or when
+/// the session one is refused).
+pub fn process_subject() -> Value {
+    // Field 22 of /proc/self/stat: the start time, as polkit wants it.
+    let start: u64 = std::fs::read_to_string("/proc/self/stat").ok().and_then(|s| s.rsplit(')').next().and_then(|r| r.split_whitespace().nth(19)).and_then(|v| v.parse().ok())).unwrap_or(0);
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() } as i32;
+    Value::Struct(vec![
+        Value::str("unix-process"),
+        Value::dict(vec![("pid", Value::U32(std::process::id())), ("start-time", Value::U64(start)), ("uid", Value::I32(uid))]),
+    ])
+}
+
+/// The subjects to try, best first.
+fn subjects(c: &mut Conn) -> Vec<Value> {
+    let mut v: Vec<Value> = session_id(c).iter().map(|id| session_subject(id)).collect();
+    v.push(process_subject());
+    v
 }
 
 fn locale() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).unwrap_or_else(|| "C".into())
 }
 
-fn register(c: &mut Conn, subject: &Value) -> Result<(), String> {
+fn register_one(c: &mut Conn, subject: &Value) -> Result<(), String> {
     c.call(POLKIT, AUTHORITY_PATH, AUTHORITY, "RegisterAuthenticationAgent", vec![subject.clone(), Value::str(locale()), Value::str(PATH)]).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Tells the store a password can be asked (see `lite_store_core::agent`).
+fn mark(kind: &str) {
+    lite_store_core::agent::mark(&format!("{} {kind}", std::process::id()));
+}
+
+fn kind_of(subject: &Value) -> String {
+    subject.items().first().and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+/// Registers for the first subject polkit accepts; returns its kind, or the
+/// last refusal. "Already exists" stops the search: another agent answers.
+fn register(c: &mut Conn, subjects: &[Value]) -> Result<String, String> {
+    let mut last = String::from("no subject");
+    for s in subjects {
+        match register_one(c, s) {
+            Ok(()) => return Ok(kind_of(s)),
+            Err(e) if e.contains("already exists") => return Err(e),
+            Err(e) => {
+                eprintln!("lite-polkit-agent: the {} subject was refused: {e}", kind_of(s));
+                last = e;
+            }
+        }
+    }
+    Err(last)
 }
 
 /// The request in `call` (BeginAuthentication), with its users found.
@@ -149,38 +191,46 @@ pub fn run() -> i32 {
     };
     c.timeout = Duration::from_secs(25);
     let _ = c.add_match(&format!("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{POLKIT}'"));
-    let subject = subject(&mut c);
-    let kind = subject.items().first().and_then(Value::as_str).unwrap_or("").to_string();
+    let subjects = subjects(&mut c);
     if !c.can_reach(POLKIT) {
         // polkit is not installed: nothing will ever ask.
         eprintln!("lite-polkit-agent: polkit is not installed");
         return 0;
     }
     let mut owner = c.name_owner(POLKIT);
+    // Not registered yet: retried when polkit (re)starts, and on a timer
+    // (doubling up to ten minutes) while it refuses; never quits for that.
+    let mut retry: Option<Duration> = None;
     // The call starts polkit when it is not running yet (bus activation).
-    match register(&mut c, &subject) {
-        Ok(()) => {
+    match register(&mut c, &subjects) {
+        Ok(kind) => {
             owner = c.name_owner(POLKIT);
             eprintln!("lite-polkit-agent: registered for the {kind} subject");
+            mark(&kind);
         }
         // Another agent already answers for this session.
         Err(e) if e.contains("already exists") => {
             eprintln!("lite-polkit-agent: not registered: {e}");
+            lite_store_core::agent::mark("other");
             return 0;
         }
         Err(e) if owner.is_some() => {
-            eprintln!("lite-polkit-agent: not registered: {e}");
-            return 1;
+            eprintln!("lite-polkit-agent: not registered: {e}; trying again later");
+            retry = Some(RETRY_FIRST);
         }
         Err(_) => eprintln!("lite-polkit-agent: polkit is not running; waiting for it"),
     }
+    let mut next_try = retry.map(|d| Instant::now() + d);
     let root = std::path::PathBuf::from(std::env::var("LITE_POLKIT_ROOT").unwrap_or_else(|_| "/".into()));
     let mut queue: VecDeque<Pending> = VecDeque::new();
     let mut shown: Option<Shown> = None;
     loop {
         // A dialog's end is noticed within a fifth of a second; with no dialog
         // the loop sleeps until the bus speaks.
-        let wait = if shown.is_some() { Duration::from_millis(200) } else { Duration::from_secs(3600) };
+        let mut wait = if shown.is_some() { Duration::from_millis(200) } else { Duration::from_secs(3600) };
+        if let Some(t) = next_try {
+            wait = wait.min(t.saturating_duration_since(Instant::now()));
+        }
         let m = match c.next(wait) {
             Ok(m) => m,
             Err(e) => {
@@ -192,10 +242,26 @@ pub fn run() -> i32 {
             if m.kind == SIGNAL && m.member == "NameOwnerChanged" {
                 let new = m.body.get(2).and_then(Value::as_str).unwrap_or("").to_string();
                 owner = (!new.is_empty()).then_some(new);
+                if owner.is_none() {
+                    lite_store_core::agent::unmark(Some(std::process::id()));
+                }
                 if owner.is_some() {
-                    match register(&mut c, &subject) {
-                        Ok(()) => eprintln!("lite-polkit-agent: polkit restarted; registered again"),
-                        Err(e) => eprintln!("lite-polkit-agent: not registered: {e}"),
+                    match register(&mut c, &subjects) {
+                        Ok(kind) => {
+                            eprintln!("lite-polkit-agent: polkit started; registered for the {kind} subject");
+                            mark(&kind);
+                            (retry, next_try) = (None, None);
+                        }
+                        Err(e) if e.contains("already exists") => {
+                            eprintln!("lite-polkit-agent: not registered: {e}");
+                            lite_store_core::agent::mark("other");
+                            return 0;
+                        }
+                        Err(e) => {
+                            eprintln!("lite-polkit-agent: not registered: {e}; trying again later");
+                            retry = Some(RETRY_FIRST);
+                            next_try = Some(Instant::now() + RETRY_FIRST);
+                        }
                     }
                 }
             } else if m.kind == METHOD_CALL && m.path == PATH && m.interface == AGENT {
@@ -237,6 +303,25 @@ pub fn run() -> i32 {
                 let _ = c.reply_error(&m, "org.freedesktop.DBus.Error.UnknownObject", "no such object");
             }
         }
+        if next_try.is_some_and(|t| Instant::now() >= t) {
+            match register(&mut c, &subjects) {
+                Ok(kind) => {
+                    eprintln!("lite-polkit-agent: registered for the {kind} subject");
+                    mark(&kind);
+                    (retry, next_try) = (None, None);
+                }
+                Err(e) if e.contains("already exists") => {
+                    eprintln!("lite-polkit-agent: not registered: {e}");
+                    lite_store_core::agent::mark("other");
+                    return 0;
+                }
+                Err(_) => {
+                    let d = retry.map_or(RETRY_FIRST, |d| (d * 2).min(RETRY_MAX));
+                    retry = Some(d);
+                    next_try = Some(Instant::now() + d);
+                }
+            }
+        }
         // The dialog ended: its status is the answer.
         if let Some(s) = shown.as_mut() {
             if let Ok(Some(status)) = s.child.try_wait() {
@@ -260,5 +345,20 @@ pub fn run() -> i32 {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_have_the_types_polkit_wants() {
+        // 0.1.3 sent the session id as a variant inside the variant: polkitd
+        // refused it and the agent quit, so nothing ever asked a password.
+        assert_eq!(lite_store_core::mock::check_subject(Some(&session_subject("31"))), Ok(()));
+        assert_eq!(lite_store_core::mock::check_subject(Some(&process_subject())), Ok(()));
+        let doubled = Value::Struct(vec![Value::str("unix-session"), Value::dict(vec![("session-id", Value::var(Value::str("31")))])]);
+        assert!(lite_store_core::mock::check_subject(Some(&doubled)).is_err());
     }
 }

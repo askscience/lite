@@ -85,5 +85,12 @@
   "store.cat.office": "Biuro",
   "store.cat.science": "Nauka",
   "store.cat.system": "System",
-  "store.cat.utilities": "Narzędzia"
+  "store.cat.utilities": "Narzędzia",
+  "store.notify.title.one": "Dostępna {count} aktualizacja",
+  "store.notify.title.other": "Dostępnych {count} aktualizacji",
+  "store.notify.update": "Aktualizuj",
+  "store.notify.more.one": "{names} i jeszcze {count}",
+  "store.notify.more.other": "{names} i jeszcze {count}",
+  "store.auth.noAgent": "Okno pytania o hasło nie działa, więc nic nie zostało zmienione. Wyloguj się, zaloguj ponownie i spróbuj jeszcze raz.",
+  "store.auth.timeout": "Hasło nie zostało podane na czas, więc nic nie zostało zmienione."
 }

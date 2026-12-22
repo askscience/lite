@@ -11,7 +11,8 @@
 //!
 //! The packages are a small fixed set (GIMP, Inkscape with an update, htop,
 //! Lite's Notes). `slow` stretches each change over a few seconds (the
-//! screenshots); `deny` makes every change fail authorization.
+//! screenshots); `deny` makes every change fail authorization; `stall` makes
+//! every change wait for the password until it is cancelled.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -64,6 +65,9 @@ pub struct Options {
     pub seconds: f32,
     /// Refuse every change as not authorized.
     pub deny: bool,
+    /// Changes wait for the password and never go on (a polkit that asks
+    /// nobody); only `Cancel` ends them.
+    pub stall: bool,
 }
 
 /// A change running in the PackageKit double.
@@ -89,6 +93,7 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
     let mut pkgs = packages();
     let mut n = 0;
     let mut running: Vec<Running> = Vec::new();
+    let mut stalled: Vec<String> = Vec::new();
     let tx_sig = |c: &mut Conn, path: &str, member: &str, body: Vec<Value>| c.emit(path, pk::TX, member, body);
     while !stop.load(Ordering::Relaxed) {
         // Advance running changes.
@@ -138,8 +143,9 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
             (pk::TX, "SetHints") => c.reply(&m, vec![])?,
             (pk::TX, "Cancel") => {
                 c.reply(&m, vec![])?;
-                if let Some(i) = running.iter().position(|r| r.path == path) {
-                    running.remove(i);
+                let was_stalled = stalled.iter().position(|p| *p == path).map(|i| stalled.remove(i)).is_some();
+                if was_stalled || running.iter().any(|r| r.path == path) {
+                    running.retain(|r| r.path != path);
                     tx_sig(&mut c, &path, "ErrorCode", vec![Value::U32(pk::ERROR_TRANSACTION_CANCELLED), Value::str("Cancelled")])?;
                     tx_sig(&mut c, &path, "Finished", vec![Value::U32(pk::EXIT_CANCELLED), Value::U32(1)])?;
                 }
@@ -201,6 +207,10 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
                         if opts.deny {
                             tx_sig(&mut c, &path, "ErrorCode", vec![Value::U32(pk::ERROR_NOT_AUTHORIZED), Value::str("Not authorized")])?;
                             tx_sig(&mut c, &path, "Finished", vec![Value::U32(2), Value::U32(1)])?;
+                            continue;
+                        }
+                        if opts.stall {
+                            stalled.push(path);
                             continue;
                         }
                         let ids = arg_strs(1);
@@ -352,6 +362,10 @@ pub fn serve_polkit(addr: &str, stop: Arc<AtomicBool>) -> std::io::Result<()> {
             (AUTHORITY, "RegisterAuthenticationAgent") | (AUTHORITY, "RegisterAuthenticationAgentWithOptions") => {
                 let kind = m.body.first().and_then(|s| s.items().first()).and_then(Value::as_str).unwrap_or("").to_string();
                 let path = m.body.get(2).and_then(Value::as_str).unwrap_or("").to_string();
+                if let Err(e) = check_subject(m.body.first()) {
+                    c.reply_error(&m, "org.freedesktop.PolicyKit1.Error.Failed", &format!("Error getting subject: {e}"))?;
+                    continue;
+                }
                 if agent.as_ref().is_some_and(|(s, _, _)| *s != m.sender) {
                     c.reply_error(&m, "org.freedesktop.PolicyKit1.Error.Failed", "An authentication agent already exists for the given subject")?;
                     continue;
@@ -395,6 +409,38 @@ pub fn serve_polkit(addr: &str, stop: Arc<AtomicBool>) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Checks a subject `(sa{sv})` as polkitd does: each detail's variant must
+/// hold exactly the type polkit expects (no variant inside the variant).
+pub fn check_subject(subject: Option<&Value>) -> Result<(), String> {
+    let parts = subject.map(Value::items).unwrap_or(&[]);
+    let kind = parts.first().and_then(Value::as_str).ok_or("no subject kind")?;
+    let raw = |k: &str| -> Option<&Value> {
+        parts.get(1)?.items().iter().find_map(|e| match e {
+            Value::Entry(key, v) if key.as_str() == Some(k) => match &**v {
+                Value::Variant(x) => Some(&**x),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    let want = |k: &str, ty: Ty| -> Result<(), String> {
+        match raw(k) {
+            Some(v) if v.ty() == ty => Ok(()),
+            Some(v) => Err(format!("Value for key `{k}' found but is of type {:?} and type {:?} was expected", v.ty(), ty)),
+            None => Err(format!("no key `{k}'")),
+        }
+    };
+    match kind {
+        "unix-session" => want("session-id", Ty::Str),
+        "unix-process" => {
+            want("pid", Ty::U32)?;
+            want("start-time", Ty::U64)?;
+            if raw("uid").is_some() { want("uid", Ty::I32) } else { Ok(()) }
+        }
+        k => Err(format!("unknown subject kind {k}")),
+    }
 }
 
 pub const AGENT: &str = "org.freedesktop.PolicyKit1.AuthenticationAgent";

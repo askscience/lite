@@ -20,6 +20,7 @@
 //! Down open the previous or next contact, Delete deletes it, Escape closes
 //! what is open (menus and dialogs first, then the editor and the detail).
 
+mod announce;
 mod detail;
 mod dialogs;
 mod editor;
@@ -1674,11 +1675,16 @@ fn main() {
             let (db, _) = open_db();
             return widget::run(db);
         }
+        // Run by lite-notifications every hour: today's birthdays.
+        ["--check-birthdays"] => {
+            let (db, _) = open_db();
+            std::process::exit(announce::run(&db));
+        }
         [] | ["show"] => "show".to_string(),
         ["new"] => "new".to_string(),
         ["open", id] => format!("open {id}"),
         _ => {
-            eprintln!("usage: {APP} [open <contact id> | new | show | --widgets]");
+            eprintln!("usage: {APP} [open <contact id> | new | show | --widgets | --check-birthdays]");
             std::process::exit(2);
         }
     };

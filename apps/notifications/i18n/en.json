@@ -1,0 +1,18 @@
+{
+  "notif.title": "Notifications",
+  "notif.dnd": "Do not disturb",
+  "notif.dndOn": "Do not disturb is on",
+  "notif.clear": "Clear all notifications",
+  "notif.remove": "Remove",
+  "notif.empty": "No notifications",
+  "notif.emptyBody": "What apps tell you lands here, so you can come back to it.",
+  "notif.today": "Today",
+  "notif.earlier": "Earlier",
+  "notif.count.one": "{count} notification",
+  "notif.count.other": "{count} notifications",
+  "ui.dismissNotification": "Dismiss notification",
+  "lite.notifications.yesterday": "Yesterday",
+  "lite.notifications.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
+  "lite.notifications.date": "{weekday} {month} {day}",
+  "lite.notifications.weekdays": "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
+}

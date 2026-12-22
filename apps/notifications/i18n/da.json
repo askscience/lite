@@ -1,0 +1,18 @@
+{
+  "notif.title": "Notifikationer",
+  "notif.dnd": "Forstyr ikke",
+  "notif.dndOn": "Forstyr ikke er slået til",
+  "notif.clear": "Ryd alle notifikationer",
+  "notif.remove": "Fjern",
+  "notif.empty": "Ingen notifikationer",
+  "notif.emptyBody": "Det, apps fortæller dig, lander her, så du kan vende tilbage til det.",
+  "notif.today": "I dag",
+  "notif.earlier": "Tidligere",
+  "notif.count.one": "{count} notifikation",
+  "notif.count.other": "{count} notifikationer",
+  "ui.dismissNotification": "Afvis notifikation",
+  "lite.notifications.yesterday": "I går",
+  "lite.notifications.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "man,tir,ons,tor,fre,lør,søn"
+}

@@ -85,5 +85,12 @@
   "store.cat.office": "Kancelária",
   "store.cat.science": "Veda",
   "store.cat.system": "Systém",
-  "store.cat.utilities": "Nástroje"
+  "store.cat.utilities": "Nástroje",
+  "store.notify.title.one": "{count} dostupná aktualizácia",
+  "store.notify.title.other": "{count} dostupných aktualizácií",
+  "store.notify.update": "Aktualizovať",
+  "store.notify.more.one": "{names} a ďalšie {count}",
+  "store.notify.more.other": "{names} a ďalšie {count}",
+  "store.auth.noAgent": "Výzva na zadanie hesla nebeží, preto sa nič nezmenilo. Odhláste sa, znova sa prihláste a skúste to znova.",
+  "store.auth.timeout": "Heslo nebolo zadané včas, preto sa nič nezmenilo."
 }

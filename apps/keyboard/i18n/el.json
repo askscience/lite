@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Πληκτρολόγιο οθόνης που γράφει σε κάθε πεδίο κειμένου: 27 διατάξεις, προτάσεις λέξεων σε 26 γλώσσες, λεξικά για λήψη και παρατεταμένο πάτημα για τόνους",
+  "plugin.keyboard.meta.summary": "Πληκτρολόγιο: πληκτρολόγηση στην οθόνη με 27 διατάξεις και προτάσεις λέξεων",
+  "settings.section.keyboard": "Πληκτρολόγιο",
+  "settings.keyboard.virtual": "Πληκτρολόγιο οθόνης",
+  "settings.keyboard.enabled": "Εμφάνιση πληκτρολογίου οθόνης",
+  "settings.keyboard.suggestions": "Προτάσεις λέξεων",
+  "settings.keyboard.autocorrect": "Διόρθωση με κενό",
+  "settings.keyboard.languages": "Γλώσσες",
+  "settings.keyboard.downloading": "Λήψη λεξικού…",
+  "settings.keyboard.failed": "Η λήψη απέτυχε",
+  "settings.keyboard.installed": "Λεξικό · {size}",
+  "settings.keyboard.noDictionary": "Χωρίς λεξικό",
+  "settings.keyboard.credits": "Λίστες λέξεων: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

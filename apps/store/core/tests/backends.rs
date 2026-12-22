@@ -60,7 +60,7 @@ fn names(v: &[String]) -> Vec<String> {
 
 #[test]
 fn packagekit_reads() {
-    let (_bus, mut b) = packagekit(Options { seconds: 0.2, deny: false });
+    let (_bus, mut b) = packagekit(Options { seconds: 0.2, deny: false, ..Default::default() });
     assert!(b.describe().contains("PackageKit 1.3"), "{}", b.describe());
     let inst = b.installed().unwrap();
     assert_eq!(inst.get("inkscape").map(String::as_str), Some("1.2.2-2"));
@@ -79,7 +79,7 @@ fn packagekit_reads() {
 
 #[test]
 fn packagekit_installs_with_progress() {
-    let (_bus, mut b) = packagekit(Options { seconds: 0.6, deny: false });
+    let (_bus, mut b) = packagekit(Options { seconds: 0.6, deny: false, ..Default::default() });
     let mut seen: Vec<Progress> = Vec::new();
     b.install(&names(&["gimp".into()]), &mut |p| {
         seen.push(p.clone());
@@ -99,7 +99,7 @@ fn packagekit_installs_with_progress() {
 
 #[test]
 fn packagekit_cancels() {
-    let (_bus, mut b) = packagekit(Options { seconds: 5.0, deny: false });
+    let (_bus, mut b) = packagekit(Options { seconds: 5.0, deny: false, ..Default::default() });
     let start = Instant::now();
     let r = b.install(&names(&["gimp".into()]), &mut |p| !(p.percent.is_some_and(|x| x >= 5) && p.can_cancel));
     let e = r.unwrap_err();
@@ -110,7 +110,7 @@ fn packagekit_cancels() {
 
 #[test]
 fn packagekit_denied() {
-    let (_bus, mut b) = packagekit(Options { seconds: 0.2, deny: true });
+    let (_bus, mut b) = packagekit(Options { seconds: 0.2, deny: true, ..Default::default() });
     let e = b.install(&names(&["gimp".into()]), &mut |_| true).unwrap_err();
     assert!(e.cancelled, "a refused password counts as cancelled: {e:?}");
 }
@@ -118,7 +118,7 @@ fn packagekit_denied() {
 #[test]
 fn apk_changes_and_reads() {
     let mut bus = Bus::new();
-    let opts = Options { seconds: 0.4, deny: false };
+    let opts = Options { seconds: 0.4, deny: false, ..Default::default() };
     bus.serve(lite_store_core::backend::apk::NAME, move |a, s| mock::serve_apk(&a, opts, s));
     let root = std::env::temp_dir().join(format!("lite-store-apk-{}", std::process::id()));
     std::fs::create_dir_all(root.join("lib/apk/db")).unwrap();
@@ -146,7 +146,7 @@ fn apk_changes_and_reads() {
 #[test]
 fn apk_denied() {
     let mut bus = Bus::new();
-    let opts = Options { seconds: 0.2, deny: true };
+    let opts = Options { seconds: 0.2, deny: true, ..Default::default() };
     bus.serve(lite_store_core::backend::apk::NAME, move |a, s| mock::serve_apk(&a, opts, s));
     let mut b = Apk::new(Conn::open(&bus.addr).unwrap(), std::env::temp_dir());
     let e = b.install(&names(&["gimp".into()]), &mut |_| true).unwrap_err();

@@ -85,5 +85,12 @@
   "store.cat.office": "Biuras",
   "store.cat.science": "Mokslas",
   "store.cat.system": "Sistema",
-  "store.cat.utilities": "Priemonės"
+  "store.cat.utilities": "Priemonės",
+  "store.notify.title.one": "Galimas {count} naujinimas",
+  "store.notify.title.other": "Galima {count} naujinimų",
+  "store.notify.update": "Atnaujinti",
+  "store.notify.more.one": "{names} ir dar {count}",
+  "store.notify.more.other": "{names} ir dar {count}",
+  "store.auth.noAgent": "Slaptažodžio užklausa neveikia, todėl niekas nepakeista. Atsijunkite, vėl prisijunkite ir bandykite dar kartą.",
+  "store.auth.timeout": "Slaptažodis nebuvo įvestas laiku, todėl niekas nepakeista."
 }

@@ -8,6 +8,9 @@
 //! lite-voice models                          languages, models, what is downloaded
 //! lite-voice download LANG [small|large]     download a model
 //! lite-voice remove LANG [small|large]       delete a model
+//! lite-voice voices [LANG]                   Piper's voices, how they suit this machine, what is downloaded
+//! lite-voice download piper VOICE            download a Piper voice (and its engine the first time)
+//! lite-voice remove piper VOICE              delete it
 //! lite-voice --daemon [REQUEST]              run the daemon (started on demand)
 //! lite-voice listen APP | speak APP TEXT | stop | preload | unload | reload | quit
 //!                                            a request to the daemon (started when needed)
@@ -24,9 +27,9 @@ use std::time::Instant;
 use lite_audio::capture::SourceSpec;
 use lite_audio::sink::Spec;
 use lite_voice::engine::Event;
-use lite_voice::{lang, models, Voice};
+use lite_voice::{lang, models, piper, Voice};
 
-const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
+const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
 
 /// Requests the daemon understands.
 const REQUESTS: [&str; 10] = ["listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
@@ -162,6 +165,53 @@ fn run(args: &[String]) -> i32 {
                 println!("{:3} small {} · large {} · voice {}", l.code, show(l.small), show(l.large), l.espeak);
             }
             0
+        }
+        "voices" => {
+            let tier = lite_hw::machine().tier;
+            let only = args.get(1).and_then(|c| lang::find(c)).map(|l| l.code);
+            println!("engine: {}", piper::helper_path().map(|p| p.display().to_string()).unwrap_or_else(|| if piper::available() { "downloaded with the first voice".into() } else { "not available on this machine".into() }));
+            for v in piper::VOICES.iter().filter(|v| only.is_none_or(|c| c == v.lang)) {
+                let suit = match piper::suits(v.quality, tier) {
+                    piper::Suit::Good => "",
+                    piper::Suit::Slow => " · slow on this machine",
+                    piper::Suit::No => " · too heavy for this machine",
+                };
+                println!("{:3} {} ({} MB, {} Hz{}{})", v.lang, v.key, v.size >> 20, v.rate, if piper::installed(v) { ", downloaded" } else { "" }, suit);
+            }
+            0
+        }
+        "download" | "remove" if args.get(1).map(String::as_str) == Some("piper") => {
+            let Some(v) = args.get(2).and_then(|k| piper::find(k)) else {
+                eprintln!("lite-voice: no such Piper voice (lite-voice voices lists them)");
+                return 1;
+            };
+            if cmd == "remove" {
+                return match piper::remove(v) {
+                    Ok(()) => 0,
+                    Err(e) => {
+                        eprintln!("lite-voice: {e}");
+                        1
+                    }
+                };
+            }
+            let mut last = u64::MAX;
+            match piper::download(v, &stop, |d, t| {
+                let p = d * 100 / t.max(1);
+                if p != last {
+                    last = p;
+                    eprint!("\r{} {p}%", v.key);
+                }
+            }) {
+                Ok(p) => {
+                    eprintln!();
+                    println!("{}", p.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("\nlite-voice: {e}");
+                    1
+                }
+            }
         }
         "download" | "remove" if args.len() >= 2 && lang::find(&args[1]).is_some() => {
             let l = lang::find(&args[1]).expect("language");

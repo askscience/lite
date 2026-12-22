@@ -10,7 +10,7 @@ name: Publish Lite packages
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       publish:
@@ -306,6 +306,23 @@ jobs:
           pattern: site-*
           path: work/site
           merge-multiple: true
+
+      # Piper's helper, which lite-voice downloads with the first Piper voice.
+      # Built once by voice/native/piper.sh and kept as a release asset: the
+      # same bytes every time, since voice/src/piper.rs pins their SHA-256.
+      # The site is replaced on each release, so it goes in again here.
+      - name: Add the Piper helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^PIPER_VERSION=//p' voice/native/piper.sh)
+          name="lite-voice-piper-$v-x86_64-musl.zip"
+          pin=$(sed -n 's/^const HELPER_ZIP_SHA256: &str = "\([0-9a-f]*\)";$/\1/p' voice/src/piper.rs)
+          [ -n "$pin" ] || { echo "::error::No SHA-256 pin in voice/src/piper.rs."; exit 1; }
+          mkdir -p work/site/voice
+          gh release download "piper-helper-$v" -p "$name" -p 'LICENSE*' -p 'ThirdPartyNotices*' -D work/site/voice
+          echo "$pin  work/site/voice/$name" | sha256sum -c
 
       - name: Complete the site
         run: scripts/release/site.sh work/site "${{ needs.build.outputs.version }}"

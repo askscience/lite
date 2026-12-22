@@ -1,0 +1,874 @@
+//! lite-notifications: the session's notifications.
+//!
+//! - **Banners**: a notification slides in at the top right, under the bar
+//!   (lite-ui's [`notification::Banner`], LiteAura's `notifications.js`): the
+//!   app's icon and name, the title, the body, its action buttons and a close
+//!   button. It goes after 4 s (low), 7 s (normal) or stays (critical); the
+//!   pointer over the stack holds them. At most three show, the rest wait.
+//! - **The center**: the bell in the bar opens the history under it
+//!   (LiteAura's `notificationCenter.js`): today and earlier, a click opens
+//!   what a notification is about, Do not disturb (banners stop, critical
+//!   ones still show, everything is still recorded) and Clear all.
+//! - **Two ways in**: Lite's apps send `notify <json>` on this app's socket
+//!   ([`model::from_json`]); every other program calls
+//!   `org.freedesktop.Notifications` on the session bus ([`server`]).
+//! - **Background checks** ([`checks`]): Store's update check and Contacts'
+//!   birthdays, run at their intervals.
+//!
+//! Idle it sleeps in the poll loop (no timer while nothing shows), with no
+//! surface at all: the banners' surface exists only while one shows, the
+//! center's only once opened.
+//!
+//! Messages: `notify <json>`, `withdraw <app> <key>`, `open|close|toggle [x w]`
+//! (the center, under the bar button at x with width w), `dnd on|off|toggle`,
+//! `clear`, `state` (tells the bar the unread count), `check <name>`.
+//! `lite-notifications post TITLE [BODY]` posts one from a shell.
+
+mod checks;
+mod model;
+mod server;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::os::fd::BorrowedFd;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use lite_core::apps::{self, App as DesktopApp};
+use lite_core::bus;
+use lite_core::overlay::Overlay;
+use lite_ui::anim::Fades;
+use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
+use lite_ui::button::tool_button;
+use lite_ui::feedback::Empty;
+use lite_ui::notification::{self as note, Banner, Hover, Layout, Row, RowLayout};
+use lite_ui::tiny_skia::Pixmap;
+use lite_ui::{i18n, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+
+use model::{Entry, History, Source, Urgency};
+use server::{Closed, Incoming, Server};
+
+pub const APP: &str = "lite-notifications";
+
+/// The shadow's room around the banners on their surface.
+const SH: f32 = 14.0;
+/// The most banners on screen at once.
+const MAX_SHOWN: usize = 3;
+/// After the pointer leaves the banners, each stays at least this long.
+const LINGER: Duration = Duration::from_secs(2);
+const PANEL_W: f32 = 380.0;
+const MARGIN: f32 = 6.0;
+const HEAD: f32 = 56.0;
+
+fn t(key: &'static str) -> &'static str {
+    i18n::t(key)
+}
+
+/// A banner on screen.
+struct Shown {
+    e: Entry,
+    /// When it goes (`None`: stays until dismissed).
+    until: Option<Instant>,
+    layout: Layout,
+    /// Its labels, kept with it (the banner borrows them while painting).
+    buttons: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum BHit {
+    Card(u32),
+    Close(u32),
+    Action(u32, usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum CHit {
+    Dnd,
+    Clear,
+    Row(u32),
+    Remove(u32),
+}
+
+/// Icons of desktop apps and of files named by bus clients, found once each.
+#[derive(Default)]
+struct Icons {
+    apps: HashMap<String, Option<DesktopApp>>,
+    files: HashMap<String, Option<Rc<Pixmap>>>,
+}
+
+impl Icons {
+    fn app(&mut self, id: &str) -> Option<&DesktopApp> {
+        if !self.apps.contains_key(id) {
+            let a = apps::find(id, i18n::language()).or_else(|| apps::find(&format!("lite-{id}"), i18n::language()));
+            self.apps.insert(id.to_string(), a);
+        }
+        self.apps.get(id).and_then(Option::as_ref)
+    }
+
+    /// Draws `e`'s icon in `r`: its library glyph, its app's icon, a file a
+    /// bus client named, or the bell.
+    fn draw(&mut self, cv: &mut Canvas, text: &mut Text, r: R, e: &Entry, glyph: f32) {
+        let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+        let accent = lite_ui::theme::current().color("palette.accent");
+        if !e.icon.is_empty() && !e.icon.starts_with('/') && lite_ui::icon::exists(&e.icon) {
+            lite_ui::icon::draw(cv, &e.icon, cx, cy, glyph, accent);
+            return;
+        }
+        let s = (r.2 * 0.7).round();
+        if let Some(a) = self.app(&e.app_id) {
+            lite_core::theme::app_icon(cv, text, Some(a), &a.name.clone(), cx - s / 2.0, cy - s / 2.0, s);
+            return;
+        }
+        if e.icon.starts_with('/') {
+            let px = (s * cv.scale()).round() as u32;
+            let pm = self.files.entry(e.icon.clone()).or_insert_with(|| apps::load_icon(std::path::Path::new(&e.icon), px).map(Rc::new)).clone();
+            if let Some(pm) = pm {
+                widgets::icon_tile(cv, text, Some(&pm), &e.app, cx - s / 2.0, cy - s / 2.0, s, 1.0);
+                return;
+            }
+        }
+        icons::bell(cv, cx, cy, glyph, accent);
+    }
+}
+
+struct Notifications {
+    text: Text,
+    /// For the icons' initials (the banners hold `text` while painting).
+    itext: Text,
+    hist: History,
+    path: PathBuf,
+    server: Option<Server>,
+    checks: checks::Checks,
+    shown: Vec<Shown>,
+    queue: VecDeque<Entry>,
+    banner_id: Option<Id>,
+    banner_size: (u32, u32),
+    over_banners: bool,
+    bfx: Fades<BHit>,
+    icons: RefCell<Icons>,
+    // The center.
+    ov: Overlay,
+    anchor: Option<(f32, f32)>,
+    panel: Option<R>,
+    rows: Vec<(u32, RowLayout)>,
+    rows_for: (f32, usize, u64),
+    first_row: usize,
+    hits: Vec<(R, CHit)>,
+    cfx: Fades<CHit>,
+    hover_row: Option<u32>,
+    /// Unread when the center opened (their dot shows until it closes).
+    fresh: HashSet<u32>,
+    empty: Empty,
+    fx_running: bool,
+    /// What the bar was told: unread, Do not disturb.
+    bar_sent: Option<(usize, bool)>,
+    /// Bumped on every change of the history (the rows' cache key).
+    generation: u64,
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// "14:05" today, "Yesterday", else the day and the month.
+fn when(at: i64, now: chrono::DateTime<chrono::Local>) -> String {
+    use chrono::{Datelike, TimeZone, Timelike};
+    let Some(d) = chrono::Local.timestamp_opt(at, 0).single() else { return String::new() };
+    let days = (now.date_naive() - d.date_naive()).num_days();
+    if days <= 0 {
+        return format!("{:02}:{:02}", d.hour(), d.minute());
+    }
+    if days == 1 {
+        return t("lite.notifications.yesterday").to_string();
+    }
+    let month = t("lite.notifications.months").split(',').nth(d.month0() as usize).unwrap_or("");
+    let weekday = t("lite.notifications.weekdays").split(',').nth(d.weekday().num_days_from_monday() as usize).unwrap_or("");
+    i18n::tf("lite.notifications.date", &[("weekday", weekday), ("day", &d.day().to_string()), ("month", month)])
+}
+
+impl Notifications {
+    fn save(&mut self) {
+        self.generation += 1;
+        if let Err(e) = lite_core::paths::write_atomic(&self.path, self.hist.to_json().as_bytes()) {
+            eprintln!("{APP}: {}: {e}", self.path.display());
+        }
+        self.tell_bar(false);
+    }
+
+    /// Tells the bar the unread count and Do not disturb (only changes,
+    /// unless `always`).
+    fn tell_bar(&mut self, always: bool) {
+        let now = (self.hist.unread(), self.hist.dnd);
+        if always || self.bar_sent != Some(now) {
+            bus::send(bus::BAR, &format!("notifications {} {}", now.0, now.1 as u8));
+            self.bar_sent = Some(now);
+        }
+    }
+
+    fn app_name(&self, e: &mut Entry) {
+        if e.app.is_empty() {
+            let mut icons = self.icons.borrow_mut();
+            e.app = icons.app(&e.app_id).map(|a| a.name.clone()).unwrap_or_else(|| e.app_id.trim_start_matches("lite-").to_string());
+        }
+    }
+
+    /// A new notification: recorded, and shown unless Do not disturb holds it.
+    fn post(&mut self, cx: &mut Cx<Self>, mut e: Entry) {
+        self.app_name(&mut e);
+        if self.ov.is_open() {
+            // Seen at once: the center is up.
+            e.read = true;
+        }
+        let (id, _) = self.hist.add(e.clone());
+        e.id = id;
+        if let Some(s) = self.server.as_ref() {
+            s.seen_id(self.hist.last_id);
+        }
+        if e.history {
+            self.save();
+        }
+        let quiet = self.hist.dnd && e.urgency != Urgency::Critical;
+        if let Some(i) = self.shown.iter().position(|s| s.e.id == id) {
+            // Replaces the banner on screen: same place, its time starts over.
+            self.shown[i] = self.shown_of(e);
+        } else if let Some(q) = self.queue.iter_mut().find(|q| q.id == id) {
+            *q = e;
+        } else if !quiet {
+            if self.shown.len() < MAX_SHOWN {
+                let s = self.shown_of(e);
+                self.shown.insert(0, s);
+            } else {
+                self.queue.push_back(e);
+            }
+        }
+        self.relayout(cx);
+        if self.ov.is_open() {
+            self.repaint_center(cx);
+        }
+    }
+
+    fn shown_of(&self, e: Entry) -> Shown {
+        let ms = e.banner_ms();
+        let until = (ms > 0).then(|| Instant::now() + Duration::from_millis(ms as u64));
+        let buttons = e.buttons().map(|a| a.label.clone()).collect();
+        Shown { e, until, layout: Layout::default(), buttons }
+    }
+
+    /// Takes banner `id` off the screen (the next waiting one comes up).
+    fn unshow(&mut self, cx: &mut Cx<Self>, id: u32, why: Option<Closed>) {
+        let Some(i) = self.shown.iter().position(|s| s.e.id == id) else {
+            self.queue.retain(|q| q.id != id);
+            return;
+        };
+        let s = self.shown.remove(i);
+        if let (Some(why), Source::Bus(_)) = (why, &s.e.source) {
+            if let Some(srv) = self.server.as_mut() {
+                srv.closed(id, why);
+            }
+        }
+        while self.shown.len() < MAX_SHOWN {
+            let Some(q) = self.queue.pop_front() else { break };
+            let s = self.shown_of(q);
+            self.shown.push(s);
+        }
+        self.relayout(cx);
+    }
+
+    /// Lays the banners out and sizes their surface (made when the first one
+    /// shows, dropped with the last one).
+    fn relayout(&mut self, cx: &mut Cx<Self>) {
+        if self.shown.is_empty() {
+            if let Some(id) = self.banner_id.take() {
+                cx.destroy(id);
+            }
+            self.over_banners = false;
+            self.bfx.hover(None);
+            return;
+        }
+        let mut y = SH;
+        for s in &mut self.shown {
+            let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
+            let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
+            s.layout = b.layout(&self.text, SH, y, note::WIDTH);
+            y += s.layout.card.3 + note::GAP;
+        }
+        let size = ((note::WIDTH + 2.0 * SH) as u32, (y - note::GAP + SH).ceil() as u32);
+        let id = match self.banner_id.filter(|id| cx.exists(*id)) {
+            Some(id) => {
+                if size != self.banner_size {
+                    if let Some(w) = cx.win(id) {
+                        w.layer().set_size(size.0, size.1);
+                        w.ui.wl.commit();
+                    }
+                }
+                id
+            }
+            None => {
+                let id = cx.create(LayerSpec {
+                    layer: Layer::Overlay,
+                    namespace: APP,
+                    anchor: Anchor::Top | Anchor::Right,
+                    size,
+                    // Under the bar, which keeps its zone.
+                    exclusive: 0,
+                    margin: (0, 0, 0, 0),
+                    keyboard: KeyboardInteractivity::None,
+                });
+                self.banner_id = Some(id);
+                id
+            }
+        };
+        self.banner_size = size;
+        let stack = (SH, SH, note::WIDTH, size.1 as f32 - 2.0 * SH);
+        cx.set_input_region(id, Some(stack));
+        let radius = lite_ui::theme::current().num("style.radius").round().min(16.0);
+        let areas: Vec<(R, f32)> = self.shown.iter().map(|s| (s.layout.card, radius)).collect();
+        lite_ui::glass::set_region(cx, id, &areas);
+        cx.mark(id);
+    }
+
+    fn banner_hit(&self, x: f32, y: f32) -> Option<BHit> {
+        let s = self.shown.iter().find(|s| inside(s.layout.card, x, y))?;
+        let id = s.e.id;
+        if inside(s.layout.close, x, y) {
+            return Some(BHit::Close(id));
+        }
+        if let Some(i) = s.layout.actions.iter().position(|r| inside(*r, x, y)) {
+            return Some(BHit::Action(id, i));
+        }
+        Some(BHit::Card(id))
+    }
+
+    /// Opens what `e` is about, or runs its button `action` (an index into
+    /// [`Entry::buttons`]).
+    fn activate(&mut self, e: &Entry, action: Option<usize>) {
+        match &e.source {
+            Source::Lite => {
+                let cmd = match action {
+                    Some(i) => e.buttons().nth(i).map(|a| a.cmd.clone()).unwrap_or_default(),
+                    None => e.open.clone(),
+                };
+                // Only Lite's own apps are started with a command.
+                if !cmd.is_empty() && e.app_id.starts_with("lite-") && !e.app_id.contains('/') {
+                    bus::send_or_start(&e.app_id, &cmd);
+                }
+            }
+            Source::Bus(_) => {
+                let key = match action {
+                    Some(i) => e.buttons().nth(i).map(|a| a.key.clone()),
+                    None => e.actions.iter().any(|a| a.key == "default").then(|| "default".to_string()),
+                };
+                if let (Some(k), Some(srv)) = (key, self.server.as_mut()) {
+                    srv.action(e.id, &k);
+                }
+            }
+        }
+        if self.hist.mark_read(e.id) {
+            self.save();
+        }
+    }
+
+    fn banner_press(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let Some(h) = self.banner_hit(x, y) else { return };
+        let (id, action) = match h {
+            BHit::Close(id) => {
+                self.unshow(cx, id, Some(Closed::Dismissed));
+                return;
+            }
+            BHit::Card(id) => (id, None),
+            BHit::Action(id, i) => (id, Some(i)),
+        };
+        let Some(e) = self.shown.iter().find(|s| s.e.id == id).map(|s| s.e.clone()) else { return };
+        if action.is_some() || e.openable() {
+            self.activate(&e, action);
+        }
+        self.unshow(cx, id, Some(Closed::Dismissed));
+    }
+
+    // ---------- the center ----------
+
+    fn open_center(&mut self, cx: &mut Cx<Self>, anchor: Option<(f32, f32)>) {
+        if anchor.is_some() {
+            self.anchor = anchor;
+        }
+        if self.ov.is_open() {
+            return;
+        }
+        self.first_row = 0;
+        self.cfx.reset();
+        self.fresh = self.hist.entries.iter().filter(|e| !e.read).map(|e| e.id).collect();
+        self.ov.open(cx);
+        if self.hist.mark_all_read() {
+            self.save();
+        }
+        self.repaint_center(cx);
+    }
+
+    fn repaint_center(&mut self, cx: &mut Cx<Self>) {
+        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) {
+            cx.mark(id);
+        }
+    }
+
+    fn set_dnd(&mut self, cx: &mut Cx<Self>, on: bool) {
+        if self.hist.dnd == on {
+            return;
+        }
+        self.hist.dnd = on;
+        self.save();
+        if on {
+            // What is up stays; what waits is only recorded.
+            self.queue.retain(|e| e.urgency == Urgency::Critical);
+        }
+        self.repaint_center(cx);
+    }
+
+    fn clear(&mut self, cx: &mut Cx<Self>) {
+        self.hist.entries.clear();
+        self.fresh.clear();
+        self.save();
+        self.repaint_center(cx);
+    }
+
+    fn paint_center(&mut self, cv: &mut Canvas) {
+        let (w, h) = (cv.width() as f32, cv.height() as f32);
+        self.hits.clear();
+        let th = lite_ui::theme::current();
+        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+        let pw = PANEL_W.min(w - 2.0 * MARGIN);
+        // Rows, laid out again only when the history or the width changed.
+        let key = (pw, self.hist.entries.len(), self.generation);
+        if self.rows_for != key {
+            let mut out = Vec::with_capacity(self.hist.entries.len());
+            let now = chrono::Local::now();
+            for e in &self.hist.entries {
+                let label = when(e.at, now);
+                let r = Row { app: &e.app, when: &label, title: &e.title, body: &e.body, unread: false, critical: e.urgency == Urgency::Critical };
+                out.push((e.id, r.layout(&self.text, 0.0, 0.0, pw - 16.0)));
+            }
+            self.rows = out;
+            self.rows_for = key;
+        }
+        let max_h = h - 2.0 * MARGIN;
+        let today_start = {
+            use chrono::TimeZone;
+            let d = chrono::Local::now().date_naive();
+            d.and_hms_opt(0, 0, 0).and_then(|t| chrono::Local.from_local_datetime(&t).earliest()).map(|t| t.timestamp()).unwrap_or(0)
+        };
+        let split = self.hist.split_today(today_start);
+        // The rows that fit from `first_row`, with their group headings.
+        let group_h = 26.0;
+        let mut body_h = 0.0;
+        let mut fit = 0;
+        let start = self.first_row.min(self.rows.len().saturating_sub(1));
+        for (i, (_, l)) in self.rows.iter().enumerate().skip(start) {
+            let head = if i == start || i == split { group_h } else { 0.0 };
+            if HEAD + body_h + head + l.rect.3 + 10.0 > max_h {
+                break;
+            }
+            body_h += head + l.rect.3;
+            fit += 1;
+        }
+        let empty_h = if self.rows.is_empty() { self.empty.layout(&self.text, t("notif.emptyBody"), pw) + 40.0 } else { 0.0 };
+        let ph = (HEAD + body_h.max(empty_h) + 10.0).min(max_h);
+        let anchor = self.anchor.unwrap_or((w - MARGIN - pw, pw));
+        let r = lite_ui::hudmenu::place(anchor, (pw, ph), w, MARGIN, true, MARGIN);
+        self.panel = Some(r);
+        lite_core::theme::card(cv, r);
+        // The head: the bell, the title and the hint; Do not disturb and Clear.
+        let accent = th.color("palette.accent");
+        icons::bell(cv, r.0 + 24.0, r.1 + 22.0, 16.0, fg);
+        self.text.draw(cv, t("notif.title"), r.0 + 40.0, r.1 + 27.0, 15.0, Weight::Medium, fg);
+        let n = self.hist.entries.len() as i64;
+        let hint = if self.hist.dnd { t("notif.dndOn").to_string() } else if n > 0 { i18n::tp("notif.count", n, &[]) } else { String::new() };
+        self.text.draw_fit(cv, &hint, r.0 + 40.0, r.1 + 45.0, 12.0, Weight::Regular, muted, pw - 130.0);
+        let clear = (r.0 + pw - 44.0, r.1 + 10.0, 32.0, 32.0);
+        let dnd = (clear.0 - 36.0, clear.1, 32.0, 32.0);
+        if self.hist.dnd {
+            widgets::highlight(cv, dnd, 16.0, 0.16, 1.0);
+        }
+        lite_ui::button::icon_button(cv, dnd.0 + 16.0, dnd.1 + 16.0, 32.0, self.cfx.get(CHit::Dnd));
+        lite_ui::icon::draw(cv, "ui/bell-off", dnd.0 + 16.0, dnd.1 + 16.0, 18.0, if self.hist.dnd { accent } else { muted });
+        self.hits.push((dnd, CHit::Dnd));
+        let clear_col = if self.rows.is_empty() { th.color("palette.faint") } else { muted };
+        tool_button(cv, clear.0 + 16.0, clear.1 + 16.0, 32.0, icons::trash, clear_col, self.cfx.get(CHit::Clear));
+        if !self.rows.is_empty() {
+            self.hits.push((clear, CHit::Clear));
+        }
+        if self.rows.is_empty() {
+            let er = (r.0, r.1 + HEAD + 20.0, pw, r.3 - HEAD - 20.0);
+            self.empty.paint(cv, &mut self.text, er, icons::bell, t("notif.empty"), t("notif.emptyBody"));
+            return;
+        }
+        let mut y = r.1 + HEAD;
+        let x = r.0 + 8.0;
+        let icons = &self.icons;
+        for (i, (id, l)) in self.rows.iter().enumerate().skip(start).take(fit) {
+            if i == start || i == split {
+                let label = if i < split { t("notif.today") } else { t("notif.earlier") };
+                self.text.draw(cv, &label.to_uppercase(), x + 10.0, y + 18.0, 10.5, Weight::Medium, muted);
+                y += group_h;
+            }
+            let Some(e) = self.hist.get(*id) else { continue };
+            let mut l = l.clone();
+            let dy = y - l.rect.1;
+            let shift = |r: &mut R| {
+                r.0 += x;
+                r.1 += dy;
+            };
+            shift(&mut l.rect);
+            shift(&mut l.icon);
+            shift(&mut l.remove);
+            let label = when(e.at, chrono::Local::now());
+            let row = Row { app: &e.app, when: &label, title: &e.title, body: &e.body, unread: self.fresh.contains(id), critical: e.urgency == Urgency::Critical };
+            let openable = e.openable();
+            let hv = if openable { self.cfx.get(CHit::Row(*id)) } else { 0.0 };
+            let remove = (self.hover_row == Some(*id)).then(|| self.cfx.get(CHit::Remove(*id)));
+            let itext = &mut self.itext;
+            row.paint(cv, &mut self.text, &l, hv, remove, |cv, ir| icons.borrow_mut().draw(cv, itext, ir, e, 16.0));
+            self.hits.push((l.remove, CHit::Remove(*id)));
+            self.hits.push((l.rect, CHit::Row(*id)));
+            y += l.rect.3;
+        }
+    }
+
+    fn center_hit(&self, x: f32, y: f32) -> Option<CHit> {
+        self.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+    }
+
+    fn center_press(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        if !self.panel.is_some_and(|r| inside(r, x, y)) {
+            self.ov.close(cx);
+            return;
+        }
+        match self.center_hit(x, y) {
+            Some(CHit::Dnd) => self.set_dnd(cx, !self.hist.dnd),
+            Some(CHit::Clear) => self.clear(cx),
+            Some(CHit::Remove(id)) if self.hover_row == Some(id) => {
+                self.hist.remove(id);
+                self.save();
+                self.repaint_center(cx);
+            }
+            Some(CHit::Row(id)) | Some(CHit::Remove(id)) => {
+                let Some(e) = self.hist.get(id).cloned() else { return };
+                if e.openable() {
+                    self.activate(&e, None);
+                    self.ov.close(cx);
+                }
+            }
+            None => {}
+        }
+    }
+
+    // ---------- messages ----------
+
+    fn command(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        let (verb, rest) = msg.split_once(' ').unwrap_or((msg, ""));
+        let rest = rest.trim();
+        match verb {
+            "notify" => match model::from_json(rest, now_secs()) {
+                Some(e) => self.post(cx, e),
+                None => eprintln!("{APP}: a notification with nothing to show"),
+            },
+            "withdraw" => {
+                let (app, key) = rest.split_once(' ').unwrap_or((rest, ""));
+                let ids: Vec<u32> = self.hist.entries.iter().filter(|e| e.app_id == app && e.key == key).map(|e| e.id).collect();
+                for id in ids {
+                    self.hist.remove(id);
+                    self.unshow(cx, id, None);
+                }
+                self.save();
+                self.repaint_center(cx);
+            }
+            "open" | "toggle" | "close" => {
+                let anchor = parse_anchor(rest);
+                match verb {
+                    "close" => self.ov.close(cx),
+                    "toggle" if self.ov.is_open() => self.ov.close(cx),
+                    _ => self.open_center(cx, anchor),
+                }
+            }
+            "dnd" => {
+                let on = match rest {
+                    "on" => true,
+                    "off" => false,
+                    _ => !self.hist.dnd,
+                };
+                self.set_dnd(cx, on);
+            }
+            "clear" => self.clear(cx),
+            "state" => self.tell_bar(true),
+            "check" => self.checks.run_now(rest, Instant::now()),
+            _ => {}
+        }
+    }
+
+    fn bus_ready(&mut self, cx: &mut Cx<Self>) {
+        let Some(srv) = self.server.as_mut() else { return };
+        let got = match srv.take() {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("{APP}: session bus: {e}");
+                self.server = None;
+                return;
+            }
+        };
+        for i in got {
+            match i {
+                Incoming::Notify(id, n) => {
+                    let mut e = model::from_bus(&n, now_secs());
+                    e.id = id;
+                    self.post(cx, e);
+                }
+                Incoming::Close(id) => {
+                    if let Some(srv) = self.server.as_mut() {
+                        srv.closed(id, Closed::ByCall);
+                    }
+                    self.unshow(cx, id, None);
+                }
+            }
+        }
+    }
+}
+
+/// "900 40": the bar button's x and width.
+fn parse_anchor(s: &str) -> Option<(f32, f32)> {
+    let mut it = s.split_whitespace().map(|v| v.parse::<f32>().ok());
+    Some((it.next()??, it.next()??))
+}
+
+impl App for Notifications {
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if self.ov.id == Some(id) {
+            let mut ov = std::mem::replace(&mut self.ov, Overlay::new(APP, "panel.menu_backdrop"));
+            ov.paint(cv, |cv| self.paint_center(cv));
+            self.ov = ov;
+            return;
+        }
+        if self.banner_id != Some(id) {
+            return;
+        }
+        lite_ui::glass::set_origin(None);
+        let icons = &self.icons;
+        for s in &self.shown {
+            let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
+            let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
+            let id = s.e.id;
+            let fx = &self.bfx;
+            let hover = Hover {
+                card: if s.e.openable() { fx.get(BHit::Card(id)) } else { 0.0 },
+                close: fx.get(BHit::Close(id)),
+                action: (0..labels.len()).map(|i| (i, fx.get(BHit::Action(id, i)))).find(|(_, v)| *v > 0.0),
+            };
+            let itext = &mut self.itext;
+            let e = &s.e;
+            b.paint(cv, &mut self.text, &s.layout, hover, |cv, r| icons.borrow_mut().draw(cv, itext, r, e, 18.0));
+        }
+    }
+
+    fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if Some(id) == self.banner_id {
+            match ev {
+                Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                    self.over_banners = true;
+                    let h = self.banner_hit(x, y);
+                    if self.bfx.current() != h {
+                        self.bfx.hover(h);
+                        cx.mark(id);
+                    }
+                }
+                Pointer::Leave => {
+                    self.over_banners = false;
+                    self.bfx.hover(None);
+                    let at_least = Instant::now() + LINGER;
+                    for s in &mut self.shown {
+                        if let Some(u) = s.until.as_mut() {
+                            *u = (*u).max(at_least);
+                        }
+                    }
+                    cx.mark(id);
+                }
+                Pointer::Press { button: BTN_LEFT, x, y } => self.banner_press(cx, x, y),
+                _ => {}
+            }
+            return;
+        }
+        if !self.ov.is(id) || !self.ov.is_open() {
+            return;
+        }
+        match ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                let h = self.center_hit(x, y);
+                let row = match h {
+                    Some(CHit::Row(r) | CHit::Remove(r)) => Some(r),
+                    _ => None,
+                };
+                if self.cfx.current() != h || self.hover_row != row {
+                    self.hover_row = row;
+                    self.cfx.hover(h);
+                    self.repaint_center(cx);
+                }
+            }
+            Pointer::Leave => {
+                self.hover_row = None;
+                self.cfx.hover(None);
+                self.repaint_center(cx);
+            }
+            Pointer::Press { button: BTN_LEFT, x, y } => self.center_press(cx, x, y),
+            Pointer::Scroll { dy } => {
+                let before = self.first_row;
+                if dy > 0.0 {
+                    self.first_row = (self.first_row + 1).min(self.rows.len().saturating_sub(1));
+                } else if dy < 0.0 {
+                    self.first_row = self.first_row.saturating_sub(1);
+                }
+                if before != self.first_row {
+                    self.repaint_center(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if k.code == keys::code::ESC && self.ov.is_open() {
+            self.ov.close(cx);
+        }
+    }
+
+    fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        self.command(cx, msg);
+    }
+
+    fn tick(&mut self, cx: &mut Cx<Self>) {
+        self.ov.tick(cx);
+        let now = Instant::now();
+        if !self.over_banners {
+            let gone: Vec<u32> = self.shown.iter().filter(|s| s.until.is_some_and(|u| u <= now)).map(|s| s.e.id).collect();
+            for id in gone {
+                self.unshow(cx, id, Some(Closed::Expired));
+            }
+        }
+        self.checks.run_due(now);
+        // Hover fades.
+        let b = self.bfx.running();
+        let c = self.cfx.running();
+        self.fx_running = !b.is_empty() || !c.is_empty();
+        if !b.is_empty() {
+            if let Some(id) = self.banner_id {
+                cx.mark(id);
+            }
+        }
+        if !c.is_empty() {
+            self.repaint_center(cx);
+        }
+    }
+
+    fn animating(&self, id: Id) -> bool {
+        (self.ov.is(id) && self.ov.animating()) || self.fx_running
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let banner = if self.over_banners { None } else { self.shown.iter().filter_map(|s| s.until).min().map(|u| u.saturating_duration_since(now)) };
+        match (banner, self.checks.wake_in(now)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn fds(&self) -> Vec<BorrowedFd<'_>> {
+        self.server.as_ref().map(|s| s.bus.fd()).into_iter().collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        self.bus_ready(cx);
+    }
+
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, _w: u32, _h: u32) {
+        cx.mark(id);
+    }
+
+    fn closed(&mut self, _cx: &mut Cx<Self>, id: Id) {
+        if self.banner_id == Some(id) {
+            self.banner_id = None;
+        }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        self.rows_for = (0.0, 0, 0);
+        self.relayout(cx);
+        cx.mark_all();
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `post TITLE [BODY]`: one notification from a shell, through the daemon.
+    if args.first().map(String::as_str) == Some("post") {
+        let n = serde_json::json!({ "app": APP, "title": args.get(1).cloned().unwrap_or_default(), "body": args.get(2).cloned().unwrap_or_default() });
+        std::process::exit(if bus::send(APP, &format!("notify {n}")) { 0 } else { 1 });
+    }
+    let start = args.join(" ");
+    if !start.is_empty() && app::send(APP, &start) {
+        return;
+    }
+    lite_core::theme::init();
+    i18n::load(APP, include_str!("../i18n/en.json"));
+    let path = lite_core::paths::data_dir(APP).join("history.json");
+    let hist = History::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    app::run(APP, |cx: &mut Cx<Notifications>| {
+        let server = Server::start(hist.last_id);
+        let mut me = Notifications {
+            text: Text::new(),
+            itext: Text::new(),
+            hist,
+            path,
+            server,
+            checks: checks::Checks::new(),
+            shown: Vec::new(),
+            queue: VecDeque::new(),
+            banner_id: None,
+            banner_size: (0, 0),
+            over_banners: false,
+            bfx: Fades::default(),
+            icons: RefCell::default(),
+            ov: Overlay::new(APP, "panel.menu_backdrop"),
+            anchor: None,
+            panel: None,
+            rows: Vec::new(),
+            rows_for: (0.0, 0, 0),
+            first_row: 0,
+            hits: Vec::new(),
+            cfx: Fades::default(),
+            hover_row: None,
+            fresh: HashSet::new(),
+            empty: Empty::default(),
+            fx_running: false,
+            bar_sent: None,
+            generation: 1,
+        };
+        me.tell_bar(true);
+        if !start.is_empty() {
+            me.command(cx, &start);
+        }
+        me
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_anchors_and_dates() {
+        assert_eq!(parse_anchor("900 40"), Some((900.0, 40.0)));
+        assert_eq!(parse_anchor(""), None);
+        lite_ui::i18n::load_str(include_str!("../i18n/en.json"), None);
+        let now = chrono::Local::now();
+        let today = when(now.timestamp() - 60, now);
+        assert!(today.contains(':') || today == t("lite.notifications.yesterday"));
+        assert!(!when(now.timestamp() - 10 * 86400, now).is_empty());
+    }
+}

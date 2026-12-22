@@ -85,5 +85,12 @@
   "store.cat.office": "Ufficio",
   "store.cat.science": "Scienza",
   "store.cat.system": "Sistema",
-  "store.cat.utilities": "Accessori"
+  "store.cat.utilities": "Accessori",
+  "store.notify.title.one": "{count} aggiornamento disponibile",
+  "store.notify.title.other": "{count} aggiornamenti disponibili",
+  "store.notify.update": "Aggiorna",
+  "store.notify.more.one": "{names} e altri {count}",
+  "store.notify.more.other": "{names} e altri {count}",
+  "store.auth.noAgent": "La richiesta della password non è attiva, quindi non è cambiato nulla. Esci e rientra nella sessione, poi riprova.",
+  "store.auth.timeout": "La password non è stata inserita in tempo, quindi non è cambiato nulla."
 }

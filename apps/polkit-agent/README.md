@@ -7,12 +7,16 @@ in a small lite-ui window. Details, and what each distribution needs:
 [docs/store.md](../../docs/store.md#lite-polkit-agent).
 
 ```sh
-lite-polkit-agent            # the agent (started by session/sway-config)
+lite-polkit-agent            # the supervisor (started by session/sway-config): runs --agent, restarts it on a crash
+lite-polkit-agent --agent    # the agent itself
 lite-polkit-agent --dialog   # one password dialog, the request as JSON on stdin (started by the agent)
 ```
 
+- `src/main.rs`: the supervisor (restart with backoff, ends with the Wayland
+  session).
 - `src/agent.rs`: registration with `org.freedesktop.PolicyKit1` (the session,
-  else this process), `BeginAuthentication` and `CancelAuthentication`, a
+  else this process; retried while polkit refuses), the registered mark for
+  the store, `BeginAuthentication` and `CancelAuthentication`, a
   queue of requests, one dialog at a time.
 - `src/dialog.rs`: the window: message, the program that asks, identity
   choice, password, wrong-password feedback, Cancel and Authenticate.

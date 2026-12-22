@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Klávesnice na obrazovce, která píše do jakéhokoli textového pole: 27 rozložení, návrhy slov v 26 jazycích, slovníky ke stažení a dlouhý stisk pro diakritiku",
+  "plugin.keyboard.meta.summary": "Klávesnice: psaní na obrazovce s 27 rozloženími a návrhy slov",
+  "settings.section.keyboard": "Klávesnice",
+  "settings.keyboard.virtual": "Klávesnice na obrazovce",
+  "settings.keyboard.enabled": "Zobrazit klávesnici na obrazovce",
+  "settings.keyboard.suggestions": "Návrhy slov",
+  "settings.keyboard.autocorrect": "Opravovat mezerou",
+  "settings.keyboard.languages": "Jazyky",
+  "settings.keyboard.downloading": "Stahuji slovník…",
+  "settings.keyboard.failed": "Stažení se nezdařilo",
+  "settings.keyboard.installed": "Slovník · {size}",
+  "settings.keyboard.noDictionary": "Žádný slovník",
+  "settings.keyboard.credits": "Seznamy slov: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

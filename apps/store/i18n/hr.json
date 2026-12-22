@@ -85,5 +85,12 @@
   "store.cat.office": "Ured",
   "store.cat.science": "Znanost",
   "store.cat.system": "Sustav",
-  "store.cat.utilities": "Alati"
+  "store.cat.utilities": "Alati",
+  "store.notify.title.one": "Dostupno {count} ažuriranje",
+  "store.notify.title.other": "Dostupno {count} ažuriranja",
+  "store.notify.update": "Ažuriraj",
+  "store.notify.more.one": "{names} i još {count}",
+  "store.notify.more.other": "{names} i još {count}",
+  "store.auth.noAgent": "Upit za lozinku nije pokrenut pa ništa nije promijenjeno. Odjavite se i ponovno prijavite, zatim pokušajte ponovno.",
+  "store.auth.timeout": "Lozinka nije unesena na vrijeme pa ništa nije promijenjeno."
 }

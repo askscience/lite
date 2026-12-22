@@ -71,6 +71,22 @@ pub const BTN_MIDDLE: u32 = 0x112;
 /// A surface of the app, as returned by [`Cx::create`].
 pub type Id = usize;
 
+/// Whether `LITE_UI_TRACE_INPUT` is set: the runtime then prints every pointer
+/// event it gets and what it did with it, and apps print what a click did
+/// ([`trace_input`]), for the click tests (`scripts/click-test.py`).
+pub fn tracing_input() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("LITE_UI_TRACE_INPUT").is_some())
+}
+
+/// Prints `what` on stderr when input tracing is on (`LITE_UI_TRACE_INPUT`):
+/// an app tells the click tests that a click acted (`acted <what>`).
+pub fn trace_input(what: std::fmt::Arguments) {
+    if tracing_input() {
+        eprintln!("lite-ui input: {what}");
+    }
+}
+
 /// How a layer surface sits on the output.
 #[derive(Clone, Copy, Debug)]
 pub struct LayerSpec {
@@ -302,7 +318,14 @@ pub struct Cx<A: App> {
     repeat: (i32, i32),
     /// The key held down for repeating (raw code) and when it next repeats.
     held: Option<(u32, Instant)>,
+    /// A move asked for on a press ([`Cx::begin_move`]): the window, the press's
+    /// serial and where it was. It starts once the pointer has moved a little.
+    move_pending: Option<(Id, u32, f32, f32)>,
 }
+
+/// How far the pointer moves with a button held on a window's header before
+/// the window moves with it: a click there stays a click.
+const MOVE_SLOP: f32 = 4.0;
 
 impl<A: App> Cx<A> {
     /// Window surfaces and their sizes (logical), for [`crate::glass`].
@@ -379,9 +402,25 @@ impl<A: App> Cx<A> {
     }
 
     /// Starts moving window `id` with the pointer (call it on a button press, e.g.
-    /// on the window's header, which stands for a title bar).
+    /// on the window's header, which stands for a title bar). The window moves
+    /// once the pointer has moved [`MOVE_SLOP`] px with the button held: a click
+    /// that only rests there is not handed to the window manager (which would
+    /// take the release, and with it the click).
     pub fn begin_move(&mut self, id: Id) {
-        let (seat, serial) = (self.seat.clone(), self.serial);
+        if self.is_window(id) {
+            self.move_pending = Some((id, self.serial, self.px, self.py));
+        }
+    }
+
+    /// Hands a pending move to the window manager once the pointer at (`x`, `y`)
+    /// on surface `id` is far enough from the press.
+    fn follow_move(&mut self, id: Id, x: f32, y: f32) {
+        let Some((wid, serial, x0, y0)) = self.move_pending else { return };
+        if wid != id || (x - x0).hypot(y - y0) < MOVE_SLOP {
+            return;
+        }
+        self.move_pending = None;
+        let seat = self.seat.clone();
         if let Some(r) = self.win(id).and_then(|w| w.window.as_ref()) {
             crate::glass::moving();
             r.top._move(&seat, serial);
@@ -893,6 +932,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             last_window: None,
             repeat: (25, 600),
             held: None,
+            move_pending: None,
         },
     };
     // The output's scale before the first surface: surfaces start at it, so the
@@ -1125,6 +1165,7 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         w.ui.wl.set_input_region(Some(&region));
         region.destroy();
         w.configured = true;
+        trace_input(format_args!("window {id} card {}x{} margin {m}", size.0, size.1));
         if changed || first {
             w.ui.invalidate_all();
             rt.with(|app, cx| app.configured(cx, id, size.0, size.1));
@@ -1245,6 +1286,9 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
 
 impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
     fn event(rt: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if tracing_input() && !matches!(event, wl_pointer::Event::Frame) {
+            trace_input(format_args!("wl {event:?} on {:?}", rt.cx.pointer_on));
+        }
         let (id, ev) = match event {
             wl_pointer::Event::Enter { serial, surface, surface_x, surface_y } => {
                 let Some(id) = rt.id_of(&surface) else { return };
@@ -1257,6 +1301,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 (id, Pointer::Enter { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Leave { .. } => {
+                rt.cx.move_pending = None;
                 let Some(id) = rt.cx.pointer_on.take() else { return };
                 (id, Pointer::Leave)
             }
@@ -1264,6 +1309,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 let Some(id) = rt.cx.pointer_on else { return };
                 crate::glass::pointer(false);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
+                rt.cx.follow_move(id, rt.cx.px, rt.cx.py);
                 (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Button { serial, button, state: WEnum::Value(bs), .. } => {
@@ -1273,7 +1319,10 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 let (x, y) = (rt.cx.px, rt.cx.py);
                 match bs {
                     wl_pointer::ButtonState::Pressed => (id, Pointer::Press { button, x, y }),
-                    _ => (id, Pointer::Release { button, x, y }),
+                    _ => {
+                        rt.cx.move_pending = None;
+                        (id, Pointer::Release { button, x, y })
+                    }
                 }
             }
             wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } => {
@@ -1283,7 +1332,11 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             _ => return,
         };
         if rt.window_controls(id, ev) {
+            trace_input(format_args!("controls took {ev:?}"));
             return;
+        }
+        if tracing_input() && !matches!(ev, Pointer::Motion { .. }) {
+            trace_input(format_args!("app gets {ev:?} on {id}"));
         }
         rt.with(|app, cx| app.pointer(cx, id, ev));
     }

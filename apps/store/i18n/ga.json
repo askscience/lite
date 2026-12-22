@@ -85,5 +85,12 @@
   "store.cat.office": "Oifig",
   "store.cat.science": "Eolaíocht",
   "store.cat.system": "Córas",
-  "store.cat.utilities": "Áirgiúlachtaí"
+  "store.cat.utilities": "Áirgiúlachtaí",
+  "store.notify.title.one": "{count} nuashonrú ar fáil",
+  "store.notify.title.other": "{count} nuashonruithe ar fáil",
+  "store.notify.update": "Nuashonraigh",
+  "store.notify.more.one": "{names} agus {count} eile",
+  "store.notify.more.other": "{names} agus {count} eile",
+  "store.auth.noAgent": "Níl an leid pasfhocail ag rith, mar sin níor athraíodh aon rud. Logáil amach agus isteach arís, ansin bain triail eile as.",
+  "store.auth.timeout": "Níor tugadh an pasfhocal in am, mar sin níor athraíodh aon rud."
 }

@@ -8,7 +8,7 @@ into it, nothing is loaded from the system.
 | Direction | Offline | Remote |
 |---|---|---|
 | speech to text | **Vosk** (Kaldi), one model per language, downloaded on demand | OpenAI-compatible `POST /audio/transcriptions` |
-| text to speech | **eSpeak NG**, every Lite language, always there | OpenAI-compatible `POST /audio/speech` |
+| text to speech | **eSpeak NG**, every Lite language, always there; **Piper** voices on demand (the `lite-voice-piper` helper) | OpenAI-compatible `POST /audio/speech` |
 
 Which engine runs depends on the machine's tier (`lite-hw`) and the
 settings; the tier matrix and the plan for Piper, Whisper and GPU engines
@@ -20,7 +20,8 @@ are in [docs/voice.md](../docs/voice.md).
 |---|---|
 | `plan` | engine order by tier and settings |
 | `engine` | `Voice`: listen once, transcribe a file, speak; the model kept loaded and freed when idle |
-| `vosk`, `espeak` | the C APIs, linked statically (`offline` feature); `offline` has stand-ins without it |
+| `vosk`, `espeak` | the C APIs, linked statically (`offline` feature); `offline` has stand-ins without it; `espeak` also phonemizes for Piper |
+| `piper`, `piper_voices` | Piper: voices pinned by SHA-256, download, phonemes to ids, the helper process |
 | `remote` | the OpenAI-compatible requests, on a saved setup of Settings › Assistant |
 | `models` | Vosk models: download, SHA-256 check, unzip, remove |
 | `lang` | Lite's 26 languages, their models (URL, size, SHA-256) and eSpeak NG voices |
@@ -50,6 +51,9 @@ lite-voice tier [--json]                   # this machine and the engines it get
 lite-voice models                          # languages, models, what is downloaded
 lite-voice download LANG [small|large]     # download a model
 lite-voice remove LANG [small|large]
+lite-voice voices [LANG]                   # Piper's voices and how they suit this machine
+lite-voice download piper VOICE            # a Piper voice (the engine too the first time)
+lite-voice remove piper VOICE
 ```
 
 `SPEC` is a lite-audio source or sink: `auto`, `alsa:hw:0,0`, `pipe`,
@@ -114,12 +118,33 @@ The objects target the Atom N2600 (SSSE3, no SSE4.1): every x86-64 CPU
 runs them. OpenBLAS picks its kernels at run time, so a laptop with AVX2
 still gets its fast matrix code.
 
+## Building Piper's helper
+
+`lite-voice-piper` is ONNX Runtime (CPU, standard operators) and
+`native/piper/lite-voice-piper.c`, static musl, built in the same kind of
+Alpine root (about 20 minutes on 16 threads, 3 GB of build tree):
+
+```sh
+unshare --user --map-root-user --map-auto --mount --fork sh -c \
+  "/usr/sbin/chroot $R /sbin/apk add build-base cmake samurai python3 linux-headers patch curl zip"
+mkdir -p $R/src && cp -r voice/native/piper.sh voice/native/piper $R/src/
+unshare --user --map-root-user --map-auto --mount --pid --fork --mount-proc=$R/proc \
+  /usr/sbin/chroot $R sh /src/piper.sh /work /out
+# $R/out/lite-voice-piper, and $R/lite-voice-piper-1-x86_64-musl.zip with its .sha256:
+# its size and SHA-256 are pinned in src/piper.rs (HELPER_ZIP_SIZE, HELPER_ZIP_SHA256).
+```
+
+The voices' pins come from `python3 -I native/piper-voices.py` (writes
+`src/piper_voices.rs`).
+
 ## Files
 
 | Path | What |
 |---|---|
 | `~/.config/lite/voice.json` | settings (Settings › Voice writes it): engines, language, model size, remote setups (by id), speed, pitch, wait, unload time, when the chat reads replies aloud |
 | `~/.local/share/lite/voice/vosk/<model>/` | downloaded models (`LITE_VOICE_DIR` moves the folder) |
+| `~/.local/share/lite/voice/piper/<voice>/` | downloaded Piper voices (`.onnx`, `.onnx.json`) |
+| `~/.local/share/lite/voice/bin/lite-voice-piper-1/` | Piper's helper when no package installed it (`<prefix>/lib/lite/lite-voice-piper`, `LITE_VOICE_PIPER`) |
 | `<prefix>/share/lite/voice/espeak-ng-data/` | eSpeak NG's data (`LITE_VOICE_ESPEAK_DATA` overrides) |
 | `$XDG_RUNTIME_DIR/lite/lite-voice.sock`, `voice.json`, `voice-status.json` | the daemon's socket, its state, the status for Settings |
 
@@ -128,4 +153,4 @@ still gets its fast matrix code.
 - Preload on the AI button's press (the request exists; the dock does not
   send it yet).
 - Wake word, conversation mode, barge-in.
-- Piper, Whisper and GPU engines: designed in [docs/voice.md](../docs/voice.md).
+- Whisper and GPU engines: designed in [docs/voice.md](../docs/voice.md).

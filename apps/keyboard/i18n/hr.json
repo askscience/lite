@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Zaslonska tipkovnica koja piše u svako tekstualno polje: 27 rasporeda, prijedlozi riječi na 26 jezika, rječnici za preuzimanje i dugi pritisak za dijakritičke znakove",
+  "plugin.keyboard.meta.summary": "Tipkovnica: tipkanje na zaslonu s 27 rasporeda i prijedlozima riječi",
+  "settings.section.keyboard": "Tipkovnica",
+  "settings.keyboard.virtual": "Tipkovnica na zaslonu",
+  "settings.keyboard.enabled": "Prikaži tipkovnicu na zaslonu",
+  "settings.keyboard.suggestions": "Prijedlozi riječi",
+  "settings.keyboard.autocorrect": "Ispravi razmakom",
+  "settings.keyboard.languages": "Jezici",
+  "settings.keyboard.downloading": "Preuzimanje rječnika…",
+  "settings.keyboard.failed": "Preuzimanje nije uspjelo",
+  "settings.keyboard.installed": "Rječnik · {size}",
+  "settings.keyboard.noDictionary": "Nema rječnika",
+  "settings.keyboard.credits": "Popisi riječi: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

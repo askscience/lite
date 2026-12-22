@@ -1,0 +1,18 @@
+{
+  "notif.title": "Paziņojumi",
+  "notif.dnd": "Netraucēt",
+  "notif.dndOn": "Netraucēt ir ieslēgts",
+  "notif.clear": "Notīrīt visus paziņojumus",
+  "notif.remove": "Noņemt",
+  "notif.empty": "Nav paziņojumu",
+  "notif.emptyBody": "Tas, ko lietotnes tev paziņo, nonāk šeit, lai tu varētu pie tā atgriezties.",
+  "notif.today": "Šodien",
+  "notif.earlier": "Agrāk",
+  "notif.count.one": "{count} paziņojums",
+  "notif.count.other": "{count} paziņojumi",
+  "ui.dismissNotification": "Noraidīt paziņojumu",
+  "lite.notifications.yesterday": "Vakar",
+  "lite.notifications.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "P ,O ,T ,C ,Pk,S ,Sv"
+}

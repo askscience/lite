@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Clavier à l'écran qui écrit dans n'importe quel champ de texte : 27 dispositions, suggestions de mots en 26 langues, dictionnaires à télécharger et appui long pour les accents",
+  "plugin.keyboard.meta.summary": "Clavier : saisie à l'écran avec 27 dispositions et suggestions de mots",
+  "settings.section.keyboard": "Clavier",
+  "settings.keyboard.virtual": "Clavier à l'écran",
+  "settings.keyboard.enabled": "Afficher le clavier à l'écran",
+  "settings.keyboard.suggestions": "Suggestions de mots",
+  "settings.keyboard.autocorrect": "Corriger avec espace",
+  "settings.keyboard.languages": "Langues",
+  "settings.keyboard.downloading": "Téléchargement du dictionnaire…",
+  "settings.keyboard.failed": "Échec du téléchargement",
+  "settings.keyboard.installed": "Dictionnaire · {size}",
+  "settings.keyboard.noDictionary": "Aucun dictionnaire",
+  "settings.keyboard.credits": "Listes de mots : FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

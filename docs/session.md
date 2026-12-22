@@ -61,7 +61,11 @@ card; SwayFX's `corner_radius` is global, so other programs' windows get the
 same corners (no blur, no shadow). Windows have no `blur_ignore_transparent`
 in SwayFX: the corner radius keeps the blur inside the card, and `blur_xray`
 stays off so a window blurs what is really behind it. Layer surfaces keep
-their own corners and shadows. A copied `~/.config/lite/sway-config` needs the
+their own corners and shadows; their soft shadows are blurred under too (only
+fully transparent pixels are left out), so the blur's colors stay neutral
+(`blur_brightness`, `blur_contrast`, `blur_saturation` 1.0, `blur_noise` 0):
+SwayFX's defaults darkened the blurred area and the shadows of the dock and
+the menus ended in a hard band. A copied `~/.config/lite/sway-config` needs the
 `include` line too. lite-bar sends the theme's blur radius and passes (and blur
 off for `style.blur` off), corner radius and shadow (color alpha 0 with
 `style.shadows` off) to SwayFX when it starts and whenever the theme changes
@@ -89,6 +93,8 @@ draws the background).
 | Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
 | Super+N | a new workspace (`lite-bar workspace new`) |
+| Super+K | show or hide the on-screen keyboard (`lite-keyboard toggle`) |
+| Print, Shift+Print, Alt+Print | a screenshot of the whole screen, a region, the focused window (`lite-screenshot full\|region\|focused`): saved to `~/Pictures/Screenshots` and copied |
 | Ctrl+Alt+Down, Ctrl+Alt+Up | open the launcher, close it |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
@@ -123,7 +129,7 @@ exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'
 ```
 
 `lite-background fix-outputs` runs first and the shell waits for it: it turns
@@ -148,9 +154,19 @@ when the user started it in Settings > Tailscale (it supervises a user-level
 once when the private Tailscale is off or the machine's own Tailscale is used.
 `lite-polkit-agent` is the session's polkit agent: it asks the password
 when an app needs administrator rights (lite-store installing apps, `pkexec`),
-and otherwise only waits on the system bus. It quits at once when polkit is
-missing or another agent (a desktop's own) serves the session; on Alpine,
-polkit needs elogind for it ([store.md](store.md#what-each-distribution-needs)).
+and otherwise only waits on the system bus. It is a small supervisor that runs
+the agent as its child and starts it again when it crashes (2 s, doubling to
+a minute; the delay resets after five minutes up), and ends with the session
+(it watches the Wayland socket). The agent quits for good when another agent
+(a desktop's own) serves the session; when polkit is missing or refuses the
+registration it tries again later instead of quitting. On Alpine, polkit needs
+elogind for it ([store.md](store.md#what-each-distribution-needs)).
+`lite-notifications` is the notification daemon (banners, the bell's center,
+do not disturb) and runs the periodic checks: Store updates and Contacts
+birthdays ([notifications.md](notifications.md)).
+`lite-keyboard --daemon` keeps the on-screen keyboard ready to open with a text
+field; it quits at once when the keyboard is off in its settings, as it is by
+default without a touch screen ([apps/keyboard](../apps/keyboard)).
 
 The panels could also start on demand (the bar starts a panel that is not running
 on the first click), at the cost of a slower first opening.

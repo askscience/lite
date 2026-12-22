@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Екранна клавиатура, която пише във всяко текстово поле: 27 подредби, предложения за думи на 26 езика, речници за изтегляне и задържане за диакритични знаци",
+  "plugin.keyboard.meta.summary": "Клавиатура: писане на екрана с 27 подредби и предложения за думи",
+  "settings.section.keyboard": "Клавиатура",
+  "settings.keyboard.virtual": "Екранна клавиатура",
+  "settings.keyboard.enabled": "Показване на екранната клавиатура",
+  "settings.keyboard.suggestions": "Предложения за думи",
+  "settings.keyboard.autocorrect": "Поправка с интервал",
+  "settings.keyboard.languages": "Езици",
+  "settings.keyboard.downloading": "Изтегляне на речника…",
+  "settings.keyboard.failed": "Изтеглянето не успя",
+  "settings.keyboard.installed": "Речник · {size}",
+  "settings.keyboard.noDictionary": "Няма речник",
+  "settings.keyboard.credits": "Списъци с думи: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

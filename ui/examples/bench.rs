@@ -105,6 +105,24 @@ fn main() {
     time("fill_rrect 320x330 translucent", 30, |cv| fill_rrect(cv, 100.0, 100.0, 320.0, 330.0, 16.0, rgba(255, 255, 255, 0.1)));
     time("card 320x330", 30, |cv| widgets::card(cv, (100.0, 100.0, 320.0, 330.0), 16.0, theme::current().color("palette.panel")));
     time("card 600x520", 30, |cv| widgets::card(cv, (200.0, 46.0, 600.0, 520.0), 16.0, theme::current().color("palette.panel")));
+    time("soft_shadow 600x70 (the dock)", 30, |cv| lite_ui::canvas::soft_shadow(cv, (200.0, 100.0, 600.0, 70.0, 20.0), 7.0, 3.0, rgba(0, 0, 0, 0.28)));
+    time("4 rings 600x520 (the old shadow)", 30, |cv| {
+        for i in 1..=4 {
+            let d = i as f32 * 2.0;
+            lite_ui::canvas::fill_ring(cv, (200.0 - d, 46.0 - d + 3.0, 600.0 + 2.0 * d, 520.0 + 2.0 * d, 16.0 + d), (200.0, 46.0, 600.0, 520.0, 16.0), rgba(0, 0, 0, 0.07));
+        }
+    });
+    time("shadow 600x520 (stacked-ring size)", 30, |cv| lite_ui::canvas::shadow(cv, 200.0, 46.0, 600.0, 520.0, 16.0, 4, 0.07, 3.0));
+    {
+        // A fractional scale has no cached frame: the shadow is computed.
+        let mut pm = Pixmap::new(1536, 900).unwrap();
+        let panel = theme::current().color("palette.panel");
+        let t = Instant::now();
+        for _ in 0..20 {
+            widgets::card(&mut Canvas::scaled(pm.as_mut(), 0, 0, 1024, 600, 1.5), (200.0, 46.0, 600.0, 520.0), 16.0, panel);
+        }
+        println!("{:<34} {:>8.3} ms", "card 600x520 at scale 1.5", t.elapsed().as_secs_f64() * 1e3 / 20.0);
+    }
     time("highlight 300x40", 100, |cv| widgets::highlight(cv, (100.0, 100.0, 300.0, 40.0), 10.0, 0.08, 1.0));
     time("switch", 200, |cv| widgets::switch(cv, 100.0, 100.0, 1.0));
     time("slider", 200, |cv| widgets::slider(cv, 100.0, 380.0, 100.0, 0.6, true));

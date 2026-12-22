@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Skærmtastatur, der skriver i ethvert tekstfelt: 27 layouts, ordforslag på 26 sprog, ordbøger til download og langt tryk for accenter",
+  "plugin.keyboard.meta.summary": "Tastatur: skriv på skærmen med 27 layouts og ordforslag",
+  "settings.section.keyboard": "Tastatur",
+  "settings.keyboard.virtual": "Skærmtastatur",
+  "settings.keyboard.enabled": "Vis skærmtastaturet",
+  "settings.keyboard.suggestions": "Ordforslag",
+  "settings.keyboard.autocorrect": "Ret med mellemrum",
+  "settings.keyboard.languages": "Sprog",
+  "settings.keyboard.downloading": "Henter ordbogen…",
+  "settings.keyboard.failed": "Hentning mislykkedes",
+  "settings.keyboard.installed": "Ordbog · {size}",
+  "settings.keyboard.noDictionary": "Ingen ordbog",
+  "settings.keyboard.credits": "Ordlister: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

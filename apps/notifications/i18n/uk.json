@@ -1,0 +1,18 @@
+{
+  "notif.title": "Сповіщення",
+  "notif.dnd": "Не турбувати",
+  "notif.dndOn": "Режим «Не турбувати» увімкнено",
+  "notif.clear": "Очистити всі сповіщення",
+  "notif.remove": "Видалити",
+  "notif.empty": "Немає сповіщень",
+  "notif.emptyBody": "Те, що повідомляють застосунки, потрапляє сюди, щоб до цього можна було повернутися.",
+  "notif.today": "Сьогодні",
+  "notif.earlier": "Раніше",
+  "notif.count.one": "{count} сповіщення",
+  "notif.count.other": "{count} сповіщення",
+  "ui.dismissNotification": "Відхилити сповіщення",
+  "lite.notifications.yesterday": "Учора",
+  "lite.notifications.months": "січ,лют,бер,кві,тра,чер,лип,сер,вер,жов,лис,гру",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "пн,вт,ср,чт,пт,сб,нд"
+}

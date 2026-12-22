@@ -36,6 +36,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-bar | `app-menu items <app> <json>` | the focused window's menu, the answer to `app-menu ask` ([Window menus](#window-menus)) | any lite-ui window app |
 | lite-bar | `status` | volume or network changed | lite-quick |
 | lite-bar | `weather` | a menu found the weather reading old: fetch one now if online | lite-quick |
+| lite-bar | `keyboard <0\|1\|off>` | the on-screen keyboard is hidden or shown (its button, lit while shown), or off (no button) | lite-keyboard |
+| lite-bar | `notifications <unread> <dnd>` | the bell's dot and do-not-disturb icon (`dnd` is 0 or 1) | lite-notifications |
 | lite-dock | `reload` | settings or installed apps changed | settings, launcher |
 | lite-dock | `ai state <disabled\|warming\|idle\|listening\|conversation\|processing\|speaking\|error>` | the assistant's state, drawn by the AI button (an error turns back to idle after two seconds by itself) | lite-chat |
 | lite-dock | `ai step <action>`, `ai step` | the tool the assistant runs (its glyph on the button), or none | lite-chat |
@@ -48,7 +50,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-quick | `open\|toggle <menu> [x w]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide; a bare `open` or `toggle` is the sound menu | bar |
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
-| lite-settings | `open`, `close`, `toggle` | show or hide | quick panel, desktop entry |
+| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `display`, `sound`, `network`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
+| lite-settings | `debug cat NAME`, `debug search TEXT`, `debug click X Y`, `debug scroll DY`, `debug type TEXT`, `debug key enter\|esc\|backspace\|tab` | drive the window in headless screenshot tests | test scripts |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
@@ -74,10 +77,14 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
 | lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |
+| lite-videos | `show`, `refresh`, `scan`, `scan full`, `open <json paths>`, `play <json>`, `control <json>`, `debug …` | raise the window, read the library again, scan, play files, play videos by id (`video_ids`, `start`, `start_at_s`, `fullscreen`), a player command (`command`, `value`: the `videos_control` commands), tests | its widget, its MCP server |
 | lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
+| lite-keyboard | `toggle`, `open`, `close`, `settings`, `reload`, `forget`, `state` | show or hide the keyboard, open its settings window, read `keyboard.json` again, forget the learned words, tell the bar its state | lite-bar, sway keys, the command line |
+| lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
+| lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
 | any lite-ui window app | `app-menu ask <reply-to>`, `app-menu run <n>` | send the focused window's menu to `<reply-to>`; run its row `n` ([Window menus](#window-menus)) | lite-bar |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
-| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
+| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
 | `<app>` | `voice state <s>`, `voice level <0..1>`, `voice partial <text>`, `voice text <text>`, `voice none`, `voice spoken`, `voice download <pct>`, `voice status`, `voice error <code> <message>` | what the voice daemon does for the app that asked (below) | lite-voice |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
@@ -155,6 +162,8 @@ except `listen`, which stops speaking first.
 | `preload` | load the Vosk model now if it is on disk (a press of the AI button: the words come next) |
 | `download <app> <lang> [small\|large]` | download a model with `voice download <pct>` to `<app>` |
 | `remove <app> <lang> [small\|large]` | delete a model (unloaded first), then the status to `<app>` |
+| `download <app> piper <voice>` | download a Piper voice (`it_IT-paola-medium`; the engine too the first time) with `voice download <pct>` to `<app>` |
+| `remove <app> piper <voice>` | delete a Piper voice (its helper stopped first; the downloaded engine goes with the last voice), then the status to `<app>` |
 | `status <app>` | write `$XDG_RUNTIME_DIR/lite/voice-status.json` (`lite_voice::status::Status`), then `voice status` to `<app>` (Settings › Voice) |
 | `unload`, `reload`, `state`, `ping`, `quit` | free the model, read `voice.json` again, write the state file, nothing, leave |
 

@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Tastiera su schermo che scrive in qualsiasi campo di testo: 27 layout, suggerimenti di parole in 26 lingue, dizionari da scaricare e pressione lunga per le lettere accentate",
+  "plugin.keyboard.meta.summary": "Tastiera: scrivi sullo schermo con 27 layout e suggerimenti di parole",
+  "settings.section.keyboard": "Tastiera",
+  "settings.keyboard.virtual": "Tastiera su schermo",
+  "settings.keyboard.enabled": "Mostra la tastiera su schermo",
+  "settings.keyboard.suggestions": "Suggerimenti di parole",
+  "settings.keyboard.autocorrect": "Correggi con lo spazio",
+  "settings.keyboard.languages": "Lingue",
+  "settings.keyboard.downloading": "Download del dizionario…",
+  "settings.keyboard.failed": "Download non riuscito",
+  "settings.keyboard.installed": "Dizionario · {size}",
+  "settings.keyboard.noDictionary": "Nessun dizionario",
+  "settings.keyboard.credits": "Elenchi di parole: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

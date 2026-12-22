@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Tastatură pe ecran care scrie în orice câmp de text: 27 de aranjamente, sugestii de cuvinte în 26 de limbi, dicționare descărcabile și apăsare lungă pentru diacritice",
+  "plugin.keyboard.meta.summary": "Tastatură: scrii pe ecran cu 27 de aranjamente și sugestii de cuvinte",
+  "settings.section.keyboard": "Tastatură",
+  "settings.keyboard.virtual": "Tastatură pe ecran",
+  "settings.keyboard.enabled": "Arată tastatura pe ecran",
+  "settings.keyboard.suggestions": "Sugestii de cuvinte",
+  "settings.keyboard.autocorrect": "Corectează cu spațiu",
+  "settings.keyboard.languages": "Limbi",
+  "settings.keyboard.downloading": "Se descarcă dicționarul…",
+  "settings.keyboard.failed": "Descărcarea a eșuat",
+  "settings.keyboard.installed": "Dicționar · {size}",
+  "settings.keyboard.noDictionary": "Niciun dicționar",
+  "settings.keyboard.credits": "Liste de cuvinte: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

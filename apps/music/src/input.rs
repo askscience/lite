@@ -256,6 +256,7 @@ impl Music {
     }
 
     fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, button: u32) {
+        lite_ui::app::trace_input(format_args!("acted press {h:?}"));
         if !matches!(h, Hit::Search | Hit::SearchClear) {
             self.blur_search(cx);
         }
@@ -427,6 +428,7 @@ impl Music {
     // ---------- pages ----------
 
     fn chip(&mut self, cx: &mut Cx<Self>, b: usize, i: usize, x: f32, y: f32) {
+        lite_ui::app::trace_input(format_args!("acted chip {b} {i}"));
         let Some(Block::Chips(chips)) = self.blocks.get(b) else { return };
         let Some(c) = chips.get(i).cloned() else { return };
         let anchor = self.hits.iter().find(|(_, h)| *h == Hit::Chip(b as u16, i as u16)).map(|(r, _)| *r).unwrap_or((x, y, 1.0, 1.0));
@@ -1158,10 +1160,16 @@ impl Music {
     /// `debug now`, `debug queue`, `debug settings`, `debug menu <block> <row>`,
     /// `debug scroll <dy>`, `debug hero <i>`, `debug click <x> <y>`,
     /// `debug rclick <x> <y>`, `debug filters`, `debug discover <source> [view]
-    /// [genre] [mood]`, `debug wheel <x> <y> <dy>`, `debug drag <x0> <y> <x1>`.
+    /// [genre] [mood]`, `debug wheel <x> <y> <dy>`, `debug drag <x0> <y> <x1>`,
+    /// `debug hits` (prints the clickable areas, for the click tests).
     pub fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
         let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
         match verb {
+            "hits" => {
+                for (r, h) in &self.hits {
+                    eprintln!("lite-music hit {h:?} {} {} {} {}", r.0, r.1, r.2, r.3);
+                }
+            }
             "section" => {
                 if let Some((s, _, _)) = SECTIONS.iter().find(|s| s.2.ends_with(arg)) {
                     self.set_section(cx, *s);

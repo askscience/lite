@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Näyttönäppäimistö, joka kirjoittaa mihin tahansa tekstikenttään: 27 asettelua, sanaehdotukset 26 kielellä, ladattavat sanakirjat ja pitkä painallus tarkkeille",
+  "plugin.keyboard.meta.summary": "Näppäimistö: kirjoita näytöllä 27 asettelulla ja sanaehdotuksin",
+  "settings.section.keyboard": "Näppäimistö",
+  "settings.keyboard.virtual": "Näyttönäppäimistö",
+  "settings.keyboard.enabled": "Näytä näyttönäppäimistö",
+  "settings.keyboard.suggestions": "Sanaehdotukset",
+  "settings.keyboard.autocorrect": "Korjaa välilyönnillä",
+  "settings.keyboard.languages": "Kielet",
+  "settings.keyboard.downloading": "Ladataan sanakirjaa…",
+  "settings.keyboard.failed": "Lataus epäonnistui",
+  "settings.keyboard.installed": "Sanakirja · {size}",
+  "settings.keyboard.noDictionary": "Ei sanakirjaa",
+  "settings.keyboard.credits": "Sanalistat: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

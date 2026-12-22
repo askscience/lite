@@ -24,7 +24,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use lite_ai::config::{Config, IDLE, THINK_LEVELS};
-use lite_ai::machine::Unfit;
+use lite_ai::machine::{Tier, Unfit};
+use lite_ai::presets::{self, Kind};
 use lite_ai::models::{Choice, ModelList};
 use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
 use lite_ai::ollama::{self, NoDownload};
@@ -74,9 +75,14 @@ pub enum Sel {
     Idle,
     /// The idle time, in the local model's card.
     StrataIdle,
+    /// A model the endpoint lists.
+    OpenAiModel,
 }
 
-const SELECTS: usize = 7;
+const SELECTS: usize = 8;
+
+/// The model select's last row: type a model by hand.
+const OTHER_MODEL: &str = "\u{1}other";
 
 /// A point of the page that does something.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -94,6 +100,8 @@ pub enum AiHit {
     StrataUse,
     StrataStart,
     StrataStop,
+    /// The local model's card: run models through Ollama instead.
+    UseOllama,
     /// A row of the open menu.
     Item(usize),
 }
@@ -102,6 +110,8 @@ enum Action {
     Enabled(bool),
     Name(String),
     Provider(&'static str),
+    /// A preset's endpoint (or `""`: a custom one), keeping every key.
+    UseEndpoint { base: String, model: String },
     OllamaModel(String),
     OpenAi { base: String, key: String, model: String },
     Think(&'static str),
@@ -225,6 +235,12 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         Action::Enabled(on) => (on, save(|c| c.enabled = on)),
         Action::Name(n) => (false, save(|c| c.name = n.trim().chars().take(32).collect())),
         Action::Provider(p) => (true, save(|c| c.provider = p.into())),
+        Action::UseEndpoint { base, model } => (
+            true,
+            save(|c| {
+                presets::use_endpoint(c, &base, &model);
+            }),
+        ),
         Action::OllamaModel(m) => (false, save(|c| c.ollama_model = m)),
         Action::OpenAi { base, key, model } => {
             let old = Config::load();
@@ -249,6 +265,8 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         Action::Idle(m) => (false, save(|c| c.idle_minutes = m)),
         Action::SaveSetup(name) => match lite_ai::config::update(|c| profiles::save_current(c, &name)) {
             Ok((_, Ok(_))) => (true, None),
+            // lite-ai's own reason (LiteAura shows the server's), e.g. no base URL yet.
+            Ok((_, Err(e))) => (false, Some((e, true))),
             _ => (false, err("settings.assistant.setupSaveFailed")),
         },
         Action::ApplySetup(id) => match lite_ai::config::update(|c| profiles::apply(c, &id)) {
@@ -365,6 +383,10 @@ pub struct Page {
     slow: bool,
     /// The page was made narrow (under 700 px): icon-only buttons.
     compact: bool,
+    /// lite-hw's tier: which providers and local engines are offered.
+    tier: Tier,
+    /// The model is typed by hand although the endpoint lists models.
+    typed_model: bool,
 }
 
 impl Default for Page {
@@ -397,6 +419,8 @@ impl Default for Page {
             // Probed when the page first shows (lite-hw reads /proc and /sys).
             slow: false,
             compact: false,
+            tier: Tier::Mid,
+            typed_model: false,
         }
     }
 }
@@ -417,6 +441,7 @@ impl Page {
     pub fn show(&mut self) {
         if self.worker.is_none() {
             self.slow = lite_ai::machine::slow();
+            self.tier = lite_ai::machine::tier();
             self.worker = Worker::spawn(self.slow);
         }
         self.send(Req::Refresh { lists: true });
@@ -717,6 +742,7 @@ impl Page {
             AiHit::StrataUse => self.act(Action::StrataUse),
             AiHit::StrataStart => self.act(Action::StrataStart),
             AiHit::StrataStop => self.act(Action::StrataStop),
+            AiHit::UseOllama => self.act(Action::Provider("ollama")),
             AiHit::Field(_) | AiHit::Item(_) => {}
         }
         true
@@ -762,8 +788,27 @@ impl Page {
                 }
             }
             Sel::Provider => {
-                values.extend(["ollama".to_string(), "openai".to_string()]);
-                labels.extend([tr("providerOllama").to_string(), tr("providerOpenai").to_string()]);
+                if presets::ollama_offered(self.tier, !cfg.is_openai()) {
+                    values.push("ollama".to_string());
+                    labels.push(tr("providerOllama").to_string());
+                }
+                for p in presets::offered(self.tier) {
+                    values.push(format!("preset:{}", p.id));
+                    labels.push(match p.kind {
+                        Kind::Remote => p.name.to_string(),
+                        Kind::Local => i18n::tf("lite.settings.ai.localServer", &[("name", p.name)]),
+                    });
+                }
+                values.push("custom".to_string());
+                labels.push(i18n::t("lite.settings.ai.customEndpoint").to_string());
+            }
+            Sel::OpenAiModel => {
+                for m in s.models.iter().filter(|l| l.provider == "openai").flat_map(|l| l.models.iter()) {
+                    values.push(m.clone());
+                    labels.push(m.clone());
+                }
+                values.push(OTHER_MODEL.to_string());
+                labels.push(i18n::t("lite.settings.ai.otherModel").to_string());
             }
             Sel::OllamaModel => {
                 for m in s.models.iter().filter(|l| l.provider == "ollama").flat_map(|l| l.models.iter()) {
@@ -789,7 +834,8 @@ impl Page {
                 }
             }
             Sel::Think => cfg.think_level.clone(),
-            Sel::Provider => if cfg.is_openai() { "openai" } else { "ollama" }.to_string(),
+            Sel::Provider => provider_value(cfg),
+            Sel::OpenAiModel => if self.typed_model { OTHER_MODEL.to_string() } else { cfg.openai_model.clone() },
             Sel::OllamaModel => cfg.ollama_model.clone(),
             Sel::Idle | Sel::StrataIdle => cfg.idle_minutes.to_string(),
         };
@@ -821,7 +867,25 @@ impl Page {
                     self.act(Action::Think(l));
                 }
             }
-            Sel::Provider => self.act(Action::Provider(if v == "openai" { "openai" } else { "ollama" })),
+            Sel::Provider => {
+                self.typed_model = false;
+                if v == "ollama" {
+                    self.act(Action::Provider("ollama"));
+                } else if let Some(p) = v.strip_prefix("preset:").and_then(presets::by_id) {
+                    self.act(Action::UseEndpoint { base: p.base_url.into(), model: p.model.into() });
+                } else {
+                    self.act(Action::UseEndpoint { base: String::new(), model: String::new() });
+                }
+            }
+            Sel::OpenAiModel if v == OTHER_MODEL => {
+                self.typed_model = true;
+                self.focus_field(F::Model);
+            }
+            Sel::OpenAiModel => {
+                self.typed_model = false;
+                let (base, key) = (self.text_of(F::Base), self.text_of(F::Key));
+                self.act(Action::OpenAi { base, key, model: v });
+            }
             Sel::OllamaModel => self.act(Action::OllamaModel(v)),
             Sel::Idle | Sel::StrataIdle => {
                 if let Ok(m) = v.parse() {
@@ -907,9 +971,11 @@ impl Page {
     // ---------- painting ----------
 
     /// Paints the page from `y` in a column `w` wide at `x`; returns where it
-    /// ends. `compact`: the window is narrow (icon-only buttons).
+    /// ends. `compact`: the window is narrow (icon-only buttons). `marks`
+    /// gets where each field's label is (its i18n key, y, height), for the
+    /// search.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
         self.compact = compact;
         self.field_rects = [None; 7];
         self.select_rects = [None; SELECTS];
@@ -925,6 +991,7 @@ impl Page {
         }
         let rh = self.enabled_row.layout(&*text, w);
         let rr = (x, y, w, rh);
+        marks.push(("settings.assistant.enabled", y, rh));
         self.enabled_row.paint(cv, text, rr, self.enabled_anim.value(), hover(AiHit::Enabled));
         hits.push((rr, AiHit::Enabled));
         y += rh + GAP;
@@ -933,12 +1000,14 @@ impl Page {
         }
 
         // The assistant's name.
+        marks.push(("settings.assistant.name", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("name"));
         y = self.text_field(cv, text, (x, y, w.min(360.0), CONTROL_H), F::Name, "", hits);
         // LiteAura's hint under the name speaks of the voice command: Lite has no voice yet.
         y += GAP;
 
         // Saved setups.
+        marks.push(("settings.assistant.savedSetups", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("savedSetups"));
         let active = s.profiles.iter().find(|p| p.active).cloned();
         let sw = w - 2.0 * (ICON_BTN + 6.0);
@@ -986,6 +1055,7 @@ impl Page {
         y += GAP;
 
         // The model for summaries.
+        marks.push(("settings.assistant.summaryModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("summaryModel"));
         let (_, labels, chosen) = self.options(Sel::Summary);
         let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| tr("summarySame").to_string());
@@ -994,24 +1064,32 @@ impl Page {
         y += hint(cv, text, x, y, w, tr("summaryHint"), false, &mut self.lines) + GAP;
 
         // Thinking.
+        marks.push(("chat.thinking", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, i18n::t("chat.thinking"));
         self.select(cv, text, (x, y, w.min(220.0), CONTROL_H), Sel::Think, think_label(&cfg.think_level), hover, hits);
         y += CONTROL_H + GAP;
 
         // The provider and its details.
+        marks.push(("settings.assistant.provider", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("provider"));
-        let label = if cfg.is_openai() { tr("providerOpenai") } else { tr("providerOllama") };
-        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Provider, label, hover, hits);
+        let (values, labels, chosen) = self.options(Sel::Provider);
+        let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| provider_label(cfg));
+        let _ = values;
+        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Provider, &label, hover, hits);
         y += CONTROL_H;
-        y += hint(cv, text, x, y, w, tr("providerHint"), false, &mut self.lines) + GAP - 2.0;
+        let msg = if self.tier == Tier::Minimal { i18n::t("lite.settings.ai.remoteOnly") } else { tr("providerHint") };
+        y += hint(cv, text, x, y, w, msg, false, &mut self.lines) + GAP - 2.0;
         if cfg.is_openai() {
-            y = self.openai_fields(cv, text, x, w, y, &s, hits);
+            y = self.openai_fields(cv, text, x, w, y, &s, hover, hits, marks);
         } else {
+            marks.push(("settings.assistant.aiModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
             y = self.ollama_fields(cv, text, x, w, y, &s, hover, hits);
         }
 
         // The local model, where the hardware can run it.
-        if let Some(st) = s.strata.as_ref().filter(|st| st.relevant()) {
+        // Local engines only where the hardware class offers them.
+        if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
+            marks.push(("settings.assistant.local.title", y + GAP, 60.0));
             y = self.strata_card(cv, text, x, w, y + GAP, cfg, st, hover, hits);
         }
         y
@@ -1040,15 +1118,45 @@ impl Page {
         hits.push((r, AiHit::Select(sel)));
     }
 
+    /// An OpenAI-compatible endpoint: a preset shows its key and model only
+    /// (the URL is the preset's), a custom one its URL too. The model is a
+    /// select of what the endpoint lists, or typed when it lists nothing.
     #[allow(clippy::too_many_arguments)]
-    fn openai_fields(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, s: &Snap, hits: &mut Vec<(R, AiHit)>) -> f32 {
-        y = self.label(cv, text, x, y, w, tr("baseUrl"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Base, "https://api.openai.com/v1", hits) + GAP - 6.0;
-        y = self.label(cv, text, x, y, w, tr("apiKey"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Key, "sk-…", hits) + GAP - 6.0;
+    fn openai_fields(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
+        let preset = presets::find(&s.cfg.openai_base_url);
+        if preset.is_none() {
+            marks.push(("settings.assistant.baseUrl", y, LABEL_H + LABEL_GAP + CONTROL_H));
+            y = self.label(cv, text, x, y, w, tr("baseUrl"));
+            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Base, "https://api.openai.com/v1", hits) + GAP - 6.0;
+        }
+        if preset.is_none_or(|p| p.kind == Kind::Remote) {
+            marks.push(("settings.assistant.apiKey", y, LABEL_H + LABEL_GAP + CONTROL_H));
+            y = self.label(cv, text, x, y, w, tr("apiKey"));
+            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Key, "sk-…", hits);
+            if let Some(p) = preset {
+                let site = p.key_url.trim_start_matches("https://");
+                y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", site)]), false, &mut self.lines);
+            }
+            y += GAP - 6.0;
+        }
+        marks.push(("settings.assistant.model", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("model"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Model, "gpt-4o-mini", hits);
-        let msg = match s.models.as_ref().filter(|m| m.provider == "openai") {
+        let list = s.models.as_ref().filter(|m| m.provider == "openai");
+        let listed = list.is_some_and(|m| m.available && !m.models.is_empty());
+        let current = s.cfg.openai_model.trim();
+        let known = list.is_some_and(|m| m.models.iter().any(|x| x == current));
+        if listed && !self.typed_model && (current.is_empty() || known) {
+            let label = if current.is_empty() { "…".to_string() } else { current.to_string() };
+            self.select(cv, text, (x, y, w, CONTROL_H), Sel::OpenAiModel, &label, hover, hits);
+            y += CONTROL_H;
+        } else {
+            let placeholder = preset.map(|p| p.model).filter(|m| !m.is_empty()).unwrap_or("gpt-4o-mini");
+            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Model, placeholder, hits);
+        }
+        // A service still waiting for its key is not "unreachable".
+        let keyless = preset.is_some_and(|p| p.kind == Kind::Remote) && s.cfg.openai_api_key.trim().is_empty();
+        let msg = match list {
+            _ if keyless => tr("openaiModelHint").to_string(),
             None => tr("openaiModelHint").to_string(),
             Some(m) if m.available && !m.models.is_empty() => i18n::tp("settings.assistant.modelsFound", m.models.len() as i64, &[]),
             Some(m) if m.available => tr("endpointReachable").to_string(),
@@ -1066,7 +1174,7 @@ impl Page {
         y = self.label(cv, text, x, y, w, tr("aiModel"));
         let has = !s.cfg.ollama_model.is_empty();
         let sw = w - ICON_BTN - 6.0;
-        let label = if has { s.cfg.ollama_model.clone() } else { "—".to_string() };
+        let label = if has { s.cfg.ollama_model.clone() } else { "…".to_string() };
         self.select(cv, text, (x, y, sw, CONTROL_H), Sel::OllamaModel, &label, hover, hits);
         let (bx, cy) = (x + sw + 6.0 + ICON_BTN / 2.0, y + CONTROL_H / 2.0);
         if has {
@@ -1153,7 +1261,7 @@ impl Page {
             }
         }
         let title = "Ollama";
-        self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, hover, hits)
+        self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, 0.0, hover, hits)
     }
 
     /// The local model's card (LiteAura's `localModel.js`).
@@ -1167,6 +1275,10 @@ impl Page {
             if st.hardware.problems.is_empty() {
                 lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
                 lines.push((i18n::t("lite.settings.ai.strataPortable").into(), false));
+                // What runs on this computer today: Ollama.
+                if cfg.is_openai() && presets::ollama_offered(self.tier, false) {
+                    buttons.push((AiHit::UseOllama, i18n::t("lite.settings.ai.useOllama"), icons::check, ButtonKind::Secondary));
+                }
             } else {
                 lines.extend(st.hardware.problems.iter().map(|p| (p.clone(), true)));
             }
@@ -1187,7 +1299,8 @@ impl Page {
                 buttons.push((AiHit::StrataStop, l("stop"), icons::stop, ButtonKind::Ghost));
             }
         }
-        let end = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, hover, hits);
+        let extra = if ready { CONTROL_H + 8.0 } else { 0.0 };
+        let end = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, extra, hover, hits);
         if !ready {
             return end;
         }
@@ -1202,10 +1315,11 @@ impl Page {
     }
 
     /// A card: icon (a check when `done`), title, lines (error ones in the
-    /// danger color), an optional progress bar and a row of buttons. Returns
-    /// where it ends.
+    /// danger color), an optional progress bar and a row of buttons; its
+    /// background reaches `extra` lower (a control under it). Returns where
+    /// its text ends.
     #[allow(clippy::too_many_arguments)]
-    fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, lines: &[(String, bool)], bar: Option<f32>, buttons: &[(AiHit, &'static str, IconFn, ButtonKind)], hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, lines: &[(String, bool)], bar: Option<f32>, buttons: &[(AiHit, &'static str, IconFn, ButtonKind)], extra: f32, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let (x, y, w) = r;
         let tx = x + 46.0;
         let tw = w - 46.0 - PAD;
@@ -1224,7 +1338,7 @@ impl Page {
         let bh = if buttons.is_empty() { 0.0 } else { lite_ui::data::flow(widths, tx, 0.0, tw, BTN_H, 6.0, &mut rects) + 8.0 };
         h += bh + PAD - 4.0;
         if cv.visible(x, y, w, h + 60.0) {
-            fill_rrect(cv, x, y, w, h + if lead == "ui/brain" && bar.is_none() && !buttons.is_empty() { CONTROL_H + 8.0 } else { 0.0 }, 12.0, c("panel.tile"));
+            fill_rrect(cv, x, y, w, h + extra, 12.0, c("panel.tile"));
             let (name, color) = if done { ("ui/check", accent()) } else { (lead, fg()) };
             icon::draw(cv, name, x + 24.0, y + PAD + 9.0, 20.0, color);
             text.draw_fit(cv, title, tx, y + PAD + 14.0, 14.0, Weight::Medium, c("panel.label"), tw);
@@ -1249,6 +1363,24 @@ impl Page {
             }
         }
         y + h
+    }
+}
+
+/// The provider select's value for the setup in use.
+fn provider_value(cfg: &Config) -> String {
+    match presets::choice_of(cfg) {
+        "ollama" => "ollama".into(),
+        "custom" => "custom".into(),
+        id => format!("preset:{id}"),
+    }
+}
+
+/// The provider's name when the select has no row for it.
+fn provider_label(cfg: &Config) -> String {
+    match presets::find(&cfg.openai_base_url).filter(|_| cfg.is_openai()) {
+        Some(p) => p.name.to_string(),
+        None if cfg.is_openai() => i18n::t("lite.settings.ai.customEndpoint").to_string(),
+        None => tr("providerOllama").to_string(),
     }
 }
 
@@ -1324,6 +1456,14 @@ mod tests {
         assert_eq!((values, chosen), (THINK_LEVELS.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(2)));
         let (values, _, chosen) = p.options(Sel::Idle);
         assert_eq!((values.len(), chosen), (IDLE.len(), Some(2)));
-        assert_eq!(p.options(Sel::Provider).2, Some(1));
+        let (values, _, chosen) = p.options(Sel::Provider);
+        assert_eq!(chosen.map(|i| values[i].as_str()), Some("preset:deepseek"));
+        // The netbook: remote services only, Ollama not offered.
+        p.tier = Tier::Minimal;
+        let (values, _, _) = p.options(Sel::Provider);
+        assert!(!values.contains(&"ollama".to_string()) && !values.contains(&"preset:lmstudio".to_string()));
+        assert!(values.contains(&"preset:groq".to_string()) && values.last().map(String::as_str) == Some("custom"));
+        p.tier = Tier::Gpu;
+        assert!(p.options(Sel::Provider).0.contains(&"preset:lmstudio".to_string()));
     }
 }

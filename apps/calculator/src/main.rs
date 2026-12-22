@@ -523,6 +523,7 @@ impl Calc {
     // ---------- Input ----------
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit) {
+        app::trace_input(format_args!("acted {hit:?}"));
         match hit {
             Hit::Pad(i) => {
                 self.act(KEYPAD[i as usize / 5][i as usize % 5].act);

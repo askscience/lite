@@ -18,6 +18,7 @@
 //! the window there (or tells the running one); `lite-store --mcp` serves the
 //! MCP tools.
 
+mod check;
 mod images;
 mod mcp;
 mod view;
@@ -27,6 +28,9 @@ use std::collections::{HashMap, HashSet};
 use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// How long the password errors stay: a sentence to read and act on.
+const AUTH_TOAST: Duration = Duration::from_secs(8);
 
 use lite_store_core::backend::{Kind, Package, Progress, Update};
 use lite_store_core::index::Index;
@@ -545,6 +549,11 @@ impl Store {
                         };
                         self.toast.show(msg, false);
                     }
+                    Err(e) if e.code == lite_store_core::backend::NO_AGENT => {
+                        eprintln!("{APP}: {e}");
+                        self.toast.show_for(i18n::t("store.auth.noAgent").to_string(), true, AUTH_TOAST);
+                    }
+                    Err(e) if e.code == lite_store_core::backend::AUTH_TIMEOUT => self.toast.show_for(i18n::t("store.auth.timeout").to_string(), true, AUTH_TOAST),
                     Err(e) if e.cancelled => self.toast.show(i18n::t("store.cancelled").to_string(), false),
                     Err(e) => {
                         eprintln!("{APP}: {e}");
@@ -872,6 +881,11 @@ fn main() {
     }
     let started = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Run by lite-notifications: is there anything to update? (no window)
+    if args.first().map(String::as_str) == Some("--check-updates") {
+        i18n::load(APP, include_str!("../i18n/en.json"));
+        std::process::exit(check::run());
+    }
     let msg = match args.first().map(String::as_str) {
         Some("search") => format!("search {}", args[1..].join(" ")),
         Some("app") => format!("app {}", args.get(1).cloned().unwrap_or_default()),

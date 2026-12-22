@@ -85,5 +85,12 @@
   "store.cat.office": "Kontor",
   "store.cat.science": "Vetenskap",
   "store.cat.system": "System",
-  "store.cat.utilities": "Verktyg"
+  "store.cat.utilities": "Verktyg",
+  "store.notify.title.one": "{count} uppdatering tillgänglig",
+  "store.notify.title.other": "{count} uppdateringar tillgängliga",
+  "store.notify.update": "Uppdatera",
+  "store.notify.more.one": "{names} och {count} till",
+  "store.notify.more.other": "{names} och {count} till",
+  "store.auth.noAgent": "Lösenordsfrågan körs inte, så inget ändrades. Logga ut och in igen och försök sedan på nytt.",
+  "store.auth.timeout": "Inget lösenord angavs i tid, så inget ändrades."
 }

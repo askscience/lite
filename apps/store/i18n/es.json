@@ -85,5 +85,12 @@
   "store.cat.office": "Oficina",
   "store.cat.science": "Ciencia",
   "store.cat.system": "Sistema",
-  "store.cat.utilities": "Utilidades"
+  "store.cat.utilities": "Utilidades",
+  "store.notify.title.one": "{count} actualización disponible",
+  "store.notify.title.other": "{count} actualizaciones disponibles",
+  "store.notify.update": "Actualizar",
+  "store.notify.more.one": "{names} y {count} más",
+  "store.notify.more.other": "{names} y {count} más",
+  "store.auth.noAgent": "La solicitud de contraseña no está en marcha, así que no se ha cambiado nada. Cierra la sesión, vuelve a entrar e inténtalo de nuevo.",
+  "store.auth.timeout": "No se introdujo la contraseña a tiempo, así que no se ha cambiado nada."
 }

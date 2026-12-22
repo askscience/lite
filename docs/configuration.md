@@ -18,6 +18,7 @@
 | `~/.config/lite/weather.conf` | the user (optional) | lite-bar (the weather's place) |
 | `~/.cache/lite/weather.json` | `lite-bar-weather` (started by lite-bar) | lite-bar, lite-quick (the last reading, 30 min) |
 | `~/.config/lite/audio.conf` | lite-quick's sound menu (ALSA: the chosen output and input), the user | lite-audio, lite-quick |
+| `~/.config/lite/language` | lite-settings (Language and region) | every app using `lite_ui::i18n`, at start |
 | `~/.config/lite/voice.json` | lite-settings (Voice), the user | lite-voice (engines, language, speed, pitch), lite-chat (`speak_replies`) ([voice.md](voice.md#settings)) |
 | `~/.local/share/lite/voice/vosk/` | lite-voice (`download`) | lite-voice: the Vosk models |
 
@@ -113,7 +114,9 @@ Adwaita and AdwaitaLegacy themes and `/usr/share/pixmaps`, SVG or PNG.
 ## Language
 
 Every Lite app uses `lite_ui::i18n` and the same 26 languages as LiteAura:
-`LITE_LANG`, else `LC_ALL`, `LC_MESSAGES`, `LANG`, falling back to English
+`LITE_LANG`, else the code in `~/.config/lite/language` (written by Settings ›
+Language and region; absent means Automatic), else `LC_ALL`, `LC_MESSAGES`,
+`LANG`, falling back to English
 ([porting.md](porting.md#translations)). The bar's date uses the weekday and month
 names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 

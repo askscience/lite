@@ -57,6 +57,9 @@ mod stand_in {
         pub fn synth(_text: &str, _voice: &str, _speed: f32, _pitch: u8) -> Result<(Vec<i16>, u32), String> {
             Err(NOT_BUILT.into())
         }
+        pub fn ipa(_text: &str, _voice: &str) -> Result<Vec<crate::piper::Clause>, String> {
+            Err(NOT_BUILT.into())
+        }
     }
 }
 

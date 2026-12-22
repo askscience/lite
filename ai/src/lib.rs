@@ -13,6 +13,8 @@
 //!   old `chat.conf`;
 //! - [`profiles`]: saved setups (save, apply, rename by saving, delete, the
 //!   window and start and stop commands of each);
+//! - [`presets`]: known OpenAI-compatible services (DeepSeek, OpenRouter,
+//!   Groq...) and local servers by name, offered by hardware tier;
 //! - [`models`]: the provider's model list and reachability, every saved
 //!   setup's models;
 //! - [`context`]: context windows (fixed by hand, asked of the server, known
@@ -35,6 +37,7 @@ pub mod machine;
 pub mod models;
 pub mod ollama;
 pub mod paths;
+pub mod presets;
 pub mod profiles;
 pub mod strata;
 pub mod url;

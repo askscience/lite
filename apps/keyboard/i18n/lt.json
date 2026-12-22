@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Ekrano klaviatūra, rašanti į bet kurį teksto lauką: 27 išdėstymai, žodžių pasiūlymai 26 kalbomis, atsisiunčiami žodynai ir ilgas paspaudimas diakritikams",
+  "plugin.keyboard.meta.summary": "Klaviatūra: rašymas ekrane su 27 išdėstymais ir žodžių pasiūlymais",
+  "settings.section.keyboard": "Klaviatūra",
+  "settings.keyboard.virtual": "Ekrano klaviatūra",
+  "settings.keyboard.enabled": "Rodyti ekrano klaviatūrą",
+  "settings.keyboard.suggestions": "Žodžių pasiūlymai",
+  "settings.keyboard.autocorrect": "Taisyti tarpu",
+  "settings.keyboard.languages": "Kalbos",
+  "settings.keyboard.downloading": "Atsisiunčiamas žodynas…",
+  "settings.keyboard.failed": "Atsisiųsti nepavyko",
+  "settings.keyboard.installed": "Žodynas · {size}",
+  "settings.keyboard.noDictionary": "Žodyno nėra",
+  "settings.keyboard.credits": "Žodžių sąrašai: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

@@ -710,6 +710,27 @@ file and sends `refresh`.
 | `terminal_find` | backwards?, case_sensitive?, query?, regex? |  | Highlight text in the focused pane's scrollback (the window's search bar); an empty query closes it. |
 | `terminal_pane` | action |  | Split, close or move between panes of the window's current tab; each new pane runs its own shell. |
 
+### lite-browser
+
+`browser_open` and `browser_search` resolve the address or the search as the
+address bar does (`SEARXNG_URL` first, else the chosen engine) and hand it to
+the window, starting it when it is not running. `browser_read` fetches the
+page in the server itself and returns its readable text (`fetch::text`: no
+scripts run, so pages drawn by JavaScript give little). `browser_find`,
+`browser_zoom` and `browser_print` act on the open window (`find`, `zoom`,
+`print` on the bus) and fail when none is open; `browser_zoom` with a `host`
+stores that site's level in the database and tells the window
+(`zoom-refresh`).
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `browser_open` | url | N | Open a page in the Browser window: a URL, a host name or a search phrase. |
+| `browser_search` | query | N | Search the web in the Browser window with the user's engine (or SearXNG). |
+| `browser_read` | url (or query), max_chars? | RN | Fetch a page and return its readable text (`url`, `text`, `chars`, `truncated`), without showing it. |
+| `browser_find` | query, backwards? | I | Highlight text in the open page (the find bar); an empty query closes it. |
+| `browser_zoom` | level, host? | I | Zoom the active page in, out, reset or to a percent (a factor up to 5); with `host`, store that site's level. |
+| `browser_print` | | | Print the open page to a PDF in Downloads. |
+
 ### lite-store
 
 The store's tools work on the system's packages through the same backends as

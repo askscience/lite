@@ -1,0 +1,18 @@
+{
+  "notif.title": "Notificări",
+  "notif.dnd": "Nu deranja",
+  "notif.dndOn": "Nu deranja este activat",
+  "notif.clear": "Șterge toate notificările",
+  "notif.remove": "Elimină",
+  "notif.empty": "Nicio notificare",
+  "notif.emptyBody": "Ce îți spun aplicațiile ajunge aici, ca să poți reveni la ele.",
+  "notif.today": "Astăzi",
+  "notif.earlier": "Mai devreme",
+  "notif.count.one": "{count} notificare",
+  "notif.count.other": "{count} de notificări",
+  "ui.dismissNotification": "Ignoră notificarea",
+  "lite.notifications.yesterday": "Ieri",
+  "lite.notifications.months": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "Lu,Ma,Mi,Jo,Vi,Sb,Du"
+}

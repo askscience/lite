@@ -339,6 +339,8 @@ pub struct Files {
     pub watch_due: Option<Instant>,
     pub apps: open::Apps,
     pub hits: Vec<(R, Hit)>,
+    /// The hit list of the paint before (`lite_ui::geom::keep_hits`).
+    pub prev_hits: Vec<(R, Hit)>,
     pub modal_from: usize,
     pub fx: Fades<Hit>,
     pub fx_running: bool,
@@ -433,6 +435,7 @@ impl Files {
             watch_due: None,
             apps: open::Apps::default(),
             hits: Vec::new(),
+            prev_hits: Vec::new(),
             modal_from: 0,
             fx: Fades::default(),
             fx_running: false,

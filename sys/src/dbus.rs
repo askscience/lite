@@ -821,6 +821,21 @@ impl Bus {
         }
     }
 
+    /// Sends a signal from object `path` (a service's announcements:
+    /// `NotificationClosed`, `ActionInvoked`).
+    pub fn emit(&mut self, path: &str, iface: &str, member: &str, body: Vec<Value>) -> io::Result<()> {
+        let m = Message { kind: SIGNAL, path: path.into(), interface: iface.into(), member: member.into(), body, ..Default::default() };
+        self.send(&m).map(|_| ())
+    }
+
+    /// Takes the well-known `name` (a service): true when this connection now
+    /// owns it, false when another one does (never queued).
+    pub fn request_name(&mut self, name: &str) -> Result<bool> {
+        // Flag 4: DO_NOT_QUEUE. Reply 1: primary owner, 4: already the owner.
+        let r = self.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", vec![Value::str(name), Value::U32(4)])?;
+        Ok(matches!(r.first().and_then(Value::as_i64), Some(1 | 4)))
+    }
+
     /// Asks the bus for the signals that match `rule`.
     pub fn add_match(&mut self, rule: &str) -> Result<()> {
         self.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", vec![Value::str(rule)]).map(|_| ())

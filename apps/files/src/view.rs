@@ -285,8 +285,10 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
     let th = theme::current();
     let bg = th.color("palette.panel");
     lite_ui::glass::fill_window(cv, bg);
-    let mut hits = std::mem::take(&mut f.hits);
+    // The last paint's list stays in `prev_hits` for the panes this one skips.
+    let mut hits = std::mem::take(&mut f.prev_hits);
     hits.clear();
+    std::mem::swap(&mut f.prev_hits, &mut f.hits);
     paint_header(f, cv, &mut hits);
     let mut want = Vec::new();
     if f.lay.stacked {
@@ -481,7 +483,7 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let s = f.lay.side;
     if !cv.visible(s.0, s.1, s.2, s.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &f.prev_hits, s);
     }
     let open = f.lay.stacked || f.places_open;
     let off = f.side_scroll.offset();
@@ -565,7 +567,7 @@ fn drop_ring(cv: &mut Canvas, r: R, radius: f32) {
 fn paint_folder(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &mut Vec<Req>) {
     let m = f.lay.main;
     if !cv.visible(m.0, m.1, m.2, m.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &f.prev_hits, m);
     }
     let th = theme::current();
     let body = f.lay.body;
@@ -609,7 +611,7 @@ fn paint_cols(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let c = f.lay.cols;
     if !cv.visible(c.0, c.1, c.2, c.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &f.prev_hits, c);
     }
     fill_rect(cv, c.0, c.1 + c.3 - 1.0, c.2, 1.0, th.color("control.separator"));
     let muted = th.color("palette.muted");
@@ -1110,7 +1112,9 @@ fn paint_look(f: &mut Files, cv: &mut Canvas, i: usize, hits: &mut Vec<(R, Hit)>
                 Some(_) => {
                     *scroll = scroll.clamp(0.0, (rows.len() as f32 * 32.0 - list.3).max(0.0));
                     let off = *scroll;
+                    let mut ran = false;
                     clipped(cv, list, |cv| {
+                        ran = true;
                         for (k, (name, is_dir, size)) in rows.iter().enumerate() {
                             let r = (list.0, list.1 + k as f32 * 32.0 - off, list.2, 32.0);
                             if r.1 + r.3 < list.1 || r.1 > list.1 + list.3 {
@@ -1128,6 +1132,9 @@ fn paint_look(f: &mut Files, cv: &mut Canvas, i: usize, hits: &mut Vec<(R, Hit)>
                             }
                         }
                     });
+                    if !ran {
+                        lite_ui::geom::keep_hits(hits, &f.prev_hits, list);
+                    }
                 }
             }
             if let Some(v) = data {

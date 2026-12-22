@@ -638,6 +638,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
                 side_button(cv, lay.next, false, p.fx.get(Hit::VNext));
             }
         }
+    } else {
+        lite_ui::geom::keep_hits(hits, &p.prev_hits, st);
     }
     // The top bar.
     let b = lay.bar;
@@ -682,6 +684,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
             icon::draw(cv, a.icon(), x, y, 19.0, c);
             true
         });
+    } else {
+        lite_ui::geom::keep_hits(hits, &p.prev_hits, b);
     }
     // The info panel.
     if v.info {
@@ -697,6 +701,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
             lite_ui::canvas::clipped(cv, (r.0, r.1 + 52.0, r.2, r.3 - 52.0), |cv| {
                 v.kv.paint(cv, &mut p.text, r.0 + 16.0, r.1 + 52.0, r.2 - 32.0, |_| 0.0, |_| fg);
             });
+        } else {
+            lite_ui::geom::keep_hits(hits, &p.prev_hits, r);
         }
     }
     let _ = round_button;

@@ -146,6 +146,8 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.check_ring", "@text/35%"),
     Entry::color("control.pane_shadow", "@shade/22%"),
     Entry::color("control.search", "@veil/8%"),
+    // The card of a settings group (lite_ui::layout).
+    Entry::color("control.group", "@veil/5%"),
     Entry::color("control.search_hover", "@veil/12%"),
     Entry::color("control.avatar_text", "#ffffff"),
     Entry::number("control.avatar_saturation", "0.42", 0.0, 1.0, 0.05),

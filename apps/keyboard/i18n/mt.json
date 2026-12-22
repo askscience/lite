@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Tastiera fuq l-iskrin li tikteb f'kull qasam tat-test: 27 tqassim, suġġerimenti ta' kliem f'26 lingwa, dizzjunarji li tniżżel u tagħfis twil għall-aċċenti",
+  "plugin.keyboard.meta.summary": "Tastiera: ikteb fuq l-iskrin b'27 tqassim u suġġerimenti ta' kliem",
+  "settings.section.keyboard": "Tastiera",
+  "settings.keyboard.virtual": "Tastiera fuq l-iskrin",
+  "settings.keyboard.enabled": "Uri t-tastiera fuq l-iskrin",
+  "settings.keyboard.suggestions": "Suġġerimenti ta' kliem",
+  "settings.keyboard.autocorrect": "Ikkoreġi bl-ispazju",
+  "settings.keyboard.languages": "Lingwi",
+  "settings.keyboard.downloading": "Qed jitniżżel id-dizzjunarju…",
+  "settings.keyboard.failed": "It-tniżżil falla",
+  "settings.keyboard.installed": "Dizzjunarju · {size}",
+  "settings.keyboard.noDictionary": "L-ebda dizzjunarju",
+  "settings.keyboard.credits": "Listi ta' kliem: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

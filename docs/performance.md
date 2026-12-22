@@ -417,6 +417,53 @@ builds; CPU in ticks of 10 ms; memory in KB):
   7792 / 6504 KB on.
 - SwayFX itself (GPU) blurs in the compositor's shaders: no client cost.
 
+## Input and shadows (lite-ui, 2026-12-21)
+
+**Clicks.** `scripts/click-test.py` starts a private headless sway (pixman) or
+SwayFX (gles2 on the Intel render node), runs an app with
+`LITE_UI_TRACE_INPUT=1`, clicks with a virtual mouse (`ui/examples/clickbot.rs`,
+`zwlr_virtual_pointer_v1` on the compositor's own seat) and counts the clicks
+the app reports as acted. Six ways of clicking, 20 each: slow, quick (15 ms),
+touchpad taps (no motion before), during a hover fade elsewhere, coming in from
+outside the window, and with a 6 px wobble while pressed.
+
+| App, targets | sway 1 | sway 1.5 | sway 2 | SwayFX 2 / 1.5 |
+|---|---|---|---|---|
+| Music section tabs, before | 114/120 | 97/120 | 113/120 | |
+| Music section tabs, after | 120/120 | 120/120 | 120/120 | 120/120 |
+| Music Home chips, before | 100/120 (wobble 0/20) | | | |
+| Music Home chips, after | 120/120 | | | |
+| Calculator keys (+2 header checks), after | 122/122 | 122/122 | | 122/122 |
+
+Causes: a hit list rebuilt by a partial paint without the parts it skipped
+(Music's bar, rail; Files' places, folder and columns; Photos' bar, rail,
+head, body, viewer and editor bars, dialogs; Theme's sliders and reset
+buttons; Chat's history list; see lite-ui.md, "Hit lists and partial paints"),
+a press with no hit under it on the header starting sway's move at once (sway
+then took the release), and chip rows that took any 4 px wobble for a drag even
+when they did not scroll (now: no drag when the row fits, 8 px otherwise).
+Fixes cost nothing at idle and nothing per frame: hits pushed before the skip,
+or the last list kept in a second `Vec` swapped each paint.
+
+**Shadows.** `canvas::soft_shadow` computes a smooth falloff per device pixel
+instead of stacking 2 px rings (4 bands at scale 1, 4 px bands at scale 2).
+Cards (menus, panels, windows without SwayFX) take it from the cached frame,
+so their cost is unchanged; it is computed directly only at fractional scales
+and for the dock. Laptop, release, under load (ratios hold):
+
+| Step | Time |
+|---|---|
+| old shadow: 4 rings around 600 x 520 | 4.1 to 4.3 ms |
+| `shadow` 600 x 520 (same reach, smooth) | 2.2 to 2.6 ms |
+| `soft_shadow` around the dock (600 x 70) | 1.2 ms |
+| card 320 x 330 / 600 x 520 (cached frame) | 0.53 / 0.9 ms |
+
+Under SwayFX a layer surface is blurred under every pixel that is not fully
+transparent, its shadow too, and SwayFX's default blur colors (brightness and
+contrast 0.9, noise 0.02) darkened that area: the dock's and the menus' shadows
+ended in a hard dark band. sway-swayfx.conf sets them neutral (1.0, 1.0, 1.0,
+0), which costs nothing.
+
 ## Budgets and measuring
 
 The netbook (Atom N2600 1.6 GHz, 2 cores, 953 MB, no GPU, pixman sway) is the
@@ -809,6 +856,27 @@ the model while the microphone is already recording (the first words are not
 lost), and drops it after `unload_seconds` (60 s on the minimal tier, 300 s
 mid, 600 s strong). eSpeak NG keeps no model in memory.
 
+### Piper (lite-voice-piper)
+
+The helper is a separate download, so lite-voice itself grew only by the
+voice catalogue and the NFD tables (22.8 to 23.1 MB stripped, laptop
+build of 2026-12-21). Without Piper chosen nothing of it is on disk or in
+memory; with it, the helper runs only from the first sentence to the end
+of the idle time, and its threads do not spin while it waits.
+
+| | Laptop |
+|---|---|
+| `lite-voice-piper` (ONNX Runtime 1.24.4, CPU, standard operators, static musl, stripped) | 18.0 MB; the download (zip) 6.7 MB |
+| ONNX Runtime build on Alpine (`voice/native/piper.sh`, 16 threads) | about 35 minutes with other builds running, 1.1 GB of build tree and sources (deleted after) |
+| `say`, one Italian sentence, `it_IT-riccardo-x_low`, helper start and model load included | 8.75 s for 2.79 s of audio, peak RSS of the largest process 111 MB; load average 10 to 14 from other builds, so an upper bound |
+
+Netbook (Atom N2600), measured earlier with the official Piper binary, not
+yet with `lite-voice-piper`: x_low 1.1 to 1.45 times real time and about
+217 MB, medium about 1.9 times real time, 14 to 21 s to load the x_low
+voice; eSpeak NG 0.14 s for a sentence. Hence the tiers: on the netbook
+Piper is only an option (x_low and low, "slow on this machine"), eSpeak NG
+the default.
+
 ## Terminal (lite-terminal)
 
 One process holds every window, tab and pane; the PTY masters are
@@ -883,3 +951,24 @@ netbook:
 | Idle CPU, window open | 0 (no wake-ups); 3 threads |
 | lite-polkit-agent, idle | 2.1 MB PSS, one thread, no wake-ups |
 | The MCP server: start, `tools/list`, RSS | 3 ms, 0.6 ms, 4.1 MB |
+
+## On-screen keyboard (lite-keyboard)
+
+- Hidden, it only waits: no sway subscription, the dictionary dropped 20 s
+  after hiding. Shown, nothing repaints until a key or the pointer moves; a key
+  repaints its cap, an answer its three slots, the slide moves the surface by
+  its margin and draws nothing.
+- Dictionary loading and ranking run on their own thread, asked only for the
+  newest word. A loaded dictionary is a few buffers (one for all the letters)
+  instead of an allocation per word, which musl makes slow.
+
+Measured on the development laptop (the static bonnell build, headless sway on
+pixman at 1024 x 600, other agents' builds running), not yet on the netbook:
+
+| | Laptop |
+|---|---|
+| Binary, package | 7.2 MB, 3.4 MB (rustls for the dictionaries' HTTPS included) |
+| Memory hidden (RSS, private) | 6.4 MB, 2.6 MB |
+| Memory shown with a 40,000 word dictionary | 11.7 MB, 5.4 MB |
+| Idle CPU, hidden or shown | 0 |
+| Opening, dictionary load on the worker included | about 0.2 s of CPU |

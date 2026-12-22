@@ -46,7 +46,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Workspace bar: page arrows past `workspace_dots`, the app icon of a fullscreen workspace, the focused-window accent | missing | the arrows only matter past nine; app icons from the window tree's `app_id` | S |
 | Focused window's name and menu (`hudWindowMenu.js`) | done | lite-bar `appmenu` (lite-ui `chrome`) | |
 | Plugin tray: pinned app icons in the bar (`hudPlugins.js`) | missing | the dock already holds pinned and running apps; a bar tray would reuse its model | M |
-| Notifications chip and center (`notificationCenter.js`) | missing | see [Notifications](#notifications) | |
+| Notifications chip and center (`notificationCenter.js`) | done | the bell in lite-bar, see [Notifications](#notifications) | |
 | Clipboard chip and menu (`clipboardMenu.js`) | missing | see [Clipboard](#clipboard) | |
 | Theme switch button (light/dark) | missing | flip the theme file lite-theme writes; every app already reloads on its inotify event | S |
 | Bar position (top, bottom, left, right, split) and styles (`hudDock.js`, `barStyles.css`) | missing | layer-shell anchors; a vertical layout of the same chips | M |
@@ -114,10 +114,10 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 
 | Feature (LiteAura) | Lite | How on sway | Size |
 |---|---|---|---|
-| Notification banners | missing | a `lite-notify` daemon owning `org.freedesktop.Notifications` on the session bus (lite-sys has the D-Bus client and can answer calls): banners as a layer surface at the top right | L |
-| Notification center: history, clear, open the app (`notificationCenter.js`) | missing | lite-notify keeps the history; a bell chip in the bar and a menu in lite-quick | M |
-| Do not disturb | missing | a switch in that menu; banners suppressed, history kept | S |
-| App push notifications and ring tones (`pluginNotify.js`, `notifySounds.js`) | partial | Lite apps that remind (calendar, clock) show their own window; once lite-notify exists they send standard notifications, with a tone through lite-audio | M |
+| Notification banners | done | `lite-notifications` owns `org.freedesktop.Notifications` on the session bus; banners on a layer surface at the top right ([notifications.md](notifications.md)) | |
+| Notification center: history, clear, open the app (`notificationCenter.js`) | done | lite-notifications keeps the history; the bar's bell opens its panel | |
+| Do not disturb | done | the bell-off button in the center; banners suppressed (critical ones still show), history kept | |
+| App push notifications and ring tones (`pluginNotify.js`, `notifySounds.js`) | partial | Store updates, Contacts birthdays and Mail send notifications; calendar and clock still show their own window; no tones yet (lite-audio) | M |
 
 ## Lock, idle and login
 
@@ -140,7 +140,7 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 | Interface scale (`display.js`) | missing | `output * scale` through `swaymsg`, saved in the user's sway include; lite-ui follows the output scale | M |
 | Touchpad, mouse and keyboard settings | missing | `input type:touchpad` options and `xkb_layout` through `swaymsg`, saved the same way | M |
 | Several monitors | n/a | the netbook has one screen; the bar and dock open on the first output | |
-| Virtual keyboard (`keyboard.js`) | missing | `zwp_virtual_keyboard_v1` from a layer surface | L |
+| Virtual keyboard (`keyboard.js`) | done: [lite-keyboard](../apps/keyboard) | Lite's own windows do not speak text-input-v3 yet: there it opens by hand, and neither corrects nor learns | S (text-input in the lite-ui runtime) |
 
 ## Look and desktop
 
@@ -162,8 +162,8 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 1. **Keys that cost nothing**: lock (`$mod+l`), volume and brightness keys
    through lite-quick, cycle focus. S each, used every day.
 2. **Idle lock** with swayidle. S.
-3. **Notifications**: lite-notify, banners, then the center and the bell chip,
-   then do-not-disturb. The largest missing piece; many apps need it.
+3. **Notifications**: done (lite-notifications); tones and calendar/clock
+   reminders remain.
 4. **Overview** from the window tree, then swipe up opens it. M.
 5. **Clipboard history** (lite-clip). M.
 6. **Power menu confirm** and the capability check; **next alarm** in the
@@ -172,8 +172,8 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 8. **Desktop right-click menu**, **wallpaper image**, **theme switch** in
    the bar. S each.
 9. **Workspace save and restore**, **autotiler**. M each.
-10. **Continuous gestures**, **pinch zoom**, **own lock screen**,
-    **virtual keyboard**: L each, after measuring what they cost on the netbook.
+10. **Continuous gestures**, **pinch zoom**, **own lock screen**:
+    L each, after measuring what they cost on the netbook.
 
 ## Done in this round
 

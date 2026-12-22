@@ -202,10 +202,14 @@ fn run(rx: Receiver<Cmd>, mut out: Out, cancel: Arc<AtomicBool>) {
                 let (tx, tell) = (out.tx.clone(), out.tell.try_clone().ok());
                 let cancel = cancel.clone();
                 let mut last = Instant::now() - Duration::from_secs(1);
+                let mut sent: Option<Progress> = None;
                 let mut progress = move |p: &Progress| -> bool {
-                    // At most ten updates a second reach the window.
-                    if last.elapsed() >= Duration::from_millis(100) || p.percent == Some(100) {
+                    // At most ten updates a second reach the window, and
+                    // only changes (the backend also asks once a second
+                    // while it waits, to see a cancel).
+                    if sent.as_ref() != Some(p) && (last.elapsed() >= Duration::from_millis(100) || p.percent == Some(100)) {
                         last = Instant::now();
+                        sent = Some(p.clone());
                         let _ = tx.send(Event::Progress(p.clone()));
                         if let Some(t) = tell.as_ref() {
                             let _ = (&*t).write_all(b"1");

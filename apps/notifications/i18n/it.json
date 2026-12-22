@@ -1,0 +1,18 @@
+{
+  "notif.title": "Notifiche",
+  "notif.dnd": "Non disturbare",
+  "notif.dndOn": "Non disturbare è attivo",
+  "notif.clear": "Cancella tutte le notifiche",
+  "notif.remove": "Rimuovi",
+  "notif.empty": "Nessuna notifica",
+  "notif.emptyBody": "Quello che le app ti dicono finisce qui, così puoi ritrovarlo.",
+  "notif.today": "Oggi",
+  "notif.earlier": "Prima",
+  "notif.count.one": "{count} notifica",
+  "notif.count.other": "{count} notifiche",
+  "ui.dismissNotification": "Ignora la notifica",
+  "lite.notifications.yesterday": "Ieri",
+  "lite.notifications.months": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "lun,mar,mer,gio,ven,sab,dom"
+}

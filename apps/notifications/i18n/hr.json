@@ -1,0 +1,18 @@
+{
+  "notif.title": "Obavijesti",
+  "notif.dnd": "Ne ometaj",
+  "notif.dndOn": "Način Ne ometaj je uključen",
+  "notif.clear": "Očisti sve obavijesti",
+  "notif.remove": "Ukloni",
+  "notif.empty": "Nema obavijesti",
+  "notif.emptyBody": "Ono što vam aplikacije javljaju stiže ovdje, da se možete vratiti tome.",
+  "notif.today": "Danas",
+  "notif.earlier": "Ranije",
+  "notif.count.one": "{count} obavijest",
+  "notif.count.other": "{count} obavijesti",
+  "ui.dismissNotification": "Odbaci obavijest",
+  "lite.notifications.yesterday": "Jučer",
+  "lite.notifications.months": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "pon,uto,sri,čet,pet,sub,ned"
+}

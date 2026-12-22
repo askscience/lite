@@ -85,5 +85,12 @@
   "store.cat.office": "Kantoor",
   "store.cat.science": "Wetenschap",
   "store.cat.system": "Systeem",
-  "store.cat.utilities": "Hulpmiddelen"
+  "store.cat.utilities": "Hulpmiddelen",
+  "store.notify.title.one": "{count} update beschikbaar",
+  "store.notify.title.other": "{count} updates beschikbaar",
+  "store.notify.update": "Bijwerken",
+  "store.notify.more.one": "{names} en nog {count}",
+  "store.notify.more.other": "{names} en nog {count}",
+  "store.auth.noAgent": "De wachtwoordvraag draait niet, dus er is niets gewijzigd. Meld je af en weer aan en probeer het opnieuw.",
+  "store.auth.timeout": "Het wachtwoord is niet op tijd ingevoerd, dus er is niets gewijzigd."
 }

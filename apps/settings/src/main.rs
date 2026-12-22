@@ -1,177 +1,265 @@
-//! lite-settings: the shell settings panel.
+//! lite-settings: Lite's Settings window.
 //!
-//! Dock on or off, intellihide, icon size, background preset, the icon set and
-//! its accent tint, the AI button's look (style, effect, what its dots react
-//! to, roundness, with a live preview), and the apps pinned to the dock; a
-//! button in the header opens
-//! the theme editor (lite-theme). Every change is saved at once: the shell
-//! settings to `~/.config/lite/settings.conf`, announced to the dock and the
-//! background (`reload`); the icon keys (`icons.set`, `icons.tint`) and the AI
-//! button's (`orb.*`) to the user's theme, which every running app follows.
+//! A sidebar of categories with icons (Appearance, Desktop, Display, Sound,
+//! Network, Assistant, Voice, Language and region, Updates, About) and a
+//! search field that finds any setting and jumps to it ([`nav`]); the page of
+//! the chosen category beside it. In a narrow window (700 px or less) the
+//! sidebar and the page are a pane stack: the list, then the page with Back.
+//! Every row is a title, a description and a control (`lite_ui::layout`).
 //!
-//! Settings › Tailscale ([`tailscale`]) is LiteAura's Tailscale setup
-//! assistant: `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]` opens it,
-//! with the Funnel switch for an app's local port when one is given.
-//! `lite-settings --tailscale-daemon` is the supervisor of the private
-//! Tailscale (`lite_tailscale::daemon`), not a panel.
+//! Every change is saved at once: the shell settings to
+//! `~/.config/lite/settings.conf`, announced to the dock and the background
+//! (`reload`); the look's keys (`icons.*`, `orb.*`, `style.blur`,
+//! `style.window_opacity`, the theme) to the user's theme, which every running
+//! app follows; the language to `~/.config/lite/language`.
 //!
-//! Settings › Assistant ([`assistant`]) is LiteAura's Settings › Assistant
-//! on `lite_ai`: the provider, the models, saved setups, thinking, and the
-//! local model's card; `lite-settings assistant` opens it.
-//! `lite-settings --ollama-daemon` is the supervisor of the Ollama Lite
-//! downloaded (`lite_ai::ollama::daemon`), not a panel.
+//! The pages ([`pages`]) draw the shell's own settings; Network holds the
+//! Tailscale assistant ([`tailscale`]), Assistant is LiteAura's Settings ›
+//! Assistant on `lite_ai` ([`assistant`]), Voice is LiteAura's Settings ›
+//! Voice for `lite_voice` ([`voice`]). Wi-Fi, Bluetooth and the sound devices
+//! stay in the top bar's menus (lite-quick); their rows here open them.
 //!
-//! Settings › Voice ([`voice`]) is LiteAura's Settings › Voice for Lite's
-//! engines (`lite_voice`): the language, speech recognition and speech
-//! output; `lite-settings voice` opens it.
-//!
-//! `lite-settings open|close|toggle` controls the running panel (or starts it open).
+//! `lite-settings [open|close|toggle] [CATEGORY]` controls the window;
+//! `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]`, `assistant`, `voice`
+//! open those pages. `lite-settings --tailscale-daemon` and
+//! `--ollama-daemon` are supervisors, not windows. With no argument (the
+//! session starts it so) it waits for a message with no window.
 
 mod assistant;
+mod nav;
+mod pages;
 mod tailscale;
 mod voice;
 
-use lite_core::apps::{self, App as DesktopApp};
-use lite_core::overlay::Overlay;
-use lite_core::theme::{accent, app_icon, c, card, dim, fg, n};
-use lite_core::{bus, wallpaper, Settings};
-use lite_ui::anim::{self, Anim, Ease, Fades};
-use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{blend_pixmap_px, clipped, fill_circle, fill_rrect, paint as solid};
-use lite_ui::scroll::Scroll;
-use serde_json::Value;
-use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
-use lite_ui::dots::{now_ms, Effect, React};
-use lite_ui::orb::{self, Orb};
-use lite_ui::{i18n, icon, icons, inside, keys, theme, widgets, Canvas, Key, Text, Weight, R};
 use std::time::{Duration, Instant};
+
+use lite_core::apps::{self, App as DesktopApp};
+use lite_core::theme::{c, dim, fg};
+use lite_core::{bus, Settings};
+use lite_ui::anim::{self, Anim, Ease, Fades};
+use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
+use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::data;
+use lite_ui::dots::now_ms;
+use lite_ui::field::{self, FieldEvent, TextField, SEARCH_H};
+use lite_ui::menu::Menu;
+use lite_ui::orb::Orb;
+use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::scroll::Scroll;
+use lite_ui::tiny_skia::Pixmap;
+use lite_ui::{i18n, icon, icons, inside, keys, theme, Canvas, Key, Text, Weight, R};
+use serde_json::Value;
+
 use assistant::AiHit;
+use nav::{Cat, Found, CATS, INDEX};
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
 
+const APP: &str = bus::SETTINGS;
+/// The header band: window controls, title, Back.
+pub const HEADER: f32 = 52.0;
+/// The sidebar's width beside a page.
+const SIDE_W: f32 = 240.0;
+const NAV_H: f32 = 38.0;
+/// A row of the list when it fills a narrow window (two lines).
+const NAV_FULL_H: f32 = 54.0;
+const RESULT_H: f32 = 48.0;
+/// The widest a page's column grows.
+const COLUMN: f32 = 680.0;
+/// How long a found setting stays marked.
+const FOUND_FOR: Duration = Duration::from_millis(1800);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Switch {
+pub enum Switch {
     Dock,
     Intellihide,
     /// Accent-tinted icons (the theme key `icons.tint`).
     Tint,
+    Mute,
 }
 
-const SWITCHES: [Switch; 3] = [Switch::Dock, Switch::Intellihide, Switch::Tint];
+pub const SWITCHES: [Switch; 4] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute];
 
-/// What a point of the panel does when clicked.
+/// A slider of the pages.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit {
-    Close,
-    /// Back from a page to the settings.
+pub enum Slider {
+    OrbRadius,
+    Opacity,
+    Volume,
+    Brightness,
+}
+
+/// What a select's open menu chooses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuKind {
+    Theme,
+    Language,
+}
+
+/// What a point of the window does when clicked.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hit {
+    Nav(Cat),
+    Result(usize),
+    Search,
+    SearchClear,
+    /// Back from the page to the list (narrow window).
     Back,
-    /// Opens the Tailscale page.
-    Tailscale,
     Ts(TsHit),
-    /// Opens the Assistant page.
-    Assistant,
     Ai(AiHit),
-    /// Opens the Voice page.
-    Voice,
     Vc(VHit),
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
-    /// Opens the theme editor.
-    Theme,
+    /// A row of an open select's menu.
+    Item(usize),
+    ThemeSelect,
+    ThemeEditor,
+    Blur(usize),
+    Slider(Slider),
     Toggle(Switch),
     Size(usize),
     Wallpaper(usize),
     /// An icon set (`icon::SETS`).
     IconSet(usize),
     Pin(usize),
-    /// The AI button's plate (`orb::STYLES`), effect, what it reacts to, roundness.
+    /// The AI button's plate (`orb::STYLES`), effect, what it reacts to.
     OrbStyle(usize),
     OrbEffect(usize),
     OrbReact(usize),
-    OrbRadius,
+    WidgetsEdit,
+    WidgetsAdd,
+    SoundDevices,
+    Wifi,
+    Bluetooth,
+    LanguageSelect,
+    UpdatesCheck,
+    Store,
+    /// The Assistant page's link to the Voice page.
+    OpenVoice,
 }
 
-/// Size of the AI button in the preview (the dock's medium icons).
-const ORB_PREVIEW: f32 = 44.0;
-
-/// The glyphs a set's preview shows: app identities, a folder, a line icon.
-const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
-const PREVIEW_PX: u32 = 22;
-
-/// What the panel shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Page {
-    Main,
-    Tailscale,
-    Assistant,
-    Voice,
+enum Pane {
+    List,
+    Page,
 }
 
-struct View {
-    text: Text,
-    page: Page,
-    /// The Tailscale page (its worker starts the first time it shows).
-    ts: tailscale::Page,
-    /// The Assistant page (its worker starts the first time it shows).
-    ai: assistant::Page,
-    /// The line beside the Assistant row ("Off", or the setup in use).
-    ai_summary: String,
-    /// The Voice page (it asks the voice daemon when it shows).
-    vc: voice::Page,
-    /// The line beside the Voice row (the voice language).
-    vc_summary: String,
-    settings: Settings,
-    apps: Vec<DesktopApp>,
-    /// The fixed header's hits.
+/// The languages Lite's catalogs come in, with their own names.
+pub const LANGUAGES: [(&str, &str); 26] = [
+    ("bg", "Български"),
+    ("cs", "Čeština"),
+    ("da", "Dansk"),
+    ("de", "Deutsch"),
+    ("el", "Ελληνικά"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("et", "Eesti"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("ga", "Gaeilge"),
+    ("hr", "Hrvatski"),
+    ("hu", "Magyar"),
+    ("it", "Italiano"),
+    ("lt", "Lietuvių"),
+    ("lv", "Latviešu"),
+    ("mt", "Malti"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("ro", "Română"),
+    ("ru", "Русский"),
+    ("sk", "Slovenčina"),
+    ("sl", "Slovenščina"),
+    ("sv", "Svenska"),
+    ("uk", "Українська"),
+];
+
+/// The machine's readings a page shows, taken when it comes on screen.
+#[derive(Default)]
+pub struct Readings {
+    pub backlight: Option<lite_core::system::Backlight>,
+    pub brightness: f32,
+    pub volume: Option<(f32, bool)>,
+    pub outputs: Vec<lite_core::sway::Output>,
+    /// The Wi-Fi network in use.
+    pub wifi: Option<String>,
+    /// About: label and value rows, read once.
+    pub about: Vec<(&'static str, String)>,
+    pub themes: Vec<theme::ThemeInfo>,
+}
+
+pub struct View {
+    pub text: Text,
+    pub cat: Cat,
+    nav: PaneStack<Pane>,
+    pub search: TextField,
+    results: Vec<Found>,
+    /// The fixed parts' hits (headers, search, overlays).
     hits: Vec<(R, Hit)>,
-    /// The scrolled body's hits (kept when a repaint does not reach the body).
-    body_hits: Vec<(R, Hit)>,
-    panel: Option<R>,
-    body: R,
-    scroll: Scroll,
-    fx: Fades<Hit>,
+    /// The sidebar list's hits, and its scrolled area.
+    side_hits: Vec<(R, Hit)>,
+    side_area: R,
+    side_scroll: Scroll,
+    /// The page's hits (kept when a repaint does not reach the page).
+    pub body_hits: Vec<(R, Hit)>,
+    pub body: R,
+    pub scroll: Scroll,
+    /// Where each setting's title was drawn: key, content y, height.
+    pub marks: Vec<(&'static str, f32, f32)>,
+    /// A setting to bring into view after the next paint.
+    reveal: Option<&'static str>,
+    /// The setting found last and when, marked for a moment.
+    pub found: Option<(&'static str, Instant)>,
+    /// Paint again once more (after a reveal scrolled).
+    again: bool,
+    pub lines: Vec<(usize, usize)>,
+    pub fx: Fades<Hit>,
     /// Switch positions, sliding between off (0) and on (1).
-    switches: [Anim; 3],
+    pub switches: [Anim; 4],
+    pub settings: Settings,
+    pub apps: Vec<DesktopApp>,
     /// Wallpaper thumbnails, painted once.
-    thumbs: Vec<Pixmap>,
+    pub thumbs: Vec<Pixmap>,
     /// Each icon set's preview glyphs, and the theme generation they were drawn for.
-    previews: Vec<Vec<Option<Pixmap>>>,
-    previews_gen: u64,
+    pub previews: Vec<Vec<Option<Pixmap>>>,
+    pub previews_gen: u64,
     /// The AI button's preview: LiteAura's demo exchange, looped while it shows.
-    orb: Orb,
-    /// Where the preview button is (screen), when painted.
-    orb_at: Option<R>,
-    /// The roundness slider's track, and the value while it is dragged.
-    radius_track: (f32, f32),
-    radius_drag: Option<f32>,
-    /// The surface's size (dialogs center on it).
-    win: (f32, f32),
+    pub orb: Orb,
+    pub orb_at: Option<R>,
+    /// The sliders' tracks (x0, x1) and the one being dragged with its value.
+    pub tracks: [(f32, f32); 4],
+    pub drag: Option<(Slider, f32)>,
+    /// An open select: its menu, what it chooses, the values of its rows.
+    pub menu: Option<(Menu, MenuKind, Vec<String>)>,
+    pub select_rects: [Option<R>; 2],
+    pub rd: Readings,
+    /// The window's size (dialogs center on it).
+    pub win: (f32, f32),
+    pub compact: bool,
+    pub ts: tailscale::Page,
+    pub ai: assistant::Page,
+    pub ai_summary: String,
+    pub vc: voice::Page,
+    pub vc_summary: String,
 }
 
-/// The AI button's roundness on the slider (0..1 of `orb.radius` 0..50).
-fn orb_radius() -> f32 {
-    theme::current().num("orb.radius") / 50.0
-}
-
-/// A choice key's position in its list.
-fn choice_index(key: &str, options: &[&str]) -> usize {
-    let t = theme::current();
-    options.iter().position(|o| *o == t.choice(key)).unwrap_or(0)
-}
-
-/// The icon set chosen in the theme, as a position in `icon::SETS`.
-fn icon_set() -> usize {
-    let t = theme::current();
-    icon::SETS.iter().position(|s| *s == t.choice("icons.set")).unwrap_or(0)
-}
-
-/// Writes one icon key into the user's theme; every running app follows.
-fn set_theme_key(key: &str, v: Value) {
+/// Writes one key into the user's theme; every running app follows.
+pub fn set_theme_key(key: &str, v: Value) {
     let t = theme::current();
     let mut values = t.user_values().clone();
     values.insert(key.to_string(), v);
     if let Err(e) = theme::write_user(&t.base, &values) {
+        eprintln!("lite-settings: {}: {e}", theme::user_file().display());
+    }
+}
+
+/// Makes theme `id` the base of the user's theme, keeping the user's own keys
+/// (icons, the AI button, glass), as lite-theme's list does.
+fn set_theme_base(id: &str) {
+    let t = theme::current();
+    if let Err(e) = theme::write_user(id, t.user_values()) {
         eprintln!("lite-settings: {}: {e}", theme::user_file().display());
     }
 }
@@ -181,409 +269,272 @@ impl View {
         self.hits.clear();
         let (w, h) = (cv.width() as f32, cv.height() as f32);
         self.win = (w, h);
-        let pw = (w - 48.0).min(600.0);
-        let ph = (h - 32.0).min(520.0);
-        let r = (((w - pw) / 2.0).round(), 16.0, pw, ph);
-        card(cv, r);
-        self.panel = Some(r);
-        let (x0, inner) = (r.0 + 24.0, pw - 48.0);
-        let y = r.1 + 22.0;
-
-        if self.page != Page::Main {
-            let bb = (x0 - 8.0, r.1 + 14.0, 32.0, 32.0);
-            widgets::highlight(cv, bb, 16.0, 0.10, self.fx.get(Hit::Back));
-            icons::back(cv, bb.0 + 16.0, bb.1 + 16.0, 20.0, fg());
-            self.hits.push((bb, Hit::Back));
-            let title = match self.page {
-                Page::Tailscale => i18n::t("settings.remote.ts.program"),
-                Page::Voice => i18n::t("settings.section.voice"),
-                _ => i18n::t("settings.section.assistant"),
-            };
-            self.text.draw_fit(cv, title, x0 + 32.0, y + 18.0, 18.0, Weight::Medium, c("panel.title"), inner - 112.0);
+        self.compact = self.nav.is_stacked();
+        if !self.compact {
+            self.paint_list(cv, (0.0, 0.0, SIDE_W, h), false);
+            self.paint_page(cv, (SIDE_W, 0.0, w - SIDE_W, h));
         } else {
-            self.text.draw(cv, i18n::t("lite.settings.settings"), x0, y + 18.0, 18.0, Weight::Medium, c("panel.title"));
+            let area = (0.0, 0.0, w, h);
+            match self.nav.frame(w) {
+                Frame::Still(Pane::List) => self.paint_list(cv, area, true),
+                Frame::Still(Pane::Page) => self.paint_page(cv, area),
+                Frame::Slide { under, over, dx } => {
+                    self.paint_pane(cv, under, area);
+                    panes::edge(cv, area, dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, 0.0, 0.0, w, h, c("palette.panel"));
+                        self.paint_pane(cv, over, area);
+                    });
+                }
+            }
         }
-        // Close button.
-        let cb = (r.0 + pw - 48.0, r.1 + 14.0, 32.0, 32.0);
-        widgets::highlight(cv, cb, 16.0, 0.10, self.fx.get(Hit::Close));
-        icons::close(cv, cb.0 + 16.0, cb.1 + 16.0, 20.0, fg());
-        self.hits.push((cb, Hit::Close));
-        // Theme editor button, left of the close button.
-        let tb = (cb.0 - 40.0, cb.1, 32.0, 32.0);
-        widgets::highlight(cv, tb, 16.0, 0.10, self.fx.get(Hit::Theme));
-        icons::palette(cv, tb.0 + 16.0, tb.1 + 16.0, 20.0, fg());
-        self.hits.push((tb, Hit::Theme));
+        self.paint_overlays(cv, w, h);
+    }
 
-        // The rest scrolls under the header.
-        let body = (r.0, y + 44.0, pw, r.1 + ph - 12.0 - (y + 44.0));
+    fn paint_pane(&mut self, cv: &mut Canvas, p: Pane, area: R) {
+        match p {
+            Pane::List => self.paint_list(cv, area, true),
+            Pane::Page => self.paint_page(cv, area),
+        }
+    }
+
+    /// The sidebar (or, narrow, the whole list): title, search, categories or results.
+    fn paint_list(&mut self, cv: &mut Canvas, r: R, full: bool) {
+        let th = theme::current();
+        if !full {
+            fill_rect(cv, r.0, r.1, r.2, r.3, th.color("control.group"));
+            fill_rect(cv, r.0 + r.2 - 1.0, r.1, 1.0, r.3, th.color("control.separator"));
+        }
+        self.text.draw_fit(cv, i18n::t("lite.settings.settings"), r.0 + chrome::INSET, (HEADER / 2.0 + 6.0).round(), 16.0, Weight::Medium, c("panel.title"), r.2 - chrome::INSET - 12.0);
+        let sr = (r.0 + 12.0, HEADER, r.2 - 24.0, SEARCH_H);
+        let parts = field::search_bar(cv, &mut self.text, sr, &self.search, i18n::t("common.search"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
+        if let Some(cr) = parts.clear {
+            self.hits.push((cr, Hit::SearchClear));
+        }
+        self.hits.push((sr, Hit::Search));
+        let top = sr.1 + sr.3 + 10.0;
+        let area = (r.0, top, r.2, r.3 - top);
+        self.side_area = area;
+        let y0 = top - self.side_scroll.offset() + 2.0;
+        let mut end = None;
+        clipped(cv, area, |cv| {
+            self.side_hits.clear();
+            let x = r.0 + 8.0;
+            let rw = r.2 - 16.0;
+            let mut y = y0;
+            if self.search.is_empty() {
+                let rh = if full { NAV_FULL_H } else { NAV_H };
+                for cat in CATS {
+                    let rr = (x, y, rw, rh);
+                    self.side_hits.push((rr, Hit::Nav(cat)));
+                    if cv.visible(rr.0, rr.1, rr.2, rr.3) {
+                        self.nav_row(cv, rr, cat, full);
+                    }
+                    y += rh + 2.0;
+                }
+            } else if self.results.is_empty() {
+                self.text.draw_fit(cv, i18n::t("chat.toolCard.noResults"), x + 12.0, y + 22.0, 13.5, Weight::Regular, dim(), rw - 24.0);
+                y += 40.0;
+            } else {
+                for i in 0..self.results.len() {
+                    let rr = (x, y, rw, RESULT_H);
+                    self.side_hits.push((rr, Hit::Result(i)));
+                    if cv.visible(rr.0, rr.1, rr.2, rr.3) {
+                        let (title, sub, cat) = match self.results[i] {
+                            Found::Cat(cat) => (cat.title(), cat.desc(), cat),
+                            Found::Setting(k) => (i18n::t(INDEX[k].key), INDEX[k].cat.title(), INDEX[k].cat),
+                        };
+                        data::row_hover(cv, rr, self.fx.get(Hit::Result(i)));
+                        icon::draw(cv, cat.icon(), rr.0 + data::NAV_ICON_X, rr.1 + rr.3 / 2.0, 18.0, dim());
+                        lite_ui::editorial::two_lines(cv, &mut self.text, rr.0 + data::NAV_LABEL_X, rr.1, rr.3, title, sub, fg(), rr.2 - data::NAV_LABEL_X - 8.0);
+                    }
+                    y += RESULT_H + 2.0;
+                }
+            }
+            end = Some(y - y0);
+        });
+        if let Some(h) = end {
+            self.side_scroll.layout(h + 8.0, area.3);
+        }
+        self.side_scroll.paint_bar(cv, area);
+    }
+
+    /// A category row: icon and name; in a narrow window also its summary or description.
+    fn nav_row(&mut self, cv: &mut Canvas, rr: R, cat: Cat, full: bool) {
+        let active = !full && cat == self.cat;
+        let hover = self.fx.get(Hit::Nav(cat));
+        if full {
+            data::row_hover(cv, rr, hover);
+            icon::draw(cv, cat.icon(), rr.0 + data::NAV_ICON_X + 2.0, rr.1 + rr.3 / 2.0, 20.0, fg());
+            let sub = match cat {
+                Cat::Assistant if !self.ai_summary.is_empty() => self.ai_summary.clone(),
+                Cat::Voice if !self.vc_summary.is_empty() => self.vc_summary.clone(),
+                _ => cat.desc().to_string(),
+            };
+            let lx = rr.0 + data::NAV_LABEL_X + 6.0;
+            lite_ui::editorial::two_lines(cv, &mut self.text, lx, rr.1, rr.3, cat.title(), &sub, fg(), rr.2 - (lx - rr.0) - 28.0);
+            icons::chevron_right(cv, rr.0 + rr.2 - 12.0, rr.1 + rr.3 / 2.0, 16.0, dim());
+            return;
+        }
+        let room = rr.2 - data::NAV_LABEL_X - 8.0;
+        let label = self.text.fit(cat.title(), 13.5, Weight::Medium, room);
+        let col = data::nav_row(cv, &mut self.text, rr, &label, "", lite_ui::feedback::Tone::Neutral, active, hover);
+        icon::draw(cv, cat.icon(), rr.0 + data::NAV_ICON_X, rr.1 + rr.3 / 2.0, 18.0, col);
+    }
+
+    /// The page of the chosen category: header, then the scrolled column.
+    fn paint_page(&mut self, cv: &mut Canvas, r: R) {
+        let stacked = self.compact;
+        let pad = if stacked { 12.0 } else { 28.0 };
+        let cw = (r.2 - 2.0 * pad).min(COLUMN).max(120.0);
+        let cx = (r.0 + (r.2 - cw) / 2.0).round();
+        let mut tx = cx + 4.0;
+        if stacked {
+            let (bx, by) = (r.0 + chrome::INSET + panes::BACK / 2.0, HEADER / 2.0);
+            panes::back_button(cv, bx, by, self.fx.get(Hit::Back));
+            self.hits.push(((bx - panes::BACK / 2.0, by - panes::BACK / 2.0, panes::BACK, panes::BACK), Hit::Back));
+            tx = bx + panes::BACK / 2.0 + 8.0;
+        }
+        self.text.draw_fit(cv, self.cat.title(), tx, (HEADER / 2.0 + 7.0).round(), 18.0, Weight::Medium, c("panel.title"), r.0 + r.2 - tx - 12.0);
+        let body = (r.0, HEADER, r.2, r.3 - HEADER);
         self.body = body;
+        let top = body.1 + 6.0 - self.scroll.offset();
         let mut height = None;
-        let top = body.1 - self.scroll.offset();
         clipped(cv, body, |cv| {
             self.body_hits.clear();
-            let end = match self.page {
-                Page::Main => self.paint_body(cv, x0, inner, top),
-                Page::Tailscale => {
-                    let fx = &self.fx;
-                    let mut hits = Vec::new();
-                    let end = self.ts.paint(cv, &mut self.text, x0 - 8.0, inner + 16.0, top, &|h| fx.get(Hit::Ts(h)), &mut hits);
-                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ts(h))));
-                    end
-                }
-                Page::Assistant => {
-                    let fx = &self.fx;
-                    let mut hits = Vec::new();
-                    let compact = lite_ui::compact::is_compact(w);
-                    let end = self.ai.paint(cv, &mut self.text, x0, inner, top + 4.0, compact, &|h| fx.get(Hit::Ai(h)), &mut hits);
-                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
-                    end
-                }
-                Page::Voice => {
-                    let fx = &self.fx;
-                    let mut hits = Vec::new();
-                    let end = self.vc.paint(cv, &mut self.text, x0, inner, top + 4.0, &|h| fx.get(Hit::Vc(h)), &mut hits);
-                    self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Vc(h))));
-                    end
-                }
-            };
+            self.marks.clear();
+            let end = self.paint_cat(cv, cx, cw, top);
             height = Some(end - top);
         });
         if let Some(hgt) = height {
-            self.scroll.layout(hgt + 8.0, body.3);
-        }
-        self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 6.0, body.3));
-        if self.page == Page::Tailscale {
-            // Toasts at the bottom of the panel, a dialog over everything.
-            if self.ts.toast.shown() {
-                let t = self.ts.toast.place(&self.text, pw, ph);
-                self.ts.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
-                self.ts.toast.paint(cv, &mut self.text);
-            }
-            if let Some([cancel, ok]) = self.ts.dialog_buttons() {
-                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
-                self.ts.paint_dialog(cv, &mut self.text, w, h, hover);
-                self.hits.push((cancel, Hit::DialogCancel));
-                self.hits.push((ok, Hit::DialogOk));
+            self.scroll.layout(hgt + 24.0, body.3);
+            if let Some(key) = self.reveal.take() {
+                match self.marks.iter().find(|m| m.0 == key) {
+                    Some(&(_, y, h)) => {
+                        self.scroll.jump(y - (body.3 - h) / 3.0);
+                        self.found = Some((key, Instant::now()));
+                    }
+                    None => self.scroll.jump(0.0),
+                }
+                self.again = true;
             }
         }
-        if self.page == Page::Assistant {
-            if self.ai.toast.shown() {
-                let t = self.ai.toast.place(&self.text, pw, ph);
-                self.ai.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
-                self.ai.toast.paint(cv, &mut self.text);
+        self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 4.0, body.3));
+    }
+
+    /// The column of the category, from `y`; returns where it ends.
+    fn paint_cat(&mut self, cv: &mut Canvas, x: f32, w: f32, top: f32) -> f32 {
+        match self.cat {
+            Cat::Appearance => self.paint_appearance(cv, x, w, top),
+            Cat::Desktop => self.paint_desktop(cv, x, w, top),
+            Cat::Display => self.paint_display(cv, x, w, top),
+            Cat::Sound => self.paint_sound(cv, x, w, top),
+            Cat::Network => self.paint_network(cv, x, w, top),
+            Cat::Language => self.paint_language(cv, x, w, top),
+            Cat::Updates => self.paint_updates(cv, x, w, top),
+            Cat::About => self.paint_about(cv, x, w, top),
+            Cat::Assistant => {
+                let fx = &self.fx;
+                let mut hits = Vec::new();
+                let mut marks = Vec::new();
+                let end = self.ai.paint(cv, &mut self.text, x, w, top + 4.0, self.compact, &|h| fx.get(Hit::Ai(h)), &mut hits, &mut marks);
+                self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
+                let base = self.body.1 - self.scroll.offset();
+                self.marks.extend(marks.into_iter().map(|(k, y, h)| (k, y - base, h)));
+                self.paint_voice_link(cv, x, w, end)
             }
-            // An open select's menu over the panel; its rows take the pointer first.
-            let fx = &self.fx;
+            Cat::Voice => {
+                let fx = &self.fx;
+                let mut hits = Vec::new();
+                let end = self.vc.paint(cv, &mut self.text, x, w, top + 4.0, &|h| fx.get(Hit::Vc(h)), &mut hits);
+                self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Vc(h))));
+                end
+            }
+        }
+    }
+
+    /// Toasts, open menus and dialogs, over everything.
+    fn paint_overlays(&mut self, cv: &mut Canvas, w: f32, h: f32) {
+        let panel = self.body;
+        let toast_of = |t: &mut lite_ui::feedback::Toast, text: &mut Text, cv: &mut Canvas| {
+            if t.shown() {
+                let r = t.place(text, panel.2, panel.3);
+                t.rect = Some((r.0 + panel.0, r.1 + panel.1, r.2, r.3));
+                t.paint(cv, text);
+            }
+        };
+        match self.cat {
+            Cat::Network => toast_of(&mut self.ts.toast, &mut self.text, cv),
+            Cat::Assistant => toast_of(&mut self.ai.toast, &mut self.text, cv),
+            Cat::Voice => toast_of(&mut self.vc.toast, &mut self.text, cv),
+            _ => {}
+        }
+        let fx = &self.fx;
+        if let Some((m, _, _)) = &self.menu {
+            m.paint(cv, &mut self.text, |i| fx.get(Hit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, lite_core::theme::accent()));
+            let rows: Vec<(R, Hit)> = (0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, Hit::Item(i)))).collect();
+            self.hits.splice(0..0, rows);
+        }
+        if self.cat == Cat::Assistant {
             self.ai.paint_menu(cv, &mut self.text, &|h| fx.get(Hit::Ai(h)));
             if let Some(rows) = self.ai.menu_rows() {
                 self.hits.splice(0..0, rows.into_iter().map(|(r, i)| (r, Hit::Ai(AiHit::Item(i)))));
             }
-            if let Some([cancel, ok]) = self.ai.dialog_buttons() {
-                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
-                self.ai.paint_dialog(cv, &mut self.text, w, h, hover);
-                self.hits.push((cancel, Hit::DialogCancel));
-                self.hits.push((ok, Hit::DialogOk));
-            }
         }
-        if self.page == Page::Voice {
-            if self.vc.toast.shown() {
-                let t = self.vc.toast.place(&self.text, pw, ph);
-                self.vc.toast.rect = Some((t.0 + r.0, t.1 + r.1, t.2, t.3));
-                self.vc.toast.paint(cv, &mut self.text);
-            }
-            let fx = &self.fx;
+        if self.cat == Cat::Voice {
             self.vc.paint_menu(cv, &mut self.text, &|h| fx.get(Hit::Vc(h)));
             if let Some(rows) = self.vc.menu_rows() {
                 self.hits.splice(0..0, rows.into_iter().map(|(r, i)| (r, Hit::Vc(VHit::Item(i)))));
             }
-            if let Some([cancel, ok]) = self.vc.dialog_buttons() {
-                let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
-                self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
-                self.hits.push((cancel, Hit::DialogCancel));
-                self.hits.push((ok, Hit::DialogOk));
-            }
         }
-    }
-
-    /// The sections, from `y`; returns where they end.
-    fn paint_body(&mut self, cv: &mut Canvas, x0: f32, inner: f32, mut y: f32) -> f32 {
-        let section = |v: &mut View, cv: &mut Canvas, y: f32, key: &str| {
-            v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
-        };
-        let row = |v: &mut View, cv: &mut Canvas, y: f32, key: &str, hit: Hit, t: f32| {
-            let rr = (x0 - 8.0, y, inner + 16.0, 40.0);
-            widgets::highlight(cv, rr, 10.0, 0.05, v.fx.get(hit));
-            v.text.draw(cv, i18n::tn("lite.settings", key), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
-            widgets::switch(cv, x0 + inner - 40.0, y + 9.0, t);
-            v.body_hits.push((rr, hit));
-        };
-
-        // Dock.
-        section(self, cv, y, "dock");
-        y += 22.0;
-        let t = self.switches[0].value();
-        row(self, cv, y, "show_dock", Hit::Toggle(Switch::Dock), t);
-        y += 42.0;
-        let t = self.switches[1].value();
-        row(self, cv, y, "intellihide", Hit::Toggle(Switch::Intellihide), t);
-        y += 42.0;
-        self.text.draw(cv, i18n::t("lite.settings.icon_size"), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
-        let seg_w = 78.0;
-        let sx = x0 + inner - 3.0 * seg_w;
-        fill_rrect(cv, sx, y + 6.0, 3.0 * seg_w, 28.0, 14.0, c("control.segment"));
-        for (i, key) in ["small", "medium", "large"].iter().enumerate() {
-            let sr = (sx + i as f32 * seg_w, y + 6.0, seg_w, 28.0);
-            if self.settings.dock_size == i {
-                fill_rrect(cv, sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0, 12.0, c("control.segment_selected"));
-            } else {
-                widgets::highlight(cv, (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0), 12.0, n("panel.hover"), self.fx.get(Hit::Size(i)));
-            }
-            let label = i18n::tn("lite.settings", key);
-            let lw = self.text.width(label, 13.0, Weight::Regular);
-            self.text.draw(cv, label, (sr.0 + (seg_w - lw) / 2.0).round(), sr.1 + 19.0, 13.0, Weight::Regular, c("panel.label"));
-            self.body_hits.push((sr, Hit::Size(i)));
-        }
-        y += 52.0;
-
-        // Background.
-        section(self, cv, y, "background");
-        y += 24.0;
-        if self.thumbs.is_empty() {
-            self.thumbs = (0..wallpaper::PRESETS.len())
-                .filter_map(|k| {
-                    let mut t = Pixmap::new(96, 54)?;
-                    wallpaper::paint(&mut t, k, false);
-                    Some(t)
-                })
-                .collect();
-        }
-        for i in 0..wallpaper::PRESETS.len() {
-            let sw = (x0 + i as f32 * 110.0, y, 96.0, 54.0);
-            if let Some(thumb) = self.thumbs.get(i) {
-                cv.draw_pixmap(sw.0 as i32, sw.1 as i32, thumb.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-            }
-            let ring = self.ring(Hit::Wallpaper(i), self.settings.wallpaper == i);
-            frame(cv, sw, ring);
-            let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
-            self.text.draw(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim());
-            self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
-        }
-        y += 54.0 + 32.0;
-
-        // Appearance: the icon set, with a few of its glyphs, and the accent tint
-        // (LiteAura's Settings > Appearance).
-        section(self, cv, y, "appearance");
-        y += 22.0;
-        self.text.draw(cv, i18n::t("lite.settings.icon_set"), x0, y + 16.0, 14.0, Weight::Regular, c("panel.label"));
-        y += 28.0;
-        self.refresh_previews();
-        let chosen = icon_set();
-        let gap = 14.0;
-        let tw = ((inner - 2.0 * gap) / 3.0).floor();
-        let th = 44.0;
-        for i in 0..icon::SETS.len() {
-            let tile = (x0 + i as f32 * (tw + gap), y, tw, th);
-            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, 10.0, c("panel.tile"));
-            let n = PREVIEW.len() as f32;
-            let step = (PREVIEW_PX as f32 + 8.0).min((tw - 16.0) / n);
-            let gx = tile.0 + (tw - step * n) / 2.0 + (step - PREVIEW_PX as f32) / 2.0;
-            for (j, pm) in self.previews[i].iter().enumerate() {
-                if let Some(pm) = pm {
-                    let px = (gx + j as f32 * step).round() as i32;
-                    let py = (tile.1 + (th - PREVIEW_PX as f32) / 2.0).round() as i32;
-                    blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width(), pm.height(), px, py);
-                }
-            }
-            let ring = self.ring(Hit::IconSet(i), chosen == i);
-            frame(cv, tile, ring);
-            let label = i18n::tn("lite.settings.iconset", icon::SETS[i]);
-            self.text.draw_fit(cv, label, tile.0, tile.1 + th + 17.0, 12.0, Weight::Regular, dim(), tw);
-            self.body_hits.push(((tile.0, tile.1, tile.2, tile.3 + 22.0), Hit::IconSet(i)));
-        }
-        y += th + 30.0;
-        let t = self.switches[2].value();
-        row(self, cv, y, "tinted_icons", Hit::Toggle(Switch::Tint), t);
-        y += 42.0 + 10.0;
-
-        // The AI button (LiteAura's Settings > Appearance, voice bar): a live
-        // preview, then its plate, effect, what it reacts to and its roundness.
-        y = self.paint_orb(cv, x0, inner, y);
-        // The assistant's models: the Assistant page (LiteAura's Settings › Assistant).
-        let rr = (x0 - 8.0, y - 6.0, inner + 16.0, 44.0);
-        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Assistant));
-        icon::draw(cv, "ui/brain", x0 + 10.0, rr.1 + 22.0, 20.0, fg());
-        let label = i18n::t("settings.section.assistant.desc");
-        let lw = self.text.draw_fit(cv, label, x0 + 32.0, rr.1 + 27.0, 14.0, Weight::Regular, c("panel.label"), inner - 120.0) - (x0 + 32.0);
-        let room = inner - 32.0 - lw - 40.0;
-        if room > 40.0 && !self.ai_summary.is_empty() {
-            let sw = self.text.width(&self.ai_summary, 12.5, Weight::Regular).min(room);
-            self.text.draw_fit(cv, &self.ai_summary, x0 + inner - 24.0 - sw, rr.1 + 27.0, 12.5, Weight::Regular, dim(), room);
-        }
-        icons::chevron_right(cv, x0 + inner - 8.0, rr.1 + 22.0, 18.0, dim());
-        self.body_hits.push((rr, Hit::Assistant));
-        y += 44.0 + 4.0;
-        // Listening and speaking: the Voice page (LiteAura's Settings › Voice).
-        let rr = (x0 - 8.0, y - 6.0, inner + 16.0, 44.0);
-        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Voice));
-        icon::draw(cv, "ui/mic", x0 + 10.0, rr.1 + 22.0, 20.0, fg());
-        let label = i18n::t("settings.section.voice.desc");
-        let lw = self.text.draw_fit(cv, label, x0 + 32.0, rr.1 + 27.0, 14.0, Weight::Regular, c("panel.label"), inner - 120.0) - (x0 + 32.0);
-        let room = inner - 32.0 - lw - 40.0;
-        if room > 40.0 && !self.vc_summary.is_empty() {
-            let sw = self.text.width(&self.vc_summary, 12.5, Weight::Regular).min(room);
-            self.text.draw_fit(cv, &self.vc_summary, x0 + inner - 24.0 - sw, rr.1 + 27.0, 12.5, Weight::Regular, dim(), room);
-        }
-        icons::chevron_right(cv, x0 + inner - 8.0, rr.1 + 22.0, 18.0, dim());
-        self.body_hits.push((rr, Hit::Voice));
-        y += 44.0 + 8.0;
-
-        // Remote access: the Tailscale page.
-        self.text.draw(cv, i18n::t("settings.section.remote"), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
-        y += 22.0;
-        let rr = (x0 - 8.0, y, inner + 16.0, 44.0);
-        widgets::highlight(cv, rr, 10.0, 0.05, self.fx.get(Hit::Tailscale));
-        icon::draw(cv, "ui/globe", x0 + 10.0, y + 22.0, 20.0, fg());
-        self.text.draw(cv, i18n::t("settings.remote.ts.program"), x0 + 32.0, y + 27.0, 14.0, Weight::Regular, c("panel.label"));
-        if let Some(sum) = self.ts.summary() {
-            let lw = self.text.width(i18n::t("settings.remote.ts.program"), 14.0, Weight::Regular);
-            let room = inner - 32.0 - lw - 40.0;
-            let sw = self.text.width(&sum, 12.5, Weight::Regular).min(room);
-            self.text.draw_fit(cv, &sum, x0 + inner - 24.0 - sw, y + 27.0, 12.5, Weight::Regular, dim(), room);
-        }
-        icons::chevron_right(cv, x0 + inner - 8.0, y + 22.0, 18.0, dim());
-        self.body_hits.push((rr, Hit::Tailscale));
-        y += 44.0 + 14.0;
-
-        // Apps in the dock: every app, the pinned ones marked.
-        section(self, cv, y, "dock_apps");
-        y += 24.0;
-        let cell = 64.0;
-        let cols = ((inner + 8.0) / cell).floor().max(1.0) as usize;
-        for i in 0..self.apps.len() {
-            let (col, rr) = (i % cols, i / cols);
-            let (cx, cy) = (x0 + col as f32 * cell, y + rr as f32 * (cell + 4.0));
-            let tile = (cx, cy, cell - 8.0, cell - 8.0);
-            self.body_hits.push((tile, Hit::Pin(i)));
-            if !cv.visible(tile.0, tile.1, tile.2, tile.3) {
-                continue;
-            }
-            let pinned = self.settings.pinned.contains(&self.apps[i].id);
-            if pinned {
-                fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, 12.0, c("panel.pinned"));
-            } else {
-                widgets::highlight(cv, tile, 12.0, n("panel.hover"), self.fx.get(Hit::Pin(i)));
-            }
-            let name = self.apps[i].name.clone();
-            app_icon(cv, &mut self.text, Some(&self.apps[i]), &name, cx + 8.0, cy + 8.0, cell - 24.0);
-            if pinned {
-                let (kx, ky) = (tile.0 + tile.2 - 6.0, tile.1 + 6.0);
-                fill_circle(cv, kx, ky, 6.0, accent());
-                icons::check(cv, kx, ky, 11.0, c("panel.check"));
-            }
-        }
-        let rows = self.apps.len().div_ceil(cols);
-        y + rows as f32 * (cell + 4.0)
-    }
-
-    /// The AI button's section, from `y`; returns where it ends.
-    fn paint_orb(&mut self, cv: &mut Canvas, x0: f32, inner: f32, mut y: f32) -> f32 {
-        self.text.draw(cv, i18n::t("lite.settings.assistant"), x0, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
-        y += 24.0;
-        // The preview: the button on a strip like the dock.
-        let strip = (x0, y, inner, ORB_PREVIEW + 20.0);
-        fill_rrect(cv, strip.0, strip.1, strip.2, strip.3, 14.0, c("panel.tile"));
-        let r = ((x0 + (inner - ORB_PREVIEW) / 2.0).round(), (y + 10.0).round(), ORB_PREVIEW, ORB_PREVIEW);
-        self.orb.resize(r.2, r.3, now_ms());
-        self.orb.paint(cv, r, now_ms());
-        self.orb_at = Some(r);
-        y += strip.3 + 8.0;
-        let seg_w = 78.0;
-        let choices = |v: &mut View, cv: &mut Canvas, y: f32, label: &str, words: &[&str], prefix: &str, key: &str, hit: fn(usize) -> Hit| {
-            v.text.draw(cv, i18n::tn("lite.settings", label), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
-            let n = words.len() as f32;
-            let w = (seg_w * n).min(inner - 160.0);
-            let sel = choice_index(key, words);
-            let labels: Vec<&str> = words.iter().map(|wd| i18n::tn(prefix, wd)).collect();
-            let fx = &v.fx;
-            let rects = widgets::segmented(cv, &mut v.text, (x0 + inner - w, y + 6.0, w, 28.0), &labels, sel, |i| fx.get(hit(i)));
-            for (i, sr) in rects.into_iter().enumerate() {
-                v.body_hits.push((sr, hit(i)));
-            }
-        };
-        choices(self, cv, y, "orb_style", orb::STYLES, "lite.settings.orb.style", "orb.style", Hit::OrbStyle);
-        y += 42.0;
-        choices(self, cv, y, "orb_effect", Effect::NAMES, "lite.settings.orb.effect", "orb.effect", Hit::OrbEffect);
-        y += 42.0;
-        choices(self, cv, y, "orb_react", React::NAMES, "lite.settings.orb.react", "orb.react", Hit::OrbReact);
-        y += 42.0;
-        // Roundness: a slider, written to the theme when let go.
-        self.text.draw(cv, i18n::t("lite.settings.orb_radius"), x0, y + 25.0, 14.0, Weight::Regular, c("panel.label"));
-        let w = (seg_w * 4.0).min(inner - 160.0);
-        let (sx0, sx1) = (x0 + inner - w + 8.0, x0 + inner - 8.0);
-        self.radius_track = (sx0, sx1);
-        let v = self.radius_drag.unwrap_or_else(orb_radius);
-        widgets::slider(cv, sx0, sx1, y + 20.0, v, true);
-        self.body_hits.push(((sx0 - 8.0, y, sx1 - sx0 + 16.0, 40.0), Hit::OrbRadius));
-        y + 42.0 + 10.0
-    }
-
-    /// The roundness under the pointer at `x` (0..1).
-    fn radius_at(&self, x: f32) -> f32 {
-        let (a, b) = self.radius_track;
-        ((x - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
-    }
-
-    /// The preview with the roundness being dragged.
-    fn preview_radius(&mut self, v: f32) {
-        self.radius_drag = Some(v);
-        let mut look = *self.orb.look();
-        look.roundness = (v * 50.0).round() / 100.0;
-        self.orb.set_look(look);
-    }
-
-    /// The ring around a chosen or hovered thumbnail.
-    fn ring(&self, hit: Hit, chosen: bool) -> Option<lite_ui::tiny_skia::Color> {
-        let hv = self.fx.get(hit);
-        if chosen {
-            Some(accent())
-        } else if hv > 0.004 {
-            Some(lite_ui::color::fade(c("panel.ring_hover"), hv))
+        let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
+        let buttons = if let Some(b) = self.ts.dialog_buttons() {
+            self.ts.paint_dialog(cv, &mut self.text, w, h, hover);
+            Some(b)
+        } else if let Some(b) = self.ai.dialog_buttons() {
+            self.ai.paint_dialog(cv, &mut self.text, w, h, hover);
+            Some(b)
+        } else if let Some(b) = self.vc.dialog_buttons() {
+            self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
+            Some(b)
         } else {
             None
+        };
+        if let Some([cancel, ok]) = buttons {
+            self.hits.push((cancel, Hit::DialogCancel));
+            self.hits.push((ok, Hit::DialogOk));
         }
     }
 
-    /// Draws each set's preview glyphs once per theme (the set, tint and accent
-    /// show in them).
-    fn refresh_previews(&mut self) {
-        let g = theme::generation();
-        if self.previews.len() == icon::SETS.len() && self.previews_gen == g {
-            return;
-        }
-        self.previews_gen = g;
-        let ink = fg();
-        self.previews = icon::SETS.iter().map(|set| PREVIEW.iter().map(|n| icon::preview(set, n, PREVIEW_PX, ink)).collect()).collect();
+    fn dialog_open(&self) -> bool {
+        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        if self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() {
+        if self.dialog_open() {
             // Only the dialog's buttons take the pointer while it is open.
             return self.hits.iter().find(|(r, h)| matches!(h, Hit::DialogCancel | Hit::DialogOk) && inside(*r, x, y)).map(|(_, h)| *h);
         }
         if let Some((_, h)) = self.hits.iter().find(|(r, _)| inside(*r, x, y)) {
             return Some(*h);
         }
-        if !inside(self.body, x, y) {
+        let list_shows = !self.compact || self.nav.top() == Pane::List;
+        if list_shows && inside(self.side_area, x, y) {
+            return self.side_hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h);
+        }
+        let page_shows = !self.compact || self.nav.top() == Pane::Page;
+        if !page_shows || !inside(self.body, x, y) {
             return None;
         }
         self.body_hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
     }
 
-    fn switch_on(&self, s: Switch) -> bool {
+    pub fn switch_on(&self, s: Switch) -> bool {
         match s {
             Switch::Dock => self.settings.dock,
             Switch::Intellihide => self.settings.intellihide,
             Switch::Tint => theme::current().flag("icons.tint"),
+            Switch::Mute => self.rd.volume.is_some_and(|v| v.1),
         }
     }
 
@@ -597,94 +548,145 @@ impl View {
             }
         }
     }
+
+    /// How strongly the row of `key` is marked as found now (0..1).
+    pub fn found_value(&self, key: &str) -> f32 {
+        match self.found {
+            Some((k, at)) if k == key => {
+                let t = at.elapsed().as_secs_f32() / FOUND_FOR.as_secs_f32();
+                (1.0 - t).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// The slider value under the pointer at `x` (0..1).
+    fn slider_at(&self, s: Slider, x: f32) -> f32 {
+        let (a, b) = self.tracks[s as usize];
+        ((x - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
+    }
+
+    fn refresh_search(&mut self) {
+        nav::search(self.search.text(), &mut self.results);
+        self.side_scroll.jump(0.0);
+    }
 }
 
-/// A 2 px ring around `r`.
-fn frame(cv: &mut Canvas, r: R, color: Option<lite_ui::tiny_skia::Color>) {
-    let Some(color) = color else { return };
-    let mut pb = PathBuilder::new();
-    if let Some(rect) = Rect::from_xywh(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
-        pb.push_rect(rect);
-    }
-    if let Some(p) = pb.finish() {
-        cv.stroke_path(&p, &solid(color), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
-    }
-}
-
-struct SettingsPanel {
-    ov: Overlay,
+struct SettingsApp {
+    id: Option<Id>,
     v: View,
     fx_running: bool,
 }
 
-impl SettingsPanel {
+impl SettingsApp {
+    /// Opens the window, or brings it forward.
     fn open(&mut self, cx: &mut Cx<Self>) {
-        if !self.ov.is_open() {
-            self.v.settings = Settings::load();
-            self.v.apps = apps::load(i18n::language());
-            self.v.sync_switches(false);
-            self.v.fx.reset();
-            self.ov.open(cx);
-            self.v.ai_summary = assistant::summary_of(&lite_ai::Config::load());
-            self.v.vc_summary = voice::summary_of(&lite_voice::Config::load());
-            if self.v.page == Page::Voice {
-                self.v.vc.show();
-            }
-            if self.v.page == Page::Tailscale {
-                self.v.ts.show(None);
-            }
-            if self.v.page == Page::Assistant {
-                self.v.ai.show();
-            }
+        if self.id.is_some() {
+            lite_core::sway::run_once(&format!("[app_id=\"^{APP}$\"] focus"));
+            return;
         }
+        let (w, h) = window_size();
+        let id = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("lite.settings.settings").to_string(), size: (w, h), min_size: (340, 400) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
+        self.id = Some(id);
+        self.v.settings = Settings::load();
+        self.v.apps = apps::load(i18n::language());
+        self.v.fx.reset();
+        self.v.ai_summary = assistant::summary_of(&lite_ai::Config::load());
+        self.v.vc_summary = voice::summary_of(&lite_voice::Config::load());
+        self.v.nav.resize(w as f32);
+        self.shown(self.v.cat);
+        self.v.sync_switches(false);
     }
 
     fn close(&mut self, cx: &mut Cx<Self>) {
-        self.ov.close(cx);
+        if let Some(id) = self.id.take() {
+            cx.destroy(id);
+        }
+        self.hide_pages();
+        self.v.menu = None;
+        self.v.drag = None;
+    }
+
+    fn hide_pages(&mut self) {
         self.v.ts.hidden();
         self.v.ai.hidden();
         self.v.vc.hidden();
     }
 
-    /// Shows `page` (the Tailscale one with `target` when it is `Some`).
-    fn show_page(&mut self, cx: &mut Cx<Self>, page: Page, target: Option<Option<lite_tailscale::Target>>) {
-        if page != self.v.page {
-            self.v.page = page;
-            self.v.scroll.jump(0.0);
-            self.v.fx.reset();
-        }
-        if page == Page::Tailscale {
-            self.v.ts.show(target);
-        } else {
-            self.v.ts.hidden();
-            self.v.ts.dialog = None;
-        }
-        if page == Page::Assistant {
-            self.v.ai.show();
-        } else {
-            self.v.ai.hidden();
-            self.v.ai.dialog = None;
-            if let Some(s) = &self.v.ai.snap {
-                self.v.ai_summary = assistant::summary_of(&s.cfg);
+    /// The page of `cat` came on screen: what it shows is read now.
+    fn shown(&mut self, cat: Cat) {
+        let v = &mut self.v;
+        match cat {
+            Cat::Network => {
+                v.ts.show(None);
+                v.rd.wifi = lite_core::system::wifi_quality().and_then(|(iface, _)| lite_core::system::wifi_ssid(&iface));
             }
+            Cat::Assistant => v.ai.show(),
+            Cat::Voice => v.vc.show(),
+            Cat::Sound => v.rd.volume = lite_core::system::volume(),
+            Cat::Display => {
+                v.rd.backlight = lite_core::system::Backlight::find();
+                v.rd.brightness = v.rd.backlight.as_ref().map_or(0.0, |b| b.get());
+                v.rd.outputs = lite_core::sway::outputs_now();
+            }
+            Cat::Appearance => v.rd.themes = theme::list(),
+            Cat::About if v.rd.about.is_empty() => v.rd.about = pages::about_rows(),
+            _ => {}
         }
-        if page == Page::Voice {
-            self.v.vc.show();
-        } else {
-            self.v.vc.hidden();
-            self.v.vc.dialog = None;
-            self.v.vc_summary = voice::summary_of(&self.v.vc.cfg);
-        }
-        if let Some(id) = self.ov.id {
-            cx.mark(id);
-        }
+        v.sync_switches(false);
     }
 
-    /// `debug …` messages drive the panel for the screenshot tests (the
+    /// Shows `cat` (in a narrow window, slides its page in).
+    fn select(&mut self, cx: &mut Cx<Self>, cat: Cat) {
+        if cat != self.v.cat {
+            match self.v.cat {
+                Cat::Network => {
+                    self.v.ts.hidden();
+                    self.v.ts.dialog = None;
+                }
+                Cat::Assistant => {
+                    self.v.ai.hidden();
+                    self.v.ai.dialog = None;
+                    if let Some(s) = &self.v.ai.snap {
+                        self.v.ai_summary = assistant::summary_of(&s.cfg);
+                    }
+                }
+                Cat::Voice => {
+                    self.v.vc.hidden();
+                    self.v.vc.dialog = None;
+                    self.v.vc_summary = voice::summary_of(&self.v.vc.cfg);
+                }
+                _ => {}
+            }
+            self.v.cat = cat;
+            self.v.scroll.jump(0.0);
+            self.v.fx.reset();
+            self.v.menu = None;
+        }
+        self.shown(cat);
+        self.v.nav.show(Pane::Page);
+        self.mark(cx);
+    }
+
+    /// Goes to a setting found by the search.
+    fn reveal(&mut self, cx: &mut Cx<Self>, f: Found) {
+        match f {
+            Found::Cat(cat) => self.select(cx, cat),
+            Found::Setting(i) => {
+                let e = INDEX[i];
+                self.select(cx, e.cat);
+                self.v.reveal = Some(e.key);
+            }
+        }
+        self.v.search.focused = false;
+    }
+
+    /// `debug …` messages drive the window for the screenshot tests (the
     /// headless compositor has no pointer): `click X Y`, `scroll DY`,
-    /// `type TEXT`, `key enter|esc|backspace`.
+    /// `type TEXT`, `key enter|esc|backspace|tab`, `cat NAME`, `search TEXT`.
     fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
-        let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) else { return };
+        let Some(id) = self.id else { return };
         let mut w = d.split(' ');
         let verb = w.next().unwrap_or("");
         let num = |s: Option<&str>| s.and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
@@ -711,45 +713,99 @@ impl SettingsPanel {
                     Some("enter") => keys::code::ENTER,
                     Some("esc") => keys::code::ESC,
                     Some("backspace") => keys::code::BACKSPACE,
+                    Some("tab") => keys::code::TAB,
                     _ => return,
                 };
                 App::key(self, cx, Key { code, ch: None, letter: None, ctrl: false, shift: false, alt: false });
+            }
+            "cat" => {
+                if let Some(c) = w.next().and_then(Cat::from_id) {
+                    self.select(cx, c);
+                }
+            }
+            "search" => {
+                self.v.search.set(d["search".len()..].trim_start());
+                self.v.search.focused = true;
+                self.v.refresh_search();
+                self.mark(cx);
             }
             _ => {}
         }
     }
 
-    /// The Tailscale page is on screen (its status is asked for).
-    fn ts_visible(&self) -> bool {
-        self.ov.is_open() && self.v.page == Page::Tailscale
-    }
-
-    /// The Assistant page is on screen (its state is asked for).
-    fn ai_visible(&self) -> bool {
-        self.ov.is_open() && self.v.page == Page::Assistant
-    }
-
-    /// The Voice page is on screen.
-    fn vc_visible(&self) -> bool {
-        self.ov.is_open() && self.v.page == Page::Voice
+    fn page_shown(&self, cat: Cat) -> bool {
+        self.id.is_some() && self.v.cat == cat && (!self.v.compact || self.v.nav.top() == Pane::Page)
     }
 
     fn mark(&self, cx: &mut Cx<Self>) {
-        if let Some(id) = self.ov.id {
+        if let Some(id) = self.id {
             cx.mark(id);
         }
     }
 
-    /// Saves the settings and tells the dock and the background.
+    /// Saves the shell settings and tells the dock and the background.
     fn save(&mut self, cx: &mut Cx<Self>) {
         self.v.settings.save();
         bus::settings_changed();
-        if let Some(id) = self.ov.id {
-            cx.mark(id);
+        self.mark(cx);
+    }
+
+    fn open_menu(&mut self, kind: MenuKind) {
+        let Some(anchor) = self.v.select_rects[kind as usize] else { return };
+        let (values, labels, chosen): (Vec<String>, Vec<String>, Option<usize>) = match kind {
+            MenuKind::Theme => {
+                let base = theme::current().base.clone();
+                let v: Vec<String> = self.v.rd.themes.iter().map(|t| t.id.clone()).collect();
+                let l = self.v.rd.themes.iter().map(|t| t.name.clone()).collect();
+                let ch = v.iter().position(|i| *i == base);
+                (v, l, ch)
+            }
+            MenuKind::Language => {
+                let mut v = vec![String::new()];
+                let mut l = vec![i18n::t("settings.system.interfaceLanguage.auto").to_string()];
+                for (code, name) in LANGUAGES {
+                    v.push(code.to_string());
+                    l.push(name.to_string());
+                }
+                let cur = i18n::chosen_language().unwrap_or_default();
+                let ch = v.iter().position(|c| *c == cur);
+                (v, l, ch)
+            }
+        };
+        if values.is_empty() {
+            return;
+        }
+        self.v.menu = Some((Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win), kind, values));
+    }
+
+    fn pick(&mut self, i: usize) {
+        let Some((_, kind, values)) = self.v.menu.take() else { return };
+        let Some(v) = values.get(i) else { return };
+        match kind {
+            MenuKind::Theme => set_theme_base(v),
+            MenuKind::Language => {
+                let path = i18n::language_file();
+                let r = if v.is_empty() {
+                    match std::fs::remove_file(&path) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                        _ => Ok(()),
+                    }
+                } else {
+                    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, format!("{v}\n")))
+                };
+                if let Err(e) = r {
+                    eprintln!("lite-settings: {}: {e}", path.display());
+                }
+            }
         }
     }
 
-    fn click(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+    fn press(&mut self, cx: &mut Cx<Self>, id: Id, x: f32, y: f32) {
+        if self.v.nav.running() {
+            // A press during a slide acts on the panes at rest.
+            self.v.nav.settle();
+            return self.mark(cx);
+        }
         if self.v.ts.dialog.is_some() {
             self.v.ts.dialog_press(&self.v.text, x, y);
             self.v.fx.reset();
@@ -766,8 +822,13 @@ impl SettingsPanel {
             return self.mark(cx);
         }
         let hit = self.v.hit_at(x, y);
+        // A press beside an open menu closes it, and only that.
+        if self.v.menu.is_some() && !matches!(hit, Some(Hit::Item(_))) {
+            self.v.menu = None;
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         if self.v.ai.menu_open() && !matches!(hit, Some(Hit::Ai(AiHit::Item(_)))) {
-            // A press beside an open menu closes it, and only that.
             self.v.ai.close_menu();
             self.v.fx.reset();
             return self.mark(cx);
@@ -783,13 +844,44 @@ impl SettingsPanel {
         if !matches!(hit, Some(Hit::Vc(_))) && self.v.vc.click_elsewhere() {
             self.mark(cx);
         }
+        if !matches!(hit, Some(Hit::Search | Hit::SearchClear)) && self.v.search.focused {
+            self.v.search.focused = false;
+            self.mark(cx);
+        }
         let s = &mut self.v.settings;
         match hit {
-            Some(Hit::Close) => return self.close(cx),
-            Some(Hit::Back) => return self.show_page(cx, Page::Main, None),
-            Some(Hit::Tailscale) => return self.show_page(cx, Page::Tailscale, None),
-            Some(Hit::Assistant) => return self.show_page(cx, Page::Assistant, None),
-            Some(Hit::Voice) => return self.show_page(cx, Page::Voice, None),
+            None => {
+                // The header stands for a title bar: dragging it moves the window.
+                if y < HEADER {
+                    cx.begin_move(id);
+                }
+                return;
+            }
+            Some(Hit::Search) => {
+                self.v.search.focused = true;
+                return self.mark(cx);
+            }
+            Some(Hit::SearchClear) => {
+                self.v.search.set("");
+                self.v.search.focused = true;
+                self.v.refresh_search();
+                return self.mark(cx);
+            }
+            Some(Hit::Nav(cat)) => return self.select(cx, cat),
+            Some(Hit::Result(i)) => {
+                if let Some(f) = self.v.results.get(i).copied() {
+                    self.reveal(cx, f);
+                }
+                return;
+            }
+            Some(Hit::Back) => {
+                self.v.nav.back();
+                return self.mark(cx);
+            }
+            Some(Hit::Item(i)) => {
+                self.pick(i);
+                return self.mark(cx);
+            }
             Some(Hit::Vc(h)) => {
                 if self.v.vc.click(h, &self.v.text, x, self.v.win) {
                     self.v.fx.reset();
@@ -813,29 +905,40 @@ impl SettingsPanel {
                 return;
             }
             Some(Hit::DialogCancel | Hit::DialogOk) => return,
-            Some(Hit::Theme) => {
-                // The editor opens and, as a panel, closes this one.
-                bus::send_or_start(bus::THEME, "open");
+            Some(Hit::OpenVoice) => return self.select(cx, Cat::Voice),
+            Some(Hit::ThemeSelect) => {
+                self.open_menu(MenuKind::Theme);
+                return self.mark(cx);
+            }
+            Some(Hit::LanguageSelect) => {
+                self.open_menu(MenuKind::Language);
+                return self.mark(cx);
+            }
+            Some(Hit::ThemeEditor) => return bus::send_or_start(bus::THEME, "open"),
+            Some(Hit::WidgetsEdit) => return bus::send_or_start(bus::WIDGETS, "edit"),
+            Some(Hit::WidgetsAdd) => return bus::send_or_start(bus::WIDGETS, "add"),
+            Some(Hit::SoundDevices) => return bus::send_or_start(bus::QUICK, "open sound"),
+            Some(Hit::Wifi) => return bus::send_or_start(bus::QUICK, "open network"),
+            Some(Hit::Bluetooth) => return bus::send_or_start(bus::QUICK, "open bluetooth"),
+            Some(Hit::UpdatesCheck) => return bus::send_or_start("lite-store", "updates"),
+            Some(Hit::Store) => return bus::send_or_start("lite-store", "open"),
+            Some(Hit::Blur(i)) => return set_theme_key("style.blur", Value::String(lite_ui::glass::BLUR[i].into())),
+            Some(Hit::IconSet(i)) => return set_theme_key("icons.set", Value::String(icon::SETS[i].to_string())),
+            Some(Hit::OrbStyle(i)) => return set_theme_key("orb.style", Value::String(lite_ui::orb::STYLES[i].into())),
+            Some(Hit::OrbEffect(i)) => return set_theme_key("orb.effect", Value::String(lite_ui::dots::Effect::NAMES[i].into())),
+            Some(Hit::OrbReact(i)) => return set_theme_key("orb.react", Value::String(lite_ui::dots::React::NAMES[i].into())),
+            Some(Hit::Slider(sl)) => {
+                let v = self.v.slider_at(sl, x);
+                self.slide(cx, sl, v);
                 return;
             }
-            Some(Hit::IconSet(i)) => {
-                set_theme_key("icons.set", Value::String(icon::SETS[i].to_string()));
-                return;
-            }
-            Some(Hit::OrbStyle(i)) => return set_theme_key("orb.style", Value::String(orb::STYLES[i].into())),
-            Some(Hit::OrbEffect(i)) => return set_theme_key("orb.effect", Value::String(Effect::NAMES[i].into())),
-            Some(Hit::OrbReact(i)) => return set_theme_key("orb.react", Value::String(React::NAMES[i].into())),
-            Some(Hit::OrbRadius) => {
-                let v = self.v.radius_at(x);
-                self.v.preview_radius(v);
-                if let Some(id) = self.ov.id {
-                    cx.mark(id);
-                }
-                return;
-            }
-            Some(Hit::Toggle(Switch::Tint)) => {
-                set_theme_key("icons.tint", Value::Bool(!theme::current().flag("icons.tint")));
-                return;
+            Some(Hit::Toggle(Switch::Tint)) => return set_theme_key("icons.tint", Value::Bool(!theme::current().flag("icons.tint"))),
+            Some(Hit::Toggle(Switch::Mute)) => {
+                lite_core::system::toggle_mute();
+                self.v.rd.volume = lite_core::system::volume();
+                bus::status_changed();
+                self.v.sync_switches(true);
+                return self.mark(cx);
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
@@ -845,79 +948,194 @@ impl SettingsPanel {
                 let id = self.v.apps[i].id.clone();
                 s.toggle_pin(&id);
             }
-            None => {
-                if !self.v.panel.is_some_and(|r| inside(r, x, y)) {
-                    self.close(cx);
-                }
-                return;
-            }
         }
         self.v.sync_switches(true);
         self.save(cx);
     }
+
+    /// A slider pressed or dragged to `v`.
+    fn slide(&mut self, cx: &mut Cx<Self>, s: Slider, v: f32) {
+        self.v.drag = Some((s, v));
+        match s {
+            Slider::OrbRadius => {
+                let mut look = *self.v.orb.look();
+                look.roundness = (v * 50.0).round() / 100.0;
+                self.v.orb.set_look(look);
+            }
+            // Brightness follows the pointer (a sysfs write).
+            Slider::Brightness => {
+                if let Some(b) = &self.v.rd.backlight {
+                    b.set(v.max(0.02));
+                    self.v.rd.brightness = v.max(0.02);
+                }
+            }
+            Slider::Opacity | Slider::Volume => {}
+        }
+        self.mark(cx);
+    }
+
+    /// The slider let go: written once (not once per move).
+    fn slide_end(&mut self, cx: &mut Cx<Self>) {
+        let Some((s, v)) = self.v.drag.take() else { return };
+        match s {
+            Slider::OrbRadius => set_theme_key("orb.radius", Value::from((v * 50.0).round())),
+            Slider::Opacity => set_theme_key("style.window_opacity", Value::from(((0.5 + v * 0.5) * 20.0).round() / 20.0)),
+            Slider::Volume => {
+                lite_core::system::set_volume(v);
+                self.v.rd.volume = Some((v, self.v.rd.volume.is_some_and(|x| x.1)));
+                bus::status_changed();
+            }
+            Slider::Brightness => {}
+        }
+        self.mark(cx);
+    }
 }
 
-impl App for SettingsPanel {
+/// The window's first size: most of the focused screen, at most 960 x 640.
+fn window_size() -> (u32, u32) {
+    let out = lite_core::sway::outputs_now();
+    let o = out.iter().find(|o| o.focused).or(out.first());
+    let (sw, sh) = o.map_or((1024.0, 600.0), |o| (o.width as f32 / o.scale.max(1.0), o.height as f32 / o.scale.max(1.0)));
+    (((sw - 80.0).clamp(340.0, 960.0)) as u32, ((sh - 110.0).clamp(400.0, 640.0)) as u32)
+}
+
+impl App for SettingsApp {
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        let v = &mut self.v;
-        self.ov.paint(cv, |cv| v.paint(cv));
+        self.v.paint(cv);
+    }
+
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, _h: u32) {
+        if self.v.nav.resize(w as f32) {
+            self.v.menu = None;
+            self.v.ai.close_menu();
+            self.v.vc.close_menu();
+        }
+        cx.mark(id);
+    }
+
+    fn close_requested(&mut self, cx: &mut Cx<Self>, _id: Id) {
+        // The process stays (the session started it): the next open is instant.
+        self.close(cx);
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
-        if !self.ov.is(id) || !self.ov.is_open() {
+        if self.id != Some(id) {
             return;
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                if self.v.radius_drag.is_some() {
-                    let v = self.v.radius_at(x);
-                    self.v.preview_radius(v);
-                    cx.mark(id);
+                if let Some((s, _)) = self.v.drag {
+                    let v = self.v.slider_at(s, x);
+                    self.slide(cx, s, v);
                     return;
                 }
                 let h = self.v.hit_at(x, y);
-                self.v.fx.hover(h);
-            }
-            Pointer::Release { button: BTN_LEFT, .. } => {
-                // The roundness let go: into the theme (one write, not one per move).
-                if let Some(v) = self.v.radius_drag.take() {
-                    set_theme_key("orb.radius", Value::from((v * 50.0).round()));
+                if !self.v.fx.hover(h).is_empty() {
+                    cx.mark(id);
                 }
             }
+            Pointer::Release { button: BTN_LEFT, .. } => self.slide_end(cx),
             Pointer::Leave => {
-                self.v.fx.hover(None);
-            }
-            Pointer::Press { button: BTN_LEFT, x, y } => self.click(cx, x, y),
-            Pointer::Scroll { dy } if self.v.ai.menu_open() => {
-                if self.v.ai.scroll_menu(dy) {
+                if !self.v.fx.hover(None).is_empty() {
                     cx.mark(id);
                 }
             }
-            Pointer::Scroll { dy } if self.v.vc.menu_open() => {
-                if self.v.vc.scroll_menu(dy) {
+            Pointer::Press { button: BTN_LEFT, x, y } => self.press(cx, id, x, y),
+            Pointer::Scroll { dy } => {
+                if let Some((m, _, _)) = self.v.menu.as_mut() {
+                    if m.scroll(dy) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
+                if self.v.ai.menu_open() {
+                    if self.v.ai.scroll_menu(dy) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
+                if self.v.vc.menu_open() {
+                    if self.v.vc.scroll_menu(dy) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
+                let (px, py) = cx.pointer().map_or((0.0, 0.0), |p| (p.1, p.2));
+                let list_shows = !self.v.compact || self.v.nav.top() == Pane::List;
+                let moved = if list_shows && inside(self.v.side_area, px, py) { self.v.side_scroll.by(dy) } else { self.v.scroll.by(dy) };
+                if moved {
                     cx.mark(id);
                 }
             }
-            Pointer::Scroll { dy } if self.v.scroll.by(dy) => cx.mark(id),
             _ => {}
         }
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
-        if self.v.ts.key(k) {
+        if self.v.menu.is_some() && k.code == keys::code::ESC {
+            self.v.menu = None;
             return self.mark(cx);
         }
-        if self.v.page == Page::Assistant && self.v.ai.key(k) {
+        if self.v.cat == Cat::Network && self.v.ts.key(k) {
             return self.mark(cx);
         }
-        if self.v.page == Page::Voice && self.v.vc.key(k) {
+        if self.v.cat == Cat::Assistant && self.v.ai.key(k) {
+            return self.mark(cx);
+        }
+        if self.v.cat == Cat::Voice && self.v.vc.key(k) {
+            return self.mark(cx);
+        }
+        if k.ctrl && k.letter == Some('f') {
+            self.v.search.focused = true;
+            if self.v.compact {
+                self.v.nav.back();
+            }
+            return self.mark(cx);
+        }
+        if self.v.search.focused {
+            match k.code {
+                keys::code::ESC => {
+                    if self.v.search.is_empty() {
+                        self.v.search.focused = false;
+                    } else {
+                        self.v.search.set("");
+                        self.v.refresh_search();
+                    }
+                }
+                keys::code::ENTER => {
+                    if let Some(f) = self.v.results.first().copied() {
+                        self.reveal(cx, f);
+                    }
+                }
+                _ => {
+                    if self.v.search.key(k) == FieldEvent::Changed {
+                        self.v.refresh_search();
+                        if self.v.compact {
+                            self.v.nav.back();
+                        }
+                    }
+                }
+            }
+            return self.mark(cx);
+        }
+        // Typing anywhere else searches.
+        if let Some(ch) = k.text().filter(|c| !c.is_control() && !c.is_whitespace() && !k.ctrl && !k.alt) {
+            self.v.search.focused = true;
+            self.v.search.set(&ch.to_string());
+            self.v.refresh_search();
+            if self.v.compact {
+                self.v.nav.back();
+            }
             return self.mark(cx);
         }
         if k.code == keys::code::ESC {
-            if self.v.page != Page::Main {
-                self.show_page(cx, Page::Main, None);
-            } else {
-                self.close(cx);
+            if self.v.compact && self.v.nav.back() {
+                return self.mark(cx);
+            }
+            if !self.v.search.is_empty() {
+                self.v.search.set("");
+                self.v.refresh_search();
+                return self.mark(cx);
             }
         }
     }
@@ -928,8 +1146,8 @@ impl App for SettingsPanel {
         }
         // The voice daemon's answers to the Voice page.
         if msg.starts_with("voice ") {
-            let visible = self.vc_visible();
-            if self.v.vc.message(msg, visible) && self.ov.is_open() {
+            let visible = self.page_shown(Cat::Voice);
+            if self.v.vc.message(msg, visible) && self.id.is_some() {
                 self.mark(cx);
             }
             return;
@@ -938,30 +1156,39 @@ impl App for SettingsPanel {
             // `tailscale [PORT[:HTTPS_PORT][/PATH]]`: the page, for that app's port.
             let target = Some(rest.trim()).filter(|t| !t.is_empty()).map(lite_tailscale::Target::parse);
             self.open(cx);
-            return self.show_page(cx, Page::Tailscale, target);
+            self.select(cx, Cat::Network);
+            self.v.ts.show(target);
+            return;
         }
-        match msg {
-            "assistant" => {
+        let mut words = msg.split_whitespace();
+        let verb = words.next().unwrap_or("");
+        let cat = words.next().and_then(Cat::from_id);
+        match verb {
+            "assistant" | "voice" => {
                 self.open(cx);
-                self.show_page(cx, Page::Assistant, None);
+                self.select(cx, if verb == "voice" { Cat::Voice } else { Cat::Assistant });
             }
-            "voice" => {
+            "open" => {
                 self.open(cx);
-                self.show_page(cx, Page::Voice, None);
+                if let Some(c) = cat {
+                    self.select(cx, c);
+                }
             }
-            "open" => self.open(cx),
             "close" => self.close(cx),
-            "toggle" if self.ov.is_open() => self.close(cx),
-            "toggle" => self.open(cx),
-            "reload" if self.ov.is_open() => {
+            "toggle" if self.id.is_some() => self.close(cx),
+            "toggle" => {
+                self.open(cx);
+                if let Some(c) = cat {
+                    self.select(cx, c);
+                }
+            }
+            "reload" if self.id.is_some() => {
                 // Pins changed from the dock or the launcher while open.
                 let s = Settings::load();
                 if s != self.v.settings {
                     self.v.settings = s;
                     self.v.sync_switches(true);
-                    if let Some(id) = self.ov.id {
-                        cx.mark(id);
-                    }
+                    self.mark(cx);
                 }
             }
             _ => {}
@@ -969,86 +1196,114 @@ impl App for SettingsPanel {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        // An icon key written here (or by lite-theme) slides its switch.
+        // A key written here (or by lite-theme) slides its switch.
         self.v.sync_switches(true);
         self.v.orb.sync_theme();
+        if self.v.cat == Cat::Appearance {
+            self.v.rd.themes = theme::list();
+        }
         cx.mark_all();
     }
 
+    fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
+        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat)).collect()
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
+        if let Some(c) = CATS.get(n as usize) {
+            self.select(cx, *c);
+        }
+    }
+
     fn tick(&mut self, cx: &mut Cx<Self>) {
-        self.ov.tick(cx);
         let now = Instant::now();
-        if self.ts_visible() {
+        if self.page_shown(Cat::Network) {
             self.v.ts.tick(now);
         }
-        if self.ai_visible() {
+        if self.page_shown(Cat::Assistant) {
             self.v.ai.tick(now);
         }
+        let Some(id) = self.id else {
+            self.fx_running = false;
+            return;
+        };
         for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast] {
             if toast.expire(now) {
-                if let (Some(id), Some(r)) = (self.ov.id, toast.rect) {
+                if let Some(r) = toast.rect {
                     cx.mark_area(id, r);
                 }
             }
         }
+        if std::mem::take(&mut self.v.again) {
+            cx.mark(id);
+        }
         let running = self.v.fx.running();
         let switching = self.v.switches.iter().any(Anim::running) || self.v.ai.animating();
-        let scrolling = self.v.scroll.running();
-        self.fx_running = !running.is_empty() || switching || scrolling;
-        // The AI button's preview plays only while it shows in the open panel.
-        let shows = self.ov.is_open() && self.v.orb_at.is_some_and(|r| lite_ui::overlaps(r, self.v.body));
+        let scrolling = self.v.scroll.running() || self.v.side_scroll.running();
+        let sliding = self.v.nav.tick();
+        let found = self.v.found.is_some_and(|(_, at)| at.elapsed() < FOUND_FOR);
+        if !found {
+            self.v.found = None;
+        }
+        self.fx_running = !running.is_empty() || switching || scrolling || sliding || found;
+        // The AI button's preview plays only while it shows.
+        let shows = self.v.cat == Cat::Appearance && self.v.orb_at.is_some_and(|r| lite_ui::overlaps(r, self.v.body));
         self.v.orb.set_paused(!shows);
-        if self.v.orb.tick(now_ms()) {
-            if let (Some(id), Some(r)) = (self.ov.id.filter(|_| shows && !self.ov.cpu_fade()), self.v.orb_at) {
-                // Inside the scrolled body only.
+        if self.v.orb.tick(now_ms()) && shows {
+            if let Some(r) = self.v.orb_at {
                 let a = self.v.orb.area(r);
                 let b = self.v.body;
-                let x0 = a.0.max(b.0);
-                let y0 = a.1.max(b.1);
-                let x1 = (a.0 + a.2).min(b.0 + b.2);
-                let y1 = (a.1 + a.3).min(b.1 + b.3);
+                let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
+                let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
                 if x1 > x0 && y1 > y0 {
                     cx.mark_area(id, (x0, y0, x1 - x0, y1 - y0));
                 }
             }
         }
-        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
-            if scrolling {
-                cx.mark(id);
-                return;
-            }
-            let moving = |h: Hit| {
-                running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running()) || (h == Hit::Ai(AiHit::Enabled) && self.v.ai.animating())
-            };
-            for (r, h) in &self.v.hits {
-                if moving(*h) {
-                    cx.mark_area(id, lite_ui::geom::inflate(*r, 2.0));
+        if scrolling || sliding {
+            cx.mark(id);
+            return;
+        }
+        if found {
+            if let Some((key, _)) = self.v.found {
+                let base = self.v.body.1 - self.v.scroll.offset();
+                if let Some(&(_, y, h)) = self.v.marks.iter().find(|m| m.0 == key) {
+                    let r = (self.v.body.0, y + base, self.v.body.2, h);
+                    if lite_ui::overlaps(r, self.v.body) {
+                        cx.mark_area(id, r);
+                    }
                 }
             }
-            for (r, h) in &self.v.body_hits {
-                // Marks of the scrolled body stay inside it.
-                let r = lite_ui::geom::inflate(*r, 2.0);
-                if moving(*h) && lite_ui::overlaps(r, self.v.body) {
-                    cx.mark_area(id, r);
-                }
+        }
+        let moving = |h: Hit| {
+            running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running()) || (h == Hit::Ai(AiHit::Enabled) && self.v.ai.animating())
+        };
+        for (r, h) in self.v.hits.iter().chain(self.v.side_hits.iter()) {
+            if moving(*h) {
+                cx.mark_area(id, lite_ui::geom::inflate(*r, 2.0));
+            }
+        }
+        for (r, h) in &self.v.body_hits {
+            // Marks of the scrolled page stay inside it.
+            let r = lite_ui::geom::inflate(*r, 2.0);
+            if moving(*h) && lite_ui::overlaps(r, self.v.body) {
+                cx.mark_area(id, r);
             }
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running || self.v.orb.animating())
+        self.id == Some(id) && (self.fx_running || self.v.orb.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
         let now = now_ms();
         let orb = self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500));
         let at = Instant::now();
-        let poll = self.v.ts.deadline().filter(|_| self.ts_visible());
-        let ai_poll = self.v.ai.deadline().filter(|_| self.ai_visible());
-        let toast = self.v.ts.toast.deadline();
-        let ai_toast = self.v.ai.toast.deadline();
-        let vc_toast = self.v.vc.toast.deadline();
-        let ts = [poll, ai_poll, toast, ai_toast, vc_toast].into_iter().flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
+        let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
+        let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline()];
+        let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
 
@@ -1062,73 +1317,82 @@ impl App for SettingsPanel {
         // The Tailscale page's descriptors first, then the Assistant page's.
         let ts = self.v.ts.fds().len();
         let changed = if index < ts {
-            let visible = self.ts_visible();
+            let visible = self.page_shown(Cat::Network);
             self.v.ts.fd_ready(index, visible)
         } else {
-            let visible = self.ai_visible();
+            let visible = self.page_shown(Cat::Assistant);
             self.v.ai.fd_ready(index - ts, visible)
         };
-        if changed && self.ov.is_open() {
+        if changed {
             self.mark(cx);
         }
     }
 }
 
 fn main() {
-    let arg = std::env::args().nth(1);
-    if arg.as_deref() == Some(lite_tailscale::daemon::FLAG) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let arg = args.first().map(String::as_str);
+    if arg == Some(lite_tailscale::daemon::FLAG) {
         std::process::exit(lite_tailscale::daemon::run());
     }
-    if arg.as_deref() == Some(lite_ai::ollama::daemon::FLAG) {
+    if arg == Some(lite_ai::ollama::daemon::FLAG) {
         std::process::exit(lite_ai::ollama::daemon::run());
     }
-    if arg.as_deref() == Some("assistant") && bus::send(bus::SETTINGS, "assistant") {
+    // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
+    let msg = args.join(" ").trim().to_string();
+    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "voice" | "tailscale" | "debug"));
+    if !known {
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | voice | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        std::process::exit(2);
+    }
+    if !msg.is_empty() && bus::send(APP, &msg) {
         return;
     }
-    if arg.as_deref() == Some("voice") && bus::send(bus::SETTINGS, "voice") {
+    if arg == Some("close") {
         return;
-    }
-    // `lite-settings tailscale [TARGET]` (one argument or two).
-    let ts_msg = arg.as_deref().filter(|a| a.split_whitespace().next() == Some("tailscale")).map(|a| {
-        let rest: Vec<String> = std::env::args().skip(2).collect();
-        format!("{a} {}", rest.join(" ")).trim().to_string()
-    });
-    if let Some(m) = &ts_msg {
-        if bus::send(bus::SETTINGS, m) {
-            return;
-        }
     }
     // Model lists of HTTPS endpoints (the chat does without: it uses curl).
     lite_ai::http::enable_https();
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
-    i18n::load("lite-settings", include_str!("../i18n/en.json"));
-    let ai_msg = arg.as_deref() == Some("assistant");
-    let vc_msg = arg.as_deref() == Some("voice");
-    let start_open = ts_msg.is_none() && !ai_msg && !vc_msg && bus::panel_command_line(bus::SETTINGS);
-    app::run(bus::SETTINGS, |cx: &mut Cx<SettingsPanel>| {
-        let mut p = SettingsPanel {
-            ov: Overlay::new("lite-settings", "panel.settings_backdrop"),
+    i18n::load(APP, include_str!("../i18n/en.json"));
+    app::run(APP, |cx: &mut Cx<SettingsApp>| {
+        let mut p = SettingsApp {
+            id: None,
             v: View {
                 text: Text::new(),
-                settings: Settings::load(),
-                apps: Vec::new(),
+                cat: Cat::Appearance,
+                nav: PaneStack::new(&[Pane::List, Pane::Page]),
+                search: TextField::default(),
+                results: Vec::new(),
                 hits: Vec::new(),
+                side_hits: Vec::new(),
+                side_area: (0.0, 0.0, 0.0, 0.0),
+                side_scroll: Scroll::default(),
                 body_hits: Vec::new(),
-                panel: None,
                 body: (0.0, 0.0, 0.0, 0.0),
                 scroll: Scroll::default(),
+                marks: Vec::new(),
+                reveal: None,
+                found: None,
+                again: false,
+                lines: Vec::new(),
                 fx: Fades::default(),
-                switches: [Anim::new(0.0), Anim::new(0.0), Anim::new(0.0)],
+                switches: [Anim::new(0.0), Anim::new(0.0), Anim::new(0.0), Anim::new(0.0)],
+                settings: Settings::load(),
+                apps: Vec::new(),
                 thumbs: Vec::new(),
                 previews: Vec::new(),
                 previews_gen: 0,
                 orb: Orb::demo(),
                 orb_at: None,
-                radius_track: (0.0, 1.0),
-                radius_drag: None,
+                tracks: [(0.0, 1.0); 4],
+                drag: None,
+                menu: None,
+                select_rects: [None; 2],
+                rd: Readings::default(),
                 win: (0.0, 0.0),
-                page: Page::Main,
+                compact: false,
                 ts: tailscale::Page::default(),
                 ai: assistant::Page::default(),
                 ai_summary: String::new(),
@@ -1137,17 +1401,8 @@ fn main() {
             },
             fx_running: false,
         };
-        if start_open {
-            p.open(cx);
-        }
-        if let Some(m) = &ts_msg {
-            p.message(cx, m);
-        }
-        if ai_msg {
-            p.message(cx, "assistant");
-        }
-        if vc_msg {
-            p.message(cx, "voice");
+        if !msg.is_empty() {
+            p.message(cx, &msg);
         }
         p
     });

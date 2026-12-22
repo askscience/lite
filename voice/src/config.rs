@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Speech to text.
 pub const STT: [&str; 4] = ["auto", "vosk", "remote", "off"];
 /// Text to speech.
-pub const TTS: [&str; 4] = ["auto", "espeak", "remote", "off"];
+pub const TTS: [&str; 5] = ["auto", "espeak", "piper", "remote", "off"];
 /// Which Vosk model: by tier, or forced.
 pub const VOSK_SIZE: [&str; 3] = ["auto", "small", "large"];
 
@@ -33,6 +33,9 @@ pub struct Config {
     pub remote_tts_profile: String,
     pub remote_tts_model: String,
     pub remote_tts_voice: String,
+    /// The Piper voice chosen (`it_IT-paola-medium`); `""` or a voice of
+    /// another language: the best one downloaded for the language.
+    pub piper_voice: String,
     /// Speaking speed, 0.5 to 2.0.
     pub rate: f32,
     /// eSpeak NG pitch, 0 to 99 (50 is its default).
@@ -57,6 +60,7 @@ impl Default for Config {
             remote_tts_profile: String::new(),
             remote_tts_model: "tts-1".into(),
             remote_tts_voice: "alloy".into(),
+            piper_voice: String::new(),
             rate: 1.0,
             pitch: 50,
             silence_seconds: 8,

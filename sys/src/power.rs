@@ -92,3 +92,26 @@ mod tests {
         assert!(battery_in(&dir).is_none());
     }
 }
+
+/// Whether the machine saves energy now, so optional background work (an
+/// update check) waits: the battery is low and not charging, the firmware's
+/// platform profile is a low-power one, or power-profiles-daemon (or its
+/// UPower successor) runs the `power-saver` profile. Reads two sysfs files and,
+/// only when the daemon runs, one D-Bus property.
+pub fn saving() -> bool {
+    if battery().is_some_and(|b| b.low()) {
+        return true;
+    }
+    let profile = std::fs::read_to_string("/sys/firmware/acpi/platform_profile").unwrap_or_default();
+    if matches!(profile.trim(), "low-power" | "quiet" | "cool") {
+        return true;
+    }
+    let Ok(mut bus) = crate::dbus::Bus::system() else { return false };
+    bus.timeout = std::time::Duration::from_secs(2);
+    for (name, path) in [("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"), ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles")] {
+        if bus.has_owner(name) {
+            return bus.get_prop(name, path, name, "ActiveProfile").ok().is_some_and(|v| v.as_str() == Some("power-saver"));
+        }
+    }
+    false
+}

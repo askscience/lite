@@ -4,18 +4,21 @@
 //! | Tier | Listening (auto) | Speaking (auto) |
 //! |---|---|---|
 //! | minimal | remote when set up, Vosk small | remote when set up, eSpeak NG |
-//! | mid | Vosk small, remote when set up | eSpeak NG |
-//! | strong, gpu | Vosk large when downloaded (else small), remote when set up | eSpeak NG |
+//! | mid | Vosk small, remote when set up | Piper when a voice is downloaded, eSpeak NG |
+//! | strong, gpu | Vosk large when downloaded (else small), remote when set up | Piper when a voice is downloaded, eSpeak NG |
 //!
 //! A setting other than `auto` puts its engine first and keeps the others
 //! as fallbacks (`off` turns the direction off). A language without a Vosk
 //! model listens remotely only, and says so when no remote engine is set up.
 //! eSpeak NG speaks every language of Lite and is always the last resort.
+//! Piper is never chosen automatically on the netbook (about real time
+//! there): only when the setting says `piper`.
 
 use lite_hw::Tier;
 
 use crate::config::Config;
 use crate::lang::{Lang, VoskModel};
+use crate::piper::PiperVoice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stt {
@@ -26,6 +29,7 @@ pub enum Stt {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tts {
     Espeak,
+    Piper(&'static PiperVoice),
     Remote,
 }
 
@@ -39,10 +43,11 @@ impl Stt {
 }
 
 impl Tts {
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> String {
         match self {
-            Tts::Espeak => "espeak",
-            Tts::Remote => "remote",
+            Tts::Espeak => "espeak".into(),
+            Tts::Piper(v) => format!("piper {}", v.key),
+            Tts::Remote => "remote".into(),
         }
     }
 }
@@ -58,6 +63,8 @@ pub struct Facts {
     pub large_installed: bool,
     /// Vosk and eSpeak NG are built into this binary.
     pub offline: bool,
+    /// The Piper voice for the language, downloaded, with its helper there.
+    pub piper: Option<&'static PiperVoice>,
 }
 
 /// The Vosk model to use for `lang`, if any.
@@ -98,14 +105,17 @@ pub fn stt(cfg: &Config, lang: &Lang, f: &Facts) -> Vec<Stt> {
 /// Speaking engines, best first.
 pub fn tts(cfg: &Config, f: &Facts) -> Vec<Tts> {
     let espeak = f.offline.then_some(Tts::Espeak);
+    // Piper's phonemes come from eSpeak NG: no offline engines, no Piper.
+    let piper = f.piper.filter(|_| f.offline).map(Tts::Piper);
     let remote = f.remote_tts.then_some(Tts::Remote);
-    let order: [Option<Tts>; 2] = match cfg.tts.as_str() {
-        "off" => [None, None],
-        "espeak" => [espeak, remote],
-        "remote" => [remote, espeak],
-        _ if f.tier == Tier::Minimal => [remote, espeak],
+    let order: [Option<Tts>; 3] = match cfg.tts.as_str() {
+        "off" => [None, None, None],
+        "espeak" => [espeak, remote, None],
+        "piper" => [piper, espeak, remote],
+        "remote" => [remote, espeak, None],
+        _ if f.tier == Tier::Minimal => [remote, espeak, None],
         // Remote speech is optional above the netbook: only when nothing local speaks.
-        _ => [espeak, if espeak.is_none() { remote } else { None }],
+        _ => [piper, espeak, if espeak.is_none() { remote } else { None }],
     };
     order.into_iter().flatten().collect()
 }
@@ -116,7 +126,7 @@ mod tests {
     use crate::lang::find;
 
     fn facts(tier: Tier, remote: bool) -> Facts {
-        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true }
+        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true, piper: None }
     }
 
     #[test]
@@ -170,6 +180,24 @@ mod tests {
         assert!(tts(&c, &facts(Tier::Mid, true)).is_empty());
         let c = Config { vosk_size: "large".into(), ..Config::default() };
         assert_eq!(stt(&c, it, &facts(Tier::Minimal, false)), vec![Stt::Vosk(it.large.unwrap())]);
+    }
+
+    #[test]
+    fn piper_speaks_first_above_the_netbook_once_downloaded() {
+        let c = Config::default();
+        let v = crate::piper::find("it_IT-riccardo-x_low").unwrap();
+        let f = Facts { piper: Some(v), ..facts(Tier::Mid, true) };
+        assert_eq!(tts(&c, &f), vec![Tts::Piper(v), Tts::Espeak]);
+        // The netbook keeps eSpeak NG unless Piper is asked for.
+        let f = Facts { piper: Some(v), ..facts(Tier::Minimal, false) };
+        assert_eq!(tts(&c, &f), vec![Tts::Espeak]);
+        let p = Config { tts: "piper".into(), ..Config::default() };
+        assert_eq!(tts(&p, &f), vec![Tts::Piper(v), Tts::Espeak]);
+        // Asked for but not downloaded: eSpeak NG speaks.
+        assert_eq!(tts(&p, &facts(Tier::Mid, false)), vec![Tts::Espeak]);
+        let e = Config { tts: "espeak".into(), ..Config::default() };
+        assert_eq!(tts(&e, &Facts { piper: Some(v), ..facts(Tier::Strong, false) }), vec![Tts::Espeak]);
+        assert_eq!(Tts::Piper(v).name(), "piper it_IT-riccardo-x_low");
     }
 
     #[test]

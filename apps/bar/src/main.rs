@@ -38,6 +38,10 @@ enum Button {
     Clock,
     Chip(status::Chip),
     Workspace(usize),
+    /// The notification center (lite-notifications).
+    Bell,
+    /// The on-screen keyboard (lite-keyboard, when it is on in its settings).
+    Keyboard,
     Power,
 }
 
@@ -57,6 +61,7 @@ impl Button {
         match self {
             Button::Launcher => open == bus::LAUNCHER,
             Button::Power => open == bus::POWER,
+            Button::Bell => open == bus::NOTIFICATIONS,
             _ => self.menu().is_some_and(|m| open.strip_prefix(bus::QUICK).and_then(|r| r.strip_prefix(':')) == Some(m)),
         }
     }
@@ -80,6 +85,12 @@ struct Bar {
     wmenu: appmenu::WindowMenu,
     /// The SwayFX commands last sent for the theme's blur.
     glass_sent: String,
+    /// lite-notifications is installed: the bell shows.
+    bell: bool,
+    /// What lite-keyboard reported: shown or hidden; `None` when it is off.
+    keyboard: Option<bool>,
+    /// What lite-notifications reported: unread notifications, Do not disturb.
+    notif: (usize, bool),
 }
 
 /// Under SwayFX: brings its blur (radius, passes, on or off) in line with the
@@ -154,8 +165,33 @@ impl App for Bar {
         icons::power(cv, pb.0 + pb.2 / 2.0, pb.1 + pb.3 / 2.0, 18.0, ink);
         self.buttons.push((pb, Button::Power));
 
+        // The bell of the notification center, with a dot while something is unread.
+        let mut right = pb.0 - 4.0;
+        if self.bell {
+            let bb = (right - 32.0, 3.0, 32.0, 24.0);
+            button_bg(cv, bb, Button::Bell);
+            let (bx, by) = (bb.0 + bb.2 / 2.0, bb.1 + bb.3 / 2.0);
+            lite_ui::icon::draw(cv, if self.notif.1 { "ui/bell-off" } else { "ui/bell" }, bx, by, 17.0, ink);
+            if self.notif.0 > 0 && !self.notif.1 {
+                lite_ui::canvas::fill_circle(cv, bx + 6.0, by - 6.0, 3.5, c("palette.accent"));
+            }
+            self.buttons.push((bb, Button::Bell));
+            right = bb.0 - 2.0;
+        }
+        // The on-screen keyboard's button.
+        if let Some(shown) = self.keyboard {
+            let kb = (right - 32.0, 3.0, 32.0, 24.0);
+            if shown {
+                widgets::highlight(cv, kb, 8.0, open_k, 1.0);
+            } else {
+                button_bg(cv, kb, Button::Keyboard);
+            }
+            lite_ui::icon::draw(cv, "ui/keyboard", kb.0 + kb.2 / 2.0, kb.1 + kb.3 / 2.0, 17.0, ink);
+            self.buttons.push((kb, Button::Keyboard));
+            right = kb.0 - 2.0;
+        }
         // The status chips (LiteAura's glyphs), then the workspaces.
-        let (chips, x) = self.st.paint_right(cv, &mut self.text, pb.0 - 4.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
+        let (chips, x) = self.st.paint_right(cv, &mut self.text, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
         self.buttons.extend(chips.into_iter().map(|(r, k)| (r, Button::Chip(k))));
         let ww = self.ws.width(&self.text);
         self.ws_zones = if ww > 0.0 { self.ws.paint(cv, &mut self.text, (x - 10.0 - ww).round(), &|i| fx.get(Button::Workspace(i))) } else { Vec::new() };
@@ -193,6 +229,8 @@ impl App for Bar {
                     // A panel's own button closes it; any other opens its app.
                     Button::Launcher => bus::send_or_start(bus::LAUNCHER, "toggle"),
                     Button::Power => bus::send_or_start(bus::POWER, "toggle"),
+                    Button::Bell => bus::send_or_start(bus::NOTIFICATIONS, &format!("toggle {} {}", r.0, r.2)),
+                    Button::Keyboard => bus::send_or_start(bus::KEYBOARD, "toggle"),
                     // A menu opens under its button.
                     Button::Clock | Button::Chip(_) => {
                         let menu = b.menu().unwrap_or("sound");
@@ -223,6 +261,25 @@ impl App for Bar {
             Some(("opened", app)) => self.open = Some(app.to_string()),
             // lite-quick closing closes the menu it showed.
             Some(("closed", app)) if self.open.as_deref().is_some_and(|o| o.split(':').next() == Some(app)) => self.open = None,
+            Some(("notifications", rest)) => {
+                let mut it = rest.split_whitespace();
+                let unread = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                let dnd = it.next() == Some("1");
+                if self.notif == (unread, dnd) && self.bell {
+                    return;
+                }
+                (self.notif, self.bell) = ((unread, dnd), true);
+            }
+            Some(("keyboard", state)) => {
+                let to = match state {
+                    "0" => Some(false),
+                    "1" => Some(true),
+                    _ => None,
+                };
+                if std::mem::replace(&mut self.keyboard, to) == to {
+                    return;
+                }
+            }
             _ if msg == "status" => self.st.reread(),
             _ if msg == "weather" => {
                 self.st.fetch_weather(true);
@@ -319,6 +376,11 @@ fn short_date(d: &DateTime<Local>) -> String {
     i18n::tf("lite.bar.date", &[("weekday", wd), ("day", &day), ("month", m)])
 }
 
+/// Whether `prog` is on the `PATH` (checked once, at start).
+fn installed(prog: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(prog).is_file()))
+}
+
 fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
@@ -330,6 +392,10 @@ fn main() {
         std::process::exit(workspaces::command(args.get(1).map(String::as_str).unwrap_or("")));
     }
     if app::command_line(bus::BAR, &["status", "weather"]) {
+        // The unread count, when lite-notifications already runs (it tells
+        // the bar itself when it starts later).
+        bus::send(bus::NOTIFICATIONS, "state");
+        bus::send(bus::KEYBOARD, "state");
         app::run(bus::BAR, |cx: &mut Cx<Bar>| {
             let id = cx.create(LayerSpec::bar(BAR_H));
             lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, BAR_H as f32), 0.0)]);
@@ -348,6 +414,9 @@ fn main() {
                 ws_zones: Vec::new(),
                 minute: u32::MAX,
                 wmenu: appmenu::WindowMenu::new(),
+                bell: installed(bus::NOTIFICATIONS),
+                keyboard: None,
+                notif: (0, false),
             }
         });
     }

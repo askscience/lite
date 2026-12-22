@@ -85,5 +85,12 @@
   "store.cat.office": "Γραφείο",
   "store.cat.science": "Επιστήμη",
   "store.cat.system": "Σύστημα",
-  "store.cat.utilities": "Βοηθήματα"
+  "store.cat.utilities": "Βοηθήματα",
+  "store.notify.title.one": "{count} διαθέσιμη ενημέρωση",
+  "store.notify.title.other": "{count} διαθέσιμες ενημερώσεις",
+  "store.notify.update": "Ενημέρωση",
+  "store.notify.more.one": "{names} και {count} ακόμη",
+  "store.notify.more.other": "{names} και {count} ακόμη",
+  "store.auth.noAgent": "Το παράθυρο κωδικού πρόσβασης δεν εκτελείται, οπότε δεν άλλαξε τίποτα. Αποσυνδεθείτε, συνδεθείτε ξανά και δοκιμάστε πάλι.",
+  "store.auth.timeout": "Ο κωδικός πρόσβασης δεν δόθηκε εγκαίρως, οπότε δεν άλλαξε τίποτα."
 }

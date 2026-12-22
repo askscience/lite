@@ -439,18 +439,35 @@ pub fn cover(covers: &mut Option<covers::Covers>, want: &mut Vec<Key>, url: &str
 fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let b = p.lay.bar;
+    // The bar's hits go in on every paint, also one that redraws another area
+    // only: a paint rebuilds the whole list (else a click on a section after a
+    // repaint of the body would find nothing there).
+    if let Some(r) = p.lay.back {
+        hits.push((r, Hit::Back));
+    }
+    for i in 0..SECTIONS.len() {
+        hits.push((p.lay.sections[i], Hit::Section(i as u8)));
+    }
+    hits.push((p.lay.search, Hit::Search));
+    if let Some(c) = field::search_parts(p.lay.search, !p.search.is_empty()).clear {
+        hits.push((c, Hit::SearchClear));
+    }
+    for pl in &p.top_bar.placed {
+        hits.push((pl.rect, Hit::Act(pl.id)));
+    }
+    if let Some(r) = p.top_bar.more {
+        hits.push((r, Hit::More));
+    }
     if !cv.visible(b.0, b.1, b.2, b.3) {
         return;
     }
     fill_rect(cv, 0.0, BAR - 1.0, p.w, 1.0, th.color("control.separator"));
     if let Some(r) = p.lay.back {
-        hits.push((r, Hit::Back));
         widgets::highlight(cv, r, r.3 / 2.0, 0.10, p.fx.get(Hit::Back));
         icon::draw(cv, "ui/arrow-left", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, th.color("palette.text"));
     }
     for (i, (s, ic_name, key)) in SECTIONS.iter().enumerate() {
         let r = p.lay.sections[i];
-        hits.push((r, Hit::Section(i as u8)));
         let on = *s == p.saved.section;
         let hover = p.fx.get(Hit::Section(i as u8));
         let radius = r.3 / 2.0;
@@ -469,23 +486,13 @@ fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         }
     }
     let s = p.lay.search;
-    hits.push((s, Hit::Search));
     let placeholder = match p.saved.section {
         Section::Radio => t("plugin.music.search.radio"),
         Section::Discover => t("plugin.music.search.discover"),
         _ => t("plugin.music.search.library"),
     };
-    let parts = field::search_bar(cv, &mut p.text, s, &p.search, placeholder, p.fx.get(Hit::Search), p.fx.get(Hit::SearchClear));
-    if let Some(c) = parts.clear {
-        hits.push((c, Hit::SearchClear));
-    }
+    field::search_bar(cv, &mut p.text, s, &p.search, placeholder, p.fx.get(Hit::Search), p.fx.get(Hit::SearchClear));
     let acts = top_actions(p);
-    for pl in &p.top_bar.placed {
-        hits.push((pl.rect, Hit::Act(pl.id)));
-    }
-    if let Some(r) = p.top_bar.more {
-        hits.push((r, Hit::More));
-    }
     let fx = &p.fx;
     p.top_bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More), |cv, _, a, x, y, c| {
         icon::draw(cv, a.icon(), x, y, 19.0, c);
@@ -496,6 +503,11 @@ fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
 fn paint_rail(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let r = p.lay.rail;
+    if r.2 >= 1.0 {
+        for i in 0..LIB_VIEWS.len() {
+            hits.push((p.lay.views[i], Hit::LibView(i as u8)));
+        }
+    }
     if r.2 < 1.0 || !cv.visible(r.0, r.1, r.2 + 1.0, r.3) {
         return;
     }
@@ -503,7 +515,6 @@ fn paint_rail(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let active = if p.trail.is_empty() && p.query.is_empty() { Some(p.saved.lib) } else { None };
     for (i, (v, ic_name, key)) in LIB_VIEWS.iter().enumerate() {
         let r = p.lay.views[i];
-        hits.push((r, Hit::LibView(i as u8)));
         let on = Some(*v) == active;
         let hover = p.fx.get(Hit::LibView(i as u8));
         if p.lay.compact {

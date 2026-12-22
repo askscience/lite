@@ -166,14 +166,20 @@ impl Mixer {
     pub fn watch(&self) -> Option<Watch> {
         match self {
             Mixer::Pactl => {
-                let mut child = Command::new("pactl")
-                    .arg("subscribe")
-                    .env("LC_ALL", "C")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .ok()?;
+                use std::os::unix::process::CommandExt;
+                let mut cmd = Command::new("pactl");
+                cmd.arg("subscribe").env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+                // The watcher ends with its parent: a `pactl subscribe` left
+                // behind by a bar that died keeps the old login session
+                // "closing" in logind (seen on the Mac after a session restart).
+                // SAFETY: prctl is async-signal-safe and touches only this child.
+                unsafe {
+                    cmd.pre_exec(|| {
+                        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                        Ok(())
+                    });
+                }
+                let mut child = cmd.spawn().ok()?;
                 let out = child.stdout.take()?;
                 set_nonblocking(out.as_raw_fd());
                 Some(Watch::Pactl(child, out))

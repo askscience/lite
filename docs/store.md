@@ -32,10 +32,42 @@ inside the service: PackageKit reports `WAITING_FOR_AUTH`, the store shows
 never runs as root and never runs a package manager itself.
 
 Operations run one at a time on the worker, with progress (stage, percent,
-the package) at most ten times a second, and Cancel: PackageKit cancels the
-transaction while it allows it; apk-polkit-rs has no cancel, so there the
-button stays disabled. A refusal at the password says "Cancelled" and
-changes nothing.
+the package) at most ten times a second and only when it changed, and Cancel:
+PackageKit cancels the transaction while it allows it, and always while it
+waits for the password; apk-polkit-rs has no cancel, so there the button stays
+disabled. A refusal at the password says "Cancelled" and changes nothing.
+
+The store never waits for a password nobody can ask:
+
+- `lite-polkit-agent` leaves a mark while it is registered,
+  `$XDG_RUNTIME_DIR/lite/polkit-agent` (`<pid> <subject kind>`, or `other`
+  when another desktop's agent serves the session); its supervisor removes it
+  when the agent ends (`lite_store_core::agent`).
+- In a Lite session (`LITE_COMPOSITOR` set) with no live mark, PackageKit
+  waiting for the password is cancelled after 8 s
+  (`LITE_STORE_NO_AGENT_SECS` changes it for tests), and apk-polkit-rs is not
+  asked at all. polkit's own refusal while the mark is missing is reported the
+  same way. The store shows an error for 8 s: "The password prompt is not
+  running, so nothing was changed. Log out and back in, then try again."
+  (`store.auth.noAgent`). Outside a Lite session the store cannot tell and
+  waits as before.
+- With an agent, the password wait ends after 5 minutes with
+  `store.auth.timeout`, and Cancel stops it at any moment; a transaction that
+  does not end within 5 s of the cancel is left to PackageKit and reported as
+  cancelled.
+
+### Update notifications
+
+`lite-store --check-updates` asks the backend for the updates (PackageKit
+`GetUpdates`, apk-polkit-rs `ListUpgradablePackages`: both read the cached
+lists, nothing is refreshed or downloaded), and when the set differs from the
+one announced last (`announced-updates` in the store's cache folder) sends
+"N updates available" with the first names and an Update action to
+lite-notifications; the action and a click open `lite-store updates` on the
+Updates tab. When there are no updates any more it withdraws the
+notification. It runs no window and exits; lite-notifications starts it 3
+minutes after login and every 6 hours, never while the battery saver is on
+([notifications.md](notifications.md#periodic-checks)).
 
 ### Without a package service
 
@@ -213,9 +245,18 @@ lite-polkit-agent is one:
 - It starts with the session (`lite-polkit-agent` in the shell start command of `session/sway-config`),
   registers with `org.freedesktop.PolicyKit1` for the session
   (`unix-session` from `XDG_SESSION_ID` or logind; else `unix-process` for
-  itself) and sleeps on the bus. It quits at once when polkit is not
-  installed or another agent already answers for the session, and registers
-  again when polkit restarts.
+  itself) and sleeps on the bus. The subject is `(sa{sv})` with the
+  `session-id` a plain string: polkitd refuses a variant inside the variant
+  ("Error parsing unix-session subject: ... of type v and type s was
+  expected"); Lite 0.1.3 sent that, so the agent never registered and every
+  password request failed or hung. It quits when another agent already
+  answers for the session (leaving the `other` mark, above); when polkit is
+  missing or refuses, it tries again after 15 s, doubling to 10 minutes, and
+  registers again when polkit restarts.
+- `lite-polkit-agent` with no argument is a supervisor: it runs
+  `lite-polkit-agent --agent` and restarts it when it crashes (2 s doubling
+  to a minute), removes the mark when it ends, and exits with the session
+  (a hang-up on the Wayland socket).
 - `BeginAuthentication` (only accepted from polkit's own bus name) starts
   `lite-polkit-agent --dialog`, a small lite-ui window with the request on
   stdin: the lock, polkit's message, "Asked by <program>", a choice of identity
@@ -274,10 +315,12 @@ real caches or adds repositories:
   polkit authorities on a private bus (`dbus-daemon --session --print-address`
   with a temporary config); `DBUS_SYSTEM_BUS_ADDRESS` points the store and the
   agent at it. `tests/backends.rs` installs, cancels and is denied through both
-  backends; `apps/polkit-agent/tests/agent.rs` registers the agent, answers,
+  backends; `tests/auth.rs` covers the password wait (no agent, a cancel while
+  waiting, another desktop's agent) with the `stall` option, which keeps a
+  transaction waiting for the password until it is cancelled; `apps/polkit-agent/tests/agent.rs` registers the agent, answers,
   cancels and refuses callers that are not polkit.
 - `lite-store-mock` is the same as a program for manual runs:
-  `lite-store-mock bus`, `packagekit ADDR [SECONDS] [deny]`, `apk ADDR`,
+  `lite-store-mock bus`, `packagekit ADDR [SECONDS] [deny] [stall]`, `apk ADDR`,
   `polkit ADDR`, `begin-auth ADDR`, `fake-helper USER` (polkit's helper
   protocol; the password is `secret`, used through `LITE_POLKIT_HELPER`).
 - `tests/user.rs` builds `.apk` files and a `file://` repository;

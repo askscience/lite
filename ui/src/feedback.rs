@@ -50,9 +50,14 @@ pub const TOAST_TIME: Duration = Duration::from_millis(2600);
 impl Toast {
     /// Shows `msg` (in the danger color when `error`) for [`TOAST_TIME`].
     pub fn show(&mut self, msg: String, error: bool) {
+        self.show_for(msg, error, TOAST_TIME);
+    }
+
+    /// Shows `msg` for `time`: for a long sentence the user must read and act on.
+    pub fn show_for(&mut self, msg: String, error: bool, time: Duration) {
         self.msg = msg;
         self.error = error;
-        self.until = Some(Instant::now() + TOAST_TIME);
+        self.until = Some(Instant::now() + time);
     }
 
     /// When it goes away, while it shows.

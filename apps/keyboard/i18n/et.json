@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "Ekraaniklaviatuur, mis kirjutab igasse tekstivälja: 27 paigutust, sõnasoovitused 26 keeles, allalaaditavad sõnastikud ja pikk vajutus täpitähtede jaoks",
+  "plugin.keyboard.meta.summary": "Klaviatuur: ekraanil kirjutamine 27 paigutuse ja sõnasoovitustega",
+  "settings.section.keyboard": "Klaviatuur",
+  "settings.keyboard.virtual": "Ekraaniklaviatuur",
+  "settings.keyboard.enabled": "Näita ekraaniklaviatuuri",
+  "settings.keyboard.suggestions": "Sõnasoovitused",
+  "settings.keyboard.autocorrect": "Paranda tühikuga",
+  "settings.keyboard.languages": "Keeled",
+  "settings.keyboard.downloading": "Sõnastiku allalaadimine…",
+  "settings.keyboard.failed": "Allalaadimine nurjus",
+  "settings.keyboard.installed": "Sõnastik · {size}",
+  "settings.keyboard.noDictionary": "Sõnastik puudub",
+  "settings.keyboard.credits": "Sõnaloendid: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

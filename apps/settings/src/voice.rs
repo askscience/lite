@@ -3,7 +3,8 @@
 //!
 //! The language, then speech recognition (the engine, the offline model of
 //! the language with its download, the remote service and model, how long to
-//! wait for speech) and speech output (the engine, the service, model and
+//! wait for speech) and speech output (the engine, Piper's voices of the
+//! language with their download and the one in use, the service, model and
 //! voice, the speed, when the chat reads its replies aloud).
 //!
 //! The settings are `voice.json`, written here at each change and announced
@@ -26,7 +27,7 @@ use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 use lite_voice::client::{self, Reply};
 use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
 use lite_voice::lang;
-use lite_voice::status::{ModelRow, Status};
+use lite_voice::status::{ModelRow, Status, VoiceRow};
 
 /// The panel's name on the bus: the daemon answers here.
 const ME: &str = "lite-settings";
@@ -67,6 +68,12 @@ pub enum VHit {
     Remove(usize),
     /// Stop the download.
     Cancel,
+    /// Download Piper's voice of row `i`.
+    DownloadVoice(usize),
+    /// Delete it.
+    RemoveVoice(usize),
+    /// Speak with it (a downloaded voice's row).
+    UseVoice(usize),
     /// A row of the open menu.
     Item(usize),
 }
@@ -96,7 +103,8 @@ pub struct Page {
     select_rects: [Option<R>; SELECTS],
     menu: Option<(Menu, Sel, Vec<String>)>,
     lines: Vec<(usize, usize)>,
-    /// Deleting a model: the confirmation, the language and the size.
+    /// Deleting a model: the confirmation, the language and the size (for a
+    /// Piper voice: `piper` and its key).
     pub dialog: Option<(Confirm, String, String)>,
     pub toast: Toast,
 }
@@ -275,7 +283,33 @@ impl Page {
         self.blur();
         let code = self.cfg.language();
         let rows = self.model_rows();
+        let voices = self.voice_rows();
         match hit {
+            VHit::DownloadVoice(i) => {
+                if let Some(v) = voices.get(i) {
+                    client::download_voice(ME, &v.key);
+                    self.download = Some((v.key.clone(), 0));
+                    // The voice downloaded is the one wanted.
+                    self.cfg.piper_voice = v.key.clone();
+                    self.save();
+                }
+            }
+            VHit::RemoveVoice(i) => {
+                if let Some(v) = voices.get(i) {
+                    let mut c = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", &v.key)]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                    c.layout(text, win.0, win.1);
+                    self.dialog = Some((c, "piper".into(), v.key.clone()));
+                }
+            }
+            VHit::UseVoice(i) => {
+                if let Some(v) = voices.get(i) {
+                    self.cfg.piper_voice = v.key.clone();
+                    if self.cfg.tts != "auto" {
+                        self.cfg.tts = "piper".into();
+                    }
+                    self.save();
+                }
+            }
             VHit::Select(sel) => self.open_menu(sel, text, win),
             VHit::Download(i) => {
                 if let Some(m) = rows.get(i) {
@@ -311,6 +345,18 @@ impl Page {
         st.lang(&code).map(|l| l.models.iter().filter(|m| m.suits || m.downloaded).cloned().collect()).unwrap_or_default()
     }
 
+    /// Piper's voices of the voice language this machine can run (and any on disk).
+    fn voice_rows(&self) -> Vec<VoiceRow> {
+        let code = self.cfg.language();
+        let Some(st) = &self.status else { return Vec::new() };
+        st.lang(&code).map(|l| l.voices.iter().filter(|v| v.suit != "no" || v.downloaded).cloned().collect()).unwrap_or_default()
+    }
+
+    /// Piper's voices are shown: asked for, or chosen automatically on this tier.
+    fn shows_voices(&self, st: &Status) -> bool {
+        st.piper && (self.cfg.tts == "piper" || (self.cfg.tts == "auto" && st.tier != "minimal"))
+    }
+
     /// The saved setups to pick a service from: none, the chat's, the others.
     fn setups(&self) -> (Vec<String>, Vec<String>) {
         let mut values = vec![String::new()];
@@ -336,7 +382,12 @@ impl Page {
                 (v, l, cfg.language.clone())
             }
             Sel::Stt => (STT.iter().map(|s| s.to_string()).collect(), STT.iter().map(|s| engine_label(s).to_string()).collect(), cfg.stt.clone()),
-            Sel::Tts => (TTS.iter().map(|s| s.to_string()).collect(), TTS.iter().map(|s| engine_label(s).to_string()).collect(), cfg.tts.clone()),
+            Sel::Tts => {
+                // Piper only where it can run (or when already chosen).
+                let piper = self.status.as_ref().is_some_and(|s| s.piper) || cfg.tts == "piper";
+                let t: Vec<&str> = TTS.iter().copied().filter(|t| *t != "piper" || piper).collect();
+                (t.iter().map(|s| s.to_string()).collect(), t.iter().map(|s| engine_label(s).to_string()).collect(), cfg.tts.clone())
+            }
             Sel::SttSetup | Sel::TtsSetup => {
                 let (v, l) = self.setups();
                 (v, l, if sel == Sel::SttSetup { cfg.remote_stt_profile.clone() } else { cfg.remote_tts_profile.clone() })
@@ -422,7 +473,11 @@ impl Page {
             DialogEvent::Cancel => self.dialog = None,
             DialogEvent::Submit => {
                 if let Some((_, code, size)) = self.dialog.take() {
-                    client::remove(ME, &code, &size);
+                    if code == "piper" {
+                        client::remove_voice(ME, &size);
+                    } else {
+                        client::remove(ME, &code, &size);
+                    }
                 }
             }
             _ => {}
@@ -518,7 +573,10 @@ impl Page {
             let msg = i18n::tf("lite.settings.voice.inUse", &[("engines", &engines(&st.tts, &st, &cfg.remote_tts_profile))]);
             y += hint(cv, text, x, y, w, &msg, false, &mut self.lines);
         }
-        if cfg.tts != "off" && cfg.tts != "espeak" {
+        if self.shows_voices(&st) {
+            y = self.voices_card(cv, text, x, w, y + 6.0, &st, hover, hits);
+        }
+        if cfg.tts != "off" && cfg.tts != "espeak" && cfg.tts != "piper" {
             y += GAP - 4.0;
             y = label(cv, text, x, y, w, i18n::t("settings.remote.ts.service"));
             let (_, labels, chosen) = self.options(Sel::TtsSetup);
@@ -597,6 +655,71 @@ impl Page {
         y + h
     }
 
+    /// Piper's voices of the language: the one in use, download, progress, delete.
+    #[allow(clippy::too_many_arguments)]
+    fn voices_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, st: &Status, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+        let rows = self.voice_rows();
+        if rows.is_empty() {
+            return y + hint(cv, text, x, y, w, tr("noPiper"), false, &mut self.lines);
+        }
+        let in_use = st.tts.first().and_then(|t| t.strip_prefix("piper ")).unwrap_or("");
+        let row_h = 46.0;
+        let h = PAD + rows.len() as f32 * row_h + PAD - 8.0;
+        if cv.visible(x, y, w, h) {
+            fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+        }
+        let tx = x + 46.0;
+        let tw = w - 46.0 - PAD - ICON_BTN - 8.0;
+        let busy = self.download.is_some();
+        for (i, v) in rows.iter().enumerate() {
+            let ry = y + PAD + i as f32 * row_h;
+            let downloading = self.download.as_ref().filter(|d| d.0 == v.key).map(|d| d.1);
+            let (lead, color) = if v.key == in_use {
+                ("ui/check", accent())
+            } else if v.downloaded {
+                ("ui/volume", fg())
+            } else {
+                ("ui/volume", dim())
+            };
+            icon::draw(cv, lead, x + 24.0, ry + 12.0, 18.0, color);
+            let name = format!("{} · {}", capitalized(&v.speaker), v.region.replace('_', "-"));
+            text.draw_fit(cv, &name, tx, ry + 13.0, 13.5, Weight::Medium, c("panel.label"), tw);
+            match downloading {
+                Some(p) => {
+                    let line = i18n::tf("common.downloadingModel", &[("model", &v.key), ("percent", &p.to_string())]);
+                    text.draw_fit(cv, &line, tx, ry + 31.0, 12.0, Weight::Regular, dim(), tw);
+                    progress(cv, (tx, ry + 37.0, tw, 4.0), p as f32 / 100.0, false);
+                }
+                None => {
+                    let mut line = format!("{} · {} MB · RAM ~{} MB", quality_label(&v.quality), v.mib, v.ram_mib);
+                    if v.suit == "slow" {
+                        line = format!("{line} · {}", tr("piperSlow"));
+                    }
+                    text.draw_fit(cv, &line, tx, ry + 31.0, 12.0, Weight::Regular, dim(), tw);
+                }
+            }
+            // A downloaded voice's row chooses it.
+            if v.downloaded && v.key != in_use && downloading.is_none() {
+                hits.push(((x, ry - 4.0, w - PAD - ICON_BTN - 8.0, row_h - 4.0), VHit::UseVoice(i)));
+            }
+            let (bx, cy) = (x + w - PAD - ICON_BTN / 2.0, ry + 16.0);
+            let rr = (bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN);
+            let (hit, glyph): (VHit, lite_ui::icons::IconFn) = if downloading.is_some() {
+                (VHit::Cancel, icons::close)
+            } else if v.downloaded {
+                (VHit::RemoveVoice(i), icons::trash)
+            } else {
+                (VHit::DownloadVoice(i), icons::download)
+            };
+            let off = busy && downloading.is_none();
+            tool_button(cv, bx, cy, ICON_BTN, glyph, if off { dim() } else { fg() }, if off { 0.0 } else { hover(hit) });
+            if !off {
+                hits.push((rr, hit));
+            }
+        }
+        y + h
+    }
+
     /// A text field in `r`; returns where it ends.
     fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, r: R, f: F, placeholder: &str, hits: &mut Vec<(R, VHit)>) -> f32 {
         self.fields[f as usize].paint(cv, text, r, TEXT, placeholder);
@@ -633,6 +756,7 @@ fn engine_label(v: &str) -> &'static str {
         "off" => i18n::t("settings.assistant.thinkOff"),
         "vosk" => "Vosk",
         "espeak" => "eSpeak NG",
+        "piper" => "Piper",
         _ => i18n::t("settings.assistant.providerOpenai"),
     }
 }
@@ -647,12 +771,29 @@ fn engines(plan: &[String], st: &Status, profile: &str) -> String {
                 "Vosk".to_string()
             } else if e == "espeak" {
                 "eSpeak NG".to_string()
+            } else if let Some(voice) = e.strip_prefix("piper ") {
+                format!("Piper ({voice})")
             } else {
                 st.setups.iter().find(|s| s.id == profile).map(|s| s.name.clone()).unwrap_or_else(|| i18n::t("settings.assistant.providerOpenai").to_string())
             }
         })
         .collect::<Vec<_>>()
         .join(" → ")
+}
+
+/// A Piper voice's quality, in words.
+fn quality_label(q: &str) -> &'static str {
+    match q {
+        "x_low" => tr("quality.x_low"),
+        "low" => tr("quality.low"),
+        "high" => tr("quality.high"),
+        _ => tr("quality.medium"),
+    }
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn replies_label(v: &str) -> &'static str {
@@ -681,7 +822,8 @@ mod tests {
         for k in [
             "lite.settings.voice.auto", "lite.settings.voice.always", "lite.settings.voice.never", "lite.settings.voice.inUse", "lite.settings.voice.noStt",
             "lite.settings.voice.remoteOnly", "lite.settings.voice.replies", "lite.settings.voice.replies.voice", "lite.settings.voice.noOffline",
-            "lite.settings.voice.missing", "settings.section.voice", "settings.section.voice.desc", "settings.voice.language", "settings.voice.language.auto",
+            "lite.settings.voice.missing", "lite.settings.voice.piperSlow", "lite.settings.voice.noPiper", "lite.settings.voice.quality.x_low",
+            "lite.settings.voice.quality.low", "lite.settings.voice.quality.medium", "lite.settings.voice.quality.high", "settings.section.voice", "settings.section.voice.desc", "settings.voice.language", "settings.voice.language.auto",
             "settings.voice.sttHeading", "settings.voice.ttsHeading", "settings.voice.sttEngine", "settings.voice.ttsEngine", "settings.voice.speechSpeed",
             "settings.voice.stopListening", "settings.voice.stopListeningHint", "settings.voice.seconds", "settings.voice.voice", "settings.remote.ts.service",
             "settings.assistant.model", "settings.assistant.providerOpenai", "settings.assistant.thinkOff", "common.downloadingModel", "common.downloadFailed",
@@ -707,6 +849,12 @@ mod tests {
         assert_eq!((values, chosen), (SPEAK_REPLIES.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(0)));
         let (_, _, chosen) = p.options(Sel::Speed);
         assert_eq!(chosen, Some(1));
+        // Piper is offered only where the daemon says it can run.
+        let (values, _, _) = p.options(Sel::Tts);
+        assert!(!values.iter().any(|v| v == "piper"));
+        p.status = Some(Status { piper: true, ..Status::default() });
+        let (values, labels, _) = p.options(Sel::Tts);
+        assert_eq!(labels[values.iter().position(|v| v == "piper").unwrap()], "Piper");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

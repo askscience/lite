@@ -85,5 +85,12 @@
   "store.cat.office": "Офіс",
   "store.cat.science": "Наука",
   "store.cat.system": "Система",
-  "store.cat.utilities": "Утиліти"
+  "store.cat.utilities": "Утиліти",
+  "store.notify.title.one": "Доступне {count} оновлення",
+  "store.notify.title.other": "Доступно {count} оновлення",
+  "store.notify.update": "Оновити",
+  "store.notify.more.one": "{names} і ще {count}",
+  "store.notify.more.other": "{names} і ще {count}",
+  "store.auth.noAgent": "Запит пароля не запущено, тому нічого не змінено. Вийдіть із сеансу, увійдіть знову й повторіть спробу.",
+  "store.auth.timeout": "Пароль не було введено вчасно, тому нічого не змінено."
 }

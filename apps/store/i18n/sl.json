@@ -85,5 +85,12 @@
   "store.cat.office": "Pisarna",
   "store.cat.science": "Znanost",
   "store.cat.system": "Sistem",
-  "store.cat.utilities": "Pripomočki"
+  "store.cat.utilities": "Pripomočki",
+  "store.notify.title.one": "{count} razpoložljiva posodobitev",
+  "store.notify.title.other": "{count} razpoložljivih posodobitev",
+  "store.notify.update": "Posodobi",
+  "store.notify.more.one": "{names} in še {count}",
+  "store.notify.more.other": "{names} in še {count}",
+  "store.auth.noAgent": "Poziv za geslo se ne izvaja, zato ni bilo nič spremenjeno. Odjavite se in znova prijavite, nato poskusite znova.",
+  "store.auth.timeout": "Geslo ni bilo vneseno pravočasno, zato ni bilo nič spremenjeno."
 }

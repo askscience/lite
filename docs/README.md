@@ -14,6 +14,7 @@ package each part, and how to install the whole session.
 | [chat.md](chat.md) | the assistant: its agent loop, tools, approvals, thinking, files |
 | [ai.md](ai.md) | the assistant's models: Settings › Assistant, Ollama, saved setups, the local model, lite-ai |
 | [voice.md](voice.md) | speech: hardware tiers (lite-hw), Vosk and eSpeak NG offline, remote engines, the voice daemon, the upper tiers |
+| [video.md](video.md) | video playback: the ffmpeg engine, subsurfaces, VA-API, YouTube through yt-dlp, measurements |
 | [lite-ui.md](lite-ui.md) | the UI library and its app runtime |
 | [development.md](development.md) | writing a new app or panel |
 | [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |

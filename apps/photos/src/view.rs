@@ -195,8 +195,10 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    let mut hits = std::mem::take(&mut p.hits);
+    // The last paint's list stays in `prev_hits` for the parts this one skips.
+    let mut hits = std::mem::take(&mut p.prev_hits);
     hits.clear();
+    std::mem::swap(&mut p.prev_hits, &mut p.hits);
     let mut want = Vec::new();
     if p.editor.is_some() {
         crate::editor::paint(p, cv, &mut hits);
@@ -252,7 +254,7 @@ fn paint_bar(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let b = p.lay.bar;
     if !cv.visible(b.0, b.1, b.2, b.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &p.prev_hits, b);
     }
     fill_rect(cv, 0.0, BAR - 1.0, p.w, 1.0, th.color("control.separator"));
     let s = p.lay.search;
@@ -279,7 +281,7 @@ fn paint_rail(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let r = p.lay.rail;
     if !cv.visible(r.0, r.1, r.2, r.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &p.prev_hits, r);
     }
     let active = p.view.rail_kind();
     let compact = p.lay.compact;
@@ -339,7 +341,7 @@ fn paint_head(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let hd = p.lay.head;
     if !cv.visible(hd.0, hd.1, hd.2, hd.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &p.prev_hits, hd);
     }
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     let fx = &p.fx;
@@ -412,7 +414,7 @@ fn within(body: R, clip: R) -> bool {
 fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &mut Vec<(i64, u32)>) {
     let body = p.lay.body;
     if !cv.visible(body.0, body.1, body.2, body.3) {
-        return;
+        return lite_ui::geom::keep_hits(hits, &p.prev_hits, body);
     }
     let direct = within(body, cv.clip());
     let mut draw = |cv: &mut Canvas| match p.view.kind {
@@ -676,7 +678,7 @@ fn paint_dialogs(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         }
         Some(Dialog::Settings(s)) => {
             hits.push(((0.0, 0.0, win.0, win.1), Hit::Modal));
-            paint_settings(&mut p.text, cv, hits, s, win, &hv);
+            paint_settings(&mut p.text, cv, hits, &p.prev_hits, s, win, &hv);
         }
         Some(Dialog::Pick(pk)) => {
             hits.push(((0.0, 0.0, win.0, win.1), Hit::Modal));
@@ -687,7 +689,9 @@ fn paint_dialogs(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
             let albums = &p.albums;
             let text = &mut p.text;
+            let mut ran = false;
             clipped(cv, m.body, |cv| {
+                ran = true;
                 for i in 0..=albums.len() {
                     let r = (m.body.0 - 6.0, m.body.1 + i as f32 * PICK_ROW, m.body.2 + 12.0, PICK_ROW - 2.0);
                     if r.1 > m.body.1 + m.body.3 {
@@ -710,18 +714,23 @@ fn paint_dialogs(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                     }
                 }
             });
+            if !ran {
+                lite_ui::geom::keep_hits(hits, &p.prev_hits, m.body);
+            }
         }
         None => {}
     }
 }
 
-fn paint_settings(text: &mut Text, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, s: &Settings, win: (f32, f32), hv: &dyn Fn(DHit) -> f32) {
+fn paint_settings(text: &mut Text, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, prev: &[(R, Hit)], s: &Settings, win: (f32, f32), hv: &dyn Fn(DHit) -> f32) {
     let th = theme::current();
     let m = s.modal;
     m.paint(cv, text, win, t("plugin.photos.settings.title"), hv(DHit::Close));
     hits.push((m.close, Hit::Dlg(DHit::Close)));
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    let mut ran = false;
     clipped(cv, m.body, |cv| {
+        ran = true;
         let (x, w) = (m.body.0, m.body.2);
         let mut y = m.body.1;
         field::label(cv, text, x, y + 12.0, w, t("plugin.photos.settings.folders"));
@@ -771,4 +780,7 @@ fn paint_settings(text: &mut Text, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, s:
         hits.push((rr, Hit::Dlg(DHit::Rescan)));
         rescan.paint(cv, text, rr, hv(DHit::Rescan));
     });
+    if !ran {
+        lite_ui::geom::keep_hits(hits, prev, m.body);
+    }
 }

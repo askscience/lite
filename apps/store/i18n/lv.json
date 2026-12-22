@@ -85,5 +85,12 @@
   "store.cat.office": "Birojs",
   "store.cat.science": "Zinātne",
   "store.cat.system": "Sistēma",
-  "store.cat.utilities": "Rīki"
+  "store.cat.utilities": "Rīki",
+  "store.notify.title.one": "Pieejams {count} atjauninājums",
+  "store.notify.title.other": "Pieejami {count} atjauninājumi",
+  "store.notify.update": "Atjaunināt",
+  "store.notify.more.one": "{names} un vēl {count}",
+  "store.notify.more.other": "{names} un vēl {count}",
+  "store.auth.noAgent": "Paroles uzvedne nedarbojas, tāpēc nekas netika mainīts. Izrakstieties un pierakstieties vēlreiz, tad mēģiniet vēlreiz.",
+  "store.auth.timeout": "Parole netika ievadīta laikā, tāpēc nekas netika mainīts."
 }

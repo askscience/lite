@@ -1626,17 +1626,25 @@ impl Chat {
             HPane::List => paint_history_list(cv, text, hist, body, fx, hits),
             HPane::View => paint_history_view(cv, text, hist, body, fx, hits),
         };
-        clipped(cv, body, |cv| match frame {
-            Frame::Still(p) => paint_pane(cv, p, &mut hits),
-            Frame::Slide { under, over, dx } => {
-                paint_pane(cv, under, &mut Vec::new());
-                panes::edge(cv, body, dx);
-                cv.shifted(dx, 0.0, |cv| {
-                    fill_rect(cv, body.0, body.1, body.2, body.3, c("palette.panel"));
-                    paint_pane(cv, over, &mut Vec::new());
-                });
+        // A repaint of another part skips the body: its rows stay clickable.
+        let mut ran = false;
+        clipped(cv, body, |cv| {
+            ran = true;
+            match frame {
+                Frame::Still(p) => paint_pane(cv, p, &mut hits),
+                Frame::Slide { under, over, dx } => {
+                    paint_pane(cv, under, &mut Vec::new());
+                    panes::edge(cv, body, dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, body.0, body.1, body.2, body.3, c("palette.panel"));
+                        paint_pane(cv, over, &mut Vec::new());
+                    });
+                }
             }
         });
+        if !ran {
+            lite_ui::geom::keep_hits(&mut hits, &self.prev_hits, body);
+        }
         if let Some((_, conf)) = &hist.confirm {
             conf.paint(cv, &mut self.text, (0.0, 0.0, w, h), [fx.get(Hit::ConfirmCancel), fx.get(Hit::ConfirmOk)]);
             hits.push((conf.card, Hit::Block));
@@ -1648,8 +1656,7 @@ impl Chat {
 
     /// Keeps the last frame's hits inside `region`, a part this repaint skips.
     fn keep_hits(&mut self, region: R) {
-        let (hits, prev) = (&mut self.hits, &self.prev_hits);
-        hits.extend(prev.iter().filter(|(r, _)| inside(region, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)));
+        lite_ui::geom::keep_hits(&mut self.hits, &self.prev_hits, region);
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {

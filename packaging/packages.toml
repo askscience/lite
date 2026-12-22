@@ -45,6 +45,14 @@ xdg-open = { deb = ["xdg-utils"], rpm = ["xdg-utils"], apk = ["xdg-utils"] }
 ca-certificates = { deb = ["ca-certificates"], rpm = ["ca-certificates"], apk = ["ca-certificates"] }
 pdftoppm = { deb = ["poppler-utils"], rpm = ["poppler-utils"], apk = ["poppler-utils"] }
 ffmpeg = { deb = ["ffmpeg"], rpm = ["ffmpeg-free"], apk = ["ffmpeg"] }
+# wl-copy: pictures to the clipboard (lite-screenshot).
+wl-copy = { deb = ["wl-clipboard"], rpm = ["wl-clipboard"], apk = ["wl-clipboard"] }
+# notify-send: an app without a window announces what it did (a screenshot
+# taken with the Print key, a recording saved).
+notify-send = { deb = ["libnotify-bin"], rpm = ["libnotify"], apk = ["libnotify"] }
+# pactl: the default microphone and the desktop's sound for lite-capture,
+# where a sound server runs.
+pactl = { deb = ["pulseaudio-utils"], rpm = ["pulseaudio-utils"], apk = ["pulseaudio-utils"] }
 # The login screen. Suggested only: Debian's greetd enables itself on
 # install, and a desktop that already has a display manager must keep it.
 greeter = { deb = ["greetd", "gtkgreet"], rpm = ["greetd", "gtkgreet"], apk = ["greetd", "greetd-gtkgreet"] }
@@ -86,7 +94,7 @@ files = [
 
 # The whole desktop. Its version is the release: a v<version> tag publishes it.
 [package.lite-desktop]
-version = "0.1.3"
+version = "0.1.4"
 summary = "Lite desktop: the shell, the session and every Lite app"
 # Filled in by the generator: lite-session and every app package.
 depends = ["@all", "lite-archive-keyring"]
@@ -99,6 +107,16 @@ depends = ["sway"]
 
 [package.lite-dock]
 depends = ["sway"]
+
+# Notifications: banners, the bell's center and the session bus service
+# (org.freedesktop.Notifications), docs/notifications.md.
+[package.lite-notifications]
+depends = ["sway", "dbus"]
+
+# The on-screen keyboard: types through sway's virtual keyboard; its
+# dictionaries are downloaded over HTTPS.
+[package.lite-keyboard]
+depends = ["sway", "ca-certificates"]
 
 [package.lite-launcher]
 depends = ["sway"]

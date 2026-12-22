@@ -8,7 +8,7 @@ a new program can use it without lite-core.
 | Module | What it gives |
 |---|---|
 | `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
-| `canvas` | `Canvas`, fills, rounded rectangles, circles, shadows, fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it), `round_corners`, `round_corners_at` (on a part of a card) |
+| `canvas` | `Canvas`, fills, rounded rectangles, circles, `soft_shadow` (a smooth drop shadow computed per device pixel: no rings at any scale, nothing under a see-through body) and `shadow` (the same, sized as stacked rings), fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it), `round_corners`, `round_corners_at` (on a part of a card) |
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
@@ -24,11 +24,11 @@ a new program can use it without lite-core.
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
-| `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag with a click slop, `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
+| `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
 | `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
-| `feedback` | `Toast` (`hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
+| `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
@@ -47,15 +47,22 @@ a new program can use it without lite-core.
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
-| `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square or round, with title and subtitle, the current one marked), `artwork`, `grid`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots, `progress_line` |
+| `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square, round or wide 16:9, with title and subtitle, the current one marked), `artwork`, `grid`, `card_height_for`/`art_rect_for` (by shape), `art_progress` (the watched line on a picture), `art_badge` (a length or label pill), shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots (`hero_parts_for` with a wide picture), `progress_line` |
+| `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape) |
+| `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
-| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's) |
+| `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
+| `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`): a `Row` (title, optional description, control size) is `place`d in a column, the control beside the text or under it when the column is narrow; `paint_row` draws it as part of a grouped card (`Pos::of(i, n)`: rounded top and bottom, hairlines between, one path so translucent fills never overlap) with hover and a found highlight; `heading` (a group's small title), `group_card` |
+| `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's); `language_file`, `chosen_language`, `system_language`, `code_of` (the language Settings chose, `~/.config/lite/language`) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `glass` | frosted glass behind the bar, dock, menus, panels and windows: `fill`, `card`, `fill_window` (a window body), `body`, `mode`; the compositor's blur (SwayFX commands, `ext-background-effect-v1` regions) or a blurred wallpaper copy cached on disk, with the windows' places followed through sway IPC ([theming.md](theming.md#glass)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
+| `keypad` | the parts of an on-screen keyboard (LiteAura's `keyboard.css`): `cap` (a key: letter, function, bare, ink), `Rows` (keys of a row by weight, on whole pixels), `slot` (the suggestion strip), `Variants` (the accents over a held key: `open`, `slide`, `chosen`) |
+| `typing` | typing into other programs on a second connection: `Typer` (`text`, `backspace`, `enter` through zwp_virtual_keyboard_v1, with a keymap made for the characters asked for), and `field()`: the focused text field as its program describes it (text around the caret, private or not) through zwp_input_method_v2 |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
+| `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
 | `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
 
@@ -106,13 +113,34 @@ app::run("my-app", |cx: &mut Cx<MyApp>| {
 
 Nothing runs while nothing happens: an idle app sleeps in `poll` and uses no CPU.
 
+### Hit lists and partial paints
+
+Most apps rebuild their list of clickable areas (`hits`) while they paint. The
+runtime paints only the damaged areas, one `paint` call each (a hover fade in
+the body and a progress tick in the player are two calls in one frame), so a
+`paint` call may stand for a small part of the surface. The rule:
+
+- Push the hits of a part before skipping it with `cv.visible(..)`, or, when its
+  areas are only known while drawing, put back the last paint's areas there with
+  `geom::keep_hits(hits, &prev_hits, region)` (keep the last list in a
+  `prev_hits` field: swap the two at the start of `paint`, no allocation).
+- `canvas::clipped` skips its closure when the damaged area misses its rectangle:
+  set a flag inside the closure and call `keep_hits` when it did not run.
+
+Breaking it loses clicks that look random: Music's section tabs found nothing
+after a repaint of the body only (the bar returned before pushing its tabs), so
+a press there started a window move and the click was gone (6 to 20 of 20 slow
+clicks lost in `scripts/click-test.py`, 0 after the fix). `scripts/check-hits.py`
+lists the places where a paint skips a part after (or before) pushing hits, for
+review.
+
 ### Cx
 
 | Method | Does |
 |---|---|
 | `create(LayerSpec) -> Id` | a new layer surface |
 | `open_window(WindowSpec) -> Id` | a new ordinary window ([Windows](#windows)) |
-| `begin_move(id)` | move a window with the pointer (from a press on its header) |
+| `begin_move(id)` | move a window with the pointer (from a press on its header); the window manager gets the move only once the pointer has moved 4 px with the button held, so a click on the header stays a click |
 | `set_title(id, title)`, `is_window(id)`, `size(id)` | |
 | `set_window_controls(id, Some(center_y))` | Close and Full screen at the left of the window's header, centred on `center_y` ([Window controls](#window-controls)); `None` hides them |
 | `is_fullscreen(id)`, `set_fullscreen(id, on)` | the window's full screen state (xdg `set_fullscreen`/`unset_fullscreen`; the state comes back in the configure) |
@@ -175,6 +203,10 @@ plain `w`×`h` area.
   the window and ends the app when no window is left.
 - Window controls: see below. Every window app shows them.
 - A window has no title bar: a press on the app's header calls `cx.begin_move`.
+  The move starts when the pointer has moved 4 px (`MOVE_SLOP`) with the button
+  held: an immediate `xdg_toplevel.move` made sway take the press's release, so
+  a click that found no button under it (a stale hit list, a near miss) also
+  ate the next hover and left the window "moved" by nothing.
 - The user can make a window as small as its `min_size` (Super and the right
   button drag in sway); `configured` gives every new size. A window at or under
   700 px wide follows LiteAura's narrow rules: compact toolbars
@@ -752,7 +784,10 @@ media::hero(cv, &mut text, r, &hp, art, "ui/music", &item, &["Listen", "Mix"], s
 media::progress_line(cv, line, 0.4);                               // a 3 px progress line
 ```
 
-`Shape::Round` makes circular art (artists, stations). The caller decodes the
+`Shape::Round` makes circular art (artists, stations), `Shape::Wide` 16:9
+pictures (videos: use `card_height_for`, `art_rect_for` and
+`hero_parts_for` with it; `art_progress` and `art_badge` draw on the
+picture). The caller decodes the
 artwork off its thread, at `art_rect` size, and keeps the hit zones from the
 `*_parts` functions.
 
@@ -760,6 +795,7 @@ artwork off its thread, at `art_rect` size, and keeps the hit zones from the
 
 ```rust
 toast.show(message, false);              // feedback::Toast, gone after TOAST_TIME
+toast.show_for(message, true, Duration::from_secs(8)); // a sentence to read and act on
 cx.mark_area(id, toast.place(&text, w, h));
 toast.paint(cv, &mut text);              // in tick: if toast.expire(now) { mark its rect }
 
@@ -1016,7 +1052,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`, `spinner` (spinner); skeleton: not yet |
 | `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); `ToggleRow` (toggleRow); `search_bar` (searchBar) |
 | `glow.js` | not yet (costly on the CPU) |
-| `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGrid, controlCard, controlGroup: not yet |
+| `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGroup, controlCard: `layout` (settings rows: `Row`, `place`, `paint_row`, `heading`, `group_card`); controlGrid: not yet |
 | `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |
 | `media.js` | not yet |
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
@@ -1143,12 +1179,26 @@ A client with its own loop creates
 `draw(&shm, &qh, animating, |cv| paint(cv))`, and routes lite-ui's Wayland events
 with `lite_ui::delegate_ui!(State);`.
 
+## Drawing for another toolkit
+
+An app whose window belongs to another toolkit (lite-browser: Qt owns the
+window because Qt WebEngine draws the pages) still draws its own controls
+with lite-ui. `hosted::Hosted` is the buffer: `resize(w, h, scale)` (logical
+size and scale; true when the buffer changed), then `paint(r, |cv| ...)` draws
+the logical rectangle `r` through a `Canvas` in logical units and returns the
+device rectangle to show, or None when nothing was in it. The pixels are
+premultiplied RGBA (`data`, `stride`, `device_size`): Qt shows them as a
+`QImage::Format_RGBA8888_Premultiplied` with no copy. `hosted::turn(f)` runs
+one event of the host's loop as one animation turn (what `app::run` does per
+dispatch), so fades and scrolls advance the same way.
+
 ## Environment
 
 | Variable | Effect |
 |---|---|
 | `LITE_UI_FONT_DIR` | a folder searched first for the Roboto files |
 | `LITE_UI_TRACE=1` | prints the area, time, scale and the gap since the previous frame of every frame on stderr |
+| `LITE_UI_TRACE_INPUT=1` | prints every wl_pointer event, what the runtime handed the app, each window's card size and shadow margin, and the clicks apps report as acted (`app::trace_input`), on stderr; for `scripts/click-test.py` |
 | `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |
 | `LITE_UI_TEXT_PLAIN=1` | text without x-height snapping and contrast curve (to compare) |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |

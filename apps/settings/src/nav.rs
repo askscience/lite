@@ -1,0 +1,296 @@
+//! The categories of the sidebar and the search index.
+//!
+//! Every setting a page shows is in [`INDEX`] by the i18n key of its title,
+//! so the search finds it in any language and jumps to it: the page records
+//! where each title is drawn (`View::marks`), Settings scrolls there and
+//! marks the row for a moment (LiteAura's `revealSetting`).
+
+use lite_ui::i18n;
+
+/// A sidebar category.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Cat {
+    Appearance,
+    Desktop,
+    Display,
+    Sound,
+    Network,
+    Assistant,
+    Voice,
+    Language,
+    Updates,
+    About,
+}
+
+pub const CATS: [Cat; 10] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
+
+impl Cat {
+    /// The word used on the command line and in messages (`lite-settings open sound`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Cat::Appearance => "appearance",
+            Cat::Desktop => "desktop",
+            Cat::Display => "display",
+            Cat::Sound => "sound",
+            Cat::Network => "network",
+            Cat::Assistant => "assistant",
+            Cat::Voice => "voice",
+            Cat::Language => "language",
+            Cat::Updates => "updates",
+            Cat::About => "about",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Cat> {
+        CATS.into_iter().find(|c| c.id() == id.trim())
+    }
+
+    /// Its icon in the icon library.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Cat::Appearance => "ui/droplet",
+            Cat::Desktop => "ui/grid",
+            Cat::Display => "ui/monitor",
+            Cat::Sound => "hud/volume-2",
+            Cat::Network => "hud/wifi-3",
+            Cat::Assistant => "ui/message-circle",
+            Cat::Voice => "ui/mic",
+            Cat::Language => "ui/globe",
+            Cat::Updates => "ui/download",
+            Cat::About => "ui/info",
+        }
+    }
+
+    /// The i18n key of its name (LiteAura's where it has one).
+    pub fn title_key(self) -> &'static str {
+        match self {
+            Cat::Appearance => "settings.section.appearance",
+            Cat::Desktop => "settings.section.desktop",
+            Cat::Display => "common.display",
+            Cat::Sound => "hud.sound",
+            Cat::Network => "hud.network",
+            Cat::Assistant => "settings.section.assistant",
+            Cat::Voice => "settings.section.voice",
+            Cat::Language => "lite.settings.section.language",
+            Cat::Updates => "plugins.tabUpdates",
+            Cat::About => "plugins.about",
+        }
+    }
+
+    pub fn desc_key(self) -> &'static str {
+        match self {
+            Cat::Appearance => "settings.section.appearance.desc",
+            Cat::Desktop => "lite.settings.section.desktop.desc",
+            Cat::Display => "lite.settings.section.display.desc",
+            Cat::Sound => "lite.settings.section.sound.desc",
+            Cat::Network => "lite.settings.section.network.desc",
+            Cat::Assistant => "settings.section.assistant.desc",
+            Cat::Voice => "settings.section.voice.desc",
+            Cat::Language => "lite.settings.section.language.desc",
+            Cat::Updates => "lite.settings.section.updates.desc",
+            Cat::About => "lite.settings.section.about.desc",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        i18n::t(self.title_key())
+    }
+
+    pub fn desc(self) -> &'static str {
+        i18n::t(self.desc_key())
+    }
+}
+
+/// One searchable setting: its category and the i18n key of its title (the
+/// mark the page records where it draws it).
+#[derive(Clone, Copy, Debug)]
+pub struct Entry {
+    pub cat: Cat,
+    pub key: &'static str,
+    /// An i18n key of more words the search matches (not shown), or "".
+    pub also: &'static str,
+}
+
+const fn e(cat: Cat, key: &'static str) -> Entry {
+    Entry { cat, key, also: "" }
+}
+
+const fn ea(cat: Cat, key: &'static str, also: &'static str) -> Entry {
+    Entry { cat, key, also }
+}
+
+/// Every setting, in page order.
+pub const INDEX: &[Entry] = &[
+    e(Cat::Appearance, "settings.appearance.theme"),
+    e(Cat::Appearance, "lite.settings.theme_editor"),
+    e(Cat::Appearance, "settings.appearance.glassBlur"),
+    e(Cat::Appearance, "settings.appearance.windowOpacity"),
+    ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
+    e(Cat::Appearance, "lite.settings.icon_set"),
+    e(Cat::Appearance, "lite.settings.tinted_icons"),
+    e(Cat::Appearance, "lite.settings.orb_style"),
+    e(Cat::Appearance, "lite.settings.orb_effect"),
+    e(Cat::Appearance, "lite.settings.orb_react"),
+    e(Cat::Appearance, "lite.settings.orb_radius"),
+    e(Cat::Desktop, "lite.settings.show_dock"),
+    e(Cat::Desktop, "lite.settings.intellihide"),
+    e(Cat::Desktop, "lite.settings.icon_size"),
+    e(Cat::Desktop, "lite.settings.dock_apps"),
+    e(Cat::Desktop, "lite.settings.widgets_edit"),
+    e(Cat::Desktop, "lite.settings.widgets_add"),
+    e(Cat::Display, "settings.power.screenBrightness"),
+    e(Cat::Display, "lite.settings.screens"),
+    e(Cat::Sound, "touchbar.volume"),
+    e(Cat::Sound, "touchbar.mute.label"),
+    e(Cat::Sound, "lite.settings.sound_devices"),
+    e(Cat::Network, "net.wifi"),
+    e(Cat::Network, "hud.bluetooth"),
+    e(Cat::Network, "settings.remote.ts.program"),
+    e(Cat::Network, "settings.remote.publicUrl"),
+    e(Cat::Assistant, "settings.assistant.enabled"),
+    e(Cat::Assistant, "settings.assistant.name"),
+    e(Cat::Assistant, "settings.assistant.savedSetups"),
+    e(Cat::Assistant, "settings.assistant.summaryModel"),
+    e(Cat::Assistant, "chat.thinking"),
+    e(Cat::Assistant, "settings.assistant.provider"),
+    e(Cat::Assistant, "settings.assistant.apiKey"),
+    e(Cat::Assistant, "settings.assistant.model"),
+    e(Cat::Assistant, "settings.assistant.aiModel"),
+    e(Cat::Assistant, "settings.assistant.local.title"),
+    e(Cat::Voice, "settings.voice.language"),
+    e(Cat::Language, "settings.system.interfaceLanguage"),
+    e(Cat::Updates, "lite.settings.updates_check"),
+    e(Cat::Updates, "lite.settings.store"),
+    e(Cat::About, "lite.settings.about.tier"),
+    e(Cat::About, "lite.settings.about.processor"),
+    e(Cat::About, "lite.settings.about.memory"),
+    e(Cat::About, "lite.settings.about.graphics"),
+    e(Cat::About, "lite.settings.about.system"),
+];
+
+/// A search result: a whole category, or one setting of [`INDEX`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    Cat(Cat),
+    Setting(usize),
+}
+
+/// Folds case and the accents of Latin letters, so "lumino" finds "Luminosità".
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ą' => 'a',
+            'ç' | 'č' | 'ć' => 'c',
+            'ď' => 'd',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => 'i',
+            'ľ' | 'ĺ' | 'ł' | 'ļ' => 'l',
+            'ñ' | 'ń' | 'ň' | 'ņ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ő' | 'ō' => 'o',
+            'ř' | 'ŕ' => 'r',
+            'š' | 'ś' | 'ș' | 'ş' => 's',
+            'ť' | 'ț' | 'ţ' => 't',
+            'ù' | 'ú' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' | 'ų' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ž' | 'ź' | 'ż' => 'z',
+            c => c,
+        })
+        .collect()
+}
+
+/// Everything matching `query` (every word in the name, or in the
+/// category's name and description): categories first, then settings.
+pub fn search(query: &str, out: &mut Vec<Found>) {
+    out.clear();
+    let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
+    if words.is_empty() {
+        return;
+    }
+    let all = |hay: &str| {
+        let hay = fold(hay);
+        words.iter().all(|w| hay.contains(w.as_str()))
+    };
+    for c in CATS {
+        if all(c.title()) {
+            out.push(Found::Cat(c));
+        }
+    }
+    for (i, en) in INDEX.iter().enumerate() {
+        let also = if en.also.is_empty() { "" } else { i18n::t(en.also) };
+        if all(&format!("{} {} {also}", i18n::t(en.key), en.cat.title())) {
+            out.push(Found::Setting(i));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load() {
+        lite_ui::i18n::load("lite-settings", include_str!("../i18n/en.json"));
+    }
+
+    #[test]
+    fn every_key_has_a_message() {
+        load();
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        for c in CATS {
+            assert!(en.get(c.title_key()).is_some(), "{}", c.title_key());
+            assert!(en.get(c.desc_key()).is_some(), "{}", c.desc_key());
+            assert_eq!(Cat::from_id(c.id()), Some(c));
+        }
+        for e in INDEX {
+            assert!(en.get(e.key).is_some(), "{}", e.key);
+            assert!(e.also.is_empty() || en.get(e.also).is_some(), "{}", e.also);
+        }
+    }
+
+    /// Every literal key the sources hand to `t`, `tf` or `tp` is in the
+    /// English catalog (plural keys count through their `.one`/`.other`).
+    #[test]
+    fn every_literal_key_is_in_the_catalog() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        let en = en.as_object().unwrap();
+        let sources = [
+            include_str!("main.rs"),
+            include_str!("pages.rs"),
+            include_str!("nav.rs"),
+            include_str!("assistant.rs"),
+            include_str!("voice.rs"),
+            include_str!("tailscale.rs"),
+        ];
+        for src in sources {
+            for call in ["t(\"", "tf(\"", "tp(\""] {
+                for (at, _) in src.match_indices(call) {
+                    let before = src[..at].chars().last();
+                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let rest = &src[at + call.len()..];
+                    let key = &rest[..rest.find('"').unwrap()];
+                    let known = en.contains_key(key) || en.keys().any(|k| k.strip_prefix(key).is_some_and(|r| r.starts_with('.')));
+                    assert!(known, "{key}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn search_finds_settings_by_any_word() {
+        load();
+        let mut out = Vec::new();
+        search("dock", &mut out);
+        assert!(out.iter().any(|f| matches!(f, Found::Setting(i) if INDEX[*i].key == "lite.settings.show_dock")));
+        search("api KEY", &mut out);
+        assert_eq!(out.iter().filter(|f| matches!(f, Found::Setting(_))).count(), 1);
+        search("sound", &mut out);
+        assert_eq!(out.first(), Some(&Found::Cat(Cat::Sound)));
+        search("wall", &mut out);
+        assert!(out.iter().any(|f| matches!(f, Found::Setting(i) if INDEX[*i].key == "settings.appearance.background.heading")));
+        search("   ", &mut out);
+        assert!(out.is_empty());
+        assert_eq!(fold("Luminosità ÉCRAN"), "luminosita ecran");
+    }
+}

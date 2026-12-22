@@ -20,10 +20,12 @@ The same fields as LiteAura's, in the same order:
 | Saved setups | Save the current provider, endpoint, key and model under a name (suggested `model · host`), apply one, delete it. The chosen one shows its context window (Automatic, or 512 to 10,000,000 tokens, "about N pages"); a setup on this machine also shows its start and stop commands and the idle time after which Lite stops it |
 | Model for summaries | Any model of any saved setup, or the chat's own |
 | Thinking | Off, Low, Medium, High (the chat's brain button turns it off and back to the last level) |
-| Provider | Ollama (local) or an OpenAI-compatible endpoint |
+| Provider | Ollama (local), a known service (below), or another OpenAI-compatible endpoint |
 | Ollama | Its state (below), the model picker with delete |
-| OpenAI-compatible | Base URL, API key (hidden), model; under them whether the endpoint answers and how many models it lists |
-| Local model | The Strata card, where the hardware can run it (below) |
+| A known service | API key (hidden) with where to get one, model; no URL to type |
+| Other endpoint | Base URL, API key (hidden), model |
+| Model | A select of the models the endpoint lists (plus "Other model…" to type one), or a text field when it lists none; under it whether the endpoint answers and how many models it lists |
+| Local model | The Strata card, on graphics-card machines where the hardware can run it (below) |
 
 Text fields are saved when they lose the focus or on Enter. Selects open a
 menu; deleting a setup or a model asks first. Under 700 px the cards' buttons
@@ -32,6 +34,40 @@ are icons only.
 `lite-settings assistant` opens the page (the chat's settings button sends the
 running Settings `assistant`). After each change Settings sends the chat
 `reload`.
+
+## Providers and hardware classes
+
+`lite_ai::presets` knows the usual OpenAI-compatible services, so picking one
+needs only its key:
+
+| Service | Base URL | Default model |
+|---|---|---|
+| OpenAI | `https://api.openai.com/v1` | gpt-4o-mini |
+| DeepSeek | `https://api.deepseek.com/v1` | deepseek-chat |
+| OpenRouter | `https://openrouter.ai/api/v1` | (from the list) |
+| Groq | `https://api.groq.com/openai/v1` | llama-3.3-70b-versatile |
+| Mistral AI | `https://api.mistral.ai/v1` | mistral-small-latest |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | gemini-2.5-flash |
+| xAI | `https://api.x.ai/v1` | (from the list) |
+| Together AI | `https://api.together.xyz/v1` | (from the list) |
+| LM Studio (on this computer) | `http://127.0.0.1:1234/v1` | (from the list) |
+| llama.cpp server (on this computer) | `http://127.0.0.1:8080/v1` | (from the list) |
+| vLLM (on this computer) | `http://127.0.0.1:8000/v1` | (from the list) |
+
+The config stays LiteAura's: a service is only its base URL, so `ai.json` and
+the chat need nothing new. What the Provider select offers follows the
+hardware class (lite-hw, `LITE_HW_TIER` overrides it):
+
+| Class | Offered |
+|---|---|
+| Minimal (the netbook) | online services and other endpoints only; the hint says so |
+| Mid, Strong | also Ollama and the local servers |
+| Graphics card | also the local model card (Strata) |
+
+A provider already chosen stays shown whatever the class. Switching never
+loses a key: an endpoint with a key that is not a saved setup is saved as one
+first (`model · host`), switching to a URL with a saved setup applies it, and
+a new host starts with an empty key.
 
 ## Files
 
@@ -98,7 +134,9 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   on port 8092 (`--prefill 512`), and the idle time stops it.
 - **Not yet portable.** LiteAura installs the engine as a Debian package; Lite
   has no portable engine yet, so where none is found the card says so instead
-  of offering a download. Lite never builds Strata.
+  of offering a download, and points to what does run here: Ollama (a Use
+  Ollama button when Ollama is offered) or a local server preset (LM Studio,
+  llama.cpp, vLLM). Lite never builds Strata.
 
 ## Voice
 

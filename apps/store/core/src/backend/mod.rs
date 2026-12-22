@@ -107,20 +107,55 @@ pub struct Update {
 /// What an operation's progress callback answers: keep going or cancel.
 pub type OnProgress<'a> = &'a mut dyn FnMut(&Progress) -> bool;
 
-/// A failure: `cancelled` when the user stopped it or refused the password.
+/// A failure: `cancelled` when the user stopped it or refused the password;
+/// `code` names failures the store explains in its own words
+/// ([`NO_AGENT`], [`AUTH_TIMEOUT`]; empty otherwise).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpError {
     pub message: String,
     pub cancelled: bool,
+    pub code: &'static str,
+}
+
+/// No polkit agent could ask the password (see [`crate::agent`]).
+pub const NO_AGENT: &str = "no-agent";
+/// The password was asked but never given within [`AUTH_MAX`].
+pub const AUTH_TIMEOUT: &str = "auth-timeout";
+
+/// How long an operation waits for the password before giving up.
+pub const AUTH_MAX: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// How long an operation waits in "authorizing" while no agent runs before it
+/// says so (polkit itself fails at once; this covers a service that waits).
+/// `LITE_STORE_NO_AGENT_SECS` changes it (tests).
+pub fn no_agent_wait() -> std::time::Duration {
+    std::time::Duration::from_secs(std::env::var("LITE_STORE_NO_AGENT_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(8))
 }
 
 impl OpError {
     pub fn new(message: impl Into<String>) -> OpError {
-        OpError { message: message.into(), cancelled: false }
+        OpError { message: message.into(), cancelled: false, code: "" }
     }
 
     pub fn cancelled() -> OpError {
-        OpError { message: "cancelled".into(), cancelled: true }
+        OpError { message: "cancelled".into(), cancelled: true, code: "" }
+    }
+
+    pub fn no_agent() -> OpError {
+        OpError { message: "no polkit authentication agent is running in this session".into(), cancelled: false, code: NO_AGENT }
+    }
+
+    pub fn auth_timeout() -> OpError {
+        OpError { message: "the password was not given in time".into(), cancelled: false, code: AUTH_TIMEOUT }
+    }
+
+    /// polkit refused: a missing agent when that is the reason, else the
+    /// user dismissed the prompt (`cancelled`) or the error as it came.
+    pub fn refused(message: String, cancelled: bool) -> OpError {
+        if crate::agent::state() == crate::agent::State::Missing {
+            return OpError::no_agent();
+        }
+        OpError { message, cancelled, code: "" }
     }
 }
 

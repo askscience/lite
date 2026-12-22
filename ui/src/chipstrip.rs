@@ -26,8 +26,10 @@ use crate::scroll::Scroll;
 pub const GAP: f32 = 6.0;
 /// Width of the fade at an edge with more chips behind it (LiteAura's 24 px mask).
 pub const FADE: f32 = 24.0;
-/// How far the pointer moves before a press becomes a drag.
-const SLOP: f32 = 4.0;
+/// How far the pointer moves before a press becomes a drag: a hand on a
+/// touchpad moves a few pixels while it clicks, and that is still a click
+/// (GTK's drag threshold is 8 px too).
+pub const SLOP: f32 = 8.0;
 
 #[derive(Debug, Default)]
 pub struct ChipStrip {
@@ -102,9 +104,13 @@ impl ChipStrip {
     /// The pointer moved to `x` while pressed: drags the row. True when it moved.
     pub fn drag(&mut self, x: f32) -> bool {
         let Some((x0, off, moved)) = self.press else { return false };
+        // A row that fits has nothing to drag: the press stays a click.
+        if !self.scrolls() {
+            return false;
+        }
         let moved = moved || (x - x0).abs() > SLOP;
         self.press = Some((x0, off, moved));
-        if !moved || !self.scrolls() {
+        if !moved {
             return false;
         }
         let before = self.offset();
@@ -184,10 +190,18 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_fits_keeps_a_wobbly_click() {
+        let mut s = strip(3, 400.0);
+        s.press(200.0);
+        assert!(!s.drag(230.0));
+        assert!(!s.release());
+    }
+
+    #[test]
     fn drag_moves_and_swallows_the_click() {
         let mut s = strip(10, 300.0);
         s.press(200.0);
-        assert!(!s.drag(202.0));
+        assert!(!s.drag(206.0));
         assert!(!s.release());
         s.press(200.0);
         assert!(s.drag(100.0));

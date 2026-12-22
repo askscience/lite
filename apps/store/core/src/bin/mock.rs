@@ -3,7 +3,7 @@
 //!
 //! ```sh
 //! lite-store-mock bus                          # start a private bus, print its address, keep it running
-//! lite-store-mock packagekit ADDR [SECONDS] [deny]
+//! lite-store-mock packagekit ADDR [SECONDS] [deny|stall]   # stall: changes wait for the password forever
 //! lite-store-mock apk ADDR [SECONDS] [deny]
 //! lite-store-mock polkit ADDR
 //! lite-store-mock begin-auth ADDR [ACTION] [MESSAGE]   # call the registered agent; prints ok or the error
@@ -18,7 +18,7 @@ use std::time::Duration;
 use lite_store_core::mock::{self, Options};
 
 fn opts(args: &[String]) -> Options {
-    Options { seconds: args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4.0), deny: args.iter().any(|a| a == "deny") }
+    Options { seconds: args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4.0), deny: args.iter().any(|a| a == "deny"), stall: args.iter().any(|a| a == "stall") }
 }
 
 fn main() {

@@ -85,5 +85,12 @@
   "store.cat.office": "Toimisto",
   "store.cat.science": "Tiede",
   "store.cat.system": "Järjestelmä",
-  "store.cat.utilities": "Apuohjelmat"
+  "store.cat.utilities": "Apuohjelmat",
+  "store.notify.title.one": "{count} päivitys saatavilla",
+  "store.notify.title.other": "{count} päivitystä saatavilla",
+  "store.notify.update": "Päivitä",
+  "store.notify.more.one": "{names} ja {count} muuta",
+  "store.notify.more.other": "{names} ja {count} muuta",
+  "store.auth.noAgent": "Salasanakysely ei ole käynnissä, joten mitään ei muutettu. Kirjaudu ulos ja takaisin sisään ja yritä sitten uudelleen.",
+  "store.auth.timeout": "Salasanaa ei annettu ajoissa, joten mitään ei muutettu."
 }

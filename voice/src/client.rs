@@ -78,6 +78,16 @@ pub fn remove(reply_to: &str, lang: &str, size: &str) {
     send_or_start(&format!("remove {reply_to} {lang} {size}"));
 }
 
+/// Download Piper's voice `key` (and its engine the first time); progress to `reply_to`.
+pub fn download_voice(reply_to: &str, key: &str) {
+    send_or_start(&format!("download {reply_to} piper {key}"));
+}
+
+/// Delete Piper's voice `key`.
+pub fn remove_voice(reply_to: &str, key: &str) {
+    send_or_start(&format!("remove {reply_to} piper {key}"));
+}
+
 /// The settings changed: read them again.
 pub fn reload() {
     send("reload");

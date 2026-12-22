@@ -1,0 +1,15 @@
+{
+  "plugin.keyboard.meta.description": "On-screen keyboard that types into any text field: 27 layouts, word suggestions in 26 languages, downloadable dictionaries and a long press for accents",
+  "plugin.keyboard.meta.summary": "Keyboard: on-screen typing with 27 layouts and word suggestions",
+  "settings.section.keyboard": "Keyboard",
+  "settings.keyboard.virtual": "On-screen keyboard",
+  "settings.keyboard.enabled": "Show the on-screen keyboard",
+  "settings.keyboard.suggestions": "Word suggestions",
+  "settings.keyboard.autocorrect": "Correct with space",
+  "settings.keyboard.languages": "Languages",
+  "settings.keyboard.downloading": "Downloading the dictionary…",
+  "settings.keyboard.failed": "Download failed",
+  "settings.keyboard.installed": "Dictionary · {size}",
+  "settings.keyboard.noDictionary": "No dictionary",
+  "settings.keyboard.credits": "Word lists: FrequencyWords (CC BY-SA 4.0), Leipzig Corpora Collection (CC BY 4.0)."
+}

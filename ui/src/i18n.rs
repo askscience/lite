@@ -41,8 +41,9 @@ struct Table {
     english: HashMap<&'static str, &'static str>,
 }
 
-/// The interface language: `LITE_LANG`, else the POSIX locale (`LC_ALL`,
-/// `LC_MESSAGES`, `LANG`), as a catalog code (`it`, `pt`, ...). Default `en`.
+/// The interface language: `LITE_LANG`, else the one chosen in Settings
+/// ([`language_file`]), else the POSIX locale (`LC_ALL`, `LC_MESSAGES`,
+/// `LANG`), as a catalog code (`it`, `pt`, ...). Default `en`.
 pub fn language() -> &'static str {
     TABLE.with(|t| {
         if let Some(l) = t.borrow().lang {
@@ -54,17 +55,48 @@ pub fn language() -> &'static str {
     })
 }
 
+/// Where Settings › Language and region keeps the chosen language: one
+/// catalog code (`it`); missing or empty is the system's.
+pub fn language_file() -> PathBuf {
+    crate::theme::config_dir().join("language")
+}
+
+/// The language chosen in Settings, if any.
+pub fn chosen_language() -> Option<String> {
+    let v = std::fs::read_to_string(language_file()).ok()?;
+    let code = code_of(&v);
+    (!code.is_empty()).then_some(code)
+}
+
+/// "it_IT.UTF-8" -> "it"; "C" and "POSIX" say nothing (empty).
+fn code_of(v: &str) -> String {
+    let code: String = v.trim().chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
+    if code.len() >= 2 && code != "c" && code != "posix" {
+        code
+    } else {
+        String::new()
+    }
+}
+
 fn detect() -> String {
-    for var in ["LITE_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(v) = std::env::var(var) {
-            // "it_IT.UTF-8" -> "it"; "C" and "POSIX" say nothing.
-            let code: String = v.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
-            if code.len() >= 2 && code != "c" && code != "posix" {
-                return code;
-            }
+    let env = |var: &str| std::env::var(var).ok().map(|v| code_of(&v)).filter(|c| !c.is_empty());
+    if let Some(c) = env("LITE_LANG") {
+        return c;
+    }
+    if let Some(c) = chosen_language() {
+        return c;
+    }
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Some(c) = env(var) {
+            return c;
         }
     }
     "en".into()
+}
+
+/// The language the system's locale names (what "Automatic" means).
+pub fn system_language() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).map(|v| code_of(&v)).find(|c| !c.is_empty()).unwrap_or_else(|| "en".into())
 }
 
 /// Where the catalogs of `app` are installed: `$LITE_I18N_DIR/<app>`, else

@@ -17,15 +17,23 @@
 //!   menu, a month calendar.
 //! - [`chart`]: live histories (a ring buffer of samples), sparklines, bars and
 //!   meters.
+//! - [`notification`]: a notification banner and a notification center row.
 //! - [`data`], [`editorial`], [`feedback`]: chips and list rows; headings,
 //!   hairlines and two-line rows; toasts, snackbars, progress bars, badges and
 //!   empty states.
 //! - [`media`]: artwork cards, shelves and the hero banner of media homes.
+//! - [`video`]: a video picture and its overlay on subsurfaces of a window
+//!   (frames shown from a decoding thread, scaled by the compositor).
+//! - [`mapview`]: the viewport of a map (Web Mercator, zoom, bearing) over a
+//!   picture drawn elsewhere; [`column`]: a scrolling column of controls, the side
+//!   panel of a window.
 //! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
 //!   confirmation.
 //! - [`filechooser`]: open files, save as or choose a folder inside the app's
 //!   window.
 //! - [`clipboard`]: copy and paste through wlr-data-control.
+//! - [`keypad`], [`typing`]: the keys of an on-screen keyboard; typing into other
+//!   programs (virtual keyboard, input method).
 //! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
 //!   drop their labels and fold into a "More" menu, panes shown one at a time
@@ -83,10 +91,13 @@ pub mod icons;
 pub mod i18n;
 pub mod image;
 pub mod imageview;
+pub mod keypad;
 pub mod keys;
+pub mod layout;
 pub mod machine;
 pub mod media;
 pub mod menu;
+pub mod notification;
 pub mod orb;
 pub mod overlay;
 pub mod pages;
@@ -101,6 +112,7 @@ pub mod tabs;
 pub mod text;
 pub mod textarea;
 pub mod theme;
+pub mod typing;
 pub mod widgets;
 pub mod widget;
 

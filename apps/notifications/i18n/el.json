@@ -1,0 +1,18 @@
+{
+  "notif.title": "Ειδοποιήσεις",
+  "notif.dnd": "Μην ενοχλείτε",
+  "notif.dndOn": "Το «Μην ενοχλείτε» είναι ενεργό",
+  "notif.clear": "Διαγραφή όλων των ειδοποιήσεων",
+  "notif.remove": "Αφαίρεση",
+  "notif.empty": "Καμία ειδοποίηση",
+  "notif.emptyBody": "Ό,τι σας λένε οι εφαρμογές καταλήγει εδώ, για να επιστρέψετε σε αυτό.",
+  "notif.today": "Σήμερα",
+  "notif.earlier": "Νωρίτερα",
+  "notif.count.one": "{count} ειδοποίηση",
+  "notif.count.other": "{count} ειδοποιήσεις",
+  "ui.dismissNotification": "Απόρριψη ειδοποίησης",
+  "lite.notifications.yesterday": "Χθες",
+  "lite.notifications.months": "Ιαν,Φεβ,Μαρ,Απρ,Μαΐ,Ιουν,Ιουλ,Αυγ,Σεπ,Οκτ,Νοε,Δεκ",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "Δευ,Τρι,Τετ,Πεμ,Παρ,Σαβ,Κυρ"
+}

@@ -85,5 +85,12 @@
   "store.cat.office": "Kancelář",
   "store.cat.science": "Věda",
   "store.cat.system": "Systém",
-  "store.cat.utilities": "Nástroje"
+  "store.cat.utilities": "Nástroje",
+  "store.notify.title.one": "{count} dostupná aktualizace",
+  "store.notify.title.other": "{count} dostupných aktualizací",
+  "store.notify.update": "Aktualizovat",
+  "store.notify.more.one": "{names} a další {count}",
+  "store.notify.more.other": "{names} a další {count}",
+  "store.auth.noAgent": "Výzva k zadání hesla neběží, proto se nic nezměnilo. Odhlaste se, znovu se přihlaste a zkuste to znovu.",
+  "store.auth.timeout": "Heslo nebylo zadáno včas, proto se nic nezměnilo."
 }

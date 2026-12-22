@@ -1046,6 +1046,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fst"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ab85b9b05e3978cc9a9cf8fea7f01b494e1a09ed3037e16ba39edc7a29eb61a"
+dependencies = [
+ "utf8-ranges",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2159,7 +2168,7 @@ dependencies = [
 
 [[package]]
 name = "lite-background"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -2167,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "lite-bar"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "lite-core",
@@ -2177,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "lite-calculator"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "lite-calculator-core",
  "lite-core",
@@ -2192,7 +2201,7 @@ version = "0.1.6"
 
 [[package]]
 name = "lite-calendar"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "lite-calendar-core",
@@ -2222,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "lite-chat"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "lite-ai",
@@ -2241,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "lite-clock"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -2278,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "lite-contacts"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -2322,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "lite-dock"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -2330,7 +2339,7 @@ dependencies = [
 
 [[package]]
 name = "lite-editor"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "libc",
@@ -2355,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "lite-feeds"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "chrono",
  "futures",
@@ -2388,7 +2397,7 @@ dependencies = [
 
 [[package]]
 name = "lite-files"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -2435,8 +2444,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-keyboard"
+version = "0.1.4"
+dependencies = [
+ "lite-core",
+ "lite-keyboard-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-keyboard-core"
+version = "0.1.4"
+dependencies = [
+ "flate2",
+ "fst",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tar",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "lite-launcher"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -2444,7 +2475,7 @@ dependencies = [
 
 [[package]]
 name = "lite-mail"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -2492,7 +2523,7 @@ dependencies = [
 
 [[package]]
 name = "lite-monitor"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "lite-core",
  "lite-mcp",
@@ -2512,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "lite-music"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image 0.24.9",
  "libc",
@@ -2546,7 +2577,7 @@ dependencies = [
 
 [[package]]
 name = "lite-notes"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "chrono",
  "lite-compat",
@@ -2569,8 +2600,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-notifications"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lite-core",
+ "lite-sys",
+ "lite-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-pdf"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "hayro",
  "libc",
@@ -2601,7 +2644,7 @@ dependencies = [
 
 [[package]]
 name = "lite-photos"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -2630,7 +2673,7 @@ dependencies = [
 
 [[package]]
 name = "lite-polkit-agent"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "libc",
  "lite-core",
@@ -2642,7 +2685,7 @@ dependencies = [
 
 [[package]]
 name = "lite-power"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -2650,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "lite-quick"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "lite-core",
@@ -2662,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "lite-reader"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "image 0.24.9",
  "libc",
@@ -2702,11 +2745,12 @@ dependencies = [
 
 [[package]]
 name = "lite-settings"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "libc",
  "lite-ai",
  "lite-core",
+ "lite-hw",
  "lite-tailscale",
  "lite-ui",
  "lite-voice",
@@ -2715,7 +2759,7 @@ dependencies = [
 
 [[package]]
 name = "lite-store"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "image 0.24.9",
  "libc",
@@ -2766,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "lite-tasks"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "lite-compat",
@@ -2789,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "lite-terminal"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-mcp",
@@ -2812,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "lite-theme"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -2831,12 +2875,13 @@ dependencies = [
  "serde_json",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-misc",
  "wayland-protocols-wlr",
 ]
 
 [[package]]
 name = "lite-voice"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "lite-ai",
@@ -2847,12 +2892,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-normalization",
  "zip",
 ]
 
 [[package]]
 name = "lite-widgets"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "lite-core",
  "lite-ui",
@@ -5448,6 +5494,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "utf8-ranges"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fcfc827f90e53a02eaef5e535ee14266c1d569214c6aa70133a624d8a3164ba"
+
+[[package]]
 name = "utf8_iter"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5673,6 +5725,19 @@ dependencies = [
  "bitflags 2.13.2",
  "wayland-backend",
  "wayland-client",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-misc"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
 ]
 

@@ -106,10 +106,19 @@ impl Apk {
 
     fn err(e: crate::bus::Error) -> OpError {
         let denied = e.name.contains("NotAuthorized") || e.name.contains("AccessDenied") || e.message.contains("authoriz");
-        OpError { message: e.to_string(), cancelled: denied }
+        if denied {
+            OpError::refused(e.to_string(), true)
+        } else {
+            OpError::new(e.to_string())
+        }
     }
 
     fn change(&mut self, member: &str, args: Vec<Value>, stage: Stage, progress: OnProgress) -> OpResult<()> {
+        // apk-polkit-rs cannot be cancelled once called, and polkit refuses at
+        // once without an agent: say so before asking.
+        if crate::agent::state() == crate::agent::State::Missing {
+            return Err(OpError::no_agent());
+        }
         let mut p = Progress { stage: Stage::Authorizing, can_cancel: false, ..Default::default() };
         progress(&p);
         p.stage = stage;

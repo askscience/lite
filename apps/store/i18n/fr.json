@@ -85,5 +85,12 @@
   "store.cat.office": "Bureautique",
   "store.cat.science": "Science",
   "store.cat.system": "Système",
-  "store.cat.utilities": "Utilitaires"
+  "store.cat.utilities": "Utilitaires",
+  "store.notify.title.one": "{count} mise à jour disponible",
+  "store.notify.title.other": "{count} mises à jour disponibles",
+  "store.notify.update": "Mettre à jour",
+  "store.notify.more.one": "{names} et {count} de plus",
+  "store.notify.more.other": "{names} et {count} de plus",
+  "store.auth.noAgent": "La demande de mot de passe n’est pas lancée, rien n’a donc été modifié. Déconnectez-vous, reconnectez-vous, puis réessayez.",
+  "store.auth.timeout": "Le mot de passe n’a pas été saisi à temps, rien n’a donc été modifié."
 }

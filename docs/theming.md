@@ -211,6 +211,7 @@ lite-theme lists them under Style and Glass.
 | `control.pane_shadow` | color | `@shade/22%` | Pane shadow |
 | `control.search` | color | `@veil/8%` | Search field |
 | `control.search_hover` | color | `@veil/12%` | Search field under the pointer |
+| `control.group` | color | `@veil/5%` | A settings group card (`lite_ui::layout`) |
 | `control.avatar_text` | color | `#ffffff` | Avatar initials |
 | `control.avatar_saturation` | number 0.0 to 1.0, step 0.05 | `0.42` | Avatar color saturation |
 | `control.avatar_brightness` | number 0.2 to 1.0, step 0.05 | `0.62` | Avatar color brightness |

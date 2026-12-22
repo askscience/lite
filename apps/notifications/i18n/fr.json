@@ -1,0 +1,18 @@
+{
+  "notif.title": "Notifications",
+  "notif.dnd": "Ne pas déranger",
+  "notif.dndOn": "Ne pas déranger est activé",
+  "notif.clear": "Effacer toutes les notifications",
+  "notif.remove": "Supprimer",
+  "notif.empty": "Aucune notification",
+  "notif.emptyBody": "Ce que les applis vous signalent arrive ici, pour y revenir plus tard.",
+  "notif.today": "Aujourd'hui",
+  "notif.earlier": "Plus tôt",
+  "notif.count.one": "{count} notification",
+  "notif.count.other": "{count} notifications",
+  "ui.dismissNotification": "Ignorer la notification",
+  "lite.notifications.yesterday": "Hier",
+  "lite.notifications.months": "janv.,févr.,mars,avril,mai,juin,juil.,août,sept.,oct.,nov.,déc.",
+  "lite.notifications.date": "{weekday} {day} {month}",
+  "lite.notifications.weekdays": "lun.,mar.,mer.,jeu.,ven.,sam.,dim."
+}

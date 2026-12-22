@@ -85,5 +85,12 @@
   "store.cat.office": "Iroda",
   "store.cat.science": "Tudomány",
   "store.cat.system": "Rendszer",
-  "store.cat.utilities": "Segédeszközök"
+  "store.cat.utilities": "Segédeszközök",
+  "store.notify.title.one": "{count} frissítés érhető el",
+  "store.notify.title.other": "{count} frissítés érhető el",
+  "store.notify.update": "Frissítés",
+  "store.notify.more.one": "{names} és még {count}",
+  "store.notify.more.other": "{names} és még {count}",
+  "store.auth.noAgent": "A jelszókérő nem fut, ezért semmi sem változott. Jelentkezzen ki, majd be, és próbálja újra.",
+  "store.auth.timeout": "A jelszót nem adták meg időben, ezért semmi sem változott."
 }

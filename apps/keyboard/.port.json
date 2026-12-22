@@ -1,0 +1,8 @@
+{
+ "core": {
+  "languages.rs": "3f2efc6b2a7690086fff87c503b77898375afc8a16de5b3cc495a41934e47dc7",
+  "prepare.rs": "6c27d2b1163d30d2dd9246485e240a9b209a5fd078e4c40160c1cdd3397bcd5d",
+  "store.rs": "4609bf3b2ccf05a4a4e2fa37af44a856c88d48b6496254aa04cc0d606e230890",
+  "suggest.rs": "30d7a84f9b75648cf492339acb0338cc852ad2a94ee3c79fcb079d8ca4da3561"
+ }
+}
