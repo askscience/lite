@@ -1,0 +1,71 @@
+{
+  "app": "lite-word",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "apps/word",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Recent documents",
+      "description": "Your latest documents: tap one to open it, or start a new one",
+      "names": {
+        "bg": "Последни документи",
+        "cs": "Nedávné dokumenty",
+        "da": "Seneste dokumenter",
+        "de": "Letzte Dokumente",
+        "el": "Πρόσφατα έγγραφα",
+        "es": "Documentos recientes",
+        "et": "Viimased dokumendid",
+        "fi": "Viimeisimmät asiakirjat",
+        "fr": "Documents récents",
+        "ga": "Doiciméid le déanaí",
+        "hr": "Nedavni dokumenti",
+        "hu": "Legutóbbi dokumentumok",
+        "it": "Documenti recenti",
+        "lt": "Naujausi dokumentai",
+        "lv": "Nesenie dokumenti",
+        "mt": "Dokumenti riċenti",
+        "nl": "Recente documenten",
+        "pl": "Ostatnie dokumenty",
+        "pt": "Documentos recentes",
+        "ro": "Documente recente",
+        "ru": "Недавние документы",
+        "sk": "Nedávne dokumenty",
+        "sl": "Nedavni dokumenti",
+        "sv": "Senaste dokument",
+        "uk": "Нещодавні документи"
+      },
+      "descriptions": {
+        "bg": "Най-новите ви документи: докоснете някой, за да го отворите, или започнете нов",
+        "cs": "Vaše nejnovější dokumenty: klepnutím jeden otevřete, nebo začněte nový",
+        "da": "Dine nyeste dokumenter: tryk på et for at åbne det, eller start et nyt",
+        "de": "Deine neuesten Dokumente: tippe auf eins, um es zu öffnen, oder beginne ein neues",
+        "el": "Τα πιο πρόσφατα έγγραφά σας: πατήστε ένα για να το ανοίξετε ή ξεκινήστε νέο",
+        "es": "Tus últimos documentos: toca uno para abrirlo o crea uno nuevo",
+        "et": "Sinu uusimad dokumendid: puuduta ühte, et see avada, või alusta uut",
+        "fi": "Uusimmat asiakirjasi: avaa napauttamalla tai aloita uusi",
+        "fr": "Vos derniers documents : touchez-en un pour l'ouvrir ou créez-en un nouveau",
+        "ga": "Na doiciméid is déanaí agat: tapáil ceann chun é a oscailt, nó tosaigh ceann nua",
+        "hr": "Vaši najnoviji dokumenti: dodirnite jedan da ga otvorite ili započnite novi",
+        "hu": "A legújabb dokumentumai: koppintson egyre a megnyitásához, vagy kezdjen újat",
+        "it": "I tuoi ultimi documenti: toccane uno per aprirlo o creane uno nuovo",
+        "lt": "Jūsų naujausi dokumentai: bakstelėkite vieną, kad atidarytumėte, arba pradėkite naują",
+        "lv": "Jūsu jaunākie dokumenti: pieskarieties vienam, lai to atvērtu, vai sāciet jaunu",
+        "mt": "L-aħħar dokumenti tiegħek: agħfas wieħed biex tiftħu, jew ibda wieħed ġdid",
+        "nl": "Je nieuwste documenten: tik erop om er een te openen of begin een nieuw document",
+        "pl": "Twoje najnowsze dokumenty: dotknij jednego, aby go otworzyć, lub zacznij nowy",
+        "pt": "Os seus documentos mais recentes: toque num para o abrir ou crie um novo",
+        "ro": "Cele mai noi documente: atinge unul ca să-l deschizi sau începe unul nou",
+        "ru": "Ваши последние документы: коснитесь, чтобы открыть, или начните новый",
+        "sk": "Vaše najnovšie dokumenty: ťuknutím jeden otvoríte alebo začnite nový",
+        "sl": "Vaši najnovejši dokumenti: tapnite enega, da ga odprete, ali začnite novega",
+        "sv": "Dina senaste dokument: tryck på ett för att öppna det eller börja på ett nytt",
+        "uk": "Ваші останні документи: торкніться, щоб відкрити, або почніть новий"
+      }
+    }
+  ]
+}

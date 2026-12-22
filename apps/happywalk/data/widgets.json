@@ -1,0 +1,70 @@
+{
+  "app": "lite-happywalk",
+  "widgets": [
+    {
+      "id": "play",
+      "icon": "ui/walk",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "4x2",
+      "name": "Play",
+      "description": "Your cases so far over a view of the city, and one tap back into the game",
+      "names": {
+        "bg": "Играй",
+        "cs": "Hrát",
+        "da": "Spil",
+        "de": "Spielen",
+        "el": "Παίξε",
+        "es": "Jugar",
+        "et": "Mängi",
+        "fi": "Pelaa",
+        "fr": "Jouer",
+        "ga": "Imir",
+        "hr": "Igraj",
+        "hu": "Játék",
+        "it": "Gioca",
+        "lt": "Žaisti",
+        "lv": "Spēlēt",
+        "mt": "Ilgħab",
+        "nl": "Spelen",
+        "pl": "Graj",
+        "pt": "Jogar",
+        "ro": "Joacă",
+        "ru": "Играть",
+        "sk": "Hrať",
+        "sl": "Igraj",
+        "sv": "Spela",
+        "uk": "Грати"
+      },
+      "descriptions": {
+        "bg": "Досегашните ви случаи на фона на града и едно докосване обратно в играта",
+        "cs": "Vaše dosavadní případy nad pohledem na město a jedním klepnutím zpět do hry",
+        "da": "Dine sager indtil nu over et kig ud over byen, og ét tryk tilbage i spillet",
+        "de": "Deine bisherigen Fälle vor einem Blick auf die Stadt, und mit einem Tipp zurück ins Spiel",
+        "el": "Οι υποθέσεις σας μέχρι τώρα πάνω σε μια θέα της πόλης, και ένα πάτημα πίσω στο παιχνίδι",
+        "es": "Tus casos hasta ahora sobre una vista de la ciudad, y un toque para volver al juego",
+        "et": "Sinu senised juhtumid linnavaate taustal ja üks puudutus tagasi mängu",
+        "fi": "Tähänastiset tapauksesi kaupunkinäkymän päällä, ja yhdellä napautuksella takaisin peliin",
+        "fr": "Vos affaires jusqu'ici sur une vue de la ville, et une touche pour revenir au jeu",
+        "ga": "Do chásanna go dtí seo thar radharc ar an gcathair, agus tapáil amháin ar ais sa chluiche",
+        "hr": "Vaši dosadašnji slučajevi na pogledu na grad i jedan dodir natrag u igru",
+        "hu": "Eddigi ügyeid a város képe előtt, és egy koppintással vissza a játékba",
+        "it": "I tuoi casi finora su una vista della città, e un tocco per tornare nel gioco",
+        "lt": "Jūsų iki šiol išspręstos bylos miesto vaizdo fone ir vienas palietimas atgal į žaidimą",
+        "lv": "Jūsu līdzšinējās lietas uz pilsētas skata fona un viens pieskāriens atpakaļ spēlē",
+        "mt": "Il-każijiet tiegħek s'issa fuq veduta tal-belt, u mess wieħed biex terġa' lura fil-logħba",
+        "nl": "Je zaken tot nu toe over een blik op de stad, en met één tik terug in het spel",
+        "pl": "Twoje dotychczasowe sprawy na tle widoku miasta i jedno dotknięcie, by wrócić do gry",
+        "pt": "Os seus casos até agora sobre uma vista da cidade, e um toque para voltar ao jogo",
+        "ro": "Cazurile tale de până acum peste o imagine a orașului și o atingere ca să revii în joc",
+        "ru": "Ваши дела на фоне вида города и одно касание, чтобы вернуться в игру",
+        "sk": "Vaše doterajšie prípady nad pohľadom na mesto a jedným ťuknutím späť do hry",
+        "sl": "Vaši dosedanji primeri na pogledu na mesto in en dotik nazaj v igro",
+        "sv": "Dina fall hittills över en vy av staden, och ett tryck tillbaka in i spelet",
+        "uk": "Ваші справи на тлі краєвиду міста й один дотик, щоб повернутися до гри"
+      }
+    }
+  ]
+}

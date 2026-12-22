@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Тази страница спря да работи. Презаредете, за да опитате отново.",
   "lite.browser.lowMemory": "Този компютър има малко памет: дръжте малко отворени раздели.",
   "lite.browser.openLinkTab": "Отваряне на връзката в нов раздел",
-  "lite.browser.downloadLink": "Изтегляне на връзката"
+  "lite.browser.downloadLink": "Изтегляне на връзката",
+  "lite.browser.recentSites": "Скорошни сайтове"
 }

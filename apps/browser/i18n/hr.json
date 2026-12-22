@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Ova je stranica prestala raditi. Ponovno je učitajte za novi pokušaj.",
   "lite.browser.lowMemory": "Ovo računalo ima malo memorije: držite otvoreno malo kartica.",
   "lite.browser.openLinkTab": "Otvori poveznicu u novoj kartici",
-  "lite.browser.downloadLink": "Preuzmi poveznicu"
+  "lite.browser.downloadLink": "Preuzmi poveznicu",
+  "lite.browser.recentSites": "Nedavne stranice"
 }

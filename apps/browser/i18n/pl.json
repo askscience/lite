@@ -185,5 +185,6 @@
   "lite.browser.crashed": "Ta strona przestała działać. Wczytaj ją ponownie, aby spróbować jeszcze raz.",
   "lite.browser.lowMemory": "Ten komputer ma mało pamięci: miej otwartych niewiele kart.",
   "lite.browser.openLinkTab": "Otwórz link w nowej karcie",
-  "lite.browser.downloadLink": "Pobierz link"
+  "lite.browser.downloadLink": "Pobierz link",
+  "lite.browser.recentSites": "Ostatnie witryny"
 }

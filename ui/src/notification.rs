@@ -105,7 +105,7 @@ impl Banner<'_> {
         if !self.title.is_empty() {
             h += 20.0;
         }
-        h += lines.len() as f32 * BODY_LH;
+        h += lines.len() as f32 * theme::line(BODY_LH);
         let mut actions = Vec::with_capacity(self.actions.len());
         if !self.actions.is_empty() {
             h += 10.0;
@@ -169,7 +169,7 @@ impl Banner<'_> {
             } else {
                 text.draw(cv, line, tx, base, BODY, Weight::Regular, second);
             }
-            y += BODY_LH;
+            y += theme::line(BODY_LH);
         }
         for (i, (r, label)) in l.actions.iter().zip(self.actions).enumerate() {
             let hv = hover.action.filter(|(a, _)| *a == i).map_or(0.0, |(_, t)| t);
@@ -220,7 +220,7 @@ impl Row<'_> {
         if !self.title.is_empty() {
             h += 19.0;
         }
-        h += lines.len() as f32 * 17.0 + 10.0;
+        h += lines.len() as f32 * theme::line(17.0) + 10.0;
         let h = h.max(10.0 * 2.0 + ROW_ICON);
         RowLayout { rect: (x, y, w, h.round()), icon: (x + 10.0, y + 10.0, ROW_ICON, ROW_ICON), remove: (x + w - 30.0, y + 8.0, 24.0, 24.0), lines, cut }
     }
@@ -262,7 +262,7 @@ impl Row<'_> {
             } else {
                 text.draw(cv, line, tx, y + 13.0, BODY, Weight::Regular, second);
             }
-            y += 17.0;
+            y += theme::line(17.0);
         }
         if let Some(hv) = remove {
             let (cx, cy) = (l.remove.0 + 12.0, l.remove.1 + 12.0);

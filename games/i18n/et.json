@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} vajab graafikakaarti",
+  "lite.games.slowTitle": "{game} oleks siin aeglane",
+  "lite.games.card": "graafikakaart",
+  "lite.games.noCard": "Süsteem ei näe selles arvutis graafikakaarti. Virtuaalmasinas lülita selle seadetes sisse 3D-kiirendus.",
+  "lite.games.noDriver": "Süsteem ei juhi kaarti ({card}): tõenäoliselt puudub püsivara.",
+  "lite.games.noAccess": "Sul pole veel õigust kaarti kasutada ({card}).",
+  "lite.games.noLibraries": "Programmid, mis kaardiga joonistavad ({card}), pole paigaldatud või on puudulikud.",
+  "lite.games.software": "Kaarti ei kasutata ({card}): kõik joonistaks protsessor, mõni kaader sekundis.",
+  "lite.games.run": "Käivita see terminalis:",
+  "lite.games.byHand": "Paigalda graafikakaardi draiver süsteemi paketihalduriga.",
+  "lite.games.restart": "Seejärel taaskäivita arvuti.",
+  "lite.games.logout": "Seejärel logi välja ja uuesti sisse.",
+  "lite.games.copy": "Kopeeri",
+  "lite.games.copied": "Kopeeritud",
+  "lite.games.tryAgain": "Proovi uuesti",
+  "lite.games.playAnyway": "Mängi ikkagi"
+}

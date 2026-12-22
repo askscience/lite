@@ -1,0 +1,19 @@
+[package]
+name = "lite-games"
+version = "0.1.0"
+edition = "2021"
+description = "What Lite's games share: finding out why the graphics card is not used, and the window that says how to fix it"
+license = "GPL-3.0-only"
+readme = "README.md"
+
+[lib]
+name = "lite_games"
+path = "src/lib.rs"
+
+[dependencies]
+lite-ui = { path = "../ui", version = "0.1.0" }
+lite-core = { path = "../core", version = "0.1.0" }
+lite-hw = { path = "../hw", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile = "3"

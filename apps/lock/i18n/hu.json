@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{month} {day}., {weekday}",
+  "lite.lock.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
+  "lite.lock.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
+  "lite.lock.password": "Jelszó",
+  "lock.wrongPassword": "A jelszó nem megfelelő",
+  "lock.checkFailed": "Nem sikerült ellenőrizni a jelszót",
+  "lite.lock.caps": "A Caps Lock be van kapcsolva",
+  "lite.lock.wait.one": "Próbálja újra {count} másodperc múlva",
+  "lite.lock.wait.other": "Próbálja újra {count} másodperc múlva",
+  "lite.lock.notifications.one": "{count} értesítés",
+  "lite.lock.notifications.other": "{count} értesítés",
+  "lite.lock.cannot": "A képernyő nem lett zárolva",
+  "lite.lock.cannot.body": "Ezen a rendszeren nincs olyan program, amely ellenőrizni tudná a jelszavát (unix_chkpwd vagy su)."
+}

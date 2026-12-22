@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Cette page a cessé de fonctionner. Rechargez pour réessayer.",
   "lite.browser.lowMemory": "Cet ordinateur a peu de mémoire : gardez peu d’onglets ouverts.",
   "lite.browser.openLinkTab": "Ouvrir le lien dans un nouvel onglet",
-  "lite.browser.downloadLink": "Télécharger le lien"
+  "lite.browser.downloadLink": "Télécharger le lien",
+  "lite.browser.recentSites": "Sites récents"
 }

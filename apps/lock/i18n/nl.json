@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "maandag,dinsdag,woensdag,donderdag,vrijdag,zaterdag,zondag",
+  "lite.lock.months": "januari,februari,maart,april,mei,juni,juli,augustus,september,oktober,november,december",
+  "lite.lock.password": "Wachtwoord",
+  "lock.wrongPassword": "Dat wachtwoord klopt niet",
+  "lock.checkFailed": "Kon het wachtwoord niet controleren",
+  "lite.lock.caps": "Caps Lock staat aan",
+  "lite.lock.wait.one": "Probeer het over {count} seconde opnieuw",
+  "lite.lock.wait.other": "Probeer het over {count} seconden opnieuw",
+  "lite.lock.notifications.one": "{count} melding",
+  "lite.lock.notifications.other": "{count} meldingen",
+  "lite.lock.cannot": "Het scherm is niet vergrendeld",
+  "lite.lock.cannot.body": "Dit systeem heeft geen programma dat uw wachtwoord kan controleren (unix_chkpwd of su)."
+}

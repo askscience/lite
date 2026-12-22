@@ -344,7 +344,7 @@ impl KeyValue {
             text::wrap(m, &row.value, KV_VALUE, Weight::Regular, value_w, &mut row.lines);
             let lines = row.lines.len().max(1) as f32;
             row.y = y;
-            row.h = KV_ROW_H + (lines - 1.0) * KV_LINE;
+            row.h = KV_ROW_H + (lines - 1.0) * theme::line(KV_LINE);
             y += row.h;
         }
         self.height = y;
@@ -391,7 +391,7 @@ impl KeyValue {
                 if let Some(s) = row.value.get(a..b) {
                     text.draw(cv, s, vx, base, KV_VALUE, Weight::Regular, fg);
                 }
-                base += KV_LINE;
+                base += theme::line(KV_LINE);
             }
             if i < last {
                 fill_rect(cv, x, (r.1 + r.3 - 0.5).floor(), w, 1.0, line);

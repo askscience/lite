@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} potřebuje grafickou kartu",
+  "lite.games.slowTitle": "{game} by tu byl pomalý",
+  "lite.games.card": "grafická karta",
+  "lite.games.noCard": "Systém v tomto počítači nevidí žádnou grafickou kartu. Ve virtuálním stroji zapněte v jeho nastavení 3D akceleraci.",
+  "lite.games.noDriver": "Systém neumí použít: {card}. Nejspíš chybí firmware.",
+  "lite.games.noAccess": "Zatím nemáte oprávnění používat: {card}.",
+  "lite.games.noLibraries": "Programy, které kreslí pomocí karty ({card}), nejsou nainstalované nebo úplné.",
+  "lite.games.software": "Karta se nepoužívá ({card}): vše by kreslil procesor, pár snímků za sekundu.",
+  "lite.games.run": "Spusťte v terminálu:",
+  "lite.games.byHand": "Nainstalujte ovladač grafické karty správcem balíčků svého systému.",
+  "lite.games.restart": "Pak restartujte počítač.",
+  "lite.games.logout": "Pak se odhlaste a znovu přihlaste.",
+  "lite.games.copy": "Kopírovat",
+  "lite.games.copied": "Zkopírováno",
+  "lite.games.tryAgain": "Zkusit znovu",
+  "lite.games.playAnyway": "Přesto hrát"
+}

@@ -1,0 +1,44 @@
+[package]
+name = "happywalk-game"
+version = "0.1.0"
+edition = "2021"
+description = "Happy Walk: the Bevy game, run natively by lite-happywalk"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+
+[dependencies]
+# Only what the game uses, natively: Wayland, Vulkan with GL as the fallback
+# (bevy_render's own choice on Linux), systems on several threads. No audio
+# (lite-happywalk makes the sounds), no gamepads, no glTF, no animation or
+# gizmos, no built-in font (the game brings its own).
+bevy = { version = "0.20", default-features = false, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_log",
+    "bevy_window",
+    "bevy_winit",
+    "wayland",
+    "multi_threaded",
+    "bevy_color",
+    "bevy_image",
+    "png",
+    "bevy_mesh",
+    "bevy_camera",
+    "bevy_light",
+    "bevy_shader",
+    "bevy_material",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "tonemapping_luts",
+    "ktx2",
+    "zstd_rust",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_ui_render",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

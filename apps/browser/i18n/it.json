@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Questa pagina ha smesso di funzionare. Ricarica per riprovare.",
   "lite.browser.lowMemory": "Questo computer ha poca memoria: tieni aperte poche schede.",
   "lite.browser.openLinkTab": "Apri link in una nuova scheda",
-  "lite.browser.downloadLink": "Scarica link"
+  "lite.browser.downloadLink": "Scarica link",
+  "lite.browser.recentSites": "Siti recenti"
 }

@@ -99,6 +99,9 @@ void lb_focus(int surface, int on);
 // The card's size (the window without its shadow margin); framed: the window
 // draws its own card and shadow.
 void lb_resize(int w, int h, double scale, int framed);
+// The outer size a window wanting want_w x want_h gets on a screen_w x screen_h
+// output (lite-ui's rule: clear of the top bar, a small gap around).
+void lb_fit_window(int want_w, int want_h, int screen_w, int screen_h, int *w, int *h);
 // The frame's nine-piece tile: device pixels, corner = a corner piece's side (logical).
 const uint8_t *lb_frame_tile(double scale, int *dev_w, int *dev_h, int *stride, int *corner);
 void lb_view_event(uint32_t id, int kind, const char *text, double num);

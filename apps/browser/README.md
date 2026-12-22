@@ -8,7 +8,8 @@ PORTING.md for the module by module account).
 - Tabs (a strip, or a tab count and a Tabs panel in compact mode under
   700 px), window controls on the left, the address bar with suggestions from
   history, bookmarks and the search engine (`suggest`), inline completion.
-- The start page: the date, the bookmark grid and the related news (`news`:
+- The start page: the date, the bookmark grid, one row of recent sites (the
+  latest visits, one per site; nothing suggested) and the related news (`news`:
   Brave Search news for the topics the user searches, and the sites' feeds).
 - History, bookmarks (star in the address bar), downloads (pause, resume,
   cancel, open), the password vault (locked by the login password), import
@@ -68,6 +69,13 @@ the toolbar's top corners over it (`lite_ui::hosted::round_top_corners`) and
 keeps a strip as tall as the corner radius under the page, so the page itself
 never needs a mask. Clicks on the shadow go to the window under it (the
 Wayland input region). In full screen the card is square, with no margin.
+
+The window opens at a size that fits the output like every lite-ui window
+(`lite_ui::app::fit_window`: clear of the top bar, `LITE_UI_RESERVE_TOP`, with
+a small gap) and shrinks again when its output gets smaller or it moves to a
+smaller one. The toolbar and the start page lay the theme's panel color under
+their body (`lite_ui::hosted::fill_body`), so a slightly translucent panel
+color never shows the desktop through them.
 
 Why not a lite-ui window with the page as a subsurface: Qt WebEngine renders
 through Qt's own Wayland connection and surfaces; putting its surface under a

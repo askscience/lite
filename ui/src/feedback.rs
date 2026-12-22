@@ -123,7 +123,7 @@ impl Snack {
     /// of a window `win`.
     pub fn layout(text: &Text, win: (f32, f32), message: &str, action: Option<&str>) -> Snack {
         let aw = action.map(|a| text.width(a, SNACK, Weight::Medium) + 52.0).unwrap_or(0.0);
-        let max = (win.0 - 24.0).min(560.0);
+        let max = (win.0 - 24.0).min(theme::line(560.0));
         let message = text.fit(message, SNACK, Weight::Regular, max - aw - 28.0);
         let w = (text.width(&message, SNACK, Weight::Regular) + 28.0 + aw).min(max);
         let pill = (((win.0 - w) / 2.0).round(), win.1 - 14.0 - 40.0, w.round(), 40.0);
@@ -260,7 +260,7 @@ impl Empty {
             self.width = w;
             self.body_hash = hash;
         }
-        ICON + 18.0 + 26.0 + self.lines.len() as f32 * LINE
+        ICON + 18.0 + 26.0 + self.lines.len() as f32 * theme::line(LINE)
     }
 
     /// Lays the state out and paints it, `icon` by its catalog name, centered in a pane `area`, at most
@@ -293,7 +293,7 @@ impl Empty {
             if let Some(line) = body.get(a..b) {
                 text.draw_center(cv, line, cx, y.round(), BODY, Weight::Regular, muted);
             }
-            y += LINE;
+            y += theme::line(LINE);
         }
     }
 }

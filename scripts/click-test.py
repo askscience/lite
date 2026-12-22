@@ -24,10 +24,12 @@ The app binaries come from $CARGO_TARGET_DIR (default ~/.cache/lite-main-target)
 """
 
 import argparse
+import ctypes
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -50,6 +52,11 @@ def render_node(driver):
         except OSError:
             pass
     return None
+
+
+def with_parent():
+    """For preexec_fn: the child ends with this process, also when it is killed."""
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
 
 
 class Sway:
@@ -82,7 +89,7 @@ class Sway:
         else:
             env["WLR_RENDERER"] = "pixman"
         self.log = open(os.path.join(self.dir, "sway.log"), "w")
-        self.proc = subprocess.Popen([SWAYFX if fx else "sway", "-c", os.path.join(self.dir, "sway.conf")], env=env, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL, start_new_session=True)
+        self.proc = subprocess.Popen([SWAYFX if fx else "sway", "-c", os.path.join(self.dir, "sway.conf")], env=env, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL, start_new_session=True, preexec_fn=with_parent)
         for _ in range(100):
             socks = [s for s in os.listdir(self.dir) if s.startswith("sway-ipc.")]
             if socks and os.path.exists(os.path.join(self.dir, "wayland-1")):

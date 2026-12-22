@@ -29,6 +29,7 @@
 #include <QSocketNotifier>
 #include <QStackedWidget>
 #include <QTimer>
+#include <QScreen>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWindow>
@@ -231,6 +232,19 @@ public:
             w->setMask(m ? QRegion(m, m, width() - 2 * m, height() - 2 * m) : QRegion());
         }
         lb_resize(width() - 2 * m, height() - 2 * m, devicePixelRatioF(), m ? 1 : 0);
+    }
+    // Keeps the window inside its output's usable area: at the first size, and
+    // when the output shrinks (or the window moves to a smaller one). Never grows it.
+    void fit_screen(bool first) {
+        QScreen *sc = screen() ? screen() : QGuiApplication::primaryScreen();
+        if (!sc || isFullScreen()) return;
+        const QSize out = sc->geometry().size();
+        const int extra = 2 * g->cfg.frame;
+        const int want_w = first ? g->cfg.width + extra : width();
+        const int want_h = first ? g->cfg.height + extra + g->cfg.radius : height();
+        int w = want_w, h = want_h;
+        lb_fit_window(want_w, want_h, out.width(), out.height(), &w, &h);
+        if (first || w < width() || h < height()) resize(w, h);
     }
     void frame_changed() {
         tile_ = QImage();
@@ -768,7 +782,7 @@ int lbh_run(int argc, char **argv, const lb_config *cfg) {
     // The window draws its card's shadow around it: see-through there.
     if (cfg->frame > 0) win->setAttribute(Qt::WA_TranslucentBackground);
     win->setWindowTitle(QString::fromUtf8(cfg->title));
-    win->resize(cfg->width + 2 * cfg->frame, cfg->height + 2 * cfg->frame + cfg->radius);
+    win->fit_screen(true);
     auto *box = new QVBoxLayout(win);
     box->setContentsMargins(0, 0, 0, 0);
     box->setSpacing(0);
@@ -790,6 +804,15 @@ int lbh_run(int argc, char **argv, const lb_config *cfg) {
     lb_started();
     win->show();
     win->apply_frame();
+    // A smaller output, or the window on another one: fit again.
+    auto watch = [win](QScreen *sc) {
+        if (sc) QObject::connect(sc, &QScreen::geometryChanged, win, [win]() { win->fit_screen(false); });
+    };
+    watch(win->screen());
+    QObject::connect(win->windowHandle(), &QWindow::screenChanged, win, [win, watch](QScreen *sc) {
+        watch(sc);
+        win->fit_screen(false);
+    });
     const int code = app.exec();
     for (QWebEngineView *v : g->views) delete v;
     g->views.clear();

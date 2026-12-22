@@ -1,0 +1,29 @@
+[package]
+name = "lite-word"
+version = "0.2.0"
+edition = "2021"
+description = "Word processor: opens and saves .odt and Word (.docx) documents, exports PDF"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-word"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-office = { path = "../../office", version = "0.1.0" }
+lite-word-core = { path = "core", version = "0.2.0" }
+lite-compat = { path = "../../compat", version = "0.1.0" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+# WordCraft, the same commit as the core's crates: the editing session (every
+# action is a command, with undo), the layout and its fonts.
+wordcraft-engine = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-geom = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+kurbo = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }

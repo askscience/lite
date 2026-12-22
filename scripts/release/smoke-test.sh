@@ -74,6 +74,25 @@ browser_check() {
     ok "lite-browser installs, finds its libraries and answers --mcp"
 }
 
+games_check() {
+    for f in /usr/bin/lite-happywalk /usr/bin/lite-oorbit /usr/lib/lite/oorbit/oorbit; do
+        [ -x "$f" ] || fail "$f not installed"
+        if ldd "$f" 2>&1 | grep -i -E 'not found|error (loading|relocating)'; then fail "$f: missing libraries"; fi
+    done
+    [ -s /usr/lib/lite/oorbit/oorbit.pck ] || fail "lite-oorbit: no game data"
+    for g in happywalk oorbit; do
+        # Nothing to import here: the programs run, say so and leave with 1.
+        rc=0
+        out=$(HOME="$T/home" XDG_RUNTIME_DIR="$T" "lite-$g" --import 2>&1) || rc=$?
+        [ "$rc" = 1 ] || fail "lite-$g --import: exit $rc: $out"
+        ls /usr/share/licenses/lite-$g/LICENSES.* >/dev/null || fail "lite-$g: no licences"
+    done
+    # The engine itself, without a display: it loads the data and quits.
+    HOME="$T/home" timeout 60 /usr/lib/lite/oorbit/oorbit --headless --quit-after 5 >"$T/engine.log" 2>&1 || { cat "$T/engine.log"; fail "Oorbit's engine"; }
+    grep -E 'SCRIPT ERROR|Failed' "$T/engine.log" && fail "Oorbit's engine: script errors"
+    ok "the games install, run and find their libraries"
+}
+
 files_check() {
     for f in /usr/bin/lite-session /usr/bin/lite-bar /usr/bin/lite-calculator /etc/lite/sway-config \
         /usr/share/wayland-sessions/lite.desktop /usr/share/lite/icons /usr/sbin/lite-powerctl; do
@@ -122,6 +141,8 @@ deb)
     swayfx_check
     apt-get install -y -qq lite-browser >/dev/null
     browser_check
+    apt-get install -y -qq --no-install-recommends lite-happywalk lite-oorbit >/dev/null
+    games_check
     apt-get purge -y -qq $(dpkg-query -W -f '${Package}\n' 'lite-*') >/dev/null
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after purge"
     ok "purged"
@@ -170,6 +191,8 @@ rpm)
     swayfx_check
     dnf install -y -q lite-browser </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-browser"; }
     browser_check
+    dnf install -y -q --setopt=install_weak_deps=False lite-happywalk lite-oorbit </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install the games"; }
+    games_check
     dnf remove -y -q $(rpm -qa --qf '%{NAME}\n' 'lite-*') >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf remove"; }
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"
@@ -206,6 +229,8 @@ apk)
     swayfx_check
     apk add -q lite-browser
     browser_check
+    apk add -q lite-happywalk lite-oorbit
+    games_check
     apk del -q $(apk info -q | grep '^lite-')
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"

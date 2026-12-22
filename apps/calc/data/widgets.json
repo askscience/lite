@@ -1,0 +1,71 @@
+{
+  "app": "lite-calc",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "apps/calc",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Recent spreadsheets",
+      "description": "Your latest spreadsheets: tap one to open it, or start a new one",
+      "names": {
+        "bg": "Последни таблици",
+        "cs": "Nedávné tabulky",
+        "da": "Seneste regneark",
+        "de": "Letzte Tabellen",
+        "el": "Πρόσφατα υπολογιστικά φύλλα",
+        "es": "Hojas de cálculo recientes",
+        "et": "Viimased arvutustabelid",
+        "fi": "Viimeisimmät taulukot",
+        "fr": "Tableurs récents",
+        "ga": "Scarbhileoga le déanaí",
+        "hr": "Nedavne proračunske tablice",
+        "hu": "Legutóbbi táblázatok",
+        "it": "Fogli di calcolo recenti",
+        "lt": "Naujausios skaičiuoklės",
+        "lv": "Nesenās izklājlapas",
+        "mt": "Spreadsheets riċenti",
+        "nl": "Recente spreadsheets",
+        "pl": "Ostatnie arkusze",
+        "pt": "Planilhas recentes",
+        "ro": "Foi de calcul recente",
+        "ru": "Недавние таблицы",
+        "sk": "Nedávne tabuľky",
+        "sl": "Nedavne preglednice",
+        "sv": "Senaste kalkylblad",
+        "uk": "Нещодавні таблиці"
+      },
+      "descriptions": {
+        "bg": "Най-новите ви таблици: докоснете някоя, за да я отворите, или започнете нова",
+        "cs": "Vaše nejnovější tabulky: klepnutím jednu otevřete, nebo začněte novou",
+        "da": "Dine nyeste regneark: tryk på et for at åbne det, eller start et nyt",
+        "de": "Deine neuesten Tabellen: tippe auf eine, um sie zu öffnen, oder beginne eine neue",
+        "el": "Τα πιο πρόσφατα υπολογιστικά φύλλα σας: πατήστε ένα για να το ανοίξετε ή ξεκινήστε νέο",
+        "es": "Tus últimas hojas de cálculo: toca una para abrirla o crea una nueva",
+        "et": "Sinu uusimad arvutustabelid: puuduta ühte, et see avada, või alusta uut",
+        "fi": "Uusimmat taulukkosi: avaa napauttamalla tai aloita uusi",
+        "fr": "Vos derniers tableurs : touchez-en un pour l'ouvrir ou créez-en un nouveau",
+        "ga": "Na scarbhileoga is déanaí agat: tapáil ceann chun é a oscailt, nó tosaigh ceann nua",
+        "hr": "Vaše najnovije proračunske tablice: dodirnite jednu da je otvorite ili započnite novu",
+        "hu": "A legújabb táblázatai: koppintson egyre a megnyitásához, vagy kezdjen újat",
+        "it": "I tuoi ultimi fogli di calcolo: toccane uno per aprirlo o creane uno nuovo",
+        "lt": "Jūsų naujausios skaičiuoklės: bakstelėkite vieną, kad atidarytumėte, arba pradėkite naują",
+        "lv": "Jūsu jaunākās izklājlapas: pieskarieties vienai, lai to atvērtu, vai sāciet jaunu",
+        "mt": "L-aħħar spreadsheets tiegħek: agħfas wieħed biex tiftħu, jew ibda wieħed ġdid",
+        "nl": "Je nieuwste spreadsheets: tik erop om er een te openen of begin een nieuwe",
+        "pl": "Twoje najnowsze arkusze: dotknij jednego, aby go otworzyć, lub zacznij nowy",
+        "pt": "As suas planilhas mais recentes: toque numa para a abrir ou crie uma nova",
+        "ro": "Cele mai noi foi de calcul: atinge una ca s-o deschizi sau începe una nouă",
+        "ru": "Ваши последние таблицы: коснитесь, чтобы открыть, или начните новую",
+        "sk": "Vaše najnovšie tabuľky: ťuknutím jednu otvoríte alebo začnite novú",
+        "sl": "Vaše najnovejše preglednice: tapnite eno, da jo odprete, ali začnite novo",
+        "sv": "Dina senaste kalkylblad: tryck på ett för att öppna det eller börja på ett nytt",
+        "uk": "Ваші останні таблиці: торкніться, щоб відкрити, або почніть нову"
+      }
+    }
+  ]
+}

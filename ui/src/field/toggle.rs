@@ -38,7 +38,7 @@ impl ToggleRow {
     pub fn layout(&mut self, m: &impl Metrics, w: f32) -> f32 {
         let room = (w - SWITCH_W - 16.0).max(40.0);
         text::wrap(m, &self.hint, HINT, Weight::Regular, room, &mut self.lines);
-        self.h = if self.lines.is_empty() { TOGGLE_ROW_H } else { 30.0 + self.lines.len() as f32 * HINT_LINE + 6.0 };
+        self.h = if self.lines.is_empty() { TOGGLE_ROW_H } else { 30.0 + self.lines.len() as f32 * theme::line(HINT_LINE) + 6.0 };
         self.h
     }
 
@@ -59,7 +59,7 @@ impl ToggleRow {
             if let Some(s) = self.hint.get(a..b) {
                 text.draw(cv, s, r.0, y.round(), HINT, Weight::Regular, muted);
             }
-            y += HINT_LINE;
+            y += theme::line(HINT_LINE);
         }
         widgets::switch(cv, r.0 + r.2 - SWITCH_W, sw_y, on);
     }

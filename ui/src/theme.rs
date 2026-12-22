@@ -104,7 +104,7 @@ pub const BASE: &[Entry] = &[
     // Shapes, text and motion.
     Entry::number("style.radius", "16", 0.0, 28.0, 1.0),
     Entry::number("style.control_radius", "10", 0.0, 20.0, 1.0),
-    Entry::number("style.text_scale", "1", 0.85, 1.25, 0.05),
+    Entry::number("style.text_scale", "1", 0.8, 1.6, 0.05),
     Entry::number("style.animation_speed", "1", 0.0, 3.0, 0.25),
     Entry::flag("style.shadows", "true"),
     Entry::number("style.shadow_strength", "1", 0.0, 3.0, 0.25),
@@ -387,6 +387,14 @@ fn set_current(t: Rc<Theme>) {
     CURRENT.with(|c| *c.borrow_mut() = Some(t));
 }
 
+/// Has the theme read on its first use on this thread, also when that is a measure of
+/// text: a layout made before anything was drawn would else ignore the text size.
+pub(crate) fn start() {
+    if CURRENT.with(|c| c.borrow().is_none()) {
+        STALE.with(|s| s.set(true));
+    }
+}
+
 /// Marks the theme files as changed: they are read again the next time the theme is
 /// used. An app that is not on screen then pays nothing for an edit.
 pub fn invalidate() {
@@ -419,13 +427,77 @@ pub fn generation() -> u64 {
     GENERATION.with(|g| g.get())
 }
 
-/// `style.text_scale`, read on every text call without a lookup.
+/// `style.text_scale`, read on every text call without a lookup. Text sizes are
+/// changed by it while drawing and measuring ([`text_size`]); code that places lines by
+/// hand uses [`line`].
 #[inline]
-pub(crate) fn text_scale() -> f32 {
+pub fn text_scale() -> f32 {
     if STALE.with(|s| s.get()) {
         current();
     }
     TEXT_SCALE.with(|s| s.get())
+}
+
+/// Above this size the text grows less than `style.text_scale` says, down to
+/// [`LARGE_SHARE`] of it from `LARGE` up: a title is easy to read as it is, and with
+/// all of the growth it would push out what stands around it.
+const SMALL: f32 = 15.0;
+const LARGE: f32 = 32.0;
+const LARGE_SHARE: f32 = 0.35;
+
+/// The size text of `size` is drawn at, with the user's text size.
+#[inline]
+pub fn text_size(size: f32) -> f32 {
+    let k = text_scale();
+    if k == 1.0 {
+        return size;
+    }
+    if k < 1.0 || size <= SMALL {
+        return size * k;
+    }
+    let t = ((size - SMALL) / (LARGE - SMALL)).min(1.0);
+    size * (1.0 + (k - 1.0) * (1.0 - t * (1.0 - LARGE_SHARE)))
+}
+
+/// Text at the size asked for, whatever the user's text size, until the guard goes:
+/// for the content of a document (a slide, a sheet's cells, a printed page), which has
+/// its own sizes and its own zoom.
+///
+/// ```
+/// let _g = lite_ui::theme::unscaled();
+/// assert_eq!(lite_ui::theme::text_size(20.0), 20.0);
+/// ```
+pub fn unscaled() -> Unscaled {
+    let was = text_scale();
+    TEXT_SCALE.with(|s| s.set(1.0));
+    Unscaled(was)
+}
+
+/// Puts the user's text size back when it goes ([`unscaled`]).
+pub struct Unscaled(f32);
+
+impl Drop for Unscaled {
+    fn drop(&mut self) {
+        TEXT_SCALE.with(|s| s.set(self.0));
+    }
+}
+
+/// Sets the text size of this thread, for a worker that measures text (it reads no
+/// theme): the value of [`text_scale`] on the window's thread.
+pub fn set_text_scale(k: f32) {
+    TEXT_SCALE.with(|s| s.set(k));
+}
+
+/// The height of a line that is `h` tall at the normal text size: taller with larger
+/// text, so lines never run into each other, and never shorter.
+#[inline]
+pub fn line(h: f32) -> f32 {
+    let k = text_scale();
+    if k <= 1.0 {
+        h
+    } else {
+        (h * k).round()
+    }
 }
 
 /// `style.text_antialias`, read on every text call without a lookup: 0 grayscale,

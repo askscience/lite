@@ -1,0 +1,70 @@
+{
+  "app": "lite-oorbit",
+  "widgets": [
+    {
+      "id": "play",
+      "icon": "ui/star",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "4x2",
+      "name": "Play",
+      "description": "Your planet: its era, its people and how close the next age is, with one tap back to it",
+      "names": {
+        "bg": "Играй",
+        "cs": "Hrát",
+        "da": "Spil",
+        "de": "Spielen",
+        "el": "Παίξε",
+        "es": "Jugar",
+        "et": "Mängi",
+        "fi": "Pelaa",
+        "fr": "Jouer",
+        "ga": "Imir",
+        "hr": "Igraj",
+        "hu": "Játék",
+        "it": "Gioca",
+        "lt": "Žaisti",
+        "lv": "Spēlēt",
+        "mt": "Ilgħab",
+        "nl": "Spelen",
+        "pl": "Graj",
+        "pt": "Jogar",
+        "ro": "Joacă",
+        "ru": "Играть",
+        "sk": "Hrať",
+        "sl": "Igraj",
+        "sv": "Spela",
+        "uk": "Грати"
+      },
+      "descriptions": {
+        "bg": "Вашата планета: епохата, хората и колко близо е следващата ера, с едно докосване обратно към нея",
+        "cs": "Vaše planeta: její éra, lidé a jak blízko je další věk, jedním klepnutím zpět k ní",
+        "da": "Din planet: dens tidsalder, dens folk og hvor tæt den næste æra er, med ét tryk tilbage til den",
+        "de": "Dein Planet: seine Epoche, seine Bewohner und wie nah das nächste Zeitalter ist, mit einem Tipp zurück zu ihm",
+        "el": "Ο πλανήτης σας: η εποχή του, οι άνθρωποί του και πόσο κοντά είναι η επόμενη εποχή, με ένα πάτημα πίσω σε αυτόν",
+        "es": "Tu planeta: su era, su gente y lo cerca que está la próxima edad, con un toque para volver a él",
+        "et": "Sinu planeet: selle ajastu, rahvas ja kui lähedal on järgmine ajajärk, ühe puudutusega tagasi selle juurde",
+        "fi": "Planeettasi: sen aikakausi, sen asukkaat ja kuinka lähellä seuraava aika on, yhdellä napautuksella takaisin sen luo",
+        "fr": "Votre planète : son ère, son peuple et la proximité de l'âge suivant, à une touche de distance",
+        "ga": "Do phláinéad: a ré, a muintir agus cé chomh gar is atá an chéad aois eile, le tapáil amháin ar ais chuige",
+        "hr": "Vaš planet: njegovo doba, njegovi ljudi i koliko je blizu sljedeće doba, jednim dodirom natrag do njega",
+        "hu": "A bolygód: a korszaka, a népe és hogy milyen közel a következő kor, egy koppintással vissza hozzá",
+        "it": "Il tuo pianeta: la sua era, la sua gente e quanto manca all'età successiva, con un tocco per tornarci",
+        "lt": "Jūsų planeta: jos era, jos žmonės ir kaip arti kitas amžius, vienu palietimu atgal prie jos",
+        "lv": "Jūsu planēta: tās laikmets, tās ļaudis un cik tuvu ir nākamais laikmets, ar vienu pieskārienu atpakaļ pie tās",
+        "mt": "Il-pjaneta tiegħek: l-era tagħha, in-nies tagħha u kemm hi qrib l-era li jmiss, b'mess wieħed biex terġa' lura għaliha",
+        "nl": "Je planeet: zijn tijdperk, zijn bewoners en hoe dicht het volgende tijdperk is, met één tik terug ernaartoe",
+        "pl": "Twoja planeta: jej epoka, jej mieszkańcy i jak blisko jest kolejna era, jednym dotknięciem z powrotem do niej",
+        "pt": "O seu planeta: a sua era, o seu povo e quão perto está a próxima idade, com um toque para voltar a ele",
+        "ro": "Planeta ta: era ei, oamenii ei și cât de aproape e următoarea epocă, cu o atingere ca să revii la ea",
+        "ru": "Ваша планета: её эпоха, её жители и как близок следующий век, одним касанием обратно к ней",
+        "sk": "Vaša planéta: jej éra, jej ľudia a ako blízko je ďalší vek, jedným ťuknutím späť k nej",
+        "sl": "Vaš planet: njegova doba, njegovi ljudje in kako blizu je naslednje obdobje, z enim dotikom nazaj k njemu",
+        "sv": "Din planet: dess epok, dess folk och hur nära nästa tidsålder är, med ett tryck tillbaka till den",
+        "uk": "Ваша планета: її епоха, її мешканці й наскільки близько наступна доба, одним дотиком назад до неї"
+      }
+    }
+  ]
+}

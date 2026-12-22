@@ -191,6 +191,26 @@ pub fn window_frame() -> u32 {
 /// Gap kept between a window that chose its own size and the edges of the usable area.
 const BOUNDS_GAP: u32 = 8;
 
+/// One side of a window that picks its own size, kept inside the usable area
+/// with a small gap: `want` and `bound` hold card and shadow, `edge` is a bar's
+/// height kept free on both sides (sway centers a new floating window on the
+/// whole output).
+fn fit_side(want: u32, bound: u32, edge: u32) -> u32 {
+    let keep = 2 * (BOUNDS_GAP + edge);
+    if bound > keep {
+        want.min(bound - keep)
+    } else {
+        want
+    }
+}
+
+/// The outer size (card and shadow) a window asking for `want` gets on an
+/// output of `screen` logical pixels: the rule lite-ui windows follow, for a
+/// window another toolkit owns (lite-browser's Qt window).
+pub fn fit_window(want: (u32, u32), screen: (u32, u32)) -> (u32, u32) {
+    (fit_side(want.0, screen.0, 0), fit_side(want.1, screen.1, reserve_top()))
+}
+
 /// Height of the top bar windows must not slide under (env `LITE_UI_RESERVE_TOP`, px).
 fn reserve_top() -> u32 {
     static RESERVE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -213,15 +233,56 @@ impl Screen {
 }
 
 impl<A: App> Dispatch<WlOutput, ()> for Runtime<A> {
-    fn event(rt: &mut Self, _: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(rt: &mut Self, o: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if !rt.cx.outputs.is_first(o) {
+            return;
+        }
         match event {
             wl_output::Event::Mode { flags: WEnum::Value(f), width, height, .. } if f.contains(wl_output::Mode::Current) => {
                 rt.cx.screen.mode = (width.max(0) as u32, height.max(0) as u32);
             }
             wl_output::Event::Scale { factor } => rt.cx.screen.scale = factor.max(1) as u32,
-            _ => {}
+            _ => return,
         }
-        crate::glass::set_screen(rt.cx.screen.logical());
+        rt.screen_changed();
+    }
+}
+
+impl<A: App> Cx<A> {
+    /// The screen's size in logical pixels: as the compositor says it (right at
+    /// fractional scales too), else worked out from the mode and the integer scale;
+    /// (0, 0) while unknown.
+    pub fn screen_size(&self) -> (u32, u32) {
+        if self.outputs.logical != (0, 0) {
+            self.outputs.logical
+        } else {
+            self.screen.logical()
+        }
+    }
+
+    pub(crate) fn registry(&self) -> Option<WlRegistry> {
+        self.registry.clone()
+    }
+}
+
+impl<A: App> Runtime<A> {
+    /// Another text size lays every surface out again, as another window size does.
+    fn text_resized(&mut self) {
+        for id in 0..self.cx.wins.len() {
+            if let Some((w, h)) = self.cx.win(id).filter(|w| w.configured).map(|w| w.size()) {
+                self.cx.mark(id);
+                self.with(|app, cx| app.configured(cx, id, w, h));
+            }
+        }
+    }
+
+    /// The screen got another size or scale.
+    pub(crate) fn screen_changed(&mut self) {
+        let size = self.cx.screen_size();
+        crate::glass::set_screen(size);
+        if size != (0, 0) && std::mem::replace(&mut self.cx.told_screen, size) != size {
+            self.with(|app, cx| app.screen_changed(cx));
+        }
     }
 }
 
@@ -307,9 +368,13 @@ pub struct Cx<A: App> {
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
     wins: Vec<Option<Win>>,
-    /// The first output, kept for its size; [`Screen`] holds what it reported.
-    _output: Option<WlOutput>,
+    /// What the first output reported.
     screen: Screen,
+    /// The screen size the app last heard of ([`App::screen_changed`]).
+    told_screen: (u32, u32),
+    registry: Option<WlRegistry>,
+    /// The outputs as they come and go ([`crate::outputs`]).
+    pub(crate) outputs: crate::outputs::Outputs,
     keymap: Keymap,
     pointer_on: Option<Id>,
     px: f32,
@@ -363,9 +428,23 @@ impl<A: App> Cx<A> {
 
     /// Creates a layer surface. It is painted once the compositor has sized it.
     pub fn create(&mut self, spec: LayerSpec) -> Id {
-        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        self.create_on(spec, None)
+    }
+
+    /// The lowest number no surface has.
+    fn free_id(&self) -> Id {
+        (0..).find(|&i| self.wins.get(i).is_none_or(Option::is_none) && !self.outputs.reserved(i)).expect("a number")
+    }
+
+    /// Creates a layer surface on `output` (`None`: the compositor's choice).
+    pub(crate) fn create_on(&mut self, spec: LayerSpec, output: Option<&WlOutput>) -> Id {
+        let id = self.free_id();
+        self.create_at(id, spec, output)
+    }
+
+    pub(crate) fn create_at(&mut self, id: Id, spec: LayerSpec, output: Option<&WlOutput>) -> Id {
         let (wl, ui, frac) = self.new_surface(id);
-        let ls = self.layer_shell.as_ref().expect("the compositor has no wlr-layer-shell").get_layer_surface(&wl, None, spec.layer, spec.namespace.into(), &self.qh, id);
+        let ls = self.layer_shell.as_ref().expect("the compositor has no wlr-layer-shell").get_layer_surface(&wl, output, spec.layer, spec.namespace.into(), &self.qh, id);
         ls.set_anchor(spec.anchor);
         ls.set_size(spec.size.0, spec.size.1);
         ls.set_exclusive_zone(spec.exclusive);
@@ -379,7 +458,7 @@ impl<A: App> Cx<A> {
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
     /// shadow); the app paints its inside, painted once the window manager sized it.
     pub fn open_window(&mut self, spec: WindowSpec) -> Id {
-        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let id = self.free_id();
         let (wl, ui, frac) = self.new_surface(id);
         let wm = self.wm.as_ref().expect("the compositor has no xdg-shell");
         let xdg = wm.get_xdg_surface(&wl, &self.qh, id);
@@ -412,17 +491,16 @@ impl<A: App> Cx<A> {
 
     /// A free surface id with its new wl_surface ([`Cx::new_surface`]).
     pub(crate) fn next_surface(&mut self) -> (Id, WlSurface, Surface, Option<WpFractionalScaleV1>) {
-        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let id = self.free_id();
         let (wl, ui, frac) = self.new_surface(id);
         (id, wl, ui, frac)
     }
 
     pub(crate) fn put(&mut self, id: Id, win: Win) -> Id {
-        if id == self.wins.len() {
-            self.wins.push(Some(win));
-        } else {
-            self.wins[id] = Some(win);
+        if id >= self.wins.len() {
+            self.wins.resize_with(id + 1, || None);
         }
+        self.wins[id] = Some(win);
         id
     }
 
@@ -505,6 +583,7 @@ impl<A: App> Cx<A> {
     }
 
     pub fn destroy(&mut self, id: Id) {
+        self.outputs.forget(id);
         if let Some(w) = self.wins.get_mut(id).and_then(Option::take) {
             crate::glass::forget(id);
             if let Some(f) = w.frac {
@@ -662,6 +741,14 @@ pub trait App: Sized + 'static {
     fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, _w: u32, _h: u32) {}
     /// The compositor closed surface `id` (output gone); it is already destroyed.
     fn closed(&mut self, _cx: &mut Cx<Self>, _id: Id) {}
+    /// The output of kept surface `id` ([`Cx::keep`]) went away and the surface was
+    /// made again as its spec says: what the app had set on it since (margins, a
+    /// region) must be set again. [`App::configured`] follows.
+    fn reopened(&mut self, _cx: &mut Cx<Self>, _id: Id) {}
+    /// The screen got another size: another scale or resolution, or another output
+    /// stands for it ([`Cx::screen_size`]). Surfaces that stretch get their new size
+    /// by themselves; this is for an app that places things by the screen.
+    fn screen_changed(&mut self, _cx: &mut Cx<Self>) {}
     /// The window manager asks window `id` to close (its close key or button). The
     /// default closes it, and ends the app when no window is left.
     fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) {
@@ -963,6 +1050,7 @@ pub fn command_line(name: &str, commands: &[&str]) -> bool {
 /// Runs app `name` until the compositor goes away or [`Cx::quit`] is called.
 /// `init` builds the app and creates its first surfaces.
 pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
+    crate::theme::start();
     let conn = Connection::connect_to_env().expect("no Wayland compositor (WAYLAND_DISPLAY)");
     let (globals, mut queue) = registry_queue_init::<Runtime<A>>(&conn).expect("registry");
     let qh = queue.handle();
@@ -976,7 +1064,6 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
     crate::glass::bind(&globals, &qh);
     let seat: WlSeat = globals.bind(&qh, 1..=7, ()).expect("wl_seat");
-    let output: Option<WlOutput> = globals.bind(&qh, 2..=4, ()).ok();
 
     let mut rt = Runtime {
         app: None,
@@ -996,8 +1083,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             pointer: None,
             keyboard: None,
             wins: Vec::new(),
-            _output: output,
             screen: Screen::default(),
+            told_screen: (0, 0),
+            registry: Some(globals.registry().clone()),
+            outputs: Default::default(),
             keymap: Keymap::default(),
             pointer_on: None,
             px: 0.0,
@@ -1014,10 +1103,11 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     };
     rt.cx.bind_dnd(&globals);
     rt.cx.bind_lock(&globals);
+    rt.cx.bind_outputs(&globals);
     // The output's scale before the first surface: surfaces start at it, so the
     // first frame is drawn at the right resolution (one round trip, well under
     // a millisecond).
-    if rt.cx._output.is_some() {
+    if rt.cx.has_output() {
         let _ = queue.roundtrip(&mut rt);
     }
     rt.app = Some(init(&mut rt.cx));
@@ -1124,8 +1214,12 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         if theme_ready && watcher.as_ref().is_some_and(|w| w.changed()) {
             if rt.cx.any_shown() {
                 // On screen: read now, and repaint only when the look changed.
+                let text = crate::theme::text_scale();
                 if crate::theme::reload() {
                     rt.with(|app, cx| app.theme_changed(cx));
+                    if crate::theme::text_scale() != text {
+                        rt.text_resized();
+                    }
                 }
             } else {
                 // Nothing on screen: read when something is shown again.
@@ -1172,6 +1266,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
 impl<A: App> Dispatch<WlRegistry, GlobalListContents> for Runtime<A> {
     fn event(rt: &mut Self, _: &WlRegistry, event: <WlRegistry as wayland_client::Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {
         rt.lock_registry(&event);
+        rt.outputs_registry(&event);
     }
 }
 
@@ -1205,6 +1300,12 @@ impl<A: App> Runtime<A> {
 
 impl<A: App> Dispatch<WlSurface, ()> for Runtime<A> {
     fn event(rt: &mut Self, surface: &WlSurface, event: wayland_client::protocol::wl_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wayland_client::protocol::wl_surface::Event::Enter { output } = &event {
+            if let Some(id) = rt.id_of(surface) {
+                rt.cx.outputs.entered(id, output);
+            }
+            return;
+        }
         // Integer scales, when there is no fractional-scale protocol.
         if let wayland_client::protocol::wl_surface::Event::PreferredBufferScale { factor } = event {
             if rt.cx.frac_mgr.is_none() || rt.cx.viewporter.is_none() {
@@ -1238,7 +1339,7 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         xs.ack_configure(serial);
         let id = *id;
         let compositor = rt.cx.compositor.clone();
-        let screen = rt.cx.screen.logical();
+        let screen = rt.cx.screen_size();
         let Some(w) = rt.cx.win(id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
         let role = w.window.as_mut().expect("window");
         let (pw, ph) = role.pending;
@@ -1246,10 +1347,7 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         // small gap, so a big default never slides under the bar or off the screen.
         // sway centers a new floating window on the whole output, so the space of a top
         // bar (LITE_UI_RESERVE_TOP) is kept free on both sides of it.
-        let fit = |want: u32, bound: u32, edge: u32| {
-            let keep = 2 * (BOUNDS_GAP + edge);
-            if bound > keep { want.min(bound - keep) } else { want }
-        };
+        let fit = fit_side;
         // Without configure_bounds (sway 1.12 sends none) the output's size stands in.
         let bounds = if role.bounds.0 > 0 && role.bounds.1 > 0 { role.bounds } else { screen };
         // The window geometry holds the card and its shadow (see `WindowRole::margin`):
@@ -1343,14 +1441,14 @@ impl<A: App> Dispatch<ZwlrLayerSurfaceV1, Id> for Runtime<A> {
                 let first = !w.configured;
                 let changed = w.ui.resize(width, height);
                 w.configured = true;
+                let (w, h) = w.ui.size();
+                rt.surface_found(id);
                 if changed || first {
-                    let (w, h) = w.ui.size();
                     rt.with(|app, cx| app.configured(cx, id, w, h));
                 }
             }
             zwlr_layer_surface_v1::Event::Closed if rt.cx.win(id).is_some_and(|w| w.layer.as_ref() == Some(ls)) => {
-                rt.cx.destroy(id);
-                rt.with(|app, cx| app.closed(cx, id));
+                rt.layer_closed(id);
             }
             _ => {}
         }

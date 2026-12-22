@@ -48,8 +48,8 @@ pub fn lines(text: &str, columns: usize) -> Vec<String> {
 pub fn pdf(text: &str, size: (f32, f32)) -> Vec<u8> {
     let mut t = Text::new();
     // The theme's text size is for the screen.
-    let k = lite_ui::theme::current().num("style.text_scale").max(0.1);
-    let pt = SIZE / k;
+    let _paper = lite_ui::theme::unscaled();
+    let pt = SIZE;
     let columns = ((size.0 - 2.0 * MARGIN) / t.width("0", pt, Weight::Mono)).floor().max(20.0) as usize;
     let rows = ((size.1 - 2.0 * MARGIN) / LINE).floor().max(5.0) as usize;
     let all = lines(text, columns);

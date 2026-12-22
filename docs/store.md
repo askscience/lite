@@ -181,6 +181,7 @@ under `appstream/media/`, both written by `scripts/release/appstream.py`:
 | screenshots | `apps/<x>/store/screenshots/*.png|jpg` (the first is the default) |
 | release notes | `apps/<x>/store/changes.json` (`{"version", "changes": {lang: [lines]}}`, LiteAura's format) when its version is the package's |
 | `Lite::icon` | the desktop file's `X-Lite-Icon` |
+| remote icon | `apps/<x>/data/lite-<x>.svg`, for an app that names no `X-Lite-Icon` (the games) |
 | `Lite::tier` | `tier` in `packaging/packages.toml` (minimal, mid, strong, gpu; default minimal) |
 | memory | `memory` in `packaging/packages.toml` (MiB), as `<requires><memory>` |
 

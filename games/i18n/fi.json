@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} tarvitsee näytönohjaimen",
+  "lite.games.slowTitle": "{game} olisi täällä hidas",
+  "lite.games.card": "näytönohjain",
+  "lite.games.noCard": "Järjestelmä ei näe tässä tietokoneessa näytönohjainta. Virtuaalikoneessa ota 3D-kiihdytys käyttöön sen asetuksista.",
+  "lite.games.noDriver": "Järjestelmä ei ohjaa korttia ({card}): laiteohjelmisto todennäköisesti puuttuu.",
+  "lite.games.noAccess": "Sinulla ei ole vielä oikeutta käyttää korttia ({card}).",
+  "lite.games.noLibraries": "Kortilla piirtävät ohjelmat ({card}) puuttuvat tai ovat vajaat.",
+  "lite.games.software": "Korttia ei käytetä ({card}): suoritin piirtäisi kaiken, muutaman kuvan sekunnissa.",
+  "lite.games.run": "Suorita tämä päätteessä:",
+  "lite.games.byHand": "Asenna näytönohjaimen ajuri järjestelmän paketinhallinnalla.",
+  "lite.games.restart": "Käynnistä sitten tietokone uudelleen.",
+  "lite.games.logout": "Kirjaudu sitten ulos ja takaisin sisään.",
+  "lite.games.copy": "Kopioi",
+  "lite.games.copied": "Kopioitu",
+  "lite.games.tryAgain": "Yritä uudelleen",
+  "lite.games.playAnyway": "Pelaa silti"
+}

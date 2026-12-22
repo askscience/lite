@@ -58,6 +58,8 @@ members = [
     "apps/store/core",
     "apps/polkit-agent",
     "apps/notifications",
+    "apps/lock",
+    "apps/overview",
     "apps/screenshot",
     "apps/screenshot/core",
     "apps/recorder",
@@ -73,6 +75,13 @@ members = [
     "crates/shiny-vault",
     "apps/keyboard",
     "apps/keyboard/core",
+    "office",
+    "apps/word",
+    "apps/word/core",
+    "apps/calc",
+    "apps/calc/core",
+    "apps/impress",
+    "apps/impress/core",
     "apps/traveler",
     "apps/traveler/core",
     "crates/shiny-dsp",
@@ -81,6 +90,9 @@ members = [
     "crates/shiny-print",
     "apps/scanprint",
     "apps/scanprint/core",
+    "games",
+    "apps/oorbit",
+    "crates/oorbit-sim",
 ]
 
 [profile.release]
@@ -95,6 +107,7 @@ incremental = false
 # Forks LiteAura builds with, for the cores ported from it
 # (copied by scripts/port-plugin.py).
 [patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "92d392cff132eaf53e13afff77f38b5c11b73aa0" }
 hayro = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
 hayro-cmap = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
 hayro-interpret = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
@@ -111,3 +124,16 @@ opt-level = 3
 [profile.dev.package.shiny-dsp]
 opt-level = 3
 
+# Passwords are hashed 100 000 times (office/src/crypt.rs): minutes without this in tests.
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.lite-office]
+opt-level = 2

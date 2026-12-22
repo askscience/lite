@@ -1,0 +1,17 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
+  "lite.lock.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra",
+  "lite.lock.password": "Heslo",
+  "lock.wrongPassword": "Heslo nie je správne",
+  "lock.checkFailed": "Heslo sa nepodarilo overiť",
+  "lite.lock.caps": "Caps Lock je zapnutý",
+  "lite.lock.wait.one": "Skúste to znova o {count} sekundu",
+  "lite.lock.wait.other": "Skúste to znova o {count} sekúnd",
+  "lite.lock.notifications.one": "{count} oznámenie",
+  "lite.lock.notifications.other": "{count} oznámení",
+  "lite.lock.cannot": "Obrazovka nebola uzamknutá",
+  "lite.lock.cannot.body": "V tomto systéme nie je program, ktorý by mohol overiť heslo (unix_chkpwd alebo su).",
+  "lite.lock.wait.few": "Skúste to znova o {count} sekundy",
+  "lite.lock.notifications.few": "{count} oznámenia"
+}

@@ -32,6 +32,7 @@ lite/                    Cargo workspace
 ├── session/     lite-session sway config, session script, login screen, system rules
 ├── scripts/package.sh        one archive per package
 ├── scripts/port-plugin.py    detaches a LiteAura plugin's core (docs/porting.md)
+├── games/                    lite-games: what the two games share, the window shown without a graphics card
 ├── scripts/sync-game.py      copies a LiteAura game's sources into its app (docs/games.md)
 ├── scripts/i18n-fill.py      fills app catalogs from LiteAura's translations
 ├── scripts/sync-icons.py     copies LiteAura's icon library into icons/ (docs/icons.md)

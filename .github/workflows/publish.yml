@@ -182,6 +182,112 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # lite-happywalk and lite-oorbit draw through the system's Vulkan and GL
+  # drivers, which only a program linked with the C library can open: one build
+  # for glibc (deb and rpm, on Debian 13) and one for musl (apk). Bevy is most of
+  # it. Kept in the Actions cache per C library and sources.
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        run: |
+          set -eu
+          docker pull -q debian:13 >/dev/null
+          v=$(docker run --rm debian:13 sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: games-out
+          key: games-glibc-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+
+      - name: Build the games in debian:13
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            debian:13 sh "$PWD/packaging/games/build.sh" glibc "$PWD/games-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-deb
+          path: games-out/lite-*-deb.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-rpm
+          path: games-out/lite-*-rpm.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-data
+          path: games-out/oorbit.pck*
+          if-no-files-found: error
+          retention-days: 1
+
+  games-musl:
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        run: |
+          set -eu
+          docker pull -q alpine:3.24 >/dev/null
+          v=$(docker run --rm alpine:3.24 sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: games-data
+          path: games-data
+
+      # Godot's template for musl, built once by packaging/games/godot-musl.sh and
+      # kept as a release asset; build.sh pins its SHA-256.
+      - name: Download the musl engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^GODOT_VERSION=//p' packaging/games/godot-musl.sh)-$(sed -n 's/^GODOT_REV=//p' packaging/games/godot-musl.sh)
+          gh release download "godot-musl-$v" -p "godot-$v-x86_64-musl.tar.gz" -O games-data/godot-musl.tar.gz
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: games-out
+          key: games-musl-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+
+      - name: Build the games in alpine:3.24
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            -e LITE_GODOT_MUSL="$PWD/games-data/godot-musl.tar.gz" -e LITE_OORBIT_PCK="$PWD/games-data/oorbit.pck" \
+            alpine:3.24 sh "$PWD/packaging/games/build.sh" musl "$PWD/games-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-apk
+          path: games-out/lite-*-apk.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   # One build for every distribution: static musl programs for generic x86-64.
   build:
     needs: voice-native
@@ -275,7 +381,7 @@ jobs:
   # Per distribution: packages, signed repository, then an install test in a
   # fresh container of that distribution. One job each, containers run by docker.
   repo:
-    needs: [build, swayfx, browser]
+    needs: [build, swayfx, browser, games, games-musl]
     runs-on: ubuntu-latest
     # Fedora's mirrors take from 3 to 30 minutes for the same packages.
     timeout-minutes: 75
@@ -311,6 +417,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: browser-${{ matrix.format }}
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: games-${{ matrix.format }}
           path: dist
 
       - name: Fetch nfpm

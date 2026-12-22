@@ -9,6 +9,13 @@ names like news.test, which the filter lists treat as ordinary sites; they
 exempt localhost and 127.0.0.1 from element hiding), and lite-browser with a
 private HOME and software rendering. Then it checks:
 
+The output is the netbook's (1024x600) with a 30 px exclusive bar on top,
+and the theme's panel color is slightly translucent, as there.
+
+0. the start page: the window's card lies under the bar and inside the
+   output, the start page and the toolbar are opaque (no wallpaper through a
+   translucent panel color), and the window fits again when the output
+   shrinks;
 1. ad blocking in a tab restored from the last session: the page itself reads
    the computed `display` of its two banners (`.ad-slot`, `#ad_banner`, both
    hidden by EasyList's generic rules) and
@@ -26,7 +33,7 @@ The filter cache is kept in ~/.cache/lite-browser-test/adfilter (the first
 run downloads EasyList and EasyPrivacy). Exit status 1 when a check fails.
 Never touches the live session. Binaries come from $CARGO_TARGET_DIR
 (default ~/.cache/lite-main-target)/release; build them first:
-    cargo build --release -p lite-browser -p lite-ui --example clickbot
+    /var/tmp/claude-scripts/lite-build cargo build --release -p lite-browser -p lite-ui --example clickbot
 """
 
 import argparse
@@ -52,6 +59,13 @@ spec.loader.exec_module(click_test)
 BIN = click_test.BIN
 BROWSER = os.path.join(BIN, "lite-browser")
 WALL = "#30a040"
+# The netbook's output and bar: 1024x600, a 30 px exclusive bar on top.
+SCREEN = (1024, 600)
+BAR_H = 30
+# A theme whose panel color is slightly translucent (as on the netbook); the
+# window body must stay opaque all the same (no compositor blur here).
+PANEL = "#1a1d27"
+THEME = {"palette": {"panel": PANEL + "f5"}}
 
 AD_PAGE = """<!doctype html><html><head><title>Ad page</title></head>
 <body style="font:16px sans-serif;margin:0">
@@ -168,6 +182,8 @@ class Browser:
             LITE_BROWSER_DEBUG="1",
             LITE_BROWSER_SOFTWARE="1",
             QT_QPA_PLATFORM="wayland",
+            LITE_UI_RESERVE_TOP=str(BAR_H),
+            LITE_AUDIO="null",
         )
         self.args = [f"--proxy-server=http://127.0.0.1:{port}"]
         self.log_path = log
@@ -221,7 +237,8 @@ def main():
         BROWSER = os.path.join(os.path.dirname(BIN), "debug", "lite-browser")
 
     server = Server()
-    sway = click_test.Sway(False, 1, (1280, 800), extra=f"output * bg {WALL} solid_color")
+    bar = f"bar {{\n position top\n height {BAR_H}\n status_command none\n}}"
+    sway = click_test.Sway(False, 1, SCREEN, extra=f"output * bg {WALL} solid_color\n{bar}")
     home = tempfile.mkdtemp(prefix="lite-browser-test.")
     browser = Browser(sway, home, server.port, os.path.join(home, "browser.log"))
     failures = []
@@ -231,8 +248,47 @@ def main():
         if not ok:
             failures.append(name)
 
+    def frame():
+        m = re.search(r"frame=(\d+) radius=(\d+)", browser.log_text())
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    def placed(name, limit_h):
+        win = sway.window("lite-browser")
+        if not win:
+            check(name, False, "no window")
+            return
+        r, (f, _) = win["rect"], frame()
+        top, bottom = r["y"] + f, r["y"] + r["height"] - f
+        check(name, top >= BAR_H and bottom <= limit_h, f"card from y {top} to {bottom}, bar {BAR_H}, output height {limit_h}")
+
+    def shot():
+        return Ppm(subprocess.run(["grim", "-t", "ppm", "-"], env=sway.env, capture_output=True).stdout)
+
     try:
+        os.makedirs(os.path.join(home, ".config/lite"), exist_ok=True)
+        with open(os.path.join(home, ".config/lite/theme.json"), "w") as f:
+            json.dump(THEME, f)
         warm_filter(browser, sway)
+
+        # 0. The start page: the window fits under the bar, its body is opaque,
+        # and it fits again when the output shrinks.
+        browser.start()
+        time.sleep(4)
+        placed("window under the bar", SCREEN[1])
+        win = sway.window("lite-browser")
+        if win:
+            r, (f, radius) = win["rect"], frame()
+            img = shot()
+            panel = tuple(int(PANEL[i:i + 2], 16) for i in (1, 3, 5))
+            near = lambda p: all(abs(a - b) <= 1 for a, b in zip(p, panel))
+            home_px = img.at(r["x"] + f + 12, r["y"] + r["height"] - f - radius - 12)
+            bar_px = img.at(r["x"] + r["width"] - f - 40, r["y"] + f + 4)
+            check("opaque start page and toolbar", near(home_px) and near(bar_px), f"start page {home_px} toolbar {bar_px} panel {panel}")
+        sway.msg("output", "*", "mode", "1024x480")
+        time.sleep(2)
+        placed("window fits a smaller output", 480)
+        sway.msg("output", "*", "mode", f"{SCREEN[0]}x{SCREEN[1]}")
+        browser.stop(sway)
 
         # 1. A tab restored from the last session.
         data = os.path.join(home, ".local/share/lite/browser")
@@ -260,7 +316,7 @@ def main():
         rect = win["rect"] if win else {"x": 0, "y": 0, "width": 1280, "height": 800}
         bot = click_test.Bot(sway.env, sway.logical)
         before = browser.log_text().count("lite-browser: status Some")
-        x, y = rect["x"] + 200, rect["y"] + 250
+        x, y = rect["x"] + 200, rect["y"] + 200
         bot.do(f"move {x - 40} {y - 40}")
         bot.do(f"glide {x} {y} 10")
         time.sleep(2)

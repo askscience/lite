@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Esta página deixou de funcionar. Recarregue para tentar novamente.",
   "lite.browser.lowMemory": "Este computador tem pouca memória: mantenha poucos separadores abertos.",
   "lite.browser.openLinkTab": "Abrir ligação num novo separador",
-  "lite.browser.downloadLink": "Transferir ligação"
+  "lite.browser.downloadLink": "Transferir ligação",
+  "lite.browser.recentSites": "Sites recentes"
 }

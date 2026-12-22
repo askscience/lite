@@ -118,6 +118,11 @@ fn capture_live() -> Option<bool> {
     }
 }
 
+/// The blur behind the bar, where the compositor takes a region for it.
+fn blur_region(cx: &mut Cx<Bar>, id: Id) {
+    lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, BAR_H as f32), 0.0)]);
+}
+
 /// Under SwayFX: brings its blur (radius, passes, on or off) in line with the
 /// theme; sends only what changed since `sent`.
 fn sync_swayfx(sent: &mut String) {
@@ -363,6 +368,11 @@ impl App for Bar {
         self.wmenu.configured(cx, &self.text, id, w, h);
     }
 
+    /// The bar's output went away: it is on another one now.
+    fn reopened(&mut self, cx: &mut Cx<Self>, id: Id) {
+        blur_region(cx, id);
+    }
+
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
         if self.wmenu.is_menu(id) {
             self.wmenu.close(cx);
@@ -445,8 +455,8 @@ fn main() {
         bus::send(bus::NOTIFICATIONS, "state");
         bus::send(bus::KEYBOARD, "state");
         app::run(bus::BAR, |cx: &mut Cx<Bar>| {
-            let id = cx.create(LayerSpec::bar(BAR_H));
-            lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, BAR_H as f32), 0.0)]);
+            let id = cx.create_kept(LayerSpec::bar(BAR_H));
+            blur_region(cx, id);
             let mut glass_sent = String::new();
             sync_swayfx(&mut glass_sent);
             Bar {

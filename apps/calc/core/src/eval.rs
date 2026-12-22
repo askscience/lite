@@ -1,0 +1,732 @@
+//! Working out a workbook: what every cell comes to.
+//!
+//! Cells are kept by sheet and column, sorted by row, so a range is read without a look
+//! at the cells that are not there (`A:N` costs what is in it). A formula is worked out
+//! when something asks for it, after the ones it reads, with a stack of its own and not
+//! the machine's: a chain of 10,000 never recurses, and one that comes back to itself is
+//! `#CIRC!`, with everything that reads it. Ranges are read once for all the formulas
+//! that share them, and looked up in by an index from the third time on.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use crate::engine::{formula_pieces, parse_ref, parse_value, ref_name, ErrorKind, Expr, Key, Piece, Scope, Value, MAX_COLS, MAX_ROWS};
+use crate::functions;
+
+/// A name the workbook gives to cells, a value or a formula.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Name {
+    pub name: String,
+    /// The sheet it is known on; everywhere when `None`.
+    pub sheet: Option<String>,
+    /// What it stands for, without `=`.
+    pub body: String,
+}
+
+/// A table of a sheet, for formulas like `SUM(Sales[Price])`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub name: String,
+    pub sheet: String,
+    /// All of it, with the headings and the totals.
+    pub area: (crate::engine::Pos, crate::engine::Pos),
+    pub head: bool,
+    pub total: bool,
+    pub columns: Vec<String>,
+}
+
+/// What the file says a formula comes to that this engine cannot read: it stands while
+/// the cells it reads are what they were.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept {
+    pub raw: String,
+    pub value: Value,
+    /// The cells it read, as a number, once they are known.
+    pub seen: Option<u64>,
+}
+
+pub struct Input<'a> {
+    pub name: &'a str,
+    pub cells: &'a BTreeMap<String, String>,
+    pub kept: Option<&'a BTreeMap<String, Kept>>,
+    /// Rows a filter hides, for `SUBTOTAL`.
+    pub hidden: Option<&'a BTreeSet<u32>>,
+}
+
+pub struct Output {
+    pub values: Vec<BTreeMap<String, Value>>,
+    /// What the formulas with a kept value read: sheet, cell, number.
+    pub seen: Vec<(usize, String, u64)>,
+}
+
+pub(crate) static EMPTY: Value = Value::Empty;
+pub(crate) static NOT_ONE: Value = Value::Error(ErrorKind::Value);
+const NONE: u32 = u32::MAX;
+/// Biggest range read cell by cell, in cells that may hold something.
+const MAX_GRID: usize = 8_000_000;
+/// How deep formulas asked for on the way (`INDIRECT`) go.
+const MAX_NEST: u32 = 24;
+
+struct Fx<'a> {
+    key: Key,
+    src: &'a str,
+    slot: u32,
+    busy: Cell<bool>,
+    kept: Option<&'a Kept>,
+}
+
+/// The cells of the workbook: a place for each value, filled once.
+pub struct Cells<'a> {
+    /// By sheet: the columns that hold something, each with its rows and their places.
+    sheets: Vec<Vec<(u32, Vec<(u32, u32)>)>>,
+    slots: Vec<OnceCell<Value>>,
+    of: Vec<u32>,
+    fx: Vec<Fx<'a>>,
+}
+
+impl<'a> Cells<'a> {
+    fn new(input: &[Input<'a>]) -> Cells<'a> {
+        let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new() };
+        for (si, s) in input.iter().enumerate() {
+            let mut cols: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+            for (name, raw) in s.cells {
+                let Some(p) = parse_ref(name) else { continue };
+                let slot = c.slots.len() as u32;
+                let text = raw.trim();
+                if let Some(src) = text.strip_prefix('=') {
+                    c.of.push(c.fx.len() as u32);
+                    let kept = s.kept.and_then(|k| k.get(name)).filter(|k| k.raw == *raw);
+                    c.fx.push(Fx { key: Key { sheet: si as u16, row: p.row, col: p.col }, src, slot, busy: Cell::new(false), kept });
+                    c.slots.push(OnceCell::new());
+                } else {
+                    c.of.push(NONE);
+                    c.slots.push(OnceCell::from(parse_value(raw)));
+                }
+                cols.entry(p.col).or_default().push((p.row, slot));
+            }
+            c.sheets.push(
+                cols.into_iter()
+                    .map(|(k, mut v)| {
+                        v.sort_unstable();
+                        (k, v)
+                    })
+                    .collect(),
+            );
+        }
+        c
+    }
+
+    fn slot(&self, k: Key) -> Option<u32> {
+        let cols = self.sheets.get(k.sheet as usize)?;
+        let rows = &cols[cols.binary_search_by_key(&k.col, |c| c.0).ok()?].1;
+        rows.binary_search_by_key(&k.row, |r| r.0).ok().map(|i| rows[i].1)
+    }
+
+    /// The columns of a range that hold something, with the rows of it that do.
+    fn within(&self, a: Key, b: Key) -> impl Iterator<Item = (u32, &[(u32, u32)])> + '_ {
+        let cols = self.sheets.get(a.sheet as usize).map_or(&[][..], Vec::as_slice);
+        let from = cols.partition_point(|c| c.0 < a.col);
+        cols[from..].iter().take_while(move |c| c.0 <= b.col).map(move |(c, rows)| {
+            let (x, y) = (rows.partition_point(|r| r.0 < a.row), rows.partition_point(|r| r.0 <= b.row));
+            (*c, &rows[x..y])
+        })
+    }
+}
+
+/// How a value is looked up.
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) enum Look {
+    Num(u64),
+    Text(String),
+    Bool(bool),
+}
+
+impl Look {
+    pub(crate) fn of(v: &Value) -> Option<Look> {
+        Some(match v {
+            Value::Number(n) => Look::Num(crate::engine::clean(*n).to_bits()),
+            Value::Text(s) => Look::Text(s.to_lowercase()),
+            Value::Bool(b) => Look::Bool(*b),
+            _ => return None,
+        })
+    }
+}
+
+enum Vals<'s> {
+    Seen(Vec<&'s Value>),
+    Own(Vec<Value>),
+}
+
+/// The values of a range, or of a list worked out from one, row by row. It may be bigger
+/// than what is held: the rest is empty.
+pub struct Grid<'s> {
+    pub rows: usize,
+    pub cols: usize,
+    /// The part held.
+    pub used: (usize, usize),
+    vals: Vals<'s>,
+    /// The cells it is, when it is some.
+    pub from: Option<(Key, Key)>,
+    asked: Cell<u32>,
+    index: OnceCell<HashMap<Look, Vec<u32>>>,
+}
+
+impl<'s> Grid<'s> {
+    pub fn own(rows: usize, cols: usize, vals: Vec<Value>) -> Grid<'s> {
+        debug_assert_eq!(rows * cols, vals.len());
+        Grid { rows, cols, used: (rows, cols), vals: Vals::Own(vals), from: None, asked: Cell::new(0), index: OnceCell::new() }
+    }
+
+    pub fn size(&self) -> usize {
+        self.rows * self.cols
+    }
+
+    pub fn held(&self) -> usize {
+        self.used.0 * self.used.1
+    }
+
+    /// The `i`th value held.
+    pub fn at(&self, i: usize) -> &Value {
+        match &self.vals {
+            Vals::Seen(v) => v.get(i).copied().unwrap_or(&EMPTY),
+            Vals::Own(v) => v.get(i).unwrap_or(&EMPTY),
+        }
+    }
+
+    /// `None` outside.
+    pub fn get(&self, r: usize, c: usize) -> Option<&Value> {
+        if r >= self.rows || c >= self.cols {
+            None
+        } else if r >= self.used.0 || c >= self.used.1 {
+            Some(&EMPTY)
+        } else {
+            Some(self.at(r * self.used.1 + c))
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Value> + '_ {
+        (0..self.held()).map(|i| self.at(i))
+    }
+
+    /// The first row or column with it, and all of them: where `key` is. `None`: it has to
+    /// be looked for.
+    pub(crate) fn find(&self, key: &Look) -> Option<&[u32]> {
+        if self.held() < 24 {
+            return None;
+        }
+        let n = self.asked.get();
+        self.asked.set(n.saturating_add(1));
+        if n < 2 {
+            return None;
+        }
+        let index = self.index.get_or_init(|| {
+            let mut m: HashMap<Look, Vec<u32>> = HashMap::new();
+            for (i, v) in self.iter().enumerate() {
+                if let Some(k) = Look::of(v) {
+                    m.entry(k).or_default().push(i as u32);
+                }
+            }
+            m
+        });
+        Some(index.get(key).map_or(&[], Vec::as_slice))
+    }
+}
+
+/// What an argument is.
+pub enum Arg<'s> {
+    /// `IF(a,,b)`: nothing was written.
+    Missing,
+    Val(Value),
+    /// One cell: text in it is not a number written into the call.
+    Cell(&'s Value, Key),
+    Range(Rc<Grid<'s>>),
+}
+
+impl<'s> Arg<'s> {
+    /// As one value; a range of several is none.
+    pub fn one(&self) -> &Value {
+        match self {
+            Arg::Missing => &EMPTY,
+            Arg::Val(v) => v,
+            Arg::Cell(v, _) => v,
+            Arg::Range(g) if g.size() == 1 => g.get(0, 0).unwrap_or(&EMPTY),
+            Arg::Range(_) => &NOT_ONE,
+        }
+    }
+
+    pub fn several(&self) -> Option<&Rc<Grid<'s>>> {
+        match self {
+            Arg::Range(g) if g.size() != 1 => Some(g),
+            _ => None,
+        }
+    }
+
+    pub fn grid(&self) -> Rc<Grid<'s>> {
+        match self {
+            Arg::Range(g) => g.clone(),
+            Arg::Cell(v, k) => Rc::new(Grid { from: Some((*k, *k)), vals: Vals::Seen(vec![v]), ..Grid::own(1, 1, vec![Value::Empty]) }),
+            a => Rc::new(Grid::own(1, 1, vec![a.one().clone()])),
+        }
+    }
+
+    pub fn each(&self, f: &mut dyn FnMut(&Value)) {
+        match self {
+            Arg::Range(g) => g.iter().for_each(f),
+            a => f(a.one()),
+        }
+    }
+}
+
+impl From<Value> for Arg<'_> {
+    fn from(v: Value) -> Self {
+        Arg::Val(v)
+    }
+}
+
+struct Frame {
+    fx: u32,
+    expr: Result<Rc<Expr>, ErrorKind>,
+    refs: Vec<(Key, Key)>,
+    /// The range looked at, the column in it, the row in that.
+    at: (usize, usize, usize),
+    round: bool,
+}
+
+pub struct Eval<'s> {
+    c: &'s Cells<'s>,
+    scope: &'s Scope<'s>,
+    hidden: Vec<Option<&'s BTreeSet<u32>>>,
+    grids: RefCell<HashMap<(Key, Key), Rc<Grid<'s>>>>,
+    held: Cell<usize>,
+    /// Ranges whose formulas are all worked out, and whether one of them goes round.
+    done: RefCell<HashMap<(Key, Key), bool>>,
+    nest: Cell<u32>,
+    /// The cell worked out, and how many calls deep.
+    pub at: Cell<Key>,
+    pub deep: Cell<u32>,
+    pub now: f64,
+    dice: Cell<u64>,
+    seen: RefCell<Vec<(usize, String, u64)>>,
+}
+
+/// Every cell a formula reads: single ones and ranges.
+pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
+    match e {
+        Expr::Ref(p) => out.push((*p, *p)),
+        Expr::Range(a, b) => out.push(square(*a, *b)),
+        Expr::Neg(x) | Expr::Percent(x) => collect(x, out),
+        Expr::Bin(_, a, b) | Expr::Span(a, b) => {
+            collect(a, out);
+            collect(b, out);
+        }
+        Expr::Call(_, args) => args.iter().for_each(|a| collect(a, out)),
+        _ => {}
+    }
+}
+
+/// Its upper left and lower right cell.
+pub(crate) fn square(a: Key, b: Key) -> (Key, Key) {
+    (Key { sheet: a.sheet, row: a.row.min(b.row), col: a.col.min(b.col) }, Key { sheet: a.sheet, row: a.row.max(b.row), col: a.col.max(b.col) })
+}
+
+/// Whether this engine knows all that is in a formula.
+fn known(e: &Expr) -> bool {
+    match e {
+        Expr::Error(ErrorKind::Name) => false,
+        Expr::Neg(x) | Expr::Percent(x) => known(x),
+        Expr::Bin(_, a, b) | Expr::Span(a, b) => known(a) && known(b),
+        Expr::Call(n, args) => functions::knows(n) && args.iter().all(known),
+        _ => true,
+    }
+}
+
+impl<'s> Eval<'s> {
+    /// A number from 0 to 1 that nobody expects.
+    pub fn roll(&self) -> f64 {
+        let mut x = self.dice.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.dice.set(x);
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    pub fn is_hidden(&self, k: Key) -> bool {
+        self.hidden.get(k.sheet as usize).copied().flatten().is_some_and(|h| h.contains(&k.row))
+    }
+
+    /// The formula in a cell, without `=`.
+    pub fn formula(&self, k: Key) -> Option<&'s str> {
+        let i = self.c.of[self.c.slot(k)? as usize];
+        (i != NONE).then(|| self.c.fx[i as usize].src)
+    }
+
+    pub fn sheet(&self, name: &str) -> Option<u16> {
+        self.scope.sheets.get(&name.to_lowercase()).copied()
+    }
+
+    /// A reference written as text.
+    pub fn read(&self, text: &str) -> Option<(Key, Key)> {
+        let e = crate::engine::parse_formula(text.trim().trim_start_matches('='), self.at.get(), self.scope).ok()?;
+        self.place(&e)
+    }
+
+    pub fn cell(&self, k: Key) -> &'s Value {
+        let Some(s) = self.c.slot(k) else { return &EMPTY };
+        if self.c.slots[s as usize].get().is_none() {
+            let f = self.c.of[s as usize];
+            if f != NONE {
+                self.work(f);
+            }
+        }
+        self.c.slots[s as usize].get().unwrap_or(&EMPTY)
+    }
+
+    pub fn range(&self, a: Key, b: Key) -> Arg<'s> {
+        let (a, b) = square(a, b);
+        if let Some(g) = self.grids.borrow().get(&(a, b)) {
+            return Arg::Range(g.clone());
+        }
+        // As far as anything is held.
+        let (mut row, mut col) = (0, 0);
+        for (c, rows) in self.c.within(a, b) {
+            if let Some(r) = rows.last() {
+                row = row.max(r.0 - a.row + 1);
+                col = c - a.col + 1;
+            }
+        }
+        let used = (row as usize, col as usize);
+        if used.0 * used.1 > MAX_GRID {
+            return Arg::Val(Value::Error(ErrorKind::Num));
+        }
+        let mut vals: Vec<&'s Value> = vec![&EMPTY; used.0 * used.1];
+        for (c, rows) in self.c.within(a, b) {
+            for (r, s) in rows {
+                let i = self.c.of[*s as usize];
+                if i != NONE && self.c.slots[*s as usize].get().is_none() {
+                    self.work(i);
+                }
+                if let Some(v) = self.c.slots[*s as usize].get() {
+                    vals[(r - a.row) as usize * used.1 + (c - a.col) as usize] = v;
+                }
+            }
+        }
+        let g = Rc::new(Grid {
+            rows: (b.row - a.row + 1) as usize,
+            cols: (b.col - a.col + 1) as usize,
+            used,
+            vals: Vals::Seen(vals),
+            from: Some((a, b)),
+            asked: Cell::new(0),
+            index: OnceCell::new(),
+        });
+        let mut grids = self.grids.borrow_mut();
+        self.held.set(self.held.get() + g.held());
+        if self.held.get() > MAX_GRID / 4 {
+            grids.clear();
+            self.held.set(g.held());
+        }
+        grids.insert((a, b), g.clone());
+        Arg::Range(g)
+    }
+
+    /// The cells an expression stands for.
+    pub fn place(&self, e: &Expr) -> Option<(Key, Key)> {
+        match e {
+            Expr::Ref(k) => Some((*k, *k)),
+            Expr::Range(a, b) => Some(square(*a, *b)),
+            Expr::Span(a, b) => {
+                let ((a, b), (c, d)) = (self.place(a)?, self.place(b)?);
+                let (low, high) = (square(a, c).0, square(b, d).1);
+                Some((low, high))
+            }
+            Expr::Call(..) => match self.eval(e) {
+                Arg::Cell(_, k) => Some((k, k)),
+                Arg::Range(g) => g.from,
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub fn eval(&self, e: &Expr) -> Arg<'s> {
+        match e {
+            Expr::Missing => Arg::Missing,
+            Expr::Num(n) => Value::Number(*n).into(),
+            Expr::Str(s) => Value::Text(s.clone()).into(),
+            Expr::Bool(b) => Value::Bool(*b).into(),
+            Expr::Error(k) => Value::Error(*k).into(),
+            Expr::Ref(k) => Arg::Cell(self.cell(*k), *k),
+            Expr::Range(a, b) => self.range(*a, *b),
+            Expr::Span(..) => match self.place(e) {
+                Some((a, b)) => self.range(a, b),
+                None => Value::Error(ErrorKind::Ref).into(),
+            },
+            Expr::List(rows, cols, v) => Arg::Range(Rc::new(Grid::own(*rows, *cols, v.clone()))),
+            Expr::Neg(x) => self.over(&[self.near(x)], |v| functions::num(v[0]).map(|n| Value::Number(-n))),
+            Expr::Percent(x) => self.over(&[self.near(x)], |v| functions::num(v[0]).map(|n| Value::Number(n / 100.0))),
+            Expr::Bin(op, a, b) => self.over(&[self.near(a), self.near(b)], |v| functions::binary(op, v[0], v[1])),
+            Expr::Call(name, args) => {
+                self.deep.set(self.deep.get() + 1);
+                let out = functions::call(self, name, args).unwrap_or_else(|k| Value::Error(k).into());
+                self.deep.set(self.deep.get() - 1);
+                out
+            }
+        }
+    }
+
+    /// An operand. Outside of functions a column stands for its cell in this row, a row
+    /// for its cell in this column.
+    fn near(&self, e: &Expr) -> Arg<'s> {
+        let v = self.eval(e);
+        if self.deep.get() > 0 {
+            return v;
+        }
+        let Some((a, b)) = v.several().and_then(|g| g.from) else { return v };
+        let at = self.at.get();
+        if a.col == b.col && (a.row..=b.row).contains(&at.row) {
+            let k = Key { row: at.row, ..a };
+            return Arg::Cell(self.cell(k), k);
+        }
+        if a.row == b.row && (a.col..=b.col).contains(&at.col) {
+            let k = Key { col: at.col, ..a };
+            return Arg::Cell(self.cell(k), k);
+        }
+        v
+    }
+
+    /// `f` of single values; over lists, of every place in them.
+    pub fn over(&self, args: &[Arg<'s>], f: impl Fn(&[&Value]) -> Result<Value, ErrorKind>) -> Arg<'s> {
+        let ok = |v: &[&Value]| f(v).unwrap_or_else(Value::Error);
+        let lists: Vec<&Rc<Grid>> = args.iter().filter_map(Arg::several).collect();
+        if lists.is_empty() {
+            let v: Vec<&Value> = args.iter().map(Arg::one).collect();
+            return ok(&v).into();
+        }
+        // One row or column stands beside every other one.
+        let rows = lists.iter().map(|g| if g.rows == 1 { 1 } else { g.used.0.max(1) }).max().unwrap_or(1);
+        let cols = lists.iter().map(|g| if g.cols == 1 { 1 } else { g.used.1.max(1) }).max().unwrap_or(1);
+        if rows * cols > MAX_GRID {
+            return Value::Error(ErrorKind::Num).into();
+        }
+        let mut out = Vec::with_capacity(rows * cols);
+        let na = Value::Error(ErrorKind::NA);
+        let mut v: Vec<&Value> = Vec::with_capacity(args.len());
+        for r in 0..rows {
+            for c in 0..cols {
+                v.clear();
+                v.extend(args.iter().map(|a| match a.several() {
+                    Some(g) => g.get(if g.rows == 1 { 0 } else { r }, if g.cols == 1 { 0 } else { c }).unwrap_or(&na),
+                    None => a.one(),
+                }));
+                out.push(ok(&v));
+            }
+        }
+        Arg::Range(Rc::new(Grid::own(rows, cols, out)))
+    }
+
+    /// The next formula a frame waits for.
+    fn waits(&self, f: &mut Frame) -> Option<u32> {
+        while let Some(&(a, b)) = f.refs.get(f.at.0) {
+            let one = a == b;
+            if !one {
+                if let Some(round) = self.done.borrow().get(&(a, b)) {
+                    f.round |= *round;
+                    f.at = (f.at.0 + 1, 0, 0);
+                    continue;
+                }
+            }
+            let mut round = false;
+            for (n, (_, rows)) in self.c.within(a, b).enumerate().skip(f.at.1) {
+                let from = if n == f.at.1 { f.at.2 } else { 0 };
+                for (m, (_, s)) in rows.iter().enumerate().skip(from) {
+                    let i = self.c.of[*s as usize];
+                    if i == NONE {
+                        continue;
+                    }
+                    match self.c.slots[*s as usize].get() {
+                        None => {
+                            f.at = (f.at.0, n, m);
+                            return Some(i);
+                        }
+                        Some(Value::Error(ErrorKind::Circ)) => round = true,
+                        _ => {}
+                    }
+                }
+            }
+            f.round |= round;
+            if !one {
+                self.done.borrow_mut().insert((a, b), f.round);
+            }
+            f.at = (f.at.0 + 1, 0, 0);
+        }
+        None
+    }
+
+    fn frame(&self, i: u32) -> Frame {
+        let fx = &self.c.fx[i as usize];
+        fx.busy.set(true);
+        let expr = crate::engine::parse_formula(fx.src, fx.key, self.scope).map(Rc::new);
+        let mut refs = Vec::new();
+        if let Ok(e) = &expr {
+            collect(e, &mut refs);
+        }
+        if fx.kept.is_some() && !expr.as_ref().is_ok_and(|e| known(e)) {
+            self.words(fx, &mut refs);
+        }
+        Frame { fx: i, expr, refs, at: (0, 0, 0), round: false }
+    }
+
+    /// The cells a formula names that could not be read.
+    fn words(&self, fx: &Fx, out: &mut Vec<(Key, Key)>) {
+        let list = formula_pieces(fx.src);
+        let mut last: Option<Key> = None;
+        for (n, p) in list.iter().enumerate() {
+            let Piece::Ref { sheet, word } = p else { continue };
+            let s = match sheet {
+                Some(s) => self.sheet(s),
+                None => Some(fx.key.sheet),
+            };
+            let joined = n > 0 && matches!(&list[n - 1], Piece::Text(t) if t == ":");
+            let col = crate::engine::parse_col(word);
+            let k = match (parse_ref(word), col, s) {
+                (Some(p), _, Some(sheet)) => Key { sheet, row: p.row, col: p.col },
+                (None, Some(col), Some(sheet)) => Key { sheet, row: if joined { MAX_ROWS } else { 1 }, col },
+                _ => continue,
+            };
+            match last.filter(|_| joined) {
+                Some(a) => {
+                    out.pop();
+                    out.push(square(a, Key { sheet: a.sheet, ..k }));
+                }
+                None => out.push((k, k)),
+            }
+            last = Some(k);
+        }
+    }
+
+    /// Works out a formula and all it reads.
+    fn work(&self, i: u32) {
+        if self.c.fx[i as usize].busy.get() || self.nest.get() >= MAX_NEST {
+            // It is being worked out: it reads itself on the way.
+            return;
+        }
+        self.nest.set(self.nest.get() + 1);
+        let mut stack = vec![self.frame(i)];
+        while let Some(top) = stack.last_mut() {
+            let next = self.waits(top);
+            let fx = &self.c.fx[top.fx as usize];
+            let slot = &self.c.slots[fx.slot as usize];
+            match next {
+                Some(j) if self.c.fx[j as usize].busy.get() => {
+                    let _ = slot.set(Value::Error(ErrorKind::Circ));
+                }
+                Some(j) => {
+                    let f = self.frame(j);
+                    stack.push(f);
+                    continue;
+                }
+                None if top.round => {
+                    let _ = slot.set(Value::Error(ErrorKind::Circ));
+                }
+                None => {
+                    let v = self.result(fx, &top.expr, &top.refs);
+                    let _ = slot.set(v);
+                }
+            }
+            fx.busy.set(false);
+            stack.pop();
+        }
+        self.nest.set(self.nest.get() - 1);
+    }
+
+    fn result(&self, fx: &Fx, expr: &Result<Rc<Expr>, ErrorKind>, refs: &[(Key, Key)]) -> Value {
+        if let Some(k) = fx.kept.filter(|_| !expr.as_ref().is_ok_and(|e| known(e))) {
+            let mut h = std::hash::DefaultHasher::new();
+            for (a, b) in refs {
+                for (c, rows) in self.c.within(*a, *b) {
+                    for (r, s) in rows {
+                        (c, r).hash(&mut h);
+                        match self.c.slots[*s as usize].get().unwrap_or(&EMPTY) {
+                            Value::Number(n) => n.to_bits().hash(&mut h),
+                            v => v.to_text().hash(&mut h),
+                        }
+                    }
+                }
+            }
+            let now = h.finish();
+            self.seen.borrow_mut().push((fx.key.sheet as usize, ref_name(crate::engine::Pos { row: fx.key.row, col: fx.key.col }), now));
+            if k.seen.is_none_or(|s| s == now) {
+                return k.value.clone();
+            }
+        }
+        let e = match expr {
+            Ok(e) => e.clone(),
+            Err(k) => return Value::Error(*k),
+        };
+        let was = (self.at.replace(fx.key), self.deep.replace(0));
+        let v = match self.near(&e) {
+            // Several values are not one: a list has its first one here.
+            Arg::Range(g) if g.size() != 1 && g.from.is_some() => Value::Error(ErrorKind::Value),
+            Arg::Range(g) => g.get(0, 0).unwrap_or(&EMPTY).clone(),
+            a => a.one().clone(),
+        };
+        self.at.set(was.0);
+        self.deep.set(was.1);
+        match v {
+            Value::Number(n) if !n.is_finite() => Value::Error(ErrorKind::Num),
+            Value::Number(n) => Value::Number(crate::engine::clean(n)),
+            // A reference to an empty cell is 0.
+            Value::Empty => Value::Number(0.0),
+            v => v,
+        }
+    }
+}
+
+/// Now as a date serial, in local time.
+fn now_serial() -> f64 {
+    use chrono::{Datelike, Timelike};
+    let t = chrono::Local::now();
+    crate::numfmt::serial_from_ymd(t.year() as i64, t.month() as i64, t.day() as i64) + (t.num_seconds_from_midnight() as f64) / 86_400.0
+}
+
+/// What every cell of every sheet comes to, one map a sheet.
+pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
+    let scope = Scope::new(input.iter().map(|s| s.name), names, tables);
+    let cells = Cells::new(input);
+    let ev = Eval {
+        c: &cells,
+        scope: &scope,
+        hidden: input.iter().map(|s| s.hidden).collect(),
+        grids: Default::default(),
+        held: Cell::new(0),
+        done: Default::default(),
+        nest: Cell::new(0),
+        at: Cell::new(Key { sheet: 0, row: 1, col: 0 }),
+        deep: Cell::new(0),
+        now: now_serial(),
+        dice: Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1),
+        seen: Default::default(),
+    };
+    for i in 0..cells.fx.len() {
+        if cells.slots[cells.fx[i].slot as usize].get().is_none() {
+            ev.work(i as u32);
+        }
+    }
+    let seen = ev.seen.take();
+    drop(ev);
+    let mut out: Vec<BTreeMap<String, Value>> = Vec::with_capacity(input.len());
+    let mut slots = cells.slots.into_iter();
+    for s in input {
+        // In the order they were read in.
+        out.push(s.cells.keys().filter(|k| parse_ref(k).is_some()).map(|k| (k.to_uppercase().replace('$', ""), slots.next().and_then(OnceCell::into_inner).unwrap_or(Value::Error(ErrorKind::Circ)))).collect());
+    }
+    Output { values: out, seen }
+}
+
+/// Whether `k` can be a cell.
+pub(crate) fn on_sheet(row: i64, col: i64) -> bool {
+    (1..=MAX_ROWS as i64).contains(&row) && (0..MAX_COLS as i64).contains(&col)
+}

@@ -187,5 +187,6 @@
   "lite.browser.crashed": "Stop an leathanach seo ag obair. Athluchtaigh chun triail eile a bhaint as.",
   "lite.browser.lowMemory": "Is beag cuimhne atá ag an ríomhaire seo: coinnigh beagán cluaisíní oscailte.",
   "lite.browser.openLinkTab": "Oscail an nasc i gcluaisín nua",
-  "lite.browser.downloadLink": "Íoslódáil an nasc"
+  "lite.browser.downloadLink": "Íoslódáil an nasc",
+  "lite.browser.recentSites": "Suíomhanna le déanaí"
 }

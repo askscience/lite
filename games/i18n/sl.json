@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} potrebuje grafično kartico",
+  "lite.games.slowTitle": "{game} bi bil tu počasen",
+  "lite.games.card": "grafična kartica",
+  "lite.games.noCard": "Sistem v tem računalniku ne vidi grafične kartice. V navideznem računalniku v njegovih nastavitvah vklopi 3D pospeševanje.",
+  "lite.games.noDriver": "Sistem ne krmili kartice ({card}): verjetno manjka vdelana programska oprema.",
+  "lite.games.noAccess": "Kartice še ne smeš uporabljati ({card}).",
+  "lite.games.noLibraries": "Programi, ki rišejo s kartico ({card}), niso nameščeni ali so nepopolni.",
+  "lite.games.software": "Kartica se ne uporablja ({card}): vse bi risal procesor, nekaj sličic na sekundo.",
+  "lite.games.run": "Zaženi to v terminalu:",
+  "lite.games.byHand": "Namesti gonilnik grafične kartice z upravljalnikom paketov sistema.",
+  "lite.games.restart": "Nato znova zaženi računalnik.",
+  "lite.games.logout": "Nato se odjavi in znova prijavi.",
+  "lite.games.copy": "Kopiraj",
+  "lite.games.copied": "Kopirano",
+  "lite.games.tryAgain": "Poskusi znova",
+  "lite.games.playAnyway": "Vseeno igraj"
+}

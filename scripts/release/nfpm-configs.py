@@ -54,9 +54,10 @@ def toml_field(path, key):
 
 
 # Built per distribution, not by scripts/package.sh: package name -> license.
-PER_FORMAT = {"lite-swayfx": "MIT", "lite-browser": "GPL-3.0-only"}
+PER_FORMAT = {"lite-swayfx": "MIT", "lite-browser": "GPL-3.0-only",
+              "lite-happywalk": "GPL-3.0-only", "lite-oorbit": "GPL-3.0-only"}
 # The build script, where it is not packaging/<name>/build.sh.
-BUILT_BY = {}
+BUILT_BY = {"lite-happywalk": "games", "lite-oorbit": "games"}
 
 # Programs outside apps/: package name -> source folder.
 EXTRA_PROGRAMS = {"lite-voice": "voice"}

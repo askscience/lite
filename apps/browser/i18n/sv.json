@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Den här sidan slutade fungera. Läs in igen för att försöka på nytt.",
   "lite.browser.lowMemory": "Den här datorn har lite minne: håll få flikar öppna.",
   "lite.browser.openLinkTab": "Öppna länk i ny flik",
-  "lite.browser.downloadLink": "Ladda ned länk"
+  "lite.browser.downloadLink": "Ladda ned länk",
+  "lite.browser.recentSites": "Senaste webbplatser"
 }

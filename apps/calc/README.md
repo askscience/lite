@@ -1,0 +1,63 @@
+# lite-calc
+
+Spreadsheets: opens and saves Excel (`.xlsx`), OpenDocument (`.ods`) and CSV,
+with formulas, formats, filters, frozen panes and charts.
+
+Ported from LiteAura's `calc` plugin: see PORTING.md.
+
+```sh
+lite-calc                 # the window (Spreadsheets menu: recent files)
+lite-calc FILE            # with this file (a running window opens it)
+lite-calc --widgets       # the Recent spreadsheets widget process
+lite-calc --mcp           # the MCP server
+```
+
+## The window
+
+- **Grid** (`lite_ui::grid`): only the rows and columns on screen are laid out
+  and painted, at any zoom; frozen panes, column and row sizes by dragging,
+  a double click on an edge fits the column.
+- **Formula bar**: the address and the cell's content.
+  Typing starts an edit; while a formula is being typed, a click or a drag on
+  the grid puts in the reference.
+- **Numbers and dates** in the user's language, both shown and typed
+  (`1.234,5`, `12/3/2026`, `15%`, a currency), stored without it.
+- **Formatting row**: bold, italic, underline, strike, colors, fill, borders,
+  alignment both ways, wrap, number formats, decimals. It folds when narrow.
+- **Data**: sort a range or the table around the cell, filter by values or a
+  condition (`>100`, `ap*`), charts (`lite_ui::plot`: columns, bars, lines,
+  areas, pie) placed on the sheet, moved and sized by hand.
+- **Sheets**: tabs at the bottom; add, rename, duplicate, move, delete.
+- **Status**: sum, average and count of the selection.
+- **Clipboard**: cells as text with tabs, also from and to other programs;
+  formulas pasted inside Calc move their references.
+- **Print** (Ctrl+P, with lite-scanprint installed): the sheet on A4 pages,
+  without the rows a filter hides, frozen rows on every page; a wide sheet turns
+  the paper, shrinks to 60 %, then goes on over more pages.
+- **Keys**: Ctrl+S, Shift+S, O, N, Z, Y, B, I, U, A, C, X, V, arrows with Ctrl to
+  the edge of the data, Ctrl+PageUp and PageDown between sheets, F2 to edit.
+
+## What a save keeps
+
+When only cells changed, their new content is written into the original file's
+own XML and every other byte of the workbook stays as it was (`core/src/patch.rs`);
+the result is read back and compared before it replaces the file. Other changes
+(formats, sheets, charts, sizes) write the workbook anew: if the file held
+something Calc does not know (pivot tables, macros, conditional formats,
+drawings), the window names it and asks first. CSV keeps values only and says
+so. Saves are atomic, with versions and recovery copies as in
+[lite-word](../word/README.md#what-a-save-keeps).
+
+## Not here
+
+Sorting by several columns in the window (the MCP tool does it), function name
+suggestions while typing, filling a series by dragging a cell's corner.
+
+## Data
+
+`~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`.
+
+## MCP server
+
+`calc_create`, `calc_read`, `calc_write` and 11 more:
+[docs/mcp.md](../../docs/mcp.md).

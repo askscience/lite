@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} are nevoie de placa grafică",
+  "lite.games.slowTitle": "{game} ar fi lent aici",
+  "lite.games.card": "placa grafică",
+  "lite.games.noCard": "Sistemul nu vede nicio placă grafică în acest calculator. Într-o mașină virtuală, pornește accelerarea 3D din setările ei.",
+  "lite.games.noDriver": "Sistemul nu controlează placa ({card}): probabil lipsește firmware-ul.",
+  "lite.games.noAccess": "Nu ai încă permisiunea să folosești placa ({card}).",
+  "lite.games.noLibraries": "Programele care desenează cu placa ({card}) nu sunt instalate sau sunt incomplete.",
+  "lite.games.software": "Placa nu este folosită ({card}): procesorul ar desena tot, câteva cadre pe secundă.",
+  "lite.games.run": "Rulează asta într-un terminal:",
+  "lite.games.byHand": "Instalează driverul plăcii grafice cu managerul de pachete al sistemului.",
+  "lite.games.restart": "Apoi repornește calculatorul.",
+  "lite.games.logout": "Apoi deconectează-te și conectează-te din nou.",
+  "lite.games.copy": "Copiază",
+  "lite.games.copied": "Copiat",
+  "lite.games.tryAgain": "Încearcă din nou",
+  "lite.games.playAnyway": "Joacă oricum"
+}

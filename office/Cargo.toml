@@ -1,0 +1,31 @@
+[package]
+name = "lite-office"
+version = "0.1.0"
+edition = "2021"
+description = "What lite-word, lite-calc and lite-impress share: the window around a document, recent files, safe saving, the check for content a save would drop"
+license = "GPL-3.0-only"
+
+[dependencies]
+lite-ui = { path = "../ui", version = "0.1.0" }
+lite-core = { path = "../core", version = "0.1.0" }
+serde_json = "1"
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+zip = { version = "3", default-features = false, features = ["deflate"] }
+# Documents with a password (crypt.rs).
+cfb = "0.15"
+aes = "0.9"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+cbc = { version = "0.2", features = ["alloc"] }
+cfb-mode = "0.9"
+blowfish = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+zeroize = "1"
+base64 = "0.22"
+flate2 = "1"
+subtle = "2"

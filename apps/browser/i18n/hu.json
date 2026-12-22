@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Ez az oldal leállt. Töltse be újra a próbálkozáshoz.",
   "lite.browser.lowMemory": "Ebben a számítógépben kevés a memória: csak néhány lapot tartson nyitva.",
   "lite.browser.openLinkTab": "Hivatkozás megnyitása új lapon",
-  "lite.browser.downloadLink": "Hivatkozás letöltése"
+  "lite.browser.downloadLink": "Hivatkozás letöltése",
+  "lite.browser.recentSites": "Legutóbbi webhelyek"
 }

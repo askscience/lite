@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} potrebuje grafickú kartu",
+  "lite.games.slowTitle": "{game} by tu bol pomalý",
+  "lite.games.card": "grafická karta",
+  "lite.games.noCard": "Systém v tomto počítači nevidí žiadnu grafickú kartu. Vo virtuálnom stroji zapnite v jeho nastaveniach 3D akceleráciu.",
+  "lite.games.noDriver": "Systém nevie použiť kartu ({card}): pravdepodobne chýba firmvér.",
+  "lite.games.noAccess": "Zatiaľ nemáte oprávnenie používať kartu ({card}).",
+  "lite.games.noLibraries": "Programy, ktoré kreslia kartou ({card}), nie sú nainštalované alebo úplné.",
+  "lite.games.software": "Karta sa nepoužíva ({card}): všetko by kreslil procesor, pár snímok za sekundu.",
+  "lite.games.run": "Spustite v termináli:",
+  "lite.games.byHand": "Nainštalujte ovládač grafickej karty správcom balíkov systému.",
+  "lite.games.restart": "Potom reštartujte počítač.",
+  "lite.games.logout": "Potom sa odhláste a znova prihláste.",
+  "lite.games.copy": "Kopírovať",
+  "lite.games.copied": "Skopírované",
+  "lite.games.tryAgain": "Skúsiť znova",
+  "lite.games.playAnyway": "Aj tak hrať"
+}

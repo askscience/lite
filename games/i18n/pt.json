@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} precisa da placa gráfica",
+  "lite.games.slowTitle": "{game} seria lento aqui",
+  "lite.games.card": "a placa gráfica",
+  "lite.games.noCard": "O sistema não vê nenhuma placa gráfica neste computador. Numa máquina virtual, ativa a aceleração 3D nas definições.",
+  "lite.games.noDriver": "O sistema não controla {card}: provavelmente falta o firmware.",
+  "lite.games.noAccess": "Ainda não tens permissão para usar {card}.",
+  "lite.games.noLibraries": "Os programas que desenham com {card} não estão instalados, ou não por completo.",
+  "lite.games.software": "{card} não está a ser usada: o processador desenharia tudo, a poucos fotogramas por segundo.",
+  "lite.games.run": "Executa isto num terminal:",
+  "lite.games.byHand": "Instala o controlador da placa gráfica com o gestor de pacotes do sistema.",
+  "lite.games.restart": "Depois reinicia o computador.",
+  "lite.games.logout": "Depois termina a sessão e entra de novo.",
+  "lite.games.copy": "Copiar",
+  "lite.games.copied": "Copiado",
+  "lite.games.tryAgain": "Tentar de novo",
+  "lite.games.playAnyway": "Jogar mesmo assim"
+}

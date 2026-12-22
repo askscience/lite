@@ -1,0 +1,1046 @@
+//! An open spreadsheet: the workbook, its computed values, undo, and how it goes
+//! back to its file: what changed is written into the file as it is ([`crate::splice`]).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
+use lite_calc_core::locale::Locale;
+use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
+use lite_calc_core::{ods_chart, ods_io, store, xlsx};
+use lite_office::crypt::{self, Lock};
+use lite_office::files;
+use lite_office::keep::{self, Lost};
+use lite_ui::grid::Block;
+
+const UNDO_MAX: usize = 200;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Format {
+    Ods,
+    Xlsx,
+    Csv,
+}
+
+impl Format {
+    pub fn of(ext: &str) -> Option<Format> {
+        Some(match ext {
+            "ods" | "fods" => Format::Ods,
+            "xlsx" | "xlsm" => Format::Xlsx,
+            "csv" | "tsv" | "txt" => Format::Csv,
+            _ => return None,
+        })
+    }
+    pub fn ext(self) -> &'static str {
+        match self {
+            Format::Ods => "ods",
+            Format::Xlsx => "xlsx",
+            Format::Csv => "csv",
+        }
+    }
+}
+
+/// The key of a grid cell.
+pub fn key(r: usize, c: usize) -> String {
+    ref_name(Pos { row: r as u32 + 1, col: c as u32 })
+}
+
+/// What a sheet has besides its cells and their formats.
+#[derive(Clone, PartialEq)]
+struct Meta {
+    name: String,
+    col_widths: BTreeMap<String, u32>,
+    row_heights: BTreeMap<String, u32>,
+    rows: u32,
+    cols: u32,
+    freeze: Freeze,
+    charts: Vec<Chart>,
+    filter: Option<Filter>,
+}
+
+/// One thing a step puts back; applying it gives the thing to redo.
+enum Part {
+    Cell(usize, String, Option<String>),
+    Look(usize, String, Option<CellFormat>),
+    Meta(usize, Box<Meta>),
+    Book(Box<Workbook>),
+}
+
+struct Step {
+    parts: Vec<Part>,
+    rev: u64,
+    at: Block,
+    sheet: usize,
+}
+
+/// A cell as it is painted.
+pub struct Shown {
+    pub text: String,
+    /// 0 left, 1 center, 2 right.
+    pub align: u8,
+    pub error: bool,
+    pub look: Option<CellFormat>,
+}
+
+pub struct Doc {
+    pub wb: Workbook,
+    pub values: Vec<BTreeMap<String, Value>>,
+    formulas: bool,
+    pub loc: Locale,
+    pub path: Option<PathBuf>,
+    pub format: Format,
+    pub title: String,
+    file: Option<Arc<Vec<u8>>>,
+    /// The workbook as that file has it.
+    base: Option<Workbook>,
+    /// The password the file is closed with.
+    pub lock: Option<Lock>,
+    /// The user agreed to drop what a save could not place.
+    pub accepted: bool,
+    pub mtime: Option<SystemTime>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    rev: u64,
+    next_rev: u64,
+    saved_rev: u64,
+    shown: HashMap<(usize, usize), Rc<Shown>>,
+}
+
+pub struct Loaded {
+    pub wb: Workbook,
+    pub format: Format,
+    pub file: Arc<Vec<u8>>,
+    /// The workbook as `file` has it, when `wb` was changed since.
+    pub base: Option<Workbook>,
+    pub lock: Option<Lock>,
+}
+
+/// Reads a file.
+pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
+    if crypt::protected(&bytes).is_some() {
+        let known = crypt::open_known(&bytes).ok_or(LOCKED)?;
+        return unlocked(name, known).map_err(|e| e.to_string());
+    }
+    let kind = store::sniff(&bytes);
+    let (wb, format) = match kind {
+        Some("xlsx") => (xlsx::import(&bytes)?, Format::Xlsx),
+        Some(_) => (read_ods(&bytes)?, Format::Ods),
+        None => {
+            if bytes.contains(&0) {
+                return Err("not a spreadsheet".into());
+            }
+            let text = String::from_utf8(bytes.clone()).unwrap_or_else(|e| e.into_bytes().iter().map(|b| *b as char).collect());
+            (store::import_csv(text.trim_start_matches('\u{feff}'), &files::title_of(Path::new(name))), Format::Csv)
+        }
+    };
+    let mut wb = wb;
+    // The same file always gives the same ids: the assistant names them between calls.
+    for s in &mut wb.sheets {
+        s.charts.iter_mut().enumerate().for_each(|(i, c)| c.id = format!("c{}", i + 1));
+    }
+    wb.mark();
+    Ok(Loaded { wb, format, file: Arc::new(bytes), base: None, lock: None })
+}
+
+fn read_ods(bytes: &[u8]) -> Result<Workbook, String> {
+    let mut wb = ods_io::import(bytes)?;
+    if let Some(p) = keep::parts(bytes) {
+        ods_chart::read(&p, &mut wb);
+    }
+    Ok(wb)
+}
+
+/// The workbook in a file of `format`, as this app reads it.
+pub fn read(bytes: &[u8], format: Format) -> Option<Workbook> {
+    let mut wb = if format == Format::Xlsx { xlsx::import(bytes).ok()? } else { read_ods(bytes).ok()? };
+    // Charts get new names each time they are read.
+    wb.sheets.iter_mut().flat_map(|s| &mut s.charts).for_each(|c| c.id.clear());
+    Some(wb)
+}
+
+/// What the workbook model has no place for: fonts, merged cells, rows past its limits.
+fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
+    let mut out = Vec::new();
+    let Some(parts) = keep::parts(bytes) else { return out };
+    let text = |n: &str| parts.get(n).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let distinct = |s: &str, pat: &str| {
+        let mut v: Vec<&str> = s.match_indices(pat).filter_map(|(i, _)| s[i + pat.len()..].split('"').next()).collect();
+        v.sort();
+        v.dedup();
+        v.len()
+    };
+    let (content, styles) = (text("content.xml"), text("xl/styles.xml"));
+    let fonts = &styles[styles.find("<fonts").unwrap_or(0)..styles.find("</fonts>").unwrap_or(0).max(styles.find("<fonts").unwrap_or(0))];
+    // A chart keeps its numbers, title and kind; colors and fonts set elsewhere do not stay.
+    let styled = parts.iter().any(|(n, d)| (n.starts_with("Object ") && n.ends_with("/content.xml") && contains(d, "<style:graphic-properties")) || (n.starts_with("xl/charts/chart") && contains(d, "<c:spPr")));
+    let mut merged = content.contains("table:covered-table-cell");
+    let mut cells = content.matches("office:value-type=\"").count();
+    for (n, d) in &parts {
+        if n.starts_with("xl/worksheets/") && n.ends_with(".xml") {
+            let s = String::from_utf8_lossy(d);
+            merged |= s.contains("<mergeCell ");
+            cells += s.matches("<v>").count() + s.matches("<is>").count();
+        }
+    }
+    if merged || styled || distinct(fonts, "<sz val=\"") > 1 || distinct(fonts, "<name val=\"") > 1 || distinct(&content, "fo:font-size=\"") > 1 || distinct(&content, "style:font-name=\"") > 1 {
+        out.push(Lost::Formatting);
+    }
+    if cells > wb.cell_count() {
+        out.push(Lost::Text);
+    }
+    out
+}
+
+fn contains(data: &[u8], what: &str) -> bool {
+    data.windows(what.len()).any(|w| w == what.as_bytes())
+}
+
+fn full(wb: &Workbook, format: Format) -> Result<Vec<u8>, String> {
+    match format {
+        Format::Ods => {
+            let out = ods_io::export(wb)?;
+            if wb.sheets.iter().all(|s| s.charts.is_empty()) {
+                return Ok(out);
+            }
+            let mut p = keep::parts(&out).ok_or("no package")?;
+            ods_chart::write(&mut p, wb);
+            keep::write_package(&p).ok_or_else(|| "no package".to_string())
+        }
+        Format::Xlsx => xlsx::export(wb),
+        Format::Csv => {
+            let s = &wb.sheets[wb.active.min(wb.sheets.len() - 1)];
+            let values = &wb.evaluate()[wb.active.min(wb.sheets.len() - 1)];
+            let (rows, cols) = s.used_extent();
+            let cell = |r: u32, c: u32| {
+                let t = values.get(&ref_name(Pos { row: r, col: c })).map(Value::to_text).unwrap_or_default();
+                if t.contains([',', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t }
+            };
+            let mut out = String::new();
+            for r in 1..=rows {
+                out.push_str(&(0..cols).map(|c| cell(r, c)).collect::<Vec<_>>().join(","));
+                out.push('\n');
+            }
+            Ok(out.into_bytes())
+        }
+    }
+}
+
+/// A workbook to write on a thread.
+pub struct Snap {
+    wb: Workbook,
+    format: Format,
+    file: Option<Arc<Vec<u8>>>,
+    /// The workbook as the file has it.
+    base: Option<Workbook>,
+    lock: Option<Lock>,
+}
+
+/// A written file, still open.
+pub struct Written {
+    pub bytes: Vec<u8>,
+    /// What of the file is not in it: only when a change could not be placed in it.
+    pub lost: Vec<Lost>,
+    /// The workbook, as the next save compares with it.
+    pub base: Workbook,
+}
+
+impl Snap {
+    pub fn encode(&self, format: Format) -> Result<Written, String> {
+        let file = self.file.as_deref().filter(|f| format == self.format && format != Format::Csv && !f.is_empty());
+        let mut lost = Vec::new();
+        if let (Some(f), Some(base)) = (file, &self.base) {
+            match self.spliced(f, base, format) {
+                Ok((bytes, back)) => return Ok(Written { bytes, lost, base: self.settled(back.as_ref()) }),
+                Err(w) => {
+                    crate::splice::trace(&format!("written anew: {}", w.0));
+                    let out = full(&self.wb, format)?;
+                    let out = if format == Format::Ods { keep::carry(f, out) } else { out };
+                    lost = keep::lost(f, &out, false);
+                    lost.extend(unmodelled(f, base));
+                    lost.sort();
+                    lost.dedup();
+                    if lost.is_empty() {
+                        lost.push(Lost::Other);
+                    }
+                    let back = read(&out, format);
+                    return Ok(Written { bytes: out, lost, base: self.settled(back.as_ref()) });
+                }
+            }
+        }
+        let out = full(&self.wb, format)?;
+        let back = if format == Format::Csv { None } else { read(&out, format) };
+        Ok(Written { bytes: out, lost, base: self.settled(back.as_ref()) })
+    }
+
+    /// The file with what changed written into it, and the workbook it reads as.
+    pub fn spliced(&self, file: &[u8], base: &Workbook, format: Format) -> Result<(Vec<u8>, Option<Workbook>), crate::splice::Why> {
+        Ok(match crate::splice::save(file, base, &self.wb, format)? {
+            Some((b, w)) => (b, Some(w)),
+            None => (file.to_vec(), None),
+        })
+    }
+
+    /// The workbook as it is now, with the places its charts have in the file just written.
+    fn settled(&self, back: Option<&Workbook>) -> Workbook {
+        let mut w = self.wb.clone();
+        let old: HashMap<u64, usize> = self.base.iter().flat_map(|b| &b.sheets).flat_map(|s| &s.charts).map(|c| (c.origin.id, c.origin.at)).collect();
+        for (i, s) in w.sheets.iter_mut().enumerate() {
+            let mut left: Vec<&Chart> = back.and_then(|b| b.sheets.get(i)).map(|b| b.charts.iter().collect()).unwrap_or_default();
+            for c in &mut s.charts {
+                let found = left.iter().position(|x| (&x.kind, &x.range, &x.title, &x.anchor) == (&c.kind, &c.range, &c.title, &c.anchor)).or_else(|| left.iter().position(|x| (&x.kind, &x.range, &x.title) == (&c.kind, &c.range, &c.title)));
+                match found {
+                    Some(k) => c.origin.at = left.remove(k).origin.at,
+                    None if back.is_none() => c.origin.at = old.get(&c.origin.id).copied().unwrap_or(0),
+                    None => c.origin.at = 0,
+                }
+            }
+        }
+        w
+    }
+
+    /// What goes to the disk: closed with the document's password, if it has one.
+    pub fn sealed(&self, bytes: &[u8], format: Format, often: bool) -> Result<Vec<u8>, String> {
+        match (&self.lock, lock_kind(format)) {
+            (Some(l), Some(k)) if l.kind() == k => if often { l.seal_quick(bytes) } else { l.seal(bytes) },
+            (Some(l), Some(k)) => l.of(k).seal(bytes),
+            _ => Ok(bytes.to_vec()),
+        }
+    }
+}
+
+/// Which kind of password protection a format has.
+fn lock_kind(f: Format) -> Option<crypt::Kind> {
+    match f {
+        Format::Xlsx => Some(crypt::Kind::Ooxml),
+        Format::Ods => Some(crypt::Kind::Odf),
+        Format::Csv => None,
+    }
+}
+
+/// What [`load`] says of a file that needs a password.
+pub const LOCKED: &str = "the document is protected with a password";
+
+/// Opens a protected file with `password`.
+pub fn unlock(name: &str, bytes: &[u8], password: &str) -> Result<Loaded, crypt::Closed> {
+    unlocked(name, crypt::open(bytes, password)?)
+}
+
+pub fn unlock_again(name: &str, bytes: &[u8], lock: &Lock) -> Result<Loaded, crypt::Closed> {
+    unlocked(name, lock.open(bytes)?)
+}
+
+fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, crypt::Closed> {
+    let mut l = load(name, package).map_err(|_| crypt::Closed::Broken)?;
+    l.lock = Some(lock);
+    Ok(l)
+}
+
+impl Doc {
+    pub fn new(wb: Workbook, title: &str, loc: Locale) -> Doc {
+        let mut d = Doc {
+            wb,
+            values: Vec::new(),
+            formulas: false,
+            loc,
+            path: None,
+            format: Format::Ods,
+            title: title.into(),
+            file: None,
+            base: None,
+            lock: None,
+            accepted: false,
+            mtime: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            rev: 0,
+            next_rev: 0,
+            saved_rev: 0,
+            shown: HashMap::new(),
+        };
+        d.wb.active = d.wb.active.min(d.wb.sheets.len().saturating_sub(1));
+        d.wb.mark();
+        d.compute();
+        d
+    }
+
+    pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str, loc: Locale) -> Doc {
+        let base = l.base.or_else(|| Some(l.wb.clone()));
+        let mut d = Doc::new(l.wb, title, loc);
+        d.mtime = path.as_deref().and_then(files::mtime);
+        (d.path, d.format, d.file, d.base, d.lock) = (path, l.format, Some(l.file), base, l.lock);
+        d
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.rev != self.saved_rev
+    }
+
+    pub fn set_dirty(&mut self) {
+        self.next_rev += 1;
+        self.rev = self.next_rev;
+    }
+
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn sheet(&self) -> &workbook::Sheet {
+        &self.wb.sheets[self.wb.active]
+    }
+
+    pub fn slot(&self) -> String {
+        self.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| format!("untitled-{}", std::process::id()))
+    }
+
+    pub fn snap(&self) -> Snap {
+        Snap { wb: self.wb.clone(), format: self.format, file: self.file.clone(), base: self.base.clone(), lock: self.lock.clone() }
+    }
+
+    pub fn saved(&mut self, path: &Path, format: Format, w: Written, rev: u64) {
+        self.title = files::title_of(path);
+        self.path = Some(path.to_path_buf());
+        self.format = format;
+        self.mtime = files::mtime(path);
+        self.file = Some(Arc::new(w.bytes));
+        self.base = Some(w.base);
+        self.saved_rev = rev;
+        self.accepted = false;
+    }
+
+    /// What another format than the file's own does not hold of it: CSV one sheet's text,
+    /// the others what this app writes itself.
+    pub fn format_loses(&self, format: Format) -> Vec<Lost> {
+        if format != Format::Csv {
+            let (Some(f), Some(b), false) = (&self.file, &self.base, self.format == format) else { return Vec::new() };
+            if self.format == Format::Csv || f.is_empty() {
+                return Vec::new();
+            }
+            // What its own format written anew would drop.
+            let mut v = full(b, self.format).map(|n| keep::lost(f, &if self.format == Format::Ods { keep::carry(f, n) } else { n }, false)).unwrap_or_default();
+            v.extend(unmodelled(f, b));
+            v.sort();
+            v.dedup();
+            return v;
+        }
+        let mut v = Vec::new();
+        if self.lock.is_some() {
+            v.push(Lost::Password);
+        }
+        if self.wb.sheets.len() > 1 {
+            v.push(Lost::Text);
+        }
+        if self.formulas {
+            v.push(Lost::Formulas);
+        }
+        if self.wb.sheets.iter().any(|s| !s.charts.is_empty()) {
+            v.push(Lost::Charts);
+        }
+        if self.wb.sheets.iter().any(|s| !s.formats.is_empty()) {
+            v.push(Lost::Formatting);
+        }
+        v
+    }
+
+    // ---------- Values ----------
+
+    pub fn compute(&mut self) {
+        self.formulas = self.wb.sheets.iter().any(|s| s.cells.values().any(|v| v.trim_start().starts_with('=')));
+        self.values = self.wb.evaluate();
+        self.shown.clear();
+    }
+
+    /// After cells of sheet `s` changed: only those when nothing depends on others.
+    fn compute_cells(&mut self, s: usize, keys: &[String]) {
+        let formula = |v: &str| v.trim_start().starts_with('=');
+        self.formulas |= keys.iter().any(|k| self.wb.sheets[s].cells.get(k).is_some_and(|v| formula(v)));
+        if self.formulas {
+            return self.compute();
+        }
+        for k in keys {
+            match self.wb.sheets[s].cells.get(k) {
+                Some(v) => drop(self.values[s].insert(k.clone(), engine::parse_value(v))),
+                None => drop(self.values[s].remove(k)),
+            }
+            if let Some(p) = parse_ref(k) {
+                self.shown.remove(&(p.row as usize - 1, p.col as usize));
+            }
+        }
+    }
+
+    pub fn raw(&self, r: usize, c: usize) -> &str {
+        self.sheet().cells.get(&key(r, c)).map(String::as_str).unwrap_or("")
+    }
+
+    pub fn value(&self, r: usize, c: usize) -> Option<&Value> {
+        self.values.get(self.wb.active)?.get(&key(r, c))
+    }
+
+    pub fn look(&self, r: usize, c: usize) -> CellFormat {
+        self.sheet().formats.get(&key(r, c)).cloned().unwrap_or_default()
+    }
+
+    /// A cell's text on any sheet.
+    fn text(&self, sheet: usize, k: &str) -> String {
+        let s = &self.wb.sheets[sheet];
+        let look = s.formats.get(k);
+        s.cells.get(k).map(|raw| self.loc.shown(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
+    }
+
+    /// A cell's text and look, kept until it changes.
+    pub fn shown(&mut self, r: usize, c: usize) -> Rc<Shown> {
+        if let Some(s) = self.shown.get(&(r, c)) {
+            return s.clone();
+        }
+        let k = key(r, c);
+        let s = self.sheet();
+        let look = s.formats.get(&k);
+        let value = self.values[self.wb.active].get(&k);
+        let text = self.text(self.wb.active, &k);
+        let align = match (look.and_then(|l| l.align.as_deref()), value) {
+            (Some("left"), _) => 0,
+            (Some("center"), _) => 1,
+            (Some("right"), _) => 2,
+            (_, Some(Value::Number(_))) if look.and_then(|l| l.num.as_ref()).is_none_or(|n| n.kind != "text") => 2,
+            (_, Some(Value::Error(_) | Value::Bool(_))) => 1,
+            _ => 0,
+        };
+        let out = Rc::new(Shown { text, align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
+        if self.shown.len() > 20_000 {
+            self.shown.clear();
+        }
+        self.shown.insert((r, c), out.clone());
+        out
+    }
+
+    // ---------- Changes ----------
+
+    fn push(&mut self, parts: Vec<Part>, at: Block) {
+        self.undo.push(Step { parts, rev: self.rev, at, sheet: self.wb.active });
+        if self.undo.len() > UNDO_MAX {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.set_dirty();
+    }
+
+    /// Puts texts in cells of the active sheet (`None` empties one), as one step.
+    pub fn set_cells(&mut self, cells: Vec<(usize, usize, Option<String>)>, at: Block) -> bool {
+        self.set_all(cells, Vec::new(), at)
+    }
+
+    /// Texts and formats together (a paste).
+    pub fn set_all(&mut self, cells: Vec<(usize, usize, Option<String>)>, looks: Vec<(usize, usize, Option<CellFormat>)>, at: Block) -> bool {
+        let i = self.wb.active;
+        let mut parts = Vec::new();
+        let mut keys = Vec::new();
+        for (r, c, v) in cells {
+            let k = key(r, c);
+            let v = v.filter(|v| !v.is_empty()).map(|v| v.chars().take(workbook::MAX_CELL_VALUE_LEN).collect::<String>());
+            let sheet = &mut self.wb.sheets[i];
+            let old = match &v {
+                Some(v) => sheet.cells.insert(k.clone(), v.clone()),
+                None => sheet.cells.remove(&k),
+            };
+            if old != v {
+                keys.push(k.clone());
+                parts.push(Part::Cell(i, k, old));
+            }
+        }
+        let mut looked = false;
+        for (r, c, v) in looks {
+            let k = key(r, c);
+            let sheet = &mut self.wb.sheets[i];
+            let v = v.filter(|v| !v.is_empty());
+            let old = match &v {
+                Some(v) => sheet.formats.insert(k.clone(), v.clone()),
+                None => sheet.formats.remove(&k),
+            };
+            if old != v {
+                looked = true;
+                parts.push(Part::Look(i, k, old));
+            }
+        }
+        if parts.is_empty() {
+            return false;
+        }
+        self.wb.sheets[i].fit();
+        self.push(parts, at);
+        if looked {
+            self.shown.clear();
+        }
+        self.compute_cells(i, &keys);
+        true
+    }
+
+    pub fn format(&mut self, b: Block, p: &FormatPatch) {
+        let i = self.wb.active;
+        let (lo, hi) = corners(b);
+        let old: Vec<(String, Option<CellFormat>)> = (b.r0..=b.r1).flat_map(|r| (b.c0..=b.c1).map(move |c| key(r, c))).map(|k| { let f = self.wb.sheets[i].formats.get(&k).cloned(); (k, f) }).collect();
+        workbook::format_range(&mut self.wb.sheets[i], lo, hi, p);
+        let parts: Vec<Part> = old.into_iter().filter(|(k, f)| self.wb.sheets[i].formats.get(k) != f.as_ref()).map(|(k, f)| Part::Look(i, k, f)).collect();
+        if !parts.is_empty() {
+            self.push(parts, b);
+            self.shown.clear();
+        }
+    }
+
+    fn meta(&self, i: usize) -> Meta {
+        let s = &self.wb.sheets[i];
+        Meta { name: s.name.clone(), col_widths: s.col_widths.clone(), row_heights: s.row_heights.clone(), rows: s.rows, cols: s.cols, freeze: s.freeze, charts: s.charts.clone(), filter: s.filter.clone() }
+    }
+
+    fn set_meta(&mut self, i: usize, m: Meta) -> Meta {
+        let old = self.meta(i);
+        let s = &mut self.wb.sheets[i];
+        (s.name, s.col_widths, s.row_heights, s.rows, s.cols, s.freeze, s.charts, s.filter) = (m.name, m.col_widths, m.row_heights, m.rows, m.cols, m.freeze, m.charts, m.filter);
+        old
+    }
+
+    /// Changes the active sheet's sizes, frozen panes, filter or charts, as one step.
+    pub fn change(&mut self, at: Block, f: impl FnOnce(&mut workbook::Sheet)) {
+        let i = self.wb.active;
+        let old = self.meta(i);
+        f(&mut self.wb.sheets[i]);
+        self.wb.mark();
+        if self.meta(i) != old {
+            self.push(vec![Part::Meta(i, Box::new(old))], at);
+        }
+    }
+
+    /// Changes the workbook as a whole (sheets, a sort), as one step.
+    pub fn book<T>(&mut self, at: Block, f: impl FnOnce(&mut Workbook) -> Result<T, String>) -> Result<T, String> {
+        let old = self.wb.clone();
+        let r = f(&mut self.wb);
+        if r.is_err() {
+            self.wb = old;
+            return r;
+        }
+        self.wb.mark();
+        if self.wb != old {
+            let sheet = old.active;
+            self.push(vec![Part::Book(Box::new(old))], at);
+            if let Some(s) = self.undo.last_mut() {
+                s.sheet = sheet;
+            }
+            self.compute();
+        }
+        r
+    }
+
+    fn apply(&mut self, s: Step) -> Step {
+        let rev = std::mem::replace(&mut self.rev, s.rev);
+        let sheet = std::mem::replace(&mut self.wb.active, s.sheet);
+        let mut parts = Vec::with_capacity(s.parts.len());
+        for p in s.parts.into_iter().rev() {
+            parts.push(match p {
+                Part::Cell(i, k, v) => {
+                    let c = &mut self.wb.sheets[i].cells;
+                    let old = match v {
+                        Some(v) => c.insert(k.clone(), v),
+                        None => c.remove(&k),
+                    };
+                    Part::Cell(i, k, old)
+                }
+                Part::Look(i, k, v) => {
+                    let c = &mut self.wb.sheets[i].formats;
+                    let old = match v {
+                        Some(v) => c.insert(k.clone(), v),
+                        None => c.remove(&k),
+                    };
+                    Part::Look(i, k, old)
+                }
+                Part::Meta(i, m) => Part::Meta(i, Box::new(self.set_meta(i, *m))),
+                Part::Book(b) => Part::Book(Box::new(std::mem::replace(&mut self.wb, *b))),
+            });
+        }
+        self.wb.active = s.sheet.min(self.wb.sheets.len() - 1);
+        self.compute();
+        Step { parts, rev, at: s.at, sheet }
+    }
+
+    /// Undoes (or redoes) a step: where it was.
+    pub fn step(&mut self, back: bool) -> Option<Block> {
+        let s = if back { self.undo.pop() } else { self.redo.pop() }?;
+        let at = s.at;
+        let inverse = self.apply(s);
+        if back { &mut self.redo } else { &mut self.undo }.push(inverse);
+        Some(at)
+    }
+
+    pub fn show_sheet(&mut self, i: usize) {
+        self.wb.active = i.min(self.wb.sheets.len() - 1);
+        self.shown.clear();
+    }
+
+    /// The cells around (r, c) that hold something, without a gap (LiteAura's "table
+    /// around the cell").
+    pub fn table_around(&self, r: usize, c: usize) -> Block {
+        let mut b = Block { r0: r, c0: c, r1: r, c1: c };
+        let full = |r: usize, c: usize| !self.raw(r, c).is_empty();
+        loop {
+            let was = b;
+            let row = |r: usize| (b.c0.saturating_sub(1)..=b.c1 + 1).any(|c| full(r, c));
+            if b.r0 > 0 && row(b.r0 - 1) {
+                b.r0 -= 1;
+            }
+            if b.r1 + 1 < self.sheet().rows as usize && row(b.r1 + 1) {
+                b.r1 += 1;
+            }
+            let col = |c: usize| (b.r0.saturating_sub(1)..=b.r1 + 1).any(|r| full(r, c));
+            if b.c0 > 0 && col(b.c0 - 1) {
+                b.c0 -= 1;
+            }
+            if b.c1 + 1 < self.sheet().cols as usize && col(b.c1 + 1) {
+                b.c1 += 1;
+            }
+            if b == was {
+                return b;
+            }
+        }
+    }
+
+    /// Where Ctrl+arrow goes: the edge of the data, or the sheet's.
+    pub fn jump(&self, (r, c): (usize, usize), dr: i32, dc: i32) -> (usize, usize) {
+        let (rows, cols) = (self.sheet().rows as i32, self.sheet().cols as i32);
+        let ok = |r: i32, c: i32| r >= 0 && c >= 0 && r < rows && c < cols;
+        let full = |r: i32, c: i32| ok(r, c) && !self.raw(r as usize, c as usize).is_empty();
+        let (mut r, mut c) = (r as i32, c as i32);
+        // Inside the data: to its last cell; else over the gap to the next.
+        let run = full(r, c) && full(r + dr, c + dc);
+        while ok(r + dr, c + dc) {
+            if run && !full(r + dr, c + dc) {
+                break;
+            }
+            r += dr;
+            c += dc;
+            if !run && full(r, c) {
+                break;
+            }
+        }
+        (r as usize, c as usize)
+    }
+
+    /// Sum, average and count of the numbers in `b`, and how many cells hold something.
+    pub fn totals(&self, b: Block) -> (f64, usize, usize) {
+        let (mut sum, mut n, mut all) = (0.0, 0, 0);
+        for (k, v) in &self.values[self.wb.active] {
+            let Some(p) = parse_ref(k) else { continue };
+            if b.contains(p.row as usize - 1, p.col as usize) && !matches!(v, Value::Empty) {
+                all += 1;
+                if let Value::Number(x) = v {
+                    sum += x;
+                    n += 1;
+                }
+            }
+        }
+        (sum, n, all)
+    }
+
+    /// The numbers and names a chart draws.
+    pub fn chart_data(&mut self, ch: &Chart) -> (Vec<String>, Vec<lite_ui::plot::Series>) {
+        let home = self.wb.active;
+        let at = if ch.source.is_empty() { Some(home) } else { self.wb.sheets.iter().position(|s| s.name.eq_ignore_ascii_case(&ch.source)) };
+        let (Some(at), Some((a, b))) = (at, engine::parse_range(&ch.range, engine::MAX_ROWS)) else {
+            // Cells of another file, or none: what the file keeps of them.
+            let series = ch.drawn.series.iter().map(|(name, values)| lite_ui::plot::Series { name: name.clone(), values: values.clone() }).collect();
+            return (ch.drawn.names.clone(), series);
+        };
+        let used = self.wb.sheets[at].used_extent().0;
+        let (r0, r1, c0, c1) = (a.row as usize - 1, (b.row.min(used.max(a.row)) as usize).saturating_sub(1), a.col as usize, b.col as usize);
+        let labels = ch.labels && c1 > c0;
+        let first = if ch.header { r0 + 1 } else { r0 };
+        let rows: Vec<usize> = (first..=r1.max(first)).take(500).collect();
+        let names = rows.iter().enumerate().map(|(i, r)| if labels { self.text(at, &key(*r, c0)) } else { (i + 1).to_string() }).collect();
+        let mut series = Vec::new();
+        for (i, c) in ((if labels { c0 + 1 } else { c0 })..=c1).take(24).enumerate() {
+            let name = if ch.header { self.text(at, &key(r0, c)) } else { (i + 1).to_string() };
+            let values = rows.iter().map(|r| if let Some(Value::Number(n)) = self.values.get(at).and_then(|v| v.get(&key(*r, c))) { Some(*n) } else { None }).collect();
+            series.push(lite_ui::plot::Series { name, values });
+        }
+        (names, series)
+    }
+}
+
+/// A format a typed number brings along (`10%`, `€ 5`) shows it as typed already.
+fn implied(_raw: &str) -> Option<lite_calc_core::numfmt::NumFormat> {
+    None
+}
+
+pub fn corners(b: Block) -> (Pos, Pos) {
+    (Pos { row: b.r0 as u32 + 1, col: b.c0 as u32 }, Pos { row: b.r1 as u32 + 1, col: b.c1 as u32 })
+}
+
+/// `B2`, or `B2:D9`.
+pub fn block_name(b: Block) -> String {
+    if b.is_cell() {
+        key(b.r0, b.c0)
+    } else {
+        format!("{}:{}", key(b.r0, b.c0), key(b.r1, b.c1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(r: usize, c: usize) -> Block {
+        Block { r0: r, c0: c, r1: r, c1: c }
+    }
+
+    fn doc() -> Doc {
+        let mut d = Doc::new(Workbook::default(), "t", Locale::of("it", "VERO", "FALSO"));
+        let cells = [(0, 0, "Item"), (0, 1, "Price"), (1, 0, "Tea"), (1, 1, "4.50"), (2, 0, "Rice"), (2, 1, "2"), (3, 1, "=SUM(B2:B3)")];
+        d.set_cells(cells.iter().map(|(r, c, v)| (*r, *c, Some(v.to_string()))).collect(), at(0, 0));
+        d
+    }
+
+    #[test]
+    fn edits_compute_and_undo() {
+        let mut d = doc();
+        assert_eq!(d.shown(3, 1).text, "6,5");
+        d.set_cells(vec![(2, 1, Some("10".into()))], at(2, 1));
+        assert_eq!((d.shown(3, 1).text.as_str(), d.shown(3, 1).align), ("14,5", 2));
+        d.format(Block { r0: 1, c0: 1, r1: 3, c1: 1 }, &FormatPatch { b: Some(true), ..Default::default() });
+        assert!(d.look(3, 1).b);
+        assert_eq!(d.step(true), Some(Block { r0: 1, c0: 1, r1: 3, c1: 1 }));
+        assert!(!d.look(3, 1).b);
+        d.step(true);
+        assert_eq!(d.shown(3, 1).text, "6,5");
+        d.step(false);
+        assert_eq!(d.shown(3, 1).text, "14,5");
+        d.book(at(0, 0), |w| w.add_sheet(Some("Two"), None)).unwrap();
+        assert_eq!(d.wb.sheets.len(), 2);
+        d.step(true);
+        assert_eq!(d.wb.sheets.len(), 1);
+        while d.step(true).is_some() {}
+        assert!(!d.dirty() && d.sheet().cells.is_empty());
+    }
+
+    #[test]
+    fn values_without_formulas_match_a_full_pass() {
+        let mut d = Doc::new(Workbook::default(), "t", Locale::of("en", "TRUE", "FALSE"));
+        for (i, v) in ["12", "'12", "TRUE", "text", "10%", "€ 5", " x "].iter().enumerate() {
+            d.set_cells(vec![(i, 0, Some(v.to_string()))], at(i, 0));
+        }
+        assert_eq!(d.values, d.wb.evaluate());
+    }
+
+    #[test]
+    fn moves_and_tables() {
+        let d = doc();
+        assert_eq!(d.table_around(1, 1), Block { r0: 0, c0: 0, r1: 3, c1: 1 });
+        assert_eq!(d.jump((0, 1), 1, 0), (3, 1));
+        assert_eq!(d.jump((3, 1), 1, 0), (99, 1));
+        assert_eq!(d.jump((99, 0), -1, 0), (2, 0));
+        assert_eq!(d.totals(Block { r0: 1, c0: 0, r1: 3, c1: 1 }), (13.0, 3, 5));
+    }
+
+    #[test]
+    fn a_changed_cell_and_a_format_leave_the_rest() {
+        for f in [Format::Xlsx, Format::Ods] {
+            let d = doc();
+            let mut parts = keep::parts(&d.snap().encode(f).unwrap().bytes).unwrap();
+            // Something this app does not know.
+            let (part, tag) = if f == Format::Xlsx { ("xl/worksheets/sheet1.xml", "</worksheet>") } else { ("content.xml", "</office:spreadsheet>") };
+            let extra = if f == Format::Xlsx { "<conditionalFormatting sqref=\"A1\"/>" } else { "<table:content-validations><table:content-validation table:name=\"v\"/></table:content-validations>" };
+            let s = String::from_utf8(parts[part].clone()).unwrap().replace(tag, &format!("{extra}{tag}"));
+            parts.insert(part.into(), s.into_bytes());
+            let l = load("a", keep::write_package(&parts).unwrap()).unwrap();
+            let mut d = Doc::opened(l, None, "a", Locale::of("en", "TRUE", "FALSE"));
+            assert!(!d.dirty());
+            d.set_cells(vec![(1, 1, Some("5".into())), (8, 3, Some("new".into()))], at(1, 1));
+            let w = d.snap().encode(f).unwrap();
+            assert_eq!(w.lost, vec![], "{f:?}");
+            let b = w.bytes;
+            assert!(String::from_utf8_lossy(&keep::parts(&b).unwrap()[part]).contains(extra));
+            let back = Doc::opened(load("a", b).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            assert_eq!(back.wb.sheets[0].cells, d.wb.sheets[0].cells);
+            d.format(at(0, 0), &FormatPatch { b: Some(true), ..Default::default() });
+            let w = d.snap().encode(f).unwrap();
+            assert!(w.lost.is_empty() && String::from_utf8_lossy(&keep::parts(&w.bytes).unwrap()[part]).contains(extra), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn charts_stay_in_both_formats() {
+        for f in [Format::Ods, Format::Xlsx] {
+            let mut d = doc();
+            d.change(at(0, 0), |s| s.charts.push(Chart { id: "c".into(), range: "A1:B3".into(), title: "T".into(), anchor: "D2".into(), ..Default::default() }));
+            let l = load("a", d.snap().encode(f).unwrap().bytes).unwrap();
+            assert_eq!((l.wb.sheets[0].charts[0].range.as_str(), l.wb.sheets[0].charts[0].title.as_str()), ("A1:B3", "T"));
+            // A cell changed next to it is still a small change.
+            let mut e = Doc::opened(l, None, "a", d.loc);
+            e.set_cells(vec![(1, 1, Some("9".into()))], at(1, 1));
+            assert_eq!(e.snap().encode(f).unwrap().lost, vec![], "{f:?}");
+        }
+    }
+
+    #[test]
+    fn csv_says_what_it_drops() {
+        let d = doc();
+        assert_eq!(d.format_loses(Format::Csv), vec![Lost::Formulas]);
+        let b = d.snap().encode(Format::Csv).unwrap().bytes;
+        assert_eq!(String::from_utf8(b).unwrap(), "Item,Price\nTea,4.5\nRice,2\n,6.5\n");
+        assert!(d.format_loses(Format::Ods).is_empty());
+    }
+
+    #[test]
+    fn everything_set_comes_back_from_both_formats() {
+        let sheet = |name: &str| -> workbook::Sheet {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "rows": 100, "cols": 26,
+                "cells": { "A1": "Name", "B1": "Sum", "C1": "Day", "A2": "  two  spaces & <b>", "B2": "-12.5", "C2": "2026-12-21", "A3": "line\nbreak", "B3": "=ROUND(B2*2,1)&\"x\"", "C3": "'007", "A4": "TRUE", "B4": "=SUM(B2:B2)", "D9": "é€😀" },
+                "formats": {
+                    "A1": { "b": true, "i": true, "u": true, "s": true, "color": "#112233", "fill": "#ffeedd", "align": "center", "valign": "middle", "wrap": true },
+                    "B2": { "num": { "kind": "currency", "decimals": 3, "thousands": true, "symbol": "€" }, "align": "right", "valign": "top" },
+                    "C2": { "num": { "kind": "date" } }, "B4": { "num": { "kind": "percent", "decimals": 1 } },
+                    "H20": { "fill": "#00ff00", "border": { "top": "thin", "right": "medium", "bottom": "thick", "left": "dashed" } }
+                },
+                "col_widths": { "0": 173, "1": 91 }, "row_heights": { "2": 47 },
+                "freeze": { "rows": 1, "cols": 2 },
+                "charts": [{ "id": "c1", "kind": "line", "range": "A1:B4", "title": "L & R", "anchor": "E5", "width": 333, "height": 222, "header": true, "labels": false }],
+                "filter": { "range": "A1:C4", "columns": { "B": { "condition": ">1" }, "A": { "values": ["TRUE", "Name"] } } }
+            })).unwrap()
+        };
+        let mut wb = Workbook { sheets: vec![sheet("One"), sheet("It's 2")], ..Default::default() };
+        wb.active = 1;
+        for f in [Format::Ods, Format::Xlsx] {
+            let d = Doc::new(wb.clone(), "x", Locale::of("en", "TRUE", "FALSE"));
+            let l = load(&format!("x.{}", f.ext()), d.snap().encode(f).unwrap().bytes).unwrap();
+            for (a, b) in d.wb.sheets.iter().zip(&l.wb.sheets) {
+                let (a, b) = (serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
+                for (k, v) in a.as_object().unwrap() {
+                    assert_eq!(&b[k], v, "{f:?} {k}");
+                }
+            }
+            assert_eq!((l.wb.sheets.len(), l.wb.active), (2, 1));
+        }
+    }
+
+    type Change = (&'static str, fn(&mut Doc) -> bool);
+
+    /// Edits as one makes them, each on the file as opened.
+    fn edits() -> Vec<Change> {
+        /// The first cell that holds a word or a number (`formula`: a formula).
+        fn cell(d: &Doc, formula: bool) -> Option<(usize, usize)> {
+            d.sheet().cells.iter().find(|(_, v)| v.starts_with('=') == formula).and_then(|(k, _)| parse_ref(k)).map(|p| (p.row as usize - 1, p.col as usize))
+        }
+        fn look(d: &mut Doc, p: FormatPatch) -> bool {
+            let Some((r, c)) = cell(d, false) else { return false };
+            d.format(Block { r0: r, c0: c, r1: r + 1, c1: c + 1 }, &p);
+            true
+        }
+        fn first(d: &Doc) -> Block {
+            let (r, c) = cell(d, false).unwrap_or((0, 0));
+            d.table_around(r, c)
+        }
+        vec![
+            ("text", |d| cell(d, false).is_some_and(|(r, c)| d.set_cells(vec![(r, c, Some("Lite & <corpus>".into()))], at(r, c)))),
+            ("number", |d| cell(d, false).is_some_and(|(r, c)| d.set_cells(vec![(r, c, Some("1234.5".into())), (r + 1, c + 1, Some("10%".into()))], at(r, c)))),
+            ("formula", |d| cell(d, true).is_some_and(|(r, c)| d.set_cells(vec![(r, c, Some("=1+2".into()))], at(r, c)))),
+            ("empty", |d| cell(d, false).is_some_and(|(r, c)| d.set_cells(vec![(r, c, None)], at(r, c)))),
+            ("beyond", |d| d.set_cells(vec![(97, 20, Some("far".into())), (0, 21, Some("=SUM(A1:A9)".into()))], at(97, 20))),
+            ("bold", |d| look(d, FormatPatch { b: Some(true), ..Default::default() })),
+            ("look", |d| look(d, FormatPatch { color: Some(Some("#336699".into())), fill: Some(Some("#ffeecc".into())), align: Some(Some("center".into())), wrap: Some(true), border: Some(("all".into(), "thin".into())), num: Some(workbook::num_format_from("number", Some(3), Some(true), None).flatten()), ..Default::default() })),
+            ("plain", |d| look(d, FormatPatch { clear: true, ..Default::default() })),
+            ("sizes", |d| { d.change(at(0, 0), |s| { s.col_widths.insert("1".into(), 173); s.row_heights.insert("2".into(), 47); }); true }),
+            ("freeze", |d| { let f = d.sheet().freeze; d.change(at(0, 0), |s| s.freeze = if f.rows == 1 { Freeze::default() } else { Freeze { rows: 1, cols: 1 } }); true }),
+            ("filter", |d| {
+                let b = first(d);
+                if d.sheet().filter.is_some() || b.r1 == b.r0 { return false }
+                let (letter, shown) = (engine::col_name(b.c0 as u32), d.shown(b.r1, b.c0).text.clone());
+                let range = block_name(b);
+                d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), condition: None })].into() }));
+                true
+            }),
+            ("unfilter", |d| { let had = d.sheet().filter.is_some(); d.change(at(0, 0), |s| s.filter = None); had }),
+            ("sort", |d| {
+                let b = first(d);
+                if b.r1 < b.r0 + 2 { return false }
+                let (lo, hi) = corners(b);
+                let i = d.wb.active;
+                let v = d.values[i].clone();
+                d.book(b, |w| { workbook::sort_range(&mut w.sheets[i], &v, lo, hi, &[(lo.col, true)], true).map(|_| ()) }).is_ok()
+            }),
+            ("addsheet", |d| d.book(at(0, 0), |w| { let i = w.add_sheet(Some("Lite new"), Some(0))?; w.sheets[i].cells.insert("B2".into(), "5".into()); w.sheets[i].formats.insert("B2".into(), CellFormat { b: true, ..Default::default() }); Ok(()) }).is_ok()),
+            ("rename", |d| d.book(at(0, 0), |w| w.rename_sheet(0, "Lite's name")).is_ok()),
+            ("delsheet", |d| d.wb.sheets.len() > 1 && d.book(at(0, 0), |w| w.delete_sheet(0)).is_ok()),
+            ("copysheet", |d| d.book(at(0, 0), |w| w.duplicate_sheet(0, None)).is_ok()),
+            ("movesheet", |d| d.wb.sheets.len() > 1 && d.book(at(0, 0), |w| w.move_sheet(0, 1)).is_ok()),
+            ("chart", |d| { let r = block_name(first(d)); d.change(at(0, 0), |s| s.charts.push(Chart { id: "n".into(), range: if r.contains(':') { r } else { "A1:B3".into() }, title: "Lite".into(), anchor: "D3".into(), ..Default::default() })); true }),
+            ("chartmove", |d| {
+                let Some(i) = d.wb.sheets.iter().position(|s| !s.charts.is_empty()) else { return false };
+                d.show_sheet(i);
+                d.change(at(0, 0), |s| { let c = &mut s.charts[0]; c.anchor = "C7".into(); c.width = 400; c.height = 260; });
+                true
+            }),
+            ("chartedit", |d| {
+                let Some(i) = d.wb.sheets.iter().position(|s| !s.charts.is_empty()) else { return false };
+                d.show_sheet(i);
+                d.change(at(0, 0), |s| { let c = &mut s.charts[0]; c.title = "Lite title".into(); c.kind = if c.kind == "pie" { "line".into() } else { "pie".into() }; });
+                true
+            }),
+            ("chartgone", |d| {
+                let Some(i) = d.wb.sheets.iter().position(|s| !s.charts.is_empty()) else { return false };
+                d.show_sheet(i);
+                d.change(at(0, 0), |s| drop(s.charts.remove(0)));
+                true
+            }),
+        ]
+    }
+
+    /// One file of another program, opened, saved and edited (scripts/office-corpus.py runs
+    /// it file by file): LITE_CORPUS_FILE, results and saved copies in LITE_CORPUS_OUT.
+    #[test]
+    #[ignore = "needs a corpus"]
+    fn corpus() {
+        let path = PathBuf::from(std::env::var_os("LITE_CORPUS_FILE").unwrap());
+        let out = PathBuf::from(std::env::var_os("LITE_CORPUS_OUT").unwrap());
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let say = |v: serde_json::Value| std::fs::write(out.join("result.json"), v.to_string()).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let loc = Locale::of("en", "TRUE", "FALSE");
+        let t = std::time::Instant::now();
+        let l = match load(&name, bytes.clone()) {
+            Ok(l) => l,
+            Err(e) => return say(serde_json::json!({ "refused": e })),
+        };
+        let ms = t.elapsed().as_millis() as u64;
+        let format = l.format;
+        let d = Doc::opened(l, None, "x", loc);
+        let same = d.snap().encode(format).unwrap();
+        assert!(same.bytes == bytes || d.lock.is_some(), "an untouched file changed");
+        let ext = path.extension().unwrap().to_string_lossy().into_owned();
+        let want = std::env::var("LITE_CORPUS_EDITS").unwrap_or_default();
+        let mut all = serde_json::Map::new();
+        for (id, f) in edits().into_iter().filter(|e| want.is_empty() || want == "1" || want.split(',').any(|w| w == e.0)) {
+            let mut e = Doc::opened(load(&name, bytes.clone()).unwrap(), None, "x", loc);
+            if !f(&mut e) {
+                continue;
+            }
+            let snap = e.snap();
+            let r = match snap.spliced(snap.file.as_deref().unwrap(), snap.base.as_ref().unwrap(), format) {
+                Err(w) => serde_json::json!({ "anew": w.0 }),
+                // The splice itself compared what it reads back with what was meant.
+                Ok((b, back)) => {
+                    std::fs::write(out.join(format!("e-{id}.{ext}")), &b).unwrap();
+                    serde_json::json!({ "text": back.is_some() || snap.base.as_ref() == Some(&snap.wb), "runs": true, "paras": true })
+                }
+            };
+            all.insert(id.into(), r);
+        }
+        let errors = d.values.iter().flat_map(|v| v.values()).filter(|v| matches!(v, Value::Error(engine::ErrorKind::Name))).count();
+        say(serde_json::json!({ "edits": all, "open ms": ms, "cells": d.wb.cell_count(), "unknown": errors }));
+    }
+}

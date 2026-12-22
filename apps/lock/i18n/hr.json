@@ -1,0 +1,17 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
+  "lite.lock.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
+  "lite.lock.password": "Lozinka",
+  "lock.wrongPassword": "Lozinka nije točna",
+  "lock.checkFailed": "Nije moguće provjeriti lozinku",
+  "lite.lock.caps": "Caps Lock je uključen",
+  "lite.lock.wait.one": "Pokušajte ponovno za {count} sekundu",
+  "lite.lock.wait.other": "Pokušajte ponovno za {count} sekundi",
+  "lite.lock.notifications.one": "{count} obavijest",
+  "lite.lock.notifications.other": "{count} obavijesti",
+  "lite.lock.cannot": "Zaslon nije zaključan",
+  "lite.lock.cannot.body": "Na ovom sustavu nema programa koji može provjeriti lozinku (unix_chkpwd ili su).",
+  "lite.lock.wait.few": "Pokušajte ponovno za {count} sekunde",
+  "lite.lock.notifications.few": "{count} obavijesti"
+}

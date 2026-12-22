@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Denne side holdt op med at virke. Genindlæs for at prøve igen.",
   "lite.browser.lowMemory": "Denne computer har lidt hukommelse: hold få faner åbne.",
   "lite.browser.openLinkTab": "Åbn link i ny fane",
-  "lite.browser.downloadLink": "Download link"
+  "lite.browser.downloadLink": "Download link",
+  "lite.browser.recentSites": "Seneste websteder"
 }

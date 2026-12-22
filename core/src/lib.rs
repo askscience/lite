@@ -3,6 +3,7 @@
 //! - [`apps`]: installed apps from desktop entries, their icons, launching.
 //! - [`settings`]: the shell settings file (dock, icon size, wallpaper, pinned apps).
 //! - [`sway`]: a minimal sway IPC client (window list, commands, events).
+//! - [`displays`]: the screens: scale, mode, place, on and off, and the file they are kept in.
 //! - [`system`]: backlight, volume, Wi-Fi, power actions.
 //! - [`status`]: battery and Wi-Fi level as the bar shows them.
 //! - [`theme`]: colors, the panel card, app icons, the bar height.
@@ -14,6 +15,7 @@
 
 pub mod apps;
 pub mod bus;
+pub mod displays;
 pub mod overlay;
 pub mod paths;
 pub mod print;

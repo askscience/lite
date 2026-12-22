@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Deze pagina werkt niet meer. Herlaad om het opnieuw te proberen.",
   "lite.browser.lowMemory": "Deze computer heeft weinig geheugen: houd weinig tabbladen open.",
   "lite.browser.openLinkTab": "Link openen in nieuw tabblad",
-  "lite.browser.downloadLink": "Link downloaden"
+  "lite.browser.downloadLink": "Link downloaden",
+  "lite.browser.recentSites": "Recente sites"
 }

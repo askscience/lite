@@ -201,7 +201,10 @@ impl Notifications {
     fn tell_bar(&mut self, always: bool) {
         let now = (self.hist.unread(), self.hist.dnd);
         if always || self.bar_sent != Some(now) {
-            bus::send(bus::BAR, &format!("notifications {} {}", now.0, now.1 as u8));
+            let msg = format!("notifications {} {}", now.0, now.1 as u8);
+            bus::send(bus::BAR, &msg);
+            // The lock screen shows how many wait, while it is up.
+            bus::send(bus::LOCK_SCREEN, &msg);
             self.bar_sent = Some(now);
         }
     }

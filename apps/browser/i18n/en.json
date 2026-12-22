@@ -181,5 +181,6 @@
   "lite.browser.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
   "lite.browser.date": "{weekday} {month} {day}",
   "lite.browser.openLinkTab": "Open link in new tab",
-  "lite.browser.downloadLink": "Download link"
+  "lite.browser.downloadLink": "Download link",
+  "lite.browser.recentSites": "Recent sites"
 }

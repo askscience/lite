@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "lundi,mardi,mercredi,jeudi,vendredi,samedi,dimanche",
+  "lite.lock.months": "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre",
+  "lite.lock.password": "Mot de passe",
+  "lock.wrongPassword": "Mot de passe incorrect",
+  "lock.checkFailed": "Impossible de vérifier le mot de passe",
+  "lite.lock.caps": "Verrouillage des majuscules activé",
+  "lite.lock.wait.one": "Réessayez dans {count} seconde",
+  "lite.lock.wait.other": "Réessayez dans {count} secondes",
+  "lite.lock.notifications.one": "{count} notification",
+  "lite.lock.notifications.other": "{count} notifications",
+  "lite.lock.cannot": "L’écran n’a pas été verrouillé",
+  "lite.lock.cannot.body": "Ce système n’a aucun programme capable de vérifier votre mot de passe (unix_chkpwd ou su)."
+}

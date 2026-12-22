@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Această pagină nu mai funcționează. Reîncărcați pentru a încerca din nou.",
   "lite.browser.lowMemory": "Acest computer are puțină memorie: țineți deschise puține file.",
   "lite.browser.openLinkTab": "Deschide linkul într-o filă nouă",
-  "lite.browser.downloadLink": "Descarcă linkul"
+  "lite.browser.downloadLink": "Descarcă linkul",
+  "lite.browser.recentSites": "Site-uri recente"
 }

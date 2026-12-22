@@ -51,9 +51,10 @@ const US: [(u32, char, char); 47] = [
 ];
 
 /// Keys with a name: evdev code, keysym.
-const NAMED: [(u32, &str); 8] = [
+const NAMED: [(u32, &str); 12] = [
     (code::ESC, "Escape"), (code::BACKSPACE, "BackSpace"), (code::TAB, "Tab"), (code::ENTER, "Return"),
     (57, "space"), (42, "Shift_L"), (29, "Control_L"), (code::DELETE, "Delete"),
+    (code::UP, "Up"), (code::DOWN, "Down"), (code::LEFT, "Left"), (code::RIGHT, "Right"),
 ];
 
 /// Key codes for everything else: from F13 up to the last one XKB can name.
@@ -330,6 +331,12 @@ impl Typer {
         for _ in 0..n {
             self.tap(code::BACKSPACE);
         }
+        let _ = self.conn.flush();
+    }
+
+    /// Holds down or lets go of the key with evdev code `key` (one of the keymap's).
+    pub fn hold(&mut self, key: u32, down: bool) {
+        self.kb.key(self.time(), key, down as u32);
         let _ = self.conn.flush();
     }
 

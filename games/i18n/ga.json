@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "Tá an cárta grafaice de dhíth ar {game}",
+  "lite.games.slowTitle": "Bheadh {game} mall anseo",
+  "lite.games.card": "an cárta grafaice",
+  "lite.games.noCard": "Ní fheiceann an córas aon chárta grafaice sa ríomhaire seo. I meaisín fíorúil, cuir luasghéarú 3D ar siúl ina shocruithe.",
+  "lite.games.noDriver": "Níl an córas ag tiomáint {card}: is dócha go bhfuil a fhirmware ar iarraidh.",
+  "lite.games.noAccess": "Níl cead agat {card} a úsáid fós.",
+  "lite.games.noLibraries": "Níl na cláir a tharraingíonn le {card} suiteáilte, nó níl siad iomlán.",
+  "lite.games.software": "Níl {card} in úsáid: tharraingeodh an próiseálaí gach rud, cúpla fráma sa soicind.",
+  "lite.games.run": "Rith é seo i dteirminéal:",
+  "lite.games.byHand": "Suiteáil tiománaí do chárta grafaice le bainisteoir pacáistí an chórais.",
+  "lite.games.restart": "Ansin atosaigh an ríomhaire.",
+  "lite.games.logout": "Ansin logáil amach agus isteach arís.",
+  "lite.games.copy": "Cóipeáil",
+  "lite.games.copied": "Cóipeáilte",
+  "lite.games.tryAgain": "Bain triail eile as",
+  "lite.games.playAnyway": "Imir mar sin féin"
+}

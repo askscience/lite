@@ -1,0 +1,29 @@
+; Engine configuration file.
+; Oorbit: the engine side of lite-oorbit, which starts it and holds the planet.
+
+config_version=5
+
+[application]
+
+; Also the Wayland app id: the title is set by main.gd.
+config/name="lite-oorbit"
+config/use_custom_user_dir=true
+run/flush_stdout_on_print=true
+config/custom_user_dir_name="lite/oorbit/engine"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.117647, 0.105882, 0.2, 1)
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=600
+display_server/driver.linuxbsd="wayland"
+window/stretch/mode="disabled"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=1

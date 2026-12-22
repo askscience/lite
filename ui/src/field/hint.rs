@@ -27,7 +27,7 @@ pub fn hint_height(m: &impl Metrics, msg: &str, w: f32, lines: &mut Vec<(usize, 
         return 0.0;
     }
     text::wrap(m, msg, HINT_SIZE, Weight::Regular, w.max(40.0), lines);
-    HINT_GAP + lines.len() as f32 * HINT_LINE
+    HINT_GAP + lines.len() as f32 * theme::line(HINT_LINE)
 }
 
 /// Paints `msg` wrapped in `w` from `y` (the top of the gap above it); muted,
@@ -45,7 +45,7 @@ pub fn hint(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, msg: &str,
         if let Some(s) = msg.get(a..b) {
             text.draw(cv, s, x, base.round(), HINT_SIZE, Weight::Regular, color);
         }
-        base += HINT_LINE;
+        base += theme::line(HINT_LINE);
     }
     h
 }

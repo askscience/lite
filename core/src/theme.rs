@@ -63,6 +63,17 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.pinned", "@accent/22%"),
     Entry::color("panel.check", "#ffffff"),
     Entry::color("power.poweroff", "#ff8076"),
+    // Workspace overview.
+    Entry::color("overview.backdrop", "@background/84%"),
+    Entry::color("overview.desk", "@veil/7%"),
+    Entry::color("overview.tile", "@panel"),
+    Entry::color("overview.faded", "@background/72%"),
+    // Lock screen: always over the darkened wallpaper, in every theme.
+    Entry::color("lock.shade", "#080a10/42%"),
+    Entry::color("lock.text", "#ffffff"),
+    Entry::color("lock.dim", "#ffffff/72%"),
+    Entry::color("lock.card", "#0c0e14/40%"),
+    Entry::color("lock.error", "#ff9a90"),
     // Chat.
     Entry::color("chat.background", "@background"),
     Entry::color("chat.header_line", "@veil/6%"),

@@ -187,5 +187,6 @@
   "lite.browser.crashed": "Din il-paġna waqfet taħdem. Erġa' għabbiha biex terġa' tipprova.",
   "lite.browser.lowMemory": "Dan il-kompjuter għandu ftit memorja: żomm ftit tabs miftuħa.",
   "lite.browser.openLinkTab": "Iftaħ il-link f'tab ġdida",
-  "lite.browser.downloadLink": "Niżżel il-link"
+  "lite.browser.downloadLink": "Niżżel il-link",
+  "lite.browser.recentSites": "Siti riċenti"
 }

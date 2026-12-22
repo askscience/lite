@@ -516,7 +516,7 @@ impl Opts {
 
 fn line_metrics(size: f32, base: f32) -> (f32, f32) {
     let lead = if size > base { 1.3 } else { 1.6 };
-    let h = (size * lead).round();
+    let h = (theme::text_size(size) * lead).round();
     (h, (h * 0.5 + size * 0.36).round())
 }
 
@@ -747,7 +747,7 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                 let lines = flow(&items, ix, first, avail, base, fam, m);
                 let n = lines.len();
                 for (k, mut fl) in lines.into_iter().enumerate() {
-                    let h = (fl.size * lead).round();
+                    let h = (theme::text_size(fl.size) * lead).round();
                     let b = (h * 0.5 + fl.size * 0.36).round();
                     let start = ix + if k == 0 { first } else { 0.0 };
                     let used = fl.frags.last().map_or(0.0, |f| f.x + f.w - start);
@@ -795,7 +795,7 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                     rows.push(cur);
                 }
                 let n = rows.len();
-                let lh = (size * 1.5).round();
+                let lh = (theme::text_size(size) * 1.5).round();
                 for (k, r) in rows.into_iter().enumerate() {
                     let (first, last) = (k == 0, k + 1 == n);
                     let pad_t = if first { CODE_PAD - 2.0 } else { 0.0 };
@@ -968,7 +968,8 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, lay: &Layout, o: (f32, f32), c: &
                 b += (st.size(base) * 0.18).round();
             }
             if st.mono && !in_code {
-                fill_rrect(cv, fx - 3.0, b - size * 0.95, f.w + 6.0, size * 1.3, 4.0, c.tint);
+                let (big, mid) = (theme::text_size(size), b - size * 0.36);
+                fill_rrect(cv, fx - 3.0, mid - big * 0.59, f.w + 6.0, big * 1.3, 4.0, c.tint);
             }
             let color = if st.link.is_some() {
                 c.link

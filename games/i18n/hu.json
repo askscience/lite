@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "A(z) {game} játékhoz videokártya kell",
+  "lite.games.slowTitle": "A(z) {game} itt lassú lenne",
+  "lite.games.card": "a videokártya",
+  "lite.games.noCard": "A rendszer nem lát videokártyát ebben a gépben. Virtuális gépben kapcsold be a 3D gyorsítást a beállításaiban.",
+  "lite.games.noDriver": "A rendszer nem vezérli a kártyát ({card}): valószínűleg hiányzik a firmware.",
+  "lite.games.noAccess": "Még nincs jogod használni a kártyát ({card}).",
+  "lite.games.noLibraries": "A kártyával rajzoló programok ({card}) nincsenek telepítve, vagy hiányosak.",
+  "lite.games.software": "A kártya nincs használatban ({card}): mindent a processzor rajzolna, másodpercenként néhány képkockával.",
+  "lite.games.run": "Futtasd ezt egy terminálban:",
+  "lite.games.byHand": "Telepítsd a videokártya illesztőprogramját a rendszer csomagkezelőjével.",
+  "lite.games.restart": "Utána indítsd újra a gépet.",
+  "lite.games.logout": "Utána jelentkezz ki, majd be.",
+  "lite.games.copy": "Másolás",
+  "lite.games.copied": "Másolva",
+  "lite.games.tryAgain": "Újra",
+  "lite.games.playAnyway": "Játék így is"
+}

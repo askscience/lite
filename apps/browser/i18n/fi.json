@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Tämä sivu lakkasi toimimasta. Yritä uudelleen lataamalla se uudelleen.",
   "lite.browser.lowMemory": "Tässä tietokoneessa on vähän muistia: pidä auki vain muutama välilehti.",
   "lite.browser.openLinkTab": "Avaa linkki uudessa välilehdessä",
-  "lite.browser.downloadLink": "Lataa linkki"
+  "lite.browser.downloadLink": "Lataa linkki",
+  "lite.browser.recentSites": "Viimeisimmät sivustot"
 }

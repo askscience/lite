@@ -15,6 +15,7 @@ const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
 /// Event types of a subscribed socket ([`Ipc::drain_each`]).
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
+pub const EVENT_OUTPUT: u32 = 0x8000_0001;
 pub const EVENT_WINDOW: u32 = 0x8000_0003;
 
 #[derive(Clone, Debug)]
@@ -27,6 +28,7 @@ pub struct Win {
     pub focused: bool,
     pub visible: bool,
     pub fullscreen: bool,
+    pub floating: bool,
 }
 
 pub struct Ipc {
@@ -86,6 +88,7 @@ fn walk(node: &Value, out: &mut Vec<Win>) {
             focused: node["focused"].as_bool().unwrap_or(false),
             visible: node["visible"].as_bool().unwrap_or(false),
             fullscreen: node["fullscreen_mode"].as_i64().unwrap_or(0) != 0,
+            floating: node["type"].as_str() == Some("floating_con"),
         });
     }
     for key in ["nodes", "floating_nodes"] {
@@ -191,9 +194,61 @@ pub fn outputs_now() -> Vec<Output> {
     request_once(GET_OUTPUTS, "").map(|b| parse_outputs(&b)).unwrap_or_default()
 }
 
+/// The `get_outputs` reply as it is ([`crate::displays`] reads it).
+pub fn outputs_raw() -> Option<Vec<u8>> {
+    request_once(GET_OUTPUTS, "")
+}
+
+/// The floating windows on screen and their places: container id and rectangle.
+pub fn floating_places() -> Vec<(i64, (i32, i32, i32, i32))> {
+    let Some(tree) = request_once(GET_TREE, "").and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Vec::new() };
+    let mut v = Vec::new();
+    walk(&tree, &mut v);
+    v.into_iter().filter(|w| w.floating && w.visible && !w.fullscreen).map(|w| (w.id, w.rect)).collect()
+}
+
+/// Puts floating windows back where [`floating_places`] found them.
+pub fn place_floating(places: &[(i64, (i32, i32, i32, i32))]) {
+    if places.is_empty() {
+        return;
+    }
+    let one = |(id, r): &(i64, (i32, i32, i32, i32))| format!("[con_id={id}] resize set width {} px height {} px, move absolute position {} {}", r.2, r.3, r.0, r.1);
+    run_once(&places.iter().map(one).collect::<Vec<_>>().join("; "));
+}
+
+/// After a screen got smaller: brings the floating windows on screen inside the
+/// free area they are on, smaller where they must be.
+pub fn fit_floating() {
+    let Some(mut ipc) = Ipc::connect_to("[]") else { return };
+    let areas: Vec<_> = ipc.free_areas().into_iter().map(|a| a.1).collect();
+    let moved: Vec<_> = floating_places().into_iter().filter_map(|(id, r)| fitted(r, &areas).map(|to| (id, to))).collect();
+    place_floating(&moved);
+}
+
+/// Where window `r` goes to lie inside one of `areas` (the one its middle is on or
+/// nearest to); `None` when it already does.
+fn fitted(r: (i32, i32, i32, i32), areas: &[(i32, i32, i32, i32)]) -> Option<(i32, i32, i32, i32)> {
+    let mid = (r.0 + r.2 / 2, r.1 + r.3 / 2);
+    let off = |v: i32, p: i32, l: i32| (p - v).max(v - p - l).max(0);
+    let a = areas.iter().min_by_key(|a| off(mid.0, a.0, a.2) + off(mid.1, a.1, a.3))?;
+    let (w, h) = (r.2.min(a.2), r.3.min(a.3));
+    let to = (r.0.clamp(a.0, a.0 + a.2 - w), r.1.clamp(a.1, a.1 + a.3 - h), w, h);
+    (to != r).then_some(to)
+}
+
 /// Runs a sway command without a subscribed connection.
 pub fn run_once(c: &str) -> bool {
     request_once(RUN_COMMAND, c).is_some()
+}
+
+/// Runs sway commands; true when sway accepted every one of them.
+pub fn run_checked(c: &str) -> bool {
+    let Some(body) = request_once(RUN_COMMAND, c) else { return false };
+    let Ok(Value::Array(list)) = serde_json::from_slice::<Value>(&body) else { return false };
+    for e in list.iter().filter(|r| r["success"].as_bool() != Some(true)) {
+        eprintln!("sway: {}", e["error"].as_str().unwrap_or("a command was refused"));
+    }
+    list.iter().all(|r| r["success"].as_bool() == Some(true))
 }
 
 /// A workspace event's change (`focus`, `init`, `empty`...).
@@ -202,7 +257,48 @@ pub fn workspace_change(body: &[u8]) -> Option<String> {
     Some(v.get("change")?.as_str()?.to_string())
 }
 
+/// A workspace with its windows, as the overview shows it.
+#[derive(Clone, Debug)]
+pub struct Desk {
+    /// Its number (-1 for a named workspace without one).
+    pub num: i32,
+    pub name: String,
+    pub output: String,
+    pub focused: bool,
+    /// Shown on its output now.
+    pub visible: bool,
+    /// Its windows, the tiled ones first, the floating ones from the lowest up.
+    pub windows: Vec<Win>,
+}
+
+/// The workspaces of a `get_tree` reply, with what `get_workspaces` says of each.
+pub fn parse_desks(tree: &[u8], workspaces: &[Workspace]) -> Vec<Desk> {
+    let Ok(tree) = serde_json::from_slice::<Value>(tree) else { return Vec::new() };
+    let mut out = Vec::new();
+    for o in tree["nodes"].as_array().into_iter().flatten() {
+        for w in o["nodes"].as_array().into_iter().flatten().filter(|w| w["type"] == "workspace") {
+            let name = w["name"].as_str().unwrap_or("").to_string();
+            // The scratchpad's workspace is in no list.
+            let Some(info) = workspaces.iter().find(|i| i.name == name) else { continue };
+            let mut windows = Vec::new();
+            walk(w, &mut windows);
+            out.push(Desk { num: info.num, name, output: o["name"].as_str().unwrap_or("").to_string(), focused: info.focused, visible: info.visible, windows });
+        }
+    }
+    out.sort_by_key(|d| if d.num < 0 { i32::MAX } else { d.num });
+    out
+}
+
 impl Ipc {
+    /// Every workspace with its windows.
+    pub fn desks(&mut self) -> Vec<Desk> {
+        let ws = self.workspaces();
+        if send(&mut self.cmd, GET_TREE, "").is_err() {
+            return Vec::new();
+        }
+        recv(&mut self.cmd).map(|(_, body)| parse_desks(&body, &ws)).unwrap_or_default()
+    }
+
     pub fn connect() -> Option<Ipc> {
         let path = socket_path()?;
         let cmd = UnixStream::connect(&path).ok()?;
@@ -408,6 +504,30 @@ impl Ipc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_are_brought_inside_the_screen() {
+        let a = [(0, 30, 819, 450), (819, 0, 1000, 800)];
+        assert_eq!(fitted((100, 60, 300, 300), &a), None);
+        assert_eq!(fitted((32, 40, 960, 520), &a), Some((0, 30, 819, 450)));
+        assert_eq!(fitted((900, 700, 400, 300), &a), Some((900, 500, 400, 300)));
+        assert_eq!(fitted((5000, 5000, 200, 100), &a), Some((1619, 700, 200, 100)));
+        assert_eq!(fitted((0, 0, 10, 10), &[]), None);
+    }
+
+    #[test]
+    fn desks_hold_their_windows() {
+        let ws = parse_workspaces(br#"[{"num":2,"name":"2","focused":false,"visible":false,"focus":[9]},{"num":1,"name":"1","focused":true,"visible":true,"focus":[7]}]"#);
+        let tree = br#"{"nodes":[{"name":"__i3","nodes":[{"type":"workspace","name":"__i3_scratch","nodes":[]}]},
+            {"name":"eDP-1","nodes":[
+              {"type":"workspace","name":"1","nodes":[{"nodes":[{"id":7,"type":"con","pid":3,"app_id":"a","rect":{"x":0,"y":30,"width":5,"height":6}}]}],
+               "floating_nodes":[{"id":8,"type":"floating_con","pid":4,"app_id":"b"}]},
+              {"type":"workspace","name":"2","nodes":[{"id":9,"type":"con","pid":5,"app_id":"c"}]}]}]}"#;
+        let d = parse_desks(tree, &ws);
+        assert_eq!(d.iter().map(|d| (d.num, d.windows.iter().map(|w| w.id).collect::<Vec<_>>())).collect::<Vec<_>>(), [(1, vec![7, 8]), (2, vec![9])]);
+        assert!(d[0].focused && d[0].visible && d[0].output == "eDP-1");
+        assert_eq!(d[0].windows[0].rect, (0, 30, 5, 6));
+    }
 
     #[test]
     fn parses_workspaces() {

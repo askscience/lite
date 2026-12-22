@@ -1,0 +1,12 @@
+//! The core of calc: the plugin's logic without the LiteAura host, used by
+//! the lite-calc app. Detached from LiteAura's plugins/calc by
+//! scripts/port-plugin.py; this copy is now Lite's own.
+
+pub mod engine;
+pub mod locale;
+pub mod numfmt;
+pub mod ods_chart;
+pub mod ods_io;
+pub mod store;
+pub mod workbook;
+pub mod xlsx;

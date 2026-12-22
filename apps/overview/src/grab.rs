@@ -1,0 +1,215 @@
+//! Pictures of windows, from one copy of each output (wlr-screencopy) taken just
+//! before the overview covers them. sway up to 1.11 can only copy what an output
+//! shows, so a window behind another or on a hidden workspace has no new picture:
+//! the overview keeps the last one it saw, else shows the app's icon.
+//!
+//! The copy is made small at once, window by window, straight from the
+//! compositor's buffer; the full-size picture is never kept.
+
+use std::os::fd::AsFd;
+use std::time::{Duration, Instant};
+
+use lite_ui::tiny_skia::Pixmap;
+use lite_ui::wayland_client::globals::{registry_queue_init, GlobalListContents};
+use lite_ui::wayland_client::protocol::{wl_buffer::WlBuffer, wl_output::WlOutput, wl_registry::WlRegistry, wl_shm, wl_shm_pool::WlShmPool};
+use lite_ui::wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
+use lite_ui::wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1::ZxdgOutputManagerV1, zxdg_output_v1};
+use lite_ui::wayland_protocols_wlr::screencopy::v1::client::{
+    zwlr_screencopy_frame_v1::{self as frame, ZwlrScreencopyFrameV1},
+    zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+};
+
+/// A window wanted: where it is on the layout (logical) and the size of its picture.
+pub struct Want {
+    pub id: i64,
+    pub rect: (i32, i32, i32, i32),
+    pub size: (u32, u32),
+}
+
+/// The whole of it may not hold the overview up longer than this.
+const LIMIT: Duration = Duration::from_millis(400);
+
+#[derive(Default)]
+struct State {
+    /// Each output's place on the layout, logical.
+    places: Vec<(i32, i32, i32, i32)>,
+    offer: Option<(wl_shm::Format, u32, u32, u32)>,
+    flipped: bool,
+    done: Option<bool>,
+}
+
+macro_rules! ignore {
+    ($($t:ty: $d:ty),*) => {$(
+        impl Dispatch<$t, $d> for State {
+            fn event(_: &mut Self, _: &$t, _: <$t as Proxy>::Event, _: &$d, _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore!(WlRegistry: GlobalListContents, WlOutput: (), wl_shm::WlShm: (), WlShmPool: (), WlBuffer: (), ZxdgOutputManagerV1: (), ZwlrScreencopyManagerV1: ());
+
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, usize> for State {
+    fn event(st: &mut Self, _: &zxdg_output_v1::ZxdgOutputV1, ev: zxdg_output_v1::Event, i: &usize, _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            zxdg_output_v1::Event::LogicalPosition { x, y } => (st.places[*i].0, st.places[*i].1) = (x, y),
+            zxdg_output_v1::Event::LogicalSize { width, height } => (st.places[*i].2, st.places[*i].3) = (width, height),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
+    fn event(st: &mut Self, _: &ZwlrScreencopyFrameV1, ev: frame::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match ev {
+            frame::Event::Buffer { format: WEnum::Value(f), width, height, stride } => st.offer = Some((f, width, height, stride)),
+            frame::Event::Flags { flags: WEnum::Value(f) } => st.flipped = f.contains(frame::Flags::YInvert),
+            frame::Event::Ready { .. } => st.done = Some(true),
+            frame::Event::Failed => st.done = Some(false),
+            _ => {}
+        }
+    }
+}
+
+/// Handles events until `ok`, at most until `end`.
+fn wait(conn: &Connection, q: &mut EventQueue<State>, st: &mut State, end: Instant, ok: impl Fn(&State) -> bool) -> Option<()> {
+    loop {
+        q.dispatch_pending(st).ok()?;
+        if ok(st) {
+            return Some(());
+        }
+        conn.flush().ok()?;
+        let Some(g) = q.prepare_read() else { continue };
+        let left = end.checked_duration_since(Instant::now())?.as_millis() as i32 + 1;
+        let ready = {
+            let fd = g.connection_fd();
+            let mut p = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
+            rustix::event::poll(&mut p, left).ok()? > 0
+        };
+        if !ready {
+            return None;
+        }
+        g.read().ok()?;
+    }
+}
+
+/// The pictures of `wants` that an output shows now.
+pub fn windows(wants: &[Want]) -> Vec<(i64, Pixmap)> {
+    let mut out = Vec::new();
+    if !wants.is_empty() {
+        let _ = take(wants, &mut out);
+    }
+    out
+}
+
+fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
+    let end = Instant::now() + LIMIT;
+    let conn = Connection::connect_to_env().ok()?;
+    let (globals, mut q) = registry_queue_init::<State>(&conn).ok()?;
+    let qh = q.handle();
+    let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).ok()?;
+    let mgr: ZwlrScreencopyManagerV1 = globals.bind(&qh, 1..=3, ()).ok()?;
+    let xdg: ZxdgOutputManagerV1 = globals.bind(&qh, 2..=3, ()).ok()?;
+    let names: Vec<u32> = globals.contents().with_list(|l| l.iter().filter(|g| g.interface == WlOutput::interface().name).map(|g| g.name).collect());
+    let mut st = State { places: vec![(0, 0, 0, 0); names.len()], ..State::default() };
+    let outputs: Vec<WlOutput> = names.iter().map(|n| globals.registry().bind(*n, 1, &qh, ())).collect();
+    for (i, o) in outputs.iter().enumerate() {
+        xdg.get_xdg_output(o, &qh, i);
+    }
+    q.roundtrip(&mut st).ok()?;
+    for (i, o) in outputs.iter().enumerate() {
+        let (ox, oy, ow, oh) = st.places[i];
+        // Whole windows only: a part would be drawn stretched.
+        let here: Vec<&Want> = wants.iter().filter(|w| w.rect.2 > 0 && w.rect.3 > 0 && w.rect.0 >= ox && w.rect.1 >= oy && w.rect.0 + w.rect.2 <= ox + ow && w.rect.1 + w.rect.3 <= oy + oh).collect();
+        if here.is_empty() {
+            continue;
+        }
+        (st.offer, st.done, st.flipped) = (None, None, false);
+        let f = mgr.capture_output(0, o, &qh, ());
+        wait(&conn, &mut q, &mut st, end, |s| s.offer.is_some() || s.done.is_some())?;
+        let Some((format, w, h, stride)) = st.offer else { continue };
+        // Bytes in memory: BGRx for the first two, RGBx for the others.
+        let swap = match format {
+            wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 => true,
+            wl_shm::Format::Xbgr8888 | wl_shm::Format::Abgr8888 => false,
+            _ => {
+                f.destroy();
+                continue;
+            }
+        };
+        let len = stride as usize * h as usize;
+        let file = std::fs::File::from(rustix::fs::memfd_create("lite-overview", rustix::fs::MemfdFlags::CLOEXEC).ok()?);
+        file.set_len(len as u64).ok()?;
+        let pool = shm.create_pool(file.as_fd(), len as i32, &qh, ());
+        let buf = pool.create_buffer(0, w as i32, h as i32, stride as i32, format, &qh, ());
+        pool.destroy();
+        f.copy(&buf);
+        let copied = wait(&conn, &mut q, &mut st, end, |s| s.done.is_some());
+        f.destroy();
+        buf.destroy();
+        copied?;
+        if st.done != Some(true) {
+            continue;
+        }
+        // SAFETY: our own file, whole, and nobody writes it any more.
+        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        let k = w as f32 / ow.max(1) as f32;
+        for want in here {
+            let at = ((want.rect.0 - ox) as f32 * k, (want.rect.1 - oy) as f32 * k, want.rect.2 as f32 * k, want.rect.3 as f32 * k);
+            if let Some(p) = shrink(&map, (w, h, stride), st.flipped, swap, at, want.size) {
+                out.push((want.id, p));
+            }
+        }
+    }
+    Some(())
+}
+
+/// The part `at` of a picture, made `size` small: each pixel the mean of up to 3x3
+/// samples spread over what it stands for.
+fn shrink(src: &[u8], (w, h, stride): (u32, u32, u32), flipped: bool, swap: bool, at: (f32, f32, f32, f32), size: (u32, u32)) -> Option<Pixmap> {
+    let mut pm = Pixmap::new(size.0.max(1), size.1.max(1))?;
+    let (kx, ky) = (at.2 / size.0.max(1) as f32, at.3 / size.1.max(1) as f32);
+    let n = (kx.max(ky).round() as u32).clamp(1, 3);
+    let row = pm.width() as usize * 4;
+    let cols: Vec<usize> = (0..pm.width() * n).map(|i| ((at.0 + (i as f32 + 0.5) * kx / n as f32) as u32).min(w - 1) as usize * 4).collect();
+    let total = n * n;
+    let mut sum = vec![[0u32; 3]; pm.width() as usize];
+    for (y, line) in pm.data_mut().chunks_exact_mut(row).enumerate() {
+        sum.fill([0; 3]);
+        for j in 0..n {
+            let sy = ((at.1 + ((y as u32 * n + j) as f32 + 0.5) * ky / n as f32) as u32).min(h - 1);
+            let sy = if flipped { h - 1 - sy } else { sy };
+            let from = &src[sy as usize * stride as usize..][..w as usize * 4];
+            for (s, c) in sum.iter_mut().zip(cols.chunks_exact(n as usize)) {
+                for &x in c {
+                    let p = &from[x..x + 3];
+                    s[0] += p[0] as u32;
+                    s[1] += p[1] as u32;
+                    s[2] += p[2] as u32;
+                }
+            }
+        }
+        for (d, s) in line.chunks_exact_mut(4).zip(&sum) {
+            let v = s.map(|v| (v / total) as u8);
+            d.copy_from_slice(&if swap { [v[2], v[1], v[0], 255] } else { [v[0], v[1], v[2], 255] });
+        }
+    }
+    Some(pm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shrinks_the_part_asked_for() {
+        // 8x4 BGRx: the left half blue, the right half red.
+        let (w, h) = (8u32, 4u32);
+        let mut src = vec![0u8; (w * h * 4) as usize];
+        for (i, p) in src.chunks_exact_mut(4).enumerate() {
+            p[if i % 8 < 4 { 0 } else { 2 }] = 200;
+        }
+        let p = shrink(&src, (w, h, w * 4), false, true, (0.0, 0.0, 8.0, 4.0), (2, 1)).unwrap();
+        assert_eq!(p.data(), [0, 0, 200, 255, 200, 0, 0, 255]);
+        let right = shrink(&src, (w, h, w * 4), true, true, (4.0, 0.0, 4.0, 4.0), (2, 2)).unwrap();
+        assert!(right.data().chunks_exact(4).all(|c| c == [200, 0, 0, 255]));
+    }
+}

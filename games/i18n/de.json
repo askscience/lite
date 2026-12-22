@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} braucht die Grafikkarte",
+  "lite.games.slowTitle": "{game} wäre hier langsam",
+  "lite.games.card": "die Grafikkarte",
+  "lite.games.noCard": "Das System sieht in diesem Computer keine Grafikkarte. In einer virtuellen Maschine schalte in deren Einstellungen die 3D-Beschleunigung ein.",
+  "lite.games.noDriver": "Das System steuert die Karte nicht an ({card}): Wahrscheinlich fehlt ihre Firmware.",
+  "lite.games.noAccess": "Du darfst die Karte noch nicht benutzen ({card}).",
+  "lite.games.noLibraries": "Die Programme, die mit der Karte zeichnen ({card}), sind nicht oder nicht vollständig installiert.",
+  "lite.games.software": "Die Karte wird nicht benutzt ({card}): Der Prozessor würde alles zeichnen, wenige Bilder pro Sekunde.",
+  "lite.games.run": "Führe dies in einem Terminal aus:",
+  "lite.games.byHand": "Installiere den Treiber deiner Grafikkarte mit der Paketverwaltung deines Systems.",
+  "lite.games.restart": "Starte danach den Computer neu.",
+  "lite.games.logout": "Melde dich danach ab und wieder an.",
+  "lite.games.copy": "Kopieren",
+  "lite.games.copied": "Kopiert",
+  "lite.games.tryAgain": "Erneut versuchen",
+  "lite.games.playAnyway": "Trotzdem spielen"
+}

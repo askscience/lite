@@ -304,6 +304,8 @@ impl Grid {
         if !cv.visible(v.0, v.1, v.2, v.3) {
             return;
         }
+        // Cells have the sizes of the document and its zoom, not the interface's.
+        let _page = theme::unscaled();
         let (rows, cols) = self.visible();
         let (fr, fc) = self.frozen;
         let mut over_cells = Some(over_cells);

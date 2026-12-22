@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
+  "lite.lock.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
+  "lite.lock.password": "Pasfhocal",
+  "lock.wrongPassword": "Níl an pasfhocal sin ceart",
+  "lock.checkFailed": "Níorbh fhéidir an pasfhocal a sheiceáil",
+  "lite.lock.caps": "Tá Caps Lock ar siúl",
+  "lite.lock.wait.one": "Bain triail eile as i gceann {count} soicind",
+  "lite.lock.wait.other": "Bain triail eile as i gceann {count} soicind",
+  "lite.lock.notifications.one": "{count} fhógra",
+  "lite.lock.notifications.other": "{count} fógra",
+  "lite.lock.cannot": "Níor glasáladh an scáileán",
+  "lite.lock.cannot.body": "Níl aon ríomhchlár ar an gcóras seo a sheiceálann do phasfhocal (unix_chkpwd nó su)."
+}

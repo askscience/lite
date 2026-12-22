@@ -583,6 +583,16 @@ impl Store {
                 if !q.is_empty() {
                     self.results = ix.search(&q, 200);
                 }
+                // The pages open now: an app is its package, its place in the list
+                // is another one (or it had none yet: opened by name at the start).
+                let pkgs: Vec<Vec<Option<String>>> = self.stacks.iter().map(|s| s.iter().map(|(p, _)| if let Page::App(t) = p { Some(self.target_pkg(t).0) } else { None }).collect()).collect();
+                for (stack, pkgs) in self.stacks.iter_mut().zip(pkgs) {
+                    for ((page, _), pkg) in stack.iter_mut().zip(pkgs) {
+                        if let Some(pkg) = pkg {
+                            *page = Page::App(ix.by_pkg(&pkg).map(Target::Entry).unwrap_or(Target::Pkg(pkg)));
+                        }
+                    }
+                }
                 self.index = Some(ix);
             }
             Event::Installed(m) => {
