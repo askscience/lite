@@ -8,6 +8,7 @@ use lite_clock_core::store::{self, Alarm, AlarmPatch, SOUNDS};
 use lite_ui::app::Cx;
 use lite_ui::field::{self, FieldEvent, Spin, TextField};
 use lite_ui::geom::inflate;
+use lite_ui::menu;
 use lite_ui::icons::IconFn;
 use lite_ui::button::{self, ButtonKind};
 use lite_ui::{data, dialog, editorial, i18n, keys, Canvas, Key, Weight, R};
@@ -19,6 +20,7 @@ const SECTION: f32 = 12.5;
 const FIELD_H: f32 = 36.0;
 const FIELD_TEXT: f32 = 14.0;
 const RESULT_H: f32 = 52.0;
+const SELECT_H: f32 = 34.0;
 /// Wheel pixels per step of a spinner.
 const WHEEL_STEP: f32 = 18.0;
 
@@ -30,7 +32,7 @@ pub enum Focus {
 }
 
 /// The alarm editor and the timer form share their shape: spinners, a label,
-/// sound chips, actions; the alarm adds repeat days and a snooze length.
+/// sound, actions; the alarm adds repeat days and a snooze length.
 pub struct Form {
     pub alarm: bool,
     pub editing: Option<Alarm>,
@@ -45,10 +47,10 @@ pub struct Form {
     sections: Vec<(f32, &'static str)>,
     day_names: [&'static str; 7],
     day_r: Vec<R>,
-    sound_r: Vec<R>,
+    sound_r: R,
     preview_r: R,
     snooze_labels: Vec<String>,
-    snooze_r: Vec<R>,
+    snooze_r: R,
     label_r: R,
     actions: Vec<(R, Hit)>,
 }
@@ -71,6 +73,12 @@ pub struct CitySearch {
 
 const ZERO: R = (0.0, 0.0, 0.0, 0.0);
 
+/// A select control with its chevron.
+fn select(cv: &mut Canvas, text: &mut lite_ui::Text, r: R, label: &str, hover: f32, open: bool) {
+    let (x, y) = menu::select_button(cv, text, r, label, hover, open);
+    lite_ui::icons::chevron_down(cv, x, y, 16.0, lite_ui::theme::current().color("palette.muted"));
+}
+
 impl Form {
     fn new(alarm: bool, editing: Option<Alarm>, spins: Vec<Spin>, sound: &str) -> Form {
         let mut label = TextField::new(editing.as_ref().map_or("", |a| a.label.as_str()));
@@ -88,10 +96,10 @@ impl Form {
             sections: Vec::new(),
             day_names: alarms::weekday_names(),
             day_r: Vec::new(),
-            sound_r: Vec::new(),
+            sound_r: ZERO,
             preview_r: ZERO,
             snooze_labels: SNOOZE_CHOICES.iter().map(|n| i18n::tf("plugin.clock.editor.snoozeMinutes", &[("n", &n.to_string())])).collect(),
-            snooze_r: Vec::new(),
+            snooze_r: ZERO,
             label_r: ZERO,
             actions: Vec::new(),
             editing,
@@ -182,7 +190,15 @@ impl Clock {
         f.sections.push((y + 12.0, "plugin.clock.editor.repeat"));
         y += 22.0;
         let widths: Vec<f32> = f.day_names.iter().map(|d| data::chip_width(&self.text, d, false, false).max(44.0)).collect();
-        y = data::flow(widths, x, y, w, data::CHIP_H, 6.0, &mut f.day_r) + 16.0;
+        data::flow(widths, x, y, w, data::CHIP_H, 6.0, &mut f.day_r);
+        if f.day_r.iter().any(|r| r.1 > y) {
+            // Narrow: a week is one line, in equal parts.
+            let cell = (w - 6.0 * 4.0) / 7.0;
+            for (i, r) in f.day_r.iter_mut().enumerate() {
+                *r = (x + i as f32 * (cell + 4.0), y, cell, data::CHIP_H);
+            }
+        }
+        y += data::CHIP_H + 16.0;
         self.layout_form_tail(f, x, w, y)
     }
 
@@ -212,17 +228,16 @@ impl Clock {
         y += FIELD_H + 16.0;
         f.sections.push((y + 12.0, "plugin.clock.editor.sound"));
         y += 22.0;
-        let mut widths: Vec<f32> = SOUNDS.iter().map(|s| data::chip_width(&self.text, i18n::tn("plugin.clock.sound", s), false, false)).collect();
-        widths.push(data::CHIP_H);
-        y = data::flow(widths, x, y, w, data::CHIP_H, 6.0, &mut f.sound_r) + 16.0;
-        f.preview_r = f.sound_r.pop().unwrap_or(ZERO);
+        f.sound_r = (x, y, w - 38.0, SELECT_H);
+        f.preview_r = (x + w - 32.0, y + 1.0, 32.0, 32.0);
+        y += SELECT_H + 16.0;
         if f.alarm {
             f.sections.push((y + 12.0, "plugin.clock.editor.snooze"));
             y += 22.0;
-            let widths: Vec<f32> = f.snooze_labels.iter().map(|l| data::chip_width(&self.text, l, false, false)).collect();
-            y = data::flow(widths, x, y, w, data::CHIP_H, 6.0, &mut f.snooze_r) + 16.0;
+            f.snooze_r = (x, y, w, SELECT_H);
+            y += SELECT_H + 16.0;
         } else {
-            f.snooze_r.clear();
+            f.snooze_r = ZERO;
         }
         // Actions: a side action on the left, Cancel and the main one on the right.
         y += 6.0;
@@ -258,12 +273,10 @@ impl Clock {
             self.hits.push((*r, Hit::Day(i as u8), true));
         }
         self.hits.push((f.label_r, Hit::Label, true));
-        for (i, r) in f.sound_r.iter().enumerate() {
-            self.hits.push((*r, Hit::Sound(i as u8), true));
-        }
+        self.hits.push((f.sound_r, Hit::SoundMenu, true));
         self.hits.push((f.preview_r, Hit::Preview, true));
-        for (i, r) in f.snooze_r.iter().enumerate() {
-            self.hits.push((*r, Hit::Snooze(i as u8), true));
+        if f.alarm {
+            self.hits.push((f.snooze_r, Hit::SnoozeMenu, true));
         }
         for &(r, hit) in &f.actions {
             self.hits.push((r, hit, true));
@@ -300,14 +313,13 @@ impl Clock {
             field::spin(cv, &mut self.text, up(*r, off), two(s.value), f.focus == Focus::Spin(i), hover);
         }
         f.label.paint(cv, &mut self.text, up(f.label_r, off), FIELD_TEXT, i18n::t(if f.alarm { "plugin.clock.editor.labelPlaceholder" } else { "plugin.clock.editor.timerLabelPlaceholder" }));
-        for (i, r) in f.sound_r.iter().enumerate() {
-            let label = i18n::tn("plugin.clock.sound", SOUNDS[i]);
-            data::chip(cv, &mut self.text, up(*r, off), label, None, i == f.sound, self.fx.get(Hit::Sound(i as u8)), None);
-        }
+        let open = |snooze: bool| self.menu.as_ref().is_some_and(|m| m.1 == snooze);
+        let (sound, snooze) = (open(false), open(true));
+        select(cv, &mut self.text, up(f.sound_r, off), i18n::tn("plugin.clock.sound", SOUNDS[f.sound]), self.fx.get(Hit::SoundMenu), sound);
         let p = up(f.preview_r, off);
         button::tool_button(cv, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, 30.0, icons::play, th.color("palette.accent"), self.fx.get(Hit::Preview));
-        for (i, r) in f.snooze_r.iter().enumerate() {
-            data::chip(cv, &mut self.text, up(*r, off), &f.snooze_labels[i], None, i == f.snooze, self.fx.get(Hit::Snooze(i as u8)), None);
+        if f.alarm {
+            select(cv, &mut self.text, up(f.snooze_r, off), &f.snooze_labels[f.snooze], self.fx.get(Hit::SnoozeMenu), snooze);
         }
         for &(r, hit) in &f.actions {
             let r = up(r, off);
@@ -453,6 +465,23 @@ impl Clock {
                     self.ringer.preview(s);
                 }
             }
+            Hit::SoundMenu | Hit::SnoozeMenu => {
+                let snooze = hit == Hit::SnoozeMenu;
+                let off = self.offset();
+                let made = self.with_form(|f| {
+                    let item = |i: usize, label: &str, on: bool| menu::Entry::Item(menu::Item { id: i as u32, label: label.into(), checked: on, ..Default::default() });
+                    let list: Vec<_> = if snooze {
+                        f.snooze_labels.iter().enumerate().map(|(i, l)| item(i, l, i == f.snooze)).collect()
+                    } else {
+                        SOUNDS.iter().enumerate().map(|(i, s)| item(i, i18n::tn("plugin.clock.sound", s), i == f.sound)).collect()
+                    };
+                    (list, up(if snooze { f.snooze_r } else { f.sound_r }, off))
+                });
+                if let Some((list, r)) = made {
+                    self.menu = Some((menu::ContextMenu::open(&self.text, list, r, (self.w, self.h)), snooze));
+                    cx.mark(self.id);
+                }
+            }
             Hit::Label => {
                 let x = self.pointer_x();
                 let text = &self.text;
@@ -563,7 +592,15 @@ impl Clock {
             self.toast.show(i18n::t("plugin.clock.toast.durationRequired").to_string(), true);
         } else {
             match store::create_preset(&self.db, USER, &label, ms, store::now_ms()) {
-                Ok(_) => self.toast.show(i18n::t("plugin.clock.toast.presetSaved").to_string(), false),
+                Ok(p) => {
+                    // Saved by the user, so it goes among the pinned ones.
+                    let name = if label.is_empty() { model::span(ms) } else { format!("{label} {}", model::span(ms)) };
+                    if let Some(id) = p["id"].as_str() {
+                        self.tags.pins.toggle(&lite_ui::pinned::Tag::new(format!("preset:{id}"), name, "ui/star"));
+                        self.tags.pins.save();
+                    }
+                    self.toast.show(i18n::t("plugin.clock.toast.presetSaved").to_string(), false)
+                }
                 Err(e) => self.failed(e),
             }
             self.reload();

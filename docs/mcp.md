@@ -362,6 +362,7 @@ tool to that same note.
 | `notes_update` | body?, color?, mode?, note_id, title? |  | Change a note's body, title or color; only what is given changes. To edit one line, read the note and send the whole body. |
 | `notes_check` | done?, item, note_id |  | Tick or untick a checklist item of a note; without `done` it toggles. |
 | `notes_tag` | add?, note_id, remove? |  | Add or remove tags. Removing a tag written as #tag in the body keeps the word. |
+| `notes_pinned_tags` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `notes_pin` | note_id, pinned? | I | Pin a note to the top of the list, or unpin it. |
 | `notes_archive` | archived?, note_id | I | Move a note to the archive (out of the main list, still searchable) or back. |
 | `notes_delete` | confirm?, note_id, permanent? | D | Move a note to the trash (restorable for 30 days). permanent and confirm both true delete it for good. |
@@ -416,6 +417,7 @@ reloads in every mode; a form being edited is kept.
 | `contacts_import` | account?, path?, vcf? |  | Import vCards (2.1, 3.0, 4.0) from a .vcf in the user's home or from text. A known UID updates that contact. |
 | `contacts_export` | contact_ids?, group?, path?, query?, version? |  | Save contacts as a .vcf in the user's home: the ids given, else those matching query, else a group, else everyone. Never overwrites. |
 | `contacts_birthdays` | days?, from?, to? | R | Birthdays in a date range, in date order, with the age reached when the year is known. |
+| `contacts_pins` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `contacts_groups` | action?, contact_ids?, group?, to? | D | List groups with member counts, or add/remove contacts, rename a group (to) or delete it (contacts stay). |
 | `contacts_duplicates` |  | R | Groups of contacts that look like the same person (same email, phone or full name), each with a reason. |
 | `contacts_merge` | contact_ids | D | Merge contacts into the first id, which gets the others' missing details; the others are deleted. |
@@ -509,6 +511,7 @@ the window and the widgets.
 | `feeds_refresh` | feed? | N | Check feeds for new items now (they also refresh by themselves). |
 | `feeds_suggest` | lang? | R | Starter news sources and podcasts for a language; nothing is subscribed. |
 | `feeds_opml` | op?, path? |  | Import subscriptions from an OPML file or export them to one, inside the user's home. |
+| `feeds_pins` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `feeds_settings` | keep_days?, keep_items?, mark_on_scroll?, proxy_images?, refresh_minutes?, speed? | I | Read or change settings; no params reads them. |
 | `podcasts_play` | from_start?, item_id?, podcast?, query? |  | Open an episode in the system's media player (the download when there is one). No params: the first of the queue. |
 | `podcasts_control` | op?, value? |  | Only speed is kept here; the other controls belong to the media player playing the episode. |
@@ -568,8 +571,10 @@ the Trash (freedesktop, restorable). `pdf_to_word` is not ported.
 
 Data: the user's documents and `~/.local/share/lite/word/` (`recent.json`,
 `versions/`). A `doc_id` is a file's path or its title; without it the tools use
-the document used last. A tool that must write a file holding content the app cannot keep refuses and
-says what would go; `allow_loss: true` writes anyway (ask the user first). Every
+the document used last. A change is written into the file in place; one that could not be placed without
+removing content is refused and says what would go; `allow_loss: true` writes
+anyway (ask the user first). Documents with a password are refused: only the user
+opens those. Every
 write keeps the version it replaces, is announced with `changed <path>` to the
 window and refreshes the widgets. Deleting moves the file to the Trash.
 
@@ -665,6 +670,7 @@ not the photo. Every change refreshes the window and the widget.
 | `photos_favorite` | ids, on? | I | Mark photos as favourites or unmark them. |
 | `photos_get` | id | R | Everything about one photo or video: date, place and coordinates, camera, lens, exposure, size, path, albums, favourite. |
 | `photos_library` | action?, folder?, include_drives?, online_places? |  | The library's state and folders; scan, add or remove a folder, cameras and cards, online place names. |
+| `photos_pins` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `photos_places` |  | R | Where the geotagged photos were taken (place, country, count) and the cameras used. |
 | `photos_rotate` | direction?, id, turns? |  | Rotate a photo a quarter turn (lossless in JPEG files). |
 | `photos_search` | album?, camera?, favorites?, from?, ids?, kind?, limit?, place?, text?, to?, view? | R N | Find photos and videos; returns the count, the date span and the first photos. |
@@ -756,6 +762,7 @@ the server and answers when it is done.
 | `music_library` | add_folders?, full?, online_lookup?, remove_folders?, scan? |  | The library's folders, counts and scan state; scan (incremental unless full) or change the folders (~/... in the home, or under /media, /mnt). |
 | `music_lookup` | album?, artist?, track_ids? | N | Look tracks up on MusicBrainz now to fill a missing title, artist, album, year or cover (shown in the library, files untouched). Nothing given: the track playing now. |
 | `music_now_playing` |  | R | What plays now: kind (track, station, none), title, artist, album or station, position, volume, shuffle, repeat, queue length. |
+| `music_pins` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `music_play` | album?, artist?, discover_ids?, favorites?, folder?, genre?, path?, paths?, playlist?, query?, shuffle?, start?, track_ids?, view? |  | Play music, replacing the queue: one selection (track_ids, discover_ids, playlist, album with artist, artist, genre, folder, favorites, view, query, path/paths). Nothing named plays the whole library. |
 | `music_playlist_create` | album?, artist?, discover_ids?, favorites?, folder?, genre?, name, path?, paths?, playlist?, query?, track_ids?, view? |  | Create a playlist, filled with an optional music_play selection. |
 | `music_playlist_edit` | album?, artist?, discover_ids?, favorites?, folder?, from?, genre?, name?, op, path?, paths?, playlist, position?, positions?, query?, to?, track_ids?, view? |  | Change a playlist: rename (name), add (a music_play selection, optional position), remove (positions from 0 or track_ids), move (from, to), delete. Ask the user before delete. |
@@ -857,6 +864,7 @@ starts in 3 ms (4.1 MB RSS).
 |---|---|---|---|
 | `store_search` | query, limit? | R | Find apps to install by words: package, name, summary, installed, fits (false: too heavy for this computer). |
 | `store_app` | package | R | One app: description, version, download size, installed version, update, license, website. |
+| `store_pins` | action?, position?, tag? |  | The tags the user keeps pinned in the window: list them (with all there are), pin, unpin or move one. Pin only what the user asks for. |
 | `store_updates` | | R | Packages with an update waiting: package, from, to. |
 | `store_install` | package | | Install a package; the user confirms and may be asked the password. |
 | `store_update` | packages? | | Update the given packages, or everything when none is given. |
@@ -868,7 +876,7 @@ LiteAura's 22 tools on `traveler.db`. A missing position is gpsd's, else the one
 set by hand, else the last known. Read only: `list_trips`, `get_trip`,
 `get_active_trip`, `trip_stats`, `list_locations`, `trip_route`, `map_search`,
 `map_reverse`, `map_route`, `map_poi`, `list_diary`, `get_diary`, `search_diary`.
-Changes: `create_trip`, `start_trip`, `end_trip`, `submit_location`, `plan_trip`,
+Changes: `pinned_tags` (the tags pinned in the window), `create_trip`, `start_trip`, `end_trip`, `submit_location`, `plan_trip`,
 `show_artifact`, `update_artifact`, `navigate_to` (starts guidance in the window).
 Destructive: `generate_diary` (replaces the day's entry). The caller writes the
 prose: `content`; `narrative`, `day_plans`, `guides`.

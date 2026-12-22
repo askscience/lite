@@ -1,0 +1,790 @@
+//! What the items of the views look like, and the parts drawn from the
+//! project: clips with their notes or waveform, automation, steps, the piano
+//! roll, patches. Everything is painted from the lists the layout made; a
+//! playhead or a meter repaints only its own strip.
+
+use std::rc::Rc;
+
+use lite_studio_core::edit::{self, Sketch};
+use lite_studio_core::engine::rhythm_hits;
+use lite_studio_core::grid;
+use lite_ui::button::{self, Button};
+use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
+use lite_ui::color::{fade, mix, rgba};
+use lite_ui::dial::{self, Dial};
+use lite_ui::fader::{self, Meter};
+use lite_ui::panes::{self, Frame as PaneFrame};
+use lite_ui::pianoroll::Note;
+use lite_ui::text::Text;
+use lite_ui::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
+use lite_ui::{data, feedback, glass, icon, icons, menu, theme, timeline, widgets, Weight, R};
+
+use crate::params::number;
+use crate::ui::*;
+use crate::{Drag, Pane, Preview, Sel, Studio, BAR, FOOTER, V, VIEWS};
+
+/// LiteAura's track colors.
+pub fn track_color(i: u32) -> Color {
+    const C: [(u8, u8, u8); 8] = [(255, 93, 93), (255, 180, 84), (240, 205, 60), (110, 220, 130), (87, 200, 245), (122, 162, 255), (190, 140, 255), (255, 143, 216)];
+    let (r, g, b) = C[i as usize % C.len()];
+    rgba(r, g, b, 1.0)
+}
+
+fn tone(t: Tone) -> Color {
+    theme::current().color(match t {
+        Tone::Fg => "palette.text",
+        Tone::Muted => "palette.muted",
+        Tone::Accent => "palette.accent",
+        Tone::Danger => "palette.danger",
+    })
+}
+
+/// A knob's position on its dial: frequencies turn by octaves.
+pub fn dial_of(spec: &crate::params::Spec, value: f64) -> Dial {
+    let f = |v: f64| if spec.log { v.max(spec.min).ln() as f32 } else { v as f32 };
+    let mut d = Dial::new(f(spec.min), f(spec.max), if spec.log { 0.0 } else { spec.step as f32 }, f(spec.rest));
+    d.set(f(value));
+    d
+}
+
+impl Studio {
+    pub fn paint_all(&self, cv: &mut Canvas) {
+        let th = theme::current();
+        glass::fill_window(cv, th.color("palette.panel"));
+        let body: R = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        if self.panes.is_stacked() {
+            match self.panes.frame(self.w) {
+                PaneFrame::Still(p) => self.paint_pane(cv, p),
+                PaneFrame::Slide { under, over, dx } => {
+                    self.paint_pane(cv, under);
+                    panes::edge(cv, body, dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, body.0, body.1, body.2, body.3, th.color("palette.panel"));
+                        self.paint_pane(cv, over);
+                    });
+                }
+            }
+        } else {
+            self.paint_pane(cv, Pane::Body);
+            self.paint_pane(cv, Pane::Detail);
+            if self.browser_open {
+                let a = self.view(V::Browser).area;
+                fill_rect(cv, a.0, a.1, a.2, a.3, th.color("palette.panel"));
+                self.paint_pane(cv, Pane::Browser);
+                fill_rect(cv, a.0 + a.2, a.1, 1.0, a.3, th.color("control.separator"));
+            }
+            if !self.compact() {
+                self.paint_footer(cv);
+            }
+        }
+        self.paint_bar(cv);
+        self.paint_over(cv);
+    }
+
+    fn paint_bar(&self, cv: &mut Canvas) {
+        if !cv.visible(0.0, 0.0, self.w, BAR) {
+            return;
+        }
+        let th = theme::current();
+        let mut text = self.text.borrow_mut();
+        for i in &self.bar_items {
+            if cv.visible(i.r.0 - 4.0, i.r.1 - 4.0, i.r.2 + 8.0, i.r.3 + 8.0) {
+                match &i.kind {
+                    Kind::Text { weight: Weight::Mono, .. } => self.paint_time(cv, &mut text, i.r),
+                    Kind::LoadBar => self.paint_load(cv, &mut text, i.r),
+                    _ => self.paint_item(cv, &mut text, i),
+                }
+            }
+        }
+        let acts = self.actions();
+        self.tools.paint(cv, &mut text, &acts, |h| self.fx.get(h), self.fx.get(Hit::More));
+        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
+    }
+
+    /// Bar, beat and sixteenth, and the time: with a dot on the beat.
+    fn paint_time(&self, cv: &mut Canvas, text: &mut Text, r: R) {
+        let th = theme::current();
+        let cy = r.1 + r.3 / 2.0;
+        let c = match self.shown.beat {
+            Some(true) => th.color("palette.accent"),
+            Some(false) => th.color("palette.muted"),
+            None => fade(th.color("palette.muted"), 0.3),
+        };
+        fill_circle(cv, r.0 + 5.0, cy, 3.5, c);
+        let (bars, time) = self.shown.time.split_once(' ').unwrap_or((&self.shown.time, ""));
+        text.draw(cv, bars, r.0 + 14.0, cy - 1.0, 12.0, Weight::Mono, th.color("palette.text"));
+        text.draw(cv, time, r.0 + 14.0, cy + 12.0, 10.0, Weight::Mono, th.color("palette.muted"));
+    }
+
+    /// The audio load: how much of the time there is the engine takes.
+    fn paint_load(&self, cv: &mut Canvas, text: &mut Text, r: R) {
+        let th = theme::current();
+        let load = self.shown.load as f32 / 100.0;
+        let c = if load > 0.85 { th.color("palette.danger") } else if load > 0.6 { th.color("control.warn") } else { th.color("palette.muted") };
+        let cy = r.1 + r.3 / 2.0;
+        text.draw_center(cv, &format!("{} %", self.shown.load), r.0 + r.2 / 2.0, cy + 1.0, 10.5, Weight::Mono, c);
+        feedback::progress(cv, (r.0 + 4.0, cy + 6.0, r.2 - 8.0, 3.0), load.clamp(0.0, 1.0), load <= 0.0);
+    }
+
+    fn paint_footer(&self, cv: &mut Canvas) {
+        let y = self.h - FOOTER;
+        if !cv.visible(0.0, y, self.w, FOOTER) {
+            return;
+        }
+        let th = theme::current();
+        let muted = th.color("palette.muted");
+        let mut text = self.text.borrow_mut();
+        fill_rect(cv, 0.0, y, self.w, 1.0, th.color("control.separator"));
+        let base = y + 15.0;
+        let status = self.status();
+        let sw = text.width(&status, 11.0, Weight::Regular);
+        let right = self.w - 14.0;
+        fill_circle(cv, right - sw - 9.0, y + FOOTER / 2.0, 3.0, if self.dirty { th.color("palette.accent") } else { fade(muted, 0.5) });
+        text.draw_right(cv, &status, right, base, 11.0, Weight::Regular, muted);
+        let mid = right - sw - 24.0;
+        let left = if self.readout.is_empty() { self.hint() } else { &self.readout };
+        let c = if self.readout.is_empty() { muted } else { th.color("palette.text") };
+        text.draw_fit(cv, left, 12.0, base, 11.0, Weight::Regular, c, (mid - 16.0).max(20.0));
+    }
+
+    fn paint_pane(&self, cv: &mut Canvas, p: Pane) {
+        let th = theme::current();
+        let line = th.color("control.separator");
+        for v in VIEWS {
+            let view = self.view(v);
+            if Studio::pane_of(v) != p || !view.is_shown() {
+                continue;
+            }
+            let a = view.area;
+            if !cv.visible(a.0, a.1, a.2, a.3) {
+                continue;
+            }
+            match v {
+                V::Strip => {
+                    fill_rect(cv, a.0, a.1, a.2, a.3, fade(th.color("palette.text"), 0.03));
+                    fill_rect(cv, a.0, a.1, a.2, 1.0, line);
+                }
+                V::Lch if a.0 > 0.0 => fill_rect(cv, a.0 - 1.0, a.1, 1.0, a.3, line),
+                V::Lch if a.1 > BAR => fill_rect(cv, a.0, a.1 - 1.0, a.2, 1.0, line),
+                V::Insert => {
+                    fill_rect(cv, a.0, a.1, a.2, a.3, fade(th.color("palette.text"), 0.03));
+                    if a.0 > 0.0 {
+                        fill_rect(cv, a.0 - 1.0, a.1, 1.0, a.3, line);
+                    }
+                }
+                _ => {}
+            }
+            view.paint(cv, |cv, i| {
+                let mut text = self.text.borrow_mut();
+                self.paint_item(cv, &mut text, i);
+            });
+            if v == V::Arr {
+                self.paint_playhead(cv);
+            }
+        }
+    }
+
+    /// The playhead over the lanes: a line one pixel wide.
+    fn paint_playhead(&self, cv: &mut Canvas) {
+        if let Some((x, r)) = self.shown.head.and_then(|x| Some((x, self.head_strip(x)?))) {
+            let _ = x;
+            timeline::playhead(cv, r.0 + 1.0, r.1, r.3);
+        }
+    }
+
+    /// The strip of the window a playhead at content place `x` covers.
+    pub fn head_strip(&self, x: f32) -> Option<R> {
+        let v = self.view(V::Arr);
+        let (m, t) = (v.zone_rect(Zone::Main), v.zone_rect(Zone::Top));
+        let sx = v.origin(Zone::Main).0 + x;
+        (sx >= m.0 && sx < m.0 + m.2).then(|| timeline::playhead_rect(sx, t.1, t.3 + m.3))
+    }
+
+    fn paint_over(&self, cv: &mut Canvas) {
+        let mut text = self.text.borrow_mut();
+        let acts = self.actions();
+        self.tools.paint_menu(cv, &mut text, &acts, |i| self.fx.get(Hit::MoreRow(i as u8)));
+        if let Some((_, m)) = &self.select {
+            let accent = theme::current().color("palette.accent");
+            m.paint(cv, &mut text, |i| self.fx.get(Hit::Row(i as u16 | 0x8000)), |cv, x, y| icons::check(cv, x, y, 14.0, accent));
+        }
+        if let Some(m) = &self.menu {
+            m.paint(cv, &mut text);
+        }
+        let win = (0.0, 0.0, self.w, self.h);
+        if let Some(p) = &self.prompt {
+            p.paint(cv, &mut text, win, [self.fx.get(Hit::No), self.fx.get(Hit::Yes)]);
+        }
+        if let Some((d, _)) = &self.ask {
+            d.paint(cv, &mut text, win, [self.fx.get(Hit::No), self.fx.get(Hit::Yes)]);
+        }
+        if self.toast.shown() {
+            self.toast.paint(cv, &mut text);
+        }
+    }
+
+    /* ── items ── */
+
+    fn paint_item(&self, cv: &mut Canvas, text: &mut Text, it: &Item) {
+        let th = theme::current();
+        let r = it.r;
+        let hover = it.hit.map_or(0.0, |h| self.fx.get(h));
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        match &it.kind {
+            Kind::Text { s, size, weight, tone: tn, at } => {
+                let c = tone(*tn);
+                let base = |lines: usize, i: usize| (r.1 + r.3 / 2.0 + size * 0.36 - (lines as f32 - 1.0) * size * 0.68 + i as f32 * size * 1.36).round();
+                match at {
+                    At::Left => {
+                        text.draw_fit(cv, s, r.0, base(1, 0), *size, *weight, c, r.2);
+                    }
+                    At::Right => {
+                        text.draw_right(cv, s, r.0 + r.2, base(1, 0), *size, *weight, c);
+                    }
+                    At::Center => {
+                        let mut lines = Vec::new();
+                        text.wrap(s, *size, *weight, r.2, &mut lines);
+                        for (i, (a, b)) in lines.iter().enumerate() {
+                            text.draw_center(cv, &s[*a..*b], r.0 + r.2 / 2.0, base(lines.len(), i), *size, *weight, c);
+                        }
+                    }
+                }
+            }
+            Kind::Eyebrow(s) => lite_ui::editorial::eyebrow(cv, text, r.0, r.1 + 12.0, s, None),
+            Kind::Button { label, icon: ic, kind, on } => {
+                // The icon is drawn here: a button takes a function, not a name.
+                let w = if ic.is_some() { 18.0 } else { 0.0 };
+                Button::new("", *kind).paint(cv, text, r, hover);
+                if *on {
+                    fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, fade(accent, 0.15));
+                }
+                let size = 13.0;
+                let lw = text.width(label, size, Weight::Medium).min(r.2 - w - 12.0);
+                let x = (r.0 + (r.2 - lw - w) / 2.0).round();
+                let cy = r.1 + r.3 / 2.0;
+                if let Some(n) = ic {
+                    icon::draw(cv, n, x + 6.0, cy, 14.0, muted);
+                }
+                text.draw_fit(cv, label, x + w, (cy + size * 0.36).round(), size, Weight::Medium, fg, r.2 - w - 8.0);
+            }
+            Kind::Icon { name, on, size } => {
+                let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                let d = r.2.min(r.3);
+                if *on {
+                    fill_circle(cv, cx, cy, d / 2.0, fade(accent, 0.16));
+                }
+                button::icon_button(cv, cx, cy, d, hover);
+                icon::draw(cv, name, cx, cy, *size, if *on { accent } else { mix(muted, fg, hover) });
+            }
+            Kind::Letter { s, on, warn } => {
+                let c = if *warn { th.color("control.warn") } else { accent };
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 5.0, if *on { c } else { fade(fg, 0.07 + 0.07 * hover) });
+                text.draw_center(cv, s, r.0 + r.2 / 2.0, r.1 + 14.0, 11.0, Weight::Medium, if *on { th.color("palette.on_accent") } else { muted });
+            }
+            Kind::Select(label) => {
+                let open = matches!((&self.select, it.hit), (Some((s, _)), Some(Hit::Select(h))) if *s == h);
+                let (cx, cy) = menu::select_button(cv, text, r, "", hover, open);
+                text.draw_fit(cv, label, r.0 + 8.0, (cy + 12.0 * 0.36).round(), 12.0, Weight::Regular, fg, r.2 - 30.0);
+                icons::chevron_down(cv, cx + 3.0, cy, 13.0, muted);
+            }
+            Kind::Knob { p, small } => {
+                let spec = self.spec(*p);
+                let v = self.playing_value(*p).unwrap_or_else(|| self.value(*p));
+                let mut d = dial_of(&spec, v);
+                if matches!(&self.drag, Some(Drag::Knob { hit, .. }) if *hit == Hit::Knob(*p)) {
+                    d.press(0.0);
+                }
+                if *small {
+                    dial::paint_sized(cv, text, r, SMALL, &d, &spec.label, &number(v), hover);
+                } else {
+                    dial::paint(cv, text, r, &d, &spec.label, &number(v), hover);
+                }
+            }
+            Kind::Fader { p, meter } => fader::paint(cv, text, r, self.value(*p) as f32, Some(self.meter(*meter)), hover),
+            Kind::Meter(m) => fader::paint_meter(cv, r, self.meter(*m), false),
+            Kind::Note { s, tone: tn } => {
+                let mut lines = Vec::new();
+                text.wrap(s, 12.5, Weight::Regular, r.2, &mut lines);
+                for (i, (a, b)) in lines.iter().enumerate() {
+                    text.draw(cv, &s[*a..*b], r.0, r.1 + 12.5 + i as f32 * 17.0, 12.5, Weight::Regular, tone(*tn));
+                }
+            }
+            Kind::Area(a) => {
+                let (area, hint) = match a {
+                    Area::Style => (&self.songs.style, "plugin.studio.ai.stylePlaceholder"),
+                    Area::Lyrics => (&self.songs.lyrics, ""),
+                };
+                area.paint(cv, text, if hint.is_empty() { "" } else { lite_ui::i18n::t(hint) });
+            }
+            Kind::Song(i) => {
+                let (s, at) = self.song_line(*i);
+                text.draw_fit(cv, &s, r.0, r.1 + 11.0, 12.5, Weight::Regular, muted, r.2);
+                if let Some(f) = at {
+                    lite_ui::feedback::progress(cv, (r.0, r.1 + 19.0, r.2, 4.0), f, false);
+                }
+            }
+            Kind::Field { f, value, hint, size } => self.paint_field(cv, text, r, *f, value, hint, *size, hover),
+            Kind::Card { dot, faded } => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, fade(fg, if *faded { 0.025 } else { 0.05 }));
+                if let Some(d) = dot {
+                    fill_circle(cv, r.0 + 12.0, r.1 + 13.0, 4.0, fade(track_color(*d), if *faded { 0.35 } else { 1.0 }));
+                }
+            }
+            Kind::Chip { label, on, dot } => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, if *on { fade(accent, 0.18) } else { fade(fg, 0.04 + 0.05 * hover) });
+                let mut x = r.0 + 9.0;
+                if let Some(d) = dot {
+                    fill_circle(cv, x + 3.0, r.1 + r.3 / 2.0, 3.5, track_color(*d));
+                    x += 13.0;
+                }
+                let size = if r.3 < 22.0 { 10.5 } else { 12.5 };
+                text.draw_fit(cv, label, x, (r.1 + r.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, if *on { accent } else { fg }, r.0 + r.2 - x - 6.0);
+            }
+            // A place to press, drawn by what is under it.
+            Kind::Line => self.paint_grip(cv, it, hover),
+            Kind::Row { label, sub, icon: ic, dot, on } => {
+                if *on {
+                    fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, data::selected_fill());
+                }
+                data::row_hover(cv, r, hover);
+                let cy = r.1 + r.3 / 2.0;
+                if let Some(n) = ic {
+                    icon::draw(cv, n, r.0 + 18.0, cy, 16.0, muted);
+                }
+                if let Some(d) = dot {
+                    fill_circle(cv, r.0 + 18.0, cy, 5.0, track_color(*d));
+                }
+                let max = r.2 - 44.0 - self.row_tools(it.hit) as f32 * 28.0;
+                if sub.is_empty() {
+                    text.draw_fit(cv, label, r.0 + 34.0, cy + 4.5, 13.0, Weight::Medium, fg, max);
+                } else {
+                    text.draw_fit(cv, label, r.0 + 34.0, cy - 2.0, 13.0, Weight::Medium, fg, max);
+                    text.draw_fit(cv, sub, r.0 + 34.0, cy + 13.0, 11.0, Weight::Regular, muted, max);
+                }
+            }
+            Kind::Head { track, on } => {
+                if let Some(t) = self.arr.tracks.get(*track as usize) {
+                    self.paint_head(cv, r, t.color, *on, hover);
+                }
+            }
+            Kind::LaunchHead { track } => {
+                if let Some(t) = self.lch.tracks.get(*track as usize) {
+                    self.paint_head(cv, r, t.color, false, hover);
+                }
+            }
+            Kind::Ruler => timeline::ruler(cv, text, r, &self.scale, &timeline::Marks { length: self.arr.length_beats, looped: self.looped, start: self.start_beat }),
+            Kind::LaneBack { track } => {
+                timeline::grid(cv, r, &self.scale);
+                let end = self.scale.x(self.arr.length_beats);
+                bar(cv, r.0 + end, r.1, (r.2 - end).max(0.0), r.3, fade(fg, 0.035));
+                if self.arr.tracks.get(*track as usize).is_some_and(|t| !lite_studio_core::live::is_open(&self.arr, t)) {
+                    fill_rect(cv, r.0, r.1, r.2, r.3, fade(fg, 0.05));
+                }
+                fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
+            }
+            Kind::Clip(i) => self.paint_clip(cv, text, *i as usize, r, hover),
+            Kind::Auto { track, lane } => self.paint_lane(cv, *track as usize, *lane as usize, r),
+            Kind::Cell(t, s) => self.paint_cell(cv, text, *t as usize, *s as usize, r, hover),
+            Kind::StepNumbers => {
+                let g = self.grid();
+                let g = if self.is_roll() { lite_ui::stepgrid::StepGrid { cell: (self.roll().cell.0, g.cell.1), ..g } } else { g };
+                g.numbers(cv, text, r.1, self.shown.step);
+            }
+            Kind::Steps => self.paint_steps(cv, text),
+            Kind::Keys => {
+                let Some(p) = self.pattern() else { return };
+                self.roll().keys(cv, text, self.key_down, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+            }
+            Kind::Roll => {
+                let Some(p) = self.pattern() else { return };
+                let hot = match self.drag {
+                    Some(Drag::Note { i, .. }) => Some(i),
+                    _ => self.hover_cell.map(|c| c.0),
+                };
+                self.roll().paint(cv, text, &self.roll_notes(), self.shown.step, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+            }
+            Kind::Cables => self.paint_cables(cv, r),
+            Kind::Module(i) => self.paint_module(cv, text, *i as usize, r, hover),
+            Kind::Waveform => {
+                if let Some(c) = self.audio_clip() {
+                    fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05));
+                    if let Some(i) = c.audio.as_ref().and_then(|a| self.infos.get(&a.src)).and_then(|i| i.as_ref().ok()) {
+                        let g = lite_studio_core::dsp::util::db_to_gain(c.gain_db);
+                        paint_wave(cv, (r.0 + 6.0, r.1 + 4.0, r.2 - 12.0, r.3 - 8.0), &i.peaks, 0.0, 1.0, g, fade(accent, 0.8));
+                        // The part the clip plays.
+                        let a = c.audio.as_ref().map_or(0.0, |a| a.offset / i.duration.max(0.01)) as f32;
+                        let b = a + (self.clip_beats(c) * 60.0 / self.arr.bpm / i.duration.max(0.01)) as f32;
+                        let (w, x) = (r.2 - 12.0, r.0 + 6.0);
+                        bar(cv, x, r.1, w * a.clamp(0.0, 1.0), r.3, fade(th.color("palette.panel"), 0.6));
+                        bar(cv, x + w * b.clamp(0.0, 1.0), r.1, w * (1.0 - b.clamp(0.0, 1.0)), r.3, fade(th.color("palette.panel"), 0.6));
+                    }
+                }
+            }
+            Kind::LoadBar => {}
+        }
+    }
+
+    /// Buttons at the right of a browser row, to keep its text off them.
+    fn row_tools(&self, h: Option<Hit>) -> usize {
+        let Some(Hit::Row(n)) = h else { return 0 };
+        self.view(V::Browser).items.iter().filter(|i| matches!(i.hit, Some(Hit::RowAction(m, _)) if m == n)).count()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_field(&self, cv: &mut Canvas, text: &mut Text, r: R, f: F, value: &str, hint: &str, size: f32, hover: f32) {
+        let th = theme::current();
+        if let Some((_, field)) = self.editing.as_ref().filter(|(e, _)| *e == f) {
+            field.paint(cv, text, r, size, hint);
+            return;
+        }
+        if f == F::Search {
+            self.search.paint(cv, text, r, size, hint);
+            return;
+        }
+        // At rest a field is its text; the frame comes with the pointer.
+        let framed = matches!(f, F::Bpm | F::Clip | F::Pad | F::MyName | F::PatchName | F::SongTitle);
+        if framed {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(th.color("palette.text"), 0.05 + 0.04 * hover));
+        } else {
+            widgets::highlight(cv, r, 7.0, 0.06, hover);
+        }
+        let (s, c) = if value.is_empty() { (hint, th.color("palette.muted")) } else { (value, th.color("palette.text")) };
+        let x = r.0 + if framed || f == F::Title { 9.0 } else { 4.0 };
+        text.draw_fit(cv, s, x, (r.1 + r.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, c, r.0 + r.2 - x - 4.0);
+    }
+
+    fn paint_head(&self, cv: &mut Canvas, r: R, color: u32, on: bool, hover: f32) {
+        let th = theme::current();
+        let fg = th.color("palette.text");
+        fill_rect(cv, r.0, r.1, r.2, r.3, fade(fg, if on { 0.08 } else { 0.02 + 0.02 * hover }));
+        fill_rect(cv, r.0, r.1 + 4.0, 3.0, r.3 - 8.0, track_color(color));
+        fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
+    }
+
+    fn paint_grip(&self, cv: &mut Canvas, it: &Item, hover: f32) {
+        let r = it.r;
+        let th = theme::current();
+        match it.hit {
+            Some(Hit::ClipStart(_) | Hit::ClipEnd(_)) if hover > 0.0 => {
+                fill_rrect(cv, r.0 + 2.0, r.1 + 12.0, 3.0, r.3 - 24.0, 1.5, fade(th.color("palette.text"), 0.7 * hover));
+            }
+            Some(Hit::CellPlay(t, s)) => {
+                let st = self.shown.launch.get(t as usize).copied().unwrap_or_default();
+                let playing = st.playing == Some(s);
+                let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                fill_circle(cv, cx, cy, 11.0, fade(th.color("palette.text"), 0.08 + 0.10 * hover));
+                let c = if playing || st.queued == Some(s) { th.color("palette.accent") } else { th.color("palette.text") };
+                icon::draw(cv, if playing { "ui/stop" } else { "ui/play" }, cx, cy, 11.0, c);
+            }
+            Some(Hit::Port(m, p, input)) => {
+                let Some(module) = self.patch.modules.get(m as usize) else { return };
+                let (ins, outs) = Studio::ports(&module.kind);
+                let ctrl = if input { &ins } else { &outs }.get(p as usize).is_some_and(|p| p.1);
+                let c = cable_color(ctrl);
+                fill_circle(cv, r.0 + 10.0, r.1 + 9.0, 5.0 + hover, c);
+                fill_circle(cv, r.0 + 10.0, r.1 + 9.0, 2.0, th.color("palette.panel"));
+            }
+            _ => {}
+        }
+    }
+
+    /* ── clips ── */
+
+    /// A clip's sketch, made again only when its pattern changed.
+    fn sketch(&self, i: usize) -> Rc<Sketch> {
+        let c = &self.arr.clips[i];
+        let mut cache = self.sketches.borrow_mut();
+        match cache.get(&c.uid) {
+            Some((v, s)) if *v == self.version => s.clone(),
+            _ => {
+                let s = Rc::new(edit::sketch(&c.pattern));
+                cache.insert(c.uid, (self.version, s.clone()));
+                s
+            }
+        }
+    }
+
+    fn paint_clip(&self, cv: &mut Canvas, text: &mut Text, i: usize, r: R, hover: f32) {
+        let Some(c) = self.arr.clips.get(i) else { return };
+        let Some(t) = edit::track_of(&self.arr, c) else { return };
+        let th = theme::current();
+        let (fg, tr) = (th.color("palette.text"), &self.arr.tracks[t]);
+        let open = lite_studio_core::live::is_open(&self.arr, tr);
+        let color = track_color(tr.color);
+        let sel = self.sel == Sel::Arr(i);
+        if sel {
+            fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 7.0, fg);
+        }
+        let ground = mix(th.color("palette.panel"), color, if open { 0.30 + 0.08 * hover } else { 0.10 });
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, ground);
+        let ink = fade(mix(color, fg, 0.55), if open { 0.9 } else { 0.4 });
+        let beats = self.clip_beats(c) as f32;
+        let ppb = self.scale.ppb;
+        let clip = cv.clip();
+        let inner = (r.0 + 1.0, r.1 + 15.0, r.2 - 2.0, r.3 - 18.0);
+        if let Some(a) = &c.audio {
+            if let Some(info) = self.infos.get(&a.src).and_then(|i| i.as_ref().ok()) {
+                let d = info.duration.max(0.01);
+                let from = (a.offset / d) as f32;
+                let to = from + (beats as f64 * 60.0 / self.arr.bpm / d) as f32;
+                paint_wave(cv, inner, &info.peaks, from, to, lite_studio_core::dsp::util::db_to_gain(c.gain_db), ink);
+                let px = |s: f64| (s * self.arr.bpm / 60.0) as f32 * ppb;
+                for (w, left) in [(px(a.fade_in), true), (px(a.fade_out), false)] {
+                    if w > 3.0 {
+                        fade_line(cv, r, w.min(r.2), left, fade(fg, 0.6));
+                    }
+                }
+            }
+        } else {
+            let s = self.sketch(i);
+            let off = c.offset_beats as f32;
+            // Only the passes the damaged area shows.
+            let x0 = ((clip.0 - r.0) / ppb).max(0.0);
+            let x1 = ((clip.0 + clip.2 - r.0) / ppb).min(beats);
+            let (p0, p1) = if c.looped { (((x0 + off) / s.beats).floor() as i32, ((x1 + off) / s.beats).ceil() as i32) } else { (0, 1) };
+            let mel_h = if s.drums.is_empty() { inner.3 } else if s.notes.is_empty() { 0.0 } else { inner.3 * 0.6 };
+            let lo = s.notes.iter().map(|n| n.2).min().unwrap_or(0);
+            let hi = s.notes.iter().map(|n| n.2).max().unwrap_or(0);
+            let span = (hi - lo + 1).max(1) as f32;
+            let nh = (mel_h / span - 0.5).clamp(1.5, 5.0);
+            let dh = (inner.3 - mel_h) / s.drums.len().max(1) as f32;
+            let dw = (ppb / 8.0 - 1.0).clamp(1.5, 4.0);
+            for p in p0..p1.max(p0) {
+                let base = p as f32 * s.beats - off;
+                if c.looped && p > 0 && base > 0.05 && base < beats {
+                    bar(cv, r.0 + base * ppb, r.1 + 2.0, 1.0, 8.0, fade(fg, 0.35));
+                }
+                for n in &s.notes {
+                    let (a, b) = ((base + n.0).max(0.0), (base + n.0 + n.1).min(beats));
+                    if b > a {
+                        let y = inner.1 + (hi - n.2) as f32 / span * (mel_h - nh).max(0.0);
+                        bar(cv, r.0 + a * ppb, y, ((b - a) * ppb - 1.0).max(1.5), nh, ink);
+                    }
+                }
+                for (k, hits) in s.drums.iter().enumerate() {
+                    let y = inner.1 + mel_h + k as f32 * dh;
+                    for h in hits {
+                        let at = base + h.0;
+                        if (0.0..beats).contains(&at) {
+                            bar(cv, r.0 + at * ppb, y + dh * 0.15, dw, (dh * 0.7).max(1.0), ink);
+                        }
+                    }
+                }
+            }
+        }
+        let name = match &c.audio {
+            Some(a) if !a.name.is_empty() => &a.name,
+            Some(a) => &a.src,
+            None => &c.pattern.title,
+        };
+        if r.2 > 24.0 {
+            // The name stays in sight while a long clip scrolls under.
+            let left = self.view(V::Arr).sx.offset() + 6.0;
+            let x = if left + 60.0 < r.0 + r.2 { left.max(r.0 + 6.0) } else { r.0 + 6.0 };
+            let end = text.draw_fit(cv, name, x, r.1 + 11.0, 10.5, Weight::Medium, fade(fg, if open { 1.0 } else { 0.5 }), r.0 + r.2 - x - 6.0);
+            if c.gain_db.abs() > 0.05 && end + 50.0 < r.0 + r.2 {
+                text.draw(cv, &format!("{:+.1} dB", c.gain_db), end + 6.0, r.1 + 11.0, 9.5, Weight::Regular, th.color("palette.muted"));
+            }
+        }
+    }
+
+    fn paint_lane(&self, cv: &mut Canvas, t: usize, l: usize, r: R) {
+        let th = theme::current();
+        let fg = th.color("palette.text");
+        fill_rect(cv, r.0, r.1, r.2, r.3, fade(fg, 0.025));
+        timeline::grid(cv, r, &self.scale);
+        fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
+        let Some(tr) = self.arr.tracks.get(t) else { return };
+        let path = tr.automation.lanes.get(l).map_or("track.level", |l| l.param.as_str());
+        let (min, max) = self.lane_range(t, path);
+        let y = |v: f64| r.1 + 5.0 + (r.3 - 10.0) * (1.0 - ((v - min) / (max - min).max(1e-9)).clamp(0.0, 1.0)) as f32;
+        let base = y(edit::base_value(&self.arr, t, path));
+        fill_rect(cv, r.0, base, r.2, 1.0, fade(fg, 0.2));
+        let Some(lane) = tr.automation.lanes.get(l).filter(|l| !l.points.is_empty()) else { return };
+        let color = track_color(tr.color);
+        let pts: Vec<(f32, f32)> = lane.points.iter().map(|p| (r.0 + self.scale.x(p.beat), y(p.value))).collect();
+        let mut line = vec![(r.0, pts[0].1)];
+        line.extend(&pts);
+        line.push((r.0 + r.2, pts[pts.len() - 1].1));
+        polyline(cv, &line, 1.5, color);
+        for (x, y) in pts {
+            fill_circle(cv, x, y, 4.0, color);
+            fill_circle(cv, x, y, 2.0, th.color("palette.panel"));
+        }
+    }
+
+    fn paint_cell(&self, cv: &mut Canvas, text: &mut Text, t: usize, s: usize, r: R, hover: f32) {
+        let th = theme::current();
+        let fg = th.color("palette.text");
+        let Some(p) = self.lch.clip(t, s) else {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(fg, 0.02 + 0.05 * hover));
+            icon::draw(cv, "ui/plus", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 12.0, fade(fg, 0.2 + 0.4 * hover));
+            return;
+        };
+        let st = self.shown.launch.get(t).copied().unwrap_or_default();
+        let (playing, queued) = (st.playing == Some(s as u16), st.queued == Some(s as u16));
+        if self.sel == Sel::Lch(t, s) {
+            fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 8.0, fg);
+        }
+        let color = track_color(self.lch.tracks[t].color);
+        let k = if playing { 0.45 } else if queued { 0.32 } else { 0.18 };
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, mix(th.color("palette.panel"), color, k + 0.06 * hover));
+        text.draw_fit(cv, &p.title, r.0 + 34.0, r.1 + r.3 / 2.0 + 4.5, 12.5, Weight::Medium, fg, r.2 - 42.0);
+        if queued || st.stopping && playing {
+            fill_rrect(cv, r.0 + 8.0, r.1 + r.3 - 4.0, r.2 - 16.0, 2.0, 1.0, th.color("palette.accent"));
+        }
+    }
+
+    /* ── editor ── */
+
+    fn paint_steps(&self, cv: &mut Canvas, text: &mut Text) {
+        let Some(p) = self.pattern() else { return };
+        let g = self.grid();
+        let kit = self.voice().filter(|v| v.kind == "drumkit");
+        // The hits once, not per cell.
+        let on: Vec<Vec<bool>> = match kit {
+            Some(v) => (0..16)
+                .map(|pad| {
+                    let mut row = vec![false; g.steps];
+                    if v.notes.is_empty() && pad == 0 {
+                        rhythm_hits(&v.rhythm, p.steps).into_iter().for_each(|h| row[h as usize] = true);
+                    }
+                    for n in v.notes.iter().filter(|n| n.degree.rem_euclid(16) == pad) {
+                        if let Some(c) = row.get_mut(n.step as usize) {
+                            *c = true;
+                        }
+                    }
+                    row
+                })
+                .collect(),
+            None => p.voices.iter().map(|v| edit::cells(&v.rhythm, p.steps)).collect(),
+        };
+        g.paint(cv, text, self.shown.step, self.hover_cell, |row, step| {
+            let hit = on.get(row).and_then(|r| r.get(step)).copied().unwrap_or(false);
+            let color = match kit {
+                Some(v) => v.pads.get(row).map_or(0, |p| crate::views::pad_color(&p.kind)),
+                None => row as u32,
+            };
+            (hit.then(|| track_color(color)), String::new())
+        });
+    }
+
+    /// The selected voice's notes as the roll shows them.
+    pub fn roll_notes(&self) -> Vec<Note> {
+        let (Some(p), Some(v)) = (self.pattern(), self.voice()) else { return Vec::new() };
+        if v.notes.is_empty() {
+            return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|step| Note { step, length: 1, pitch: v.degree + self.octave_steps() * v.octave }).collect();
+        }
+        v.notes.iter().map(|n| Note { step: n.step, length: n.length.max(1), pitch: n.degree + self.octave_steps() * n.octave }).collect()
+    }
+
+    /* ── patches ── */
+
+    fn paint_cables(&self, cv: &mut Canvas, r: R) {
+        let th = theme::current();
+        fill_rect(cv, r.0, r.1, r.2, r.3, fade(th.color("palette.text"), 0.02));
+        for c in &self.patch.cables {
+            let find = |id: &str| self.patch.modules.iter().position(|m| m.id == id);
+            let (Some(a), Some(b)) = (find(&c.from.0), find(&c.to.0)) else { continue };
+            let (_, outs) = Studio::ports(&self.patch.modules[a].kind);
+            let (ins, _) = Studio::ports(&self.patch.modules[b].kind);
+            let (Some(o), Some(i)) = (outs.iter().position(|p| p.0 == c.from.1), ins.iter().position(|p| p.0 == c.to.1)) else { continue };
+            if let (Some(p), Some(q)) = (self.port_at(a, o, false), self.port_at(b, i, true)) {
+                cable(cv, p, q, cable_color(outs[o].1));
+            }
+        }
+        if let Some(Drag::Cable { module, port, input, to }) = &self.drag {
+            if let Some(p) = self.port_at(*module, *port, *input) {
+                let (a, b) = if *input { (*to, p) } else { (p, *to) };
+                cable(cv, a, b, th.color("palette.accent"));
+            }
+        }
+    }
+
+    fn paint_module(&self, cv: &mut Canvas, text: &mut Text, i: usize, r: R, hover: f32) {
+        let Some(m) = self.patch.modules.get(i) else { return };
+        let th = theme::current();
+        let fg = th.color("palette.text");
+        fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 11.0, fade(fg, 0.12 + 0.15 * hover));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, mix(th.color("palette.panel"), fg, 0.05));
+        let color = grid::MODULE_KINDS.iter().position(|k| *k == m.kind).unwrap_or(0) as u32;
+        fill_circle(cv, r.0 + 14.0, r.1 + 15.0, 4.0, track_color(color));
+        text.draw_fit(cv, &crate::views::module_label(&m.kind), r.0 + 24.0, r.1 + 19.5, 12.5, Weight::Medium, fg, r.2 - 52.0);
+    }
+
+    pub fn meter(&self, m: M) -> &Meter {
+        static REST: std::sync::LazyLock<Meter> = std::sync::LazyLock::new(Meter::default);
+        self.meters.get(&m).unwrap_or(&REST)
+    }
+
+    /// Whether the editor's preview is what plays.
+    pub fn previews_pattern(&self) -> bool {
+        self.previewing == Preview::Pattern
+    }
+}
+
+fn cable_color(ctrl: bool) -> Color {
+    track_color(if ctrl { 5 } else { 1 })
+}
+
+fn cable(cv: &mut Canvas, a: (f32, f32), b: (f32, f32), c: Color) {
+    let bend = ((b.0 - a.0).abs() / 2.0).clamp(24.0, 90.0);
+    let mut pb = PathBuilder::new();
+    pb.move_to(a.0, a.1);
+    pb.cubic_to(a.0 + bend, a.1, b.0 - bend, b.1, b.0, b.1);
+    if let Some(p) = pb.finish() {
+        let st = Stroke { width: 2.5, line_cap: LineCap::Round, ..Stroke::default() };
+        cv.stroke_path(&p, &canvas::paint(fade(c, 0.85)), &st, Transform::identity(), None);
+    }
+}
+
+fn polyline(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
+    let clip = cv.clip();
+    let mut pb = PathBuilder::new();
+    // Only the stretches that touch the damaged area.
+    for w in pts.windows(2) {
+        if w[1].0 >= clip.0 - 2.0 && w[0].0 <= clip.0 + clip.2 + 2.0 {
+            pb.move_to(w[0].0, w[0].1);
+            pb.line_to(w[1].0, w[1].1);
+        }
+    }
+    if let Some(p) = pb.finish() {
+        cv.stroke_path(&p, &canvas::paint(c), &Stroke { width, line_cap: LineCap::Round, ..Stroke::default() }, Transform::identity(), None);
+    }
+}
+
+/// A small rectangle on whole pixels: a clip has hundreds of them, and those
+/// need no anti-aliasing.
+fn bar(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, c: Color) {
+    let (x0, y0) = (x.round(), y.round());
+    fill_rect(cv, x0, y0, ((x + w).round() - x0).max(1.0), ((y + h).round() - y0).max(1.0), c);
+}
+
+fn fade_line(cv: &mut Canvas, r: R, w: f32, left: bool, c: Color) {
+    let (top, bottom) = (r.1 + 2.0, r.1 + r.3 - 2.0);
+    let pts = if left { [(r.0, bottom), (r.0 + w, top)] } else { [(r.0 + r.2 - w, top), (r.0 + r.2, bottom)] };
+    polyline(cv, &pts, 1.0, c);
+}
+
+/// A file's waveform from `from` to `to` (shares of it) in `r`: a bar per two
+/// pixels, only where it is damaged.
+fn paint_wave(cv: &mut Canvas, r: R, peaks: &[(f32, f32)], from: f32, to: f32, gain: f32, c: Color) {
+    if peaks.is_empty() || r.2 <= 0.0 {
+        return;
+    }
+    let clip = cv.clip();
+    let x0 = ((clip.0 - r.0).max(0.0) / 2.0).floor() as i32;
+    let x1 = ((clip.0 + clip.2 - r.0).min(r.2) / 2.0).ceil() as i32;
+    let mid = r.1 + r.3 / 2.0;
+    let at = |x: f32| ((from + (to - from) * x / r.2) * peaks.len() as f32).max(0.0) as usize;
+    for i in x0..x1 {
+        let x = i as f32 * 2.0;
+        let (a, b) = (at(x), at(x + 2.0));
+        if a >= peaks.len() {
+            break;
+        }
+        let v = peaks[a..b.clamp(a + 1, peaks.len())].iter().fold(0.0f32, |m, p| m.max(p.1).max(-p.0));
+        let h = (v * gain).min(1.0) * r.3;
+        fill_rect(cv, r.0 + x, mid - h / 2.0, 1.5, h.max(1.0), c);
+    }
+}

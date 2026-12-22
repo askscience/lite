@@ -62,7 +62,7 @@ impl std::fmt::Debug for Profile {
     }
 }
 
-fn redact(key: &str) -> &'static str {
+pub(crate) fn redact(key: &str) -> &'static str {
     if key.is_empty() {
         ""
     } else {
@@ -98,6 +98,11 @@ pub struct Config {
     /// one time for every local model, as in LiteAura.
     pub idle_minutes: u32,
     pub profiles: Vec<Profile>,
+    /// Who writes songs ([`crate::music`]): nobody until the user picks one.
+    pub music: crate::music::Music,
+    /// What a newer version keeps here, handed on untouched.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Config {
@@ -117,6 +122,8 @@ impl Default for Config {
             ollama_url: OLLAMA_URL.into(),
             idle_minutes: 10,
             profiles: Vec::new(),
+            music: Default::default(),
+            extra: Default::default(),
         }
     }
 }
@@ -137,6 +144,7 @@ impl std::fmt::Debug for Config {
             .field("ollama_url", &self.ollama_url)
             .field("idle_minutes", &self.idle_minutes)
             .field("profiles", &self.profiles)
+            .field("music", &self.music)
             .finish()
     }
 }

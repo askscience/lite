@@ -703,6 +703,35 @@ impl Frost {
     }
 }
 
+thread_local! {
+    /// The blurred wallpaper of each screen size [`backdrop`] painted.
+    static BACKDROPS: RefCell<Vec<((usize, (u32, u32)), Pixmap)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Paints the wallpaper, blurred by `sigma` logical pixels, over a whole surface of
+/// `size` (a lock screen), whatever `style.blur` says. Only the picture reduced
+/// [`SHRINK`] times is kept; each paint enlarges the part of it on `cv`.
+pub fn backdrop(cv: &mut Canvas, size: (u32, u32), sigma: f32) {
+    let Some((paint, preset)) = PAINTER.with(Cell::get) else { return };
+    BACKDROPS.with(|b| {
+        let mut b = b.borrow_mut();
+        let i = match b.iter().position(|(k, _)| k.1 == size) {
+            Some(i) => i,
+            None => {
+                let Some(mut pm) = Pixmap::new(size.0.div_ceil(SHRINK).max(1), size.1.div_ceil(SHRINK).max(1)) else { return };
+                let which = preset();
+                paint(&mut pm, which);
+                blur(&mut pm, sigma / SHRINK as f32);
+                b.push(((which, size), pm));
+                b.len() - 1
+            }
+        };
+        let s = cv.scale();
+        let (w, (ox, oy)) = (cv.raw_width() as usize, cv.origin());
+        bake_into(cv.data_mut(), w, &b[i].1, (ox as f32 / s, oy as f32 / s), s);
+    });
+}
+
 /// Fills `out` (device pixels, `s` per logical pixel) with the part of the
 /// small blurred `img` under the logical screen point `at` and on, enlarged
 /// with bilinear filtering.

@@ -25,7 +25,8 @@ a new program can use it without lite-core.
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
-| `data` | chips (`chip`, `chip_width`, `flow`), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
+| `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
+| `data` | chips (`chip`, `chip_width`, `one_line` with a "+N" for the rest, `flow`, for dialogs and sheets only), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
 | `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
 | `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
@@ -37,6 +38,7 @@ a new program can use it without lite-core.
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `autocomplete` | `Autocomplete`: the suggestions list under a text field (a combobox: Mail's recipients); the owner looks up and hands over `Suggestion`s (title, second line, avatar initials) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
+| `dnd` | files dragged from and to other programs (`wl_data_device`): `App::takes_drops`, `drag_over`, `dropped`; `Cx::drag_files` starts a drag |
 | `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
@@ -44,6 +46,7 @@ a new program can use it without lite-core.
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
 | `pages` | `PageView`: a document's pages in one scrolling column at a zoom (fit width, fit page, zoom about a point, page and screen coordinates, `reveal`, binary-searched visible pages); `blit`, `blit_scaled`, `fill_cut` (pixels cut to a view without a layer) |
+| `ruler` | `Ruler`: a page's rulers (centimetres or inches, thinning out with the zoom) with `Marks`: margins, indents, tab stops; `hit`, `moved`, `off` for the drag |
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `formatbar` | `FormatBar`: a formatting row (LiteAura's `.word-format`, `.calc-format`): tools, value boxes and color tools in groups on one line; whole groups fold into a panel under More when narrow |
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
@@ -53,7 +56,7 @@ a new program can use it without lite-core.
 | `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box; `Editor`, the text being typed in it |
 | `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides |
 | `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
-| `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `chips`, `buttons`, `segment`, `toggle`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
+| `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead; rows of steps; notes on rows of any tuning |
@@ -165,6 +168,7 @@ review.
 | `alpha_manager()` | `wp_alpha_modifier_v1`, for fades done by the compositor |
 | `pointer()` | which surface the pointer is on, and where |
 | `modifiers()` | Ctrl and Shift held now `(ctrl, shift)`, for Ctrl+click and Shift+click (a pointer event carries no modifiers) |
+| `alt()` | Alt held now, the same way (Alt+click) |
 | `keyboard_focus()` | which surface has the keyboard |
 | `set_keyboard(id, mode)` | how a layer surface takes the keyboard, changed at once (see below) |
 | `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
@@ -277,6 +281,24 @@ app::send("other-app", "reload");               // false: not running
 ```
 
 A message is at most 8 KB (room for a sentence: `lite-chat ask <text>`).
+
+### Drag and drop
+
+An app that answers `true` from `takes_drops` gets the files dragged over its
+windows; the others never bind the device, so a drag costs them nothing.
+
+```rust
+fn takes_drops(&self) -> bool { true }
+/// Whether letting go at `at` does something; `None`: the drag left.
+fn drag_over(&mut self, cx: &mut Cx<Self>, id: Id, at: Option<(f32, f32)>, picture: bool) -> bool { .. }
+/// `Dropped::Files(paths)`, or `Dropped::Picture(bytes)` for one with no file.
+fn dropped(&mut self, cx: &mut Cx<Self>, id: Id, at: (f32, f32), what: Dropped) { .. }
+```
+
+`cx.drag_files(id, paths)`, called while the button is held, starts a drag (Files
+does once the pointer leaves its window). `ui/examples/drag.rs` is a window to
+drag a file out of, `typebot.rs` types a line with real key codes, both for tests
+in a headless sway.
 
 ## Drawing
 
@@ -832,11 +854,65 @@ on Sunday, and `weekdays` are then given in that order.
 (Monday 0), `first_of_month`, `to_days` and `from_days`, so lite-ui needs no date
 library; an app converts from its own type in two lines.
 
+### pinned
+
+**The rule for tags, categories, keywords and filters:** they are pinned by the
+user, never proposed in bulk.
+
+- All of them live behind one small button (`Pinned`), beside the search. The
+  menu holds what there is, grouped, with a search field when there are many.
+- Nothing is pinned at the start, and the app does not suggest or pin by
+  itself. With nothing pinned and no filter in use there is no row at all.
+- What the user pins shows as one line of chips, in the user's order. It
+  scrolls sideways, it never wraps. The filter in use always shows there, with a
+  cross that removes it, pinned or not.
+- At most one line of chips on a page. Chips wrap (`data::flow`) only in a
+  dialog or a sheet. A record's own tags stay on one line too, with "+N" for the
+  rest (`data::one_line`).
+- The sections of an app (Home, Library, Radio) and the views of a list are
+  navigation, not tags: up to about five of them can stay on screen.
+- Where the app searches, the user can save a text as a tag (`own`).
+
+```rust
+tags: Pinned::new(APP, true),                                 // true: a search text can be saved
+
+// layout
+self.tags.set_active(vec![Tag::new("genre:jazz", "Jazz", "ui/music")]);   // what is in use
+self.tags.button = button_r;                                  // beside the search
+self.tags.place(&self.text, (x, y, w, self.tags.row_h()));    // 0 high with no chip
+self.tags.know(&groups);                                      // optional: pins of others hide
+
+// pointer and keys, before the app's own (pointer: where it is, for the wheel)
+let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (w, h));    // key(k) -> Option<Took>
+if let Some(r) = took.mark { cx.mark_area(id, r) }
+match took.event {
+    Some(TagEvent::Open) => self.tags.open(&self.text, (w, h), None, groups, &query),
+    Some(TagEvent::Apply(tag)) => ..,                         // tag.id, or tag.text() for a saved text
+    Some(TagEvent::Clear(tag)) => ..,
+    Some(TagEvent::Changed) => self.layout(),                 // the row may have come or gone
+    Some(TagEvent::Extra(id, tag)) => ..,                     // an action of `extras` (rename a group)
+    None => {}
+}
+if took.used { return }
+
+// tick, animating, wake_in: tags.tick(..) (what to repaint), tags.animating(), tags.wake_in()
+// paint: tags.paint_button(cv), tags.paint_row(cv, &mut text), tags.paint_menu(cv, &mut text) last
+```
+
+A drag moves a chip in the row, a right click or a long press opens its menu
+(unpin). In the menu Up and Down move, Enter applies, Tab goes to the pin and
+back, Alt+Up and Alt+Down move a pinned tag, typing searches, Escape closes.
+
+The pins are in `~/.config/lite/pins/<app>.json` (`id`, `label`, `icon`, in the
+row's order); widgets read them with `Pins::load`. The MCP server of an app
+offers `pinned::tool` (list, pin, unpin, move) and tells the window with the
+message `pins`, which calls `Pinned::reload`.
+
 ### data
 
 ```rust
 let widths = labels.iter().map(|l| data::chip_width(&text, l, false, false));
-let bottom = data::flow(widths, x, y, max_w, data::CHIP_H, 6.0, &mut rects);    // wraps in rows
+let bottom = data::flow(widths, x, y, max_w, data::CHIP_H, 6.0, &mut rects);    // wraps in rows: dialogs and sheets only
 data::chip(cv, &mut text, rects[i], labels[i], None, i == chosen, hover, None);  // Some(h): remove cross
 data::row_hover(cv, row, hover);
 let fg = data::nav_row(cv, &mut text, row, "Today", "3", Tone::Neutral, active, hover);

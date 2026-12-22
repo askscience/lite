@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.exported": "Salvestatud: {path}"
+  "plugin.contacts.file.exported": "Salvestatud: {path}",
+  "lite.contacts.renameGroup": "Nimeta ümber"
 }

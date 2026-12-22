@@ -21,6 +21,9 @@
 //!   families) and "about N pages";
 //! - [`ask`]: one question, one answer, for programs that are not the chat (the
 //!   games);
+//! - [`music`]: who writes songs for Studio (this computer, a server of the
+//!   user's own, a service, one described in a file), with its own saved
+//!   profiles;
 //! - [`launch`]: local servers started on demand and stopped when idle;
 //! - [`ollama`]: the machine's Ollama or a private copy (download with a
 //!   pinned SHA-256, a supervisor), model list and delete;
@@ -38,6 +41,7 @@ pub mod http;
 pub mod launch;
 pub mod machine;
 pub mod models;
+pub mod music;
 pub mod ollama;
 pub mod paths;
 pub mod presets;

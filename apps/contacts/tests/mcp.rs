@@ -29,7 +29,7 @@ fn tools_are_listed_with_schemas() {
         names,
         [
             "contacts_search", "contacts_get", "contacts_create", "contacts_update", "contacts_delete", "contacts_import", "contacts_export",
-            "contacts_birthdays", "contacts_groups", "contacts_duplicates", "contacts_merge", "contacts_sync", "contacts_settings",
+            "contacts_birthdays", "contacts_pins", "contacts_groups", "contacts_duplicates", "contacts_merge", "contacts_sync", "contacts_settings",
         ]
     );
     let t = |n: &str| tools.iter().find(|t| t.name == n).unwrap();

@@ -65,6 +65,9 @@ pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<Ic
     if let Some(draw) = icon {
         draw(cv, x + ICON / 2.0, cy, ICON, fg);
         x += ICON + 5.0;
+    } else if close_hover.is_none() {
+        // Centered, for a chip wider (or a little narrower) than its label asks.
+        x = r.0 + ((r.2 - text.width(label, SIZE, Weight::Medium)) / 2.0).max(4.0);
     }
     text.draw(cv, label, x.round(), (cy + SIZE * 0.36).round(), SIZE, Weight::Medium, fg);
     if let Some(h) = close_hover {
@@ -94,6 +97,29 @@ pub fn flow(widths: impl IntoIterator<Item = f32>, x: f32, y: f32, max_w: f32, h
     } else {
         cy + h
     }
+}
+
+/// Places items of `widths` on one line inside `max_w`; those that do not fit
+/// are left out and leave `more_w` for a "+N" chip, whose rectangle is the last
+/// one then. Returns how many are left out.
+#[allow(clippy::too_many_arguments)]
+pub fn one_line(widths: &[f32], more_w: f32, x: f32, y: f32, max_w: f32, h: f32, gap: f32, out: &mut Vec<R>) -> usize {
+    out.clear();
+    let all: f32 = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32;
+    let room = if all <= max_w { max_w } else { max_w - more_w - gap };
+    let mut cx = x;
+    for w in widths {
+        if cx + w > x + room + 0.01 {
+            break;
+        }
+        out.push((cx, y, *w, h));
+        cx += w + gap;
+    }
+    let left = widths.len() - out.len();
+    if left > 0 {
+        out.push((cx, y, more_w, h));
+    }
+    left
 }
 
 /// The hover layer of a row.
@@ -352,6 +378,16 @@ impl KeyValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_line_never_wraps() {
+        let mut out = Vec::new();
+        assert_eq!(one_line(&[50.0; 4], 40.0, 10.0, 0.0, 218.0, 30.0, 6.0, &mut out), 0);
+        assert_eq!(out.len(), 4);
+        assert_eq!(one_line(&[50.0; 4], 40.0, 10.0, 0.0, 217.0, 30.0, 6.0, &mut out), 1);
+        assert_eq!(out.last(), Some(&(178.0, 0.0, 40.0, 30.0)));
+        assert!(out.iter().all(|r| r.1 == 0.0 && r.0 + r.2 <= 227.0));
+    }
 
     #[test]
     fn flow_wraps_rows() {

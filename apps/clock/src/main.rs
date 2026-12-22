@@ -46,6 +46,8 @@ use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::fade;
 use lite_ui::geom::inflate;
 use lite_ui::icons::IconFn;
+use lite_ui::menu::{Click, ContextMenu};
+use lite_ui::pinned::{Pinned, TagGroup};
 use lite_ui::scroll::Scroll;
 use lite_ui::button::{self, Button, ButtonKind};
 use lite_ui::chrome::{self, MenuEntry};
@@ -80,8 +82,6 @@ pub enum Hit {
     Alarm(u16),
     AlarmSwitch(u16),
     AlarmEdit(u16),
-    Preset(u16),
-    PresetRemove(u16),
     TimerToggle(u16),
     TimerExtend(u16),
     TimerRestart(u16),
@@ -102,6 +102,9 @@ pub enum Hit {
     Cancel,
     Save,
     SavePreset,
+    /// The form's sound and snooze, as selects.
+    SoundMenu,
+    SnoozeMenu,
     Search,
     Result(u16),
     DialogCancel,
@@ -146,7 +149,14 @@ pub struct Clock {
     pub rings: Vec<RingItem>,
     pub alarms: Vec<alarms::AlarmItem>,
     pub timers: Vec<timers::TimerItem>,
-    pub presets: Vec<timers::PresetItem>,
+    pub presets: Vec<timers::Preset>,
+    pub preset_groups: Vec<TagGroup>,
+    /// The timer presets behind the button beside "+", and the pinned ones.
+    pub tags: Pinned,
+    /// Where their line is in the page.
+    pub tags_y: f32,
+    /// The menu of the form's sounds, or (`true`) of its snooze lengths.
+    pub menu: Option<(ContextMenu, bool)>,
     pub cities: Vec<world::CityItem>,
     pub sw: stopwatch::SwView,
     pub empty: feedback::Empty,
@@ -332,6 +342,11 @@ impl Clock {
     pub fn layout(&mut self) {
         self.hits.clear();
         self.empty_r = None;
+        let on = self.page.is_none() && self.tab == TIMERS;
+        self.tags.button = if on { (self.w - PAD - 28.0 - 36.0, HEADER / 2.0 - 17.0, 34.0, 34.0) } else { R::default() };
+        if !on {
+            self.tags.place(&self.text, R::default());
+        }
         self.layout_header();
         let top = HEADER + 10.0;
         let bottom = match self.page.take() {
@@ -376,7 +391,7 @@ impl Clock {
     }
 
     fn tabs_rect(&self) -> R {
-        (LEFT, 10.0, (self.w - LEFT - PAD - 44.0).max(120.0), 32.0)
+        (LEFT, 10.0, (self.w - LEFT - PAD - 44.0 - 36.0).max(120.0), 32.0)
     }
 
     fn layout_header(&mut self) {
@@ -469,6 +484,10 @@ impl Clock {
         } else {
             self.scroll[self.tab].paint_bar(cv, body);
         }
+        if let Some((m, _)) = &self.menu {
+            m.paint(cv, &mut self.text);
+        }
+        self.tags.paint_menu(cv, &mut self.text);
         self.toast.paint(cv, &mut self.text);
         if let Some((c, _)) = &self.confirm {
             let hover = [self.fx.get(Hit::DialogCancel), self.fx.get(Hit::DialogOk)];
@@ -511,6 +530,7 @@ impl Clock {
         if self.tab != STOPWATCH {
             button::round_button(cv, end_x, cy, 32.0, lite_ui::icons::plus, self.fx.get(Hit::Add));
         }
+        self.tags.paint_button(cv);
     }
 
     fn paint_rings(&mut self, cv: &mut Canvas, off: f32) {
@@ -647,7 +667,7 @@ impl Clock {
                 }
             }
             Hit::Alarm(_) | Hit::AlarmSwitch(_) | Hit::AlarmEdit(_) => self.press_alarms(cx, hit),
-            Hit::Preset(_) | Hit::PresetRemove(_) | Hit::TimerToggle(_) | Hit::TimerExtend(_) | Hit::TimerRestart(_) | Hit::TimerDelete(_) => self.press_timers(cx, hit),
+            Hit::TimerToggle(_) | Hit::TimerExtend(_) | Hit::TimerRestart(_) | Hit::TimerDelete(_) => self.press_timers(cx, hit),
             Hit::SwMain | Hit::SwSecondary => self.press_stopwatch(cx, hit),
             Hit::CityUp(_) | Hit::CityRemove(_) => self.press_world(cx, hit),
             _ => self.press_page(cx, hit),
@@ -707,7 +727,7 @@ impl Clock {
                 next = next.min(at(t));
             }
         }
-        for d in [self.toast.deadline(), self.ringer.deadline()].into_iter().flatten() {
+        for d in [self.toast.deadline(), self.ringer.deadline(), self.tags.wake_in().map(|d| now + d)].into_iter().flatten() {
             next = next.min(d);
         }
         self.wake = Some(next);
@@ -785,6 +805,12 @@ impl App for Clock {
             if let Some(tab) = tab_of(msg) {
                 self.show_tab(cx, tab);
             }
+        } else if msg == "pins" {
+            self.tags.reload();
+            self.tags.know(&self.preset_groups);
+            if self.shown {
+                self.relayout(cx);
+            }
         } else if msg == "refresh" {
             self.reload_data();
             if self.shown {
@@ -797,10 +823,43 @@ impl App for Clock {
     fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
         self.w = w as f32;
         self.h = h as f32;
+        self.menu = None;
         self.layout();
+        self.tags.resize((self.w, self.h));
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
+            self.pointer = (x, y);
+        }
+        if let Some((m, snooze)) = &mut self.menu {
+            match ev {
+                Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                    if m.pointer(&self.text, x, y) {
+                        let r = m.area();
+                        cx.mark_area(id, r);
+                    }
+                }
+                Pointer::Press { x, y, .. } => {
+                    let (hit, snooze) = (m.click(&self.text, x, y), *snooze);
+                    if hit != Click::Inside {
+                        self.menu = None;
+                        cx.mark(id);
+                    }
+                    if let Click::Item(i) = hit {
+                        self.press(cx, if snooze { Hit::Snooze(i as u8) } else { Hit::Sound(i as u8) });
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        if self.confirm.is_none() {
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
@@ -841,6 +900,14 @@ impl App for Clock {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
+        if self.menu.take().is_some() {
+            cx.mark(self.id);
+            return;
+        }
         if self.confirm.is_some() {
             match k.code {
                 keys::code::ESC => self.press(cx, Hit::DialogCancel),
@@ -902,6 +969,9 @@ impl App for Clock {
                 cx.mark_area(self.id, inflate(r, 14.0));
             }
         }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         self.ringer.poll(now);
         self.mark_fades(cx);
         if self.scroller().running() {
@@ -911,7 +981,7 @@ impl App for Clock {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll[self.tab].running() || self.page_scroll.running()
+        self.fx_running || self.tags.animating() || self.scroll[self.tab].running() || self.page_scroll.running()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -952,6 +1022,9 @@ fn main() {
         // No window yet: an id no surface has; `open_window` makes the real one.
         let id = if background { Id::MAX } else { cx.open_window(window_spec()) };
         cx.set_window_controls(id, Some(HEADER / 2.0));
+        let mut tags = Pinned::new(APP, false);
+        tags.icon = icons::timer;
+        tags.extras = vec![("preset:", 10, i18n::t("plugin.clock.action.delete"), "ui/trash")];
         let mut c = Clock {
             id,
             w: 440.0,
@@ -966,6 +1039,10 @@ fn main() {
             alarms: Vec::new(),
             timers: Vec::new(),
             presets: Vec::new(),
+            preset_groups: Vec::new(),
+            tags,
+            tags_y: 0.0,
+            menu: None,
             cities: Vec::new(),
             sw: stopwatch::SwView::new(sw),
             empty: feedback::Empty::default(),

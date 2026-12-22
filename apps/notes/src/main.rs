@@ -40,6 +40,7 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::{Button, ButtonKind};
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
+use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix, rgba};
@@ -177,7 +178,6 @@ enum Hit {
     SideToggle,
     SearchClear,
     View(ViewId),
-    Tag(u16),
     Row(u16),
     EmptyTrash,
     Back,
@@ -336,9 +336,10 @@ struct Notes {
     list_scroll: Scroll,
     counts: [i64; 4],
     count_labels: [String; 4],
-    /// "#tag" and its count, as shown.
-    tags: Vec<(String, String)>,
+    /// Every tag of the notes; they are behind the button beside the search.
+    tags: Vec<String>,
     side_scroll: Scroll,
+    pinned: Pinned,
     cur: Option<Cur>,
     title: TextArea,
     body: TextArea,
@@ -674,7 +675,8 @@ impl Notes {
                 return self.load_list(cx);
             }
         }
-        self.tags = tags.into_iter().map(|(t, n)| (format!("#{t}"), n.to_string())).collect();
+        self.tags = tags.into_iter().map(|(t, _)| t).collect();
+        self.pinned.know(&tag_groups(&self.tags));
         self.rows_w = -1.0;
         self.layout();
         self.fx.reset();
@@ -1224,6 +1226,25 @@ impl Notes {
         self.relayout(cx);
     }
 
+    /// What the tags control says: opens its menu, sets or clears the filter.
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.set_focus(cx, Focus::None);
+                self.pinned.open(&self.text, (self.w, self.h), None, tag_groups(&self.tags), "");
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => self.set_tag(cx, t.id.strip_prefix("tag:").map(str::to_string)),
+            Some(TagEvent::Clear(_)) => self.set_tag(cx, None),
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
     fn set_tag(&mut self, cx: &mut Cx<Self>, tag: Option<String>) {
         self.flush(cx);
         self.tag = tag;
@@ -1265,6 +1286,10 @@ impl Notes {
             _ => match msg.trim() {
                 "new" => self.new_note(cx),
                 "refresh" => self.refresh(cx),
+                "pins" => {
+                    self.pinned.reload();
+                    self.relayout(cx);
+                }
                 // The window is there already: nothing to raise it with.
                 _ => {}
             },
@@ -1520,10 +1545,12 @@ impl Notes {
         let top = HEADER;
         let bh = h - HEADER;
         // The header: [controls] [sidebar] Notes .......... [search] [New note] [Import]
-        let right = w - 12.0 - 34.0 - 8.0 - self.new_button_w() - 10.0;
-        let left = if wide { chrome::INSET } else { chrome::INSET + 36.0 } + self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0;
+        // Between the search and New note: the tags button.
+        let right = w - 12.0 - 34.0 - 8.0 - self.new_button_w() - 10.0 - lite_ui::pinned::BUTTON;
+        let left = if wide { chrome::INSET } else { chrome::INSET + 36.0 } + if self.titled() { self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0 } else { 0.0 };
         let sw = (right - left).clamp(60.0, 380.0);
         l.search = ((right - sw).round(), 9.0, sw.round(), 32.0);
+        self.pinned.button = (right + 2.0, HEADER / 2.0 - 17.0, lite_ui::pinned::BUTTON, 34.0);
         let mut x = 0.0;
         if wide {
             l.side = Some((0.0, top, SIDE_W, bh));
@@ -1539,6 +1566,16 @@ impl Notes {
             let lw = if wide { LIST_W } else { (w * 0.4).clamp(240.0, LIST_W).round() };
             l.list = Some((x, top, lw, bh));
             l.note = Some((x + lw, top, w - x - lw, bh));
+        }
+        // Over the list, a line with the tag in use and the pinned ones.
+        self.pinned.set_active(self.tag.iter().map(|t| note_tag(t)).collect());
+        let row = self.pinned.row_h();
+        if let Some(r) = l.list.as_mut().filter(|_| row > 0.0) {
+            self.pinned.place(&self.text, (r.0 + 12.0, r.1 + 8.0, r.2 - 24.0, row));
+            r.1 += row + 6.0;
+            r.3 -= row + 6.0;
+        } else {
+            self.pinned.place(&self.text, R::default());
         }
         if !wide && self.side_open && l.list.is_some() && self.pane_live(Pane::List) {
             l.side = Some((0.0, top, SIDE_W.min(w), bh));
@@ -1602,11 +1639,16 @@ impl Notes {
         self.title.set_rect(l.title, &self.text);
         self.body.set_rect(l.body.unwrap_or_default(), &self.text);
         if let Some(s) = l.side {
-            let content = 8.0 + 4.0 * SIDE_ROW + 40.0 + self.tags.len() as f32 * SIDE_ROW + 8.0;
+            let content = 8.0 + 4.0 * SIDE_ROW + 8.0;
             self.side_scroll.layout(content, s.3);
         }
         self.layout_rows();
         self.ensure_preview();
+    }
+
+    /// A compact window leaves the title's room to the search.
+    fn titled(&self) -> bool {
+        !compact::is_compact(self.w)
     }
 
     /// New note: icon and label, the icon alone when compact.
@@ -1721,6 +1763,7 @@ impl Notes {
         }
         self.paint_popup(cv);
         self.paint_more(cv);
+        self.pinned.paint_menu(cv, &mut self.text);
         if let Some((fc, _)) = &mut self.chooser {
             fc.paint(cv, &mut self.text);
         }
@@ -1731,6 +1774,7 @@ impl Notes {
         match p {
             Pane::List => {
                 if let Some(r) = self.lay.list {
+                    self.pinned.paint_row(cv, &mut self.text);
                     self.paint_list(cv, r);
                 }
             }
@@ -1791,7 +1835,9 @@ impl Notes {
             }
             x = chrome::INSET + 36.0;
         }
-        self.text.draw(cv, i18n::t("plugin.notes.widget.notes"), x, cy + 5.5, 16.0, Weight::Medium, fg);
+        if self.titled() {
+            self.text.draw(cv, i18n::t("plugin.notes.widget.notes"), x, cy + 5.5, 16.0, Weight::Medium, fg);
+        }
         // The search field: icon, text, clear.
         let s = self.lay.search;
         if cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
@@ -1807,6 +1853,7 @@ impl Notes {
                 uicons::close(cv, r.0 + 14.0, r.1 + 14.0, 16.0, dim);
             }
         }
+        self.pinned.paint_button(cv);
         // New note, then Import.
         let nw = self.new_button_w();
         let r = (self.w - 12.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
@@ -1871,32 +1918,6 @@ impl Notes {
             self.text.draw(cv, &label, row.0 + 36.0, iy + 4.8, 13.5, Weight::Regular, fg);
             let count = &self.count_labels[k];
             self.text.draw(cv, count, row.0 + row.2 - 10.0 - nw, iy + 4.3, 12.0, Weight::Regular, dim);
-        }
-        if !self.tags.is_empty() {
-            y += 10.0;
-            if cv.visible(x0, y, rw, 30.0) {
-                self.text.draw(cv, i18n::t("plugin.notes.tags"), x0 + 12.0, y + 18.0, 11.5, Weight::Medium, dim);
-            }
-            y += 30.0;
-            for i in 0..self.tags.len() {
-                let row = (x0, y, rw, SIDE_ROW - 2.0);
-                y += SIDE_ROW;
-                let hit = Hit::Tag(i as u16);
-                if !self.side_row(cv, r, row, hit) {
-                    continue;
-                }
-                let on = self.tag.as_deref() == Some(&self.tags[i].0[1..]);
-                if on {
-                    fill_rrect(cv, row.0, row.1, row.2, row.3, 9.0, active);
-                }
-                widgets::highlight(cv, row, 9.0, 0.08, self.fx.get(hit));
-                let iy = row.1 + row.3 / 2.0;
-                let nw = self.text.width(&self.tags[i].1, 12.0, Weight::Regular);
-                let label = self.text.fit(&self.tags[i].0, 13.5, Weight::Regular, row.2 - 30.0 - nw);
-                self.text.draw(cv, &label, row.0 + 12.0, iy + 4.8, 13.5, Weight::Regular, if on { accent } else { fg });
-                let count = &self.tags[i].1;
-                self.text.draw(cv, count, row.0 + row.2 - 10.0 - nw, iy + 4.3, 12.0, Weight::Regular, dim);
-            }
         }
         self.side_scroll.paint_bar(cv, r);
     }
@@ -2295,11 +2316,6 @@ impl Notes {
                 self.set_focus(cx, Focus::Search);
             }
             Hit::View(v) => self.set_view(cx, v),
-            Hit::Tag(i) => {
-                let tag = self.tags.get(i as usize).map(|(t, _)| t[1..].to_string());
-                let tag = if tag == self.tag { None } else { tag };
-                self.set_tag(cx, tag);
-            }
             Hit::Row(i) => {
                 if let Some(id) = self.rows.get(i as usize).map(|r| r.id.clone()) {
                     self.set_focus(cx, Focus::None);
@@ -2505,6 +2521,15 @@ impl Notes {
     }
 }
 
+fn note_tag(t: &str) -> Tag {
+    Tag::new(format!("tag:{t}"), format!("#{t}"), "")
+}
+
+/// The menu of the tags button.
+pub fn tag_groups(tags: &[String]) -> Vec<TagGroup> {
+    vec![TagGroup::new("", tags.iter().map(|t| note_tag(t)).collect())]
+}
+
 impl App for Notes {
     fn window_menu(&self, _id: Id) -> Vec<chrome::MenuEntry> {
         chrome::numbered(self.menu_list())
@@ -2530,6 +2555,7 @@ impl App for Notes {
         self.h = h as f32;
         self.panes.resize(self.w);
         self.layout();
+        self.pinned.resize((self.w, self.h));
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
         }
@@ -2544,9 +2570,21 @@ impl App for Notes {
             let ev = fc.pointer(&self.text, ev, cx.modifiers());
             return self.chooser_event(cx, ev);
         }
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
+            self.pointer = (x, y);
+        }
+        let free = matches!(self.popup, Popup::None) && !self.bar.menu_open() && !self.fmt_bar.menu_open() && !self.panes.running() && self.drag == Focus::None;
+        let covered = self.lay.side.filter(|_| self.lay.side_over).is_some_and(|s| inside(s, self.pointer.0, self.pointer.1));
+        if self.pinned.is_open() || free && !covered {
+            // The row belongs to the list: not there while a note covers it.
+            self.pinned.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            let took = self.pinned.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                self.pointer = (x, y);
                 if self.drag != Focus::None {
                     let f = self.drag;
                     let Notes { search, title, body, text, .. } = self;
@@ -2683,6 +2721,10 @@ impl App for Notes {
             let ev = fc.key(k);
             return self.chooser_event(cx, ev);
         }
+        if let Some(took) = self.pinned.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
         // Escape closes what is on top first: a menu, a popup, then a pane.
         if k.code == keys::code::ESC && self.close_more(cx) {
             return;
@@ -2808,6 +2850,9 @@ impl App for Notes {
             }
             self.toast = None;
         }
+        if let Some(r) = self.pinned.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for h in running {
@@ -2839,6 +2884,7 @@ impl App for Notes {
     fn animating(&self, _id: Id) -> bool {
         self.panes.running()
             || self.fx_running
+            || self.pinned.animating()
             || self.list_scroll.running()
             || self.side_scroll.running()
             || self.preview_scroll.running()
@@ -2848,7 +2894,7 @@ impl App for Notes {
 
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.save_at, self.search_at, self.preview_at, self.toast.as_ref().map(|t| t.1)]
+        [self.save_at, self.search_at, self.preview_at, self.toast.as_ref().map(|t| t.1), self.pinned.wake_in().map(|d| now + d)]
             .into_iter()
             .flatten()
             .map(|t| t.saturating_duration_since(now))
@@ -2943,6 +2989,7 @@ fn main() {
             count_labels: Default::default(),
             tags: Vec::new(),
             side_scroll: Scroll::default(),
+            pinned: Pinned::new(APP, false),
             cur: None,
             title: TextArea::new(style(24.0, Weight::Medium, 38.0, true)),
             body: TextArea::new(style(13.5, Weight::Mono, 22.0, false)),

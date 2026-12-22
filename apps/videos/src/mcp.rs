@@ -17,9 +17,10 @@ use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_videos_core::discover::{self, Query, Source};
 use lite_videos_core::library::{self, Filter, Item};
 use lite_videos_core::{paths, store};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
-use crate::{APP, USER};
+use crate::{model, APP, USER};
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
 /// The most video ids a playback carries.
@@ -336,6 +337,12 @@ fn library_tool(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
     }))
 }
 
+fn pins(_c: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    let groups = model::tag_groups(&[]);
+    pinned::tool(APP, p, &groups, true).map_err(ToolError::new)
+}
+
 type Run = fn(&Ctx, &Value) -> Result<Value, ToolError>;
 
 pub fn tools() -> Vec<Tool> {
@@ -396,6 +403,7 @@ pub fn tools() -> Vec<Tool> {
             .description("What the Videos window is playing (title, show, position, duration, volume, speed, fullscreen, subtitles).")
             .schema(json!({ "type": "object", "properties": {} }))
             .read_only(),
+        tool("videos_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         tool("videos_play", play)
             .description("Play videos in the Videos window, resuming where the user left off. Give one of video_ids (from videos_search), discover_ids (from videos_discover), path/paths (files or folders in the home), show (+ season, episode; alone the next episode to watch), list, folder, view or query.")
             .aliases(&["play_video", "watch_video"])

@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.exported": "Запазено в {path}"
+  "plugin.contacts.file.exported": "Запазено в {path}",
+  "lite.contacts.renameGroup": "Преименувай"
 }

@@ -92,9 +92,12 @@ case "$TARGET" in *-linux-musl)
 esac
 
 flags=${CPU:+-C target-cpu=$CPU}
+# Not --locked: its Cargo.lock pins Bevy and the rest, but Lite's own crates it uses
+# by path change their versions and dependencies without it, and a release must not
+# stop on that. cargo then updates only their entries.
 for p in $own; do
     (cd "$ROOT/apps/${p#lite-}" && RUSTFLAGS="${RUSTFLAGS:-} $flags" CARGO_TARGET_DIR="$TARGET_DIR" \
-        cargo build --release --locked --target "$TARGET" -p "$p")
+        cargo build --release --target "$TARGET" -p "$p")
 done
 if [ -n "$crates" ]; then
     # shellcheck disable=SC2086

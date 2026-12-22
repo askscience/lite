@@ -279,6 +279,7 @@ lite-settings [open|close|toggle] [CATEGORY]          # appearance, desktop, dis
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
+lite-settings music                                  # who writes AI songs, on the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
 lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
@@ -475,7 +476,8 @@ fetches, full-text extraction, OPML, the SQLite store) and translations.
 - The reader draws the article with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
-  search, OPML import and export with the file chooser.
+  search, OPML import and export with the file chooser. Folders, feeds and saved
+  searches also sit behind the tags button; the ones the user pins stay in a line.
 - Feeds refresh on worker threads on their schedule (ETag and Last-Modified);
   nothing else runs while idle. Audio episodes play in Music's player
   (`lite-music --player`), videos in the system's player.
@@ -603,8 +605,12 @@ that prints: WordCraft lays the document out into real pages.
   exports PDF, Word, OpenDocument, Markdown and HTML.
 - Styles, fonts, colors, lists, tables, pictures, links, footnotes, comments,
   outline, find and replace, page design, templates, preview.
-- Before a save that would drop content of the file it says what and offers a
-  copy. Saves are atomic; earlier versions and unsaved work are kept.
+- Rulers with the margins, indents and tab stops to drag; headers and footers
+  written in place (double click above or below the text); pictures dropped into
+  the page, documents dropped to open.
+- A save changes only what was edited in the file: what Word does not know stays
+  in it untouched. Saves are atomic; earlier versions and unsaved work are kept.
+- Documents with a password open after asking for it and are saved with it.
 - Under 700 px the text is reflowed to the window and the tools fold.
 
 ```sh
@@ -664,7 +670,8 @@ editor's dials `dial`.
 - Timeline by day, month or year, Recent, Favourites, Videos, Albums, Places
   and Trash; search over names, folders, cameras, places, albums and dates;
   selection with favourite, album, rotate, copy, trash; import with the file
-  chooser.
+  chooser. Albums, places and saved searches also sit behind the tags button;
+  the ones the user pins stay in a line.
 - An indexer thread at idle priority (nice 19, idle I/O), incremental, paced,
   following the folders with inotify; nothing runs while the library is still.
 - Viewer with zoom and pan, next and previous, the info panel, slideshow;
@@ -730,7 +737,8 @@ translations. Playback is Lite's own: a player process on
 [lite-audio](../audio/README.md) (symphonia, ALSA through the kernel
 interface, HTTP streams) that keeps playing with the window closed.
 
-- Home (chips, hero, shelves), Library (albums, artists, songs, genres,
+- Home (hero, shelves), genres and moods behind one button with the ones the
+  user pins in a line, Library (albums, artists, songs, genres,
   folders, playlists, favourites, recent), Radio, Discover, search; album,
   artist and playlist pages; song menus and playlists.
 - Player bar (a mini player at 700 px and under), Now playing, the queue
@@ -768,7 +776,7 @@ PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
 store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
 go to a subsurface, the sound to lite-audio ([video.md](video.md)).
 
-- Home (chips, hero, shelves: Continue watching, YouTube topics, your shows,
+- Home (hero, shelves: Continue watching, YouTube topics, your shows,
   classic films, podcasts, space, TED), Library (overview, continue,
   shows, films, folders, recent, favourites), Discover (seven sources and
   their views), Lists, search over YouTube and the library; show, folder,
@@ -876,8 +884,9 @@ AppStream catalogues, Lite's repository and what each distribution needs:
 [store.md](store.md).
 
 - Explore: notices (no package service, no catalogue, Lite's repository to
-  add), today's featured app, Lite's apps first, categories, picks that fit
-  this machine (lite-hw tiers). Installed and Updates (Update all, Check for
+  add), today's featured app, Lite's apps first, picks that fit
+  this machine (lite-hw tiers); the categories behind the tags button, the ones
+  the user pins in a line. Installed and Updates (Update all, Check for
   updates) are tabs; progress shows on the page with Cancel.
 - An app's page: icon, summary, Install, Update, Open, Remove, Keep in the dock,
   screenshots (a click enlarges them), description, What's new, About.
@@ -1019,18 +1028,21 @@ lite-recorder --widgets | --mcp
 A music studio, LiteAura's Studio plugin: an arranger with automation, a clip
 launcher, a step grid and a piano roll, 27 instruments, a drum kit of 16 pads,
 SynthMe (an instrument builder), WaveMe (modular patches), a mixer with
-inserts, sends and a master, WAV export to `~/Music/Studio`. LiteAura renders
+inserts, sends and a master, WAV export to `~/Music/Studio`, and AI songs
+written by whoever the user chooses ([ai.md](ai.md#music)): nobody at first. LiteAura renders
 on its server and plays the result in the browser; here a real-time engine in
 Rust plays the same instruments and effects the export is rendered with,
-sample for sample. On a minimal machine live playback uses fewer notes per
-voice, no oversampling and a longer buffer, and the bar shows the audio load;
-exports are always full quality. Stopped, it uses no CPU. Widget "Studio"
-(2x2, 4x2). Engine, threads, limits and numbers:
+sample for sample. A song too heavy to synthesize live is played from
+recordings of its clips and tracks rendered just before, at full quality; how
+much is decided by the measured load, on every machine. The bar shows the load.
+Stopped, it uses no CPU. Widget "Studio"
+(2x2, 4x2). Engine, threads, rendering ahead and numbers:
 [apps/studio](../apps/studio/README.md).
 
 ```sh
 lite-studio [open ID|play|stop]
 lite-studio --widgets | --mcp
+lite-studio --song-job ID                            # writes one AI song (started by the window)
 ```
 
 ## lite-capture

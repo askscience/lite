@@ -1,6 +1,6 @@
 [package]
 name = "lite-videos"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Videos: your own videos, free and legal streaming and YouTube in one player"
 license = "GPL-3.0-only"

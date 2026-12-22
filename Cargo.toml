@@ -75,6 +75,9 @@ members = [
     "apps/keyboard/core",
     "apps/traveler",
     "apps/traveler/core",
+    "crates/shiny-dsp",
+    "apps/studio",
+    "apps/studio/core",
     "crates/shiny-print",
     "apps/scanprint",
     "apps/scanprint/core",
@@ -101,3 +104,10 @@ hayro-syntax = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289b
 lopdf = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
 vello_common = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
 vello_cpu = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }
+
+# The studio's sound engine has to keep up with real time in tests too.
+[profile.dev.package.lite-studio-core]
+opt-level = 3
+[profile.dev.package.shiny-dsp]
+opt-level = 3
+

@@ -46,8 +46,7 @@ sleeps in `poll`.
 
 ## The window
 
-- **Home**: chips (For you, Your music, Radio, Trending, moods and genres),
-  a hero of what to play now (the last played, else Audius' trending), and
+- **Home**: a hero of what to play now (the last played, else Audius' trending), and
   shelves: recently played albums, recently added, stations of the user's
   country, Discover. Shelves page with their arrows; nothing rotates by
   itself.
@@ -68,13 +67,15 @@ sleeps in `poll`.
   concerts, 78 rpm records, netlabels) and Jamendo (with the user's own client
   ID, saved in Settings), by genre and mood. Tracks stream; playing them
   stores them, so they work in the queue and the favourites like files.
-- **Chip rows** (Home, Radio, Discover): one row that never wraps; wider than
-  the window it scrolls sideways (wheel, drag) and fades at the edge with
-  more. On Radio and Discover the row holds the filter chip (an icon), the
-  genre or mood in use (a chip with a cross removes it), the country or the
-  source (a menu), then the lists or views. The filter chip opens the genres
-  and moods in titled groups, in a dialog, or a sheet under 700 px; a pick
-  closes it. The Archive takes genres only, Audius playlists neither.
+- **Genres and moods** are in the menu of the button beside the search
+  (`lite_ui::pinned`). The one in use shows as a chip with a cross; the user
+  pins the ones to keep at hand and can save a search ("Miles Davis") among
+  them: they stay in one line that scrolls sideways, in the user's order.
+  Nothing is pinned at the start. The Archive takes genres only, Audius
+  playlists neither: picking one there goes to Audius' trending. On Radio and
+  Discover the line starts with the country or the source (menus) and the lists
+  or views, folded into one menu in a narrow window. Kept in
+  `~/.config/lite/pins/lite-music.json`.
 - **Player bar**: cover, title, artist or station, previous, play, next,
   shuffle, repeat (off, all, one), favourite, the progress (drag to seek),
   mute and volume, the queue. Under 700 px it is a mini player (a progress

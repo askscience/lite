@@ -24,7 +24,6 @@ use lite_ui::app::{Cx, Pointer, BTN_LEFT};
 use lite_ui::button::{icon_button, tool_button};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::compact::{Action, Toolbar};
-use lite_ui::data::{chip, chip_width, flow, CHIP_H};
 use lite_ui::dial::{self, Dial};
 use lite_ui::geom::inside;
 use lite_ui::imageview::{paint_scaled, ImageView, Quality};
@@ -51,7 +50,7 @@ pub struct ELay {
     pub dock: R,
     pub tabs: R,
     pub dials: Vec<R>,
-    pub ratios: Vec<R>,
+    pub ratio: R,
     pub tools: Vec<R>,
 }
 
@@ -157,24 +156,14 @@ impl Editor {
             let (r, c) = (i / per_row, i % per_row);
             dials.push((((w - row_w) / 2.0).round() + c as f32 * (dial::W + 10.0), tabs.1 + TABS_H + 10.0 + r as f32 * dial::H, dial::W, dial::H));
         }
-        // Crop: the ratio chips, then the turn and flip tools.
-        let labels = ratio_labels();
-        let widths: Vec<f32> = labels.iter().map(|l| chip_width(text, l, false, false)).collect();
+        // Crop: the aspect ratio, then the turn and flip tools, on one line.
         let tools_w = 4.0 * 36.0 + 3.0 * 4.0;
-        let mut ratios = Vec::new();
-        let top = tabs.1 + TABS_H + 14.0;
-        let bottom = flow(widths, 16.0, top, w - 32.0, CHIP_H, 8.0, &mut ratios);
-        let (tx, ty) = if bottom + 8.0 + 36.0 <= dock.1 + dock.3 { ((w - tools_w) / 2.0, bottom + 8.0) } else { (w - 16.0 - tools_w, top) };
-        let tools = (0..4).map(|i| (tx + i as f32 * 40.0, ty, 36.0, 36.0)).collect();
-        // Centre the chips' rows when they fit in one.
-        if ratios.last().is_some_and(|r| r.1 == top) {
-            let used = ratios.last().map(|r| r.0 + r.2).unwrap_or(16.0) - 16.0;
-            let dx = ((w - used) / 2.0 - 16.0).max(0.0).round();
-            for r in &mut ratios {
-                r.0 += dx;
-            }
-        }
-        self.lay = ELay { bar, back: (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0), stage, dock, tabs, dials, ratios, tools };
+        let ratio_w = (w - 32.0 - tools_w - 16.0).clamp(80.0, 200.0);
+        let x = ((w - ratio_w - 16.0 - tools_w) / 2.0).max(8.0).round();
+        let y = tabs.1 + TABS_H + 14.0;
+        let ratio = (x, y, ratio_w, 36.0);
+        let tools = (0..4).map(|i| (x + ratio_w + 16.0 + i as f32 * 40.0, y, 36.0, 36.0)).collect();
+        self.lay = ELay { bar, back: (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0), stage, dock, tabs, dials, ratio, tools };
         let pad = if compact { 8.0 } else { 24.0 };
         let mut view = (stage.0 + pad, stage.1 + pad, stage.2 - 2.0 * pad, stage.3 - 2.0 * pad);
         if self.mode == Mode::Crop {
@@ -183,7 +172,7 @@ impl Editor {
         }
         self.iv.layout(view);
         let acts = self.actions();
-        let left = 52.0 + 100.0;
+        let left = lite_ui::chrome::INSET + 36.0 + 100.0;
         self.bar.layout(text, &acts, (left, 7.0, (w - 8.0 - left).max(0.0), 38.0), compact);
     }
 
@@ -328,16 +317,13 @@ impl Editor {
     }
 }
 
-fn ratio_labels() -> Vec<String> {
-    RATIOS
-        .iter()
-        .map(|(id, _)| match *id {
-            "free" => t("plugin.image.crop.free").to_string(),
-            "original" => t("plugin.image.crop.original").to_string(),
-            "1:1" => t("plugin.image.crop.square").to_string(),
-            other => other.to_string(),
-        })
-        .collect()
+fn ratio_label(i: usize) -> String {
+    match RATIOS[i].0 {
+        "free" => t("plugin.image.crop.free").to_string(),
+        "original" => t("plugin.image.crop.original").to_string(),
+        "1:1" => t("plugin.image.crop.square").to_string(),
+        other => other.to_string(),
+    }
 }
 
 fn dial_label(i: usize) -> &'static str {
@@ -447,7 +433,13 @@ impl Photos {
                 cx.mark(self.id);
             }
             Hit::EMode(m) => self.set_mode(cx, if m == 0 { Mode::Adjust } else { Mode::Crop }),
-            Hit::ERatio(i) => self.set_ratio(cx, i as usize),
+            Hit::ERatio => {
+                let Some(e) = &self.editor else { return };
+                let entries = (0..RATIOS.len()).map(|i| lite_ui::menu::Entry::Item(lite_ui::menu::Item { id: i as u32, label: ratio_label(i), checked: i == e.ratio, ..Default::default() })).collect();
+                let m = lite_ui::menu::ContextMenu::open(&self.text, entries, e.lay.ratio, (self.w, self.h));
+                self.menu = Some((m, crate::MenuFor::Ratio));
+                cx.mark(self.id);
+            }
             Hit::EDial(i) => {
                 let Some(e) = &mut self.editor else { return };
                 let i = i as usize;
@@ -565,8 +557,9 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         hits.push((lay.back, Hit::Back));
         icon_button(cv, lay.back.0 + 19.0, lay.back.1 + 19.0, 38.0, p.fx.get(Hit::Back));
         icon::draw(cv, "ui/arrow-left", lay.back.0 + 19.0, lay.back.1 + 19.0, 19.0, muted);
-        let room = e.bar.placed.first().map(|pl| pl.rect.0).or(e.bar.more.map(|m| m.0)).unwrap_or(w) - 60.0;
-        p.text.draw_fit(cv, &e.item.name, 52.0, 31.0, 14.5, Weight::Medium, fg, room);
+        let tx = lay.back.0 + lay.back.2 + 4.0;
+        let room = e.bar.placed.first().map(|pl| pl.rect.0).or(e.bar.more.map(|m| m.0)).unwrap_or(w) - tx - 8.0;
+        p.text.draw_fit(cv, &e.item.name, tx, 31.0, 14.5, Weight::Medium, fg, room);
         let acts = e.actions();
         for pl in &e.bar.placed {
             hits.push((pl.rect, Hit::Act(BarId::Editor, pl.id)));
@@ -608,7 +601,12 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         }
         if e.mode == Mode::Crop && e.preview.is_some() {
             let d = e.iv.dest();
-            let c = e.crop_rect();
+            // On whole pixels: the lines stay one pixel wide and sharp.
+            let snap = |r: R| {
+                let (x, y) = (r.0.round(), r.1.round());
+                (x, y, (r.0 + r.2).round() - x, (r.1 + r.3).round() - y)
+            };
+            let (d, c) = (snap(d), snap(e.crop_rect()));
             let shade = rgba(0, 0, 0, 0.55);
             fill_rect(cv, d.0, d.1, d.2, c.1 - d.1, shade);
             fill_rect(cv, d.0, c.1 + c.3, d.2, d.1 + d.3 - c.1 - c.3, shade);
@@ -622,8 +620,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             let thin = rgba(255, 255, 255, 0.35);
             for k in 1..3 {
                 let f = k as f32 / 3.0;
-                fill_rect(cv, c.0 + c.2 * f, c.1, 1.0, c.3, thin);
-                fill_rect(cv, c.0, c.1 + c.3 * f, c.2, 1.0, thin);
+                fill_rect(cv, (c.0 + c.2 * f).round(), c.1, 1.0, c.3, thin);
+                fill_rect(cv, c.0, (c.1 + c.3 * f).round(), c.2, 1.0, thin);
             }
             hits.push((c, Hit::EHandle(4)));
             let corners = [(c.0, c.1), (c.0 + c.2, c.1), (c.0 + c.2, c.1 + c.3), (c.0, c.1 + c.3)];
@@ -655,11 +653,10 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 }
             }
             Mode::Crop => {
-                let labels = ratio_labels();
-                for (i, r) in lay.ratios.iter().enumerate() {
-                    hits.push((*r, Hit::ERatio(i as u8)));
-                    chip(cv, &mut p.text, *r, &labels[i], None, i == e.ratio, fx.get(Hit::ERatio(i as u8)), None);
-                }
+                hits.push((lay.ratio, Hit::ERatio));
+                let open = matches!(p.menu, Some((_, crate::MenuFor::Ratio)));
+                let (x, y) = lite_ui::menu::select_button(cv, &mut p.text, lay.ratio, &ratio_label(e.ratio), fx.get(Hit::ERatio), open);
+                icons::chevron_down(cv, x, y, 16.0, muted);
                 for (i, r) in lay.tools.iter().enumerate() {
                     let a = TOOLS[i];
                     hits.push((*r, Hit::Act(BarId::Editor, a)));

@@ -1,0 +1,1123 @@
+{
+ "title": "Everything",
+ "bpm": 124,
+ "length_beats": 32,
+ "master": 0.9,
+ "fx": {
+  "glue": 0.35,
+  "ceiling": -0.8,
+  "loudness": -14.0,
+  "master_width": 1.1
+ },
+ "tracks": [
+  {
+   "id": "drums",
+   "name": "Drums",
+   "color": 0,
+   "level": 0.9,
+   "pan": 0.0
+  },
+  {
+   "id": "bass",
+   "name": "Bass",
+   "color": 3,
+   "level": 0.85,
+   "pan": 0.0
+  },
+  {
+   "id": "lead",
+   "name": "Lead",
+   "color": 5,
+   "level": 0.55,
+   "pan": 0.15,
+   "automation": {
+    "lanes": [
+     {
+      "param": "voice.0.cutoff",
+      "points": [
+       {
+        "beat": 8,
+        "value": 900
+       },
+       {
+        "beat": 16,
+        "value": 5000
+       }
+      ]
+     },
+     {
+      "param": "voice.0.fx.0.mix",
+      "points": [
+       {
+        "beat": 24,
+        "value": 0.1
+       },
+       {
+        "beat": 32,
+        "value": 0.6
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "pad",
+   "name": "Pad",
+   "color": 6,
+   "level": 0.6,
+   "pan": -0.1,
+   "automation": {
+    "lanes": [
+     {
+      "param": "track.level",
+      "points": [
+       {
+        "beat": 0,
+        "value": 0.0
+       },
+       {
+        "beat": 8,
+        "value": 0.6
+       },
+       {
+        "beat": 16,
+        "value": 0.6
+       },
+       {
+        "beat": 24,
+        "value": 0.75
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "grid",
+   "name": "Grid",
+   "color": 2,
+   "level": 0.5,
+   "pan": 0.3,
+   "sends": {
+    "reverb": 0.1,
+    "delay": 0.25
+   },
+   "fx": [
+    {
+     "kind": "filter",
+     "params": {
+      "cutoff": 4000
+     }
+    },
+    {
+     "kind": "eq",
+     "params": {
+      "low_gain": -3
+     },
+     "bypass": true
+    },
+    {
+     "kind": "compressor",
+     "params": {
+      "threshold": -20
+     }
+    }
+   ],
+   "automation": {
+    "lanes": [
+     {
+      "param": "fx.0.cutoff",
+      "points": [
+       {
+        "beat": 4,
+        "value": 700
+       },
+       {
+        "beat": 20,
+        "value": 9000
+       }
+      ]
+     },
+     {
+      "param": "track.pan",
+      "points": [
+       {
+        "beat": 0,
+        "value": -0.5
+       },
+       {
+        "beat": 30,
+        "value": 0.5
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "clips": [
+  {
+   "track": "drums",
+   "start": 0,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Kit",
+    "bpm": 124,
+    "steps": 16,
+    "swing": 0.18,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "kick",
+      "rhythm": "e4,0",
+      "accent": 0.25,
+      "synth": {
+       "pitch": 48,
+       "decay": 9,
+       "sweep": 34,
+       "click": 0.3,
+       "drive": 0.35
+      },
+      "notes": [
+       {
+        "step": 14,
+        "length": 1,
+        "degree": 0,
+        "octave": 0,
+        "velocity": 0.6
+       }
+      ]
+     },
+     {
+      "kind": "snare",
+      "rhythm": "e4,8",
+      "accent": 0.2,
+      "synth": {
+       "tone": 190,
+       "body": 22,
+       "noise": 18,
+       "snap": 0.6,
+       "drive": 0.25
+      }
+     },
+     {
+      "kind": "clap",
+      "rhythm": "e2,2",
+      "level": 0.35,
+      "synth": {
+       "tone": 1500,
+       "body": 9,
+       "noise": 30,
+       "spread": 0.6
+      }
+     },
+     {
+      "kind": "hat",
+      "rhythm": "e8,2",
+      "accent": 0.3,
+      "level": 0.32,
+      "synth": {
+       "decay": 26,
+       "tone": 9500,
+       "metal": 0.85,
+       "drive": 0.12
+      }
+     },
+     {
+      "kind": "shaker",
+      "rhythm": "e16,5",
+      "level": 0.2,
+      "accent": 0.18,
+      "synth": {
+       "decay": 55,
+       "tone": 7000
+      }
+     }
+    ],
+    "fx": {
+     "delay_mix": 0.0,
+     "reverb_mix": 0.06,
+     "reverb_size": 0.4
+    }
+   }
+  },
+  {
+   "track": "drums",
+   "start": 16,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Kit",
+    "bpm": 124,
+    "steps": 16,
+    "swing": 0.18,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "kick",
+      "rhythm": "e4,0",
+      "accent": 0.25,
+      "synth": {
+       "pitch": 48,
+       "decay": 9,
+       "sweep": 34,
+       "click": 0.3,
+       "drive": 0.35
+      },
+      "notes": [
+       {
+        "step": 14,
+        "length": 1,
+        "degree": 0,
+        "octave": 0,
+        "velocity": 0.6
+       }
+      ]
+     },
+     {
+      "kind": "snare",
+      "rhythm": "e4,8",
+      "accent": 0.2,
+      "synth": {
+       "tone": 190,
+       "body": 22,
+       "noise": 18,
+       "snap": 0.6,
+       "drive": 0.25
+      }
+     },
+     {
+      "kind": "clap",
+      "rhythm": "e2,2",
+      "level": 0.35,
+      "synth": {
+       "tone": 1500,
+       "body": 9,
+       "noise": 30,
+       "spread": 0.6
+      }
+     },
+     {
+      "kind": "hat",
+      "rhythm": "e8,2",
+      "accent": 0.3,
+      "level": 0.32,
+      "synth": {
+       "decay": 26,
+       "tone": 9500,
+       "metal": 0.85,
+       "drive": 0.12
+      }
+     },
+     {
+      "kind": "shaker",
+      "rhythm": "e16,5",
+      "level": 0.2,
+      "accent": 0.18,
+      "synth": {
+       "decay": 55,
+       "tone": 7000
+      }
+     }
+    ],
+    "fx": {
+     "delay_mix": 0.0,
+     "reverb_mix": 0.06,
+     "reverb_size": 0.4
+    }
+   }
+  },
+  {
+   "track": "bass",
+   "start": 0,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Bass",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "bass",
+      "rhythm": "",
+      "octave": -2,
+      "notes": [
+       {
+        "step": 0,
+        "length": 3,
+        "degree": 0,
+        "octave": -2
+       },
+       {
+        "step": 4,
+        "length": 2,
+        "degree": 0,
+        "octave": -2
+       },
+       {
+        "step": 6,
+        "length": 2,
+        "degree": 3,
+        "octave": -2
+       },
+       {
+        "step": 8,
+        "length": 3,
+        "degree": 5,
+        "octave": -2
+       },
+       {
+        "step": 12,
+        "length": 4,
+        "degree": 4,
+        "octave": -2
+       }
+      ],
+      "synth": {
+       "o1w": 2,
+       "o2w": 3,
+       "b_level": 0.3,
+       "sub": 0.45,
+       "cutoff": 620,
+       "res": 1.5,
+       "poles": 2,
+       "fenv": 1.8,
+       "fdecay": 0.14,
+       "fsustain": 0.1,
+       "drive": 1.8,
+       "glide": 0.03,
+       "attack": 0.004,
+       "release": 0.1
+      }
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.03
+    }
+   }
+  },
+  {
+   "track": "bass",
+   "start": 16,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Bass",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "bass",
+      "rhythm": "",
+      "octave": -2,
+      "notes": [
+       {
+        "step": 0,
+        "length": 3,
+        "degree": 0,
+        "octave": -2
+       },
+       {
+        "step": 4,
+        "length": 2,
+        "degree": 0,
+        "octave": -2
+       },
+       {
+        "step": 6,
+        "length": 2,
+        "degree": 3,
+        "octave": -2
+       },
+       {
+        "step": 8,
+        "length": 3,
+        "degree": 5,
+        "octave": -2
+       },
+       {
+        "step": 12,
+        "length": 4,
+        "degree": 4,
+        "octave": -2
+       }
+      ],
+      "synth": {
+       "o1w": 2,
+       "o2w": 3,
+       "b_level": 0.3,
+       "sub": 0.45,
+       "cutoff": 620,
+       "res": 1.5,
+       "poles": 2,
+       "fenv": 1.8,
+       "fdecay": 0.14,
+       "fsustain": 0.1,
+       "drive": 1.8,
+       "glide": 0.03,
+       "attack": 0.004,
+       "release": 0.1
+      }
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.03
+    }
+   }
+  },
+  {
+   "track": "lead",
+   "start": 8,
+   "length_beats": 8,
+   "pattern": {
+    "title": "Lead",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "lead",
+      "rhythm": "",
+      "octave": 0,
+      "notes": [
+       {
+        "step": 0,
+        "length": 2,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 2,
+        "length": 2,
+        "degree": 7,
+        "octave": 0
+       },
+       {
+        "step": 4,
+        "length": 4,
+        "degree": 9,
+        "octave": 0
+       },
+       {
+        "step": 8,
+        "length": 2,
+        "degree": 7,
+        "octave": 0
+       },
+       {
+        "step": 10,
+        "length": 2,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 12,
+        "length": 4,
+        "degree": 2,
+        "octave": 0
+       }
+      ],
+      "synth": {
+       "unison": 3,
+       "spread": 0.6,
+       "cutoff": 2600,
+       "res": 1.8,
+       "fenv": 1.6,
+       "lfo_rate": 4.5,
+       "lfo_pitch": 0.05,
+       "attack": 0.006,
+       "decay": 0.22,
+       "sustain": 0.55,
+       "release": 0.3,
+       "pan_spread": 0.3
+      },
+      "fx": [
+       {
+        "kind": "delay",
+        "params": {
+         "time": 362,
+         "feedback": 0.35,
+         "mix": 0.28,
+         "ping_pong": 0.6,
+         "damp": 0.45
+        }
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.14,
+     "reverb_size": 0.6,
+     "reverb_damp": 0.5
+    }
+   }
+  },
+  {
+   "track": "lead",
+   "start": 24,
+   "length_beats": 8,
+   "pattern": {
+    "title": "Lead",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "lead",
+      "rhythm": "",
+      "octave": 0,
+      "notes": [
+       {
+        "step": 0,
+        "length": 2,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 2,
+        "length": 2,
+        "degree": 7,
+        "octave": 0
+       },
+       {
+        "step": 4,
+        "length": 4,
+        "degree": 9,
+        "octave": 0
+       },
+       {
+        "step": 8,
+        "length": 2,
+        "degree": 7,
+        "octave": 0
+       },
+       {
+        "step": 10,
+        "length": 2,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 12,
+        "length": 4,
+        "degree": 2,
+        "octave": 0
+       }
+      ],
+      "synth": {
+       "unison": 3,
+       "spread": 0.6,
+       "cutoff": 2600,
+       "res": 1.8,
+       "fenv": 1.6,
+       "lfo_rate": 4.5,
+       "lfo_pitch": 0.05,
+       "attack": 0.006,
+       "decay": 0.22,
+       "sustain": 0.55,
+       "release": 0.3,
+       "pan_spread": 0.3
+      },
+      "fx": [
+       {
+        "kind": "delay",
+        "params": {
+         "time": 362,
+         "feedback": 0.35,
+         "mix": 0.28,
+         "ping_pong": 0.6,
+         "damp": 0.45
+        }
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.14,
+     "reverb_size": 0.6,
+     "reverb_damp": 0.5
+    }
+   }
+  },
+  {
+   "track": "pad",
+   "start": 0,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Pad",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "pad",
+      "rhythm": "",
+      "octave": -1,
+      "level": 0.32,
+      "notes": [
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 0,
+        "octave": -1
+       },
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 2,
+        "octave": -1
+       },
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 4,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 5,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 7,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 9,
+        "octave": -1
+       }
+      ],
+      "synth": {
+       "unison": 5,
+       "spread": 0.85,
+       "cutoff": 1300,
+       "res": 0.8,
+       "attack": 0.5,
+       "decay": 0.6,
+       "sustain": 0.8,
+       "release": 1.1,
+       "lfo_rate": 0.22,
+       "lfo_depth": 0.3,
+       "pan_spread": 0.5
+      },
+      "fx": [
+       {
+        "kind": "chorus",
+        "params": {
+         "rate": 0.4,
+         "depth": 0.6,
+         "mix": 0.35,
+         "spread": 0.7
+        }
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.1
+    }
+   }
+  },
+  {
+   "track": "pad",
+   "start": 16,
+   "length_beats": 16,
+   "pattern": {
+    "title": "Pad",
+    "bpm": 124,
+    "steps": 16,
+    "tuning": "edo12",
+    "voices": [
+     {
+      "kind": "pad",
+      "rhythm": "",
+      "octave": -1,
+      "level": 0.32,
+      "notes": [
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 0,
+        "octave": -1
+       },
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 2,
+        "octave": -1
+       },
+       {
+        "step": 0,
+        "length": 8,
+        "degree": 4,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 5,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 7,
+        "octave": -1
+       },
+       {
+        "step": 8,
+        "length": 8,
+        "degree": 9,
+        "octave": -1
+       }
+      ],
+      "synth": {
+       "unison": 5,
+       "spread": 0.85,
+       "cutoff": 1300,
+       "res": 0.8,
+       "attack": 0.5,
+       "decay": 0.6,
+       "sustain": 0.8,
+       "release": 1.1,
+       "lfo_rate": 0.22,
+       "lfo_depth": 0.3,
+       "pan_spread": 0.5
+      },
+      "fx": [
+       {
+        "kind": "chorus",
+        "params": {
+         "rate": 0.4,
+         "depth": 0.6,
+         "mix": 0.35,
+         "spread": 0.7
+        }
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "reverb_mix": 0.1
+    }
+   }
+  },
+  {
+   "track": "grid",
+   "start": 4.5,
+   "length_beats": 19,
+   "gain_db": -2,
+   "pattern": {
+    "title": "Grid",
+    "steps": 16,
+    "voices": [
+     {
+      "kind": "grid",
+      "octave": 0,
+      "notes": [
+       {
+        "step": 0,
+        "length": 6,
+        "degree": 0,
+        "octave": 0
+       },
+       {
+        "step": 8,
+        "length": 5,
+        "degree": 7,
+        "octave": -1
+       }
+      ],
+      "grid": {
+       "modules": [
+        {
+         "id": "o",
+         "kind": "osc",
+         "params": {
+          "wave": 2
+         }
+        },
+        {
+         "id": "f",
+         "kind": "filter",
+         "params": {
+          "cutoff": 900
+         }
+        },
+        {
+         "id": "l",
+         "kind": "lfo",
+         "params": {
+          "rate": 3
+         }
+        },
+        {
+         "id": "e",
+         "kind": "env",
+         "params": {}
+        },
+        {
+         "id": "out",
+         "kind": "out",
+         "params": {}
+        }
+       ],
+       "cables": [
+        {
+         "from": [
+          "o",
+          "out"
+         ],
+         "to": [
+          "f",
+          "in"
+         ]
+        },
+        {
+         "from": [
+          "l",
+          "ctrl"
+         ],
+         "to": [
+          "f",
+          "mod"
+         ]
+        },
+        {
+         "from": [
+          "f",
+          "out"
+         ],
+         "to": [
+          "e",
+          "in"
+         ]
+        },
+        {
+         "from": [
+          "e",
+          "out"
+         ],
+         "to": [
+          "out",
+          "in"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "kind": "drumkit",
+      "level": 0.4,
+      "notes": [
+       {
+        "step": 0,
+        "length": 1,
+        "degree": 0,
+        "octave": 0
+       },
+       {
+        "step": 3,
+        "length": 1,
+        "degree": 3,
+        "octave": 0
+       },
+       {
+        "step": 6,
+        "length": 1,
+        "degree": 1,
+        "octave": 0
+       },
+       {
+        "step": 9,
+        "length": 1,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 12,
+        "length": 1,
+        "degree": 2,
+        "octave": 0
+       },
+       {
+        "step": 15,
+        "length": 1,
+        "degree": 0,
+        "octave": 0
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "delay_mix": 0.2
+    }
+   }
+  },
+  {
+   "track": "grid",
+   "start": 26,
+   "length_beats": 6,
+   "offset_beats": 2,
+   "pattern": {
+    "title": "Grid",
+    "steps": 16,
+    "voices": [
+     {
+      "kind": "grid",
+      "octave": 0,
+      "notes": [
+       {
+        "step": 0,
+        "length": 6,
+        "degree": 0,
+        "octave": 0
+       },
+       {
+        "step": 8,
+        "length": 5,
+        "degree": 7,
+        "octave": -1
+       }
+      ],
+      "grid": {
+       "modules": [
+        {
+         "id": "o",
+         "kind": "osc",
+         "params": {
+          "wave": 2
+         }
+        },
+        {
+         "id": "f",
+         "kind": "filter",
+         "params": {
+          "cutoff": 900
+         }
+        },
+        {
+         "id": "l",
+         "kind": "lfo",
+         "params": {
+          "rate": 3
+         }
+        },
+        {
+         "id": "e",
+         "kind": "env",
+         "params": {}
+        },
+        {
+         "id": "out",
+         "kind": "out",
+         "params": {}
+        }
+       ],
+       "cables": [
+        {
+         "from": [
+          "o",
+          "out"
+         ],
+         "to": [
+          "f",
+          "in"
+         ]
+        },
+        {
+         "from": [
+          "l",
+          "ctrl"
+         ],
+         "to": [
+          "f",
+          "mod"
+         ]
+        },
+        {
+         "from": [
+          "f",
+          "out"
+         ],
+         "to": [
+          "e",
+          "in"
+         ]
+        },
+        {
+         "from": [
+          "e",
+          "out"
+         ],
+         "to": [
+          "out",
+          "in"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "kind": "drumkit",
+      "level": 0.4,
+      "notes": [
+       {
+        "step": 0,
+        "length": 1,
+        "degree": 0,
+        "octave": 0
+       },
+       {
+        "step": 3,
+        "length": 1,
+        "degree": 3,
+        "octave": 0
+       },
+       {
+        "step": 6,
+        "length": 1,
+        "degree": 1,
+        "octave": 0
+       },
+       {
+        "step": 9,
+        "length": 1,
+        "degree": 4,
+        "octave": 0
+       },
+       {
+        "step": 12,
+        "length": 1,
+        "degree": 2,
+        "octave": 0
+       },
+       {
+        "step": 15,
+        "length": 1,
+        "degree": 0,
+        "octave": 0
+       }
+      ]
+     }
+    ],
+    "fx": {
+     "delay_mix": 0.2
+    }
+   }
+  }
+ ],
+ "master_fx": [
+  {
+   "kind": "eq",
+   "params": {
+    "hi_gain": 1.5
+   }
+  }
+ ]
+}

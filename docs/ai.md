@@ -73,7 +73,7 @@ a new host starts with an empty key.
 
 | Path | What |
 |---|---|
-| `~/.config/lite/ai.json` (0600) | everything above: `enabled`, `name`, `provider`, `ollama_model`, `openai_base_url`, `openai_api_key`, `openai_model`, `think_level`, `think_last`, `summary_profile`, `summary_model`, `ollama_url`, `idle_minutes`, `profiles` (LiteAura's profile shape: `id`, `name`, `provider`, `base_url`, `api_key`, `model`, `context_tokens`, `start_command`, `stop_command`). `LITE_AI_CONFIG` moves it |
+| `~/.config/lite/ai.json` (0600) | everything above: `enabled`, `name`, `provider`, `ollama_model`, `openai_base_url`, `openai_api_key`, `openai_model`, `think_level`, `think_last`, `summary_profile`, `summary_model`, `ollama_url`, `idle_minutes`, `profiles` (LiteAura's profile shape: `id`, `name`, `provider`, `base_url`, `api_key`, `model`, `context_tokens`, `start_command`, `stop_command`), `music` ([below](#music)). `LITE_AI_CONFIG` moves it |
 | `~/.config/lite/chat.conf` | the chat's own state only (`detached`, `current`) |
 | `~/.local/share/lite/ollama/` | the Ollama Lite downloaded (`dist/`), its models (`models/`) and log. `LITE_OLLAMA_DIR` moves it |
 
@@ -81,6 +81,74 @@ The first time `ai.json` is missing and an old `chat.conf` has a service, it
 is imported once (provider OpenAI-compatible, the same base URL, key, model,
 name and thinking), written with mode 0600; the key then leaves `chat.conf`.
 The key is never printed: `Debug` of the settings shows `***`.
+
+## Music
+
+Who writes the AI songs of [lite-studio](../apps/studio/README.md): a part of
+its own under the assistant's settings (`lite-settings music`), with its own
+saved setups. It starts with **None**: nothing is preselected, sent or
+downloaded. Every choice is offered on every machine, with the plain facts
+beside it.
+
+| Choice | Needs |
+|---|---|
+| This computer (YuE2) | HOT-Step-CPP's `ace-server` and its models, installed by the user; about 3.5 GB on disk and 4 GB of free memory for a song. Measured: 75 s of music in 8 minutes on an 8 GB Radeon. Nothing was measured without a graphics card. Lite downloads neither |
+| Your own YuE2 server | its address, and a key if it asks for one |
+| A service | an API key |
+| Another service | a JSON file that describes it ([below](#a-service-of-your-own)) |
+
+The engine is looked for in `$YUE2_ENGINE`,
+`~/.local/share/lite/yue2/engine/ace-server` and LiteAura's folders, the
+models in `$YUE2_MODELS_DIR`, `~/.local/share/lite/yue2/models` and
+LiteAura's. The engine runs for one song, on a private loopback port.
+
+Services with a public, documented API, as their own pages described it on
+2026-12-22. Prices and terms change: the page links to both.
+
+| Service | Price | Words | Length | To know |
+|---|---|---|---|---|
+| ElevenLabs Music | $0.15 a minute | yes | 3 s to 10 min | paid plans only; the plan decides commercial use; no artist or song names in the prompt |
+| Google Lyria | $0.10 a song (Lyria 4), $0.08 (3.5) | yes | 45 s to 5 min | a project with billing; inaudible SynthID watermark; blocked requests are not billed |
+| Stable Audio | $0.08 a song (8 credits) | no singing | 1 s to 6 min 20 s | commercial use allowed by its terms |
+| Mureka | on its site | yes | 2 to 5 min (9.5, 9.6) | prepaid, not refunded; commercial use of API songs allowed |
+| MiniMax Music | $0.15 a song | yes | chosen by the service | closed to new customers since 20 August 2026 |
+
+Not here: Suno and Udio, which have no public API.
+
+**Test (free)** asks for the account or the model list, never for a song. For
+this computer it checks the files; for a file with no `test`, the file.
+
+Before a song that costs money Studio asks, naming the service and the price.
+Keys stay in `ai.json`; they travel in one header, are cut from every error
+text, are never sent along a redirect nor to the address a finished song is
+downloaded from.
+
+### A service of your own
+
+A JSON file; [fal's Stable Audio 2.5](../ai/music-services/fal-stable-audio-2.5.json)
+is a whole one. Unknown names are refused, so a typing error is told.
+
+| Field | What |
+|---|---|
+| `lite_music_service` | the version of the format: `1` |
+| `name`, `website`, `key_url`, `terms` | what to call it, its pages |
+| `price` | in its own words, shown before each song |
+| `free` | `true`: no question before each song |
+| `model` | the default for `{model}` |
+| `auth` | `header` and `value`, with `{key}` in it (`"Bearer {key}"`); left out: no key |
+| `capabilities` | `lyrics`, `instrumental`, `seed` (yes or no), `seconds` (`[shortest, longest]`) |
+| `submit` | `url`, `method` (POST), `headers`, `json` or `form` (multipart), `id`: where the job is in the answer. No `id`: the answer is the result |
+| `status` | `url`, `state`, the values that mean `done`, `failed`, `queued`; `progress` (0 to 1 or 0 to 100), `error`, `every` (seconds) |
+| `result` | `url` (left out: the last answer), `audio`: where the sound is, `encoding`: `url`, `base64`, `hex` or `body`; `lyrics` |
+| `cancel`, `test` | `url`, `method`, `ok` (other status codes that mean yes) |
+
+Places in an answer are JSON pointers (`/data/0/url`). In texts `{style}`,
+`{lyrics}`, `{title}`, `{seconds}`, `{seed}`, `{instrumental}`, `{model}` and
+`{id}` are replaced; a text that is only one of them becomes its value (a
+number, a yes or no) and is left out when there is none.
+
+With a key every address must be https (or this computer), and all of them of
+the same site as `submit`: a file cannot send the key elsewhere.
 
 ## Ollama
 

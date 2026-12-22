@@ -94,7 +94,7 @@ files = [
 
 # The whole desktop. Its version is the release: a v<version> tag publishes it.
 [package.lite-desktop]
-version = "0.1.5"
+version = "0.1.6"
 summary = "Lite desktop: the shell, the session and every Lite app"
 # Filled in by the generator: lite-session and every app package.
 depends = ["@all", "lite-archive-keyring"]
@@ -186,6 +186,11 @@ recommends = ["ffmpeg"]
 depends = ["ffmpeg"]
 recommends = ["notify-send", "xdg-open"]
 suggests = ["pactl"]
+
+# Sound through ALSA or the sound server (lite-audio); the engine is in the
+# binary.
+[package.lite-studio]
+recommends = ["alsa"]
 
 [package.lite-notes]
 recommends = ["xdg-open"]

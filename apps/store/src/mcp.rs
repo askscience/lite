@@ -8,6 +8,7 @@ use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_store_core::backend::{self, Backend};
 use lite_store_core::index::{Index, CATEGORIES};
 use lite_store_core::tiers::{Fit, Machine};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::worker;
@@ -24,6 +25,11 @@ pub fn run() -> i32 {
             1
         }
     }
+}
+
+fn pins(a: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    pinned::tool(APP, a, &crate::tag_groups(None), true).map_err(ToolError::new)
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -48,6 +54,7 @@ pub fn tools() -> Vec<Tool> {
             .aliases(&["app_details"])
             .schema(package.clone())
             .read_only(),
+        Tool::new("store_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         Tool::new("store_updates", updates).title("Updates").description("Packages with an update waiting: package, from, to.").read_only(),
         Tool::new("store_install", install).title("Install an app").description("Install a package. The user confirms and may be asked the password.").aliases(&["install_app"]).schema(package.clone()),
         Tool::new("store_remove", remove).title("Remove an app").description("Remove an installed package. Its users' files stay.").aliases(&["uninstall_app"]).schema(package).destructive(),

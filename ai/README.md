@@ -14,6 +14,7 @@ files and the rules are in [docs/ai.md](../docs/ai.md).
 | `models` | the provider's models and whether it answers; every saved setup's models (for the summary model) |
 | `context` | the context window: fixed by hand, asked of the server, known families, else 32,768; "about N pages" |
 | `ask` | one question, one answer (no tools, no stream, no reasoning), for the games |
+| `music` | who writes songs for Studio: saved setups, one `Service` trait (test, submit, progress, fetch, cancel) over YuE2 (this computer or a server), ElevenLabs, Google Lyria, Stability, Mureka, MiniMax and any service described by a file (`music-services/`); `write` drives one from the request to the sound ([docs/ai.md](../docs/ai.md#music)) |
 | `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |
 | `ollama` | the machine's Ollama or Lite's copy: status, models, delete; `install` (download, SHA-256, unpack; `net`), `daemon` (`lite-settings --ollama-daemon`) |
 | `strata` | the local Qwen4 model on an RDNA1 Radeon: hardware probe, adopting an engine and model, start and stop |
@@ -34,7 +35,7 @@ engine yet and never builds it.
 
 `cargo test -p lite-ai --features net`. They use temporary folders and a
 small in-process HTTP server (`src/testing.rs`) for Ollama, OpenAI-compatible
-endpoints and the download (an in-memory `.tar.zst`); no model is ever
+endpoints, the music services and the download (an in-memory `.tar.zst`); no model is ever
 downloaded or run, and the user's `~/.config/lite` is never read.
 
 Licensed under GPL-3.0-only, like LiteAura.

@@ -58,6 +58,7 @@ use lite_ui::mapview::{Camera, MapView, Wanted};
 use lite_ui::menu::ContextMenu;
 use lite_ui::panes::PaneStack;
 use lite_ui::tiny_skia::Color;
+use lite_ui::pinned::{TagGroup, Pinned, Tag};
 use lite_ui::{i18n, theme, Canvas, Key, Text, R};
 
 use map::{Ask, MapWorker};
@@ -82,18 +83,28 @@ pub fn t(key: &str) -> &'static str {
 }
 
 /// The nearby categories: key, OSM tag, icon.
-pub const CATEGORIES: [(&str, &str, lite_ui::icons::IconFn); 10] = [
-    ("restaurant", "restaurant", icons::food),
-    ("cafe", "cafe", icons::food),
-    ("bar", "bar", icons::nightlife),
-    ("hotel", "tourism=hotel", icons::home),
-    ("museum", "tourism=museum", icons::museum),
-    ("sights", "tourism=attraction", icons::monument),
-    ("fuel", "fuel", icons::car),
-    ("parking", "parking", icons::car),
-    ("pharmacy", "pharmacy", icons::plus),
-    ("supermarket", "shop=supermarket", icons::archive),
+pub const CATEGORIES: [(&str, &str, &str); 10] = [
+    ("restaurant", "restaurant", "artifacts/food"),
+    ("cafe", "cafe", "artifacts/food"),
+    ("bar", "bar", "artifacts/nightlife"),
+    ("hotel", "tourism=hotel", "ui/home"),
+    ("museum", "tourism=museum", "insights/place-museum"),
+    ("sights", "tourism=attraction", "artifacts/monument"),
+    ("fuel", "fuel", "ui/car"),
+    ("parking", "parking", "ui/car"),
+    ("pharmacy", "pharmacy", "ui/plus"),
+    ("supermarket", "shop=supermarket", "ui/archive"),
 ];
+
+fn category_tag(i: usize) -> Tag {
+    let (key, _, icon) = CATEGORIES[i];
+    Tag::new(format!("near:{key}"), t(&format!("category.{key}")), icon)
+}
+
+/// The menu of the tags button.
+pub fn tag_groups() -> Vec<TagGroup> {
+    vec![TagGroup::new(t("explore.nearby"), (0..CATEGORIES.len()).map(category_tag).collect())]
+}
 
 pub mod icons {
     use lite_ui::icon;
@@ -106,8 +117,7 @@ pub mod icons {
         };
     }
     named!(
-        food = "artifacts/food", nightlife = "artifacts/nightlife", monument = "artifacts/monument", museum = "insights/place-museum",
-        home = "ui/home", car = "ui/car", bike = "ui/bike", walk = "ui/walk", plus = "ui/plus", archive = "ui/archive",
+        car = "ui/car", bike = "ui/bike", walk = "ui/walk", plus = "ui/plus",
         compass = "ui/compass", route = "ui/route", flag = "ui/flag", star = "ui/star", layers = "ui/layers", settings = "ui/settings",
         volume = "ui/volume", close = "ui/close", start = "ui/location-arrow", record = "ui/record", stop = "ui/stop", pin = "ui/pin",
         search = "ui/search", warning = "ui/warning", trash = "ui/trash",
@@ -130,7 +140,10 @@ pub enum Hit {
     MoreRow(u8),
     Back,
     // The panel.
-    Category(u8),
+    /// The categories, about the place shown.
+    Nearby,
+    /// What a route avoids.
+    Avoid,
     Result(u16),
     Recent(u16),
     Saved(u16),
@@ -145,9 +158,6 @@ pub enum Hit {
     From,
     To,
     Swap,
-    Tolls,
-    Highways,
-    Ferries,
     Route(u8),
     GoRoute,
     NewTrip,
@@ -294,6 +304,12 @@ pub struct Traveler {
     pub panes: PaneStack<Pane>,
     pub bar: Toolbar<Hit>,
     pub col: Column<Hit>,
+    /// The categories behind the button beside the search, and the ones the
+    /// user pinned.
+    pub tags: Pinned,
+    /// Where the panel and the map start: under the bar, and in a narrow
+    /// window under the line of tags.
+    pub top: f32,
     pub tabs_r: R,
     pub tabs_labels: bool,
     pub search_r: Option<R>,
@@ -600,6 +616,31 @@ impl Traveler {
         self.col.scroll.reset();
         self.relayout(cx);
         self.mark(cx, self.map_r);
+    }
+
+    /// The tag in use: the category shown, or a search kept as a tag.
+    pub fn active_tags(&self) -> Vec<Tag> {
+        if let Some(i) = self.category {
+            return vec![category_tag(i)];
+        }
+        let t = self.results.as_ref().map(|r| Tag::saved(&r.title));
+        t.filter(|t| self.tags.pins.has(&t.id)).into_iter().collect()
+    }
+
+    pub fn use_tag(&mut self, cx: &mut Cx<Self>, tag: &Tag) {
+        if let Some(q) = tag.text() {
+            self.place = None;
+            self.search.set(q);
+            self.run_search(cx, q);
+        } else if let Some(i) = tag.id.strip_prefix("near:").and_then(|k| CATEGORIES.iter().position(|c| c.0 == k)) {
+            let place = self.place.clone();
+            self.section(cx, 0);
+            self.place = place;
+            self.search.set("");
+            self.show_near(cx, i);
+            self.panes.show(Pane::Panel);
+            self.relayout(cx);
+        }
     }
 
     pub fn run_search(&mut self, cx: &mut Cx<Self>, q: &str) {
@@ -947,6 +988,10 @@ impl Traveler {
             self.relayout(cx);
             return self.leave_if_idle(cx);
         }
+        if cmd == "pins" {
+            self.tags.reload();
+            return self.relayout(cx);
+        }
         if cmd == "voice" || cmd == "background" {
             return;
         }
@@ -1112,6 +1157,7 @@ impl App for Traveler {
         if (self.w, self.h) != (w as f32, h as f32) {
             (self.w, self.h) = (w as f32, h as f32);
             self.layout();
+            self.tags.resize((self.w, self.h));
         }
         self.mark_all(cx);
     }
@@ -1156,6 +1202,9 @@ impl App for Traveler {
                     self.mark(cx, lite_ui::geom::inflate(r, 4.0));
                 }
             }
+        }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            self.mark(cx, r);
         }
         if self.panes.running() {
             self.panes.tick();
@@ -1212,7 +1261,7 @@ impl App for Traveler {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.panes.running() || self.view.running() || self.col.scroll.running() || (self.col.spins() && self.shows(Pane::Panel))
+        self.fx_running || self.tags.animating() || self.panes.running() || self.view.running() || self.col.scroll.running() || (self.col.spins() && self.shows(Pane::Panel))
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1233,6 +1282,9 @@ impl App for Traveler {
         }
         if let Hold::Map { at, moved: false, .. } = self.hold {
             take(at + input::LONG_PRESS);
+        }
+        if let Some(d) = self.tags.wake_in() {
+            take(now + d);
         }
         next.map(|t| t.saturating_duration_since(now) + Duration::from_millis(1))
     }
@@ -1347,6 +1399,8 @@ fn main() {
             panes: PaneStack::new(&[Pane::Map, Pane::Panel]),
             bar: Toolbar::new(Align::End),
             col: Column::default(),
+            tags: Pinned::new(APP, true),
+            top: view::BAR,
             tabs_r: (0.0, 0.0, 0.0, 0.0),
             tabs_labels: false,
             search_r: None,

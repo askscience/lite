@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
   "plugin.contacts.date.full": "{year}. {month} {day}.",
   "plugin.contacts.date.dayMonth": "{month} {day}.",
-  "plugin.contacts.file.exported": "Mentve ide: {path}"
+  "plugin.contacts.file.exported": "Mentve ide: {path}",
+  "lite.contacts.renameGroup": "Átnevezés"
 }

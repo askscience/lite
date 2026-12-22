@@ -7,7 +7,7 @@ lite/                    Cargo workspace
 ├── ui/          lite-ui      library: drawing, text, controls, animations, app runtime
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
-├── office/      lite-office  what Word, Calc and Impress share: files, versions, recovery, what a save would drop
+├── office/      lite-office  what Word, Calc and Impress share: files, versions, recovery, passwords, XML edited in place
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
 ├── audio/       lite-audio   playback and recording: symphonia decoding, ALSA through the kernel, HTTP streams
 ├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps

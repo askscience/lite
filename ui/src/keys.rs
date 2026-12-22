@@ -7,6 +7,7 @@ use kbvm::lookup::LookupTable;
 use kbvm::{GroupIndex, Keycode, ModifierMask};
 
 const MOD_SHIFT: u32 = 1;
+const MOD_LOCK: u32 = 2;
 const MOD_CTRL: u32 = 4;
 const MOD_ALT: u32 = 8;
 
@@ -82,6 +83,8 @@ pub struct Keymap {
     table: Option<LookupTable>,
     mods: u32,
     group: u32,
+    /// The layouts' names, when asked for.
+    names: Option<Vec<String>>,
 }
 
 impl Keymap {
@@ -91,6 +94,9 @@ impl Keymap {
         let Ok(map) = (unsafe { memmap2::MmapOptions::new().len(size as usize).map_copy_read_only(&file) }) else { return };
         let bytes = &map[..];
         let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
+        if let Some(n) = self.names.as_mut() {
+            *n = layout_names(&String::from_utf8_lossy(bytes));
+        }
         let ctx = kbvm::xkb::Context::default();
         let mut diags: Vec<kbvm::xkb::diagnostic::Diagnostic> = Vec::new();
         if let Ok(km) = ctx.keymap_from_bytes(&mut diags, None, bytes) {
@@ -98,14 +104,36 @@ impl Keymap {
         }
     }
 
-    /// From `wl_keyboard.modifiers`.
-    pub fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+    /// From `wl_keyboard.modifiers`. Whether the layout or Caps Lock changed.
+    pub fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) -> bool {
+        let old = (self.group, self.caps());
         self.mods = depressed | latched | locked;
         self.group = group;
+        old != (self.group, self.caps())
+    }
+
+    /// Caps Lock is on.
+    pub fn caps(&self) -> bool {
+        self.mods & MOD_LOCK != 0
+    }
+
+    /// Keeps the layouts' names of the keymaps loaded from now on.
+    pub fn name_layouts(&mut self) {
+        self.names.get_or_insert_default();
+    }
+
+    /// The layouts' names and the one in use.
+    pub fn layouts(&self) -> (&[String], usize) {
+        (self.names.as_deref().unwrap_or(&[]), self.group as usize)
     }
 
     pub fn ctrl(&self) -> bool {
         self.mods & MOD_CTRL != 0
+    }
+
+    /// Whether Alt is held now (for Alt+click).
+    pub fn alt(&self) -> bool {
+        self.mods & MOD_ALT != 0
     }
 
     /// Whether Shift is held now (for Shift+click).
@@ -172,6 +200,31 @@ impl Keymap {
     }
 }
 
+/// The group names of an XKB keymap: `name[1]="Italian";` in its symbols, or
+/// `name[Group1]=` as older libraries write it.
+fn layout_names(map: &str) -> Vec<String> {
+    let Some(at) = map.find("xkb_symbols") else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for l in map[at..].lines().map(str::trim) {
+        let Some(rest) = l.strip_prefix("name[") else {
+            // The names come before the keys.
+            if l.starts_with("key ") {
+                break;
+            }
+            continue;
+        };
+        let Some((idx, rest)) = rest.split_once(']') else { continue };
+        let (Ok(i), Some(v)) = (idx.trim_start_matches("Group").trim_start_matches("group").parse::<usize>(), rest.split('"').nth(1)) else { continue };
+        if (1..=32).contains(&i) {
+            if out.len() < i {
+                out.resize(i, String::new());
+            }
+            out[i - 1] = v.to_string();
+        }
+    }
+    out
+}
+
 /// Named keys by evdev code, before a keymap arrives.
 fn fallback_code(raw: u32) -> u32 {
     match raw {
@@ -194,5 +247,27 @@ fn fallback_char(raw: u32) -> Option<char> {
         44..=50 => ROW4.chars().nth((raw - 44) as usize),
         57 => Some(' '),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_names_in_both_spellings() {
+        let new = "xkb_types \"c\" { name[1]=\"no\"; };\nxkb_symbols \"pc+it+us:2\" {\n\tname[1]=\"Italian\";\n\tname[2]=\"English (US)\";\n\n\tkey <ESC> { [ Escape ] };\n";
+        assert_eq!(layout_names(new), ["Italian", "English (US)"]);
+        let old = "xkb_symbols \"pc+it\" {\n    name[Group1]=\"Italian\";\n    key <ESC> { [ Escape ] };\n";
+        assert_eq!(layout_names(old), ["Italian"]);
+        assert!(layout_names("").is_empty());
+    }
+
+    #[test]
+    fn caps_and_group_changes_are_told() {
+        let mut k = Keymap::default();
+        assert!(!k.modifiers(1, 0, 0, 0));
+        assert!(k.modifiers(0, 0, 2, 0) && k.caps());
+        assert!(k.modifiers(0, 0, 2, 1));
     }
 }

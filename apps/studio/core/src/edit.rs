@@ -1,0 +1,902 @@
+//! What a musician does to a project: new patterns and tracks, splitting,
+//! trimming and copying clips, notes and steps, macros, automation, the
+//! launcher. LiteAura's window did this in JavaScript; here it works on the
+//! engine's own types, without a display.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::engine::{
+    default_pads, macro_target, pattern_beats, rhythm_hits, Arrangement, ArrangementClip, ArrangementTrack, AudioClipConfig, AutomationLane, EffectConfig, MacroConfig, NoteOverride, TrackConfig, TrackSends, VoiceConfig,
+};
+use crate::fx;
+use crate::rt::LaunchSet;
+use crate::voices::{self, ParamDef};
+
+/// Instruments the window offers, in its order.
+pub const KINDS: [&str; 27] = [
+    "kick", "snare", "hat", "clap", "tom", "perc", "bass", "pluck", "lead", "pad", "sub", "organ", "ep", "bell", "strings", "brass", "synthme", "grid", "drumkit", "rim", "cowbell", "shaker", "crash", "ride", "fm", "sampler", "sfkit",
+];
+
+/// Tracks colors to choose from.
+pub const COLORS: u32 = 8;
+/// Voices the editor puts in one pattern, effects in one chain.
+pub const MAX_EDIT_VOICES: usize = 12;
+pub const MAX_FX: usize = 8;
+/// The piano roll's range, in degrees around A4.
+pub const DEG_LO: i32 = -36;
+pub const DEG_HI: i32 = 48;
+
+/// An instrument's name.
+pub fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "kick" => "Kick",
+        "snare" => "Snare",
+        "hat" => "Hat",
+        "clap" => "Clap",
+        "tom" => "Tom",
+        "perc" => "Perc",
+        "rim" => "Rim",
+        "cowbell" => "Cowbell",
+        "shaker" => "Shaker",
+        "crash" => "Crash",
+        "ride" => "Ride",
+        "bass" => "Bass",
+        "pluck" => "Pluck",
+        "lead" => "Lead",
+        "pad" => "Pad",
+        "sub" => "Sub",
+        "organ" => "Organ",
+        "ep" => "E-Piano",
+        "bell" => "Bell",
+        "strings" => "Strings",
+        "brass" => "Brass",
+        "synthme" => "SynthMe",
+        "fm" => "FM",
+        "grid" => "WaveMe",
+        "drumkit" => "Drum Machine",
+        "sampler" => "Sampler",
+        "sfkit" => "SoundFont Kit",
+        _ => "?",
+    }
+}
+
+/// Notes on a piano roll, rather than hits on a step grid.
+pub fn is_melodic(kind: &str) -> bool {
+    voices::is_melodic(kind) || kind == "grid"
+}
+
+/* ── patterns ───────────────────────────────────────────────── */
+
+pub fn voice(kind: &str, rhythm: &str) -> VoiceConfig {
+    VoiceConfig { kind: kind.into(), rhythm: rhythm.into(), accent: Some(0.0), pads: if kind == "drumkit" { default_pads() } else { Vec::new() }, ..VoiceConfig::default() }
+}
+
+fn pattern(title: &str, voices: Vec<VoiceConfig>) -> TrackConfig {
+    // A touch of plate, so that new clips do not sound bone-dry.
+    let fx = [("reverb_mix", 0.1), ("reverb_size", 0.55), ("reverb_damp", 0.6)].map(|(k, v)| (k.to_string(), v)).into();
+    TrackConfig { title: title.into(), voices, fx, ..TrackConfig::default() }
+}
+
+pub fn kit_pattern() -> TrackConfig {
+    pattern("Kit", vec![voice("kick", "e4,0"), voice("hat", "e8,2"), voice("snare", "e4,8")])
+}
+
+pub fn bass_pattern() -> TrackConfig {
+    pattern("Bass", vec![VoiceConfig { octave: -2, ..voice("bass", "x...x...x...x...") }])
+}
+
+pub fn lead_pattern() -> TrackConfig {
+    pattern("Lead", vec![VoiceConfig { degree: 4, ..voice("lead", "x.x.x.x.x.x.x.x.") }])
+}
+
+pub fn pad_pattern() -> TrackConfig {
+    pattern("Pad", vec![VoiceConfig { octave: -1, ..voice("pad", "x...x...x...x...") }])
+}
+
+/// One instrument with a plain rhythm.
+pub fn simple_pattern(kind: &str) -> TrackConfig {
+    let v = if kind == "drumkit" {
+        VoiceConfig { notes: [0, 4, 8, 12].map(|step| NoteOverride { step, ..NoteOverride::default() }).into(), ..voice(kind, "") }
+    } else {
+        // Octave 0 is the A4 octave: basses sit two below, pads and keys one
+        // below, leads and bells at it.
+        let octave = match kind {
+            "bass" | "sub" => -2,
+            "lead" | "bell" | "pluck" | "synthme" | "fm" => 0,
+            _ => -1,
+        };
+        VoiceConfig { octave, ..voice(kind, "x.x.x.x.x.x.x.x.") }
+    };
+    pattern(kind_label(kind), vec![v])
+}
+
+/// The pattern a new clip gets on the track at place `i`.
+pub fn default_pattern(i: usize, with_pad: bool) -> TrackConfig {
+    match i % if with_pad { 4 } else { 3 } {
+        0 => kit_pattern(),
+        1 => bass_pattern(),
+        2 => lead_pattern(),
+        _ => pad_pattern(),
+    }
+}
+
+/// One beat of a voice as it sounds, to hear a note.
+pub fn audition(p: &TrackConfig, v: &VoiceConfig, degree: i32, octave: i32, pad: usize) -> TrackConfig {
+    let mut one = VoiceConfig { midi: Vec::new(), accent: Some(0.0), level: Some(0.8), pan: Some(0.0), rhythm: String::new(), notes: Vec::new(), ..v.clone() };
+    if v.kind == "drumkit" {
+        one.notes = vec![NoteOverride { step: 0, length: 1, degree: pad as i32, octave: 0, velocity: Some(0.9) }];
+    } else if is_melodic(&v.kind) {
+        one.notes = vec![NoteOverride { step: 0, length: 4, degree, octave, velocity: Some(0.85) }];
+        one.rhythm = "x...".into();
+        (one.degree, one.octave) = (degree, octave);
+    } else {
+        one.rhythm = "x...".into();
+    }
+    TrackConfig { title: "audition".into(), bpm: p.bpm, steps: 4, swing: 0.0, tuning: p.tuning.clone(), ref_hz: p.ref_hz, voices: vec![one], fx: Default::default() }
+}
+
+const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// "A4" for degree 0 in twelve tones, the degree's number in other tunings.
+pub fn degree_label(degree: i32, tuning: &str) -> String {
+    if tuning == "edo12" {
+        let midi = degree + 69;
+        format!("{}{}", NOTE_NAMES[midi.rem_euclid(12) as usize], midi.div_euclid(12) - 1)
+    } else {
+        degree.to_string()
+    }
+}
+
+/// A black key.
+pub fn is_black(degree: i32, tuning: &str) -> bool {
+    tuning == "edo12" && matches!((degree + 69).rem_euclid(12), 1 | 3 | 6 | 8 | 10)
+}
+
+/* ── steps and notes ────────────────────────────────────────── */
+
+pub fn cells(rhythm: &str, steps: u32) -> Vec<bool> {
+    let mut out = vec![false; steps as usize];
+    for h in rhythm_hits(rhythm, steps) {
+        out[h as usize] = true;
+    }
+    out
+}
+
+pub fn cells_to_rhythm(cells: &[bool]) -> String {
+    cells.iter().map(|on| if *on { 'x' } else { '.' }).collect()
+}
+
+/// The note sounding at a step.
+pub fn note_at(v: &VoiceConfig, step: u32) -> Option<usize> {
+    v.notes.iter().position(|n| n.step <= step && step < n.step + n.length.max(1))
+}
+
+/// Turns a step on or off; true when it is on now.
+pub fn toggle_step(v: &mut VoiceConfig, step: u32, steps: u32) -> bool {
+    if is_melodic(&v.kind) {
+        own_notes(v, steps);
+        let on = match note_at(v, step) {
+            Some(i) => {
+                v.notes.remove(i);
+                false
+            }
+            None => {
+                v.notes.push(NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None });
+                true
+            }
+        };
+        rhythm_from_notes(v, steps);
+        return on;
+    }
+    let mut c = cells(&v.rhythm, steps);
+    let Some(cell) = c.get_mut(step as usize) else { return false };
+    *cell = !*cell;
+    let on = *cell;
+    v.rhythm = cells_to_rhythm(&c);
+    on
+}
+
+/// A melodic voice that only has a rhythm gets its notes written out, so
+/// that editing one keeps the others.
+pub fn own_notes(v: &mut VoiceConfig, steps: u32) {
+    if v.notes.is_empty() && is_melodic(&v.kind) {
+        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None }).collect();
+    }
+}
+
+pub fn pad_note(v: &VoiceConfig, pad: usize, step: u32) -> Option<usize> {
+    v.notes.iter().position(|n| n.degree.rem_euclid(16) == pad as i32 && n.step == step)
+}
+
+/// Turns a hit of a drum machine's pad on or off; true when it is on now.
+pub fn toggle_pad(v: &mut VoiceConfig, pad: usize, step: u32) -> bool {
+    match pad_note(v, pad, step) {
+        Some(i) => {
+            v.notes.remove(i);
+            false
+        }
+        None => {
+            v.notes.push(NoteOverride { step, length: 1, degree: pad as i32, octave: 0, velocity: None });
+            true
+        }
+    }
+}
+
+pub fn rhythm_from_notes(v: &mut VoiceConfig, steps: u32) {
+    let mut c = vec![false; steps as usize];
+    for n in &v.notes {
+        for s in n.step..(n.step + n.length.max(1)).min(steps) {
+            c[s as usize] = true;
+        }
+    }
+    v.rhythm = cells_to_rhythm(&c);
+}
+
+/// A Euclidean rhythm on the voice, as notes too when it is melodic.
+pub fn fill(v: &mut VoiceConfig, hits: u32, rotation: u32, steps: u32) {
+    v.rhythm = format!("e{hits},{rotation}");
+    v.notes.clear();
+    if v.kind == "drumkit" {
+        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, ..NoteOverride::default() }).collect();
+    } else {
+        own_notes(v, steps);
+    }
+}
+
+pub fn clear(v: &mut VoiceConfig, steps: u32) {
+    v.rhythm = ".".repeat(steps as usize);
+    v.notes.clear();
+}
+
+pub fn set_steps(p: &mut TrackConfig, steps: u32) {
+    p.steps = steps;
+    for v in &mut p.voices {
+        v.notes.retain(|n| n.step < steps);
+    }
+}
+
+/* ── parameters ─────────────────────────────────────────────── */
+
+/// A parameter's value: the voice's own, else its kind's.
+pub fn synth_value(v: &VoiceConfig, d: &ParamDef) -> f64 {
+    v.synth.get(d.key).copied().unwrap_or_else(|| voices::kind_params(&v.kind).get(d.key).copied().unwrap_or(d.default))
+}
+
+pub fn fx_value(e: &EffectConfig, d: &ParamDef) -> f64 {
+    e.params.get(d.key).copied().unwrap_or(d.default)
+}
+
+pub fn voice_level(v: &VoiceConfig) -> f64 {
+    v.level.unwrap_or_else(|| voices::default_level(&v.kind)) as f64
+}
+
+pub fn voice_pan(v: &VoiceConfig) -> f64 {
+    v.pan.unwrap_or_else(|| voices::default_pan(&v.kind)) as f64
+}
+
+/// A knob of a voice a macro or a lane can turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Knob {
+    /// `cutoff`, `level`, `fx0.drive`.
+    pub path: String,
+    /// The effect it belongs to.
+    pub fx: Option<usize>,
+    pub label: &'static str,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Every knob of a voice: its instrument, its output, its effects.
+pub fn voice_knobs(v: &VoiceConfig) -> Vec<Knob> {
+    let k = |path: &str, label, min, max| Knob { path: path.into(), fx: None, label, min, max };
+    let mut out: Vec<Knob> = voices::param_defs_for(&v.kind).iter().map(|d| k(d.key, d.label, d.min, d.max)).collect();
+    out.extend([k("level", "Level", 0.0, 2.0), k("pan", "Pan", -1.0, 1.0), k("accent", "Accent", 0.0, 0.6)]);
+    for (i, e) in v.fx.iter().enumerate() {
+        out.extend(fx::param_defs(&e.kind).iter().map(|d| Knob { path: format!("fx{i}.{}", d.key), fx: Some(i), label: d.label, min: d.min, max: d.max }));
+    }
+    out
+}
+
+fn fx_path(path: &str) -> Option<(usize, &str)> {
+    let (i, key) = path.strip_prefix("fx")?.split_once('.')?;
+    Some((i.parse().ok()?, key))
+}
+
+pub fn knob_value(v: &VoiceConfig, path: &str) -> f64 {
+    if let Some((i, key)) = fx_path(path) {
+        let Some(e) = v.fx.get(i) else { return 0.0 };
+        return fx::param_defs(&e.kind).iter().find(|d| d.key == key).map_or(0.0, |d| fx_value(e, d));
+    }
+    match path {
+        "level" => voice_level(v),
+        "pan" => voice_pan(v),
+        "accent" => v.accent.unwrap_or(0.0),
+        _ => voices::param_defs_for(&v.kind).iter().find(|d| d.key == path).map_or(0.0, |d| synth_value(v, d)),
+    }
+}
+
+pub fn set_knob(v: &mut VoiceConfig, path: &str, value: f64) {
+    if let Some((i, key)) = fx_path(path) {
+        if let Some(e) = v.fx.get_mut(i) {
+            e.params.insert(key.into(), value);
+        }
+        return;
+    }
+    match path {
+        "level" => v.level = Some(value as f32),
+        "pan" => v.pan = Some(value as f32),
+        "accent" => v.accent = Some(value.clamp(0.0, 0.6)),
+        _ => {
+            v.synth.insert(path.into(), value);
+        }
+    }
+}
+
+/// Turns macro `i`: every knob it drives moves with it.
+pub fn turn_macro(v: &mut VoiceConfig, i: usize, value: f64) {
+    while v.macros.len() <= i {
+        v.macros.push(MacroConfig::default());
+    }
+    v.macros[i].value = value;
+    let knobs = voice_knobs(v);
+    for e in 0..v.macros[i].entries.len() {
+        let Some(k) = knobs.iter().find(|k| k.path == v.macros[i].entries[e].path) else { continue };
+        // No stored base: the target's value now is the knob's centre.
+        let now = knob_value(v, &k.path);
+        let entry = &mut v.macros[i].entries[e];
+        let base = *entry.base.get_or_insert(now);
+        let amount = entry.amount;
+        set_knob(v, &k.path, macro_target(base, value, amount, k.min, k.max));
+    }
+}
+
+/// A preset's `params` on a voice: `wave`, `synth`, `fx`, `midi`, `level`,
+/// `pan`, `accent`, `grid`, whichever it has.
+pub fn apply_preset(v: &mut VoiceConfig, params: &serde_json::Value) {
+    let get = |k: &str| params.get(k).cloned().filter(|x| !x.is_null());
+    if let Some(w) = get("wave").and_then(|x| x.as_str().map(str::to_string)) {
+        v.wave = Some(w);
+    }
+    if let Some(m) = get("synth").and_then(|x| serde_json::from_value::<std::collections::HashMap<String, f64>>(x).ok()) {
+        v.synth.extend(m);
+    }
+    if let Some(f) = get("fx").and_then(|x| serde_json::from_value(x).ok()) {
+        v.fx = f;
+    }
+    if let Some(m) = get("midi").and_then(|x| serde_json::from_value(x).ok()) {
+        v.midi = m;
+    }
+    if let Some(g) = get("grid").and_then(|x| serde_json::from_value(x).ok()) {
+        v.grid = Some(g);
+    }
+    if let Some(l) = get("level").and_then(|x| x.as_f64()) {
+        v.level = Some(l as f32);
+    }
+    if let Some(p) = get("pan").and_then(|x| x.as_f64()) {
+        v.pan = Some(p as f32);
+    }
+    if let Some(a) = get("accent").and_then(|x| x.as_f64()) {
+        v.accent = Some(a.clamp(0.0, 0.6));
+    }
+}
+
+/// What a voice saves as a preset.
+pub fn preset_params(v: &VoiceConfig) -> serde_json::Value {
+    let mut p = serde_json::json!({ "synth": v.synth, "fx": v.fx, "accent": v.accent.unwrap_or(0.0) });
+    for (k, x) in [("wave", serde_json::json!(v.wave)), ("level", serde_json::json!(v.level)), ("pan", serde_json::json!(v.pan)), ("grid", serde_json::json!(v.grid))] {
+        if !x.is_null() {
+            p[k] = x;
+        }
+    }
+    if !v.midi.is_empty() {
+        p["midi"] = serde_json::json!(v.midi);
+    }
+    p
+}
+
+/* ── the arrangement ────────────────────────────────────────── */
+
+/// Lengths of the audio files a project uses, by path, in seconds.
+pub type Durations = std::collections::HashMap<String, f64>;
+
+/// An empty project.
+pub fn blank(title: &str) -> Arrangement {
+    Arrangement { title: title.into(), length_beats: 32.0, fx: [("ceiling".to_string(), -1.0)].into(), ..Arrangement::default() }
+}
+
+/// Names the clips that have none yet.
+pub fn name_clips(a: &mut Arrangement, next: &mut u32) {
+    let mut seen = std::collections::HashSet::new();
+    for c in &mut a.clips {
+        if c.uid == 0 || !seen.insert(c.uid) {
+            *next += 1;
+            c.uid = *next;
+            seen.insert(c.uid);
+        }
+    }
+}
+
+/// A clip's length in beats: set, else one pass of its pattern or the rest
+/// of its file.
+pub fn clip_beats(c: &ArrangementClip, bpm: f64, files: &Durations) -> f64 {
+    if let Some(b) = c.length_beats.filter(|b| *b > 0.0) {
+        return b;
+    }
+    match &c.audio {
+        Some(a) => files.get(&a.src).map_or(4.0, |d| ((d - a.offset) * bpm / 60.0).max(0.25)),
+        None => (pattern_beats(&c.pattern) - if c.looped { 0.0 } else { c.offset_beats }).max(0.25),
+    }
+}
+
+/// The last beat anything plays at.
+pub fn content_end(a: &Arrangement, files: &Durations) -> f64 {
+    a.clips.iter().fold(a.length_beats, |e, c| e.max(c.start + clip_beats(c, a.bpm, files)))
+}
+
+/// Grows the arrangement, in whole bars, so that every clip fits.
+pub fn fit_length(a: &mut Arrangement, files: &Durations) {
+    let end = a.clips.iter().fold(4.0f64, |e, c| e.max(c.start + clip_beats(c, a.bpm, files)));
+    a.length_beats = a.length_beats.max((end / 4.0).ceil() * 4.0).min(crate::engine::MAX_BEATS);
+}
+
+pub fn track_of(a: &Arrangement, c: &ArrangementClip) -> Option<usize> {
+    a.tracks.iter().position(|t| t.id == c.track)
+}
+
+fn new_track(a: &Arrangement, name: &str, kind: &str) -> ArrangementTrack {
+    ArrangementTrack { id: format!("t-{}", crate::store::short_id()), name: name.into(), kind: kind.into(), color: a.tracks.len() as u32 % COLORS, ..ArrangementTrack::default() }
+}
+
+/// A new track playing `p` from the start. The place of its clip.
+pub fn add_track(a: &mut Arrangement, name: &str, p: TrackConfig) -> usize {
+    let t = new_track(a, name, "instrument");
+    a.clips.push(ArrangementClip { track: t.id.clone(), pattern: p, ..ArrangementClip::default() });
+    a.tracks.push(t);
+    a.clips.len() - 1
+}
+
+/// A WAV file on a new track of its own, at `start`. The place of its clip.
+pub fn add_audio(a: &mut Arrangement, path: &str, name: &str, start: f64, bpm: Option<f64>) -> usize {
+    let t = ArrangementTrack { sends: Some(TrackSends::default()), ..new_track(a, name, "audio") };
+    a.clips.push(ArrangementClip {
+        track: t.id.clone(),
+        start,
+        looped: false,
+        audio: Some(AudioClipConfig { src: path.into(), name: name.into(), offset: 0.0, fade_in: 0.005, fade_out: 0.05, bpm, made: None }),
+        pattern: TrackConfig { voices: Vec::new(), ..TrackConfig::default() },
+        ..ArrangementClip::default()
+    });
+    a.tracks.push(t);
+    a.clips.len() - 1
+}
+
+/// A new clip after the others of a track. Its place.
+pub fn add_clip(a: &mut Arrangement, track: usize, p: TrackConfig, files: &Durations) -> Option<usize> {
+    let id = a.tracks.get(track)?.id.clone();
+    let start = a.clips.iter().filter(|c| c.track == id).fold(0.0f64, |e, c| e.max(c.start + clip_beats(c, a.bpm, files)));
+    a.clips.push(ArrangementClip { track: id, start: (start / 4.0).ceil() * 4.0, pattern: p, ..ArrangementClip::default() });
+    fit_length(a, files);
+    Some(a.clips.len() - 1)
+}
+
+pub fn remove_track(a: &mut Arrangement, i: usize) {
+    if i < a.tracks.len() {
+        let id = a.tracks.remove(i).id;
+        a.clips.retain(|c| c.track != id);
+    }
+}
+
+/// Cuts a clip in two at an arrangement beat: the second half goes on with
+/// the pattern or the file from there. False outside the clip.
+pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> bool {
+    let bpm = a.bpm;
+    let Some(c) = a.clips.get_mut(i) else { return false };
+    let dur = clip_beats(c, bpm, files);
+    let at = (beat * 4.0).round() / 4.0;
+    if at <= c.start + 0.1 || at >= c.start + dur - 0.1 {
+        return false;
+    }
+    let cut = at - c.start;
+    let mut second = c.clone();
+    second.uid = 0;
+    c.length_beats = Some(cut);
+    second.start = at;
+    second.length_beats = Some(dur - cut);
+    if let (Some(x), Some(y)) = (&mut c.audio, &mut second.audio) {
+        y.offset = x.offset + cut * 60.0 / bpm;
+        y.fade_in = 0.005;
+        x.fade_out = 0.005;
+    } else {
+        second.offset_beats = c.offset_beats + cut;
+        second.looped = true;
+        c.looped = true;
+    }
+    a.clips.insert(i + 1, second);
+    true
+}
+
+/// A copy of a clip right after it. Its place.
+pub fn duplicate(a: &mut Arrangement, i: usize, files: &Durations) -> Option<usize> {
+    let mut c = a.clips.get(i)?.clone();
+    c.start += clip_beats(&c, a.bpm, files);
+    c.uid = 0;
+    a.clips.push(c);
+    fit_length(a, files);
+    Some(a.clips.len() - 1)
+}
+
+/// The longest a clip can be: what is left of its file or, when it does not
+/// loop, of its pattern.
+pub fn longest(c: &ArrangementClip, bpm: f64, files: &Durations) -> f64 {
+    match &c.audio {
+        Some(a) => files.get(&a.src).map_or(f64::MAX, |d| ((d - a.offset) * bpm / 60.0).max(0.25)),
+        None if !c.looped => (pattern_beats(&c.pattern) - c.offset_beats).max(0.25),
+        None => f64::MAX,
+    }
+}
+
+/// Moves a clip's start by `delta` beats, its music staying where it is on
+/// the timeline. `before`: the clip as it was when the drag began.
+pub fn trim_start(c: &mut ArrangementClip, before: &ArrangementClip, delta: f64, bpm: f64, files: &Durations) {
+    let spb = 60.0 / bpm;
+    let dur = clip_beats(before, bpm, files);
+    let off = before.audio.as_ref().map_or(before.offset_beats, |a| a.offset / spb);
+    let delta = delta.clamp((-before.start).max(-off), dur - 0.25);
+    c.start = before.start + delta;
+    c.length_beats = Some(dur - delta);
+    match &mut c.audio {
+        Some(a) => a.offset = ((off + delta) * spb).max(0.0),
+        None => c.offset_beats = (off + delta).max(0.0),
+    }
+}
+
+/* ── automation ─────────────────────────────────────────────── */
+
+/// What a lane can move, and how to name it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    TrackLevel,
+    TrackPan,
+    /// A voice's knob: its kind and the knob's name.
+    Voice(String, &'static str),
+    VoiceLevel(String),
+    VoicePan(String),
+    VoiceFx(String, usize, &'static str),
+    SendReverb,
+    SendDelay,
+    TrackFx(usize, String, &'static str),
+    Master(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Automatable {
+    pub path: String,
+    pub target: Target,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Everything a track's lanes can move: its fader, the voices of its first
+/// pattern, its sends and inserts, the master's gain and width.
+pub fn automatable(a: &Arrangement, track: usize) -> Vec<Automatable> {
+    let Some(t) = a.tracks.get(track) else { return Vec::new() };
+    let x = |path: String, target, min, max| Automatable { path, target, min, max };
+    let mut out = vec![x("track.level".into(), Target::TrackLevel, 0.0, 2.0), x("track.pan".into(), Target::TrackPan, -1.0, 1.0)];
+    if let Some(c) = a.clips.iter().find(|c| c.track == t.id && c.audio.is_none() && !c.pattern.voices.is_empty()) {
+        for (i, v) in c.pattern.voices.iter().enumerate() {
+            let kind = kind_label(&v.kind).to_string();
+            for d in voices::param_defs_for(&v.kind) {
+                out.push(x(format!("voice.{i}.{}", d.key), Target::Voice(kind.clone(), d.label), d.min, d.max));
+            }
+            out.push(x(format!("voice.{i}.level"), Target::VoiceLevel(kind.clone()), 0.0, 2.0));
+            out.push(x(format!("voice.{i}.pan"), Target::VoicePan(kind.clone()), -1.0, 1.0));
+            for (j, e) in v.fx.iter().enumerate() {
+                for d in fx::param_defs(&e.kind) {
+                    out.push(x(format!("voice.{i}.fx.{j}.{}", d.key), Target::VoiceFx(kind.clone(), j, d.label), d.min, d.max));
+                }
+            }
+        }
+    }
+    out.push(x("send.reverb".into(), Target::SendReverb, 0.0, 1.0));
+    out.push(x("send.delay".into(), Target::SendDelay, 0.0, 1.0));
+    for (j, e) in t.fx.iter().enumerate() {
+        for d in fx::param_defs(&e.kind) {
+            out.push(x(format!("fx.{j}.{}", d.key), Target::TrackFx(j, fx::label(&e.kind).into(), d.label), d.min, d.max));
+        }
+    }
+    out.push(x("master.master_gain".into(), Target::Master("Gain"), 0.0, 2.0));
+    out.push(x("master.master_width".into(), Target::Master("Width"), 0.0, 2.0));
+    out
+}
+
+/// The value a path has with no automation.
+pub fn base_value(a: &Arrangement, track: usize, path: &str) -> f64 {
+    let Some(t) = a.tracks.get(track) else { return 0.0 };
+    let sends = || crate::mix::effective_sends(a, t);
+    match path {
+        "track.level" => return t.level as f64,
+        "track.pan" => return t.pan as f64,
+        "send.reverb" => return sends().reverb,
+        "send.delay" => return sends().delay,
+        "master.master_gain" | "master.master_width" => return a.fx.get(&path[7..]).copied().unwrap_or(1.0),
+        _ => {}
+    }
+    if let Some((j, key)) = path.strip_prefix("fx.").and_then(|r| r.split_once('.')) {
+        let e = j.parse::<usize>().ok().and_then(|j| t.fx.get(j));
+        return e.and_then(|e| fx::param_defs(&e.kind).iter().find(|d| d.key == key).map(|d| fx_value(e, d))).unwrap_or(0.0);
+    }
+    let Some((i, rest)) = path.strip_prefix("voice.").and_then(|r| r.split_once('.')) else { return 0.5 };
+    let v = a.clips.iter().find(|c| c.track == t.id && c.audio.is_none() && !c.pattern.voices.is_empty()).and_then(|c| c.pattern.voices.get(i.parse::<usize>().ok()?));
+    // `fx.<j>.<key>` in a lane is `fx<j>.<key>` on a knob.
+    v.map_or(0.5, |v| knob_value(v, &rest.strip_prefix("fx.").map_or(rest.to_string(), |r| format!("fx{r}"))))
+}
+
+/// The lane of `path` on a track, made when it has none.
+pub fn lane_for<'a>(t: &'a mut ArrangementTrack, path: &str) -> &'a mut AutomationLane {
+    let lanes = &mut t.automation.lanes;
+    let i = lanes.iter().position(|l| l.param == path).unwrap_or_else(|| {
+        lanes.push(AutomationLane { param: path.into(), points: Vec::new() });
+        lanes.len() - 1
+    });
+    &mut lanes[i]
+}
+
+/* ── what a clip looks like ─────────────────────────────────── */
+
+/// A pattern's content for a small picture, in beats.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sketch {
+    /// Start, length, pitch, velocity.
+    pub notes: Vec<(f32, f32, i32, f32)>,
+    /// One list of (start, velocity) per drum.
+    pub drums: Vec<Vec<(f32, f32)>>,
+    /// Length of a pass.
+    pub beats: f32,
+}
+
+pub fn sketch(p: &TrackConfig) -> Sketch {
+    let mut s = Sketch { beats: pattern_beats(p) as f32, ..Sketch::default() };
+    let hits = |r: &str| rhythm_hits(r, p.steps).into_iter().map(|h| (h as f32 / 4.0, 0.85)).collect::<Vec<_>>();
+    for v in &p.voices {
+        if is_melodic(&v.kind) {
+            if v.notes.is_empty() {
+                s.notes.extend(hits(&v.rhythm).into_iter().map(|(b, vel)| (b, 0.25, v.degree + 12 * v.octave, vel)));
+            } else {
+                s.notes.extend(v.notes.iter().map(|n| (n.step as f32 / 4.0, n.length.max(1) as f32 / 4.0, n.degree + 12 * n.octave, n.velocity.unwrap_or(0.8) as f32)));
+            }
+        } else if v.kind == "drumkit" && !v.notes.is_empty() {
+            let mut pads: BTreeMap<i32, Vec<(f32, f32)>> = BTreeMap::new();
+            for n in &v.notes {
+                pads.entry(n.degree.rem_euclid(16)).or_default().push((n.step as f32 / 4.0, n.velocity.unwrap_or(0.85) as f32));
+            }
+            s.drums.extend(pads.into_values());
+        } else {
+            s.drums.push(hits(&v.rhythm));
+        }
+    }
+    s
+}
+
+/* ── the launcher ───────────────────────────────────────────── */
+
+/// The clip launcher: tracks by scenes, each cell a looping pattern.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Launcher {
+    pub bpm: f64,
+    pub tracks: Vec<ArrangementTrack>,
+    pub scenes: usize,
+    /// By track id, then scene.
+    pub clips: BTreeMap<String, BTreeMap<usize, TrackConfig>>,
+}
+
+impl Default for Launcher {
+    /// Four tracks with a clip each in the first scene.
+    fn default() -> Launcher {
+        let mut l = Launcher { bpm: 120.0, tracks: Vec::new(), scenes: 8, clips: BTreeMap::new() };
+        for (i, (name, color, level, pan)) in [("Drums", 0, 0.85, 0.0), ("Bass", 3, 0.7, -0.1), ("Lead", 4, 0.55, 0.2), ("Pad", 5, 0.5, 0.3)].into_iter().enumerate() {
+            let id = format!("lt{i}");
+            l.clips.entry(id.clone()).or_default().insert(0, default_pattern(i, true));
+            l.tracks.push(ArrangementTrack { id, name: name.into(), color, level, pan, ..ArrangementTrack::default() });
+        }
+        l
+    }
+}
+
+impl Launcher {
+    pub fn clip(&self, track: usize, scene: usize) -> Option<&TrackConfig> {
+        self.clips.get(&self.tracks.get(track)?.id)?.get(&scene)
+    }
+
+    pub fn clip_mut(&mut self, track: usize, scene: usize) -> Option<&mut TrackConfig> {
+        self.clips.get_mut(&self.tracks.get(track)?.id)?.get_mut(&scene)
+    }
+
+    pub fn set(&mut self, track: usize, scene: usize, p: Option<TrackConfig>) {
+        let Some(t) = self.tracks.get(track) else { return };
+        let row = self.clips.entry(t.id.clone()).or_default();
+        match p {
+            Some(p) => {
+                row.insert(scene, p);
+                self.scenes = self.scenes.max(scene + 1);
+            }
+            None => {
+                row.remove(&scene);
+            }
+        }
+    }
+
+    pub fn free_scene(&self, track: usize) -> usize {
+        (0..).find(|s| self.clip(track, *s).is_none()).unwrap_or(0)
+    }
+
+    pub fn add_track(&mut self, name: &str, p: TrackConfig) {
+        let t = ArrangementTrack { id: format!("lt-{}", crate::store::short_id()), name: name.into(), color: self.tracks.len() as u32 % COLORS, ..ArrangementTrack::default() };
+        self.clips.entry(t.id.clone()).or_default().insert(0, p);
+        self.tracks.push(t);
+    }
+
+    pub fn remove_track(&mut self, i: usize) {
+        if i < self.tracks.len() {
+            let id = self.tracks.remove(i).id;
+            self.clips.remove(&id);
+        }
+    }
+
+    /// For the player: the pattern of the scene each track plays.
+    pub fn set_for(&self, scenes: &[Option<u16>]) -> LaunchSet {
+        LaunchSet {
+            bpm: self.bpm,
+            tracks: self.tracks.clone(),
+            loops: (0..self.tracks.len())
+                .map(|t| {
+                    let s = scenes.get(t).copied().flatten()?;
+                    Some((s, self.clip(t, s as usize)?.clone()))
+                })
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{AutomationPoint, MacroAssignment};
+    use serde_json::json;
+
+    fn files() -> Durations {
+        [("Music/a.wav".to_string(), 10.0)].into()
+    }
+
+    #[test]
+    fn steps_and_pads_toggle() {
+        let mut v = voice("kick", "e4,0");
+        assert!(!toggle_step(&mut v, 4, 16) && toggle_step(&mut v, 5, 16));
+        assert_eq!(v.rhythm, "x....x..x...x...");
+        // A melodic voice with only a rhythm keeps its other notes.
+        let mut v = voice("lead", "x...x...");
+        assert!(!toggle_step(&mut v, 0, 8));
+        assert_eq!((v.notes.len(), v.notes[0].step, v.rhythm.as_str()), (1, 4, "....x..."));
+        let mut v = voice("drumkit", "");
+        assert!(toggle_pad(&mut v, 3, 2) && !toggle_pad(&mut v, 3, 2) && v.notes.is_empty());
+        fill(&mut v, 4, 0, 16);
+        assert_eq!(v.notes.iter().map(|n| n.step).collect::<Vec<_>>(), [0, 4, 8, 12]);
+        let mut v = voice("bass", "x...");
+        fill(&mut v, 3, 1, 8);
+        assert_eq!(v.notes.iter().map(|n| n.step).collect::<Vec<_>>(), [1, 3, 6]);
+        clear(&mut v, 8);
+        assert_eq!((v.rhythm.as_str(), v.notes.len()), ("........", 0));
+    }
+
+    #[test]
+    fn names_of_notes() {
+        assert_eq!([0, 3, -9, -36].map(|d| degree_label(d, "edo12")), ["A4", "C5", "C4", "A1"]);
+        assert_eq!(degree_label(5, "ji7"), "5");
+        assert!(is_black(1, "edo12") && !is_black(0, "edo12") && !is_black(1, "edo19"));
+    }
+
+    #[test]
+    fn clips_split_trim_and_copy() {
+        let mut a = blank("t");
+        let i = add_track(&mut a, "Kit", kit_pattern());
+        a.clips[i].length_beats = Some(8.0);
+        assert!(!split(&mut a, i, 0.0, &files()) && !split(&mut a, i, 8.0, &files()));
+        assert!(split(&mut a, i, 3.0, &files()));
+        let (x, y) = (&a.clips[0], &a.clips[1]);
+        assert_eq!((x.length_beats, y.start, y.length_beats, y.offset_beats, y.looped), (Some(3.0), 3.0, Some(5.0), 3.0, true));
+        let k = duplicate(&mut a, 1, &files()).unwrap();
+        assert_eq!((a.clips[k].start, a.length_beats), (8.0, 32.0));
+        // An audio clip: its file goes on from the cut, and has an end.
+        let s = add_audio(&mut a, "Music/a.wav", "a", 4.0, None);
+        assert_eq!(clip_beats(&a.clips[s], 120.0, &files()), 20.0);
+        assert!(split(&mut a, s, 8.0, &files()));
+        assert_eq!(a.clips[s + 1].audio.as_ref().unwrap().offset, 2.0);
+        assert_eq!(longest(&a.clips[s + 1], 120.0, &files()), 16.0);
+        let before = a.clips[s + 1].clone();
+        trim_start(&mut a.clips[s + 1], &before, -10.0, 120.0, &files());
+        let c = &a.clips[s + 1];
+        assert_eq!((c.start, c.length_beats, c.audio.as_ref().unwrap().offset), (4.0, Some(20.0), 0.0));
+        let mut n = 0;
+        name_clips(&mut a, &mut n);
+        let ids: std::collections::HashSet<u32> = a.clips.iter().map(|c| c.uid).collect();
+        assert_eq!((ids.len(), ids.contains(&0)), (a.clips.len(), false));
+        remove_track(&mut a, 0);
+        assert!(a.clips.iter().all(|c| c.audio.is_some()));
+    }
+
+    #[test]
+    fn macros_turn_their_knobs_about_the_base() {
+        let mut v = voice("lead", "x...");
+        v.fx.push(EffectConfig { kind: "delay".into(), ..EffectConfig::default() });
+        v.synth.insert("cutoff".into(), 2000.0);
+        v.macros = vec![MacroConfig { value: 0.5, entries: vec![MacroAssignment { path: "cutoff".into(), amount: 0.1, base: None }, MacroAssignment { path: "fx0.mix".into(), amount: 1.0, base: Some(0.3) }] }];
+        turn_macro(&mut v, 0, 1.0);
+        let d = voices::param_def("cutoff").unwrap();
+        assert_eq!(v.synth["cutoff"], macro_target(2000.0, 1.0, 0.1, d.min, d.max));
+        assert_eq!(knob_value(&v, "fx0.mix"), 1.0);
+        turn_macro(&mut v, 0, 0.5);
+        assert_eq!((v.synth["cutoff"], knob_value(&v, "fx0.mix")), (2000.0, 0.3));
+        // The engine plays the same values.
+        assert_eq!(crate::engine::voice_params(&v)["cutoff"], 2000.0);
+    }
+
+    #[test]
+    fn lanes_know_what_they_move() {
+        let mut a = blank("t");
+        let i = add_track(&mut a, "Lead", lead_pattern());
+        a.clips[i].pattern.voices[0].fx.push(EffectConfig { kind: "delay".into(), params: [("mix".to_string(), 0.7)].into(), bypass: false });
+        a.tracks[0].fx.push(EffectConfig { kind: "filter".into(), ..EffectConfig::default() });
+        let l = automatable(&a, 0);
+        let find = |p: &str| l.iter().find(|x| x.path == p).unwrap_or_else(|| panic!("{p}"));
+        assert_eq!(find("voice.0.fx.0.mix").target, Target::VoiceFx("Lead".into(), 0, "Mix"));
+        assert_eq!(base_value(&a, 0, "voice.0.fx.0.mix"), 0.7);
+        assert_eq!(base_value(&a, 0, "fx.0.cutoff"), 2000.0);
+        assert_eq!(base_value(&a, 0, "send.reverb"), 0.1);
+        for x in &l {
+            let b = base_value(&a, 0, &x.path);
+            assert!((x.min..=x.max).contains(&b), "{}: {b}", x.path);
+        }
+        lane_for(&mut a.tracks[0], "track.pan").points.push(AutomationPoint { beat: 0.0, value: 1.0 });
+        assert_eq!((lane_for(&mut a.tracks[0], "track.pan").points.len(), a.tracks[0].automation.lanes.len()), (1, 1));
+    }
+
+    #[test]
+    fn presets_go_there_and_back() {
+        let mut v = voice("pad", "x...");
+        v.synth.insert("cutoff".into(), 900.0);
+        v.level = Some(0.3);
+        let p = preset_params(&v);
+        let mut w = voice("pad", "e2,0");
+        apply_preset(&mut w, &p);
+        assert_eq!((w.synth["cutoff"], w.level, w.rhythm.as_str()), (900.0, Some(0.3), "e2,0"));
+        apply_preset(&mut w, &json!({ "level": 0.9 }));
+        assert_eq!((w.level, w.synth["cutoff"]), (Some(0.9), 900.0));
+    }
+
+    #[test]
+    fn the_launcher_hands_the_player_what_plays() {
+        let mut l = Launcher::default();
+        l.set(1, 9, Some(lead_pattern()));
+        assert_eq!((l.scenes, l.free_scene(0), l.free_scene(1)), (10, 1, 1));
+        let s = l.set_for(&[Some(0), Some(9), Some(4), None]);
+        assert_eq!(s.loops.iter().map(|x| x.as_ref().map(|x| x.0)).collect::<Vec<_>>(), [Some(0), Some(9), None, None]);
+        let back: Launcher = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert_eq!(back, l);
+        l.remove_track(0);
+        assert_eq!((l.tracks.len(), l.clips.len()), (3, 3));
+    }
+
+    #[test]
+    fn every_kind_offered_has_a_name_and_plays() {
+        let mut all: Vec<&str> = KINDS.to_vec();
+        all.sort();
+        let mut engine: Vec<&str> = voices::KINDS.to_vec();
+        engine.sort();
+        assert_eq!(all, engine);
+        for k in KINDS {
+            assert_ne!(kind_label(k), "?");
+            assert!(!sketch(&simple_pattern(k)).notes.is_empty() || !sketch(&simple_pattern(k)).drums.is_empty());
+        }
+    }
+}

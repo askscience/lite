@@ -87,7 +87,7 @@ fn lists_liteauras_tools() {
     assert_eq!(c.server_info()["name"], "lite-music");
     let tools = c.list_tools(TIMEOUT).unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names, ["music_browse", "music_control", "music_discover", "music_download", "music_favorite", "music_library", "music_lookup", "music_now_playing", "music_play", "music_playlist_create", "music_playlist_edit", "music_playlists", "music_queue", "music_radio_favorite", "music_radio_play", "music_radio_search", "music_radio_stations", "music_search", "music_stop", "music_write_tags"]);
+    assert_eq!(names, ["music_browse", "music_control", "music_discover", "music_download", "music_favorite", "music_library", "music_lookup", "music_now_playing", "music_pins", "music_play", "music_playlist_create", "music_playlist_edit", "music_playlists", "music_queue", "music_radio_favorite", "music_radio_play", "music_radio_search", "music_radio_stations", "music_search", "music_stop", "music_write_tags"]);
     let get = |n: &str| tools.iter().find(|t| t.name == n).unwrap();
     assert!(get("music_search").read_only());
     assert!(get("music_now_playing").read_only());

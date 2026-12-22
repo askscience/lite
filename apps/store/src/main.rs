@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 const AUTH_TOAST: Duration = Duration::from_secs(8);
 
 use lite_store_core::backend::{Kind, Package, Progress, Update};
-use lite_store_core::index::Index;
+use lite_store_core::index::{Index, CATEGORIES};
 use lite_store_core::tiers::Machine;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
@@ -41,6 +41,7 @@ use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::dialog::Confirm;
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::geom::inflate;
+use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::scroll::Scroll;
 use lite_ui::{compact, feedback, i18n, inside, keys, Canvas, Key, Text, R};
 
@@ -85,7 +86,6 @@ pub enum Hit {
     Pkg(u32),
     RowAction(u32),
     PkgAction(u32),
-    Category(u8),
     SeeLite,
     HeroOpen,
     HeroAction,
@@ -150,6 +150,8 @@ pub struct Store {
     pub scroll: Scroll,
     pub compact: bool,
     pub pinned: HashSet<String>,
+    /// The catalogue's categories, behind the button beside the search.
+    pub tags: Pinned,
     pub empty: feedback::Empty,
     pub desc_lines: Vec<(usize, usize)>,
     pub spin_from: Instant,
@@ -176,6 +178,18 @@ pub fn human_size(b: u64) -> String {
     } else {
         format!("{v:.1} {unit}")
     }
+}
+
+fn category_tag(c: usize) -> Tag {
+    let id = CATEGORIES[c % CATEGORIES.len()].0;
+    Tag::new(format!("cat:{id}"), i18n::tn("store.cat", id), view::CAT_ICONS[c % CATEGORIES.len()])
+}
+
+/// The menu of the tags button: the categories with something in them.
+pub fn tag_groups(ix: Option<&Index>) -> Vec<TagGroup> {
+    let counts = ix.map(|ix| ix.category_counts());
+    let some = |c: usize| counts.as_ref().is_none_or(|n| n[c] > 0);
+    vec![TagGroup::new(i18n::t("store.categories"), (0..CATEGORIES.len()).filter(|&c| some(c)).map(category_tag).collect())]
 }
 
 impl Store {
@@ -205,6 +219,58 @@ impl Store {
         self.scroll.reset();
         self.fx.reset();
         cx.mark(self.id);
+    }
+
+    /// Whether the page shown has the line of tags over it.
+    pub fn takes_tags(&self) -> bool {
+        self.tab == EXPLORE && matches!(self.page(), Page::Home | Page::Category(_) | Page::Search)
+    }
+
+    /// The category in use, or a search kept as a tag.
+    pub fn active_tags(&self) -> Vec<Tag> {
+        match self.page() {
+            Page::Category(c) => vec![category_tag(c as usize)],
+            Page::Search => Some(Tag::saved(self.search.text())).filter(|t| self.tags.pins.has(&t.id)).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.search.focused = false;
+                let q = if self.page() == Page::Search { self.search.text().to_string() } else { String::new() };
+                self.tags.open(&self.text, (self.w, self.h), None, tag_groups(self.index.as_deref()), &q);
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
+            Some(TagEvent::Clear(_)) => self.back(cx),
+            Some(TagEvent::Changed) => cx.mark(self.id),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
+    fn use_tag(&mut self, cx: &mut Cx<Self>, t: &Tag) {
+        if let Some(q) = t.text() {
+            self.tab = EXPLORE;
+            self.search.set(q);
+            self.search_open = self.compact;
+            self.run_search(cx);
+            cx.mark(self.id);
+        } else if let Some(c) = t.id.strip_prefix("cat:").and_then(|id| CATEGORIES.iter().position(|c| c.0 == id)) {
+            if self.tab != EXPLORE {
+                self.show_tab(cx, EXPLORE);
+            }
+            // One category instead of another, not over it.
+            while matches!(self.page(), Page::Category(_) | Page::Search) {
+                self.back(cx);
+            }
+            self.push(cx, Page::Category(c as u8));
+        }
     }
 
     fn back(&mut self, cx: &mut Cx<Self>) {
@@ -368,7 +434,6 @@ impl Store {
                     self.push(cx, Page::App(Target::Pkg(n)));
                 }
             }
-            Hit::Category(c) => self.push(cx, Page::Category(c)),
             Hit::SeeLite => self.push(cx, Page::Lite),
             Hit::HeroOpen => {
                 if let Some(i) = self.hero_entry() {
@@ -670,6 +735,7 @@ impl App for Store {
                 };
                 self.push(cx, Page::App(t));
             }
+            "pins" => self.tags.reload(),
             "updates" => self.show_tab(cx, UPDATES),
             "installed" => self.show_tab(cx, INSTALLED),
             _ => {}
@@ -682,6 +748,15 @@ impl App for Store {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
+            self.pointer = (x, y);
+        }
+        if self.tags.is_open() || self.confirm.is_none() && self.viewer.is_none() {
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
@@ -740,6 +815,10 @@ impl App for Store {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
         if self.confirm.is_some() {
             match k.code {
                 keys::code::ESC => self.press(cx, Hit::ConfirmCancel),
@@ -825,6 +904,9 @@ impl App for Store {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for h in running {
@@ -849,11 +931,12 @@ impl App for Store {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.op.as_ref().is_some_and(|o| o.progress.percent.is_none())
+        self.fx_running || self.tags.animating() || self.scroll.running() || self.op.as_ref().is_some_and(|o| o.progress.percent.is_none())
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()))
+        let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()));
+        toast.into_iter().chain(self.tags.wake_in()).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -937,6 +1020,7 @@ fn main() {
             scroll: Scroll::default(),
             compact: false,
             pinned,
+            tags: Pinned::new(APP, true),
             empty: feedback::Empty::default(),
             desc_lines: Vec::new(),
             spin_from: Instant::now(),

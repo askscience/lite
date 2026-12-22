@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "Ιανουαρίου,Φεβρουαρίου,Μαρτίου,Απριλίου,Μαΐου,Ιουνίου,Ιουλίου,Αυγούστου,Σεπτεμβρίου,Οκτωβρίου,Νοεμβρίου,Δεκεμβρίου",
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
-  "plugin.contacts.file.exported": "Αποθηκεύτηκε στο {path}"
+  "plugin.contacts.file.exported": "Αποθηκεύτηκε στο {path}",
+  "lite.contacts.renameGroup": "Μετονομασία"
 }

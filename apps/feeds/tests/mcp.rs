@@ -144,7 +144,7 @@ fn tools_are_listed_with_schemas() {
         names,
         [
             "feeds_list", "feeds_subscribe", "feeds_unsubscribe", "feeds_update", "feeds_folders", "feeds_items", "feeds_read", "feeds_mark",
-            "feeds_refresh", "feeds_suggest", "feeds_opml", "feeds_settings", "podcasts_play", "podcasts_control", "podcasts_queue", "podcasts_download",
+            "feeds_refresh", "feeds_suggest", "feeds_opml", "feeds_pins", "feeds_settings", "podcasts_play", "podcasts_control", "podcasts_queue", "podcasts_download",
         ]
     );
     let t = |n: &str| tools.iter().find(|t| t.name == n).unwrap();

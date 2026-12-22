@@ -55,6 +55,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
+| lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
@@ -74,7 +75,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-calendar | `remind` | a reminder is due: show it (starts the app windowless when needed) | its widget process |
 | lite-calendar | `synced` | its CalDAV thread finished: read what it wrote | itself |
 | lite-files-share | `wake`, `restart`, `quit` | start Gokapi now, stop it so the next request starts it with a new config, stop the share daemon | lite-files (window) |
-| lite-studio | `show`, `open <id>`, `play`, `stop`, `track <id>`, `changed <id>`, `refresh` | raise the window, open a project, play or stop it, put a saved pattern on a new track, take in a project the assistant changed (asks first when there are unsaved edits), read the lists again | its widget, its MCP server |
+| lite-studio | `show`, `open <id>`, `play`, `stop`, `track <id>`, `changed <id>`, `refresh`, `song <id>`, `provider` | raise the window, open a project, play or stop it, put a saved pattern on a new track, take in a project the assistant changed (asks first when there are unsaved edits), read the lists again, take in an AI song that moved on or ended, read who writes AI songs | its widget, its MCP server, its own `--song-job` process, lite-settings (Assistant page) |
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
 | lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |

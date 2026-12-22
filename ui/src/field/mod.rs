@@ -88,6 +88,23 @@ impl TextField {
         TextField { text: text.to_string(), cursor: text.chars().count(), ..TextField::default() }
     }
 
+    /// A password field that never moves its text in memory as it grows (up to
+    /// `max` chars), so that [`TextField::wipe`] leaves no copy behind.
+    pub fn password(max: usize) -> TextField {
+        TextField { text: String::with_capacity(max * 4), max_len: max, secret: true, ..TextField::default() }
+    }
+
+    /// Overwrites the text with zeros, then empties the field.
+    pub fn wipe(&mut self) {
+        // SAFETY: zeros are valid UTF-8, and the length stays within the text.
+        for b in unsafe { self.text.as_bytes_mut() } {
+            unsafe { std::ptr::write_volatile(b, 0) };
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        self.text.clear();
+        self.cursor = 0;
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -296,6 +313,20 @@ mod tests {
         f.secret = true;
         assert_eq!(f.shown(), "\u{2022}\u{2022}");
         assert_eq!(f.text(), "pw");
+    }
+
+    #[test]
+    fn a_password_field_is_wiped_in_place() {
+        let mut f = TextField::password(64);
+        let at = f.text.as_ptr();
+        for _ in 0..80 {
+            f.key(key(0, Some('è')));
+        }
+        assert_eq!((f.text().chars().count(), f.text.as_ptr()), (64, at));
+        f.wipe();
+        assert!(f.is_empty() && f.cursor() == 0);
+        // SAFETY: the buffer is still the field's, with 128 bytes written.
+        assert!(unsafe { std::slice::from_raw_parts(at, 128) }.iter().all(|b| *b == 0));
     }
 
     #[test]

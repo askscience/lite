@@ -52,6 +52,7 @@ use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFil
 use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
+use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::scroll::Scroll;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
@@ -325,7 +326,8 @@ pub enum Hit {
     VPlay,
     EMode(u8),
     EDial(u8),
-    ERatio(u8),
+    /// The aspect ratio of the crop, a select.
+    ERatio,
     EHandle(u8),
     ECanvas,
     Dlg(DHit),
@@ -393,6 +395,8 @@ pub enum Dialog {
 /// What the open menu is about.
 #[derive(Clone, Debug)]
 pub enum MenuFor {
+    /// The crop's aspect ratios.
+    Ratio,
     /// Photos (a cell's menu): the grid index pressed and the photos.
     Photos(usize, Vec<i64>),
     /// The folded tools of a bar.
@@ -482,6 +486,8 @@ pub struct Photos {
     pub anchor: Option<usize>,
     pub search: TextField,
     pub search_due: Option<Instant>,
+    /// Albums, places and saved searches, behind the button beside the search.
+    pub tags: Pinned,
     pub scan: ScanStatus,
     pub naming: bool,
     pub last_reload: Instant,
@@ -520,6 +526,54 @@ pub struct Photos {
 
 fn settings_path() -> PathBuf {
     lite_core::paths::data_dir("photos").join("settings.json")
+}
+
+fn place_tag(name: &str) -> Tag {
+    let name = if name.is_empty() { t("plugin.photos.places.unnamed") } else { name };
+    Tag::new(format!("place:{name}"), name, "ui/pin")
+}
+
+/// The menu of the tags button: the albums, then the places.
+pub fn tag_groups(albums: &[AlbumInfo], places: &[PlaceInfo]) -> Vec<TagGroup> {
+    vec![
+        TagGroup::new(t("plugin.photos.section.albums"), albums.iter().map(|a| Tag::new(format!("album:{}", a.id), &*a.name, "ui/layers")).collect()),
+        TagGroup::new(t("plugin.photos.section.places"), places.iter().map(|p| place_tag(&p.name)).collect()),
+    ]
+    .into_iter()
+    .filter(|g| !g.tags.is_empty())
+    .collect()
+}
+
+pub fn albums_of(db: &Db) -> Vec<AlbumInfo> {
+    store::albums(db, USER)
+            .unwrap_or_default()
+            .iter()
+            .map(|a| AlbumInfo { id: a["id"].as_i64().unwrap_or(0), name: a["name"].as_str().unwrap_or("").to_string(), count: a["count"].as_i64().unwrap_or(0), cover: a["cover_id"].as_i64() })
+            .collect()
+}
+
+pub fn places_of(db: &Db) -> Vec<PlaceInfo> {
+    let v = store::places(db, USER).unwrap_or(Value::Null);
+    v["places"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|g| {
+                        let mut name = [g["name"].as_str().unwrap_or(""), g["country"].as_str().unwrap_or("")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+                        if name.is_empty() {
+                            // Not named yet (or names offline): where it is.
+                            name = model::format_coords(g["lat"].as_f64().unwrap_or(0.0), g["lon"].as_f64().unwrap_or(0.0));
+                        }
+                        let keys = match &g["keys"] {
+                            Value::Array(k) => k.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(";"),
+                            Value::String(s) => s.clone(),
+                            _ => String::new(),
+                        };
+                        PlaceInfo { name, count: g["count"].as_i64().unwrap_or(0), cover: g["cover_id"].as_i64(), keys }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
 }
 
 impl Photos {
@@ -561,6 +615,7 @@ impl Photos {
             anchor: None,
             search,
             search_due: None,
+            tags: Pinned::new(APP, true),
             scan: ScanStatus::default(),
             naming: false,
             last_reload: Instant::now(),
@@ -689,35 +744,11 @@ impl Photos {
     }
 
     pub fn load_albums(&mut self) {
-        self.albums = store::albums(&self.db, USER)
-            .unwrap_or_default()
-            .iter()
-            .map(|a| AlbumInfo { id: a["id"].as_i64().unwrap_or(0), name: a["name"].as_str().unwrap_or("").to_string(), count: a["count"].as_i64().unwrap_or(0), cover: a["cover_id"].as_i64() })
-            .collect();
+        self.albums = albums_of(&self.db);
     }
 
     pub fn load_places(&mut self) {
-        let v = store::places(&self.db, USER).unwrap_or(Value::Null);
-        self.places = v["places"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|g| {
-                        let mut name = [g["name"].as_str().unwrap_or(""), g["country"].as_str().unwrap_or("")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
-                        if name.is_empty() {
-                            // Not named yet (or names offline): where it is.
-                            name = model::format_coords(g["lat"].as_f64().unwrap_or(0.0), g["lon"].as_f64().unwrap_or(0.0));
-                        }
-                        let keys = match &g["keys"] {
-                            Value::Array(k) => k.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(";"),
-                            Value::String(s) => s.clone(),
-                            _ => String::new(),
-                        };
-                        PlaceInfo { name, count: g["count"].as_i64().unwrap_or(0), cover: g["cover_id"].as_i64(), keys }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.places = places_of(&self.db);
     }
 
     /// Lays the grid out again for the body's width when the listing or the width changed.
@@ -807,6 +838,59 @@ impl Photos {
             self.scroll.jump(top);
         }
         cx.mark(self.id);
+    }
+
+    // ---------- tags ----------
+
+    /// The album, place or saved search shown.
+    pub fn active_tags(&self) -> Vec<Tag> {
+        let t = match self.view.kind {
+            Kind::Album(id) => Some(Tag::new(format!("album:{id}"), self.title(), "ui/layers")),
+            Kind::Results => self.view.filter.place_key.is_some().then(|| place_tag(&self.view.title)),
+            Kind::Search => Some(Tag::saved(&self.view.title)).filter(|t| self.tags.pins.has(&t.id)),
+            _ => None,
+        };
+        t.into_iter().collect()
+    }
+
+    /// What the tags control says: opens its menu, applies or clears a tag.
+    pub fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.load_albums();
+                self.load_places();
+                let groups = tag_groups(&self.albums, &self.places);
+                self.tags.open(&self.text, (self.w, self.h), None, groups, self.search.text());
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
+            Some(TagEvent::Clear(_)) => self.go_back(cx),
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
+    fn use_tag(&mut self, cx: &mut Cx<Self>, tag: &Tag) {
+        // One tag instead of another: Back leads to where the user was before.
+        if matches!(self.view.kind, Kind::Album(_) | Kind::Results) && self.view.prev.is_some() {
+            self.view = *self.view.prev.take().expect("just seen");
+        }
+        if let Some(q) = tag.text() {
+            self.search.set(q);
+            self.run_search(cx);
+        } else if let Some(id) = tag.id.strip_prefix("album:").and_then(|s| s.parse::<i64>().ok()) {
+            self.set_view(cx, View { kind: Kind::Album(id), title: tag.label.clone(), filter: Default::default(), prev: None }, true);
+        } else {
+            self.load_places();
+            if let Some(p) = self.places.iter().find(|p| place_tag(&p.name).id == tag.id) {
+                let filter = Filter { place_key: Some(p.keys.clone()), ..Default::default() };
+                self.set_view(cx, View { kind: Kind::Results, title: p.name.clone(), filter, prev: None }, true);
+            }
+        }
     }
 
     pub fn run_search(&mut self, cx: &mut Cx<Self>) {
@@ -1612,6 +1696,7 @@ impl App for Photos {
         self.h = h as f32;
         self.menu = None;
         self.relayout(cx);
+        self.tags.resize((self.w, self.h));
         self.layout_dialogs();
         self.layout_viewer();
         if let Some(v) = self.pending.take() {
@@ -1624,7 +1709,10 @@ impl App for Photos {
     /// `view <json>` (`photos_show`) and `debug …` for the screenshot tests.
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         let msg = msg.trim();
-        if msg == "refresh" {
+        if msg == "pins" {
+            self.tags.reload();
+            self.relayout(cx);
+        } else if msg == "refresh" {
             self.load_albums();
             self.load(true);
             if self.viewer.is_some() {
@@ -1703,6 +1791,9 @@ impl App for Photos {
             let r = self.toast.place(&self.text, self.w, self.h);
             cx.mark_area(self.id, inflate(r, 14.0));
         }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for h in running {
@@ -1721,6 +1812,7 @@ impl App for Photos {
 
     fn animating(&self, _id: Id) -> bool {
         self.fx_running
+            || self.tags.animating()
             || self.scroll.running()
             || matches!(self.press, Press::Cell { long: false, .. })
             || self.viewer.as_ref().is_some_and(|v| v.animating())
@@ -1731,7 +1823,7 @@ impl App for Photos {
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
         let slide = self.viewer.as_ref().and_then(|v| v.next_at);
-        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.reload_due, slide].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
+        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.reload_due, slide, self.tags.wake_in().map(|d| now + d)].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {

@@ -19,7 +19,7 @@ fn lists_liteauras_tools() {
         names,
         [
             "create_trip", "end_trip", "generate_diary", "get_active_trip", "get_diary", "get_trip", "list_diary", "list_locations", "list_trips", "map_poi", "map_reverse",
-            "map_route", "map_search", "navigate_to", "plan_trip", "search_diary", "show_artifact", "start_trip", "submit_location", "trip_route", "trip_stats", "update_artifact"
+            "map_route", "map_search", "navigate_to", "pinned_tags", "plan_trip", "search_diary", "show_artifact", "start_trip", "submit_location", "trip_route", "trip_stats", "update_artifact"
         ]
     );
     assert!(tools.iter().find(|t| t.name == "generate_diary").unwrap().destructive());

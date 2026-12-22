@@ -241,6 +241,12 @@ impl<K: Copy + Eq + Hash> Fades<K> {
         self.map.get(&k).map(|a| a.value()).unwrap_or(0.0)
     }
 
+    /// Whether something still fades.
+    pub fn moving(&self) -> bool {
+        let now = now();
+        self.map.values().any(|a| a.running_at(now))
+    }
+
     /// Keys still fading; finished fades to zero are forgotten.
     pub fn running(&mut self) -> Vec<K> {
         let now = now();

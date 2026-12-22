@@ -55,6 +55,7 @@ use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFil
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
+use lite_ui::pinned::{Pinned, Tag, TagEvent, Took};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
 use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
@@ -242,6 +243,9 @@ pub struct Feeds {
     /// The search the list shows (the field's text after a pause).
     pub query: String,
     pub search: TextField,
+    /// Folders, feeds and the topics the user saved, behind the button beside
+    /// the search.
+    pub tags: Pinned,
     pub search_due: Option<Instant>,
     pub art: Option<reader::Article>,
     pub side: side::SideLay,
@@ -1040,11 +1044,14 @@ impl Feeds {
         let min_search = if compact { 110.0 } else { 160.0 };
         let right = w - 8.0;
         let acts = self.head_actions();
-        let bar_r = (x + min_search + 8.0, cy - 16.0, (right - x - min_search - 8.0).max(0.0), 32.0);
+        // The search, the tags button, the tools.
+        let tag_w = lite_ui::pinned::BUTTON + 2.0;
+        let bar_r = (x + min_search + tag_w + 8.0, cy - 16.0, (right - x - min_search - tag_w - 8.0).max(0.0), 32.0);
         self.head_bar.layout(&self.text, &acts, bar_r, compact);
         let bar_left = self.head_bar.area().map(|a| a.0).unwrap_or(right);
-        let sw = (bar_left - 8.0 - x).clamp(0.0, 420.0);
-        l.search = (bar_left - 8.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
+        let sw = (bar_left - tag_w - 6.0 - x).clamp(0.0, 420.0);
+        self.tags.button = (bar_left - tag_w - 2.0, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
+        l.search = (bar_left - tag_w - 6.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
         let body = (0.0, HEADER, w, h - HEADER);
         if l.stacked {
             l.side = body;
@@ -1058,7 +1065,13 @@ impl Feeds {
             l.art = (sw + lw + 2.0, HEADER, (w - sw - lw - 2.0).max(0.0), body.3);
         }
         l.list_bar = (l.list.0, l.list.1, l.list.2, BAR);
-        l.list_body = (l.list.0, l.list.1 + BAR, l.list.2, (l.list.3 - BAR).max(0.0));
+        // The pinned tags and the one in use: a line under the list's bar.
+        let active = self.active_tags();
+        self.tags.set_active(active);
+        let row = self.tags.row_h();
+        let line = if row > 0.0 { row + 2.0 } else { 0.0 };
+        self.tags.place(&self.text, (l.list.0 + 12.0, l.list.1 + BAR + 6.0, if row > 0.0 { l.list.2 - 24.0 } else { 0.0 }, row));
+        l.list_body = (l.list.0, l.list.1 + BAR + line, l.list.2, (l.list.3 - BAR - line).max(0.0));
         l.art_bar = (l.art.0, l.art.1, l.art.2, BAR);
         l.art_body = (l.art.0, l.art.1 + BAR, l.art.2, (l.art.3 - BAR).max(0.0));
         self.lay = l;
@@ -1212,6 +1225,7 @@ impl Feeds {
         }
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
+        self.tags.paint_menu(cv, &mut self.text);
         self.paint_dialogs(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
         if let Some((m, _)) = &self.ctx {
@@ -1229,7 +1243,10 @@ impl Feeds {
     fn paint_pane(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, p: Pane) {
         match p {
             Pane::Side => self.paint_side(cv, hits),
-            Pane::List => self.paint_list(cv, hits),
+            Pane::List => {
+                self.paint_list(cv, hits);
+                self.tags.paint_row(cv, &mut self.text);
+            }
             Pane::Article => self.paint_article(cv, hits),
         }
     }
@@ -1252,6 +1269,7 @@ impl Feeds {
                 hits.push((c, Hit::SearchClear));
             }
         }
+        self.tags.paint_button(cv);
         let acts = self.head_actions();
         for (r, a) in self.head_bar.hits() {
             hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Head))));
@@ -1773,6 +1791,53 @@ impl Feeds {
         }
     }
 
+    /// The tags in use: the feed or folder shown when it is pinned (the list's
+    /// title names it already), a search kept as a tag.
+    fn active_tags(&self) -> Vec<Tag> {
+        let scope = Tag::new(self.scope.key(), "", "");
+        let q = Tag::saved(self.query.trim());
+        let groups = model::tag_groups(&self.folders, self.feeds.iter().map(|f| (f.id.as_str(), f.title.as_str(), f.kind == "podcast")));
+        let known = groups.into_iter().flat_map(|g| g.tags).find(|t| t.id == scope.id);
+        known.into_iter().chain((!self.query.trim().is_empty()).then_some(q)).filter(|t| self.tags.pins.has(&t.id)).collect()
+    }
+
+    /// What the tags control says: opens its menu, applies or clears a tag.
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.set_focus(cx, Focus::None);
+                let groups = model::tag_groups(&self.folders, self.feeds.iter().map(|f| (f.id.as_str(), f.title.as_str(), f.kind == "podcast")));
+                self.tags.open(&self.text, (self.w, self.h), None, groups, self.search.text());
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => {
+                if let Some(q) = t.text() {
+                    // A topic is looked for in every feed.
+                    self.select_scope(cx, Scope::View("all"));
+                    self.search.set(q);
+                    self.apply_search(cx);
+                    self.relayout(cx);
+                } else {
+                    self.select_scope(cx, Scope::parse(&t.id));
+                }
+            }
+            Some(TagEvent::Clear(t)) => {
+                if t.text().is_some() {
+                    self.search.set("");
+                    self.apply_search(cx);
+                } else {
+                    self.select_scope(cx, Scope::View("all"));
+                }
+            }
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
     fn apply_search(&mut self, cx: &mut Cx<Self>) {
         self.search_due = None;
         if self.search.text() == self.query {
@@ -1963,6 +2028,7 @@ impl App for Feeds {
         self.close_menus();
         self.panes.resize(self.w);
         self.layout();
+        self.tags.resize((self.w, self.h));
         self.layout_dialogs();
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
@@ -1996,6 +2062,9 @@ impl App for Feeds {
                     self.changed(cx);
                 }
             }
+        } else if msg == "pins" {
+            self.tags.reload();
+            self.relayout(cx);
         } else if msg == "refresh" {
             self.reload_all(cx, true);
             self.schedule();
@@ -2015,9 +2084,20 @@ impl App for Feeds {
             let ev = fc.pointer(&self.text, ev, cx.modifiers());
             return self.chooser_event(cx, ev);
         }
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
+            self.pointer = (x, y);
+        }
+        let free = self.dialogs.is_empty() && self.popup.is_none() && self.ctx.is_none() && !self.any_menu() && !self.panes.running();
+        if self.tags.is_open() || free {
+            // The line belongs to the list: not there when another pane covers it.
+            self.tags.view = if !self.panes.is_stacked() || self.panes.top() == Pane::List { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                self.pointer = (x, y);
                 if let Some((m, _)) = &mut self.ctx {
                     if m.pointer(&self.text, x, y) {
                         let r = m.area();
@@ -2125,6 +2205,10 @@ impl App for Feeds {
             let ev = fc.key(k);
             return self.chooser_event(cx, ev);
         }
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
         if self.ctx.is_some() || self.popup.is_some() || self.any_menu() {
             if k.code == code::ESC {
                 self.close_menus();
@@ -2183,6 +2267,9 @@ impl App for Feeds {
         if self.spinning.is_some() {
             self.mark_hit(cx, Hit::Act(Act::Refresh));
         }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for h in running {
@@ -2209,6 +2296,7 @@ impl App for Feeds {
     fn animating(&self, _id: Id) -> bool {
         self.panes.running()
             || self.fx_running
+            || self.tags.animating()
             || self.spinning.is_some()
             || self.side_scroll.running()
             || self.list_scroll.running()
@@ -2220,6 +2308,7 @@ impl App for Feeds {
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
         let mut at: Vec<Instant> = [self.toast.deadline(), self.search_due, self.read_due, self.refresh_at].into_iter().flatten().collect();
+        at.extend(self.tags.wake_in().map(|d| now + d));
         // Downloads report their progress through the database: read it each second.
         if self.net.downloading() > 0 {
             at.push(now + Duration::from_secs(1));
@@ -2358,6 +2447,7 @@ fn main() {
             side_scroll: Scroll::default(),
             list: list::ListLay::default(),
             list_scroll: Scroll::default(),
+            tags: Pinned::new(APP, true),
             art_scroll: Scroll::default(),
             panes: PaneStack::new(&[Pane::Side, Pane::List, Pane::Article]),
             head_bar: bar(Align::End),

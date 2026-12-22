@@ -51,6 +51,7 @@ pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Lay
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1};
+use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_surface_v1::ExtSessionLockSurfaceV1;
 use wayland_protocols::xdg::shell::client::{
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, XdgToplevel},
@@ -254,9 +255,11 @@ pub struct Win {
     pub ui: Surface,
     pub layer: Option<ZwlrLayerSurfaceV1>,
     pub window: Option<WindowRole>,
+    /// The lock surface of one output ([`crate::lock`]).
+    pub lock: Option<ExtSessionLockSurfaceV1>,
     pub configured: bool,
     /// The compositor's preferred (fractional) scale for this surface.
-    frac: Option<WpFractionalScaleV1>,
+    pub(crate) frac: Option<WpFractionalScaleV1>,
 }
 
 impl Win {
@@ -324,6 +327,10 @@ pub struct Cx<A: App> {
     /// A move asked for on a press ([`Cx::begin_move`]): the window, the press's
     /// serial and where it was. It starts once the pointer has moved a little.
     move_pending: Option<(Id, u32, f32, f32)>,
+    /// Files dragged over and out of the windows.
+    pub(crate) dnd: crate::dnd::Dnd,
+    /// The session lock ([`crate::lock`]).
+    pub(crate) lock: crate::lock::Lock,
 }
 
 /// How far the pointer moves with a button held on a window's header before
@@ -341,6 +348,19 @@ impl<A: App> Cx<A> {
         &self.compositor
     }
 
+    pub(crate) fn seat(&self) -> &WlSeat {
+        &self.seat
+    }
+
+    /// The serial of the last press or key, which the compositor wants for a drag.
+    pub(crate) fn press_serial(&self) -> u32 {
+        self.serial
+    }
+
+    pub(crate) fn surface(&self, id: Id) -> Option<WlSurface> {
+        self.wins.get(id).and_then(Option::as_ref).map(|w| w.ui.wl.clone())
+    }
+
     /// Creates a layer surface. It is painted once the compositor has sized it.
     pub fn create(&mut self, spec: LayerSpec) -> Id {
         let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
@@ -353,7 +373,7 @@ impl<A: App> Cx<A> {
         ls.set_margin(t, r, b, l);
         ls.set_keyboard_interactivity(spec.keyboard);
         wl.commit();
-        self.put(id, Win { ui, layer: Some(ls), window: None, configured: false, frac })
+        self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, frac })
     }
 
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
@@ -371,7 +391,7 @@ impl<A: App> Cx<A> {
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
         let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
-        self.put(id, Win { ui, layer: None, window: Some(role), configured: false, frac })
+        self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
     /// A new wl_surface with its drawing state, at the output's scale until the
@@ -390,7 +410,14 @@ impl<A: App> Cx<A> {
         (wl, ui, frac)
     }
 
-    fn put(&mut self, id: Id, win: Win) -> Id {
+    /// A free surface id with its new wl_surface ([`Cx::new_surface`]).
+    pub(crate) fn next_surface(&mut self) -> (Id, WlSurface, Surface, Option<WpFractionalScaleV1>) {
+        let id = self.wins.iter().position(Option::is_none).unwrap_or(self.wins.len());
+        let (wl, ui, frac) = self.new_surface(id);
+        (id, wl, ui, frac)
+    }
+
+    pub(crate) fn put(&mut self, id: Id, win: Win) -> Id {
         if id == self.wins.len() {
             self.wins.push(Some(win));
         } else {
@@ -486,6 +513,9 @@ impl<A: App> Cx<A> {
             if let Some(l) = w.layer {
                 l.destroy();
             }
+            if let Some(l) = w.lock {
+                l.destroy();
+            }
             if let Some(r) = w.window {
                 r.top.destroy();
                 r.xdg.destroy();
@@ -555,6 +585,28 @@ impl<A: App> Cx<A> {
     /// Ctrl+click and Shift+click; a pointer event carries no modifiers).
     pub fn modifiers(&self) -> (bool, bool) {
         (self.keymap.ctrl(), self.keymap.shift())
+    }
+
+    /// Alt held now, like [`Cx::modifiers`] (for Alt+click).
+    pub fn alt(&self) -> bool {
+        self.keymap.alt()
+    }
+
+    /// Caps Lock is on.
+    pub fn caps_lock(&self) -> bool {
+        self.keymap.caps()
+    }
+
+    /// The names of the keyboard's layouts and the one in use. Empty unless
+    /// [`Cx::name_layouts`] was called before the compositor sent the keymap (in
+    /// the app's `init`).
+    pub fn layout(&self) -> (&[String], usize) {
+        self.keymap.layouts()
+    }
+
+    /// Reads the layouts' names with the keymap from now on (apps that show them).
+    pub fn name_layouts(&mut self) {
+        self.keymap.name_layouts();
     }
 
     /// Changes how layer surface `id` takes the keyboard, at once.
@@ -627,6 +679,26 @@ pub trait App: Sized + 'static {
     }
     /// Surface `id` got (`true`) or lost the keyboard.
     fn focus(&mut self, _cx: &mut Cx<Self>, _id: Id, _on: bool) {}
+    /// Whether files can be dragged into the app's windows ([`crate::dnd`]).
+    fn takes_drops(&self) -> bool {
+        false
+    }
+    /// Files (or a picture) are dragged over surface `id` at `at`; `None`: no more.
+    /// The answer is whether letting go there does something.
+    fn drag_over(&mut self, _cx: &mut Cx<Self>, _id: Id, _at: Option<(f32, f32)>, _picture: bool) -> bool {
+        false
+    }
+    /// They were let go.
+    fn dropped(&mut self, _cx: &mut Cx<Self>, _id: Id, _at: (f32, f32), _what: crate::dnd::Dropped) {}
+    /// Whether the app is the session's lock screen: the runtime then locks the
+    /// session as soon as the app is made ([`crate::lock`]).
+    fn locks_session(&self) -> bool {
+        false
+    }
+    /// What became of the lock.
+    fn session_lock(&mut self, _cx: &mut Cx<Self>, _ev: crate::lock::LockEvent) {}
+    /// The keyboard layout or Caps Lock changed ([`Cx::layout`], [`Cx::caps_lock`]).
+    fn keyboard_state(&mut self, _cx: &mut Cx<Self>) {}
     /// A message from another process (see [`send`]).
     fn message(&mut self, _cx: &mut Cx<Self>, _msg: &str) {}
     /// What window `id` offers to the top bar's window menu: its sections and
@@ -673,7 +745,7 @@ pub struct Runtime<A: App> {
 }
 
 impl<A: App> Runtime<A> {
-    fn with<T>(&mut self, f: impl FnOnce(&mut A, &mut Cx<A>) -> T) -> Option<T> {
+    pub(crate) fn with<T>(&mut self, f: impl FnOnce(&mut A, &mut Cx<A>) -> T) -> Option<T> {
         let mut app = self.app.take()?;
         let r = f(&mut app, &mut self.cx);
         self.app = Some(app);
@@ -681,7 +753,7 @@ impl<A: App> Runtime<A> {
     }
 
     /// Surface coordinates as the app sees them (a window's start at its card).
-    fn local(&self, id: Id, x: f64, y: f64) -> (f32, f32) {
+    pub(crate) fn local(&self, id: Id, x: f64, y: f64) -> (f32, f32) {
         let m = self.cx.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).map_or(0, WindowRole::margin) as f32;
         (x as f32 - m, y as f32 - m)
     }
@@ -744,7 +816,7 @@ impl<A: App> Runtime<A> {
         true
     }
 
-    fn id_of(&self, s: &WlSurface) -> Option<Id> {
+    pub(crate) fn id_of(&self, s: &WlSurface) -> Option<Id> {
         self.cx.wins.iter().position(|w| w.as_ref().is_some_and(|w| &w.ui.wl == s))
     }
 
@@ -936,8 +1008,12 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             repeat: (25, 600),
             held: None,
             move_pending: None,
+            dnd: Default::default(),
+            lock: Default::default(),
         },
     };
+    rt.cx.bind_dnd(&globals);
+    rt.cx.bind_lock(&globals);
     // The output's scale before the first surface: surfaces start at it, so the
     // first frame is drawn at the right resolution (one round trip, well under
     // a millisecond).
@@ -945,6 +1021,12 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         let _ = queue.roundtrip(&mut rt);
     }
     rt.app = Some(init(&mut rt.cx));
+    if rt.app.as_ref().is_some_and(|a| a.locks_session()) && !rt.cx.lock_session(&globals) {
+        rt.with(|app, cx| app.session_lock(cx, crate::lock::LockEvent::Refused));
+    }
+    if rt.app.as_ref().is_some_and(|a| a.takes_drops()) {
+        rt.cx.watch_drags();
+    }
 
     let path = socket_path(name);
     if let Some(dir) = path.parent() {
@@ -982,7 +1064,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
-        let (wl_ready, sock_ready, theme_ready, extra, glass_ready) = {
+        let (wl_ready, sock_ready, theme_ready, extra, glass_ready, drop_ready) = {
             let fd = guard.connection_fd();
             let extra_fds = app.fds();
             let mut fds = vec![PollFd::new(&fd, PollFlags::IN), PollFd::new(&sock, PollFlags::IN)];
@@ -997,6 +1079,12 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             if let Some(g) = &glass_fd {
                 fds.push(PollFd::new(g, PollFlags::IN));
             }
+            // What was dropped on a window, while it comes in.
+            let drop_fd = rt.cx.dnd.pipe();
+            let drop_at = fds.len();
+            if let Some(d) = &drop_fd {
+                fds.push(PollFd::new(d, PollFlags::IN));
+            }
             let first_extra = fds.len();
             fds.extend(extra_fds.iter().map(|f| PollFd::new(f, PollFlags::IN)));
             match poll(&mut fds, timeout) {
@@ -1006,8 +1094,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                     theme_fd.is_some() && fds[2].revents().contains(PollFlags::IN),
                     fds[first_extra..].iter().map(|f| !f.revents().is_empty()).collect::<Vec<_>>(),
                     glass_fd.is_some() && !fds[glass_at].revents().is_empty(),
+                    drop_fd.is_some() && !fds[drop_at].revents().is_empty(),
                 ),
-                Err(_) => (false, false, false, Vec::new(), false),
+                Err(_) => (false, false, false, Vec::new(), false, false),
             }
         };
         if wl_ready {
@@ -1052,6 +1141,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         for id in crate::glass::tracker_resync(&mut rt.cx) {
             rt.cx.mark(id);
         }
+        if drop_ready {
+            rt.read_drop();
+        }
         for (i, ready) in extra.into_iter().enumerate() {
             if ready {
                 rt.with(|app, cx| app.fd_ready(cx, i));
@@ -1069,12 +1161,18 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         }
     }
     let _ = std::fs::remove_file(&path);
+    // An unlock must reach the compositor before the connection closes.
+    if rt.cx.lock.sync {
+        let _ = queue.roundtrip(&mut rt);
+    }
 }
 
 // ---------- Wayland events ----------
 
 impl<A: App> Dispatch<WlRegistry, GlobalListContents> for Runtime<A> {
-    fn event(_: &mut Self, _: &WlRegistry, _: <WlRegistry as wayland_client::Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(rt: &mut Self, _: &WlRegistry, event: <WlRegistry as wayland_client::Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {
+        rt.lock_registry(&event);
+    }
 }
 
 macro_rules! ignore {
@@ -1358,9 +1456,12 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
         match event {
             wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
                 rt.cx.keymap.load(fd, size);
+                rt.with(|app, cx| app.keyboard_state(cx));
             }
             wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
-                rt.cx.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group);
+                if rt.cx.keymap.modifiers(mods_depressed, mods_latched, mods_locked, group) {
+                    rt.with(|app, cx| app.keyboard_state(cx));
+                }
             }
             wl_keyboard::Event::Enter { serial, surface, .. } => {
                 rt.cx.serial = serial;

@@ -1,0 +1,70 @@
+{
+  "app": "lite-studio",
+  "widgets": [
+    {
+      "id": "projects",
+      "icon": "apps/studio",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "4x2",
+      "name": "Studio",
+      "description": "Your latest projects and your last render, ready to play",
+      "names": {
+        "bg": "Studio",
+        "cs": "Studio",
+        "da": "Studio",
+        "de": "Studio",
+        "el": "Studio",
+        "es": "Studio",
+        "et": "Studio",
+        "fi": "Studio",
+        "fr": "Studio",
+        "ga": "Studio",
+        "hr": "Studio",
+        "hu": "Studio",
+        "it": "Studio",
+        "lt": "Studio",
+        "lv": "Studio",
+        "mt": "Studio",
+        "nl": "Studio",
+        "pl": "Studio",
+        "pt": "Studio",
+        "ro": "Studio",
+        "ru": "Studio",
+        "sk": "Studio",
+        "sl": "Studio",
+        "sv": "Studio",
+        "uk": "Studio"
+      },
+      "descriptions": {
+        "bg": "Последните ви проекти и последният рендер, готов за пускане",
+        "cs": "Vaše nejnovější projekty a poslední render připravený k přehrání",
+        "da": "Dine seneste projekter og din sidste rendering, klar til afspilning",
+        "de": "Deine neuesten Projekte und dein letzter Export, bereit zum Abspielen",
+        "el": "Τα πιο πρόσφατα έργα σας και η τελευταία απόδοση, έτοιμη για αναπαραγωγή",
+        "es": "Tus proyectos más recientes y tu último render, listo para sonar",
+        "et": "Sinu viimased projektid ja viimane renderdus, valmis esitamiseks",
+        "fi": "Uusimmat projektisi ja viimeisin renderöinti valmiina soitettavaksi",
+        "fr": "Vos derniers projets et votre dernier rendu, prêt à écouter",
+        "ga": "Do thionscadail is déanaí agus do rindreáil dheireanach, réidh le seinm",
+        "hr": "Vaši najnoviji projekti i zadnji render, spreman za reprodukciju",
+        "hu": "A legújabb projektjeid és az utolsó renderelésed, lejátszásra készen",
+        "it": "I tuoi ultimi progetti e l'ultimo render, pronto da ascoltare",
+        "lt": "Naujausi jūsų projektai ir paskutinis atvaizdavimas, paruoštas groti",
+        "lv": "Jūsu jaunākie projekti un pēdējais renderējums, gatavs atskaņošanai",
+        "mt": "L-aħħar proġetti tiegħek u l-aħħar render, lest biex idoqq",
+        "nl": "Je nieuwste projecten en je laatste render, klaar om af te spelen",
+        "pl": "Twoje najnowsze projekty i ostatni render, gotowy do odtworzenia",
+        "pt": "Os seus projetos mais recentes e o último render, pronto a tocar",
+        "ro": "Cele mai noi proiecte ale tale și ultima randare, gata de redat",
+        "ru": "Ваши последние проекты и последний рендер, готовый к прослушиванию",
+        "sk": "Vaše najnovšie projekty a posledný render pripravený na prehratie",
+        "sl": "Vaši najnovejši projekti in zadnji izris, pripravljen za predvajanje",
+        "sv": "Dina senaste projekt och din senaste rendering, redo att spelas",
+        "uk": "Ваші останні проєкти й останній рендер, готовий до відтворення"
+      }
+    }
+  ]
+}

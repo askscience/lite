@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.exported": "Tallennettu: {path}"
+  "plugin.contacts.file.exported": "Tallennettu: {path}",
+  "lite.contacts.renameGroup": "Nimeä uudelleen"
 }

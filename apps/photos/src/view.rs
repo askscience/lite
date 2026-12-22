@@ -132,16 +132,28 @@ pub fn layout(p: &mut Photos) {
     l.status = if compact { (0.0, h - 44.0, rail_w, 44.0) } else { (8.0, h - 44.0, rail_w - 16.0, 36.0) };
     // The bar: the search, then the tools at the right.
     let tools_w = 6.0 * 36.0 + 5.0 * 4.0;
-    let search_w = if compact { (w - 16.0 - 2.0 * 40.0).clamp(120.0, 420.0) } else { (w - rail_w - 24.0 - tools_w).clamp(160.0, 420.0) };
+    // Between the search and the tools: the tags button.
+    let tag_w = lite_ui::pinned::BUTTON + 2.0;
+    let search_w = if compact { (w - 16.0 - 2.0 * 40.0 - tag_w).clamp(100.0, 420.0) } else { (w - rail_w - 24.0 - tools_w - tag_w).clamp(160.0, 420.0) };
     // The window controls (lite-ui's chrome) sit at the start of the bar.
     let sx = if compact { lite_ui::chrome::INSET } else { (rail_w + 8.0).max(lite_ui::chrome::INSET) };
-    l.search = (sx, ((BAR - SEARCH_H) / 2.0).round(), search_w.min(w - sx - 56.0).max(80.0), SEARCH_H);
-    let tx = l.search.0 + l.search.2 + 8.0;
+    l.search = (sx, ((BAR - SEARCH_H) / 2.0).round(), search_w.min(w - sx - 56.0 - tag_w).max(80.0), SEARCH_H);
+    let tag_x = l.search.0 + l.search.2 + 2.0;
+    let tx = tag_x + tag_w + 4.0;
     let main_x = rail_w + 1.0;
     l.main = (main_x, BAR, (w - main_x).max(0.0), (h - BAR).max(0.0));
     l.head = (main_x, BAR, l.main.2, HEAD);
     l.back = (main_x + 6.0, BAR + 6.0, 36.0, 36.0);
     l.body = (main_x, BAR + HEAD, l.main.2, (h - BAR - HEAD).max(0.0));
+    // Under the title, a line with the tag in use and the pinned ones.
+    let active = p.active_tags();
+    p.tags.set_active(active);
+    p.tags.button = (tag_x, ((BAR - 34.0) / 2.0).round(), lite_ui::pinned::BUTTON, 34.0);
+    let row = p.tags.row_h();
+    let l = &mut p.lay;
+    p.tags.place(&p.text, (l.body.0 + 14.0, l.body.1 + 2.0, if row > 0.0 { l.body.2 - 28.0 } else { 0.0 }, row));
+    l.body.1 += row;
+    l.body.3 = (l.body.3 - row).max(0.0);
     let acts = top_actions(p);
     p.top_bar.layout(&p.text, &acts, (tx, ((BAR - 36.0) / 2.0).round(), (w - 8.0 - tx).max(0.0), 36.0), compact);
     let head = p.lay.head;
@@ -212,6 +224,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas) {
         fill_rect(cv, r.0 + r.2, r.1, 1.0, r.3, th.color("control.separator"));
         paint_head(p, cv, &mut hits);
         paint_body(p, cv, &mut hits, &mut want);
+        p.tags.paint_row(cv, &mut p.text);
+        p.tags.paint_button(cv);
     }
     p.modal_from = hits.len();
     paint_dialogs(p, cv, &mut hits);
@@ -223,6 +237,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas) {
         hits.push(((0.0, 0.0, p.w, p.h), Hit::Modal));
         fc.paint(cv, &mut p.text);
     }
+    p.tags.paint_menu(cv, &mut p.text);
     p.toast.paint(cv, &mut p.text);
     p.hits = hits;
     ask_thumbs(p, want);

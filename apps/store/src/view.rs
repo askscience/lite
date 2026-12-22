@@ -18,11 +18,10 @@ use crate::{human_size, Hit, Page, Store, Target, HEADER, SEARCH_ROW, UPDATES};
 
 const ROW_H: f32 = 68.0;
 const CARD_H: f32 = 150.0;
-const CAT_H: f32 = 52.0;
 const TEXT: f32 = 13.5;
 
 /// The glyph of each catalogue category (index::CATEGORIES order).
-const CAT_ICONS: [&str; 10] = ["ui/video", "ui/keyboard", "ui/book", "ui/trophy", "ui/brush", "ui/globe", "ui/doc", "ui/scientific", "ui/settings", "ui/calculator"];
+pub const CAT_ICONS: [&str; 10] = ["ui/video", "ui/keyboard", "ui/book", "ui/trophy", "ui/brush", "ui/globe", "ui/doc", "ui/scientific", "ui/settings", "ui/calculator"];
 
 struct Th {
     fg: Color,
@@ -92,10 +91,23 @@ impl Store {
         let body = self.body();
         let off = self.scroll.offset();
         let mut content = 0.0;
-        clipped(cv, body, |cv| content = self.paint_page(cv, body.1 - off) + off - body.1);
+        // Over Explore's pages, a line with the category in use and the pinned
+        // ones; nothing when there is none.
+        let active = self.active_tags();
+        self.tags.set_active(active);
+        let row = if self.takes_tags() { self.tags.row_h() } else { 0.0 };
+        let (x, w) = self.column();
+        self.tags.place(&self.text, (x, body.1 + 10.0 - off, if row > 0.0 { w } else { 0.0 }, row));
+        self.tags.view = body;
+        clipped(cv, body, |cv| {
+            self.tags.paint_row(cv, &mut self.text);
+            let top = if row > 0.0 { row + 4.0 } else { 0.0 };
+            content = self.paint_page(cv, body.1 + top - off) + off - body.1;
+        });
         self.scroll.layout(content + 24.0, body.3);
         self.scroll.paint_bar(cv, body);
         self.paint_header(cv);
+        self.tags.paint_menu(cv, &mut self.text);
         if let Some((i, k)) = self.viewer {
             self.paint_viewer(cv, i, k);
         }
@@ -129,7 +141,9 @@ impl Store {
             tabs::Tab { label: labels[2], icon: icons::download },
         ];
         let search_w = if self.compact { 40.0 } else { (self.w * 0.3).clamp(200.0, 300.0) };
-        let room = (self.w - x - search_w - 24.0).max(120.0);
+        // The tags button: before the search.
+        let tags_w = lite_ui::pinned::BUTTON + 2.0;
+        let room = (self.w - x - search_w - tags_w - 24.0).max(120.0);
         let tw = if self.compact { room.min(3.0 * 46.0) } else { room.min(380.0) };
         let tr = (x, cy - 17.0, tw, 34.0);
         let shown = tabs::labels_shown(&self.text, tr, &tl, self.compact);
@@ -147,6 +161,9 @@ impl Store {
             fill_rrect(cv, bx, by, bw.max(16.0), 16.0, 8.0, c.accent);
             self.text.draw_center(cv, &n, bx + bw.max(16.0) / 2.0, by + 12.0, 11.0, Weight::Medium, t.color("palette.on_accent"));
         }
+        let bx = self.w - if self.compact { 12.0 + 36.0 } else { 16.0 + search_w } - tags_w;
+        self.tags.button = (bx, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
+        self.tags.paint_button(cv);
         let fg = c.fg;
         if self.compact {
             let (bx, by) = (self.w - 12.0 - 18.0, cy);
@@ -325,22 +342,6 @@ impl Store {
             }
             y += CARD_H + 28.0;
         }
-        // Categories.
-        let counts = ix.category_counts();
-        if counts.iter().any(|&n| n > 0) {
-            y = self.shelf_head(cv, x, y, w, i18n::t("store.categories"), None);
-            let (cols, cw) = media::grid(w, if self.compact { 150.0 } else { 190.0 }, 10.0);
-            let mut k = 0;
-            for (c, &n) in counts.iter().enumerate() {
-                if n == 0 {
-                    continue;
-                }
-                let r = (x + (k % cols) as f32 * (cw + 10.0), y + (k / cols) as f32 * (CAT_H + 10.0), cw, CAT_H);
-                self.category_chip(cv, r, c, n);
-                k += 1;
-            }
-            y += k.div_ceil(cols) as f32 * (CAT_H + 10.0) + 18.0;
-        }
         // Picked for you: two rows, apps this machine runs.
         let (cols, cw) = media::grid(w, if self.compact { 120.0 } else { 150.0 }, 14.0);
         let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0);
@@ -451,19 +452,6 @@ impl Store {
         let sub = self.text.fit(&sub, 12.0, Weight::Regular, r.2 - 16.0);
         self.text.draw_center(cv, &sub, r.0 + r.2 / 2.0, r.1 + 122.0, 12.0, Weight::Regular, col);
         self.hit_body(r, Hit::Entry(i as u32));
-    }
-
-    fn category_chip(&mut self, cv: &mut Canvas, r: R, c: usize, n: usize) {
-        let col = th();
-        let hit = Hit::Category(c as u8);
-        card::card(cv, r);
-        widgets::highlight(cv, r, 10.0, 0.06, self.fx.get(hit));
-        icon::draw(cv, CAT_ICONS[c], r.0 + 26.0, r.1 + r.3 / 2.0, 20.0, col.accent);
-        let label = i18n::tn("store.cat", CATEGORIES[c].0);
-        self.text.draw_fit(cv, label, r.0 + 48.0, r.1 + 24.0, TEXT, Weight::Medium, col.fg, r.2 - 56.0);
-        let count = i18n::tp("store.countApps", n as i64, &[]);
-        self.text.draw_fit(cv, &count, r.0 + 48.0, r.1 + 41.0, 12.0, Weight::Regular, col.muted, r.2 - 56.0);
-        self.hit_body(r, hit);
     }
 
     /// A row of a list: icon, name, summary, and a button at the right.

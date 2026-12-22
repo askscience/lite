@@ -201,7 +201,7 @@ impl ScanPrint {
         let modes: Vec<_> = MODES.iter().enumerate().filter(|(_, x)| o.modes.iter().any(|c| c.kind == x.0)).collect();
         if modes.len() > 1 {
             c.heading(t("scan.colour"));
-            c.chips(tx, modes.iter().map(|(i, x)| (t(x.1), None, x.0 == s.mode, Hit::Mode(*i as u8))));
+            c.segment(tx, &modes.iter().map(|(i, x)| (t(x.1), None, Hit::Mode(*i as u8))).collect::<Vec<_>>(), modes.iter().position(|(_, x)| x.0 == s.mode).unwrap_or(0));
         }
         if o.resolutions.len() > 1 {
             c.heading(t("scan.resolution"));

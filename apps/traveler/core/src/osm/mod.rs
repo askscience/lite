@@ -300,17 +300,27 @@ impl OsmClient {
             "[out:json][timeout:15];nwr{filter}[name](around:{radius},{lat},{lon});out center 60;"
         );
 
-        let url = "https://overpass-api.de/api/interpreter";
-        let resp = self
-            .client
-            .post(url)
-            .body(overpass_query)
-            .send()
-            .await?;
-
-        let data: serde_json::Value = resp.json().await.map_err(|e| {
-            AppError::Internal(format!("Failed to parse Overpass response: {}", e))
-        })?;
+        // The public servers often say they are busy (with a web page): the next
+        // one is asked, then both once more after a pause.
+        let mut found = Err(AppError::Internal("no Overpass server".into()));
+        let servers = overpass_servers(std::env::var("LITE_OVERPASS").ok().as_deref());
+        for (i, url) in servers.iter().chain(&servers).enumerate() {
+            if i > 0 && i % servers.len() == 0 {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+            let ask = async {
+                let resp = self.client.post(url).timeout(std::time::Duration::from_secs(12)).body(overpass_query.clone()).send().await?;
+                resp.error_for_status()?.json::<serde_json::Value>().await
+            };
+            match ask.await {
+                Ok(v) => {
+                    found = Ok(v);
+                    break;
+                }
+                Err(e) => found = Err(AppError::Internal(format!("Overpass: {e}"))),
+            }
+        }
+        let data = found?;
 
         let mut places: Vec<(f64, GeoPlace)> = data["elements"]
             .as_array()
@@ -456,7 +466,14 @@ fn score_place(place: &GeoPlace, query: &str, near_lat: f64, near_lon: f64) -> f
 
 #[cfg(test)]
 mod tests {
-    use super::route_profile;
+    use super::{overpass_servers, route_profile, OVERPASS};
+
+    #[test]
+    fn asks_ones_own_overpass_server_when_set() {
+        assert_eq!(overpass_servers(None), OVERPASS);
+        assert_eq!(overpass_servers(Some(" , ")), OVERPASS);
+        assert_eq!(overpass_servers(Some("http://a/api, http://b/api")), ["http://a/api", "http://b/api"]);
+    }
 
     #[test]
     fn route_profile_is_canonical_and_never_raw() {
@@ -469,6 +486,16 @@ mod tests {
         assert_eq!(route_profile(Some("car/../../x?y=1")), "car");
         assert_eq!(route_profile(Some("helicopter")), "car");
     }
+}
+
+/// Public Overpass servers, in the order they are asked.
+const OVERPASS: [&str; 2] = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+
+/// The servers to ask: those of `LITE_OVERPASS` (addresses with commas between,
+/// one's own server for example), else the public ones.
+fn overpass_servers(own: Option<&str>) -> Vec<String> {
+    let own: Vec<String> = own.unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+    if own.is_empty() { OVERPASS.map(String::from).to_vec() } else { own }
 }
 
 /// The Overpass tag filter for a place kind, or `None` when it is not one

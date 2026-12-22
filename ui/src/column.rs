@@ -1,6 +1,6 @@
 //! A scrolling column of controls: the side panels and settings pages of
 //! LiteAura's windows (`traveler-panel`, `scanprint-side`), which stack
-//! headings, chips, list rows, buttons, segments and hints.
+//! headings, list rows, buttons, segments and hints.
 //!
 //! The app describes the column from the top down whenever its state changes;
 //! each call lays its part out at once, so painting only draws what is in the
@@ -70,7 +70,6 @@ enum Cell<K> {
     Heading(String),
     Para(String, Vec<(usize, usize)>, Ink),
     Row { icon: &'static str, title: String, sub: String, active: bool, accent: bool, trail: f32 },
-    Chip(String, Option<IconFn>, bool),
     Button { label: String, icon: Option<IconFn>, kind: ButtonKind, disabled: bool },
     Tool { icon: &'static str, active: bool },
     Segment { labels: Vec<String>, icons: Vec<IconFn>, chosen: usize, keys: Vec<K>, show: bool },
@@ -95,6 +94,8 @@ pub struct Column<K> {
     items: Vec<Placed<K>>,
     view: R,
     y: f32,
+    /// Room kept free at the right ([`Column::keep`]).
+    after: f32,
     pub scroll: Scroll,
     born: Instant,
     spins: bool,
@@ -102,7 +103,7 @@ pub struct Column<K> {
 
 impl<K: Copy + PartialEq> Default for Column<K> {
     fn default() -> Self {
-        Column { items: Vec::new(), view: (0.0, 0.0, 0.0, 0.0), y: 0.0, scroll: Scroll::default(), born: Instant::now(), spins: false }
+        Column { items: Vec::new(), view: (0.0, 0.0, 0.0, 0.0), y: 0.0, after: 0.0, scroll: Scroll::default(), born: Instant::now(), spins: false }
     }
 }
 
@@ -112,6 +113,7 @@ impl<K: Copy + PartialEq> Column<K> {
         self.items.clear();
         self.view = view;
         self.y = PAD;
+        self.after = 0.0;
         self.spins = false;
     }
 
@@ -131,7 +133,18 @@ impl<K: Copy + PartialEq> Column<K> {
 
     /// The width of its content.
     pub fn width(&self) -> f32 {
-        (self.view.2 - 2.0 * PAD).max(40.0)
+        (self.view.2 - 2.0 * PAD - self.after).max(40.0)
+    }
+
+    /// Keeps `w` free at the right of what follows, for a tool beside it
+    /// ([`Column::tool_at`]); 0 ends it.
+    pub fn keep(&mut self, w: f32) {
+        self.after = w;
+    }
+
+    /// Where the next control goes.
+    pub fn top(&self) -> f32 {
+        self.y
     }
 
     fn put(&mut self, r: R, cell: Cell<K>, key: Option<K>) {
@@ -188,17 +201,6 @@ impl<K: Copy + PartialEq> Column<K> {
             self.put((r.0 + r.2 - TOOL - 4.0, r.1 + (h - TOOL) / 2.0, TOOL, TOOL), Cell::Tool { icon, active: false }, Some(k));
         }
         self.y += h + 2.0;
-    }
-
-    /// Chips, wrapping.
-    pub fn chips<'a>(&mut self, text: &Text, chips: impl IntoIterator<Item = (&'a str, Option<IconFn>, bool, K)>) {
-        let list: Vec<_> = chips.into_iter().collect();
-        let mut rects = Vec::new();
-        let bottom = data::flow(list.iter().map(|c| data::chip_width(text, c.0, c.1.is_some(), false)), PAD, self.y, self.width(), data::CHIP_H, 6.0, &mut rects);
-        for (r, (label, icon, on, k)) in rects.into_iter().zip(list) {
-            self.put(r, Cell::Chip(label.into(), icon, on), Some(k));
-        }
-        self.y = bottom + GAP;
     }
 
     /// Buttons and round tools in a row, wrapping.
@@ -307,8 +309,8 @@ impl<K: Copy + PartialEq> Column<K> {
     }
 
     /// A round tool at a place of its own, in the column's coordinates.
-    pub fn tool_at(&mut self, cx: f32, cy: f32, icon: &'static str, key: K) {
-        self.put((cx - TOOL / 2.0, cy - TOOL / 2.0, TOOL, TOOL), Cell::Tool { icon, active: false }, Some(key));
+    pub fn tool_at(&mut self, cx: f32, cy: f32, icon: &'static str, active: bool, key: K) {
+        self.put((cx - TOOL / 2.0, cy - TOOL / 2.0, TOOL, TOOL), Cell::Tool { icon, active }, Some(key));
     }
 
     /// Whether something in it turns.
@@ -394,7 +396,6 @@ impl<K: Copy + PartialEq> Column<K> {
                     text.draw_fit(cv, sub, x, r.1 + 40.0, 12.0, Weight::Regular, muted, room);
                 }
             }
-            Cell::Chip(label, icon, on) => data::chip(cv, text, r, label, *icon, *on, h, None),
             Cell::Button { label, icon, kind, disabled } => Button { label, icon: *icon, kind: *kind, size: button::BUTTON_TEXT, disabled: *disabled }.paint(cv, text, r, h),
             Cell::Tool { icon, active } => {
                 let (cx, c) = (r.0 + r.2 / 2.0, if *active { accent } else { muted });

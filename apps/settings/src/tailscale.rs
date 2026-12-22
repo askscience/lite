@@ -913,7 +913,7 @@ fn problem_key(code: ProblemCode) -> &'static str {
 
 /// Opens `url` in the browser through xdg-open, detached. False when there
 /// is no xdg-open.
-fn open_url(url: &str) -> bool {
+pub(crate) fn open_url(url: &str) -> bool {
     use std::os::unix::process::CommandExt;
     let mut cmd = std::process::Command::new("xdg-open");
     cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());

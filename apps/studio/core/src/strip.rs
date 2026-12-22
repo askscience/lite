@@ -1,0 +1,665 @@
+//! The mixing desk's parts, block by block: insert chains, faders with their
+//! sends, the reverb and delay returns, the master section.
+//!
+//! The offline render ([`crate::mix`]) and live playback ([`crate::live`])
+//! run the same structs, so an export is what was heard. Building one
+//! allocates; processing and moving its parameters never do. All of them
+//! work on blocks of at most [`BLOCK`] frames that start at multiples of
+//! [`BLOCK`] on the timeline (automation is read there), except the fader,
+//! which reads its lanes per sample.
+
+use std::collections::HashMap;
+
+use crate::dsp::delay::StereoDelay;
+use crate::dsp::fx::{Effect, EffectKind};
+use crate::dsp::limiter::{Compressor, Limiter, MasterBus};
+use crate::dsp::reverb::Reverb;
+use crate::dsp::simd::sin_cycle;
+use crate::dsp::util::Smoother;
+use crate::dsp::BLOCK;
+use crate::engine::{envelope_at, Arrangement, ArrangementTrack, AutomationLane, AutomationPoint, EffectConfig, TrackSends};
+
+/// A parameter of the desk or a voice, by its catalog name.
+pub type Key = &'static str;
+
+pub(crate) fn fx_val(fx: &HashMap<String, f64>, key: &str, default: f64) -> f64 {
+    fx.get(key).copied().filter(|v| v.is_finite()).unwrap_or(default)
+}
+
+pub(crate) fn lane<'a>(t: &'a ArrangementTrack, names: &[&str]) -> Option<&'a AutomationLane> {
+    t.automation.lanes.iter().find(|l| names.contains(&l.param.as_str()) && !l.points.is_empty())
+}
+
+/// An envelope read in time order: the breakpoint is found again only after
+/// a jump back ([`Env::rewind`]).
+#[derive(Clone, Default)]
+pub struct Env {
+    points: Vec<AutomationPoint>,
+    idx: usize,
+}
+
+impl Env {
+    fn of(l: Option<&AutomationLane>) -> Env {
+        Env { points: l.map(|l| l.points.clone()).unwrap_or_default(), idx: 0 }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    pub fn rewind(&mut self) {
+        self.idx = 0;
+    }
+
+    #[inline]
+    fn at(&mut self, beat: f64, fallback: f64) -> f64 {
+        let p = &self.points;
+        if p.is_empty() {
+            return fallback;
+        }
+        if beat <= p[0].beat {
+            return p[0].value;
+        }
+        let last = &p[p.len() - 1];
+        if beat >= last.beat {
+            return last.value;
+        }
+        while self.idx + 1 < p.len() && p[self.idx + 1].beat < beat {
+            self.idx += 1;
+        }
+        let (a, b) = (&p[self.idx], &p[(self.idx + 1).min(p.len() - 1)]);
+        let span = b.beat - a.beat;
+        if span <= 0.0 {
+            return b.value;
+        }
+        a.value + (b.value - a.value) * ((beat - a.beat) / span)
+    }
+}
+
+/* ── inserts ────────────────────────────────────────────────── */
+
+struct FxLane {
+    slot: usize,
+    key: String,
+    points: Vec<AutomationPoint>,
+}
+
+/// An insert chain (a track's or the master's) with its `fx.<j>.<key>` lanes.
+pub struct Chain {
+    /// The effects that are not bypassed, with their place in the list.
+    fx: Vec<(usize, Effect)>,
+    lanes: Vec<FxLane>,
+}
+
+impl Chain {
+    pub fn new(list: &[EffectConfig], lanes: &[AutomationLane], sr: f64) -> Result<Chain, String> {
+        let mut fx = Vec::new();
+        for (j, e) in list.iter().enumerate() {
+            if e.bypass {
+                continue;
+            }
+            let kind = EffectKind::from_name(&e.kind).ok_or_else(|| format!("unknown effect `{}`", e.kind))?;
+            fx.push((j, Effect::new(kind, &e.params, sr)));
+        }
+        let lanes = lanes
+            .iter()
+            .filter(|ln| !ln.points.is_empty())
+            .filter_map(|ln| {
+                let (j, key) = ln.param.strip_prefix("fx.")?.split_once('.')?;
+                Some(FxLane { slot: j.parse().ok()?, key: key.to_string(), points: ln.points.clone() })
+            })
+            .collect();
+        Ok(Chain { fx, lanes })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fx.is_empty()
+    }
+
+    /// One block at `beat`.
+    pub fn process(&mut self, beat: f64, l: &mut [f32], r: &mut [f32]) {
+        for ln in &self.lanes {
+            let v = envelope_at(&ln.points, beat, f64::NAN);
+            if v.is_finite() {
+                if let Some((_, e)) = self.fx.iter_mut().find(|(j, _)| *j == ln.slot) {
+                    e.set_param(&ln.key, v);
+                }
+            }
+        }
+        for (_, e) in self.fx.iter_mut() {
+            e.process(l, r);
+        }
+    }
+
+    /// Moves a parameter of the effect at place `slot` of the list.
+    pub fn set_param(&mut self, slot: usize, key: &str, v: f64) {
+        if let Some((_, e)) = self.fx.iter_mut().find(|(j, _)| *j == slot) {
+            e.set_param(key, v);
+        }
+    }
+}
+
+/* ── fader ──────────────────────────────────────────────────── */
+
+/// A track's automation read at the fader.
+#[derive(Clone, Default)]
+pub struct FaderLanes {
+    level: Env,
+    pan: Env,
+    reverb: Env,
+    delay: Env,
+}
+
+impl FaderLanes {
+    pub fn of(t: &ArrangementTrack) -> FaderLanes {
+        FaderLanes {
+            level: Env::of(lane(t, &["track.level"])),
+            pan: Env::of(lane(t, &["track.pan"])),
+            reverb: Env::of(lane(t, &["send.reverb", "master.reverb_mix"])),
+            delay: Env::of(lane(t, &["send.delay", "master.delay_mix"])),
+        }
+    }
+
+    fn rewind(&mut self) {
+        for e in [&mut self.level, &mut self.pan, &mut self.reverb, &mut self.delay] {
+            e.rewind();
+        }
+    }
+
+    /// Whether the track can feed the reverb, the delay through a lane.
+    pub fn feeds(&self) -> (bool, bool) {
+        (!self.reverb.is_empty(), !self.delay.is_empty())
+    }
+}
+
+/// The stereo buses a fader feeds: the mix, the reverb, the delay.
+pub struct Buses {
+    pub sum: [[f32; BLOCK]; 2],
+    pub reverb: [[f32; BLOCK]; 2],
+    pub delay: [[f32; BLOCK]; 2],
+}
+
+impl Default for Buses {
+    fn default() -> Self {
+        Buses { sum: [[0.0; BLOCK]; 2], reverb: [[0.0; BLOCK]; 2], delay: [[0.0; BLOCK]; 2] }
+    }
+}
+
+impl Buses {
+    pub fn clear(&mut self, n: usize) {
+        for b in [&mut self.sum, &mut self.reverb, &mut self.delay] {
+            b[0][..n].fill(0.0);
+            b[1][..n].fill(0.0);
+        }
+    }
+}
+
+/// A channel strip after its inserts: level and pan (the Web Audio laws),
+/// the post-fader sends, and the mute/solo gate.
+pub struct Fader {
+    pub lanes: FaderLanes,
+    level: f64,
+    pan: f64,
+    pub sends: TrackSends,
+    level_sm: Smoother,
+    pan_sm: Smoother,
+    open: bool,
+    gate_sm: Smoother,
+    spb: f64,
+    /// The pan the matrix below was made for.
+    panned: (f64, [f32; 4]),
+}
+
+impl Fader {
+    /// `at`: the beat playback starts from (its automation starts settled).
+    pub fn new(t: &ArrangementTrack, sends: TrackSends, open: bool, at: f64, spb: f64, sr: f64) -> Fader {
+        let mut lanes = FaderLanes::of(t);
+        let level = t.level.clamp(0.0, 4.0) as f64;
+        let pan = t.pan.clamp(-1.0, 1.0) as f64;
+        // Light smoothing so automation breakpoints never zipper.
+        let (l0, p0) = (lanes.level.at(at, level), lanes.pan.at(at, pan));
+        Fader {
+            lanes,
+            level,
+            pan,
+            sends,
+            level_sm: Smoother::with_sr(l0, 0.005, sr),
+            pan_sm: Smoother::with_sr(p0, 0.005, sr),
+            open,
+            gate_sm: Smoother::with_sr(if open { 1.0 } else { 0.0 }, 0.006, sr),
+            spb,
+            panned: (0.0, pan_matrix(0.0)),
+        }
+    }
+
+    pub fn set_level(&mut self, v: f64) {
+        self.level = v.clamp(0.0, 4.0);
+    }
+
+    pub fn set_pan(&mut self, v: f64) {
+        self.pan = v.clamp(-1.0, 1.0);
+    }
+
+    pub fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    /// Muted and faded out: nothing gets through.
+    pub fn is_shut(&self) -> bool {
+        !self.open && self.gate_sm.value() < 1e-5
+    }
+
+    /// The transport went back.
+    pub fn rewind(&mut self) {
+        self.lanes.rewind();
+    }
+
+    /// Runs `l`/`r` (timeline frame `start` on) through the strip into the
+    /// buses; they hold the post-fader signal after. Returns its peak.
+    pub fn process(&mut self, start: u64, l: &mut [f32], r: &mut [f32], out: &mut Buses) -> f32 {
+        self.gate_sm.aim(if self.open { 1.0 } else { 0.0 });
+        let gated = !self.open || self.gate_sm.value() != 1.0;
+        let ln = &self.lanes;
+        if !gated && ln.level.is_empty() && ln.pan.is_empty() && ln.reverb.is_empty() && ln.delay.is_empty() && self.level_sm.value() == self.level && self.pan_sm.value() == self.pan {
+            return self.still(l, r, out);
+        }
+        let mut peak = 0.0f32;
+        for i in 0..l.len() {
+            let beat = (start + i as u64) as f64 / self.spb;
+            let level = self.lanes.level.at(beat, self.level).clamp(0.0, 4.0);
+            let pan = self.lanes.pan.at(beat, self.pan).clamp(-1.0, 1.0);
+            self.level_sm.aim(level);
+            self.pan_sm.aim(pan);
+            let mut g = self.level_sm.next() as f32;
+            if gated {
+                g *= self.gate_sm.next() as f32;
+            }
+            let p = self.pan_sm.next();
+            if p != self.panned.0 {
+                self.panned = (p, pan_matrix(p));
+            }
+            let [ll, lr, rl, rr] = self.panned.1.map(|m| m * g);
+            let (x, y) = (l[i] * ll + r[i] * lr, l[i] * rl + r[i] * rr);
+            (l[i], r[i]) = (x, y);
+            peak = peak.max(x.abs()).max(y.abs());
+            out.sum[0][i] += x;
+            out.sum[1][i] += y;
+            let sv = self.lanes.reverb.at(beat, self.sends.reverb) as f32;
+            if sv > 0.0 {
+                out.reverb[0][i] += x * sv;
+                out.reverb[1][i] += y * sv;
+            }
+            let dv = self.lanes.delay.at(beat, self.sends.delay) as f32;
+            if dv > 0.0 {
+                out.delay[0][i] += x * dv;
+                out.delay[1][i] += y * dv;
+            }
+        }
+        peak
+    }
+
+    /// [`Fader::process`] with nothing moving: whole blocks at once.
+    fn still(&mut self, l: &mut [f32], r: &mut [f32], out: &mut Buses) -> f32 {
+        if self.pan != self.panned.0 {
+            self.panned = (self.pan, pan_matrix(self.pan));
+        }
+        let g = self.level as f32;
+        let [ll, lr, rl, rr] = self.panned.1.map(|m| m * g);
+        let mut peak = 0.0f32;
+        for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+            let (x, y) = (*l * ll + *r * lr, *l * rl + *r * rr);
+            (*l, *r) = (x, y);
+            let most = x.abs().max(y.abs());
+            peak = if most > peak { most } else { peak };
+        }
+        add(&mut out.sum[0], l, 1.0);
+        add(&mut out.sum[1], r, 1.0);
+        for (bus, send) in [(&mut out.reverb, self.sends.reverb as f32), (&mut out.delay, self.sends.delay as f32)] {
+            if send > 0.0 {
+                add(&mut bus[0], l, send);
+                add(&mut bus[1], r, send);
+            }
+        }
+        peak
+    }
+}
+
+/// A stereo signal's pan as a matrix, left from (left, right) then right:
+/// the Web Audio law ([`crate::engine::stereo_pan`]).
+fn pan_matrix(pan: f64) -> [f32; 4] {
+    let p = pan.clamp(-1.0, 1.0);
+    if p == 0.0 {
+        return [1.0, 0.0, 0.0, 1.0];
+    }
+    // A quarter of a turn from one side to the other.
+    let a = if p <= 0.0 { p + 1.0 } else { p } * 0.25;
+    let (gl, gr) = (sin_cycle(a + 0.25) as f32, sin_cycle(a) as f32);
+    if p <= 0.0 {
+        [1.0, gl, 0.0, gr]
+    } else {
+        [gl, 0.0, gr, 1.0]
+    }
+}
+
+/// Adds `x` times `g` to `out`.
+fn add(out: &mut [f32], x: &[f32], g: f32) {
+    for (o, x) in out.iter_mut().zip(x) {
+        *o += x * g;
+    }
+}
+
+/* ── returns ────────────────────────────────────────────────── */
+
+/// Return parameters: explicit `returns`, else the first pattern (or the
+/// arrangement fx) that configured its reverb/delay, else musical defaults.
+pub fn return_params(a: &Arrangement) -> (HashMap<String, f64>, HashMap<String, f64>) {
+    let mut rev = a.returns.reverb.clone();
+    let mut del = a.returns.delay.clone();
+    let legacy = std::iter::once(&a.fx).chain(a.clips.iter().map(|c| &c.pattern.fx));
+    for fx in legacy {
+        let pairs_r = [("reverb_size", "size"), ("reverb_damp", "damping"), ("reverb_predelay", "predelay"), ("reverb_width", "width")];
+        let pairs_d = [("delay_time", "time"), ("feedback", "feedback"), ("delay_damp", "damp"), ("delay_ping_pong", "ping_pong")];
+        if a.returns.reverb.is_empty() && fx.get("reverb_mix").copied().unwrap_or(0.0) > 0.0 {
+            for (from, to) in pairs_r {
+                if let Some(v) = fx.get(from) {
+                    rev.entry(to.to_string()).or_insert(*v);
+                }
+            }
+        }
+        if a.returns.delay.is_empty() && fx.get("delay_mix").copied().unwrap_or(0.0) > 0.0 {
+            for (from, to) in pairs_d {
+                if let Some(v) = fx.get(from) {
+                    del.entry(to.to_string()).or_insert(*v);
+                }
+            }
+        }
+    }
+    (rev, del)
+}
+
+/// The delay time in milliseconds of return parameters at a tempo.
+pub fn delay_ms(p: &HashMap<String, f64>, bpm: f64) -> f64 {
+    match p.get("sync").copied().filter(|v| v.is_finite()) {
+        Some(beats) if beats > 0.0 => beats * 60_000.0 / bpm,
+        _ => fx_val(p, "time", 0.75 * 60_000.0 / bpm),
+    }
+    .clamp(1.0, 4000.0)
+}
+
+fn build_delay(p: &HashMap<String, f64>, bpm: f64, sr: f64) -> StereoDelay {
+    let mut d = StereoDelay::new(delay_ms(p, bpm), fx_val(p, "feedback", 0.35).clamp(0.0, 0.95), 1.0);
+    d.set_sample_rate(sr);
+    d.ping_pong = fx_val(p, "ping_pong", 0.5).clamp(0.0, 1.0);
+    d.damp = fx_val(p, "damp", 0.4).clamp(0.0, 1.0);
+    d.update_damping();
+    d
+}
+
+fn build_reverb(p: &HashMap<String, f64>, sr: f64) -> Reverb {
+    let mut rv = Reverb::new(fx_val(p, "size", 0.55).clamp(0.05, 1.6), fx_val(p, "damping", 0.45).clamp(0.0, 1.0), 1.0);
+    rv.set_sample_rate(sr);
+    rv.predelay_ms = fx_val(p, "predelay", 18.0).clamp(0.0, 250.0);
+    rv.width = fx_val(p, "width", 1.0).clamp(0.0, 2.0);
+    rv.mod_amount = fx_val(p, "mod", 0.5).clamp(0.0, 1.0);
+    rv.update_damping();
+    rv
+}
+
+/// The shared reverb and delay.
+pub struct Returns {
+    reverb: Reverb,
+    delay: StereoDelay,
+    reverb_level: f32,
+    delay_level: f32,
+    reverb_sm: Smoother,
+    delay_sm: Smoother,
+    /// Off until something feeds them: an unused reverb costs nothing.
+    pub reverb_on: bool,
+    pub delay_on: bool,
+}
+
+impl Returns {
+    pub fn new(a: &Arrangement, sr: f64) -> Returns {
+        let (rev, del) = return_params(a);
+        let rl = a.returns.reverb_level.unwrap_or(1.0).clamp(0.0, 4.0);
+        let dl = a.returns.delay_level.unwrap_or(1.0).clamp(0.0, 4.0);
+        Returns {
+            reverb: build_reverb(&rev, sr),
+            delay: build_delay(&del, a.bpm.clamp(40.0, 240.0), sr),
+            reverb_level: rl as f32,
+            delay_level: dl as f32,
+            reverb_sm: Smoother::with_sr(rl, 0.008, sr),
+            delay_sm: Smoother::with_sr(dl, 0.008, sr),
+            reverb_on: false,
+            delay_on: false,
+        }
+    }
+
+    pub fn set_reverb(&mut self, key: &str, v: f64) {
+        match key {
+            "level" => self.reverb_level = v.clamp(0.0, 4.0) as f32,
+            "size" => self.reverb.size = v.clamp(0.05, 1.6),
+            "damping" => {
+                self.reverb.damping = v.clamp(0.0, 1.0);
+                self.reverb.update_damping();
+            }
+            "predelay" => self.reverb.predelay_ms = v.clamp(0.0, 250.0),
+            "width" => self.reverb.width = v.clamp(0.0, 2.0),
+            "mod" => self.reverb.mod_amount = v.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+
+    /// `time` in milliseconds (a synced time is worked out by the caller).
+    pub fn set_delay(&mut self, key: &str, v: f64) {
+        match key {
+            "level" => self.delay_level = v.clamp(0.0, 4.0) as f32,
+            "time" => self.delay.time_ms = v.clamp(1.0, 4000.0),
+            "feedback" => self.delay.feedback = v.clamp(0.0, 0.95),
+            "ping_pong" => self.delay.ping_pong = v.clamp(0.0, 1.0),
+            "damp" => {
+                self.delay.damp = v.clamp(0.0, 1.0);
+                self.delay.update_damping();
+            }
+            _ => {}
+        }
+    }
+
+    /// Adds the returns to the mix; `out` gets each one's own signal (before
+    /// its level) when asked. Returns the peaks (reverb, delay).
+    pub fn process(&mut self, n: usize, b: &mut Buses, mut stems: Option<&mut [&mut [f32]; 4]>) -> (f32, f32) {
+        let (mut pr, mut pd) = (0.0f32, 0.0f32);
+        if self.delay_on {
+            self.delay_sm.aim(self.delay_level as f64);
+            for i in 0..n {
+                let (x, y) = self.delay.tick(b.delay[0][i], b.delay[1][i]);
+                let g = self.delay_sm.next() as f32;
+                if let Some(s) = stems.as_deref_mut() {
+                    (s[2][i], s[3][i]) = (x, y);
+                }
+                b.sum[0][i] += x * g;
+                b.sum[1][i] += y * g;
+                pd = pd.max((x * g).abs()).max((y * g).abs());
+            }
+        }
+        if self.reverb_on {
+            self.reverb_sm.aim(self.reverb_level as f64);
+            let [l, r] = &mut b.reverb;
+            self.reverb.process(&mut l[..n], &mut r[..n]);
+            for i in 0..n {
+                let (x, y) = (b.reverb[0][i], b.reverb[1][i]);
+                let g = self.reverb_sm.next() as f32;
+                if let Some(s) = stems.as_deref_mut() {
+                    (s[0][i], s[1][i]) = (x, y);
+                }
+                b.sum[0][i] += x * g;
+                b.sum[1][i] += y * g;
+                pr = pr.max((x * g).abs()).max((y * g).abs());
+            }
+        }
+        (pr, pd)
+    }
+}
+
+/// The start of the block `frame` is in: where automation is read, however
+/// the blocks are cut.
+fn grid(frame: u64) -> u64 {
+    frame - frame % BLOCK as u64
+}
+
+/* ── master ─────────────────────────────────────────────────── */
+
+/// The master's automation (`master.master_gain`, `master.master_width`,
+/// from any track).
+#[derive(Clone, Default)]
+pub struct MasterLanes {
+    gain: Env,
+    width: Env,
+}
+
+impl MasterLanes {
+    pub fn of(a: &Arrangement) -> MasterLanes {
+        MasterLanes {
+            gain: Env::of(a.tracks.iter().find_map(|t| lane(t, &["master.master_gain"]))),
+            width: Env::of(a.tracks.iter().find_map(|t| lane(t, &["master.master_width"]))),
+        }
+    }
+}
+
+/// Everything after the mix: inserts, bus (gain, drive, width), glue, then
+/// the look-ahead limiter.
+pub struct Master {
+    pub chain: Box<Chain>,
+    pub lanes: Box<MasterLanes>,
+    bus: MasterBus,
+    master: f64,
+    gain: f64,
+    width: f64,
+    glue: Compressor,
+    glue_amount: f64,
+    limiter: Limiter,
+    /// Loudness trim into the limiter (linear).
+    trim: f64,
+    trim_sm: Smoother,
+    spb: f64,
+}
+
+/// Every setting of the master bus and its value in `a`.
+pub fn master_params(a: &Arrangement) -> [(Key, f64); 6] {
+    let fx = &a.fx;
+    [
+        ("master", a.master as f64),
+        ("master_gain", fx_val(fx, "master_gain", 1.0)),
+        ("master_drive", fx_val(fx, "master_drive", 0.0)),
+        ("master_width", fx_val(fx, "master_width", 1.0)),
+        ("glue", fx_val(fx, "glue", 0.0)),
+        ("ceiling", fx_val(fx, "ceiling", -1.0)),
+    ]
+}
+
+impl Master {
+    pub fn new(a: &Arrangement, sr: f64) -> Result<Master, String> {
+        let oversample = fx_val(&a.fx, "master_oversample", 2.0).round().clamp(1.0, 8.0) as usize;
+        let mut glue = Compressor::new(-18.0, 2.0, 30.0, 200.0);
+        glue.set_sample_rate(sr);
+        glue.knee_db = 8.0;
+        let mut m = Master {
+            chain: Box::new(Chain::new(&a.master_fx, &[], sr)?),
+            lanes: Box::new(MasterLanes::of(a)),
+            bus: MasterBus::new(sr, oversample),
+            master: 1.0,
+            gain: 1.0,
+            width: 1.0,
+            glue,
+            glue_amount: 0.0,
+            limiter: Limiter::new(fx_val(&a.fx, "ceiling", -1.0).clamp(-24.0, 0.0), 80.0, sr),
+            trim: 1.0,
+            trim_sm: Smoother::with_sr(1.0, 0.01, sr),
+            spb: sr * 60.0 / a.bpm,
+        };
+        for (k, v) in master_params(a) {
+            m.set(k, v);
+        }
+        Ok(m)
+    }
+
+    pub fn set(&mut self, key: &str, v: f64) {
+        match key {
+            "master" => self.master = v,
+            "master_gain" => self.gain = v,
+            "master_drive" => self.bus.drive = v.clamp(0.0, 1.0),
+            "master_width" => {
+                self.width = v.clamp(0.0, 2.0);
+                self.bus.width = self.width;
+            }
+            "glue" => {
+                self.glue_amount = v.clamp(0.0, 1.0);
+                self.glue.makeup_db = 2.0 * self.glue_amount;
+                self.glue.mix = self.glue_amount;
+            }
+            "ceiling" => self.limiter.set_ceiling(v.clamp(-24.0, 0.0)),
+            _ => return,
+        }
+        self.bus.gain = (self.master * self.gain).clamp(0.0, 4.0);
+    }
+
+    /// The gain into the limiter (the loudness target), now or gliding.
+    pub fn set_trim(&mut self, gain: f64, at_once: bool) {
+        self.trim = gain;
+        if at_once {
+            self.trim_sm.snap(gain);
+        }
+    }
+
+    pub fn set_tempo(&mut self, spb: f64) {
+        self.spb = spb;
+    }
+
+    /// Everything up to (not including) the limiter.
+    pub fn pre(&mut self, start: u64, l: &mut [f32], r: &mut [f32]) {
+        self.chain.process(grid(start) as f64 / self.spb, l, r);
+        self.pre_bus(start, l, r);
+    }
+
+    /// [`Master::pre`] after the inserts.
+    pub fn pre_bus(&mut self, start: u64, l: &mut [f32], r: &mut [f32]) {
+        let beat = grid(start) as f64 / self.spb;
+        if !self.lanes.gain.is_empty() {
+            let base = (self.master * self.gain).clamp(0.0, 4.0);
+            self.bus.gain = (self.master * envelope_at(&self.lanes.gain.points, beat, base)).clamp(0.0, 4.0);
+        }
+        if !self.lanes.width.is_empty() {
+            self.bus.width = envelope_at(&self.lanes.width.points, beat, 1.0).clamp(0.0, 2.0);
+        }
+        let glued = self.glue_amount > 0.0;
+        for (x, y) in l.iter_mut().zip(r.iter_mut()) {
+            (*x, *y) = self.bus.tick(*x, *y);
+            if glued {
+                (*x, *y) = self.glue.tick(*x, *y);
+            }
+        }
+    }
+
+    /// The limiter, which delays the sound by [`Master::latency`] frames.
+    pub fn limit(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.trim_sm.aim(self.trim);
+        for (x, y) in l.iter_mut().zip(r.iter_mut()) {
+            let g = self.trim_sm.next() as f32;
+            (*x, *y) = self.limiter.tick(*x * g, *y * g);
+        }
+    }
+
+    pub fn latency(&self) -> usize {
+        self.limiter.latency_frames()
+    }
+}
+
+/// The master's lanes stopped: put the settings back.
+impl Master {
+    pub fn set_lanes(&mut self, lanes: Box<MasterLanes>) -> Box<MasterLanes> {
+        let old = std::mem::replace(&mut self.lanes, lanes);
+        self.bus.width = self.width;
+        self.bus.gain = (self.master * self.gain).clamp(0.0, 4.0);
+        old
+    }
+}

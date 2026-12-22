@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.exported": "Gemt i {path}"
+  "plugin.contacts.file.exported": "Gemt i {path}",
+  "lite.contacts.renameGroup": "Omdøb"
 }

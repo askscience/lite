@@ -64,6 +64,11 @@ impl ChipStrip {
         self.items.is_empty()
     }
 
+    /// The width of all the chips.
+    pub fn content(&self) -> f32 {
+        self.content
+    }
+
     /// How far the row is moved left now.
     pub fn offset(&self) -> f32 {
         self.scroll.offset()

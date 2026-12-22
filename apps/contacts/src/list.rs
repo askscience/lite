@@ -1,12 +1,13 @@
-//! The list pane: the strip of filters (everyone, favourites, each group) or the
+//! The list pane: the line of tags (the filter in use and the pinned ones) or the
 //! selection bar, the contacts in alphabetical sections with sticky letter
 //! headings, and the A to Z rail at the edge.
 
 use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::compact;
-use lite_ui::data::{self, CHIP_H};
+use lite_ui::data;
 use lite_ui::editorial;
 use lite_ui::field;
+use lite_ui::pinned::{TagGroup, Tag};
 use lite_ui::{theme, Canvas, Weight, R};
 
 use crate::model::{self, Filter, Row, Section};
@@ -36,8 +37,6 @@ pub struct Item {
 /// The list as laid out: the strip's chips, the sections and their items.
 #[derive(Default)]
 pub struct ListLay {
-    /// Filter chips: label, filter, rectangle (empty when only "All" would show).
-    pub chips: Vec<(String, Filter, R)>,
     pub secs: Vec<Section>,
     pub items: Vec<Item>,
     pub height: f32,
@@ -47,10 +46,6 @@ pub struct ListLay {
 }
 
 impl ListLay {
-    pub fn chip_filter(&self, i: usize) -> Option<Filter> {
-        self.chips.get(i).map(|c| c.1.clone())
-    }
-
     /// The top of the section a tap on `letter` of the rail jumps to.
     pub fn jump(&self, letter: char) -> Option<f32> {
         let k = model::jump_target(&self.secs, letter)?;
@@ -93,12 +88,24 @@ impl ListLay {
 }
 
 impl Contacts {
+    /// The menu of the tags button: favourites, then the groups.
+    pub fn tag_groups(&self) -> Vec<TagGroup> {
+        model::tag_groups(&self.rows)
+    }
+
+    fn active_tag(&self) -> Option<Tag> {
+        match &self.filter {
+            Filter::All => None,
+            Filter::Favorites => Some(model::favorites_tag()),
+            Filter::Group(g) => Some(model::group_tag(g)),
+        }
+    }
+
     pub fn layout_list(&mut self) {
         let l = self.lay.list;
         model::filter(&self.rows, self.search.text(), &self.filter, &mut self.shown);
         let mut ll = std::mem::take(&mut self.list);
-        ll.chips.clear();
-        let mut strip_h = 0.0;
+        let strip_h;
         if self.selecting {
             strip_h = SEL_H;
             let cy = l.1 + SEL_H / 2.0;
@@ -111,25 +118,17 @@ impl Contacts {
             let room = self.sel_bar.area().map(|a| a.0).unwrap_or(l.0 + l.2) - 8.0 - (l.0 + 46.0);
             ll.sel_count = self.text.fit(&count.to_uppercase(), 11.0, Weight::Mono, room.max(0.0));
         } else {
-            let mut chips: Vec<(String, Filter)> = vec![(t("plugin.contacts.filter.all").to_string(), Filter::All)];
-            if self.rows.iter().any(|r| r.favorite) {
-                chips.push((t("plugin.contacts.filter.favorites").to_string(), Filter::Favorites));
-            }
-            for (name, n) in model::group_counts(&self.rows) {
-                chips.push((format!("{name} · {n}"), Filter::Group(name)));
-            }
-            // "All" alone filters nothing: the strip shows once there is a choice.
-            if chips.len() > 1 {
-                let max_w = l.2 - 24.0;
-                let widths: Vec<f32> = chips.iter().enumerate().map(|(i, (label, _))| data::chip_width(&self.text, label, i < 2, false)).collect();
-                let mut rects = Vec::new();
-                let bottom = data::flow(widths, l.0 + 12.0, l.1 + 8.0, max_w, CHIP_H, 6.0, &mut rects);
-                strip_h = bottom - l.1 + 8.0;
-                for ((label, f), r) in chips.into_iter().zip(rects) {
-                    ll.chips.push((label, f, r));
-                }
-            }
+            // Favourites and the groups are tags: a line with the one in use and
+            // the pinned ones, nothing when there is none.
+            let groups = self.tag_groups();
+            self.tags.know(&groups);
+            let active = self.active_tag();
+            self.tags.set_active(active.into_iter().collect());
+            let h = self.tags.row_h();
+            strip_h = if h > 0.0 { h + 6.0 } else { 0.0 };
         }
+        let row = if self.selecting { 0.0 } else { self.tags.row_h() };
+        self.tags.place(&self.text, (l.0 + 12.0, l.1 + 8.0, if row > 0.0 { l.2 - 24.0 } else { 0.0 }, row));
         self.lay.strip = (l.0, l.1, l.2, strip_h);
         let body = (l.0, l.1 + strip_h, l.2, (l.3 - strip_h).max(0.0));
         self.lay.body = body;
@@ -158,10 +157,6 @@ impl Contacts {
             hits.push((self.list.sel_done, Hit::SelDone));
             for (r, a) in self.sel_bar.hits() {
                 hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Sel))));
-            }
-        } else {
-            for (i, (_, _, r)) in self.list.chips.iter().enumerate() {
-                hits.push((*r, Hit::Chip(i as u16)));
             }
         }
         if self.shown.is_empty() {
@@ -205,14 +200,7 @@ impl Contacts {
             let fx = &self.fx;
             self.sel_bar.paint(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Sel)));
         } else {
-            for (i, (label, f, r)) in self.list.chips.iter().enumerate() {
-                let icon: Option<lite_ui::icons::IconFn> = match f {
-                    Filter::All => Some(icons::user),
-                    Filter::Favorites => Some(icons::star),
-                    Filter::Group(_) => None,
-                };
-                data::chip(cv, &mut self.text, *r, label, icon, *f == self.filter, self.fx.get(Hit::Chip(i as u16)), None);
-            }
+            self.tags.paint_row(cv, &mut self.text);
         }
         if s.3 > 0.0 {
             editorial::hairline(cv, l.0, s.1 + s.3 - 1.0, l.2);

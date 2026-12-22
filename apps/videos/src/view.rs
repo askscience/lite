@@ -98,17 +98,29 @@ pub fn layout(p: &mut Videos, full: bool) {
         x += 40.0;
     }
     p.lay.sections.clear();
+    // A phone's bar has no room for a search to type in: while it is used it
+    // takes the sections' place.
+    let search_wide = compact && (p.search.focused || !p.search.is_empty());
     for (_, _, key) in SECTIONS.iter() {
+        if search_wide {
+            p.lay.sections.push((0.0, 0.0, 0.0, 0.0));
+            continue;
+        }
         let sw = if compact { 38.0 } else { (p.text.width(t(key), 13.5, Weight::Medium) + 46.0).ceil() };
         p.lay.sections.push((x, ((BAR - 36.0) / 2.0).round(), sw, 36.0));
         x += sw + 2.0;
     }
-    x += 8.0;
+    if !search_wide {
+        x += 8.0;
+    }
     let acts = top_actions(p);
     let tools_w = if compact { 40.0 } else { acts.len() as f32 * 40.0 };
-    let search_w = (w - x - tools_w - 16.0).clamp(80.0, 360.0);
+    let tags = model::takes_tags(p);
+    let tag_w = if tags { lite_ui::pinned::BUTTON + 2.0 } else { 0.0 };
+    let search_w = (w - x - tools_w - tag_w - 16.0).clamp(if compact { 40.0 } else { 80.0 }, 360.0);
+    p.tags.button = if tags { (x + search_w + 2.0, ((BAR - 34.0) / 2.0).round(), lite_ui::pinned::BUTTON, 34.0) } else { Default::default() };
     p.lay.search = (x, ((BAR - SEARCH_H) / 2.0).round(), search_w, SEARCH_H);
-    let tx = x + search_w + 8.0;
+    let tx = x + search_w + tag_w + 8.0;
     p.top_bar.layout(&p.text, &acts, (tx, ((BAR - 36.0) / 2.0).round(), (w - 8.0 - tx).max(0.0), 36.0), compact);
     // The library's rail.
     let rail_w = if p.saved.section == Section::Library { if compact { RAIL_ICONS } else { RAIL_OPEN } } else { 0.0 };
@@ -123,12 +135,12 @@ pub fn layout(p: &mut Videos, full: bool) {
     p.lay.status = (8.0, BAR + 8.0 + LIB_VIEWS.len() as f32 * (VIEW_H + 2.0) + 8.0, (rail_w - 16.0).max(0.0), 36.0);
     let main_x = if rail_w > 0.0 { rail_w + 1.0 } else { 0.0 };
     p.lay.body = (main_x, BAR, (w - main_x).max(0.0), (h - BAR).max(0.0));
-    layout_blocks(p);
+    layout_blocks(p, tags);
     let body = p.lay.body;
     p.scroll.layout(p.lay.content_h, body.3);
 }
 
-fn layout_blocks(p: &mut Videos) {
+fn layout_blocks(p: &mut Videos, tags: bool) {
     let body = p.lay.body;
     let cw = (body.2 - 2.0 * PAD).max(1.0);
     let compact = p.lay.compact;
@@ -143,6 +155,23 @@ fn layout_blocks(p: &mut Videos) {
     p.strips.resize_with(p.blocks.len(), Default::default);
     let x0 = body.0 + PAD;
     let mut y = 10.0;
+    // The tags in use and the pinned ones: one line, beside the source when it
+    // is there and leaves room, else on top.
+    let active = if tags { model::active_tags(p) } else { Vec::new() };
+    p.tags.set_active(active);
+    let tags_h = if tags { p.tags.row_h() } else { 0.0 };
+    let source_w = match p.blocks.first() {
+        Some(Block::Chips(c)) => c.iter().map(|c| chip_width(&p.text, c) + 6.0).sum::<f32>() + 6.0,
+        _ => 0.0,
+    };
+    let beside = source_w > 0.0 && cw - source_w >= 160.0;
+    if tags && beside {
+        p.tags.place(&p.text, (x0 + source_w, y, cw - source_w, tags_h));
+    } else {
+        p.tags.place(&p.text, (x0, y, if tags { cw } else { 0.0 }, tags_h));
+        y += tags_h;
+    }
+    p.lay.tags_y = y - if beside { 0.0 } else { tags_h };
     for (bi, b) in p.blocks.iter().enumerate() {
         let mut parts = Vec::new();
         let h = match b {
@@ -357,6 +386,7 @@ pub fn paint(p: &mut Videos, cv: &mut Canvas) {
         hits.push(((0.0, 0.0, p.w, p.h), Hit::Modal));
         fc.paint(cv, &mut p.text);
     }
+    p.tags.paint_menu(cv, &mut p.text);
     p.toast.paint(cv, &mut p.text);
     p.hits = hits;
     ask_pictures(p, want);
@@ -427,6 +457,9 @@ fn paint_bar(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     for (i, (s, ic_name, key)) in SECTIONS.iter().enumerate() {
         let r = p.lay.sections[i];
+        if r.2 <= 0.0 {
+            continue;
+        }
         let on = *s == p.saved.section;
         let hover = p.fx.get(Hit::Section(i as u8));
         let radius = r.3 / 2.0;
@@ -450,7 +483,9 @@ fn paint_bar(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         Section::Discover => t("plugin.videos.search.discover"),
         _ => t("plugin.videos.search.library"),
     };
+    let placeholder = if s.2 < 90.0 { "" } else { placeholder };
     field::search_bar(cv, &mut p.text, s, &p.search, placeholder, p.fx.get(Hit::Search), p.fx.get(Hit::SearchClear));
+    p.tags.paint_button(cv);
     let acts = top_actions(p);
     let fx = &p.fx;
     p.top_bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More), |cv, _, a, x, y, c| {
@@ -544,8 +579,11 @@ fn paint_body(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &
         }
     }
     let p2 = &mut *p;
+    p2.tags.view = body;
+    p2.tags.shift_to(body.1 + p2.lay.tags_y - p2.scroll.offset());
     clipped(cv, body, |cv| {
         paint_blocks(p2, cv, &items, &arts, hero_art.clone());
+        p2.tags.paint_row(cv, &mut p2.text);
     });
     if p.scroll.scrolls() {
         p.scroll.paint_bar(cv, body);

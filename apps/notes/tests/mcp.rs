@@ -25,7 +25,7 @@ fn tools_are_listed_with_schemas() {
     assert_eq!(
         names,
         [
-            "notes_create", "notes_list", "notes_search", "notes_read", "notes_update", "notes_check", "notes_tag", "notes_pin",
+            "notes_create", "notes_list", "notes_search", "notes_read", "notes_update", "notes_check", "notes_tag", "notes_pinned_tags", "notes_pin",
             "notes_archive", "notes_delete", "notes_restore", "notes_empty_trash", "notes_tags", "notes_export", "notes_import"
         ]
     );

@@ -7,6 +7,7 @@ use lite_contacts_core::birthdays;
 use lite_contacts_core::model::Contact;
 use lite_contacts_core::text::{fold, index_letter, matches_all, tokens};
 use lite_ui::i18n;
+use lite_ui::pinned::{TagGroup, Tag};
 
 /// One contact as the list shows it (LiteAura's `to_summary`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -95,6 +96,27 @@ pub fn filter(rows: &[Row], query: &str, f: &Filter, out: &mut Vec<usize>) {
             out.push(i);
         }
     }
+}
+
+pub fn favorites_tag() -> Tag {
+    Tag::new("favorites", i18n::t("plugin.contacts.filter.favorites"), "ui/star")
+}
+
+pub fn group_tag(name: &str) -> Tag {
+    Tag::new(format!("group:{}", fold(name)), name, "ui/users")
+}
+
+/// Favourites (when there are any) and the groups, for the tags button.
+pub fn tag_groups(rows: &[Row]) -> Vec<TagGroup> {
+    let mut out = Vec::new();
+    if rows.iter().any(|r| r.favorite) {
+        out.push(TagGroup::new("", vec![favorites_tag()]));
+    }
+    let groups: Vec<Tag> = group_counts(rows).into_iter().map(|(name, _)| group_tag(&name)).collect();
+    if !groups.is_empty() {
+        out.push(TagGroup::new(i18n::t("plugin.contacts.field.groups"), groups));
+    }
+    out
 }
 
 /// Groups in use with their counts, alphabetically (case and accents folded).

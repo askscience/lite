@@ -19,6 +19,8 @@ use lite_videos_core::library::{self, Item};
 use lite_videos_core::{store, ytdlp};
 use serde_json::Value;
 
+use lite_ui::pinned::{Tag, TagEvent, Took};
+
 use crate::model::{self, Block, ChipAct, Payload};
 use crate::net::{Job, Then};
 use crate::player::PHit;
@@ -80,6 +82,10 @@ fn ids_of(v: &Value, key: &str) -> Vec<String> {
 pub fn command(m: &mut Videos, cx: &mut Cx<Videos>, msg: &str) {
     let (verb, rest) = msg.split_once(' ').unwrap_or((msg, ""));
     match verb {
+        "pins" => {
+            m.tags.reload();
+            m.relayout(cx);
+        }
         "refresh" => {
             if !m.playing_page() {
                 m.reload(cx);
@@ -186,6 +192,13 @@ impl Videos {
                     self.place_video(cx);
                     cx.mark(self.id);
                 }
+            }
+        }
+        let free = self.menu.is_none() && self.dialog.is_none() && !self.top_bar.menu_open();
+        if self.tags.is_open() || free && !self.playing_page() {
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
             }
         }
         if let (Pointer::Motion { x, .. }, Some((b, _))) = (ev, self.strip_press) {
@@ -372,7 +385,7 @@ impl Videos {
     pub fn blur_search(&mut self, cx: &mut Cx<Self>) {
         if self.search.focused {
             self.search.focused = false;
-            cx.mark_area(self.id, self.lay.search);
+            self.relayout(cx);
         }
     }
 
@@ -402,7 +415,10 @@ impl Videos {
                 self.back(cx);
             }
             Hit::Search => {
-                self.search.focused = true;
+                if !self.search.focused {
+                    self.search.focused = true;
+                    self.relayout(cx);
+                }
                 self.search.click(&self.text, self.lay.search, x, 13.5);
                 cx.mark_area(self.id, self.lay.search);
             }
@@ -535,25 +551,56 @@ impl Videos {
 
     fn chip_act(&mut self, cx: &mut Cx<Self>, act: ChipAct, anchor: R) {
         match act {
-            ChipAct::None => {}
-            ChipAct::Go(s) => self.set_section(cx, s),
-            ChipAct::Discover(src, view) => {
-                self.saved.discover = crate::DiscoverState { source: src.into(), view: view.into() };
-                self.set_section(cx, Section::Discover);
-            }
-            ChipAct::Topic(name) => self.open_detail(cx, Detail::Topic(name)),
-            ChipAct::View(v) => {
-                self.saved.discover.view = v.into();
-                self.save_state();
-                self.scroll.reset();
-                self.reload(cx);
-            }
             ChipAct::Source => {
                 let cur = model::source(self);
                 let e = model::SOURCES.iter().enumerate().map(|(k, s)| Entry::Item(MItem::new(SOURCE_ID + k as u32, s.name(), model::source_icon(s.key())).checked(*s == cur))).collect();
                 self.menu = Some((ContextMenu::open(&self.text, e, anchor, (self.w, self.h)), MenuFor::Source));
                 cx.mark(self.id);
             }
+        }
+    }
+
+    /// What the tags control says: opens its menu, applies or clears a tag.
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.blur_search(cx);
+                let groups = model::tag_groups(&self.yt_chips);
+                self.tags.open(&self.text, (self.w, self.h), None, groups, &self.query);
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => self.apply_tag(cx, &t),
+            Some(TagEvent::Clear(t)) => {
+                if t.id.starts_with("topic:") {
+                    self.back(cx);
+                } else if t.text().is_some() {
+                    self.search.set("");
+                    self.run_search(cx);
+                } else {
+                    self.saved.discover.view = model::source(self).views()[0].into();
+                    self.set_section(cx, Section::Discover);
+                }
+            }
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
+    pub fn apply_tag(&mut self, cx: &mut Cx<Self>, t: &Tag) {
+        if let Some(q) = t.text() {
+            self.search.set(q);
+            self.run_search(cx);
+            self.relayout(cx);
+        } else if let Some(name) = t.id.strip_prefix("topic:") {
+            self.trail.retain(|d| !matches!(d, Detail::Topic(_)));
+            self.open_detail(cx, Detail::Topic(name.into()));
+        } else if let Some((src, view)) = t.id.strip_prefix("view:").and_then(|v| v.split_once('/')) {
+            self.saved.discover = crate::DiscoverState { source: src.into(), view: view.into() };
+            self.set_section(cx, Section::Discover);
         }
     }
 
@@ -1000,6 +1047,10 @@ impl Videos {
             let e = fc.key(k);
             return self.chooser_event(cx, e);
         }
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
         if self.player.menu.is_some() {
             if k.code == code::ESC {
                 self.player.menu = None;
@@ -1059,7 +1110,7 @@ impl Videos {
                         self.search.set("");
                         self.run_search(cx);
                     }
-                    cx.mark_area(self.id, self.lay.search);
+                    self.relayout(cx);
                 }
                 _ => match self.search.key(k) {
                     FieldEvent::Changed => {
@@ -1096,7 +1147,7 @@ impl Videos {
             _ => {
                 if ctrl && k.letter == Some('f') {
                     self.search.focused = true;
-                    cx.mark_area(self.id, self.lay.search);
+                    self.relayout(cx);
                 } else if ctrl && k.letter == Some('o') {
                     self.act(cx, Act::OpenFiles);
                 } else if ctrl && k.letter == Some('q') {
@@ -1185,6 +1236,9 @@ impl Videos {
                 self.run_search(cx);
             }
             "settings" => self.open_settings(cx),
+            "tags" => {
+                self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None });
+            }
             "discover" => {
                 let mut it = arg.split_whitespace();
                 let src = Source::parse(it.next().unwrap_or("archive")).unwrap_or(Source::Archive);

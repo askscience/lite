@@ -1,0 +1,189 @@
+# lite-studio
+
+A music studio: patterns on steps or on a piano roll, 27 instruments, modular
+patches, songs on a timeline or as loops, a mixer, a master, WAV export.
+
+Ported from LiteAura's `studio` plugin: see PORTING.md.
+
+```sh
+lite-studio                 # the window
+lite-studio open <id>       # that project
+lite-studio play | stop     # the project from its start, silence
+lite-studio --widgets       # the desktop widget process
+lite-studio --mcp           # the MCP server
+```
+
+A running copy takes the command (`lite_core::bus`).
+
+## The window
+
+Window controls on the left; the browser, the five views, tempo, time, the
+audio load and the commands in the bar. Narrow, the body, the detail panel
+and the browser are one pane stack and the commands fold into a menu.
+
+- **Arranger**: tracks with mute, solo, meter and automation lanes. Clips move
+  (Ctrl copies), stretch from both ends, split (Alt+click, menu, Ctrl+E), duplicate
+  (Ctrl+D). Audio clips have gain, offset and fades.
+- **Launcher**: a grid of loops that start and stop on the bar, whole scenes at
+  once. Its state is `launcher.json`. A split view shows both.
+- **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
+  in seven tunings; Euclidean fills, swing, 16 pads for a drum kit.
+- **Devices**: every parameter of the voice, its effects, the pattern bus and
+  macros. Knobs turn by dragging, Shift for fine, double click to reset,
+  Ctrl+wheel; a small mark opens the parameter's automation lane.
+- **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
+  master with its loudness target.
+- **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
+- **Browser**: projects, WAV files under `~/Music`, patterns, instruments,
+  effects, presets. Export writes to `~/Music/Studio`.
+
+A project with a name saves itself 3 seconds after the last edit.
+
+## The engine
+
+LiteAura renders on its server and the browser mixes the finished stems. Here
+`lite-studio-core` plays live, and an export is made of the same parts:
+
+| Part | What it is |
+|---|---|
+| `engine::PatternPlayer`, `clip::ClipPlayer` | a pattern or a file, rendered in blocks of 64 frames counted from the clip's own start |
+| `strip` | insert chains, faders, returns, the master |
+| `mix` | the export: those parts from start to end (in passes when memory is short) |
+| `live` | the same parts driven by commands: play, seek, loop, swap a clip, turn a knob |
+| `stem` | clips and tracks rendered ahead, their files, the threads that render them |
+| `ahead` | how much is rendered ahead, from what playback costs |
+| `rt::Player` | the threads around `live` and what the window sees |
+
+`tests/live.rs` compares the two: same project, same samples, difference 0.
+
+Threads:
+
+- `studio-audio` (real-time priority when allowed): renders chunks into a
+  `lite_audio` sink. It never allocates, frees or locks; a test counts its
+  allocations. Commands arrive on a lock-free ring, what it is done with
+  leaves on another. With nothing to play it closes the device after 3 s and
+  parks: no CPU.
+- `studio-build` (nice 4): builds clips and mixers away from it. A knob is one
+  message; a changed note rebuilds only its clip, which fades in over 10 ms
+  at the same place in the music. A clip that comes too late is built again
+  with more time.
+- `studio-ahead` (one to four, all but the first at idle priority): render
+  ahead.
+- `studio-work` (nice 15): files, loudness measures, exports.
+
+The window reads position, peaks and load from atomics; it cannot make the
+audio wait.
+
+### Rendering ahead
+
+A song is always played at full quality. When it asks for more than the
+machine can synthesize live, parts of it are played from recordings made just
+before:
+
+- A **clip** renders from its own start and nothing outside it changes it, so
+  its recording is what synthesis would give, to the last bit; its gain, its
+  track's fader and sends stay live. Copies of a clip share one recording. A
+  **track** with heavy inserts is recorded whole, up to its fader.
+- `ahead::Gauge` decides. Every part has an estimated cost (a table, then what
+  it took); the audio thread's load corrects the estimates. A song that would
+  ask for more than 55% of a core has its dearest clips recorded until the
+  rest fits in 45%; below 38% nothing more is. The machine's class (`lite-hw`)
+  only gives the guess before the first measure, so a slow machine with a
+  small song renders nothing ahead, and a fast one with a huge song, or one
+  slowed by heat, does.
+- Playback starts once rendering will stay ahead of it, and uses a recording
+  while its end is still being made. One that would run dry goes back to live
+  synthesis.
+- An edited clip plays live if there is time for that; otherwise the old
+  version goes on until the new one is far enough. After a second without
+  changes it is recorded again; nothing else is.
+- Recordings are files mapped into memory (32-bit float, 0.35 MB a second),
+  in `~/.cache/lite/studio/stems`, named by what they were made from: opening
+  a project again finds them, exports and loudness measures use them. They
+  take at most a quarter of the free disk or 2 GB; the ones used longest ago
+  go first.
+
+`tests/ahead.rs` plays from recordings, live, and going from one to the other
+in the middle, and compares with the export: difference 0. It also slows the
+engine down on purpose, at the start and while it plays.
+
+### Speed
+
+The instruments and effects work in blocks, four samples at a time (`dsp::simd`,
+SSE2, which every x86-64 processor has), with their own sine, exponential and
+tangent. They are within -65 dB of LiteAura's, sample by sample. The bar shows
+the load, the share of real time the engine takes: orange from 60%, red from
+85%.
+
+## Different from LiteAura
+
+- `grid` voices play their notes; LiteAura plays only their rhythm.
+- SynthMe's mix and detune knobs change the sound.
+- The piano roll names the octave that sounds.
+- The wheel scrolls; Ctrl+wheel turns a knob.
+- AI songs are written by whoever the user chooses, not only by a local
+  model ([below](#ai-songs)).
+- All clips of a track start their noise and oscillators alike, so copies
+  sound the same (LiteAura counts the clips).
+- SoundFonts follow every tuning (LiteAura rounds to the nearest key).
+
+## AI songs
+
+The browser's AI song page: style, words, title, length. Who writes them is
+chosen in Settings, Assistant, Music ([docs/ai.md](../../docs/ai.md#music));
+until then the page is one line and a button to choose. A song that costs
+money is confirmed first, with the service's name and the price.
+
+Each song is written by a process of its own (`lite-studio --song-job ID`), so
+closing the window does not lose it. The song is saved in `Music/Generated/`
+as WAV and lands on a new track of its project, open or not, with the style,
+words and service kept in the clip (`audio.made`); a notification says so.
+After a restart a song the service still knows is taken up again, without
+asking or paying twice; ElevenLabs, Google and MiniMax answer only on the
+connection that asked, so theirs is lost with the computer. Stopping a song
+tells the service where it can be told; it may be charged anyway.
+
+`tests/song.rs` runs the process against a fake server.
+
+## Files
+
+- `~/.local/share/lite/studio/studio.db`: LiteAura's tables (patterns,
+  projects, presets).
+- `~/.local/share/lite/studio/launcher.json`: the launcher.
+- `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
+- `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
+- `~/Music/Studio/*.wav`: exports. `~/Music/Generated/*.wav`: AI songs.
+
+## Widget and MCP server
+
+"Studio" (`data/widgets.json`), 2x2 and 4x2: the last export, playable in
+place, and the latest projects. `lite-studio --mcp` serves LiteAura's 20 tools
+([docs/mcp.md](../../docs/mcp.md)); they render and measure, and never play.
+
+## Measured
+
+Netbook (Atom N2600, 1 GB), static `bonnell` build, sound to a sink that keeps
+real time, `core/tests/data/song.json` (five tracks, a pad with 5 oscillators a
+note, reverb, delay), full quality, in the window at 1024x600:
+
+| | before | now |
+|---|---|---|
+| audio load, playing | 193% | 33 to 57% (at 600 to 850 MHz) |
+| late chunks in 15 s | 1378 of 2585 | 0 |
+| the same all live, without recordings (`studio-bench`) | 188% of a core | 97% |
+| start after Play, first time / again | | 0.9 s / 0.04 s |
+| interface, playing | | 8 to 14% of a core, 5 to 8 ms a frame |
+| resident | | 76 to 81 MB, 36 to 40 of them its own |
+| stopped | | 0 |
+| export (18 s of music) | | 7 s |
+
+Fifteen tracks with reverb, distortion or chorus and a compressor on each (62 s
+of music): nothing late, 50 to 57% load, 8 MB of its own memory for the engine;
+the first start takes 72 s, later ones 0.2 s. Some parts, in percent of a core,
+before and now: pad 114 and 42, strings 98 and 30, lead 44 and 20, reverb 26 and
+7, distortion 31 and 5. The Atom lowers its clock while this plays, so
+the load shown is of a processor that is not trying. The system there does not
+grant real time priority; nothing was late without it.
+
+Laptop (i9-9980HK), before this: the same song took 50 to 65% of a core at its
+lowest clock.

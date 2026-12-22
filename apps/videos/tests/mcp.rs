@@ -14,7 +14,26 @@ fn lists_liteauras_tools() {
     assert_eq!(c.server_info()["name"], "lite-videos");
     let tools = c.list_tools(TIMEOUT).unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names, ["videos_control", "videos_discover", "videos_library", "videos_lists", "videos_now_playing", "videos_play", "videos_search"]);
+    assert_eq!(names, ["videos_control", "videos_discover", "videos_library", "videos_lists", "videos_now_playing", "videos_pins", "videos_play", "videos_search"]);
+}
+
+/// The pins file the window reads: a known tag by its name, a text of the
+/// user's, their order; the window is told.
+#[test]
+fn pins_tags_in_order() {
+    let sb = Sandbox::new("videos-pins");
+    let win = sb.listen("lite-videos");
+    let mut c = sb.start(BIN);
+    let all = sb.ok(&mut c, "videos_pins", json!({}));
+    assert_eq!(all["pinned"], json!([]), "nothing is pinned at the start");
+    let known: Vec<&str> = all["available"].as_array().unwrap().iter().flat_map(|g| g["tags"].as_array().unwrap()).filter_map(|t| t["tag"].as_str()).collect();
+    assert!(known.contains(&"view:archive/animation"), "{known:?}");
+    sb.ok(&mut c, "videos_pins", json!({ "action": "pin", "tag": "view:archive/animation" }));
+    sb.ok(&mut c, "videos_pins", json!({ "action": "pin", "tag": "Chaplin" }));
+    let v = sb.ok(&mut c, "videos_pins", json!({ "action": "move", "tag": "Chaplin", "position": 1 }));
+    assert_eq!(v["pinned"].as_array().unwrap().iter().map(|t| t["tag"].as_str().unwrap()).collect::<Vec<_>>(), ["q:Chaplin", "view:archive/animation"]);
+    sb.err(&mut c, "videos_pins", json!({ "action": "unpin", "tag": "nope" }));
+    assert_eq!(win.messages(), ["pins", "pins", "pins"]);
 }
 
 /// A one second clip, made once per test with ffmpeg (None without it).

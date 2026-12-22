@@ -342,6 +342,16 @@ pub fn blit(cv: &mut Canvas, src: PixmapRef, x: f32, y: f32, clip: R) {
 /// canvas: a low resolution picture standing in until the sharp one comes.
 /// Opaque sources only (a page): the pixels are written, not blended.
 pub fn blit_scaled(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R) {
+    stretch(cv, src, dst, clip, false);
+}
+
+/// The same with a source that lets some of what is under it through (a picture or a
+/// drawing on a page).
+pub fn blend_scaled(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R) {
+    stretch(cv, src, dst, clip, true);
+}
+
+fn stretch(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R, blend: bool) {
     let Some(c) = cut(dst, clip).and_then(|c| cut(c, cv.clip())) else { return };
     // In device pixels.
     let k = cv.scale();
@@ -382,10 +392,17 @@ pub fn blit_scaled(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R) {
                 continue;
             }
             let d = row + rx as usize * 4;
-            for ch in 0..4 {
+            let at = |ch: usize| {
                 let a = r0[i0 * 4 + ch] as u32 * (256 - wx) + r0[i1 * 4 + ch] as u32 * wx;
                 let b = r1[i0 * 4 + ch] as u32 * (256 - wx) + r1[i1 * 4 + ch] as u32 * wx;
-                data[d + ch] = ((a * (256 - wy) + b * wy) >> 16) as u8;
+                (a * (256 - wy) + b * wy) >> 16
+            };
+            let left = if blend { 255 - at(3) } else { 0 };
+            if left == 255 {
+                continue;
+            }
+            for ch in 0..4 {
+                data[d + ch] = (at(ch) + (data[d + ch] as u32 * left + 127) / 255).min(255) as u8;
             }
         }
     }
@@ -404,6 +421,20 @@ mod tests {
         v.set_view((0.0, 40.0, 600.0, 400.0));
         v.set_pages(vec![(500.0, 700.0); n]);
         v
+    }
+
+    #[test]
+    fn a_picture_with_holes_shows_the_paper() {
+        let mut pm = resvg::tiny_skia::Pixmap::new(20, 20).unwrap();
+        pm.fill(Color::WHITE);
+        let mut pic = resvg::tiny_skia::Pixmap::new(10, 10).unwrap();
+        for p in &mut pic.pixels_mut()[..50] {
+            *p = resvg::tiny_skia::PremultipliedColorU8::from_rgba(200, 0, 0, 255).unwrap();
+        }
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 20, 20);
+        blend_scaled(&mut cv, pic.as_ref(), (0.0, 0.0, 20.0, 20.0), (0.0, 0.0, 20.0, 20.0));
+        let at = |x: u32, y: u32| pm.pixel(x, y).map(|p| (p.red(), p.green(), p.alpha())).unwrap();
+        assert_eq!((at(5, 3), at(5, 18)), ((200, 0, 255), (255, 255, 255)));
     }
 
     #[test]

@@ -11,9 +11,10 @@ use lite_compat::Db;
 use lite_contacts_core::model::Contact;
 use lite_contacts_core::{birthdays, carddav, crypto, dupes, home, ops, store, vcard, MIGRATIONS};
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
-use crate::{APP, USER};
+use crate::{model, APP, USER};
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
 
@@ -59,6 +60,12 @@ fn changed() {
 /// The user's home: import and export stay inside it.
 fn user_home() -> std::path::PathBuf {
     home::home_for(USER, std::env::var("HOME").ok().as_deref())
+}
+
+fn pins(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    let rows = model::rows(store::list(c.db()?, USER)?, "family");
+    pinned::tool(APP, p, &model::tag_groups(&rows), false).map_err(ToolError::new)
 }
 
 type Run = fn(&Ctx, &Value) -> Result<Value, ToolError>;
@@ -155,6 +162,7 @@ pub fn tools() -> Vec<Tool> {
                 }
             }))
             .read_only(),
+        tool("contacts_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         tool("contacts_groups", groups)
             .title("Contact groups")
             .description("List groups with member counts, or add/remove contacts, rename a group (to) or delete it (contacts stay).")

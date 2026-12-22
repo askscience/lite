@@ -7,7 +7,8 @@
 //! commands and the idle time), the model for summaries, the thinking level,
 //! the provider (Ollama: its state, the model picker with delete; an
 //! OpenAI-compatible endpoint: base URL, API key, model, whether it answers),
-//! and the local model card where the hardware can run it.
+//! and the local model card where the hardware can run it. Under them, who
+//! writes songs for Studio ([`music`]).
 //!
 //! Every decision is lite-ai's; this page draws and calls. The calls block
 //! (files, loopback and network requests), so they run on a worker thread
@@ -16,6 +17,8 @@
 //! screen: the model lists when it opens and after a change, the state of
 //! Ollama and of the local model every 8 seconds (every second while a
 //! download runs), nothing while Settings is closed.
+
+mod music;
 
 use std::io::Read;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -53,9 +56,15 @@ pub enum F {
     Ctx,
     Start,
     Stop,
+    /// The music part: a server's address, the key, the engine or the file
+    /// that describes a service, the folder with the models.
+    MusicUrl,
+    MusicKey,
+    MusicPath,
+    MusicModels,
 }
 
-const FIELDS: [F; 7] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop];
+const FIELDS: [F; 11] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels];
 
 impl F {
     fn index(self) -> usize {
@@ -77,9 +86,13 @@ pub enum Sel {
     StrataIdle,
     /// A model the endpoint lists.
     OpenAiModel,
+    /// Who writes songs, its saved setups, its model.
+    MusicWho,
+    MusicSaved,
+    MusicModel,
 }
 
-const SELECTS: usize = 8;
+const SELECTS: usize = 11;
 
 /// The model select's last row: type a model by hand.
 const OTHER_MODEL: &str = "\u{1}other";
@@ -102,6 +115,11 @@ pub enum AiHit {
     StrataStop,
     /// The local model's card: run models through Ollama instead.
     UseOllama,
+    MusicSave,
+    MusicDelete,
+    MusicTest,
+    /// A page of the service's own.
+    MusicLink(&'static str),
     /// A row of the open menu.
     Item(usize),
 }
@@ -129,6 +147,7 @@ enum Action {
     StrataUse,
     StrataStart,
     StrataStop,
+    Music(music::Change),
 }
 
 enum Req {
@@ -137,6 +156,8 @@ enum Req {
     /// The state of Ollama and of the local model only.
     Local,
     Act(Action),
+    /// Whether the one who writes songs answers: free.
+    MusicTest,
 }
 
 /// What the worker read.
@@ -150,11 +171,14 @@ pub struct Snap {
     pub ollama: Option<ollama::Status>,
     pub job: Job,
     pub strata: Option<strata::Status>,
+    pub music: music::Seen,
 }
 
 enum Reply {
     Snap(Box<Snap>),
     Toast(String, bool),
+    /// What the test of the music part said.
+    Tested(String, bool),
 }
 
 struct Worker {
@@ -173,6 +197,8 @@ impl Worker {
         std::thread::Builder::new()
             .name("assistant".into())
             .spawn(move || {
+                // The messages are per thread, and this one writes toasts.
+                i18n::load(crate::APP, include_str!("../i18n/en.json"));
                 let installer = Installer::default();
                 let unfit = lite_ai::machine::unfit_here(slow);
                 let send = |r: Reply| {
@@ -184,10 +210,17 @@ impl Worker {
                     let lists = match req {
                         Req::Refresh { lists } => Some(lists),
                         Req::Local => None,
+                        Req::MusicTest => {
+                            let (m, err) = music::test(&Config::load());
+                            send(Reply::Tested(m, err));
+                            None
+                        }
                         Req::Act(a) => {
                             let (lists, toast) = act(a, &installer);
                             // A running chat reads the shared settings again.
                             lite_core::bus::send(lite_core::bus::CHAT, "reload");
+                            // An open Studio reads who writes songs.
+                            lite_core::bus::send("lite-studio", "provider");
                             if let Some((m, err)) = toast {
                                 send(Reply::Toast(m, err));
                             }
@@ -218,7 +251,8 @@ fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) ->
     let choices = all.then(|| lite_ai::models::choices(&cfg));
     let ollama = (cfg.enabled && !cfg.is_openai()).then(|| ollama::status(&cfg.ollama_url, &ollama::Layout::here(), unfit));
     let strata = cfg.enabled.then(|| strata::status(&strata::Ctx::from_env()));
-    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata }
+    let music = music::Seen::of(&cfg);
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music }
 }
 
 fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
@@ -327,6 +361,7 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
                 Err(e) => (false, Some((e, true))),
             }
         }
+        Action::Music(ch) => (false, save(|c| ch.apply(&mut c.music))),
         Action::StrataStop => {
             strata::stop(&strata::Ctx::from_env());
             (false, None)
@@ -339,6 +374,8 @@ pub enum Dialog {
     SaveName(Prompt),
     DeleteSetup(Confirm, String),
     DeleteModel(Confirm, String),
+    MusicName(Prompt),
+    MusicDelete(Confirm, String),
 }
 
 /// How often the local state is asked while the page shows.
@@ -368,7 +405,7 @@ pub struct Page {
     next_poll: Option<Instant>,
     fields: Vec<TextField>,
     focus: Option<F>,
-    field_rects: [Option<R>; 7],
+    field_rects: [Option<R>; FIELDS.len()],
     select_rects: [Option<R>; SELECTS],
     menu: Option<(Menu, Sel, Vec<String>)>,
     enabled_row: ToggleRow,
@@ -387,6 +424,10 @@ pub struct Page {
     tier: Tier,
     /// The model is typed by hand although the endpoint lists models.
     typed_model: bool,
+    /// What the test of the music part said, until something changes.
+    tested: Option<(String, bool)>,
+    /// It is being asked.
+    testing: bool,
 }
 
 impl Default for Page {
@@ -394,6 +435,7 @@ impl Default for Page {
         let mut fields: Vec<TextField> = FIELDS.iter().map(|_| TextField::default()).collect();
         fields[F::Name.index()].max_len = 32;
         fields[F::Key.index()].secret = true;
+        fields[F::MusicKey.index()].secret = true;
         fields[F::Ctx.index()].allow = Some(|c| c.is_ascii_digit());
         fields[F::Ctx.index()].max_len = 8;
         for f in [F::Start, F::Stop] {
@@ -406,7 +448,7 @@ impl Default for Page {
             next_poll: None,
             fields,
             focus: None,
-            field_rects: [None; 7],
+            field_rects: [None; FIELDS.len()],
             select_rects: [None; SELECTS],
             menu: None,
             enabled_row: ToggleRow::default(),
@@ -421,6 +463,8 @@ impl Default for Page {
             compact: false,
             tier: Tier::Mid,
             typed_model: false,
+            tested: None,
+            testing: false,
         }
     }
 }
@@ -463,6 +507,7 @@ impl Page {
 
     fn act(&mut self, a: Action) {
         self.acting = true;
+        self.tested = None;
         self.send(Req::Act(a));
     }
 
@@ -521,6 +566,11 @@ impl Page {
                     self.snap = Some(s);
                     changed = true;
                 }
+                Reply::Tested(m, err) => {
+                    self.testing = false;
+                    self.tested = Some((m, err));
+                    changed = true;
+                }
                 Reply::Toast(m, err) => {
                     self.toast.show(m, err);
                     changed = true;
@@ -560,6 +610,7 @@ impl Page {
         let Some(s) = &self.snap else { return };
         let active = s.profiles.iter().find(|p| p.active).cloned();
         let ctx = active.as_ref().map(|p| if p.context_tokens > 0 { p.context_tokens.to_string() } else { String::new() }).unwrap_or_default();
+        let m = s.cfg.music.current().cloned().unwrap_or_default();
         let values = [
             s.cfg.name.clone(),
             s.cfg.openai_base_url.clone(),
@@ -568,6 +619,10 @@ impl Page {
             ctx,
             active.as_ref().map(|p| p.start_command.clone()).unwrap_or_default(),
             active.as_ref().map(|p| p.stop_command.clone()).unwrap_or_default(),
+            m.url,
+            m.api_key,
+            m.path,
+            m.models,
         ];
         for (f, v) in FIELDS.iter().zip(values) {
             if self.focus != Some(*f) && self.fields[f.index()].text() != v {
@@ -617,6 +672,7 @@ impl Page {
                     self.act(Action::OpenAi { base, key, model });
                 }
             }
+            F::MusicUrl | F::MusicKey | F::MusicPath | F::MusicModels => self.commit_music(&s.cfg),
             F::Ctx | F::Start | F::Stop => {
                 let Some(p) = s.profiles.iter().find(|p| p.active) else { return };
                 let Some(ctx) = context::parse_tokens(&self.text_of(F::Ctx)).filter(|n| context::check_tokens(*n).is_ok()) else {
@@ -639,7 +695,7 @@ impl Page {
     pub fn key(&mut self, k: Key) -> bool {
         if self.dialog.is_some() {
             let ev = match &mut self.dialog {
-                Some(Dialog::SaveName(p)) => p.key(k),
+                Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.key(k),
                 Some(_) if k.code == keys::code::ESC => DialogEvent::Cancel,
                 Some(_) if k.code == keys::code::ENTER => DialogEvent::Submit,
                 _ => DialogEvent::None,
@@ -743,6 +799,7 @@ impl Page {
             AiHit::StrataStart => self.act(Action::StrataStart),
             AiHit::StrataStop => self.act(Action::StrataStop),
             AiHit::UseOllama => self.act(Action::Provider("ollama")),
+            AiHit::MusicSave | AiHit::MusicDelete | AiHit::MusicTest | AiHit::MusicLink(_) => self.click_music(hit, &s.cfg, text, win),
             AiHit::Field(_) | AiHit::Item(_) => {}
         }
         true
@@ -816,6 +873,7 @@ impl Page {
                     labels.push(m.clone());
                 }
             }
+            Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::options(sel, cfg, &mut values, &mut labels),
             Sel::Idle | Sel::StrataIdle => {
                 for m in IDLE {
                     values.push(m.to_string());
@@ -824,6 +882,7 @@ impl Page {
             }
         }
         let current = match sel {
+            Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::current(sel, cfg),
             Sel::Saved => s.profiles.iter().find(|p| p.active).map(|p| p.id.clone()).unwrap_or_default(),
             Sel::Summary => {
                 let v = if cfg.summary_profile.is_empty() { String::new() } else { format!("{}\u{1}{}", cfg.summary_profile, cfg.summary_model) };
@@ -887,6 +946,7 @@ impl Page {
                 self.act(Action::OpenAi { base, key, model: v });
             }
             Sel::OllamaModel => self.act(Action::OllamaModel(v)),
+            Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => self.act(Action::Music(music::Change::pick(sel, v))),
             Sel::Idle | Sel::StrataIdle => {
                 if let Ok(m) = v.parse() {
                     self.act(Action::Idle(m));
@@ -926,9 +986,9 @@ impl Page {
 
     pub fn dialog_press(&mut self, text: &Text, x: f32, y: f32) {
         let ev = match &mut self.dialog {
-            Some(Dialog::SaveName(p)) => p.press(text, x, y),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.press(text, x, y),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
             _ => DialogEvent::None,
         };
         self.dialog_event(ev);
@@ -941,6 +1001,8 @@ impl Page {
                 Some(Dialog::SaveName(p)) => self.act(Action::SaveSetup(p.value().to_string())),
                 Some(Dialog::DeleteSetup(_, id)) => self.act(Action::DeleteSetup(id)),
                 Some(Dialog::DeleteModel(_, m)) => self.act(Action::DeleteModel(m)),
+                Some(Dialog::MusicName(p)) => self.act(Action::Music(music::Change::SaveAs(p.value().to_string()))),
+                Some(Dialog::MusicDelete(_, id)) => self.act(Action::Music(music::Change::Delete(id))),
                 None => {}
             },
             _ => {}
@@ -949,16 +1011,16 @@ impl Page {
 
     pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
         match &self.dialog {
-            Some(Dialog::SaveName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
             None => {}
         }
     }
 
     pub fn dialog_buttons(&self) -> Option<[R; 2]> {
         match &self.dialog {
-            Some(Dialog::SaveName(p)) => Some([p.cancel_r, p.ok_r]),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _)) => Some([c.cancel_r, c.ok_r]),
+            Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => Some([p.cancel_r, p.ok_r]),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) => Some([c.cancel_r, c.ok_r]),
             None => None,
         }
     }
@@ -977,7 +1039,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
         self.compact = compact;
-        self.field_rects = [None; 7];
+        self.field_rects = [None; FIELDS.len()];
         self.select_rects = [None; SELECTS];
         let Some(s) = self.snap.clone() else {
             text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
@@ -1092,7 +1154,7 @@ impl Page {
             marks.push(("settings.assistant.local.title", y + GAP, 60.0));
             y = self.strata_card(cv, text, x, w, y + GAP, cfg, st, hover, hits);
         }
-        y
+        self.paint_music(cv, text, x, w, y + 2.0 * GAP, &s, hover, hits, marks)
     }
 
     fn label(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
@@ -1429,10 +1491,36 @@ mod tests {
             "lite.settings.ai.downloadSize", "lite.settings.ai.noGlibc", "lite.settings.ai.noArch", "lite.settings.ai.unfitSlow", "lite.settings.ai.unfitRam",
             "lite.settings.ai.strataPortable", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
+            "lite.settings.music.title", "lite.settings.music.hint", "lite.settings.music.who", "lite.settings.music.none", "lite.settings.music.address", "lite.settings.music.keyOptional",
+            "lite.settings.music.engine", "lite.settings.music.models", "lite.settings.music.size", "lite.settings.music.time", "lite.settings.music.small",
+            "lite.settings.music.file", "lite.settings.music.test", "lite.settings.music.testing", "lite.settings.music.ok", "lite.settings.music.okCredit", "lite.settings.music.checked", "lite.settings.music.terms",
+            "lite.settings.music.prices", "lite.settings.music.sent", "lite.music.local", "lite.music.server", "lite.music.custom", "lite.music.need.engine", "lite.music.need.models",
+            "lite.music.need.address", "lite.music.need.key", "lite.music.need.file", "lite.music.fail.key", "lite.music.fail.credit", "lite.music.fail.busy", "lite.music.fail.refused",
+            "lite.music.fail.unreachable", "lite.music.fail.other", "lite.music.price.song", "lite.music.price.minute", "lite.music.price.site",
+            "lite.music.note.elevenlabs", "lite.music.note.google", "lite.music.note.stability", "lite.music.note.mureka", "lite.music.note.minimax",
             "settings.remote.ts.privateCopy", "settings.remote.ts.systemCopy", "settings.remote.ts.notInstalled", "settings.remote.ts.downloading",
         ] {
             assert!(en.get(k).is_some(), "{k}");
         }
+    }
+
+    #[test]
+    fn songs_have_their_own_provider_and_start_with_none() {
+        let mut p = Page { snap: Some(Snap::default()), ..Page::default() };
+        for t in [Tier::Minimal, Tier::Gpu] {
+            // Every way is offered on every machine: the user decides.
+            p.tier = t;
+            let (values, _, chosen) = p.options(Sel::MusicWho);
+            assert_eq!((values.len(), chosen), (1 + lite_ai::music::KINDS.len(), Some(0)));
+        }
+        let cfg = &mut p.snap.as_mut().unwrap().cfg;
+        music::Change::pick(Sel::MusicWho, "google".into()).apply(&mut cfg.music);
+        assert_eq!(p.options(Sel::MusicWho).2, Some(4));
+        assert_eq!(p.options(Sel::MusicSaved).0.len(), 1);
+        assert_eq!(p.options(Sel::MusicModel), (vec!["lyria-4".into(), "lyria-3.5".into(), "lyria-3-clip-preview".into()], vec!["lyria-4".into(), "lyria-3.5".into(), "lyria-3-clip-preview".into()], Some(0)));
+        let cfg = &mut p.snap.as_mut().unwrap().cfg;
+        music::Change::pick(Sel::MusicWho, String::new()).apply(&mut cfg.music);
+        assert!(cfg.music.current().is_none() && cfg.music.profiles.len() == 1, "None keeps what was typed for later");
     }
 
     #[test]

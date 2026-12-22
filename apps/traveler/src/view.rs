@@ -70,17 +70,22 @@ impl Traveler {
     }
 
     /// Whether the panel has a header: a page's title, a way back to the map.
+    /// Whether the line of tags belongs to what shows: Explore's lists.
+    fn takes_tags(&self) -> bool {
+        self.nav.is_none() && self.page == Page::None && self.set.section == 0
+    }
+
     fn has_head(&self) -> bool {
         self.panes.is_stacked() || (self.page != Page::None && self.nav.is_none())
     }
 
     pub fn panel_body(&self) -> R {
         let p = self.panel_r;
-        if self.has_head() {
-            (p.0, p.1 + HEAD, p.2, (p.3 - HEAD).max(0.0))
-        } else {
-            p
+        let mut top = if self.has_head() { HEAD } else { 0.0 };
+        if !self.panes.is_stacked() && self.takes_tags() && self.tags.row_h() > 0.0 {
+            top += self.tags.row_h() + 6.0;
         }
+        (p.0, p.1 + top, p.2, (p.3 - top).max(0.0))
     }
 
     pub fn relayout(&mut self, cx: &mut lite_ui::app::Cx<Self>) {
@@ -104,8 +109,9 @@ impl Traveler {
         let x = chrome::INSET;
         let searching = self.w < SEARCH_ICON_BELOW;
         (self.search_r, self.search_btn) = (None, None);
+        self.tags.button = R::default();
         if self.nav.is_none() {
-            let btn = if searching { 40.0 } else { 0.0 };
+            let btn = if searching { 78.0 } else { 40.0 };
             let room = (end - x - btn).max(0.0);
             let tabs = self.tabs();
             let full: f32 = 4.0 * tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max) + 4.0 * 44.0;
@@ -115,18 +121,26 @@ impl Traveler {
             self.tabs_labels = labels;
             if searching {
                 if self.search_open {
-                    self.search_r = Some((x, cy - SEARCH_H / 2.0, end - x, SEARCH_H));
+                    self.search_r = Some((x, cy - SEARCH_H / 2.0, end - x - 36.0, SEARCH_H));
+                    self.tags.button = (end - 34.0, cy - 17.0, 34.0, 34.0);
                 } else {
                     self.search_btn = Some((x + w + 4.0, cy - 17.0, 34.0, 34.0));
+                    self.tags.button = (x + w + 38.0, cy - 17.0, 34.0, 34.0);
                 }
             } else {
                 let sx = x + w + 12.0;
-                let sw = (end - sx).min(420.0);
+                let sw = (end - sx - 38.0).min(420.0);
                 self.search_r = Some((sx, cy - SEARCH_H / 2.0, sw, SEARCH_H));
+                self.tags.button = (sx + sw + 3.0, cy - 17.0, 34.0, 34.0);
             }
         }
+        // The tags: over the panel's list, or under the bar for both panes.
+        let tags = self.active_tags();
+        self.tags.set_active(tags);
+        let row = if self.takes_tags() { self.tags.row_h() } else { 0.0 };
+        self.top = BAR + if self.panes.is_stacked() && row > 0.0 { row + 6.0 } else { 0.0 };
         // The body: the panel and the map, or one over the other.
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let body = (0.0, self.top, self.w, (self.h - self.top).max(0.0));
         if self.panes.is_stacked() {
             (self.panel_r, self.map_r) = (body, body);
         } else {
@@ -134,6 +148,9 @@ impl Traveler {
             self.panel_r = (0.0, BAR, pw, body.3);
             self.map_r = (pw + 1.0, BAR, self.w - pw - 1.0, body.3);
         }
+        let pad = lite_ui::column::PAD;
+        let w = if self.panes.is_stacked() { self.w } else { self.panel_r.2 } - 2.0 * pad;
+        self.tags.place(&self.text, (pad, BAR + 8.0, if row > 0.0 { w } else { 0.0 }, row));
         self.view.layout(self.map_r);
         self.build_panel();
         self.place_hits();
@@ -270,7 +287,8 @@ impl Traveler {
             lite_ui::glass::fill_window(cv, th.color("palette.panel"));
             self.paint_bar(cv);
         }
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        self.tags.paint_row(cv, &mut self.text);
+        let body = (0.0, self.top, self.w, (self.h - self.top).max(0.0));
         if self.panes.is_stacked() {
             match self.panes.frame(self.w) {
                 Frame::Still(p) => self.paint_pane(cv, p),
@@ -294,6 +312,7 @@ impl Traveler {
             self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         self.ac.paint(cv, &mut self.text);
+        self.tags.paint_menu(cv, &mut self.text);
         if let Some(m) = &self.menu {
             m.paint(cv, &mut self.text);
         }
@@ -334,6 +353,7 @@ impl Traveler {
                 lite_ui::button::tool_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2, icons::search, th.color("palette.muted"), fx.get(Hit::SearchOpen));
             }
         }
+        self.tags.paint_button(cv);
         fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
     }
 

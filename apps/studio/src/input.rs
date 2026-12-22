@@ -1,0 +1,1222 @@
+//! Pointer and keys. A press either acts at once (`Studio::press`) or starts
+//! a drag: knobs and faders turn, clips move, stretch and copy, notes and
+//! steps are drawn, modules are wired. Playback follows a knob while it
+//! turns, and an edited clip when it is let go.
+
+use std::time::{Duration, Instant};
+
+use lite_studio_core::edit;
+use lite_studio_core::engine::{AutomationPoint, NoteOverride};
+use lite_studio_core::grid::GridCable;
+use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::dialog::DialogEvent;
+use lite_ui::fader;
+use lite_ui::field::FieldEvent;
+use lite_ui::geom::{inside, inflate};
+use lite_ui::keys::{code, Key};
+use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Menu};
+use lite_ui::{i18n, pianoroll};
+
+use crate::paint::dial_of;
+use crate::ui::*;
+use crate::{Body, Drag, Page, Pane, Sel, Studio, BAR, V, VIEWS};
+
+const DOUBLE: Duration = Duration::from_millis(400);
+/// Pixels before a press on a clip is a drag.
+const SLOP: f32 = 4.0;
+
+const PLAY: u32 = 1;
+const SPLIT_HERE: u32 = 2;
+const DUPLICATE: u32 = 3;
+const DELETE_CLIP: u32 = 4;
+const TO_LAUNCHER: u32 = 5;
+const TO_ARRANGER: u32 = 6;
+const RENAME: u32 = 7;
+const REMOVE_TRACK: u32 = 8;
+const DELETE_NOTE: u32 = 9;
+const SAVE: u32 = 10;
+const BROWSER: u32 = 11;
+const RENAME_LOOP: u32 = 12;
+const REMOVE_LOOP: u32 = 13;
+
+fn t(k: &'static str) -> &'static str {
+    i18n::t(k)
+}
+
+impl Studio {
+    /// Views laid out for what the project is now.
+    pub fn fresh(&mut self) {
+        if self.stale {
+            self.stale = false;
+            self.layout();
+        }
+    }
+
+    /// Lays out at the next frame, repainting one view.
+    fn relayout_view(&mut self, cx: &mut Cx<Self>, v: V) {
+        self.stale = true;
+        self.mark(cx, self.view(v).area);
+    }
+
+    /// The view and the item under a point, the topmost view first.
+    fn item_at(&self, x: f32, y: f32) -> Option<(V, Hit)> {
+        let stacked = self.panes.is_stacked();
+        for v in VIEWS.into_iter().rev() {
+            if stacked && Studio::pane_of(v) != self.panes.top() {
+                continue;
+            }
+            let view = self.view(v);
+            if view.is_shown() && inside(view.area, x, y) {
+                return view.at(x, y).and_then(|i| i.hit).map(|h| (v, h));
+            }
+        }
+        None
+    }
+
+    fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
+        if self.prompt.is_some() || self.ask.is_some() {
+            let (ok, no) = self.ask.as_ref().map(|a| (a.0.ok_r, a.0.cancel_r)).or(self.prompt.as_ref().map(|p| (p.ok_r, p.cancel_r)))?;
+            return if inside(ok, x, y) {
+                Some(Hit::Yes)
+            } else {
+                inside(no, x, y).then_some(Hit::No)
+            };
+        }
+        if let Some((_, m)) = &self.select {
+            return (0..m.items.len()).find(|i| m.row_rect(*i).is_some_and(|r| inside(r, x, y))).map(|i| Hit::Row(i as u16 | 0x8000));
+        }
+        if self.tools.menu_open() {
+            return self.tools.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
+        }
+        if y < BAR {
+            return self.tools.hits().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| h.unwrap_or(Hit::More)).or_else(|| self.bar_items.iter().rev().find(|i| i.hit.is_some() && inside(i.r, x, y)).and_then(|i| i.hit));
+        }
+        self.item_at(x, y).map(|(_, h)| h)
+    }
+
+    pub fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
+        let r = match h {
+            Hit::Yes => self.ask.as_ref().map(|a| a.0.ok_r).or(self.prompt.as_ref().map(|p| p.ok_r)),
+            Hit::No => self.ask.as_ref().map(|a| a.0.cancel_r).or(self.prompt.as_ref().map(|p| p.cancel_r)),
+            Hit::Row(i) if i & 0x8000 != 0 => self.select.as_ref().and_then(|(_, m)| m.row_rect((i & 0x7fff) as usize)),
+            Hit::MoreRow(i) => self.tools.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            Hit::More => self.tools.more,
+            // Whole canvases show their own hover, cell by cell.
+            Hit::Steps | Hit::Roll | Hit::Keys | Hit::Canvas | Hit::Ruler | Hit::Lane(_) | Hit::AutoLane(..) => None,
+            h => self.hit_rect(h),
+        };
+        if let Some(r) = r {
+            self.mark(cx, r);
+        }
+    }
+
+    fn hover(&mut self, cx: &mut Cx<Self>, h: Option<Hit>) {
+        for k in self.fx.hover(h) {
+            self.mark_hit(cx, k);
+        }
+        self.start_fades();
+        // What it is, in the footer.
+        let said = match h {
+            Some(Hit::Knob(p) | Hit::Fader(p)) => self.say_value(p),
+            Some(h) => self.name(h),
+            None => String::new(),
+        };
+        if said != self.readout && self.drag.is_none() {
+            self.set_readout(cx, said);
+        }
+    }
+
+    fn set_readout(&mut self, cx: &mut Cx<Self>, s: String) {
+        self.readout = s;
+        if !self.compact() {
+            self.mark(cx, (0.0, self.h - crate::FOOTER, self.w, crate::FOOTER));
+        }
+    }
+
+    fn say_value(&self, p: P) -> String {
+        let v = self.value(p);
+        let value = match p {
+            P::Level(_) | P::LaunchLevel(_) | P::Master | P::ReverbLevel | P::DelayLevel => format!("{} dB", fader::label(v as f32)),
+            _ => crate::params::number(v),
+        };
+        i18n::tf("plugin.studio.readout.param", &[("label", &self.spec(p).label), ("value", &value)])
+    }
+
+    /// The step or the note under the pointer.
+    fn hover_cell(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        if self.page != Page::Editor || self.panes.is_stacked() && self.panes.top() != Pane::Detail {
+            return None;
+        }
+        let v = self.view(V::Detail);
+        if !v.is_shown() || !inside(v.zone_rect(Zone::Main), x, y) {
+            return None;
+        }
+        let (lx, ly) = v.local(Zone::Main, x, y);
+        if self.is_roll() {
+            return match self.roll().at(&self.roll_notes(), lx, ly) {
+                Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) => Some((i, usize::MAX)),
+                _ => None,
+            };
+        }
+        self.pattern().and_then(|_| self.grid().at(lx, ly))
+    }
+
+    fn mark_cell(&self, cx: &mut Cx<Self>, c: (usize, usize)) {
+        let v = self.view(V::Detail);
+        let r = if c.1 == usize::MAX { self.roll_notes().get(c.0).map(|n| self.roll().rect(n)) } else { Some(self.grid().rect(c.0, c.1)) };
+        let o = v.origin(Zone::Main);
+        if let Some(r) = r.and_then(|r| cut((r.0 + o.0, r.1 + o.1, r.2, r.3), v.zone_rect(Zone::Main))) {
+            self.mark(cx, r);
+        }
+    }
+
+    pub fn on_pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        match ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                if self.drag.is_some() {
+                    return self.dragged(cx, x, y);
+                }
+                if let Some(m) = &mut self.menu {
+                    if m.pointer(&*self.text.borrow(), x, y) {
+                        let a = m.area();
+                        self.mark(cx, a);
+                    }
+                    return;
+                }
+                self.fresh();
+                let h = self.hit_at(x, y);
+                self.hover(cx, h);
+                let c = if self.select.is_none() && self.ask.is_none() && self.prompt.is_none() { self.hover_cell(x, y) } else { None };
+                if c != self.hover_cell {
+                    for c in [self.hover_cell, c].into_iter().flatten() {
+                        self.mark_cell(cx, c);
+                    }
+                    self.hover_cell = c;
+                }
+            }
+            Pointer::Leave => {
+                self.hover(cx, None);
+                if let Some(c) = self.hover_cell.take() {
+                    self.mark_cell(cx, c);
+                }
+            }
+            Pointer::Scroll { dy } => self.scrolled(cx, dy),
+            Pointer::Press { button: BTN_LEFT, x, y } => {
+                self.fresh();
+                self.pressed(cx, id, x, y);
+            }
+            Pointer::Release { button: BTN_LEFT, x, y } => self.released(cx, x, y),
+            Pointer::Release { button: BTN_RIGHT, x, y } => {
+                self.fresh();
+                if self.ask.is_none() && self.prompt.is_none() {
+                    self.context(cx, x, y);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn scrolled(&mut self, cx: &mut Cx<Self>, dy: f32) {
+        self.fresh();
+        let Some((_, x, y)) = cx.pointer() else { return };
+        if let Some((_, m)) = &mut self.select {
+            if m.scroll(dy) {
+                let r = inflate(m.rect, 16.0);
+                self.mark(cx, r);
+            }
+            return;
+        }
+        if self.tools.menu_open() {
+            if self.tools.scroll_menu(dy) {
+                cx.mark(self.win);
+            }
+            return;
+        }
+        if self.menu.is_some() || self.ask.is_some() || self.prompt.is_some() {
+            return;
+        }
+        let (ctrl, shift) = cx.modifiers();
+        // A long text scrolls first, while it is the one being written.
+        if let Some(a) = self.songs.focus.filter(|a| self.hit_at(x, y) == Some(Hit::Write(*a))) {
+            if self.songs.area(a).scroll_by(dy) {
+                return self.mark_area_text(cx, a);
+            }
+        }
+        let stacked = self.panes.is_stacked();
+        let Some(v) = VIEWS.into_iter().rev().find(|v| (!stacked || Studio::pane_of(*v) == self.panes.top()) && self.view(*v).is_shown() && inside(self.view(*v).area, x, y)) else { return };
+        if ctrl {
+            // Ctrl and the wheel: zoom the timeline, turn a knob.
+            if v == V::Arr {
+                return self.zoom(cx, if dy < 0.0 { 1.2 } else { 1.0 / 1.2 }, Some(x));
+            }
+            if let Some(Hit::Knob(p)) = self.view(v).at(x, y).and_then(|i| i.hit) {
+                let spec = self.spec(p);
+                let mut d = dial_of(&spec, self.value(p));
+                if d.wheel(dy, shift) {
+                    self.turned(cx, p, undial(&d, spec.log));
+                    self.settled(cx, p);
+                }
+            }
+            return;
+        }
+        let view = &mut self.views[v as usize];
+        // Wide things go sideways with a plain wheel, the rest up and down.
+        let wide = v == V::Strip || v == V::Detail && self.page != Page::Editor;
+        let across = shift != wide || !view.sy.scrolls();
+        let moved = if across { view.sx.by(dy) } else { view.sy.by(dy) };
+        if moved {
+            let a = view.area;
+            self.mark(cx, a);
+        }
+    }
+
+    /* ── press ── */
+
+    fn close_popups(&mut self, cx: &mut Cx<Self>) -> bool {
+        let any = self.select.take().is_some() | self.menu.take().is_some() | self.tools.close_menu().is_some();
+        if any {
+            cx.mark(self.win);
+        }
+        any
+    }
+
+    fn pressed(&mut self, cx: &mut Cx<Self>, id: Id, x: f32, y: f32) {
+        if let Some(m) = &mut self.menu {
+            let click = m.click(&*self.text.borrow(), x, y);
+            match click {
+                Click::Item(i) => {
+                    self.menu = None;
+                    cx.mark(self.win);
+                    self.menu_item(cx, i);
+                }
+                Click::Outside => {
+                    self.menu = None;
+                    cx.mark(self.win);
+                }
+                Click::Inside => cx.mark(self.win),
+            }
+            return;
+        }
+        if let Some((s, m)) = &self.select {
+            let s = *s;
+            let row = (0..m.items.len()).find(|i| m.row_rect(*i).is_some_and(|r| inside(r, x, y)));
+            let kept = row.is_none() && m.contains(x, y);
+            if !kept {
+                self.select = None;
+                cx.mark(self.win);
+            }
+            if let Some(i) = row {
+                self.chose(cx, s, i);
+            }
+            return;
+        }
+        if self.tools.menu_open() {
+            let acts = self.actions();
+            let pick = self.tools.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.tools.menu_action(&acts, i));
+            self.tools.close_menu();
+            cx.mark(self.win);
+            if let Some(h) = pick {
+                self.press(cx, h, x, y);
+            }
+            return;
+        }
+        if self.ask.is_some() {
+            if let Some(h) = self.hit_at(x, y) {
+                self.press(cx, h, x, y);
+            }
+            return;
+        }
+        if let Some(p) = &mut self.prompt {
+            let e = p.press(&self.text.borrow(), x, y);
+            return self.prompt_event(cx, e);
+        }
+        let hit = self.hit_at(x, y);
+        // Pressing elsewhere takes in what was being typed.
+        if self.editing.as_ref().is_some_and(|(f, _)| hit != Some(Hit::Field(*f))) {
+            self.commit_field(cx);
+            self.fresh();
+        }
+        if self.search.focused && hit != Some(Hit::Field(F::Search)) {
+            self.search.focused = false;
+            self.mark(cx, self.view(V::Browser).area);
+        }
+        if self.songs.focus.is_some_and(|a| hit != Some(Hit::Write(a))) {
+            self.song_focus(cx, None);
+        }
+        // The browser floats while wide: a press beside it closes it.
+        if self.browser_open && !self.panes.is_stacked() && !inside(self.view(V::Browser).area, x, y) && y > BAR {
+            self.close_browser(cx);
+            self.fresh();
+        }
+        let Some(h) = hit else {
+            if y < BAR {
+                cx.begin_move(id);
+            } else if let Some(v) = VIEWS.into_iter().rev().find(|v| self.view(*v).is_shown() && inside(self.view(*v).area, x, y)) {
+                self.drag = Some(Drag::Pan { v, at: (x, y) });
+            }
+            return;
+        };
+        let now = Instant::now();
+        let double = self.last_press.is_some_and(|(t, l)| l == h && now.duration_since(t) < DOUBLE);
+        self.last_press = if double { None } else { Some((now, h)) };
+        self.grab(cx, h, x, y, double);
+    }
+
+    /// A press on `h`: a drag begins, or it acts.
+    fn grab(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, double: bool) {
+        let (ctrl, shift) = cx.modifiers();
+        match h {
+            Hit::Knob(p) => {
+                let spec = self.spec(p);
+                if double {
+                    self.turned(cx, p, spec.rest);
+                    return self.settled(cx, p);
+                }
+                let mut dial = dial_of(&spec, self.value(p));
+                dial.press(y);
+                self.drag = Some(Drag::Knob { hit: h, dial, log: spec.log });
+                self.mark_hit(cx, h);
+            }
+            Hit::Fader(p) => {
+                let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
+                let m = fader::meter_rect(at);
+                if inside(m, x, y) {
+                    let meter = VIEWS.iter().find_map(|v| self.view(*v).find(h)).and_then(|i| match i.kind {
+                        Kind::Fader { meter, .. } => Some(meter),
+                        _ => None,
+                    });
+                    if let Some(m) = meter {
+                        self.press(cx, Hit::ClipLight(m), x, y);
+                    }
+                    return;
+                }
+                if double {
+                    self.turned(cx, p, 1.0);
+                    return self.settled(cx, p);
+                }
+                let from = (self.value(p) as f32, y);
+                self.drag = Some(Drag::Fader { p, at, from });
+                // A press beside the thumb brings it there.
+                let t = fader::track(at);
+                let thumb = t.1 + t.3 * (1.0 - fader::place(from.0));
+                if (y - thumb).abs() > 7.0 && !shift {
+                    self.turned(cx, p, fader::gain_at(at, y) as f64);
+                }
+            }
+            Hit::Select(s) => {
+                let Some(r) = self.hit_rect(h) else { return };
+                let items = self.options(s);
+                if items.is_empty() {
+                    return;
+                }
+                let m = Menu::open(&*self.text.borrow(), &items, self.chosen(s), r, (self.w, self.h));
+                self.select = Some((s, m));
+                cx.mark(self.win);
+            }
+            Hit::Field(f) => {
+                let once = !matches!(f, F::Track(_) | F::LaunchTrack(_));
+                if f == F::Search {
+                    self.search.focused = true;
+                    let r = self.hit_rect(h).unwrap_or_default();
+                    self.search.click(&self.text.borrow(), r, x, 13.5);
+                    return self.mark(cx, r);
+                }
+                if let Some((e, field)) = self.editing.as_mut().filter(|(e, _)| *e == f) {
+                    let _ = e;
+                    let r = VIEWS.iter().find_map(|v| self.views[*v as usize].find(h).map(|i| self.views[*v as usize].placed(i))).or(self.bar_items.iter().find(|i| i.hit == Some(h)).map(|i| i.r)).unwrap_or_default();
+                    field.click(&self.text.borrow(), r, x, 13.5);
+                    return self.mark(cx, r);
+                }
+                if once || double {
+                    let value = VIEWS.iter().find_map(|v| self.view(*v).find(h)).or(self.bar_items.iter().find(|i| i.hit == Some(h))).and_then(|i| match &i.kind {
+                        Kind::Field { value, .. } => Some(value.clone()),
+                        _ => None,
+                    });
+                    self.edit_field(cx, f, &value.unwrap_or_default());
+                }
+            }
+            Hit::More => {
+                let acts = self.actions();
+                self.tools.toggle_menu(&*self.text.borrow(), &acts, (self.w, self.h));
+                cx.mark(self.win);
+            }
+            Hit::Clip(i) => {
+                let i = i as usize;
+                self.select_clip(cx, Sel::Arr(i));
+                if cx.alt() {
+                    // LiteAura's Alt+click: cut the clip where the pointer is.
+                    let beat = self.arranger_at(x, y).0;
+                    return self.split_at(cx, i, beat);
+                }
+                if double {
+                    return self.open_clip(cx);
+                }
+                self.drag = Some(Drag::Clip { i, start: (x, y), before: Box::new(self.arr.clips[i].clone()), moved: false, copy: ctrl });
+            }
+            Hit::ClipStart(i) => {
+                self.select_clip(cx, Sel::Arr(i as usize));
+                self.drag = Some(Drag::ClipStart { i: i as usize, x, before: Box::new(self.arr.clips[i as usize].clone()), moved: false });
+            }
+            Hit::ClipEnd(i) => {
+                self.select_clip(cx, Sel::Arr(i as usize));
+                let beats = self.clip_beats(&self.arr.clips[i as usize]);
+                self.drag = Some(Drag::ClipEnd { i: i as usize, x, beats, moved: false });
+            }
+            Hit::Write(a) => {
+                self.song_focus(cx, Some(a));
+                let (lx, ly) = self.song_at(x, y);
+                {
+                    let text = self.text.borrow();
+                    match a {
+                        Area::Style => self.songs.style.press(lx, ly, shift, &*text),
+                        Area::Lyrics => self.songs.lyrics.press(lx, ly, shift, &*text),
+                    }
+                }
+                self.drag = Some(Drag::Write(a));
+                self.mark_area_text(cx, a);
+            }
+            Hit::EndGrip => self.drag = Some(Drag::End { x, length: self.arr.length_beats }),
+            Hit::Lane(_) => {
+                self.press(cx, h, x, y);
+                self.drag = Some(Drag::Pan { v: V::Arr, at: (x, y) });
+            }
+            Hit::AutoLane(t, l) => self.press_lane(cx, t as usize, l as usize, x, y, double),
+            Hit::Cell(..) if double => {
+                self.press(cx, h, x, y);
+                self.open_clip(cx);
+            }
+            Hit::Steps => self.press_steps(cx, x, y),
+            Hit::Keys => {
+                let v = self.view(V::Detail);
+                let pitch = self.roll().pitch_at(v.local(Zone::Left, x, y).1);
+                self.key_down = Some(pitch);
+                self.hold_key();
+                self.hear(Some(pitch), 0);
+                self.mark(cx, self.view(V::Detail).zone_rect(Zone::Left));
+                self.set_readout(cx, self.readout.clone());
+            }
+            Hit::Roll => self.press_roll(cx, x, y, double),
+            Hit::Module(i) => {
+                let m = &self.patch.modules[i as usize];
+                self.drag = Some(Drag::Module { i: i as usize, start: (x, y), at: (m.x, m.y) });
+            }
+            Hit::Port(m, p, input) => {
+                if double {
+                    return self.unplug(cx, m as usize, p as usize, input);
+                }
+                let to = self.view(V::Build).local(Zone::Main, x, y);
+                self.drag = Some(Drag::Cable { module: m as usize, port: p as usize, input, to });
+            }
+            Hit::Canvas => self.drag = Some(Drag::Pan { v: V::Build, at: (x, y) }),
+            h => self.press(cx, h, x, y),
+        }
+    }
+
+    fn chose(&mut self, cx: &mut Cx<Self>, s: S, i: usize) {
+        let did = self.choose(s, i);
+        if did && Studio::is_project_choice(s) {
+            self.changed(cx);
+        } else if did {
+            self.builder_changed(cx);
+        } else {
+            self.relayout(cx);
+        }
+        if s == S::Kind && self.page == Page::Editor && self.is_roll() {
+            self.show_notes();
+        }
+    }
+
+    /// A knob turned to `v`: heard at once, only its own place repainted.
+    fn turned(&mut self, cx: &mut Cx<Self>, p: P, v: f64) {
+        self.set_value(p, v);
+        if matches!(p, P::LaunchLevel(_) | P::LaunchPan(_)) {
+            self.player.sync_launcher(&self.lch.set_for(&self.scenes));
+        } else if Studio::is_project(p) {
+            // The rhythm of a voice is rebuilt when it settles.
+            if !matches!(p, P::VOctave | P::VDegree | P::VAccent) {
+                self.edited();
+            }
+        }
+        let said = self.say_value(p);
+        self.set_readout(cx, said);
+        let h = if VIEWS.iter().any(|v| self.view(*v).find(Hit::Fader(p)).is_some()) { Hit::Fader(p) } else { Hit::Knob(p) };
+        self.mark_hit(cx, h);
+        // A macro turns other knobs; a level shows in two places.
+        if matches!(p, P::Macro(_)) {
+            self.mark(cx, self.view(V::Detail).area);
+        }
+        if matches!(p, P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut) {
+            self.mark(cx, self.view(V::Arr).area);
+            self.mark(cx, self.view(V::Detail).area);
+        }
+    }
+
+    /// The knob was let go.
+    fn settled(&mut self, cx: &mut Cx<Self>, p: P) {
+        if !Studio::is_project(p) {
+            return self.builder_changed(cx);
+        }
+        match p {
+            P::VOctave | P::VDegree | P::VAccent => {
+                self.changed(cx);
+                if p != P::VAccent {
+                    self.hear(None, self.pad);
+                }
+            }
+            P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => self.relayout(cx),
+            // Nothing playing: the new sound is heard on its own.
+            P::Synth(_) | P::VFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
+            _ => {}
+        }
+    }
+
+    /* ── lanes, steps, notes ── */
+
+    fn press_lane(&mut self, cx: &mut Cx<Self>, t: usize, l: usize, x: f32, y: f32, double: bool) {
+        let v = self.view(V::Arr);
+        let (lx, ly) = v.local(Zone::Main, x, y);
+        let top = self.lane_y(t) + crate::views::LANE_H + l as f32 * crate::views::AUTO_H;
+        let Some(tr) = self.arr.tracks.get(t) else { return };
+        let path = tr.automation.lanes.get(l).map_or("track.level".to_string(), |l| l.param.clone());
+        let (min, max) = self.lane_range(t, &path);
+        let h = crate::views::AUTO_H - 10.0;
+        let near = tr.automation.lanes.get(l).and_then(|l| {
+            l.points.iter().position(|p| {
+                let py = top + 5.0 + h * (1.0 - ((p.value - min) / (max - min).max(1e-9)) as f32);
+                (self.scale.x(p.beat) - lx).abs() < 8.0 && (py - ly).abs() < 9.0
+            })
+        });
+        let scale = self.scale;
+        let lane = edit::lane_for(&mut self.arr.tracks[t], &path);
+        match near {
+            Some(i) if double => {
+                lane.points.remove(i);
+                self.changed(cx);
+            }
+            Some(point) => self.drag = Some(Drag::Point { track: t, lane: l, point }),
+            None => {
+                let beat = (scale.beat(lx) * 4.0).round().max(0.0) / 4.0;
+                let value = lane_value(ly - top, h, min, max);
+                let at = lane.points.partition_point(|p| p.beat <= beat);
+                lane.points.insert(at, AutomationPoint { beat, value });
+                self.last_press = None;
+                self.drag = Some(Drag::Point { track: t, lane: l, point: at });
+                self.relayout_view(cx, V::Arr);
+            }
+        }
+    }
+
+    fn press_steps(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let (lx, ly) = self.view(V::Detail).local(Zone::Main, x, y);
+        let Some(cell) = self.grid().at(lx, ly) else { return };
+        let on = self.set_step(cell, None);
+        self.drag = Some(Drag::Steps { on, last: cell });
+        if on {
+            let (row, _) = cell;
+            if self.voice().is_some_and(|v| v.kind == "drumkit") {
+                self.hear(None, row);
+            } else {
+                self.voice = row;
+                self.hear(None, 0);
+            }
+        }
+        self.relayout_view(cx, V::Detail);
+    }
+
+    /// Sets a step (`None`: the other way round). Whether it is on now.
+    fn set_step(&mut self, (row, step): (usize, usize), want: Option<bool>) -> bool {
+        let kit = self.voice().is_some_and(|v| v.kind == "drumkit");
+        let (i, steps) = (if kit { self.voice } else { row }, self.pattern().map_or(16, |p| p.steps));
+        let mut on = false;
+        self.with_pattern(|p| {
+            let Some(v) = p.voices.get_mut(i) else { return };
+            if kit && v.notes.is_empty() && !v.rhythm.trim().is_empty() {
+                // A kit with only a rhythm plays its first pad: written out.
+                v.notes = lite_studio_core::engine::rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, ..NoteOverride::default() }).collect();
+                v.rhythm.clear();
+            }
+            let now = if kit { edit::pad_note(v, row, step as u32).is_some() } else { edit::cells(&v.rhythm, steps).get(step).copied().unwrap_or(false) };
+            on = now;
+            if want != Some(now) {
+                on = if kit { edit::toggle_pad(v, row, step as u32) } else { edit::toggle_step(v, step as u32, steps) };
+            }
+        });
+        on
+    }
+
+    fn press_roll(&mut self, cx: &mut Cx<Self>, x: f32, y: f32, double: bool) {
+        let (lx, ly) = self.view(V::Detail).local(Zone::Main, x, y);
+        let steps = self.pattern().map_or(16, |p| p.steps);
+        // Notes written out from a rhythm become the voice's own.
+        self.with_voice(|v| edit::own_notes(v, steps));
+        let os = self.octave_steps();
+        match self.roll().at(&self.roll_notes(), lx, ly) {
+            Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) if double => self.delete_note(cx, i),
+            Some(h @ (pianoroll::Hit::Note(i) | pianoroll::Hit::End(i))) => {
+                let Some(n) = self.voice().and_then(|v| v.notes.get(i)).cloned() else { return };
+                self.hear(Some(n.degree + os * n.octave), 0);
+                self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: matches!(h, pianoroll::Hit::End(_)) });
+            }
+            Some(pianoroll::Hit::Empty { step, pitch }) => {
+                let octave = self.voice().map_or(0, |v| v.octave);
+                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None };
+                self.with_voice(|v| v.notes.push(n.clone()));
+                let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
+                self.hear(Some(pitch), 0);
+                // Drawn on: a drag from here stretches the new note.
+                self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: true });
+                self.last_press = None;
+                self.relayout_view(cx, V::Detail);
+            }
+            None => {}
+        }
+    }
+
+    fn delete_note(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let steps = self.pattern().map_or(16, |p| p.steps);
+        self.with_voice(|v| {
+            if i < v.notes.len() {
+                v.notes.remove(i);
+            }
+            edit::rhythm_from_notes(v, steps);
+        });
+        self.hover_cell = None;
+        self.changed(cx);
+    }
+
+    /* ── drag ── */
+
+    fn dragged(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let (_, shift) = cx.modifiers();
+        let Some(mut d) = self.drag.take() else { return };
+        let quarter = |v: f64| (v * 4.0).round() / 4.0;
+        let snap = |v: f64| if shift { quarter(v) } else { v.round() };
+        match &mut d {
+            Drag::Knob { hit, dial, log } => {
+                if let Hit::Knob(p) = *hit {
+                    if dial.drag(y, shift) {
+                        let v = undial(dial, *log);
+                        self.turned(cx, p, v);
+                    }
+                }
+            }
+            Drag::Fader { p, at, from } => {
+                let g = if shift { fader::gain_fine(from.0, y - from.1) } else { fader::gain_at(*at, y) };
+                if !shift {
+                    *from = (g, y);
+                }
+                self.turned(cx, *p, g as f64);
+            }
+            Drag::Clip { i, start, before, moved, copy } => {
+                if !*moved && (x - start.0).hypot(y - start.1) >= SLOP {
+                    *moved = true;
+                    if *copy {
+                        // The original stays; a copy goes with the pointer.
+                        let mut c = (**before).clone();
+                        c.uid = 0;
+                        self.arr.clips.push(c);
+                        *i = self.arr.clips.len() - 1;
+                        self.sel = Sel::Arr(*i);
+                    }
+                }
+                if *moved {
+                    let ly = self.view(V::Arr).local(Zone::Main, x, y).1;
+                    let to = self.track_at(ly).and_then(|t| self.arr.tracks.get(t)).map(|t| t.id.clone());
+                    let start = snap(before.start + self.scale.beat(x - start.0)).max(0.0);
+                    if let Some(c) = self.arr.clips.get_mut(*i) {
+                        if c.start != start || to.as_ref().is_some_and(|t| *t != c.track) {
+                            c.start = start;
+                            c.track = to.unwrap_or(c.track.clone());
+                            self.relayout_view(cx, V::Arr);
+                        }
+                    }
+                }
+            }
+            Drag::ClipStart { i, x: x0, before, moved } => {
+                let delta = snap(self.scale.beat(x - *x0));
+                let bpm = self.arr.bpm;
+                if let Some(c) = self.arr.clips.get_mut(*i) {
+                    edit::trim_start(c, before, delta, bpm, &self.lens);
+                    *moved |= c.start != before.start;
+                }
+                self.relayout_view(cx, V::Arr);
+            }
+            Drag::ClipEnd { i, x: x0, beats, moved } => {
+                let bpm = self.arr.bpm;
+                if let Some(c) = self.arr.clips.get_mut(*i) {
+                    let to = snap(*beats + self.scale.beat(x - *x0)).max(0.25).min(edit::longest(c, bpm, &self.lens));
+                    if (to - edit::clip_beats(c, bpm, &self.lens)).abs() > 1e-9 {
+                        c.length_beats = Some(to);
+                        *moved = true;
+                        self.relayout_view(cx, V::Arr);
+                    }
+                }
+            }
+            Drag::End { x: x0, length } => {
+                let q = self.scale.snap();
+                let to = ((*length + self.scale.beat(x - *x0)) / q).round() * q;
+                self.arr.length_beats = to.clamp(4.0, lite_studio_core::engine::MAX_BEATS);
+                self.relayout_view(cx, V::Arr);
+            }
+            Drag::Point { track, lane, point } => {
+                let top = self.lane_y(*track) + crate::views::LANE_H + *lane as f32 * crate::views::AUTO_H;
+                let (lx, ly) = self.view(V::Arr).local(Zone::Main, x, y);
+                let path = self.arr.tracks.get(*track).and_then(|t| t.automation.lanes.get(*lane)).map(|l| l.param.clone()).unwrap_or_default();
+                let (min, max) = self.lane_range(*track, &path);
+                let beat = quarter(self.scale.beat(lx)).max(0.0);
+                if let Some(l) = self.arr.tracks.get_mut(*track).and_then(|t| t.automation.lanes.get_mut(*lane)) {
+                    if let Some(p) = l.points.get_mut(*point) {
+                        *p = AutomationPoint { beat, value: lane_value(ly - top, crate::views::AUTO_H - 10.0, min, max) };
+                        // Points stay in time order; the one held keeps hold.
+                        while *point > 0 && l.points[*point - 1].beat > beat {
+                            l.points.swap(*point, *point - 1);
+                            *point -= 1;
+                        }
+                        while *point + 1 < l.points.len() && l.points[*point + 1].beat < beat {
+                            l.points.swap(*point, *point + 1);
+                            *point += 1;
+                        }
+                    }
+                }
+                self.mark(cx, self.view(V::Arr).area);
+            }
+            Drag::Note { i, start, before, stretch } => {
+                let r = self.roll();
+                let (dx, dy) = (((x - start.0) / r.cell.0).round() as i32, ((y - start.1) / r.cell.1).round() as i32);
+                let os = self.octave_steps();
+                let steps = r.steps as i32;
+                let mut heard = None;
+                let mut changed = false;
+                self.with_voice(|v| {
+                    let Some(n) = v.notes.get_mut(*i) else { return };
+                    let was = n.clone();
+                    if *stretch {
+                        n.length = (before.length.max(1) as i32 + dx).clamp(1, (steps - n.step as i32).max(1)) as u32;
+                    } else {
+                        n.step = (before.step as i32 + dx).clamp(0, (steps - before.length.max(1) as i32).max(0)) as u32;
+                        let pitch = (before.degree + os * before.octave - dy).clamp(edit::DEG_LO, edit::DEG_HI);
+                        n.degree = pitch - os * n.octave;
+                        if n.degree != was.degree {
+                            heard = Some(pitch);
+                        }
+                    }
+                    changed = *n != was;
+                });
+                if let Some(p) = heard {
+                    self.hear(Some(p), 0);
+                }
+                if changed {
+                    self.relayout_view(cx, V::Detail);
+                }
+            }
+            Drag::Steps { on, last } => {
+                let (lx, ly) = self.view(V::Detail).local(Zone::Main, x, y);
+                if let Some(cell) = self.grid().at(lx, ly).filter(|c| c != last) {
+                    *last = cell;
+                    self.set_step(cell, Some(*on));
+                    self.mark(cx, self.view(V::Detail).area);
+                }
+            }
+            Drag::Module { i, start, at } => {
+                if let Some(m) = self.patch.modules.get_mut(*i) {
+                    m.x = (at.0 + x - start.0).max(12.0).round();
+                    m.y = (at.1 + y - start.1).max(4.0).round();
+                }
+                self.relayout_view(cx, V::Build);
+            }
+            Drag::Cable { to, .. } => {
+                *to = self.view(V::Build).local(Zone::Main, x, y);
+                self.mark(cx, self.view(V::Build).area);
+            }
+            Drag::Write(a) => {
+                let (lx, ly) = self.song_at(x, y);
+                {
+                    let text = self.text.borrow();
+                    match a {
+                        Area::Style => self.songs.style.drag(lx, ly, &*text),
+                        Area::Lyrics => self.songs.lyrics.drag(lx, ly, &*text),
+                    };
+                }
+                self.mark_area_text(cx, *a);
+            }
+            Drag::Pan { v, at } => {
+                let view = &mut self.views[*v as usize];
+                let (dx, dy) = (at.0 - x, at.1 - y);
+                let (ox, oy) = (view.sx.offset(), view.sy.offset());
+                view.sx.jump(ox + dx);
+                view.sy.jump(oy + dy);
+                if (view.sx.offset(), view.sy.offset()) != (ox, oy) {
+                    let a = view.area;
+                    self.mark(cx, a);
+                }
+                *at = (x, y);
+            }
+        }
+        self.drag = Some(d);
+    }
+
+    fn released(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let Some(d) = self.drag.take() else { return };
+        self.fresh();
+        match d {
+            Drag::Knob { hit: Hit::Knob(p), dial, log } => {
+                let _ = (dial, log);
+                self.settled(cx, p);
+                self.mark_hit(cx, Hit::Knob(p));
+            }
+            Drag::Knob { .. } | Drag::Pan { .. } => {}
+            Drag::Write(a) => self.songs.area(a).release(),
+            Drag::Fader { p, .. } => self.settled(cx, p),
+            Drag::Clip { moved, .. } => {
+                if moved {
+                    edit::fit_length(&mut self.arr, &self.lens);
+                    self.changed(cx);
+                } else if self.panes.is_stacked() {
+                    // No double click on a small screen: a tap opens.
+                    self.open_clip(cx);
+                }
+            }
+            Drag::ClipStart { moved, .. } | Drag::ClipEnd { moved, .. } => {
+                if moved {
+                    edit::fit_length(&mut self.arr, &self.lens);
+                    self.changed(cx);
+                }
+            }
+            Drag::End { length, .. } => {
+                if self.arr.length_beats != length {
+                    self.changed(cx);
+                }
+            }
+            Drag::Point { .. } | Drag::Steps { .. } => self.changed(cx),
+            Drag::Note { i, before, .. } => {
+                let steps = self.pattern().map_or(16, |p| p.steps);
+                let new = self.voice().is_some_and(|v| v.notes.get(i).is_some_and(|n| *n != before) || v.rhythm != rhythm_now(v, steps));
+                if new {
+                    self.with_voice(|v| edit::rhythm_from_notes(v, steps));
+                    self.changed(cx);
+                }
+            }
+            Drag::Module { .. } => self.relayout(cx),
+            Drag::Cable { module, port, input, .. } => {
+                if let Some(Hit::Port(m, p, i)) = self.hit_at(x, y) {
+                    self.plug(module, port, input, m as usize, p as usize, i);
+                }
+                self.builder_changed(cx);
+            }
+        }
+    }
+
+    fn port_name(&self, module: usize, port: usize, input: bool) -> Option<(String, String)> {
+        let m = self.patch.modules.get(module)?;
+        let (ins, outs) = Studio::ports(&m.kind);
+        let p = if input { ins.get(port) } else { outs.get(port) }?;
+        Some((m.id.clone(), p.0.to_string()))
+    }
+
+    /// Joins two ports, an output and an input of different modules.
+    fn plug(&mut self, m: usize, p: usize, input: bool, m2: usize, p2: usize, input2: bool) {
+        if m == m2 || input == input2 {
+            return;
+        }
+        let (a, b) = if input { ((m2, p2), (m, p)) } else { ((m, p), (m2, p2)) };
+        let (Some(from), Some(to)) = (self.port_name(a.0, a.1, false), self.port_name(b.0, b.1, true)) else { return };
+        // An input takes one cable.
+        self.patch.cables.retain(|c| c.to != to);
+        self.patch.cables.push(GridCable { from, to, amount: None });
+    }
+
+    fn unplug(&mut self, cx: &mut Cx<Self>, m: usize, p: usize, input: bool) {
+        if let Some(name) = self.port_name(m, p, input) {
+            self.patch.cables.retain(|c| if input { c.to != name } else { c.from != name });
+        }
+        self.builder_changed(cx);
+    }
+
+    /* ── the right button ── */
+
+    fn context(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        self.close_popups(cx);
+        self.commit_field(cx);
+        self.fresh();
+        let it = |id, key: &'static str, icon| Entry::Item(MenuItem::new(id, t(key), icon));
+        let bad = |id, key: &'static str| Entry::Item(MenuItem { danger: true, ..MenuItem::new(id, t(key), "ui/trash") });
+        let sounding = self.is_sounding();
+        let mut e = vec![it(PLAY, if sounding { "plugin.studio.ctx.stop" } else { "plugin.studio.ctx.play" }, if sounding { "ui/stop" } else { "ui/play" }), Entry::Separator];
+        self.menu_at = (0.0, 0);
+        match self.hit_at(x, y) {
+            Some(Hit::Clip(i) | Hit::ClipStart(i) | Hit::ClipEnd(i)) => {
+                self.select_clip(cx, Sel::Arr(i as usize));
+                self.menu_at = (self.arranger_at(x, y).0, i as usize);
+                e.push(it(SPLIT_HERE, "plugin.studio.ctx.splitHere", "ui/scissors"));
+                e.push(it(DUPLICATE, "plugin.studio.ctx.duplicateClip", "ui/copy"));
+                if self.arr.clips[i as usize].audio.is_none() {
+                    e.push(it(TO_LAUNCHER, "plugin.studio.clip.sendToLauncher", "ui/launcher"));
+                }
+                e.push(bad(DELETE_CLIP, "plugin.studio.ctx.deleteClip"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::Cell(tr, s) | Hit::CellPlay(tr, s)) if self.lch.clip(tr as usize, s as usize).is_some() => {
+                self.select_clip(cx, Sel::Lch(tr as usize, s as usize));
+                e.push(it(TO_ARRANGER, "plugin.studio.clip.sendToArrangement", "ui/arranger"));
+                e.push(bad(DELETE_CLIP, "plugin.studio.clip.remove"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::Head(i) | Hit::Field(F::Track(i))) => {
+                self.menu_at.1 = i as usize;
+                e.push(it(RENAME, "plugin.studio.ctx.renameTrack", "ui/pencil"));
+                e.push(bad(REMOVE_TRACK, "plugin.studio.track.remove"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::LaunchHead(i) | Hit::Field(F::LaunchTrack(i))) => {
+                self.menu_at.1 = i as usize;
+                e.push(it(RENAME_LOOP, "plugin.studio.ctx.renameTrack", "ui/pencil"));
+                e.push(bad(REMOVE_LOOP, "plugin.studio.track.remove"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::Roll) => {
+                if let Some((i, _)) = self.hover_cell(x, y) {
+                    self.menu_at.1 = i;
+                    e.push(bad(DELETE_NOTE, "plugin.studio.ctx.deleteNote"));
+                    e.push(Entry::Separator);
+                }
+            }
+            _ => {}
+        }
+        e.push(it(SAVE, "plugin.studio.ctx.saveProject", "ui/save"));
+        e.push(Entry::Item(MenuItem::new(BROWSER, t(if self.browser_open { "plugin.studio.ctx.closeBrowser" } else { "plugin.studio.ctx.openBrowser" }), "ui/search")));
+        self.menu = Some(ContextMenu::at(&*self.text.borrow(), e, x, y, (self.w, self.h)));
+        cx.mark(self.win);
+    }
+
+    fn menu_item(&mut self, cx: &mut Cx<Self>, id: u32) {
+        let (beat, i) = self.menu_at;
+        match id {
+            PLAY => self.toggle_play(cx),
+            SPLIT_HERE => self.split_at(cx, i, beat),
+            DUPLICATE => self.duplicate(cx),
+            DELETE_CLIP => self.delete_selected(cx),
+            TO_LAUNCHER => {
+                if let Some(p) = self.arr.clips.get(i).map(|c| c.pattern.clone()) {
+                    if self.lch.tracks.is_empty() {
+                        let name = p.title.clone();
+                        self.lch.add_track(&name, p);
+                    } else {
+                        let s = self.lch.free_scene(0);
+                        self.lch.set(0, s, Some(p));
+                    }
+                    self.relayout(cx);
+                    self.say(cx, t("plugin.studio.toast.sentToLauncher"), false);
+                }
+            }
+            TO_ARRANGER => {
+                let Some(p) = self.pattern().cloned() else { return };
+                let name = match self.sel {
+                    Sel::Lch(tr, _) => self.lch.tracks[tr].name.clone(),
+                    _ => p.title.clone(),
+                };
+                // On the track of the same name when there is one.
+                let to = self.arr.tracks.iter().position(|t| t.name == name && t.kind != "audio");
+                match to {
+                    Some(tr) => edit::add_clip(&mut self.arr, tr, p, &self.lens),
+                    None => Some(edit::add_track(&mut self.arr, &name, p)),
+                };
+                self.changed(cx);
+                self.say(cx, t("plugin.studio.toast.sentToArrangement"), false);
+            }
+            RENAME => {
+                let name = self.arr.tracks.get(i).map_or(String::new(), |t| t.name.clone());
+                self.edit_field(cx, F::Track(i as u8), &name);
+            }
+            RENAME_LOOP => {
+                let name = self.lch.tracks.get(i).map_or(String::new(), |t| t.name.clone());
+                self.edit_field(cx, F::LaunchTrack(i as u8), &name);
+            }
+            REMOVE_TRACK => self.press(cx, Hit::RemoveTrack(i as u8), 0.0, 0.0),
+            REMOVE_LOOP => self.press(cx, Hit::LaunchRemove(i as u8), 0.0, 0.0),
+            DELETE_NOTE => self.delete_note(cx, i),
+            SAVE => self.press(cx, Hit::Save, 0.0, 0.0),
+            BROWSER => self.press(cx, Hit::Browser, 0.0, 0.0),
+            _ => {}
+        }
+    }
+
+    /* ── keys ── */
+
+    fn prompt_event(&mut self, cx: &mut Cx<Self>, e: DialogEvent) {
+        match e {
+            DialogEvent::Submit => {
+                if let Some(p) = self.prompt.take() {
+                    let f = self.prompt_for;
+                    self.set_field(cx, f, p.value());
+                }
+            }
+            DialogEvent::Cancel => self.prompt = None,
+            _ => {}
+        }
+        cx.mark(self.win);
+    }
+
+    pub fn on_key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        self.fresh();
+        if let Some(p) = &mut self.prompt {
+            let e = p.key(k);
+            return self.prompt_event(cx, e);
+        }
+        if self.ask.is_some() {
+            return match k.code {
+                code::ESC => self.answer(cx, false),
+                code::ENTER => self.answer(cx, true),
+                _ => {}
+            };
+        }
+        if let Some((_, field)) = &mut self.editing {
+            match k.code {
+                code::ESC => {
+                    self.editing = None;
+                    self.relayout(cx);
+                }
+                code::TAB => self.commit_field(cx),
+                _ => match field.key(k) {
+                    FieldEvent::Submit => self.commit_field(cx),
+                    FieldEvent::Ignored => {}
+                    _ => cx.mark(self.win),
+                },
+            }
+            return;
+        }
+        if let Some(a) = self.songs.focus {
+            return self.song_key(cx, a, k);
+        }
+        if self.search.focused {
+            match k.code {
+                code::ESC => {
+                    if self.search.is_empty() {
+                        return self.close_browser(cx);
+                    }
+                    self.search.set("");
+                    self.relayout(cx);
+                }
+                _ => match self.search.key(k) {
+                    FieldEvent::Changed => {
+                        self.views[V::Browser as usize].sy.jump(0.0);
+                        self.stale = true;
+                        self.mark(cx, self.view(V::Browser).area);
+                    }
+                    FieldEvent::Moved => self.mark(cx, self.view(V::Browser).area),
+                    _ => {}
+                },
+            }
+            return;
+        }
+        if k.ctrl {
+            match k.letter {
+                Some('s') => self.press(cx, Hit::Save, 0.0, 0.0),
+                Some('e') if k.shift => self.export(cx),
+                Some('e') => {
+                    if let Sel::Arr(i) = self.sel {
+                        let b = self.playhead_beat();
+                        self.split_at(cx, i, b);
+                    }
+                }
+                Some('d') => self.duplicate(cx),
+                Some('n') => self.new_project(cx, false),
+                Some('o') => self.press(cx, Hit::Open, 0.0, 0.0),
+                Some('f') => {
+                    let tab = self.tab;
+                    self.open_browser(cx, tab, crate::Browse::Plain);
+                    self.search.focused = true;
+                }
+                _ => {}
+            }
+            return;
+        }
+        match k.code {
+            code::ESC => {
+                if self.close_popups(cx) {
+                } else if self.insert.is_some() && self.page == Page::Mixer {
+                    self.press(cx, Hit::InsertClose, 0.0, 0.0);
+                } else if self.browser_open && !self.panes.is_stacked() {
+                    self.close_browser(cx);
+                } else if self.panes.is_stacked() && self.panes.top() != Pane::Body {
+                    self.press(cx, Hit::Back, 0.0, 0.0);
+                }
+            }
+            code::DELETE | code::BACKSPACE => self.delete_selected(cx),
+            code::ENTER => {
+                self.start_beat = 0.0;
+                if self.player.is_playing() {
+                    self.play(cx, 0.0);
+                } else {
+                    self.shown.time.clear();
+                    self.follow(cx);
+                    self.relayout(cx);
+                }
+            }
+            _ if k.ch == Some(' ') => self.toggle_play(cx),
+            _ => match k.letter {
+                Some('l') => self.press(cx, Hit::Loop, 0.0, 0.0),
+                Some('z') => self.press(cx, Hit::ZoomFit, 0.0, 0.0),
+                Some(c @ ('m' | 's')) if self.body != Body::Launcher => {
+                    if let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) {
+                        if c == 'm' {
+                            self.mute(cx, t);
+                        } else {
+                            self.solo(cx, t);
+                        }
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+}
+
+/// A dial's place as the parameter's value.
+fn undial(d: &lite_ui::dial::Dial, log: bool) -> f64 {
+    if !log {
+        // The dial's f32 in the parameter's own steps.
+        return (d.value() as f64 * 1e5).round() / 1e5;
+    }
+    let v = (d.value() as f64).exp();
+    // Three figures are what a frequency needs.
+    let k = 10f64.powf(v.abs().max(1e-9).log10().floor() - 2.0);
+    (v / k).round() * k
+}
+
+fn lane_value(y: f32, h: f32, min: f64, max: f64) -> f64 {
+    let v = min + (1.0 - ((y - 5.0) / h).clamp(0.0, 1.0)) as f64 * (max - min);
+    // Hundredths of small ranges, whole numbers of large ones.
+    let k = if max - min > 100.0 { 1.0 } else { 100.0 };
+    ((v * k).round() / k).clamp(min, max)
+}
+
+/// The rhythm a voice's notes make.
+fn rhythm_now(v: &lite_studio_core::engine::VoiceConfig, steps: u32) -> String {
+    let mut c = v.clone();
+    edit::rhythm_from_notes(&mut c, steps);
+    c.rhythm
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lite_ui::dial::Dial;
+
+    #[test]
+    fn dials_give_back_clean_values() {
+        let mut d = Dial::new(0.0, 1.0, 0.01, 0.0);
+        d.set(0.35);
+        assert_eq!(undial(&d, false), 0.35);
+        let mut d = Dial::new(20f32.ln(), 20000f32.ln(), 0.0, 2000f32.ln());
+        d.set(1234.5f32.ln());
+        assert_eq!(undial(&d, true), 1230.0);
+        d.set(20000f32.ln());
+        assert_eq!(undial(&d, true), 20000.0);
+    }
+
+    #[test]
+    fn lane_heights_are_values() {
+        assert_eq!([lane_value(5.0, 30.0, 0.0, 2.0), lane_value(20.0, 30.0, 0.0, 2.0), lane_value(99.0, 30.0, -1.0, 1.0)], [2.0, 1.0, -1.0]);
+        assert_eq!(lane_value(20.0, 30.0, 20.0, 20000.0), 10010.0);
+    }
+}

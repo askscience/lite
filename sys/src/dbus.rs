@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -645,6 +645,8 @@ pub struct Bus {
     inbox: VecDeque<Message>,
     pub unique: String,
     handler: Option<Handler>,
+    /// Descriptors that came with messages, when this connection takes them.
+    fds: Option<VecDeque<OwnedFd>>,
     /// How long a call waits for its reply.
     pub timeout: Duration,
 }
@@ -669,21 +671,31 @@ fn address_path(addr: &str) -> Option<String> {
 impl Bus {
     /// The system bus (NetworkManager, iwd, BlueZ live there).
     pub fn system() -> io::Result<Bus> {
+        Bus::open(&Bus::system_path(), false)
+    }
+
+    /// The system bus on a connection that takes file descriptors
+    /// ([`Bus::call_fd`]).
+    pub fn system_with_fds() -> io::Result<Bus> {
+        Bus::open(&Bus::system_path(), true)
+    }
+
+    fn system_path() -> String {
         let path = std::env::var("DBUS_SYSTEM_BUS_ADDRESS")
             .ok()
             .and_then(|a| address_path(&a))
             .unwrap_or_else(|| "/run/dbus/system_bus_socket".into());
-        Bus::open(&path)
+        path
     }
 
     /// The session bus, from `DBUS_SESSION_BUS_ADDRESS`.
     pub fn session() -> io::Result<Bus> {
         let addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").map_err(|_| io::Error::new(io::ErrorKind::NotFound, "no session bus"))?;
         let path = address_path(&addr).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no unix session bus"))?;
-        Bus::open(&path)
+        Bus::open(&path, false)
     }
 
-    fn open(path: &str) -> io::Result<Bus> {
+    fn open(path: &str, fds: bool) -> io::Result<Bus> {
         let sock = if let Some(name) = path.strip_prefix('\0') {
             use std::os::linux::net::SocketAddrExt;
             let addr = std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes())?;
@@ -691,7 +703,7 @@ impl Bus {
         } else {
             UnixStream::connect(path)?
         };
-        let mut bus = Bus { sock, serial: 0, rbuf: Vec::new(), inbox: VecDeque::new(), unique: String::new(), handler: None, timeout: Duration::from_secs(25) };
+        let mut bus = Bus { sock, serial: 0, rbuf: Vec::new(), inbox: VecDeque::new(), unique: String::new(), handler: None, fds: fds.then(VecDeque::new), timeout: Duration::from_secs(25) };
         bus.sock.set_read_timeout(Some(Duration::from_secs(5)))?;
         bus.auth()?;
         bus.sock.set_read_timeout(None)?;
@@ -704,6 +716,19 @@ impl Bus {
         let uid = std::fs::metadata("/proc/self")?.uid();
         let hex: String = uid.to_string().bytes().map(|b| format!("{b:02x}")).collect();
         self.sock.write_all(format!("\0AUTH EXTERNAL {hex}\r\n").as_bytes())?;
+        if !self.auth_line()?.starts_with(b"OK ") {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "D-Bus: authentication refused"));
+        }
+        if self.fds.is_some() {
+            self.sock.write_all(b"NEGOTIATE_UNIX_FD\r\n")?;
+            if !self.auth_line()?.starts_with(b"AGREE_UNIX_FD") {
+                self.fds = None;
+            }
+        }
+        self.sock.write_all(b"BEGIN\r\n")
+    }
+
+    fn auth_line(&mut self) -> io::Result<Vec<u8>> {
         let mut line = Vec::new();
         let mut c = [0u8; 1];
         while !line.ends_with(b"\r\n") {
@@ -712,10 +737,7 @@ impl Bus {
             }
             line.push(c[0]);
         }
-        if !line.starts_with(b"OK ") {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "D-Bus: authentication refused"));
-        }
-        self.sock.write_all(b"BEGIN\r\n")
+        Ok(line)
     }
 
     /// Who answers incoming method calls (an agent object).
@@ -734,6 +756,49 @@ impl Bus {
         Ok(s)
     }
 
+    /// One read, taking along the descriptors when this connection takes them.
+    fn receive(&mut self, chunk: &mut [u8]) -> io::Result<usize> {
+        let Some(fds) = self.fds.as_mut() else { return self.sock.read(chunk) };
+        // Room for the few descriptors a reply brings, aligned as cmsghdr wants.
+        let mut ctl = [0u64; 32];
+        let mut iov = libc::iovec { iov_base: chunk.as_mut_ptr().cast(), iov_len: chunk.len() };
+        // SAFETY: an all-zero msghdr is valid; its pointers live until recvmsg returns.
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = ctl.as_mut_ptr().cast();
+        msg.msg_controllen = std::mem::size_of_val(&ctl) as _;
+        // SAFETY: see above; the kernel writes at most the given lengths.
+        let n = unsafe { libc::recvmsg(self.sock.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: walks the control messages the kernel just wrote; each
+        // descriptor in SCM_RIGHTS is new and owned by nobody else.
+        unsafe {
+            let mut c = libc::CMSG_FIRSTHDR(&msg);
+            while !c.is_null() {
+                if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
+                    let bytes = (*c).cmsg_len as usize - libc::CMSG_LEN(0) as usize;
+                    let data = libc::CMSG_DATA(c).cast::<libc::c_int>();
+                    for i in 0..bytes / std::mem::size_of::<libc::c_int>() {
+                        fds.push_back(OwnedFd::from_raw_fd(data.add(i).read_unaligned()));
+                    }
+                }
+                c = libc::CMSG_NXTHDR(&msg, c);
+            }
+        }
+        Ok(n as usize)
+    }
+
+    /// A call whose reply is a file descriptor (logind's `Inhibit`), on a
+    /// connection of [`Bus::system_with_fds`].
+    pub fn call_fd(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: Vec<Value>) -> Result<OwnedFd> {
+        self.fds.iter_mut().for_each(VecDeque::clear);
+        self.call(dest, path, iface, member, args)?;
+        self.fds.as_mut().and_then(VecDeque::pop_front).ok_or_else(|| Error { name: String::new(), message: format!("{member}: no file descriptor") })
+    }
+
     /// Reads what is there (waiting at most `wait`), parsing whole messages into
     /// signals (queued) and incoming calls (answered). Returns replies to calls.
     fn pump(&mut self, wait: Option<Duration>) -> io::Result<Vec<Message>> {
@@ -746,7 +811,7 @@ impl Bus {
         if ready {
             self.sock.set_nonblocking(true)?;
             loop {
-                match self.sock.read(&mut chunk) {
+                match self.receive(&mut chunk) {
                     Ok(0) => {
                         self.sock.set_nonblocking(false)?;
                         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "D-Bus: the bus went away"));
@@ -887,7 +952,6 @@ impl Bus {
 
 /// Waits until `fd` is readable or `wait` passes.
 pub fn poll_in(fd: BorrowedFd<'_>, wait: Duration) -> io::Result<bool> {
-    use std::os::fd::AsRawFd;
     let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     let ms = wait.as_millis().min(i32::MAX as u128) as i32;
     loop {
@@ -949,6 +1013,39 @@ mod tests {
         assert_eq!(address_path("unix:path=/run/dbus/system_bus_socket").as_deref(), Some("/run/dbus/system_bus_socket"));
         assert_eq!(address_path("unix:abstract=/tmp/dbus-x,guid=1").as_deref(), Some("\0/tmp/dbus-x"));
         assert_eq!(address_path("tcp:host=x"), None);
+    }
+
+    /// Descriptors sent beside bytes are kept, in order, and close with their owner.
+    #[test]
+    fn descriptors_come_with_the_bytes() {
+        let (a, b) = UnixStream::pair().unwrap();
+        let mut bus = Bus { sock: a, serial: 0, rbuf: Vec::new(), inbox: VecDeque::new(), unique: String::new(), handler: None, fds: Some(VecDeque::new()), timeout: Duration::from_secs(1) };
+        let (mut rd, wr) = std::io::pipe().unwrap();
+        let mut ctl = [0u64; 8];
+        let mut byte = *b"x";
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        // SAFETY: a well-formed message with one descriptor, on live buffers.
+        unsafe {
+            let mut m: libc::msghdr = std::mem::zeroed();
+            m.msg_iov = &mut iov;
+            m.msg_iovlen = 1;
+            m.msg_control = ctl.as_mut_ptr().cast();
+            m.msg_controllen = libc::CMSG_SPACE(4) as _;
+            let c = libc::CMSG_FIRSTHDR(&m);
+            (*c).cmsg_level = libc::SOL_SOCKET;
+            (*c).cmsg_type = libc::SCM_RIGHTS;
+            (*c).cmsg_len = libc::CMSG_LEN(4) as _;
+            libc::CMSG_DATA(c).cast::<libc::c_int>().write_unaligned(wr.as_raw_fd());
+            assert_eq!(libc::sendmsg(b.as_raw_fd(), &m, 0), 1);
+        }
+        drop(wr);
+        let mut buf = [0u8; 16];
+        assert_eq!(bus.receive(&mut buf).unwrap(), 1);
+        let got = bus.fds.as_mut().unwrap().pop_front().unwrap();
+        std::fs::File::from(got).write_all(b"through").unwrap();
+        let mut s = String::new();
+        rd.read_to_string(&mut s).unwrap();
+        assert_eq!(s, "through");
     }
 
     /// Read-only: asks the real system bus for its id, when there is one.

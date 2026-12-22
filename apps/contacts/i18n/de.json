@@ -162,5 +162,6 @@
   "plugin.contacts.date.monthsLong": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
-  "plugin.contacts.file.exported": "Gespeichert unter {path}"
+  "plugin.contacts.file.exported": "Gespeichert unter {path}",
+  "lite.contacts.renameGroup": "Umbenennen"
 }

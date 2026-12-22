@@ -76,8 +76,8 @@ the video's length, 30 s at most).
 `e` or Edit opens the photo in the editor (LiteAura opened its Image editor):
 the eight dials with LiteAura's names, ranges and maths (brightness, contrast,
 exposure, vibrance, saturation, blur, sharpen, vignette), quarter turns, flips,
-and a crop with LiteAura's ratios (free, original, 1:1, 4:3, 3:2, 16:9, 9:16)
-dragged by its corners or moved. Undo and redo (Ctrl+Z, Ctrl+Shift+Z or
+and a crop with LiteAura's ratios in a select (free, original, 1:1, 4:3, 3:2,
+16:9, 9:16), dragged by its corners or moved. Undo and redo (Ctrl+Z, Ctrl+Shift+Z or
 Ctrl+Y). The edit is a recipe stored with the photo: the file is never
 changed, the recipe comes back the next time, and Save a copy (Ctrl+S) renders
 the full picture into a new file chosen with the file chooser, which the

@@ -985,6 +985,12 @@ impl Contacts {
                     e.account = id.clone();
                 }
             }
+            Popup::Groups { keys, .. } => {
+                if let (Some(e), Some(k)) = (&mut self.editor, keys.get(i)) {
+                    e.toggle_group(k);
+                }
+                self.layout_editor();
+            }
             Popup::Date(_) => {}
         }
     }

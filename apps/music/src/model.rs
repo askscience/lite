@@ -9,6 +9,7 @@ use lite_music_core::library::{self, AlbumFilter, Track, TrackFilter};
 use lite_music_core::store::{self, StationInfo};
 use lite_ui::i18n;
 use lite_ui::icons::{self, IconFn};
+use lite_ui::pinned::{TagGroup, Tag};
 use lite_ui::media::{HeroItem, Shape};
 use serde_json::Value;
 
@@ -107,20 +108,14 @@ fn file_name(path: &str) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChipAct {
-    Go(Section),
-    /// Discover with a genre or a mood (the home's topics).
-    Topic(Option<&'static str>, Option<&'static str>),
     RadioList(RadioList),
-    RadioTag(Option<&'static str>),
     Country,
     DSource(&'static str),
     DView(&'static str),
-    DGenre(Option<&'static str>),
-    DMood(Option<&'static str>),
-    /// Opens the genres and moods (a dialog, a sheet in a narrow window).
-    Filters,
     /// Opens the menu of Discover's sources.
     Source,
+    /// The views of a narrow row ([`fold`]): opens the menu of these chips.
+    Views(Vec<Chip>),
 }
 
 #[derive(Clone, Debug)]
@@ -129,32 +124,21 @@ pub struct Chip {
     pub on: bool,
     pub act: ChipAct,
     pub icon: Option<IconFn>,
-    /// A filter in use: the chip draws a remove cross (a press removes it).
-    pub close: bool,
     /// The chip opens a menu (a chevron after its label).
     pub menu: bool,
 }
 
-impl Chip {
-    pub fn new(label: impl Into<String>, on: bool, act: ChipAct) -> Chip {
-        Chip { label: label.into(), on, act, icon: None, close: false, menu: false }
-    }
-
-    /// The filter chip: an icon alone (LiteAura's `filterChip`).
-    fn filters() -> Chip {
-        Chip { icon: Some(icons::filter), ..Chip::new("", false, ChipAct::Filters) }
-    }
-
-    /// A genre or mood in use: one chip that removes it (LiteAura's `pickedChip`).
-    fn picked(label: String, act: ChipAct) -> Chip {
-        Chip { close: true, ..Chip::new(label, true, act) }
+/// The icon follows from what the chip does.
+impl PartialEq for Chip {
+    fn eq(&self, o: &Chip) -> bool {
+        (&self.label, self.on, &self.act, self.menu) == (&o.label, o.on, &o.act, o.menu)
     }
 }
 
-/// A titled group of the filters dialog: its chips wrap there.
-pub struct FilterGroup {
-    pub title: String,
-    pub chips: Vec<Chip>,
+impl Chip {
+    pub fn new(label: impl Into<String>, on: bool, act: ChipAct) -> Chip {
+        Chip { label: label.into(), on, act, icon: None, menu: false }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -427,24 +411,7 @@ pub fn load_more(m: &mut Music) {
 
 // ---------- home ----------
 
-/// The home's topic chips (LiteAura's `HOME_CHIPS`).
-fn home_chips() -> Vec<Chip> {
-    let c = |key: &'static str, act: ChipAct, on: bool| Chip::new(t(key), on, act);
-    vec![
-        c("plugin.music.home.forYou", ChipAct::Go(Section::Home), true),
-        c("plugin.music.home.yourMusic", ChipAct::Go(Section::Library), false),
-        c("plugin.music.section.radio", ChipAct::Go(Section::Radio), false),
-        c("plugin.music.discover.trending", ChipAct::Topic(None, None), false),
-        c("plugin.music.discover.mood.relaxed", ChipAct::Topic(None, Some("relaxed")), false),
-        c("plugin.music.discover.mood.energetic", ChipAct::Topic(None, Some("energetic")), false),
-        c("plugin.music.discover.genre.jazz", ChipAct::Topic(Some("jazz"), None), false),
-        c("plugin.music.discover.genre.electronic", ChipAct::Topic(Some("electronic"), None), false),
-        c("plugin.music.discover.genre.lofi", ChipAct::Topic(Some("lofi"), None), false),
-        c("plugin.music.discover.genre.classical", ChipAct::Topic(Some("classical"), None), false),
-    ]
-}
-
-/// The home: chips, a banner (the top trending tracks, or the music played
+/// The home: a banner (the top trending tracks, or the music played
 /// last while the sources are out of reach), then shelves: albums played
 /// lately (or added lately), the country's popular stations, the trending
 /// tracks and the library's newest albums. The network parts come when they
@@ -462,7 +429,7 @@ fn build_home(m: &mut Music) {
     let recent = library::recent(&m.db, USER, 60).unwrap_or_default();
     let added = library::albums(&m.db, USER, &AlbumFilter { sort: Some("added".into()), limit: Some(40), ..Default::default() }).unwrap_or(Value::Null);
     let added: Vec<Card> = added.as_array().map(|a| a.iter().map(album_card).collect()).unwrap_or_default();
-    let mut blocks = vec![Block::Chips(home_chips())];
+    let mut blocks = Vec::new();
     // The banner.
     if !m.dtracks.is_empty() {
         let items = m
@@ -513,7 +480,7 @@ fn build_home(m: &mut Music) {
     if !recent_albums.is_empty() && !added.is_empty() {
         blocks.push(added_shelf(&added));
     }
-    if blocks.len() == 1 {
+    if blocks.is_empty() {
         if m.waiting.is_empty() && added.is_empty() {
             blocks.push(status("ui/music", t("plugin.music.empty.library"), t("plugin.music.empty.libraryHint")));
         } else if m.waiting.is_empty() {
@@ -778,18 +745,12 @@ fn radio_query(m: &Music, offset: u32) -> RadioQ {
     RadioQ { tag: r.tag.as_deref().map(tag_query).unwrap_or("").to_string(), countrycode: radio_country(m), limit: RADIO_PAGE, offset, ..Default::default() }
 }
 
-/// Radio's one chip row: the genres behind the filter chip, the genre in use,
-/// the country, then the lists (LiteAura's `radioFilterRows`).
+/// Radio's one chip row: the country and the lists. The genres are tags
+/// ([`tag_groups`]).
 fn radio_chips(m: &Music) -> Vec<Block> {
     let r = &m.saved.radio;
     let mut row = Vec::new();
     let popular = r.list == RadioList::Popular;
-    if popular && m.query.is_empty() {
-        row.push(Chip::filters());
-        if let Some(tag) = r.tag.as_deref() {
-            row.push(Chip::picked(tag_label(tag), ChipAct::RadioTag(None)));
-        }
-    }
     if popular {
         let c = radio_country(m);
         row.push(Chip { icon: Some(icons::pin), menu: true, ..Chip::new(if c.is_empty() { t("plugin.music.radio.worldwide").to_string() } else { c }, false, ChipAct::Country) });
@@ -817,7 +778,7 @@ fn radio(m: &mut Music, offset: u32) {
 fn build_radio(m: &mut Music, waiting: bool) {
     let mut b = radio_chips(m);
     if !m.query.is_empty() {
-        b.insert(0, Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
+        b.push(Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
     }
     if !m.stations.is_empty() {
         b.push(Block::Grid { cards: m.stations.iter().map(station_card).collect(), shape: Shape::Round });
@@ -839,25 +800,14 @@ fn build_radio(m: &mut Music, waiting: bool) {
 
 // ---------- discover ----------
 
-/// Discover's one chip row: the genres and moods behind the filter chip, the
-/// ones in use, the source (a menu), then its views (LiteAura's
-/// `discoverFilterRows`).
+/// Discover's one chip row: the source (a menu), then its views. The genres
+/// and moods are tags ([`tag_groups`]).
 fn discover_chips(m: &Music) -> Vec<Block> {
     vec![Block::Chips(discover_row(&m.saved.discover, !m.query.is_empty()))]
 }
 
 fn discover_row(d: &crate::DiscoverState, searching: bool) -> Vec<Chip> {
     let mut row = Vec::new();
-    let (genres, moods) = discover_filters(&d.source, &d.view);
-    if genres || moods {
-        row.push(Chip::filters());
-    }
-    if let Some(g) = d.genre.as_deref().filter(|_| genres) {
-        row.push(Chip::picked(genre_label(g), ChipAct::DGenre(None)));
-    }
-    if let Some(x) = d.mood.as_deref().filter(|_| moods) {
-        row.push(Chip::picked(mood_label(x), ChipAct::DMood(None)));
-    }
     let src = Source::parse(&d.source).unwrap_or(Source::Audius);
     row.push(Chip { icon: Some(source_icon(src.key())), menu: true, ..Chip::new(src.name(), false, ChipAct::Source) });
     for (id, key) in discover_views(&d.source) {
@@ -875,28 +825,95 @@ pub fn source_icon(key: &str) -> IconFn {
     }
 }
 
-/// The groups of the filters dialog for the page shown: Discover's genres and
-/// moods (those its source and view take), Radio's genres.
-pub fn filter_groups(m: &Music) -> Vec<FilterGroup> {
-    let mut out = Vec::new();
+/// The view chips of a row folded into one with a menu, or (`on` false) back
+/// as they were: a narrow window keeps one line for them and the tags.
+pub fn fold(row: Vec<Chip>, on: bool) -> Vec<Chip> {
+    let (mut keep, views): (Vec<Chip>, Vec<Chip>) = row
+        .into_iter()
+        .flat_map(|c| match c.act {
+            ChipAct::Views(list) => list,
+            _ => vec![c],
+        })
+        .partition(|c| c.menu);
+    if on && views.len() > 1 {
+        let label = views.iter().find(|c| c.on).unwrap_or(&views[0]).label.clone();
+        keep.push(Chip { menu: true, ..Chip::new(label, false, ChipAct::Views(views)) });
+    } else {
+        keep.extend(views);
+    }
+    keep
+}
+
+// ---------- tags ----------
+
+/// Whether the page shown takes tags: the home, Discover and Radio.
+pub fn takes_tags(m: &Music) -> bool {
+    m.saved.section != Section::Library && m.trail.is_empty()
+}
+
+fn genre_tag(g: &str) -> Tag {
+    Tag::new(format!("genre:{g}"), genre_label(g), "ui/music")
+}
+
+fn mood_tag(x: &str) -> Tag {
+    Tag::new(format!("mood:{x}"), mood_label(x), "ui/smile")
+}
+
+fn radio_tag(x: &str) -> Tag {
+    Tag::new(format!("radio:{x}"), tag_label(x), "ui/broadcast")
+}
+
+/// The menu of the tags button on a section: Radio's genres, else Discover's
+/// genres and moods.
+pub fn tag_groups(s: Section) -> Vec<TagGroup> {
+    if s == Section::Radio {
+        return vec![TagGroup::new(t("plugin.music.view.genres"), RADIO_TAGS.iter().map(|x| radio_tag(x)).collect())];
+    }
+    vec![
+        TagGroup::new(t("plugin.music.view.genres"), GENRES.iter().map(|g| genre_tag(g)).collect()),
+        TagGroup::new(t("plugin.music.discover.moods"), MOODS.iter().map(|x| mood_tag(x)).collect()),
+    ]
+}
+
+/// The tags in use on the page shown.
+pub fn active_tags(m: &Music) -> Vec<Tag> {
+    if !m.query.is_empty() {
+        let t = Tag::saved(&m.query);
+        return if m.tags.pins.has(&t.id) { vec![t] } else { Vec::new() };
+    }
     match m.saved.section {
-        Section::Radio => {
-            let cur = m.saved.radio.tag.as_deref();
-            out.push(FilterGroup { title: t("plugin.music.view.genres").into(), chips: RADIO_TAGS.iter().map(|tag| Chip::new(tag_label(tag), cur == Some(*tag), ChipAct::RadioTag(Some(tag)))).collect() });
-        }
+        Section::Radio if m.saved.radio.list == RadioList::Popular => m.saved.radio.tag.iter().map(|x| radio_tag(x)).collect(),
         Section::Discover => {
             let d = &m.saved.discover;
             let (genres, moods) = discover_filters(&d.source, &d.view);
-            if genres {
-                out.push(FilterGroup { title: t("plugin.music.view.genres").into(), chips: GENRES.iter().map(|g| Chip::new(genre_label(g), d.genre.as_deref() == Some(*g), ChipAct::DGenre(Some(g)))).collect() });
-            }
-            if moods {
-                out.push(FilterGroup { title: t("plugin.music.discover.moods").into(), chips: MOODS.iter().map(|x| Chip::new(mood_label(x), d.mood.as_deref() == Some(*x), ChipAct::DMood(Some(x)))).collect() });
-            }
+            d.genre.iter().filter(|_| genres).map(|g| genre_tag(g)).chain(d.mood.iter().filter(|_| moods).map(|x| mood_tag(x))).collect()
         }
-        _ => {}
+        _ => Vec::new(),
     }
-    out
+}
+
+/// Puts a tag to use (`on`) or takes it out; the caller shows the section
+/// returned.
+pub fn use_tag(m: &mut Music, id: &str, on: bool) -> Option<Section> {
+    let (kind, v) = id.split_once(':')?;
+    let set = on.then(|| v.to_string());
+    if kind == "radio" {
+        m.saved.radio.list = RadioList::Popular;
+        m.saved.radio.tag = set;
+        return Some(Section::Radio);
+    }
+    let from_home = m.saved.section != Section::Discover;
+    let d = &mut m.saved.discover;
+    let (genres, moods) = discover_filters(&d.source, &d.view);
+    if on && (from_home || !(if kind == "mood" { moods } else { genres })) {
+        *d = crate::DiscoverState { source: "audius".into(), view: "trending".into(), genre: None, mood: None };
+    }
+    match kind {
+        "genre" => d.genre = set,
+        "mood" => d.mood = set,
+        _ => return None,
+    }
+    Some(Section::Discover)
 }
 
 fn discover_page(m: &mut Music, offset: usize) {
@@ -911,7 +928,7 @@ fn discover_page(m: &mut Music, offset: usize) {
 fn build_discover(m: &mut Music, waiting: bool) {
     let mut b = discover_chips(m);
     if !m.query.is_empty() {
-        b.insert(0, Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
+        b.push(Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
     }
     if !m.dcolls.is_empty() {
         b.push(Block::Grid { cards: m.dcolls.iter().map(dcoll_card).collect(), shape: Shape::Square });
@@ -1014,12 +1031,6 @@ pub fn page_songs(m: &Music) -> Option<(Vec<String>, bool)> {
     })
 }
 
-/// Shows the Discover page for a home topic.
-pub fn topic(m: &mut Music, genre: Option<&'static str>, mood: Option<&'static str>) {
-    m.saved.discover = crate::DiscoverState { source: "audius".into(), view: "trending".into(), genre: genre.map(str::to_string), mood: mood.map(str::to_string) };
-    m.saved.section = Section::Discover;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1039,19 +1050,29 @@ mod tests {
     }
 
     #[test]
-    fn discover_keeps_one_row_with_the_filters_behind_a_chip() {
+    fn discover_keeps_one_row_the_source_and_its_views() {
         let st = |source: &str, view: &str| crate::DiscoverState { source: source.into(), view: view.into(), genre: Some("jazz".into()), mood: Some("happy".into()) };
         let acts = |row: Vec<Chip>| row.into_iter().map(|c| c.act).collect::<Vec<_>>();
-        // Audius trending: filter chip, the genre and mood in use, the source, its views.
-        let row = acts(discover_row(&st("audius", "trending"), false));
-        assert_eq!(row[..4], [ChipAct::Filters, ChipAct::DGenre(None), ChipAct::DMood(None), ChipAct::Source]);
-        assert_eq!(row.len(), 6);
-        // The archive takes genres only.
-        let row = acts(discover_row(&st("archive", "live"), false));
-        assert_eq!(row[..3], [ChipAct::Filters, ChipAct::DGenre(None), ChipAct::Source]);
-        // Audius playlists take none: no filter chip.
-        let row = acts(discover_row(&st("audius", "playlists"), false));
-        assert_eq!(row[0], ChipAct::Source);
+        assert_eq!(acts(discover_row(&st("audius", "trending"), false)), [ChipAct::Source, ChipAct::DView("trending"), ChipAct::DView("playlists")]);
+        assert_eq!(acts(discover_row(&st("archive", "live"), false)).len(), 5);
+    }
+
+    #[test]
+    fn a_folded_row_comes_back() {
+        let d = crate::DiscoverState::default();
+        let row = discover_row(&d, false);
+        let folded = fold(row.clone(), true);
+        assert_eq!(folded.len(), 2);
+        assert!(folded[1].menu);
+        assert_eq!(fold(folded.clone(), true), folded);
+        assert_eq!(fold(folded, false), row);
+    }
+
+    #[test]
+    fn every_tag_is_in_the_menu_once() {
+        let ids: Vec<String> = [Section::Radio, Section::Home].into_iter().flat_map(tag_groups).flat_map(|g| g.tags).map(|t| t.id).collect();
+        assert_eq!(ids.len(), RADIO_TAGS.len() + GENRES.len() + MOODS.len());
+        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len());
     }
 
     #[test]

@@ -22,10 +22,11 @@ use lite_music_core::library::{self, AlbumFilter, Track, TrackFilter};
 use lite_music_core::radio_browser::{self, RadioBrowserClient, Station, StationQuery};
 use lite_music_core::store::{self, StationInfo};
 use lite_music_core::{enrich, paths, tags};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::proto::{self, PlayerState};
-use crate::{APP, USER};
+use crate::{model, APP, USER};
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
 /// The most track ids a playback result carries.
@@ -902,6 +903,12 @@ fn radio_favorite(ctx: &Ctx, p: &Value) -> Result<Value, ToolError> {
 
 /* ── the tools ───────────────────────────────────────────────── */
 
+fn pins(_c: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    let groups = [model::tag_groups(crate::Section::Home), model::tag_groups(crate::Section::Radio)].concat();
+    pinned::tool(APP, p, &groups, true).map_err(ToolError::new)
+}
+
 type Run = fn(&Ctx, &Value) -> Result<Value, ToolError>;
 
 pub fn tools() -> Vec<Tool> {
@@ -1001,6 +1008,7 @@ pub fn tools() -> Vec<Tool> {
         tool("music_now_playing", now_playing)
             .description("What plays now: kind (track, station, none), title, artist, album or station, position, volume, shuffle, repeat, queue length.")
             .read_only(),
+        tool("music_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         tool("music_play", play)
             .description("Play music, replacing the queue: one selection (track_ids, discover_ids, playlist, album with artist, artist, genre, folder, favorites, view, query, path/paths). Nothing named plays the whole library.")
             .aliases(&["play_music", "play_song"])

@@ -270,6 +270,15 @@ impl Files {
             }
             Drag::Move { x: ox, y: oy, .. } => {
                 cx.mark_area(self.id, view::drag_area(self, ox, oy));
+                // Out of the window the files go on to another program.
+                if x < 0.0 || y < 0.0 || x > self.w || y > self.h {
+                    let files: Vec<_> = self.targets().iter().filter_map(|r| model::abs(&self.home, r)).filter(|p| p.exists()).collect();
+                    if cx.drag_files(self.id, files) {
+                        self.drag = Drag::None;
+                        cx.mark(self.id);
+                        return;
+                    }
+                }
                 self.drag_to(cx, x, y);
                 return;
             }

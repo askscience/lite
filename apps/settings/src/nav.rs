@@ -157,6 +157,8 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "settings.assistant.model"),
     e(Cat::Assistant, "settings.assistant.aiModel"),
     e(Cat::Assistant, "settings.assistant.local.title"),
+    e(Cat::Assistant, "lite.settings.music.title"),
+    e(Cat::Assistant, "lite.settings.music.who"),
     e(Cat::Voice, "settings.voice.language"),
     e(Cat::Language, "settings.system.interfaceLanguage"),
     e(Cat::Updates, "lite.settings.updates_check"),

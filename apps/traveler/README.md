@@ -34,13 +34,22 @@ a right click asks what is there.
 ## Places, routes, navigation
 
 Nominatim (at most one request every 1.1 s), Valhalla with OSRM as the fallback
-for cars, Overpass for the categories. Nominatim's rules forbid a search at
+for cars, Overpass for the categories (a second public server answers when the
+first is busy; `LITE_OVERPASS` names others). Nominatim's rules forbid a search at
 every key, so typing offers saved and recent places and the search itself runs
 on Enter; LiteAura searched while typing.
 
 Guidance follows the route, asks for a new one after a detour and turns the map
 in steps of 5 degrees; the turns are spoken by lite-voice when it is installed
 and Voice guidance is on.
+
+The categories (restaurants, cafes, fuel...) are in the menu of the button
+beside the search and in "Nearby" on a place's card; the one in use shows as a
+chip that a press removes. The user pins those to keep at hand and can save a
+search ("bakery") among them (`lite_ui::pinned`, in
+`~/.config/lite/pins/lite-traveler.json`). At rest the panel shows the position,
+the saved and the recent places. What a route avoids is behind the button beside
+the way to travel.
 
 ## Position
 
@@ -50,7 +59,7 @@ the process stays without a window until the trip ends.
 
 ## MCP server
 
-LiteAura's 22 tools (docs/mcp.md). It had a local model write the diary and the
+LiteAura's 22 tools (docs/mcp.md) and `pinned_tags`. It had a local model write the diary and the
 plans; here the caller is the model: `generate_diary` takes `content` and
 `plan_trip` takes `narrative`, `day_plans` and `guides`. Without them the diary
 lists the day's stops and the plan is filled with nearby places.

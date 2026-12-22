@@ -13,14 +13,14 @@ use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::field::{FieldEvent, TextField, ToggleRow};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
 use lite_ui::geom::{inflate, inside};
+use lite_ui::pinned::{Tag, TagEvent, Took};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
-use lite_ui::overlay::{Modal, Sheet};
-use lite_ui::scroll::Scroll;
+use lite_ui::overlay::Modal;
 use lite_ui::{keys::code, Key, R};
 
 use crate::model::{self, Block, CardKind, ChipAct};
 use crate::net::{Job, Then};
-use crate::{bar, indexer, proto, t, view, Act, ConfirmFor, DHit, Detail, Dialog, Drag, FilterSurface, Filters, FolderRow, Hit, LibView, MenuFor, Music, PHit, PromptFor, RadioList, Section, Settings, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
+use crate::{bar, indexer, proto, t, view, Act, ConfirmFor, DHit, Detail, Dialog, Drag, FolderRow, Hit, LibView, MenuFor, Music, PHit, PromptFor, RadioList, Section, Settings, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
 
 const ALL: [Act; 24] = [
     Act::Rescan,
@@ -87,6 +87,14 @@ impl Music {
             self.pointer = (x, y);
             if let Some(d) = self.drag {
                 self.drag_to(cx, d, x);
+                return;
+            }
+        }
+        let free = self.menu.is_none() && self.dialog.is_none() && !self.top_bar.menu_open() && !self.now_open;
+        let over = self.queue_open && inside(self.lay.queue, self.pointer.0, self.pointer.1);
+        if self.tags.is_open() || free && !over {
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
                 return;
             }
         }
@@ -172,12 +180,6 @@ impl Music {
             }
             Pointer::Scroll { dy } => {
                 let (x, y) = self.pointer;
-                if let Some(Dialog::Filters(f)) = &mut self.dialog {
-                    if f.scroll.by(dy) {
-                        cx.mark_area(self.id, f.surface.card());
-                    }
-                    return;
-                }
                 if self.menu.is_some() || self.dialog.is_some() || self.now_open {
                     return;
                 }
@@ -251,7 +253,7 @@ impl Music {
     pub fn blur_search(&mut self, cx: &mut Cx<Self>) {
         if self.search.focused {
             self.search.focused = false;
-            cx.mark_area(self.id, self.lay.search);
+            self.relayout(cx);
         }
     }
 
@@ -284,7 +286,10 @@ impl Music {
                 self.back(cx);
             }
             Hit::Search => {
-                self.search.focused = true;
+                if !self.search.focused {
+                    self.search.focused = true;
+                    self.relayout(cx);
+                }
                 self.search.click(&self.text, self.lay.search, x, 13.5);
                 cx.mark_area(self.id, self.lay.search);
             }
@@ -435,24 +440,14 @@ impl Music {
         self.chip_act(cx, c.act, anchor);
     }
 
-    /// Does what a chip (of a row or of the filters dialog) stands for.
+    /// Does what a chip stands for.
     fn chip_act(&mut self, cx: &mut Cx<Self>, act: ChipAct, anchor: R) {
         match act {
-            ChipAct::Go(s) => return self.set_section(cx, s),
-            ChipAct::Topic(g, m) => {
-                model::topic(self, g, m);
-                let s = Section::Discover;
-                return self.set_section(cx, s);
-            }
             ChipAct::RadioList(l) => {
                 self.saved.radio.list = l;
                 self.saved.radio.tag = None;
                 self.query.clear();
                 self.search.set("");
-            }
-            ChipAct::RadioTag(tag) => {
-                let tag = tag.map(str::to_string);
-                self.saved.radio.tag = if self.saved.radio.tag == tag { None } else { tag };
             }
             ChipAct::Country => {
                 let r = anchor;
@@ -467,7 +462,12 @@ impl Music {
                 cx.mark(self.id);
                 return;
             }
-            ChipAct::Filters => return self.open_filters(cx),
+            ChipAct::Views(list) => {
+                let entries = list.iter().enumerate().map(|(k, c)| Entry::Item(Item { id: SOURCE_ID + k as u32, label: c.label.clone(), checked: c.on, ..Item::default() })).collect();
+                self.menu = Some((ContextMenu::open(&self.text, entries, anchor, (self.w, self.h)), MenuFor::Views(list.into_iter().map(|c| c.act).collect())));
+                cx.mark(self.id);
+                return;
+            }
             ChipAct::Source => {
                 let cur = self.saved.discover.source.clone();
                 let entries = discover::sources(&self.db, USER)
@@ -488,18 +488,39 @@ impl Music {
                 .into();
             }
             ChipAct::DView(v) => self.saved.discover.view = v.into(),
-            ChipAct::DGenre(g) => {
-                let g = g.map(str::to_string);
-                self.saved.discover.genre = if self.saved.discover.genre == g { None } else { g };
-            }
-            ChipAct::DMood(m) => {
-                let m = m.map(str::to_string);
-                self.saved.discover.mood = if self.saved.discover.mood == m { None } else { m };
-            }
         }
         self.save_state();
         self.scroll.reset();
         self.reload(cx);
+    }
+
+    /// What the tags control says: opens its menu, applies or clears a tag.
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.blur_search(cx);
+                self.tags.open(&self.text, (self.w, self.h), None, model::tag_groups(self.saved.section), &self.query);
+                cx.mark(self.id);
+            }
+            Some(TagEvent::Apply(t)) => self.use_tag(cx, &t, true),
+            Some(TagEvent::Clear(t)) => self.use_tag(cx, &t, false),
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
+    fn use_tag(&mut self, cx: &mut Cx<Self>, t: &Tag, on: bool) {
+        if let Some(q) = t.text() {
+            self.search.set(if on { q } else { "" });
+            self.run_search(cx);
+            self.relayout(cx);
+        } else if let Some(s) = model::use_tag(self, &t.id, on) {
+            self.set_section(cx, s);
+        }
     }
 
     fn card(&mut self, cx: &mut Cx<Self>, b: usize, i: usize) {
@@ -645,6 +666,12 @@ impl Music {
             let list = discover::sources(&self.db, USER);
             if let Some(s) = list.get(id.wrapping_sub(SOURCE_ID) as usize) {
                 return self.chip_act(cx, ChipAct::DSource(s.key()), (0.0, 0.0, 1.0, 1.0));
+            }
+            return;
+        }
+        if let MenuFor::Views(list) = w {
+            if let Some(a) = list.into_iter().nth(id.wrapping_sub(SOURCE_ID) as usize) {
+                self.chip_act(cx, a, (0.0, 0.0, 1.0, 1.0));
             }
             return;
         }
@@ -831,25 +858,11 @@ impl Music {
     pub fn layout_dialogs(&mut self) {
         let (w, h) = (self.w, self.h);
         match &mut self.dialog {
-            Some(Dialog::Filters(f)) => view::place_filters(&self.text, (w, h), f),
             Some(Dialog::Confirm(c, _)) => c.layout(&self.text, w, h),
             Some(Dialog::Prompt(p, _)) => p.layout(&self.text, w, h),
             Some(Dialog::Settings(s)) => view::place_settings(&self.text, (w, h), s),
             None => {}
         }
-    }
-
-    /// The genres and moods of the page shown: a dialog, a sheet in a narrow window.
-    pub fn open_filters(&mut self, cx: &mut Cx<Self>) {
-        let groups = model::filter_groups(self);
-        if groups.is_empty() {
-            return;
-        }
-        let mut f = Filters { groups, surface: FilterSurface::Sheet(Sheet::place((self.w, self.h), 0.0)), titles: Vec::new(), chips: Vec::new(), scroll: Scroll::default() };
-        view::place_filters(&self.text, (self.w, self.h), &mut f);
-        self.dialog = Some(Dialog::Filters(Box::new(f)));
-        self.fx.reset();
-        cx.mark(self.id);
     }
 
     pub fn open_settings(&mut self, cx: &mut Cx<Self>) {
@@ -879,18 +892,6 @@ impl Music {
 
     fn dialog_press(&mut self, cx: &mut Cx<Self>, d: DHit, x: f32) {
         match d {
-            DHit::FilterChip(g, i) => {
-                let act = match &self.dialog {
-                    Some(Dialog::Filters(f)) => f.groups.get(g as usize).and_then(|gr| gr.chips.get(i as usize)).map(|c| c.act.clone()),
-                    _ => None,
-                };
-                self.dialog = None;
-                self.fx.reset();
-                cx.mark(self.id);
-                if let Some(a) = act {
-                    self.chip_act(cx, a, (0.0, 0.0, 1.0, 1.0));
-                }
-            }
             DHit::Cancel | DHit::Close | DHit::Outside => {
                 if let Some(Dialog::Settings(s)) = &self.dialog {
                     if s.jamendo.text().trim() != discover::jamendo_key(&self.db, USER).unwrap_or_default() && s.jamendo.text().trim().is_empty() {
@@ -1038,6 +1039,10 @@ impl Music {
             let e = fc.key(k);
             return self.chooser_event(cx, e);
         }
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
+        }
         if self.menu.is_some() {
             if k.code == code::ESC {
                 if let Some((m, _)) = self.menu.take() {
@@ -1068,13 +1073,6 @@ impl Music {
                     code::ESC => cx.mark(self.id),
                     _ => self.dialog = Some(Dialog::Confirm(c, what)),
                 },
-                Dialog::Filters(f) => {
-                    if k.code == code::ESC {
-                        cx.mark(self.id);
-                    } else {
-                        self.dialog = Some(Dialog::Filters(f));
-                    }
-                }
                 Dialog::Settings(mut s) => {
                     if k.code == code::ESC {
                         cx.mark(self.id);
@@ -1100,7 +1098,7 @@ impl Music {
                         self.search.set("");
                         self.run_search(cx);
                     }
-                    cx.mark_area(self.id, self.lay.search);
+                    self.relayout(cx);
                 }
                 _ => match self.search.key(k) {
                     FieldEvent::Changed => {
@@ -1143,7 +1141,7 @@ impl Music {
             _ => {
                 if ctrl && k.letter == Some('f') {
                     self.search.focused = true;
-                    cx.mark_area(self.id, self.lay.search);
+                    self.relayout(cx);
                 } else if ctrl && k.letter == Some('q') {
                     cx.quit();
                 } else if !ctrl && k.ch == Some(' ') {
@@ -1159,7 +1157,7 @@ impl Music {
     /// `debug album <name>|<artist>`, `debug artist <name>`, `debug search <q>`,
     /// `debug now`, `debug queue`, `debug settings`, `debug menu <block> <row>`,
     /// `debug scroll <dy>`, `debug hero <i>`, `debug click <x> <y>`,
-    /// `debug rclick <x> <y>`, `debug filters`, `debug discover <source> [view]
+    /// `debug rclick <x> <y>`, `debug tags`, `debug discover <source> [view]
     /// [genre] [mood]`, `debug wheel <x> <y> <dy>`, `debug drag <x0> <y> <x1>`,
     /// `debug hits` (prints the clickable areas, for the click tests).
     pub fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
@@ -1198,7 +1196,9 @@ impl Music {
                 self.relayout(cx);
             }
             "settings" => self.open_settings(cx),
-            "filters" => self.open_filters(cx),
+            "tags" => {
+                self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None });
+            }
             "discover" => {
                 // `debug discover <source> [view] [genre] [mood]` (`-` for none).
                 let mut it = arg.split_whitespace();

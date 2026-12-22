@@ -55,6 +55,7 @@ see docs/mcp.md), on the window's database. Ported from LiteAura's agent tools:
 - `contacts_delete`: delete for good, needs `confirm: true` (destructive)
 - `contacts_import`, `contacts_export`: vCard files in the home, or vCard text
 - `contacts_birthdays`: birthdays in a date range (read only)
+- `contacts_pins`: the groups the user keeps pinned over the list
 - `contacts_groups`: list, fill, rename or delete groups (destructive: it can delete)
 - `contacts_duplicates`, `contacts_merge`: find and merge duplicates (merge is destructive)
 - `contacts_sync`: two-way CardDAV sync of the accounts added in the window (network)

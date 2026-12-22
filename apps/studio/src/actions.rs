@@ -1,0 +1,1815 @@
+//! What the window does to the project: editing, playing, saving, exporting,
+//! the browser's lists, messages from the assistant and other programs.
+
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use lite_studio_core::edit::{self, Launcher};
+use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig};
+use lite_studio_core::live::Deck;
+use lite_studio_core::rt::{Event as PlayerEvent, LaunchState};
+use lite_studio_core::store;
+use lite_ui::app::Cx;
+use lite_ui::dialog::{Confirm, Prompt};
+use lite_ui::fader::Meter;
+use lite_ui::field::TextField;
+use lite_ui::timeline::{self, Scale};
+use lite_ui::{i18n, R};
+use serde_json::json;
+
+use crate::ui::*;
+use crate::work::{Done, Work};
+use crate::{data_dir, Ask, Body, Browse, Entry, Module, MySynth, Page, Pane, Patch, Preview, Sel, Studio, Tab, APP, AUTOSAVE, BODIES, PAGES, TABS, USER, V, VIEWS};
+
+/// "1:23.4".
+pub fn clock(secs: f64) -> String {
+    let t = (secs.max(0.0) * 10.0).floor() as u64;
+    format!("{}:{:02}.{}", t / 600, t / 10 % 60, t % 10)
+}
+
+pub fn size(bytes: u64) -> String {
+    if bytes >= 1 << 20 {
+        format!("{:.1} MB", bytes as f64 / 1048576.0)
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
+    }
+}
+
+/// The launcher as it was left.
+pub fn load_launcher() -> Launcher {
+    std::fs::read(data_dir().join("launcher.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn t(k: &'static str) -> &'static str {
+    i18n::t(k)
+}
+
+impl Studio {
+    /* ── after an edit ── */
+
+    /// The project changed: playback follows, the save is on its way.
+    pub fn edited(&mut self) {
+        edit::name_clips(&mut self.arr, &mut self.next_uid);
+        self.version += 1;
+        self.dirty = true;
+        if self.arr_id.is_some() {
+            self.save_at = Some(Instant::now() + AUTOSAVE);
+        }
+        self.follow_edit();
+    }
+
+    /// Playback after an edit, whatever was edited.
+    fn follow_edit(&mut self) {
+        self.lch.bpm = self.arr.bpm;
+        self.player.sync(&self.arr);
+        self.player.sync_launcher(&self.lch.set_for(&self.scenes));
+        match self.previewing {
+            Preview::Pattern => {
+                if let Some(p) = self.pattern().cloned() {
+                    self.player.preview_changed(&p, false);
+                }
+            }
+            Preview::Builder => {
+                let p = self.builder_pattern();
+                self.player.preview_changed(&p, true);
+            }
+            _ => {}
+        }
+        self.want_measure();
+    }
+
+    /// Measures the mix when someone looks at the numbers or a loudness
+    /// target needs them, once the edits pause.
+    pub fn want_measure(&mut self) {
+        let target = self.arr.fx.get("loudness").copied().unwrap_or(0.0);
+        if target == 0.0 {
+            self.player.set_trim(0.0);
+        }
+        let looked_at = self.page == Page::Mixer && (self.detail_open || self.panes.is_stacked());
+        let wanted = (target != 0.0 || looked_at) && !self.arr.clips.is_empty() && self.measured != self.version + 1;
+        self.measure_at = wanted.then(|| Instant::now() + Duration::from_millis(if self.minimal { 2500 } else { 500 }));
+    }
+
+    pub fn start_measure(&mut self) {
+        // A machine busy playing does not measure too.
+        if self.is_sounding() && self.player.shared.load() > 0.35 {
+            self.measure_at = Some(Instant::now() + Duration::from_secs(2));
+            return;
+        }
+        self.measured = self.version + 1;
+        self.worker.send(Work::Measure(std::sync::Arc::new(self.arr.clone()), self.version));
+    }
+
+    fn check_selection(&mut self) {
+        let ok = match self.sel {
+            Sel::None => true,
+            Sel::Arr(i) => i < self.arr.clips.len(),
+            Sel::Lch(t, s) => self.lch.clip(t, s).is_some(),
+        };
+        if !ok {
+            self.sel = Sel::None;
+        }
+        let n = self.pattern().map_or(0, |p| p.voices.len());
+        self.voice = self.voice.min(n.saturating_sub(1));
+        self.want_infos();
+    }
+
+    /// Edited, and laid out again.
+    pub fn changed(&mut self, cx: &mut Cx<Self>) {
+        self.check_selection();
+        self.edited();
+        self.relayout(cx);
+    }
+
+    pub fn select_clip(&mut self, cx: &mut Cx<Self>, sel: Sel) {
+        if self.sel != sel {
+            self.stop_pattern_preview();
+            self.sel = sel;
+            self.voice = 0;
+            self.check_selection();
+        }
+        if self.is_roll() {
+            self.show_notes();
+        }
+        self.relayout(cx);
+    }
+
+    /// Scrolls the piano roll to the notes there are.
+    pub fn show_notes(&mut self) {
+        self.layout();
+        let notes = self.roll_notes();
+        let r = self.roll();
+        let (lo, hi) = notes.iter().fold((i32::MAX, i32::MIN), |(a, b), n| (a.min(n.pitch), b.max(n.pitch)));
+        let mid = if notes.is_empty() { self.voice().map_or(0, |v| self.octave_steps() * v.octave) } else { (lo + hi) / 2 };
+        let v = &mut self.views[V::Detail as usize];
+        let h = v.zone_rect(Zone::Main).3;
+        v.sy.jump((r.row_y(mid) - h / 2.0).max(0.0));
+    }
+
+    /// Degrees in an octave of the pattern's tuning.
+    pub fn octave_steps(&self) -> i32 {
+        match self.pattern().map_or("edo12", |p| p.tuning.as_str()) {
+            "edo19" => 19,
+            "edo24" => 24,
+            "edo31" => 31,
+            "ji7" => 7,
+            _ => 12,
+        }
+    }
+
+    /// Reads the audio files the project and the window show.
+    fn want_infos(&mut self) {
+        let missing: Vec<String> = self.arr.clips.iter().filter_map(|c| c.audio.as_ref()).map(|a| a.src.clone()).filter(|s| !self.infos.contains_key(s)).collect();
+        for m in missing {
+            self.infos.insert(m.clone(), Err(String::new()));
+            self.worker.send(Work::Info(m));
+        }
+    }
+
+    /* ── lists and files ── */
+
+    pub fn read_lists(&mut self) {
+        self.arrs = store::list_arrangements(&self.db, USER).unwrap_or_default();
+        self.patterns = store::list(&self.db, USER).unwrap_or_default();
+        self.presets = store::list_presets(&self.db, USER).unwrap_or_default();
+    }
+
+    fn tell_widgets(&self) {
+        lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
+    }
+
+    /// Writes the project; true when it is on the disk.
+    pub fn save(&mut self, cx: &mut Cx<Self>) -> bool {
+        let title = if self.arr.title.trim().is_empty() { t("plugin.studio.toolbar.titlePlaceholder").to_string() } else { self.arr.title.trim().to_string() };
+        self.arr.title = title.clone();
+        let id = self.arr_id.clone();
+        let done = match &id {
+            Some(id) => store::update_arrangement(&self.db, id, USER, &title, &self.arr),
+            None => Ok(false),
+        };
+        let done = match done {
+            // New, or deleted behind our back: it gets a place of its own.
+            Ok(false) => {
+                let id = store::new_id();
+                let r = store::insert_arrangement(&self.db, &id, USER, &title, &self.arr);
+                self.arr_id = Some(id);
+                r.map(|_| true)
+            }
+            r => r,
+        };
+        self.save_at = None;
+        match done {
+            Ok(_) => {
+                self.dirty = false;
+                self.read_lists();
+                self.tell_widgets();
+                self.relayout(cx);
+                true
+            }
+            Err(e) => {
+                eprintln!("{APP}: save: {e}");
+                self.say(cx, t("plugin.studio.toast.saveFailed"), true);
+                false
+            }
+        }
+    }
+
+    pub fn autosave(&mut self, cx: &mut Cx<Self>) {
+        if self.dirty && self.arr_id.is_some() {
+            self.save(cx);
+        }
+    }
+
+    pub fn close(&mut self, cx: &mut Cx<Self>) {
+        self.autosave(cx);
+        // Work with no name yet is not thrown away with the window.
+        if self.dirty && !self.arr.clips.is_empty() && self.arr_id.is_none() {
+            self.save(cx);
+        }
+        if let Ok(b) = serde_json::to_vec(&self.lch) {
+            let _ = std::fs::create_dir_all(data_dir());
+            let _ = lite_core::paths::write_atomic(&data_dir().join("launcher.json"), &b);
+        }
+        cx.quit();
+    }
+
+    fn unsaved(&self) -> bool {
+        self.dirty && !self.arr.clips.is_empty() && self.arr_id.is_none()
+    }
+
+    pub fn ask(&mut self, cx: &mut Cx<Self>, msg: String, ok: &'static str, danger: bool, what: Ask) {
+        let mut d = Confirm::new(msg, ok, t("lite.studio.cancel"), danger);
+        d.layout(&self.text.borrow(), self.w, self.h);
+        self.ask = Some((d, what));
+        cx.mark(self.win);
+    }
+
+    pub fn open_project(&mut self, cx: &mut Cx<Self>, id: &str, asked: bool) {
+        if self.unsaved() && !asked {
+            let msg = i18n::tf("plugin.studio.project.discard", &[("name", &self.arr.title)]);
+            return self.ask(cx, msg, t("lite.studio.discard"), true, Ask::OpenProject(id.into()));
+        }
+        self.autosave(cx);
+        self.load(cx, id);
+    }
+
+    fn load(&mut self, cx: &mut Cx<Self>, id: &str) {
+        let row = store::get_arrangement(&self.db, USER, id).ok().flatten();
+        let arr = row.as_ref().map(store::arr_full_json).ok_or_else(|| "arrangement not found".to_string()).and_then(|v| engine::parse_arrangement(&v));
+        match arr {
+            Ok(a) => {
+                let playing = self.player.is_playing();
+                self.stop_all();
+                self.arr = a;
+                self.arr_id = Some(id.to_string());
+                self.sel = if self.arr.clips.is_empty() { Sel::None } else { Sel::Arr(0) };
+                self.begin(cx);
+                if playing {
+                    self.play(cx, 0.0);
+                }
+            }
+            Err(e) => self.say(cx, e, true),
+        }
+    }
+
+    /// The window on another project.
+    fn begin(&mut self, cx: &mut Cx<Self>) {
+        self.voice = 0;
+        self.insert = None;
+        self.start_beat = 0.0;
+        self.measure = None;
+        self.shown.head = None;
+        self.shown.time.clear();
+        self.sketches.borrow_mut().clear();
+        self.auto_open = self.arr.tracks.iter().filter(|t| t.automation.lanes.iter().any(|l| !l.points.is_empty())).map(|t| t.id.clone()).collect();
+        self.check_selection();
+        self.edited();
+        (self.dirty, self.save_at) = (false, None);
+        self.layout();
+        self.fit();
+        if self.is_roll() {
+            self.show_notes();
+        }
+        self.relayout(cx);
+    }
+
+    pub fn new_project(&mut self, cx: &mut Cx<Self>, asked: bool) {
+        if self.unsaved() && !asked {
+            let msg = i18n::tf("plugin.studio.project.discard", &[("name", &self.arr.title)]);
+            return self.ask(cx, msg, t("lite.studio.discard"), true, Ask::NewProject);
+        }
+        self.autosave(cx);
+        self.stop_all();
+        let bpm = self.arr.bpm;
+        self.arr = edit::blank(t("plugin.studio.project.untitled"));
+        self.arr.bpm = bpm;
+        self.arr_id = None;
+        self.sel = Sel::None;
+        self.begin(cx);
+    }
+
+    fn save_as(&mut self, cx: &mut Cx<Self>) {
+        let base = self.arr.title.clone();
+        if self.arrs.iter().any(|a| a.1 == base) {
+            self.arr.title = (2..).map(|n| format!("{base} ({n})")).find(|t| !self.arrs.iter().any(|a| a.1 == *t)).unwrap_or(base);
+        }
+        self.arr_id = None;
+        if self.save(cx) {
+            let msg = i18n::tf("plugin.studio.project.savedAs", &[("name", &self.arr.title)]);
+            self.say(cx, msg, false);
+        }
+    }
+
+    pub fn answer(&mut self, cx: &mut Cx<Self>, yes: bool) {
+        let Some((_, what)) = self.ask.take() else { return };
+        cx.mark(self.win);
+        if !yes {
+            return;
+        }
+        match what {
+            Ask::OpenProject(id) => self.open_project(cx, &id, true),
+            Ask::NewProject => self.new_project(cx, true),
+            Ask::Reload(id) => {
+                self.dirty = false;
+                self.load(cx, &id);
+            }
+            Ask::DeleteProject(id) => {
+                let _ = store::delete_arrangement(&self.db, &id, USER);
+                if self.arr_id.as_deref() == Some(&id) {
+                    // Still on screen: it can be saved again.
+                    (self.arr_id, self.save_at, self.dirty) = (None, None, true);
+                }
+                self.read_lists();
+                self.tell_widgets();
+                self.relayout(cx);
+            }
+            Ask::Song(j) => self.start_song(cx, *j),
+            Ask::DeletePattern(id) => {
+                let _ = store::delete(&self.db, &id, USER);
+                self.read_lists();
+                self.relayout(cx);
+            }
+        }
+    }
+
+    /// The state of the project in a word.
+    pub fn status(&self) -> String {
+        t(if self.waiting.is_some() || self.worker.running > 0 && self.measure_at.is_none() && self.exporting() {
+            "plugin.studio.status.rendering"
+        } else if self.is_sounding() {
+            "plugin.studio.status.playing"
+        } else if self.dirty {
+            "plugin.studio.status.unsavedShort"
+        } else {
+            "plugin.studio.status.saved"
+        })
+        .to_string()
+    }
+
+    fn exporting(&self) -> bool {
+        self.busy_export
+    }
+
+    /* ── messages ── */
+
+    /// A command line, or what another program says.
+    pub fn command(&mut self, cx: &mut Cx<Self>, line: &str) {
+        let (cmd, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let rest = rest.trim();
+        match cmd {
+            "open" if !rest.is_empty() => {
+                if self.arr_id.as_deref() != Some(rest) {
+                    self.open_project(cx, rest, false);
+                }
+            }
+            "play" => self.play(cx, 0.0),
+            "stop" => {
+                self.stop_all();
+                self.relayout(cx);
+            }
+            // The assistant composed a pattern: on a new track, and heard.
+            "track" => {
+                self.read_lists();
+                let cfg = store::get(&self.db, USER, rest).ok().flatten().and_then(|r| serde_json::from_str::<TrackConfig>(&r.7).ok());
+                if let Some(cfg) = cfg {
+                    let name = if cfg.title.trim().is_empty() || cfg.title == "Untitled" { cfg.voices.first().map_or("Track", |v| edit::kind_label(&v.kind)).to_string() } else { cfg.title.clone() };
+                    let i = edit::add_track(&mut self.arr, &name, cfg.clone());
+                    if !self.shows_arranger() {
+                        self.body = Body::Arranger;
+                    }
+                    edit::fit_length(&mut self.arr, &self.lens);
+                    self.changed(cx);
+                    self.select_clip(cx, Sel::Arr(i));
+                    self.start_preview(Preview::Pattern, |p| p.preview(0, &cfg, false));
+                }
+            }
+            "changed" => {
+                self.read_lists();
+                let open = self.arr_id.as_deref() == Some(rest);
+                if self.dirty && !self.arr.clips.is_empty() {
+                    let name = if open { self.arr.title.clone() } else { self.arrs.iter().find(|a| a.0 == rest).map_or(String::new(), |a| a.1.clone()) };
+                    let msg = i18n::tf("plugin.studio.dialog.agentReload", &[("name", &name)]);
+                    // Its own save must not overwrite what the assistant did.
+                    self.save_at = None;
+                    return self.ask(cx, msg, t("plugin.studio.project.openLabel"), false, Ask::Reload(rest.into()));
+                }
+                self.load(cx, rest);
+            }
+            "song" => self.song_moved(cx, rest),
+            "provider" => {
+                self.songs.read();
+                self.relayout(cx);
+            }
+            "refresh" => {
+                self.read_lists();
+                if self.files.is_some() {
+                    self.worker.send(Work::Library);
+                }
+                self.relayout(cx);
+            }
+            _ => cx.mark(self.win),
+        }
+    }
+
+    /// What the worker finished.
+    pub fn finished(&mut self, cx: &mut Cx<Self>) {
+        let done = self.worker.done();
+        if done.is_empty() {
+            return;
+        }
+        for d in done {
+            match d {
+                Done::Info(p, r) => {
+                    match &r {
+                        Ok(i) => {
+                            self.lens.insert(p.clone(), i.duration);
+                        }
+                        Err(e) => {
+                            eprintln!("{APP}: {p}: {e}");
+                            self.say(cx, t("plugin.studio.toast.audioFailed"), true);
+                        }
+                    }
+                    self.infos.insert(p.clone(), r);
+                    // Its length was not known when it was put there.
+                    if self.arr.clips.iter().any(|c| c.length_beats.is_none() && c.audio.as_ref().is_some_and(|a| a.src == p)) {
+                        let before = self.arr.length_beats;
+                        edit::fit_length(&mut self.arr, &self.lens);
+                        if self.arr.length_beats != before {
+                            self.edited();
+                        }
+                    }
+                }
+                Done::Library(f) => self.files = Some(f),
+                Done::Measured(v, r) => {
+                    if v == self.version {
+                        match r {
+                            Ok(m) => {
+                                self.player.set_trim(m.trim_db);
+                                self.measure = Some(m);
+                            }
+                            Err(e) => eprintln!("{APP}: measure: {e}"),
+                        }
+                    }
+                }
+                Done::Exported(r) => {
+                    self.busy_export = false;
+                    match r {
+                        Ok((path, lufs)) => {
+                            let msg = i18n::tf("plugin.studio.toast.exported", &[("path", &path), ("lufs", &format!("{lufs:.1}"))]);
+                            self.say(cx, msg, false);
+                            if self.files.is_some() {
+                                self.worker.send(Work::Library);
+                            }
+                            self.tell_widgets();
+                        }
+                        Err(e) => self.say(cx, e, true),
+                    }
+                }
+                Done::PatternSaved(r) => match r {
+                    Ok(name) => {
+                        self.read_lists();
+                        self.say(cx, i18n::tf("plugin.studio.toast.patternSaved", &[("name", &name)]), false);
+                    }
+                    Err(e) => self.say(cx, e, true),
+                },
+            }
+        }
+        self.relayout(cx);
+    }
+
+    /* ── playing ── */
+
+    pub fn is_sounding(&self) -> bool {
+        self.player.is_playing() || self.scenes.iter().any(|s| s.is_some())
+    }
+
+    pub fn play(&mut self, cx: &mut Cx<Self>, beat: f64) {
+        if self.arr.tracks.is_empty() || self.arr.clips.is_empty() {
+            return self.say(cx, t("plugin.studio.toast.needTrackAndClip"), true);
+        }
+        self.stop_preview();
+        self.waiting = Some(Instant::now());
+        self.player.play(&self.arr, beat, self.looped);
+        self.want_measure();
+        self.relayout(cx);
+    }
+
+    pub fn stop_all(&mut self) {
+        self.player.stop();
+        self.player.launch_stop_all();
+        self.scenes.iter_mut().for_each(|s| *s = None);
+        self.stop_preview();
+        self.player.stop_preview(1);
+        self.waiting = None;
+    }
+
+    pub fn toggle_play(&mut self, cx: &mut Cx<Self>) {
+        if self.is_sounding() {
+            self.stop_all();
+            self.relayout(cx);
+        } else if self.body == Body::Launcher {
+            self.launch_scene(cx, 0);
+        } else {
+            self.play(cx, self.start_beat);
+        }
+    }
+
+    fn start_preview(&mut self, what: Preview, f: impl FnOnce(&mut lite_studio_core::rt::Player)) {
+        self.previewing = what;
+        self.preview_started = false;
+        f(&mut self.player);
+    }
+
+    pub fn stop_preview(&mut self) {
+        if self.previewing != Preview::None {
+            self.player.stop_preview(0);
+            self.previewing = Preview::None;
+        }
+    }
+
+    fn stop_pattern_preview(&mut self) {
+        if self.previewing == Preview::Pattern {
+            self.stop_preview();
+        }
+    }
+
+    /// The selected voice at a pitch, or a pad, heard once.
+    pub fn hear(&mut self, pitch: Option<i32>, pad: usize) {
+        let (Some(p), Some(v)) = (self.pattern(), self.voice()) else { return };
+        let (degree, octave) = match pitch {
+            Some(d) => (d - self.octave_steps() * v.octave, v.octave),
+            None => (v.degree, v.octave),
+        };
+        let one = edit::audition(p, v, degree, octave, pad);
+        if let Some(d) = pitch {
+            self.readout = i18n::tf("plugin.studio.readout.noteOnly", &[("note", &edit::degree_label(d, &p.tuning))]);
+        }
+        self.player.preview(1, &one, false);
+    }
+
+    fn launch(&mut self, cx: &mut Cx<Self>, tracks: Vec<usize>) {
+        self.scenes.resize(self.lch.tracks.len(), None);
+        self.waiting = Some(Instant::now());
+        let set = self.lch.set_for(&self.scenes);
+        self.player.launch(&set, &tracks);
+        self.relayout(cx);
+    }
+
+    fn launch_scene(&mut self, cx: &mut Cx<Self>, scene: usize) {
+        self.scenes.resize(self.lch.tracks.len(), None);
+        let tracks: Vec<usize> = (0..self.lch.tracks.len()).filter(|t| self.lch.clip(*t, scene).is_some()).collect();
+        for t in &tracks {
+            self.scenes[*t] = Some(scene as u16);
+        }
+        if !tracks.is_empty() {
+            self.launch(cx, tracks);
+        }
+    }
+
+    fn stop_track(&mut self, t: usize, now: bool) {
+        if let Some(s) = self.scenes.get_mut(t) {
+            *s = None;
+        }
+        self.player.launch_stop(t, now);
+    }
+
+    pub fn player_events(&mut self, cx: &mut Cx<Self>) {
+        for e in self.player.events() {
+            match e {
+                PlayerEvent::Started => self.waiting = None,
+                PlayerEvent::Failed(e) => {
+                    self.waiting = None;
+                    eprintln!("{APP}: {e}");
+                    self.say(cx, e, true);
+                }
+                PlayerEvent::NoSound(e) => {
+                    eprintln!("{APP}: sound: {e}");
+                    self.stop_all();
+                    self.say(cx, i18n::tf("lite.studio.noSound", &[("error", &e)]), true);
+                }
+            }
+            self.relayout(cx);
+        }
+    }
+
+    /// Looks at playback and repaints what moved: the playhead's strip, the
+    /// time, the step, the meters, the load. Nothing else.
+    pub fn follow(&mut self, cx: &mut Cx<Self>) {
+        if self.player.poll() {
+            self.relayout(cx);
+        }
+        let shared = self.player.shared.clone();
+        let now = shared.now();
+        let rate = shared.rate() as f64;
+        let spb = rate * 60.0 / self.arr.bpm;
+        // A preview that ended by itself.
+        if self.previewing != Preview::None {
+            if now.preview.is_some() {
+                self.preview_started = true;
+            } else if self.preview_started {
+                self.previewing = Preview::None;
+                self.relayout(cx);
+            }
+        }
+        // The playhead.
+        let head = (now.playing && self.shows_arranger()).then(|| self.scale.x(now.pos / spb).round());
+        if head != self.shown.head {
+            for x in [self.shown.head, head].into_iter().flatten() {
+                if let Some(r) = self.head_strip(x) {
+                    cx.mark_area(self.win, r);
+                }
+            }
+            self.shown.head = head;
+            // Knobs that follow a lane move with it.
+            if now.playing && self.page == Page::Devices {
+                self.mark_automated(cx);
+            }
+        }
+        // Time and beat.
+        let (beat, secs) = if now.playing {
+            (Some(now.pos / spb), now.pos / rate)
+        } else if now.launching {
+            (Some(now.launcher_pos / spb), now.launcher_pos / rate)
+        } else {
+            (None, self.start_beat * 60.0 / self.arr.bpm)
+        };
+        let b = beat.unwrap_or(self.start_beat);
+        let at = ((b * 4.0) as u64, (secs * 10.0) as u64);
+        // The dot is on for the first eighth of a second of a beat.
+        let on = beat.filter(|b| b.fract() * 60.0 / self.arr.bpm < 0.13).map(|b| b as u64 % 4 == 0);
+        if at != self.shown.at || on != self.shown.beat || self.shown.time.is_empty() {
+            if at != self.shown.at || self.shown.time.is_empty() {
+                use std::fmt::Write;
+                self.shown.time.clear();
+                let _ = write!(self.shown.time, "{}.{}.{} {}", at.0 / 16 + 1, at.0 / 4 % 4 + 1, at.0 % 4 + 1, clock(secs));
+            }
+            (self.shown.at, self.shown.beat) = (at, on);
+            if let Some(r) = self.time_rect() {
+                self.mark(cx, r);
+            }
+        }
+        // The load, said in whole percents, not at every breath.
+        let load = if shared.asleep.load(Ordering::Relaxed) { 0 } else { (shared.load() * 100.0).round() as u32 };
+        if load != self.shown.load && (load == 0 || self.load_at.elapsed() > Duration::from_millis(400)) {
+            self.shown.load = load;
+            self.load_at = Instant::now();
+            if let Some(r) = self.load_rect() {
+                self.mark(cx, r);
+            }
+        }
+        self.follow_step(cx, &now, spb);
+        self.follow_launcher(cx);
+        self.follow_meters(cx);
+    }
+
+    /// The step of the edited pattern that sounds.
+    fn follow_step(&mut self, cx: &mut Cx<Self>, now: &lite_studio_core::rt::Now, spb: f64) {
+        let beat = match (self.sel, &self.previewing) {
+            (_, Preview::Pattern) => now.preview.map(|p| p / spb),
+            (Sel::Arr(i), _) if now.playing => self.arr.clips.get(i).and_then(|c| {
+                let b = now.pos / spb - c.start;
+                (b >= 0.0 && b < self.clip_beats(c)).then_some(b + c.offset_beats)
+            }),
+            (Sel::Lch(t, s), _) if now.launching && shared_scene(&self.shown.launch, t) == Some(s as u16) => Some((now.launcher_pos - self.player.shared.launch_start(t) as f64) / spb),
+            _ => None,
+        };
+        let steps = self.pattern().map_or(16, |p| p.steps as usize);
+        let one_pass = self.previewing == Preview::Pattern;
+        let step = beat.filter(|b| *b >= 0.0).map(|b| (b * 4.0) as usize).filter(|s| !one_pass || *s < steps).map(|s| s % steps.max(1));
+        if step == self.shown.step {
+            return;
+        }
+        let v = self.view(V::Detail);
+        if self.page == Page::Editor && self.pattern().is_some() && v.is_shown() {
+            let w = if self.is_roll() { self.roll().cell.0 } else { self.grid().cell.0 };
+            for s in [self.shown.step, step].into_iter().flatten() {
+                for z in [Zone::Main, Zone::Top] {
+                    let (o, r) = (v.origin(z), v.zone_rect(z));
+                    if let Some(r) = cut((o.0 + s as f32 * w, r.1, w, r.3), r) {
+                        cx.mark_area(self.win, r);
+                    }
+                }
+            }
+        }
+        self.shown.step = step;
+    }
+
+    fn follow_launcher(&mut self, cx: &mut Cx<Self>) {
+        let n = self.lch.tracks.len().min(engine::MAX_TRACKS);
+        let mut changed = self.shown.launch.len() != n;
+        self.shown.launch.resize(n, LaunchState::default());
+        for (t, was) in self.shown.launch.iter_mut().enumerate() {
+            let is = self.player.shared.launch_state(t);
+            changed |= *was != is;
+            *was = is;
+        }
+        if changed {
+            self.mark(cx, self.view(V::Lch).area);
+        }
+    }
+
+    /// Feeds the meters on screen; those that moved repaint their bar.
+    fn follow_meters(&mut self, cx: &mut Cx<Self>) {
+        let now = Instant::now();
+        let shared = self.player.shared.clone();
+        let main = shared.take_main();
+        let quiet = shared.asleep.load(Ordering::Relaxed);
+        let mut moved = std::mem::take(&mut self.moved);
+        moved.clear();
+        let mut feed = |m: M, p: f32| {
+            let meter: &mut Meter = self.meters.entry(m).or_default();
+            meter.update(p, now);
+            if quiet {
+                meter.rest();
+            }
+            if meter.moved() {
+                moved.push(m);
+            }
+        };
+        feed(M::Reverb, main[0]);
+        feed(M::Delay, main[1]);
+        feed(M::Master, main[2].max(main[3]));
+        for t in 0..self.arr.tracks.len() {
+            feed(M::Track(t as u8), shared.take_peak(Deck::Arranger, t));
+        }
+        for t in 0..self.lch.tracks.len() {
+            feed(M::Launch(t as u8), shared.take_peak(Deck::Launcher, t));
+        }
+        self.moved = moved;
+        let moved = &self.moved;
+        if moved.is_empty() {
+            return;
+        }
+        for v in VIEWS {
+            let view = self.view(v);
+            for i in &view.items {
+                let r = match i.kind {
+                    Kind::Meter(m) if moved.contains(&m) => i.r,
+                    Kind::Fader { meter, .. } if moved.contains(&meter) => lite_ui::fader::meter_rect(i.r),
+                    _ => continue,
+                };
+                if let Some(r) = view.on_screen(&Item { r, ..i.clone() }) {
+                    cx.mark_area(self.win, r);
+                }
+            }
+        }
+    }
+
+    /* ── automation seen from a knob ── */
+
+    /// The lane path of a voice's knob.
+    fn lane_path(&self, p: P) -> Option<String> {
+        let v = self.voice;
+        Some(match p {
+            P::Synth(k) => format!("voice.{v}.{k}"),
+            P::VLevel => format!("voice.{v}.level"),
+            P::VPan => format!("voice.{v}.pan"),
+            P::VFx(i, k) => format!("voice.{v}.fx.{i}.{k}"),
+            _ => return None,
+        })
+    }
+
+    fn lane_of(&self, p: P) -> Option<&engine::AutomationLane> {
+        let t = edit::track_of(&self.arr, self.arr_clip()?)?;
+        let path = self.lane_path(p)?;
+        self.arr.tracks[t].automation.lanes.iter().find(|l| l.param == path)
+    }
+
+    pub fn is_automated(&self, p: P) -> bool {
+        self.lane_of(p).is_some()
+    }
+
+    /// Where a lane holds a knob now, while it plays.
+    pub fn playing_value(&self, p: P) -> Option<f64> {
+        let x = self.shown.head?;
+        let l = self.lane_of(p).filter(|l| !l.points.is_empty())?;
+        Some(engine::envelope_at(&l.points, self.scale.beat(x), 0.0))
+    }
+
+    fn mark_automated(&self, cx: &mut Cx<Self>) {
+        let v = self.view(V::Detail);
+        for i in &v.items {
+            if let Kind::Knob { p, .. } = i.kind {
+                if self.lane_of(p).is_some_and(|l| l.points.len() > 1) {
+                    if let Some(r) = v.on_screen(i) {
+                        cx.mark_area(self.win, r);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn lane_range(&self, track: usize, path: &str) -> (f64, f64) {
+        edit::automatable(&self.arr, track).iter().find(|a| a.path == path).map_or((0.0, 1.0), |a| (a.min, a.max))
+    }
+
+    fn automate(&mut self, cx: &mut Cx<Self>, p: P) {
+        let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) else {
+            return self.say(cx, t("plugin.studio.toast.noTrackToAutomate"), true);
+        };
+        let Some(path) = self.lane_path(p) else { return };
+        edit::lane_for(&mut self.arr.tracks[t], &path);
+        self.auto_open.insert(self.arr.tracks[t].id.clone());
+        let label = self.spec(p).label;
+        let msg = i18n::tf("plugin.studio.toast.automating", &[("label", &label), ("track", &self.arr.tracks[t].name)]);
+        self.changed(cx);
+        let y = self.lane_y(t);
+        self.views[V::Arr as usize].sy.reveal(y, y + 120.0);
+        self.say(cx, msg, false);
+    }
+
+    /* ── zoom ── */
+
+    /// The whole song in the arranger's width.
+    pub fn fit(&mut self) {
+        let w = self.view(V::Arr).zone_rect(Zone::Main).2;
+        if w > 50.0 {
+            self.scale = Scale::fit(edit::content_end(&self.arr, &self.lens).max(16.0), w - 24.0);
+            self.views[V::Arr as usize].sx.jump(0.0);
+        }
+    }
+
+    /// Zooms about a window position (the middle of the lanes by default).
+    pub fn zoom(&mut self, cx: &mut Cx<Self>, k: f32, at: Option<f32>) {
+        let v = self.view(V::Arr);
+        let m = v.zone_rect(Zone::Main);
+        let at = at.map_or(m.2 / 2.0, |x| (x - m.0).clamp(0.0, m.2));
+        let scroll = self.scale.zoom(self.scale.ppb * k, at, v.sx.offset());
+        // The content's new width first, or the jump is cut to the old one.
+        self.shown.head = None;
+        self.layout();
+        self.views[V::Arr as usize].sx.jump(scroll);
+        self.relayout(cx);
+    }
+
+    /* ── builders ── */
+
+    /// The builder's sound on four beats, to hear it.
+    pub fn builder_pattern(&self) -> TrackConfig {
+        let v = VoiceConfig { octave: -1, ..self.builder_voice() };
+        TrackConfig { title: "preview".into(), bpm: self.arr.bpm, voices: vec![VoiceConfig { rhythm: "x...x...x...x...".into(), ..v }], fx: Default::default(), ..TrackConfig::default() }
+    }
+
+    fn builder_voice(&self) -> VoiceConfig {
+        if self.body == Body::WaveMe {
+            VoiceConfig { grid: Some(self.patch.patch()), ..edit::voice("grid", "x...") }
+        } else {
+            VoiceConfig { synth: self.my.params(), midi: self.my.midi.clone(), fx: self.my.fx.clone(), ..edit::voice("synthme", "x...") }
+        }
+    }
+
+    /// A builder's knob or list moved.
+    pub fn builder_changed(&mut self, cx: &mut Cx<Self>) {
+        if self.previewing == Preview::Builder {
+            let p = self.builder_pattern();
+            self.player.preview_changed(&p, true);
+        }
+        self.relayout(cx);
+    }
+
+    fn save_builder(&mut self, cx: &mut Cx<Self>) {
+        let wave = self.body == Body::WaveMe;
+        let name = if wave { self.patch.name.trim() } else { self.my.name.trim() }.to_string();
+        if name.is_empty() {
+            return self.say(cx, t(if wave { "plugin.studio.toast.namePatch" } else { "plugin.studio.toast.nameInstrument" }), true);
+        }
+        let v = self.builder_voice();
+        let params = if wave { json!({ "grid": v.grid }) } else { json!({ "synth": v.synth, "midi": v.midi, "fx": v.fx }) };
+        match store::insert_preset(&self.db, &store::new_id(), USER, if wave { "grid" } else { "synthme" }, &name, &params.to_string()) {
+            Ok(()) => {
+                self.read_lists();
+                self.say(cx, i18n::tf(if wave { "plugin.studio.toast.patchSaved" } else { "plugin.studio.toast.instrumentSaved" }, &[("name", &name)]), false);
+                self.relayout(cx);
+            }
+            Err(e) => self.say(cx, e.to_string(), true),
+        }
+    }
+
+    fn apply_builder(&mut self, cx: &mut Cx<Self>) {
+        if self.voice().is_none() {
+            return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
+        }
+        let new = self.builder_voice();
+        self.with_voice(|v| {
+            v.kind = new.kind;
+            v.synth = new.synth;
+            v.grid = new.grid;
+            v.midi = new.midi;
+            v.fx = new.fx;
+        });
+        let wave = self.body == Body::WaveMe;
+        self.changed(cx);
+        self.say(cx, t(if wave { "plugin.studio.toast.gridApplied" } else { "plugin.studio.toast.synthmeApplied" }), false);
+    }
+
+    fn add_module(&mut self, cx: &mut Cx<Self>, kind: usize) {
+        let Some(k) = lite_studio_core::grid::MODULE_KINDS.get(kind) else { return };
+        let v = self.view(V::Build);
+        let n = self.patch.modules.len();
+        // In sight, a step away from the last one.
+        let (x, y) = (v.sx.offset() + 40.0 + (n % 4) as f32 * 30.0, v.sy.offset() + 40.0 + (n % 5) as f32 * 26.0);
+        self.patch.modules.push(Module { id: format!("m{}", store::short_id()), kind: k.to_string(), x, y, params: Default::default() });
+        self.builder_changed(cx);
+    }
+
+    /* ── browser ── */
+
+    pub fn open_browser(&mut self, cx: &mut Cx<Self>, tab: Tab, browse: Browse) {
+        self.tab = tab;
+        self.browse = browse;
+        self.browser_open = true;
+        self.search.set("");
+        self.views[V::Browser as usize].sy.jump(0.0);
+        self.panes.show(Pane::Browser);
+        if tab == Tab::Audio {
+            self.worker.send(Work::Library);
+        }
+        self.relayout(cx);
+    }
+
+    pub fn close_browser(&mut self, cx: &mut Cx<Self>) {
+        self.browser_open = false;
+        self.browse = Browse::Plain;
+        self.search.focused = false;
+        self.song_focus(cx, None);
+        if matches!(self.previewing, Preview::File(_)) {
+            self.stop_preview();
+        }
+        if self.panes.top() == Pane::Browser {
+            self.panes.back();
+        }
+        self.relayout(cx);
+    }
+
+    /// A new sound from the browser: on a new track, as a new voice, or on
+    /// the selected voice.
+    fn take_sound(&mut self, cx: &mut Cx<Self>, name: &str, p: TrackConfig, keep_sound: impl FnOnce(&mut VoiceConfig)) {
+        match self.browse {
+            Browse::AddTrack => {
+                if self.body == Body::Launcher {
+                    self.lch.add_track(name, p);
+                } else {
+                    let i = edit::add_track(&mut self.arr, name, p);
+                    edit::fit_length(&mut self.arr, &self.lens);
+                    self.sel = Sel::Arr(i);
+                    self.voice = 0;
+                }
+                self.close_browser(cx);
+                self.changed(cx);
+                if self.is_roll() {
+                    self.show_notes();
+                }
+            }
+            Browse::AddVoice => {
+                let n = self.pattern().map_or(0, |p| p.voices.len());
+                if n >= edit::MAX_EDIT_VOICES {
+                    return self.say(cx, t("plugin.studio.toast.maxVoices"), true);
+                }
+                let v = p.voices.into_iter().next();
+                self.with_pattern(|p| p.voices.extend(v.map(|v| VoiceConfig { rhythm: "x...".into(), notes: Vec::new(), ..v })));
+                self.voice = n;
+                self.close_browser(cx);
+                self.changed(cx);
+            }
+            Browse::Plain => {
+                if self.voice().is_none() {
+                    return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
+                }
+                self.with_voice(keep_sound);
+                self.changed(cx);
+                self.hear(None, self.pad);
+            }
+        }
+    }
+
+    pub fn row(&mut self, cx: &mut Cx<Self>, n: usize, action: Option<u8>) {
+        let Some(e) = self.entries.get(n).cloned() else { return };
+        match (e, action) {
+            (Entry::NewProject, _) => {
+                self.close_browser(cx);
+                self.new_project(cx, false);
+            }
+            (Entry::Song, _) => self.open_song(cx),
+            (Entry::Project(i), a) => {
+                let Some(r) = self.arrs.get(i).cloned() else { return };
+                match a {
+                    None => {
+                        self.close_browser(cx);
+                        self.open_project(cx, &r.0, false);
+                    }
+                    Some(0) => self.edit_field(cx, F::Project(i as u16), &r.1),
+                    Some(1) => {
+                        if let Ok(a) = engine::parse_arrangement(&store::arr_full_json(&r)) {
+                            let title = format!("{} {}", r.1, t("plugin.studio.project.copySuffix"));
+                            let _ = store::insert_arrangement(&self.db, &store::new_id(), USER, &title, &engine::Arrangement { title: title.clone(), ..a });
+                            self.read_lists();
+                            self.relayout(cx);
+                        }
+                    }
+                    _ => {
+                        let msg = i18n::tf("plugin.studio.dialog.delete", &[("name", &r.1)]);
+                        self.ask(cx, msg, t("plugin.studio.browser.deleteArrangement"), true, Ask::DeleteProject(r.0));
+                    }
+                }
+            }
+            (Entry::Audio(i), a) => {
+                let Some(f) = self.files.as_ref().and_then(|f| f.get(i)).cloned() else { return };
+                match a {
+                    Some(1) => {
+                        let start = if self.player.is_playing() { self.shown.head.map_or(0.0, |x| self.scale.beat(x).floor()) } else { self.start_beat };
+                        let name = f.name.trim_end_matches(".wav").to_string();
+                        let i = edit::add_audio(&mut self.arr, &f.path, &name, start, None);
+                        self.sel = Sel::Arr(i);
+                        if !self.shows_arranger() {
+                            self.body = Body::Arranger;
+                        }
+                        self.changed(cx);
+                        self.say(cx, i18n::tf("plugin.studio.toast.audioAdded", &[("name", &name)]), false);
+                    }
+                    _ => {
+                        let same = self.previewing == Preview::File(f.path.clone());
+                        self.stop_preview();
+                        if !same {
+                            self.start_preview(Preview::File(f.path.clone()), |p| p.preview_file(&f.path));
+                        }
+                        self.relayout(cx);
+                    }
+                }
+            }
+            (Entry::Pattern(i), a) => {
+                let Some(r) = self.patterns.get(i).cloned() else { return };
+                let Ok(cfg) = serde_json::from_str::<TrackConfig>(&r.7) else {
+                    return self.say(cx, t("plugin.studio.toast.patternNotFound"), true);
+                };
+                match a {
+                    None => {
+                        self.stop_preview();
+                        // Heard, not edited: the editor's own preview is another.
+                        self.start_preview(Preview::File(r.0), |p| p.preview(0, &cfg, false));
+                        self.relayout(cx);
+                    }
+                    Some(0) => {
+                        if self.body == Body::Launcher {
+                            let t = if let Sel::Lch(t, _) = self.sel { t } else { 0 };
+                            let s = self.lch.free_scene(t);
+                            self.lch.set(t, s, Some(cfg));
+                            self.changed(cx);
+                        } else {
+                            let track = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)).filter(|t| self.arr.tracks[*t].kind != "audio");
+                            let i = match track {
+                                Some(t) => edit::add_clip(&mut self.arr, t, cfg, &self.lens),
+                                None => Some(edit::add_track(&mut self.arr, &r.1, cfg)),
+                            };
+                            if let Some(i) = i {
+                                self.sel = Sel::Arr(i);
+                            }
+                            self.changed(cx);
+                        }
+                    }
+                    _ => {
+                        let msg = i18n::tf("plugin.studio.dialog.delete", &[("name", &r.1)]);
+                        self.ask(cx, msg, t("plugin.studio.browser.deletePattern"), true, Ask::DeletePattern(r.0));
+                    }
+                }
+            }
+            (Entry::Kind(i), _) => {
+                let k = edit::KINDS[i];
+                let grid = self.patch.patch();
+                let mut p = edit::simple_pattern(k);
+                if k == "grid" {
+                    p.voices[0].grid = Some(grid.clone());
+                }
+                self.take_sound(cx, edit::kind_label(k), p, |v| {
+                    v.kind = k.into();
+                    v.synth.clear();
+                    if k == "drumkit" && v.pads.is_empty() {
+                        v.pads = engine::default_pads();
+                    }
+                    if k == "grid" && v.grid.is_none() {
+                        v.grid = Some(grid);
+                    }
+                });
+            }
+            (Entry::Mine(i), Some(_)) | (Entry::Preset(i), Some(_)) => {
+                if let Some(p) = self.presets.get(i) {
+                    let _ = store::delete_preset(&self.db, &p.0, USER);
+                    self.read_lists();
+                    self.relayout(cx);
+                }
+            }
+            (Entry::Mine(i), None) => {
+                let Some(p) = self.presets.get(i).cloned() else { return };
+                let params: serde_json::Value = serde_json::from_str(&p.3).unwrap_or_default();
+                let mut pat = edit::simple_pattern(&p.1);
+                pat.title = p.2.clone();
+                edit::apply_preset(&mut pat.voices[0], &params);
+                self.take_sound(cx, &p.2, pat, |v| {
+                    v.kind = p.1.clone();
+                    v.synth.clear();
+                    edit::apply_preset(v, &params);
+                });
+            }
+            (Entry::Effect(i), _) => {
+                let k = lite_studio_core::fx::EFFECT_KINDS[i];
+                match self.voice().map(|v| v.fx.len()) {
+                    None => self.say(cx, t("plugin.studio.toast.selectClipFirst"), true),
+                    Some(n) if n >= edit::MAX_FX => self.say(cx, t("plugin.studio.toast.maxFx8"), true),
+                    _ => {
+                        self.with_voice(|v| v.fx.push(EffectConfig { kind: k.into(), params: lite_studio_core::fx::defaults(k), bypass: false }));
+                        self.changed(cx);
+                    }
+                }
+            }
+            (Entry::Factory(i), _) | (Entry::Preset(i), None) if self.voice().is_some() => {
+                let kind = self.voice().map_or(String::new(), |v| v.kind.clone());
+                let params = if matches!(self.entries.get(n), Some(Entry::Factory(_))) { self.factory[&kind][i]["params"].clone() } else { self.presets.get(i).and_then(|p| serde_json::from_str(&p.3).ok()).unwrap_or_default() };
+                self.with_voice(|v| edit::apply_preset(v, &params));
+                self.changed(cx);
+                self.hear(None, self.pad);
+            }
+            _ => {}
+        }
+    }
+
+    /* ── fields ── */
+
+    pub fn edit_field(&mut self, cx: &mut Cx<Self>, f: F, value: &str) {
+        self.commit_field(cx);
+        let mut field = TextField::new(value);
+        field.focused = true;
+        field.max_len = if f == F::Bpm { 6 } else { 120 };
+        if f == F::Bpm {
+            field.allow = Some(|c| c.is_ascii_digit() || c == '.');
+        }
+        self.editing = Some((f, field));
+        // A project's name is edited in a dialog: its row has no field.
+        if let F::Project(_) = f {
+            self.editing = None;
+            let mut p = Prompt::new(t("plugin.studio.project.rename").into(), value, t("plugin.studio.project.rename"), t("lite.studio.cancel"));
+            p.layout(&self.text.borrow(), self.w, self.h);
+            self.prompt = Some(p);
+            self.prompt_for = f;
+        }
+        cx.mark(self.win);
+    }
+
+    /// Takes in the field being edited.
+    pub fn commit_field(&mut self, cx: &mut Cx<Self>) {
+        let Some((f, field)) = self.editing.take() else { return };
+        self.set_field(cx, f, field.text());
+    }
+
+    pub fn set_field(&mut self, cx: &mut Cx<Self>, f: F, value: &str) {
+        let s = value.trim().to_string();
+        if s.is_empty() && !matches!(f, F::Title | F::SongTitle) {
+            return self.relayout(cx);
+        }
+        match f {
+            F::Title => {
+                if s == self.arr.title {
+                    return self.relayout(cx);
+                }
+                self.arr.title = if s.is_empty() { t("plugin.studio.toolbar.titlePlaceholder").into() } else { s };
+            }
+            F::Bpm => match s.parse::<f64>() {
+                Ok(b) if (b.clamp(40.0, 240.0) - self.arr.bpm).abs() > 1e-6 => self.set_bpm(b),
+                _ => return self.relayout(cx),
+            },
+            F::Clip => {
+                let sel = self.sel;
+                if let (Sel::Arr(i), true) = (sel, self.audio_clip().is_some()) {
+                    if let Some(a) = &mut self.arr.clips[i].audio {
+                        a.name = s;
+                    }
+                } else {
+                    self.with_pattern(|p| p.title = s);
+                }
+            }
+            F::Pad => {
+                let pad = self.pad;
+                self.with_voice(|v| {
+                    if let Some(p) = v.pads.get_mut(pad) {
+                        p.name = s;
+                    }
+                });
+            }
+            F::Track(i) => {
+                if let Some(t) = self.arr.tracks.get_mut(i as usize) {
+                    t.name = s;
+                }
+            }
+            F::LaunchTrack(i) => {
+                if let Some(t) = self.lch.tracks.get_mut(i as usize) {
+                    t.name = s;
+                }
+                return self.relayout(cx);
+            }
+            F::Project(i) => {
+                if let Some(r) = self.arrs.get(i as usize).cloned() {
+                    if let Ok(a) = engine::parse_arrangement(&store::arr_full_json(&r)) {
+                        let _ = store::update_arrangement(&self.db, &r.0, USER, &s, &engine::Arrangement { title: s.clone(), ..a });
+                    }
+                    if self.arr_id.as_deref() == Some(r.0.as_str()) {
+                        self.arr.title = s;
+                    }
+                    self.read_lists();
+                    self.tell_widgets();
+                }
+                return self.relayout(cx);
+            }
+            F::MyName => {
+                self.my.name = s;
+                return self.relayout(cx);
+            }
+            F::PatchName => {
+                self.patch.name = s;
+                return self.relayout(cx);
+            }
+            F::SongTitle => {
+                self.songs.title = s;
+                return self.relayout(cx);
+            }
+            F::Search => return self.relayout(cx),
+        }
+        self.changed(cx);
+    }
+
+    fn set_bpm(&mut self, bpm: f64) {
+        self.arr.bpm = bpm.clamp(40.0, 240.0);
+    }
+
+    fn insert_mut(&mut self, o: Owner) -> Option<&mut Vec<EffectConfig>> {
+        match o {
+            Owner::Track(t) => self.arr.tracks.get_mut(t as usize).map(|t| &mut t.fx),
+            Owner::Master => Some(&mut self.arr.master_fx),
+        }
+    }
+
+    fn launcher_changed(&mut self, cx: &mut Cx<Self>) {
+        self.check_selection();
+        self.player.sync_launcher(&self.lch.set_for(&self.scenes));
+        self.relayout(cx);
+    }
+
+    pub fn split_at(&mut self, cx: &mut Cx<Self>, i: usize, beat: f64) {
+        if edit::split(&mut self.arr, i, beat, &self.lens) {
+            self.sel = Sel::Arr(i + 1);
+            self.changed(cx);
+        } else {
+            self.say(cx, t("plugin.studio.toast.splitOutside"), true);
+        }
+    }
+
+    pub fn playhead_beat(&self) -> f64 {
+        self.shown.head.map_or(self.start_beat, |x| self.scale.beat(x))
+    }
+
+    pub fn duplicate(&mut self, cx: &mut Cx<Self>) {
+        if let Sel::Arr(i) = self.sel {
+            if let Some(n) = edit::duplicate(&mut self.arr, i, &self.lens) {
+                self.sel = Sel::Arr(n);
+                self.changed(cx);
+            }
+        }
+    }
+
+    pub fn delete_selected(&mut self, cx: &mut Cx<Self>) {
+        match self.sel {
+            Sel::Arr(i) if i < self.arr.clips.len() => {
+                self.arr.clips.remove(i);
+                self.sel = Sel::None;
+                self.changed(cx);
+            }
+            Sel::Lch(t, s) => {
+                if self.scenes.get(t).copied().flatten() == Some(s as u16) {
+                    self.stop_track(t, true);
+                }
+                self.lch.set(t, s, None);
+                self.sel = Sel::None;
+                self.launcher_changed(cx);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn mute(&mut self, cx: &mut Cx<Self>, t: usize) {
+        if let Some(t) = self.arr.tracks.get_mut(t) {
+            t.mute = !t.mute;
+        }
+        self.changed(cx);
+    }
+
+    pub fn solo(&mut self, cx: &mut Cx<Self>, t: usize) {
+        if let Some(t) = self.arr.tracks.get_mut(t) {
+            t.solo = !t.solo;
+        }
+        self.changed(cx);
+    }
+
+    pub fn show_page(&mut self, cx: &mut Cx<Self>, p: Page) {
+        self.page = p;
+        self.detail_open = true;
+        for v in [V::Strip, V::Detail] {
+            self.views[v as usize].sx.jump(0.0);
+            self.views[v as usize].sy.jump(0.0);
+        }
+        self.panes.show(Pane::Detail);
+        if p == Page::Editor && self.is_roll() {
+            self.show_notes();
+        }
+        self.want_measure();
+        self.relayout(cx);
+    }
+
+    /// The clip a double click, or a tap on a phone, opens.
+    pub fn open_clip(&mut self, cx: &mut Cx<Self>) {
+        self.show_page(cx, Page::Editor);
+    }
+
+    /* ── presses ── */
+
+    /// A press on something that acts at once.
+    pub fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, _y: f32) {
+        match h {
+            Hit::Browser => {
+                if self.browser_open {
+                    self.close_browser(cx);
+                } else {
+                    self.open_browser(cx, self.tab, Browse::Plain);
+                }
+            }
+            Hit::BrowserClose => self.close_browser(cx),
+            Hit::ClearSearch => {
+                self.search.set("");
+                self.relayout(cx);
+            }
+            Hit::View(i) => {
+                let b = BODIES[i as usize % BODIES.len()];
+                if self.previewing == Preview::Builder {
+                    self.stop_preview();
+                }
+                self.body = b;
+                self.panes.reset();
+                self.relayout(cx);
+            }
+            Hit::Play => self.toggle_play(cx),
+            Hit::Stop => {
+                self.stop_all();
+                self.relayout(cx);
+            }
+            Hit::Loop => {
+                self.looped = !self.looped;
+                self.player.set_loop(&self.arr, self.looped);
+                self.relayout(cx);
+            }
+            Hit::Metronome => {
+                self.metronome = !self.metronome;
+                self.player.set_metronome(self.metronome);
+                self.relayout(cx);
+            }
+            Hit::Detail => self.show_page(cx, self.page),
+            Hit::Mixer => self.show_page(cx, Page::Mixer),
+            Hit::Export => self.export(cx),
+            Hit::New => self.new_project(cx, false),
+            Hit::Open => {
+                self.read_lists();
+                self.open_browser(cx, Tab::Projects, Browse::Plain);
+            }
+            Hit::Save => {
+                if self.save(cx) {
+                    self.say(cx, t("plugin.studio.toast.projectSaved"), false);
+                }
+            }
+            Hit::SaveAs => self.save_as(cx),
+            Hit::Tempo => {
+                let mut p = Prompt::new(t("plugin.studio.hint.tempo").into(), &crate::params::number(self.arr.bpm), t("plugin.studio.common.save"), t("lite.studio.cancel"));
+                p.layout(&self.text.borrow(), self.w, self.h);
+                self.prompt = Some(p);
+                self.prompt_for = F::Bpm;
+                cx.mark(self.win);
+            }
+            Hit::ZoomOut => self.zoom(cx, 1.0 / 1.5, None),
+            Hit::ZoomIn => self.zoom(cx, 1.5, None),
+            Hit::ZoomFit => {
+                self.fit();
+                self.relayout(cx);
+            }
+            Hit::Ruler => {
+                let v = self.view(V::Arr);
+                let q = self.scale.snap();
+                self.start_beat = (self.scale.beat(v.local(Zone::Top, x, 0.0).0) / q).floor().max(0.0) * q;
+                if self.player.is_playing() {
+                    self.play(cx, self.start_beat);
+                } else {
+                    self.shown.time.clear();
+                    self.follow(cx);
+                    self.mark(cx, self.view(V::Arr).area);
+                }
+            }
+            Hit::Lane(_) | Hit::Head(_) => {
+                if self.sel != Sel::None && matches!(h, Hit::Lane(_)) {
+                    self.select_clip(cx, Sel::None);
+                }
+            }
+            Hit::Mute(t) => self.mute(cx, t as usize),
+            Hit::Solo(t) => self.solo(cx, t as usize),
+            Hit::AutoOpen(t) => {
+                let Some(id) = self.arr.tracks.get(t as usize).map(|t| t.id.clone()) else { return };
+                if !self.auto_open.remove(&id) {
+                    self.auto_open.insert(id);
+                }
+                self.relayout(cx);
+            }
+            Hit::AddClip(t) => {
+                let i = edit::add_clip(&mut self.arr, t as usize, edit::default_pattern(t as usize, false), &self.lens);
+                self.sel = i.map_or(Sel::None, Sel::Arr);
+                self.changed(cx);
+            }
+            Hit::RemoveTrack(t) => {
+                edit::remove_track(&mut self.arr, t as usize);
+                self.sel = Sel::None;
+                self.insert = None;
+                self.changed(cx);
+            }
+            Hit::AddTrack => self.open_browser(cx, Tab::Instruments, Browse::AddTrack),
+            Hit::AutoAdd(t) => {
+                // A lane for the next thing not on one yet.
+                let taken: Vec<String> = self.arr.tracks[t as usize].automation.lanes.iter().map(|l| l.param.clone()).collect();
+                if let Some(a) = edit::automatable(&self.arr, t as usize).into_iter().find(|a| !taken.contains(&a.path)) {
+                    edit::lane_for(&mut self.arr.tracks[t as usize], &a.path);
+                    self.changed(cx);
+                }
+            }
+            Hit::AutoClear(t, l) => {
+                if let Some(l) = self.arr.tracks[t as usize].automation.lanes.get_mut(l as usize) {
+                    l.points.clear();
+                }
+                self.changed(cx);
+            }
+            Hit::AutoRemove(t, l) => {
+                let lanes = &mut self.arr.tracks[t as usize].automation.lanes;
+                if (l as usize) < lanes.len() {
+                    lanes.remove(l as usize);
+                }
+                self.changed(cx);
+            }
+            Hit::Scene(s) => self.launch_scene(cx, s as usize),
+            Hit::AddScene => {
+                self.lch.scenes += 1;
+                self.relayout(cx);
+            }
+            Hit::LaunchHead(_) => {}
+            Hit::LaunchMute(t) | Hit::LaunchSolo(t) => {
+                if let Some(tr) = self.lch.tracks.get_mut(t as usize) {
+                    if matches!(h, Hit::LaunchMute(_)) {
+                        tr.mute = !tr.mute;
+                    } else {
+                        tr.solo = !tr.solo;
+                    }
+                }
+                self.launcher_changed(cx);
+            }
+            Hit::LaunchStop(t) => {
+                self.stop_track(t as usize, false);
+                self.relayout(cx);
+            }
+            Hit::LaunchRemove(t) => {
+                // The other loops go on: the deck is built again without it.
+                self.stop_track(t as usize, true);
+                if (t as usize) < self.scenes.len() {
+                    self.scenes.remove(t as usize);
+                }
+                self.lch.remove_track(t as usize);
+                self.sel = Sel::None;
+                self.launcher_changed(cx);
+            }
+            Hit::Cell(t, s) => {
+                if self.lch.clip(t as usize, s as usize).is_none() {
+                    self.lch.set(t as usize, s as usize, Some(edit::default_pattern(t as usize, true)));
+                }
+                self.select_clip(cx, Sel::Lch(t as usize, s as usize));
+            }
+            Hit::CellPlay(t, s) => {
+                let t = t as usize;
+                self.scenes.resize(self.lch.tracks.len(), None);
+                if self.scenes[t] == Some(s) {
+                    self.stop_track(t, false);
+                    self.relayout(cx);
+                } else {
+                    self.scenes[t] = Some(s);
+                    self.launch(cx, vec![t]);
+                }
+            }
+            Hit::Page(i) => self.show_page(cx, PAGES[i as usize % PAGES.len()]),
+            Hit::Collapse => {
+                self.detail_open = !self.detail_open;
+                self.want_measure();
+                self.relayout(cx);
+            }
+            Hit::Back => {
+                if self.panes.top() == Pane::Browser {
+                    self.browser_open = false;
+                    self.browse = Browse::Plain;
+                }
+                self.panes.back();
+                self.relayout(cx);
+            }
+            Hit::Voice(i) => {
+                self.voice = i as usize;
+                if self.page == Page::Editor && self.is_roll() {
+                    self.show_notes();
+                }
+                self.relayout(cx);
+            }
+            Hit::RemoveVoice(i) => {
+                self.with_pattern(|p| {
+                    if p.voices.len() > 1 && (i as usize) < p.voices.len() {
+                        p.voices.remove(i as usize);
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::AddVoice => {
+                if self.pattern().is_some_and(|p| p.voices.len() >= edit::MAX_EDIT_VOICES) {
+                    return self.say(cx, t("plugin.studio.toast.maxVoices"), true);
+                }
+                self.open_browser(cx, Tab::Instruments, Browse::AddVoice);
+            }
+            Hit::PadHead(i) | Hit::Pad(i) => {
+                self.pad = i as usize;
+                self.hear(None, self.pad);
+                self.relayout(cx);
+            }
+            Hit::ClipLoop => {
+                if let Sel::Arr(i) = self.sel {
+                    self.arr.clips[i].looped = !self.arr.clips[i].looped;
+                    self.changed(cx);
+                }
+            }
+            Hit::Fill => {
+                let (steps, (hits, rot)) = (self.pattern().map_or(16, |p| p.steps), self.fill);
+                self.with_voice(|v| edit::fill(v, hits, rot, steps));
+                self.changed(cx);
+            }
+            Hit::Clear => {
+                let steps = self.pattern().map_or(16, |p| p.steps);
+                self.with_voice(|v| edit::clear(v, steps));
+                self.changed(cx);
+            }
+            Hit::Preview => {
+                if self.previewing == Preview::Pattern {
+                    self.stop_preview();
+                } else if let Some(p) = self.pattern().cloned() {
+                    self.stop_preview();
+                    self.start_preview(Preview::Pattern, |pl| pl.preview(0, &p, false));
+                }
+                self.relayout(cx);
+            }
+            Hit::SavePattern => {
+                if let Some(p) = self.pattern().cloned() {
+                    self.worker.send(Work::SavePattern(p));
+                }
+            }
+            Hit::MatchTempo => {
+                let bpm = self.audio_clip().and_then(|c| c.audio.as_ref()).and_then(|a| self.infos.get(&a.src)).and_then(|i| i.as_ref().ok()).and_then(|i| i.bpm);
+                if let Some(b) = bpm {
+                    self.set_bpm(b);
+                    self.changed(cx);
+                }
+            }
+            Hit::WholeFile => {
+                if let Sel::Arr(i) = self.sel {
+                    let c = &mut self.arr.clips[i];
+                    c.length_beats = None;
+                    if let Some(a) = &mut c.audio {
+                        a.offset = 0.0;
+                    }
+                    edit::fit_length(&mut self.arr, &self.lens);
+                    self.changed(cx);
+                }
+            }
+            Hit::Presets => self.open_browser(cx, Tab::Presets, Browse::Plain),
+            Hit::SavePreset => {
+                let Some(v) = self.voice() else { return };
+                let n = self.presets.iter().filter(|p| p.1 == v.kind).count() + 1;
+                let name = format!("{} {n}", edit::kind_label(&v.kind));
+                match store::insert_preset(&self.db, &store::new_id(), USER, &v.kind, &name, &edit::preset_params(v).to_string()) {
+                    Ok(()) => {
+                        self.read_lists();
+                        self.say(cx, i18n::tf("plugin.studio.toast.presetSaved", &[("name", &name)]), false);
+                        self.relayout(cx);
+                    }
+                    Err(e) => self.say(cx, e.to_string(), true),
+                }
+            }
+            Hit::FxPower(i) => {
+                self.with_voice(|v| {
+                    if let Some(e) = v.fx.get_mut(i as usize) {
+                        e.bypass = !e.bypass;
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::FxRemove(i) => {
+                self.with_voice(|v| {
+                    if (i as usize) < v.fx.len() {
+                        v.fx.remove(i as usize);
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::Automate(p) => self.automate(cx, p),
+            Hit::MacroAdd(m) => {
+                self.with_voice(|v| {
+                    while v.macros.len() <= m as usize {
+                        v.macros.push(MacroConfig::default());
+                    }
+                    // The next knob the macro does not drive yet.
+                    let knobs = edit::voice_knobs(v);
+                    let entries = &v.macros[m as usize].entries;
+                    if entries.len() < 6 {
+                        if let Some(k) = knobs.iter().find(|k| k.path != "accent" && !entries.iter().any(|e| e.path == k.path)) {
+                            let base = edit::knob_value(v, &k.path);
+                            v.macros[m as usize].entries.push(MacroAssignment { path: k.path.clone(), amount: 1.0, base: Some(base) });
+                        }
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::MacroRemove(m, e) => {
+                self.with_voice(|v| {
+                    if let Some(m) = v.macros.get_mut(m as usize).filter(|m| (e as usize) < m.entries.len()) {
+                        m.entries.remove(e as usize);
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::Insert(o, i) => {
+                self.insert = if self.insert == Some((o, i)) { None } else { Some((o, i)) };
+                self.relayout(cx);
+            }
+            Hit::InsertClose => {
+                self.insert = None;
+                self.relayout(cx);
+            }
+            Hit::InsertPower(o, i) => {
+                if let Some(e) = self.insert_mut(o).and_then(|l| l.get_mut(i as usize)) {
+                    e.bypass = !e.bypass;
+                }
+                self.changed(cx);
+            }
+            Hit::InsertRemove(o, i) => {
+                if let Some(l) = self.insert_mut(o).filter(|l| (i as usize) < l.len()) {
+                    l.remove(i as usize);
+                }
+                self.insert = None;
+                self.changed(cx);
+            }
+            Hit::ClipLight(m) => {
+                if let Some(m) = self.meters.get_mut(&m) {
+                    m.clip = false;
+                }
+                self.relayout(cx);
+            }
+            Hit::BuildPreview => {
+                if self.previewing == Preview::Builder {
+                    self.stop_preview();
+                } else {
+                    self.stop_preview();
+                    let p = self.builder_pattern();
+                    self.start_preview(Preview::Builder, |pl| pl.preview(0, &p, true));
+                }
+                self.relayout(cx);
+            }
+            Hit::BuildReset => {
+                if self.body == Body::WaveMe {
+                    self.patch = Patch::default();
+                } else {
+                    self.my = MySynth::default();
+                }
+                self.builder_changed(cx);
+            }
+            Hit::BuildApply => self.apply_builder(cx),
+            Hit::BuildSave => self.save_builder(cx),
+            Hit::BuildClose => {
+                if self.previewing == Preview::Builder {
+                    self.stop_preview();
+                }
+                self.body = Body::Arranger;
+                self.relayout(cx);
+            }
+            Hit::MyMidiRemove(i) => {
+                self.my.midi.remove(i as usize);
+                self.builder_changed(cx);
+            }
+            Hit::MyFxRemove(i) => {
+                self.my.fx.remove(i as usize);
+                self.builder_changed(cx);
+            }
+            Hit::AddModule(k) => self.add_module(cx, k as usize),
+            Hit::ModuleRemove(i) => {
+                let id = self.patch.modules.remove(i as usize).id;
+                self.patch.cables.retain(|c| c.from.0 != id && c.to.0 != id);
+                self.builder_changed(cx);
+            }
+            Hit::Tab(i) => {
+                self.search.set("");
+                let (b, tab) = (self.browse, TABS[i as usize % TABS.len()]);
+                if tab == Tab::Song {
+                    self.open_song(cx);
+                } else {
+                    self.open_browser(cx, tab, b);
+                }
+            }
+            Hit::Song(h) => self.song_press(cx, h),
+            Hit::Row(n) => self.row(cx, n as usize, None),
+            Hit::RowAction(n, a) => self.row(cx, n as usize, Some(a)),
+            Hit::Yes => self.answer(cx, true),
+            Hit::No => {
+                self.prompt = None;
+                self.answer(cx, false);
+                cx.mark(self.win);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn export(&mut self, cx: &mut Cx<Self>) {
+        if self.busy_export {
+            return;
+        }
+        if self.body == Body::Launcher {
+            if let Some(p) = self.pattern().cloned() {
+                self.busy_export = true;
+                self.worker.send(Work::ExportPattern(p));
+                return self.relayout(cx);
+            }
+        }
+        if self.arr.clips.is_empty() {
+            return self.say(cx, t("plugin.studio.toast.needTrackAndClip"), true);
+        }
+        self.busy_export = true;
+        self.worker.send(Work::Export(std::sync::Arc::new(self.arr.clone())));
+        self.say(cx, t("plugin.studio.status.rendering"), false);
+        self.relayout(cx);
+    }
+
+    /// Where the arranger's timeline is under a window point: beat, track.
+    pub fn arranger_at(&self, x: f32, y: f32) -> (f64, Option<usize>) {
+        let (lx, ly) = self.view(V::Arr).local(Zone::Main, x, y);
+        (self.scale.beat(lx).max(0.0), self.track_at(ly))
+    }
+
+    /// The part of the window a hit covers, to repaint its hover.
+    pub fn hit_rect(&self, h: Hit) -> Option<R> {
+        if let Some(r) = self.tools.rect_of(h) {
+            return Some(r);
+        }
+        if let Some(i) = self.bar_items.iter().find(|i| i.hit == Some(h)) {
+            return Some(i.r);
+        }
+        VIEWS.iter().find_map(|v| {
+            let v = self.view(*v);
+            v.find(h).and_then(|i| v.on_screen(i))
+        })
+    }
+
+    pub fn ruler_h() -> f32 {
+        timeline::RULER_H
+    }
+}
+
+fn shared_scene(l: &[LaunchState], t: usize) -> Option<u16> {
+    l.get(t).and_then(|s| s.playing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_and_sizes() {
+        assert_eq!([clock(0.0), clock(75.26), clock(-1.0)], ["0:00.0", "1:15.2", "0:00.0"]);
+        assert_eq!([size(10), size(3 << 20)], ["1 KB", "3.0 MB"]);
+    }
+}

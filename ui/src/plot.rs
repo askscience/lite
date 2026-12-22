@@ -1,0 +1,270 @@
+//! Charts of a table's numbers (LiteAura's Calc `chart.js`): columns, bars, lines,
+//! areas and a pie, with a title, a tidy axis, categories and a legend. For live
+//! histories see [`crate::chart`].
+
+use resvg::tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Stroke, Transform};
+
+use crate::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
+use crate::color::fade;
+use crate::text::{Text, Weight};
+use crate::R;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Column,
+    Bar,
+    Line,
+    Area,
+    Pie,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Series {
+    pub name: String,
+    pub values: Vec<Option<f64>>,
+}
+
+pub struct Plot<'a> {
+    pub kind: Kind,
+    pub title: &'a str,
+    pub categories: &'a [String],
+    pub series: &'a [Series],
+}
+
+/// Colors in a fixed order, for a light ground and a dark one.
+const LIGHT: [[u8; 3]; 8] = [[37, 125, 224], [244, 114, 48], [0, 184, 148], [242, 166, 0], [238, 127, 172], [0, 138, 23], [106, 76, 226], [236, 70, 71]];
+const DARK: [[u8; 3]; 8] = [[51, 140, 237], [231, 102, 36], [0, 168, 136], [210, 142, 5], [226, 77, 139], [10, 172, 35], [152, 135, 239], [235, 98, 99]];
+
+/// Series `i`'s color on `ground`; past the eighth all share a grey.
+pub fn color(i: usize, ground: Color) -> Color {
+    let dark = ground.red() * 0.3 + ground.green() * 0.59 + ground.blue() * 0.11 < 0.5;
+    let c = (if dark { DARK } else { LIGHT }).get(i).copied().unwrap_or([138, 138, 138]);
+    Color::from_rgba8(c[0], c[1], c[2], 255)
+}
+
+/// A tidy axis of about `ticks` round steps over [`min`, `max`]: its ends and step.
+pub fn nice(min: f64, max: f64, ticks: usize) -> (f64, f64, f64) {
+    if !min.is_finite() || !max.is_finite() {
+        return (0.0, 1.0, 0.2);
+    }
+    let (min, max) = if min == max {
+        if min == 0.0 {
+            (0.0, 1.0)
+        } else {
+            (min.min(0.0), max.max(0.0))
+        }
+    } else {
+        (min, max)
+    };
+    let raw = (max - min) / ticks.max(1) as f64;
+    let mag = 10f64.powf(raw.log10().floor());
+    let n = raw / mag;
+    let step = mag * if n <= 1.0 { 1.0 } else if n <= 2.0 { 2.0 } else if n <= 2.5 { 2.5 } else if n <= 5.0 { 5.0 } else { 10.0 };
+    ((min / step).floor() * step, (max / step).ceil() * step, step)
+}
+
+fn short(n: f64, number: &dyn Fn(f64) -> String) -> String {
+    let a = n.abs();
+    let one = |v: f64| number((v * 10.0).round() / 10.0);
+    if a >= 1e9 {
+        format!("{}G", one(n / 1e9))
+    } else if a >= 1e6 {
+        format!("{}M", one(n / 1e6))
+    } else if a >= 1e4 {
+        format!("{}k", one(n / 1e3))
+    } else {
+        number((n * 1e4).round() / 1e4)
+    }
+}
+
+/// Paints the chart in `r` (its ground is the caller's). `number` writes a number in
+/// the user's language; `empty` shows when there is nothing to draw.
+#[allow(clippy::too_many_arguments)]
+pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, ink: Color, scale: f32, number: &dyn Fn(f64) -> String, empty: &str) {
+    if !cv.visible(r.0, r.1, r.2, r.3) || r.2 < 40.0 || r.3 < 40.0 {
+        return;
+    }
+    let (fs, pad) = (11.0 * scale, 10.0 * scale);
+    let muted = fade(ink, 0.65);
+    let mut top = r.1 + pad;
+    if !p.title.is_empty() {
+        text.draw_fit(cv, p.title, r.0 + pad, (top + 12.0 * scale).round(), 13.5 * scale, Weight::Medium, ink, r.2 - 2.0 * pad);
+        top += 22.0 * scale;
+    }
+    let mut bottom = r.1 + r.3 - pad;
+    let numbers = || p.series.iter().flat_map(|s| s.values.iter().flatten().copied());
+    if numbers().next().is_none() {
+        text.draw_center(cv, empty, r.0 + r.2 / 2.0, (top + bottom) / 2.0, fs + 1.0, Weight::Regular, muted);
+        return;
+    }
+    // The legend: the series, or a pie's slices.
+    let names: Vec<&str> = if p.kind == Kind::Pie { p.categories.iter().map(String::as_str).collect() } else { p.series.iter().map(|s| s.name.as_str()).collect() };
+    if names.len() > 1 {
+        let mut x = r.0 + pad;
+        let y = bottom - 4.0 * scale;
+        for (i, n) in names.iter().enumerate() {
+            let w = text.width(n, fs, Weight::Regular).min(110.0 * scale) + 22.0 * scale;
+            if x + w > r.0 + r.2 - pad {
+                text.draw(cv, "…", x, y.round(), fs, Weight::Regular, muted);
+                break;
+            }
+            fill_rrect(cv, x, y - 8.0 * scale, 8.0 * scale, 8.0 * scale, 2.0, color(i, ground));
+            text.draw_fit(cv, n, x + 12.0 * scale, y.round(), fs, Weight::Regular, muted, 110.0 * scale);
+            x += w;
+        }
+        bottom -= 20.0 * scale;
+    }
+    if p.kind == Kind::Pie {
+        return pie(cv, (r.0 + pad, top, r.2 - 2.0 * pad, bottom - top), p, ground);
+    }
+    let lo = numbers().fold(f64::INFINITY, f64::min);
+    let hi = numbers().fold(f64::NEG_INFINITY, f64::max);
+    // Bars and areas stand on zero.
+    let (lo, hi) = if p.kind == Kind::Line { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
+    let ticks = ((bottom - top) / (34.0 * scale)).clamp(2.0, 6.0) as usize;
+    let (min, max, step) = nice(lo, hi, ticks);
+    let count = (((max - min) / step).round() as usize).min(20);
+    let labels: Vec<String> = (0..=count).map(|i| short(min + step * i as f64, number)).collect();
+    let n = p.categories.len().max(1);
+    let line = fade(ink, 0.12);
+    let side = p.kind == Kind::Bar;
+    let widest = |text: &Text, v: &mut dyn Iterator<Item = &str>, cap: f32| v.map(|s| text.width(s, fs, Weight::Regular)).fold(0.0, f32::max).min(cap);
+    let left = if side { widest(text, &mut p.categories.iter().map(String::as_str), r.2 * 0.3) } else { widest(text, &mut labels.iter().map(String::as_str), r.2 * 0.3) } + pad;
+    let a = (r.0 + pad + left, top + 4.0 * scale, r.2 - 2.0 * pad - left, bottom - top - 22.0 * scale);
+    if a.2 < 10.0 || a.3 < 10.0 {
+        return;
+    }
+    let frac = |v: f64| ((v - min) / (max - min).max(1e-300)) as f32;
+    for (i, l) in labels.iter().enumerate() {
+        let f = i as f32 / count.max(1) as f32;
+        if side {
+            let x = (a.0 + a.2 * f).round();
+            fill_rect(cv, x, a.1, 1.0, a.3, line);
+            text.draw_center(cv, l, x, (a.1 + a.3 + 14.0 * scale).round(), fs, Weight::Regular, muted);
+        } else {
+            let y = (a.1 + a.3 * (1.0 - f)).round();
+            fill_rect(cv, a.0, y, a.2, 1.0, line);
+            text.draw_right(cv, l, a.0 - 6.0 * scale, y + 4.0, fs, Weight::Regular, muted);
+        }
+    }
+    let slot = if side { a.3 } else { a.2 } / n as f32;
+    // As many category names as have room.
+    let every = if side { (15.0 * scale / slot).ceil().max(1.0) } else { ((widest(text, &mut p.categories.iter().map(String::as_str), 80.0 * scale) + 8.0) / slot).ceil().max(1.0) } as usize;
+    for (i, c) in p.categories.iter().enumerate().step_by(every) {
+        let at = slot * (i as f32 + 0.5);
+        if side {
+            let y = (a.1 + at + 4.0).round();
+            let w = text.width(c, fs, Weight::Regular).min(left - 6.0 * scale);
+            text.draw_fit(cv, c, a.0 - 6.0 * scale - w, y, fs, Weight::Regular, muted, left - 6.0 * scale);
+        } else {
+            let room = (slot * every as f32 - 4.0).max(20.0);
+            let w = text.width(c, fs, Weight::Regular).min(room);
+            text.draw_fit(cv, c, a.0 + at - w / 2.0, (a.1 + a.3 + 14.0 * scale).round(), fs, Weight::Regular, muted, room);
+        }
+    }
+    let zero = frac(0.0f64.clamp(min, max));
+    match p.kind {
+        Kind::Column | Kind::Bar => {
+            let group = slot * 0.72;
+            let w = group / p.series.len().max(1) as f32;
+            for (s, se) in p.series.iter().enumerate() {
+                let c = color(s, ground);
+                for (i, v) in se.values.iter().enumerate() {
+                    let Some(v) = v else { continue };
+                    let (f0, f1) = (zero.min(frac(*v)), zero.max(frac(*v)));
+                    let at = slot * i as f32 + (slot - group) / 2.0 + w * s as f32;
+                    let q = if side { (a.0 + a.2 * f0, a.1 + at, a.2 * (f1 - f0), w - 1.0) } else { (a.0 + at, a.1 + a.3 * (1.0 - f1), w - 1.0, a.3 * (f1 - f0)) };
+                    fill_rrect(cv, q.0, q.1, q.2.max(1.0), q.3.max(1.0), (2.0 * scale).min(w / 3.0), c);
+                }
+            }
+        }
+        _ => {
+            for (s, se) in p.series.iter().enumerate() {
+                let c = color(s, ground);
+                let pt = |i: usize, v: f64| (a.0 + slot * (i as f32 + 0.5), a.1 + a.3 * (1.0 - frac(v)));
+                // A gap where a number is missing.
+                let mut run: Vec<(f32, f32)> = Vec::new();
+                for i in 0..=se.values.len() {
+                    if let Some(Some(v)) = se.values.get(i) {
+                        run.push(pt(i, *v));
+                        continue;
+                    }
+                    if run.is_empty() {
+                        continue;
+                    }
+                    let mut b = PathBuilder::new();
+                    b.move_to(run[0].0, run[0].1);
+                    run[1..].iter().for_each(|q| b.line_to(q.0, q.1));
+                    if p.kind == Kind::Area {
+                        let mut f = b.clone();
+                        let y0 = a.1 + a.3 * (1.0 - zero);
+                        f.line_to(run[run.len() - 1].0, y0);
+                        f.line_to(run[0].0, y0);
+                        f.close();
+                        if let Some(path) = f.finish() {
+                            cv.fill_path(&path, &canvas::paint(fade(c, 0.3)), FillRule::Winding, Transform::identity(), None);
+                        }
+                    }
+                    if let Some(path) = b.finish() {
+                        let st = Stroke { width: 2.0 * scale, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+                        cv.stroke_path(&path, &canvas::paint(c), &st, Transform::identity(), None);
+                    }
+                    if p.kind == Kind::Line && slot > 9.0 {
+                        run.iter().for_each(|q| fill_circle(cv, q.0, q.1, 3.0 * scale, c));
+                    }
+                    run.clear();
+                }
+            }
+        }
+    }
+    if zero > 0.0 && zero < 1.0 {
+        if side {
+            fill_rect(cv, (a.0 + a.2 * zero).round(), a.1, 1.0, a.3, fade(ink, 0.4));
+        } else {
+            fill_rect(cv, a.0, (a.1 + a.3 * (1.0 - zero)).round(), a.2, 1.0, fade(ink, 0.4));
+        }
+    }
+}
+
+fn pie(cv: &mut Canvas, r: R, p: &Plot, ground: Color) {
+    let v: Vec<f64> = p.series.first().map(|s| s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).collect()).unwrap_or_default();
+    let sum: f64 = v.iter().sum();
+    if sum <= 0.0 {
+        return;
+    }
+    let (cx, cy, rad) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2.min(r.3) / 2.0 - 4.0);
+    let mut at = -std::f64::consts::FRAC_PI_2;
+    for (i, x) in v.iter().enumerate() {
+        let to = at + x / sum * std::f64::consts::TAU;
+        let steps = ((to - at) * f64::from(rad) / 3.0).ceil().clamp(1.0, 400.0) as usize;
+        let mut b = PathBuilder::new();
+        b.move_to(cx, cy);
+        for k in 0..=steps {
+            let t = at + (to - at) * k as f64 / steps as f64;
+            b.line_to(cx + rad * t.cos() as f32, cy + rad * t.sin() as f32);
+        }
+        b.close();
+        if let Some(path) = b.finish() {
+            cv.fill_path(&path, &canvas::paint(color(i, ground)), FillRule::Winding, Transform::identity(), None);
+            if v.len() > 1 {
+                cv.stroke_path(&path, &canvas::paint(ground), &Stroke { width: 1.5, ..Stroke::default() }, Transform::identity(), None);
+            }
+        }
+        at = to;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tidy_axes() {
+        assert_eq!(nice(0.0, 97.0, 5), (0.0, 100.0, 20.0));
+        assert_eq!(nice(-3.0, 12.0, 5), (-5.0, 15.0, 5.0));
+        assert_eq!(nice(5.0, 5.0, 5).0, 0.0);
+        assert_eq!(nice(f64::NAN, 1.0, 5), (0.0, 1.0, 0.2));
+        let n = |v: f64| format!("{v}");
+        assert_eq!((short(12_500.0, &n), short(3e6, &n), short(0.25, &n)), ("12.5k".into(), "3M".into(), "0.25".into()));
+    }
+}

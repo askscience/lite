@@ -1,0 +1,27 @@
+[package]
+name = "lite-studio"
+version = "0.2.0"
+edition = "2021"
+description = "Music studio: a DAW-grade step sequencer, polysynth, drum machine and modular Grid that renders arrangements to audio in the Studio window"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-studio"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-studio-core = { path = "core", version = "0.2.0" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+lite-audio = { path = "../../audio", version = "0.1.1" }
+lite-hw = { path = "../../hw", version = "0.1.0" }
+# Who writes the AI songs; `net`: the services are on https.
+lite-ai = { path = "../../ai", version = "0.1.0", features = ["net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

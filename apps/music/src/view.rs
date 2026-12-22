@@ -12,13 +12,13 @@ use lite_ui::field::{self, SEARCH_H};
 use lite_ui::geom::R;
 use lite_ui::media::{self, HeroItem, Shape, SHELF_HEAD_H};
 use lite_ui::chipstrip::ChipStrip;
-use lite_ui::overlay::{Modal, Sheet};
+use lite_ui::overlay::Modal;
 use lite_ui::tiny_skia::Color;
-use lite_ui::{editorial, i18n, icon, icons, rgba, theme, widgets, Canvas, Text, Weight};
+use lite_ui::{i18n, icon, icons, rgba, theme, widgets, Canvas, Text, Weight};
 
 use crate::covers::{self, Key};
 use crate::model::{self, Block, CardKind};
-use crate::{bar, t, Act, DHit, Dialog, FilterSurface, Filters, Hit, Music, Section, Settings, BAR, LIB_VIEWS, PAD, RAIL_ICONS, RAIL_OPEN, SECTIONS};
+use crate::{bar, t, Act, DHit, Dialog, Hit, Music, Section, Settings, BAR, LIB_VIEWS, PAD, RAIL_ICONS, RAIL_OPEN, SECTIONS};
 
 pub const ROW_H: f32 = 52.0;
 pub const FOLDER_H: f32 = 48.0;
@@ -96,17 +96,29 @@ pub fn layout(p: &mut Music) {
         x += 40.0;
     }
     p.lay.sections.clear();
+    // A phone's bar has no room for a search to type in: while it is used it
+    // takes the sections' place.
+    let search_wide = compact && (p.search.focused || !p.search.is_empty());
     for (_, _, key) in SECTIONS.iter() {
+        if search_wide {
+            p.lay.sections.push((0.0, 0.0, 0.0, 0.0));
+            continue;
+        }
         let sw = if compact { 38.0 } else { (p.text.width(t(key), 13.5, Weight::Medium) + 46.0).ceil() };
         p.lay.sections.push((x, ((BAR - 36.0) / 2.0).round(), sw, 36.0));
         x += sw + 2.0;
     }
-    x += 8.0;
+    if !search_wide {
+        x += 8.0;
+    }
     let acts = top_actions(p);
     let tools_w = if compact { 40.0 } else { acts.len() as f32 * 40.0 };
-    let search_w = (w - x - tools_w - 16.0).clamp(80.0, 360.0);
+    let tags = model::takes_tags(p);
+    let tag_w = if tags { lite_ui::pinned::BUTTON + 2.0 } else { 0.0 };
+    let search_w = (w - x - tools_w - tag_w - 16.0).clamp(if compact { 40.0 } else { 80.0 }, 360.0);
+    p.tags.button = if tags { (x + search_w + 2.0, ((BAR - 34.0) / 2.0).round(), lite_ui::pinned::BUTTON, 34.0) } else { Default::default() };
     p.lay.search = (x, ((BAR - SEARCH_H) / 2.0).round(), search_w, SEARCH_H);
-    let tx = x + search_w + 8.0;
+    let tx = x + search_w + tag_w + 8.0;
     p.top_bar.layout(&p.text, &acts, (tx, ((BAR - 36.0) / 2.0).round(), (w - 8.0 - tx).max(0.0), 36.0), compact);
     // The player bar.
     let ph = if p.has_player() { bar::height(compact) } else { 0.0 };
@@ -136,13 +148,13 @@ pub fn layout(p: &mut Music) {
     }
     p.lay.main = main;
     p.lay.body = main;
-    layout_blocks(p);
+    layout_blocks(p, tags);
     let body = p.lay.body;
     p.scroll.layout(p.lay.content_h, body.3);
     bar::layout_queue(p);
 }
 
-fn layout_blocks(p: &mut Music) {
+fn layout_blocks(p: &mut Music, tags: bool) {
     let body = p.lay.body;
     let cw = (body.2 - 2.0 * PAD).max(1.0);
     let compact = p.lay.compact;
@@ -157,6 +169,29 @@ fn layout_blocks(p: &mut Music) {
     p.strips.resize_with(p.blocks.len(), ChipStrip::default);
     let x0 = body.0 + PAD;
     let mut y = 10.0;
+    // The tags in use and the pinned ones: one line, beside the source when it
+    // is there and leaves room, else on top.
+    if tags {
+        let active = model::active_tags(p);
+        p.tags.know(&model::tag_groups(p.saved.section));
+        p.tags.set_active(active);
+    }
+    let tags_h = if tags { p.tags.row_h() } else { 0.0 };
+    if let Some(Block::Chips(c)) = p.blocks.first_mut() {
+        *c = model::fold(std::mem::take(c), compact && tags_h > 0.0);
+    }
+    let first_w = match p.blocks.first() {
+        Some(Block::Chips(c)) => c.iter().map(|c| chip_width(&p.text, c) + 6.0).sum::<f32>() + 6.0,
+        _ => 0.0,
+    };
+    let beside = first_w > 0.0 && cw - first_w >= 120.0;
+    if tags && beside {
+        p.tags.place(&p.text, (x0 + first_w, y, cw - first_w, tags_h));
+    } else {
+        p.tags.place(&p.text, (x0, y, if tags { cw } else { 0.0 }, tags_h));
+        y += tags_h;
+    }
+    p.lay.tags_y = y - if beside { 0.0 } else { tags_h };
     for (bi, b) in p.blocks.iter().enumerate() {
         let mut parts = Vec::new();
         let h = match b {
@@ -220,13 +255,9 @@ fn layout_blocks(p: &mut Music) {
     p.lay.content_h = y + 12.0;
 }
 
-/// A chip's width: an icon alone makes a round-ended square, a menu chip
-/// has a chevron after its label.
+/// A chip's width: a menu chip has a chevron after its label.
 fn chip_width(text: &Text, c: &model::Chip) -> f32 {
-    if c.label.is_empty() && c.icon.is_some() {
-        return data::CHIP_H + 8.0;
-    }
-    data::chip_width(text, &chip_label(c), c.icon.is_some(), c.close)
+    data::chip_width(text, &chip_label(c), c.icon.is_some(), false)
 }
 
 fn chip_label(c: &model::Chip) -> std::borrow::Cow<'_, str> {
@@ -393,6 +424,7 @@ pub fn paint(p: &mut Music, cv: &mut Canvas) {
         hits.push(((0.0, 0.0, p.w, p.h), Hit::Modal));
         fc.paint(cv, &mut p.text);
     }
+    p.tags.paint_menu(cv, &mut p.text);
     p.toast.paint(cv, &mut p.text);
     p.hits = hits;
     ask_covers(p, want);
@@ -468,6 +500,9 @@ fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     for (i, (s, ic_name, key)) in SECTIONS.iter().enumerate() {
         let r = p.lay.sections[i];
+        if r.2 <= 0.0 {
+            continue;
+        }
         let on = *s == p.saved.section;
         let hover = p.fx.get(Hit::Section(i as u8));
         let radius = r.3 / 2.0;
@@ -491,7 +526,9 @@ fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         Section::Discover => t("plugin.music.search.discover"),
         _ => t("plugin.music.search.library"),
     };
+    let placeholder = if s.2 < 90.0 { "" } else { placeholder };
     field::search_bar(cv, &mut p.text, s, &p.search, placeholder, p.fx.get(Hit::Search), p.fx.get(Hit::SearchClear));
+    p.tags.paint_button(cv);
     let acts = top_actions(p);
     let fx = &p.fx;
     p.top_bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More), |cv, _, a, x, y, c| {
@@ -598,8 +635,11 @@ fn paint_body(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
         }
     }
     let p2 = &mut *p;
+    p2.tags.view = body;
+    p2.tags.shift_to(body.1 + p2.lay.tags_y - p2.scroll.offset());
     clipped(cv, body, |cv| {
         paint_blocks(p2, cv, &items, &arts, &block_art);
+        p2.tags.paint_row(cv, &mut p2.text);
     });
     if p.scroll.scrolls() {
         p.scroll.paint_bar(cv, body);
@@ -796,52 +836,11 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
     }
 }
 
-/// A chip of a row or of the filters dialog.
 fn paint_chip(cv: &mut Canvas, text: &mut Text, r: R, c: &model::Chip, hover: f32) {
-    let close = c.close.then_some(0.0);
-    if c.label.is_empty() {
-        data::chip(cv, text, r, "", None, c.on, hover, None);
-        if let Some(draw) = c.icon {
-            let th = theme::current();
-            draw(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 15.0, if c.on { th.color("palette.accent") } else { th.color("palette.text") });
-        }
-    } else {
-        data::chip(cv, text, r, &chip_label(c), c.icon, c.on, hover, close);
-    }
+    data::chip(cv, text, r, &chip_label(c), c.icon, c.on, hover, None);
 }
 
 // ---------- dialogs ----------
-
-/// Lays out the filters dialog: the groups' titles and wrapping chips, in a
-/// dialog, or a sheet in a narrow window.
-pub fn place_filters(text: &Text, win: (f32, f32), f: &mut Filters) {
-    let compact = is_compact(win.0);
-    let w = if compact { Sheet::body_width(win.0) } else { Modal::body_width(win.0, false) };
-    f.titles.clear();
-    f.chips.clear();
-    let mut y = 0.0;
-    for (k, g) in f.groups.iter().enumerate() {
-        if k > 0 {
-            y += 14.0;
-        }
-        f.titles.push(y + 12.0);
-        y += 24.0;
-        let mut rects = Vec::new();
-        y = data::flow(g.chips.iter().map(|c| chip_width(text, c)), 0.0, y, w, data::CHIP_H, 6.0, &mut rects);
-        f.chips.push(rects);
-    }
-    let content = y + 4.0;
-    f.surface = if compact { FilterSurface::Sheet(Sheet::place(win, content)) } else { FilterSurface::Modal(Modal::place(win, false, content)) };
-    let view = f.surface.body().3;
-    f.scroll.layout(content, view);
-}
-
-/// A chip of the filters dialog on screen (it may lie outside the body).
-pub fn filter_chip_rect(f: &Filters, g: usize, i: usize) -> R {
-    let b = f.surface.body();
-    let r = f.chips[g][i];
-    (b.0 + r.0, b.1 + r.1 - f.scroll.offset(), r.2, r.3)
-}
 
 pub fn place_settings(text: &Text, win: (f32, f32), s: &mut Settings) {
     let bw = Modal::body_width(win.0, true);
@@ -896,36 +895,6 @@ fn paint_dialogs(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             pr.paint(cv, &mut p.text, (0.0, 0.0, win.0, win.1), [hv(DHit::Cancel), hv(DHit::Ok)]);
             hits.push((pr.cancel_r, Hit::Dlg(DHit::Cancel)));
             hits.push((pr.ok_r, Hit::Dlg(DHit::Ok)));
-        }
-        Some(Dialog::Filters(f)) => {
-            hits.push(((0.0, 0.0, win.0, win.1), Hit::Dlg(DHit::Outside)));
-            hits.push((f.surface.card(), Hit::Modal));
-            match &f.surface {
-                FilterSurface::Modal(m) => {
-                    m.paint(cv, &mut p.text, win, t("plugin.music.filters"), hv(DHit::Close));
-                    hits.push((m.close, Hit::Dlg(DHit::Close)));
-                }
-                FilterSurface::Sheet(s) => s.paint(cv, win),
-            }
-            let body = f.surface.body();
-            for (g, rects) in f.chips.iter().enumerate() {
-                for i in 0..rects.len() {
-                    if let Some(r) = intersect(filter_chip_rect(f, g, i), body) {
-                        hits.push((r, Hit::Dlg(DHit::FilterChip(g as u8, i as u8))));
-                    }
-                }
-            }
-            let text = &mut p.text;
-            clipped(cv, body, |cv| {
-                let top = body.1 - f.scroll.offset();
-                for (g, grp) in f.groups.iter().enumerate() {
-                    editorial::eyebrow(cv, text, body.0, (top + f.titles[g]).round(), &grp.title.to_uppercase(), None);
-                    for (i, c) in grp.chips.iter().enumerate() {
-                        paint_chip(cv, text, filter_chip_rect(f, g, i), c, hv(DHit::FilterChip(g as u8, i as u8)));
-                    }
-                }
-            });
-            f.scroll.paint_bar(cv, body);
         }
         Some(Dialog::Settings(s)) => {
             hits.push(((0.0, 0.0, win.0, win.1), Hit::Modal));

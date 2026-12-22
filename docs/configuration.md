@@ -16,6 +16,8 @@
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
 | `~/.config/lite/weather.conf` | the user (optional) | lite-bar (the weather's place) |
+| `~/.local/share/lite/studio/songs/*.json` (0600) | lite-studio (its window and `--song-job` process) | the same: AI songs under way, with no key; gone once the song is on its track |
+| `~/.cache/lite/studio/stems/*.stem` | lite-studio | lite-studio (window, MCP server): clips and tracks rendered ahead ([apps/studio](../apps/studio/README.md)); at most a quarter of the free disk or 2 GB, safe to delete |
 | `~/.cache/lite/weather.json` | `lite-bar-weather` (started by lite-bar) | lite-bar, lite-quick (the last reading, 30 min) |
 | `~/.config/lite/audio.conf` | lite-quick's sound menu (ALSA: the chosen output and input), the user | lite-audio, lite-quick |
 | `~/.config/lite/language` | lite-settings (Language and region) | every app using `lite_ui::i18n`, at start |
@@ -82,9 +84,17 @@ The assistant's models, written by Settings › Assistant and read by the chat
   "openai_model": "gpt-4o-mini",
   "think_level": "medium",
   "idle_minutes": 10,
-  "profiles": []
+  "profiles": [],
+  "music": {
+    "active": "a1",
+    "profiles": [
+      { "id": "a1", "name": "Studio PC", "kind": "server", "url": "http://192.168.1.10:8085", "api_key": "" }
+    ]
+  }
 }
 ```
+
+`music` is who writes AI songs ([ai.md](ai.md#music)); without `active`, nobody.
 
 `openai_base_url` is any OpenAI-compatible endpoint (`/chat/completions` and
 `/models` are appended). `LITE_AI_CONFIG` moves the file.
@@ -140,6 +150,7 @@ names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 | `LITE_VIDEOS_HWDEC=0`, `LITE_VIDEOS_TRACE`, `LITE_YTDLP`, `LITE_FFMPEG`, `LITE_FFPROBE` | lite-videos: no VA-API decoding; print the ffmpeg command and the steps to the first frame; the yt-dlp, ffmpeg and ffprobe to run ([video.md](video.md)) |
 | `LITE_STORE_ROOT`, `LITE_STORE_REPO`, `LITE_STORE_OFFLINE`, `LITE_STORE_TIMING` | lite-store: the root its catalogues are read under, Lite's repository, no downloads, start times on stderr ([store.md](store.md)) |
 | `LITE_HAPPYWALK_LOG`, `LITE_HAPPYWALK_SEED`, `LITE_HAPPYWALK_TEST`, `LITE_OORBIT_ENGINE`, `LITE_OORBIT_ARGS`, `OORBIT_QUERY` | the games, for measuring and tests ([games.md](games.md#measuring-and-tests)) |
+| `LITE_OVERPASS` | lite-traveler: the Overpass servers asked for the places of a category (addresses with commas between) instead of the public ones |
 | `LITE_POLKIT_HELPER` | the program lite-polkit-agent runs instead of polkit's helper (tests) |
 | `LITE_HW_TIER` | the machine's tier for lite-hw (`minimal`, `mid`, `strong`, `gpu`) instead of the probe |
 | `LITE_VOICE_CONFIG`, `LITE_VOICE_DIR` | lite-voice's settings file and data folder instead of `~/.config/lite/voice.json` and `~/.local/share/lite/voice` |

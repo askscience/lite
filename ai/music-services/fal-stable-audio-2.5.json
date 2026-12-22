@@ -1,0 +1,28 @@
+{
+  "lite_music_service": 1,
+  "name": "Stable Audio 2.5 (fal)",
+  "website": "https://fal.ai/models/fal-ai/stable-audio-25/text-to-audio",
+  "key_url": "https://fal.ai/dashboard/keys",
+  "terms": "https://fal.ai/terms",
+  "price": "$0.20 a song (2026-12-22)",
+  "auth": { "header": "Authorization", "value": "Key {key}" },
+  "capabilities": { "lyrics": false, "instrumental": true, "seconds": [1, 190], "seed": true },
+  "submit": {
+    "url": "https://queue.fal.run/fal-ai/stable-audio-25/text-to-audio",
+    "json": { "prompt": "{style}", "seconds_total": "{seconds}", "seed": "{seed}" },
+    "id": "/request_id"
+  },
+  "status": {
+    "url": "https://queue.fal.run/fal-ai/stable-audio-25/requests/{id}/status",
+    "state": "/status",
+    "queued": ["IN_QUEUE"],
+    "done": ["COMPLETED"],
+    "every": 3
+  },
+  "result": {
+    "url": "https://queue.fal.run/fal-ai/stable-audio-25/requests/{id}",
+    "audio": "/audio",
+    "encoding": "url"
+  },
+  "cancel": { "method": "PUT", "url": "https://queue.fal.run/fal-ai/stable-audio-25/requests/{id}/cancel" }
+}

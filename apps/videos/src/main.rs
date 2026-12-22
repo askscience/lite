@@ -32,6 +32,7 @@ use lite_compat::Db;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::chipstrip::ChipStrip;
+use lite_ui::pinned::Pinned;
 use lite_ui::compact::{Align, Toolbar};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::Toast;
@@ -395,6 +396,8 @@ pub struct Lay {
     pub bar: R,
     pub sections: Vec<R>,
     pub search: R,
+    /// Where the line of tags is in the page.
+    pub tags_y: f32,
     pub rail: R,
     pub views: Vec<R>,
     pub status: R,
@@ -448,6 +451,9 @@ pub struct Videos {
     pub dialog: Option<Dialog>,
     pub chooser: Option<FileChooser>,
     pub strips: Vec<ChipStrip>,
+    /// The topics and categories behind the button beside the search, and the
+    /// ones the user pinned.
+    pub tags: Pinned,
     pub strip_press: Option<(u16, Option<u16>)>,
     pub toast: Toast,
     pub toast_new: bool,
@@ -505,6 +511,7 @@ impl Videos {
             dialog: None,
             chooser: None,
             strips: Vec::new(),
+            tags: Pinned::new(APP, true),
             strip_press: None,
             toast: Toast::default(),
             toast_new: false,
@@ -996,6 +1003,7 @@ impl App for Videos {
             fc.layout(&self.text, self.w, self.h);
         }
         self.relayout(cx);
+        self.tags.resize((self.w, self.h));
         self.layout_dialogs();
         if self.player.active() {
             self.write_state();
@@ -1080,6 +1088,9 @@ impl App for Videos {
             let fx = &self.fx;
             self.player.draw_overlay(&mut self.text, margin, &|h| fx.get(Hit::P(h)));
         }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
@@ -1095,13 +1106,13 @@ impl App for Videos {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
         let player = self.player.wake_in(PROGRESS_EVERY).map(|d| now + d);
-        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, player].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
+        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, player, self.tags.wake_in().map(|d| now + d)].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {

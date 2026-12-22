@@ -6,6 +6,7 @@
 
 use lite_ui::i18n;
 use lite_ui::media::HeroItem;
+use lite_ui::pinned::{TagGroup, Tag};
 use lite_videos_core::discover::youtube::{self, VideoResult};
 use lite_videos_core::discover::{self, DVideo, Page, Query, Source};
 use lite_videos_core::library::{self, Filter, Item};
@@ -66,15 +67,8 @@ impl Card {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChipAct {
-    Go(Section),
-    /// Discover at a source and view (the home's shortcuts).
-    Discover(&'static str, &'static str),
-    /// A YouTube topic (the home's chips from the ranker).
-    Topic(String),
     /// Opens the menu of Discover's sources.
     Source,
-    View(&'static str),
-    None,
 }
 
 #[derive(Clone, Debug)]
@@ -294,22 +288,57 @@ pub fn load(m: &mut Videos) {
 
 // ---------- home ----------
 
-/// The home's first chips (LiteAura's `renderShowcase`); the ranker's topics follow.
-fn home_chips(m: &Videos) -> Vec<Chip> {
-    let mut v = vec![
-        Chip::new(t("plugin.videos.home.forYou"), true, ChipAct::None),
-        Chip::new(t("plugin.videos.home.yourVideos"), false, ChipAct::Go(Section::Library)),
-        Chip::new(t("plugin.videos.discover.view.films"), false, ChipAct::Discover("archive", "films")),
-        Chip::new(t("plugin.videos.home.podcasts"), false, ChipAct::Discover("podcast", "latest")),
-        Chip::new("TED", false, ChipAct::Discover("ted", "latest")),
-    ];
-    for c in m.yt_chips.iter().take(8) {
-        v.push(Chip::new(c.clone(), false, ChipAct::Topic(c.clone())));
-    }
-    v
+// ---------- tags ----------
+
+/// Whether the page shown takes tags: the home and Discover, their searches
+/// and topics.
+pub fn takes_tags(m: &Videos) -> bool {
+    matches!(m.saved.section, Section::Home | Section::Discover) && !m.playing_page() && m.trail.iter().all(|d| matches!(d, Detail::Topic(_)))
 }
 
-/// The home: chips, a banner (YouTube's picks, else classic films), then
+fn view_tag(src: Source, v: &str) -> Tag {
+    let label = if src.views().len() > 1 { view_label(v) } else { src.name().to_string() };
+    Tag::new(format!("view:{}/{v}", src.key()), label, source_icon(src.key()))
+}
+
+fn topic_tag(name: &str) -> Tag {
+    let mut c = name.chars();
+    let label = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    Tag::new(format!("topic:{name}"), label, "ui/youtube")
+}
+
+/// The menu of the tags button: YouTube's topics (the ranker's), then what
+/// each free source offers.
+pub fn tag_groups(topics: &[String]) -> Vec<TagGroup> {
+    let mut out = Vec::new();
+    if !topics.is_empty() {
+        out.push(TagGroup::new("YouTube", topics.iter().map(|c| topic_tag(c)).collect()));
+    }
+    out.extend(SOURCES.iter().map(|s| TagGroup::new(s.name(), s.views().iter().map(|v| view_tag(*s, v)).collect())));
+    out
+}
+
+/// The tag in use on the page shown: a topic, a view of Discover's source
+/// that is not its first one, a search kept as a tag.
+pub fn active_tags(m: &Videos) -> Vec<Tag> {
+    if let Some(Detail::Topic(name)) = m.trail.last() {
+        return vec![topic_tag(name)];
+    }
+    if !m.query.is_empty() {
+        let t = Tag::saved(&m.query);
+        return if m.tags.pins.has(&t.id) { vec![t] } else { Vec::new() };
+    }
+    if m.saved.section == Section::Discover {
+        let src = source(m);
+        let view = Query { view: m.saved.discover.view.clone(), ..Default::default() }.view_or(src.views());
+        if src.views().first() != Some(&view) {
+            return vec![view_tag(src, view)];
+        }
+    }
+    Vec::new()
+}
+
+/// The home: a banner (YouTube's picks, else classic films), then
 /// shelves: continue watching, two YouTube shelves, the shows, classic
 /// films, video podcasts, the other YouTube shelves, space and TED. The
 /// network parts come when they come; an empty shelf is left out.
@@ -342,7 +371,7 @@ fn disc_of<'a>(m: &'a Videos, key: &str) -> &'a [DVideo] {
 }
 
 pub fn build_home(m: &mut Videos) {
-    let mut blocks = vec![Block::Chips(home_chips(m))];
+    let mut blocks = Vec::new();
     let shelf = |title: String, cards: Vec<Card>| Block::Shelf { title, cards, first: 0 };
     // The banner.
     let films = disc_of(m, "archive").to_vec();
@@ -408,7 +437,7 @@ pub fn build_home(m: &mut Videos) {
     if !ted.is_empty() {
         blocks.push(shelf(t("plugin.videos.home.ted").into(), ted.iter().map(dvideo_card).collect()));
     }
-    if blocks.len() == 1 {
+    if blocks.is_empty() {
         if m.waiting.is_empty() {
             blocks.push(status("ui/video", t("plugin.videos.home.empty"), t("plugin.videos.error.tryAgain")));
         } else {
@@ -620,14 +649,8 @@ pub fn view_label(v: &str) -> String {
 
 fn discover_chips(m: &Videos) -> Block {
     let src = source(m);
-    let mut row = vec![Chip { menu: true, ..Chip::new(src.name(), true, ChipAct::Source) }];
-    if m.query.is_empty() {
-        let view = Query { view: m.saved.discover.view.clone(), ..Default::default() }.view_or(src.views());
-        for v in src.views() {
-            row.push(Chip::new(view_label(v), *v == view, ChipAct::View(v)));
-        }
-    }
-    Block::Chips(row)
+    // Its views (films, cartoons...) are tags: they are in the tags menu.
+    Block::Chips(vec![Chip { menu: true, ..Chip::new(src.name(), false, ChipAct::Source) }])
 }
 
 fn discover_page(m: &mut Videos, offset: usize) {

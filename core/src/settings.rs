@@ -11,7 +11,20 @@ pub struct Settings {
     pub wallpaper: usize,
     /// Desktop entry ids (file names without .desktop), in dock order.
     pub pinned: Vec<String>,
+    /// Minutes without input after which the session locks (0: never), and after
+    /// which the screens turn off (0: never).
+    pub lock_after: u32,
+    pub screen_off_after: u32,
+    /// Lock before the machine sleeps.
+    pub lock_on_suspend: bool,
+    /// What the lock screen shows of the session: the music's controls, how many
+    /// notifications wait (never their text).
+    pub lock_music: bool,
+    pub lock_notifications: bool,
 }
+
+/// The choices of [`Settings::lock_after`] and [`Settings::screen_off_after`], in minutes.
+pub const IDLE_MINUTES: [u32; 8] = [0, 1, 2, 5, 10, 15, 30, 60];
 
 pub const DOCK_SIZES: [f32; 3] = [36.0, 44.0, 52.0];
 
@@ -23,6 +36,13 @@ impl Default for Settings {
             dock_size: 1,
             wallpaper: 0,
             pinned: vec!["ai.storyteller.artcraft-launcher".into(), "lite-settings".into(), "lite-terminal".into()],
+            // LiteAura's lock screen comes after five minutes; here the screen goes
+            // off a little later.
+            lock_after: 5,
+            screen_off_after: 10,
+            lock_on_suspend: true,
+            lock_music: true,
+            lock_notifications: true,
         }
     }
 }
@@ -47,6 +67,11 @@ impl Settings {
                 "dock_size" => s.dock_size = v.parse().unwrap_or(1).min(2),
                 "wallpaper" => s.wallpaper = v.parse().unwrap_or(0).min(2),
                 "pinned" => s.pinned = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
+                "lock_after" => s.lock_after = v.parse().unwrap_or(s.lock_after),
+                "screen_off_after" => s.screen_off_after = v.parse().unwrap_or(s.screen_off_after),
+                "lock_on_suspend" => s.lock_on_suspend = v == "1",
+                "lock_music" => s.lock_music = v == "1",
+                "lock_notifications" => s.lock_notifications = v == "1",
                 _ => {}
             }
         }
@@ -59,12 +84,18 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n",
+            "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n\
+             lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n",
             self.dock as u8,
             self.intellihide as u8,
             self.dock_size,
             self.wallpaper,
-            self.pinned.join(",")
+            self.pinned.join(","),
+            self.lock_after,
+            self.screen_off_after,
+            self.lock_on_suspend as u8,
+            self.lock_music as u8,
+            self.lock_notifications as u8,
         );
         let tmp = p.with_extension("tmp");
         if std::fs::write(&tmp, text).is_ok() {

@@ -8,6 +8,7 @@ use lite_ui::dialog::{DialogEvent, Prompt};
 use lite_ui::field::FieldEvent;
 use lite_ui::keys::{code, Key};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
+use lite_ui::pinned::{TagEvent, Took};
 use lite_ui::{i18n, inside};
 
 use crate::net::{For, Job};
@@ -26,6 +27,7 @@ const M_HERE: u32 = 4;
 const M_CENTRE: u32 = 5;
 const M_END: u32 = 6;
 const M_STYLE: u32 = 10;
+const M_AVOID: u32 = 20;
 
 impl Traveler {
     /// Takes the keyboard from the fields.
@@ -177,6 +179,40 @@ impl Traveler {
         }
     }
 
+    fn clear_results(&mut self, cx: &mut Cx<Self>) {
+        self.search.set("");
+        self.results = None;
+        self.category = None;
+        self.close_search();
+        self.relayout(cx);
+        self.mark_all(cx);
+    }
+
+    // ---------- tags ----------
+
+    pub fn open_tags(&mut self, cx: &mut Cx<Self>, from: Option<lite_ui::R>) {
+        // The search written, or the one shown, can be kept as a tag.
+        let q = if self.search.text().trim().is_empty() { self.results.as_ref().filter(|_| self.category.is_none()).map(|r| r.title.clone()).unwrap_or_default() } else { self.search.text().to_string() };
+        self.close_search();
+        self.layout();
+        self.tags.open(&self.text, (self.w, self.h), from, crate::tag_groups(), &q);
+        self.mark_all(cx);
+    }
+
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            self.mark(cx, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => self.open_tags(cx, None),
+            Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
+            Some(TagEvent::Clear(_)) => self.clear_results(cx),
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(..)) | None => {}
+        }
+        took.used
+    }
+
     fn close_search(&mut self) {
         self.blur();
         self.search_open = false;
@@ -223,13 +259,7 @@ impl Traveler {
                 self.layout();
                 self.focus_on(cx, Hit::Search);
             }
-            Hit::SearchClear => {
-                self.search.set("");
-                self.results = None;
-                self.category = None;
-                self.close_search();
-                self.relayout(cx);
-            }
+            Hit::SearchClear => self.clear_results(cx),
             Hit::Style => {
                 let r = self.rect_of(Hit::Style).unwrap_or((x, y, 1.0, 1.0));
                 self.menu = Some(ContextMenu::open(&self.text, self.style_entries(), r, (self.w, self.h)));
@@ -266,7 +296,10 @@ impl Traveler {
             }
             Hit::MoreRow(_) | Hit::Map | Hit::Edge => {}
             Hit::Back => self.back(cx),
-            Hit::Category(i) => self.show_near(cx, i as usize),
+            Hit::Nearby => {
+                let r = self.rect_of(Hit::Nearby);
+                self.open_tags(cx, r);
+            }
             Hit::Result(i) => {
                 if let Some(p) = self.results.as_ref().and_then(|r| r.items.get(i as usize)).cloned() {
                     self.show_place(cx, p, true);
@@ -338,15 +371,14 @@ impl Traveler {
                 self.plan.to = from.or_else(|| self.my_position());
                 self.compute_routes(cx);
             }
-            Hit::Tolls | Hit::Highways | Hit::Ferries => {
-                let v = match h {
-                    Hit::Tolls => &mut self.set.avoid_tolls,
-                    Hit::Highways => &mut self.set.avoid_highways,
-                    _ => &mut self.set.avoid_ferries,
-                };
-                *v = !*v;
-                self.set.save();
-                self.compute_routes(cx);
+            Hit::Avoid => {
+                let s = &self.set;
+                let list = [("dir.avoid.tolls", s.avoid_tolls, s.profile == 0), ("dir.avoid.highways", s.avoid_highways, s.profile == 0), ("dir.avoid.ferries", s.avoid_ferries, true)];
+                let icons = ["ui/lock", "ui/car", "ui/ferry"];
+                let v = list.iter().enumerate().filter(|(_, x)| x.2).map(|(i, x)| Entry::Item(Item::new(M_AVOID + i as u32, t(x.0), icons[i]).checked(x.1))).collect();
+                let r = self.rect_of(Hit::Avoid).unwrap_or((x, y, 1.0, 1.0));
+                self.menu = Some(ContextMenu::open(&self.text, v, r, (self.w, self.h)));
+                self.mark_all(cx);
             }
             Hit::Route(i) => {
                 self.plan.selected = i as usize;
@@ -490,6 +522,16 @@ impl Traveler {
             M_HERE => self.reverse(For::Manual, lat, lon),
             M_CENTRE => self.press(cx, Hit::Locate, 0.0, 0.0),
             M_END => self.end_navigation(cx),
+            M_AVOID.. => {
+                let v = match id - M_AVOID {
+                    0 => &mut self.set.avoid_tolls,
+                    1 => &mut self.set.avoid_highways,
+                    _ => &mut self.set.avoid_ferries,
+                };
+                *v = !*v;
+                self.set.save();
+                self.compute_routes(cx);
+            }
             _ => self.set_style(cx, (id - M_STYLE).min(3) as usize),
         }
     }
@@ -540,6 +582,14 @@ impl Traveler {
     // ---------- pointer ----------
 
     pub fn on_pointer(&mut self, cx: &mut Cx<Self>, ev: Pointer) {
+        let at = cx.pointer().map(|p| (p.1, p.2));
+        let free = self.menu.is_none() && self.prompt.is_none() && self.confirm.is_none() && !self.bar.menu_open() && self.hold == Hold::None && !at.is_some_and(|(x, y)| self.ac.contains(x, y));
+        if self.tags.is_open() || free {
+            let took = self.tags.pointer(&self.text, ev, at, (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => self.moved(cx, x, y),
             Pointer::Leave => self.hover(cx, None),
@@ -743,6 +793,10 @@ impl Traveler {
     // ---------- keys ----------
 
     pub fn on_key(&mut self, cx: &mut Cx<Self>, key: Key) {
+        if let Some(took) = self.tags.key(key) {
+            self.tags_did(cx, took);
+            return;
+        }
         if let Some(p) = &mut self.prompt {
             match p.key(key) {
                 DialogEvent::Submit => self.press(cx, Hit::DlgOk, 0.0, 0.0),

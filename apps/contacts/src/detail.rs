@@ -111,9 +111,12 @@ fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str
     wrap(text, &d.name, d.name_size, Weight::Medium, text_w, &mut d.name_lines);
     let name_h = d.name_lines.len().max(1) as f32 * (d.name_size * 1.15).round();
     let meta_h = if d.meta.is_empty() { 0.0 } else { 6.0 + 16.0 };
+    // The groups on one line; those that do not fit are behind "+N".
     let widths: Vec<f32> = c.groups.iter().map(|g| data::chip_width(text, g, false, false)).collect();
     let mut rects = Vec::new();
-    let chips_h = if c.groups.is_empty() { 0.0 } else { 6.0 + data::flow(widths, 0.0, 0.0, text_w, CHIP_H, 6.0, &mut rects) };
+    let more = data::chip_width(text, "+99", false, false);
+    let left = data::one_line(&widths, more, 0.0, 0.0, text_w, CHIP_H, 6.0, &mut rects);
+    let chips_h = if c.groups.is_empty() { 0.0 } else { 6.0 + CHIP_H };
     let block_h = name_h + meta_h + chips_h;
     let (tx, ty, hero_h);
     if d.centered {
@@ -131,17 +134,10 @@ fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str
     d.meta_y = ty + name_h + 6.0;
     let chips_y = ty + name_h + meta_h + 6.0;
     d.groups.clear();
-    // Centered: each line of chips centered (flow placed them from x = 0).
-    let mut line_w: Vec<(f32, f32)> = Vec::new();
-    for r in &rects {
-        match line_w.last_mut() {
-            Some((y, right)) if *y == r.1 => *right = r.0 + r.2,
-            _ => line_w.push((r.1, r.0 + r.2)),
-        }
-    }
-    for (g, r) in c.groups.iter().zip(rects) {
-        let dx = if d.centered { line_w.iter().find(|l| l.0 == r.1).map(|l| (text_w - l.1) / 2.0).unwrap_or(0.0) } else { 0.0 };
-        d.groups.push((g.clone(), ((tx + r.0 + dx).round(), chips_y + r.1, r.2, r.3)));
+    let dx = if d.centered { rects.last().map_or(0.0, |r| (text_w - r.0 - r.2) / 2.0) } else { 0.0 };
+    let more = (left > 0).then(|| format!("+{left}"));
+    for (g, r) in c.groups[..c.groups.len() - left].iter().cloned().chain(more).zip(rects) {
+        d.groups.push((g, ((tx + r.0 + dx).round(), chips_y + r.1, r.2, r.3)));
     }
     let mut y = top + hero_h + 18.0;
     // Sections of labelled values.

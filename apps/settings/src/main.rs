@@ -20,8 +20,8 @@
 //! stay in the top bar's menus (lite-quick); their rows here open them.
 //!
 //! `lite-settings [open|close|toggle] [CATEGORY]` controls the window;
-//! `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]`, `assistant`, `voice`
-//! open those pages. `lite-settings --tailscale-daemon` and
+//! `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]`, `assistant`,
+//! `music` (who writes AI songs), `voice` open those pages. `lite-settings --tailscale-daemon` and
 //! `--ollama-daemon` are supervisors, not windows. With no argument (the
 //! session starts it so) it waits for a message with no window.
 
@@ -407,12 +407,22 @@ impl View {
             height = Some(end - top);
         });
         if let Some(hgt) = height {
+            let was = self.scroll.offset();
             self.scroll.layout(hgt + 24.0, body.3);
+            if self.scroll.offset() != was {
+                // The window grew or the page shrank: painted too far down.
+                self.again = true;
+            }
             if let Some(key) = self.reveal.take() {
                 match self.marks.iter().find(|m| m.0 == key) {
                     Some(&(_, y, h)) => {
                         self.scroll.jump(y - (body.3 - h) / 3.0);
                         self.found = Some((key, Instant::now()));
+                    }
+                    // Its settings are still being read.
+                    None if self.cat == Cat::Assistant && self.ai.snap.is_none() => {
+                        self.reveal = Some(key);
+                        return self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 4.0, body.3));
                     }
                     None => self.scroll.jump(0.0),
                 }
@@ -1168,6 +1178,13 @@ impl App for SettingsApp {
                 self.open(cx);
                 self.select(cx, if verb == "voice" { Cat::Voice } else { Cat::Assistant });
             }
+            // Who writes songs, on the Assistant page (Studio asks for it).
+            "music" => {
+                self.open(cx);
+                self.select(cx, Cat::Assistant);
+                self.v.reveal = Some("lite.settings.music.title");
+                self.mark(cx);
+            }
             "open" => {
                 self.open(cx);
                 if let Some(c) = cat {
@@ -1340,9 +1357,9 @@ fn main() {
     }
     // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
     let msg = args.join(" ").trim().to_string();
-    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "voice" | "tailscale" | "debug"));
+    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "tailscale" | "debug"));
     if !known {
-        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | voice | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
         std::process::exit(2);
     }
     if !msg.is_empty() && bus::send(APP, &msg) {

@@ -21,6 +21,8 @@
 //! - [`data`], [`editorial`], [`feedback`]: chips and list rows; headings,
 //!   hairlines and two-line rows; toasts, snackbars, progress bars, badges and
 //!   empty states.
+//! - [`pinned`]: tags and categories behind one button; the ones the user pins
+//!   in a single line of chips.
 //! - [`media`]: artwork cards, shelves and the hero banner of media homes.
 //! - [`video`]: a video picture and its overlay on subsurfaces of a window
 //!   (frames shown from a decoding thread, scaled by the compositor).
@@ -34,9 +36,12 @@
 //!   confirmation.
 //! - [`filechooser`]: open files, save as or choose a folder inside the app's
 //!   window.
-//! - [`clipboard`]: copy and paste through wlr-data-control.
+//! - [`ruler`]: a page's rulers with margins, indents and tab stops to drag.
+//! - [`clipboard`]: copy and paste through wlr-data-control; [`dnd`]: files dragged
+//!   from and to other programs.
 //! - [`keypad`], [`typing`]: the keys of an on-screen keyboard; typing into other
 //!   programs (virtual keyboard, input method).
+//! - [`lock`]: locking the session, one surface for each output.
 //! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
 //!   drop their labels and fold into a "More" menu, panes shown one at a time
@@ -66,6 +71,7 @@ pub mod anim;
 pub mod app;
 pub mod autocomplete;
 pub mod back;
+pub mod boxtext;
 pub mod button;
 pub mod canvas;
 pub mod card;
@@ -83,11 +89,16 @@ pub mod dots;
 pub mod datepicker;
 pub mod dial;
 pub mod dialog;
+pub mod dnd;
 pub mod editorial;
 pub mod feedback;
 pub mod field;
+pub mod fader;
 pub mod filechooser;
+pub mod formatbar;
 pub mod geom;
+pub mod glyphs;
+pub mod grid;
 pub mod hitmap;
 pub mod hosted;
 pub mod glass;
@@ -100,24 +111,33 @@ pub mod imageview;
 pub mod keypad;
 pub mod keys;
 pub mod layout;
+pub mod lock;
 pub mod machine;
 pub mod mapview;
 pub mod media;
 pub mod menu;
 pub mod notification;
+pub mod objects;
 pub mod orb;
 pub mod overlay;
 pub mod pages;
 pub mod pagestrip;
 pub mod panes;
+pub mod pianoroll;
 pub mod picker;
+pub mod pinned;
+pub mod plot;
 pub mod qr;
 pub mod richtext;
+pub mod ruler;
 pub mod scroll;
+pub mod stepgrid;
 pub mod surface;
+pub mod swatches;
 pub mod tabs;
 pub mod text;
 pub mod textarea;
+pub mod timeline;
 pub mod theme;
 pub mod typing;
 pub mod video;

@@ -12,6 +12,7 @@ use lite_compat::db::Db;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_notes_core::store::{self, ListQuery, NewNote, Patch};
 use lite_notes_core::{text, MIGRATIONS};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::{APP, USER};
@@ -87,6 +88,11 @@ fn with_note(props: Value, required: &[&str]) -> Value {
     let mut req = vec!["note_id"];
     req.extend_from_slice(required);
     json!({ "type": "object", "properties": p, "required": req })
+}
+
+fn pinned_tags(ctx: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    let tags: Vec<String> = store::tag_counts(ctx.db()?, USER)?.into_iter().map(|(t, _)| t).collect();
+    pinned::tool(APP, p, &crate::tag_groups(&tags), false).map_err(ToolError::new)
 }
 
 type Handler = fn(&Ctx, &Value) -> Result<Value, ToolError>;
@@ -174,6 +180,7 @@ pub fn tools() -> Vec<Tool> {
             .description("Add or remove tags. Removing a tag written as #tag in the body keeps the word.")
             .aliases(&["tag_note", "note_tag", "notes_tags_set"])
             .schema(with_note(json!({ "add": tags_schema(), "remove": tags_schema() }), &[])),
+        t("notes_pinned_tags", pinned_tags).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         t("notes_pin", pin)
             .title("Pin a note")
             .description("Pin a note to the top of the list, or unpin it.")

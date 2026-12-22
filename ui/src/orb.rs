@@ -743,13 +743,6 @@ mod tests {
     }
 
     #[test]
-    fn counts_physical_cores() {
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-        let cores = crate::machine::physical_cores();
-        assert!(cores >= 1 && cores <= threads, "{cores} cores, {threads} threads");
-    }
-
-    #[test]
     fn capped_frames() {
         theme::register(theme::BASE);
         let mut o = Orb::new();

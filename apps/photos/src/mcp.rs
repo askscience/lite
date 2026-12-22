@@ -21,6 +21,7 @@ use lite_mcp::{ServerInfo, Tool, ToolError};
 use lite_photos_core::edit::{self, Crop, Recipe, DIAL_ORDER, DIAL_RANGE, RATIOS};
 use lite_photos_core::store::{self, Filter, Item};
 use lite_photos_core::{library, media, ops, paths, places};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::{APP, USER};
@@ -177,6 +178,12 @@ fn span(db: &Db, found: &[i64]) -> Option<Value> {
     Some(json!({ "first": first.taken_at, "last": last.taken_at }))
 }
 
+fn pins(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    let db = c.db()?;
+    pinned::tool(APP, p, &crate::tag_groups(&crate::albums_of(db), &crate::places_of(db)), true).map_err(ToolError::new)
+}
+
 type Run = fn(&Ctx, &Value) -> Result<Value, ToolError>;
 
 pub fn tools() -> Vec<Tool> {
@@ -283,6 +290,7 @@ pub fn tools() -> Vec<Tool> {
                     "online_places": { "type": "boolean" }
                 }
             })),
+        tool("photos_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         tool("photos_places", places_tool).description("Where the geotagged photos were taken (place, country, count) and the cameras used.").read_only(),
         tool("photos_rotate", rotate)
             .description("Rotate a photo a quarter turn (lossless in JPEG files).")

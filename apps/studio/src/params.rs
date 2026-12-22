@@ -1,0 +1,593 @@
+//! Every knob and list of the window: its range, its value in the project,
+//! what turning or choosing it changes. One table instead of one handler per
+//! control.
+
+use std::collections::HashMap;
+
+use lite_studio_core::edit::{self, kind_label};
+use lite_studio_core::engine::{EffectConfig, MidiFxConfig, TUNINGS};
+use lite_studio_core::voices::{self, ParamDef};
+use lite_studio_core::{fx, grid};
+use lite_ui::i18n;
+
+use crate::ui::{Owner, P, S};
+use crate::{Sel, Studio};
+
+pub struct Spec {
+    pub label: String,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub rest: f64,
+    /// Turned on a logarithmic scale (frequencies).
+    pub log: bool,
+    pub choices: &'static [&'static str],
+}
+
+fn t(key: &str) -> String {
+    i18n::t(key).to_string()
+}
+
+fn plain(label: &str, min: f64, max: f64, step: f64, rest: f64) -> Spec {
+    Spec { label: t(label), min, max, step, rest, log: false, choices: &[] }
+}
+
+/// A parameter's name in the user's language when there is one.
+pub fn param_label(d: &ParamDef) -> String {
+    match i18n::tn("plugin.studio.param", d.key) {
+        "" => d.label.to_string(),
+        s => s.to_string(),
+    }
+}
+
+fn of(d: &ParamDef) -> Spec {
+    Spec { label: param_label(d), min: d.min, max: d.max, step: d.step, rest: d.default, log: d.log && d.min > 0.0, choices: d.choices }
+}
+
+fn find(defs: &'static [ParamDef], key: &str) -> Option<&'static ParamDef> {
+    defs.iter().find(|d| d.key == key)
+}
+
+/// The pattern bus: LiteAura's "Pattern bus" device.
+pub const BUS: &[ParamDef] = &[
+    voices::def("reverb_mix", "Reverb", "Bus", 0.0, 1.0, 0.01, 0.0),
+    voices::def("reverb_size", "Size", "Bus", 0.05, 1.6, 0.01, 0.5),
+    voices::def("reverb_damp", "Damping", "Bus", 0.0, 1.0, 0.01, 0.5),
+    voices::def("reverb_predelay", "Pre-Delay", "Bus", 0.0, 250.0, 1.0, 12.0),
+    voices::def("reverb_width", "Width", "Bus", 0.0, 2.0, 0.01, 1.0),
+    voices::def("delay_mix", "Delay", "Bus", 0.0, 1.0, 0.01, 0.0),
+    voices::def("delay_time", "Time", "Bus", 1.0, 4000.0, 1.0, 250.0),
+    voices::def("feedback", "Feedback", "Bus", 0.0, 0.95, 0.01, 0.4),
+    voices::def("delay_ping_pong", "Ping-Pong", "Bus", 0.0, 1.0, 0.01, 0.45),
+    voices::def("delay_damp", "Damping", "Bus", 0.0, 1.0, 0.01, 0.4),
+    voices::def("master_gain", "Gain", "Bus", 0.0, 2.0, 0.01, 1.0),
+    voices::def("master_drive", "Drive", "Bus", 0.0, 1.0, 0.01, 0.0),
+    voices::def("master_width", "Width", "Bus", 0.0, 2.0, 0.01, 1.0),
+    voices::def("glue", "Glue", "Bus", 0.0, 1.0, 0.01, 0.0),
+    voices::def("ceiling", "Ceiling", "Bus", -6.0, 0.0, 0.1, -1.0),
+    voices::def("loudness", "LUFS", "Bus", -30.0, 0.0, 0.5, 0.0),
+];
+
+/// SynthMe's knobs, with the ranges its page shows.
+pub const MY_SYNTH: &[ParamDef] = &[
+    voices::def("detune", "Detune", "o", -24.0, 24.0, 0.1, 0.1),
+    voices::def("mix", "Mix", "o", 0.0, 1.0, 0.05, 0.5),
+    voices::def("noise", "Noise", "o", 0.0, 1.0, 0.05, 0.0),
+    voices::logdef("cutoff", "Cutoff", "f", 20.0, 20000.0, 10.0, 2000.0),
+    voices::def("res", "Res", "f", 0.1, 20.0, 0.1, 1.0),
+    voices::def("drive", "Drive", "f", 0.25, 24.0, 0.05, 2.0),
+    voices::def("attack", "Attack", "e", 0.001, 5.0, 0.005, 0.005),
+    voices::def("decay", "Decay", "e", 0.001, 5.0, 0.01, 0.2),
+    voices::def("sustain", "Sustain", "e", 0.0, 1.0, 0.05, 0.6),
+    voices::def("release", "Release", "e", 0.001, 5.0, 0.01, 0.3),
+];
+
+const WAVES: [&str; 4] = ["sine", "triangle", "saw", "square"];
+const SWINGS: [(f64, &str); 4] = [(0.0, "straight"), (0.34, "light"), (0.67, "medium"), (1.0, "triplet")];
+const STEPS: [u32; 4] = [8, 16, 32, 64];
+const SYNCS: [(f64, &str); 7] = [(0.25, "1/16"), (0.5, "1/8"), (0.75, "1/8 \u{b7}"), (1.0, "1/4"), (1.5, "1/4 \u{b7}"), (2.0, "1/2"), (0.333, "1/8 T")];
+const TARGETS: [i32; 4] = [0, -14, -11, -9];
+
+fn tuning_label(tuning: &str) -> String {
+    match tuning {
+        "ji7" => "Just 7".into(),
+        "pyth" => "Pythagorean".into(),
+        "harm" => "Harmonic".into(),
+        t => format!("{}-TET", t.trim_start_matches("edo")),
+    }
+}
+
+/// "2000", "0.35".
+pub fn number(v: f64) -> String {
+    let r = (v * 1000.0).round() / 1000.0;
+    if r == r.trunc() || r.abs() >= 1000.0 {
+        format!("{}", r.round())
+    } else if r.abs() >= 100.0 {
+        format!("{r:.1}")
+    } else {
+        format!("{r}")
+    }
+}
+
+impl Studio {
+    pub fn spec(&self, p: P) -> Spec {
+        let none = || plain("", 0.0, 1.0, 0.01, 0.0);
+        let kind = self.voice().map_or("kick", |v| v.kind.as_str());
+        let fx_spec = |e: Option<&EffectConfig>, k: &str| e.and_then(|e| find(fx::param_defs(&e.kind), k)).map_or_else(none, of);
+        match p {
+            P::Synth(k) => find(voices::param_defs_for(kind), k).map_or_else(none, |d| Spec { rest: voices::kind_params(kind).get(k).copied().unwrap_or(d.default), ..of(d) }),
+            P::VLevel => Spec { rest: voices::default_level(kind) as f64, ..plain("plugin.studio.param.level", 0.0, 2.0, 0.01, 0.5) },
+            P::VPan => Spec { rest: voices::default_pan(kind) as f64, ..plain("plugin.studio.param.pan", -1.0, 1.0, 0.01, 0.0) },
+            P::VAccent => plain("plugin.studio.param.accent", 0.0, 0.6, 0.01, 0.0),
+            P::VOctave => plain("plugin.studio.device.octave", -4.0, 4.0, 1.0, 0.0),
+            P::VDegree => plain("plugin.studio.device.degree", -24.0, 24.0, 1.0, 0.0),
+            P::VFx(i, k) => fx_spec(self.voice().and_then(|v| v.fx.get(i as usize)), k),
+            P::TrackFx(t, i, k) => fx_spec(self.arr.tracks.get(t as usize).and_then(|t| t.fx.get(i as usize)), k),
+            P::MasterFx(i, k) => fx_spec(self.arr.master_fx.get(i as usize), k),
+            P::MyFx(i, k) => fx_spec(self.my.fx.get(i as usize), k),
+            P::Bus(k) => find(BUS, k).map_or_else(none, of),
+            P::Macro(i) => Spec { label: format!("M{}", i + 1), ..plain("", 0.0, 1.0, 0.01, 0.5) },
+            P::MacroAmount(..) => plain("plugin.studio.device.amount", -1.0, 1.0, 0.01, 1.0),
+            P::ClipGain => plain("plugin.studio.clip.gain", -24.0, 12.0, 0.1, 0.0),
+            P::ClipOffset => plain("plugin.studio.clip.offset", 0.0, self.clip_audio_len().max(0.01), 0.01, 0.0),
+            P::FadeIn => plain("plugin.studio.clip.fadeIn", 0.0, 10.0, 0.01, 0.005),
+            P::FadeOut => plain("plugin.studio.clip.fadeOut", 0.0, 10.0, 0.01, 0.05),
+            P::Level(_) | P::LaunchLevel(_) => plain("plugin.studio.param.level", 0.0, 2.0, 0.0, 1.0),
+            P::Master => plain("plugin.studio.mixer.mainGain", 0.0, 2.0, 0.0, 1.0),
+            P::ReverbLevel => plain("plugin.studio.mixer.reverbReturn", 0.0, 2.0, 0.0, 1.0),
+            P::DelayLevel => plain("plugin.studio.mixer.delayReturn", 0.0, 2.0, 0.0, 1.0),
+            P::Pan(_) | P::LaunchPan(_) => plain("plugin.studio.param.pan", -1.0, 1.0, 0.01, 0.0),
+            P::SendReverb(_) => plain("plugin.studio.mixer.sendReverb", 0.0, 1.0, 0.01, 0.0),
+            P::SendDelay(_) => plain("plugin.studio.mixer.sendDelay", 0.0, 1.0, 0.01, 0.0),
+            P::Reverb(k) => match k {
+                "size" => plain("plugin.studio.mixer.size", 0.05, 1.6, 0.01, 0.55),
+                "damping" => plain("plugin.studio.mixer.damping", 0.0, 1.0, 0.01, 0.45),
+                "predelay" => plain("plugin.studio.mixer.predelay", 0.0, 250.0, 1.0, 18.0),
+                _ => plain("plugin.studio.mixer.width", 0.0, 2.0, 0.01, 1.0),
+            },
+            P::Delay(k) => match k {
+                "feedback" => plain("plugin.studio.mixer.feedback", 0.0, 0.95, 0.01, 0.35),
+                "damp" => plain("plugin.studio.mixer.damping", 0.0, 1.0, 0.01, 0.4),
+                _ => plain("plugin.studio.mixer.pingPong", 0.0, 1.0, 0.01, 0.5),
+            },
+            P::Main(k) => match k {
+                "glue" => plain("plugin.studio.mixer.glue", 0.0, 1.0, 0.01, 0.0),
+                "ceiling" => plain("plugin.studio.mixer.ceiling", -6.0, 0.0, 0.1, -1.0),
+                "master_width" => plain("plugin.studio.mixer.width", 0.0, 2.0, 0.01, 1.0),
+                _ => plain("plugin.studio.mixer.drive", 0.0, 1.0, 0.01, 0.0),
+            },
+            P::MySynth(k) => find(MY_SYNTH, k).map_or_else(none, of),
+            P::MyMidi(i, k) => self.my.midi.get(i as usize).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
+            P::Patch(m, k) => self.patch.modules.get(m as usize).and_then(|m| find(grid::module_params(&m.kind), k)).map_or_else(none, of),
+        }
+    }
+
+    pub fn value(&self, p: P) -> f64 {
+        let rest = || self.spec(p).rest;
+        let own = |m: &HashMap<String, f64>, k: &str| m.get(k).copied().unwrap_or_else(rest);
+        let v = self.voice();
+        let a = &self.arr;
+        let track = |t: u8| a.tracks.get(t as usize);
+        let sends = |t: u8| track(t).map(|t| lite_studio_core::mix::effective_sends(a, t)).unwrap_or_default();
+        match p {
+            P::Synth(k) => v.map_or(0.0, |v| edit::knob_value(v, k)),
+            P::VLevel => v.map_or(0.0, edit::voice_level),
+            P::VPan => v.map_or(0.0, edit::voice_pan),
+            P::VAccent => v.and_then(|v| v.accent).unwrap_or(0.0),
+            P::VOctave => v.map_or(0.0, |v| v.octave as f64),
+            P::VDegree => v.map_or(0.0, |v| v.degree as f64),
+            P::VFx(i, k) => v.and_then(|v| v.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
+            P::TrackFx(t, i, k) => track(t).and_then(|t| t.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
+            P::MasterFx(i, k) => a.master_fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
+            P::MyFx(i, k) => self.my.fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
+            P::Bus(k) => self.pattern().map_or(0.0, |p| own(&p.fx, k)),
+            P::Macro(i) => v.and_then(|v| v.macros.get(i as usize)).map_or(0.5, |m| m.value),
+            P::MacroAmount(i, e) => v.and_then(|v| v.macros.get(i as usize)).and_then(|m| m.entries.get(e as usize)).map_or(1.0, |e| e.amount),
+            P::ClipGain => self.audio_clip().map_or(0.0, |c| c.gain_db),
+            P::ClipOffset => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.offset),
+            P::FadeIn => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.fade_in),
+            P::FadeOut => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.fade_out),
+            P::Level(t) => track(t).map_or(0.0, |t| t.level as f64),
+            P::Pan(t) => track(t).map_or(0.0, |t| t.pan as f64),
+            P::SendReverb(t) => sends(t).reverb,
+            P::SendDelay(t) => sends(t).delay,
+            P::ReverbLevel => a.returns.reverb_level.unwrap_or(1.0),
+            P::DelayLevel => a.returns.delay_level.unwrap_or(1.0),
+            P::Reverb(k) => lite_studio_core::strip::return_params(a).0.get(k).copied().unwrap_or_else(rest),
+            P::Delay(k) => lite_studio_core::strip::return_params(a).1.get(k).copied().unwrap_or_else(rest),
+            P::Master => a.master as f64,
+            P::Main(k) => own(&a.fx, k),
+            P::LaunchLevel(t) => self.lch.tracks.get(t as usize).map_or(0.0, |t| t.level as f64),
+            P::LaunchPan(t) => self.lch.tracks.get(t as usize).map_or(0.0, |t| t.pan as f64),
+            P::MySynth(k) => own(&self.my.synth, k),
+            P::MyMidi(i, k) => self.my.midi.get(i as usize).map_or(0.0, |m| own(&m.params, k)),
+            P::Patch(m, k) => self.patch.modules.get(m as usize).map_or(0.0, |m| own(&m.params, k)),
+        }
+    }
+
+    /// Turns a knob; the caller follows up ([`Studio::edited`]).
+    pub fn set_value(&mut self, p: P, x: f64) {
+        let track = |a: &mut lite_studio_core::engine::Arrangement, t: u8, f: &mut dyn FnMut(&mut lite_studio_core::engine::ArrangementTrack)| {
+            if let Some(t) = a.tracks.get_mut(t as usize) {
+                f(t);
+            }
+        };
+        match p {
+            P::Synth(k) => self.with_voice(|v| edit::set_knob(v, k, x)),
+            P::VLevel => self.with_voice(|v| v.level = Some(x as f32)),
+            P::VPan => self.with_voice(|v| v.pan = Some(x as f32)),
+            P::VAccent => self.with_voice(|v| v.accent = Some(x)),
+            P::VOctave => self.with_voice(|v| v.octave = x.round() as i32),
+            P::VDegree => self.with_voice(|v| v.degree = x.round() as i32),
+            P::VFx(i, k) => self.with_voice(|v| {
+                if let Some(e) = v.fx.get_mut(i as usize) {
+                    e.params.insert(k.into(), x);
+                }
+            }),
+            P::Macro(i) => self.with_voice(|v| edit::turn_macro(v, i as usize, x)),
+            P::MacroAmount(i, e) => self.with_voice(|v| {
+                if let Some(e) = v.macros.get_mut(i as usize).and_then(|m| m.entries.get_mut(e as usize)) {
+                    e.amount = x;
+                }
+            }),
+            P::Bus(k) => {
+                if let Some(p) = self.pattern_mut() {
+                    p.fx.insert(k.into(), x);
+                }
+            }
+            P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => {
+                let Sel::Arr(i) = self.sel else { return };
+                let Some(c) = self.arr.clips.get_mut(i) else { return };
+                match (p, &mut c.audio) {
+                    (P::ClipGain, _) => c.gain_db = x,
+                    (P::ClipOffset, Some(a)) => a.offset = x,
+                    (P::FadeIn, Some(a)) => a.fade_in = x,
+                    (P::FadeOut, Some(a)) => a.fade_out = x,
+                    _ => {}
+                }
+            }
+            P::Level(t) => track(&mut self.arr, t, &mut |t| t.level = x as f32),
+            P::Pan(t) => track(&mut self.arr, t, &mut |t| t.pan = x as f32),
+            P::SendReverb(t) | P::SendDelay(t) => {
+                let Some(now) = self.arr.tracks.get(t as usize).map(|t| lite_studio_core::mix::effective_sends(&self.arr, t)) else { return };
+                track(&mut self.arr, t, &mut |t| {
+                    let s = t.sends.get_or_insert(now);
+                    if matches!(p, P::SendReverb(_)) {
+                        s.reverb = x;
+                    } else {
+                        s.delay = x;
+                    }
+                });
+            }
+            P::TrackFx(t, i, k) => track(&mut self.arr, t, &mut |t| {
+                if let Some(e) = t.fx.get_mut(i as usize) {
+                    e.params.insert(k.into(), x);
+                }
+            }),
+            P::MasterFx(i, k) => {
+                if let Some(e) = self.arr.master_fx.get_mut(i as usize) {
+                    e.params.insert(k.into(), x);
+                }
+            }
+            P::ReverbLevel => self.arr.returns.reverb_level = Some(x),
+            P::DelayLevel => self.arr.returns.delay_level = Some(x),
+            P::Reverb(k) => {
+                // From the first turn on, the project has its own returns.
+                if self.arr.returns.reverb.is_empty() {
+                    self.arr.returns.reverb = lite_studio_core::strip::return_params(&self.arr).0;
+                }
+                self.arr.returns.reverb.insert(k.into(), x);
+            }
+            P::Delay(k) => {
+                self.own_delay();
+                self.arr.returns.delay.insert(k.into(), x);
+            }
+            P::Master => self.arr.master = x as f32,
+            P::Main(k) => {
+                self.arr.fx.insert(k.into(), x);
+            }
+            P::LaunchLevel(t) => {
+                if let Some(t) = self.lch.tracks.get_mut(t as usize) {
+                    t.level = x as f32;
+                }
+            }
+            P::LaunchPan(t) => {
+                if let Some(t) = self.lch.tracks.get_mut(t as usize) {
+                    t.pan = x as f32;
+                }
+            }
+            P::MySynth(k) => {
+                self.my.synth.insert(k.into(), x);
+            }
+            P::MyMidi(i, k) => {
+                if let Some(m) = self.my.midi.get_mut(i as usize) {
+                    m.params.insert(k.into(), x);
+                }
+            }
+            P::MyFx(i, k) => {
+                if let Some(e) = self.my.fx.get_mut(i as usize) {
+                    e.params.insert(k.into(), x);
+                }
+            }
+            P::Patch(m, k) => {
+                if let Some(m) = self.patch.modules.get_mut(m as usize) {
+                    m.params.insert(k.into(), x);
+                }
+            }
+        }
+    }
+
+    fn own_delay(&mut self) {
+        if self.arr.returns.delay.is_empty() {
+            self.arr.returns.delay = lite_studio_core::strip::return_params(&self.arr).1;
+        }
+    }
+
+    /// A knob of the project (saved, played), rather than of an instrument
+    /// being built.
+    pub fn is_project(p: P) -> bool {
+        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..))
+    }
+
+    /* ── lists ── */
+
+    pub fn options(&self, s: S) -> Vec<String> {
+        let effects = || fx::EFFECT_KINDS.iter().map(|k| fx::label(k).to_string()).collect::<Vec<_>>();
+        let midi = || voices::MIDI_FX_KINDS.iter().map(|k| format!("{}{}", k[..1].to_uppercase(), &k[1..])).collect::<Vec<_>>();
+        match s {
+            S::Steps => STEPS.iter().map(|n| i18n::tp("plugin.studio.editor.steps", *n as i64, &[("count", &n.to_string())])).collect(),
+            S::Tuning => TUNINGS.iter().map(|t| tuning_label(t)).collect(),
+            S::Swing => SWINGS.iter().map(|(_, k)| i18n::tn("plugin.studio.swing", k).to_string()).collect(),
+            S::Hits => (0..=self.pattern().map_or(16, |p| p.steps)).map(|n| n.to_string()).collect(),
+            S::Rotation => (0..self.pattern().map_or(16, |p| p.steps)).map(|n| n.to_string()).collect(),
+            S::Kind => edit::KINDS.iter().map(|k| kind_label(k).to_string()).collect(),
+            S::PadKind => self.pad_kinds().iter().map(|k| kind_label(k).to_string()).collect(),
+            S::MyWave(_) => WAVES.iter().map(|w| i18n::tn("plugin.studio.wave", w).to_string()).collect(),
+            S::Named(p) => self.spec(p).choices.iter().map(|c| c.to_string()).collect(),
+            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx => effects(),
+            S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
+            S::Lane(t, _) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
+            S::SongLength => self.songs.lengths().into_iter().map(crate::song::length_label).collect(),
+            S::DelaySync => SYNCS.iter().map(|(_, l)| l.to_string()).collect(),
+            S::Loudness => TARGETS.iter().map(|n| if *n == 0 { t("plugin.studio.mixer.loudnessOff") } else { format!("\u{2212}{} LUFS", -n) }).collect(),
+            S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
+            S::MyMidiKind(_) | S::AddMyMidi => midi(),
+        }
+    }
+
+    fn pad_kinds(&self) -> &'static [&'static str] {
+        voices::DRUM_KINDS
+    }
+
+    pub fn chosen(&self, s: S) -> Option<usize> {
+        let p = self.pattern();
+        let near = |v: f64, of: &[(f64, &str)]| of.iter().position(|x| (x.0 - v).abs() < 0.01);
+        match s {
+            S::Steps => p.and_then(|p| STEPS.iter().position(|n| *n == p.steps)),
+            S::Tuning => p.and_then(|p| TUNINGS.iter().position(|t| *t == p.tuning)),
+            S::Swing => p.and_then(|p| near(p.swing, &SWINGS)),
+            S::Hits => Some(self.fill.0 as usize),
+            S::Rotation => Some(self.fill.1 as usize),
+            S::Kind => self.voice().and_then(|v| edit::KINDS.iter().position(|k| *k == v.kind)),
+            S::PadKind => self.voice().and_then(|v| v.pads.get(self.pad)).and_then(|p| self.pad_kinds().iter().position(|k| *k == p.kind)),
+            S::Named(p) => Some(self.value(p).round().max(0.0) as usize),
+            S::MacroPath(i, e) => {
+                let v = self.voice()?;
+                let path = &v.macros.get(i as usize)?.entries.get(e as usize)?.path;
+                edit::voice_knobs(v).iter().position(|k| k.path == *path)
+            }
+            S::Lane(t, l) => {
+                let path = self.arr.tracks.get(t as usize)?.automation.lanes.get(l as usize).map_or("track.level", |l| l.param.as_str());
+                edit::automatable(&self.arr, t as usize).iter().position(|a| a.path == path)
+            }
+            S::DelaySync => {
+                let d = lite_studio_core::strip::return_params(&self.arr).1;
+                match (d.get("sync"), d.get("time")) {
+                    (Some(s), _) => near(*s, &SYNCS),
+                    (None, None) => Some(2),
+                    _ => None,
+                }
+            }
+            S::Loudness => {
+                let v = self.arr.fx.get("loudness").copied().unwrap_or(0.0).round() as i32;
+                TARGETS.iter().position(|t| *t == v)
+            }
+            S::MyWave(i) => self.my.synth.get(if i == 0 { "o1w" } else { "o2w" }).map(|v| *v as usize),
+            S::SongLength => self.songs.lengths().iter().position(|s| *s == self.songs.seconds),
+            S::MyFilter => self.my.synth.get("ftype").map(|v| *v as usize),
+            S::MyMidiKind(i) => self.my.midi.get(i as usize).and_then(|m| voices::MIDI_FX_KINDS.iter().position(|k| *k == m.kind)),
+            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi => None,
+        }
+    }
+
+    /// What a list button shows.
+    pub fn select_label(&self, s: S) -> String {
+        match s {
+            S::AddFx => return t("plugin.studio.device.addEffect"),
+            S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
+            S::AddMyFx => return t("plugin.studio.synthme.addFx"),
+            S::AddMyMidi => return t("plugin.studio.synthme.addMidiFx"),
+            _ => {}
+        }
+        let shown = self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i));
+        shown.unwrap_or_else(|| match s {
+            S::DelaySync => format!("{} ms", number(lite_studio_core::strip::delay_ms(&lite_studio_core::strip::return_params(&self.arr).1, self.arr.bpm).round())),
+            S::Steps => self.pattern().map_or(String::new(), |p| i18n::tp("plugin.studio.editor.steps", p.steps as i64, &[("count", &p.steps.to_string())])),
+            S::Swing => self.pattern().map_or(String::new(), |p| number(p.swing)),
+            S::Loudness => format!("{} LUFS", number(self.arr.fx.get("loudness").copied().unwrap_or(0.0))),
+            S::Lane(..) | S::MacroPath(..) => "\u{2014}".into(),
+            _ => String::new(),
+        })
+    }
+
+    /// Chooses option `i`. False when the choice had no effect.
+    pub fn choose(&mut self, s: S, i: usize) -> bool {
+        let effect = |i: usize| fx::EFFECT_KINDS.get(i).map(|k| EffectConfig { kind: k.to_string(), params: fx::defaults(k), bypass: false });
+        match s {
+            S::Steps => {
+                let Some(n) = STEPS.get(i).copied() else { return false };
+                self.with_pattern(|p| edit::set_steps(p, n));
+            }
+            S::Tuning => {
+                let Some(t) = TUNINGS.get(i) else { return false };
+                self.with_pattern(|p| p.tuning = t.to_string());
+            }
+            S::Swing => {
+                let Some(v) = SWINGS.get(i) else { return false };
+                self.with_pattern(|p| p.swing = v.0);
+            }
+            S::Hits => {
+                self.fill.0 = i as u32;
+                return false;
+            }
+            S::Rotation => {
+                self.fill.1 = i as u32;
+                return false;
+            }
+            S::Kind => {
+                let Some(k) = edit::KINDS.get(i) else { return false };
+                self.with_voice(|v| {
+                    v.kind = k.to_string();
+                    v.synth.clear();
+                    if v.kind == "drumkit" && v.pads.is_empty() {
+                        v.pads = lite_studio_core::engine::default_pads();
+                    }
+                });
+                if *k == "grid" && self.voice().is_some_and(|v| v.grid.is_none()) {
+                    let patch = self.patch.patch();
+                    self.with_voice(|v| v.grid = Some(patch));
+                }
+            }
+            S::PadKind => {
+                let (pad, Some(k)) = (self.pad, self.pad_kinds().get(i)) else { return false };
+                self.with_voice(|v| {
+                    if let Some(p) = v.pads.get_mut(pad) {
+                        p.kind = k.to_string();
+                    }
+                });
+            }
+            S::SongLength => {
+                if let Some(s) = self.songs.lengths().get(i) {
+                    self.songs.seconds = *s;
+                }
+                // Neither the project nor a builder changed.
+                return false;
+            }
+            S::Named(p) => self.set_value(p, i as f64),
+            S::AddFx => {
+                let Some(e) = effect(i) else { return false };
+                self.with_voice(|v| v.fx.push(e));
+            }
+            S::AddTrackFx(t) => {
+                let (Some(e), Some(tr)) = (effect(i), self.arr.tracks.get_mut(t as usize)) else { return false };
+                tr.fx.push(e);
+                self.insert = Some((Owner::Track(t), tr.fx.len() as u8 - 1));
+            }
+            S::AddMasterFx => {
+                let Some(e) = effect(i) else { return false };
+                self.arr.master_fx.push(e);
+                self.insert = Some((Owner::Master, self.arr.master_fx.len() as u8 - 1));
+            }
+            S::AddMyFx => self.my.fx.extend(effect(i)),
+            S::MacroPath(m, e) => {
+                let Some(k) = self.voice().and_then(|v| edit::voice_knobs(v).into_iter().nth(i)) else { return false };
+                self.with_voice(|v| {
+                    let base = edit::knob_value(v, &k.path);
+                    if let Some(e) = v.macros.get_mut(m as usize).and_then(|m| m.entries.get_mut(e as usize)) {
+                        *e = lite_studio_core::engine::MacroAssignment { path: k.path.clone(), amount: 1.0, base: Some(base) };
+                    }
+                });
+            }
+            S::Lane(t, l) => {
+                let Some(a) = edit::automatable(&self.arr, t as usize).into_iter().nth(i) else { return false };
+                let lanes = &mut self.arr.tracks[t as usize].automation.lanes;
+                match lanes.get_mut(l as usize) {
+                    // Another parameter has another range: its points go too.
+                    Some(lane) if lane.param != a.path => {
+                        lane.param = a.path;
+                        lane.points.clear();
+                    }
+                    Some(_) => return false,
+                    None => lanes.push(lite_studio_core::engine::AutomationLane { param: a.path, points: Vec::new() }),
+                }
+            }
+            S::DelaySync => {
+                let Some(v) = SYNCS.get(i) else { return false };
+                self.own_delay();
+                self.arr.returns.delay.remove("time");
+                self.arr.returns.delay.insert("sync".into(), v.0);
+            }
+            S::Loudness => match TARGETS.get(i) {
+                Some(0) | None => {
+                    self.arr.fx.remove("loudness");
+                }
+                Some(n) => {
+                    self.arr.fx.insert("loudness".into(), *n as f64);
+                }
+            },
+            S::MyWave(w) => {
+                self.my.synth.insert(if w == 0 { "o1w" } else { "o2w" }.into(), i as f64);
+            }
+            S::MyFilter => {
+                self.my.synth.insert("ftype".into(), i as f64);
+            }
+            S::MyMidiKind(m) => {
+                if let (Some(m), Some(k)) = (self.my.midi.get_mut(m as usize), voices::MIDI_FX_KINDS.get(i)) {
+                    *m = MidiFxConfig { kind: k.to_string(), params: HashMap::new() };
+                }
+            }
+            S::AddMyMidi => {
+                if let Some(k) = voices::MIDI_FX_KINDS.get(i) {
+                    self.my.midi.push(MidiFxConfig { kind: k.to_string(), params: HashMap::new() });
+                }
+            }
+        }
+        true
+    }
+
+    /// A choice that changes the project, not a tool's setting.
+    pub fn is_project_choice(s: S) -> bool {
+        !matches!(s, S::Hits | S::Rotation | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
+    }
+}
+
+fn knob_name(k: &edit::Knob) -> String {
+    match k.fx {
+        Some(i) => format!("FX{} {}", i + 1, k.label),
+        None => k.label.to_string(),
+    }
+}
+
+/// An automation target in the user's language.
+pub fn target_name(x: &edit::Target) -> String {
+    use edit::Target as T;
+    match x {
+        T::TrackLevel => t("plugin.studio.automation.trackLevel"),
+        T::TrackPan => t("plugin.studio.automation.trackPan"),
+        T::Voice(v, p) => format!("{v} {p}"),
+        T::VoiceLevel(v) => i18n::tf("plugin.studio.automation.voiceLevel", &[("voice", v)]),
+        T::VoicePan(v) => i18n::tf("plugin.studio.automation.voicePan", &[("voice", v)]),
+        T::VoiceFx(v, n, p) => i18n::tf("plugin.studio.automation.voiceFxParam", &[("voice", v), ("n", &(n + 1).to_string()), ("param", p)]),
+        T::SendReverb => t("plugin.studio.automation.sendReverb"),
+        T::SendDelay => t("plugin.studio.automation.sendDelay"),
+        T::TrackFx(n, f, p) => i18n::tf("plugin.studio.automation.trackFxParam", &[("n", &(n + 1).to_string()), ("fx", f), ("param", p)]),
+        T::Master(p) => i18n::tf("plugin.studio.automation.masterParam", &[("param", p)]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_short() {
+        assert_eq!([0.35, 2000.0, 1.0, -14.0, 362.46, 0.12345].map(number), ["0.35", "2000", "1", "-14", "362.5", "0.123"]);
+    }
+
+    #[test]
+    fn tables_hold_their_rest_values() {
+        for d in BUS.iter().chain(MY_SYNTH) {
+            assert!((d.min..=d.max).contains(&d.default), "{}", d.key);
+        }
+    }
+}

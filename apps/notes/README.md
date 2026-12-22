@@ -41,6 +41,7 @@ change the window and the widgets read it again (`refresh`).
 - `notes_update`: replace, append to or prepend to the body; title, color.
 - `notes_check`: tick or untick a checklist item (text or number).
 - `notes_tag`: add or remove tags.
+- `notes_pinned_tags`: the tags the user keeps pinned over the list.
 - `notes_pin`, `notes_archive`: pin or archive, or undo.
 - `notes_delete`: to the trash; for good with `permanent` and `confirm` (destructive).
 - `notes_restore`: out of the trash.

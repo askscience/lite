@@ -94,6 +94,13 @@ impl Photos {
                 return;
             }
         }
+        let free = self.menu.is_none() && self.dialog.is_none() && self.editor.is_none() && self.viewer.is_none() && matches!(self.press, Press::None) && !self.top_bar.menu_open();
+        if self.tags.is_open() || free {
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => self.motion(cx, x, y),
             Pointer::Leave => {
@@ -391,6 +398,7 @@ impl Photos {
     fn menu_command(&mut self, cx: &mut Cx<Self>, id: u32, what: MenuFor) {
         match what {
             MenuFor::Viewer => self.viewer_menu(cx, id),
+            MenuFor::Ratio => self.set_ratio(cx, id as usize),
             MenuFor::Folded(_) => {
                 if let Some(a) = act_of(id) {
                     let (x, y) = self.pointer;
@@ -502,6 +510,10 @@ impl Photos {
         if let Some((fc, _)) = &mut self.chooser {
             let e = fc.key(k);
             return self.chooser_event(cx, e);
+        }
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
         }
         if self.menu.is_some() {
             if k.code == code::ESC {

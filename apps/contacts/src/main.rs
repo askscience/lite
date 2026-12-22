@@ -56,6 +56,7 @@ use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::Menu;
 use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::pinned::{TagGroup, Pinned, TagEvent, Took};
 use lite_ui::scroll::Scroll;
 use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
 use serde_json::{json, Value};
@@ -63,6 +64,8 @@ use serde_json::{json, Value};
 use model::{Filter, Row};
 
 pub const APP: &str = "lite-contacts";
+/// The tags menu's own action: rename (or empty) a group.
+const RENAME_GROUP: u32 = 10;
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
@@ -118,7 +121,6 @@ pub enum Hit {
     Act(Act),
     More(Bar),
     MoreRow(Bar, u8),
-    Chip(u16),
     Row(u32),
     Rail,
     SelDone,
@@ -192,6 +194,8 @@ pub enum Popup {
     Label { target: editor::LabelTarget, menu: Menu, values: Vec<String> },
     /// The account a contact is saved in ("" for this device).
     Account { menu: Menu, ids: Vec<String> },
+    /// The groups: a press puts the contact in one or takes it out.
+    Groups { menu: Menu, keys: Vec<String>, on: Vec<bool> },
     Date(DatePicker),
 }
 
@@ -203,7 +207,7 @@ pub struct Lay {
     pub search: R,
     pub list: R,
     pub detail: R,
-    /// The strip above the list (filters or the selection bar); zero height when none.
+    /// The strip above the list (tags or the selection bar); zero height when none.
     pub strip: R,
     /// The scrolled list.
     pub body: R,
@@ -231,6 +235,8 @@ pub struct Contacts {
     /// The rows shown (indices into `rows`), and the list built from them.
     pub shown: Vec<usize>,
     pub list: list::ListLay,
+    /// Favourites and the groups, behind the button beside the search.
+    pub tags: Pinned,
     pub list_scroll: Scroll,
     pub selecting: bool,
     pub selection: HashSet<String>,
@@ -457,11 +463,14 @@ impl Contacts {
         let min_search = if compact { 110.0 } else { 160.0 };
         let right = w - 8.0;
         let acts = self.head_actions();
-        let bar_r = (x + min_search + 8.0, cy - 16.0, (right - x - min_search - 8.0).max(0.0), 32.0);
+        // The search, the tags button, the tools.
+        let tag_w = lite_ui::pinned::BUTTON + 2.0;
+        let bar_r = (x + min_search + tag_w + 8.0, cy - 16.0, (right - x - min_search - tag_w - 8.0).max(0.0), 32.0);
         self.head_bar.layout(&self.text, &acts, bar_r, compact);
         let bar_left = self.head_bar.area().map(|a| a.0).unwrap_or(right);
-        let sw = (bar_left - 8.0 - x).clamp(0.0, 420.0);
-        l.search = (bar_left - 8.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
+        let sw = (bar_left - tag_w - 6.0 - x).clamp(0.0, 420.0);
+        self.tags.button = (bar_left - tag_w - 2.0, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
+        l.search = (bar_left - tag_w - 6.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
         // Panes.
         let body = (0.0, HEADER, w, h - HEADER);
         if l.stacked {
@@ -605,6 +614,7 @@ impl Contacts {
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
+        self.tags.paint_menu(cv, &mut self.text);
         self.paint_dialogs(cv, &mut hits);
         if let Some((fc, _)) = &mut self.chooser {
             fc.paint(cv, &mut self.text);
@@ -644,6 +654,7 @@ impl Contacts {
                 hits.push((c, Hit::SearchClear));
             }
         }
+        self.tags.paint_button(cv);
         let acts = self.head_actions();
         for (r, a) in self.head_bar.hits() {
             hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Head))));
@@ -678,14 +689,24 @@ impl Contacts {
         let accent = th.color("palette.accent");
         let fx = &self.fx;
         match p {
-            Popup::Label { menu, .. } | Popup::Account { menu, .. } => {
+            Popup::Label { menu, .. } | Popup::Account { menu, .. } | Popup::Groups { menu, .. } => {
                 hits.push((menu.rect, Hit::Modal));
                 for i in 0..menu.items.len() {
                     if let Some(r) = menu.row_rect(i) {
                         hits.push((r, Hit::Popup(i as u16)));
                     }
                 }
-                menu.paint(cv, &mut self.text, |i| fx.get(Hit::Popup(i as u16)), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+                let hover = |i: usize| fx.get(Hit::Popup(i as u16));
+                if let Popup::Groups { on, .. } = p {
+                    let fg = th.color("palette.text");
+                    menu.paint_actions(cv, &mut self.text, hover, |i| if on[i] { accent } else { fg }, |cv, _, i, x, y, c| {
+                        if on[i] {
+                            icons::check(cv, x, y, 16.0, c);
+                        }
+                    });
+                } else {
+                    menu.paint(cv, &mut self.text, hover, |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+                }
             }
             Popup::Date(dp) => {
                 hits.push((dp.rect, Hit::Modal));
@@ -1088,7 +1109,7 @@ impl Contacts {
 
     // ---------- Input ----------
 
-    fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32, button: u32) {
+    fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32) {
         match hit {
             Hit::Search => {
                 self.set_focus(cx, Focus::Search);
@@ -1131,7 +1152,6 @@ impl Contacts {
                     self.act(cx, a);
                 }
             }
-            Hit::Chip(i) => self.press_chip(cx, i as usize, button),
             Hit::Row(i) => self.press_row(cx, i as usize),
             Hit::Rail => {
                 self.drag = Drag::Rail;
@@ -1160,13 +1180,16 @@ impl Contacts {
                 }
             }
             Hit::HeroGroup(n) => {
-                if let Some(g) = self.detail.as_ref().and_then(|c| c.groups.get(n as usize)).cloned() {
-                    self.filter = Filter::Group(g);
-                    self.list_scroll.reset();
-                    if self.panes.is_stacked() {
-                        self.panes.back();
-                    }
-                    self.relayout(cx);
+                let shown = self.dlay.groups.len();
+                let all = self.detail.as_ref().map(|c| c.groups.clone()).unwrap_or_default();
+                if shown <= all.len() && n as usize + 1 == shown && self.dlay.groups[n as usize].0 != all[n as usize] {
+                    // "+N": all of them, in the tags menu.
+                    let r = self.hits.iter().find(|(_, h)| *h == hit).map(|(r, _)| *r);
+                    let list = vec![TagGroup::new(t("plugin.contacts.field.groups"), all.iter().map(|g| model::group_tag(g)).collect())];
+                    self.tags.open(&self.text, (self.w, self.h), r, list, "");
+                    cx.mark(self.id);
+                } else if let Some(g) = all.get(n as usize).cloned() {
+                    self.set_filter(cx, Filter::Group(g));
                 }
             }
             Hit::Ed(e) => self.press_editor(cx, e, x, y),
@@ -1177,21 +1200,38 @@ impl Contacts {
         }
     }
 
-    fn press_chip(&mut self, cx: &mut Cx<Self>, i: usize, button: u32) {
-        let Some(f) = self.list.chip_filter(i) else { return };
-        if button == BTN_RIGHT {
-            // Right click on a group: rename it (empty removes it from everyone).
-            if let Filter::Group(name) = f {
-                let msg = i18n::tf("plugin.contacts.group.renamePrompt", &[("name", &name)]);
-                self.prompt(cx, msg, &name, t("plugin.contacts.action.save"), PromptFor::RenameGroup(name.clone()));
+    /// What the tags control says: opens its menu, sets or clears the filter.
+    fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
+        if let Some(r) = took.mark {
+            cx.mark_area(self.id, r);
+        }
+        match took.event {
+            Some(TagEvent::Open) => {
+                self.set_focus(cx, Focus::None);
+                let groups = self.tag_groups();
+                self.tags.open(&self.text, (self.w, self.h), None, groups, "");
+                cx.mark(self.id);
             }
-            return;
+            Some(TagEvent::Apply(t)) => self.set_filter(cx, if t.id == "favorites" { Filter::Favorites } else { Filter::Group(t.label) }),
+            Some(TagEvent::Clear(_)) => self.set_filter(cx, Filter::All),
+            Some(TagEvent::Changed) => self.relayout(cx),
+            Some(TagEvent::Extra(_, tag)) => {
+                // An empty name removes the group from everyone.
+                let msg = i18n::tf("plugin.contacts.group.renamePrompt", &[("name", &tag.label)]);
+                self.prompt(cx, msg, &tag.label, t("plugin.contacts.action.save"), PromptFor::RenameGroup(tag.label.clone()));
+            }
+            None => {}
         }
-        if self.filter != f {
-            self.filter = f;
-            self.list_scroll.reset();
-            self.relayout(cx);
+        took.used
+    }
+
+    fn set_filter(&mut self, cx: &mut Cx<Self>, f: Filter) {
+        self.filter = f;
+        self.list_scroll.reset();
+        if self.panes.is_stacked() && self.panes.top() == Pane::Detail && self.mode == Mode::View {
+            self.panes.back();
         }
+        self.relayout(cx);
     }
 
     fn press_row(&mut self, cx: &mut Cx<Self>, i: usize) {
@@ -1403,6 +1443,7 @@ impl App for Contacts {
         self.close_menus();
         self.panes.resize(self.w);
         self.layout();
+        self.tags.resize((self.w, self.h));
         self.layout_dialogs();
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
@@ -1424,6 +1465,9 @@ impl App for Contacts {
             } else {
                 self.open_later = Some(id.trim().to_string());
             }
+        } else if msg == "pins" {
+            self.tags.reload();
+            self.relayout(cx);
         } else if msg == "new" {
             self.start_new(cx);
         } else if msg == "refresh" {
@@ -1445,9 +1489,20 @@ impl App for Contacts {
             let ev = fc.pointer(&self.text, ev, cx.modifiers());
             return self.chooser_event(cx, ev);
         }
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
+            self.pointer = (x, y);
+        }
+        let free = self.dialogs.is_empty() && self.popup.is_none() && !self.any_menu() && self.drag == Drag::None && !self.panes.running();
+        if self.tags.is_open() || free {
+            // The row belongs to the list: not there when the contact covers it.
+            self.tags.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
+            if self.tags_did(cx, took) {
+                return;
+            }
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                self.pointer = (x, y);
                 match self.drag {
                     Drag::Rail => return self.rail_at(cx, y),
                     Drag::Crop { .. } | Drag::Zoom => return self.drag_crop(cx, x, y),
@@ -1462,7 +1517,7 @@ impl App for Contacts {
             Pointer::Release { .. } => {
                 self.drag = Drag::None;
             }
-            Pointer::Press { button: button @ (BTN_LEFT | BTN_RIGHT), x, y } => {
+            Pointer::Press { button: BTN_LEFT | BTN_RIGHT, x, y } => {
                 if self.panes.running() {
                     self.panes.settle();
                     self.layout();
@@ -1471,7 +1526,7 @@ impl App for Contacts {
                 }
                 // A press outside an open menu closes it and does nothing else.
                 let in_popup = match &self.popup {
-                    Some(Popup::Label { menu, .. } | Popup::Account { menu, .. }) => Some(menu.contains(x, y)),
+                    Some(Popup::Label { menu, .. } | Popup::Account { menu, .. } | Popup::Groups { menu, .. }) => Some(menu.contains(x, y)),
                     Some(Popup::Date(dp)) => Some(dp.contains(x, y)),
                     None => None,
                 };
@@ -1483,7 +1538,7 @@ impl App for Contacts {
                     return;
                 }
                 match self.hit_at(x, y) {
-                    Some(h) => self.press(cx, h, x, y, button),
+                    Some(h) => self.press(cx, h, x, y),
                     None if y < HEADER && self.dialogs.is_empty() => {
                         self.set_focus(cx, Focus::None);
                         cx.begin_move(id);
@@ -1494,7 +1549,7 @@ impl App for Contacts {
             }
             Pointer::Scroll { dy } => {
                 let (x, y) = self.pointer;
-                if let Some(Popup::Label { menu, .. } | Popup::Account { menu, .. }) = &mut self.popup {
+                if let Some(Popup::Label { menu, .. } | Popup::Account { menu, .. } | Popup::Groups { menu, .. }) = &mut self.popup {
                     if menu.contains(x, y) && menu.scroll(dy) {
                         let r = menu.rect;
                         cx.mark_area(id, inflate(r, 14.0));
@@ -1529,6 +1584,10 @@ impl App for Contacts {
         if let Some((fc, _)) = &mut self.chooser {
             let ev = fc.key(k);
             return self.chooser_event(cx, ev);
+        }
+        if let Some(took) = self.tags.key(k) {
+            self.tags_did(cx, took);
+            return;
         }
         if !self.dialogs.is_empty() {
             return self.key_dialog(cx, k);
@@ -1582,6 +1641,9 @@ impl App for Contacts {
             let r = self.toast.place(&self.text, self.w, self.h);
             cx.mark_area(self.id, inflate(r, 14.0));
         }
+        if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
+            cx.mark_area(self.id, r);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for h in running {
@@ -1603,11 +1665,12 @@ impl App for Contacts {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.panes.running() || self.fx_running || self.list_scroll.running() || self.detail_scroll.running() || self.dialog_scrolling() || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
+        self.panes.running() || self.fx_running || self.tags.animating() || self.list_scroll.running() || self.detail_scroll.running() || self.dialog_scrolling() || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5))
+        let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5));
+        toast.into_iter().chain(self.tags.wake_in()).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1703,6 +1766,8 @@ fn main() {
             (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 19.0);
             b
         };
+        let mut tags = Pinned::new(APP, false);
+        tags.extras = vec![("group:", RENAME_GROUP, t("lite.contacts.renameGroup"), "ui/pencil")];
         let mut me = Contacts {
             id,
             w: 0.0,
@@ -1719,6 +1784,7 @@ fn main() {
             filter: Filter::All,
             shown: Vec::new(),
             list: list::ListLay::default(),
+            tags,
             list_scroll: Scroll::default(),
             selecting: false,
             selection: HashSet::new(),

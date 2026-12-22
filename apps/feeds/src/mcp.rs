@@ -19,6 +19,7 @@ use lite_feeds_core::service::{self, Subscribed};
 use lite_feeds_core::store::{self, FeedPatch, ItemQuery, Mark, SettingsPatch};
 use lite_feeds_core::{html, parse, suggest, MIGRATIONS};
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::{APP, USER};
@@ -77,6 +78,14 @@ fn err(e: AppError) -> ToolError {
 }
 
 type Run = fn(&Ctx, &Value) -> Result<Value, ToolError>;
+
+fn pins(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
+    let db = c.db()?;
+    let folders: Vec<(String, String)> = store::folders(db, USER)?.into_iter().map(|f| (f.id, f.name)).collect();
+    let feeds: Vec<_> = store::feeds(db, USER)?.into_iter().map(|f| (f.id.clone(), f.display_title(), f.kind == "podcast")).collect();
+    let groups = crate::model::tag_groups(&folders, feeds.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2)));
+    pinned::tool(APP, p, &groups, true).map_err(ToolError::new)
+}
 
 pub fn tools() -> Vec<Tool> {
     let ctx = Rc::new(Ctx { db: OnceCell::new(), rt: OnceCell::new() });
@@ -213,6 +222,7 @@ pub fn tools() -> Vec<Tool> {
                     "path": { "type": "string", "description": "Home-relative; default feeds.opml." }
                 }
             })),
+        tool("feeds_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         tool("feeds_settings", settings)
             .title("Feeds settings")
             .description("Read or change settings; no params reads them.")
@@ -774,7 +784,7 @@ mod tests {
     #[test]
     fn every_tool_has_a_description_and_schema() {
         let list = tools();
-        assert_eq!(list.len(), 16);
+        assert_eq!(list.len(), 17);
         for t in list {
             let j = t.to_json();
             assert!(!j["description"].as_str().unwrap_or("").is_empty(), "{}", j["name"]);

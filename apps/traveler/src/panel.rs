@@ -7,7 +7,10 @@ use lite_ui::column::{Column, Ink, FIELD_H};
 use lite_ui::i18n;
 
 use crate::state::{Place, Source};
-use crate::{fmt, icons, t, GpsState, Hit, Page, Traveler, CATEGORIES};
+use crate::{fmt, icons, t, GpsState, Hit, Page, Traveler};
+
+/// Saved places Explore lists before the recent ones (the rest are in Saved).
+const SAVED_SHOWN: usize = 5;
 
 /// The icon for a maneuver.
 pub fn maneuver_icon(s: &DirectionsStep) -> &'static str {
@@ -119,13 +122,9 @@ impl Traveler {
         c.row_full("ui/pin", &p.name, &join(&[&p.address, &self.away(p)]), false, false, trail.map(|k| ("ui/trash", k)), Some(key));
     }
 
-    fn categories(&self, c: &mut Column<Hit>, n: usize) {
-        c.chips(&self.text, CATEGORIES.iter().take(n).enumerate().map(|(i, (k, _, icon))| (i18n::tn("plugin.traveler.category", k), Some(*icon), self.category == Some(i), Hit::Category(i as u8))));
-    }
-
     fn explore(&mut self, c: &mut Column<Hit>) {
         if let Some(p) = &self.place {
-            c.tool_at(c.width() + 8.0, 26.0, "ui/close", Hit::ClosePlace);
+            c.tool_at(c.width() + 8.0, 26.0, "ui/close", false, Hit::ClosePlace);
             // The name keeps clear of the button beside it.
             let name = self.text.fit(&p.name, 18.0, lite_ui::Weight::Medium, c.width() - 36.0);
             c.para(&self.text, &name, Ink::Title);
@@ -141,65 +140,77 @@ impl Traveler {
                 ],
                 &[("ui/star", self.set.is_saved(p), Hit::Star), ("ui/copy", false, Hit::Copy)],
             );
-            c.heading(t("explore.nearby"));
-            self.categories(c, 6);
+            c.row("ui/compass", t("explore.nearby"), "", false, Some(Hit::Nearby));
             return;
         }
-        self.categories(c, CATEGORIES.len());
         if let Some(r) = &self.results {
             if r.loading {
                 c.spinner();
             } else if r.items.is_empty() {
                 c.empty(&self.text, icons::search, if r.failed { t("search.failed") } else { t("search.none") }, if r.failed { "" } else { t("search.noneHint") });
             } else {
-                c.heading(&r.title);
+                // The tag in use says what these are.
+                if self.tags.active().is_empty() {
+                    c.heading(&r.title);
+                }
                 for (i, p) in r.items.iter().enumerate() {
                     self.place_row(c, p, None, Hit::Result(i as u16));
                 }
             }
             return;
         }
-        c.heading(t("explore.here"));
-        let name = self.here_name();
+        // Where you are; with no position, the way to the settings that give one.
         let (title, sub) = match self.puck {
             Some(_) => {
+                c.heading(t("explore.here"));
                 let source = if self.gps == GpsState::Manual { t("gps.source.manual") } else { t("gps.source.host") };
                 let error = self.accuracy.map(|a| format!("\u{b1} {}", fmt::distance(a, self.set.miles()))).unwrap_or_default();
-                (name.unwrap_or_else(|| t("gps.live").to_string()), join(&[source, &error]))
+                (self.here_name().unwrap_or_else(|| t("gps.live").to_string()), join(&[source, &error]))
             }
-            None => (self.gps_text().to_string(), String::new()),
+            None => (self.gps_text().to_string(), t("settings.title").to_string()),
         };
         c.row("ui/locate", &title, &sub, false, Some(Hit::Here));
-        if self.puck.is_none() {
-            c.para(&self.text, t("gps.hint"), Ink::Muted);
+        let recent: Vec<_> = self.set.recent.iter().enumerate().filter(|(_, p)| !self.set.is_saved(p)).collect();
+        if self.set.places.is_empty() && recent.is_empty() {
+            return c.empty(&self.text, icons::compass, t("explore.emptyTitle"), "");
         }
-        if self.set.recent.is_empty() {
-            c.empty(&self.text, icons::compass, t("explore.emptyTitle"), t("explore.emptyBody"));
-        } else {
+        if !self.set.places.is_empty() {
+            c.heading(t("section.saved"));
+            for (i, p) in self.set.places.iter().enumerate().take(SAVED_SHOWN) {
+                self.place_row(c, p, None, Hit::Saved(i as u16));
+            }
+        }
+        if !recent.is_empty() {
             c.heading(t("explore.recent"));
-            for (i, p) in self.set.recent.iter().enumerate() {
+            for (i, p) in recent {
                 self.place_row(c, p, None, Hit::Recent(i as u16));
             }
         }
     }
 
+    /// What the routes avoid with this way to travel, as shown.
+    fn avoided(&self) -> Vec<&'static str> {
+        let s = &self.set;
+        let car = s.profile == 0;
+        [(car && s.avoid_tolls, "dir.avoid.tolls"), (car && s.avoid_highways, "dir.avoid.highways"), (s.avoid_ferries, "dir.avoid.ferries")].into_iter().filter(|x| x.0).map(|x| t(x.1)).collect()
+    }
+
     fn directions(&self, c: &mut Column<Hit>) {
+        // What to avoid is behind the button beside the way to travel.
+        let y = c.top();
+        c.keep(40.0);
         c.segment(
             &self.text,
             &[(t("dir.car"), Some(icons::car as _), Hit::Profile(0)), (t("dir.bike"), Some(icons::bike as _), Hit::Profile(1)), (t("dir.foot"), Some(icons::walk as _), Hit::Profile(2))],
             self.set.profile,
         );
+        c.keep(0.0);
+        let avoid = self.avoided();
+        c.tool_at(lite_ui::column::PAD + c.width() - 17.0, y + 16.0, "ui/filter", !avoid.is_empty(), Hit::Avoid);
         let a = c.field(FIELD_H, 40.0, Hit::From);
         let b = c.field(FIELD_H, 40.0, Hit::To);
-        c.tool_at(a.0 + a.2 + 22.0, (a.1 + b.1 + b.3) / 2.0, "ui/swap-vertical", Hit::Swap);
-        c.gap(4.0);
-        let mut chips = Vec::new();
-        if self.set.profile == 0 {
-            chips.push((t("dir.avoid.tolls"), None, self.set.avoid_tolls, Hit::Tolls));
-            chips.push((t("dir.avoid.highways"), None, self.set.avoid_highways, Hit::Highways));
-        }
-        chips.push((t("dir.avoid.ferries"), None, self.set.avoid_ferries, Hit::Ferries));
-        c.chips(&self.text, chips);
+        c.tool_at(a.0 + a.2 + 22.0, (a.1 + b.1 + b.3) / 2.0, "ui/swap-vertical", false, Hit::Swap);
+        c.para(&self.text, &avoid.join(" \u{b7} "), Ink::Muted);
         if self.plan.loading {
             return c.spinner();
         }

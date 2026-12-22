@@ -1,6 +1,6 @@
 [package]
 name = "lite-pdf"
-version = "0.4.4"
+version = "0.4.5"
 edition = "2021"
 description = "PDF: read any PDF, comment (highlight, notes, text, drawing, shapes, links), header and footer, watermark, organise pages, undo every change"
 license = "GPL-3.0-only"

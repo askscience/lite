@@ -15,6 +15,7 @@ use lite_traveler_core::cards::{self, Artifact, ArtifactAction, ArtifactSection,
 use lite_traveler_core::osm::{place_label, route_profile, GeoPlace, OsmClient};
 use lite_traveler_core::store::{self, Point};
 use lite_traveler_core::{diary, gps, plan};
+use lite_ui::pinned;
 use serde_json::{json, Value};
 
 use crate::state::{open_db, Settings};
@@ -134,9 +135,15 @@ fn days_schema() -> Value {
     json!({ "type": "array", "items": { "type": "object", "properties": { "day": { "type": "integer" }, "title": { "type": "string" }, "items": { "type": "array", "items": { "type": "string" } } }, "required": ["day", "items"] } })
 }
 
+fn pins(a: &Value) -> Result<Value, ToolError> {
+    lite_ui::i18n::load(APP, include_str!("../i18n/en.json"));
+    pinned::tool(APP, a, &crate::tag_groups(), true).map_err(ToolError::new)
+}
+
 pub fn tools() -> Vec<Tool> {
     let limit = |d: i64| json!({ "type": "integer", "minimum": 1, "maximum": 200, "default": d });
     vec![
+        Tool::new("pinned_tags", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         Tool::new("create_trip", create_trip)
             .title("New trip")
             .description("Create a trip and start recording it, unless another one is active.")

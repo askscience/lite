@@ -40,7 +40,7 @@ fn lists_liteauras_tools() {
     assert_eq!(c.server_info()["name"], "lite-photos");
     let tools = c.list_tools(TIMEOUT).unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names, ["image_delete", "image_edit", "image_export", "image_get", "image_list", "photos_albums", "photos_export", "photos_favorite", "photos_get", "photos_library", "photos_places", "photos_rotate", "photos_search", "photos_show", "photos_trash"]);
+    assert_eq!(names, ["image_delete", "image_edit", "image_export", "image_get", "image_list", "photos_albums", "photos_export", "photos_favorite", "photos_get", "photos_library", "photos_pins", "photos_places", "photos_rotate", "photos_search", "photos_show", "photos_trash"]);
     let get = |n: &str| tools.iter().find(|t| t.name == n).unwrap();
     assert!(get("photos_search").read_only());
     assert!(get("photos_trash").destructive());

@@ -2,6 +2,7 @@
 //! the sidebar's tree, ages and dates, durations, initials. No drawing, no
 //! database: tested without a display.
 
+use lite_ui::pinned::{TagGroup, Tag};
 use chrono::{DateTime, Datelike, Local, Utc};
 use lite_ui::i18n;
 
@@ -34,6 +35,14 @@ pub enum Scope {
     View(&'static str),
     Feed(String),
     Folder(String),
+}
+
+/// The menu of the tags button: the folders, then the feeds (id, title,
+/// whether it is a podcast).
+pub fn tag_groups<'a>(folders: &[(String, String)], feeds: impl Iterator<Item = (&'a str, &'a str, bool)>) -> Vec<TagGroup> {
+    let folders = folders.iter().map(|(id, name)| Tag::new(Scope::Folder(id.clone()).key(), &**name, "ui/folder"));
+    let feeds = feeds.map(|(id, title, podcast)| Tag::new(Scope::Feed(id.into()).key(), title, if podcast { "ui/mic" } else { "ui/broadcast" }));
+    vec![TagGroup::new("", folders.chain(feeds).collect())]
 }
 
 impl Scope {

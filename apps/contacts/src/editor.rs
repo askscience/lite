@@ -82,6 +82,8 @@ pub enum EHit {
     PhotoRemove,
     Group(u16),
     GroupAdd,
+    /// Opens the list of all groups.
+    GroupList,
     Favorite,
     Account,
     Date,
@@ -339,6 +341,14 @@ impl Editor {
         order.get(j).copied()
     }
 
+    pub fn toggle_group(&mut self, key: &str) {
+        if self.chosen.remove(key).is_none() {
+            if let Some(name) = self.groups.get(key).cloned() {
+                self.chosen.insert(key.to_string(), name);
+            }
+        }
+    }
+
     /// Adds the group typed in the new group field.
     fn add_group(&mut self) -> bool {
         let name = self.new_group.text().trim().to_string();
@@ -504,17 +514,24 @@ impl Editor {
         // Groups.
         l.captions.push((x0, y, w, t("plugin.contacts.field.groups")));
         y += LABEL_H + LABEL_GAP;
-        if !self.groups.is_empty() {
-            let widths: Vec<f32> = self.groups.values().map(|g| data::chip_width(text, g, false, false)).collect();
+        // The contact's own groups, on one line; "+N" and the button after the
+        // field open them all.
+        if !self.chosen.is_empty() {
+            let widths: Vec<f32> = self.chosen.values().map(|g| data::chip_width(text, g, false, true)).collect();
             let mut rects = Vec::new();
-            let bottom = data::flow(widths, x0, y, w, CHIP_H, 6.0, &mut rects);
+            let left = data::one_line(&widths, data::chip_width(text, "+99", false, false), x0, y, w, CHIP_H, 6.0, &mut rects);
+            let shown = self.chosen.len() - left;
             for (i, r) in rects.into_iter().enumerate() {
-                l.parts.push((r, EHit::Group(i as u16)));
+                l.parts.push((r, if i < shown { EHit::Group(i as u16) } else { EHit::GroupList }));
             }
-            y = bottom + 8.0;
+            y += CHIP_H + 8.0;
         }
-        l.fields.push((EF::NewGroup, (x0, y, (w - TOOL - 8.0).min(320.0), FIELD_H)));
-        l.parts.push(((x0 + (w - TOOL - 8.0).min(320.0) + 8.0, y + 1.0, TOOL, TOOL), EHit::GroupAdd));
+        let more = if self.groups.is_empty() { 0.0 } else { TOOL + 4.0 };
+        if more > 0.0 {
+            l.parts.push(((x0 + (w - 2.0 * TOOL - 12.0).min(320.0) + 8.0 + TOOL + 4.0, y + 1.0, TOOL, TOOL), EHit::GroupList));
+        }
+        l.fields.push((EF::NewGroup, (x0, y, (w - TOOL - 8.0 - more).min(320.0), FIELD_H)));
+        l.parts.push(((x0 + (w - TOOL - 8.0 - more).min(320.0) + 8.0, y + 1.0, TOOL, TOOL), EHit::GroupAdd));
         y += FIELD_H + 18.0;
         // Favourite.
         let fh = self.fav_row.layout(text, w);
@@ -664,6 +681,7 @@ impl Contacts {
         let popup_target = match &self.popup {
             Some(Popup::Label { target, .. }) => Some(EHit::Label(*target)),
             Some(Popup::Account { .. }) => Some(EHit::Account),
+            Some(Popup::Groups { .. }) => Some(EHit::GroupList),
             Some(Popup::Date(_)) => Some(EHit::Date),
             None => None,
         };
@@ -715,7 +733,8 @@ impl Contacts {
                     Some(p) => p.is_some(),
                     None => e.had_photo,
                 };
-                let group_names: Vec<(&String, &String)> = e.groups.iter().collect();
+                let group_names: Vec<&String> = e.chosen.values().collect();
+                let shown = e.lay.parts.iter().filter(|(_, h)| matches!(h, EHit::Group(_))).count();
                 for &(r, h) in &e.lay.parts {
                     let hit = Hit::Ed(h);
                     if !cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0) {
@@ -753,10 +772,12 @@ impl Contacts {
                             text.draw(cv, t("plugin.contacts.field.noYear"), r.0 + 26.0, (center.1 + SIZE * 0.36).round(), SIZE, Weight::Regular, fg);
                         }
                         EHit::Group(i) => {
-                            if let Some((key, name)) = group_names.get(i as usize) {
-                                data::chip(cv, text, r, name, None, e.chosen.contains_key(*key), hv, None);
+                            if let Some(name) = group_names.get(i as usize) {
+                                data::chip(cv, text, r, name, None, true, hv, Some(hv));
                             }
                         }
+                        EHit::GroupList if r.3 == CHIP_H => data::chip(cv, text, r, &format!("+{}", group_names.len() - shown), None, false, hv, None),
+                        EHit::GroupList => lite_ui::button::tool_button(cv, center.0, center.1, TOOL, lite_ui::icons::list, muted, hv),
                         EHit::Favorite => e.fav_row.paint(cv, text, r, if e.favorite { 1.0 } else { 0.0 }, hv),
                         EHit::Field(_) | EHit::Pick(_) => {}
                     }
@@ -811,6 +832,18 @@ impl Contacts {
                 let Some(anchor) = anchor_of(self, h) else { return };
                 let menu = Menu::open(&self.text, &items, sel, anchor, bounds);
                 self.popup = Some(Popup::Label { target, menu, values });
+                self.fx.reset();
+                cx.mark(self.id);
+            }
+            EHit::GroupList => {
+                let Some(e) = &self.editor else { return };
+                let keys: Vec<String> = e.groups.keys().cloned().collect();
+                let on: Vec<bool> = e.groups.keys().map(|k| e.chosen.contains_key(k)).collect();
+                let items: Vec<String> = e.groups.values().cloned().collect();
+                // "+N" and the button both open it: under the one pressed.
+                let Some(anchor) = self.hits.iter().find(|(r, x)| *x == Hit::Ed(h) && lite_ui::inside(*r, self.pointer.0, self.pointer.1)).map(|(r, _)| *r) else { return };
+                let menu = Menu::open_with_icons(&self.text, &items, anchor, bounds);
+                self.popup = Some(Popup::Groups { menu, keys, on });
                 self.fx.reset();
                 cx.mark(self.id);
             }
@@ -928,11 +961,8 @@ impl Contacts {
                         }
                     }
                     EHit::Group(i) => {
-                        if let Some(key) = e.groups.keys().nth(i as usize).cloned() {
-                            if e.chosen.remove(&key).is_none() {
-                                let name = e.groups[&key].clone();
-                                e.chosen.insert(key, name);
-                            }
+                        if let Some(key) = e.chosen.keys().nth(i as usize).cloned() {
+                            e.toggle_group(&key);
                         }
                     }
                     EHit::GroupAdd => {

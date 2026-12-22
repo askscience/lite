@@ -287,8 +287,8 @@ impl ScanPrint {
             // The number and its buttons on one line.
             c.gap(8.0);
             let y = c.height() - pad;
-            c.tool_at(c.width() - 28.0, y + 8.0, "ui/minus", Hit::Copies(-1));
-            c.tool_at(c.width() + 6.0, y + 8.0, "ui/plus", Hit::Copies(1));
+            c.tool_at(c.width() - 28.0, y + 8.0, "ui/minus", false, Hit::Copies(-1));
+            c.tool_at(c.width() + 6.0, y + 8.0, "ui/plus", false, Hit::Copies(1));
             c.para(t, &format!("{}: {}", i18n::t("print.copies"), p.copies), Ink::Text);
             c.gap(6.0);
             if p.pages != 1 {
