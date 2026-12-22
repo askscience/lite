@@ -151,30 +151,41 @@ fn tile(all: &[Con]) -> Vec<String> {
     out
 }
 
-/// The size and place `r` gets inside `area`, and the command for it.
-fn place(id: i64, r: Rect, area: Rect) -> String {
-    let (w, h) = (r.2.min(area.2), r.3.min(area.3));
-    let x = r.0.clamp(area.0, area.0 + area.2 - w);
-    let y = r.1.clamp(area.1, area.1 + area.3 - h);
-    format!("[con_id={id}] resize set width {w} px height {h} px, move absolute position {x} {y}")
+/// Floats the tiles again, those with a place where they were.
+fn unfold(tiles: &[&Con], places: &HashMap<i64, Rect>) -> Vec<String> {
+    tiles
+        .iter()
+        .map(|c| {
+            let float = format!("[con_id={}] floating enable, border none", c.id);
+            let Some(&r) = places.get(&c.id).filter(|_| !c.fullscreen) else { return float };
+            let (w, h) = (r.2.min(c.area.2), r.3.min(c.area.3));
+            let (x, y) = inside((r.0, r.1, w, h), c.area);
+            format!("{float}, resize set width {w} px height {h} px, move absolute position {x} {y}")
+        })
+        .collect()
 }
 
-/// Places windows that float again: where they were, else around the middle at the
-/// size they opened with, one after the other down and to the right.
-fn unfold(floated: &[Con], places: &HashMap<i64, Rect>) -> Vec<String> {
+/// Places windows that never floated around the middle, one after the other down
+/// and to the right.
+fn cascade(floated: &[&Con]) -> Vec<String> {
     let mut seen: HashMap<i64, i32> = HashMap::new();
     floated
         .iter()
         .map(|c| {
-            let r = places.get(&c.id).copied().unwrap_or_else(|| {
-                let k = seen.entry(c.desk).or_default();
-                *k += 1;
-                let step = (*k - 1) * CASCADE;
-                (c.area.0 + (c.area.2 - c.rect.2) / 2 + step, c.area.1 + (c.area.3 - c.rect.3) / 2 + step, c.rect.2, c.rect.3)
-            });
-            place(c.id, r, c.area)
+            let k = seen.entry(c.desk).or_default();
+            let step = *k * CASCADE;
+            *k += 1;
+            let (_, _, w, h) = c.rect;
+            let (x, y) = inside((c.area.0 + (c.area.2 - w) / 2 + step, c.area.1 + (c.area.3 - h) / 2 + step, w, h), c.area);
+            format!("[con_id={}] move absolute position {x} {y}", c.id)
         })
         .collect()
+}
+
+/// Where `r` stands so that `area` holds it, or its top left corner.
+fn inside(r: Rect, area: Rect) -> (i32, i32) {
+    let at = |v: i32, from: i32, room: i32| v.min(from + room).max(from);
+    (at(r.0, area.0, area.2 - r.2), at(r.1, area.1, area.3 - r.3))
 }
 
 impl Tiler {
@@ -218,17 +229,19 @@ impl Tiler {
         let focused = all.iter().find(|c| c.focused).map(|c| c.id);
         if self.on {
             self.places = all.iter().filter(|c| c.floating && c.lite() && !c.fullscreen).map(|c| (c.id, c.rect)).collect();
-            for c in tile(&all) {
-                ipc.command(&c);
-            }
+            ipc.command(&tile(&all).join("; "));
         } else {
-            let ids: Vec<i64> = all.iter().filter(|c| !c.floating && c.lite()).map(|c| c.id).collect();
-            for id in &ids {
-                ipc.command(&format!("[con_id={id}] floating enable, border none"));
-            }
-            let now: Vec<Con> = ipc.tree().map(|t| windows(&t)).unwrap_or_default().into_iter().filter(|c| ids.contains(&c.id) && !c.fullscreen).collect();
-            for c in unfold(&now, &self.places) {
-                ipc.command(&c);
+            // One command, so one change of the screen: a tile that grew when its
+            // neighbour left would answer with that size after it floats, and sway
+            // would keep it.
+            let tiles: Vec<&Con> = all.iter().filter(|c| !c.floating && c.lite()).collect();
+            ipc.command(&unfold(&tiles, &self.places).join("; "));
+            // The others float at the size they opened with, known only now.
+            let new: Vec<i64> = tiles.iter().map(|c| c.id).filter(|id| !self.places.contains_key(id)).collect();
+            if !new.is_empty() {
+                let now = ipc.tree().map(|t| windows(&t)).unwrap_or_default();
+                let now: Vec<&Con> = now.iter().filter(|c| new.contains(&c.id) && !c.fullscreen).collect();
+                ipc.command(&cascade(&now).join("; "));
             }
             self.places.clear();
         }
@@ -348,12 +361,15 @@ mod tests {
 
     #[test]
     fn windows_go_back_to_their_places_or_cascade() {
-        let floated = [con(1, (0, 0, 300, 200), true), con(2, (0, 0, 300, 200), true), con(3, (0, 0, 2000, 200), true)];
-        let places = HashMap::from([(1, (20, 40, 400, 300))]);
-        let c = unfold(&floated, &places);
-        assert_eq!(c[0], "[con_id=1] resize set width 400 px height 300 px, move absolute position 20 40");
-        assert_eq!(c[1], "[con_id=2] resize set width 300 px height 200 px, move absolute position 350 230");
-        // Wider than the screen: as wide as it, from its edge.
-        assert_eq!(c[2], "[con_id=3] resize set width 1000 px height 200 px, move absolute position 0 258");
+        let tiles = [con(1, (0, 30, 500, 600), false), con(2, (500, 30, 500, 600), false)];
+        let places = HashMap::from([(1, (20, 40, 400, 700))]);
+        let c = unfold(&tiles.iter().collect::<Vec<_>>(), &places);
+        assert_eq!(c[0], "[con_id=1] floating enable, border none, resize set width 400 px height 600 px, move absolute position 20 30");
+        assert_eq!(c[1], "[con_id=2] floating enable, border none");
+        let new = [con(2, (0, 0, 300, 200), true), con(3, (0, 0, 2000, 200), true)];
+        let c = cascade(&new.iter().collect::<Vec<_>>());
+        assert_eq!(c[0], "[con_id=2] move absolute position 350 230");
+        // Wider than the screen: from its edge.
+        assert_eq!(c[1], "[con_id=3] move absolute position 0 258");
     }
 }
