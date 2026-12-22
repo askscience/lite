@@ -2635,6 +2635,8 @@ dependencies = [
 name = "lite-background"
 version = "0.1.7"
 dependencies = [
+ "image 0.24.9",
+ "kamadak-exif",
  "lite-core",
  "lite-ui",
 ]
@@ -2805,6 +2807,18 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "lite-clipboard"
+version = "0.1.0"
+dependencies = [
+ "image 0.24.9",
+ "libc",
+ "lite-core",
+ "lite-ui",
+ "rustix 0.38.44",
+ "serde_json",
 ]
 
 [[package]]
@@ -3351,6 +3365,7 @@ name = "lite-power"
 version = "0.1.7"
 dependencies = [
  "lite-core",
+ "lite-sys",
  "lite-ui",
 ]
 

@@ -13,13 +13,28 @@ use std::process::Command;
 pub struct Backlight {
     path: PathBuf,
     max: u32,
+    /// The lowest level: a screen never goes black.
+    min: u32,
 }
 
 impl Backlight {
+    /// The screen's.
     pub fn find() -> Option<Backlight> {
-        let dir = std::fs::read_dir("/sys/class/backlight").ok()?.flatten().next()?.path();
+        Backlight::of("backlight", "", 1)
+    }
+
+    /// The keyboard's own light.
+    pub fn keyboard() -> Option<Backlight> {
+        Backlight::of("leds", "kbd_backlight", 0)
+    }
+
+    fn of(class: &str, name: &str, min: u32) -> Option<Backlight> {
+        // A test in a private session names a folder of its own: the lights of the
+        // machine it runs on stay as they are.
+        let base = std::env::var_os("LITE_SYS_CLASS").map_or_else(|| PathBuf::from("/sys/class"), PathBuf::from);
+        let dir = std::fs::read_dir(base.join(class)).ok()?.flatten().find(|e| e.file_name().to_string_lossy().contains(name))?.path();
         let max = std::fs::read_to_string(dir.join("max_brightness")).ok()?.trim().parse().ok()?;
-        (max > 0).then_some(Backlight { path: dir, max })
+        (max > 0).then_some(Backlight { path: dir, max, min })
     }
 
     pub fn get(&self) -> f32 {
@@ -34,12 +49,13 @@ impl Backlight {
     /// Without write access to sysfs (the user is not in `video`), logind sets it for
     /// the session's own seat.
     pub fn set(&self, f: f32) {
-        let v = ((f.clamp(0.0, 1.0) * self.max as f32).round() as u32).max(1);
+        let v = ((f.clamp(0.0, 1.0) * self.max as f32).round() as u32).max(self.min);
         if std::fs::write(self.path.join("brightness"), v.to_string()).is_err() && systemd() {
+            let class = if self.min == 0 { "leds" } else { "backlight" };
             let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let _ = Command::new("busctl")
                 .args(["call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto"])
-                .args(["org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", &name, &v.to_string()])
+                .args(["org.freedesktop.login1.Session", "SetBrightness", "ssu", class, &name, &v.to_string()])
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .status();
@@ -125,6 +141,11 @@ fn power_command(action: &str) -> String {
         let helper = powerctl();
         format!("doas -n {helper} {action} || sudo -n {helper} {action}")
     }
+}
+
+/// Whether the kernel can put this machine to sleep.
+pub fn can_sleep() -> bool {
+    std::fs::read_to_string("/sys/power/state").is_ok_and(|s| s.split_whitespace().any(|w| matches!(w, "mem" | "freeze" | "standby")))
 }
 
 pub fn reboot() {

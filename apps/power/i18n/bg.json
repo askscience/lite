@@ -3,5 +3,10 @@
   "lite.power.suspend": "Заспиване",
   "lite.power.logout": "Изход",
   "lite.power.reboot": "Рестартиране",
-  "lite.power.poweroff": "Изключване"
+  "lite.power.poweroff": "Изключване",
+  "power.restartConfirmTitle": "Да се рестартира ли тази машина?",
+  "power.restartConfirmBody": "Ще се рестартира веднага. Първо запазете отворената работа.",
+  "power.powerOffConfirmTitle": "Да се изключи ли тази машина?",
+  "power.powerOffConfirmBody": "Ще се изключи веднага. Първо запазете отворената работа.",
+  "common.cancel": "Отказ"
 }

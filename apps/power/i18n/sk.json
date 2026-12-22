@@ -3,5 +3,10 @@
   "lite.power.suspend": "Uspať",
   "lite.power.logout": "Odhlásiť sa",
   "lite.power.reboot": "Reštartovať",
-  "lite.power.poweroff": "Vypnúť"
+  "lite.power.poweroff": "Vypnúť",
+  "power.restartConfirmTitle": "Reštartovať tento počítač?",
+  "power.restartConfirmBody": "Teraz sa reštartuje. Najprv uložte rozpracovanú prácu.",
+  "power.powerOffConfirmTitle": "Vypnúť tento počítač?",
+  "power.powerOffConfirmBody": "Teraz sa vypne. Najprv uložte rozpracovanú prácu.",
+  "common.cancel": "Zrušiť"
 }

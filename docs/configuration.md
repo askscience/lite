@@ -15,8 +15,11 @@
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
+| `~/.config/lite/input.conf` | lite-settings (Desktop) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
+| `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
+| `~/.local/share/lite/clock/next-alarm` | lite-clock | lite-quick (the clock's menu) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
-| `~/.config/lite/weather.conf` | the user (optional) | lite-bar (the weather's place) |
+| `~/.config/lite/weather.conf` | lite-settings (Language and region), the user | lite-bar (the weather's place) |
 | `~/.local/share/lite/studio/songs/*.json` (0600) | lite-studio (its window and `--song-job` process) | the same: AI songs under way, with no key; gone once the song is on its track |
 | `~/.cache/lite/studio/stems/*.stem` | lite-studio | lite-studio (window, MCP server): clips and tracks rendered ahead ([apps/studio](../apps/studio/README.md)); at most a quarter of the free disk or 2 GB, safe to delete |
 | `~/.cache/lite/weather.json` | `lite-bar-weather` (started by lite-bar) | lite-bar, lite-quick (the last reading, 30 min) |
@@ -34,7 +37,7 @@
 dock=1                 # show the dock
 intellihide=1          # hide it while a window covers it
 dock_size=0            # icon size: 0 small (36 px), 1 medium (44), 2 large (52)
-wallpaper=0            # 0 Night, 1 Dawn, 2 Forest
+wallpaper=0            # 0 Night, 1 Dawn, 2 Forest, or the number of a picture
 pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
 lock_after=5           # minutes without input before the lock (0: never)
 screen_off_after=10    # and before the screens turn off (0: never)

@@ -8,6 +8,7 @@ pub struct Settings {
     pub intellihide: bool,
     /// Dock icon size: 0 small, 1 medium, 2 large.
     pub dock_size: usize,
+    /// A preset, or a picture's number ([`crate::wallpaper`]).
     pub wallpaper: usize,
     /// Desktop entry ids (file names without .desktop), in dock order.
     pub pinned: Vec<String>,
@@ -81,7 +82,7 @@ impl Settings {
                 "dock" => s.dock = v == "1",
                 "intellihide" => s.intellihide = v == "1",
                 "dock_size" => s.dock_size = v.parse().unwrap_or(1).min(2),
-                "wallpaper" => s.wallpaper = v.parse().unwrap_or(0).min(2),
+                "wallpaper" => s.wallpaper = v.parse().ok().filter(|w| crate::wallpaper::is_picture(*w) || *w < crate::wallpaper::PRESETS.len()).unwrap_or(0),
                 "pinned" => s.pinned = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
                 "lock_after" => s.lock_after = v.parse().unwrap_or(s.lock_after),
                 "screen_off_after" => s.screen_off_after = v.parse().unwrap_or(s.screen_off_after),

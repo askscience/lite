@@ -605,7 +605,7 @@ impl App for Overview {
             keys::code::LEFT if self.v.query.is_empty() => self.choose(cx, step(-1, 0)),
             keys::code::RIGHT if self.v.query.is_empty() => self.choose(cx, step(1, 0)),
             keys::code::DELETE if self.v.query.is_empty() => {
-                if let Some(i) = self.v.chosen {
+                if let Some(i) = from {
                     self.close_window(i);
                 }
             }
@@ -684,6 +684,10 @@ fn main() {
             bus::send_or_start(bus::LAUNCHER, "open");
         }
         return;
+    }
+    // Alt+Tab: the next window at once, with no panel.
+    if let Some(dir) = std::env::args().nth(1).filter(|a| a == "next" || a == "prev") {
+        return lite_core::sway::cycle_focus(dir == "prev");
     }
     let start_open = bus::panel_command_line(bus::OVERVIEW);
     app::run(bus::OVERVIEW, |cx: &mut Cx<Overview>| {

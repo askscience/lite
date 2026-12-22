@@ -22,15 +22,23 @@ running window to `refresh` after a change. Their desktop entries say so with
 
 The desktop background: one of three gradient presets (Night, Dawn, Forest), two
 soft lights each, dithered against banding. It is painted once per preset and
-output size, then only copied to the screen.
+output size, then only copied to the screen. Or a picture of the user's (Settings,
+Appearance, Background): it is turned upright, made no larger than the largest screen
+needs and kept as `~/.config/lite/wallpaper-<number>.png`, so the lock screen and the
+glass show it too and the original may go.
+
+A right click on the empty desktop opens a menu: a new workspace, the wallpaper, the
+widgets, light or dark, Settings.
 
 ```sh
 lite-background [reload]                 # run, or tell the running one to reload
+lite-background picture FILE             # a PNG, JPEG, WebP, GIF or BMP as the wallpaper
+lite-background input                    # give sway the mouse, touchpad and keyboard settings
 lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and exit
 ```
 
 - Messages: `reload` (read the settings: the preset may have changed).
-- Reads: `settings.conf` (`wallpaper`).
+- Reads: `settings.conf` (`wallpaper`), `input.conf`.
 - The login screen uses a PNG export of the Night preset.
 
 ## lite-bar
@@ -155,13 +163,15 @@ transparent strip along the bottom edge that catches the pointer.
 ## lite-launcher
 
 A full-screen panel: a search field and the grid of installed apps (from desktop
-entries, Flatpak exports included).
+entries, Flatpak exports included). A dot marks the ones that are running.
 
 | Input | Action |
 |---|---|
 | typing | filters by name |
 | arrows | move the selection |
-| Enter | opens the selected app |
+| Enter, click | opens the selected app, or goes to its window when it is running |
+| Shift+Enter, middle click | opens another copy |
+| wheel | more rows, when they do not all fit |
 | Esc, click outside | closes |
 | right click on an app | pin to the dock or unpin |
 
@@ -184,11 +194,13 @@ windows as tiles. Super+Tab, Ctrl+Alt+Up or three fingers up open it.
   never kept. sway draws only what is visible, so a window elsewhere keeps the last
   picture seen of it, or its app's icon. When one copy takes more than 120 ms the
   machine shows icons from then on.
+- Alt+Tab and Alt+Shift+Tab (`lite-overview next|prev`) go to the next window of the
+  workspace at once, without the panel.
 - Not started with the session; the first use starts it. It follows sway's events only
   while it is open.
 
 ```sh
-lite-overview [open|close|toggle|down]
+lite-overview [open|close|toggle|down|next|prev]
 ```
 
 ## lite-clipboard
@@ -225,22 +237,36 @@ they look alike.
   Calendar. Events come from lite-calendar's own store through `lite-calendar
   --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
   or the month changes. Page Up and Page Down change the month. Without
-  lite-calendar the menu says so.
+  lite-calendar the menu says so. The next alarm stands under the time: lite-clock
+  leaves it in `~/.local/share/lite/clock/next-alarm`.
 - **weather**: the conditions now and five days, from the cache the bar writes.
   Opened with an old reading, it asks the bar for a new one.
 - **network**: the Wi-Fi switch, the connection (signal, security, band,
   address), the networks around with a password dialog for a secured one,
-  the saved networks with Forget, and a wired line. Works with NetworkManager,
+  the saved networks with Forget, and a wired line. The plus joins a network that
+  hides its name. Works with NetworkManager,
   iwd or wpa_supplicant, found at run time.
 - **bluetooth**: the switch, connected, paired and nearby devices (a scan of
-  12 s), connect, disconnect, forget with a confirmation. BlueZ over D-Bus.
+  12 s), connect, disconnect, forget with a confirmation. A device being paired may
+  ask to compare a number, to type one on it, or for its PIN. BlueZ over D-Bus.
 - **sound**: the output volume as a big percentage, the output and input
   sliders with their mute buttons and devices. A sound server through `pactl`
   when one runs, else ALSA's mixer through the kernel's control device; with
   ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
   reads.
-- **battery**: the charge, its state and time left, and the screen brightness
-  (the brightness alone without a battery).
+- **battery**: the charge, its state and time left, the brightness of the screen and
+  of the keyboard's light, and the power mode where power-profiles-daemon runs (the
+  brightness alone without a battery).
+
+The keyboard's sound and light keys run it too, also while the screen is locked, and it
+shows the new value for a moment in a card that takes no clicks:
+
+```sh
+lite-quick volume up|down|mute
+lite-quick mic mute
+lite-quick brightness up|down
+lite-quick keyboard up|down      # the keyboard's light
+```
 
 ```sh
 lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w]
@@ -264,6 +290,9 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
 
+- Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
+  machine) is not listed: the kernel's `/sys/power/state` and logind tell.
+- Up, Down and Enter work too.
 - Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is not installed.
 - Suspend locks first, then suspends.
 - Log out ends sway (`swaymsg exit`), so the login screen comes back.

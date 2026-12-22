@@ -3,5 +3,10 @@
   "lite.power.suspend": "Veille",
   "lite.power.logout": "Se déconnecter",
   "lite.power.reboot": "Redémarrer",
-  "lite.power.poweroff": "Éteindre"
+  "lite.power.poweroff": "Éteindre",
+  "power.restartConfirmTitle": "Redémarrer cette machine ?",
+  "power.restartConfirmBody": "Elle va redémarrer maintenant. Enregistrez d'abord votre travail en cours.",
+  "power.powerOffConfirmTitle": "Éteindre cette machine ?",
+  "power.powerOffConfirmBody": "Elle va s'éteindre maintenant. Enregistrez d'abord votre travail en cours.",
+  "common.cancel": "Annuler"
 }

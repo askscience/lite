@@ -35,7 +35,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-bar | `closed <app>` | a panel closed: unlight its button (`closed lite-quick` unlights any of its chips) | panels |
 | lite-bar | `app-menu items <app> <json>` | the focused window's menu, the answer to `app-menu ask` ([Window menus](#window-menus)) | any lite-ui window app |
 | lite-bar | `status` | volume or network changed | lite-quick |
-| lite-bar | `weather` | a menu found the weather reading old: fetch one now if online | lite-quick |
+| lite-bar | `weather` | a menu found the weather reading old: fetch one now if online; or the place changed | lite-quick, lite-settings |
 | lite-bar | `keyboard <0\|1\|off>` | the on-screen keyboard is hidden or shown (its button, lit while shown), or off (no button) | lite-keyboard |
 | lite-bar | `notifications <unread> <dnd>` | the bell's dot and do-not-disturb icon (`dnd` is 0 or 1) | lite-notifications |
 | lite-dock | `reload` | settings or installed apps changed | settings, launcher |
@@ -54,15 +54,17 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-clipboard | `clear`, `reload` | forget what is not pinned; read the settings again | command line; lite-settings |
 | lite-lock | `reload` | read the settings again (none of its messages locks or unlocks) | lite-settings |
 | lite-lock | `locked`, `unlocked` | the state changed: its daemon times the screens | lite-lock |
-| lite-lock-screen | `player <json>`, `count <n>` | the music and the number of notifications on the lock screen | the music player, lite-notifications |
+| lite-lock-screen | `player <json>`, `notifications <n>` | the music and the number of notifications on the lock screen | the music player, lite-notifications |
 | lite-quick | `open\|toggle <menu> [x w]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide; a bare `open` or `toggle` is the sound menu | bar |
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
+| lite-quick | `volume up\|down\|mute`, `mic mute`, `brightness up\|down`, `keyboard up\|down` | the sound and light keys: change it and show the value for a moment | sway keys |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
 | lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `display`, `sound`, `network`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
 | lite-settings | `debug cat NAME`, `debug search TEXT`, `debug click X Y`, `debug scroll DY`, `debug type TEXT`, `debug key enter\|esc\|backspace\|tab` | drive the window in headless screenshot tests | test scripts |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
+| lite-settings | `background` | show the wallpapers, on the Appearance page | lite-background (the desktop's menu) |
 | lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |

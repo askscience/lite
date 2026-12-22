@@ -3,5 +3,10 @@
   "lite.power.suspend": "Mirovanje",
   "lite.power.logout": "Odjava",
   "lite.power.reboot": "Znova zaženi",
-  "lite.power.poweroff": "Izklop"
+  "lite.power.poweroff": "Izklop",
+  "power.restartConfirmTitle": "Znova zagnati ta računalnik?",
+  "power.restartConfirmBody": "Računalnik se bo zdaj znova zagnal. Najprej shranite odprto delo.",
+  "power.powerOffConfirmTitle": "Izklopim ta računalnik?",
+  "power.powerOffConfirmBody": "Računalnik se bo zdaj izklopil. Najprej shranite odprto delo.",
+  "common.cancel": "Prekliči"
 }

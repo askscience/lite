@@ -2,19 +2,21 @@
 //! grid of the installed apps.
 //!
 //! Typing filters the grid; arrows move the selection, Enter opens it, Esc or a click
-//! outside closes. A right click on an app pins it to the dock or unpins it.
+//! outside closes. A dot marks the running apps: opening one goes to its window, a
+//! middle click opens another copy. A right click pins an app to the dock or unpins it.
 //!
 //! `lite-launcher open|close|toggle` controls the running launcher (or starts it open);
 //! `up` and `down` are the three-finger swipes, shared with lite-overview.
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
+use lite_core::sway::{Ipc, Win};
 use lite_core::theme::{app_icon, c, n};
 use lite_core::{bus, Settings};
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
-use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
-use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
+use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::{icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 const TILE_W: f32 = 112.0;
@@ -24,12 +26,29 @@ const TILE_H: f32 = 108.0;
 struct View {
     text: Text,
     apps: Vec<DesktopApp>,
+    /// Each app's window to go to, the focused one first ([`running`]).
+    windows: Vec<Option<i64>>,
     query: String,
     selected: usize,
+    /// The first row shown; it follows the chosen tile unless the wheel moved it.
+    top: usize,
+    follow: bool,
+    wheel: f32,
     /// Tiles of the last frame (area, position in the filtered list).
     tiles: Vec<(R, usize)>,
     search_rect: R,
     sel_fx: Fades<usize>,
+}
+
+/// The window of each app of `apps` in `list`: the focused one, else the first.
+fn running(apps: &[DesktopApp], list: &[Win]) -> Vec<Option<i64>> {
+    apps.iter()
+        .map(|a| {
+            let mut own = list.iter().filter(|w| a.owns(&w.app_id));
+            let first = own.clone().next();
+            own.find(|w| w.focused).or(first).map(|w| w.id)
+        })
+        .collect()
 }
 
 impl View {
@@ -75,11 +94,19 @@ impl View {
         let x0 = ((w - gw) / 2.0).round();
         let y0 = 82.0;
         let icon = apps::ICON as f32;
-        let (sel_strength, label_color) = (n("launcher.selected"), c("launcher.label"));
-        for (n, &i) in list.iter().enumerate() {
-            let (c, r) = (n % cols, n / cols);
+        let (sel_strength, label_color, dot) = (n("launcher.selected"), c("launcher.label"), c("dock.dot"));
+        // The rows that fit, from `top`; the chosen tile's row is always among them.
+        let fit = (((h - y0) / TILE_H).floor() as usize).max(1);
+        let rows = list.len().div_ceil(cols);
+        if self.follow {
+            let row = self.selected / cols;
+            self.top = self.top.clamp((row + 1).saturating_sub(fit), row);
+        }
+        self.top = self.top.min(rows.saturating_sub(fit));
+        for (n, &i) in list.iter().enumerate().skip(self.top * cols) {
+            let (c, r) = (n % cols, n / cols - self.top);
             let (x, y) = (x0 + c as f32 * TILE_W, y0 + r as f32 * TILE_H);
-            if y + TILE_H > h {
+            if r >= fit {
                 break;
             }
             let rect = (x + 4.0, y + 2.0, TILE_W - 8.0, TILE_H - 4.0);
@@ -89,6 +116,9 @@ impl View {
             let label = self.text.fit(&name, 13.0, Weight::Regular, TILE_W - 16.0);
             let lw = self.text.width(&label, 13.0, Weight::Regular);
             self.text.draw(cv, &label, (x + (TILE_W - lw) / 2.0).round(), y + 88.0, 13.0, Weight::Regular, label_color);
+            if self.windows.get(i).is_some_and(Option::is_some) {
+                fill_circle(cv, x + TILE_W / 2.0, y + 97.0, 2.0, dot);
+            }
             self.tiles.push((rect, n));
         }
     }
@@ -119,16 +149,26 @@ impl Launcher {
         // New installs show up; the dock learns about them too.
         self.v.apps = apps::load(i18n::language());
         bus::send(bus::DOCK, "reload");
+        let list = Ipc::connect_to("[]").map(|mut i| i.windows()).unwrap_or_default();
+        self.v.windows = running(&self.v.apps, &list);
         self.v.query.clear();
         self.v.selected = 0;
+        self.v.top = 0;
+        self.v.follow = true;
         self.v.sel_fx.reset();
         self.v.sel_fx.hover(Some(0));
         self.ov.open(cx);
     }
 
-    fn launch_selected(&mut self, cx: &mut Cx<Self>) {
+    /// Opens the chosen app, or goes to its window; `again` always opens a copy.
+    fn launch_selected(&mut self, cx: &mut Cx<Self>, again: bool) {
         if let Some(&i) = self.v.filtered().get(self.v.selected) {
-            apps::launch(&self.v.apps[i]);
+            match self.v.windows.get(i).copied().flatten().filter(|_| !again) {
+                Some(id) => {
+                    lite_core::sway::run_once(&format!("[con_id={id}] focus"));
+                }
+                None => apps::launch(&self.v.apps[i]),
+            }
             self.ov.close(cx);
         }
     }
@@ -157,14 +197,26 @@ impl App for Launcher {
                     self.v.sel_fx.hover(Some(n));
                 }
             }
-            Pointer::Press { button: BTN_LEFT, x, y } => match self.v.tile_at(x, y) {
+            Pointer::Press { button: b @ (BTN_LEFT | BTN_MIDDLE), x, y } => match self.v.tile_at(x, y) {
                 Some(n) => {
                     self.v.selected = n;
-                    self.launch_selected(cx);
+                    self.launch_selected(cx, b == BTN_MIDDLE);
                 }
                 None if !inside(self.v.search_rect, x, y) => self.ov.close(cx),
                 None => {}
             },
+            Pointer::Scroll { dy } => {
+                // A row for every notch of a wheel, or for as much of a touchpad's way.
+                self.v.wheel += dy;
+                if self.v.wheel.abs() < 15.0 {
+                    return;
+                }
+                let down = std::mem::take(&mut self.v.wheel) > 0.0;
+                self.v.follow = false;
+                self.v.top = if down { self.v.top + 1 } else { self.v.top.saturating_sub(1) };
+                self.v.sel_fx.reset();
+                self.mark(cx);
+            }
             Pointer::Press { button: BTN_RIGHT, x, y } => {
                 // Right click on a tile pins or unpins the app.
                 let list = self.v.filtered();
@@ -191,7 +243,7 @@ impl App for Launcher {
         let v = &mut self.v;
         let before = v.selected;
         match k.code {
-            keys::code::ENTER => return self.launch_selected(cx),
+            keys::code::ENTER => return self.launch_selected(cx, k.shift),
             keys::code::BACKSPACE => {
                 if v.query.pop().is_none() {
                     return;
@@ -220,11 +272,16 @@ impl App for Launcher {
         }
         if k.code == 0 || k.code == keys::code::BACKSPACE {
             // The query changed: the grid changes.
+            v.follow = true;
             v.sel_fx.reset();
             v.sel_fx.hover(Some(v.selected));
             self.mark(cx);
         } else if v.selected != before {
+            v.follow = true;
             v.sel_fx.hover(Some(v.selected)); // the highlight fades across
+            if !v.tiles.iter().any(|t| t.1 == v.selected) {
+                self.mark(cx); // its row comes in
+            }
         }
     }
 
@@ -280,8 +337,12 @@ fn main() {
             v: View {
                 text: Text::new(),
                 apps: Vec::new(),
+                windows: Vec::new(),
                 query: String::new(),
                 selected: 0,
+                top: 0,
+                follow: true,
+                wheel: 0.0,
                 tiles: Vec::new(),
                 search_rect: (0.0, 0.0, 0.0, 0.0),
                 sel_fx: Fades::default(),

@@ -6,10 +6,11 @@
 //! connecting and searching run on threads of their own (a search keeps its
 //! connection for 12 seconds: BlueZ stops discovering when its client leaves).
 
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use lite_sys::bt::{Bluez, Device, Status};
-use lite_ui::dialog::Confirm;
+use lite_sys::bt::{Ask, Asker, Bluez, Device, Status};
+use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::hudmenu::{self, Hero, Row};
 use lite_ui::keys::{code, Key};
 use lite_ui::{i18n, inside, Canvas, Text, R};
@@ -29,7 +30,55 @@ enum Group {
     Nearby,
 }
 
+/// How long a device waits for the user.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// What a device being paired asks, between its thread and the menu.
+#[derive(Default)]
+struct Talk {
+    /// The device's name and its question, until answered.
+    ask: Option<(String, Ask)>,
+    answer: Option<Option<String>>,
+}
+
+/// The question as a dialog.
+enum Question {
+    /// A number: the same on both, or to be typed there.
+    Number(Confirm),
+    Code(Prompt),
+}
+
+/// The pairing thread's side: asks through the menu and waits.
+fn asker(talk: Arc<Mutex<Talk>>, name: String) -> Asker {
+    Box::new(move |a| {
+        let wait = matches!(a, Ask::Confirm(_) | Ask::Pin | Ask::Passkey);
+        {
+            let mut t = talk.lock().ok()?;
+            t.answer = None;
+            t.ask = (a != Ask::Done).then(|| (name.clone(), a));
+        }
+        menu::ping("bluetooth");
+        let until = Instant::now() + PATIENCE;
+        while wait && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut t = talk.lock().ok()?;
+            if let Some(r) = t.answer.take() {
+                return r;
+            }
+            // The menu closed.
+            t.ask.as_ref()?;
+        }
+        if wait {
+            talk.lock().ok()?.ask = None;
+            menu::ping("bluetooth");
+        }
+        None
+    })
+}
+
 pub struct BluetoothMenu {
+    talk: Arc<Mutex<Talk>>,
+    question: Option<Question>,
     sh: Shared<Status>,
     zones: Vec<(R, u32)>,
     /// The devices of the rows as painted, by row index.
@@ -52,15 +101,22 @@ fn groups(s: &Status) -> [(Group, Vec<Device>); 3] {
 
 impl BluetoothMenu {
     pub fn new() -> BluetoothMenu {
-        BluetoothMenu { sh: Shared::default(), zones: Vec::new(), rows: Vec::new(), dialog: None }
+        BluetoothMenu { sh: Shared::default(), zones: Vec::new(), rows: Vec::new(), dialog: None, talk: Arc::default(), question: None }
     }
 
     fn run(&self, what: &'static str, d: &Device, ok: String, fail: String) {
         let id = d.id.clone();
+        let (talk, name) = (self.talk.clone(), d.name.clone());
         self.sh.action("bluetooth", d.id.clone(), ok, move || {
             let mut b = open_bluez()?;
             let r = match what {
-                "pair" => b.pair(&id),
+                "pair" => {
+                    let r = b.pair(&id, asker(talk.clone(), name));
+                    if let Ok(mut t) = talk.lock() {
+                        t.ask = None;
+                    }
+                    r
+                }
                 "connect" => b.connect(&id),
                 "disconnect" => b.disconnect(&id),
                 _ => b.forget(&id),
@@ -68,6 +124,32 @@ impl BluetoothMenu {
             r.map_err(|e| format!("{fail}: {e}"))?;
             Ok(Some(b.status()))
         });
+    }
+}
+
+impl BluetoothMenu {
+    /// Brings the dialog to what the device asks now.
+    fn listen(&mut self) {
+        let Ok(t) = self.talk.lock() else { return };
+        self.question = t.ask.as_ref().and_then(|(name, a)| {
+            let say = |key: &str, code: &str| i18n::tf(key, &[("name", name), ("code", code)]);
+            let (ok, no) = (i18n::t("common.ok"), i18n::t("common.cancel"));
+            match a {
+                Ask::Confirm(n) => Some(Question::Number(Confirm::new(say("lite.quick.bt.confirm", n), ok, no, false))),
+                Ask::Show(n) => Some(Question::Number(Confirm::new(say("lite.quick.bt.show", n), ok, no, false))),
+                Ask::Pin | Ask::Passkey => Some(Question::Code(Prompt::new(say("lite.quick.bt.pin", ""), "", ok, no))),
+                Ask::Done => None,
+            }
+        });
+    }
+
+    fn reply(&mut self, r: Option<String>) -> Out {
+        if let Ok(mut t) = self.talk.lock() {
+            t.ask = None;
+            t.answer = Some(r);
+        }
+        self.question = None;
+        Out::Repaint
     }
 }
 
@@ -243,6 +325,18 @@ impl Menu for BluetoothMenu {
     }
 
     fn paint_dialog(&mut self, cv: &mut Canvas, p: &mut Paint) {
+        let window = (0.0, 0.0, p.win.0, p.win.1);
+        match &mut self.question {
+            Some(Question::Number(c)) => {
+                c.layout(p.text, p.win.0, p.win.1);
+                return c.paint(cv, p.text, window, [0.0, 0.0]);
+            }
+            Some(Question::Code(c)) => {
+                c.layout(p.text, p.win.0, p.win.1);
+                return c.paint(cv, p.text, window, [0.0, 0.0]);
+            }
+            None => {}
+        }
         if let Some((c, _)) = &mut self.dialog {
             c.layout(p.text, p.win.0, p.win.1);
             c.paint(cv, p.text, (0.0, 0.0, p.win.0, p.win.1), [0.0, 0.0]);
@@ -250,7 +344,7 @@ impl Menu for BluetoothMenu {
     }
 
     fn has_dialog(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.question.is_some()
     }
 
     fn zones(&self) -> &[(R, u32)] {
@@ -307,7 +401,23 @@ impl Menu for BluetoothMenu {
         Out::Repaint
     }
 
-    fn press_dialog(&mut self, _text: &Text, x: f32, y: f32) -> Out {
+    fn press_dialog(&mut self, text: &Text, x: f32, y: f32) -> Out {
+        match &mut self.question {
+            Some(Question::Number(c)) if inside(c.ok_r, x, y) => return self.reply(Some(String::new())),
+            Some(Question::Number(c)) if inside(c.cancel_r, x, y) => return self.reply(None),
+            Some(Question::Number(_)) => return Out::None,
+            Some(Question::Code(p)) => {
+                return match p.press(text, x, y) {
+                    DialogEvent::Submit => {
+                        let v = p.value().trim().to_string();
+                        self.reply(Some(v))
+                    }
+                    DialogEvent::Cancel => self.reply(None),
+                    _ => Out::Repaint,
+                }
+            }
+            None => {}
+        }
         if let Some((c, d)) = self.dialog.take() {
             if inside(c.ok_r, x, y) {
                 self.run("forget", &d, i18n::tf("bt.forgot", &[("name", &d.name)]), i18n::tf("bt.forgetFailed", &[("name", &d.name)]));
@@ -319,6 +429,26 @@ impl Menu for BluetoothMenu {
     }
 
     fn key(&mut self, k: Key) -> Option<Out> {
+        match &mut self.question {
+            Some(Question::Number(_)) => {
+                return Some(match k.code {
+                    code::ENTER => self.reply(Some(String::new())),
+                    code::ESC => self.reply(None),
+                    _ => Out::None,
+                })
+            }
+            Some(Question::Code(p)) => {
+                return Some(match p.key(k) {
+                    DialogEvent::Submit => {
+                        let v = p.value().trim().to_string();
+                        self.reply(Some(v))
+                    }
+                    DialogEvent::Cancel => self.reply(None),
+                    _ => Out::Repaint,
+                })
+            }
+            None => {}
+        }
         let d = self.dialog.take()?;
         if k.code != code::ESC {
             self.dialog = Some(d);
@@ -359,6 +489,13 @@ impl Menu for BluetoothMenu {
     fn close(&mut self) {
         self.sh.halt();
         self.dialog = None;
+        // A device still asking is refused.
+        self.reply(None);
+    }
+
+    fn refresh(&mut self) -> bool {
+        self.listen();
+        true
     }
 
     fn animating(&self) -> bool {

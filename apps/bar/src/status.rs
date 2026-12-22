@@ -133,6 +133,10 @@ impl Status {
     /// Starts a weather fetch when the reading is old, the machine is online
     /// and none is running; `now` skips the wait after a failure (a menu asked).
     pub fn fetch_weather(&mut self, now: bool) {
+        if now {
+            // Settings takes the readings away when the place changes.
+            self.weather = weather::load();
+        }
         if self.fetch.is_some() || !weather::stale(self.weather.as_ref()) || !link::online() {
             return;
         }

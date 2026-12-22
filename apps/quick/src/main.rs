@@ -7,6 +7,8 @@
 //! the bar. Menus: `calendar`, `weather`, `network`, `bluetooth`, `sound`,
 //! `battery`. A bare `open` or `toggle` (the old quick panel) opens `sound`.
 //!
+//! It also answers the sound and light keys ([`osd`]).
+//!
 //! The menus' state is read when one opens and watched only while it is open;
 //! worker threads (a scan, a connection) wake the host with `refresh <menu>`.
 
@@ -15,6 +17,7 @@ mod bluetooth;
 mod calendar;
 mod menu;
 mod network;
+mod osd;
 mod sound;
 mod weather;
 
@@ -69,6 +72,7 @@ struct Quick {
     pressed: bool,
     toast: Toast,
     started: Instant,
+    osd: osd::Osd,
 }
 
 impl Quick {
@@ -161,7 +165,10 @@ impl Quick {
 }
 
 impl App for Quick {
-    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if self.osd.is(id) {
+            return self.osd.paint(cv, &mut self.text);
+        }
         let mut ov = std::mem::replace(&mut self.ov, Overlay::new("lite-quick", "panel.menu_backdrop"));
         ov.paint(cv, |cv| self.paint_menu(cv));
         self.ov = ov;
@@ -214,6 +221,9 @@ impl App for Quick {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.osd.message(cx, msg) {
+            return;
+        }
         if let Some(kind) = msg.strip_prefix("refresh ") {
             let Some(k) = kind_index(kind.trim()) else { return };
             if k == self.kind && self.ov.is_open() && self.menus[k].refresh() {
@@ -236,6 +246,7 @@ impl App for Quick {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
+        self.osd.tick(cx);
         self.fx_running = !self.fx.running().is_empty();
         let animating = self.ov.is_open() && self.menus[self.kind].animating();
         if self.fx_running || animating || self.toast.expire(Instant::now()) {
@@ -248,14 +259,12 @@ impl App for Quick {
     }
 
     fn wake_in(&self) -> Option<Duration> {
+        let osd = self.osd.wake_in();
         if !self.ov.is_open() {
-            return None;
+            return osd;
         }
         let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()));
-        match (self.menus[self.kind].wake_in(), toast) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.menus[self.kind].wake_in(), toast, osd].into_iter().flatten().min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
@@ -308,6 +317,7 @@ fn main() {
             pressed: false,
             toast: Toast::default(),
             started: Instant::now(),
+            osd: Default::default(),
         };
         if let Some((kind, anchor)) = start {
             q.open(cx, kind, anchor);

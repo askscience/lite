@@ -3,5 +3,10 @@
   "lite.power.suspend": "Suspendă",
   "lite.power.logout": "Deconectare",
   "lite.power.reboot": "Repornește",
-  "lite.power.poweroff": "Oprire"
+  "lite.power.poweroff": "Oprire",
+  "power.restartConfirmTitle": "Repornești această mașină?",
+  "power.restartConfirmBody": "Se va reporni acum. Salvează-ți mai întâi lucrul deschis.",
+  "power.powerOffConfirmTitle": "Oprești această mașină?",
+  "power.powerOffConfirmBody": "Se va opri acum. Salvează-ți mai întâi lucrul deschis.",
+  "common.cancel": "Anulează"
 }

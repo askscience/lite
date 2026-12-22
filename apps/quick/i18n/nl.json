@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "za",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Agenda is niet geïnstalleerd",
-  "lite.quick.calendarMissingBody": "Installeer lite-calendar om hier je afspraken te zien."
+  "lite.quick.calendarMissingBody": "Installeer lite-calendar om hier je afspraken te zien.",
+  "settings.power.keyboardBacklight": "Toetsenbordverlichting",
+  "power.mode": "Energiemodus",
+  "power.saver": "Energiebesparing",
+  "power.balanced": "Gebalanceerd",
+  "power.performance": "Prestaties",
+  "clock.nextAlarm": "Volgende wekker",
+  "clock.tomorrow": "Morgen",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Toont {name} {code}?",
+  "lite.quick.bt.show": "Typ {code} op {name} en druk op Enter.",
+  "lite.quick.bt.pin": "De pincode van {name}"
 }

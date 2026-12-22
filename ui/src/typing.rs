@@ -188,6 +188,8 @@ pub struct Typer {
     /// The characters it was set up for, kept when room must be made.
     base: String,
     start: Instant,
+    /// The modifiers held with [`Typer::hold`].
+    held: u32,
 }
 
 impl Typer {
@@ -204,7 +206,7 @@ impl Typer {
         let mut st = State::default();
         let fd = conn.backend().poll_fd().try_clone_to_owned().ok()?;
         queue.roundtrip(&mut st).ok()?;
-        let mut t = Typer { conn, queue, fd, st, kb, im, layout: Layout::new(chars), base: chars.to_string(), start: Instant::now() };
+        let mut t = Typer { conn, queue, fd, st, kb, im, layout: Layout::new(chars), base: chars.to_string(), start: Instant::now(), held: 0 };
         t.send_keymap()?;
         t.settle();
         Some(t)
@@ -337,6 +339,11 @@ impl Typer {
     /// Holds down or lets go of the key with evdev code `key` (one of the keymap's).
     pub fn hold(&mut self, key: u32, down: bool) {
         self.kb.key(self.time(), key, down as u32);
+        // Shift and Control count for the keys that follow only when told so.
+        if let Some(bit) = [(42, 1), (29, 4)].iter().find(|m| m.0 == key).map(|m| m.1) {
+            self.held = if down { self.held | bit } else { self.held & !bit };
+            self.kb.modifiers(self.held, 0, 0, 0);
+        }
         let _ = self.conn.flush();
     }
 

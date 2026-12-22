@@ -3,5 +3,10 @@
   "lite.power.suspend": "Užmigdyti",
   "lite.power.logout": "Atsijungti",
   "lite.power.reboot": "Paleisti iš naujo",
-  "lite.power.poweroff": "Išjungti"
+  "lite.power.poweroff": "Išjungti",
+  "power.restartConfirmTitle": "Paleisti šį kompiuterį iš naujo?",
+  "power.restartConfirmBody": "Jis bus paleistas iš naujo dabar. Pirmiausia išsaugokite atvirą darbą.",
+  "power.powerOffConfirmTitle": "Išjungti šį kompiuterį?",
+  "power.powerOffConfirmBody": "Jis bus išjungtas dabar. Pirmiausia išsaugokite atvirą darbą.",
+  "common.cancel": "Atšaukti"
 }

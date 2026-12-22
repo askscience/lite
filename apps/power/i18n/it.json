@@ -3,5 +3,10 @@
   "lite.power.suspend": "Sospendi",
   "lite.power.logout": "Esci dalla sessione",
   "lite.power.reboot": "Riavvia",
-  "lite.power.poweroff": "Spegni"
+  "lite.power.poweroff": "Spegni",
+  "power.restartConfirmTitle": "Riavviare questa macchina?",
+  "power.restartConfirmBody": "Verrà riavviata ora. Salva prima il lavoro aperto.",
+  "power.powerOffConfirmTitle": "Spegnere questa macchina?",
+  "power.powerOffConfirmBody": "Verrà spenta ora. Salva prima il lavoro aperto.",
+  "common.cancel": "Annulla"
 }

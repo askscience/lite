@@ -16,6 +16,8 @@ input type:touchpad {
     natural_scroll disabled
     dwt enabled
 }
+# What the user chose in Settings > Desktop, again after every reload.
+exec_always lite-background input
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.
 default_border pixel 2
@@ -79,12 +81,24 @@ bindsym Ctrl+Mod1+Right exec lite-bar workspace prev
 bindsym Ctrl+Mod1+Down exec lite-launcher down
 bindsym Ctrl+Mod1+Up exec lite-launcher up
 bindsym $mod+Tab exec lite-overview toggle
+bindsym Mod1+Tab exec lite-overview next
+bindsym Mod1+Shift+Tab exec lite-overview prev
 # What was copied (lite-clipboard).
 bindsym $mod+v exec lite-clipboard toggle
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 # The lock screen (lite-lock); swaylock where it is not installed.
 bindsym $mod+l exec sh -c 'lite-lock || swaylock -f -c 141a2a'
+# The sound and light keys, also while the screen is locked; lite-quick shows the
+# new level for a moment.
+bindsym --locked XF86AudioRaiseVolume exec lite-quick volume up
+bindsym --locked XF86AudioLowerVolume exec lite-quick volume down
+bindsym --locked XF86AudioMute exec lite-quick volume mute
+bindsym --locked XF86AudioMicMute exec lite-quick mic mute
+bindsym --locked XF86MonBrightnessUp exec lite-quick brightness up
+bindsym --locked XF86MonBrightnessDown exec lite-quick brightness down
+bindsym --locked XF86KbdBrightnessUp exec lite-quick keyboard up
+bindsym --locked XF86KbdBrightnessDown exec lite-quick keyboard down
 # Screenshots (lite-screenshot): saved to ~/Pictures/Screenshots and copied.
 bindsym Print exec lite-screenshot full
 bindsym Shift+Print exec lite-screenshot region

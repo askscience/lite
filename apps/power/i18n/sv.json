@@ -3,5 +3,10 @@
   "lite.power.suspend": "Viloläge",
   "lite.power.logout": "Logga ut",
   "lite.power.reboot": "Starta om",
-  "lite.power.poweroff": "Stäng av"
+  "lite.power.poweroff": "Stäng av",
+  "power.restartConfirmTitle": "Starta om datorn?",
+  "power.restartConfirmBody": "Datorn startas om nu. Spara öppet arbete först.",
+  "power.powerOffConfirmTitle": "Stäng av datorn?",
+  "power.powerOffConfirmBody": "Datorn stängs av nu. Spara öppet arbete först.",
+  "common.cancel": "Avbryt"
 }

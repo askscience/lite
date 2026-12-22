@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use crate::dbus::{Bus, Value};
+use crate::dbus::{Answer, Bus, Message, Value};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -66,6 +66,59 @@ impl Status {
             None => "hud/bluetooth-off",
         })
     }
+}
+
+/// What a device being paired asks of the user.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Does the device show this number too?
+    Confirm(String),
+    /// Type this on the device (a keyboard), then Enter. No answer is waited for.
+    Show(String),
+    /// The device's PIN: letters and digits, or digits only.
+    Pin,
+    Passkey,
+    /// Nothing more: the pairing ended.
+    Done,
+}
+
+/// Answers a device: `None` refuses, and what a PIN is asked for comes back as text
+/// (anything for [`Ask::Confirm`]).
+pub type Asker = Box<dyn FnMut(Ask) -> Option<String> + Send>;
+
+const AGENT_PATH: &str = "/org/lite/bluetooth_agent";
+const AGENTS: &str = "org.bluez.AgentManager1";
+
+/// The agent's side of a call from BlueZ (`org.bluez.Agent1`).
+fn answer(m: &Message, ask: &mut Asker) -> Option<Answer> {
+    if m.path != AGENT_PATH {
+        return None;
+    }
+    let no = || Err(("org.bluez.Error.Rejected".to_string(), "refused".to_string()));
+    let six = |i: usize| m.body.get(i).and_then(Value::as_i64).map_or(String::new(), |n| format!("{n:06}"));
+    Some(match m.member.as_str() {
+        "RequestConfirmation" => ask(Ask::Confirm(six(1))).map_or_else(no, |_| Ok(vec![])),
+        "DisplayPasskey" => {
+            // Sent again after each key: only the first shows it.
+            if m.body.get(2).and_then(Value::as_i64).unwrap_or(0) == 0 {
+                ask(Ask::Show(six(1)));
+            }
+            Ok(vec![])
+        }
+        "DisplayPinCode" => {
+            ask(Ask::Show(m.body.get(1).and_then(Value::as_str).unwrap_or("").to_string()));
+            Ok(vec![])
+        }
+        "RequestPinCode" => ask(Ask::Pin).filter(|p| (1..=16).contains(&p.len())).map_or_else(no, |p| Ok(vec![Value::str(p)])),
+        "RequestPasskey" => ask(Ask::Passkey).and_then(|p| p.parse::<u32>().ok()).filter(|p| *p < 1_000_000).map_or_else(no, |p| Ok(vec![Value::U32(p)])),
+        "Cancel" | "Release" => {
+            ask(Ask::Done);
+            Ok(vec![])
+        }
+        // The user asked for this pairing, so the device may use its services.
+        "RequestAuthorization" | "AuthorizeService" => Ok(vec![]),
+        _ => no(),
+    })
 }
 
 /// Whether the kernel knows an adapter: the cheap check before any D-Bus.
@@ -186,15 +239,25 @@ impl Bluez {
 
     fn device_call(&mut self, id: &str, member: &str) -> Result<(), String> {
         let old = self.bus.timeout;
-        self.bus.timeout = Duration::from_secs(45);
+        self.bus.timeout = Duration::from_secs(if member == "Pair" { 120 } else { 45 });
         let r = self.bus.call(BLUEZ, id, DEVICE, member, vec![]);
         self.bus.timeout = old;
         r.map(|_| ()).map_err(err)
     }
 
-    /// Pairs, trusts and connects a new device.
-    pub fn pair(&mut self, id: &str) -> Result<(), String> {
-        self.device_call(id, "Pair")?;
+    /// Pairs, trusts and connects a new device; `ask` answers what it wants to know
+    /// (a number to compare, a PIN), and may take its time.
+    pub fn pair(&mut self, id: &str, mut ask: Asker) -> Result<(), String> {
+        self.bus.set_handler(Box::new(move |m| answer(m, &mut ask)));
+        // BlueZ asks this connection only about what this connection pairs.
+        let args = vec![Value::path(AGENT_PATH), Value::str("KeyboardDisplay")];
+        let agent = self.bus.call(BLUEZ, "/org/bluez", AGENTS, "RegisterAgent", args).is_ok();
+        let r = self.device_call(id, "Pair");
+        if agent {
+            // `Release` or not, the dialog goes.
+            let _ = self.bus.call(BLUEZ, "/org/bluez", AGENTS, "UnregisterAgent", vec![Value::path(AGENT_PATH)]);
+        }
+        r?;
         let _ = self.bus.set_prop(BLUEZ, id, DEVICE, "Trusted", Value::Bool(true));
         self.device_call(id, "Connect")
     }
@@ -238,6 +301,36 @@ mod tests {
             Box::new(Value::path(path)),
             Box::new(Value::Array(Ty::Entry(Box::new(Ty::Str), Box::new(inner)), ifaces.into_iter().map(|(k, v)| entry(k, v)).collect())),
         )
+    }
+
+    #[test]
+    fn the_agent_answers_a_device() {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let mut ask: Asker = Box::new(move |a| {
+            s.lock().unwrap().push(a.clone());
+            match a {
+                Ask::Confirm(n) => (n == "001234").then(String::new),
+                Ask::Pin | Ask::Passkey => Some("0042".into()),
+                _ => None,
+            }
+        });
+        let dev = || Value::path("/org/bluez/hci0/dev_AA");
+        let mut call = |member: &str, mut body: Vec<Value>| {
+            body.insert(0, dev());
+            answer(&Message::call("", AGENT_PATH, "org.bluez.Agent1", member, body), &mut ask).unwrap()
+        };
+        assert_eq!(call("RequestConfirmation", vec![Value::U32(1234)]), Ok(vec![]));
+        assert!(call("RequestConfirmation", vec![Value::U32(9)]).is_err());
+        assert_eq!(call("RequestPinCode", vec![]), Ok(vec![Value::str("0042")]));
+        assert_eq!(call("RequestPasskey", vec![]), Ok(vec![Value::U32(42)]));
+        assert_eq!(call("DisplayPasskey", vec![Value::U32(7), Value::U16(0)]), Ok(vec![]));
+        assert_eq!(call("DisplayPasskey", vec![Value::U32(7), Value::U16(1)]), Ok(vec![]));
+        assert_eq!(seen.lock().unwrap().iter().filter(|a| matches!(a, Ask::Show(_))).count(), 1);
+        assert!(call("Nonsense", vec![]).is_err());
+        let other = Message::call("", "/elsewhere", "org.bluez.Agent1", "Release", vec![]);
+        assert!(answer(&other, &mut ask).is_none());
     }
 
     #[test]

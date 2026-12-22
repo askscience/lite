@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "la",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Kalenteria ei ole asennettu",
-  "lite.quick.calendarMissingBody": "Asenna lite-calendar nähdäksesi tapahtumasi täällä."
+  "lite.quick.calendarMissingBody": "Asenna lite-calendar nähdäksesi tapahtumasi täällä.",
+  "settings.power.keyboardBacklight": "Näppäimistön taustavalo",
+  "power.mode": "Virran tila",
+  "power.saver": "Virransäästö",
+  "power.balanced": "Tasapainoinen",
+  "power.performance": "Suorituskyky",
+  "clock.nextAlarm": "Seuraava herätys",
+  "clock.tomorrow": "Huomenna",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Näkyykö laitteessa {name} luku {code}?",
+  "lite.quick.bt.show": "Kirjoita {code} laitteella {name} ja paina Enter.",
+  "lite.quick.bt.pin": "Laitteen {name} PIN-koodi"
 }

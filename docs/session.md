@@ -94,12 +94,15 @@ draws the background).
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
 | Super+N | a new workspace (`lite-bar workspace new`) |
 | Super+Tab | every window of every workspace (`lite-overview toggle`) |
+| Alt+Tab, Alt+Shift+Tab | the next and the previous window of the workspace (`lite-overview next\|prev`) |
 | Super+V | the clipboard's history (`lite-clipboard toggle`) |
 | Super+L | lock ([lock.md](lock.md)) |
 | Super+K | show or hide the on-screen keyboard (`lite-keyboard toggle`) |
 | Print, Shift+Print, Alt+Print | a screenshot of the whole screen, a region, the focused window (`lite-screenshot full\|region\|focused`): saved to `~/Pictures/Screenshots` and copied |
 | Ctrl+Print | start a screen recording, or stop the one that is on (`lite-capture toggle`) |
 | Ctrl+Alt+Down, Ctrl+Alt+Up | as the swipes down and up below |
+| the sound, microphone and light keys | volume, mute, the screen's and the keyboard's light, with a card that shows the value (`lite-quick volume up` and its like); also while locked |
+| Super+Space | the other keyboard layout, when Settings has two |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
 
