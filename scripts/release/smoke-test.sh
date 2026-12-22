@@ -159,6 +159,8 @@ rpm)
         [ -n "$(dnf repoquery -y -q --whatprovides "$n" </dev/null 2>/dev/null | head -1)" ] || fail "nothing in Fedora provides $n"
     done
     ok "every dependency name exists in Fedora ($(wc -l < "$T/names") names)"
+    # Slow mirrors: several at once, and leave one that crawls.
+    printf 'max_parallel_downloads=10\nminrate=200k\ntimeout=15\n' >> /etc/dnf/dnf.conf
     dnf install -y -q --setopt=install_weak_deps=False lite-desktop </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install"; }
     ok "lite-desktop installed ($(rpm -q lite-desktop))"
     rpm -q --qf '%{NAME}: %{RSAHEADER:pgpsig}\n' lite-calculator

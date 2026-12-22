@@ -255,7 +255,8 @@ jobs:
   repo:
     needs: [build, swayfx, browser]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Fedora's mirrors take from 3 to 30 minutes for the same packages.
+    timeout-minutes: 75
     strategy:
       matrix:
         include:
