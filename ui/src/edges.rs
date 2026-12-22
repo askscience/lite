@@ -40,6 +40,11 @@ impl Edge {
         (e != Edge(0, 0)).then_some(e)
     }
 
+    /// Which side across (-1 left, 1 right) and down (-1 top, 1 bottom).
+    pub fn sides(self) -> (i8, i8) {
+        (self.0, self.1)
+    }
+
     pub fn toplevel(self) -> ResizeEdge {
         match self {
             Edge(0, -1) => ResizeEdge::Top,

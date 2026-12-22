@@ -2646,7 +2646,12 @@ impl Tasks {
             .collect();
         v.push((Hit::NewTask, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newTask"), Some("ui/plus"))));
         v.push((Hit::NewList, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newList"), Some("ui/folder-plus"))));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::NewTask => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::NewList => Spot::new(Title::File),
+            _ => Spot::new(Title::View),
+        })
     }
 }
 

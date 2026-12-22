@@ -47,9 +47,13 @@ fn c(key: &str) -> Color {
 /// The toolbar's actions (LiteAura's bar; a phone moves Save as, Recent and
 /// the text size into More, with New, Save all, Replace and Show in Files).
 pub fn actions(ed: &Editor) -> Vec<Action<'static, Act>> {
+    actions_of(ed, ed.lay.compact)
+}
+
+/// The bar's actions; a compact bar's menu has some more.
+pub fn actions_of(ed: &Editor, compact: bool) -> Vec<Action<'static, Act>> {
     let has = ed.tab().is_some();
     let md = ed.tab().is_some_and(|t| t.lang() == "markdown");
-    let compact = ed.lay.compact;
     let fold = |a: Action<'static, Act>| if compact { a.in_menu() } else { a };
     let mut v = vec![
         Action::icon(Act::Open, icons::folder_open as IconFn, t("plugin.editor.action.open")),

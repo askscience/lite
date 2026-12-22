@@ -2466,7 +2466,30 @@ impl Notes {
         v.push((Hit::Import, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.import"), Some("ui/upload"))));
         let (acts, n) = note_actions_of(self.cur.as_ref());
         v.extend(chrome::from_actions(&acts[..n]));
-        v
+        // The formatting row, while a note can be written.
+        if n > 2 {
+            v.extend(chrome::from_actions(&format_actions()));
+        }
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::View(_) => Spot::new(Title::View),
+            Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Import => Spot::new(Title::File).line(),
+            Hit::Export => Spot::new(Title::File),
+            Hit::Delete | Hit::Purge => Spot::new(Title::Edit).line(),
+            Hit::Format(f) => {
+                let s = Spot::new(Title::Format);
+                match f {
+                    Fmt::Bold => s.keys("Ctrl+B"),
+                    Fmt::Italic => s.keys("Ctrl+I"),
+                    Fmt::Strike => s.keys("Ctrl+Shift+X"),
+                    Fmt::Link => s.keys("Ctrl+K").line(),
+                    Fmt::Task => s.keys("Ctrl+Enter").line(),
+                    _ => s,
+                }
+            }
+            _ => Spot::new(Title::Edit),
+        })
     }
 }
 

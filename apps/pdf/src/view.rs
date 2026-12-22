@@ -44,6 +44,11 @@ pub fn rgb(v: [f32; 3]) -> Color {
 /// The bar's actions (LiteAura's window bar: pages, zoom, the markup tools,
 /// Comments, history, Save, Open). `page` and `zoom` are the boxes' texts.
 pub fn actions<'a>(me: &Pdf, page: &'a str, zoom: &'a str) -> Vec<Action<'a, Act>> {
+    actions_of(me, page, zoom, me.lay.compact)
+}
+
+/// The bar's actions; a compact bar's menu has some more.
+pub fn actions_of<'a>(me: &Pdf, page: &'a str, zoom: &'a str, compact: bool) -> Vec<Action<'a, Act>> {
     let has = me.doc.is_some();
     let n = me.view.len();
     let cur = me.view.current();
@@ -76,7 +81,7 @@ pub fn actions<'a>(me: &Pdf, page: &'a str, zoom: &'a str) -> Vec<Action<'a, Act
     if lite_core::print::available() {
         v.insert(v.len() - 1, Action::icon(Act::Print, icons::printer, t("plugin.pdf.toolbar.print")).disabled(!has));
     }
-    if me.lay.compact {
+    if compact {
         v.push(Action::icon(Act::Outline, icons::list, t("plugin.pdf.outline.title")).in_menu().disabled(!has));
         v.push(Action::icon(Act::SaveAs, icons::download, t("plugin.pdf.toolbar.saveAs")).in_menu().disabled(!has));
     }

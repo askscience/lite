@@ -66,7 +66,13 @@ impl Traveler {
             v = chrome::from_tabs(&self.tabs(), self.set.section, |i| Hit::Section(i as u8));
         }
         v.extend(chrome::from_actions(&self.actions()));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::Settings => Spot::new(Title::App),
+            Hit::Voice | Hit::Overview | Hit::End => Spot::new(Title::Go),
+            Hit::Style => Spot::new(Title::View).line(),
+            _ => Spot::new(Title::View),
+        })
     }
 
     /// Whether the panel has a header: a page's title, a way back to the map.

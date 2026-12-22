@@ -179,7 +179,18 @@ impl Studio {
     }
 
     pub fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
-        chrome::from_actions(&self.actions())
+        use chrome::{Spot, Title};
+        chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
+            Hit::Play => Spot::new(Title::Playback).keys("Space"),
+            Hit::Loop => Spot::new(Title::Playback).keys("L").line(),
+            Hit::Metronome | Hit::Tempo => Spot::new(Title::Playback),
+            Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Open => Spot::new(Title::File).keys("Ctrl+O"),
+            Hit::Save => Spot::new(Title::File).keys("Ctrl+S"),
+            Hit::SaveAs => Spot::new(Title::File),
+            Hit::Export => Spot::new(Title::File).keys("Ctrl+Shift+E"),
+            _ => Spot::new(Title::View),
+        })
     }
 
     fn layout_bar(&mut self) {

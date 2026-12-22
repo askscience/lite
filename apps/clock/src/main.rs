@@ -771,7 +771,8 @@ impl Clock {
         if let Some(k) = add.filter(|_| self.page.is_none()) {
             v.push((Hit::Add, MenuEntry::action(0, i18n::t(k), Some("ui/plus"))));
         }
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| if *h == Hit::Add { Spot::new(Title::File).keys("N") } else { Spot::new(Title::View) })
     }
 }
 

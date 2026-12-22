@@ -512,12 +512,18 @@ impl Calc {
     fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
         let t = i18n::t;
         let angle = if self.degrees { "plugin.calculator.toolbar.angleDeg" } else { "plugin.calculator.toolbar.angleRad" };
-        vec![
+        use chrome::{Spot, Title};
+        let v = vec![
             (Hit::HistoryToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.history"), Some("ui/history")).on(self.history_open)),
             (Hit::SciToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.scientific"), Some("ui/scientific")).on(self.scientific)),
             (Hit::Angle, MenuEntry::action(0, t(angle), None)),
             (Hit::ClearHistory, MenuEntry::action(0, t("plugin.calculator.toolbar.clearHistory"), Some("ui/trash")).disabled(self.history.items.is_empty())),
-        ]
+        ];
+        chrome::arrange(v, |h| match h {
+            Hit::ClearHistory => Spot::new(Title::Edit),
+            Hit::Angle => Spot::new(Title::View).line(),
+            _ => Spot::new(Title::View),
+        })
     }
 
     // ---------- Input ----------

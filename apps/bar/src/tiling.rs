@@ -22,6 +22,7 @@ type Rect = (i32, i32, i32, i32);
 
 /// The rule's windows: every Lite app but the password dialog.
 const APPS: &str = "^lite-(?!polkit-agent)";
+const BROWSER: &str = "lite-browser";
 /// How far apart windows with no place of their own stand.
 const CASCADE: i32 = 28;
 
@@ -231,6 +232,9 @@ impl Tiler {
             }
             self.places.clear();
         }
+        if all.iter().any(|c| c.app_id == BROWSER) {
+            bus::send(BROWSER, if self.on { "tiled on" } else { "tiled off" });
+        }
         if let Some(id) = focused {
             ipc.command(&format!("[con_id={id}] focus"));
         }
@@ -239,6 +243,11 @@ impl Tiler {
 
     /// A window event (`change`) of the window `con` of `app_id`.
     pub fn event(&mut self, ipc: &mut Ipc, change: &str, con: i64, app_id: &str) {
+        // Qt does not tell the browser that it is a tile: the bar does.
+        if app_id == BROWSER && matches!(change, "new" | "floating") {
+            let tiled = ipc.tree().map(|t| windows(&t)).unwrap_or_default().iter().any(|c| c.id == con && !c.floating);
+            bus::send(BROWSER, if tiled { "tiled on" } else { "tiled off" });
+        }
         if !self.on {
             return;
         }

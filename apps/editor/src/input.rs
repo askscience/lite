@@ -12,6 +12,7 @@ use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::richtext;
 use lite_ui::tabs::StripHit;
+use lite_ui::chrome::{Spot, Title};
 use lite_ui::{i18n, Key};
 use lite_editor_core::store;
 
@@ -491,7 +492,7 @@ pub fn parse_go_to(s: &str) -> Option<(usize, usize)> {
     Some((line, col))
 }
 
-fn context_entries(ed: &Editor) -> Vec<Entry> {
+pub fn context_entries(ed: &Editor) -> Vec<Entry> {
     let Some(tab) = ed.tab() else { return Vec::new() };
     let (a, b) = tab.view.selection();
     let sel = b > a;
@@ -551,7 +552,28 @@ fn menu_item(ed: &mut Editor, cx: &mut Cx<Editor>, what: MenuFor, id: u32) {
     }
 }
 
-fn context_action(ed: &mut Editor, cx: &mut Cx<Editor>, id: u32) {
+/// Whether a row of the text's menu is none of the toolbar's actions.
+pub fn context_only(id: u32) -> bool {
+    matches!(id, C_UNDO | C_REDO | C_CUT | C_COPY | C_PASTE | C_ALL | C_COMMENT | C_INDENT | C_OUTDENT | C_CLOSE)
+}
+
+/// Its place in the top bar's menus.
+pub fn context_spot(id: u32) -> Spot {
+    let edit = Spot::new(Title::Edit);
+    match id {
+        C_UNDO => edit.keys("Ctrl+Z").line(),
+        C_REDO => edit.keys("Ctrl+Shift+Z"),
+        C_CUT => edit.keys("Ctrl+X").line(),
+        C_COPY => edit.keys("Ctrl+C"),
+        C_PASTE => edit.keys("Ctrl+V"),
+        C_ALL => edit.keys("Ctrl+A"),
+        C_COMMENT => edit.keys("Ctrl+/").line(),
+        C_CLOSE => Spot::new(Title::File).keys("Ctrl+W").line(),
+        _ => edit,
+    }
+}
+
+pub fn context_action(ed: &mut Editor, cx: &mut Cx<Editor>, id: u32) {
     let i = ed.active;
     if i >= ed.tabs.len() {
         return;

@@ -2360,7 +2360,18 @@ impl Mail {
     fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
         let mut v = chrome::from_actions(&self.head_actions());
         v.extend(chrome::from_actions(&self.reader_actions()));
-        v
+        use chrome::{Spot, Title};
+        let message = || Spot::own(t("plugin.mail.reader.eyebrow"));
+        chrome::arrange(v, |a| match a {
+            Act::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Act::Sync => Spot::new(Title::File).keys("Ctrl+R"),
+            Act::Accounts => Spot::new(Title::App),
+            Act::Unread | Act::Starred => Spot::new(Title::View),
+            Act::Threads => Spot::new(Title::View).line(),
+            Act::Archive => message().line(),
+            Act::More | Act::Close => message().line(),
+            Act::Reply | Act::Forward | Act::Delete | Act::Star => message(),
+        })
     }
 
     fn pointer_dialog(&mut self, cx: &mut Cx<Self>, ev: Pointer) {

@@ -1650,7 +1650,8 @@ impl Photos {
     /// The top bar's window menu: the rail's sections and the bars' actions,
     /// or the open photo's (viewer or editor).
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
-        use lite_ui::chrome::MenuEntry;
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
+        let single = self.editor.is_some() || self.viewer.is_some();
         let acts = if let Some(e) = &self.editor {
             e.actions()
         } else if let Some(v) = &self.viewer {
@@ -1658,6 +1659,9 @@ impl Photos {
         } else {
             let mut a = view::top_actions(self);
             a.extend(view::head_actions(self));
+            if self.selecting {
+                a.extend(view::sel_actions(self));
+            }
             a
         };
         let mut v: Vec<(MenuKey, MenuEntry)> = Vec::new();
@@ -1668,7 +1672,28 @@ impl Photos {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
-        v
+        let image = || Spot::own(t("plugin.image.menu.image"));
+        lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Section(_) => Spot::new(Title::Go),
+            MenuKey::Act(a) => match a {
+                Act::Settings => Spot::new(Title::App),
+                Act::Import | Act::Scan | Act::NewAlbum | Act::Export | Act::Share => Spot::new(Title::File),
+                Act::SaveCopy => Spot::new(Title::File).keys("Ctrl+S"),
+                Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+                Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Shift+Z"),
+                Act::Revert => Spot::new(Title::Edit).line(),
+                Act::SelectAll => Spot::new(Title::Edit).keys("Ctrl+A"),
+                Act::RenameAlbum => Spot::new(Title::Edit).line(),
+                Act::ZoomIn => Spot::new(Title::View).keys("+"),
+                Act::ZoomOut => Spot::new(Title::View).keys("-"),
+                Act::Info => Spot::new(Title::View).keys("I"),
+                Act::Slideshow | Act::StopSlideshow => Spot::new(Title::View).line(),
+                Act::Trash if single => image().keys("Del").line(),
+                _ if single => image(),
+                Act::Trash => Spot::new(Title::Edit).keys("Del").line(),
+                _ => Spot::new(Title::Edit),
+            },
+        })
     }
 }
 

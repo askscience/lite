@@ -35,7 +35,7 @@ enum {
 };
 
 // Window operations (lbh_window).
-enum { LB_W_CLOSE = 0, LB_W_FULLSCREEN = 1, LB_W_MOVE = 2, LB_W_RAISE = 3 };
+enum { LB_W_CLOSE = 0, LB_W_FULLSCREEN = 1, LB_W_MOVE = 2, LB_W_RAISE = 3, LB_W_TILED = 4, LB_W_FLOATS = 5 };
 
 // Popup kinds (lbh_popup): a menu grabs the pointer and keyboard; a list
 // shown under the address bar does not (typing goes on in the field).
@@ -99,6 +99,8 @@ void lb_focus(int surface, int on);
 // The card's size (the window without its shadow margin); framed: the window
 // draws its own card and shadow.
 void lb_resize(int w, int h, double scale, int framed);
+// The edge that resizes the window at a point of the card: Qt::Edges, 0 for none.
+int lb_edge(int w, int h, int framed, double x, double y);
 // The frame's nine-piece tile: device pixels, corner = a corner piece's side (logical).
 const uint8_t *lb_frame_tile(double scale, int *dev_w, int *dev_h, int *stride, int *corner);
 void lb_view_event(uint32_t id, int kind, const char *text, double num);

@@ -1242,9 +1242,35 @@ impl Pdf {
     /// The top bar's window menu: the bar's actions but the page and zoom
     /// boxes, which are fields.
     fn menu_list(&self) -> Vec<(Act, lite_ui::chrome::MenuEntry)> {
-        let mut v = lite_ui::chrome::from_actions(&view::actions(self, "", ""));
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
+        let mut v = lite_ui::chrome::from_actions(&view::actions_of(self, "", "", true));
         v.retain(|(a, _)| !matches!(a, Act::PageBox | Act::ZoomBox));
-        v
+        // One press of Fit goes from the page's width to the whole page and back.
+        let fit = if self.zoom == Zoom::Width { "plugin.pdf.zoom.fitPage" } else { "plugin.pdf.zoom.fitWidth" };
+        v.push((Act::Fit, MenuEntry::action(0, t(fit), Some("ui/expand")).disabled(self.doc.is_none())));
+        // Open comes first in its menu, the zoom before the panels.
+        v.sort_by_key(|(a, _)| match a {
+            Act::Open | Act::ZoomIn => 0,
+            Act::Save | Act::ZoomOut => 1,
+            Act::SaveAs | Act::Fit => 2,
+            _ => 3,
+        });
+        lite_ui::chrome::arrange(v, |a| match a {
+            Act::Open => Spot::new(Title::File).keys("Ctrl+O"),
+            Act::Save => Spot::new(Title::File).keys("Ctrl+S").line(),
+            Act::SaveAs => Spot::new(Title::File).keys("Ctrl+Shift+S"),
+            Act::Print => Spot::new(Title::File).keys("Ctrl+P").line(),
+            Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+            Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Shift+Z"),
+            Act::Find => Spot::new(Title::Edit).keys("Ctrl+F"),
+            Act::Note | Act::TextBox | Act::Draw | Act::Shape | Act::Link => Spot::new(Title::Insert),
+            Act::Prev => Spot::new(Title::Go).keys("←"),
+            Act::Next => Spot::new(Title::Go).keys("→"),
+            Act::ZoomIn => Spot::new(Title::View).keys("Ctrl++"),
+            Act::ZoomOut => Spot::new(Title::View).keys("Ctrl+-"),
+            Act::Side => Spot::new(Title::View).line(),
+            Act::PageBox | Act::ZoomBox | Act::Fit | Act::Comments | Act::Outline => Spot::new(Title::View),
+        })
     }
 }
 

@@ -40,7 +40,7 @@ use lite_core::{bus, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_rect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::data;
 use lite_ui::dots::now_ms;
 use lite_ui::field::{self, FieldEvent, TextField, SEARCH_H};
@@ -1249,7 +1249,7 @@ impl App for SettingsApp {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat)).collect()
+        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat).at(Spot::new(Title::View))).collect()
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {

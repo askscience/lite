@@ -1162,10 +1162,55 @@ fn documents(home: &std::path::Path) -> PathBuf {
 // ---------- the App ----------
 
 impl Editor {
-    /// The top bar's window menu: the toolbar's actions.
-    fn menu_list(&self) -> Vec<(Act, lite_ui::chrome::MenuEntry)> {
-        lite_ui::chrome::from_actions(&view::actions(self))
+    /// The menus in the top bar: every action of the toolbar (as a narrow window
+    /// folds them), the text's own menu, the recent files and the open tabs.
+    fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
+        let mut v: Vec<(MenuKey, MenuEntry)> = lite_ui::chrome::from_actions(&view::actions_of(self, true)).into_iter().map(|(a, e)| (MenuKey::Act(a), e)).collect();
+        // The recent files are a submenu here.
+        let at = v.iter().position(|(k, _)| *k == MenuKey::Act(Act::Recent)).unwrap_or(v.len());
+        v.retain(|(k, _)| *k != MenuKey::Act(Act::Recent));
+        let mut recent: Vec<(MenuKey, MenuEntry)> = self.recent.iter().enumerate().map(|(i, p)| (MenuKey::Recent(i), MenuEntry::action(0, files::base_name(p), None))).collect();
+        if recent.is_empty() {
+            recent.push((MenuKey::Recent(usize::MAX), MenuEntry::action(0, t("plugin.editor.recent.empty"), None).disabled(true)));
+        }
+        v.splice(at..at, recent);
+        let text = lite_ui::chrome::from_menu(&input::context_entries(self));
+        v.extend(text.into_iter().filter(|e| input::context_only(e.id)).map(|e| (MenuKey::Text(e.id), e)));
+        v.extend(self.tabs.iter().enumerate().map(|(i, tab)| (MenuKey::Tab(i), MenuEntry::section(0, tab.title(), None, i == self.active))));
+        // New file first, though the bar has it last.
+        v.sort_by_key(|(k, _)| *k != MenuKey::Act(Act::New));
+        lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Recent(_) => Spot::new(Title::File).sub(t("plugin.editor.action.recent")),
+            MenuKey::Tab(0) => Spot::new(Title::Go).line(),
+            MenuKey::Tab(_) => Spot::new(Title::Go),
+            MenuKey::Text(id) => input::context_spot(*id),
+            MenuKey::Act(a) => match a {
+                Act::New => Spot::new(Title::File).keys("Ctrl+N"),
+                Act::Open => Spot::new(Title::File).keys("Ctrl+O"),
+                Act::Save => Spot::new(Title::File).keys("Ctrl+S").line(),
+                Act::SaveAs => Spot::new(Title::File).keys("Ctrl+Shift+S"),
+                Act::SaveAll | Act::Reveal | Act::Recent => Spot::new(Title::File),
+                Act::Find => Spot::new(Title::Edit).keys("Ctrl+F"),
+                Act::Replace => Spot::new(Title::Edit).keys("Ctrl+H"),
+                Act::GoTo => Spot::new(Title::Go).keys("Ctrl+G"),
+                Act::Wrap => Spot::new(Title::View).keys("Alt+Z"),
+                Act::Smaller => Spot::new(Title::View).keys("Ctrl+-"),
+                Act::Bigger => Spot::new(Title::View).keys("Ctrl++"),
+                Act::Preview => Spot::new(Title::View).keys("Ctrl+Shift+M").line(),
+            },
+        })
     }
+}
+
+/// What a row of the top bar's menus does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MenuKey {
+    Act(Act),
+    /// A row of the text's own menu.
+    Text(u32),
+    Recent(usize),
+    Tab(usize),
 }
 
 impl App for Editor {
@@ -1174,10 +1219,18 @@ impl App for Editor {
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
-        if let Some(a) = lite_ui::chrome::pick(self.menu_list(), action) {
-            input::act(self, cx, a);
-            cx.mark(self.id);
+        match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Act(a)) => input::act(self, cx, a),
+            Some(MenuKey::Text(id)) => input::context_action(self, cx, id),
+            Some(MenuKey::Recent(i)) => {
+                if let Some(p) = self.recent.get(i).cloned() {
+                    self.open_path(cx, &p, None);
+                }
+            }
+            Some(MenuKey::Tab(i)) => self.activate(cx, i),
+            None => return,
         }
+        cx.mark(self.id);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

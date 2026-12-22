@@ -55,7 +55,12 @@ impl ScanPrint {
     pub fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
         let mut v = chrome::from_tabs(&self.tabs(), self.section, |i| Hit::Section(i as u8));
         v.extend(chrome::from_actions(&self.actions()));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::Scan | Hit::Save => Spot::new(Title::File),
+            Hit::Refresh => Spot::new(Title::View).line(),
+            _ => Spot::new(Title::View),
+        })
     }
 
     fn stacked(&self) -> bool {

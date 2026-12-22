@@ -147,6 +147,8 @@ pub enum Title {
     Format,
     View,
     Go,
+    /// What plays: play, next, repeat.
+    Playback,
     /// A menu of the app's own, with its name in the user's language.
     Own(String),
     Tools,
@@ -157,7 +159,7 @@ pub enum Title {
 impl Title {
     /// The menus every app shares, in the order they stand in the bar; an app's
     /// own ones come before Tools.
-    const SHARED: [(&'static str, Title); 9] = [
+    const SHARED: [(&'static str, Title); 10] = [
         ("@app", Title::App),
         ("@file", Title::File),
         ("@edit", Title::Edit),
@@ -165,6 +167,7 @@ impl Title {
         ("@format", Title::Format),
         ("@view", Title::View),
         ("@go", Title::Go),
+        ("@playback", Title::Playback),
         ("@sections", Title::Sections),
         ("@tools", Title::Tools),
     ];
