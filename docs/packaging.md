@@ -68,6 +68,17 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 `lite-desktop` pulls everything; any single part installs alone
 (`apt install lite-calculator`).
 
+### Intel Atom netbooks
+
+`https://askscience.github.io/lite-packages/atom/apk` holds the Alpine packages
+built a second time with `scripts/package.sh -c bonnell` (SSSE3, MOVBE, code
+scheduled for the in-order Atoms). Names and versions are the same as in the
+common repository, so a system uses one or the other; to switch, change the line
+in `/etc/apk/repositories` and run `apk upgrade --update-cache --available`.
+`packaging/cpu-atom.sh` runs before each install and refuses a processor without
+those instructions. Only Alpine has them: a second set of every format would not
+fit on GitHub Pages (1 GB).
+
 ## Packages
 
 | Package | Contents | Depends on (Recommends, Suggests) |

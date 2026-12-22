@@ -46,6 +46,12 @@ Alpine has no logind: add your user to the <code>seat</code>, <code>video</code>
 and <code>audio</code> groups, enable <code>seatd</code> and <code>dbus</code>, and allow the power
 menu with the doas rule in <code>/usr/share/lite/doas/lite.conf</code>.</p>
 
+<h3>Netbooks with an Intel Atom</h3>
+<p>The same packages built for these processors, on Alpine. Use this address instead of the one above:</p>
+<pre><code>https://askscience.github.io/lite-packages/atom/apk</code></pre>
+<p class="muted">On another processor they refuse to install. To switch a system already installed, change
+the line in <code>/etc/apk/repositories</code> and run <code>doas apk upgrade --update-cache --available</code>.</p>
+
 <h2>Starting the session</h2>
 <p>Choose <b>Lite</b> on your login screen, or run <code>lite-session</code> on a text console.
 For Lite's own login screen install <code>greetd</code> and <code>gtkgreet</code>

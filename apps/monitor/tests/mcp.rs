@@ -1,9 +1,9 @@
 //! `lite-monitor --mcp` through its real stdio server. The only processes ended
-//! are copies of `sleep` this test starts, under a name of their own.
+//! are copies of this test program, started under a name of their own.
 
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lite_mcp::testing::{Sandbox, TIMEOUT};
@@ -13,17 +13,24 @@ const BIN: &str = env!("CARGO_BIN_EXE_lite-monitor");
 /// Longer than the sampler's `MIN_INTERVAL`: the next reading is a new one.
 const FRESH: Duration = Duration::from_millis(900);
 
-/// `sleep` copied under a name no other process has (`lmcp<test pid><tag>`).
+/// This program copied under a name no other process has (`lmcp<test pid><tag>`);
+/// run as [`sleeper_body`] it only sleeps. Not a copy of `sleep`: where that is
+/// one program for every command (uutils, busybox), another name makes it quit.
 fn sleeper(sb: &Sandbox, tag: &str) -> (PathBuf, String) {
     let name = format!("lmcp{}{tag}", std::process::id());
     let path = sb.root.join(&name);
-    let src = ["/bin/sleep", "/usr/bin/sleep"].into_iter().find(|p| std::path::Path::new(p).exists()).expect("sleep");
-    std::fs::copy(src, &path).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
     (path, name)
 }
 
 fn start(path: &PathBuf) -> Child {
-    Command::new(path).arg("60").spawn().unwrap()
+    Command::new(path).args(["--exact", "sleeper_body", "--ignored"]).stdout(Stdio::null()).spawn().unwrap()
+}
+
+#[test]
+#[ignore = "the body of the processes the other tests end"]
+fn sleeper_body() {
+    std::thread::sleep(Duration::from_secs(60));
 }
 
 /// Waits for `child` to end; the signal that ended it.

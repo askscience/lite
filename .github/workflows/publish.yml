@@ -220,6 +220,16 @@ jobs:
     needs: voice-native
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Built twice: for any x86-64 processor, and for the Intel Atoms of old
+    # netbooks (in-order cores that gain most from code scheduled for them).
+    # The outputs are the same from both.
+    strategy:
+      matrix:
+        include:
+          - cpu: ""
+            archives: lite-archives
+          - cpu: bonnell
+            archives: lite-archives-atom
     outputs:
       version: ${{ steps.meta.outputs.version }}
       publish: ${{ steps.meta.outputs.publish }}
@@ -254,7 +264,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: lite-release
+          shared-key: lite-release${{ matrix.cpu }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -273,11 +283,12 @@ jobs:
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: scripts/package.sh -p /usr
+          CPU: ${{ matrix.cpu }}
+        run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lite-archives
+          name: ${{ matrix.archives }}
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 1
@@ -299,12 +310,19 @@ jobs:
             image: fedora:latest
           - format: apk
             image: alpine:3.24
+          # The Atom builds, for Alpine only: the netbooks they are for run it,
+          # and a second set for every format would not fit on GitHub Pages.
+          - format: apk
+            image: alpine:3.24
+            cpu: atom
+            suffix: -atom
+            dir: /atom
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
         with:
-          name: lite-archives
+          name: lite-archives${{ matrix.suffix }}
           path: dist
 
       - uses: actions/download-artifact@v4
@@ -327,7 +345,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C work/bin nfpm
 
       - name: Write the nfpm configs
-        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --format "${{ matrix.format }}"
+        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --format "${{ matrix.format }}" ${{ matrix.cpu && format('--cpu {0}', matrix.cpu) || '' }}
 
       # Only the key this format needs, in a folder deleted right after use.
       - name: Signing key
@@ -353,11 +371,13 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           FORMAT: ${{ matrix.format }}
+          DIR: ${{ matrix.dir }}
         run: |
           set -eu
           k="$RUNNER_TEMP/keys/key"
+          mkdir -p "work/site$DIR"
           docker run --rm -v "$PWD:$PWD" -v "$RUNNER_TEMP/keys:$RUNNER_TEMP/keys:ro" -w "$PWD" \
-            -e LITE_NFPM="$PWD/work/bin/nfpm" -e LITE_NFPM_DIR="$PWD/work/nfpm" -e LITE_SITE="$PWD/work/site" \
+            -e LITE_NFPM="$PWD/work/bin/nfpm" -e LITE_NFPM_DIR="$PWD/work/nfpm" -e LITE_SITE="$PWD/work/site$DIR" \
             -e LITE_GPG_KEY_FILE="$k" -e LITE_APK_KEY_FILE="$k" -e HOST_UID="$(id -u)" \
             "$IMAGE" "$PWD/scripts/release/build-repo.sh" "$FORMAT"
 
@@ -369,17 +389,18 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           FORMAT: ${{ matrix.format }}
+          DIR: ${{ matrix.dir }}
         run: |
           set -eu
           python3 -m http.server 8000 --bind 127.0.0.1 --directory work/site >/dev/null 2>&1 &
           sleep 1
           docker run --rm --network host -v "$PWD:$PWD:ro" -w "$PWD" "$IMAGE" \
-            "$PWD/scripts/release/smoke-test.sh" "$FORMAT" http://127.0.0.1:8000 "$PWD/work/site"
+            "$PWD/scripts/release/smoke-test.sh" "$FORMAT" "http://127.0.0.1:8000$DIR" "$PWD/work/site$DIR"
 
       - if: needs.build.outputs.publish == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: site-${{ matrix.format }}
+          name: site-${{ matrix.format }}${{ matrix.suffix }}
           path: work/site
           if-no-files-found: error
           retention-days: 1

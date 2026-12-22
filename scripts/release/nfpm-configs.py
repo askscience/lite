@@ -164,6 +164,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dist/nfpm"))
     ap.add_argument("--format", choices=FORMATS, help="also the per-distribution packages of this format")
     ap.add_argument("--unsigned", action="store_true")
+    ap.add_argument("--cpu", choices=["atom"], help="packages built for this processor: they refuse to install on one that cannot run them")
     args = ap.parse_args()
     dist, out = Path(args.dist), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -241,6 +242,8 @@ def main():
         if not args.unsigned:
             cfg["rpm"]["signature"] = {"key_file": "${LITE_RPM_KEY_FILE}"}
             cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
+        if args.cpu and arch == "amd64":
+            cfg["scripts"] = {"preinstall": str(ROOT / f"packaging/cpu-{args.cpu}.sh")}
         # JSON is valid YAML: no YAML library needed.
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")

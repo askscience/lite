@@ -305,9 +305,11 @@ pub fn resolve_name<'a>(procs: &'a [ProcInfo], name: &str) -> Vec<&'a ProcInfo> 
     if n.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<&ProcInfo> = procs.iter().filter(|p| p.name.to_lowercase() == n).collect();
+    // A zombie has already ended: there is nothing left to end.
+    let live = || procs.iter().filter(|p| !p.state.to_lowercase().starts_with('z'));
+    let mut hits: Vec<&ProcInfo> = live().filter(|p| p.name.to_lowercase() == n).collect();
     if hits.is_empty() {
-        hits = procs.iter().filter(|p| p.name.to_lowercase().contains(&n)).collect();
+        hits = live().filter(|p| p.name.to_lowercase().contains(&n)).collect();
     }
     let pids: std::collections::HashSet<i32> = hits.iter().map(|p| p.pid).collect();
     hits.into_iter().filter(|p| !pids.contains(&p.ppid)).collect()
