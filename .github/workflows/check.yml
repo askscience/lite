@@ -1,5 +1,8 @@
 # Trial builds for work in progress: push a branch called work/<topic> and read
-# the result here. Nothing is published.
+# the result here. Nothing is published. What is built follows from what the
+# branch changed since master (scripts/ci-changed.py); a commit message can ask
+# for more with [build: lite-files lite-pdf], [build: lite-browser] or [build: all].
+# See docs/development.md#work-branches.
 name: check
 
 on:
@@ -13,8 +16,161 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      test: ${{ steps.pick.outputs.test }}
+      build: ${{ steps.pick.outputs.build }}
+      voice: ${{ steps.pick.outputs.voice }}
+      swayfx: ${{ steps.pick.outputs.swayfx }}
+      browser: ${{ steps.pick.outputs.browser }}
+      games: ${{ steps.pick.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: What the branch changed since master
+        id: pick
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/ci-changed.py --before "$BEFORE" --message "$MESSAGE" | tee -a "$GITHUB_OUTPUT"
+
+  # The crates changed and those that depend on them: static programs for any
+  # x86-64 processor (artifact lite-bin), then their tests. One profile serves
+  # both, so the dependencies are compiled once: optimized like a release, but
+  # without its whole-program step, which takes most of a release's time.
+  rust:
+    needs: changed
+    if: needs.changed.outputs.test != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+      # Instead of the Atom that .cargo/config.toml names, for the C code too.
+      RUSTFLAGS: -C target-cpu=x86-64
+      CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_PANIC: unwind
+      # The browser is tested without Qt, and nothing plays.
+      LITE_BROWSER_NO_QT: "1"
+      LITE_AUDIO: "null"
+      TEST: ${{ needs.changed.outputs.test }}
+      BUILD: ${{ needs.changed.outputs.build }}
+      VOICE: ${{ needs.changed.outputs.voice }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          set -eu
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends musl-tools ffmpeg espeak-ng pkg-config >/dev/null
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lite-check
+          cache-on-failure: true
+
+      # lite-voice links Vosk and eSpeak NG from the archive of publish.yml.
+      - name: Voice engines
+        if: env.VOICE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^NATIVE_VERSION=//p' voice/native/build.sh)
+          d="$RUNNER_TEMP/voice-native"
+          mkdir -p "$d/root"
+          gh release download "voice-native-$v" -p "lite-voice-native-$v-x86_64-musl.tar.zst*" -D "$d"
+          (cd "$d" && sha256sum -c ./*.sha256)
+          tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
+          echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
+          echo "BUILD=$BUILD --features lite-voice/offline" >> "$GITHUB_ENV"
+
+      - name: Build
+        if: env.BUILD != ''
+        run: |
+          set -eu
+          # shellcheck disable=SC2086
+          cargo build --release $BUILD --bins
+          mkdir bin
+          find "target/$TARGET/release" -maxdepth 1 -type f -name 'lite-*' -perm -u+x -exec cp {} bin/ \;
+          strip bin/*
+          git rev-parse HEAD > bin/COMMIT
+          ls -l bin
+
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD != ''
+        with:
+          name: lite-bin
+          path: bin/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Test
+        run: |
+          set -eu
+          # shellcheck disable=SC2086
+          cargo test --release --no-fail-fast $TEST
+
+  # Qt WebEngine is the distribution's: Debian's build stands for the others.
+  browser:
+    needs: changed
+    if: needs.changed.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build lite-browser in debian:13
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            debian:13 sh "$PWD/packaging/browser/build.sh" deb "$PWD/browser-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-deb
+          path: browser-out/lite-browser-*
+          if-no-files-found: error
+          retention-days: 3
+
+  # The games link the C library: the glibc build, for Debian and Fedora.
+  games:
+    needs: changed
+    if: needs.changed.outputs.games == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the games in debian:13
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            debian:13 sh "$PWD/packaging/games/build.sh" glibc "$PWD/games-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-glibc
+          path: games-out/
+          if-no-files-found: error
+          retention-days: 3
+
   swayfx:
+    needs: changed
+    if: needs.changed.outputs.swayfx == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
