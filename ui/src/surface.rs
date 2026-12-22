@@ -297,6 +297,17 @@ impl Surface {
         }
     }
 
+    /// Shows the last picture at the size of the last [`Surface::resize`] until the
+    /// next frame is painted. sway takes the size a floating window commits for the
+    /// one it wants, over a newer one the pointer asked for in the meantime: the
+    /// sooner the answer, the less the edges trail and shake.
+    pub fn stretch(&mut self) {
+        if self.mapped && self.viewport.is_some() {
+            self.tell_scale();
+            self.wl.commit();
+        }
+    }
+
     /// Has the next frame wait for the one before to be shown, as an animation's do.
     pub fn pace(&mut self, on: bool) {
         self.pace |= on;

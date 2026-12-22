@@ -202,6 +202,7 @@ impl Title {
             Title::Format => "lite.window.menu.format",
             Title::View => "lite.window.menu.view",
             Title::Go => "lite.window.menu.go",
+            Title::Playback => "lite.window.menu.playback",
             Title::Tools => "lite.window.menu.tools",
             Title::Sections => "hud.windowSections",
         };

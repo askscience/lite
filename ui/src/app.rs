@@ -244,6 +244,8 @@ pub struct WindowRole {
     tiled: bool,
     /// The axes that cannot change: the window opens at its smallest size there.
     fixed: (bool, bool),
+    /// The pointer is pulling an edge, as the compositor last configured it.
+    resizing: bool,
     /// The full-screen (or tiled) state changed since the last surface configure: the
     /// app hears of it through [`App::configured`] even when the size stayed.
     full_changed: bool,
@@ -409,7 +411,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
@@ -1422,6 +1424,9 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         w.configured = true;
         // A window that follows the pointer paints once per frame, not once per size.
         w.ui.pace(changed && !first);
+        if changed && w.window.as_ref().is_some_and(|r| r.resizing) {
+            w.ui.stretch();
+        }
         trace_input(format_args!("window {id} card {}x{} margin {m}", size.0, size.1));
         if changed || first || full_changed {
             w.ui.invalidate_all();
@@ -1443,6 +1448,7 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
                 let mut mark = None;
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
+                    r.resizing = is(xdg_toplevel::State::Resizing);
                     crate::glass::configured();
                     if (r.fullscreen, r.tiled) != (full, tiled) {
                         (r.fullscreen, r.tiled) = (full, tiled);
