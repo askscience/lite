@@ -53,7 +53,7 @@ and one that LiteAura changed too is named, to be merged by hand
 
 | Game | Edited in Lite | Why |
 |---|---|---|
-| Happy Walk | `Cargo.toml`, `src/lib.rs`, `src/bridge.rs`, `src/hud.rs`, `src/mystery.rs`, `src/traffic.rs` | native features; the window comes from the caller and the threads are counted; the bridge calls Rust instead of JavaScript; no notice of its own about clips; nothing is published more often than it is read |
+| Happy Walk | `Cargo.toml`, `src/lib.rs`, `src/bridge.rs`, `src/hud.rs`, `src/mystery.rs`, `src/traffic.rs`, `src/nav.rs`, `src/city.rs`, `src/player.rs` | native features; the window comes from the caller and the threads are counted; the bridge calls Rust instead of JavaScript; no notice of its own about clips; nothing is published more often than it is read; the character goes round hedges, benches and people on its way (LiteAura's walks into them and stays) |
 | Oorbit | `host.gd` (rewritten), `main.gd`, `ui.gd`, `planet_view.gd`, `pixel.gdshader`, `project.godot`, `export_presets.cfg`, two strings; `window.gd`, `palette_lut.gdshader` and two icons new | the socket instead of the page; choices kept by `lite-oorbit`; the window's own controls; a Linux export; the pace on small cards ([below](#oorbit)) |
 
 ## Happy Walk
@@ -154,7 +154,8 @@ go their own ways.
 
 | Variable | Effect |
 |---|---|
-| `LITE_HAPPYWALK_LOG=1` | the card, then every 3 s the frame rate, the slowest frame, the panels painted, what is drawn and where the character is |
+| `LITE_HAPPYWALK_LOG=1` | the card, then every 3 s the frame rate, the slowest frame, the panels painted, what is drawn and where the character is; the case and who is spoken to when they change |
+| `LITE_HAPPYWALK_THREADS=1,2,3` | other thread counts for Happy Walk, `0` for Bevy's own |
 | `LITE_HAPPYWALK_SEED=N` | the town of that seed |
 | `LITE_HAPPYWALK_TEST=daytime:0.8:0,place:20:-14:1.5,siren:car_fire` | the calls LiteAura's page offers its tests |
 | `WGPU_ADAPTER_NAME=Intel` | another card for Happy Walk |
@@ -168,6 +169,12 @@ To run Oorbit from the tree: pack the data with
 `DIR/oorbit` (`packaging/games/fetch-godot.py template DIR/oorbit`), and start
 `LITE_OORBIT_ENGINE=DIR lite-oorbit`. For tests use a private headless sway and
 a private `HOME`: the games write their saves.
+
+`scripts/games-test.py` plays both in a headless sway of its own: the messages
+without a driver, the character's keys, a recording with C, one case from the
+client to the verdict against a model server of its own, the panels at text size
+1.4. By default the processor draws, a few frames a second, so check.yml runs it at
+every change of the games and keeps the pictures (artifact `games-shots`).
 
 ## Numbers
 

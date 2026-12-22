@@ -19,7 +19,7 @@ use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
 use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::{chrome, data, editorial, i18n, icon, icons, inside, rgba, swatches, theme, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, data, editorial, i18n, icon, inside, rgba, swatches, theme, widgets, Canvas, Key, Text, Weight, R};
 use serde::Deserialize;
 
 use crate::map::Map;

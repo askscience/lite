@@ -158,7 +158,7 @@ pub struct Player {
     pub backing: bool,
     /// Stopped by something last step: a bump is told once, not every frame
     /// it is pushed against.
-    blocked: bool,
+    pub blocked: bool,
     /// Where the limbs are in their swing, and how wide it is (0..1).
     stride: f32,
     swing: f32,

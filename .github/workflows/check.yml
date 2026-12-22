@@ -189,6 +189,30 @@ jobs:
             -e RUSTUP_HOME="$LITE_GAMES_WORK/rustup" -e CARGO_TARGET_DIR="$LITE_GAMES_WORK/target/package-generic" \
             -e CFLAGS_x86_64_unknown_linux_gnu="-march=x86-64 -mtune=generic" games \
             sh -c 'PATH="$CARGO_HOME/bin:$PATH" exec cargo test --release --target x86_64-unknown-linux-gnu --workspace --no-fail-fast'
+      # The games themselves, drawn by the processor: keys, a recording, a case
+      # to its verdict, the messages without a driver. The pictures are kept.
+      - name: Play the games
+        run: |
+          set -eu
+          docker exec -e CARGO_HOME="$LITE_GAMES_WORK/cargo" -e RUSTUP_HOME="$LITE_GAMES_WORK/rustup" \
+            -e CARGO_TARGET_DIR="$LITE_GAMES_WORK/target/package-generic" \
+            -e CFLAGS_x86_64_unknown_linux_gnu="-march=x86-64 -mtune=generic" games sh -euc '
+              apt-get install -y -qq --no-install-recommends sway grim ffmpeg libgl1-mesa-dri libegl1 libgl1 \
+                mesa-vulkan-drivers libvulkan1 libwayland-cursor0 libwayland-egl1 libxkbcommon0 libasound2t64 \
+                fonts-roboto-unhinted fonts-dejavu-core >/dev/null
+              PATH="$CARGO_HOME/bin:$PATH"
+              t=x86_64-unknown-linux-gnu
+              cargo build --release --target $t -p lite-ui --example typebot --example clickbot
+              cargo build --release --target $t -p lite-capture
+              CARGO_TARGET_DIR="$CARGO_TARGET_DIR/$t" timeout 2400 python3 scripts/games-test.py --archives games-out --shots games-shots
+            '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: games-shots
+          path: games-shots/
+          if-no-files-found: ignore
+          retention-days: 3
       # The cache keeps what is slow to make: the toolchain and the dependencies.
       - name: Hand the folder back
         if: always()

@@ -131,7 +131,7 @@ A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 |---|---|
 | `lite-bin` | the programs, and `COMMIT` with the commit they are from |
 | `browser-deb` | `lite-browser` for Debian 13, as its archive |
-| `games-glibc` | the games for glibc, as their archives |
+| `games-glibc`, `games-shots` | the games for glibc, as their archives; pictures of `scripts/games-test.py` |
 | `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |
 
 The programs are uploaded before the tests run, so they are there when a test

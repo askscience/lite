@@ -2,7 +2,10 @@
 //!
 //! - `LITE_HAPPYWALK_LOG=1`: the graphics card, then every three seconds the frame
 //!   rate, the slowest frame, how many panels were painted, what is drawn, where
-//!   the character is, and the model's times;
+//!   the character is, and the model's times; a line too whenever the case, the
+//!   room or who is spoken to changes;
+//! - `LITE_HAPPYWALK_THREADS=1,2,3`: other thread counts (files, sounds and
+//!   meshes, a frame's work), `0` for Bevy's own;
 //! - `LITE_HAPPYWALK_TEST=daytime:0.8:0,place:20:-14:1.5,siren:car_fire,ride:bike,light2:500`:
 //!   the calls LiteAura's page offers its tests (`happywalkHost`), made once, four
 //!   seconds after the start;
@@ -22,7 +25,7 @@ pub struct ProbePlugin;
 impl Plugin for ProbePlugin {
     fn build(&self, app: &mut App) {
         if std::env::var_os("LITE_HAPPYWALK_LOG").is_some() {
-            app.add_systems(PostStartup, card).add_systems(Last, frames);
+            app.add_systems(PostStartup, card).add_systems(Last, (frames, case));
         }
         if let Ok(calls) = std::env::var("LITE_HAPPYWALK_TEST") {
             app.insert_resource(Calls(calls)).add_systems(Update, call);
@@ -52,6 +55,15 @@ fn frames(time: Res<Time<Real>>, windows: Query<&Window>, mut count: Local<(u32,
             game::hw_state(),
         );
         *count = (0, 0.0, 0.0);
+    }
+}
+
+fn case(mut last: Local<String>) {
+    let now = crate::glue::parse(&game::hw_case());
+    let line = format!("case: {}, room {}, with {}, suspects {}", now["phase"], now["room"], now["talking"]["who"], now["suspects"].as_array().map_or(0, Vec::len));
+    if *last != line {
+        eprintln!("{line}");
+        *last = line;
     }
 }
 
