@@ -703,7 +703,7 @@ impl Notes {
                     .collect();
                 r.meta = self.text.fit(&r.meta_src, 10.5, Weight::Mono, w);
                 r.y = y;
-                r.h = 12.0 + 20.0 + r.sub.len() as f32 * SUB_LH + 16.0 + 10.0;
+                r.h = 12.0 + 20.0 + r.sub.len() as f32 * lite_ui::theme::line(SUB_LH) + 16.0 + 10.0;
                 y += r.h + 1.0;
             }
             self.list_scroll.layout(y, l.3);
@@ -1969,7 +1969,7 @@ impl Notes {
                 if rw.pinned && !trash {
                     icons::pin(cv, end + 12.0, ty - 5.0, 14.0, dim);
                 }
-                let mut sy = ty + SUB_LH + 1.0;
+                let mut sy = ty + lite_ui::theme::line(SUB_LH) + 1.0;
                 let sx = l.0 + ROW_PAD;
                 for (s, hits) in &rw.sub {
                     for &(a, b) in hits {
@@ -1978,7 +1978,7 @@ impl Notes {
                         fill_rrect(cv, hx - 1.0, sy - 12.0, hw + 2.0, 16.0, 3.0, mark);
                     }
                     text.draw(cv, s, sx, sy, 12.5, Weight::Regular, dim);
-                    sy += SUB_LH;
+                    sy += lite_ui::theme::line(SUB_LH);
                 }
                 text.draw(cv, &rw.meta, sx, y + rw.h - 12.0, 10.5, Weight::Mono, faint);
             }

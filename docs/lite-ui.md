@@ -42,6 +42,7 @@ a new program can use it without lite-core.
 | `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
+| `screenmap` | `ScreenMap`: the screens of a desk drawn small, to drag into the places they stand in (Settings > Display); `attach`, `tidy`, `resized`: screens touch and never overlap |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
@@ -172,6 +173,9 @@ review.
 | `keyboard_focus()` | which surface has the keyboard |
 | `set_keyboard(id, mode)` | how a layer surface takes the keyboard, changed at once (see below) |
 | `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
+| `create_kept(spec)`, `keep(id, spec)` | a layer surface that stays: when its output is turned off or unplugged it is made again on another, with the same id ([Outputs](#outputs)) |
+| `cover_outputs(spec)`, `covers()` | one surface on every output, also on one that comes later (the wallpaper) |
+| `screen_size()` | the screen in logical pixels, right at fractional scales |
 | `quit()` | leave the loop |
 
 ### LayerSpec
@@ -186,6 +190,18 @@ it maps (fixed in sway's main branch). A panel that should take the keyboard
 when it opens is exclusive, the way the full-screen panels are; a docked one that
 must let the keyboard go when the user clicks a window switches to on demand
 with `set_keyboard` (the docked chat does, on sway's focus events).
+
+### Outputs
+
+The user turns screens on and off, plugs them in and changes their scale while the
+apps run ([session.md](session.md#screens)). Windows follow by themselves. A layer
+surface goes with its output: `App::closed` tells it, also on sway 1.10 and 1.11,
+which say nothing (the runtime remembers which output each surface entered). What
+belongs to the desktop asks to be kept (`create_kept`): the runtime makes it again,
+at once or as soon as there is an output, and calls `App::reopened`, where the app
+sets again what it had changed on the surface since (margins, a blur region).
+`App::screen_changed` says that the screen has another size or scale, for an app that
+places things by the screen.
 
 ### Windows
 
@@ -1352,6 +1368,28 @@ order. Subpixel glyphs take three bytes per pixel in the cache, only when on.
 `LITE_UI_TEXT_PLAIN=1` turns the snapping and the curve off, to compare
 (`cargo run --release --example textshot -p lite-ui -- out.png [scale]` draws
 samples).
+
+### Text size
+
+`style.text_scale` (0.8 to 1.6, Settings > Display) is the user's text size, live in
+every app. Callers pass the size of the design and `Text` applies the user's:
+
+- `theme::text_size(size)` is what gets drawn. Up to 15 px text grows by the whole
+  factor; above that it grows less (a third of it from 32 px up), as a title is
+  already easy to read and would push out what stands around it.
+- Larger text grows from the middle of its lowercase letters, not up from the
+  baseline: it stays centred in a button or a row laid out for the normal size.
+- `theme::line(h)` is the height of a line that is `h` tall at the normal size. Every
+  place that steps wrapped lines by hand uses it, in the layout and in the paint.
+  At 1 or less it returns `h`.
+- `theme::unscaled()` is a guard for what has sizes and a zoom of its own: a sheet's
+  cells, a slide, a printed page. `grid` and `boxtext` use it.
+- A new size calls `App::configured` again for every surface on screen: an app lays
+  out as after a resize. A worker thread that measures text sets the size for itself
+  with `theme::set_text_scale`.
+
+A box as wide as its text comes from `Text::width`, never from a number: that is all
+a layout needs to hold at every size.
 
 Fonts are looked up in `LITE_UI_FONT_DIR`, then the Roboto folders of Alpine,
 Debian and Arch; DejaVu is the fallback and the source of the monospace faces.

@@ -67,7 +67,7 @@ impl Dialog {
 
     fn layout_height(&mut self) -> f32 {
         self.text.wrap(&self.req.message, TEXT, Weight::Regular, self.w - 2.0 * PAD, &mut self.msg_lines);
-        let mut y = 76.0 + self.msg_lines.len() as f32 * 19.0 + 10.0;
+        let mut y = 76.0 + self.msg_lines.len() as f32 * lite_ui::theme::line(19.0) + 10.0;
         if !self.req.program.is_empty() {
             y += 28.0;
         }
@@ -93,7 +93,7 @@ impl Dialog {
             if let Some(line) = self.req.message.get(s..e) {
                 self.text.draw(cv, line, PAD, y + TEXT, TEXT, Weight::Regular, fg);
             }
-            y += 19.0;
+            y += lite_ui::theme::line(19.0);
         }
         y += 10.0;
         if !self.req.program.is_empty() {

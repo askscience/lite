@@ -325,7 +325,7 @@ impl Chat {
         };
         for q in &live.queued {
             let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
-            y += lines.len() as f32 * view::LH + 2.0 * BPAD + GAP;
+            y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD + GAP;
         }
         g.fold = y;
         if !live.thinking.trim().is_empty() {
@@ -1556,12 +1556,12 @@ impl Chat {
                 let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
                 let widest = lines.iter().map(|&(s, e)| self.text.width(q[s..e].trim_end(), view::SIZE, Weight::Regular)).fold(0.0f32, f32::max);
                 let bw = (widest + 2.0 * BPAD).clamp(40.0, w * 0.82);
-                let bh = lines.len() as f32 * view::LH + 2.0 * BPAD;
+                let bh = lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD;
                 lite_ui::canvas::fill_rrect(cv, x + w - bw, y, bw, bh, 12.0, c("chat.user_bubble"));
                 let mut ly = y + BPAD;
                 for &(s, e) in &lines {
                     self.text.draw(cv, q[s..e].trim_end_matches('\n'), x + w - bw + BPAD, ly + 15.0, view::SIZE, Weight::Regular, c("chat.user_text"));
-                    ly += view::LH;
+                    ly += lite_ui::theme::line(view::LH);
                 }
                 y += bh + GAP;
             }
@@ -1801,7 +1801,7 @@ fn size_label(n: usize) -> String {
 fn live_answer_h(l: &Live) -> f32 {
     let stable = if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + 8.0 };
     let tail = if l.tail.lines.is_empty() { 0.0 } else { l.tail.height };
-    (stable + tail).max(view::LH) + 2.0 * BPAD
+    (stable + tail).max(lite_ui::theme::line(view::LH)) + 2.0 * BPAD
 }
 
 /// Where the finished part of a streaming answer ends: after its last blank

@@ -277,7 +277,7 @@ impl TextField {
         let x = r.0 + 10.0;
         if self.text.is_empty() {
             if !self.focused || !placeholder.is_empty() {
-                text.draw(cv, placeholder, x, base, size, Weight::Regular, th.color("palette.faint"));
+                text.draw_fit(cv, placeholder, x, base, size, Weight::Regular, th.color("palette.faint"), inner.0 + inner.2 - x);
             }
             if self.focused {
                 fill_rect(cv, x - 1.0, r.1 + 7.0, 1.5, r.3 - 14.0, th.color("control.cursor"));

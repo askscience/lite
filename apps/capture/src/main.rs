@@ -368,7 +368,7 @@ mod icons {
             $(pub fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
         };
     }
-    named!(record = "ui/record", monitor = "ui/monitor", window = "ui/window", marquee = "ui/marquee-rect", mic = "ui/mic", volume = "ui/volume", cursor = "ui/cursor", settings = "ui/settings", folder = "ui/folder-open", video = "ui/video");
+    named!(record = "ui/record", monitor = "ui/monitor", window = "ui/window", marquee = "ui/marquee-rect", mic = "ui/mic", volume = "ui/volume", cursor = "ui/cursor", settings = "ui/settings", folder = "ui/folder-open");
 }
 
 impl Capturer {
@@ -466,13 +466,12 @@ impl Capturer {
         if let Some(n) = self.note() {
             let w = self.w - 24.0 - 44.0;
             self.text.wrap(&n, 12.5, Weight::Regular, w, &mut self.note);
-            let h = self.note.len() as f32 * 17.0 + 14.0;
+            let h = self.note.len() as f32 * lite_ui::theme::line(17.0) + 14.0;
             self.note_r = (12.0, BAR + 10.0, self.w - 24.0, h);
             top = BAR + h + 14.0;
         }
         self.list = (0.0, top, self.w, (self.h - top).max(0.0));
         self.scroll.layout(self.recs.len() as f32 * ROW_H + 8.0, self.list.3);
-        self.empty.layout(&self.text, i18n::t("plugin.capture.library.emptyHint"), (self.w - 40.0).max(120.0));
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
@@ -1049,7 +1048,7 @@ impl Capturer {
             icon::draw(cv, "ui/warning", n.0 + 18.0, n.1 + 15.0, 16.0, warn);
             if let Some(msg) = self.note() {
                 for (k, (a, b)) in self.note.iter().enumerate() {
-                    self.text.draw(cv, &msg[*a..*b], n.0 + 36.0, n.1 + 20.0 + k as f32 * 17.0, 12.5, Weight::Regular, th.color("palette.text"));
+                    self.text.draw(cv, &msg[*a..*b], n.0 + 36.0, n.1 + 20.0 + k as f32 * lite_ui::theme::line(17.0), 12.5, Weight::Regular, th.color("palette.text"));
                 }
             }
         }
@@ -1076,7 +1075,7 @@ impl Capturer {
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let l = self.list;
         if self.recs.is_empty() {
-            self.empty.paint(cv, &mut self.text, l, icons::video, i18n::t("plugin.capture.library.empty"), i18n::t("plugin.capture.library.emptyHint"));
+            self.empty.paint_in(cv, &mut self.text, l, "ui/video", i18n::t("plugin.capture.library.empty"), i18n::t("plugin.capture.library.emptyHint"));
             return;
         }
         let off = self.scroll.offset();

@@ -22,10 +22,12 @@ running window to `refresh` after a change. Their desktop entries say so with
 
 The desktop background: one of three gradient presets (Night, Dawn, Forest), two
 soft lights each, dithered against banding. It is painted once per preset and
-output size, then only copied to the screen.
+output size, then only copied to the screen; every screen has it. It also looks after
+the screens that come and go ([session.md](session.md#screens)).
 
 ```sh
 lite-background [reload]                 # run, or tell the running one to reload
+lite-background fix-outputs              # the screens as saved, at least one on; run once by the session
 lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and exit
 ```
 
@@ -245,7 +247,7 @@ starts it with no window.
 |---|---|
 | Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
 | Desktop | Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Display | Screen brightness (the backlight), the screens sway reports (model, size, rate, scale) |
+| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |

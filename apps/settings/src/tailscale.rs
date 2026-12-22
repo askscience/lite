@@ -712,7 +712,7 @@ impl Page {
         let link_w = inner;
         let mut h = PAD + row_h + 4.0;
         if enable.is_none() {
-            h += SUB_LINE + 6.0;
+            h += lite_ui::theme::line(SUB_LINE) + 6.0;
         }
         if enable.is_some() {
             h += self.link_height(text, link_w, tr("enableHint")) + 6.0;
@@ -732,7 +732,7 @@ impl Page {
         let mut cy = y + PAD + row_h + 4.0;
         if enable.is_none() {
             text.draw_fit(cv, &line, x + PAD, cy + 12.0, SUB, Weight::Regular, dim(), inner);
-            cy += SUB_LINE + 6.0;
+            cy += lite_ui::theme::line(SUB_LINE) + 6.0;
         }
         if let Some(u) = &enable {
             let lh = self.link_height(text, link_w, tr("enableHint"));
@@ -789,7 +789,7 @@ impl Page {
         text.wrap(hint, SUB, Weight::Regular, tw, &mut self.lines);
         let lines = self.lines.len() as f32;
         let b = link_buttons(Link::Login);
-        let right = lines * SUB_LINE + 26.0 + self.buttons_height(text, tw, &b);
+        let right = lines * lite_ui::theme::line(SUB_LINE) + 26.0 + self.buttons_height(text, tw, &b);
         right.max(side) + 4.0
     }
 
@@ -807,7 +807,7 @@ impl Page {
         let mut cy = y + 2.0;
         let lines = std::mem::take(&mut self.lines);
         for &(a, b) in &lines {
-            cy += SUB_LINE;
+            cy += lite_ui::theme::line(SUB_LINE);
             if let Some(line) = hint.get(a..b) {
                 text.draw(cv, line, tx, cy - 4.0, SUB, Weight::Regular, dim());
             }
@@ -857,7 +857,7 @@ impl Page {
         let tw = w - 46.0 - PAD;
         text.wrap(sub, SUB, Weight::Regular, tw, &mut self.lines);
         let title_h = if title.is_empty() { 0.0 } else { 20.0 };
-        let sub_h = self.lines.len() as f32 * SUB_LINE;
+        let sub_h = self.lines.len() as f32 * lite_ui::theme::line(SUB_LINE);
         let bh = self.buttons_height(text, tw, b);
         let head = PAD + title_h + sub_h + if bh > 0.0 { 8.0 + bh - 8.0 } else { 0.0 };
         let h = head + extra + PAD;
@@ -875,7 +875,7 @@ impl Page {
                 if let Some(line) = sub.get(a..bb) {
                     text.draw(cv, line, tx, cy + 12.0, SUB, Weight::Regular, sub_color.unwrap_or_else(dim));
                 }
-                cy += SUB_LINE;
+                cy += lite_ui::theme::line(SUB_LINE);
             }
             self.lines = lines;
         }

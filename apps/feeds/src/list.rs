@@ -173,9 +173,9 @@ impl Feeds {
             let weight = if r.read { Weight::Regular } else { Weight::Medium };
             let title = clamp_lines(&self.text, title, TITLE, weight, room, 3);
             let excerpt = if r.excerpt.is_empty() { Vec::new() } else { clamp_lines(&self.text, &r.excerpt, EXCERPT, Weight::Regular, room, 2) };
-            let mut h = PAD_TOP + META_H + GAP + title.len() as f32 * TITLE_LH;
+            let mut h = PAD_TOP + META_H + GAP + title.len() as f32 * lite_ui::theme::line(TITLE_LH);
             if !excerpt.is_empty() {
-                h += GAP + excerpt.len() as f32 * EXCERPT_LH;
+                h += GAP + excerpt.len() as f32 * lite_ui::theme::line(EXCERPT_LH);
             }
             if r.media.as_ref().is_some_and(|m| !m.played && m.position > 0.0) {
                 h += 6.0;
@@ -415,14 +415,14 @@ impl Feeds {
                 let mut y = r.1 + PAD_TOP + META_H + GAP;
                 let (weight, color) = if row.read { (Weight::Regular, fade(fg, 0.78)) } else { (Weight::Medium, fg) };
                 for s in &ll.title {
-                    text.draw(cv, s, x, (y + TITLE_LH / 2.0 + TITLE * 0.36).round(), TITLE, weight, color);
-                    y += TITLE_LH;
+                    text.draw(cv, s, x, (y + lite_ui::theme::line(TITLE_LH) / 2.0 + TITLE * 0.36).round(), TITLE, weight, color);
+                    y += lite_ui::theme::line(TITLE_LH);
                 }
                 if !ll.excerpt.is_empty() {
                     y += GAP;
                     for s in &ll.excerpt {
-                        text.draw(cv, s, x, (y + EXCERPT_LH / 2.0 + EXCERPT * 0.36).round(), EXCERPT, Weight::Regular, muted);
-                        y += EXCERPT_LH;
+                        text.draw(cv, s, x, (y + lite_ui::theme::line(EXCERPT_LH) / 2.0 + EXCERPT * 0.36).round(), EXCERPT, Weight::Regular, muted);
+                        y += lite_ui::theme::line(EXCERPT_LH);
                     }
                 }
                 // An episode: progress, then Play and Download.

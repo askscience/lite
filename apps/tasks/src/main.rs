@@ -1528,7 +1528,7 @@ impl Tasks {
 
     fn dialog_rect(&self) -> R {
         match &self.dialog {
-            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 140.0 + lines.len() as f32 * 20.0),
+            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 140.0 + lines.len() as f32 * lite_ui::theme::line(20.0)),
             _ => dialog::place((self.w, self.h), 400.0, 330.0),
         }
     }
@@ -1548,7 +1548,7 @@ impl Tasks {
             Some(Dialog::Confirm { lines, button, .. }) => {
                 let body = dialog::frame(cv, &mut self.text, win, r, i18n::t("plugin.tasks.app"));
                 for (i, line) in lines.iter().enumerate() {
-                    self.text.draw(cv, line, body.0, body.1 + 16.0 + i as f32 * 20.0, 14.0, Weight::Regular, fg);
+                    self.text.draw(cv, line, body.0, body.1 + 16.0 + i as f32 * lite_ui::theme::line(20.0), 14.0, Weight::Regular, fg);
                 }
                 [i18n::t("plugin.tasks.list.cancel"), i18n::t(button)]
             }

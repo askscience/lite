@@ -291,7 +291,7 @@ impl Mail {
         let subject = if o.subject.trim().is_empty() { t("plugin.mail.list.noSubject") } else { o.subject.as_str() };
         h.title = wrap_lines(&self.text, subject, h.title_size, Weight::Medium, col, 8);
         h.title_y = y;
-        y += h.title.len() as f32 * (h.title_size * 1.25).round();
+        y += h.title.len() as f32 * (lite_ui::theme::text_size(h.title_size) * 1.25).round();
         y += 6.0;
         h.meta_y = y;
         y += 18.0 + 10.0;
@@ -471,7 +471,7 @@ impl Mail {
         let search = th.color("control.search");
         clipped(cv, b, |cv| {
             editorial::eyebrow(cv, text, ox, (oy + 12.0 + 11.0).round(), &t("plugin.mail.reader.eyebrow").to_uppercase(), None);
-            let lh = (h.title_size * 1.25).round();
+            let lh = (lite_ui::theme::text_size(h.title_size) * 1.25).round();
             for (k, s) in h.title.iter().enumerate() {
                 let y = oy + h.title_y + k as f32 * lh;
                 text.draw(cv, s, ox, (y + lh / 2.0 + h.title_size * 0.36).round(), h.title_size, Weight::Medium, fg);

@@ -146,7 +146,7 @@ impl Panel {
         y += 10.0;
         self.credits_y = y;
         text.wrap(t("settings.keyboard.credits"), 12.0, Weight::Regular, w - 8.0, &mut self.credits);
-        y += self.credits.len() as f32 * 16.0 + PAD;
+        y += self.credits.len() as f32 * lite_ui::theme::line(16.0) + PAD;
         self.scroll.layout(y, self.size.1 - HEADER);
     }
 
@@ -209,7 +209,7 @@ impl Panel {
             let mut y = self.credits_y + HEADER - off + 12.0;
             for &(a, b) in &self.credits {
                 text.draw(cv, &t("settings.keyboard.credits")[a..b], PAD + 4.0, y.round(), 12.0, Weight::Regular, th.color("palette.muted"));
-                y += 16.0;
+                y += lite_ui::theme::line(16.0);
             }
         });
         self.scroll.paint_bar(cv, view);

@@ -133,6 +133,38 @@ exec sh -c 'lite-background fix-outputs; \
     lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'
 ```
 
+### Screens
+
+Settings > Display sets each screen's scale, resolution and refresh rate, turns it on
+or off and says where it stands beside the others. A change goes to sway at once and
+asks "Keep these settings?": without an answer in 15 seconds the screens go back to
+how they were, and so do the windows it moved. What is kept is written to
+`~/.config/lite/displays.conf`, one `output` line of sway configuration per screen,
+which the sway config includes, so it holds from the first frame of the next login,
+after a reload and when a screen is plugged in again:
+
+```
+output "Dell Inc. U2720Q ABC123" enable mode 3840x2160@59.997Hz scale 1.5 position 1536 0
+output "Apple Computer Inc Color LCD Unknown" enable mode 3072x1920@60.000Hz scale 2 position 0 0
+```
+
+- A screen is named by make, model and serial, so it keeps its settings on another
+  connector; by the connector when it says none of them, or when two equal screens
+  are connected. Lines of screens that are not there are kept.
+- One screen always stays on. A laptop whose own panel is turned off beside a monitor
+  gets it back when the monitor is not there: `lite-background` hears sway's output
+  events, brings a screen that comes or goes to its saved settings and turns one on
+  when none is left. Windows left outside the screens are brought back in.
+- The bar, the dock and the widgets go to a screen that is there when theirs is
+  turned off; every screen has the wallpaper.
+- A copy of the sway config made before this (`~/.config/lite/sway-config`) lacks the
+  `include ~/.config/lite/displays.conf` line: `fix-outputs` sets the saved screens at
+  login all the same.
+
+The logic is `lite_core::displays`; the map of the screens is `lite_ui::screenmap`.
+
+### fix-outputs
+
 `lite-background fix-outputs` runs first and the shell waits for it: it turns
 off outputs that sway reports active with no mode (`0x0`). Some Macs show such a
 phantom `eDP-2` next to the real panel, and it would take the focus and the

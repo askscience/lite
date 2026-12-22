@@ -132,13 +132,13 @@ impl Card {
     pub fn item_rect(&self, i: usize) -> R {
         let inner = self.r.2 - 2.0 * PAD_X;
         let h = match &self.items[i] {
-            Item::Sub(_, l) | Item::Note(_, l) => l.len().max(1) as f32 * LINE,
-            Item::Row { .. } => ROW_H,
+            Item::Sub(_, l) | Item::Note(_, l) => l.len().max(1) as f32 * lite_ui::theme::line(LINE),
+            Item::Row { .. } => lite_ui::theme::line(ROW_H),
             Item::Meter { .. } => chart::METER_H,
             Item::Cores(_) => CORES_H + 6.0,
             Item::More(_) => MORE_H + 2.0,
             Item::Rule => 7.0,
-            Item::Proc { .. } => PROC_H,
+            Item::Proc { .. } => lite_ui::theme::line(PROC_H),
         };
         (self.r.0 + PAD_X, self.r.1 + self.tops[i], inner, h)
     }
@@ -447,18 +447,18 @@ fn measure(c: &mut Card, text: &impl Metrics, w: f32) -> f32 {
             y += match it {
                 Item::Sub(s, lines) => {
                     lite_ui::text::wrap(text, s, SUB, Weight::Regular, inner, lines);
-                    lines.len().max(1) as f32 * LINE
+                    lines.len().max(1) as f32 * lite_ui::theme::line(LINE)
                 }
                 Item::Note(s, lines) => {
                     lite_ui::text::wrap(text, s, NOTE, Weight::Regular, inner, lines);
-                    lines.len().max(1) as f32 * LINE
+                    lines.len().max(1) as f32 * lite_ui::theme::line(LINE)
                 }
-                Item::Row { .. } => ROW_H,
+                Item::Row { .. } => lite_ui::theme::line(ROW_H),
                 Item::Meter { .. } => chart::METER_H,
                 Item::Cores(_) => CORES_H + 6.0,
                 Item::More(_) => MORE_H + 2.0,
                 Item::Rule => 7.0,
-                Item::Proc { .. } => PROC_H,
+                Item::Proc { .. } => lite_ui::theme::line(PROC_H),
             };
         }
     }
@@ -547,7 +547,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, c: &Card, series: &[chart::Series
                     if let Some(line) = s.get(a..b) {
                         text.draw(cv, line, ir.0, y.round(), size, Weight::Regular, lk.muted);
                     }
-                    y += LINE;
+                    y += lite_ui::theme::line(LINE);
                 }
             }
             Item::Row { label, value, tone } => {

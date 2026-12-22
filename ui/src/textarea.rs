@@ -77,9 +77,14 @@ impl TaStyle {
         TaStyle { size, weight: Weight::Regular, line_h: (size * 1.45).round(), pad: (10.0, 8.0), single_line: false, framed: true }
     }
 
-    /// The height of a row at the user's text size.
+    /// The height of a row at the user's text size. A one-line field keeps the height
+    /// its owner gave the box: the text is centred in it.
     pub fn row_h(&self) -> f32 {
-        crate::theme::line(self.line_h)
+        if self.single_line {
+            self.line_h
+        } else {
+            crate::theme::line(self.line_h)
+        }
     }
 }
 

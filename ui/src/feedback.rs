@@ -285,8 +285,13 @@ impl Empty {
         let cx = r.0 + r.2 / 2.0;
         icon(cv, cx, r.1 + ICON / 2.0, th.color("palette.faint"));
         let mut y = r.1 + ICON + 18.0 + TITLE_SIZE * 0.8;
-        let tw = text.width(title, TITLE_SIZE, Weight::Medium).min(r.2 - 16.0);
-        text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), TITLE_SIZE, Weight::Medium, th.color("palette.text"), r.2 - 16.0);
+        // A title wider than its pane gets smaller, down to the body's size, before it
+        // is cut.
+        let room = r.2 - 16.0;
+        let full = text.width(title, TITLE_SIZE, Weight::Medium);
+        let size = if full > room { (TITLE_SIZE * room / full).max(BODY) } else { TITLE_SIZE };
+        let tw = if full > room { text.width(title, size, Weight::Medium).min(room) } else { full };
+        text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), size, Weight::Medium, th.color("palette.text"), room);
         y += 24.0;
         let muted = th.color("palette.muted");
         for &(a, b) in &self.lines {

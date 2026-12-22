@@ -651,7 +651,9 @@ impl Metrics for Text {
 /// Where `s` must be cut so that it and an ellipsis fit in `max`: `None` when the
 /// whole of `s` fits.
 pub fn cut_with(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32) -> Option<usize> {
-    if m.width(s, size, w) <= max {
+    // A little more than asked: a box made from the same width, plus and minus its
+    // padding, may come out a rounding error narrower.
+    if m.width(s, size, w) <= max + 0.05 {
         return None;
     }
     let ell = m.adv('…', size, w);

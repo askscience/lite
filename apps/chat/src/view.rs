@@ -78,7 +78,7 @@ pub fn md_layout(text: &Text, src: &str, w: f32) -> Md {
     let doc = md::parse(src);
     let mut m = |s: &str, size: f32, wt: Weight| text.width(s, size, wt);
     let (lines, height) = md::layout(&doc, w, &mut m);
-    Md { lines, height: height.max(md::LH), links: doc.links }
+    Md { lines, height: height.max(lite_ui::theme::line(md::LH)), links: doc.links }
 }
 
 /// The index of the first line that differs between two layouts of the same
@@ -451,7 +451,7 @@ impl Thread {
             });
             let mut b = Block { row: i, rows: n, y, h: 0.0, fold, body };
             let body_h = match &b.body {
-                Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * LH + 2.0 * BPAD,
+                Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BPAD,
                 Body::Answer { md, stopped } => md.height + 2.0 * BPAD + if *stopped { 16.0 } else { 0.0 },
                 Body::Tool { view, .. } => view.height,
                 Body::Ask { view, .. } => view.height,
@@ -521,17 +521,17 @@ impl Thread {
                         if !s.is_empty() {
                             text.draw(cv, s, bx + BPAD, ly + 15.0, SIZE, Weight::Regular, c("chat.user_text"));
                         }
-                        ly += LH;
+                        ly += lite_ui::theme::line(LH);
                     }
                 }
                 Body::Error { lines } => {
-                    let bh = lines.len() as f32 * LH + 2.0 * BPAD;
+                    let bh = lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BPAD;
                     fill_rrect(cv, x, by, w, bh, 12.0, c("chat.error_bubble"));
                     let src = &p.rows[b.row].text;
                     let mut ly = by + BPAD;
                     for &(a, e) in lines {
                         text.draw(cv, src[a..e].trim_end_matches('\n'), x + BPAD, ly + 15.0, SIZE, Weight::Regular, c("chat.error_text"));
-                        ly += LH;
+                        ly += lite_ui::theme::line(LH);
                     }
                 }
                 Body::Answer { md, stopped } => {
