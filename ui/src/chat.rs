@@ -11,6 +11,7 @@
 
 use resvg::tiny_skia::{LineCap, PathBuilder, Stroke, Transform};
 
+use crate::access::{self, Info, Role};
 use crate::button::{Button, ButtonKind};
 use crate::canvas::{fill_rect, fill_ring, fill_rrect, paint, Canvas};
 use crate::chart::Tone;
@@ -71,9 +72,8 @@ pub fn fold_head(cv: &mut Canvas, text: &mut Text, r: R, label: &str, open: bool
         return;
     }
     let th = theme::current();
-    if hover > 0.0 {
-        crate::widgets::highlight(cv, (r.0 - 4.0, r.1, r.2 + 8.0, r.3), 6.0, 0.05, hover);
-    }
+    access::add(cv, r, || Info::button(label).on(open));
+    crate::widgets::highlight(cv, (r.0 - 4.0, r.1, r.2 + 8.0, r.3), 6.0, 0.05, hover);
     let col = th.color("palette.muted");
     let cy = r.1 + r.3 / 2.0;
     let chevron = if open { crate::icons::chevron_down } else { crate::icons::chevron_right };
@@ -231,9 +231,8 @@ impl ToolCardView {
         let mut right = x + self.width - PAD_X;
         if let Some(o) = self.open {
             let (ox, oy) = (x + o.0 + o.2 / 2.0, y + o.1 + o.3 / 2.0);
-            if open_hover > 0.0 {
-                crate::widgets::highlight(cv, (x + o.0, y + o.1, o.2, o.3), 6.0, 0.1, open_hover);
-            }
+            access::add(cv, (x + o.0, y + o.1, o.2, o.3), || Info::button("").icon("ui/arrow-up"));
+            crate::widgets::highlight(cv, (x + o.0, y + o.1, o.2, o.3), 6.0, 0.1, open_hover);
             icon::draw(cv, "ui/arrow-up", ox, oy, 12.0, if open_hover > 0.5 { th.color("palette.text") } else { muted });
             right = x + o.0 - 4.0;
         }
@@ -501,9 +500,8 @@ impl AskView {
             if spec.rows {
                 let h = if opt.enabled { hover(1, i) } else { 0.0 };
                 fill_rrect(cv, orr.0, orr.1, orr.2, orr.3, 10.0, th.color("chat.card_edge"));
-                if h > 0.0 {
-                    crate::widgets::highlight(cv, orr, 10.0, 0.08, h);
-                }
+                access::add(cv, orr, || Info::new(Role::Row, "").disabled(!opt.enabled));
+                crate::widgets::highlight(cv, orr, 10.0, 0.08, h);
                 let col = if opt.enabled { fg } else { th.color("palette.faint") };
                 let mut bright = orr.0 + orr.2 - 10.0;
                 if !opt.badge.is_empty() {

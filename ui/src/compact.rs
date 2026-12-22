@@ -27,6 +27,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::button::{icon_button, Button, ButtonKind};
 use crate::canvas::{fill_circle, Canvas};
 use crate::color::fade;
@@ -327,6 +328,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
             let hv = if a.disabled { 0.0 } else { hover(a.id) };
             if !p.icon_only || matches!(a.kind, ButtonKind::Primary | ButtonKind::Secondary) {
                 let label = if p.icon_only { "" } else { a.label };
+                access::add(cv, r, || Info::button(a.label).disabled(a.disabled));
                 let mut b = Button::new(label, a.kind).size(self.text_size).disabled(a.disabled);
                 b.icon = a.icon;
                 b.paint(cv, text, r, hv);
@@ -337,6 +339,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
             if a.active {
                 fill_circle(cv, cx, cy, r.2.min(r.3) * 0.44, fade(accent, 0.2));
             }
+            access::add(cv, r, || Info::button(a.label).on(a.active).disabled(a.disabled));
             icon_button(cv, cx, cy, r.2.min(r.3), hv);
             let fg = tone(&th, a);
             if !icon(cv, text, a.id, cx, cy, fg) {
@@ -348,6 +351,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
         if let Some(r) = self.more {
             if cv.visible(r.0, r.1, r.2, r.3) {
                 let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                access::add(cv, r, || Info::button("").icon("ui/more").on(self.menu.is_some()));
                 icon_button(cv, cx, cy, r.2.min(r.3), more_hover);
                 let fg = th.color(if self.menu.is_some() { "palette.accent" } else { "palette.text" });
                 icons::more(cv, cx, cy, self.icon_px(r), fg);

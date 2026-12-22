@@ -9,6 +9,7 @@
 //! returns the rectangles a click can land on. The heights are constants, so a
 //! menu lays itself out before painting.
 
+use crate::access::{self, Info, Role};
 use crate::button::IconButton;
 use crate::canvas::{fill_rect, fill_rrect};
 use crate::feedback;
@@ -176,6 +177,7 @@ pub fn row_height(sub: bool) -> f32 {
 /// Paints a row in `r`; returns its buttons' rectangles, in `buttons` order.
 pub fn row(cv: &mut Canvas, text: &mut Text, r: R, row: &Row) -> Vec<R> {
     if row.action && !row.disabled {
+        access::add(cv, r, || Info::new(Role::Row, row.title).on(row.selected));
         widgets::highlight(cv, r, 10.0, 0.08, row.hover);
     }
     let cy = r.1 + r.3 / 2.0;
@@ -238,6 +240,8 @@ pub fn slider_row(cv: &mut Canvas, text: &mut Text, r: R, lead: &str, lead_hover
     let th = theme::current();
     fill_rrect(cv, x0, cy - 2.0, x1 - x0, 4.0, 2.0, th.color("control.slider_track"));
     let v = value.clamp(0.0, 1.0);
+    let pad = crate::nav::SLIDER_PAD;
+    access::add(cv, (x0 - pad, cy - 12.0, x1 - x0 + 2.0 * pad, 24.0), || Info::new(Role::Slider, "").value(v).disabled(disabled));
     let kx = x0 + (x1 - x0) * v;
     let fill = if disabled { th.color("control.slider_inactive") } else { text_color() };
     if kx > x0 {

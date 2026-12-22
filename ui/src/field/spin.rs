@@ -13,6 +13,7 @@
 //! field::spin(cv, &mut text, r, two_digits(minutes.value), focused, [h_up, h_value, h_down]);
 //! ```
 
+use crate::access::{self, Info, Role};
 use crate::canvas::Canvas;
 use crate::geom::R;
 use crate::icons;
@@ -106,8 +107,11 @@ pub fn spin(cv: &mut Canvas, text: &mut Text, r: R, value: &str, focused: bool, 
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
-    let th = theme::current();
     let p = spin_parts(r);
+    access::add(cv, p.value, || Info::new(Role::Spin, value).on(focused));
+    let focused = focused && !access::elsewhere();
+    let _parts = access::quiet(cv);
+    let th = theme::current();
     let radius = th.num("style.control_radius");
     let muted = th.color("palette.muted");
     for (pr, h, up) in [(p.up, hover[0], true), (p.down, hover[2], false)] {

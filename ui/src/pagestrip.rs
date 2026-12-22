@@ -13,6 +13,7 @@ use std::ops::Range;
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{self, clipped, fill_rect, Canvas};
 use crate::color::fade;
 use crate::geom::{inside, R};
@@ -212,10 +213,9 @@ impl PageStrip {
             for i in self.visible() {
                 let (Some(p), Some(s)) = (self.picture(i), self.slot(i)) else { continue };
                 let h = hover(i);
-                if h > 0.0 {
-                    widgets::highlight(cv, s, 8.0, 0.06, h);
-                }
                 let active = i == self.active;
+                access::add(cv, s, || Info::new(Role::Row, &(i + 1).to_string()).on(active));
+                widgets::highlight(cv, s, 8.0, 0.06, h);
                 if active {
                     canvas::fill_rrect(cv, p.0 - 3.0, p.1 - 3.0, p.2 + 6.0, p.3 + 6.0, 4.0, accent);
                 } else {

@@ -42,6 +42,7 @@ use resvg::tiny_skia::Color;
 pub use buffer::{Buffer, Pos};
 pub use edit::{Comment, IndentRules};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{clipped, fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
 use crate::keys::{code, Key};
@@ -1581,6 +1582,7 @@ impl CodeView {
         if !cv.visible(r.0, r.1, r.2, r.3) || r.2 <= 0.0 || r.3 <= 0.0 {
             return;
         }
+        access::add(cv, r, || Info::new(Role::Text, "").on(self.focused));
         let th = theme::current();
         let paper = th.color("palette.panel");
         let ink = th.color("palette.text");
@@ -1755,7 +1757,7 @@ impl CodeView {
                         at = end;
                     }
                     // The cursor.
-                    if this.focused && line == cline && ccol >= a && (ccol < b || (ccol == b && (!this.wrap || k == this.breaks[line].len()))) {
+                    if this.focused && !access::elsewhere() && line == cline && ccol >= a && (ccol < b || (ccol == b && (!this.wrap || k == this.breaks[line].len()))) {
                         let cx = xa(text, ccol);
                         fill_rect(cv, cx.round() - 0.5, y + 2.0, 1.5, lh - 4.0, cur_c);
                     }

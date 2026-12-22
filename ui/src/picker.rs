@@ -11,6 +11,7 @@
 
 use resvg::tiny_skia::{Color, Pixmap, PremultipliedColorU8};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{blend_pixmap_px, fill_circle, fill_rrect, round_corners, Canvas};
 use crate::color::{from_hsv, hsv_rgb, to_hsv};
 use crate::geom::{inside, R};
@@ -92,6 +93,10 @@ impl ColorPicker {
             return;
         }
         let (sq, hue, alpha) = Self::parts(r);
+        let pad = crate::nav::SLIDER_PAD;
+        for (b, v) in [(hue, self.h / 360.0), (alpha, self.a)] {
+            access::add(cv, (b.0 - pad, b.1 - 4.0, b.2 + 2.0 * pad, b.3 + 8.0), || Info::new(Role::Slider, "").value(v));
+        }
         let (sw, sh) = (sq.2.max(1.0) as u32, sq.3.max(1.0) as u32);
         let stale = !self.square.as_ref().is_some_and(|(p, h)| *h == self.h && p.width() == sw && p.height() == sh);
         if stale {

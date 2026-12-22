@@ -500,6 +500,7 @@ impl Text {
     /// device pixel, with the baseline on a pixel edge; their coverage goes
     /// through a contrast curve picked by the text's lightness and size.
     pub fn draw(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
+        crate::access::word(cv, s, x, y, size);
         // The user's text size (style.text_scale). Larger text grows from the middle of
         // its lowercase letters, not up from the baseline: it stays centred in a button
         // or a row that placed it for its own size.

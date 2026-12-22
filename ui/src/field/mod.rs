@@ -37,6 +37,7 @@ pub use search::{search_bar, search_parts, SearchParts, SEARCH_H};
 pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
 pub use toggle::{ToggleRow, TOGGLE_ROW_H};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
 use crate::keys::{code, Key};
@@ -247,7 +248,7 @@ impl TextField {
         }
         let th = theme::current();
         let radius = th.num("style.control_radius").min(r.3 / 2.0);
-        frame(cv, r, radius, self.focused);
+        frame(cv, r, radius, self.focused && !access::elsewhere());
         self.paint_text(cv, text, r, size, placeholder, (r.0 + 4.0, r.1, r.2 - 8.0, r.3));
     }
 
@@ -272,14 +273,16 @@ impl TextField {
     }
 
     fn paint_text(&self, cv: &mut Canvas, text: &mut Text, r: R, size: f32, placeholder: &str, inner: R) {
+        access::add(cv, r, || Info::new(Role::Field, placeholder).on(self.focused));
+        let focused = self.focused && !access::elsewhere();
         let th = theme::current();
         let base = (r.1 + r.3 / 2.0 + size * 0.36).round();
         let x = r.0 + 10.0;
         if self.text.is_empty() {
-            if !self.focused || !placeholder.is_empty() {
+            if !focused || !placeholder.is_empty() {
                 text.draw_fit(cv, placeholder, x, base, size, Weight::Regular, th.color("palette.faint"), inner.0 + inner.2 - x);
             }
-            if self.focused {
+            if focused {
                 fill_rect(cv, x - 1.0, r.1 + 7.0, 1.5, r.3 - 14.0, th.color("control.cursor"));
             }
             return;
@@ -290,7 +293,6 @@ impl TextField {
         let cx = x - shift + text.width(&before, size, Weight::Regular);
         let fg = th.color("palette.text");
         let cursor = th.color("control.cursor");
-        let focused = self.focused;
         crate::canvas::clipped(cv, inner, |c| {
             text.draw(c, &s, x - shift, base, size, Weight::Regular, fg);
             if focused {

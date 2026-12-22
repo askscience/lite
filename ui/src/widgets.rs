@@ -5,6 +5,7 @@ use std::cell::RefCell;
 
 use resvg::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{blend_device, fill_circle, fill_device_rect, fill_rect, fill_ring, fill_rrect, shadow, Canvas};
 use crate::text::FxMap;
 use crate::color::{fade, mix, rgba};
@@ -128,6 +129,7 @@ fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
 
 /// A panel card: soft shadow, 1 px light edge, opaque body.
 pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
+    access::card(cv, r);
     if card_shell(cv, r, radius) {
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
     }
@@ -186,13 +188,16 @@ pub fn window(cv: &mut Canvas, layer: &mut Option<Pixmap>, r: R, body: Color, dr
     }
     let Some(pm) = layer.as_mut() else { return };
     pm.fill(Color::TRANSPARENT);
-    draw(&mut Canvas::scaled(pm.as_mut(), 0, 0, w, h, s));
+    draw(&mut Canvas::scaled(pm.as_mut(), 0, 0, w, h, s).part_of(cv, r.0, r.1));
     crate::canvas::round_corners(pm, radius * s);
     blend_device(cv, pm.as_ref(), 0, 0, dw, dh, x0, y0);
 }
 
-/// Hover or selection highlight: a light rounded layer at strength `t`.
+/// Hover or selection highlight: a light rounded layer at strength `t`. Call it
+/// also at strength 0: what can be lit can be reached with the keyboard
+/// ([`crate::access`]).
 pub fn highlight(cv: &mut Canvas, r: R, radius: f32, strength: f32, t: f32) {
+    access::add(cv, r, Info::default);
     if t > 0.004 {
         let c = fade(theme::current().color("control.hover"), strength * t.min(1.0));
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, c);
@@ -205,6 +210,7 @@ pub const SWITCH_H: f32 = 22.0;
 /// An on/off switch at (x, y); `t` goes from 0 (off) to 1 (on), so it can slide.
 pub fn switch(cv: &mut Canvas, x: f32, y: f32, t: f32) {
     let t = t.clamp(0.0, 1.0);
+    access::add(cv, (x, y, SWITCH_W, SWITCH_H), || Info::new(Role::Switch, "").on(t > 0.5));
     let th = theme::current();
     let track = mix(th.color("control.switch_off"), th.color("control.switch_on"), t);
     fill_rrect(cv, x, y, SWITCH_W, SWITCH_H, SWITCH_H / 2.0, track);
@@ -214,6 +220,8 @@ pub fn switch(cv: &mut Canvas, x: f32, y: f32, t: f32) {
 
 /// A horizontal slider from `x0` to `x1` around `cy`, at `value` (0..=1).
 pub fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, value: f32, active: bool) {
+    let pad = crate::nav::SLIDER_PAD;
+    access::add(cv, (x0 - pad, cy - 12.0, x1 - x0 + 2.0 * pad, 24.0), || Info::new(Role::Slider, "").value(value.clamp(0.0, 1.0)));
     let th = theme::current();
     fill_rrect(cv, x0, cy - 3.0, x1 - x0, 6.0, 3.0, th.color("control.slider_track"));
     let kx = x0 + (x1 - x0) * value.clamp(0.0, 1.0);
@@ -287,6 +295,7 @@ pub fn segmented(cv: &mut Canvas, text: &mut Text, r: R, labels: &[&str], select
     let mut out = Vec::with_capacity(labels.len());
     for (i, label) in labels.iter().enumerate() {
         let sr = (r.0 + i as f32 * seg_w, r.1, seg_w, r.3);
+        access::add(cv, sr, || Info::new(Role::Choice, label).on(i == selected));
         let fg = segment_cell(cv, &th, sr, i == selected, hover(i));
         let size = 13.0;
         let label = text.fit(label, size, Weight::Regular, sr.2 - 10.0);

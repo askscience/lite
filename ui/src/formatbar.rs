@@ -8,6 +8,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::color::fade;
 use crate::icons::{self, IconFn};
@@ -215,6 +216,7 @@ impl<K: Copy + PartialEq> FormatBar<K> {
     pub fn paint_panel(&self, cv: &mut Canvas, text: &mut Text, items: &[Item<K>], hover: impl Fn(K) -> f32) {
         let Some((r, v)) = &self.panel else { return };
         widgets::card(cv, *r, 12.0, theme::current().color("palette.panel"));
+        access::add(cv, *r, || Info::new(Role::Dialog, ""));
         for (r, i, k) in v {
             if let Some(t) = items.get(*i) {
                 paint_item(cv, text, *r, t, hover(*k));
@@ -227,6 +229,7 @@ fn paint_item<K>(cv: &mut Canvas, text: &mut Text, r: R, t: &Item<K>, hover: f32
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
+    access::add(cv, r, || Info::new(if matches!(t.kind, Kind::Select { .. }) { Role::Select } else { Role::Button }, "").on(t.active).disabled(t.disabled));
     let th = theme::current();
     let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
     let dim = |c: Color| if t.disabled { fade(c, 0.35) } else { c };

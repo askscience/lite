@@ -19,6 +19,7 @@ use crate::widgets;
 /// A translucent layer over `r` (`control.backdrop`) that dims what is under a
 /// dialog.
 pub fn veil(cv: &mut Canvas, r: R) {
+    crate::access::veil(cv);
     fill_rect(cv, r.0, r.1, r.2, r.3, theme::current().color("control.backdrop"));
 }
 

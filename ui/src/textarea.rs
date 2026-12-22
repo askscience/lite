@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{clipped, fill_rect, Canvas};
 use crate::geom::R;
 use crate::keys::{code, Key};
@@ -1133,11 +1134,13 @@ impl TextArea {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        access::add(cv, r, || Info::new(if self.style.single_line { Role::Field } else { Role::Text }, placeholder).on(self.focused));
+        let focused = self.focused && !access::elsewhere();
         let th = theme::current();
         let st = self.style;
         if st.framed {
             let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            crate::field::frame(cv, r, radius, self.focused);
+            crate::field::frame(cv, r, radius, focused);
         }
         let fg = self.color.unwrap_or_else(|| th.color("palette.text"));
         let sel_c = th.color("control.selection");
@@ -1146,7 +1149,7 @@ impl TextArea {
         let x0 = r.0 + st.pad.0 - self.hscroll;
         let base_dy = (st.row_h() / 2.0 + st.size * 0.36).round();
         let sel = self.selection();
-        let show_cursor = self.focused;
+        let show_cursor = focused;
         let mut body = |cv: &mut Canvas| {
             if self.is_empty() {
                 let y = r.1 + st.pad.1 - off;
