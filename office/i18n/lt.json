@@ -55,5 +55,7 @@
   "lite.office.password": "Slaptažodis",
   "lite.office.protected": "Šis dokumentas apsaugotas slaptažodžiu.",
   "lite.office.unlock": "Atverti",
-  "lite.office.wrongPassword": "Neteisingas slaptažodis."
+  "lite.office.wrongPassword": "Neteisingas slaptažodis.",
+  "lite.office.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
+  "lite.office.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio"
 }

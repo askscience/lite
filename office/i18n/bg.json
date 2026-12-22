@@ -55,5 +55,7 @@
   "lite.office.password": "Парола",
   "lite.office.protected": "Този документ е защитен с парола.",
   "lite.office.unlock": "Отваряне",
-  "lite.office.wrongPassword": "Грешна парола."
+  "lite.office.wrongPassword": "Грешна парола.",
+  "lite.office.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
+  "lite.office.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември"
 }

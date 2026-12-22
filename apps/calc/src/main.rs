@@ -29,7 +29,9 @@ use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
 use lite_office::shell::{Ev, Shell, HEADER};
+use lite_ui::autocomplete::Autocomplete;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
+use lite_ui::dnd::Dropped;
 use lite_ui::field::TextField;
 use lite_ui::filechooser::{Filter, Options};
 use lite_ui::grid::{Axis, Block, Grid};
@@ -159,6 +161,8 @@ pub enum Drag {
     Chart(usize, f32, f32),
     ChartSize(usize),
     Pick,
+    /// The corner of these cells, to go on with them.
+    Fill(Block),
 }
 
 pub struct Calc {
@@ -186,6 +190,12 @@ pub struct Calc {
     /// The filter column or the sheet a popup is about.
     pub about: usize,
     pub header_row: bool,
+    /// Further columns to sort by after the first, and whether down from the last.
+    pub then: Vec<(usize, bool)>,
+    /// Functions and names that begin with the word being typed in a formula, where that
+    /// word is in it, and whether the arrows went to one.
+    pub hints: Autocomplete,
+    pub hint: (usize, usize, bool),
     pub copied: Option<input::Copied>,
     pub jobs: Jobs<Answer>,
     pub recover: Vec<Recovery>,
@@ -215,10 +225,12 @@ fn blank() -> Doc {
 
 impl Calc {
     fn new(id: Id, started: Instant) -> Calc {
+        let mut grid = Grid::new();
+        grid.handle = true;
         Calc {
             sh: Shell::new(id, "apps/calc"),
             d: blank(),
-            grid: Grid::new(),
+            grid,
             zoom: 1.0,
             anchor: (0, 0),
             active: (0, 0),
@@ -237,6 +249,9 @@ impl Calc {
             tabs_from: 0,
             about: 0,
             header_row: true,
+            then: Vec::new(),
+            hints: Autocomplete::new(""),
+            hint: (0, 0, false),
             copied: None,
             jobs: Jobs::new().expect("a socket pair"),
             recover: Vec::new(),
@@ -253,7 +268,8 @@ impl Calc {
     }
 
     pub fn sel(&self) -> Block {
-        Block::of(self.anchor, self.active)
+        let b = Block::of(self.anchor, self.active);
+        if b.is_cell() { b } else { self.grid.spread(b) }
     }
 
     // ---------- The document ----------
@@ -270,6 +286,8 @@ impl Calc {
         self.d = d;
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.edit = None;
+        self.hints.close();
+        self.then.clear();
         self.chart = None;
         self.copied = None;
         self.saved_at = None;
@@ -475,6 +493,7 @@ impl Calc {
         own.extend(self.hidden.iter().map(|r| (*r as usize - 1, 0.0)));
         self.grid.rows = Axis::new(s.rows as usize, ROW_H, own);
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
+        self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
         self.grid.layout(self.lay_grid);
     }
@@ -549,7 +568,7 @@ impl Calc {
         let new = self.sel();
         if was != (anchor, active) {
             for b in [old, new] {
-                if let Some(r) = self.grid.shown(b) {
+                if let Some(r) = self.grid.shown(self.grid.spread(b)) {
                     cx.mark_area(self.sh.id, r);
                 }
             }
@@ -573,6 +592,7 @@ impl Calc {
 
     pub fn show_sheet(&mut self, cx: &mut Cx<Self>, i: usize) {
         input::commit(self, cx);
+        self.then.clear();
         self.d.show_sheet(i);
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.chart = None;
@@ -652,6 +672,22 @@ impl App for Calc {
         }
         if !on && self.recover_due.is_some() {
             self.write_recovery();
+        }
+    }
+
+    fn takes_drops(&self) -> bool {
+        true
+    }
+
+    fn drag_over(&mut self, _cx: &mut Cx<Self>, _id: Id, at: Option<(f32, f32)>, picture: bool) -> bool {
+        at.is_some() && !picture && self.sh.popup.is_none() && !self.loading
+    }
+
+    fn dropped(&mut self, cx: &mut Cx<Self>, _id: Id, _at: (f32, f32), what: Dropped) {
+        if let Dropped::Files(f) = what {
+            if let Some(p) = f.into_iter().find(|p| filter().matches(&p.to_string_lossy())) {
+                self.leave(cx, Next::Open(p));
+            }
         }
     }
 

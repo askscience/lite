@@ -55,5 +55,7 @@
   "lite.office.password": "Jelszó",
   "lite.office.protected": "Ezt a dokumentumot jelszó védi.",
   "lite.office.unlock": "Megnyitás",
-  "lite.office.wrongPassword": "Hibás jelszó."
+  "lite.office.wrongPassword": "Hibás jelszó.",
+  "lite.office.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
+  "lite.office.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december"
 }

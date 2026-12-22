@@ -55,5 +55,7 @@
   "lite.office.password": "Hasło",
   "lite.office.protected": "Ten dokument jest chroniony hasłem.",
   "lite.office.unlock": "Otwórz",
-  "lite.office.wrongPassword": "Nieprawidłowe hasło."
+  "lite.office.wrongPassword": "Nieprawidłowe hasło.",
+  "lite.office.weekdays": "poniedziałek,wtorek,środa,czwartek,piątek,sobota,niedziela",
+  "lite.office.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia"
 }

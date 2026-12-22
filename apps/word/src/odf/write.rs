@@ -590,6 +590,8 @@ fn level(l: &Level, n: u8) -> String {
         cm(l.indent),
         cm(-l.hanging)
     );
+    let look = attrs(&props::text_attrs(&l.chr));
+    let place = if look.is_empty() { place } else { format!("{place}<style:text-properties{look}/>") };
     if l.format == NumFormat::Bullet {
         let c = l.text.chars().next().filter(|c| !('\u{F000}'..'\u{F900}').contains(c)).unwrap_or('•');
         return format!("<text:list-level-style-bullet text:level=\"{n}\" text:bullet-char=\"{}\">{place}</text:list-level-style-bullet>", escape(&c.to_string()));

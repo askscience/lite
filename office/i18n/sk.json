@@ -55,5 +55,7 @@
   "lite.office.password": "Heslo",
   "lite.office.protected": "Tento dokument je chránený heslom.",
   "lite.office.unlock": "Otvoriť",
-  "lite.office.wrongPassword": "Nesprávne heslo."
+  "lite.office.wrongPassword": "Nesprávne heslo.",
+  "lite.office.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
+  "lite.office.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra"
 }

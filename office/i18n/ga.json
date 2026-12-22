@@ -55,5 +55,7 @@
   "lite.office.password": "Pasfhocal",
   "lite.office.protected": "Tá an cháipéis seo cosanta le pasfhocal.",
   "lite.office.unlock": "Oscail",
-  "lite.office.wrongPassword": "Pasfhocal mícheart."
+  "lite.office.wrongPassword": "Pasfhocal mícheart.",
+  "lite.office.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
+  "lite.office.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig"
 }

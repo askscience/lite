@@ -4,6 +4,7 @@
 
 pub mod engine;
 pub mod eval;
+pub mod fill;
 pub mod functions;
 pub mod locale;
 pub mod numfmt;

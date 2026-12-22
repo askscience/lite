@@ -15,7 +15,7 @@ use roxmltree::{Document, Node};
 use crate::engine::{self, col_name, parse_range, parse_ref, quote_sheet, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{Kept, Name};
 use crate::numfmt::{self, NumFormat};
-use crate::workbook::{clean_color, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text};
+use crate::workbook::{clean_color, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, MAX_CELLS};
 use crate::xlsx::{implied_format, text_cell};
 
 pub const MIME_ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
@@ -60,6 +60,7 @@ pub fn to_openformula(raw: &str) -> String {
                 }
                 out.push_str(&format!("[{}.{}]", sheet_part(sheet), word));
             }
+            engine::Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
             engine::Piece::Text(t) => out.push_str(&odf_text(t, &mut deep)),
         }
         i += 1;
@@ -570,7 +571,23 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
     let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"ta1\">", xml_escape(&sheet.name));
     let (used_rows, used_cols) = sheet.used_extent();
     let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).map(|c| c + 1).max().unwrap_or(0);
-    let ncols = used_cols.max(width_cols).max(1);
+    let mut by_row: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    // Merged cells are written one by one; the rows of each are listed under their number.
+    let mut merged: BTreeMap<u32, Vec<(Pos, Pos)>> = BTreeMap::new();
+    let (mut merged_cols, mut left) = (0, MAX_CELLS);
+    for (a, b) in &sheet.merged {
+        let n = (b.row - a.row + 1) as usize * (b.col - a.col + 1) as usize;
+        if n > left {
+            continue;
+        }
+        left -= n;
+        merged_cols = merged_cols.max(b.col + 1);
+        for row in a.row..=b.row {
+            by_row.entry(row).or_default().extend(a.col..=b.col);
+            merged.entry(row).or_default().push((*a, *b));
+        }
+    }
+    let ncols = used_cols.max(width_cols).max(merged_cols).max(1);
     // Columns, runs of the same width together.
     let mut c = 0;
     while c < ncols {
@@ -588,8 +605,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
         c += run;
     }
     let height_rows = sheet.row_heights.keys().filter_map(|k| k.parse::<u32>().ok()).max().unwrap_or(0);
-    let nrows = used_rows.max(height_rows).max(hidden.iter().copied().max().unwrap_or(0)).max(1);
-    let mut by_row: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().copied().max().unwrap_or(0)).max(1);
     for k in sheet.cells.keys().chain(sheet.formats.keys()) {
         if let Some(p) = parse_ref(k) {
             by_row.entry(p.row).or_default().insert(p.col);
@@ -632,7 +648,15 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
                         fmt.num = implied_format(raw);
                     }
                     let style = (!fmt.is_empty()).then(|| styles.cell_style(&fmt));
-                    s.push_str(&cell_xml(raw, values.get(&key), style.as_deref(), fmt.num.as_ref()));
+                    let mut xml = cell_xml(raw, values.get(&key), style.as_deref(), fmt.num.as_ref());
+                    if let Some((a, b)) = merged.get(&row).and_then(|m| m.iter().find(|(a, b)| (a.col..=b.col).contains(&cc))) {
+                        xml = if (a.row, a.col) == (row, cc) {
+                            xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", b.col - a.col + 1, b.row - a.row + 1), 1)
+                        } else {
+                            xml.replacen("<table:table-cell", "<table:covered-table-cell", 1).replace("</table:table-cell>", "</table:covered-table-cell>")
+                        };
+                    }
+                    s.push_str(&xml);
                     col = cc + 1;
                 }
                 if col < ncols {
@@ -986,6 +1010,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             for cell in r.children().filter(|n| n.has_tag_name((NS_TABLE, "table-cell")) || n.has_tag_name((NS_TABLE, "covered-table-cell"))) {
                 let rep = repeat(&cell, "number-columns-repeated").min(MAX_COLS + 1 - c.min(MAX_COLS));
                 let value = cell_value(&cell);
+                let span = |name: &str| repeat(&cell, name);
+                let (across, down) = (span("number-columns-spanned"), span("number-rows-spanned"));
+                if (across > 1 || down > 1) && c < MAX_COLS && row <= MAX_ROWS {
+                    sheet.merge(Pos { row, col: c }, Pos { row: row.saturating_add(down - 1), col: c.saturating_add(across - 1) });
+                }
                 let style = cell
                     .attribute((NS_TABLE, "style-name"))
                     .map(str::to_string)

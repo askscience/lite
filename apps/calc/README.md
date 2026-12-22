@@ -19,13 +19,22 @@ lite-calc --mcp           # the MCP server
   a double click on an edge fits the column.
 - **Formula bar**: the address and the cell's content.
   Typing starts an edit; while a formula is being typed, a click or a drag on
-  the grid puts in the reference.
+  the grid puts in the reference, and a list offers the functions and names that begin
+  with the word at the cursor (Tab or a click takes one).
+- **Filling**: the corner of the selection dragged over more cells goes on with what it
+  holds (`core/src/fill.rs`): numbers by their step, dates by days or months, names of days
+  and months, `Item 1`, formulas moved along. A double click fills down as far as the
+  cells beside it; with Ctrl one number counts and a series repeats.
+- **Merged cells** show as one.
+- **Formulas** (`core/src/eval.rs`, `core/src/functions.rs`): 194 functions, names, tables
+  (`Sales[Q1]`), whole columns, lists (`{1;2}`), references into other sheets.
+- A spreadsheet file dropped on the window opens.
 - **Numbers and dates** in the user's language, both shown and typed
   (`1.234,5`, `12/3/2026`, `15%`, a currency), stored without it.
 - **Formatting row**: bold, italic, underline, strike, colors, fill, borders,
   alignment both ways, wrap, number formats, decimals. It folds when narrow.
 - **Data**: sort a range or the table around the cell, filter by values or a
-  condition (`>100`, `ap*`), charts (`lite_ui::plot`: columns, bars, lines,
+  condition (`>100`, `ap*`); a sort can go on by further columns; charts (`lite_ui::plot`: columns, bars, lines,
   areas, pie) placed on the sheet, moved and sized by hand.
 - **Sheets**: tabs at the bottom; add, rename, duplicate, move, delete.
 - **Status**: sum, average and count of the selection.
@@ -39,19 +48,18 @@ lite-calc --mcp           # the MCP server
 
 ## What a save keeps
 
-When only cells changed, their new content is written into the original file's
-own XML and every other byte of the workbook stays as it was (`core/src/patch.rs`);
-the result is read back and compared before it replaces the file. Other changes
-(formats, sheets, charts, sizes) write the workbook anew: if the file held
-something Calc does not know (pivot tables, macros, conditional formats,
-drawings), the window names it and asks first. CSV keeps values only and says
-so. Saves are atomic, with versions and recovery copies as in
+A file made elsewhere is edited, not written anew: only the cells, styles, sheets and
+charts that changed get new XML inside the file as it was (`src/splice/`), and every
+other byte stays: pivot tables, macros, conditional formats, drawings, comments,
+validations, names, tables, extensions. The result is read back and compared with what
+the window shows before it replaces the file. If that ever fails, or the format changes,
+the window names what the new file cannot hold and asks first. CSV keeps values only and
+says so. Protected files are opened with their password and stay protected. Saves are
+atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
 
-## Not here
-
-Sorting by several columns in the window (the MCP tool does it), function name
-suggestions while typing, filling a series by dragging a cell's corner.
+A formula with a function Calc does not know keeps showing the value the file has for it,
+as long as the cells it reads stay the same.
 
 ## Data
 

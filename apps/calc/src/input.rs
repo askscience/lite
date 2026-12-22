@@ -9,6 +9,7 @@ use lite_calc_core::numfmt::NumFormat;
 use lite_calc_core::workbook::{self, CellFormat, Chart, FilterCol, FormatPatch, Freeze};
 use lite_office::files;
 use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::autocomplete::AcKey;
 use lite_ui::button::ButtonKind;
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::filechooser::Options;
@@ -156,17 +157,7 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
             rows.push(item(21, t("plugin.calc.numfmt.fewerDecimals"), "ui/minus"));
             return me.sh.menu(cx, rows, at, tag::NUMBER);
         }
-        Act::Sort => {
-            let c = i18n::tf("plugin.calc.sort.column", &[("column", &col_name(me.active.1 as u32))]);
-            let rows = vec![
-                Entry::Heading(c),
-                item(0, t("plugin.calc.sort.asc"), "ui/arrow-up"),
-                item(1, t("plugin.calc.sort.desc"), "ui/chevron-down"),
-                Entry::Separator,
-                Entry::Item(Item::new(2, t("plugin.calc.sort.header"), "ui/heading").checked(me.header_row)),
-            ];
-            return me.sh.menu(cx, rows, at, tag::SORT);
-        }
+        Act::Sort => return sort_menu(me, cx, at),
         Act::Filter => {
             let sel = me.sel();
             let b = if sel.is_cell() { me.d.table_around(me.active.0, me.active.1) } else { clip(me, sel) };
@@ -187,6 +178,41 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
         }
     }
     format(me, cx, &patch);
+}
+
+/// Sorts by the active cell's column, then by the columns picked in the submenu.
+fn sort_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: lite_ui::R) {
+    let b = sort_block(me);
+    me.then.retain(|(c, _)| (b.c0..=b.c1).contains(c) && *c != me.active.1);
+    let column = |c: usize| i18n::tf("plugin.calc.sort.column", &[("column", &col_name(c as u32))]);
+    let room = ((me.sh.h - 60.0) / 32.0).max(3.0) as usize;
+    let more: Vec<Entry> = (b.c0..=b.c1)
+        .filter(|c| *c != me.active.1)
+        .take(room)
+        .map(|c| {
+            let k = me.then.iter().position(|x| x.0 == c);
+            let head = if me.header_row { me.d.shown(b.r0, c).text.clone() } else { String::new() };
+            let name = if head.is_empty() { column(c) } else { format!("{}: {head}", col_name(c as u32)) };
+            let icon = if k.is_some_and(|k| me.then[k].1) { "ui/chevron-down" } else { "ui/arrow-up" };
+            Entry::Item(Item::new(100 + c as u32, k.map_or(name.clone(), |k| format!("{}. {name}", k + 2)), icon).checked(k.is_some()))
+        })
+        .collect();
+    let mut title = column(me.active.1);
+    for (c, down) in &me.then {
+        title.push_str(&format!(", {} {}", col_name(*c as u32), if *down { "↓" } else { "↑" }));
+    }
+    let mut rows = vec![Entry::Heading(title), item(0, t("plugin.calc.sort.asc"), "ui/arrow-up"), item(1, t("plugin.calc.sort.desc"), "ui/chevron-down"), Entry::Separator];
+    if !more.is_empty() {
+        rows.push(Entry::Submenu(Item::new(3, t("plugin.calc.sort.addKey"), "ui/list"), more));
+    }
+    rows.push(Entry::Item(Item::new(2, t("plugin.calc.sort.header"), "ui/heading").checked(me.header_row)));
+    me.sh.menu(cx, rows, at, tag::SORT);
+}
+
+/// What a sort moves: the selection, or the table around the cell.
+fn sort_block(me: &Calc) -> Block {
+    let sel = me.sel();
+    if sel.is_cell() { me.d.table_around(me.active.0, me.active.1) } else { clip(me, sel) }
 }
 
 const KINDS: [&str; 8] = ["general", "number", "percent", "currency", "date", "time", "datetime", "text"];
@@ -314,14 +340,16 @@ fn filter_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut FilterCol
     me.changed(cx, true);
 }
 
-/// Sorts the selection, or the table around the cell, by column `c`.
-fn sort(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, up: bool, header: bool) {
+/// Sorts the selection, or the table around the cell, by column `c`, then by those in
+/// `then` (and whether down).
+fn sort(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, up: bool, then: &[(usize, bool)], header: bool) {
     let sel = me.sel();
-    let b = if sel.is_cell() { me.d.table_around(me.active.0, me.active.1) } else { clip(me, sel) };
+    let b = sort_block(me);
+    let keys: Vec<(u32, bool)> = std::iter::once((c as u32, !up)).chain(then.iter().map(|(c, down)| (*c as u32, *down))).collect();
     let (lo, hi) = corners(b);
     let i = me.d.wb.active;
     let values = me.d.values[i].clone();
-    if me.d.book(sel, |w| workbook::sort_range(&mut w.sheets[i], &values, lo, hi, &[(c as u32, !up)], header)).is_err() {
+    if me.d.book(sel, |w| workbook::sort_range(&mut w.sheets[i], &values, lo, hi, &keys, header)).is_err() {
         me.sh.say(cx, t("plugin.calc.toast.sortFailed"), true);
     }
     me.changed(cx, true);
@@ -375,8 +403,18 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
                 me.header_row = !me.header_row;
                 return act(me, cx, Act::Sort);
             }
-            let (c, h) = (me.active.1, me.header_row);
-            sort(me, cx, c, id == 0, h);
+            if id >= 100 {
+                // In, the other way round, out.
+                let c = id as usize - 100;
+                match me.then.iter().position(|x| x.0 == c) {
+                    None => me.then.push((c, false)),
+                    Some(k) if !me.then[k].1 => me.then[k].1 = true,
+                    Some(k) => drop(me.then.remove(k)),
+                }
+                return act(me, cx, Act::Sort);
+            }
+            let (c, h, then) = (me.active.1, me.header_row, std::mem::take(&mut me.then));
+            sort(me, cx, c, id == 0, &then, h);
         }
         tag::FREEZE => {
             let (r, c) = (me.active.0 as u32, me.active.1 as u32);
@@ -393,7 +431,7 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
                 me.anchor = (a.row as usize - 1, a.col as usize);
                 me.active = (b.row as usize - 1, b.col as usize);
                 let c = me.about;
-                sort(me, cx, c, id == 0, true);
+                sort(me, cx, c, id == 0, &[], true);
                 (me.anchor, me.active) = was;
                 me.changed(cx, false);
             }
@@ -450,7 +488,7 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
             4 => clear(me, cx),
             5 | 6 => {
                 let (c, h) = (me.active.1, me.header_row);
-                sort(me, cx, c, id == 5, h);
+                sort(me, cx, c, id == 5, &[], h);
             }
             7 => add_chart(me, cx, "column"),
             30 | 31 => {
@@ -612,6 +650,7 @@ fn edit(me: &mut Calc, cx: &mut Cx<Calc>, with: Option<char>, in_bar: bool) {
 /// Takes the edit into the cell.
 pub fn commit(me: &mut Calc, cx: &mut Cx<Calc>) {
     let Some(e) = me.edit.take() else { return };
+    close_hints(me, cx);
     let (r, c) = e.at;
     let num = me.d.look(r, c).num;
     let v = me.d.loc.stored_as(e.field.text(), num.as_ref());
@@ -627,7 +666,69 @@ pub fn commit(me: &mut Calc, cx: &mut Cx<Calc>) {
 
 fn cancel(me: &mut Calc, cx: &mut Cx<Calc>) {
     me.edit = None;
+    close_hints(me, cx);
     view::place(me);
+    cx.mark_area(me.sh.id, me.lay_grid);
+    cx.mark_area(me.sh.id, me.lay_bar);
+}
+
+fn close_hints(me: &mut Calc, cx: &mut Cx<Calc>) {
+    if me.hints.is_open() {
+        cx.mark_area(me.sh.id, me.hints.area());
+    }
+    me.hints.close();
+}
+
+/// What the word before the cursor of a formula could become.
+fn hint(me: &mut Calc, cx: &mut Cx<Calc>) {
+    let Some(e) = &me.edit else { return close_hints(me, cx) };
+    let list = word_at(e.field.text(), e.field.cursor()).map(|(a, b, w)| {
+        me.hint = (a, b, false);
+        let own = me.d.wb.names.iter().map(|n| n.name.as_str()).chain(me.d.wb.tables.iter().map(|t| t.name.as_str()));
+        let up = w.to_uppercase();
+        let mut v: Vec<&str> = engine::FUNCTIONS.iter().copied().chain(own).filter(|n| n.to_uppercase().starts_with(&up)).take(60).collect();
+        // Nothing to add to a name that is there already.
+        if v.len() == 1 && v[0].eq_ignore_ascii_case(&w) {
+            v.clear();
+        }
+        v.into_iter().map(|n| lite_ui::autocomplete::Suggestion::new(n, "")).collect::<Vec<_>>()
+    });
+    let in_bar = e.in_bar;
+    close_hints(me, cx);
+    let Some(list) = list.filter(|l| !l.is_empty()) else { return };
+    let under = if in_bar { me.parts.iter().find(|p| p.1 == Hit::Formula).map(|p| p.0) } else { view::edit_rect(me) };
+    let mut under = under.unwrap_or(me.lay_bar);
+    under.2 = under.2.min(260.0);
+    me.hints.set(list);
+    me.hints.place(&me.sh.text, under, (me.sh.w, me.lay_grid.1 + me.lay_grid.3));
+    cx.mark_area(me.sh.id, me.hints.area());
+}
+
+/// The word a formula's cursor stands after: where it begins and ends, and it.
+fn word_at(s: &str, cursor: usize) -> Option<(usize, usize, String)> {
+    let s: Vec<char> = s.chars().take(cursor).collect();
+    let of_word = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '.');
+    let a = s.iter().rposition(|c| !of_word(c))? + 1;
+    let quoted = |q: char| s[..a].iter().filter(|c| **c == q).count() % 2 == 1;
+    let w: String = s[a..].iter().collect();
+    // A word after `!` or `[` belongs to a sheet or a table.
+    (s[0] == '=' && w.starts_with(|c: char| c.is_alphabetic() || c == '_') && !quoted('"') && !quoted('\'') && !matches!(s[a - 1], '!' | '[' | '$')).then_some((a, cursor.min(s.len()), w))
+}
+
+/// Writes `name` in place of the word: a function with its bracket.
+fn take_hint(me: &mut Calc, cx: &mut Cx<Calc>, name: &str) {
+    let (a, b, _) = me.hint;
+    let function = engine::FUNCTIONS.contains(&name);
+    if let Some(e) = &mut me.edit {
+        let s: Vec<char> = e.field.text().chars().collect();
+        let open = function && s.get(b) != Some(&'(');
+        let new: Vec<char> = name.chars().chain(open.then_some('(')).collect();
+        let out: String = s[..a].iter().chain(&new).chain(&s[b.min(s.len())..]).collect();
+        e.field.set(&out);
+        e.field.set_cursor(a + new.len() + usize::from(function && !open));
+        e.pick = None;
+    }
+    close_hints(me, cx);
     cx.mark_area(me.sh.id, me.lay_grid);
     cx.mark_area(me.sh.id, me.lay_bar);
 }
@@ -705,6 +806,7 @@ fn paste(me: &mut Calc, cx: &mut Cx<Calc>) {
 pub fn pasted(me: &mut Calc, cx: &mut Cx<Calc>, s: String) {
     if let Some(e) = &mut me.edit {
         e.field.insert(&s.replace('\n', " "));
+        close_hints(me, cx);
         cx.mark_area(me.sh.id, me.lay_grid);
         cx.mark_area(me.sh.id, me.lay_bar);
         return;
@@ -752,6 +854,9 @@ pub fn pasted(me: &mut Calc, cx: &mut Cx<Calc>, s: String) {
 pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: Pointer) {
     match ev {
         Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+            if me.hints.pointer(x, y) {
+                cx.mark_area(me.sh.id, me.hints.area());
+            }
             if me.drag.is_some() {
                 return drag(me, cx, x, y);
             }
@@ -780,6 +885,13 @@ pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: Pointer) {
         Pointer::Scroll { dy } => {
             let (x, y) = me.sh.pointer;
             let (ctrl, shift) = cx.modifiers();
+            if me.hints.contains(x, y) {
+                if me.hints.scroll(dy) {
+                    cx.mark_area(me.sh.id, me.hints.area());
+                }
+                return;
+            }
+            close_hints(me, cx);
             if inside(me.lay_tabs, x, y) {
                 return tabs_by(me, cx, if dy > 0.0 { 1 } else { -1 });
             }
@@ -802,6 +914,13 @@ fn tabs_by(me: &mut Calc, cx: &mut Cx<Calc>, d: i32) {
 }
 
 fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
+    if me.hints.contains(x, y) {
+        if let Some(n) = me.hints.row_at(x, y).map(|i| me.hints.items[i].title.clone()) {
+            take_hint(me, cx, &n);
+        }
+        return;
+    }
+    close_hints(me, cx);
     if let Some(h) = view::hit(me, x, y) {
         match h {
             Hit::Tab(i) if button == BTN_RIGHT => tab_menu(me, cx, i, (x, y)),
@@ -845,10 +964,21 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
     // Inside the cell being edited: the cursor.
     if let (Some(r), Some(e)) = (view::edit_rect(me), &mut me.edit) {
         if inside(r, x, y) {
+            let _cell = lite_ui::theme::unscaled();
             e.field.click(&me.sh.text, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), x, 13.0 * me.zoom);
             (e.quick, e.pick) = (false, None);
             return cx.mark_area(me.sh.id, r);
         }
+    }
+    if button == BTN_LEFT && me.edit.is_none() && me.chart.is_none() && me.grid.on_handle(me.sel(), x, y) {
+        let b = me.sel();
+        if me.sh.clicks == 2 {
+            me.drag = None;
+            let to = down_to(me, b);
+            return fill(me, cx, b, to);
+        }
+        me.drag = Some(Drag::Fill(b));
+        return;
     }
     let Some(at) = me.grid.at(x, y) else { return };
     // Charts lie over the cells.
@@ -924,6 +1054,35 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
     }
 }
 
+/// Where the corner of `b` goes when it is dragged to a cell: past one side of it.
+fn reach(b: Block, (r, c): (usize, usize)) -> Block {
+    let out = |x: usize, a: usize, z: usize| if x < a { a - x } else { x.saturating_sub(z) };
+    let (dr, dc) = (out(r, b.r0, b.r1), out(c, b.c0, b.c1));
+    if dr >= dc { Block { r0: b.r0.min(r), r1: b.r1.max(r), ..b } } else { Block { c0: b.c0.min(c), c1: b.c1.max(c), ..b } }
+}
+
+/// As far down as the cells beside `b` have something: a double click on its corner.
+fn down_to(me: &Calc, b: Block) -> Block {
+    let far = |c: usize| (b.r1 + 1..me.d.sheet().rows as usize).take_while(|r| !me.d.raw(*r, c).is_empty()).last();
+    let side = b.c0.checked_sub(1).and_then(far).or_else(|| far(b.c1 + 1));
+    Block { r1: side.unwrap_or(b.r1), ..b }
+}
+
+fn fill(me: &mut Calc, cx: &mut Cx<Calc>, from: Block, to: Block) {
+    if to == from {
+        return;
+    }
+    // A whole column goes on as far as it has something.
+    let own = clip(me, from);
+    let to = if (to.r0, to.r1) != (from.r0, from.r1) { Block { r0: to.r0, r1: to.r1, ..own } } else { Block { c0: to.c0, c1: to.c1, ..own } };
+    let lists: Vec<Vec<String>> = ["weekdays", "months"].iter().map(|k| i18n::tn("lite.office", k).split(',').map(|s| s.trim().to_string()).collect()).collect();
+    let (ctrl, _) = cx.modifiers();
+    if me.d.fill(own, to, ctrl, &me.hidden, &lists) {
+        me.changed(cx, false);
+    }
+    me.select(cx, (to.r1, to.c1), (to.r0, to.c0), false);
+}
+
 /// A selection with its first cell the active one: it grows from there.
 fn extend(me: &mut Calc, cx: &mut Cx<Calc>, anchor: (usize, usize), to: (usize, usize)) {
     // `active` is where typing goes: the cell the selection began in.
@@ -983,6 +1142,15 @@ fn drag(me: &mut Calc, cx: &mut Cx<Calc>, x: f32, y: f32) {
             let to = me.grid.nearest(x, y);
             pick(me, cx, to);
         }
+        Some(Drag::Fill(b)) => {
+            let to = reach(b, me.grid.nearest(x, y));
+            let to = (to != b).then_some(to);
+            if me.grid.target != to {
+                me.grid.target = to;
+                cx.mark_area(me.sh.id, v);
+            }
+            scroll(me, cx);
+        }
         Some(Drag::Cols(from)) => {
             let c = me.grid.nearest(x, y).1;
             let last = me.d.sheet().rows as usize - 1;
@@ -1035,6 +1203,12 @@ fn release(me: &mut Calc, cx: &mut Cx<Calc>) {
                 size_rows(me, cx, r, Some(now));
             }
         }
+        Some(Drag::Fill(b)) => {
+            if let Some(to) = me.grid.target.take() {
+                cx.mark_area(me.sh.id, me.lay_grid);
+                fill(me, cx, b, to);
+            }
+        }
         Some(Drag::Chart(..)) => {
             if let Some(g) = me.ghost.take() {
                 let (r, c) = me.grid.nearest(g.0 + 4.0, g.1 + 4.0);
@@ -1058,6 +1232,13 @@ fn moved(me: &mut Calc, cx: &mut Cx<Calc>, dr: i32, dc: i32, shift: bool, ctrl: 
     // Shift moves the far corner, and the cell typing goes to stays.
     let from = if shift { me.anchor } else { me.active };
     let mut to = if ctrl { me.d.jump(from, dr, dc) } else { ((from.0 as i32 + dr).clamp(0, last.0) as usize, (from.1 as i32 + dc).clamp(0, last.1) as usize) };
+    // Merged cells are one: past them, or to the cell that holds them.
+    if !shift && !ctrl {
+        if let Some(m) = me.grid.merged_at(from.0, from.1).filter(|m| m.contains(to.0, to.1)) {
+            to = ((if dr > 0 { m.r1 + 1 } else { to.0 }).min(last.0 as usize), (if dc > 0 { m.c1 + 1 } else { to.1 }).min(last.1 as usize));
+        }
+        to = me.grid.holder(to.0, to.1);
+    }
     // Over the rows a filter hides.
     while dr != 0 && me.hidden.contains(&(to.0 as u32 + 1)) && (0..=last.0).contains(&(to.0 as i32 + dr.signum())) {
         to.0 = (to.0 as i32 + dr.signum()) as usize;
@@ -1075,6 +1256,26 @@ fn moved(me: &mut Calc, cx: &mut Cx<Calc>, dr: i32, dc: i32, shift: bool, ctrl: 
 
 pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: Key) {
     let letter = k.letter.map(|c| c.to_ascii_lowercase());
+    if me.hints.is_open() && !k.ctrl {
+        // Enter takes what is typed, unless the arrows went to a name.
+        if k.code == code::ENTER && !me.hint.2 {
+            close_hints(me, cx);
+        }
+        let area = me.hints.area();
+        let names: Vec<String> = me.hints.items.iter().map(|s| s.title.clone()).collect();
+        match me.hints.key(&k) {
+            AcKey::Pick(i) => {
+                cx.mark_area(me.sh.id, area);
+                return take_hint(me, cx, &names[i]);
+            }
+            AcKey::Moved => {
+                me.hint.2 = true;
+                return cx.mark_area(me.sh.id, area);
+            }
+            AcKey::Closed => return cx.mark_area(me.sh.id, area),
+            AcKey::Ignored => {}
+        }
+    }
     if let Some(e) = &mut me.edit {
         let quick = e.quick;
         match k.code {
@@ -1115,6 +1316,7 @@ pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: Key) {
                 cx.mark_area(me.sh.id, (r.0 - 2.0, r.1 - 2.0, me.lay_grid.2, r.3 + 4.0));
             }
             cx.mark_area(me.sh.id, me.lay_bar);
+            hint(me, cx);
         }
         return;
     }
@@ -1214,6 +1416,13 @@ pub fn debug(me: &mut Calc, cx: &mut Cx<Calc>, d: &str) {
                 act(me, cx, a);
             }
         }
+        // debug fill A5: drags the selection's corner to there.
+        "fill" => {
+            if let Some(p) = parse_ref(rest) {
+                let b = me.sel();
+                fill(me, cx, b, reach(b, (p.row as usize - 1, p.col as usize)));
+            }
+        }
         // debug menu <tag> <id>
         "menu" => {
             let mut p = rest.split(' ').filter_map(|s| s.parse().ok());
@@ -1245,5 +1454,31 @@ pub fn debug(me: &mut Calc, cx: &mut Cx<Calc>, d: &str) {
         "stats" => eprintln!("{APP}: cells {} sheets {} dirty {}", me.d.wb.cell_count(), me.d.wb.sheets.len(), me.d.dirty()),
         "quit" => cx.quit(),
         _ => eprintln!("{APP}: unknown debug command {d:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_word_a_formula_is_at() {
+        let w = |s: &str| word_at(s, s.chars().count()).map(|x| (x.0, x.2));
+        assert_eq!(w("=su"), Some((1, "su".into())));
+        assert_eq!(w("=1+SUM(A1,ave"), Some((10, "ave".into())));
+        assert_eq!(w("=NORM.D"), Some((1, "NORM.D".into())));
+        for s in ["su", "=", "=12", "=\"su", "='my su", "=Sheet!A", "=T[su", "=$A", ""] {
+            assert_eq!(w(s), None, "{s}");
+        }
+        assert_eq!(word_at("=su+1", 2), Some((1, 2, "s".into())));
+    }
+
+    #[test]
+    fn a_corner_goes_one_way() {
+        let b = Block { r0: 2, c0: 2, r1: 4, c1: 3 };
+        assert_eq!(reach(b, (9, 4)), Block { r1: 9, ..b });
+        assert_eq!(reach(b, (5, 8)), Block { c1: 8, ..b });
+        assert_eq!(reach(b, (0, 2)), Block { r0: 0, ..b });
+        assert_eq!(reach(b, (3, 3)), b);
     }
 }

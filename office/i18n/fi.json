@@ -55,5 +55,7 @@
   "lite.office.password": "Salasana",
   "lite.office.protected": "Tämä asiakirja on suojattu salasanalla.",
   "lite.office.unlock": "Avaa",
-  "lite.office.wrongPassword": "Väärä salasana."
+  "lite.office.wrongPassword": "Väärä salasana.",
+  "lite.office.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.office.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu"
 }

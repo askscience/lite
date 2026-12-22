@@ -65,6 +65,7 @@ fn plan(widths: &[f32], heights: &[f32], frozen: usize) -> Plan {
 
 /// The active sheet of `wb` as a PDF.
 pub fn pdf(wb: Workbook, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
+    let _paper = lite_ui::theme::unscaled();
     let mut d = Doc::new(wb, title, loc);
     let s = d.sheet().clone();
     let hidden = hidden_rows(&s, &d.values[d.wb.active]);
@@ -120,8 +121,27 @@ pub fn pdf(wb: Workbook, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
             for x in xs.iter().chain([&right]) {
                 fill_rect(&mut cv, x - 1.0, edge - 1.0, 1.0, low - edge + 1.0, k.line);
             }
+            let span = |lo: usize, hi: usize, items: &[usize], at: &[f32], size: &[f32]| -> Option<(f32, f32)> {
+                let mut on = items.iter().zip(at).filter(|(i, _)| (lo..=hi).contains(*i));
+                let first = on.next()?;
+                let last = on.next_back().unwrap_or(first);
+                Some((*first.1, last.1 + size[*last.0] - first.1))
+            };
+            let mut over = Vec::new();
+            for (a, b) in &s.merged {
+                let (r0, c0) = (a.row as usize - 1, a.col as usize);
+                if let (Some(y), Some(x)) = (span(r0, b.row as usize - 1, page_rows, &ys, &heights), span(c0, b.col as usize, page_cols, &xs, &widths)) {
+                    let q = (x.0, y.0, x.1, y.1);
+                    fill_rect(&mut cv, q.0, q.1, q.2 - 1.0, q.3 - 1.0, Color::WHITE);
+                    view::cell(&mut cv, &mut text, &k, q, &d.shown(r0, c0), CELL_TEXT, 1.0, q.2);
+                    over.push((r0..b.row as usize, c0..=b.col as usize));
+                }
+            }
             for (r, y) in page_rows.iter().zip(&ys) {
                 for (n, (c, x)) in page_cols.iter().zip(&xs).enumerate() {
+                    if over.iter().any(|(rows, cols)| rows.contains(r) && cols.contains(c)) {
+                        continue;
+                    }
                     let shown = d.shown(*r, *c);
                     if shown.text.is_empty() && shown.look.is_none() {
                         continue;

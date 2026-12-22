@@ -55,5 +55,7 @@
   "lite.office.password": "Passwort",
   "lite.office.protected": "Dieses Dokument ist mit einem Passwort geschützt.",
   "lite.office.unlock": "Öffnen",
-  "lite.office.wrongPassword": "Falsches Passwort."
+  "lite.office.wrongPassword": "Falsches Passwort.",
+  "lite.office.weekdays": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
+  "lite.office.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember"
 }

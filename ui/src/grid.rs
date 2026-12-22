@@ -21,6 +21,8 @@ pub const HEAD_W: f32 = 44.0;
 pub const HEAD_H: f32 = 24.0;
 /// How close to an edge between two headers the pointer grabs it.
 const GRAB: f32 = 4.0;
+/// How close to the selection's corner.
+const HANDLE: f32 = 7.0;
 
 /// Cells of one size, side by side.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,6 +129,10 @@ impl Block {
     pub fn contains(&self, r: usize, c: usize) -> bool {
         (self.r0..=self.r1).contains(&r) && (self.c0..=self.c1).contains(&c)
     }
+    /// Whether the two have a cell in common.
+    pub fn meets(&self, o: &Block) -> bool {
+        self.r0 <= o.r1 && o.r0 <= self.r1 && self.c0 <= o.c1 && o.c0 <= self.c1
+    }
     pub fn is_cell(&self) -> bool {
         self.r0 == self.r1 && self.c0 == self.c1
     }
@@ -150,6 +156,12 @@ pub struct Grid {
     /// Frozen rows and columns.
     pub frozen: (usize, usize),
     pub zoom: f32,
+    /// The selection has a corner to drag, to fill the cells next to it.
+    pub handle: bool,
+    /// The cells such a drag would fill, outlined.
+    pub target: Option<Block>,
+    /// Cells shown as one: the first of each holds what shows.
+    pub merged: Vec<Block>,
     view: R,
     x: Scroll,
     y: Scroll,
@@ -224,6 +236,34 @@ impl Grid {
         (at + size * self.zoom).round()
     }
 
+    /// The merged cells (r, c) is one of.
+    pub fn merged_at(&self, r: usize, c: usize) -> Option<Block> {
+        self.merged.iter().find(|m| m.contains(r, c)).copied()
+    }
+
+    /// The cell that holds what shows at (r, c).
+    pub fn holder(&self, r: usize, c: usize) -> (usize, usize) {
+        self.merged_at(r, c).map_or((r, c), |m| (m.r0, m.c0))
+    }
+
+    /// A cell on screen, with those merged with it.
+    pub fn whole(&self, r: usize, c: usize) -> R {
+        self.merged_at(r, c).map_or_else(|| self.cell(r, c), |m| self.block(m))
+    }
+
+    /// `b` with the rest of the merged cells it cuts.
+    pub fn spread(&self, mut b: Block) -> Block {
+        loop {
+            let was = b;
+            for m in self.merged.iter().filter(|m| m.meets(&was)) {
+                b = Block { r0: b.r0.min(m.r0), c0: b.c0.min(m.c0), r1: b.r1.max(m.r1), c1: b.c1.max(m.c1) };
+            }
+            if b == was {
+                return b;
+            }
+        }
+    }
+
     pub fn block(&self, b: Block) -> R {
         let (p, q) = (self.cell(b.r0, b.c0), self.cell(b.r1, b.c1));
         (p.0, p.1, q.0 + q.2 - p.0, q.1 + q.3 - p.1)
@@ -232,7 +272,20 @@ impl Grid {
     /// The part of `b` on screen, headers and frozen cells aside, to repaint it.
     pub fn shown(&self, b: Block) -> Option<R> {
         let r = self.block(b);
-        crate::pages::cut((r.0 - 3.0, r.1 - 3.0, r.2 + 6.0, r.3 + 6.0), self.view)
+        crate::pages::cut((r.0 - 5.0, r.1 - 5.0, r.2 + 10.0, r.3 + 10.0), self.view)
+    }
+
+    /// Whether (x, y) is on the corner of `sel` that fills cells when dragged.
+    pub fn on_handle(&self, sel: Block, x: f32, y: f32) -> bool {
+        if !self.handle {
+            return false;
+        }
+        let ((ox, oy), (fx, fy)) = (self.origin(), self.frozen_size());
+        let r = if sel.is_cell() { self.whole(sel.r0, sel.c0) } else { self.block(sel) };
+        let (hx, hy) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
+        // Not when it is under the headers or the frozen cells.
+        let free = (sel.c1 < self.frozen.1 || hx >= ox + fx) && (sel.r1 < self.frozen.0 || hy >= oy + fy) && hx > ox && hy > oy;
+        free && (x - hx).abs() <= HANDLE && (y - hy).abs() <= HANDLE
     }
 
     /// A place on the sheet (unzoomed pixels) on screen, for what floats over it.
@@ -300,7 +353,10 @@ impl Grid {
                 }
                 Some(Hit::Row(r))
             }
-            _ => (sx <= self.cols.end() && sy <= self.rows.end()).then_some(Hit::Cell(r, c)),
+            _ => (sx <= self.cols.end() && sy <= self.rows.end()).then(|| {
+                let (r, c) = self.holder(r, c);
+                Hit::Cell(r, c)
+            }),
         }
     }
 
@@ -393,6 +449,8 @@ impl Grid {
                     fill_rect(cv, x.0 + x.2 - 1.0, area.1, 1.0, (y1 - area.1).max(0.0), k.line);
                 }
             }
+            let here = Block { r0: rs.start, c0: cs.start, r1: rs.end.max(1) - 1, c1: cs.end.max(1) - 1 };
+            let merged: Vec<Block> = self.merged.iter().filter(|m| m.meets(&here)).copied().collect();
             for r in rs.clone() {
                 let y = self.cell(r, cs.start);
                 if y.3 <= 0.0 || !cv.visible(v.0, y.1 - 1.0, v.2, y.3 + 2.0) {
@@ -400,9 +458,16 @@ impl Grid {
                 }
                 for c in cs.clone() {
                     let q = self.cell(r, c);
-                    if q.2 > 0.0 {
+                    if q.2 > 0.0 && !merged.iter().any(|m| m.contains(r, c)) {
                         cell(cv, text, r, c, q);
                     }
+                }
+            }
+            for m in merged {
+                let q = self.block(m);
+                if q.2 > 0.0 && q.3 > 0.0 && cv.visible(q.0, q.1, q.2, q.3) {
+                    fill_rect(cv, q.0, q.1, q.2 - 1.0, q.3 - 1.0, k.ground);
+                    cell(cv, text, m.r0, m.c0, q);
                 }
             }
             if i == 0 {
@@ -425,7 +490,8 @@ impl Grid {
     }
 
     fn selection(&self, cv: &mut Canvas, k: &Colors, sel: Block, active: (usize, usize)) {
-        let r = self.block(sel);
+        let r = if sel.is_cell() { self.whole(sel.r0, sel.c0) } else { self.block(sel) };
+        let whole = self.whole(active.0, active.1);
         let line = |cv: &mut Canvas, r: R, w: f32| {
             fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 1.0, w, k.accent);
             fill_rect(cv, r.0 - 1.0, r.1 + r.3 - w, r.2 + 1.0, w, k.accent);
@@ -434,7 +500,7 @@ impl Grid {
         };
         if !sel.is_cell() {
             // The tint, but not on the active cell.
-            let a = self.cell(active.0, active.1);
+            let a = whole;
             let c = fade(k.accent, 0.14);
             fill_rect(cv, r.0, r.1, r.2, a.1 - r.1, c);
             fill_rect(cv, r.0, a.1 + a.3, r.2, r.1 + r.3 - a.1 - a.3, c);
@@ -442,7 +508,14 @@ impl Grid {
             fill_rect(cv, a.0 + a.2, a.1, r.0 + r.2 - a.0 - a.2, a.3, c);
             line(cv, r, 1.0);
         }
-        line(cv, self.cell(active.0, active.1), 2.0);
+        line(cv, whole, 2.0);
+        if let Some(t) = self.target {
+            line(cv, self.block(t), 2.0);
+        } else if self.handle {
+            let (x, y) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
+            fill_rect(cv, x - 4.0, y - 4.0, 8.0, 8.0, k.ground);
+            fill_rect(cv, x - 3.0, y - 3.0, 6.0, 6.0, k.accent);
+        }
     }
 
     fn headers(&self, cv: &mut Canvas, text: &mut Text, k: &Colors, sel: Block, (rows, cols): (Range<usize>, Range<usize>), name: impl Fn(usize) -> String) {
@@ -541,6 +614,30 @@ mod tests {
         g.jump(0.0, 2000.0);
         assert_eq!(g.at(60.0, 30.0), Some(Hit::Cell(101, 0)));
         assert_eq!(g.cell(101, 0).1, 24.0);
+    }
+
+    #[test]
+    fn merged_cells_are_one() {
+        let mut g = grid();
+        g.merged = vec![Block::of((3, 1), (4, 2)), Block::of((4, 3), (6, 3))];
+        assert_eq!(g.at(400.0, 90.0), Some(Hit::Cell(3, 1)));
+        assert_eq!(g.whole(4, 2), g.block(Block::of((3, 1), (4, 2))));
+        assert_eq!(g.holder(5, 0), (5, 0));
+        assert_eq!(g.spread(Block::of((3, 0), (3, 1))), Block::of((3, 0), (4, 2)));
+        assert_eq!(g.spread(Block::of((4, 0), (4, 3))), Block::of((3, 0), (6, 3)));
+    }
+
+    #[test]
+    fn the_corner_of_a_selection() {
+        let mut g = grid();
+        let sel = Block::of((0, 0), (3, 1));
+        assert!(!g.on_handle(sel, 343.0, 83.0), "only where cells can be filled");
+        g.handle = true;
+        assert!(g.on_handle(sel, 343.0, 83.0) && !g.on_handle(sel, 330.0, 83.0));
+        g.frozen = (1, 0);
+        g.layout((0.0, 0.0, 544.0, 224.0));
+        g.jump(0.0, 40.0);
+        assert!(!g.on_handle(sel, 343.0, 43.0), "it went under the frozen row");
     }
 
     #[test]

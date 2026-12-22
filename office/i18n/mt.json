@@ -55,5 +55,7 @@
   "lite.office.password": "Password",
   "lite.office.protected": "Dan id-dokument huwa protett b'password.",
   "lite.office.unlock": "Iftaħ",
-  "lite.office.wrongPassword": "Password ħażina."
+  "lite.office.wrongPassword": "Password ħażina.",
+  "lite.office.weekdays": "it-Tnejn,it-Tlieta,l-Erbgħa,il-Ħamis,il-Ġimgħa,is-Sibt,il-Ħadd",
+  "lite.office.months": "Jannar,Frar,Marzu,April,Mejju,Ġunju,Lulju,Awwissu,Settembru,Ottubru,Novembru,Diċembru"
 }

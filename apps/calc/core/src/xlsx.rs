@@ -522,6 +522,13 @@ fn sheet_xml(
             }
         }
     }
+    if !sheet.merged.is_empty() {
+        s.push_str(&format!("<mergeCells count=\"{}\">", sheet.merged.len()));
+        for (a, b) in &sheet.merged {
+            s.push_str(&format!("<mergeCell ref=\"{}:{}\"/>", ref_name(*a), ref_name(*b)));
+        }
+        s.push_str("</mergeCells>");
+    }
     s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>");
     if let Some(id) = drawing {
         s.push_str(&format!("<drawing r:id=\"{id}\"/>"));
@@ -1054,6 +1061,11 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
         if matches!(attr(&pane, "state"), Some("frozen" | "frozenSplit")) {
             sheet.freeze.cols = attr(&pane, "xSplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
             sheet.freeze.rows = attr(&pane, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+        }
+    }
+    if let Some(m) = child(&root, NS_MAIN, "mergeCells") {
+        for (a, b) in children(&m, NS_MAIN, "mergeCell").filter_map(|c| parse_range(attr(&c, "ref")?, MAX_ROWS)) {
+            sheet.merge(a, b);
         }
     }
     if let Some(af) = child(&root, NS_MAIN, "autoFilter") {

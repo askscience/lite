@@ -55,5 +55,7 @@
   "lite.office.password": "Adgangskode",
   "lite.office.protected": "Dokumentet er beskyttet med en adgangskode.",
   "lite.office.unlock": "Åbn",
-  "lite.office.wrongPassword": "Forkert adgangskode."
+  "lite.office.wrongPassword": "Forkert adgangskode.",
+  "lite.office.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.office.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december"
 }

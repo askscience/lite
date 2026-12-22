@@ -1127,6 +1127,9 @@ pub enum Piece {
     /// `sheet` as written (unquoted), `word` a cell ref (`$A1`) or a column
     /// (`A`, in `A:B`).
     Ref { sheet: Option<String>, word: String },
+    /// A name that belongs to a sheet (`Data!Total`): it stays what it is wherever the
+    /// formula goes.
+    Name { sheet: String, word: String },
 }
 
 /// Split a formula (with or without `=`) into text and references.
@@ -1249,8 +1252,10 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
                 continue;
             }
             if let Some(s) = sheet {
-                // A sheet prefix before something that is not a reference.
-                text.push_str(&format!("{}!", quote_sheet(&s)));
+                flush(&mut text, &mut out);
+                out.push(Piece::Name { sheet: s, word });
+                i = k;
+                continue;
             }
             text.push_str(&word);
             i = k;
@@ -1278,6 +1283,7 @@ pub fn join_pieces(pieces: &[Piece]) -> String {
                 }
                 out.push_str(word);
             }
+            Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
         }
     }
     out
@@ -1342,6 +1348,13 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
                 changed = true;
                 match new {
                     Some(n) => Piece::Ref { sheet: Some(n.to_string()), word },
+                    None => Piece::Text("#REF!".into()),
+                }
+            }
+            Piece::Name { sheet, word } if sheet.eq_ignore_ascii_case(old) => {
+                changed = true;
+                match new {
+                    Some(n) => Piece::Name { sheet: n.to_string(), word },
                     None => Piece::Text("#REF!".into()),
                 }
             }

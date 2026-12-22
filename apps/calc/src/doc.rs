@@ -161,7 +161,7 @@ pub fn read(bytes: &[u8], format: Format) -> Option<Workbook> {
     Some(wb)
 }
 
-/// What the workbook model has no place for: fonts, merged cells, rows past its limits.
+/// What the workbook model has no place for: fonts, rows past its limits.
 fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
     let mut out = Vec::new();
     let Some(parts) = keep::parts(bytes) else { return out };
@@ -176,16 +176,14 @@ fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
     let fonts = &styles[styles.find("<fonts").unwrap_or(0)..styles.find("</fonts>").unwrap_or(0).max(styles.find("<fonts").unwrap_or(0))];
     // A chart keeps its numbers, title and kind; colors and fonts set elsewhere do not stay.
     let styled = parts.iter().any(|(n, d)| (n.starts_with("Object ") && n.ends_with("/content.xml") && contains(d, "<style:graphic-properties")) || (n.starts_with("xl/charts/chart") && contains(d, "<c:spPr")));
-    let mut merged = content.contains("table:covered-table-cell");
     let mut cells = content.matches("office:value-type=\"").count();
     for (n, d) in &parts {
         if n.starts_with("xl/worksheets/") && n.ends_with(".xml") {
             let s = String::from_utf8_lossy(d);
-            merged |= s.contains("<mergeCell ");
             cells += s.matches("<v>").count() + s.matches("<is>").count();
         }
     }
-    if merged || styled || distinct(fonts, "<sz val=\"") > 1 || distinct(fonts, "<name val=\"") > 1 || distinct(&content, "fo:font-size=\"") > 1 || distinct(&content, "style:font-name=\"") > 1 {
+    if styled || distinct(fonts, "<sz val=\"") > 1 || distinct(fonts, "<name val=\"") > 1 || distinct(&content, "fo:font-size=\"") > 1 || distinct(&content, "style:font-name=\"") > 1 {
         out.push(Lost::Formatting);
     }
     if cells > wb.cell_count() {
@@ -583,6 +581,53 @@ impl Doc {
         true
     }
 
+    /// Goes on with the cells of `from` over `to`, a block that reaches past one side of it;
+    /// `skip` are the rows that do not show.
+    pub fn fill(&mut self, from: Block, to: Block, other: bool, skip: &std::collections::BTreeSet<u32>, lists: &[Vec<String>]) -> bool {
+        use lite_calc_core::fill::{fill, Source};
+        let down = to.r0 < from.r0 || to.r1 > from.r1;
+        let back = to.r0 < from.r0 || to.c0 < from.c0;
+        let shows = |i: &usize| !down || !skip.contains(&(*i as u32 + 1));
+        let ((a, b), (lo, hi)) = if down { ((from.r0, from.r1), (to.r0, to.r1)) } else { ((from.c0, from.c1), (to.c0, to.c1)) };
+        let mut src: Vec<usize> = (a..=b).filter(shows).collect();
+        let mut new: Vec<usize> = if back { (lo..a).filter(shows).collect() } else { (b + 1..=hi).filter(shows).collect() };
+        if back {
+            src.reverse();
+            new.reverse();
+        }
+        let (mut cells, mut looks) = (Vec::new(), Vec::new());
+        let i = self.wb.active;
+        for across in if down { from.c0..=from.c1 } else { from.r0..=from.r1 } {
+            let at = |along: usize| if down { (along, across) } else { (across, along) };
+            let keys: Vec<String> = src.iter().map(|x| { let (r, c) = at(*x); key(r, c) }).collect();
+            let sheet = &self.wb.sheets[i];
+            let line: Vec<Source> = keys
+                .iter()
+                .map(|k| Source {
+                    raw: sheet.cells.get(k).map_or("", String::as_str),
+                    value: self.values[i].get(k),
+                    unit: match sheet.formats.get(k).and_then(|f| f.num.as_ref()) {
+                        Some(n) if n.kind == "time" => 1.0 / 24.0,
+                        Some(n) if n.is_date_like() => 1.0,
+                        _ => 0.0,
+                    },
+                })
+                .collect();
+            for (x, next) in new.iter().zip(fill(&line, new.len(), back, other, &self.loc, lists)) {
+                let ((r, c), (r0, c0)) = (at(*x), at(src[next.from]));
+                // Under a merged cell nothing would show.
+                if sheet.merged.iter().any(|(a, b)| (a.row as usize - 1..b.row as usize).contains(&r) && (a.col as usize..=b.col as usize).contains(&c) && (a.row as usize - 1, a.col as usize) != (r, c)) {
+                    continue;
+                }
+                let raw = line[next.from].raw;
+                let v = next.text.unwrap_or_else(|| if raw.trim_start().starts_with('=') { engine::shift_formula(raw, r as i64 - r0 as i64, c as i64 - c0 as i64) } else { raw.to_string() });
+                cells.push((r, c, Some(v)));
+                looks.push((r, c, sheet.formats.get(&keys[next.from]).cloned()));
+            }
+        }
+        self.set_all(cells, looks, to)
+    }
+
     pub fn format(&mut self, b: Block, p: &FormatPatch) {
         let i = self.wb.active;
         let (lo, hi) = corners(b);
@@ -834,6 +879,24 @@ mod tests {
     }
 
     #[test]
+    fn a_dragged_corner_fills() {
+        let mut d = doc();
+        let raw = |d: &Doc, r, c| d.raw(r, c).to_string();
+        d.set_cells(vec![(0, 5, Some("1".into())), (1, 5, Some("3".into())), (0, 6, Some("=F1*2".into())), (1, 6, Some("=F2*2".into()))], at(0, 5));
+        let from = Block { r0: 0, c0: 5, r1: 1, c1: 6 };
+        assert!(d.fill(from, Block { r1: 4, ..from }, false, &[3u32].into(), &[]));
+        assert_eq!((raw(&d, 2, 5), raw(&d, 3, 5), raw(&d, 4, 5)), (String::new(), "5".into(), "7".into()), "a hidden row is left alone");
+        assert_eq!((raw(&d, 3, 6), raw(&d, 4, 6)), ("=F4*2".into(), "=F5*2".into()));
+        assert_eq!(d.value(4, 6), Some(&Value::Number(14.0)));
+        // One step to undo; and to the left.
+        d.step(true);
+        assert_eq!(raw(&d, 4, 5), "");
+        let one = Block { r0: 1, c0: 5, r1: 1, c1: 5 };
+        assert!(d.fill(one, Block { c0: 3, ..one }, true, &Default::default(), &[]));
+        assert_eq!((raw(&d, 1, 4), raw(&d, 1, 3)), ("2".into(), "1".into()));
+    }
+
+    #[test]
     fn moves_and_tables() {
         let d = doc();
         assert_eq!(d.table_around(1, 1), Block { r0: 0, c0: 0, r1: 3, c1: 1 });
@@ -912,10 +975,13 @@ mod tests {
         };
         let mut wb = Workbook { sheets: vec![sheet("One"), sheet("It's 2")], ..Default::default() };
         wb.active = 1;
+        wb.sheets[0].merge(parse_ref("A1").unwrap(), parse_ref("B1").unwrap());
+        wb.sheets[0].merge(parse_ref("C3").unwrap(), parse_ref("D9").unwrap());
         for f in [Format::Ods, Format::Xlsx] {
             let d = Doc::new(wb.clone(), "x", Locale::of("en", "TRUE", "FALSE"));
             let l = load(&format!("x.{}", f.ext()), d.snap().encode(f).unwrap().bytes).unwrap();
             for (a, b) in d.wb.sheets.iter().zip(&l.wb.sheets) {
+                assert_eq!(a.merged, b.merged, "{f:?}");
                 let (a, b) = (serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
                 for (k, v) in a.as_object().unwrap() {
                     assert_eq!(&b[k], v, "{f:?} {k}");
@@ -1038,6 +1104,26 @@ mod tests {
             all.insert(id.into(), r);
         }
         let errors = d.values.iter().flat_map(|v| v.values()).filter(|v| matches!(v, Value::Error(engine::ErrorKind::Name))).count();
-        say(serde_json::json!({ "edits": all, "open ms": ms, "cells": d.wb.cell_count(), "unknown": errors }));
+        // What the formulas come to here, against what the program that wrote the file saved.
+        let (mut told, mut other) = (0, Vec::new());
+        if let Some(wb) = read(d.snap().file.as_deref().unwrap_or(&bytes), format) {
+            let t = std::time::Instant::now();
+            for ((s, got), n) in wb.sheets.iter().zip(wb.evaluate()).zip(1..) {
+                for (cell, k) in &s.kept.0 {
+                    let v = got.get(cell).cloned().unwrap_or(Value::Empty);
+                    told += 1;
+                    let same = match (&v, &k.value) {
+                        (Value::Number(a), Value::Number(b)) => (a - b).abs() <= 1e-7 * a.abs().max(b.abs()).max(1e-6),
+                        (a, b) => a.to_text() == b.to_text(),
+                    };
+                    if !same && other.len() < 200 {
+                        other.push(format!("{n}!{cell} {} = {} not {}", k.raw, v.to_text(), k.value.to_text()));
+                    }
+                }
+            }
+            all.insert("work ms".into(), serde_json::json!(t.elapsed().as_millis() as u64));
+        }
+        let work = all.remove("work ms");
+        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other }));
     }
 }

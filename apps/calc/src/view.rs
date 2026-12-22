@@ -20,8 +20,12 @@ use lite_office::files;
 use crate::doc::{block_name, Shown};
 use crate::{icons, t, Act, Calc};
 
-const BAR: f32 = 34.0;
-const TABS: f32 = 32.0;
+fn bar_h() -> f32 {
+    theme::line(34.0)
+}
+fn tabs_h() -> f32 {
+    theme::line(32.0)
+}
 pub const CELL_TEXT: f32 = 13.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -120,23 +124,24 @@ pub fn status(me: &Calc) -> (String, String) {
 
 pub fn place(me: &mut Calc) {
     let b = me.sh.lay.body;
+    let (bar, tabs) = (bar_h(), tabs_h());
     me.parts.clear();
-    me.lay_bar = (b.0, b.1, b.2, BAR);
-    me.lay_tabs = (b.0, b.1 + b.3 - TABS, b.2, TABS);
-    me.lay_grid = (b.0, b.1 + BAR, b.2, (b.3 - BAR - TABS).max(0.0));
-    let name_w = if me.sh.lay.compact { 64.0 } else { 90.0 };
+    me.lay_bar = (b.0, b.1, b.2, bar);
+    me.lay_tabs = (b.0, b.1 + b.3 - tabs, b.2, tabs);
+    me.lay_grid = (b.0, b.1 + bar, b.2, (b.3 - bar - tabs).max(0.0));
+    let name_w = name_w(me);
     let editing = me.edit.is_some();
     let mut right = b.0 + b.2 - 8.0;
     if editing {
         for h in [Hit::Take, Hit::Cancel] {
             right -= 28.0;
-            me.parts.push(((right, b.1 + 3.0, 28.0, 28.0), h));
+            me.parts.push(((right, b.1 + ((bar - 28.0) / 2.0).round(), 28.0, 28.0), h));
         }
     }
-    me.parts.push(((b.0 + name_w, b.1 + 3.0, right - b.0 - name_w - 4.0, BAR - 6.0), Hit::Formula));
+    me.parts.push(((b.0 + name_w, b.1 + 3.0, right - b.0 - name_w - 4.0, bar - 6.0), Hit::Formula));
     // The tabs, from the first shown; arrows when they do not all fit.
     let y = me.lay_tabs.1 + 3.0;
-    let h = TABS - 6.0;
+    let h = tabs - 6.0;
     let widths: Vec<f32> = me.d.wb.sheets.iter().map(|s| (me.sh.text.width(&s.name, 12.5, Weight::Medium) + 24.0).min(180.0)).collect();
     let mut x = b.0 + 8.0;
     let room = b.2 - 16.0 - 34.0;
@@ -156,6 +161,11 @@ pub fn place(me: &mut Calc) {
         x += w + 4.0;
     }
     me.parts.push(((x, y, 28.0, h), Hit::AddSheet));
+}
+
+/// The room of the address at the start of the formula bar.
+fn name_w(me: &Calc) -> f32 {
+    theme::line(if me.sh.lay.compact { 64.0 } else { 90.0 })
 }
 
 pub fn hit(me: &Calc, x: f32, y: f32) -> Option<Hit> {
@@ -196,6 +206,7 @@ pub fn paint(me: &mut Calc, cv: &mut Canvas) {
     let st = std::mem::take(&mut me.status);
     me.sh.paint(cv, &acts, &tools, (&st.0, &st.1));
     me.status = st;
+    me.hints.paint(cv, &mut me.sh.text);
     me.sh.paint_over(cv, &acts, &tools);
 }
 
@@ -241,7 +252,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                 for b in (c.saturating_sub(12)..c).rev() {
                     let s = d.shown(r, b);
                     if !s.text.is_empty() {
-                        if b >= grid.frozen.1 {
+                        if grid.merged_at(r, b).is_none() && b >= grid.frozen.1 {
                             cell(cv, text, &k, grid.cell(r, b), &s, size, z, run_room(grid, d, r, b, cols, &s, text, size));
                         }
                         break;
@@ -252,7 +263,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
             if s.text.is_empty() && s.look.is_none() {
                 return;
             }
-            let room = run_room(grid, d, r, c, cols, &s, text, size);
+            let room = if q.2 > grid.cell(r, c).2 { q.2 } else { run_room(grid, d, r, c, cols, &s, text, size) };
             cell(cv, text, &k, q, &s, size, z, room);
         },
         |cv, text| {
@@ -422,8 +433,9 @@ fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
 /// Where the cell being edited shows its text: it grows to the right.
 pub fn edit_rect(me: &Calc) -> Option<R> {
     let e = me.edit.as_ref()?;
-    let q = me.grid.cell(e.at.0, e.at.1);
+    let q = me.grid.whole(e.at.0, e.at.1);
     let v = me.lay_grid;
+    let _cell = theme::unscaled();
     let want = me.sh.text.width(e.field.text(), CELL_TEXT * me.zoom, Weight::Regular) + 22.0;
     let w = q.2.max(want).min(v.0 + v.2 - q.0).max(q.2.min(40.0));
     Some((q.0 - 1.0, q.1 - 1.0, w + 1.0, q.3 + 1.0))
@@ -439,6 +451,8 @@ fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
     fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, th.color("palette.accent"));
     fill_rect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, opaque());
     let Some(e) = &me.edit else { return };
+    // The cell's own size, whatever the interface's.
+    let _cell = theme::unscaled();
     e.field.paint_bare(cv, &mut me.sh.text, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), CELL_TEXT * me.zoom, "");
 }
 
@@ -453,7 +467,7 @@ fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
     fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
     let base = (r.1 + r.3 / 2.0 + 4.5).round();
     let name = block_name(me.sel());
-    let name_w = if me.sh.lay.compact { 64.0 } else { 90.0 };
+    let name_w = name_w(me);
     me.sh.text.draw_fit(cv, &name, r.0 + 12.0, base, 12.5, Weight::Medium, fg, name_w - 16.0);
     fill_rect(cv, r.0 + name_w - 4.0, r.1 + 8.0, 1.0, r.3 - 16.0, line);
     let parts = me.parts.clone();

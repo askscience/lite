@@ -17,6 +17,8 @@ use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value
 use crate::eval::{self, Input, Kept, Name, Output, Table};
 use crate::numfmt::NumFormat;
 
+/// Most merged blocks kept of a sheet.
+pub const MAX_MERGED: usize = 65_536;
 pub const MAX_SHEETS: usize = 64;
 /// Cells holding a value, across every sheet of a workbook.
 pub const MAX_CELLS: usize = 1_000_000;
@@ -352,6 +354,9 @@ pub struct Sheet {
     pub charts: Vec<Chart>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<Filter>,
+    /// Cells shown as one, by their corners: the first one holds what shows.
+    #[serde(skip)]
+    pub merged: Vec<(Pos, Pos)>,
     #[serde(skip)]
     pub origin: Origin,
     #[serde(skip)]
@@ -371,6 +376,7 @@ impl Default for Sheet {
             freeze: Freeze::default(),
             charts: Vec::new(),
             filter: None,
+            merged: Vec::new(),
             origin: Origin::default(),
             kept: Cached::default(),
         }
@@ -395,9 +401,17 @@ impl Sheet {
         (rows, cols)
     }
 
+    /// Notes that the cells from `a` to `b` show as one.
+    pub fn merge(&mut self, a: Pos, b: Pos) {
+        let b = Pos { row: b.row.min(MAX_ROWS), col: b.col.min(MAX_COLS - 1) };
+        if self.merged.len() < MAX_MERGED && (a.row < b.row || a.col < b.col) && a.row <= b.row && a.col <= b.col {
+            self.merged.push((a, b));
+        }
+    }
+
     /// Make the grid at least as big as what it holds (and within limits).
     pub fn fit(&mut self) {
-        let (r, c) = self.used_extent();
+        let (r, c) = self.merged.iter().fold(self.used_extent(), |(r, c), m| (r.max(m.1.row), c.max(m.1.col + 1)));
         self.rows = self.rows.max(r).clamp(1, MAX_ROWS);
         self.cols = self.cols.max(c).clamp(1, MAX_COLS);
     }
@@ -975,6 +989,9 @@ pub fn sort_range(
     let first = if header { a.row + 1 } else { a.row };
     if first > b.row {
         return Ok(0);
+    }
+    if sheet.merged.iter().any(|(p, q)| p.row <= b.row && q.row >= first && p.col <= b.col && q.col >= a.col) {
+        return Err("The range has merged cells".into());
     }
     let rows: Vec<u32> = (first..=b.row).collect();
     let value_at = |row: u32, col: u32| values.get(&ref_name(Pos { row, col })).cloned().unwrap_or(Value::Empty);
