@@ -49,6 +49,9 @@ apk)
     EXTRA="qt6-qtwebengine qt6-qtwayland"
     # Qt is a shared library: the program links musl dynamically too.
     export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=-crt-static"
+    # .cargo/config.toml links this target with rust-lld for the static build;
+    # against the system's libraries the compiler driver must link.
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=cc
     ;;
 *) die "unknown format: $FMT" ;;
 esac

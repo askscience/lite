@@ -135,6 +135,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
+      # One distribution failing must not hide how the others went.
+      fail-fast: false
       matrix:
         include:
           - format: deb
