@@ -2,7 +2,7 @@
 //! over it.
 
 use lite_traveler_core::tiles::ATTRIBUTION;
-use lite_ui::button::{Button, ButtonKind};
+use lite_ui::button::{Button, ButtonKind, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, paint};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action};
@@ -494,8 +494,7 @@ impl Traveler {
                 continue;
             }
             plate(cv, *r, CTRL / 2.0);
-            widgets::highlight(cv, *r, CTRL / 2.0, 0.08, self.fx.get(*h));
-            icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 20.0, if *h == Hit::Recenter { th.color("palette.accent") } else { fg });
+            IconButton::new(name).size(20.0).active(*h == Hit::Recenter).paint(cv, *r, self.fx.get(*h));
         }
         if let (Some(r), Some(p)) = (self.peek_r(), self.place.clone()) {
             plate(cv, r, 14.0);

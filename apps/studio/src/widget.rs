@@ -19,7 +19,7 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_studio_core::files::{self, Entry};
 use lite_studio_core::store;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, Canvas};
+use lite_ui::canvas::{Canvas};
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::Color;
 use lite_ui::widget::{self as wui, Art};
@@ -204,12 +204,10 @@ impl Widgets {
                     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
                     let glyph = if self.playing { "ui/pause" } else { "ui/play" };
                     if !wide {
-                        fill_circle(cv, cx, cy, 11.0 * if on { 1.08 } else { 1.0 }, th.color("palette.accent"));
-                        icon::draw(cv, glyph, cx, cy, 11.0, th.color("palette.on_accent"));
+                        wui::disc(cv, cx, cy, 22.0, glyph, wui::Tone::Accent, on);
                         continue;
                     }
-                    fill_circle(cv, cx, cy, r.2 / 2.0 * if on { 1.04 } else { 1.0 }, th.color("palette.accent"));
-                    icon::draw(cv, glyph, cx, cy, 22.0, th.color("palette.on_accent"));
+                    wui::disc(cv, cx, cy, r.2, glyph, wui::Tone::Accent, on);
                     let w = (b.2 * 0.42).round();
                     let name = self.last.as_ref().map_or("", |e| e.name.trim_end_matches(".wav"));
                     let y = r.1 + r.3 + 18.0;

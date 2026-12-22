@@ -7,12 +7,12 @@
 use std::collections::HashSet;
 
 use lite_core::theme::c;
-use lite_ui::button::ButtonKind;
+use lite_ui::button::{ButtonKind, IconButton};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::chat::{self, AskOption, AskSpec, AskView, ToolCardSpec, ToolCardView};
 use lite_ui::field::TextField;
 use lite_ui::text::{self, Text, Weight};
-use lite_ui::{i18n, icons, Canvas, R};
+use lite_ui::{i18n, Canvas, R};
 use serde_json::Value;
 
 use crate::md;
@@ -547,9 +547,7 @@ impl Thread {
                         let cr = (x + w - 30.0, by + bh - 28.0, 26.0, 24.0);
                         hits.push((cr, Hit::Copy(row)));
                         if p.hover_row == Some(b.row) {
-                            fill_rrect(cv, cr.0, cr.1, cr.2, cr.3, 7.0, c("chat.copy_button"));
-                            lite_ui::widgets::highlight(cv, cr, 7.0, 0.1, (p.hover)(Hit::Copy(row)));
-                            icons::copy(cv, cr.0 + 13.0, cr.1 + 12.0, 16.0, c("chat.text"));
+                            IconButton::new("ui/copy").corner(7.0).fill(c("chat.copy_button")).color(c("chat.text")).size(16.0).paint(cv, cr, (p.hover)(Hit::Copy(row)));
                         }
                     }
                 }

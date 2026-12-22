@@ -100,7 +100,6 @@ impl Mail {
         }
         let th = theme::current();
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let radius = th.num("style.control_radius").min(8.0);
         let sub = match self.current() {
             Some(acc) => acc.email.clone(),
             None => t("plugin.mail.rail.sub").to_string(),
@@ -115,11 +114,7 @@ impl Mail {
                 let row = &rail.rows[i];
                 let on = active.as_deref() == Some(row.folder.as_str()) && !stacked;
                 let hover = fx.get(Hit::Folder(i as u16));
-                if on {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.row_selected"));
-                } else {
-                    widgets::highlight(cv, r, radius, 0.07, hover);
-                }
+                lite_ui::data::nav_ground(cv, r, on, hover);
                 let cy = r.1 + r.3 / 2.0;
                 lite_ui::icon::draw(cv, row.icon, r.0 + 18.0, cy, 16.0, if on { fg } else { muted });
                 let mut right = r.0 + r.2 - 10.0;

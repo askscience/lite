@@ -592,10 +592,7 @@ fn paint_outline(me: &mut Pdf, cv: &mut Canvas, s: R) {
         let here = rows.iter().rposition(|r| r.page.is_some_and(|p| p <= cur));
         for (i, row) in rows.iter().enumerate().take(last.min(rows.len())).skip(first) {
             let r = (area.0 + 6.0, area.1 + 8.0 + i as f32 * OUTLINE_ROW - off, area.2 - 12.0, OUTLINE_ROW - 2.0);
-            if here == Some(i) {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, data::selected_fill());
-            }
-            data::row_hover(cv, r, fx.get(Hit::Row(i)));
+            data::row_ground(cv, r, here == Some(i), fx.get(Hit::Row(i)));
             let x = r.0 + 8.0 + row.depth.min(6) as f32 * 12.0;
             let weight = if row.bold || row.depth == 0 { Weight::Medium } else { Weight::Regular };
             let num = row.page.map(|p| (p + 1).to_string()).unwrap_or_default();

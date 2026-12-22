@@ -73,12 +73,6 @@ pub struct CitySearch {
 
 const ZERO: R = (0.0, 0.0, 0.0, 0.0);
 
-/// A select control with its chevron.
-fn select(cv: &mut Canvas, text: &mut lite_ui::Text, r: R, label: &str, hover: f32, open: bool) {
-    let (x, y) = menu::select_button(cv, text, r, label, hover, open);
-    lite_ui::icons::chevron_down(cv, x, y, 16.0, lite_ui::theme::current().color("palette.muted"));
-}
-
 impl Form {
     fn new(alarm: bool, editing: Option<Alarm>, spins: Vec<Spin>, sound: &str) -> Form {
         let mut label = TextField::new(editing.as_ref().map_or("", |a| a.label.as_str()));
@@ -315,11 +309,11 @@ impl Clock {
         f.label.paint(cv, &mut self.text, up(f.label_r, off), FIELD_TEXT, i18n::t(if f.alarm { "plugin.clock.editor.labelPlaceholder" } else { "plugin.clock.editor.timerLabelPlaceholder" }));
         let open = |snooze: bool| self.menu.as_ref().is_some_and(|m| m.1 == snooze);
         let (sound, snooze) = (open(false), open(true));
-        select(cv, &mut self.text, up(f.sound_r, off), i18n::tn("plugin.clock.sound", SOUNDS[f.sound]), self.fx.get(Hit::SoundMenu), sound);
+        menu::Select::new(i18n::tn("plugin.clock.sound", SOUNDS[f.sound])).open(sound).paint(cv, &mut self.text, up(f.sound_r, off), self.fx.get(Hit::SoundMenu));
         let p = up(f.preview_r, off);
         button::tool_button(cv, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, 30.0, icons::play, th.color("palette.accent"), self.fx.get(Hit::Preview));
         if f.alarm {
-            select(cv, &mut self.text, up(f.snooze_r, off), &f.snooze_labels[f.snooze], self.fx.get(Hit::SnoozeMenu), snooze);
+            menu::Select::new(&f.snooze_labels[f.snooze]).open(snooze).paint(cv, &mut self.text, up(f.snooze_r, off), self.fx.get(Hit::SnoozeMenu));
         }
         for &(r, hit) in &f.actions {
             let r = up(r, off);

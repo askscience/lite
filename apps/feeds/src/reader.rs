@@ -216,10 +216,7 @@ impl Feeds {
         let Feeds { art, text, images, fx, empty, art_scroll, .. } = self;
         let Some(a) = art else {
             clipped(cv, b, |cv| {
-                let body = t("plugin.feeds.empty.noArticleBody");
-                let h = empty.layout(text, body, (b.2 - 32.0).max(40.0));
-                let y = b.1 + ((b.3 - h) / 2.0).clamp(24.0, 120.0);
-                empty.paint(cv, text, (b.0 + 16.0, y, b.2 - 32.0, h), icons::doc, t("plugin.feeds.empty.noArticle"), body);
+                empty.paint_in(cv, text, b, "ui/doc", t("plugin.feeds.empty.noArticle"), t("plugin.feeds.empty.noArticleBody"));
             });
             return;
         };

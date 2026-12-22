@@ -167,6 +167,8 @@ struct Shooter {
     dialog: Option<(Confirm, Ask)>,
     toast: Toast,
     empty: Empty,
+    /// The editor's, with no shot open.
+    empty_editor: Empty,
     pending: Option<Pending>,
     countdown: Option<(Id, u32)>,
     pick: Option<(Id, Pick, Pending)>,
@@ -987,11 +989,7 @@ impl Shooter {
                     continue;
                 }
                 let s = &shots[i];
-                if sel.as_deref() == Some(s.id.as_str()) {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, th.color("control.row_selected"));
-                } else {
-                    lite_ui::widgets::highlight(cv, r, 10.0, 0.06, fx.get(Hit::Row(i as u16)));
-                }
+                lite_ui::data::row_ground(cv, r, sel.as_deref() == Some(s.id.as_str()), fx.get(Hit::Row(i as u16)));
                 let tr = (r.0 + 6.0, r.1 + 6.0, THUMB_W, r.3 - 12.0);
                 fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 6.0, th.color("control.button_secondary"));
                 if let Some(pm) = pm {
@@ -1021,10 +1019,8 @@ impl Shooter {
     fn paint_editor(&mut self, cv: &mut Canvas) {
         let a = self.ed.area;
         if !self.ed.is_open() {
-            let th = theme::current();
             if !self.panes.is_stacked() {
-                icon::draw(cv, "ui/image", a.0 + a.2 / 2.0, a.1 + a.3 / 2.0 - 18.0, 40.0, fade(th.color("palette.muted"), 0.6));
-                self.text.draw_center(cv, i18n::t("plugin.screenshot.editor.empty"), a.0 + a.2 / 2.0, a.1 + a.3 / 2.0 + 24.0, 13.5, Weight::Regular, th.color("palette.muted"));
+                self.empty_editor.paint_in(cv, &mut self.text, a, "ui/image", i18n::t("plugin.screenshot.editor.empty"), "");
             }
             return;
         }
@@ -1440,6 +1436,7 @@ fn main() {
             dialog: None,
             toast: Toast::default(),
             empty: Empty::default(),
+            empty_editor: Empty::default(),
             pending: None,
             countdown: None,
             pick: None,

@@ -1,17 +1,17 @@
 //! Scan & Print's layout and painting.
 
 use lite_scanprint_core::sane::SourceKind;
-use lite_ui::button::{Button, ButtonKind};
+use lite_ui::button::{Button, ButtonKind, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action};
 use lite_ui::feedback::{self, Empty};
 use lite_ui::imageview::{paint_scaled, Quality};
-use lite_ui::menu::select_button;
+use lite_ui::menu::Select;
 use lite_ui::panes::{self, Frame};
 use lite_ui::tabs::{self, Tab};
 use lite_ui::tiny_skia::Color;
-use lite_ui::{chrome, i18n, icon, inside, theme, Canvas, Text, Weight, R};
+use lite_ui::{chrome, i18n, inside, theme, Canvas, Weight, R};
 
 use crate::panel::label_of;
 use crate::{icons, t, Choose, Hit, Pane, ScanPrint};
@@ -316,7 +316,7 @@ impl ScanPrint {
         }
         if let Some((m, _)) = &self.menu {
             let fx = &self.fx;
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i as u16)), |cv, x, y| lite_ui::icons::check(cv, x, y, 16.0, th.color("palette.accent")));
+            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i as u16)));
         }
         let win = (0.0, 0.0, self.w, self.h);
         let hover = [self.fx.get(Hit::DlgCancel), self.fx.get(Hit::DlgOk)];
@@ -347,8 +347,8 @@ impl ScanPrint {
         let dpi = i18n::tf("plugin.scanprint.scan.dpi", &[("dpi", &self.scan.dpi.to_string())]);
         let open = self.menu.as_ref().map(|m| m.1);
         self.list.paint(cv, &mut self.text, |k| fx.get(k), |cv, text, k, r| match k {
-            Hit::PickScanner => select(cv, text, r, &scanner, fx.get(k), open == Some(Choose::Scanner)),
-            Hit::Dpi => select(cv, text, r, &dpi, fx.get(k), open == Some(Choose::Dpi)),
+            Hit::PickScanner => Select::new(&scanner).open(open == Some(Choose::Scanner)).paint(cv, text, r, fx.get(k)),
+            Hit::Dpi => Select::new(&dpi).open(open == Some(Choose::Dpi)).paint(cv, text, r, fx.get(k)),
             _ => {}
         });
     }
@@ -416,8 +416,7 @@ impl ScanPrint {
                         Hit::PageDelete => "ui/close",
                         _ => "ui/trash",
                     };
-                    lite_ui::button::icon_button(cv, r.0 + 15.0, r.1 + 15.0, 30.0, k);
-                    icon::draw(cv, name, r.0 + 15.0, r.1 + 15.0, 17.0, muted);
+                    IconButton::new(name).size(17.0).color(muted).paint(cv, *r, k);
                 }
                 _ => {}
             }
@@ -461,9 +460,8 @@ impl ScanPrint {
             }
             if p.pages > 1 {
                 let y = r.1 + r.3 + 23.0;
-                for (x, name, h, on) in [(r.0 + 17.0, "ui/chevron-left", Hit::PrevPage, p.page > 0), (r.0 + r.2 - 17.0, "ui/chevron-right", Hit::NextPage, p.page + 1 < p.pages)] {
-                    lite_ui::button::icon_button(cv, x, y, 34.0, if on { self.fx.get(h) } else { 0.0 });
-                    icon::draw(cv, name, x, y, 18.0, th.color(if on { "palette.text" } else { "palette.faint" }));
+                for (x, name, h, on) in [(r.0, "ui/chevron-left", Hit::PrevPage, p.page > 0), (r.0 + r.2 - 34.0, "ui/chevron-right", Hit::NextPage, p.page + 1 < p.pages)] {
+                    IconButton::new(name).size(18.0).disabled(!on).paint(cv, (x, y - 17.0, 34.0, 34.0), self.fx.get(h));
                 }
                 let of = i18n::tf("print.pageOf", &[("page", &(p.page + 1).to_string()), ("total", &p.pages.to_string())]);
                 self.text.draw_center(cv, &of, r.0 + r.2 / 2.0, y + 5.0, 12.5, Weight::Regular, th.color("palette.muted"));
@@ -474,16 +472,11 @@ impl ScanPrint {
         let open = self.menu.as_ref().map(|m| m.1);
         let fx = &self.fx;
         p.col.paint(cv, &mut self.text, |k| fx.get(k), |cv, text, k, r| match k {
-            Hit::Destination => select(cv, text, r, &device, fx.get(k), open == Some(Choose::Destination)),
-            Hit::Paper => select(cv, text, r, &paper, fx.get(k), open == Some(Choose::Paper)),
+            Hit::Destination => Select::new(&device).open(open == Some(Choose::Destination)).paint(cv, text, r, fx.get(k)),
+            Hit::Paper => Select::new(&paper).open(open == Some(Choose::Paper)).paint(cv, text, r, fx.get(k)),
             Hit::PagesField => p.range.paint(cv, text, r, 13.5, "1-3, 5"),
             _ => {}
         });
         p.foot.paint(cv, &mut self.text, |k| fx.get(k), |_, _, _, _| {});
     }
-}
-
-fn select(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover: f32, open: bool) {
-    let (x, y) = select_button(cv, text, r, label, hover, open);
-    lite_ui::icons::chevron_down(cv, x, y, 16.0, theme::current().color("palette.muted"));
 }

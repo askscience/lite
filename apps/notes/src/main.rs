@@ -37,13 +37,15 @@ use lite_notes_core::store::{self, ListQuery, NewNote, Note, Patch};
 use lite_notes_core::{text as ntext, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::{Button, ButtonKind};
+use lite_ui::button::{Button, ButtonKind, IconButton};
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix, rgba};
+use lite_ui::feedback::Empty;
+use lite_ui::field;
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
@@ -330,6 +332,9 @@ struct Notes {
     view: ViewId,
     tag: Option<String>,
     search: TextArea,
+    /// The empty list's and the empty editor's words.
+    empty: Empty,
+    empty_note: Empty,
     search_at: Option<Instant>,
     rows: Vec<Row>,
     rows_w: f32,
@@ -531,23 +536,6 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
         }
     }
     out
-}
-
-/// Draws `s` centered in `r`, wrapped to its width, from baseline `y`. Returns the
-/// baseline after it.
-#[allow(clippy::too_many_arguments)]
-fn draw_centered(text: &mut Text, cv: &mut Canvas, s: &str, r: R, mut y: f32, size: f32, w: Weight, color: Color) -> f32 {
-    for (a, b, cut) in wrap_lines(text, s, size, w, r.2 - 24.0, 4) {
-        let line = &s[a..b];
-        let lw = text.width(line, size, w) + if cut { text.advance('…', size, w) } else { 0.0 };
-        let x = (r.0 + (r.2 - lw) / 2.0).round();
-        let end = text.draw(cv, line, x, y, size, w, color);
-        if cut {
-            text.draw(cv, "…", end, y, size, w, color);
-        }
-        y += (size * 1.45).round();
-    }
-    y
 }
 
 /// Opens a link with the desktop's handler (web, mail and phone links only).
@@ -1812,16 +1800,6 @@ impl Notes {
         }
     }
 
-    /// Registers an icon button and draws its hover; false when it is not on the canvas.
-    fn icon_btn(&mut self, cv: &mut Canvas, r: R, hit: Hit) -> bool {
-        self.hits.push((r, hit));
-        if !cv.visible(r.0, r.1, r.2, r.3) {
-            return false;
-        }
-        widgets::icon_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2.min(r.3), self.fx.get(hit));
-        true
-    }
-
     fn paint_header(&mut self, cv: &mut Canvas) {
         let fg = c("palette.text");
         let dim = c("palette.muted");
@@ -1830,9 +1808,8 @@ impl Notes {
         let mut x = chrome::INSET;
         if self.w < WIDE {
             let r = (chrome::INSET - 6.0, cy - 17.0, 34.0, 34.0);
-            if self.icon_btn(cv, r, Hit::SideToggle) {
-                icons::menu(cv, r.0 + 17.0, cy, 20.0, if self.side_open { c("palette.accent") } else { fg });
-            }
+            self.hits.push((r, Hit::SideToggle));
+            IconButton::draw(icons::menu).active(self.side_open).paint(cv, r, self.fx.get(Hit::SideToggle));
             x = chrome::INSET + 36.0;
         }
         if self.titled() {
@@ -1842,16 +1819,14 @@ impl Notes {
         let s = self.lay.search;
         if cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
             let focus = self.focus == Focus::Search;
-            fill_rrect(cv, s.0, s.1, s.2, s.3, s.3 / 2.0, c(if focus { "control.field_focus" } else { "control.field_border" }));
-            fill_rrect(cv, s.0 + 1.0, s.1 + 1.0, s.2 - 2.0, s.3 - 2.0, s.3 / 2.0 - 1.0, c("control.field"));
+            field::frame(cv, s, s.3 / 2.0, focus);
             icons::search(cv, s.0 + 17.0, s.1 + s.3 / 2.0, 18.0, dim);
             self.search.paint(cv, &mut self.text, i18n::t("plugin.notes.search"));
         }
         if !self.search.is_empty() {
             let r = (s.0 + s.2 - 30.0, s.1 + 2.0, 28.0, 28.0);
-            if self.icon_btn(cv, r, Hit::SearchClear) {
-                uicons::close(cv, r.0 + 14.0, r.1 + 14.0, 16.0, dim);
-            }
+            self.hits.push((r, Hit::SearchClear));
+            IconButton::new("ui/close").size(16.0).color(dim).paint(cv, r, self.fx.get(Hit::SearchClear));
         }
         self.pinned.paint_button(cv);
         // New note, then Import.
@@ -1860,9 +1835,8 @@ impl Notes {
         self.hits.push((r, Hit::New));
         self.new_button().paint(cv, &mut self.text, r, self.fx.get(Hit::New));
         let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
-        if self.icon_btn(cv, r, Hit::Import) {
-            uicons::upload(cv, r.0 + 17.0, cy, 19.0, dim);
-        }
+        self.hits.push((r, Hit::Import));
+        IconButton::new("ui/upload").size(19.0).color(dim).paint(cv, r, self.fx.get(Hit::Import));
         fill_rect(cv, 0.0, HEADER - 1.0, self.w, 1.0, c("notes.line"));
     }
 
@@ -1934,17 +1908,8 @@ impl Notes {
                 self.hits.push((r, Hit::EmptyTrash));
             }
             if cv.visible(r.0, r.1, r.2, r.3) {
-                let enabled = self.counts[3] > 0;
-                let th = theme::current();
-                let radius = th.num("style.control_radius").min(16.0);
-                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.button_secondary"));
-                widgets::highlight(cv, r, radius, 0.08, if enabled { self.fx.get(Hit::EmptyTrash) } else { 0.0 });
-                let col = if enabled { c("palette.danger") } else { c("palette.faint") };
-                let label = self.text.fit(i18n::t("plugin.notes.action.emptyTrash"), 13.0, Weight::Medium, r.2 - 50.0);
-                let lw = self.text.width(&label, 13.0, Weight::Medium) + 26.0;
-                let x = (r.0 + (r.2 - lw) / 2.0).round();
-                icons::trash(cv, x + 9.0, r.1 + 16.0, 17.0, col);
-                self.text.draw(cv, &label, x + 26.0, r.1 + 20.5, 13.0, Weight::Medium, col);
+                let b = Button::new(i18n::t("plugin.notes.action.emptyTrash"), ButtonKind::Danger).icon(uicons::trash).size(13.0);
+                b.disabled(self.counts[3] == 0).paint(cv, &mut self.text, r, self.fx.get(Hit::EmptyTrash));
             }
         }
         if self.rows.is_empty() {
@@ -1957,9 +1922,7 @@ impl Notes {
                     _ => ("plugin.notes.empty.notes", "plugin.notes.empty.notesBody"),
                 }
             };
-            let y = (l.1 + l.3 * 0.3).round();
-            let y = draw_centered(&mut self.text, cv, i18n::t(title), l, y, 15.0, Weight::Medium, fg);
-            draw_centered(&mut self.text, cv, i18n::t(body), l, y + 4.0, 13.0, Weight::Regular, dim);
+            self.empty.paint_in(cv, &mut self.text, l, "ui/doc", i18n::t(title), i18n::t(body));
             return;
         }
         // Row hits, for the rows on screen.
@@ -2030,12 +1993,9 @@ impl Notes {
     }
 
     fn paint_note(&mut self, cv: &mut Canvas, n: R) {
-        let fg = c("palette.text");
         let dim = c("palette.muted");
         let Some(cur) = self.cur.as_ref() else {
-            let y = (n.1 + n.3 * 0.32).round();
-            let y = draw_centered(&mut self.text, cv, i18n::t("plugin.notes.empty.noNote"), n, y, 15.0, Weight::Medium, fg);
-            draw_centered(&mut self.text, cv, i18n::t("plugin.notes.empty.noNoteBody"), n, y + 4.0, 13.0, Weight::Regular, dim);
+            self.empty_note.paint_in(cv, &mut self.text, n, "ui/pencil", i18n::t("plugin.notes.empty.noNote"), i18n::t("plugin.notes.empty.noNoteBody"));
             return;
         };
         let (trashed, archived, color) = (cur.trashed, cur.archived, note_color(&cur.color));
@@ -2180,19 +2140,8 @@ impl Notes {
                     let (col, row) = (i % cols, i / cols);
                     let sr = (r.0 + 12.0 + col as f32 * (size + gap), r.1 + 12.0 + row as f32 * (size + gap), size, size);
                     self.hits.push((sr, Hit::Swatch(i as u8)));
-                    let (scx, scy) = (sr.0 + size / 2.0, sr.1 + size / 2.0);
-                    if *name == cur {
-                        fill_circle(cv, scx, scy, size / 2.0 + 2.0, c("palette.accent"));
-                        fill_circle(cv, scx, scy, size / 2.0, panel);
-                    }
-                    let rad = size / 2.0 - 3.0 + self.fx.get(Hit::Swatch(i as u8));
-                    if name.is_empty() {
-                        fill_circle(cv, scx, scy, rad, c("control.field_border"));
-                        fill_circle(cv, scx, scy, rad - 1.5, panel);
-                        fill_rect(cv, scx - rad * 0.6, scy - 0.6, rad * 1.2, 1.2, c("palette.muted"));
-                    } else {
-                        fill_circle(cv, scx, scy, rad, rgba(rgb.0, rgb.1, rgb.2, 1.0));
-                    }
+                    let color = (!name.is_empty()).then(|| rgba(rgb.0, rgb.1, rgb.2, 1.0));
+                    lite_ui::swatches::dot(cv, sr, color, *name == cur, self.fx.get(Hit::Swatch(i as u8)));
                 }
             }
             Popup::Menu { items, r, .. } => {
@@ -2981,6 +2930,8 @@ fn main() {
             view: ViewId::Notes,
             tag: None,
             search: TextArea::new(style(13.5, Weight::Regular, 30.0, true)),
+            empty: Empty::default(),
+            empty_note: Empty::default(),
             search_at: None,
             rows: Vec::new(),
             rows_w: -1.0,

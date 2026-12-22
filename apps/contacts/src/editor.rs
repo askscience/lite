@@ -19,7 +19,7 @@ use lite_ui::editorial;
 use lite_ui::field::{self, FieldEvent, TextField, ToggleRow, LABEL_GAP, LABEL_H};
 use lite_ui::filechooser::{Filter as FileFilter, Options};
 use lite_ui::keys::code;
-use lite_ui::menu::{self, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
 use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{i18n, theme, Canvas, Key, Text, Weight, R};
@@ -753,7 +753,7 @@ impl Contacts {
                         EHit::Label(target) => {
                             let label = e.label(target);
                             let shown = if label.is_empty() { t("plugin.contacts.field.label").to_string() } else { model::label_text(label) };
-                            select(cv, text, r, &shown, hv, popup_target == Some(h), muted);
+                            Select::new(&shown).open(popup_target == Some(h)).paint(cv, text, r, hv);
                         }
                         EHit::Account => {
                             let shown = if e.account.is_empty() {
@@ -761,11 +761,11 @@ impl Contacts {
                             } else {
                                 accounts.iter().find(|a| a.id == e.account).map(|a| a.label.clone()).unwrap_or_else(|| "CardDAV".into())
                             };
-                            select(cv, text, r, &shown, hv, popup_target == Some(h), muted);
+                            Select::new(&shown).open(popup_target == Some(h)).paint(cv, text, r, hv);
                         }
                         EHit::Date => {
                             let shown = e.bday.map(|(m, d)| day_month(m, d)).unwrap_or_default();
-                            select(cv, text, r, &shown, hv, popup_target == Some(h), muted);
+                            Select::new(&shown).open(popup_target == Some(h)).paint(cv, text, r, hv);
                         }
                         EHit::NoYear => {
                             field::checkbox(cv, (r.0, r.1 + 2.0, 18.0, 18.0), e.no_year, hv);
@@ -1034,13 +1034,6 @@ impl Contacts {
             FieldEvent::Ignored => {}
         }
     }
-}
-
-/// A select control with its chevron.
-fn select(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover: f32, open: bool, muted: lite_ui::tiny_skia::Color) {
-    let fitted = text.fit(label, SIZE, Weight::Regular, (r.2 - 40.0).max(0.0));
-    let (cx, cy) = menu::select_button(cv, text, r, &fitted, hover, open);
-    icons::chevron_down(cv, cx, cy, 14.0, muted);
 }
 
 /// "7 March" in the user's language.

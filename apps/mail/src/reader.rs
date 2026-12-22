@@ -462,10 +462,7 @@ impl Mail {
         let Mail { open, text, images, fx, empty, reader_scroll, .. } = self;
         let Some(o) = open else {
             clipped(cv, b, |cv| {
-                let body = t("plugin.mail.empty.selectBody");
-                let h = empty.layout(text, body, (b.2 - 32.0).max(40.0));
-                let y = b.1 + ((b.3 - h) / 2.0).clamp(24.0, 120.0);
-                empty.paint(cv, text, (b.0 + 16.0, y, b.2 - 32.0, h), icons::mail, t("plugin.mail.empty.selectTitle"), body);
+                empty.paint_in(cv, text, b, "ui/mail", t("plugin.mail.empty.selectTitle"), t("plugin.mail.empty.selectBody"));
             });
             return;
         };

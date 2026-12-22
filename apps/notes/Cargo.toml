@@ -1,6 +1,6 @@
 [package]
 name = "lite-notes"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Notes: markdown notes with checklists, tags, pictures and full-text search"
 license = "GPL-3.0-only"

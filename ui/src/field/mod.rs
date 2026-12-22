@@ -56,6 +56,15 @@ pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &s
     text.draw_fit(cv, label, x, (y + 12.0).round(), LABEL_SIZE, Weight::Medium, th.color("palette.text"), w);
 }
 
+/// The box of a field: its border (the focus color while `focused`) and its
+/// ground, for a control that lays out its own content (a select, an address).
+pub fn frame(cv: &mut Canvas, r: R, radius: f32, focused: bool) {
+    let th = theme::current();
+    let border = th.color(if focused { "control.field_focus" } else { "control.field_border" });
+    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
+    fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+}
+
 /// What a key did to the field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FieldEvent {
@@ -238,10 +247,19 @@ impl TextField {
         }
         let th = theme::current();
         let radius = th.num("style.control_radius").min(r.3 / 2.0);
-        let border = th.color(if self.focused { "control.field_focus" } else { "control.field_border" });
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
-        fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+        frame(cv, r, radius, self.focused);
         self.paint_text(cv, text, r, size, placeholder, (r.0 + 4.0, r.1, r.2 - 8.0, r.3));
+    }
+
+    /// Draws `caption` with its top at `y`, cut to `room` (a field may be
+    /// narrower than its column), and the field under it, `w` by `h`; returns the
+    /// field's rectangle, for [`TextField::click`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_labelled(&self, cv: &mut Canvas, text: &mut Text, (x, y, w, h): R, caption: &str, room: f32, size: f32, placeholder: &str) -> R {
+        label(cv, text, x, y, room, caption);
+        let r = (x, y + LABEL_H + LABEL_GAP, w, h);
+        self.paint(cv, text, r, size, placeholder);
+        r
     }
 
     /// Draws only the text, the cursor and the placeholder of a field laid out

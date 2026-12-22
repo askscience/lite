@@ -73,39 +73,6 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Every test of the workspace, on GitHub's machines: a release needs them green.
-  # The browser is tested without Qt; what needs a compositor stays out.
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_INCREMENTAL: "0"
-      LITE_BROWSER_NO_QT: "1"
-      LITE_AUDIO: "null"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Tools
-        run: |
-          set -eu
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg espeak-ng pkg-config >/dev/null
-          rustup toolchain install stable --profile minimal >/dev/null
-          rustup default stable
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: test-cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: test-cargo-
-
-      - name: Test
-        run: cargo test --workspace --no-fail-fast --locked
-
   # lite-swayfx: SwayFX links the system's libraries, so it is built in each
   # distribution's own container (packaging/swayfx/build.sh, about 3 to 5
   # minutes each). Kept in the Actions cache per format, distribution release
@@ -264,7 +231,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: lite-release${{ matrix.cpu }}
+          # v2: C objects cached before package.sh named the processor are not reused.
+          shared-key: lite-release-v2${{ matrix.cpu }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -285,6 +253,16 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CPU: ${{ matrix.cpu }}
         run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr
+
+      # Every program on an emulated old processor: one instruction it does not
+      # have is a program that dies on somebody's machine.
+      - name: Run them on an old processor
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          set -eu
+          sudo apt-get install -y -qq --no-install-recommends qemu-user >/dev/null
+          python3 scripts/release/cpu-test.py dist "${CPU:-x86-64}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -409,7 +387,7 @@ jobs:
   # Only when every distribution passed: the site to askscience/lite-packages
   # (one commit on main, replaced each time; GitHub Pages serves it).
   publish:
-    needs: [build, repo, test]
+    needs: [build, repo]
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -8,7 +8,8 @@ use std::rc::Rc;
 use lite_studio_core::edit::{self, Sketch};
 use lite_studio_core::engine::rhythm_hits;
 use lite_studio_core::grid;
-use lite_ui::button::{self, Button};
+use lite_ui::button::{Button, IconButton};
+use lite_ui::menu::Select;
 use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::{fade, mix, rgba};
 use lite_ui::dial::{self, Dial};
@@ -17,7 +18,7 @@ use lite_ui::panes::{self, Frame as PaneFrame};
 use lite_ui::pianoroll::Note;
 use lite_ui::text::Text;
 use lite_ui::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
-use lite_ui::{data, feedback, glass, icon, icons, menu, theme, timeline, widgets, Weight, R};
+use lite_ui::{data, feedback, glass, icon, theme, timeline, widgets, Weight, R};
 
 use crate::params::number;
 use crate::ui::*;
@@ -205,8 +206,7 @@ impl Studio {
         let acts = self.actions();
         self.tools.paint_menu(cv, &mut text, &acts, |i| self.fx.get(Hit::MoreRow(i as u8)));
         if let Some((_, m)) = &self.select {
-            let accent = theme::current().color("palette.accent");
-            m.paint(cv, &mut text, |i| self.fx.get(Hit::Row(i as u16 | 0x8000)), |cv, x, y| icons::check(cv, x, y, 14.0, accent));
+            m.paint(cv, &mut text, |i| self.fx.get(Hit::Row(i as u16 | 0x8000)));
         }
         if let Some(m) = &self.menu {
             m.paint(cv, &mut text);
@@ -268,13 +268,7 @@ impl Studio {
                 text.draw_fit(cv, label, x + w, (cy + size * 0.36).round(), size, Weight::Medium, fg, r.2 - w - 8.0);
             }
             Kind::Icon { name, on, size } => {
-                let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                let d = r.2.min(r.3);
-                if *on {
-                    fill_circle(cv, cx, cy, d / 2.0, fade(accent, 0.16));
-                }
-                button::icon_button(cv, cx, cy, d, hover);
-                icon::draw(cv, name, cx, cy, *size, if *on { accent } else { mix(muted, fg, hover) });
+                IconButton::new(name).size(*size).color(mix(muted, fg, hover)).selected(*on).paint(cv, r, hover);
             }
             Kind::Letter { s, on, warn } => {
                 let c = if *warn { th.color("control.warn") } else { accent };
@@ -283,9 +277,7 @@ impl Studio {
             }
             Kind::Select(label) => {
                 let open = matches!((&self.select, it.hit), (Some((s, _)), Some(Hit::Select(h))) if *s == h);
-                let (cx, cy) = menu::select_button(cv, text, r, "", hover, open);
-                text.draw_fit(cv, label, r.0 + 8.0, (cy + 12.0 * 0.36).round(), 12.0, Weight::Regular, fg, r.2 - 30.0);
-                icons::chevron_down(cv, cx + 3.0, cy, 13.0, muted);
+                Select::new(label).small().open(open).paint(cv, text, r, hover);
             }
             Kind::Knob { p, small } => {
                 let spec = self.spec(*p);
@@ -343,10 +335,7 @@ impl Studio {
             // A place to press, drawn by what is under it.
             Kind::Line => self.paint_grip(cv, it, hover),
             Kind::Row { label, sub, icon: ic, dot, on } => {
-                if *on {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, data::selected_fill());
-                }
-                data::row_hover(cv, r, hover);
+                data::row_ground(cv, r, *on, hover);
                 let cy = r.1 + r.3 / 2.0;
                 if let Some(n) = ic {
                     icon::draw(cv, n, r.0 + 18.0, cy, 16.0, muted);
@@ -471,10 +460,8 @@ impl Studio {
             Some(Hit::CellPlay(t, s)) => {
                 let st = self.shown.launch.get(t as usize).copied().unwrap_or_default();
                 let playing = st.playing == Some(s);
-                let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                fill_circle(cv, cx, cy, 11.0, fade(th.color("palette.text"), 0.08 + 0.10 * hover));
-                let c = if playing || st.queued == Some(s) { th.color("palette.accent") } else { th.color("palette.text") };
-                icon::draw(cv, if playing { "ui/stop" } else { "ui/play" }, cx, cy, 11.0, c);
+                let b = IconButton::new(if playing { "ui/stop" } else { "ui/play" }).size(11.0).fill(fade(th.color("palette.text"), 0.08));
+                b.active(playing || st.queued == Some(s)).paint(cv, (r.0 + r.2 / 2.0 - 11.0, r.1 + r.3 / 2.0 - 11.0, 22.0, 22.0), hover);
             }
             Some(Hit::Port(m, p, input)) => {
                 let Some(module) = self.patch.modules.get(m as usize) else { return };

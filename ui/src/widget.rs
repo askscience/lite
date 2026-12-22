@@ -291,15 +291,31 @@ pub enum Tone {
     Neutral,
 }
 
+impl Tone {
+    /// The disc's color and its icon's.
+    fn colors(self, th: &Theme) -> (Color, Color) {
+        match self {
+            Tone::Accent => (th.color("palette.accent"), th.color("palette.on_accent")),
+            Tone::Danger => (th.color("palette.danger"), th.color("palette.text")),
+            Tone::Neutral => (th.color("palette.text"), th.color("palette.background")),
+        }
+    }
+}
+
+/// A round action of diameter `d` centered on (cx, cy) with a catalog icon and
+/// no glow: play over a cover, record in a small card. [`action`] is the big one.
+#[allow(clippy::too_many_arguments)]
+pub fn disc(cv: &mut Canvas, cx: f32, cy: f32, d: f32, name: &str, tone: Tone, hover: bool) {
+    let (bg, fg) = tone.colors(&theme::current());
+    fill_circle(cv, cx, cy, d / 2.0 * if hover { 1.05 } else { 1.0 }, bg);
+    crate::icon::draw(cv, name, cx, cy, (d * 0.42).round().max(11.0), fg);
+}
+
 /// One big round action centered on (cx, cy), icon only (LiteAura
 /// `widgetAction`): record, capture, play.
 pub fn action(cv: &mut Canvas, cx: f32, cy: f32, icon: IconFn, tone: Tone, hover: bool) {
     let th = theme::current();
-    let (bg, fg) = match tone {
-        Tone::Accent => (th.color("palette.accent"), th.color("palette.on_accent")),
-        Tone::Danger => (th.color("palette.danger"), th.color("palette.text")),
-        Tone::Neutral => (th.color("palette.text"), th.color("palette.background")),
-    };
+    let (bg, fg) = tone.colors(&th);
     let r = ACTION / 2.0 * if hover { 1.05 } else { 1.0 };
     if tone != Tone::Neutral && th.flag("style.shadows") {
         fill_circle(cv, cx, cy + 4.0, r + 2.0, fade(bg, 0.18));

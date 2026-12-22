@@ -1,6 +1,6 @@
 [package]
 name = "lite-voice"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Lite's voice: speech to text (Vosk offline, OpenAI-compatible remote) and text to speech (eSpeak NG and Piper offline, OpenAI-compatible remote), chosen by the machine's tier; a daemon the dock and the chat talk to"
 license = "GPL-3.0-only"

@@ -263,16 +263,30 @@ impl Empty {
         ICON + 18.0 + 26.0 + self.lines.len() as f32 * LINE
     }
 
+    /// Lays the state out and paints it, `icon` by its catalog name, centered in a pane `area`, at most
+    /// 120 px under its top (in a tall pane it stays near the header).
+    pub fn paint_in(&mut self, cv: &mut Canvas, text: &mut Text, area: R, icon: &str, title: &str, body: &str) {
+        let w = area.2.clamp(40.0, 420.0);
+        let h = self.layout(text, body, w);
+        let y = area.1 + ((area.3 - h) / 2.0).clamp(24.0, 120.0);
+        self.paint_with(cv, text, ((area.0 + (area.2 - w) / 2.0).round(), y.round(), w, h), |cv, x, y, c| _ = crate::icon::draw(cv, icon, x, y, ICON, c), title, body);
+    }
+
     /// Paints the state from the top of `r` (laid out for `r.2` and `body` before).
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: IconFn, title: &str, body: &str) {
+        self.paint_with(cv, text, r, |cv, x, y, c| icon(cv, x, y, ICON, c), title, body);
+    }
+
+    fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
-        icon(cv, cx, r.1 + ICON / 2.0, ICON, th.color("palette.faint"));
+        icon(cv, cx, r.1 + ICON / 2.0, th.color("palette.faint"));
         let mut y = r.1 + ICON + 18.0 + TITLE_SIZE * 0.8;
-        text.draw_center(cv, title, cx, y.round(), TITLE_SIZE, Weight::Medium, th.color("palette.text"));
+        let tw = text.width(title, TITLE_SIZE, Weight::Medium).min(r.2 - 16.0);
+        text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), TITLE_SIZE, Weight::Medium, th.color("palette.text"), r.2 - 16.0);
         y += 24.0;
         let muted = th.color("palette.muted");
         for &(a, b) in &self.lines {

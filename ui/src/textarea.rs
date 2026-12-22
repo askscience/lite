@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::Color;
 
-use crate::canvas::{clipped, fill_rect, fill_rrect, Canvas};
+use crate::canvas::{clipped, fill_rect, Canvas};
 use crate::geom::R;
 use crate::keys::{code, Key};
 use crate::scroll::Scroll;
@@ -1125,9 +1125,7 @@ impl TextArea {
         let st = self.style;
         if st.framed {
             let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            let border = th.color(if self.focused { "control.field_focus" } else { "control.field_border" });
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
-            fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+            crate::field::frame(cv, r, radius, self.focused);
         }
         let fg = self.color.unwrap_or_else(|| th.color("palette.text"));
         let sel_c = th.color("control.selection");

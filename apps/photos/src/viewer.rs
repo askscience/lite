@@ -16,8 +16,8 @@ use lite_compat::Db;
 use lite_photos_core::store::{self, Item, Row};
 use lite_photos_core::thumbs::Source;
 use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::{icon_button, round_button};
-use lite_ui::canvas::{fill_circle, fill_rect};
+use lite_ui::button::IconButton;
+use lite_ui::canvas::fill_rect;
 use lite_ui::compact::{Action, Toolbar};
 use lite_ui::data::KeyValue;
 use lite_ui::geom::inside;
@@ -624,18 +624,17 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
         if v.video {
             let r = lay.play;
             hits.push((r, Hit::VPlay));
-            fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, rgba(0, 0, 0, 0.55));
-            icons::play(cv, r.0 + r.2 / 2.0 + 2.0, r.1 + r.3 / 2.0, 26.0, white);
+            IconButton::new("ui/play").over_picture().size(26.0).paint(cv, r, p.fx.get(Hit::VPlay));
         }
         // Previous and next, hidden while a slideshow plays.
         if !v.slideshow {
             if v.index > 0 {
                 hits.push((lay.prev, Hit::VPrev));
-                side_button(cv, lay.prev, true, p.fx.get(Hit::VPrev));
+                IconButton::new("ui/chevron-left").over_picture().size(20.0).paint(cv, lay.prev, p.fx.get(Hit::VPrev));
             }
             if v.index + 1 < v.total {
                 hits.push((lay.next, Hit::VNext));
-                side_button(cv, lay.next, false, p.fx.get(Hit::VNext));
+                IconButton::new("ui/chevron-right").over_picture().size(20.0).paint(cv, lay.next, p.fx.get(Hit::VNext));
             }
         }
     } else {
@@ -646,8 +645,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
     if cv.visible(b.0, b.1, b.2, b.3) {
         fill_rect(cv, b.0, b.1, b.2, b.3, rgba(11, 11, 13, 0.92));
         hits.push((lay.back, Hit::Back));
-        icon_button(cv, lay.back.0 + 19.0, lay.back.1 + 19.0, 38.0, p.fx.get(Hit::Back));
-        icon::draw(cv, "ui/arrow-left", lay.back.0 + 19.0, lay.back.1 + 19.0, 19.0, white);
+        IconButton::new("ui/arrow-left").size(19.0).color(white).paint(cv, (lay.back.0, lay.back.1, 38.0, 38.0), p.fx.get(Hit::Back));
         let tx = lay.back.0 + lay.back.2 + 8.0;
         let room = v.bar.placed.first().map(|pl| pl.rect.0).or(v.bar.more.map(|m| m.0)).unwrap_or(b.2) - tx - 8.0;
         let title = model::taken_label(v.ts, false);
@@ -704,17 +702,5 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
         } else {
             lite_ui::geom::keep_hits(hits, &p.prev_hits, r);
         }
-    }
-    let _ = round_button;
-}
-
-fn side_button(cv: &mut Canvas, r: R, left: bool, hover: f32) {
-    let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-    fill_circle(cv, cx, cy, r.2 / 2.0, rgba(0, 0, 0, 0.45 + 0.2 * hover));
-    let c = rgba(255, 255, 255, 0.92);
-    if left {
-        icons::chevron_left(cv, cx, cy, 20.0, c);
-    } else {
-        icons::chevron_right(cv, cx, cy, 20.0, c);
     }
 }

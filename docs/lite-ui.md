@@ -14,26 +14,26 @@ a new program can use it without lite-core.
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
 | `image` | SVG and PNG icon files (other programs' icons) at a given size |
 | `widgets` | card, `card_shell` (shadow and edge only), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
-| `button` | `Button` (label, icon, four kinds, text size, disabled), `button`, `icon_button`, `tool_button`, `round_button` |
-| `field` | form controls: `label` (the caption over a control), `TextField` (one line, `secret` for passwords), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
+| `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
+| `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
-| `tabs` | `tabs::paint`: a tab strip with icons and labels; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `tabs` | `tabs::paint`: a tab strip with icons and labels; `section`: a section pill of a header; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
-| `menu` | `select_button` (cuts a long label before the chevron) and `Menu`, its drop-down list (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
+| `menu` | `Select` (the closed control: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
-| `data` | chips (`chip`, `chip_width`, `one_line` with a "+N" for the rest, `flow`, for dialogs and sheets only), list rows (`row_hover`, `nav_row`, `selected_fill`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
+| `data` | chips (`chip`, `chip_width`, `one_line` with a "+N" for the rest, `flow`, for dialogs and sheets only), list rows (`row_ground`, `row_hover`, `selected_fill`), sidebar entries (`nav_row`, `nav_icon` when folded to icons, `nav_ground`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
 | `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
-| `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state), `spinner` (a turning arc while something loads) |
+| `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state; `paint_in` lays it out in a pane), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
-| `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action`, `meter`, `fit_rows`, `initials` |
+| `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `autocomplete` | `Autocomplete`: the suggestions list under a text field (a combobox: Mail's recipients); the owner looks up and hands over `Suggestion`s (title, second line, avatar initials) |
@@ -405,9 +405,36 @@ let stop = Button::new("Stop", ButtonKind::Primary).icon(icons::stop).size(13.5)
 let w = stop.width(&text);                                                  // label + icon + padding
 stop.paint(cv, &mut text, (x, y, w, 36.0), hover);
 Button::new("Reset", ButtonKind::Secondary).disabled(true).paint(cv, &mut text, r, 0.0);
-button::tool_button(cv, cx, cy, 32.0, icons::close, muted, hover);          // round, icon at 60%
-button::round_button(cv, cx, cy, 32.0, icons::plus, hover);                 // accent disc
 ```
+
+A button that is only an icon is an `IconButton`, painted in its rectangle:
+
+```rust
+use lite_ui::button::IconButton;
+IconButton::new("ui/trash").color(muted).paint(cv, r, hover);               // by catalog name
+IconButton::draw(icons::brush).corner(8.0).selected(on).paint(cv, r, hover); // by function
+IconButton::new("ui/undo").disabled(!can_undo).paint(cv, r, hover);
+IconButton::play(playing).paint(cv, r, hover);                              // play or pause on the accent
+IconButton::new("ui/stop").fill(danger).color(ink).paint(cv, r, hover);
+IconButton::new("ui/chevron-left").over_picture().paint(cv, r, hover);
+```
+
+| Option | What it does |
+|---|---|
+| `size(px)` | the icon: else 60% of the button, 42% on a face |
+| `color(c)` | the icon at rest: else the text color, or the face's own |
+| `corner(radius)` | the whole rectangle with rounded corners, else a disc |
+| `accent()`, `fill(c)`, `over_picture()` | the face under it: the accent (`control.button`, its hover `control.button_hover`), a color, a dark see-through disc with a white icon |
+| `active(on)` | the icon in the accent: what it turns on is on |
+| `selected(on)` | the same on a wash of the accent: the chosen tool of a row |
+| `disabled(on)` | `palette.faint`, no hover |
+| `strength(s)` | the hover, 0.10 at rest: more over a dark picture |
+
+`tool_button(cv, cx, cy, size, icon, color, hover)` and
+`round_button(cv, cx, cy, size, icon, hover)` (the accent disc of "add") are the
+same control placed by its center. `icon_button` paints only the hover, for an
+icon that is not in the catalog. In a desktop widget the round actions are
+`widget::action` and `widget::disc`.
 
 `ButtonKind`: `Primary` (accent), `Secondary` (faint fill), `Ghost` (no fill
 until hovered), `Danger` (ghost in the danger color). `Button::width` measures
@@ -531,12 +558,15 @@ strip.paint(cv, &mut text, active, |h| fx.get(h));
 ### menu
 
 ```rust
-let (cx, cy) = menu::select_button(cv, &mut text, r, &label, hover, open);
-icons::chevron_down(cv, cx, cy, 16.0, muted);
+Select::new(&label).open(open).paint(cv, &mut text, r, hover);    // .disabled(..), .small()
+Select::new(&date).icon(icons::calendar).paint(cv, &mut text, r, hover); // opens something else
 let m = Menu::open(&text, &names, Some(chosen), r, (w, h));   // under r, or over it
 m.row_rect(i);                                                 // hit areas; m.scroll(dy) for long lists
-m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+m.paint(cv, &mut text, |i| fx.get(i));                         // a check on the chosen item
 ```
+
+`Select` cuts the label and draws its chevron (16 px, 13 in the small one): an
+app passes the whole label and adds nothing.
 
 An action menu has an icon before each label and colors its rows (danger,
 faint): `Menu::open_with_icons(&text, &labels, anchor, (w, h))`, then
@@ -914,9 +944,10 @@ message `pins`, which calls `Pinned::reload`.
 let widths = labels.iter().map(|l| data::chip_width(&text, l, false, false));
 let bottom = data::flow(widths, x, y, max_w, data::CHIP_H, 6.0, &mut rects);    // wraps in rows: dialogs and sheets only
 data::chip(cv, &mut text, rects[i], labels[i], None, i == chosen, hover, None);  // Some(h): remove cross
-data::row_hover(cv, row, hover);
+data::row_ground(cv, row, selected, hover);                                       // a list row's selection or hover
 let fg = data::nav_row(cv, &mut text, row, "Today", "3", Tone::Neutral, active, hover);
 my::icon(cv, row.0 + data::NAV_ICON_X, row.1 + row.3 / 2.0, 16.0, fg);
+let ink = data::nav_icon(cv, row, active, hover);                                // the sidebar folded to icons, NAV_ICON px
 ```
 
 An avatar is a round photo, or initials on a color worked out from the name
@@ -978,6 +1009,7 @@ feedback::badge(cv, &mut text, right, cy, "12", Tone::Danger);
 
 let h = empty.layout(&text, body, w);    // feedback::Empty keeps its line breaks
 empty.paint(cv, &mut text, (0.0, y, w, h), my::alarm, title, body);
+empty.paint_in(cv, &mut text, pane, "ui/doc", title, body);        // alone in a pane: laid out and centered
 
 // While loading: mark the spinner's square on every tick (animating = true).
 feedback::spinner(cv, cx, cy, 22.0, feedback::spinner_angle(started.elapsed()), muted);
@@ -1202,6 +1234,16 @@ if let Some(t) = clip.request() { paste(t) }          // our own text comes at o
 // poll clip.fd() and clip.paste_fd() in App::fds; on paste_fd: clip.paste_ready()
 ```
 
+## No copies in apps
+
+A control is drawn in one place, here. When an app needs a look this library
+does not have, the option or the control is added to the module and the app calls
+it; the paint list and the hits stay with the app. `scripts/check-controls.py`
+lists the functions in `apps/` that look like a control of their own (a `select`,
+an icon centered on a highlight, the border of a field, a selection fill, an
+empty state); `--check` makes it exit with 1. A place that draws the app's own
+content goes in the script's `REVIEWED` with the reason.
+
 ## LiteAura component -> lite-ui module
 
 The control modules follow LiteAura's shared web UI (`web/ui/components/*.js`), so
@@ -1211,7 +1253,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | LiteAura component | lite-ui |
 |---|---|
 | `autocomplete.js` | `autocomplete`: `Autocomplete`, `Suggestion` |
-| `button.js` | `button`: `button`/`Button` (button), `icon_button` and `tool_button` (iconButton, toolButton), `round_button`; controlButton: window chrome comes from the runtime; menuButton: not yet |
+| `button.js` | `button`: `button`/`Button` (button), `IconButton` with `tool_button` and `round_button` (iconButton, toolButton); controlButton: window chrome comes from the runtime; menuButton: not yet |
 | `card.js` | `card`: `card`, `panel`, `Section`/`section` (section), `divider`, `Disclosure` (disclosure); `widgets::card` for a plain surface; stack, row: not needed (layout is code) |
 | `choice.js` | `widgets::segmented`, `widgets::swatch`; with icons: `tabs` |
 | `composites.js` | not yet (LiteAura artifacts) |
@@ -1221,7 +1263,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow), `large_title` (largeTitle); metaLine: not yet |
 | `element.js` | not needed (a DOM helper) |
 | `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`, `spinner` (spinner); skeleton: not yet |
-| `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); `ToggleRow` (toggleRow); `search_bar` (searchBar) |
+| `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu::Select` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); `ToggleRow` (toggleRow); `search_bar` (searchBar) |
 | `glow.js` | not yet (costly on the CPU) |
 | `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGroup, controlCard: `layout` (settings rows: `Row`, `place`, `paint_row`, `heading`, `group_card`); controlGrid: not yet |
 | `levelMeter.js` | `chart`: `meter` (the level bar), `bars` (a bar per sample); the history graphs plugins draw themselves (Monitor's sparklines): `Series`, `sparkline`, `tip` |

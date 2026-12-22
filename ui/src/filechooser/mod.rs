@@ -53,7 +53,7 @@ use crate::i18n::{self, t, tf};
 use crate::icon;
 use crate::icons;
 use crate::keys::{code, Key};
-use crate::menu::{self, Menu};
+use crate::menu::{Menu, Select};
 use crate::overlay::veil;
 use crate::scroll::Scroll;
 use crate::text::{Text, Weight};
@@ -1312,8 +1312,7 @@ impl FileChooser {
         if let Some(r) = l.filter {
             let labels = self.filter_labels();
             let open = matches!(self.menu, Some((MenuFor::Filter, _)));
-            let (ax, ay) = menu::select_button(cv, text, r, &labels[self.filter.min(labels.len() - 1)], self.fx.get(Hit::Filter), open);
-            icons::chevron_down(cv, ax, ay, 14.0, muted);
+            Select::new(&labels[self.filter.min(labels.len() - 1)]).open(open).paint(cv, text, r, self.fx.get(Hit::Filter));
         }
         Button::new(t("files.pickerCancel"), ButtonKind::Secondary).paint(cv, text, l.cancel, self.fx.get(Hit::Cancel));
         Button::new(self.ok_label(), ButtonKind::Primary).disabled(!self.can_accept()).paint(cv, text, l.ok, self.fx.get(Hit::Ok));
@@ -1321,7 +1320,7 @@ impl FileChooser {
         if let Some((what, m)) = &self.menu {
             let hover = |i: usize| self.fx.get(Hit::MenuRow(i));
             match what {
-                MenuFor::Filter => m.paint(cv, text, hover, |cv, x, y| icons::check(cv, x, y, 14.0, accent)),
+                MenuFor::Filter => m.paint(cv, text, hover),
                 MenuFor::Places => {
                     let places = &self.places;
                     m.paint_actions(cv, text, hover, |_| fg, |cv, _, i, x, y, c| {

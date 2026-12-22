@@ -34,12 +34,12 @@ use std::time::{Duration, Instant};
 use lite_core::theme::c;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::{self, Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_circle, fill_rect};
+use lite_ui::button::{self, Button, ButtonKind, IconButton};
+use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::chart::Tone;
 use lite_ui::clipboard::Clipboard;
 use lite_ui::dialog::{Confirm, DialogEvent, Form};
-use lite_ui::feedback::{self, Toast};
+use lite_ui::feedback::{self, Empty, Toast};
 use lite_ui::field::TextField;
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
@@ -48,7 +48,7 @@ use lite_ui::overlay::Modal;
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{chat, i18n, icon, icons, inside, Canvas, Key, Text, Weight, R};
+use lite_ui::{chat, i18n, icons, inside, Canvas, Key, Text, Weight, R};
 use serde_json::json;
 
 use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, TurnEnd, TurnInput};
@@ -186,6 +186,8 @@ struct Chat {
     pointer: (f32, f32),
     hover_row: Option<usize>,
     toast: Toast,
+    /// The words of a new chat.
+    empty: Empty,
     clip: Option<Clipboard>,
     form: Option<Form>,
     menu: Option<Menu>,
@@ -1412,7 +1414,7 @@ impl Chat {
         }
         if let Some(m) = &self.menu {
             let fx = &self.fx;
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i as u16)), |cv, x, y| icons::check(cv, x, y, 16.0, c("palette.accent")));
+            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i as u16)));
             for i in 0..m.items.len() {
                 if let Some(r) = m.row_rect(i) {
                     self.hits.push((r, Hit::MenuRow(i as u16)));
@@ -1431,9 +1433,10 @@ impl Chat {
         }
     }
 
-    fn icon_button(&mut self, cv: &mut Canvas, r: R, hit: Hit, name: &str, color: lite_ui::tiny_skia::Color) {
-        button::icon_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2, self.fx.get(hit));
-        icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, color);
+    /// A button of the header, and its hit.
+    fn head_button(&mut self, cv: &mut Canvas, x: f32, hit: Hit, b: IconButton) {
+        let r = (x, 7.0, 32.0, 32.0);
+        b.size(18.0).paint(cv, r, self.fx.get(hit));
         self.hits.push((r, hit));
     }
 
@@ -1445,14 +1448,13 @@ impl Chat {
         fill_rect(cv, 0.0, 0.0, w, HEADER, c("chat.background"));
         fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, c("chat.header_line"));
         let fg = c("chat.text");
-        let faint = c("palette.faint");
         let step = 32.0;
         let window = self.place == Place::Window;
         let mut x = w - 6.0 - 32.0;
         // Docked, the panel closes with its own X; a window has the runtime's
         // controls at the left instead.
         if !window {
-            self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Close, "ui/close", fg);
+            self.head_button(cv, x, Hit::Close, IconButton::new("ui/close").color(fg));
             x -= step;
         }
         let r = (x, 7.0, 32.0, 32.0);
@@ -1460,20 +1462,15 @@ impl Chat {
         icons::detach(cv, r.0 + 16.0, r.1 + 16.0, 18.0, fg, self.place == Place::Docked);
         self.hits.push((r, Hit::Detach));
         x -= step;
-        self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::History, "ui/history", fg);
+        self.head_button(cv, x, Hit::History, IconButton::new("ui/history").color(fg));
         x -= step;
-        let think = if !self.think_ok() {
-            ("ui/brain-off", faint)
-        } else if self.conf.think {
-            ("ui/brain", c("palette.accent"))
-        } else {
-            ("ui/brain-off", fg)
-        };
-        self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Think, think.0, think.1);
+        let on = self.think_ok() && self.conf.think;
+        let think = IconButton::new(if on { "ui/brain" } else { "ui/brain-off" }).color(fg).active(on).disabled(!self.think_ok());
+        self.head_button(cv, x, Hit::Think, think);
         x -= step;
-        self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::New, "ui/plus", fg);
+        self.head_button(cv, x, Hit::New, IconButton::new("ui/plus").color(fg));
         x -= step;
-        self.icon_button(cv, (x, 7.0, 32.0, 32.0), Hit::Settings, "ui/settings", fg);
+        self.head_button(cv, x, Hit::Settings, IconButton::new("ui/settings").color(fg));
         let title = if self.conv.title.trim().is_empty() { t("lite.chat.title").to_string() } else { self.conv.title.clone() };
         let left = if window { lite_ui::chrome::INSET } else { PAD };
         self.text.draw_fit(cv, &title, left, 28.0, 15.0, Weight::Medium, fg, x - left - 4.0);
@@ -1493,13 +1490,12 @@ impl Chat {
         let hit = if busy { Hit::Stop } else { Hit::Send };
         let on = busy || !self.composer.is_blank();
         let hov = self.fx.get(hit);
-        let col = if on { c("control.button") } else { c("chat.send_off") };
-        fill_circle(cv, sr.0 + SEND / 2.0, sr.1 + SEND / 2.0, SEND / 2.0, col);
-        if on && hov > 0.0 {
-            lite_ui::widgets::highlight(cv, sr, SEND / 2.0, 0.12, hov);
+        let b = IconButton::new(if busy { "ui/stop" } else { "ui/send" }).size(18.0);
+        if on {
+            b.accent().paint(cv, sr, hov);
+        } else {
+            b.fill(c("chat.send_off")).color(c("palette.muted")).paint(cv, sr, 0.0);
         }
-        let ic = if on { c("control.button_text") } else { c("palette.muted") };
-        icon::draw(cv, if busy { "ui/stop" } else { "ui/send" }, sr.0 + SEND / 2.0, sr.1 + SEND / 2.0, 18.0, ic);
         self.hits.push((sr, hit));
         // The model line and the context gauge.
         let mr = self.model_rect();
@@ -1535,10 +1531,8 @@ impl Chat {
         clipped(cv, a, |cv| {
             if self.conv.rows.iter().all(|r| r.kind == Kind::Note) && self.live.is_none() {
                 let cy = a.1 + a.3 / 2.0;
-                let dim = c("palette.muted");
                 if self.conf.ready() {
-                    icon::draw(cv, "ui/message-circle", self.w / 2.0, cy - 30.0, 34.0, dim);
-                    self.text.draw_center(cv, t("lite.chat.empty"), self.w / 2.0, cy + 20.0, 16.0, Weight::Regular, dim);
+                    self.empty.paint_in(cv, &mut self.text, a, "ui/message-circle", t("lite.chat.empty"), "");
                 } else {
                     let label = t("lite.chat.configure");
                     let b = Button::new(label, ButtonKind::Primary);
@@ -1750,8 +1744,7 @@ fn paint_history_list(cv: &mut Canvas, text: &mut Text, hist: &History, body: R,
             text.draw_fit(cv, &e.title, r.0 + 10.0, r.1 + 21.0, 13.5, Weight::Medium, fg, trash.0 - r.0 - 20.0 - tw);
             text.draw_right(cv, &when, trash.0 - 6.0, r.1 + 21.0, 11.5, Weight::Regular, muted);
             text.draw_fit(cv, &e.preview, r.0 + 10.0, r.1 + 40.0, 12.0, Weight::Regular, muted, trash.0 - r.0 - 16.0);
-            button::icon_button(cv, trash.0 + 15.0, trash.1 + 15.0, 30.0, fx.get(Hit::HistoryTrash(i as u16)));
-            icons::trash(cv, trash.0 + 15.0, trash.1 + 15.0, 16.0, muted);
+            IconButton::new("ui/trash").size(16.0).color(muted).paint(cv, trash, fx.get(Hit::HistoryTrash(i as u16)));
             hits.push((r, Hit::HistoryRow(i as u16)));
             hits.push((trash, Hit::HistoryTrash(i as u16)));
         }
@@ -2505,6 +2498,7 @@ fn main() {
             pointer: (0.0, 0.0),
             hover_row: None,
             toast: Toast::default(),
+            empty: Empty::default(),
             clip: Clipboard::connect(),
             form: None,
             menu: None,

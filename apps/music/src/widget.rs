@@ -31,6 +31,7 @@ use lite_music_core::store;
 use serde_json::{json, Value};
 
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_rrect, Canvas};
 use lite_ui::color::fade;
 use lite_ui::icons::IconFn;
@@ -404,18 +405,11 @@ impl Widgets {
     }
 
     fn play_button(&self, cv: &mut Canvas, c: (f32, f32), d: f32, hover: bool) {
-        let th = theme::current();
-        let r = d / 2.0 * if hover { 1.05 } else { 1.0 };
-        fill_circle(cv, c.0, c.1, r, th.color("palette.accent"));
-        let name = if self.show.playing { "ui/pause" } else { "ui/play" };
-        icon::draw(cv, name, c.0, c.1, (d * 0.44).round(), th.color("palette.on_accent"));
+        wui::disc(cv, c.0, c.1, d, if self.show.playing { "ui/pause" } else { "ui/play" }, wui::Tone::Accent, hover);
     }
 
-    fn small_button(cv: &mut Canvas, r: R, name: &str, color: Color, hover: bool) {
-        if hover {
-            widgets::highlight(cv, r, r.2 / 2.0, 0.10, 1.0);
-        }
-        icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, (r.2 * 0.56).round(), color);
+    fn small_button(&self, cv: &mut Canvas, i: usize, r: R, hit: Hit, b: IconButton) {
+        b.size((r.2 * 0.56).round()).paint(cv, r, if self.hover(i, hit) { 1.0 } else { 0.0 });
     }
 
     /// 1x1: the cover with play/pause over it.
@@ -451,8 +445,8 @@ impl Widgets {
             let pc = (next.0 - 6.0 - d / 2.0, bottom - d / 2.0);
             let prev = (pc.0 - d / 2.0 - 6.0 - 36.0, next.1, 36.0, 36.0);
             let skip = if self.show.station { fade(fg, 0.35) } else { fg };
-            Self::small_button(cv, prev, "ui/skip-previous", skip, self.hover(i, Hit::Prev));
-            Self::small_button(cv, next, "ui/skip-next", skip, self.hover(i, Hit::Next));
+            self.small_button(cv, i, prev, Hit::Prev, IconButton::new("ui/skip-previous").color(skip));
+            self.small_button(cv, i, next, Hit::Next, IconButton::new("ui/skip-next").color(skip));
             self.play_button(cv, pc, d, self.hover(i, Hit::Play));
             hits.push((prev, Hit::Prev));
             hits.push((next, Hit::Next));
@@ -519,7 +513,7 @@ impl Widgets {
         hits.push(((tx, y0, title_room, 40.0), Hit::Open));
         if star {
             let r = (b.0 + b.2 - 30.0, y0 - 6.0, 30.0, 30.0);
-            Self::small_button(cv, r, "ui/star", if self.show.favorite { acc } else { muted }, self.hover(i, Hit::Fav));
+            self.small_button(cv, i, r, Hit::Fav, IconButton::new("ui/star").color(muted).active(self.show.favorite));
             hits.push((r, Hit::Fav));
         }
         // Progress and times.
@@ -538,9 +532,8 @@ impl Widgets {
         let mid = tx + room / 2.0;
         let prev = (mid - d / 2.0 - 10.0 - 32.0, cy - 16.0, 32.0, 32.0);
         let next = (mid + d / 2.0 + 10.0, cy - 16.0, 32.0, 32.0);
-        let skip = if self.show.station { fade(fg, 0.35) } else { fg };
-        Self::small_button(cv, prev, "ui/skip-previous", skip, self.hover(i, Hit::Prev));
-        Self::small_button(cv, next, "ui/skip-next", skip, self.hover(i, Hit::Next));
+        self.small_button(cv, i, prev, Hit::Prev, IconButton::new("ui/skip-previous").disabled(self.show.station));
+        self.small_button(cv, i, next, Hit::Next, IconButton::new("ui/skip-next").disabled(self.show.station));
         self.play_button(cv, (mid, cy), d, self.hover(i, Hit::Play));
         hits.push(((mid - d / 2.0, cy - d / 2.0, d, d), Hit::Play));
         hits.push((prev, Hit::Prev));

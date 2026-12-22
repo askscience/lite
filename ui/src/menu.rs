@@ -3,26 +3,25 @@
 //! right-click menu of `contextMenu.js` (headings, separators, checks,
 //! disabled items, one level of submenus).
 //!
-//! [`select_button`] draws the closed control (the chosen value; the caller draws
-//! the chevron where it says); [`Menu`] is the list that opens from it, placed
-//! below the control (above when there is no room) and kept inside the window.
-//! The app owns the menu, hands it pointer positions and paints it last, over
-//! everything.
+//! [`Select`] draws the closed control (the chosen value and its chevron);
+//! [`Menu`] is the list that opens from it, placed below the control (above when
+//! there is no room) and kept inside the window. The app owns the menu, hands it
+//! pointer positions and paints it last, over everything.
 //!
 //! ```ignore
-//! let (cx, cy) = menu::select_button(cv, &mut text, r, &label, hover, open);
-//! icons::chevron_down(cv, cx, cy, 16.0, muted);
+//! Select::new(&label).open(open).paint(cv, &mut text, r, hover);
 //! // on click:
 //! let m = Menu::open(&text, &names, Some(chosen), r, (win_w, win_h));
 //! // over everything:
-//! m.paint(cv, &mut text, |i| fx.get(i), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+//! m.paint(cv, &mut text, |i| fx.get(i));
 //! ```
 
 use resvg::tiny_skia::Color;
 
-use crate::canvas::{fill_rrect, Canvas};
+use crate::canvas::Canvas;
 use crate::color::fade;
 use crate::geom::{inside, R};
+use crate::icons::{self, IconFn};
 use crate::overlay;
 use crate::text::{cut_with, Metrics, Text, Weight};
 use crate::theme;
@@ -33,18 +32,75 @@ pub const ROW_H: f32 = 32.0;
 const PAD: f32 = 6.0;
 const MAX_ROWS: usize = 9;
 
-/// The closed control in `r`: the field look with `label`, cut with an ellipsis
-/// before the chevron's place when too long. Returns the center of the chevron's
-/// place, at the right.
-pub fn select_button(cv: &mut Canvas, text: &mut Text, r: R, label: &str, hover: f32, open: bool) -> (f32, f32) {
-    let th = theme::current();
-    let radius = th.num("style.control_radius").min(r.3 / 2.0);
-    let border = th.color(if open { "control.field_focus" } else { "control.field_border" });
-    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
-    fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
-    widgets::highlight(cv, r, radius, 0.05, hover);
-    text.draw_fit(cv, label, r.0 + 10.0, (r.1 + r.3 / 2.0 + 13.5 * 0.36).round(), 13.5, Weight::Regular, th.color("palette.text"), r.2 - 40.0);
-    (r.0 + r.2 - 16.0, r.1 + r.3 / 2.0)
+/// The icon of every closed select, and of one that opens something else (a
+/// calendar).
+const CHEVRON: f32 = 16.0;
+const SELECT_ICON: f32 = 15.0;
+const SELECT_TEXT: f32 = 13.5;
+
+/// A closed select (LiteAura `selectControl`): the field look with the chosen
+/// value, cut before the chevron at its right. The list it opens is a [`Menu`].
+///
+/// ```ignore
+/// Select::new(&label).open(menu_open).paint(cv, &mut text, r, hover);
+/// Select::new(&date).icon(icons::calendar).paint(cv, &mut text, r, hover);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct Select<'a> {
+    label: &'a str,
+    icon: Option<IconFn>,
+    open: bool,
+    disabled: bool,
+    small: bool,
+}
+
+impl<'a> Select<'a> {
+    pub fn new(label: &'a str) -> Select<'a> {
+        Select { label, icon: None, open: false, disabled: false, small: false }
+    }
+
+    /// `icon` instead of the chevron: what opens is not a list.
+    pub fn icon(self, icon: IconFn) -> Select<'a> {
+        Select { icon: Some(icon), ..self }
+    }
+
+    /// Its list is open: the border of a focused field.
+    pub fn open(self, open: bool) -> Select<'a> {
+        Select { open, ..self }
+    }
+
+    /// Faint, with no hover.
+    pub fn disabled(self, disabled: bool) -> Select<'a> {
+        Select { disabled, ..self }
+    }
+
+    /// Tighter, for a row of small controls (Studio's).
+    pub fn small(self) -> Select<'a> {
+        Select { small: true, ..self }
+    }
+
+    /// Paints it filling `r`. `hover` goes from 0 to 1.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, r: R, hover: f32) {
+        if !cv.visible(r.0, r.1, r.2, r.3) {
+            return;
+        }
+        let th = theme::current();
+        let radius = th.num("style.control_radius").min(r.3 / 2.0);
+        crate::field::frame(cv, r, radius, self.open);
+        if !self.disabled {
+            widgets::highlight(cv, r, radius, 0.05, hover);
+        }
+        let (size, pad, room, chevron) = if self.small { (12.0, 8.0, 30.0, 13.0) } else { (SELECT_TEXT, 10.0, 40.0, 16.0) };
+        let (ink, dim) = if self.disabled { ("palette.faint", "palette.faint") } else { ("palette.text", "palette.muted") };
+        let cy = r.1 + r.3 / 2.0;
+        text.draw_fit(cv, self.label, r.0 + pad, (cy + size * 0.36).round(), size, Weight::Regular, th.color(ink), (r.2 - room).max(0.0));
+        let px = match (self.small, self.icon) {
+            (true, _) => 13.0,
+            (_, Some(_)) => SELECT_ICON,
+            _ => CHEVRON,
+        };
+        self.icon.unwrap_or(icons::chevron_down)(cv, r.0 + r.2 - chevron, cy, px, th.color(dim));
+    }
 }
 
 /// A drop-down list of choices.
@@ -121,12 +177,13 @@ impl Menu {
         moved
     }
 
-    /// Paints the menu; `mark(cv, cx, cy)` draws the check of the chosen item.
-    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, mut mark: impl FnMut(&mut Canvas, f32, f32)) {
-        let fg = theme::current().color("palette.text");
+    /// Paints the menu, the chosen item with a check at its end.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32) {
+        let th = theme::current();
+        let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
         self.paint_rows(cv, text, hover, |_| fg, |cv, _, i, rr, _| {
             if self.selected == Some(i) {
-                mark(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0);
+                icons::check(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0, 16.0, accent);
             }
         });
     }
@@ -517,6 +574,19 @@ mod tests {
                 vec![Entry::Item(Item::new(4, "Listen now", "ui/mic")), Entry::Separator, Entry::Item(Item::new(5, "Wake word", "ui/mic").checked(true))],
             ),
         ]
+    }
+
+    #[test]
+    fn a_disabled_select_shows_no_hover() {
+        let mut text = Text::new();
+        let mut shot = |s: Select, hover: f32| {
+            let mut pm = resvg::tiny_skia::Pixmap::new(120, 36).unwrap();
+            s.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 120, 36), &mut text, (0.0, 0.0, 120.0, 36.0), hover);
+            pm.take()
+        };
+        assert_ne!(shot(Select::new(""), 0.0), shot(Select::new(""), 1.0));
+        assert_eq!(shot(Select::new("").disabled(true), 0.0), shot(Select::new("").disabled(true), 1.0));
+        assert_ne!(shot(Select::new(""), 0.0), shot(Select::new("").open(true), 0.0));
     }
 
     #[test]

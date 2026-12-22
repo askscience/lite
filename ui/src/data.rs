@@ -127,6 +127,15 @@ pub fn row_hover(cv: &mut Canvas, r: R, hover: f32) {
     widgets::highlight(cv, r, 8.0, 0.06, hover);
 }
 
+/// The ground of a list row: the selection, or the hover.
+pub fn row_ground(cv: &mut Canvas, r: R, selected: bool, hover: f32) {
+    if selected {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, selected_fill());
+    } else {
+        row_hover(cv, r, hover);
+    }
+}
+
 /// The background of a selected row (`control.row_selected`).
 pub fn selected_fill() -> Color {
     theme::current().color("control.row_selected")
@@ -137,18 +146,34 @@ pub const NAV_ICON_X: f32 = 19.0;
 /// Where the label of a [`nav_row`] starts, from the row's left edge.
 pub const NAV_LABEL_X: f32 = 38.0;
 
+/// The ground of a navigation entry: the selection, or the hover ([`nav_row`]
+/// draws it with the label).
+pub fn nav_ground(cv: &mut Canvas, r: R, active: bool, hover: f32) {
+    let radius = theme::current().num("style.control_radius").min(r.3 / 2.0);
+    if active {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
+    } else {
+        widgets::highlight(cv, r, radius, 0.07, hover);
+    }
+}
+
+/// Size of the icon of a [`nav_icon`].
+pub const NAV_ICON: f32 = 18.0;
+
+/// A [`nav_row`] of a sidebar folded to its icons: the ground in `r`. Returns the
+/// ink of the icon the caller draws in the middle, [`NAV_ICON`] px.
+pub fn nav_icon(cv: &mut Canvas, r: R, active: bool, hover: f32) -> Color {
+    nav_ground(cv, r, active, hover);
+    theme::current().color(if active { "palette.accent" } else { "palette.muted" })
+}
+
 /// A navigation row in `r`: the selection or hover background, then `label`
 /// (already fitted to the room) and `badge` at the right (none when empty).
 /// Returns the label color, for the icon the caller draws at [`NAV_ICON_X`].
 #[allow(clippy::too_many_arguments)]
 pub fn nav_row(cv: &mut Canvas, text: &mut Text, r: R, label: &str, badge_text: &str, tone: Tone, active: bool, hover: f32) -> Color {
     let th = theme::current();
-    let radius = th.num("style.control_radius").min(r.3 / 2.0);
-    if active {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.row_selected"));
-    } else {
-        widgets::highlight(cv, r, radius, 0.07, hover);
-    }
+    nav_ground(cv, r, active, hover);
     let fg = if active || hover > 0.5 { th.color("palette.text") } else { th.color("palette.muted") };
     let cy = r.1 + r.3 / 2.0;
     text.draw(cv, label, r.0 + NAV_LABEL_X, (cy + 13.5 * 0.36).round(), 13.5, Weight::Medium, fg);
@@ -378,6 +403,21 @@ impl KeyValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selected_entry_ignores_the_hover() {
+        let r = (0.0, 0.0, 40.0, 40.0);
+        let shot = |f: fn(&mut Canvas, R, bool, f32), on: bool, hover: f32| {
+            let mut pm = Pixmap::new(40, 40).unwrap();
+            f(&mut Canvas::new(pm.as_mut(), 0, 0, 40, 40), r, on, hover);
+            pm.take()
+        };
+        for f in [row_ground as fn(&mut Canvas, R, bool, f32), nav_ground] {
+            assert_eq!(shot(f, true, 0.0), shot(f, true, 1.0));
+            assert_ne!(shot(f, false, 0.0), shot(f, false, 1.0));
+            assert_ne!(shot(f, true, 0.0), shot(f, false, 0.0));
+        }
+    }
 
     #[test]
     fn one_line_never_wraps() {

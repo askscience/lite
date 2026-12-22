@@ -22,7 +22,8 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_screenshot_core::grab;
 use lite_screenshot_core::store::{self, Shot};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, fill_rrect, Canvas};
+use lite_ui::button::IconButton;
+use lite_ui::canvas::{fill_rrect, Canvas};
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::widget as wui;
@@ -250,12 +251,9 @@ impl Widgets {
                 wui::action(cv, x, y, MODE_ICON[k], wui::Tone::Accent, on);
                 continue;
             }
-            let bg = if k == 0 { th.color("palette.accent") } else { th.color("control.button_secondary") };
-            let ic = if k == 0 { th.color("palette.on_accent") } else { fg };
-            let r = d / 2.0 * if on { 1.05 } else { 1.0 };
-            let alpha = if off { 0.45 } else { 1.0 };
-            fill_circle(cv, x, y, r, lite_ui::color::fade(bg, alpha));
-            MODE_ICON[k](cv, x, y, 18.0, lite_ui::color::fade(ic, alpha));
+            let b = IconButton::draw(MODE_ICON[k]).size(18.0).disabled(off);
+            let b = if k == 0 { b.accent() } else { b.fill(th.color("control.button_secondary")) };
+            b.paint(cv, (x - d / 2.0, y - d / 2.0, d, d), if on { 1.0 } else { 0.0 });
         }
     }
 }

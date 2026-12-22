@@ -14,7 +14,7 @@ use lite_ui::button::{Button, ButtonKind};
 use lite_ui::canvas::fill_circle;
 use lite_ui::color::fade;
 use lite_ui::field::{FieldEvent, TextField};
-use lite_ui::menu::{self, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::{feedback, i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 
 use crate::helper::{Line, Session};
@@ -107,8 +107,7 @@ impl Dialog {
             self.text.draw_fit(cv, i18n::t("polkit.as"), PAD, y + 13.0, 12.5, Weight::Medium, fg, inner);
             y += 22.0;
             let r = (PAD, y, inner, FIELD_H);
-            let (chx, chy) = menu::select_button(cv, &mut self.text, r, &who, self.fx.get(Hit::User), self.menu.is_some());
-            icon::draw(cv, "ui/chevron-down", chx, chy, 14.0, muted);
+            Select::new(&who).open(self.menu.is_some()).paint(cv, &mut self.text, r, self.fx.get(Hit::User));
             self.hits.push((r, Hit::User));
             y += FIELD_H + 10.0;
         }
@@ -148,9 +147,7 @@ impl Dialog {
         self.hits.push((okr, Hit::Ok));
         if let Some(m) = &self.menu {
             let fx = &self.fx;
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i)), |cv, x, y| {
-                icon::draw(cv, "ui/check", x, y, 14.0, accent);
-            });
+            m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i)));
             for i in 0..m.items.len() {
                 if let Some(r) = m.row_rect(i) {
                     self.hits.push((r, Hit::MenuRow(i)));

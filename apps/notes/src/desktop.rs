@@ -30,6 +30,7 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::fade;
 use lite_ui::tiny_skia::Color;
+use lite_ui::widget as wui;
 use lite_ui::{i18n, icons as uicons, inside, widgets, Canvas, Text, Weight, R};
 
 use crate::{edit, fmt_date, icons, md, note_color, open_link, APP, USER};
@@ -384,23 +385,11 @@ impl Painter<'_, '_> {
 
     /// The empty state: an icon, a line and the "Open Notes" button.
     fn empty(&mut self, r: R, msg: &str, icon: fn(&mut Canvas, f32, f32, f32, Color)) {
-        let dim = c("palette.muted");
-        let cx = r.0 + r.2 / 2.0;
-        let mut y = r.1 + (r.3 - 84.0).max(0.0) / 2.0;
-        icon(self.cv, cx, y + 12.0, 24.0, dim);
-        y += 30.0;
-        let s = self.text.fit(msg, 13.0, Weight::Regular, r.2);
-        let tw = self.text.width(&s, 13.0, Weight::Regular);
-        self.text.draw(self.cv, &s, (cx - tw / 2.0).round(), y + 13.0, 13.0, Weight::Regular, dim);
-        y += 24.0;
-        let label = self.text.fit(i18n::t("plugin.notes.widget.openNotes"), 13.0, Weight::Medium, r.2 - 28.0);
-        let bw = self.text.width(&label, 13.0, Weight::Medium) + 28.0;
-        let br = ((cx - bw / 2.0).round(), y, bw.round(), 30.0);
-        if br.1 + br.3 <= r.1 + r.3 {
-            self.hits.push((br, Hit::OpenApp));
-            let bg = if self.hover == Some(Hit::OpenApp) { fade(c("palette.text"), 0.85) } else { c("palette.text") };
-            fill_rrect(self.cv, br.0, br.1, br.2, br.3, 15.0, bg);
-            self.text.draw(self.cv, &label, br.0 + 14.0, br.1 + 20.0, 13.0, Weight::Medium, c("palette.background"));
+        let open = Some(i18n::t("plugin.notes.widget.openNotes"));
+        let e = wui::empty_layout(self.text, r, open);
+        wui::empty(self.cv, self.text, &e, icon, msg, open, self.hover == Some(Hit::OpenApp));
+        if let Some(b) = e.button {
+            self.hits.push((b, Hit::OpenApp));
         }
     }
 

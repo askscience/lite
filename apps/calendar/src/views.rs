@@ -16,7 +16,7 @@ use lite_ui::data;
 use lite_ui::editorial;
 use lite_ui::feedback::Empty;
 use lite_ui::field;
-use lite_ui::menu;
+use lite_ui::menu::Select;
 use lite_ui::overlay::Modal;
 use lite_ui::tiny_skia::Color;
 use lite_ui::{i18n, inside, theme, widgets, Canvas, Text, Weight, R};
@@ -965,8 +965,7 @@ pub fn paint_pick(cv: &mut Canvas, text: &mut Text, win: (f32, f32), p: &PickCal
     let sel = (b.0, b.1 + field::LABEL_H + field::LABEL_GAP, b.2, 36.0);
     hits.push((sel, Hit::L(LHit::Select(0))));
     let name = p.ids.get(p.choice).and_then(|id| cals.iter().find(|c| &c.id == id)).map(model::calendar_name).unwrap_or_default();
-    let (ax, ay) = menu::select_button(cv, text, sel, name, hover(LHit::Select(0)), false);
-    icons::chevron_down(cv, ax, ay, 16.0, theme::current().color("palette.muted"));
+    Select::new(name).paint(cv, text, sel, hover(LHit::Select(0)));
     let ok = Button::new(i18n::t("plugin.calendar.import.action"), ButtonKind::Primary).icon(icons::upload).size(13.5);
     let (ok_r, cancel_r) = dialog_buttons(text, b, sel.1 + 36.0 + 20.0, &ok);
     paint_dialog_buttons(cv, text, &ok, ok_r, cancel_r, hits, hover);

@@ -6,11 +6,11 @@
 //! progress row every quarter second (`progress_areas`) and no message from
 //! the player; paused, nothing is repainted.
 
-use lite_ui::button::{Button, ButtonKind};
+use lite_ui::button::{Button, ButtonKind, IconButton};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::geom::R;
 use lite_ui::media::{self, Shape};
-use lite_ui::{icon, theme, widgets, Canvas, Weight};
+use lite_ui::{theme, widgets, Canvas, Weight};
 use lite_music_core::library::{self, TrackFilter};
 
 use crate::covers::Key;
@@ -177,21 +177,6 @@ fn repeat_icon(p: &Music) -> &'static str {
     if p.ps.repeat == "one" { "ui/repeat-one" } else { "ui/loop" }
 }
 
-fn control(cv: &mut Canvas, r: R, name: &str, color: lite_ui::tiny_skia::Color, hover: f32, size: f32) {
-    widgets::highlight(cv, r, r.2 / 2.0, 0.10, hover);
-    icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, size, color);
-}
-
-fn play_button(cv: &mut Canvas, r: R, playing: bool, hover: f32) {
-    let th = theme::current();
-    let acc = th.color("palette.accent");
-    fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, acc);
-    if hover > 0.0 {
-        fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, with_alpha(th.color("palette.panel"), 0.12 * hover));
-    }
-    icon::draw(cv, if playing { "ui/pause" } else { "ui/play" }, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, (r.2 * 0.42).round(), th.color("palette.panel"));
-}
-
 fn push_controls(parts: &Parts, hits: &mut Vec<(R, Hit)>) {
     hits.push((parts.titles, Hit::P(PHit::Open)));
     hits.push((parts.art, Hit::P(PHit::Open)));
@@ -209,28 +194,28 @@ fn push_controls(parts: &Parts, hits: &mut Vec<(R, Hit)>) {
 
 fn paint_controls(p: &mut Music, cv: &mut Canvas, parts: &Parts) {
     let th = theme::current();
-    let (fg, muted, acc) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    let muted = th.color("palette.muted");
     let fx = &p.fx;
     let hv = |h| fx.get(Hit::P(h));
     let station = p.ps.kind == "station";
-    play_button(cv, parts.play, p.ps.playing() || p.ps.state == "loading", hv(PHit::Play));
-    let dim = with_alpha(muted, 0.4);
+    IconButton::play(p.ps.playing() || p.ps.state == "loading").paint(cv, parts.play, hv(PHit::Play));
     if let Some(r) = parts.prev {
-        control(cv, r, "ui/skip-previous", if station { dim } else { fg }, hv(PHit::Prev), (r.2 * 0.5).round());
+        IconButton::new("ui/skip-previous").size((r.2 * 0.5).round()).disabled(station).paint(cv, r, hv(PHit::Prev));
     }
-    control(cv, parts.next, "ui/skip-next", if station { dim } else { fg }, hv(PHit::Next), (parts.next.2 * 0.5).round());
+    IconButton::new("ui/skip-next").size((parts.next.2 * 0.5).round()).disabled(station).paint(cv, parts.next, hv(PHit::Next));
     if let Some(r) = parts.shuffle {
-        control(cv, r, "ui/shuffle", if p.ps.shuffle { acc } else { muted }, hv(PHit::Shuffle), (r.2 * 0.48).round());
+        IconButton::new("ui/shuffle").size((r.2 * 0.48).round()).color(muted).active(p.ps.shuffle).paint(cv, r, hv(PHit::Shuffle));
     }
     if let Some(r) = parts.repeat {
-        control(cv, r, repeat_icon(p), if p.ps.repeat != "off" && !p.ps.repeat.is_empty() { acc } else { muted }, hv(PHit::Repeat), (r.2 * 0.48).round());
+        let on = p.ps.repeat != "off" && !p.ps.repeat.is_empty();
+        IconButton::new(repeat_icon(p)).size((r.2 * 0.48).round()).color(muted).active(on).paint(cv, r, hv(PHit::Repeat));
     }
     if let Some(r) = parts.fav {
         let on = if station { p.fav_stations.contains(&p.ps.stationuuid) } else { p.ps.favorite };
-        control(cv, r, "ui/star", if on { acc } else { muted }, hv(PHit::Favorite), 17.0);
+        IconButton::new("ui/star").size(17.0).color(muted).active(on).paint(cv, r, hv(PHit::Favorite));
     }
     if let Some(r) = parts.mute {
-        control(cv, r, "ui/volume", if p.ps.muted { dim } else { muted }, hv(PHit::Mute), 17.0);
+        IconButton::new("ui/volume").size(17.0).color(if p.ps.muted { with_alpha(muted, 0.4) } else { muted }).paint(cv, r, hv(PHit::Mute));
         if p.ps.muted {
             fill_rect(cv, r.0 + 9.0, r.1 + r.3 / 2.0 - 1.0, r.2 - 18.0, 2.0, muted);
         }
@@ -240,10 +225,10 @@ fn paint_controls(p: &mut Music, cv: &mut Canvas, parts: &Parts) {
         widgets::slider(cv, r.0 + 8.0, r.0 + r.2 - 8.0, r.1 + r.3 / 2.0, v, matches!(p.drag, Some(Drag::Volume)) || hv(PHit::Volume) > 0.0);
     }
     if let Some(r) = parts.close {
-        control(cv, r, "ui/chevron-down", fg, hv(PHit::Close), 20.0);
+        IconButton::new("ui/chevron-down").size(20.0).paint(cv, r, hv(PHit::Close));
     }
     if let Some(r) = parts.queue {
-        control(cv, r, "ui/list-ordered", if p.queue_open { acc } else { fg }, hv(PHit::Queue), 19.0);
+        IconButton::new("ui/list-ordered").size(19.0).active(p.queue_open).paint(cv, r, hv(PHit::Queue));
     }
     paint_progress(p, cv, parts);
 }
@@ -406,7 +391,7 @@ pub fn paint_queue(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     if !p.qrows.is_empty() {
         Button::new(t("plugin.music.queue.clear"), ButtonKind::Secondary).paint(cv, &mut p.text, clear, p.fx.get(Hit::QClear));
     }
-    control(cv, close, "ui/close", fg, p.fx.get(Hit::QClose), 16.0);
+    IconButton::new("ui/close").size(16.0).paint(cv, close, p.fx.get(Hit::QClose));
     if p.qrows.is_empty() {
         let tt = p.text.fit(t("plugin.music.queue.empty"), 13.0, Weight::Regular, q.2 - 24.0);
         p.text.draw_center(cv, &tt, q.0 + q.2 / 2.0, q.1 + QHEAD + 40.0, 13.0, Weight::Regular, muted);
@@ -420,18 +405,13 @@ pub fn paint_queue(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         for (i, (title, sub)) in rows.iter().enumerate().take(last).skip(first) {
             let r = (area.0 + 6.0, area.1 + i as f32 * QROW - off, area.2 - 12.0, QROW);
             let on = i == current;
-            if on {
-                fill_rrect(cv, r.0, r.1 + 2.0, r.2, r.3 - 4.0, 8.0, lite_ui::data::selected_fill());
-            } else {
-                lite_ui::data::row_hover(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), fx.get(Hit::QRow(i as u32)));
-            }
+            lite_ui::data::row_ground(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), on, fx.get(Hit::QRow(i as u32)));
             let cy = r.1 + r.3 / 2.0;
             let room = r.2 - 56.0;
             text.draw_fit(cv, title, r.0 + 12.0, (cy - 3.0).round(), 13.0, Weight::Medium, if on { acc } else { fg }, room);
             text.draw_fit(cv, sub, r.0 + 12.0, (cy + 14.0).round(), 11.5, Weight::Regular, muted, room);
             let x = (r.0 + r.2 - 36.0, r.1 + 7.0, 34.0, 34.0);
-            widgets::highlight(cv, x, 17.0, 0.10, fx.get(Hit::QRemove(i as u32)));
-            icon::draw(cv, "ui/close", x.0 + 17.0, x.1 + 17.0, 13.0, muted);
+            IconButton::new("ui/close").size(13.0).color(muted).paint(cv, x, fx.get(Hit::QRemove(i as u32)));
         }
     });
     let _ = baseline;

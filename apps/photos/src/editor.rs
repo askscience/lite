@@ -21,7 +21,7 @@ use lite_photos_core::edit::{Crop, Recipe, DIAL_ORDER, DIAL_RANGE, RATIOS};
 use lite_photos_core::store::Item;
 use lite_photos_core::thumbs::Source;
 use lite_ui::app::{Cx, Pointer, BTN_LEFT};
-use lite_ui::button::{icon_button, tool_button};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::compact::{Action, Toolbar};
 use lite_ui::dial::{self, Dial};
@@ -555,8 +555,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     if cv.visible(b.0, b.1, b.2, b.3) {
         fill_rect(cv, 0.0, BAR_H - 1.0, w, 1.0, th.color("control.separator"));
         hits.push((lay.back, Hit::Back));
-        icon_button(cv, lay.back.0 + 19.0, lay.back.1 + 19.0, 38.0, p.fx.get(Hit::Back));
-        icon::draw(cv, "ui/arrow-left", lay.back.0 + 19.0, lay.back.1 + 19.0, 19.0, muted);
+        IconButton::new("ui/arrow-left").size(19.0).color(muted).paint(cv, (lay.back.0, lay.back.1, 38.0, 38.0), p.fx.get(Hit::Back));
         let tx = lay.back.0 + lay.back.2 + 4.0;
         let room = e.bar.placed.first().map(|pl| pl.rect.0).or(e.bar.more.map(|m| m.0)).unwrap_or(w) - tx - 8.0;
         p.text.draw_fit(cv, &e.item.name, tx, 31.0, 14.5, Weight::Medium, fg, room);
@@ -655,13 +654,11 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             Mode::Crop => {
                 hits.push((lay.ratio, Hit::ERatio));
                 let open = matches!(p.menu, Some((_, crate::MenuFor::Ratio)));
-                let (x, y) = lite_ui::menu::select_button(cv, &mut p.text, lay.ratio, &ratio_label(e.ratio), fx.get(Hit::ERatio), open);
-                icons::chevron_down(cv, x, y, 16.0, muted);
+                lite_ui::menu::Select::new(&ratio_label(e.ratio)).open(open).paint(cv, &mut p.text, lay.ratio, fx.get(Hit::ERatio));
                 for (i, r) in lay.tools.iter().enumerate() {
                     let a = TOOLS[i];
                     hits.push((*r, Hit::Act(BarId::Editor, a)));
-                    tool_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 36.0, icons::more, rgba(0, 0, 0, 0.0), fx.get(Hit::Act(BarId::Editor, a)));
-                    icon::draw(cv, a.icon(), r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 19.0, muted);
+                    IconButton::new(a.icon()).size(19.0).color(muted).paint(cv, *r, fx.get(Hit::Act(BarId::Editor, a)));
                 }
             }
         }

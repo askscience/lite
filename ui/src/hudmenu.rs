@@ -9,6 +9,7 @@
 //! returns the rectangles a click can land on. The heights are constants, so a
 //! menu lays itself out before painting.
 
+use crate::button::IconButton;
 use crate::canvas::{fill_rect, fill_rrect};
 use crate::feedback;
 use crate::theme;
@@ -131,9 +132,7 @@ pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &s
 
 /// A quiet icon button (scan, disconnect, forget) centered in `r`, with its hover.
 pub fn icon_button(cv: &mut Canvas, r: R, name: &str, hover: f32, disabled: bool) {
-    widgets::highlight(cv, r, 8.0, 0.10, hover);
-    let ink = if disabled { crate::color::fade(muted(), 0.45) } else { muted() };
-    icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 15.0, ink);
+    IconButton::new(name).corner(8.0).size(15.0).color(muted()).disabled(disabled).paint(cv, r, hover);
 }
 
 /// The button at the end of a label that starts at `y`, ending at `right`.

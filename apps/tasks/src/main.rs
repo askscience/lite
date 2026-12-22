@@ -37,8 +37,9 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
 use lite_ui::compact;
 use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::button::{Button, IconButton};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_ring, fill_rrect};
-use lite_ui::color::{fade, mix, rgba};
+use lite_ui::color::{fade, rgba};
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
@@ -47,8 +48,8 @@ use lite_ui::tiny_skia::Color;
 use lite_ui::datepicker::{Date, DatePicker, Part};
 use lite_ui::data::{self, NAV_ICON_X};
 use lite_ui::dialog;
-use lite_ui::feedback::{self, Snack, Tone};
-use lite_ui::menu::{self, Menu};
+use lite_ui::feedback::{self, Empty, Snack, Tone};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
 use lite_ui::{chrome, editorial, i18n, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
@@ -468,6 +469,8 @@ struct Tasks {
     popup: Option<Popup>,
     dialog: Option<Dialog>,
     snack: Option<Snackbar>,
+    /// The empty list's words.
+    empty: Empty,
     /// Snackbar areas to repaint (a toast came where no `Cx` was at hand).
     snack_marks: Vec<R>,
     reminders: Vec<Reminder>,
@@ -1082,19 +1085,9 @@ impl Tasks {
         }
         // New task: the primary action.
         let r = self.lay.new_task;
-        let hv = self.fx.get(Hit::NewTask);
-        let bg = mix(th.color("control.button"), th.color("control.button_hover"), hv);
-        let on = th.color("control.button_text");
-        fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius").min(16.0), bg);
-        if self.lay.new_task_label.is_empty() {
-            icons::draw(cv, Icon::Plus, r.0 + r.2 / 2.0, cy, 18.0, on);
-        } else {
-            icons::draw(cv, Icon::Plus, r.0 + 17.0, cy, 16.0, on);
-            self.text.draw(cv, &self.lay.new_task_label, r.0 + 30.0, baseline(r, 13.5), 13.5, Weight::Medium, on);
-        }
+        Button::new(&self.lay.new_task_label, widgets::ButtonKind::Primary).icon(lite_ui::icons::plus).size(13.5).paint(cv, &mut self.text, r, self.fx.get(Hit::NewTask));
         let r = self.lay.new_list;
-        widgets::icon_button(cv, r.0 + 16.0, cy, 32.0, self.fx.get(Hit::NewList));
-        icons::draw(cv, Icon::FolderPlus, r.0 + 16.0, cy, 20.0, fg);
+        IconButton::new("ui/folder-plus").size(20.0).paint(cv, (r.0, cy - 16.0, 32.0, 32.0), self.fx.get(Hit::NewList));
     }
 
     fn header_hits(&self, hits: &mut Vec<(R, Hit)>) {
@@ -1152,16 +1145,11 @@ impl Tasks {
         let off = self.scroll_list.offset();
         if self.rows.is_empty() {
             let (icon, key) = match self.view {
-                View::Today => (Icon::Check, "plugin.tasks.empty.today"),
-                View::Completed => (Icon::Check, "plugin.tasks.empty.completed"),
-                _ => (Icon::List, "plugin.tasks.empty.list"),
+                View::Today => ("ui/check", "plugin.tasks.empty.today"),
+                View::Completed => ("ui/check", "plugin.tasks.empty.completed"),
+                _ => ("ui/list", "plugin.tasks.empty.list"),
             };
-            let cy = list.1 + list.3 * 0.36;
-            let cxm = list.0 + list.2 / 2.0;
-            icons::draw(cv, icon, cxm, cy, 40.0, th.color("palette.faint"));
-            let t = i18n::t(key);
-            let tw = self.text.width(t, 15.0, Weight::Medium);
-            self.text.draw(cv, t, (cxm - tw / 2.0).round(), cy + 44.0, 15.0, Weight::Medium, muted);
+            self.empty.paint_in(cv, &mut self.text, list, icon, i18n::t(key), "");
         } else {
             for head in &self.heads {
                 let y = list.1 + head.y - off;
@@ -1251,12 +1239,8 @@ impl Tasks {
         self.quick.paint(cv, &mut self.text, field, 14.0, i18n::t("plugin.tasks.quick.placeholder"));
         hits.push((field, Hit::Quick));
         let button = |s: &mut Tasks, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, rr: R, hit: Hit, icon: Icon, color: Color, on: bool| {
-            let (bx, by) = (rr.0 + rr.2 / 2.0, rr.1 + rr.3 / 2.0);
-            if on {
-                fill_circle(cv, bx, by, 15.0, fade(accent, 0.2));
-            }
-            widgets::icon_button(cv, bx, by, 32.0, s.fx.get(hit));
-            icons::draw(cv, icon, bx, by, 18.0, color);
+            let at = (rr.0 + rr.2 / 2.0 - 16.0, rr.1 + rr.3 / 2.0 - 16.0, 32.0, 32.0);
+            IconButton::new(icon.name()).size(18.0).color(color).selected(on).paint(cv, at, s.fx.get(hit));
             hits.push((rr, hit));
         };
         button(self, cv, hits, add, Hit::QuickAdd, Icon::Plus, fg, false);
@@ -1380,8 +1364,7 @@ impl Tasks {
             label(self, cv, due.0, when_y, "plugin.tasks.field.due");
             label(self, cv, time.0, when_y, "plugin.tasks.field.time");
             if let Some(d) = &mut self.detail {
-                let c = menu::select_button(cv, &mut self.text, due, &d.due_label, self.fx.get(Hit::DDue), due_open);
-                icons::draw(cv, Icon::Calendar, c.0, c.1, 15.0, muted);
+                Select::new(&d.due_label).icon(lite_ui::icons::calendar).open(due_open).paint(cv, &mut self.text, due, self.fx.get(Hit::DDue));
                 d.time.paint(cv, &mut self.text, time, 13.5, "--:--");
             }
             label(self, cv, prio.0, prio_y, "plugin.tasks.field.priority");
@@ -1394,10 +1377,8 @@ impl Tasks {
                 label(self, cv, e.0, repeat_y, "plugin.tasks.field.every");
             }
             if let Some(d) = &mut self.detail {
-                let c = menu::select_button(cv, &mut self.text, list, &d.list_label, self.fx.get(Hit::DList), list_open);
-                icons::draw(cv, Icon::ChevronDown, c.0, c.1, 14.0, muted);
-                let c = menu::select_button(cv, &mut self.text, repeat, &d.repeat_label, self.fx.get(Hit::DRepeat), repeat_open);
-                icons::draw(cv, Icon::ChevronDown, c.0, c.1, 14.0, muted);
+                Select::new(&d.list_label).open(list_open).paint(cv, &mut self.text, list, self.fx.get(Hit::DList));
+                Select::new(&d.repeat_label).open(repeat_open).paint(cv, &mut self.text, repeat, self.fx.get(Hit::DRepeat));
                 if let Some(e) = every {
                     d.every.paint(cv, &mut self.text, e, 13.5, "1");
                 }
@@ -1430,9 +1411,7 @@ impl Tasks {
                             }
                         }
                     }
-                    let (bx, by) = (sr.0 + sr.2 - 16.0, sr.1 + 17.0);
-                    widgets::icon_button(cv, bx, by, 28.0, self.fx.get(Hit::DStepRemove(k)));
-                    icons::draw(cv, Icon::Close, bx, by, 16.0, muted);
+                    IconButton::new("ui/close").size(16.0).color(muted).paint(cv, (sr.0 + sr.2 - 30.0, sr.1 + 3.0, 28.0, 28.0), self.fx.get(Hit::DStepRemove(k)));
                 }
                 d.step_add.paint(cv, &mut self.text, step_add, 13.5, i18n::t("plugin.tasks.action.addSubtask"));
             }
@@ -1449,12 +1428,9 @@ impl Tasks {
         let mut x = r.0 + r.2 - 12.0;
         let mut btn = |s: &mut Tasks, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, hit: Hit, icon: Icon, color: Color, on: bool| {
             x -= 34.0;
-            if on {
-                fill_circle(cv, x + 16.0, cy, 15.0, fade(accent, 0.2));
-            }
-            widgets::icon_button(cv, x + 16.0, cy, 32.0, s.fx.get(hit));
-            icons::draw(cv, icon, x + 16.0, cy, 19.0, color);
-            hits.push(((x, cy - 16.0, 32.0, 32.0), hit));
+            let at = (x, cy - 16.0, 32.0, 32.0);
+            IconButton::new(icon.name()).size(19.0).color(color).selected(on).paint(cv, at, s.fx.get(hit));
+            hits.push((at, hit));
         };
         if self.lay.back.is_none() {
             btn(self, cv, hits, Hit::DClose, Icon::Close, muted, false);
@@ -1504,8 +1480,7 @@ impl Tasks {
             if !rem.sub.is_empty() {
                 self.text.draw(cv, &rem.sub, r.0 + 14.0, r.1 + 63.0, 12.0, Weight::Regular, muted);
             }
-            widgets::icon_button(cv, close.0 + 15.0, close.1 + 15.0, 30.0, self.fx.get(Hit::RemClose(k)));
-            icons::draw(cv, Icon::Close, close.0 + 15.0, close.1 + 15.0, 16.0, muted);
+            IconButton::new("ui/close").size(16.0).color(muted).paint(cv, (close.0, close.1, 30.0, 30.0), self.fx.get(Hit::RemClose(k)));
             widgets::button(cv, &mut self.text, done, i18n::t("plugin.tasks.notify.done"), widgets::ButtonKind::Primary, self.fx.get(Hit::RemDone(k)));
             widgets::button(cv, &mut self.text, snooze, i18n::t("plugin.tasks.notify.snooze"), widgets::ButtonKind::Secondary, self.fx.get(Hit::RemSnooze(k)));
         }
@@ -1524,7 +1499,6 @@ impl Tasks {
 
     fn paint_popup(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let th = theme::current();
-        let accent = th.color("palette.accent");
         let fg = th.color("palette.text");
         match &self.popup {
             Some(Popup::Menu(_, m)) => {
@@ -1535,7 +1509,7 @@ impl Tasks {
                     }
                 }
                 let fx = &self.fx;
-                m.paint(cv, &mut self.text, |i| fx.get(Hit::Menu(i as u16)), |cv, x, y| icons::draw(cv, Icon::Check, x, y, 16.0, accent));
+                m.paint(cv, &mut self.text, |i| fx.get(Hit::Menu(i as u16)));
             }
             Some(Popup::Date(p)) => {
                 hits.push(((0.0, 0.0, self.w, self.h), Hit::Modal));
@@ -2965,6 +2939,7 @@ fn main() {
             popup: None,
             dialog: None,
             snack: None,
+            empty: Empty::default(),
             snack_marks: Vec::new(),
             reminders: Vec::new(),
             hits: Vec::new(),

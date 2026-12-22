@@ -21,14 +21,12 @@ pub enum Icon {
     Doc,
     Trash,
     Pencil,
-    FolderPlus,
     Search,
     Undo,
     Plus,
     Close,
     Back,
     ChevronRight,
-    ChevronDown,
     /// A list's own icon: one of the catalog names of `LIST_ICONS`.
     Named(&'static str),
 }
@@ -55,14 +53,12 @@ impl Icon {
             Icon::Doc => "ui/doc",
             Icon::Trash => "ui/trash",
             Icon::Pencil => "ui/pencil",
-            Icon::FolderPlus => "ui/folder-plus",
             Icon::Search => "ui/search",
             Icon::Undo => "ui/undo",
             Icon::Plus => "ui/plus",
             Icon::Close => "ui/close",
             Icon::Back => "ui/chevron-left",
             Icon::ChevronRight => "ui/chevron-right",
-            Icon::ChevronDown => "ui/chevron-down",
             Icon::Named(n) => n,
         }
     }

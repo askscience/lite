@@ -22,7 +22,7 @@ use lite_ui::dialog::{Confirm, DialogEvent};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons;
-use lite_ui::menu::{self, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 use lite_voice::client::{self, Reply};
 use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
@@ -453,7 +453,7 @@ impl Page {
 
     pub fn paint_menu(&self, cv: &mut Canvas, text: &mut Text, hover: &dyn Fn(VHit) -> f32) {
         if let Some((m, _, _)) = &self.menu {
-            m.paint(cv, text, |i| hover(VHit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, accent()));
+            m.paint(cv, text, |i| hover(VHit::Item(i)));
         }
     }
 
@@ -551,8 +551,7 @@ impl Page {
             y += CONTROL_H;
             if !cfg.remote_stt_profile.is_empty() {
                 y += GAP - 6.0;
-                y = label(cv, text, x, y, w, i18n::t("settings.assistant.model"));
-                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::SttModel, "whisper-1", hits);
+                y = self.text_field(cv, text, (x, y, narrow), w, F::SttModel, i18n::t("settings.assistant.model"), "whisper-1", hits);
             }
         }
         if cfg.stt != "off" {
@@ -585,11 +584,9 @@ impl Page {
             y += CONTROL_H;
             if !cfg.remote_tts_profile.is_empty() {
                 y += GAP - 6.0;
-                y = label(cv, text, x, y, w, i18n::t("settings.assistant.model"));
-                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::TtsModel, "tts-1", hits);
+                y = self.text_field(cv, text, (x, y, narrow), w, F::TtsModel, i18n::t("settings.assistant.model"), "tts-1", hits);
                 y += GAP - 6.0;
-                y = label(cv, text, x, y, w, i18n::t("settings.voice.voice"));
-                y = self.text_field(cv, text, (x, y, narrow, CONTROL_H), F::TtsVoice, "alloy", hits);
+                y = self.text_field(cv, text, (x, y, narrow), w, F::TtsVoice, i18n::t("settings.voice.voice"), "alloy", hits);
             }
         }
         if cfg.tts != "off" {
@@ -720,9 +717,11 @@ impl Page {
         y + h
     }
 
-    /// A text field in `r`; returns where it ends.
-    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, r: R, f: F, placeholder: &str, hits: &mut Vec<(R, VHit)>) -> f32 {
-        self.fields[f as usize].paint(cv, text, r, TEXT, placeholder);
+    /// A field `w` wide under its label (which has `room`), its top left at
+    /// `(x, y)`; returns where it ends.
+    #[allow(clippy::too_many_arguments)]
+    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, (x, y, w): (f32, f32, f32), room: f32, f: F, label: &str, placeholder: &str, hits: &mut Vec<(R, VHit)>) -> f32 {
+        let r = self.fields[f as usize].paint_labelled(cv, text, (x, y, w, CONTROL_H), label, room, TEXT, placeholder);
         self.field_rects[f as usize] = Some(r);
         hits.push((r, VHit::Field(f)));
         r.1 + r.3
@@ -732,8 +731,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn select(&mut self, cv: &mut Canvas, text: &mut Text, r: R, sel: Sel, label: &str, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) {
         let open = self.menu.as_ref().is_some_and(|(_, s, _)| *s == sel);
-        let (cx, cy) = menu::select_button(cv, text, r, label, hover(VHit::Select(sel)), open);
-        icons::chevron_down(cv, cx, cy, 16.0, dim());
+        Select::new(label).open(open).paint(cv, text, r, hover(VHit::Select(sel)));
         self.select_rects[sel as usize] = Some(r);
         hits.push((r, VHit::Select(sel)));
     }

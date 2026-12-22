@@ -3,10 +3,11 @@
 //! (a long song list paints its visible rows only, found by index), and the
 //! covers missing from that range are asked for once.
 
-use lite_ui::button::{Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::button::{Button, ButtonKind, IconButton};
+use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::compact::{is_compact, Action};
-use lite_ui::data::{self, nav_row, selected_fill, NAV_ICON_X};
+use lite_ui::data::{self, nav_icon, nav_row, NAV_ICON, NAV_ICON_X};
+use lite_ui::tabs::section;
 use lite_ui::feedback::{self, Tone};
 use lite_ui::field::{self, SEARCH_H};
 use lite_ui::geom::R;
@@ -14,7 +15,7 @@ use lite_ui::media::{self, HeroItem, Shape, SHELF_HEAD_H};
 use lite_ui::chipstrip::ChipStrip;
 use lite_ui::overlay::Modal;
 use lite_ui::tiny_skia::Color;
-use lite_ui::{i18n, icon, icons, rgba, theme, widgets, Canvas, Text, Weight};
+use lite_ui::{i18n, icon, icons, rgba, theme, Canvas, Text, Weight};
 
 use crate::covers::{self, Key};
 use crate::model::{self, Block, CardKind};
@@ -495,30 +496,15 @@ fn paint_bar(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     fill_rect(cv, 0.0, BAR - 1.0, p.w, 1.0, th.color("control.separator"));
     if let Some(r) = p.lay.back {
-        widgets::highlight(cv, r, r.3 / 2.0, 0.10, p.fx.get(Hit::Back));
-        icon::draw(cv, "ui/arrow-left", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, th.color("palette.text"));
+        IconButton::new("ui/arrow-left").size(18.0).paint(cv, r, p.fx.get(Hit::Back));
     }
     for (i, (s, ic_name, key)) in SECTIONS.iter().enumerate() {
         let r = p.lay.sections[i];
         if r.2 <= 0.0 {
             continue;
         }
-        let on = *s == p.saved.section;
-        let hover = p.fx.get(Hit::Section(i as u8));
-        let radius = r.3 / 2.0;
-        if on {
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-        } else {
-            widgets::highlight(cv, r, radius, 0.07, hover);
-        }
-        let c = if on { th.color("palette.accent") } else { th.color("palette.muted") };
-        if p.lay.compact {
-            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c);
-        } else {
-            icon::draw(cv, ic_name, r.0 + 19.0, r.1 + r.3 / 2.0, 16.0, c);
-            let fg = if on { th.color("palette.text") } else { th.color("palette.muted") };
-            p.text.draw(cv, t(key), r.0 + 34.0, baseline(r, 13.5), 13.5, Weight::Medium, fg);
-        }
+        let label = if p.lay.compact { "" } else { t(key) };
+        section(cv, &mut p.text, r, ic_name, label, *s == p.saved.section, p.fx.get(Hit::Section(i as u8)));
     }
     let s = p.lay.search;
     let placeholder = match p.saved.section {
@@ -555,14 +541,8 @@ fn paint_rail(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let on = Some(*v) == active;
         let hover = p.fx.get(Hit::LibView(i as u8));
         if p.lay.compact {
-            let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            if on {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-            } else {
-                widgets::highlight(cv, r, radius, 0.07, hover);
-            }
-            let c = if on { th.color("palette.accent") } else { th.color("palette.muted") };
-            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c);
+            let c = nav_icon(cv, r, on, hover);
+            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
         } else {
             let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
             let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
@@ -726,11 +706,7 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
                 if *busy {
                     feedback::spinner(cv, cx, br.1 + 50.0, 22.0, 0.0, muted);
                 } else {
-                    icon::draw(cv, ic_name, cx, br.1 + 50.0, 34.0, th.color("palette.faint"));
-                    let tt = p.text.fit(title, 16.0, Weight::Medium, cw);
-                    p.text.draw_center(cv, &tt, cx, br.1 + 100.0, 16.0, Weight::Medium, fg);
-                    let bb = p.text.fit(text, 13.0, Weight::Regular, cw);
-                    p.text.draw_center(cv, &bb, cx, br.1 + 124.0, 13.0, Weight::Regular, muted);
+                    p.empty.paint_in(cv, &mut p.text, (x0, br.1, cw, br.3), ic_name, title, text);
                 }
             }
             _ => {}
@@ -769,8 +745,7 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
                 if let Some(Block::Page { acts, .. }) = p.blocks.get(b as usize) {
                     if let Some(a) = acts.get(i as usize) {
                         if r.2 <= 36.0 {
-                            widgets::highlight(cv, *r, r.3 / 2.0, 0.10, hover);
-                            icon::draw(cv, a.icon(), r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, if a.danger() { th.color("palette.danger") } else { fg });
+                            IconButton::new(a.icon()).size(18.0).color(if a.danger() { th.color("palette.danger") } else { fg }).paint(cv, *r, hover);
                         } else {
                             let kind = if i == 0 { ButtonKind::Primary } else if a.danger() { ButtonKind::Danger } else { ButtonKind::Secondary };
                             Button::new(a.label(), kind).paint(cv, &mut p.text, *r, hover);
@@ -783,11 +758,7 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
                 let s = &list[i as usize];
                 let row_hover = hover.max(p.fx.get(Hit::RowFav(b, i)) * 0.5).max(p.fx.get(Hit::RowMenu(b, i)) * 0.5);
                 let current = !s.discover && s.id == playing_id && p.ps.kind == "track";
-                if current {
-                    fill_rrect(cv, r.0, r.1 + 2.0, r.2, r.3 - 4.0, 8.0, selected_fill());
-                } else {
-                    data::row_hover(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), row_hover);
-                }
+                data::row_ground(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), current, row_hover);
                 let cy = r.1 + r.3 / 2.0;
                 let num_x = r.0 + 22.0;
                 if current {
@@ -809,12 +780,10 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
                 let fav_hover = p.fx.get(Hit::RowFav(b, i));
                 let menu_hover = p.fx.get(Hit::RowMenu(b, i));
                 let fr = (r.0 + r.2 - 72.0, cy - 17.0, 34.0, 34.0);
-                widgets::highlight(cv, fr, 17.0, 0.10, fav_hover);
                 let star_c = if s.fav { accent } else { with_alpha(muted, if row_hover > 0.0 || fav_hover > 0.0 { 1.0 } else { 0.45 }) };
-                icon::draw(cv, "ui/star", fr.0 + 17.0, cy, 16.0, star_c);
+                IconButton::new("ui/star").size(16.0).color(star_c).paint(cv, fr, fav_hover);
                 let mr = (r.0 + r.2 - 36.0, cy - 17.0, 34.0, 34.0);
-                widgets::highlight(cv, mr, 17.0, 0.10, menu_hover);
-                icon::draw(cv, "ui/more", mr.0 + 17.0, cy, 16.0, muted);
+                IconButton::new("ui/more").size(16.0).color(muted).paint(cv, mr, menu_hover);
             }
             Hit::Folder(b, i) => {
                 let Some(Block::Folders(f)) = p.blocks.get(b as usize) else { continue };
@@ -922,8 +891,7 @@ fn paint_dialogs(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                         text.draw(cv, t("plugin.music.settings.missing"), end + 10.0, baseline(*r, 12.0), 12.0, Weight::Regular, th.color("palette.danger"));
                     }
                     let rr = (r.0 + r.2 - 36.0, r.1 + 4.0, 36.0, 36.0);
-                    widgets::highlight(cv, rr, 18.0, 0.10, hv(DHit::FolderRemove(i as u16)));
-                    icon::draw(cv, "ui/close", rr.0 + 18.0, rr.1 + 18.0, 15.0, muted);
+                    IconButton::new("ui/close").size(15.0).color(muted).paint(cv, rr, hv(DHit::FolderRemove(i as u16)));
                 }
                 Button::new(t("plugin.music.settings.add"), ButtonKind::Secondary).paint(cv, text, parts.add, hv(DHit::AddFolder));
                 s.online_row.paint(cv, text, parts.online, if s.online { 1.0 } else { 0.0 }, hv(DHit::Online));

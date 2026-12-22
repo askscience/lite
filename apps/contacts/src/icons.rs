@@ -3,7 +3,7 @@
 //! lite-ui's toolbars and buttons take.
 
 pub use lite_ui::icons::{
-    calendar, check, chevron_down, close, copy, download, image, layers, link, pencil, plus, refresh, search, select_all, star,
+    calendar, check, close, copy, download, image, layers, link, pencil, plus, refresh, search, select_all, star,
     trash, upload, user,
 };
 

@@ -481,7 +481,7 @@ impl View {
         }
         let fx = &self.fx;
         if let Some((m, _, _)) = &self.menu {
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, lite_core::theme::accent()));
+            m.paint(cv, &mut self.text, |i| fx.get(Hit::Item(i)));
             let rows: Vec<(R, Hit)> = (0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, Hit::Item(i)))).collect();
             self.hits.splice(0..0, rows);
         }

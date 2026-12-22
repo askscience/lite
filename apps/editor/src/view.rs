@@ -484,8 +484,7 @@ fn paint_overlays(ed: &mut Editor, cv: &mut Canvas) {
     }
     if let Some(m) = &ed.lang_menu {
         let p = ed.pointer;
-        let accent = c("palette.accent");
-        m.paint(cv, &mut ed.text, |i| if m.row_rect(i).is_some_and(|r| inside(r, p.0, p.1)) { 1.0 } else { 0.0 }, |cv, x, y| icons::check(cv, x, y, 14.0, accent));
+        m.paint(cv, &mut ed.text, |i| if m.row_rect(i).is_some_and(|r| inside(r, p.0, p.1)) { 1.0 } else { 0.0 });
     }
     let p = ed.pointer;
     let hv = |r: R| if inside(r, p.0, p.1) { 1.0 } else { 0.0 };

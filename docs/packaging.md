@@ -257,8 +257,8 @@ git push origin v0.1.0
 A dry run (everything but publishing): Actions, Publish Lite packages, Run
 workflow, publish off.
 
-Actions minutes (the source repository is private, so they count, and its
-runners have 2 CPUs): the build is the bulk. The **swayfx** jobs cost about 5
+Actions minutes (free, the repository is public; its runners have 4 CPUs): the
+build is the bulk. The **swayfx** jobs cost about 5
 to 10 minutes each when they build (three in parallel, billed separately) and
 under a minute when the cache has the archive (same script and distribution
 release). On a 16-thread laptop a build from
@@ -548,6 +548,11 @@ every app finds it (also through `XDG_DATA_DIRS`). Its version is in
 draw no icons without it, so a distribution package of any app depends on it.
 
 ## C code and the musl target
+
+C code is compiled with `-march` and `-mtune` of the build's processor (`x86-64`
+unless `-c` names one), whatever the compiler's own default is. After the
+archives, the release runs every program under `qemu-x86_64` as an old processor
+(`scripts/release/cpu-test.py`).
 
 The app cores that keep data (Clock, Notes, Tasks) build SQLite from C source
 (`libsqlite3-sys` with `bundled`). For the default static target

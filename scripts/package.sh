@@ -92,6 +92,14 @@ case "$TARGET" in *-linux-musl)
 esac
 
 flags=${CPU:+-C target-cpu=$CPU}
+# The C code too (SQLite and others): said outright, because a distribution may
+# build its compiler for newer processors by default (Ubuntu's amd64v3 does, and
+# old ones then stop at the first AVX instruction). Last on the command line, so
+# it wins.
+case "$TARGET" in x86_64-*-musl)
+    cf_var="CFLAGS_$(echo "$TARGET" | tr - _)"
+    eval "export $cf_var=\"\${$cf_var:-} -march=${CPU:-x86-64} -mtune=${CPU:-generic}\"" ;;
+esac
 # Not --locked: its Cargo.lock pins Bevy and the rest, but Lite's own crates it uses
 # by path change their versions and dependencies without it, and a release must not
 # stop on that. cargo then updates only their entries.

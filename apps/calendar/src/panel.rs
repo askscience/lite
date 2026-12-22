@@ -16,7 +16,7 @@ use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_ring, fill_rrect};
 use lite_ui::color::{fade, mix};
 use lite_ui::dialog::Confirm;
 use lite_ui::field::{self, FieldEvent, TextField};
-use lite_ui::menu;
+use lite_ui::menu::Select;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
 use lite_ui::tiny_skia::Color;
@@ -417,8 +417,7 @@ impl AccountForm {
                 }
             }
             let r = self.screen(self.rects[4]);
-            let (ax, ay) = menu::select_button(cv, text, r, &self.interval_text, hover(LHit::Select(0)), false);
-            icons::chevron_down(cv, ax, ay, 16.0, th.color("palette.muted"));
+            Select::new(&self.interval_text).paint(cv, text, r, hover(LHit::Select(0)));
             cancel_button().paint(cv, text, cancel_r, hover(LHit::Button(0)));
             self.submit_button().paint(cv, text, ok_r, hover(LHit::Button(1)));
         };

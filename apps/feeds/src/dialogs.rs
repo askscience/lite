@@ -12,7 +12,7 @@ use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::editorial;
 use lite_ui::field::{self, FieldEvent, TextField, ToggleRow, LABEL_GAP, LABEL_H};
 use lite_ui::keys::code;
-use lite_ui::menu::{self, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
 use lite_ui::{i18n, theme, Canvas, Key, Weight, R};
@@ -552,12 +552,10 @@ impl Feeds {
     }
 
     fn paint_select(&mut self, cv: &mut Canvas, r: R, which: Sel, label_text: &str, values: &[(Sel, String)]) {
-        let th = theme::current();
         field::label(cv, &mut self.text, r.0, r.1 - LABEL_H - LABEL_GAP, r.2, label_text);
         let open = self.popup.as_ref().is_some_and(|p| p.which == which);
         let label = values.iter().find(|(s, _)| *s == which).map(|(_, l)| l.clone()).unwrap_or_default();
-        let (x, y) = menu::select_button(cv, &mut self.text, r, &label, self.fx.get(Hit::Dlg(DHit::Select(which))), open);
-        icons::chevron_down(cv, x, y, 16.0, th.color("palette.muted"));
+        Select::new(&label).open(open).paint(cv, &mut self.text, r, self.fx.get(Hit::Dlg(DHit::Select(which))));
     }
 
     pub fn paint_dialogs(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -774,7 +772,6 @@ impl Feeds {
 
     pub fn paint_popup(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let Some(p) = &self.popup else { return };
-        let accent = theme::current().color("palette.accent");
         hits.push((p.menu.rect, Hit::Modal));
         for i in 0..p.menu.items.len() {
             if let Some(r) = p.menu.row_rect(i) {
@@ -782,7 +779,7 @@ impl Feeds {
             }
         }
         let fx = &self.fx;
-        p.menu.paint(cv, &mut self.text, |i| fx.get(Hit::Popup(i as u16)), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+        p.menu.paint(cv, &mut self.text, |i| fx.get(Hit::Popup(i as u16)));
     }
 
     // ---------- Input ----------

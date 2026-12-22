@@ -3,10 +3,10 @@
 //! grid paints the rows of the scrolled range (a binary search finds the
 //! first), and the thumbnails missing from that range are asked for once.
 
-use lite_ui::button::{icon_button, tool_button};
+use lite_ui::button::{tool_button, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::compact::{is_compact, Action};
-use lite_ui::data::{nav_row, selected_fill, NAV_ICON_X};
+use lite_ui::data::{nav_icon, nav_row, NAV_ICON, NAV_ICON_X};
 use lite_ui::feedback::{self, Tone};
 use lite_ui::field::{self, SEARCH_H};
 use lite_ui::icons::{self, IconFn};
@@ -306,14 +306,8 @@ fn paint_rail(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let on = *kind == active;
         let hover = p.fx.get(Hit::Section(i as u8));
         if compact {
-            let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            if on {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-            } else {
-                widgets::highlight(cv, r, radius, 0.07, hover);
-            }
-            let c = if on { th.color("palette.accent") } else { th.color("palette.muted") };
-            icon::draw(cv, ic, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 19.0, c);
+            let c = nav_icon(cv, r, on, hover);
+            icon::draw(cv, ic, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
         } else {
             let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
             let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
@@ -383,8 +377,7 @@ fn paint_head(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     if p.view.prev.is_some() {
         let b = p.lay.back;
         hits.push((b, Hit::Back));
-        icon_button(cv, b.0 + b.2 / 2.0, b.1 + b.2 / 2.0, 34.0, fx.get(Hit::Back));
-        icon::draw(cv, "ui/arrow-left", b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, 19.0, muted);
+        IconButton::new("ui/arrow-left").size(19.0).color(muted).paint(cv, b, fx.get(Hit::Back));
         x = b.0 + b.2 + 8.0;
     }
     let room = p.head_bar.placed.first().map(|pl| pl.rect.0).or(p.head_bar.more.map(|m| m.0)).unwrap_or(hd.0 + hd.2) - x - 8.0;

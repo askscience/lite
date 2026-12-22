@@ -40,6 +40,7 @@ use lite_capture_core::session::{Plan, Session, SourceKind, State, Status};
 use lite_capture_core::{devices, Rect};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::color::fade;
@@ -1144,16 +1145,13 @@ impl Capturer {
         };
         self.text.draw_fit(cv, &label, 36.0, h / 2.0 + 6.0, 16.0, Weight::Medium, th.color("palette.text"), w - 36.0 - 84.0);
         for (r, hit) in Self::hud_parts() {
-            if self.hud_hover == Some(hit) {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(th.color("palette.text"), 0.1));
-            }
             let name = match hit {
                 Hit::HudPause if paused => "ui/play",
                 Hit::HudPause => "ui/pause",
                 _ => "ui/stop",
             };
             let c = if hit == Hit::HudStop { th.color("palette.danger") } else { th.color("palette.text") };
-            icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c);
+            IconButton::new(name).corner(8.0).size(18.0).color(c).paint(cv, r, if self.hud_hover == Some(hit) { 1.0 } else { 0.0 });
         }
     }
 }

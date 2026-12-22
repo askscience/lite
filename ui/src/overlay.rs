@@ -99,9 +99,7 @@ impl Modal {
         widgets::card(cv, self.card, th.num("style.radius"), th.color("palette.panel"));
         let room = self.close.0 - 8.0 - self.title.0;
         text.draw_fit(cv, title, self.title.0, self.title.1, MODAL_TITLE, Weight::Medium, th.color("palette.text"), room);
-        let c = self.close;
-        crate::button::icon_button(cv, c.0 + c.2 / 2.0, c.1 + c.3 / 2.0, c.2, close_hover);
-        crate::icons::close(cv, c.0 + c.2 / 2.0, c.1 + c.3 / 2.0, 16.0, th.color("palette.muted"));
+        crate::button::IconButton::new("ui/close").size(16.0).color(th.color("palette.muted")).paint(cv, self.close, close_hover);
     }
 }
 

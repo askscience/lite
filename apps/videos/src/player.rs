@@ -23,6 +23,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::menu::{ContextMenu, Entry, Item as MItem};
 use lite_ui::tiny_skia::Color;
@@ -882,8 +883,7 @@ impl Player {
                     text.draw_fit(cv, &sub, x, 39.0, 12.0, Weight::Regular, th.color("palette.muted"), room);
                 }
                 if let Some((r, _)) = l.buttons.iter().find(|(_, h)| *h == PHit::Close) {
-                    widgets::highlight(cv, *r, r.3 / 2.0, 0.10, hover(PHit::Close));
-                    icon::draw(cv, "ui/arrow-left", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, th.color("palette.text"));
+                    IconButton::new("ui/arrow-left").size(18.0).paint(cv, *r, hover(PHit::Close));
                 }
             }
             let br = l.bar;
@@ -942,8 +942,6 @@ impl Player {
                 continue;
             }
             let r = sh(*r);
-            let hv = hover(*h);
-            widgets::highlight(cv, r, r.3 / 2.0, if veil { 0.22 } else { 0.10 }, hv);
             let (name, on) = match h {
                 PHit::Play => (if self.playing() { "ui/pause" } else { "ui/play" }, false),
                 PHit::Back10 => ("ui/rotate-left", false),
@@ -957,8 +955,8 @@ impl Player {
                 _ => continue,
             };
             let disabled = (*h == PHit::Subs && self.tracks.is_empty()) || (*h == PHit::Next && !self.has_next());
-            let c = if on { acc } else if disabled { lite_ui::color::fade(muted, 0.45) } else { fg };
-            icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, if *h == PHit::Play { 20.0 } else { 18.0 }, c);
+            let b = IconButton::new(name).size(if *h == PHit::Play { 20.0 } else { 18.0 }).color(fg).active(on);
+            b.strength(if veil { 0.22 } else { 0.10 }).disabled(disabled && !on).paint(cv, r, hover(*h));
         }
         let tr = sh(l.time);
         let label = if d > 0.0 { format!("{} / {}", clock(self.position()), clock(d)) } else { clock(self.position()) };

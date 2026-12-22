@@ -4,10 +4,10 @@
 //! layout finds there (a binary search), and the thumbnails missing from
 //! that range are asked for once.
 
-use lite_ui::button::{icon_button, tool_button};
+use lite_ui::button::{icon_button, tool_button, IconButton};
 use lite_ui::canvas::{blend_pixmap_px, clipped, fill_rect, fill_ring, fill_rrect, shadow};
 use lite_ui::compact::is_compact;
-use lite_ui::data::{nav_row, row_hover, selected_fill, NAV_ICON_X};
+use lite_ui::data::{nav_icon, nav_row, row_ground, row_hover, selected_fill, NAV_ICON, NAV_ICON_X};
 use lite_ui::feedback::Tone;
 use lite_ui::field::{self, SEARCH_H};
 use lite_ui::icons::{self, IconFn};
@@ -33,7 +33,6 @@ macro_rules! glyphs {
 glyphs! {
     ic_video => "ui/video",
     ic_eject => "ui/eject",
-    ic_folder_open => "ui/folder-open",
 }
 
 /// Well-known folders wear their own folder glyph (one per icon set).
@@ -426,8 +425,7 @@ fn paint_header(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         tool(cv, l.view_toggle, if f.view == ViewMode::Grid { icons::grid } else { icons::list }, muted, Hit::ViewToggle);
         hits.push((l.view_menu, Hit::ViewMenu));
         let r = l.view_menu;
-        widgets::highlight(cv, r, 8.0, 0.08, fx.get(Hit::ViewMenu));
-        icons::chevron_down(cv, r.0 + r.2 / 2.0, cy, 13.0, muted);
+        IconButton::new("ui/chevron-down").corner(8.0).size(13.0).color(muted).paint(cv, r, fx.get(Hit::ViewMenu));
     }
     // The search.
     let s = l.search;
@@ -531,14 +529,8 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                     tool_button(cv, b.0 + 13.0, b.1 + 13.0, 26.0, ic, muted, f.fx.get(h));
                 }
             } else {
-                let radius = th.num("style.control_radius").min(r.3 / 2.0);
-                if active {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-                } else {
-                    widgets::highlight(cv, r, radius, 0.07, hover);
-                }
-                let c = if active { th.color("palette.accent") } else if missing { faint } else { muted };
-                draw_icon(cv, p.icon, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 19.0, c);
+                let c = nav_icon(cv, r, active, hover);
+                draw_icon(cv, p.icon, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, if missing && !active { faint } else { c });
             }
             if drop.as_deref() == Some(p.path.as_str()) && p.path != RECENT {
                 drop_ring(cv, r, 8.0);
@@ -666,11 +658,7 @@ fn paint_list(f: &mut Files, cv: &mut Canvas) {
         }
         let e = &f.entries[idx];
         let selected = f.sel.contains(&e.rel);
-        if selected {
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, selected_fill());
-        } else {
-            row_hover(cv, r, f.fx.get(Hit::Entry(idx as u32)));
-        }
+        row_ground(cv, r, selected, f.fx.get(Hit::Entry(idx as u32)));
         if drop.as_deref() == Some(e.rel.as_str()) {
             drop_ring(cv, r, 8.0);
         }
@@ -901,21 +889,18 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
 
 fn paint_empty(f: &mut Files, cv: &mut Canvas, body: R) {
     let q = f.search.text().trim().to_string();
-    let (icon, title, text): (IconFn, String, String) = if f.searching {
-        (icons::search, t("plugin.files.empty.noResults").into(), lite_ui::i18n::tf("plugin.files.empty.noMatch", &[("query", &q)]))
+    let (icon, title, text): (&str, String, String) = if f.searching {
+        ("ui/search", t("plugin.files.empty.noResults").into(), lite_ui::i18n::tf("plugin.files.empty.noMatch", &[("query", &q)]))
     } else if model::is_trash(&f.cwd) {
-        (icons::trash, t("plugin.files.empty.trash").into(), String::new())
+        ("ui/trash", t("plugin.files.empty.trash").into(), String::new())
     } else if f.cwd == RECENT {
-        (icons::history, t("plugin.files.empty.recent").into(), t("plugin.files.empty.recentHint").into())
+        ("ui/history", t("plugin.files.empty.recent").into(), t("plugin.files.empty.recentHint").into())
     } else if f.filter != TypeFilter::All && !f.entries.is_empty() {
-        (ic_folder_open, t("plugin.files.empty.filter").into(), String::new())
+        ("ui/folder-open", t("plugin.files.empty.filter").into(), String::new())
     } else {
-        (ic_folder_open, t("plugin.files.empty.folder").into(), String::new())
+        ("ui/folder-open", t("plugin.files.empty.folder").into(), String::new())
     };
-    let w = body.2.min(360.0);
-    let h = f.empty.layout(&f.text, &text, w);
-    let r = (body.0 + (body.2 - w) / 2.0, body.1 + ((body.3 - h) / 2.0 - 20.0).max(16.0), w, h);
-    f.empty.paint(cv, &mut f.text, r, icon, &title, &text);
+    f.empty.paint_in(cv, &mut f.text, body, icon, &title, &text);
 }
 
 pub fn status_text(f: &Files) -> (String, String) {
@@ -1170,13 +1155,11 @@ fn paint_look(f: &mut Files, cv: &mut Canvas, i: usize, hits: &mut Vec<(R, Hit)>
     // Arrows and close.
     let close = (w - 48.0, 10.0, 36.0, 36.0);
     hits.push((close, Hit::Dlg(DHit::LookClose)));
-    widgets::highlight(cv, close, 18.0, 0.18, hv(DHit::LookClose));
-    icons::close(cv, close.0 + 18.0, close.1 + 18.0, 20.0, white);
+    IconButton::new("ui/close").size(20.0).color(white).strength(0.18).paint(cv, close, hv(DHit::LookClose));
     if files > 1 {
         for (d, r, ic) in [(DHit::LookPrev, (8.0, h / 2.0 - 22.0, 40.0, 44.0), icons::chevron_left as IconFn), (DHit::LookNext, (w - 48.0, h / 2.0 - 22.0, 40.0, 44.0), icons::chevron_right)] {
             hits.push((r, Hit::Dlg(d)));
-            widgets::highlight(cv, r, 12.0, 0.18, hv(d));
-            ic(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 24.0, white);
+            IconButton::draw(ic).corner(12.0).size(24.0).color(white).strength(0.18).paint(cv, r, hv(d));
         }
     }
 }

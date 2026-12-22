@@ -40,7 +40,7 @@ use lite_core::bus;
 use lite_core::overlay::Overlay;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
-use lite_ui::button::tool_button;
+use lite_ui::button::IconButton;
 use lite_ui::feedback::Empty;
 use lite_ui::notification::{self as note, Banner, Hover, Layout, Row, RowLayout};
 use lite_ui::tiny_skia::Pixmap;
@@ -477,7 +477,6 @@ impl Notifications {
         self.panel = Some(r);
         lite_core::theme::card(cv, r);
         // The head: the bell, the title and the hint; Do not disturb and Clear.
-        let accent = th.color("palette.accent");
         icons::bell(cv, r.0 + 24.0, r.1 + 22.0, 16.0, fg);
         self.text.draw(cv, t("notif.title"), r.0 + 40.0, r.1 + 27.0, 15.0, Weight::Medium, fg);
         let n = self.hist.entries.len() as i64;
@@ -485,14 +484,9 @@ impl Notifications {
         self.text.draw_fit(cv, &hint, r.0 + 40.0, r.1 + 45.0, 12.0, Weight::Regular, muted, pw - 130.0);
         let clear = (r.0 + pw - 44.0, r.1 + 10.0, 32.0, 32.0);
         let dnd = (clear.0 - 36.0, clear.1, 32.0, 32.0);
-        if self.hist.dnd {
-            widgets::highlight(cv, dnd, 16.0, 0.16, 1.0);
-        }
-        lite_ui::button::icon_button(cv, dnd.0 + 16.0, dnd.1 + 16.0, 32.0, self.cfx.get(CHit::Dnd));
-        lite_ui::icon::draw(cv, "ui/bell-off", dnd.0 + 16.0, dnd.1 + 16.0, 18.0, if self.hist.dnd { accent } else { muted });
+        IconButton::new("ui/bell-off").size(18.0).color(muted).selected(self.hist.dnd).paint(cv, dnd, self.cfx.get(CHit::Dnd));
         self.hits.push((dnd, CHit::Dnd));
-        let clear_col = if self.rows.is_empty() { th.color("palette.faint") } else { muted };
-        tool_button(cv, clear.0 + 16.0, clear.1 + 16.0, 32.0, icons::trash, clear_col, self.cfx.get(CHit::Clear));
+        IconButton::new("ui/trash").color(muted).disabled(self.rows.is_empty()).paint(cv, clear, self.cfx.get(CHit::Clear));
         if !self.rows.is_empty() {
             self.hits.push((clear, CHit::Clear));
         }

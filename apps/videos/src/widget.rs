@@ -17,7 +17,7 @@ use std::rc::Rc;
 use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item as WItem};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, fill_rrect, Canvas};
+use lite_ui::canvas::{fill_rrect, Canvas};
 use lite_ui::color::fade;
 use lite_ui::media::{self, Shape};
 use lite_ui::tiny_skia::{Color, Pixmap};
@@ -209,8 +209,7 @@ impl Widgets {
         self.text.draw_fit(cv, &title_of(&first), b.0, (b.1 + b.3 - 30.0).round(), 14.0, Weight::Medium, white, room);
         self.text.draw_fit(cv, &sub_of(&first), b.0, (b.1 + b.3 - 13.0).round(), 11.5, Weight::Regular, fade(white, 0.8), room);
         let on = hover == Some(Hit::Play(0));
-        fill_circle(cv, pc.0, pc.1, play_d / 2.0 * if on { 1.05 } else { 1.0 }, th.color("palette.accent"));
-        icon::draw(cv, "ui/play", pc.0, pc.1, 18.0, th.color("palette.on_accent"));
+        wui::disc(cv, pc.0, pc.1, play_d, "ui/play", wui::Tone::Accent, on);
         hits.push(((pc.0 - play_d / 2.0, pc.1 - play_d / 2.0, play_d, play_d), Hit::Play(0)));
         let meter = (b.0, b.1 + b.3 - 3.0, b.2, 3.0);
         wui::meter(cv, meter, fraction(&first));

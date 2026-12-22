@@ -430,6 +430,7 @@ pub struct Videos {
     pub trail: Vec<Detail>,
     pub query: String,
     pub blocks: Vec<Block>,
+    pub empty: lite_ui::feedback::Empty,
     /// Network answers awaited for the blocks shown (stale tickets are dropped).
     pub waiting: Vec<u64>,
     pub disc_offset: usize,
@@ -491,6 +492,7 @@ impl Videos {
             trail: Vec::new(),
             query: String::new(),
             blocks: Vec::new(),
+            empty: Default::default(),
             waiting: Vec::new(),
             disc_offset: 0,
             hero: 0,

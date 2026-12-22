@@ -1043,7 +1043,6 @@ impl Cal {
 
     fn paint_popup(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let th = theme::current();
-        let accent = th.color("palette.accent");
         let fg = th.color("palette.text");
         match &self.popup {
             Some(Popup::Menu(_, m)) => {
@@ -1054,7 +1053,7 @@ impl Cal {
                     }
                 }
                 let fx = &self.fx;
-                m.paint(cv, &mut self.text, |i| fx.get(Hit::Menu(i as u16)), |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+                m.paint(cv, &mut self.text, |i| fx.get(Hit::Menu(i as u16)));
             }
             Some(Popup::Date(_, p)) => {
                 hits.push(((0.0, 0.0, self.w, self.h), Hit::Modal));

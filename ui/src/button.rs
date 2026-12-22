@@ -1,7 +1,7 @@
-//! Buttons: a text button with an optional leading icon in four looks, a round
-//! icon button (the hover background alone, or with its icon) and a round accent
-//! button for a window's main action. LiteAura: `button.js` (`button`,
-//! `iconButton`, `toolButton`).
+//! Buttons: a text button with an optional leading icon in four looks
+//! ([`Button`]) and a button that is only an icon ([`IconButton`]: bare, on the
+//! accent, on a color or over a picture, at rest, on, chosen or disabled).
+//! LiteAura: `button.js` (`button`, `iconButton`, `toolButton`).
 //!
 //! [`crate::widgets`] re-exports [`button`], [`icon_button`], [`Button`] and
 //! [`ButtonKind`], where they were first.
@@ -9,8 +9,9 @@
 use resvg::tiny_skia::Color;
 
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
-use crate::color::{fade, mix};
+use crate::color::{fade, mix, rgba};
 use crate::geom::R;
+use crate::icon;
 use crate::icons::IconFn;
 use crate::text::{Metrics, Text, Weight};
 use crate::theme;
@@ -151,28 +152,269 @@ pub fn button(cv: &mut Canvas, text: &mut Text, r: R, label: &str, kind: ButtonK
     Button::new(label, kind).paint(cv, text, r, hover);
 }
 
-/// The round hover background of an icon button centered at (cx, cy).
-pub fn icon_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, hover: f32) {
-    highlight(cv, (cx - size / 2.0, cy - size / 2.0, size, size), size / 2.0, 0.10, hover);
+/// What an [`IconButton`] shows.
+#[derive(Clone, Copy, Debug)]
+enum Glyph<'a> {
+    Name(&'a str),
+    Draw(IconFn),
 }
 
-/// An icon button centered at (cx, cy): `icon` at 60% of `size` in `color`, over
-/// the round hover background of [`icon_button`].
-pub fn tool_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, icon: IconFn, color: Color, hover: f32) {
-    if !cv.visible(cx - size / 2.0, cy - size / 2.0, size, size) {
-        return;
+/// What an [`IconButton`] stands on.
+#[derive(Clone, Copy, Debug)]
+enum Face {
+    /// Nothing until hovered.
+    Bare,
+    /// The accent (a window's main action, play).
+    Accent,
+    /// A color of its own.
+    Fill(Color),
+    /// A dark see-through disc, for a button over a picture.
+    Picture,
+}
+
+/// Size of the glyph of an [`IconButton`] on nothing and on a face, as a part
+/// of the button.
+const GLYPH: f32 = 0.6;
+const FACE_GLYPH: f32 = 0.42;
+
+/// A button that is only an icon. Round, with nothing behind it until hovered,
+/// unless told otherwise:
+///
+/// ```ignore
+/// IconButton::new("ui/trash").color(muted).paint(cv, r, hover);
+/// IconButton::new("ui/undo").disabled(!can_undo).paint(cv, r, hover);
+/// IconButton::draw(icons::brush).corner(8.0).selected(on).paint(cv, r, hover);
+/// IconButton::play(playing).paint(cv, r, hover);                 // accent disc
+/// IconButton::new("ui/chevron-left").over_picture().paint(cv, r, hover);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct IconButton<'a> {
+    glyph: Glyph<'a>,
+    px: Option<f32>,
+    color: Option<Color>,
+    corner: Option<f32>,
+    strength: f32,
+    face: Face,
+    active: bool,
+    wash: bool,
+    disabled: bool,
+}
+
+impl<'a> IconButton<'a> {
+    fn with(glyph: Glyph<'a>) -> IconButton<'a> {
+        IconButton { glyph, px: None, color: None, corner: None, strength: 0.10, face: Face::Bare, active: false, wash: false, disabled: false }
     }
-    icon_button(cv, cx, cy, size, hover);
-    icon(cv, cx, cy, (size * 0.6).round(), color);
+
+    /// With a catalog icon by name (`ui/trash`).
+    pub fn new(name: &'a str) -> IconButton<'a> {
+        IconButton::with(Glyph::Name(name))
+    }
+
+    /// With an icon drawn by `icon`.
+    pub fn draw(icon: IconFn) -> IconButton<'a> {
+        IconButton::with(Glyph::Draw(icon))
+    }
+
+    /// The play button of a player: the accent disc with play, or pause while
+    /// `playing`.
+    pub fn play(playing: bool) -> IconButton<'a> {
+        IconButton::new(if playing { "ui/pause" } else { "ui/play" }).accent()
+    }
+
+    /// The icon's size in px (60% of the button, 42% on a face).
+    pub fn size(self, px: f32) -> IconButton<'a> {
+        IconButton { px: Some(px), ..self }
+    }
+
+    /// The icon's color at rest (the text color, or the face's own).
+    pub fn color(self, color: Color) -> IconButton<'a> {
+        IconButton { color: Some(color), ..self }
+    }
+
+    /// The whole rectangle with corners of `radius` instead of a disc.
+    pub fn corner(self, radius: f32) -> IconButton<'a> {
+        IconButton { corner: Some(radius), ..self }
+    }
+
+    /// How strong the hover is (0.10): more over a dark picture.
+    pub fn strength(self, strength: f32) -> IconButton<'a> {
+        IconButton { strength, ..self }
+    }
+
+    /// On the accent: a window's main action.
+    pub fn accent(self) -> IconButton<'a> {
+        IconButton { face: Face::Accent, ..self }
+    }
+
+    /// On a color of its own.
+    pub fn fill(self, color: Color) -> IconButton<'a> {
+        IconButton { face: Face::Fill(color), ..self }
+    }
+
+    /// On a dark disc, the icon white: over a photo or a video.
+    pub fn over_picture(self) -> IconButton<'a> {
+        IconButton { face: Face::Picture, ..self }
+    }
+
+    /// The icon in the accent: what it turns on is on.
+    pub fn active(self, on: bool) -> IconButton<'a> {
+        IconButton { active: on, ..self }
+    }
+
+    /// The icon in the accent on a wash of it: the chosen tool of a row.
+    pub fn selected(self, on: bool) -> IconButton<'a> {
+        IconButton { active: on, wash: on, ..self }
+    }
+
+    /// Faint and with no hover: not available now.
+    pub fn disabled(self, disabled: bool) -> IconButton<'a> {
+        IconButton { disabled, ..self }
+    }
+
+    fn glyph_px(&self, r: R) -> f32 {
+        let part = if matches!(self.face, Face::Bare) { GLYPH } else { FACE_GLYPH };
+        self.px.unwrap_or_else(|| (r.2.min(r.3) * part).round())
+    }
+
+    fn ink(&self, th: &theme::Theme) -> Color {
+        if self.disabled {
+            return if matches!(self.face, Face::Picture) { rgba(255, 255, 255, 0.3) } else { th.color("palette.faint") };
+        }
+        if self.active {
+            return th.color("palette.accent");
+        }
+        self.color.unwrap_or_else(|| match self.face {
+            Face::Bare | Face::Fill(_) => th.color("palette.text"),
+            Face::Accent => th.color("control.button_text"),
+            Face::Picture => rgba(255, 255, 255, 0.92),
+        })
+    }
+
+    /// Paints it centered in `r`. `hover` goes from 0 to 1.
+    pub fn paint(&self, cv: &mut Canvas, r: R, hover: f32) {
+        if !cv.visible(r.0, r.1, r.2, r.3) {
+            return;
+        }
+        let th = theme::current();
+        let hover = if self.disabled { 0.0 } else { hover };
+        let (cx, cy, d) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2.min(r.3));
+        let (area, radius) = match self.corner {
+            Some(c) => (r, c.min(d / 2.0)),
+            None => ((cx - d / 2.0, cy - d / 2.0, d, d), d / 2.0),
+        };
+        let plate = |cv: &mut Canvas, c: Color| match self.corner {
+            Some(_) => fill_rrect(cv, r.0, r.1, r.2, r.3, radius, c),
+            None => fill_circle(cv, cx, cy, d / 2.0, c),
+        };
+        match self.face {
+            Face::Bare => {
+                if self.wash {
+                    let c = fade(th.color("palette.accent"), 0.2);
+                    match self.corner {
+                        Some(_) => plate(cv, c),
+                        None => fill_circle(cv, cx, cy, d * 0.44, c),
+                    }
+                }
+                highlight(cv, area, radius, self.strength, hover);
+            }
+            Face::Accent if self.disabled => plate(cv, fade(th.color("control.button"), 0.5)),
+            Face::Accent => plate(cv, mix(th.color("control.button"), th.color("control.button_hover"), hover)),
+            Face::Fill(c) => {
+                plate(cv, if self.disabled { fade(c, 0.5) } else { c });
+                highlight(cv, area, radius, self.strength, hover);
+            }
+            Face::Picture => plate(cv, rgba(0, 0, 0, 0.45 + 0.2 * hover)),
+        }
+        let (px, ink) = (self.glyph_px(r), self.ink(&th));
+        match self.glyph {
+            Glyph::Name(name) => {
+                icon::draw(cv, name, cx, cy, px, ink);
+            }
+            Glyph::Draw(draw) => draw(cv, cx, cy, px, ink),
+        }
+    }
+}
+
+/// The round hover background of an icon button centered at (cx, cy), for an
+/// icon the app draws itself; any other is an [`IconButton`].
+pub fn icon_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, hover: f32) {
+    highlight(cv, square(cx, cy, size), size / 2.0, 0.10, hover);
+}
+
+/// The square of side `size` centered at (cx, cy).
+fn square(cx: f32, cy: f32, size: f32) -> R {
+    (cx - size / 2.0, cy - size / 2.0, size, size)
+}
+
+/// A plain [`IconButton`] centered at (cx, cy): `icon` in `color`.
+pub fn tool_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, icon: IconFn, color: Color, hover: f32) {
+    IconButton::draw(icon).color(color).paint(cv, square(cx, cy, size), hover);
 }
 
 /// A round accent button centered at (cx, cy) with `icon` (a window's main
-/// action, "add").
+/// action, "add"), its icon larger than on other faces.
 pub fn round_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, icon: IconFn, hover: f32) {
-    if !cv.visible(cx - size / 2.0, cy - size / 2.0, size, size) {
-        return;
+    IconButton::draw(icon).accent().size((size * 0.62).round()).paint(cv, square(cx, cy, size), hover);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use resvg::tiny_skia::Pixmap;
+
+    const R40: R = (0.0, 0.0, 40.0, 40.0);
+
+    fn shot(b: IconButton, hover: f32) -> Vec<u8> {
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        b.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 40, 40), R40, hover);
+        pm.take()
     }
-    let th = theme::current();
-    fill_circle(cv, cx, cy, size / 2.0, mix(th.color("control.button"), th.color("control.button_hover"), hover));
-    icon(cv, cx, cy, (size * 0.62).round(), th.color("control.button_text"));
+
+    fn blank(cv: &mut Canvas, cx: f32, cy: f32, s: f32, c: Color) {
+        fill_circle(cv, cx, cy, s / 2.0, c);
+    }
+
+    #[test]
+    fn glyph_sizes() {
+        assert_eq!(IconButton::draw(blank).glyph_px(R40), 24.0);
+        assert_eq!(IconButton::play(true).glyph_px(R40), 17.0);
+        assert_eq!(IconButton::play(true).size(26.0).glyph_px(R40), 26.0);
+        // The short side counts.
+        assert_eq!(IconButton::draw(blank).glyph_px((0.0, 0.0, 40.0, 20.0)), 12.0);
+    }
+
+    #[test]
+    fn a_disabled_button_shows_no_hover() {
+        let b = IconButton::draw(blank).disabled(true);
+        assert_eq!(shot(b, 0.0), shot(b, 1.0));
+        for b in [IconButton::draw(blank), IconButton::draw(blank).accent(), IconButton::draw(blank).over_picture()] {
+            assert_ne!(shot(b, 0.0), shot(b, 1.0));
+        }
+    }
+
+    #[test]
+    fn states_choose_the_ink() {
+        let th = theme::current();
+        let red = rgba(255, 0, 0, 1.0);
+        let b = IconButton::draw(blank).color(red);
+        assert_eq!(b.ink(&th), red);
+        assert_eq!(b.active(true).ink(&th), th.color("palette.accent"));
+        assert_eq!(b.active(true).disabled(true).ink(&th), th.color("palette.faint"));
+        assert_eq!(IconButton::play(false).ink(&th), th.color("control.button_text"));
+    }
+
+    #[test]
+    fn a_wash_only_when_selected() {
+        let corner = |v: &[u8]| v[(40 * 3 + 20) * 4 + 3];
+        assert_eq!(corner(&shot(IconButton::draw(blank).active(true), 0.0)), 0);
+        assert!(corner(&shot(IconButton::draw(blank).selected(true), 0.0)) > 0);
+    }
+
+    #[test]
+    fn corners_fill_the_rectangle() {
+        let near = |v: &[u8]| v[(40 * 2 + 6) * 4 + 3];
+        let b = IconButton::draw(blank).fill(rgba(255, 255, 255, 1.0));
+        assert_eq!(near(&shot(b, 0.0)), 0);
+        assert!(near(&shot(b.corner(6.0), 0.0)) > 0);
+    }
 }

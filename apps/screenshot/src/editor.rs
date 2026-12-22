@@ -15,12 +15,13 @@ use lite_screenshot_core::render;
 use lite_screenshot_core::shapes::{self, Gesture, History, Tool, COLORS, TOOLS};
 use lite_screenshot_core::store::{self, Shot};
 use lite_screenshot_core::Rect;
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
 use lite_ui::color::{fade, rgba};
 use lite_ui::field::TextField;
 use lite_ui::imageview::{ImageView, Quality};
 use lite_ui::tiny_skia::{Color, LineCap, LineJoin, PathBuilder, Pixmap, Stroke, Transform};
-use lite_ui::{button, i18n, icon, theme, Canvas, Text, Weight, R};
+use lite_ui::{i18n, theme, Canvas, Text, Weight, R};
 use serde_json::Value;
 
 /// Height of the tools row.
@@ -241,7 +242,7 @@ impl Editor {
 
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, hover: &dyn Fn(Part) -> f32) {
         let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
         for (r, p) in self.parts.clone() {
             let h = hover(p);
             match p {
@@ -249,10 +250,7 @@ impl Editor {
                 Part::Tool(i) => {
                     let t = TOOLS[i as usize];
                     let on = t == self.tool;
-                    if on {
-                        fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(accent, 0.18));
-                    }
-                    tool_button(cv, r, t.icon(), if on { accent } else { fg }, h);
+                    IconButton::new(t.icon()).corner(8.0).selected(on).paint(cv, r, h);
                 }
                 Part::Color(i) => {
                     let c = color_of(COLORS[i as usize].0);
@@ -280,8 +278,7 @@ impl Editor {
                 Part::Undo | Part::Redo => {
                     let can = if p == Part::Undo { self.hist.can_undo() } else { self.hist.can_redo() };
                     let name = if p == Part::Undo { "ui/undo" } else { "ui/redo" };
-                    let c = if can { fg } else { fade(muted, 0.6) };
-                    tool_button(cv, r, name, c, if can { h } else { 0.0 });
+                    IconButton::new(name).corner(8.0).disabled(!can).paint(cv, r, h);
                 }
                 Part::Canvas => {}
             }
@@ -523,16 +520,6 @@ impl Editor {
             None => false,
         }
     }
-}
-
-/// An icon button from the catalog by name (LiteAura's `toolButton`).
-pub fn tool_button(cv: &mut Canvas, r: R, name: &str, color: Color, hover: f32) {
-    let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-    if !cv.visible(r.0, r.1, r.2, r.3) {
-        return;
-    }
-    button::icon_button(cv, cx, cy, r.2.min(r.3), hover);
-    icon::draw(cv, name, cx, cy, (r.2.min(r.3) * 0.56).round(), color);
 }
 
 fn outline(cv: &mut Canvas, r: R, c: Color, w: f32) {

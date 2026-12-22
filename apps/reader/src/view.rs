@@ -1012,10 +1012,7 @@ fn paint_panel(me: &mut Reader, cv: &mut Canvas) {
             }
             match row {
                 Row::Toc(title, _, _, level) => {
-                    if cur == Some(i) {
-                        fill_rrect(cv, r.0, r.1 + 2.0, r.2, r.3 - 4.0, 8.0, ldata::selected_fill());
-                    }
-                    ldata::row_hover(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), fx.get(Hit::Row(i)));
+                    ldata::row_ground(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), cur == Some(i), fx.get(Hit::Row(i)));
                     let x = r.0 + 10.0 + *level as f32 * 14.0;
                     let weight = if *level == 0 { Weight::Medium } else { Weight::Regular };
                     text.draw_fit(cv, title, x, r.1 + 23.0, 13.0, weight, if cur == Some(i) { th.color("palette.accent") } else { fg }, r.0 + r.2 - x - 8.0);

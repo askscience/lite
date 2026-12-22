@@ -6,12 +6,13 @@
 //! the controls, back, the address bar, a tab count that opens the tab list,
 //! and the menu, which then also holds forward, reload, downloads and the star.
 
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::chrome::{self, Control};
 use lite_ui::color::fade;
 use lite_ui::geom::inside;
 use lite_ui::tabs::StripHit;
-use lite_ui::{feedback, i18n, icon, theme, widgets, Canvas, Key, Weight, R};
+use lite_ui::{feedback, field, i18n, theme, widgets, Canvas, Key, Weight, R};
 
 use crate::ffi::{self, a};
 use crate::popups::{self, PanelKind, Popup};
@@ -174,19 +175,9 @@ fn col(k: &str) -> lite_ui::tiny_skia::Color {
     theme::current().color(k)
 }
 
-/// An icon button: highlight on hover, the glyph faded when disabled.
-pub fn icon_button(cv: &mut Canvas, r: R, name: &str, hover: f32, enabled: bool, active: bool) {
-    if enabled {
-        widgets::highlight(cv, r, (r.3 / 2.0).min(10.0), 0.10, hover);
-    }
-    let ink = if active {
-        col("palette.accent")
-    } else if enabled {
-        col("palette.text")
-    } else {
-        fade(col("palette.muted"), 0.45)
-    };
-    icon::draw(cv, name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, ink);
+/// A toolbar button.
+fn tool(name: &str) -> IconButton<'_> {
+    IconButton::new(name).corner(10.0).size(18.0)
 }
 
 pub fn paint(b: &mut Browser, cv: &mut Canvas) {
@@ -217,17 +208,17 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
             StripHit::Add => fxs.get(Hit::TabAdd),
         });
         if let Some(r) = hit_r(Hit::Back) {
-            icon_button(cv, r, "ui/arrow-left", fx(Hit::Back), back, false);
+            tool("ui/arrow-left").disabled(!back).paint(cv, r, fx(Hit::Back));
         }
         if let Some(r) = hit_r(Hit::Forward) {
-            icon_button(cv, r, "ui/forward", fx(Hit::Forward), fwd, false);
+            tool("ui/forward").disabled(!fwd).paint(cv, r, fx(Hit::Forward));
         }
         if let Some(r) = hit_r(Hit::Reload) {
-            icon_button(cv, r, if loading { "ui/close" } else { "ui/refresh" }, fx(Hit::Reload), true, false);
+            tool(if loading { "ui/close" } else { "ui/refresh" }).paint(cv, r, fx(Hit::Reload));
         }
         if let Some(r) = hit_r(Hit::Downloads) {
             let running: Vec<_> = b.downloads.iter().filter(|d| d.active()).collect();
-            icon_button(cv, r, "ui/download", fx(Hit::Downloads), true, !running.is_empty());
+            tool("ui/download").active(!running.is_empty()).paint(cv, r, fx(Hit::Downloads));
             if !running.is_empty() {
                 let (got, all): (f64, f64) = running.iter().fold((0.0, 0.0), |(g, t), d| (g + d.received(), t + d.total()));
                 let frac = if all > 0.0 { (got / all) as f32 } else { 0.0 };
@@ -236,7 +227,7 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         }
     } else {
         if let Some(r) = hit_r(Hit::Back) {
-            icon_button(cv, r, "ui/arrow-left", fx(Hit::Back), back, false);
+            tool("ui/arrow-left").disabled(!back).paint(cv, r, fx(Hit::Back));
         }
         if let Some(r) = hit_r(Hit::TabCount) {
             widgets::highlight(cv, r, 10.0, 0.10, fx(Hit::TabCount));
@@ -248,7 +239,7 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         }
     }
     if let Some(r) = hit_r(Hit::Menu) {
-        icon_button(cv, r, "ui/more", fx(Hit::Menu), true, matches!(b.popup, Some(Popup::Menu { .. })));
+        tool("ui/more").active(matches!(b.popup, Some(Popup::Menu { .. }))).paint(cv, r, fx(Hit::Menu));
     }
     // The address bar.
     let ar = address_rect(b);
@@ -257,19 +248,18 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         // The frame covers the whole field; the text area stops before the icons.
         let radius = th.num("style.control_radius").min(ar.3 / 2.0);
         let focused = b.address.focused;
-        fill_rrect(cv, ar.0, ar.1, ar.2, ar.3, radius, col(if focused { "control.field_focus" } else { "control.field_border" }));
-        fill_rrect(cv, ar.0 + 1.0, ar.1 + 1.0, ar.2 - 2.0, ar.3 - 2.0, (radius - 1.0).max(0.0), col("control.field"));
+        field::frame(cv, ar, radius, focused);
         b.address.style.framed = false;
         b.address.paint(cv, &mut b.text, placeholder);
     }
     if let Some(r) = hit_r(Hit::Shield) {
         let on = b.settings.adblock;
-        icon_button(cv, r, "ui/shield", fx(Hit::Shield), true, on);
+        tool("ui/shield").active(on).paint(cv, r, fx(Hit::Shield));
     }
     if let Some(r) = hit_r(Hit::Star) {
         let marked = b.is_bookmarked();
         let home = b.tab().is_none_or(|t| t.is_home());
-        icon_button(cv, r, "ui/star", fx(Hit::Star), !home, marked);
+        tool("ui/star").active(marked).disabled(home).paint(cv, r, fx(Hit::Star));
     }
     // The find bar.
     let base = chrome_height(b);
@@ -287,7 +277,7 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         b.text.draw_fit(cv, &label, fr.0 + fr.2 + 10.0, base + FIND_H / 2.0 + 4.5, 12.0, Weight::Mono, col("palette.muted"), 84.0);
         for (h, name) in [(Hit::FindPrev, "ui/chevron-up"), (Hit::FindNext, "ui/chevron-down"), (Hit::FindClose, "ui/close")] {
             if let Some(r) = hit_r(h) {
-                icon_button(cv, r, name, fx(h), true, false);
+                tool(name).paint(cv, r, fx(h));
             }
         }
     }

@@ -236,15 +236,12 @@ impl Page {
         match p.kind {
             Kind::Local => y = self.music_local(cv, text, x, w, y, &s.music, hits),
             Kind::Server => {
-                y = self.label(cv, text, x, y, w, t("address"));
-                y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicUrl, "http://192.168.1.10:8085", hits) + GAP - 6.0;
-                y = self.label(cv, text, x, y, w, t("keyOptional"));
-                y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicKey, "", hits) + GAP - 6.0;
+                y = self.text_field(cv, text, (x, y, w), w, F::MusicUrl, t("address"), "http://192.168.1.10:8085", hits) + GAP - 6.0;
+                y = self.text_field(cv, text, (x, y, w), w, F::MusicKey, t("keyOptional"), "", hits) + GAP - 6.0;
             }
             Kind::Custom => y = self.music_file(cv, text, x, w, y, &s.music, hits),
             _ => {
-                y = self.label(cv, text, x, y, w, tr("apiKey"));
-                y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicKey, "", hits);
+                y = self.text_field(cv, text, (x, y, w), w, F::MusicKey, tr("apiKey"), "", hits);
                 y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", facts.key_url.trim_start_matches("https://"))]), false, &mut self.lines) + GAP - 6.0;
             }
         }
@@ -304,10 +301,8 @@ impl Page {
         let here = seen.here.clone().unwrap_or_default();
         // Where it was found, else where it would be looked for first.
         let place = |p: &Option<std::path::PathBuf>, usual: &str| p.as_ref().map_or_else(|| usual.to_string(), |p| p.display().to_string());
-        y = self.label(cv, text, x, y, w, t("engine"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicPath, &place(&here.engine, "~/.local/share/lite/yue2/engine/ace-server"), hits) + GAP - 6.0;
-        y = self.label(cv, text, x, y, w, t("models"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicModels, &place(&here.models, "~/.local/share/lite/yue2/models"), hits);
+        y = self.text_field(cv, text, (x, y, w), w, F::MusicPath, t("engine"), &place(&here.engine, "~/.local/share/lite/yue2/engine/ace-server"), hits) + GAP - 6.0;
+        y = self.text_field(cv, text, (x, y, w), w, F::MusicModels, t("models"), &place(&here.models, "~/.local/share/lite/yue2/models"), hits);
         let all = yue2::ENGINE_BYTES + yue2::LANGUAGE_MODELS[0].1 + yue2::SHARED.iter().map(|f| f.1).sum::<u64>();
         y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.music.size", &[("size", &gb(all))]), false, &mut self.lines);
         y += hint(cv, text, x, y, w, t("time"), false, &mut self.lines);
@@ -321,16 +316,14 @@ impl Page {
     /// A service described by a file.
     #[allow(clippy::too_many_arguments)]
     fn music_file(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, seen: &Seen, hits: &mut Vec<(R, AiHit)>) -> f32 {
-        y = self.label(cv, text, x, y, w, t("file"));
-        y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicPath, "~/fal.json", hits);
+        y = self.text_field(cv, text, (x, y, w), w, F::MusicPath, t("file"), "~/fal.json", hits);
         match &seen.file {
             Some(Ok(d)) => {
                 let line = [d.name.as_str(), d.price.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
                 y += hint(cv, text, x, y, w, &line, false, &mut self.lines);
                 if d.needs_key() {
                     y += GAP - 6.0;
-                    y = self.label(cv, text, x, y, w, tr("apiKey"));
-                    y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::MusicKey, "", hits);
+                    y = self.text_field(cv, text, (x, y, w), w, F::MusicKey, tr("apiKey"), "", hits);
                     if !d.key_url.is_empty() {
                         y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", d.key_url.trim_start_matches("https://"))]), false, &mut self.lines);
                     }

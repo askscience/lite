@@ -19,6 +19,7 @@ use lite_core::theme::{c, card, n};
 use lite_core::bus;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::picker::ColorPicker;
@@ -195,9 +196,9 @@ impl View {
         // Header: close (on the left, like the window controls), title, theme name
         // and number of changes, reset all.
         let (cx, cy) = (r.0 + 30.0, r.1 + 29.0);
-        widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::Close));
-        icons::close(cv, cx, cy, 20.0, fg);
-        self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::Close));
+        let at = (cx - 17.0, cy - 17.0, 34.0, 34.0);
+        IconButton::new("ui/close").paint(cv, at, self.fx.get(Hit::Close));
+        self.hits.push((at, Hit::Close));
         let tx = r.0 + 56.0;
         let end = self.text.draw(cv, labels::ui("title"), tx, r.1 + 35.0, 18.0, Weight::Medium, fg);
         let name = match self.themes.iter().find(|(i, _)| i.id == self.base) {
@@ -212,9 +213,9 @@ impl View {
         self.text.draw(cv, &sub, end + 12.0, r.1 + 35.0, 13.0, Weight::Regular, dim);
         if !self.values.is_empty() {
             let cx = r.0 + pw - 34.0;
-            widgets::icon_button(cv, cx, cy, 34.0, self.fx.get(Hit::ResetAll));
-            icons::refresh(cv, cx, cy, 18.0, fg);
-            self.hits.push(((cx - 17.0, cy - 17.0, 34.0, 34.0), Hit::ResetAll));
+            let at = (cx - 17.0, cy - 17.0, 34.0, 34.0);
+            IconButton::new("ui/refresh").size(18.0).paint(cv, at, self.fx.get(Hit::ResetAll));
+            self.hits.push((at, Hit::ResetAll));
         }
 
         // Navigation.
@@ -296,12 +297,10 @@ impl View {
             self.text.draw(cv, &label, x + 8.0, y + 107.0, 13.0, if selected { Weight::Medium } else { Weight::Regular }, fg);
             self.content_hits.push((tile, Hit::Theme(i)));
             if self.themes[i].0.user && (hv > 0.01 || self.fx.get(Hit::Delete(i)) > 0.01) {
-                let (dx, dy) = (x + THEME_W - 16.0, y + 16.0);
-                fill_circle(cv, dx, dy, 12.0, t.color("panel.card"));
-                widgets::icon_button(cv, dx, dy, 24.0, self.fx.get(Hit::Delete(i)));
-                icons::close(cv, dx, dy, 14.0, fg);
+                let at = (x + THEME_W - 28.0, y + 4.0, 24.0, 24.0);
+                IconButton::new("ui/close").fill(t.color("panel.card")).size(14.0).paint(cv, at, self.fx.get(Hit::Delete(i)));
                 // Before the tile, so it wins.
-                self.content_hits.insert(0, ((dx - 12.0, dy - 12.0, 24.0, 24.0), Hit::Delete(i)));
+                self.content_hits.insert(0, (at, Hit::Delete(i)));
             }
         }
         // Save as a new theme.
@@ -311,16 +310,9 @@ impl View {
         let fr = (x0, y, (self.content.2 - 56.0).min(320.0), 36.0);
         self.name.paint(cv, &mut self.text, fr, 14.0, "");
         self.content_hits.push((fr, Hit::Name));
-        let (bx, by) = (fr.0 + fr.2 + 24.0, y + 18.0);
-        let ok = !self.name.is_empty();
-        if ok {
-            fill_circle(cv, bx, by, 18.0, widgets_mix(t.color("control.button"), t.color("control.button_hover"), self.fx.get(Hit::SaveAs)));
-            icons::check(cv, bx, by, 20.0, t.color("control.button_text"));
-        } else {
-            fill_circle(cv, bx, by, 18.0, t.color("control.button_secondary"));
-            icons::check(cv, bx, by, 20.0, t.color("palette.faint"));
-        }
-        self.content_hits.push(((bx - 18.0, by - 18.0, 36.0, 36.0), Hit::SaveAs));
+        let at = (fr.0 + fr.2 + 6.0, y, 36.0, 36.0);
+        IconButton::new("ui/check").accent().size(20.0).disabled(self.name.is_empty()).paint(cv, at, self.fx.get(Hit::SaveAs));
+        self.content_hits.push((at, Hit::SaveAs));
         y + 36.0 + 16.0 - y0
     }
 
@@ -389,10 +381,9 @@ impl View {
                     }
                 };
                 if user {
-                    let (rx, ry) = (left_end - 20.0, y + ROW_H / 2.0);
-                    widgets::icon_button(cv, rx, ry, 28.0, self.fx.get(Hit::Reset(i)));
-                    icons::refresh(cv, rx, ry, 15.0, dim);
-                    self.content_hits.push(((rx - 14.0, ry - 14.0, 28.0, 28.0), Hit::Reset(i)));
+                    let at = (left_end - 34.0, y + ROW_H / 2.0 - 14.0, 28.0, 28.0);
+                    IconButton::new("ui/refresh").size(15.0).color(dim).paint(cv, at, self.fx.get(Hit::Reset(i)));
+                    self.content_hits.push((at, Hit::Reset(i)));
                 }
             } else if user {
                 // Its reset button, placed by the texts drawn last time.
@@ -482,10 +473,6 @@ impl View {
         }
         None
     }
-}
-
-fn widgets_mix(a: Color, b: Color, t: f32) -> Color {
-    lite_ui::color::mix(a, b, t)
 }
 
 struct ThemePanel {

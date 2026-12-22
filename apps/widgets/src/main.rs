@@ -15,9 +15,10 @@
 use lite_core::theme::{accent, c, card, dim, fg, n};
 use lite_core::widgets::{self, cell_rect, cells_in, fits, first_free, Item, Layout, Manifest, CELL, GAP};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_circle, fill_rrect};
 use lite_ui::widgets::{button, ButtonKind};
-use lite_ui::{i18n, icon, icons, inside, keys, Canvas, Key, Text, Weight, R};
+use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 
 const NAME: &str = "lite-widgets";
 const BAR_W: f32 = 340.0;
@@ -263,9 +264,8 @@ impl App for Editor {
             self.text.draw(cv, &size, r.0 + (r.2 - sw) / 2.0, r.1 + r.3 / 2.0 + 16.0, 12.0, Weight::Regular, dim());
             // Remove, top right; resize handle, bottom right.
             let hot = |h: Hit| self.hover == Some(h);
-            let (rx, ry) = (r.0 + r.2 - 16.0, r.1 + 16.0);
-            fill_circle(cv, rx, ry, 12.0, if hot(Hit::Remove(i)) { c("palette.danger") } else { c("palette.field") });
-            icons::close(cv, rx, ry, 14.0, fg());
+            let ground = if hot(Hit::Remove(i)) { c("palette.danger") } else { c("palette.field") };
+            IconButton::new("ui/close").fill(ground).size(14.0).paint(cv, (r.0 + r.2 - 28.0, r.1 + 4.0, 24.0, 24.0), 0.0);
             let (hx, hy) = (r.0 + r.2 - 4.0, r.1 + r.3 - 4.0);
             fill_circle(cv, hx, hy, HANDLE, if hot(Hit::Resize(i)) { accent() } else { c("palette.field") });
             fill_circle(cv, hx, hy, 4.0, fg());

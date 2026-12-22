@@ -11,13 +11,13 @@
 
 
 use super::TextField;
+use crate::button::IconButton;
 use crate::canvas::{fill_rrect, Canvas};
 use crate::color::mix;
 use crate::geom::R;
 use crate::icons;
 use crate::text::{Text, Weight};
 use crate::theme;
-use crate::widgets;
 
 /// Height of a search bar in a row of window controls (LiteAura: 34 px).
 pub const SEARCH_H: f32 = 34.0;
@@ -59,8 +59,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
     let th = theme::current();
     let radius = r.3 / 2.0;
     if f.focused {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.field_focus"));
-        fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, radius - 1.0, th.color("control.field"));
+        super::frame(cv, r, radius, true);
     } else {
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
     }
@@ -75,9 +74,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
         text.draw_fit(cv, placeholder, fr.0 + 10.0, base, SIZE, Weight::Regular, th.color("palette.faint"), (fr.2 - 18.0).max(0.0));
     }
     if let Some(c) = parts.clear {
-        let (cx, cy) = (c.0 + c.2 / 2.0, c.1 + c.3 / 2.0);
-        widgets::icon_button(cv, cx, cy, c.2, clear_hover);
-        icons::close(cv, cx, cy, 16.0, th.color("palette.muted"));
+        IconButton::new("ui/close").size(16.0).color(th.color("palette.muted")).paint(cv, c, clear_hover);
     }
     parts
 }

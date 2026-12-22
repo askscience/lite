@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use lite_ui::canvas::{clipped, fill_rrect};
 use lite_ui::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
-use lite_ui::{theme, widgets, Canvas, Text, Weight, R};
+use lite_ui::{theme, Canvas, Text, Weight, R};
 
 use crate::images::{Fit, Req};
 use crate::model::{self, Scope, VIEWS};
@@ -87,12 +87,7 @@ pub fn feed_icon(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, s: f32, pm: O
 #[allow(clippy::too_many_arguments)]
 fn paint_row(cv: &mut Canvas, text: &mut Text, r: R, depth: u8, glyph: Glyph, label: &str, count: i64, active: bool, bold: bool, hover: f32, failing: bool) {
     let th = theme::current();
-    let radius = th.num("style.control_radius").min(8.0);
-    if active {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.row_selected"));
-    } else {
-        widgets::highlight(cv, r, radius, 0.07, hover);
-    }
+    lite_ui::data::nav_ground(cv, r, active, hover);
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     let cy = r.1 + r.3 / 2.0;
     let gx = r.0 + 10.0 + depth as f32 * INDENT;

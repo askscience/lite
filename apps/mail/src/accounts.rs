@@ -20,7 +20,7 @@ use lite_ui::button::{tool_button, Button, ButtonKind};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::keys::{code, Key};
-use lite_ui::menu::{select_button, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::overlay::Modal;
 use lite_ui::richtext::{self, Block, Doc, Layout, Span, Style};
 use lite_ui::scroll::Scroll;
@@ -523,14 +523,12 @@ impl AccountForm {
             match p {
                 FPart::Provider => {
                     let open = matches!(self.select, Some((FPart::Provider, _)));
-                    let c = select_button(cv, text, r, &provider_label(PROVIDERS[self.provider]), hv, open);
-                    lite_ui::icons::chevron_down(cv, c.0, c.1, 14.0, muted);
+                    Select::new(&provider_label(PROVIDERS[self.provider])).open(open).paint(cv, text, r, hv);
                 }
                 FPart::ImapSec | FPart::SmtpSec => {
                     let i = if *p == FPart::ImapSec { self.imap_sec } else { self.smtp_sec };
                     let open = matches!(&self.select, Some((x, _)) if x == p);
-                    let c = select_button(cv, text, r, SECURITY[i], hv, open);
-                    lite_ui::icons::chevron_down(cv, c.0, c.1, 14.0, muted);
+                    Select::new(SECURITY[i]).open(open).paint(cv, text, r, hv);
                 }
                 FPart::Test => Button::new(t("plugin.mail.form.testConnection"), ButtonKind::Ghost).icon(icons::refresh).size(13.0).disabled(self.busy).paint(cv, text, r, hv),
                 FPart::Add => Button::new(t("plugin.mail.form.addAccount"), ButtonKind::Primary).icon(icons::plus).size(13.0).disabled(self.busy).paint(cv, text, r, hv),
@@ -565,10 +563,7 @@ impl AccountForm {
     /// Paints an open drop-down (last, above everything).
     pub fn paint_select(&self, cv: &mut Canvas, text: &mut Text) {
         if let Some((_, m)) = &self.select {
-            let accent = theme::current().color("palette.accent");
-            m.paint(cv, text, |_| 0.0, |cv, x, y| {
-                lite_ui::icons::check(cv, x, y, 14.0, accent);
-            });
+            m.paint(cv, text, |_| 0.0);
         }
     }
 }

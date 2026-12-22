@@ -14,7 +14,7 @@ use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Metrics, Text, Weight};
 use crate::theme;
-use crate::widgets::segment_cell;
+use crate::widgets::{self, segment_cell};
 
 /// One tab: its label and icon.
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +65,28 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usi
             (tab.icon)(cv, sr.0 + sr.2 / 2.0, cy, ICON + 2.0, fg);
         }
     }
+}
+
+/// A section of an app in its header (LiteAura's Music and Videos): a pill with
+/// its icon by name and `label`, the icon alone when `label` is empty.
+#[allow(clippy::too_many_arguments)]
+pub fn section(cv: &mut Canvas, text: &mut Text, r: R, icon: &str, label: &str, selected: bool, hover: f32) {
+    let th = theme::current();
+    let radius = r.3 / 2.0;
+    if selected {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, crate::data::selected_fill());
+    } else {
+        widgets::highlight(cv, r, radius, 0.07, hover);
+    }
+    let ink = th.color(if selected { "palette.accent" } else { "palette.muted" });
+    let cy = r.1 + r.3 / 2.0;
+    if label.is_empty() {
+        crate::icon::draw(cv, icon, r.0 + r.2 / 2.0, cy, ICON + 2.0, ink);
+        return;
+    }
+    crate::icon::draw(cv, icon, r.0 + 19.0, cy, ICON, ink);
+    let fg = th.color(if selected { "palette.text" } else { "palette.muted" });
+    text.draw(cv, label, r.0 + 34.0, (cy + 13.5 * 0.36).round(), 13.5, Weight::Medium, fg);
 }
 
 // ---------- Document tabs ----------

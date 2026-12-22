@@ -31,6 +31,7 @@ use lite_recorder_core::store::{self, ListQuery, Recording};
 use lite_recorder_core::{media, ops, transcribe, transcript, whisper, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
+use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::color::fade;
@@ -43,8 +44,7 @@ use lite_ui::keys::{code, Key};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::panes::{self, Frame as PaneFrame, PaneStack};
 use lite_ui::scroll::Scroll;
-use lite_ui::tiny_skia::Color;
-use lite_ui::{i18n, icon, inside, theme, waveform, Canvas, Text, Weight, R};
+use lite_ui::{i18n, inside, theme, waveform, Canvas, Text, Weight, R};
 use serde_json::Value;
 
 use rec::Session;
@@ -1168,11 +1168,7 @@ impl Recorder {
                     continue;
                 }
                 let h = &hits[i];
-                if sel.as_deref() == Some(h.rec.id.as_str()) {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, th.color("control.row_selected"));
-                } else {
-                    lite_ui::widgets::highlight(cv, *r, 10.0, 0.06, fx.get(Hit::Row(i as u16)));
-                }
+                lite_ui::data::row_ground(cv, *r, sel.as_deref() == Some(h.rec.id.as_str()), fx.get(Hit::Row(i as u16)));
                 let mut x = r.0 + 12.0;
                 if h.rec.state == "recording" {
                     fill_circle(cv, x + 4.0, r.1 + 19.0, 4.0, danger);
@@ -1198,12 +1194,11 @@ impl Recorder {
         self.list_scroll.paint_bar(cv, rr);
     }
 
-    fn round_button(&self, cv: &mut Canvas, h: Hit, name: &str, bg: Color, fg: Color) {
-        let Some(r) = self.parts.iter().find(|(_, x)| *x == h).map(|(r, _)| *r) else { return };
-        let k = self.fx.get(h);
-        let (cx, cy, rad) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0 * (1.0 + 0.04 * k));
-        fill_circle(cv, cx, cy, rad, bg);
-        icon::draw(cv, name, cx, cy, (r.2 * 0.42).round(), fg);
+    /// Paints `b` where the layout put `h`.
+    fn paint_button(&self, cv: &mut Canvas, h: Hit, b: IconButton) {
+        if let Some((r, _)) = self.parts.iter().find(|(_, x)| *x == h) {
+            b.paint(cv, *r, self.fx.get(h));
+        }
     }
 
     fn paint_recorder(&mut self, cv: &mut Canvas) {
@@ -1235,11 +1230,12 @@ impl Recorder {
         waveform::meter(cv, (cx - 90.0, wave_y + WAVE_H + 12.0, 180.0, 6.0), level);
         let on = th.color("palette.on_accent");
         let recording = live.is_some();
-        self.round_button(cv, Hit::RecBtn, if recording { "ui/stop" } else { "ui/record" }, danger, on);
+        self.paint_button(cv, Hit::RecBtn, IconButton::new(if recording { "ui/stop" } else { "ui/record" }).fill(danger).color(on));
         if let Some((_, paused)) = live {
             let sec = th.color("control.button_secondary");
-            self.round_button(cv, Hit::DiscardBtn, "ui/trash", sec, fg);
-            self.round_button(cv, Hit::PauseBtn, if paused { "ui/record" } else { "ui/pause" }, sec, if paused { danger } else { fg });
+            self.paint_button(cv, Hit::DiscardBtn, IconButton::new("ui/trash").fill(sec));
+            let pause = if paused { IconButton::new("ui/record").color(danger) } else { IconButton::new("ui/pause") };
+            self.paint_button(cv, Hit::PauseBtn, pause.fill(sec));
         }
     }
 
@@ -1289,9 +1285,9 @@ impl Recorder {
                 self.text.draw(cv, &times, wave.0, wave.1 + wave.3 + 18.0, 12.0, Weight::Regular, muted);
                 let playing = matches!(self.play_state, PlayState::Playing | PlayState::Loading);
                 let sec = th.color("control.button_secondary");
-                self.round_button(cv, Hit::Play, if playing { "ui/pause" } else { "ui/play" }, accent, th.color("palette.on_accent"));
-                self.round_button(cv, Hit::Back10, "ui/rotate-left", sec, fg);
-                self.round_button(cv, Hit::Fwd10, "ui/rotate-right", sec, fg);
+                self.paint_button(cv, Hit::Play, IconButton::play(playing));
+                self.paint_button(cv, Hit::Back10, IconButton::new("ui/rotate-left").fill(sec));
+                self.paint_button(cv, Hit::Fwd10, IconButton::new("ui/rotate-right").fill(sec));
             }
         }
         // The transcript: one line per segment, its time on the left.

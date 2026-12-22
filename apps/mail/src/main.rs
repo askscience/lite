@@ -1716,8 +1716,7 @@ impl Mail {
             lite_ui::button::icon_button(cv, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, 32.0, hover);
             lite_ui::data::avatar(cv, &mut self.text, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, 24.0, &name, &lite_ui::data::initials(&name), None);
         } else {
-            let c = lite_ui::menu::select_button(cv, &mut self.text, a, &name, hover, open);
-            lite_ui::icons::chevron_down(cv, c.0, c.1, 14.0, th.color("palette.muted"));
+            lite_ui::menu::Select::new(&name).open(open).paint(cv, &mut self.text, a, hover);
         }
         let s = self.lay.search;
         if s.2 > 40.0 {

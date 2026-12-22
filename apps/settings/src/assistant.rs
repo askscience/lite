@@ -43,7 +43,7 @@ use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::{self, hint, FieldEvent, TextField, ToggleRow, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons::{self, IconFn};
-use lite_ui::menu::{self, Menu};
+use lite_ui::menu::{Menu, Select};
 use lite_ui::{anim, i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 
 /// A text field of the page.
@@ -978,7 +978,7 @@ impl Page {
     /// The menu over everything (screen coordinates).
     pub fn paint_menu(&self, cv: &mut Canvas, text: &mut Text, hover: &dyn Fn(AiHit) -> f32) {
         if let Some((m, _, _)) = &self.menu {
-            m.paint(cv, text, |i| hover(AiHit::Item(i)), |cv, x, y| icons::check(cv, x, y, 16.0, accent()));
+            m.paint(cv, text, |i| hover(AiHit::Item(i)));
         }
     }
 
@@ -1063,8 +1063,7 @@ impl Page {
 
         // The assistant's name.
         marks.push(("settings.assistant.name", y, LABEL_H + LABEL_GAP + CONTROL_H));
-        y = self.label(cv, text, x, y, w, tr("name"));
-        y = self.text_field(cv, text, (x, y, w.min(360.0), CONTROL_H), F::Name, "", hits);
+        y = self.text_field(cv, text, (x, y, w.min(360.0)), w, F::Name, tr("name"), "", hits);
         // LiteAura's hint under the name speaks of the voice command: Lite has no voice yet.
         y += GAP;
 
@@ -1095,18 +1094,15 @@ impl Page {
             y += GAP - 4.0;
             let ix = x + 12.0;
             let iw = w - 12.0;
-            y = self.label(cv, text, ix, y, iw, tr("contextWindow"));
-            y = self.text_field(cv, text, (ix, y, iw.min(220.0), CONTROL_H), F::Ctx, tr("contextAuto"), hits);
+            y = self.text_field(cv, text, (ix, y, iw.min(220.0)), iw, F::Ctx, tr("contextWindow"), tr("contextAuto"), hits);
             let n = context::parse_tokens(self.fields[F::Ctx.index()].text()).unwrap_or(0);
             let msg = if n > 0 { i18n::tf("settings.assistant.contextPages", &[("pages", &context::pages_of(n).to_string())]) } else { tr("contextAutoHint").to_string() };
             y += hint(cv, text, ix, y, iw, &msg, false, &mut self.lines);
             if p.local {
                 y += GAP - 4.0;
-                y = self.label(cv, text, ix, y, iw, tr("startCommand"));
-                y = self.text_field(cv, text, (ix, y, iw, CONTROL_H), F::Start, "~/strata/terminal/start.sh", hits);
+                y = self.text_field(cv, text, (ix, y, iw), iw, F::Start, tr("startCommand"), "~/strata/terminal/start.sh", hits);
                 y += GAP - 6.0;
-                y = self.label(cv, text, ix, y, iw, tr("stopCommand"));
-                y = self.text_field(cv, text, (ix, y, iw, CONTROL_H), F::Stop, "pkill -f strata", hits);
+                y = self.text_field(cv, text, (ix, y, iw), iw, F::Stop, tr("stopCommand"), "pkill -f strata", hits);
                 y += GAP - 6.0;
                 y = self.label(cv, text, ix, y, iw, i18n::t("settings.assistant.local.idle"));
                 self.select(cv, text, (ix, y, iw.min(220.0), CONTROL_H), Sel::Idle, &idle_label(cfg.idle_minutes), hover, hits);
@@ -1162,9 +1158,11 @@ impl Page {
         y + LABEL_H + LABEL_GAP
     }
 
-    /// A text field in `r`; returns where it ends.
-    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, r: R, f: F, placeholder: &str, hits: &mut Vec<(R, AiHit)>) -> f32 {
-        self.fields[f.index()].paint(cv, text, r, TEXT, placeholder);
+    /// A field `w` wide under its label (which has `room`), its top left at
+    /// `(x, y)`; returns where it ends.
+    #[allow(clippy::too_many_arguments)]
+    fn text_field(&mut self, cv: &mut Canvas, text: &mut Text, (x, y, w): (f32, f32, f32), room: f32, f: F, label: &str, placeholder: &str, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        let r = self.fields[f.index()].paint_labelled(cv, text, (x, y, w, CONTROL_H), label, room, TEXT, placeholder);
         self.field_rects[f.index()] = Some(r);
         hits.push((r, AiHit::Field(f)));
         r.1 + r.3
@@ -1174,8 +1172,7 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn select(&mut self, cv: &mut Canvas, text: &mut Text, r: R, sel: Sel, label: &str, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) {
         let open = self.menu.as_ref().is_some_and(|(_, s, _)| *s == sel);
-        let (cx, cy) = menu::select_button(cv, text, r, label, hover(AiHit::Select(sel)), open);
-        icons::chevron_down(cv, cx, cy, 16.0, dim());
+        Select::new(label).open(open).paint(cv, text, r, hover(AiHit::Select(sel)));
         self.select_rects[sel as usize] = Some(r);
         hits.push((r, AiHit::Select(sel)));
     }
@@ -1188,13 +1185,11 @@ impl Page {
         let preset = presets::find(&s.cfg.openai_base_url);
         if preset.is_none() {
             marks.push(("settings.assistant.baseUrl", y, LABEL_H + LABEL_GAP + CONTROL_H));
-            y = self.label(cv, text, x, y, w, tr("baseUrl"));
-            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Base, "https://api.openai.com/v1", hits) + GAP - 6.0;
+            y = self.text_field(cv, text, (x, y, w), w, F::Base, tr("baseUrl"), "https://api.openai.com/v1", hits) + GAP - 6.0;
         }
         if preset.is_none_or(|p| p.kind == Kind::Remote) {
             marks.push(("settings.assistant.apiKey", y, LABEL_H + LABEL_GAP + CONTROL_H));
-            y = self.label(cv, text, x, y, w, tr("apiKey"));
-            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Key, "sk-…", hits);
+            y = self.text_field(cv, text, (x, y, w), w, F::Key, tr("apiKey"), "sk-…", hits);
             if let Some(p) = preset {
                 let site = p.key_url.trim_start_matches("https://");
                 y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", site)]), false, &mut self.lines);
@@ -1202,18 +1197,18 @@ impl Page {
             y += GAP - 6.0;
         }
         marks.push(("settings.assistant.model", y, LABEL_H + LABEL_GAP + CONTROL_H));
-        y = self.label(cv, text, x, y, w, tr("model"));
         let list = s.models.as_ref().filter(|m| m.provider == "openai");
         let listed = list.is_some_and(|m| m.available && !m.models.is_empty());
         let current = s.cfg.openai_model.trim();
         let known = list.is_some_and(|m| m.models.iter().any(|x| x == current));
         if listed && !self.typed_model && (current.is_empty() || known) {
             let label = if current.is_empty() { "…".to_string() } else { current.to_string() };
+            y = self.label(cv, text, x, y, w, tr("model"));
             self.select(cv, text, (x, y, w, CONTROL_H), Sel::OpenAiModel, &label, hover, hits);
             y += CONTROL_H;
         } else {
             let placeholder = preset.map(|p| p.model).filter(|m| !m.is_empty()).unwrap_or("gpt-4o-mini");
-            y = self.text_field(cv, text, (x, y, w, CONTROL_H), F::Model, placeholder, hits);
+            y = self.text_field(cv, text, (x, y, w), w, F::Model, tr("model"), placeholder, hits);
         }
         // A service still waiting for its key is not "unreachable".
         let keyless = preset.is_some_and(|p| p.kind == Kind::Remote) && s.cfg.openai_api_key.trim().is_empty();

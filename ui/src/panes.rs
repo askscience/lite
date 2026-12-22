@@ -31,7 +31,7 @@
 //! ```
 
 use crate::anim::{Anim, Ease, SLOW};
-use crate::button::icon_button;
+use crate::button::IconButton;
 use crate::canvas::{fill_rect, Canvas};
 use crate::color::fade;
 use crate::compact::COMPACT_MAX;
@@ -252,11 +252,7 @@ pub const BACK: f32 = 32.0;
 
 /// Paints the icon-only Back button of a stacked pane centered at (cx, cy).
 pub fn back_button(cv: &mut Canvas, cx: f32, cy: f32, hover: f32) {
-    if !cv.visible(cx - BACK / 2.0, cy - BACK / 2.0, BACK, BACK) {
-        return;
-    }
-    icon_button(cv, cx, cy, BACK, hover);
-    icons::back(cv, cx, cy, 20.0, theme::current().color("palette.text"));
+    IconButton::draw(icons::back).size(20.0).paint(cv, (cx - BACK / 2.0, cy - BACK / 2.0, BACK, BACK), hover);
 }
 
 #[cfg(test)]

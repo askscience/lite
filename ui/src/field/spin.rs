@@ -13,7 +13,7 @@
 //! field::spin(cv, &mut text, r, two_digits(minutes.value), focused, [h_up, h_value, h_down]);
 //! ```
 
-use crate::canvas::{fill_rrect, Canvas};
+use crate::canvas::Canvas;
 use crate::geom::R;
 use crate::icons;
 use crate::keys::{self, Key};
@@ -120,9 +120,7 @@ pub fn spin(cv: &mut Canvas, text: &mut Text, r: R, value: &str, focused: bool, 
         }
     }
     let v = p.value;
-    let border = th.color(if focused { "control.field_focus" } else { "control.field_border" });
-    fill_rrect(cv, v.0, v.1, v.2, v.3, radius, border);
-    fill_rrect(cv, v.0 + 1.0, v.1 + 1.0, v.2 - 2.0, v.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+    super::frame(cv, v, radius, focused);
     widgets::highlight(cv, v, radius, 0.05, hover[1]);
     let w = text.width(value, SIZE, Weight::Medium);
     text.draw(cv, value, (v.0 + (v.2 - w) / 2.0).round(), (v.1 + v.3 / 2.0 + SIZE * 0.36).round(), SIZE, Weight::Medium, th.color("palette.text"));

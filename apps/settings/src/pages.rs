@@ -12,7 +12,8 @@ use lite_ui::field::CONTROL_H;
 use lite_ui::layout::{self, Placed, Pos, Row, GROUP_GAP, PAD_X};
 use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 use lite_ui::widgets::{self, SWITCH_H, SWITCH_W};
-use lite_ui::{i18n, icon, icons, menu, orb, theme, Canvas, Weight, R};
+use lite_ui::menu::Select;
+use lite_ui::{i18n, icon, icons, orb, theme, Canvas, Weight, R};
 
 use crate::{Hit, MenuKind, Slider, Switch, View, LANGUAGES, SWITCHES};
 
@@ -117,8 +118,7 @@ impl View {
         let cw = 240.0f32.min(w - 2.0 * PAD_X);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, CONTROL_H), pos, None);
         let open = self.menu.as_ref().is_some_and(|m| m.1 == kind);
-        let (cx, cy) = menu::select_button(cv, &mut self.text, p.control, label, self.fx.get(hit), open);
-        icons::chevron_down(cv, cx, cy, 16.0, dim());
+        Select::new(label).open(open).paint(cv, &mut self.text, p.control, self.fx.get(hit));
         self.select_rects[kind as usize] = Some(p.control);
         self.body_hits.push((p.control, hit));
         y + p.r.3

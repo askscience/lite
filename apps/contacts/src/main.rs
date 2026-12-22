@@ -705,7 +705,7 @@ impl Contacts {
                         }
                     });
                 } else {
-                    menu.paint(cv, &mut self.text, hover, |cv, x, y| icons::check(cv, x, y, 16.0, accent));
+                    menu.paint(cv, &mut self.text, hover);
                 }
             }
             Popup::Date(dp) => {

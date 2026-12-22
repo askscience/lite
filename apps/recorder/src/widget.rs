@@ -20,7 +20,7 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_recorder_core::store::{self, ListQuery, Recording};
 use lite_recorder_core::transcript;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_circle, Canvas};
+use lite_ui::canvas::Canvas;
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::Color;
 use lite_ui::widget as wui;
@@ -188,10 +188,8 @@ impl Widgets {
             wui::head(cv, &mut self.text, wui::body(card), Some(ic_mic as IconFn), &label, "", hover == Some(Hit::Head));
         }
         let (bx, by, bd) = s.button;
-        let k = if hover == Some(Hit::Button) { 1.05 } else { 1.0 };
-        fill_circle(cv, bx, by, bd / 2.0 * k, danger);
         let glyph = if self.live.is_some() { "ui/stop" } else { "ui/record" };
-        icon::draw(cv, glyph, bx, by, (bd * 0.4).round(), th.color("palette.on_accent"));
+        wui::disc(cv, bx, by, bd, glyph, wui::Tone::Danger, hover == Some(Hit::Button));
         let Some(r) = s.info else { return };
         let wide = s.item.w >= 4;
         let center = |text: &mut Text, cv: &mut Canvas, t: &str, y: f32, size: f32, weight: Weight, c: Color| {

@@ -5,16 +5,17 @@
 //! the page is the player's (`player.rs`): its header, the black stage under
 //! the picture's subsurface and its control bar.
 
-use lite_ui::button::{Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::button::{Button, ButtonKind, IconButton};
+use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::compact::{is_compact, Action};
-use lite_ui::data::{self, nav_row, selected_fill, NAV_ICON_X};
+use lite_ui::data::{self, nav_icon, nav_row, NAV_ICON, NAV_ICON_X};
+use lite_ui::tabs::section;
 use lite_ui::feedback::{self, Tone};
 use lite_ui::field::{self, SEARCH_H};
 use lite_ui::geom::R;
 use lite_ui::media::{self, HeroItem, Shape, SHELF_HEAD_H};
 use lite_ui::overlay::Modal;
-use lite_ui::{i18n, icon, icons, theme, widgets, Canvas, Text, Weight};
+use lite_ui::{i18n, icon, icons, theme, Canvas, Text, Weight};
 
 use crate::art::{self, Key};
 use crate::model::{self, Block};
@@ -452,30 +453,15 @@ fn paint_bar(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     fill_rect(cv, 0.0, BAR - 1.0, p.w, 1.0, th.color("control.separator"));
     if let Some(r) = p.lay.back {
-        widgets::highlight(cv, r, r.3 / 2.0, 0.10, p.fx.get(Hit::Back));
-        icon::draw(cv, "ui/arrow-left", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, th.color("palette.text"));
+        IconButton::new("ui/arrow-left").size(18.0).paint(cv, r, p.fx.get(Hit::Back));
     }
     for (i, (s, ic_name, key)) in SECTIONS.iter().enumerate() {
         let r = p.lay.sections[i];
         if r.2 <= 0.0 {
             continue;
         }
-        let on = *s == p.saved.section;
-        let hover = p.fx.get(Hit::Section(i as u8));
-        let radius = r.3 / 2.0;
-        if on {
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-        } else {
-            widgets::highlight(cv, r, radius, 0.07, hover);
-        }
-        let c = if on { th.color("palette.accent") } else { th.color("palette.muted") };
-        if p.lay.compact {
-            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c);
-        } else {
-            icon::draw(cv, ic_name, r.0 + 19.0, r.1 + r.3 / 2.0, 16.0, c);
-            let fg = if on { th.color("palette.text") } else { th.color("palette.muted") };
-            p.text.draw(cv, t(key), r.0 + 34.0, baseline(r, 13.5), 13.5, Weight::Medium, fg);
-        }
+        let label = if p.lay.compact { "" } else { t(key) };
+        section(cv, &mut p.text, r, ic_name, label, *s == p.saved.section, p.fx.get(Hit::Section(i as u8)));
     }
     let s = p.lay.search;
     let placeholder = match p.saved.section {
@@ -512,14 +498,8 @@ fn paint_rail(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let on = Some(*v) == active;
         let hover = p.fx.get(Hit::LibView(i as u8));
         if p.lay.compact {
-            let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            if on {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
-            } else {
-                widgets::highlight(cv, r, radius, 0.07, hover);
-            }
-            let c = if on { th.color("palette.accent") } else { th.color("palette.muted") };
-            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, c);
+            let c = nav_icon(cv, r, on, hover);
+            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
         } else {
             let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
             let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
@@ -659,11 +639,7 @@ fn paint_blocks(p: &mut Videos, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hi
                 if *busy {
                     feedback::spinner(cv, cx, br.1 + 50.0, 22.0, 0.0, muted);
                 } else {
-                    icon::draw(cv, ic_name, cx, br.1 + 50.0, 34.0, th.color("palette.faint"));
-                    let tt = p.text.fit(title, 16.0, Weight::Medium, cw);
-                    p.text.draw_center(cv, &tt, cx, br.1 + 100.0, 16.0, Weight::Medium, fg);
-                    let bb = p.text.fit(text, 13.0, Weight::Regular, cw);
-                    p.text.draw_center(cv, &bb, cx, br.1 + 124.0, 13.0, Weight::Regular, muted);
+                    p.empty.paint_in(cv, &mut p.text, (x0, br.1, cw, br.3), ic_name, title, text);
                 }
             }
             _ => {}
@@ -697,8 +673,7 @@ fn paint_blocks(p: &mut Videos, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hi
                 if let Some(Block::Page { acts, .. }) = p.blocks.get(b as usize) {
                     if let Some(a) = acts.get(i as usize) {
                         if r.2 <= 36.0 {
-                            widgets::highlight(cv, *r, r.3 / 2.0, 0.10, hover);
-                            icon::draw(cv, a.icon(), r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 18.0, if a.danger() { th.color("palette.danger") } else { fg });
+                            IconButton::new(a.icon()).size(18.0).color(if a.danger() { th.color("palette.danger") } else { fg }).paint(cv, *r, hover);
                         } else {
                             let kind = if i == 0 { ButtonKind::Primary } else { ButtonKind::Secondary };
                             Button::new(a.label(), kind).paint(cv, &mut p.text, *r, hover);
@@ -806,13 +781,11 @@ fn paint_dialogs(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                         text.draw(cv, t("plugin.videos.settings.missing"), end + 10.0, baseline(*r, 12.0), 12.0, Weight::Regular, th.color("palette.danger"));
                     }
                     let rr = (r.0 + r.2 - 36.0, r.1 + 4.0, 36.0, 36.0);
-                    widgets::highlight(cv, rr, 18.0, 0.10, hv(DHit::FolderRemove(i as u16)));
-                    icon::draw(cv, "ui/close", rr.0 + 18.0, rr.1 + 18.0, 15.0, muted);
+                    IconButton::new("ui/close").size(15.0).color(muted).paint(cv, rr, hv(DHit::FolderRemove(i as u16)));
                 }
                 Button::new(t("plugin.videos.settings.add"), ButtonKind::Secondary).paint(cv, text, parts.add, hv(DHit::AddFolder));
                 let rr = parts.reset;
-                widgets::highlight(cv, rr, 18.0, 0.10, hv(DHit::Reset));
-                icon::draw(cv, "ui/refresh", rr.0 + 18.0, rr.1 + 18.0, 16.0, muted);
+                IconButton::new("ui/refresh").size(16.0).color(muted).paint(cv, rr, hv(DHit::Reset));
                 // yt-dlp: what plays YouTube.
                 field::label(cv, text, x, parts.tool_label.1, w, "YouTube");
                 let (line, icon_name) = match &s.tool {
@@ -825,8 +798,7 @@ fn paint_dialogs(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 if s.tool == ToolState::Working {
                     feedback::spinner(cv, tr.0 + 18.0, tr.1 + 18.0, 16.0, 0.0, muted);
                 } else if !icon_name.is_empty() {
-                    widgets::highlight(cv, tr, 18.0, 0.10, hv(DHit::Tool));
-                    icon::draw(cv, icon_name, tr.0 + 18.0, tr.1 + 18.0, 17.0, th.color("palette.accent"));
+                    IconButton::new(icon_name).size(17.0).color(th.color("palette.accent")).paint(cv, tr, hv(DHit::Tool));
                 }
             });
         }

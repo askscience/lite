@@ -12,7 +12,7 @@ use lite_ui::button::{self, Button, ButtonKind};
 use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::data::{self, CHIP_H};
 use lite_ui::field::{self, FieldEvent, TextField, ToggleRow};
-use lite_ui::menu;
+use lite_ui::menu::Select;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
@@ -542,8 +542,7 @@ impl Editor {
         for &(d, r) in &l.dates {
             let r = self.screen(r);
             let label = &self.date_texts[d.min(2) as usize].2;
-            let (ax, ay) = menu::select_button(cv, text, r, label, hover(LHit::Date(d)), false);
-            icons::calendar(cv, ax, ay, 15.0, muted);
+            Select::new(label).icon(icons::calendar).paint(cv, text, r, hover(LHit::Date(d)));
         }
         for &(s, r) in &l.selects {
             let r = self.screen(r);
@@ -555,8 +554,7 @@ impl Editor {
                 S_ADD => i18n::t("plugin.calendar.reminder.add"),
                 _ => Self::unit_label(self.unit),
             };
-            let (ax, ay) = menu::select_button(cv, text, r, label, hover(LHit::Select(s)), false);
-            icons::chevron_down(cv, ax, ay, 16.0, muted);
+            Select::new(label).paint(cv, text, r, hover(LHit::Select(s)));
         }
         for &(wd, r) in &l.weekday_chips {
             let r = self.screen(r);
