@@ -107,7 +107,7 @@ jobs:
         run: |
           set -eu
           # shellcheck disable=SC2086
-          cargo build --release $BUILD --bins
+          cargo build --release --keep-going $BUILD --bins
           mkdir bin
           find "target/$TARGET/release" -maxdepth 1 -type f -name 'lite-*' -perm -u+x -exec cp {} bin/ \;
           strip bin/*

@@ -233,7 +233,7 @@ pub fn bar_menu(b: &Browser) -> Vec<MenuEntry> {
         row(PASSWORDS, "plugin.browser.passwords.title", "ui/lock").at(at(Tools)),
     ];
     for (i, name) in settings::SEARCH_ENGINES.iter().enumerate() {
-        v.push(MenuEntry::action(ENGINE + i as u32, engine_name(name), None).on(b.settings.search_engine == *name).at(at(App).sub(t("plugin.browser.menu.searchEngine"))));
+        v.push(MenuEntry::action(ENGINE + i as u32, engine_name(name), None).on(b.settings.search_engine == *name).at(at(App).sub(&t("plugin.browser.menu.searchEngine"))));
     }
     for (i, tab) in b.tabs.iter().enumerate() {
         v.push(MenuEntry::section(TAB + i as u32, tab.label(), None, i == b.active).at(at(Title::Own(t("plugin.browser.tabs.label").to_string()))));
