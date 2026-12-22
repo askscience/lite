@@ -44,7 +44,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Power menu: confirm step, hide what the machine cannot do | missing | logind's `CanPowerOff`/`CanSuspend`; a second click to confirm | S |
 | Workspace bar: numbers, the active one marked, a click switches (`#workspace-bar`) | done | lite-bar, sway workspaces through IPC events | |
 | Workspace bar: page arrows past `workspace_dots`, the app icon of a fullscreen workspace, the focused-window accent | missing | the arrows only matter past nine; app icons from the window tree's `app_id` | S |
-| Focused window's name and menu (`hudWindowMenu.js`) | done | lite-bar `appmenu` (lite-ui `chrome`) | |
+| Focused window's name and menus, `menubar`, `single` and `off` (`hudWindowMenu.js`) | done | lite-bar `appmenu` (lite-ui `chrome`, `menu`) | |
 | Plugin tray: pinned app icons in the bar (`hudPlugins.js`) | missing | the dock already holds pinned and running apps; a bar tray would reuse its model | M |
 | Notifications chip and center (`notificationCenter.js`) | done | the bell in lite-bar, see [Notifications](#notifications) | |
 | Clipboard chip and menu (`clipboardMenu.js`) | missing | see [Clipboard](#clipboard) | |
@@ -67,8 +67,12 @@ nothing built until it is shown, and a cost measured on the netbook
 | Workspace slide animation (`workspaceSlide.js`) | n/a | sway switches at once and has no hook to animate surfaces; a compositor feature | |
 | Save and restore workspaces across sessions | missing | sway's `get_tree` at logout into a file; at login start the apps and `for_window` rules to place them | M |
 | Tiling with gaps, floating, fullscreen | done | sway itself; Lite apps float at their own size | |
-| Autotiler (Hyprland-style dwindle) | missing | a small IPC daemon that splits the focused container along its longer side (as autotiling does) | M |
-| Gap and border settings | missing | `gaps inner`, `default_border` through `swaymsg` from Settings, saved in the user's sway config include | S |
+| Layout: windows or tiling (`settings.desktop.mode`) | done | Settings > Desktop, Super+T; lite-bar `tiling` | |
+| Autotiler (Hyprland-style dwindle) | done | lite-bar `tiling`: splits the focused tile along its longer side, on sway's events | |
+| Resize a window from its edges and corners | done | lite-ui `edges`, for every window | |
+| Drag the gap between two tiles to resize them | partial | sway resizes tiles with Super and the right button; tiles have no border to pull | M |
+| Gap setting | done | Settings > Desktop: `gaps inner` through lite-bar | |
+| Border setting | missing | `default_border`, for other programs' windows | S |
 | Cycle focus (`Alt+H`/`Alt+L`) | missing | `focus prev`/`focus next` bindings (sway 1.10 has them for siblings; across the workspace through a small IPC step) | S |
 | Real fullscreen (`Alt+Enter`, the window button) | done | `$mod+f`; the window button in lite-ui's chrome | |
 | Dedicated fullscreen workspace for an app | missing | move the window to a new workspace and fullscreen it; back on exit | M |

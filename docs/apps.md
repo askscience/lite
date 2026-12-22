@@ -37,7 +37,7 @@ lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and 
 
 The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
 
-- Left: the launcher button, then the focused window's name and menu.
+- Left: the launcher button, then the focused window's name and menus.
 - Center: the date and time (repainted once a minute); a click opens the clock
   menu. The weather after it: icon and temperature, a click opens the forecast.
 - Right: the workspaces as numbered pills (shown from two workspaces on; the
@@ -56,17 +56,26 @@ The chips, the clock and the weather open their menus in lite-quick:
 under it. The launcher and power buttons send `toggle` to their apps. The
 button of the open panel or menu stays lit.
 
-The app menu (LiteAura's window menu, `single` style): the focused window's
-icon and name, from its desktop file (the app id when it has none). A click
-opens a menu under it: the app's name, its sections (views, tabs, places; the
-shown one checked), its actions, then the Window group with Full screen (Exit
-full screen when it is) and Close window. A Lite app gives its sections and
-actions on request (`app-menu ask`, [messages.md](messages.md#window-menus))
-and runs the one chosen; another app (foot, a Flatpak app) gets the Window
-group alone, done through sway. The name follows sway's `window` events
-(focus, title, close, fullscreen_mode) on the connection the workspaces already
-use; the menu and its rows are built only when it opens, and the desktop files
-are read the first time a name is needed. Esc or a click outside closes it.
+The window's menus (LiteAura's `window_menu`, Settings > Desktop): in the menu
+bar (the default), as on a Mac, the focused window's icon and name, then a title
+for each of its menus: File, Edit, View, Go, and an app's own. The name's menu
+holds what belongs to the app (its settings) and to the window (full screen,
+close). A press opens a menu and a press on its title closes it; with one open the
+pointer over another title opens that one, Left and Right go from one to the next,
+Up, Down, Enter and Esc work inside. Titles without room before the clock go into
+a last More menu. `single` puts everything in the name's menu, `off` shows
+nothing.
+
+A Lite app sends its menus when its window takes the focus and again when they
+change (`app-menu watch`, [messages.md](messages.md#window-menus)), and runs the
+row chosen; what an app gives no place goes under Sections and Tools. Another
+program's window (foot, a Flatpak app) has the name's menu alone, done through
+sway. The name follows sway's `window` events on the connection the workspaces
+already use; a menu is built when it opens, and the desktop files are read the
+first time a name is needed.
+
+The bar also runs the tiles of Settings > Desktop
+([session.md](session.md#windows-and-tiling)): `lite-bar tiling on|off|toggle`.
 
 Nothing polls. The network chip follows the kernel (an rtnetlink socket and
 `/dev/rfkill`), the volume the mixer's events (ALSA's control device, or `pactl
@@ -244,7 +253,7 @@ starts it with no window.
 | Category | What it holds |
 |---|---|
 | Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
-| Desktop | Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
+| Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
 | Display | Screen brightness (the backlight), the screens sway reports (model, size, rate, scale) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |

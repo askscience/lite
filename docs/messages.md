@@ -33,7 +33,8 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-background | `reload` | settings changed | settings, dock, launcher |
 | lite-bar | `opened <app>` | a panel opened: light its button; `opened lite-quick:<menu>` lights the chip of that menu | panels, lite-quick |
 | lite-bar | `closed <app>` | a panel closed: unlight its button (`closed lite-quick` unlights any of its chips) | panels |
-| lite-bar | `app-menu items <app> <json>` | the focused window's menu, the answer to `app-menu ask` ([Window menus](#window-menus)) | any lite-ui window app |
+| lite-bar | `app-menu items <app> <json>` | the focused window's menus, the answer to `app-menu watch` or `ask` ([Window menus](#window-menus)) | any lite-ui window app |
+| lite-bar | `reload` | the settings changed: windows or tiling, the gap, the window's menus | lite-settings, `lite-bar tiling` |
 | lite-bar | `status` | volume or network changed | lite-quick |
 | lite-bar | `weather` | a menu found the weather reading old: fetch one now if online | lite-quick |
 | lite-bar | `keyboard <0\|1\|off>` | the on-screen keyboard is hidden or shown (its button, lit while shown), or off (no button) | lite-keyboard |
@@ -84,7 +85,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-keyboard | `toggle`, `open`, `close`, `settings`, `reload`, `forget`, `state` | show or hide the keyboard, open its settings window, read `keyboard.json` again, forget the learned words, tell the bar its state | lite-bar, sway keys, the command line |
 | lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
 | lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
-| any lite-ui window app | `app-menu ask <reply-to>`, `app-menu run <n>` | send the focused window's menu to `<reply-to>`; run its row `n` ([Window menus](#window-menus)) | lite-bar |
+| any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)) | lite-bar |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 | lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
 | `<app>` | `voice state <s>`, `voice level <0..1>`, `voice partial <text>`, `voice text <text>`, `voice none`, `voice spoken`, `voice download <pct>`, `voice status`, `voice error <code> <message>` | what the voice daemon does for the app that asked (below) | lite-voice |
@@ -187,25 +188,37 @@ After each job the daemon writes `$XDG_RUNTIME_DIR/lite/voice.json`
 
 ## Window menus
 
-The top bar shows the focused window's app and opens its menu
-([apps.md](apps.md#lite-bar)). A Lite window app publishes that menu through the
-runtime of lite-ui, on the socket it already has, and only when asked:
+The top bar shows the focused window's menus ([apps.md](apps.md#lite-bar)). A Lite
+window app publishes them through the runtime of lite-ui, on the socket it
+already has, and only to who asked:
 
 ```
-lite-bar ──app-menu ask lite-bar──► lite-notes          (the menu opens)
-lite-notes ──app-menu items lite-notes [{"id":0,"label":"Notes","section":true,"on":true}, ...]──► lite-bar
-a row chosen: lite-bar ──app-menu run 4──► lite-notes  (App::window_menu_run)
+lite-bar ──app-menu watch lite-bar──► lite-notes        (its window takes the focus)
+lite-notes ──app-menu items lite-notes [{"id":0,"label":"New note","in":["@file"],"keys":"Ctrl+N"}, ...]──► lite-bar
+lite-notes ──app-menu items lite-notes [...]──► lite-bar  (a note was opened: its actions are there now)
+a row chosen: lite-bar ──app-menu run 4──► lite-notes    (App::window_menu_run)
+lite-bar ──app-menu unwatch──► lite-notes                (another app has the focus)
 ```
+
+`app-menu ask <reply-to>` gets one answer and no more (the bar with `single`).
 
 The JSON is a list of rows: `id` (what `run` sends back), `label`, `icon` (a
-catalog name such as `ui/plus`), `section` (a view, tab or place: listed first),
-`on` (the shown section, or a switch that is on), `off` (disabled). The answer
-fits one datagram: rows past 8 KB are left out. The menu is asked for each time
-it opens, so it always matches the window; an app that publishes nothing, does
-not answer within the menu's life, or is not a Lite app (foot, Flatpak apps)
-gets only Full screen and Close, which lite-bar asks of sway itself
-(`[con_id=N] fullscreen toggle`, `[con_id=N] kill`). An app with several windows
-answers for the one that last had the keyboard.
+catalog name such as `ui/plus`), `section` (a view, tab or place), `on` (the shown
+section, or a switch that is on), `off` (disabled), and its place: `in` (the menu,
+then the submenus in it; left out when it is the row before's), `keys` (the
+shortcut shown at the right), `line` (a line before it). The shared menus are
+`@app` (the window's name), `@file`, `@edit`, `@insert`, `@format`, `@view`,
+`@go`, `@playback`, `@sections` and `@tools`, named by the bar in the user's
+language; any other word is the title as the app writes it. An answer fits one
+datagram: rows past 16 KB are left out.
+
+The app looks at its menus again at most 200 ms after something happened in it (a
+press, a key, a message) and sends them only when they differ: at rest nothing
+runs. An app that publishes nothing, or is not a Lite app (foot, Flatpak apps), has
+only Full screen and Close, which lite-bar asks of sway itself (`[con_id=N]
+fullscreen toggle`, `[con_id=N] kill`). An app with several windows answers for
+the one that last had the keyboard. lite-browser, whose window is Qt's, speaks the
+same messages, and gets `tiled on|off` from the bar, for Qt does not tell it.
 
 ## Exchanges
 
