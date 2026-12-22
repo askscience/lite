@@ -7,6 +7,7 @@ lite/                    Cargo workspace
 ├── ui/          lite-ui      library: drawing, text, controls, animations, app runtime
 ├── core/        lite-core    library: settings, apps, sway IPC, status, messages
 ├── compat/      lite-compat  the host-free parts of LiteAura's SDK, for ported cores
+├── office/      lite-office  what Word, Calc and Impress share: files, versions, recovery, what a save would drop
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
 ├── audio/       lite-audio   playback and recording: symphonia decoding, ALSA through the kernel, HTTP streams
 ├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps
@@ -25,10 +26,13 @@ lite/                    Cargo workspace
 │   ├── settings/    lite-settings     the settings window
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
 │   ├── theme/       lite-theme        the theme editor
+│   ├── happywalk/   lite-happywalk    a game (Bevy), a workspace of its own (docs/games.md)
+│   ├── oorbit/      lite-oorbit       a game (Godot, game/) and the program that holds its planet
 │   └── calculator/  lite-calculator   ported from LiteAura (core/ = its logic)
 ├── session/     lite-session sway config, session script, login screen, system rules
 ├── scripts/package.sh        one archive per package
 ├── scripts/port-plugin.py    detaches a LiteAura plugin's core (docs/porting.md)
+├── scripts/sync-game.py      copies a LiteAura game's sources into its app (docs/games.md)
 ├── scripts/i18n-fill.py      fills app catalogs from LiteAura's translations
 ├── scripts/sync-icons.py     copies LiteAura's icon library into icons/ (docs/icons.md)
 ├── icons/       lite-icons   the icon library: base catalog and sets, drawn by lite-ui's icon

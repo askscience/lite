@@ -232,6 +232,33 @@ impl Ipc {
         recv(&mut self.cmd).map(|(_, body)| parse_workspaces(&body)).unwrap_or_default()
     }
 
+    /// The visible workspaces' free areas (layout pixels, the output less
+    /// the bars' exclusive zones), with their output's name; the focused
+    /// one first.
+    pub fn free_areas(&mut self) -> Vec<(String, (i32, i32, i32, i32))> {
+        let Some(list) = send(&mut self.cmd, GET_WORKSPACES, "").ok().and_then(|_| recv(&mut self.cmd).ok()).and_then(|(_, b)| serde_json::from_slice::<Value>(&b).ok()) else {
+            return Vec::new();
+        };
+        let g = |o: &Value, k: &str| o.pointer(&format!("/rect/{k}")).and_then(Value::as_i64).unwrap_or(0) as i32;
+        let mut v: Vec<(bool, String, (i32, i32, i32, i32))> = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|w| w["visible"].as_bool() == Some(true) && g(w, "width") > 0)
+            .map(|w| (w["focused"].as_bool() != Some(true), w["output"].as_str().unwrap_or("").to_string(), (g(w, "x"), g(w, "y"), g(w, "width"), g(w, "height"))))
+            .collect();
+        v.sort_by_key(|w| w.0);
+        v.into_iter().map(|w| (w.1, w.2)).collect()
+    }
+
+    /// The focused output's layout rectangle (logical pixels): where a new
+    /// layer surface without an output goes.
+    pub fn focused_output(&mut self) -> Option<(i32, i32, i32, i32)> {
+        let name = self.free_areas().into_iter().next()?.0;
+        let outs = self.outputs();
+        outs.iter().find(|o| o.0 == name).or(outs.first()).map(|o| o.1)
+    }
+
     pub fn command(&mut self, c: &str) {
         if send(&mut self.cmd, RUN_COMMAND, c).is_ok() {
             let _ = recv(&mut self.cmd);

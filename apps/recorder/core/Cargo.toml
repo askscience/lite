@@ -1,0 +1,19 @@
+[package]
+name = "lite-recorder-core"
+version = "0.1.3"
+edition = "2021"
+description = "Core of lite-recorder: Recorder: voice memos with waveform, trimming, export and searchable transcripts"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_recorder_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }
+lite-audio = { path = "../../../audio", version = "0.1.1" }
+# FLAC encoding in pure Rust (Apache-2.0), one thread.
+flacenc = { version = "0.5", default-features = false }

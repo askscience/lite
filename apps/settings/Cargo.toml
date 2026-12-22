@@ -1,6 +1,6 @@
 [package]
 name = "lite-settings"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Lite Settings: appearance, desktop, display, sound, network and Tailscale, the assistant's providers and models, voice, language, updates and about"
 license = "GPL-3.0-only"

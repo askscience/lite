@@ -1,6 +1,6 @@
 [package]
 name = "lite-power"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Lite shell power menu: lock, suspend, log out, restart, shut down"
 license = "GPL-3.0-only"

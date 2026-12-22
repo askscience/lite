@@ -624,6 +624,32 @@ The PSS with a file open is mostly the page cache and PdfCraft's parsed
 document (fonts, images of the pages shown); `debug stats` prints the cache
 sizes.
 
+## Word, Calc and Impress
+
+Only what shows is laid out for the screen: Word paints the pages in view from
+WordCraft's layout, glyph by glyph out of a 3 MB cache
+(`lite_ui::glyphs`), and repaints the lines a change touched; Calc finds the
+rows and columns in view by binary search and keeps each cell's text until it
+changes; Impress draws the thumbnails in view and the stage. Reading, checking
+and writing files run on a thread, so the window never waits for the disk. The
+heap is trimmed after each. Measured on the development laptop, which was busy
+with builds (load average 20 to 40), release build, headless sway at 1024 x 600,
+pixman; not yet on the netbook:
+
+| | Word | Calc | Impress |
+|---|---|---|---|
+| Binary (x86_64) | 33.6 MB | 7.6 MB | 8.2 MB |
+| PSS idle (its own memory) | 22 to 27 MB (7.4), one page | 15.2 MB (7.6), 1,596 cells and a chart | 16.9 MB (9.9), 5 slides |
+| After editing | 42 to 50 MB (28), 70 pages | 20.1 MB (11.9) | 20.2 MB (10.1) |
+| Idle CPU | 0 ticks in 15 s | 0 in 15 s | 0 in 15 s, also while presenting |
+| Repaint of an edit | the header and status: 1.2 ms, plus the line | cell, headers and status: 1.4 ms | the stage: 25 ms |
+| The widget (PSS) | | 5.9 MB | 6.4 MB |
+
+Word, a 138-page document: read and checked in 131 ms, first layout 0.7 s, a key
+with its layout about 20 ms, .odt written in 93 ms, .docx in 46 ms, PDF in 1.1 s.
+WordCraft lays out the whole text after a change; keys typed faster than that
+are laid out once.
+
 ## Photos (lite-photos)
 
 The library is held as 20 bytes a photo (id, date, kind, favourite, length)
@@ -866,16 +892,28 @@ of the idle time, and its threads do not spin while it waits.
 
 | | Laptop |
 |---|---|
-| `lite-voice-piper` (ONNX Runtime 1.24.4, CPU, standard operators, static musl, stripped) | 18.0 MB; the download (zip) 6.7 MB |
+| `lite-voice-piper` 2 (ONNX Runtime 1.24.4 with the planner patch, CPU, standard operators, static musl, stripped) | 18.1 MB; the download (zip) 6.7 MB |
 | ONNX Runtime build on Alpine (`voice/native/piper.sh`, 16 threads) | about 35 minutes with other builds running, 1.1 GB of build tree and sources (deleted after) |
-| `say`, one Italian sentence, `it_IT-riccardo-x_low`, helper start and model load included | 8.75 s for 2.79 s of audio, peak RSS of the largest process 111 MB; load average 10 to 14 from other builds, so an upper bound |
+| `say`, one Italian sentence, `it_IT-riccardo-x_low`, helper start and model load included | helper 1: 8.75 s for 2.79 s of audio (load average 10 to 14 from other builds); helper 2 with the optimized graph: load 0.25 s |
 
-Netbook (Atom N2600), measured earlier with the official Piper binary, not
-yet with `lite-voice-piper`: x_low 1.1 to 1.45 times real time and about
-217 MB, medium about 1.9 times real time, 14 to 21 s to load the x_low
-voice; eSpeak NG 0.14 s for a sentence. Hence the tiers: on the netbook
-Piper is only an option (x_low and low, "slow on this machine"), eSpeak NG
-the default.
+Netbook (Atom N2600, 2 cores / 4 threads, 0.9 GiB), `it_IT-riccardo-x_low`,
+2026-12-22, page cache warm. Helper 1 is lite-voice 0.1.4's; helper 2 has
+the planner patch and loads the optimized graph (docs/voice.md).
+
+| | Helper 1 (0.1.4) | Helper 2 |
+|---|---|---|
+| Loading the voice (helper start to `ready`) | 20.1 s: env 0.13, model read 0.6, graph optimization 2.3, memory planner 16.9 | 1.02 s from `<voice>.ort` (env 0.13, read 0.43, planner 0.15, the rest kernels and weights); 3.0 s from the `.onnx` |
+| `lite-voice say "Ciao, sono Lite."` (1.4 s of audio), all included | 21.8 s (0.1.4's lite-voice) | 2.1 to 2.4 s; 3.9 s before the graph is optimized |
+| Two sentences, 4.6 s of audio, all included | | 4.6 s |
+| Optimizing the graph (`--optimize`, right after the download) | | 3.4 to 3.7 s, a 27.8 MB `.ort` |
+| Synthesis, real-time factor | 1.05 to 1.10 (2 threads, arena), 1.16 to 1.22 (2 threads, no arena: 0.1.4 on the netbook) | 0.77 to 0.81 (4 threads, arena) |
+| Peak RSS of the helper | 113 to 124 MB | 121 MB |
+
+The sound is bit for bit the same with either helper (compared with the
+noise scales at 0). Earlier, the official Piper binary: x_low 1.1 to 1.45
+times real time and about 217 MB; eSpeak NG 0.14 s for a sentence. On the
+netbook Piper stays an option (x_low and low, "slow on this machine"),
+eSpeak NG the default.
 
 ## Terminal (lite-terminal)
 

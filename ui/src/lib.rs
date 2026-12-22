@@ -27,6 +27,9 @@
 //! - [`mapview`]: the viewport of a map (Web Mercator, zoom, bearing) over a
 //!   picture drawn elsewhere; [`column`]: a scrolling column of controls, the side
 //!   panel of a window.
+//! - [`fader`], [`timeline`], [`stepgrid`], [`pianoroll`]: a music editor's
+//!   controls: a mixer fader with its peak meter, a ruler in bars, a step
+//!   sequencer, a piano roll.
 //! - [`overlay`], [`dialog`]: the veil and popover placement; dialogs and a
 //!   confirmation.
 //! - [`filechooser`]: open files, save as or choose a folder inside the app's
@@ -73,6 +76,7 @@ pub mod chrome;
 pub mod clipboard;
 pub mod code;
 pub mod color;
+pub mod column;
 pub mod compact;
 pub mod data;
 pub mod dots;
@@ -84,6 +88,8 @@ pub mod feedback;
 pub mod field;
 pub mod filechooser;
 pub mod geom;
+pub mod hitmap;
+pub mod hosted;
 pub mod glass;
 pub mod hudmenu;
 pub mod icon;
@@ -95,6 +101,7 @@ pub mod keypad;
 pub mod keys;
 pub mod layout;
 pub mod machine;
+pub mod mapview;
 pub mod media;
 pub mod menu;
 pub mod notification;
@@ -113,6 +120,8 @@ pub mod text;
 pub mod textarea;
 pub mod theme;
 pub mod typing;
+pub mod video;
+pub mod waveform;
 pub mod widgets;
 pub mod widget;
 

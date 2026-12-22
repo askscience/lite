@@ -74,6 +74,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-calendar | `remind` | a reminder is due: show it (starts the app windowless when needed) | its widget process |
 | lite-calendar | `synced` | its CalDAV thread finished: read what it wrote | itself |
 | lite-files-share | `wake`, `restart`, `quit` | start Gokapi now, stop it so the next request starts it with a new config, stop the share daemon | lite-files (window) |
+| lite-studio | `show`, `open <id>`, `play`, `stop`, `track <id>`, `changed <id>`, `refresh` | raise the window, open a project, play or stop it, put a saved pattern on a new track, take in a project the assistant changed (asks first when there are unsaved edits), read the lists again | its widget, its MCP server |
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
 | lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |

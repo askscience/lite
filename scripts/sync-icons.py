@@ -5,8 +5,8 @@
 
 DIR is LiteAura's shared web UI (default ~/shiny/web/ui). It copies:
 
-- the base catalog (`icons/`): the `ui`, `hud` and `apps` namespaces, the
-  `insights/weather-*` glyphs (PICKS), their index.json (other names dropped)
+- the base catalog (`icons/`): the `ui`, `hud`, `apps` and `artifacts`
+  namespaces, the `insights/weather-*` and `place-*` glyphs (PICKS), their index.json (other names dropped)
   and the catalog page INDEX.md, into icons/base/;
 - the sets `iconsets/infinity`, `infinity-dark` and `frostedglass`, with their
   index.json and notices, into icons/<set>/.
@@ -24,11 +24,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "icons")
-# The namespaces Lite uses; `artifacts` and `insights` belong to LiteAura's Traveler.
-NAMESPACES = ("ui", "hud", "apps")
+# The namespaces Lite uses; `artifacts` is Traveler's (its cards, the map's categories).
+NAMESPACES = ("ui", "hud", "apps", "artifacts")
 # Single icons taken from the other namespaces (by name prefix): the weather
-# glyphs of the top bar's weather chip and menu.
-PICKS = {"insights": ("weather-",)}
+# glyphs of the top bar's weather chip and menu, the places of Traveler's map.
+PICKS = {"insights": ("weather-", "place-")}
 SETS = ("infinity", "infinity-dark", "frostedglass")
 
 # Credits written next to each copy (the sets ship no notice of their own, except

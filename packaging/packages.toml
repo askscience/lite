@@ -94,7 +94,7 @@ files = [
 
 # The whole desktop. Its version is the release: a v<version> tag publishes it.
 [package.lite-desktop]
-version = "0.1.4"
+version = "0.1.5"
 summary = "Lite desktop: the shell, the session and every Lite app"
 # Filled in by the generator: lite-session and every app package.
 depends = ["@all", "lite-archive-keyring"]
@@ -166,15 +166,48 @@ recommends = ["xdg-open", "lite-contacts"]
 [package.lite-music]
 recommends = ["alsa", "xdg-open"]
 
+# Videos: ffmpeg decodes (docs/video.md), ffprobe reads the files.
+[package.lite-videos]
+depends = ["curl", "ffmpeg"]
+recommends = ["alsa", "xdg-open"]
+
+# Screenshots read the screen with wlr-screencopy themselves: no grim or slurp.
+[package.lite-screenshot]
+recommends = ["wl-copy", "notify-send", "xdg-open"]
+
+# Voice memos: the microphone through lite-audio (ALSA or the sound server),
+# FLAC written in Rust; ffmpeg only for other export formats.
+[package.lite-recorder]
+recommends = ["ffmpeg"]
+
+# Screen recording: ffmpeg encodes (VA-API, libx264 or OpenH264), the
+# screen comes from wlr-screencopy (docs/apps.md#lite-capture).
+[package.lite-capture]
+depends = ["ffmpeg"]
+recommends = ["notify-send", "xdg-open"]
+suggests = ["pactl"]
+
 [package.lite-notes]
 recommends = ["xdg-open"]
 
 [package.lite-pdf]
-recommends = ["xdg-open"]
+# lite-scanprint: the Print action.
+recommends = ["xdg-open", "lite-scanprint"]
 
 [package.lite-photos]
 recommends = ["xdg-open"]
 suggests = ["ffmpeg"]
+
+# The map: tiles, places and routes over HTTPS. gpsd is asked on localhost when
+# it runs; lite-voice speaks the turns.
+[package.lite-traveler]
+depends = ["ca-certificates"]
+suggests = ["lite-voice"]
+
+# Printers and scanners without drivers (IPP Everywhere, eSCL), found by the
+# app itself: no cups, sane or avahi needed; used at run time where present.
+[package.lite-scanprint]
+recommends = ["notify-send", "xdg-open"]
 
 [package.lite-reader]
 recommends = ["xdg-open", "serif-font"]
@@ -200,6 +233,14 @@ recommends = ["polkit-agent"]
 # /usr/bin/lite-swayfx, beside the distribution's sway. MIT.
 [package.lite-swayfx]
 summary = "SwayFX for Lite: sway with background blur, used by the Lite session on machines with a GPU"
+
+# The web browser: Qt WebEngine pages in a Lite window. Built per
+# distribution by packaging/browser/build.sh because Qt WebEngine (Chromium)
+# is never static: its version and dependencies come from that build
+# (docs/packaging.md#browser). Not in lite-desktop: it alone needs about
+# 300 MB of Qt and Chromium; the store or `lite-browser` installs it.
+[package.lite-browser]
+summary = "Lite browser: web pages by Qt WebEngine with ad blocking, a news start page, passwords and incognito"
 
 # Speech: the voice daemon (Vosk and eSpeak NG built in) and eSpeak NG's data.
 # Not an app under apps/: no icons or fonts needed. arecord is the last

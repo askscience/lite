@@ -1,0 +1,419 @@
+{
+ "trip": {
+  "locations": [
+   {
+    "type": "break",
+    "lat": 45.4642,
+    "lon": 9.19,
+    "original_index": 0
+   },
+   {
+    "type": "break",
+    "lat": 45.4668,
+    "lon": 9.19,
+    "side_of_street": "left",
+    "original_index": 1
+   },
+   {
+    "type": "break",
+    "lat": 45.47,
+    "lon": 9.195,
+    "side_of_street": "left",
+    "original_index": 2
+   }
+  ],
+  "legs": [
+   {
+    "maneuvers": [
+     {
+      "type": 1,
+      "instruction": "Guida verso sud su Via Guglielmo Marconi.",
+      "verbal_pre_transition_instruction": "Guida verso sud su Via Guglielmo Marconi. poi Svolta a sinistra per rimanere su Via Guglielmo Marconi.",
+      "verbal_post_transition_instruction": "Continua per 40 metri.",
+      "street_names": [
+       "Via Guglielmo Marconi"
+      ],
+      "bearing_after": 182,
+      "time": 14.0,
+      "length": 0.035,
+      "begin_shape_index": 0,
+      "end_shape_index": 4
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra per rimanere su Via Guglielmo Marconi.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra per rimanere su Via Guglielmo Marconi.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra per rimanere su Via Guglielmo Marconi.",
+      "verbal_post_transition_instruction": "Continua per 60 metri.",
+      "street_names": [
+       "Via Guglielmo Marconi"
+      ],
+      "bearing_before": 229,
+      "bearing_after": 182,
+      "time": 25.825,
+      "length": 0.063,
+      "begin_shape_index": 4,
+      "end_shape_index": 7
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Piazza Armando Diaz.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Piazza Armando Diaz.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Piazza Armando Diaz. poi Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_post_transition_instruction": "Continua per 20 metri.",
+      "street_names": [
+       "Piazza Armando Diaz"
+      ],
+      "bearing_before": 181,
+      "bearing_after": 271,
+      "time": 6.085,
+      "length": 0.017,
+      "begin_shape_index": 7,
+      "end_shape_index": 8
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_post_transition_instruction": "Continua per 80 metri.",
+      "street_names": [
+       "Piazza Armando Diaz"
+      ],
+      "bearing_before": 271,
+      "bearing_after": 180,
+      "time": 24.664,
+      "length": 0.079,
+      "begin_shape_index": 8,
+      "end_shape_index": 12
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra per rimanere su Piazza Armando Diaz. poi Svolta a destra su Via Flavio Baracchini.",
+      "verbal_post_transition_instruction": "Continua per 40 metri.",
+      "street_names": [
+       "Piazza Armando Diaz"
+      ],
+      "bearing_before": 156,
+      "bearing_after": 89,
+      "time": 11.381,
+      "length": 0.038,
+      "begin_shape_index": 12,
+      "end_shape_index": 15
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Flavio Baracchini.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Flavio Baracchini.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Flavio Baracchini.",
+      "verbal_post_transition_instruction": "Continua per 700 metri.",
+      "street_names": [
+       "Via Flavio Baracchini"
+      ],
+      "bearing_before": 89,
+      "bearing_after": 145,
+      "time": 174.089,
+      "length": 0.659,
+      "begin_shape_index": 15,
+      "end_shape_index": 63
+     },
+     {
+      "type": 9,
+      "instruction": "Mantieni la destra su Largo Augusto.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Largo Augusto.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Largo Augusto.",
+      "verbal_post_transition_instruction": "Continua per 100 metri.",
+      "street_names": [
+       "Largo Augusto"
+      ],
+      "bearing_before": 107,
+      "bearing_after": 124,
+      "time": 24.845,
+      "length": 0.095,
+      "begin_shape_index": 63,
+      "end_shape_index": 72
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Via Francesco Sforza.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Via Francesco Sforza.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Via Francesco Sforza.",
+      "verbal_post_transition_instruction": "Continua per 1.5 chilometri.",
+      "street_names": [
+       "Via Francesco Sforza"
+      ],
+      "bearing_before": 136,
+      "bearing_after": 34,
+      "time": 258.079,
+      "length": 1.305,
+      "begin_shape_index": 72,
+      "end_shape_index": 145
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Piazza Cavour.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Piazza Cavour.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Piazza Cavour. poi Svolta a destra su Via dell'Annunciata.",
+      "verbal_post_transition_instruction": "Continua per 40 metri.",
+      "street_names": [
+       "Piazza Cavour"
+      ],
+      "bearing_before": 312,
+      "bearing_after": 199,
+      "time": 16.891,
+      "length": 0.041,
+      "begin_shape_index": 145,
+      "end_shape_index": 158
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via dell'Annunciata.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via dell'Annunciata.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via dell'Annunciata.",
+      "verbal_post_transition_instruction": "Continua per 200 metri.",
+      "street_names": [
+       "Via dell'Annunciata"
+      ],
+      "bearing_before": 224,
+      "bearing_after": 308,
+      "time": 42.118,
+      "length": 0.169,
+      "begin_shape_index": 158,
+      "end_shape_index": 164
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Via dei Giardini.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Via dei Giardini.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Via dei Giardini.",
+      "verbal_post_transition_instruction": "Continua per 200 metri.",
+      "street_names": [
+       "Via dei Giardini"
+      ],
+      "bearing_before": 283,
+      "bearing_after": 186,
+      "time": 44.063,
+      "length": 0.158,
+      "begin_shape_index": 164,
+      "end_shape_index": 177
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Via Gastone Pisoni.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Via Gastone Pisoni.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Via Gastone Pisoni.",
+      "verbal_post_transition_instruction": "Continua per 80 metri.",
+      "street_names": [
+       "Via Gastone Pisoni"
+      ],
+      "bearing_before": 197,
+      "bearing_after": 121,
+      "time": 22.452,
+      "length": 0.079,
+      "begin_shape_index": 177,
+      "end_shape_index": 181
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Alessandro Manzoni.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Alessandro Manzoni.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Alessandro Manzoni.",
+      "verbal_post_transition_instruction": "Continua per 500 metri.",
+      "street_names": [
+       "Via Alessandro Manzoni"
+      ],
+      "bearing_before": 124,
+      "bearing_after": 215,
+      "time": 126.711,
+      "length": 0.509,
+      "begin_shape_index": 181,
+      "end_shape_index": 215
+     },
+     {
+      "type": 6,
+      "instruction": "La tua destinazione è sulla sinistra.",
+      "verbal_transition_alert_instruction": "La tua destinazione sarà sulla sinistra.",
+      "verbal_pre_transition_instruction": "La tua destinazione è sulla sinistra.",
+      "bearing_before": 222,
+      "time": 0.0,
+      "length": 0.0,
+      "begin_shape_index": 215,
+      "end_shape_index": 215
+     }
+    ],
+    "summary": {
+     "has_time_restrictions": false,
+     "has_toll": false,
+     "has_highway": false,
+     "has_ferry": false,
+     "min_lat": 45.460992,
+     "min_lon": 9.189593,
+     "max_lat": 45.472567,
+     "max_lon": 9.20054,
+     "time": 791.207,
+     "length": 3.248,
+     "cost": 1458.461
+    },
+    "shape": "y`{uuA_e|oPb@@jOJ^`@Vf@^@h^`@zA@CjLnb@LhD@^c@\\eBA{H@uQC{@d@i@bA_AxAsBvKoO~AyBfBiCt\\of@jBiCjAmBXe@P[|AcCcBmC}Xcc@iSm[aHsK{DiIkEmLuD}JiGiPgDyJyBkGu@uBoOea@_AcDW{@Oo@Qy@My@KcACa@G_AKaBc@iIyAqWiAiT_@sIMoK?cP?aA@_BFcBDaBPoDLqAL{A\\eDf@wCtAiExAgDvAgDp@wAj@oAjPe[dAkBXc@fAaBoCiCUUWUqAkA_G}FuFcF{VuUiCeCCCg@g@cA_AoCkC{c@yb@cFqFc@a@][q@e@cAk@u@a@c@WsAi@wCqAeN{FsL_F{BcAWMeVaL{P{GoAc@qAUsEu@yDYyEIyT_@aMSm\\m@kADy@@mCZgALwAZaAXeA`@_B`Ak@\\ir@|c@mDpCqEfDcYnTsCvCiDhDsWjWeAfAmJdK{MtOkB~BiCnDy[nb@[^yL~O]^yCvDwq@r{@{TtYyFpHwM`QoA~AsAlBqBbDCDe@x@w@rAs@pAt@XfAr@d@d@vCjD`@d@|@dA^d@d@h@`Ax@ZZLZF`@CRuH|PkF|\\cBpPwGhs@O|A[fD~C\\nCL~BA`DYvEu@hNyBlKSfCPxD^bFh@fDj@lDr@dFdBzA{EpQef@vA_EN]nIhI~CxC`UpUzBzBhAfA|CjC\\XhCzC|GzHvInKjKfMhQjS^b@ZZrDxDjOlNnAzAlM`MhHrH`AdBrJxJtRvSpO|Pn@n@j@h@n@p@|@j@`At@|@v@r@n@dApAvGdJtAhBT\\"
+   },
+   {
+    "maneuvers": [
+     {
+      "type": 2,
+      "instruction": "Guida verso nord-est su Piazza della Scala.",
+      "verbal_pre_transition_instruction": "Guida verso nord-est su Piazza della Scala.",
+      "verbal_post_transition_instruction": "Continua per 400 metri.",
+      "street_names": [
+       "Piazza della Scala"
+      ],
+      "bearing_after": 42,
+      "time": 89.292,
+      "length": 0.371,
+      "begin_shape_index": 0,
+      "end_shape_index": 25
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Bigli.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Bigli.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Bigli.",
+      "verbal_post_transition_instruction": "Continua per 300 metri.",
+      "street_names": [
+       "Via Bigli"
+      ],
+      "bearing_before": 39,
+      "bearing_after": 128,
+      "time": 71.042,
+      "length": 0.288,
+      "begin_shape_index": 25,
+      "end_shape_index": 39
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Via Pietro Verri.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Via Pietro Verri.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Via Pietro Verri.",
+      "verbal_post_transition_instruction": "Continua per 80 metri.",
+      "street_names": [
+       "Via Pietro Verri"
+      ],
+      "bearing_before": 146,
+      "bearing_after": 50,
+      "time": 25.258,
+      "length": 0.08,
+      "begin_shape_index": 39,
+      "end_shape_index": 43
+     },
+     {
+      "type": 15,
+      "instruction": "Svolta a sinistra su Via Monte Napoleone.",
+      "verbal_transition_alert_instruction": "Svolta a sinistra su Via Monte Napoleone.",
+      "verbal_pre_transition_instruction": "Svolta a sinistra su Via Monte Napoleone.",
+      "verbal_post_transition_instruction": "Continua per 200 metri.",
+      "street_names": [
+       "Via Monte Napoleone"
+      ],
+      "bearing_before": 48,
+      "bearing_after": 322,
+      "time": 58.23,
+      "length": 0.222,
+      "begin_shape_index": 43,
+      "end_shape_index": 49
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Borgospesso.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Borgospesso.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Borgospesso.",
+      "verbal_post_transition_instruction": "Continua per 200 metri.",
+      "street_names": [
+       "Via Borgospesso"
+      ],
+      "bearing_before": 312,
+      "bearing_after": 41,
+      "time": 39.46,
+      "length": 0.156,
+      "begin_shape_index": 49,
+      "end_shape_index": 53
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Luigi Rossari.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Luigi Rossari.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Luigi Rossari.",
+      "verbal_post_transition_instruction": "Continua per 60 metri.",
+      "street_names": [
+       "Via Luigi Rossari"
+      ],
+      "bearing_before": 43,
+      "bearing_after": 131,
+      "time": 15.452,
+      "length": 0.056,
+      "begin_shape_index": 53,
+      "end_shape_index": 56
+     },
+     {
+      "type": 10,
+      "instruction": "Svolta a destra su Via Santo Spirito.",
+      "verbal_transition_alert_instruction": "Svolta a destra su Via Santo Spirito.",
+      "verbal_pre_transition_instruction": "Svolta a destra su Via Santo Spirito. poi La tua destinazione sarà sulla sinistra.",
+      "verbal_post_transition_instruction": "Continua per 50 metri.",
+      "street_names": [
+       "Via Santo Spirito"
+      ],
+      "bearing_before": 132,
+      "bearing_after": 229,
+      "time": 13.793,
+      "length": 0.045,
+      "begin_shape_index": 56,
+      "end_shape_index": 57
+     },
+     {
+      "type": 6,
+      "instruction": "La tua destinazione è sulla sinistra.",
+      "verbal_transition_alert_instruction": "La tua destinazione sarà sulla sinistra.",
+      "verbal_pre_transition_instruction": "La tua destinazione è sulla sinistra.",
+      "bearing_before": 229,
+      "time": 0.0,
+      "length": 0.0,
+      "begin_shape_index": 57,
+      "end_shape_index": 57
+     }
+    ],
+    "summary": {
+     "has_time_restrictions": false,
+     "has_toll": false,
+     "has_highway": false,
+     "has_ferry": false,
+     "min_lat": 45.467072,
+     "min_lon": 9.189593,
+     "max_lat": 45.470676,
+     "max_lon": 9.195355,
+     "time": 312.529,
+     "length": 1.219,
+     "cost": 520.965
+    },
+    "shape": "a{avuAsl{oPU]uAiBwGeJeAqAs@o@}@w@aAu@}@k@o@q@k@i@o@o@qO}PuRwSsJyJaAeBiHsHmMaMoA{AkOmNsDyD[[_@c@iQkSkKgMwIoKJYtAyC^{@xIuRnLsT`D_GpEgFfDkD|UiEbR{M|TqRjOcOd@c@|@{@oGgMyAuCwNmYeAoBsAzAip@~x@wMdQyIfLoItOcDbGy@gAoo@}`AqKcP]e@h@cAjQi\\b@w@zOxZ"
+   }
+  ],
+  "summary": {
+   "has_time_restrictions": false,
+   "has_toll": false,
+   "has_highway": false,
+   "has_ferry": false,
+   "min_lat": 45.460992,
+   "min_lon": 9.189593,
+   "max_lat": 45.472567,
+   "max_lon": 9.20054,
+   "time": 1103.737,
+   "length": 4.467,
+   "cost": 1979.427
+  },
+  "status_message": "Found route between points",
+  "status": 0,
+  "units": "kilometers",
+  "language": "it-IT"
+ }
+}

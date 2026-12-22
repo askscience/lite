@@ -161,7 +161,7 @@ impl Voice {
     /// The Piper voice that would speak `lang`: downloaded, its helper there.
     pub fn piper_voice(&self, lang: Option<&Lang>) -> Option<&'static PiperVoice> {
         let v = piper::pick(&self.cfg.piper_voice, lang?.code, self.tier)?;
-        piper::helper_path().map(|_| v)
+        piper::speaking_helper().map(|_| v)
     }
 
     /// Listening engines for the current language, best first.
@@ -259,12 +259,29 @@ impl Voice {
             *g = None;
         }
         if g.is_none() {
-            let helper = piper::helper_path().ok_or_else(|| Error::Model("the Piper engine is not installed".into()))?;
+            let helper = piper::speaking_helper().ok_or_else(|| Error::Model("the Piper engine is not installed".into()))?;
             let cfg = piper::VoiceConfig::load(v).map_err(Error::Model)?;
-            let m = lite_hw::machine();
-            let threads = m.cpu.physical_cores.clamp(1, 4);
-            // The netbook gives memory back after each sentence instead of keeping an arena.
-            let process = piper::Process::start(&helper, &piper::model_path(v), threads, self.tier != Tier::Minimal).map_err(Error::Model)?;
+            let threads = piper::threads();
+            // ONNX Runtime's memory arena: without it the netbook keeps 11 MB
+            // less but synthesizes 10 % slower; the process ends when idle anyway.
+            let arena = true;
+            let path = piper::load_path(v, &helper);
+            let onnx = piper::model_path(v);
+            let process = match piper::Process::start(&helper, &path, threads, arena) {
+                // An optimized graph that does not load is made again.
+                Err(e) if path != onnx => {
+                    eprintln!("lite-voice: {}: {e}", v.key);
+                    piper::unprepare(v);
+                    piper::Process::start(&helper, &onnx, threads, arena)
+                }
+                r => r,
+            }
+            .map_err(Error::Model)?;
+            if piper::load_path(v, &helper) == onnx {
+                // Loaded the slow way (a voice from before optimized graphs):
+                // optimized now, at the lowest priority, for its next start.
+                piper::prepare_in_background(v);
+            }
             *g = Some(PiperLoaded { key: v.key, process, cfg, used: Instant::now() });
         }
         Ok(g.as_mut().expect("piper"))

@@ -1,0 +1,71 @@
+{
+  "app": "lite-traveler",
+  "widgets": [
+    {
+      "id": "trip",
+      "icon": "apps/traveler",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "4x2",
+      "name": "Trip",
+      "description": "Where you are, how far you went today and how fast, with your last diary entry",
+      "names": {
+        "bg": "Пътуване",
+        "cs": "Cesta",
+        "da": "Rejse",
+        "de": "Reise",
+        "el": "Ταξίδι",
+        "es": "Viaje",
+        "et": "Reis",
+        "fi": "Matka",
+        "fr": "Voyage",
+        "ga": "Turas",
+        "hr": "Putovanje",
+        "hu": "Utazás",
+        "it": "Viaggio",
+        "lt": "Kelionė",
+        "lv": "Ceļojums",
+        "mt": "Vjaġġ",
+        "nl": "Reis",
+        "pl": "Podróż",
+        "pt": "Viagem",
+        "ro": "Călătorie",
+        "ru": "Поездка",
+        "sk": "Cesta",
+        "sl": "Potovanje",
+        "sv": "Resa",
+        "uk": "Подорож"
+      },
+      "descriptions": {
+        "bg": "Къде сте, колко сте изминали днес и с каква скорост, с последния запис в дневника",
+        "cs": "Kde jste, kolik jste dnes ujeli a jak rychle, s posledním zápisem v deníku",
+        "da": "Hvor du er, hvor langt du er kommet i dag og hvor hurtigt, med dit seneste dagbogsindlæg",
+        "de": "Wo du bist, wie weit du heute gekommen bist und wie schnell, mit deinem letzten Tagebucheintrag",
+        "el": "Πού βρίσκεστε, πόσο διανύσατε σήμερα και πόσο γρήγορα, με την τελευταία καταχώριση στο ημερολόγιο",
+        "es": "Dónde estás, cuánto has recorrido hoy y a qué velocidad, con tu última entrada del diario",
+        "et": "Kus sa oled, kui palju täna läbisid ja kui kiiresti, koos viimase päevikusissekandega",
+        "fi": "Missä olet, kuinka pitkälle kuljit tänään ja kuinka nopeasti, sekä viimeisin päiväkirjamerkintäsi",
+        "fr": "Où vous êtes, la distance parcourue aujourd'hui et à quelle vitesse, avec votre dernière entrée de journal",
+        "ga": "Cá bhfuil tú, an fad a chuaigh tú inniu agus cé chomh tapa, le d'iontráil dialainne is déanaí",
+        "hr": "Gdje ste, koliko ste danas prešli i kojom brzinom, uz zadnji zapis u dnevniku",
+        "hu": "Hol vagy, mennyit tettél meg ma és milyen gyorsan, a legutóbbi naplóbejegyzéseddel",
+        "it": "Dove sei, quanta strada hai fatto oggi e a che velocità, con l'ultima pagina del diario",
+        "lt": "Kur esate, kiek šiandien nukeliavote ir kokiu greičiu, su paskutiniu dienoraščio įrašu",
+        "lv": "Kur jūs esat, cik tālu šodien nokļuvāt un cik ātri, ar pēdējo dienasgrāmatas ierakstu",
+        "mt": "Fejn int, kemm mxejt illum u b'liema veloċità, flimkien mal-aħħar daħla tad-djarju",
+        "nl": "Waar je bent, hoe ver je vandaag kwam en hoe snel, met je laatste dagboekbericht",
+        "pl": "Gdzie jesteś, ile dziś przejechałeś i jak szybko, z ostatnim wpisem w dzienniku",
+        "pt": "Onde está, quanto percorreu hoje e a que velocidade, com a última entrada do diário",
+        "ro": "Unde ești, cât ai parcurs azi și cât de repede, cu ultima însemnare din jurnal",
+        "ru": "Где вы, сколько проехали сегодня и с какой скоростью, с последней записью в дневнике",
+        "sk": "Kde ste, koľko ste dnes prešli a ako rýchlo, s posledným zápisom v denníku",
+        "sl": "Kje ste, koliko ste danes prepotovali in kako hitro, z zadnjim zapisom v dnevniku",
+        "sv": "Var du är, hur långt du har kommit i dag och hur fort, med ditt senaste dagboksinlägg",
+        "uk": "Де ви, скільки подолали сьогодні й з якою швидкістю, з останнім записом у щоденнику"
+      }
+    }
+  ]
+}

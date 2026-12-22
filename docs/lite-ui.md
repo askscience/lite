@@ -45,11 +45,23 @@ a new program can use it without lite-core.
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
 | `pages` | `PageView`: a document's pages in one scrolling column at a zoom (fit width, fit page, zoom about a point, page and screen coordinates, `reveal`, binary-searched visible pages); `blit`, `blit_scaled`, `fill_cut` (pixels cut to a view without a layer) |
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
+| `formatbar` | `FormatBar`: a formatting row (LiteAura's `.word-format`, `.calc-format`): tools, value boxes and color tools in groups on one line; whole groups fold into a panel under More when narrow |
+| `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
+| `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
+| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
+| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
+| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box; `Editor`, the text being typed in it |
+| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides |
+| `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
+| `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `chips`, `buttons`, `segment`, `toggle`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
+| `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead; rows of steps; notes on rows of any tuning |
+| `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
 | `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square, round or wide 16:9, with title and subtitle, the current one marked), `artwork`, `grid`, `card_height_for`/`art_rect_for` (by shape), `art_progress` (the watched line on a picture), `art_badge` (a length or label pill), shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots (`hero_parts_for` with a wide picture), `progress_line` |
 | `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape) |
 | `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
+| `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
@@ -62,7 +74,7 @@ a new program can use it without lite-core.
 | `typing` | typing into other programs on a second connection: `Typer` (`text`, `backspace`, `enter` through zwp_virtual_keyboard_v1, with a keymap made for the characters asked for), and `field()`: the focused text field as its program describes it (text around the caret, private or not) through zwp_input_method_v2 |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
-| `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
+| `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop; `frame_tile` and `round_top_corners` give the host the window card and shadow ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
 | `geom` | `R` = `(x, y, w, h)`, `inside`, `overlaps`, `contains`, `inflate`, `union` |
 
@@ -706,6 +718,89 @@ d.wheel(dy, shift); d.reset();
 dial::paint(cv, &mut text, r, &d, "Brightness", "+30", hover);   // r is dial::W x dial::H
 ```
 
+`dial::paint_sized` draws the same knob at another size (a mixer strip, a
+device panel); `dial::paint` is that at the default size.
+
+### timeline, stepgrid, pianoroll and fader
+
+Music editing, first used by lite-studio. All of them are geometry plus a
+paint function that draws only what the damaged area shows; the app keeps the
+state and does the edits.
+
+- `timeline`: `Scale` (beats to pixels and back, zoom around a point, snap),
+  the ruler with bars, start marker and song end, grid lines behind a lane,
+  the playhead (a 1 px line: repaint its strip only).
+- `stepgrid`: `StepGrid`, rows of cells with a level each, accents every four
+  steps, the column that sounds; `at` gives row and step.
+- `pianoroll`: `PianoRoll`, rows of notes for any tuning (the app says which
+  degrees are black and their names), `at` tells a note's body from its right
+  edge, the key column.
+- `fader`: a vertical fader on a dB scale (`place`/`gain` convert), and
+  `Meter` (fast attack, slow fall, peak hold, clip light). `Meter::moved` says
+  whether it needs a repaint and `meter_rect` where, so a level never repaints
+  its strip.
+
+### formatbar and swatches
+
+A formatting row keeps every tool at any width: the groups that do not fit move,
+from the end, into a small panel under a More button.
+
+```rust
+let items = [Item::select(Tool::Style, "Heading 1", 110.0), Item::tool(Tool::Bold, icons::bold).group().active(true),
+             Item::swatch(Tool::Ink, icons::ink, Some(red))];   // built anew: labels and states are the app's
+bar.layout(&items, row);
+bar.paint(cv, &mut text, &items, |k| fx.get(Hit::Tool(k)), more_hover);
+bar.at(x, y);                                // Some(Tool) in the row or the open panel
+if bar.on_more(x, y) { bar.open_panel(&items, win); }        // returns what to repaint
+let mut pal = Swatches::open(bar.rect_of(Tool::Ink).unwrap(), win, "Automatic", "Custom color…", Some([200, 0, 0]));
+pal.at(x, y);                                // Pick::Auto, Pick::Color(rgb) or Pick::Custom
+```
+
+`Swatches::with` takes a palette of its own (a theme's colors).
+
+### grid
+
+Places a table of any size without laying it out: an `Axis` holds where rows or
+columns start and finds one by binary search. The app paints the cells through a
+closure, called only for those in the damaged area.
+
+```rust
+let mut g = Grid::new();
+(g.rows, g.cols) = (Axis::new(n, |r| height(r)), Axis::new(m, |c| width(c)));
+g.frozen = (1, 0);
+g.layout(area);                              // on resize
+g.paint(cv, &mut text, &Colors::current(), selection, active, |cv, text, r, c, rect| draw_cell(...), |cv, text| draw_charts(...));
+g.at(x, y);                                  // a cell, a header, an edge to drag, the corner
+g.reveal(r, c); g.scroll_by(dx, dy); g.shown(block);    // the part of a block on screen: what to repaint
+```
+
+### boxtext and objects
+
+The canvas of a slide. A `boxtext::Layout` is worked out in the page's units, so
+lines break at the same word on the stage, in a thumbnail, full screen and in
+the PDF; `at_scale` fixes the shrink factor. `objects` is geometry only: the app
+keeps its objects and says how many units one pixel is (`reach`).
+
+```rust
+let l = boxtext::layout(s, &style, w, h, &text);
+boxtext::paint(cv, &mut text, s, &l, &style, x, y, zoom);
+match editor.key(k, &l, &style, &text) { Event::Changed => ..., Event::Copy(s) => ..., _ => {} }
+let (r, guides) = objects::moved(start, dx, dy, (640.0, 360.0), &others, 6.0 / zoom);
+objects::paint(cv, on_screen(r), is_line); objects::paint_guides(cv, page, zoom, &guides);
+```
+
+### plot
+
+`plot::paint(cv, &mut text, rect, &Plot { .. }, ground, ink, scale, &number, empty)` draws a
+chart of `Series`; `number` writes the axis values in the user's language and
+`empty` is the text shown without data. For live histories see `chart`.
+
+### glyphs
+
+`GlyphCache::draw` puts one glyph of a document font at a fractional place; its
+outline is asked for (`FnOnce`) only the first time. Word paints its pages with
+it: a repaint costs one copy per glyph.
+
 ### back
 
 ```rust
@@ -1067,6 +1162,9 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `panes.js` | `panes::PaneStack` (paneStack) |
 | plugin `pdf/web` pages and rail (pdf.js, no shared component) | `pages`: `PageView`; `pagestrip`: `PageStrip` |
 | plugin `photos/web` viewer stage (no shared component) | `imageview`: `ImageView` |
+| plugin `word/web`, `calc/web` format rows and swatches (no shared component) | `formatbar`: `FormatBar`; `swatches`: `Swatches` |
+| plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
+| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects` |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | not yet |
@@ -1191,6 +1289,15 @@ premultiplied RGBA (`data`, `stride`, `device_size`): Qt shows them as a
 `QImage::Format_RGBA8888_Premultiplied` with no copy. `hosted::turn(f)` runs
 one event of the host's loop as one animation turn (what `app::run` does per
 dispatch), so fades and scrolls advance the same way.
+
+Where the compositor draws no window frame (`app::window_frame()` is not 0)
+the host draws the same card and shadow as lite-ui windows:
+`hosted::frame_tile(scale)` is the smallest card with its shadow, to stretch
+in nine pieces (corner pieces `frame_corner()` logical pixels square, a 2 px
+middle), `frame_radius()` the theme's corner radius, and
+`round_top_corners(cv, card_w, &tile)` rounds the two top corners of a part
+that is the top of the card (a toolbar) and lays the tile's shadow under them,
+so the host shows the part opaque.
 
 ## Environment
 

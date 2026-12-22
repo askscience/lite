@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Söker efter uppdateringar…",
   "store.stage.finishing": "Avslutar…",
   "store.fit.weak": "Kräver en kraftfullare dator",
+  "store.fit.gpu": "Kräver ett grafikkort",
   "store.fit.slow": "Kan vara långsam på den här datorn",
   "store.noBackend.title": "Installation kräver en pakettjänst",
   "store.noBackend.body": "Installera den med: {command}",

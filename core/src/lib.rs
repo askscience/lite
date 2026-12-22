@@ -9,12 +9,14 @@
 //! - [`wallpaper`]: background presets.
 //! - [`widgets`]: desktop widgets: grid, layout, manifests, the host of an app's widgets.
 //! - [`bus`]: app names and the messages between apps.
+//! - [`print`]: the print dialog (Scan & Print) for any app's document.
 //! - [`overlay`]: the host of a full-screen panel, with its fades.
 
 pub mod apps;
 pub mod bus;
 pub mod overlay;
 pub mod paths;
+pub mod print;
 pub mod settings;
 pub mod status;
 pub mod sway;

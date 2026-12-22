@@ -1,0 +1,109 @@
+--- a/onnxruntime/core/framework/allocation_planner.cc
++++ b/onnxruntime/core/framework/allocation_planner.cc
+@@ -231,6 +231,10 @@
+   // they became free (more recently freed earlier in the list).
+   std::list<FreeBufferInfo> freelist_;
+ 
++  // Each value's ReuseSignature, computed once (kSignatureUnset: not yet).
++  static constexpr uint64_t kSignatureUnset = ~uint64_t{0};
++  std::vector<uint64_t> reuse_signature_;
++
+   OrtValueIndex Index(const OrtValueName& name) {
+     OrtValueIndex result;
+     auto status = ort_value_name_idx_map_.GetIdx(name, result);
+@@ -499,15 +503,23 @@
+   /*! \brief Given a tensor-type, return the size of an element of the tensor.
+    */
+   static size_t GetElementSize(const DataType& tensor_type) {
++    // DataType is an interned string: its size is looked up (a parse of the
++    // type's text) once per type, not for every buffer the planner compares.
++    static thread_local InlinedHashMap<DataType, size_t> sizes;
++    auto hit = sizes.find(tensor_type);
++    if (hit != sizes.end()) return hit->second;
+     MLDataType ml_data_type = DataTypeImpl::GetDataType(*tensor_type);
+     const TensorTypeBase* tensor_type_base = ml_data_type->AsTensorType();
+     ORT_ENFORCE(nullptr != tensor_type_base);
+     MLDataType elt_type = tensor_type_base->GetElementType();
++    sizes.emplace(tensor_type, elt_type->Size());
+     return elt_type->Size();
+   }
+ 
+   static bool SameSize(const TensorShapeProto& shape1, const onnxruntime::NodeArg& arg1,
+                        const TensorShapeProto& shape2, const onnxruntime::NodeArg& arg2) {
++    // The cheap test first: most buffers compared differ in shape.
++    if (!SameShape(shape1, shape2)) return false;
+     const auto& ptype1 = arg1.Type();
+     const auto& ptype2 = arg2.Type();
+     auto type1_size = GetElementSize(ptype1);
+@@ -554,6 +566,44 @@
+     return SameSize(*p_shape1, arg1, *p_shape2, arg2);
+   }
+ 
++  // A buffer's size class: equal for any two buffers SameSize can match
++  // (element size, rank, each dimension), 0 for one it never matches (no
++  // shape, a scalar, a string, an unknown dimension, not a tensor). The
++  // free list holds thousands of buffers in a model with dynamic shapes;
++  // comparing signatures first skips the costly checks for nearly all.
++  uint64_t ReuseSignature(const onnxruntime::NodeArg& arg) const {
++    const auto* shape = context_->GetShape(arg);
++    const auto* type = arg.TypeAsProto();
++    if (shape == nullptr || type == nullptr || shape->dim_size() == 0 ||
++        type->value_case() != ONNX_NAMESPACE::TypeProto::kTensorType ||
++        type->tensor_type().elem_type() == ONNX_NAMESPACE::TensorProto_DataType_STRING) {
++      return 0;
++    }
++    uint64_t h = 1469598103934665603ull;
++    auto mix = [&h](uint64_t x) { h ^= x + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
++    mix(GetElementSize(arg.Type()));
++    mix(static_cast<uint64_t>(shape->dim_size()));
++    for (const auto& d : shape->dim()) {
++      if (utils::HasDimValue(d)) {
++        mix(1);
++        mix(static_cast<uint64_t>(d.dim_value()));
++      } else if (utils::HasDimParam(d) && !d.dim_param().empty()) {
++        mix(2);
++        mix(std::hash<std::string>{}(d.dim_param()));
++      } else {
++        return 0;
++      }
++    }
++    return (h == 0 || h == kSignatureUnset) ? 1 : h;
++  }
++
++  uint64_t CachedReuseSignature(OrtValueIndex value, const onnxruntime::NodeArg& arg) {
++    size_t i = static_cast<size_t>(value);
++    if (i >= reuse_signature_.size()) reuse_signature_.resize(i + 1, kSignatureUnset);
++    if (reuse_signature_[i] == kSignatureUnset) reuse_signature_[i] = ReuseSignature(arg);
++    return reuse_signature_[i];
++  }
++
+   // Find if freelist contains a buffer of the same size as output_arg
+   bool FindReusableTensor(const onnxruntime::NodeArg& output_arg, OrtValueIndex* reusable_tensor) {
+     if (!context_->GetEnableMemoryReuse()) {
+@@ -561,6 +611,8 @@
+     }
+     auto p_required_buffer_shape = context_->GetShape(output_arg);
+     if (nullptr == p_required_buffer_shape || p_required_buffer_shape->dim_size() == 0) return false;
++    const uint64_t required_signature = ReuseSignature(output_arg);
++    if (required_signature == 0) return false;
+     auto& required_memory_info = AllocPlan(output_arg.Name()).location;
+ 
+     for (auto it = freelist_.begin(); it != freelist_.end(); ++it) {
+@@ -570,6 +622,7 @@
+         // TODO this should be an error case, needs more investigation
+         continue;
+       }
++      if (CachedReuseSignature(it->ml_value, *p_node_arg) != required_signature) continue;
+ 
+ #if !defined(DISABLE_OPTIONAL_TYPE)
+       // Make sure optional types are not up for re-use as we aren't quite
+@@ -580,7 +633,8 @@
+       }
+ #endif
+ 
+-      auto& available_memory_info = AllocPlan(p_node_arg->Name()).location;
++      // The buffer's own index: no lookup of its name.
++      auto& available_memory_info = AllocPlan(it->ml_value).location;
+       if (!(available_memory_info == required_memory_info)) continue;
+       auto p_available_buffer_shape = context_->GetShape(*p_node_arg);
+       if (nullptr != p_available_buffer_shape) {

@@ -1,0 +1,23 @@
+[package]
+name = "lite-traveler"
+version = "0.2.3"
+edition = "2021"
+description = "Maps, directions and turn-by-turn navigation, trip tracking and travel tools for the assistant"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-traveler"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-traveler-core = { path = "core", version = "0.2.3" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+lite-voice = { path = "../../voice", version = "0.1.1", default-features = false }
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "net", "time"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libc = "0.2"

@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Frissítések keresése…",
   "store.stage.finishing": "Befejezés…",
   "store.fit.weak": "Erősebb számítógép kell hozzá",
+  "store.fit.gpu": "Videokártya szükséges",
   "store.fit.slow": "Lassú lehet ezen a számítógépen",
   "store.noBackend.title": "A telepítéshez csomagszolgáltatás kell",
   "store.noBackend.body": "Telepítse így: {command}",

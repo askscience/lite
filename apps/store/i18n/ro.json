@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Se caută actualizări…",
   "store.stage.finishing": "Se finalizează…",
   "store.fit.weak": "Necesită un computer mai puternic",
+  "store.fit.gpu": "Necesită o placă grafică",
   "store.fit.slow": "Poate fi lentă pe acest computer",
   "store.noBackend.title": "Instalarea necesită un serviciu de pachete",
   "store.noBackend.body": "Instalează-l cu: {command}",

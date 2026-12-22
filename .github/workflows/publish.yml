@@ -127,6 +127,59 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # lite-browser: its pages are Qt WebEngine (Chromium), which is never static,
+  # so it links each distribution's Qt 6 and is built in that distribution's
+  # container (packaging/browser/build.sh). Kept in the Actions cache per format,
+  # distribution release and the sources it builds from.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - format: deb
+            image: debian:13
+          - format: rpm
+            image: fedora:latest
+          - format: apk
+            image: alpine:3.24
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -eu
+          docker pull -q "$IMAGE" >/dev/null
+          v=$(docker run --rm "$IMAGE" sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: browser-out
+          key: browser-${{ matrix.format }}-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/browser/build.sh', 'scripts/package.sh', 'Cargo.lock', 'apps/browser/**', 'ui/**', 'core/**', 'hw/**', 'mcp/**', 'compat/**', 'crates/**', 'icons/**') }}
+
+      - name: Build lite-browser in ${{ matrix.image }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            "$IMAGE" sh "$PWD/packaging/browser/build.sh" "$FORMAT" "$PWD/browser-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-${{ matrix.format }}
+          path: browser-out/lite-browser-*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   # One build for every distribution: static musl programs for generic x86-64.
   build:
     needs: voice-native
@@ -198,7 +251,7 @@ jobs:
   # Per distribution: packages, signed repository, then an install test in a
   # fresh container of that distribution. One job each, containers run by docker.
   repo:
-    needs: [build, swayfx]
+    needs: [build, swayfx, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -221,6 +274,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: swayfx-${{ matrix.format }}
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-${{ matrix.format }}
           path: dist
 
       - name: Fetch nfpm
@@ -323,6 +381,14 @@ jobs:
           mkdir -p work/site/voice
           gh release download "piper-helper-$v" -p "$name" -p 'LICENSE*' -p 'ThirdPartyNotices*' -D work/site/voice
           echo "$pin  work/site/voice/$name" | sha256sum -c
+          # The helper before it stays too: installs not updated yet ask for it.
+          old=$((v - 1))
+          if [ "$old" -ge 1 ]; then
+            n="lite-voice-piper-$old-x86_64-musl.zip"
+            gh release download "piper-helper-$old" -p "$n" -p "$n.sha256" -D work/helper
+            (cd work/helper && sha256sum -c "$n.sha256")
+            mv "work/helper/$n" work/site/voice/
+          fi
 
       - name: Complete the site
         run: scripts/release/site.sh work/site "${{ needs.build.outputs.version }}"

@@ -135,4 +135,4 @@ modules: `pages` (`PageView`) and `pagestrip` (`PageStrip`);
   `pdf_delete` the MCP tool (to the Trash).
 - Not ported: `pdf_edit_text` and `pdf_text_runs` (the line editor),
   `pdf_preview`, `pdf_get`, `pdf_set_source` and `pdf_render_html` (the
-  composer), `pdf_rename`, `pdf_replace_file`, `comments/edit` move, print.
+  composer), `pdf_rename`, `pdf_replace_file`, `comments/edit` move.

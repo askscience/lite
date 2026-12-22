@@ -1,7 +1,8 @@
 # The apps
 
 Every app is a single static binary (except lite-browser, which links the
-distribution's Qt WebEngine: [lite-browser](#lite-browser)). It runs on its own, listens on
+distribution's Qt WebEngine: [lite-browser](#lite-browser), and the two games, which
+need the graphics card's drivers: [games.md](games.md)). It runs on its own, listens on
 `$XDG_RUNTIME_DIR/lite/<name>.sock` and can be packaged on its own
 ([packaging.md](packaging.md)). The shell parts need a compositor with
 wlr-layer-shell (sway, or another wlroots compositor); ordinary apps such as
@@ -11,7 +12,7 @@ Command-line commands of a running app are sent to it as messages and the comman
 exits at once.
 
 The apps ported from LiteAura (calculator, clock, notes, tasks, monitor,
-contacts, calendar, files, feeds, editor, mail) also run as MCP servers: `lite-<app> --mcp` serves the
+contacts, calendar, files, feeds, editor, mail, word, calc, impress) also run as MCP servers: `lite-<app> --mcp` serves the
 app's tools to AI clients on stdin and stdout, opens no window and tells a
 running window to `refresh` after a change. Their desktop entries say so with
 `X-Lite-MCP=--mcp`. Tools per app: [mcp.md](mcp.md#per-app-tools). A panel that is not running starts in the asked state:
@@ -44,7 +45,9 @@ The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
   Bluetooth and battery chips, the notifications bell (when lite-notifications
   is installed: a dot for unread ones, bell-off during Do not disturb; a click
   opens the center), the on-screen keyboard's button (when it is on in its
-  settings; lit while it shows), then the power button. A chip shows only what
+  settings; lit while it shows), a red dot while lite-capture records the
+  screen (a pause sign while paused; a click stops and saves), then the power
+  button. A chip shows only what
   the machine has: no Bluetooth chip without an adapter, the battery chip as a
   brightness button on a desktop with a backlight, nothing without either.
 
@@ -87,7 +90,9 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 - Messages: `opened <app>`, `closed <app>` (from the panels; lite-quick also
   sends `opened lite-quick:<menu>`), `status` (volume or network changed: read
   them again), `weather` (a menu found the reading old: fetch one now if online),
-  `notifications <unread> <dnd>` (the bell's state, from lite-notifications).
+  `notifications <unread> <dnd>` (the bell's state, from lite-notifications),
+  `capture recording|paused|off` (from lite-capture; read from its live file
+  when the bar starts during a recording).
 - Opens: lite-launcher, lite-quick, lite-power. The chat is the dock's AI
   button and Super+C.
 - Reads: `~/.config/lite/weather.conf`, `~/.cache/lite/weather.json`
@@ -588,6 +593,65 @@ Files: `~/.local/share/lite/pdf/recent.json` (the PDFs opened lately) and
 `history/<key>/` (the versions a save replaced, which `pdf_undo` steps back
 through).
 
+## lite-word
+
+The word processor, ported from LiteAura's Word plugin
+([apps/word/README.md](../apps/word/README.md)). The page typed on is the page
+that prints: WordCraft lays the document out into real pages.
+
+- Opens and saves `.odt` and `.docx`, reads `.rtf`, Markdown, HTML and text,
+  exports PDF, Word, OpenDocument, Markdown and HTML.
+- Styles, fonts, colors, lists, tables, pictures, links, footnotes, comments,
+  outline, find and replace, page design, templates, preview.
+- Before a save that would drop content of the file it says what and offers a
+  copy. Saves are atomic; earlier versions and unsaved work are kept.
+- Under 700 px the text is reflowed to the window and the tools fold.
+
+```sh
+lite-word [FILE]          # the window (a running one opens the file)
+lite-word --widgets       # the Recent documents widget
+lite-word --mcp           # the MCP server: doc_create, doc_read, doc_edit, ...
+```
+
+Print (Ctrl+P, here and in the other two) hands the pages to lite-scanprint when it
+is installed. Messages (also of lite-calc and lite-impress): `show`, `new`, `open <path>`,
+`changed <path>` (from the MCP server: reload), `debug …` (tests). Files:
+`~/.local/share/lite/word/` with `recent.json`, `versions/` and `recovery/`;
+the other two have the same folder under `calc/` and `impress/`.
+
+## lite-calc
+
+Spreadsheets, ported from LiteAura's Calc plugin
+([apps/calc/README.md](../apps/calc/README.md)).
+
+- `.xlsx`, `.ods` and CSV; formulas, number formats in the user's language,
+  borders and colors, sort, filter, frozen panes, charts, several sheets.
+- When only cells changed, the original file keeps every other byte; otherwise
+  it asks before dropping what it does not know.
+- Only the cells on screen are laid out and painted.
+
+```sh
+lite-calc [FILE]          # the window
+lite-calc --widgets       # the Recent spreadsheets widget
+lite-calc --mcp           # the MCP server: calc_create, calc_read, calc_write, ...
+```
+
+## lite-impress
+
+Presentations, ported from LiteAura's Impress plugin
+([apps/impress/README.md](../apps/impress/README.md)).
+
+- `.odp` and `.pptx`; six layouts, five themes, pictures, tables, text boxes and
+  shapes with handles and guides, notes, transitions, lists point by point.
+- Full screen with F5; PDF export, a page a slide.
+- A deck of another program loses its design when written: it asks first.
+
+```sh
+lite-impress [FILE]       # the window
+lite-impress --widgets    # the Recent presentations widget
+lite-impress --mcp        # the MCP server: slide_create, slide_read, slide_edit, ...
+```
+
 ## lite-photos
 
 The photo and video library, ported from LiteAura's Photos plugin
@@ -893,6 +957,11 @@ lite-browser --mcp          # the MCP server: browser_open, browser_search, brow
 
 - Messages: `open <url>`, `search <words>`, `find <text>`, `find-back <text>`,
   `zoom in|out|reset|<percent>`, `zoom-refresh`, `print`, `refresh`, `raise`.
+- On plain sway the window draws its rounded card and shadow itself, as
+  lite-ui windows do; under SwayFX the compositor draws them.
+- `scripts/browser-test.py` checks it end to end in a private headless sway:
+  ad blocking read from the page's computed style (restored and new tabs),
+  the link preview, the card's corners.
 
 Built once per distribution against its Qt 6 WebEngine
 ([packaging.md](packaging.md#browser)). Files: `~/.local/share/lite/browser/`
@@ -945,6 +1014,25 @@ lite-recorder [record|stop|pause|arm TITLE|open ID]
 lite-recorder --widgets | --mcp
 ```
 
+## lite-studio
+
+A music studio, LiteAura's Studio plugin: an arranger with automation, a clip
+launcher, a step grid and a piano roll, 27 instruments, a drum kit of 16 pads,
+SynthMe (an instrument builder), WaveMe (modular patches), a mixer with
+inserts, sends and a master, WAV export to `~/Music/Studio`. LiteAura renders
+on its server and plays the result in the browser; here a real-time engine in
+Rust plays the same instruments and effects the export is rendered with,
+sample for sample. On a minimal machine live playback uses fewer notes per
+voice, no oversampling and a longer buffer, and the bar shows the audio load;
+exports are always full quality. Stopped, it uses no CPU. Widget "Studio"
+(2x2, 4x2). Engine, threads, limits and numbers:
+[apps/studio](../apps/studio/README.md).
+
+```sh
+lite-studio [open ID|play|stop]
+lite-studio --widgets | --mcp
+```
+
 ## lite-capture
 
 Screen recording, LiteAura's Capture plugin without its live streaming,
@@ -962,3 +1050,47 @@ the top right shows the time, pause and stop while recording. Widget
 lite-capture [record [screen|window|region]|toggle|stop|pause|marker LABEL]
 lite-capture --widgets | --mcp
 ```
+
+## lite-traveler
+
+Maps, directions, turn-by-turn navigation, trips and the assistant's travel
+plans, ported from LiteAura's Traveler
+([apps/traveler/README.md](../apps/traveler/README.md)). Vector tiles drawn on the
+CPU by a worker into one picture the window moves; places from Nominatim, routes
+from Valhalla, positions from gpsd.
+
+- Messages: `show`, `place LAT LON [NAME]`, `directions LAT LON PROFILE [NAME]`,
+  `navigate LAT LON PROFILE [NAME]`, `trip ID`, `card ID`, `refresh`.
+- Files: `~/.local/share/lite/traveler/` (`traveler.db`, `settings.json`),
+  `~/.cache/lite/traveler` (tiles, the widget's place names).
+
+## lite-scanprint
+
+Printers, the print queue and scanning without drivers, ported from LiteAura's
+Scan & Print ([apps/scanprint/README.md](../apps/scanprint/README.md)): IPP
+Everywhere and eSCL spoken by the app itself, CUPS and SANE used where they run.
+Every print is confirmed in the window.
+
+- Messages: `show`, `print FILE` (other apps: `lite_core::print`), `devices`,
+  `queue`, `scan`, `ask-print JSON` and `ask-scan JSON` (from its MCP server),
+  `refresh`.
+- Files: `~/.local/share/lite/scanprint/`, `~/.cache/lite/scan`.
+
+## lite-happywalk and lite-oorbit
+
+LiteAura's games, native, for machines with a graphics card
+([games.md](games.md)). Happy Walk: a detective story in a voxel city whose
+people are played by the assistant's model. Oorbit: a tiny planet whose society
+grows from the stone age to space. Each is a package of its own, not in
+`lite-desktop`; each has a widget "Play" (2x2, 4x2) and no MCP server, as in
+LiteAura.
+
+```sh
+lite-happywalk [show] | --widgets | --import [FILE]
+lite-oorbit [show] | --widgets | --import [SHINY_DB]
+```
+
+- Messages: `show` (comes forward), the window menu's.
+- Files: `~/.local/share/lite/happywalk/save.json`;
+  `~/.local/share/lite/oorbit/` (`planet.json`, `prefs.json`, the engine's own
+  cache in `engine/`).

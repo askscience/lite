@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Meklē atjauninājumus…",
   "store.stage.finishing": "Pabeidz…",
   "store.fit.weak": "Vajadzīgs jaudīgāks dators",
+  "store.fit.gpu": "Nepieciešama videokarte",
   "store.fit.slow": "Šajā datorā var būt lēna",
   "store.noBackend.title": "Instalēšanai vajadzīgs pakotņu pakalpojums",
   "store.noBackend.body": "Instalējiet to ar: {command}",

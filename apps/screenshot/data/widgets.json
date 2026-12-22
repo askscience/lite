@@ -1,0 +1,71 @@
+{
+  "app": "lite-screenshot",
+  "widgets": [
+    {
+      "id": "shot",
+      "icon": "ui/crop",
+      "sizes": [
+        "1x1",
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Screenshot",
+      "description": "Capture the whole screen, a region or a window, and open the last shot",
+      "names": {
+        "bg": "Екранна снимка",
+        "cs": "Snímek obrazovky",
+        "da": "Skærmbillede",
+        "de": "Bildschirmfoto",
+        "el": "Στιγμιότυπο οθόνης",
+        "es": "Captura de pantalla",
+        "et": "Ekraanipilt",
+        "fi": "Kuvakaappaus",
+        "fr": "Capture d'écran",
+        "ga": "Gabháil scáileáin",
+        "hr": "Snimka zaslona",
+        "hu": "Képernyőkép",
+        "it": "Screenshot",
+        "lt": "Ekrano kopija",
+        "lv": "Ekrānuzņēmums",
+        "mt": "Screenshot",
+        "nl": "Schermafbeelding",
+        "pl": "Zrzut ekranu",
+        "pt": "Captura de ecrã",
+        "ro": "Captură de ecran",
+        "ru": "Снимок экрана",
+        "sk": "Snímka obrazovky",
+        "sl": "Posnetek zaslona",
+        "sv": "Skärmbild",
+        "uk": "Знімок екрана"
+      },
+      "descriptions": {
+        "bg": "Заснемете целия екран, област или прозорец и отворете последната снимка",
+        "cs": "Zachyťte celou obrazovku, oblast nebo okno a otevřete poslední snímek",
+        "da": "Tag et billede af hele skærmen, et område eller et vindue, og åbn det seneste",
+        "de": "Den ganzen Bildschirm, einen Bereich oder ein Fenster aufnehmen und das letzte Bild öffnen",
+        "el": "Καταγράψτε όλη την οθόνη, μια περιοχή ή ένα παράθυρο και ανοίξτε το τελευταίο στιγμιότυπο",
+        "es": "Captura toda la pantalla, una zona o una ventana, y abre la última captura",
+        "et": "Jäädvusta kogu ekraan, ala või aken ja ava viimane pilt",
+        "fi": "Kaappaa koko näyttö, alue tai ikkuna ja avaa viimeisin kuva",
+        "fr": "Capturez tout l'écran, une zone ou une fenêtre, et ouvrez la dernière capture",
+        "ga": "Gabh an scáileán ar fad, réigiún nó fuinneog, agus oscail an ghabháil is déanaí",
+        "hr": "Snimite cijeli zaslon, područje ili prozor i otvorite posljednju snimku",
+        "hu": "Rögzítse a teljes képernyőt, egy területet vagy egy ablakot, és nyissa meg a legutóbbi képet",
+        "it": "Cattura tutto lo schermo, un'area o una finestra e apri l'ultimo screenshot",
+        "lt": "Užfiksuokite visą ekraną, sritį ar langą ir atidarykite paskutinę kopiją",
+        "lv": "Uzņemiet visu ekrānu, apgabalu vai logu un atveriet pēdējo uzņēmumu",
+        "mt": "Ħu l-iskrin kollu, reġjun jew tieqa, u iftaħ l-aħħar screenshot",
+        "nl": "Leg het hele scherm, een gebied of een venster vast en open de laatste afbeelding",
+        "pl": "Przechwyć cały ekran, obszar lub okno i otwórz ostatni zrzut",
+        "pt": "Capture o ecrã inteiro, uma área ou uma janela e abra a última captura",
+        "ro": "Capturează tot ecranul, o zonă sau o fereastră și deschide ultima captură",
+        "ru": "Снимите весь экран, область или окно и откройте последний снимок",
+        "sk": "Zachyťte celú obrazovku, oblasť alebo okno a otvorte poslednú snímku",
+        "sl": "Zajemite cel zaslon, območje ali okno in odprite zadnji posnetek",
+        "sv": "Ta en bild av hela skärmen, ett område eller ett fönster och öppna den senaste",
+        "uk": "Зніміть весь екран, область або вікно та відкрийте останній знімок"
+      }
+    }
+  ]
+}

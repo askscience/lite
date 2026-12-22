@@ -1,0 +1,29 @@
+[package]
+name = "lite-scanprint-core"
+version = "0.2.1"
+edition = "2021"
+description = "Core of lite-scanprint: driver-free printing (IPP Everywhere) and scanning (eSCL), with CUPS and SANE where they are"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_scanprint_core"
+path = "src/lib.rs"
+
+[features]
+# The simulators: an IPP printer, an eSCL scanner and an mDNS responder on
+# localhost, for tests (never a real device).
+sim = []
+
+[dependencies]
+flate2 = "1"
+image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shiny-print = { path = "../../../crates/shiny-print" }
+libc = "0.2"
+roxmltree = "0.20"
+# Printers and scanners speak HTTP; their TLS certificates are their own.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+# PDF pages made into pixels for printers that take no PDF (lite-pdf's, the
+# same pinned commit).
+pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "f137a289baadefbd29e0e46930899896068cc41d" }

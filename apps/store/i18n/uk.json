@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Перевірка оновлень…",
   "store.stage.finishing": "Завершення…",
   "store.fit.weak": "Потрібен потужніший комп'ютер",
+  "store.fit.gpu": "Потрібна відеокарта",
   "store.fit.slow": "Може працювати повільно на цьому комп'ютері",
   "store.noBackend.title": "Для встановлення потрібна служба пакунків",
   "store.noBackend.body": "Встановіть її командою: {command}",

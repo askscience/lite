@@ -9,7 +9,11 @@
 #   -o  output folder (default dist/)
 #
 # PACKAGE is lite-<folder> for any app under apps/, lite-session, lite-icons (the
-# icon library) or lite-voice (speech, voice/). None means all of them.
+# icon library) or lite-voice (speech, voice/). None means all of them except
+# lite-browser, which links Qt WebEngine and is built per distribution
+# (packaging/browser/build.sh runs this script with the system's target), and the
+# games lite-happywalk and lite-oorbit, built per C library
+# (packaging/games/build.sh).
 # lite-voice links Vosk and eSpeak NG from the native archive of
 # voice/native/build.sh (LITE_VOICE_NATIVE, voice/README.md); LITE_VOICE_OFFLINE=0
 # packages it without them (remote engines only).
@@ -31,21 +35,31 @@ while getopts t:c:p:o: opt; do
         c) CPU=$OPTARG ;;
         p) PREFIX=$OPTARG ;;
         o) OUT=$OPTARG ;;
-        *) sed -n '2,16p' "$0"; exit 2 ;;
+        *) sed -n '2,20p' "$0"; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
 
 # Every app under apps/ (a folder with a Cargo.toml) is a package named lite-<folder>.
 APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%s ' "${n##*/}"; done)
-PACKAGES=${*:-$APPS lite-session lite-icons lite-voice}
+# Apps that link the distribution's libraries are built per distribution
+# (packaging/<name>/build.sh, packaging/games/build.sh): only when named, with
+# that system's target.
+PER_DISTRO="lite-browser lite-happywalk lite-oorbit"
+DEFAULT=$(for a in $APPS; do case " $PER_DISTRO " in *" $a "*) ;; *) printf '%s ' "$a" ;; esac; done)
+PACKAGES=${*:-$DEFAULT lite-session lite-icons lite-voice}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 
 # One cargo call for every binary needed: the workspace shares the build.
+# An app with a workspace and a Cargo.lock of its own (lite-happywalk: Bevy) is
+# built apart, from its folder.
 crates=""
+own=""
 for p in $PACKAGES; do
-    case " $APPS " in *" $p "*) crates="$crates -p $p" ;; esac
+    case " $APPS " in *" $p "*)
+        if grep -q '^\[workspace\]' "$ROOT/apps/${p#lite-}/Cargo.toml"; then own="$own $p"; else crates="$crates -p $p"; fi ;;
+    esac
 done
 [ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 features=""
@@ -77,8 +91,12 @@ case "$TARGET" in *-linux-musl)
     fi ;;
 esac
 
+flags=${CPU:+-C target-cpu=$CPU}
+for p in $own; do
+    (cd "$ROOT/apps/${p#lite-}" && RUSTFLAGS="${RUSTFLAGS:-} $flags" CARGO_TARGET_DIR="$TARGET_DIR" \
+        cargo build --release --locked --target "$TARGET" -p "$p")
+done
 if [ -n "$crates" ]; then
-    flags=${CPU:+-C target-cpu=$CPU}
     # shellcheck disable=SC2086
     (cd "$ROOT" && RUSTFLAGS="${RUSTFLAGS:-} $flags" CARGO_TARGET_DIR="$TARGET_DIR" \
         cargo build --release --locked --target "$TARGET" $crates $features)

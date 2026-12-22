@@ -15,6 +15,12 @@
 //!   folder the first time a voice is downloaded. lite-voice starts it with
 //!   the voice's model on the first sentence and stops it after the idle time
 //!   (its whole memory goes back to the system with it).
+//! - **A load in about a second.** Right after a voice is downloaded the
+//!   helper optimizes its graph once, for this machine, into ONNX Runtime's
+//!   own format beside the model ([`prepare`]); later starts load that file
+//!   with the optimizer off and the weights read from the mapped file. On the
+//!   netbook a voice loads in 1.0 s instead of 20 s (the rest of those 20 s
+//!   was ONNX Runtime's memory planner, patched in voice/native/piper).
 //! - **Voices on demand.** From the official source (rhasspy/piper-voices on
 //!   Hugging Face) at a pinned revision, checked against the pinned size and
 //!   SHA-256 while they arrive ([`crate::piper_voices`]), into
@@ -29,7 +35,8 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use lite_hw::Tier;
 use unicode_normalization::UnicodeNormalization;
@@ -171,6 +178,124 @@ pub fn installed(v: &PiperVoice) -> bool {
     dir_of(v).join(COMPLETE).is_file()
 }
 
+/// The voice's graph as the helper optimized it for this machine.
+pub fn optimized_path(v: &PiperVoice) -> PathBuf {
+    dir_of(v).join(format!("{}.ort", v.key))
+}
+
+/// What the optimized graph holds to: the helper that wrote it and this CPU
+/// (at the "all" level ONNX Runtime fits the graph's layout to the CPU).
+fn stamp_path(v: &PiperVoice) -> PathBuf {
+    dir_of(v).join(".ort-stamp")
+}
+
+/// The helper's identity (size and time of its file) and the CPU's.
+pub fn stamp(helper: &Path) -> String {
+    let (size, mtime) = std::fs::metadata(helper)
+        .map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)))
+        .unwrap_or((0, 0));
+    let cpu = &lite_hw::machine().cpu;
+    format!("helper {size} {mtime}\ncpu {} {:?}\n", cpu.model, cpu.flags)
+}
+
+/// The model the helper should load: the optimized graph when it was made
+/// by this helper on this machine, else the voice's `.onnx`.
+pub fn load_path(v: &PiperVoice, helper: &Path) -> PathBuf {
+    if is_prepared(v, helper) { optimized_path(v) } else { model_path(v) }
+}
+
+pub fn is_prepared(v: &PiperVoice, helper: &Path) -> bool {
+    optimized_path(v).is_file() && std::fs::read_to_string(stamp_path(v)).is_ok_and(|s| s == stamp(helper))
+}
+
+/// Drops the optimized graph (stale, or it failed to load).
+pub fn unprepare(v: &PiperVoice) {
+    let _ = std::fs::remove_file(stamp_path(v));
+    let _ = std::fs::remove_file(optimized_path(v));
+}
+
+/// Seconds the helper takes to optimize a voice, roughly, by tier (3.4 to
+/// 3.7 s for an x_low voice on the netbook, the minimal tier): for the progress.
+fn prepare_secs(tier: Tier) -> f32 {
+    match tier {
+        Tier::Minimal => 4.0,
+        Tier::Mid => 3.0,
+        Tier::Strong | Tier::Gpu => 1.5,
+    }
+}
+
+/// Optimizes `v`'s graph for this machine (`lite-voice-piper --optimize`)
+/// into [`optimized_path`]; `progress(0..=1)` estimated from the time it
+/// takes. `nice` runs it at the lowest priority (in the background).
+pub fn prepare(v: &PiperVoice, helper: &Path, stop: &AtomicBool, nice: bool, progress: impl FnMut(f32)) -> Result<(), String> {
+    let tmp = dir_of(v).join(format!(".{}.ort.part", v.key));
+    unprepare(v);
+    let _ = std::fs::remove_file(&tmp);
+    optimize(helper, &model_path(v), &tmp, prepare_secs(lite_hw::machine().tier), stop, nice, progress)?;
+    std::fs::rename(&tmp, optimized_path(v)).map_err(|e| e.to_string())?;
+    std::fs::write(stamp_path(v), stamp(helper)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// `helper --optimize model out`, its progress guessed from `expect` seconds.
+fn optimize(helper: &Path, model: &Path, tmp: &Path, expect: f32, stop: &AtomicBool, nice: bool, mut progress: impl FnMut(f32)) -> Result<(), String> {
+    let mut cmd = Command::new(helper);
+    cmd.arg("--optimize").arg(model).arg(tmp).arg("--threads").arg(threads().to_string());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    use std::os::unix::process::CommandExt;
+    // SAFETY: prctl and setpriority are async-signal-safe and only change
+    // the child: it ends with the thread that waits for it (a command line
+    // that exits leaves no helper behind), and in the background it runs
+    // at the lowest priority.
+    unsafe {
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            if nice {
+                libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("Piper engine: {e}"))?;
+    let start = Instant::now();
+    let status = loop {
+        if stop.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(tmp);
+            return Err("cancelled".into());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                // 63 % at the expected time, toward the end without reaching it.
+                let t = start.elapsed().as_secs_f32() / expect;
+                progress((1.0 - (-t).exp()).min(0.95));
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(format!("Piper engine: {e}")),
+        }
+    };
+    let mut said = String::new();
+    if let Some(mut o) = child.stdout.take() {
+        let _ = o.read_to_string(&mut said);
+    }
+    if !status.success() || !tmp.is_file() {
+        let _ = std::fs::remove_file(tmp);
+        let why = said.lines().next().unwrap_or("").strip_prefix("error ").unwrap_or("could not optimize the voice").to_string();
+        return Err(format!("Piper engine: {why}"));
+    }
+    progress(1.0);
+    Ok(())
+}
+
+/// The helper's threads: every logical processor up to four (on the
+/// netbook's two hyper-threaded cores four threads synthesize 1.4 times
+/// faster than two).
+pub fn threads() -> usize {
+    lite_hw::machine().cpu.threads.clamp(1, 4)
+}
+
 /// The helper download for this machine's architecture.
 #[derive(Clone, Copy, Debug)]
 pub struct Helper {
@@ -180,13 +305,14 @@ pub struct Helper {
     pub sha256: &'static str,
 }
 
-/// lite-voice-piper as voice/native/piper.sh builds it, published beside
-/// Lite's packages. x86-64 only for now: elsewhere Piper is offered only
-/// when a package installed the helper.
+/// lite-voice-piper as voice/native/piper.sh builds it (kept as the asset of
+/// the `piper-helper-<version>` release), published beside Lite's packages.
+/// x86-64 only for now:
+/// elsewhere Piper is offered only when a package installed the helper.
 #[cfg(target_arch = "x86_64")]
 pub const HELPER: Option<Helper> = Some(Helper {
-    version: 1,
-    url: "https://askscience.github.io/lite-packages/voice/lite-voice-piper-1-x86_64-musl.zip",
+    version: 2,
+    url: "https://askscience.github.io/lite-packages/voice/lite-voice-piper-2-x86_64-musl.zip",
     size: HELPER_ZIP_SIZE,
     sha256: HELPER_ZIP_SHA256,
 });
@@ -195,15 +321,15 @@ pub const HELPER: Option<Helper> = None;
 
 // The pins of the build in voice/native/piper.sh's output (its .sha256).
 #[cfg(target_arch = "x86_64")]
-const HELPER_ZIP_SIZE: u64 = 6_746_906;
+const HELPER_ZIP_SIZE: u64 = 6_749_412;
 #[cfg(target_arch = "x86_64")]
-const HELPER_ZIP_SHA256: &str = "1a1e6a94b466bc93465b4112f30dbd05dd5c9146505a6ecff038d0b3275a43be";
+const HELPER_ZIP_SHA256: &str = "85466f0406122f8ad99a6bab1736916a3896c1a439957b6fd69997685b2f544f";
 
 const HELPER_NAME: &str = "lite-voice-piper";
 
 /// Where a downloaded helper goes: `<data>/bin/lite-voice-piper-<version>/`.
-fn downloaded_dir(h: &Helper) -> PathBuf {
-    crate::paths::data_dir().join("bin").join(format!("{HELPER_NAME}-{}", h.version))
+fn downloaded_dir(version: u32) -> PathBuf {
+    crate::paths::data_dir().join("bin").join(format!("{HELPER_NAME}-{version}"))
 }
 
 /// The helper: `LITE_VOICE_PIPER`, else a packaged one next to this binary
@@ -220,7 +346,7 @@ pub fn helper_path() -> Option<PathBuf> {
     c.push(PathBuf::from("/usr/lib/lite").join(HELPER_NAME));
     c.push(PathBuf::from("/usr/local/lib/lite").join(HELPER_NAME));
     if let Some(h) = HELPER {
-        let d = downloaded_dir(&h);
+        let d = downloaded_dir(h.version);
         if d.join(COMPLETE).is_file() {
             c.push(d.join(HELPER_NAME));
         }
@@ -228,64 +354,132 @@ pub fn helper_path() -> Option<PathBuf> {
     c.into_iter().find(|p| p.is_file())
 }
 
+/// A helper an earlier lite-voice downloaded: it still speaks (its voices
+/// load slowly) until the current one replaces it.
+fn old_helpers() -> Vec<PathBuf> {
+    let Some(h) = HELPER else { return Vec::new() };
+    (1..h.version).rev().map(downloaded_dir).filter(|d| d.join(COMPLETE).is_file()).collect()
+}
+
+/// The helper to speak with: the current one, else an older download.
+pub fn speaking_helper() -> Option<PathBuf> {
+    helper_path().or_else(|| old_helpers().first().map(|d| d.join(HELPER_NAME)))
+}
+
 /// Piper can run here: a helper is installed or can be downloaded.
 pub fn available() -> bool {
-    helper_path().is_some() || HELPER.is_some_and(|h| h.size > 0)
+    speaking_helper().is_some() || HELPER.is_some_and(|h| h.size > 0)
 }
 
 /// Bytes still to download for `v`: the voice and, the first time, the helper.
 pub fn download_size(v: &PiperVoice) -> u64 {
     let helper = if helper_path().is_some() { 0 } else { HELPER.map(|h| h.size).unwrap_or(0) };
-    v.size + v.json_size + helper
+    let voice = if installed(v) { 0 } else { v.size + v.json_size };
+    voice + helper
+}
+
+/// Downloads the current helper (checked against its pins); the older
+/// downloads go.
+fn fetch_helper(stop: &AtomicBool, mut progress: impl FnMut(u64)) -> Result<PathBuf, String> {
+    let h = HELPER.filter(|h| h.size > 0).ok_or("no Piper engine for this machine")?;
+    let dir = downloaded_dir(h.version);
+    let parent = dir.parent().expect("bin dir").to_path_buf();
+    std::fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let zip = parent.join(format!(".{HELPER_NAME}-{}.zip.part", h.version));
+    let r = models::fetch(h.url, h.size, h.sha256, &zip, stop, |d, _| progress(d))
+        .and_then(|_| models::unpack(&zip, &parent, &format!("{HELPER_NAME}-{}", h.version), stop));
+    let _ = std::fs::remove_file(&zip);
+    let dir = r?;
+    let bin = dir.join(HELPER_NAME);
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    for old in old_helpers() {
+        let _ = std::fs::remove_dir_all(old);
+    }
+    Ok(bin)
 }
 
 /// Downloads `v` (and the helper when none is installed), checked against
-/// the pins; `progress(done, total)` over all of it.
+/// the pins, then optimizes its graph for this machine ([`prepare`]);
+/// `progress(done, total)` over all of it (the optimization counts as a
+/// tenth of the voice's bytes).
 pub fn download(v: &PiperVoice, stop: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> Result<PathBuf, String> {
-    let total = download_size(v);
+    let prep = (v.size / 9).max(1);
+    let total = download_size(v) + prep;
     let mut base = 0u64;
-    if helper_path().is_none() {
-        let h = HELPER.filter(|h| h.size > 0).ok_or("no Piper engine for this machine")?;
-        let dir = downloaded_dir(&h);
-        let parent = dir.parent().expect("bin dir").to_path_buf();
-        std::fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        let zip = parent.join(format!(".{HELPER_NAME}-{}.zip.part", h.version));
-        let r = models::fetch(h.url, h.size, h.sha256, &zip, stop, |d, _| progress(base + d, total))
-            .and_then(|_| models::unpack(&zip, &parent, &format!("{HELPER_NAME}-{}", h.version), stop));
-        let _ = std::fs::remove_file(&zip);
-        let dir = r?;
-        let bin = dir.join(HELPER_NAME);
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-        base += h.size;
+    let helper = match helper_path() {
+        Some(p) => p,
+        None => {
+            let p = fetch_helper(stop, |d| progress(base + d, total))?;
+            base += HELPER.map(|h| h.size).unwrap_or(0);
+            p
+        }
+    };
+    if !installed(v) {
+        let root = root();
+        let tmp = root.join(format!(".{}.part", v.key));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        if let Some(free) = models::free_space(&root) {
+            // The optimized graph takes about as much again as the model.
+            if free < 2 * v.size + v.json_size + (16 << 20) {
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(format!("not enough space: {} MB needed, {} MB free", ((2 * v.size) >> 20) + 16, free >> 20));
+            }
+        }
+        let r = (|| {
+            let json = tmp.join(format!("{}.onnx.json", v.key));
+            models::fetch(&v.json_url(), v.json_size, v.json_sha256, &json, stop, |d, _| progress(base + d, total))?;
+            base += v.json_size;
+            let onnx = tmp.join(format!("{}.onnx", v.key));
+            models::fetch(&v.url(), v.size, v.sha256, &onnx, stop, |d, _| progress(base + d, total))?;
+            std::fs::write(tmp.join(COMPLETE), b"").map_err(|e| e.to_string())?;
+            let dest = dir_of(v);
+            let _ = std::fs::remove_dir_all(&dest);
+            std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+            Ok::<(), String>(())
+        })();
+        let _ = std::fs::remove_dir_all(&tmp);
+        r?;
     }
-    if installed(v) {
-        return Ok(dir_of(v));
-    }
-    let root = root();
-    let tmp = root.join(format!(".{}.part", v.key));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    if let Some(free) = models::free_space(&root) {
-        if free < v.size + v.json_size + (16 << 20) {
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(format!("not enough space: {} MB needed, {} MB free", (v.size >> 20) + 16, free >> 20));
+    let base = total - prep;
+    if !is_prepared(v, &helper) {
+        // Without it the voice still speaks, only slower to load: it is
+        // tried again in the background on its first use.
+        if let Err(e) = prepare(v, &helper, stop, false, |f| progress(base + (f * prep as f32) as u64, total)) {
+            if stop.load(Ordering::Relaxed) {
+                return Err(e);
+            }
+            eprintln!("lite-voice: {}: {e}", v.key);
         }
     }
-    let r = (|| {
-        let json = tmp.join(format!("{}.onnx.json", v.key));
-        models::fetch(&v.json_url(), v.json_size, v.json_sha256, &json, stop, |d, _| progress(base + d, total))?;
-        base += v.json_size;
-        let onnx = tmp.join(format!("{}.onnx", v.key));
-        models::fetch(&v.url(), v.size, v.sha256, &onnx, stop, |d, _| progress(base + d, total))?;
-        std::fs::write(tmp.join(COMPLETE), b"").map_err(|e| e.to_string())?;
-        let dest = dir_of(v);
-        let _ = std::fs::remove_dir_all(&dest);
-        std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
-        Ok(dest)
-    })();
-    let _ = std::fs::remove_dir_all(&tmp);
-    r
+    progress(total, total);
+    Ok(dir_of(v))
+}
+
+static PREPARING: AtomicBool = AtomicBool::new(false);
+
+/// Optimizes `v` at the lowest priority on a thread of its own (a voice
+/// downloaded before optimized graphs, or whose graph went stale): its next
+/// start loads fast. The current helper is fetched first when only an
+/// older one is on disk (that one cannot optimize). One at a time.
+pub fn prepare_in_background(v: &'static PiperVoice) {
+    if PREPARING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let never = AtomicBool::new(false);
+        let helper = match helper_path() {
+            Some(p) => Ok(p),
+            None if HELPER.is_some_and(|h| h.size > 0) => fetch_helper(&never, |_| {}),
+            None => Err("no Piper engine".into()),
+        };
+        match helper.and_then(|h| if is_prepared(v, &h) { Ok(()) } else { prepare(v, &h, &never, true, |_| {}) }) {
+            Ok(()) => {}
+            Err(e) => eprintln!("lite-voice: {}: {e}", v.key),
+        }
+        PREPARING.store(false, Ordering::SeqCst);
+    });
 }
 
 /// Removes a voice; the downloaded helper goes with the last one.
@@ -296,9 +490,11 @@ pub fn remove(v: &PiperVoice) -> std::io::Result<()> {
     }
     if !VOICES.iter().any(installed) {
         if let Some(h) = HELPER {
-            let d = downloaded_dir(&h);
-            if d.exists() {
-                std::fs::remove_dir_all(d)?;
+            for version in 1..=h.version {
+                let d = downloaded_dir(version);
+                if d.exists() {
+                    std::fs::remove_dir_all(d)?;
+                }
             }
         }
     }
@@ -553,6 +749,35 @@ mod tests {
         assert!(it.contains(&"it_IT-paola-medium") && it.contains(&"it_IT-riccardo-x_low"));
         assert_eq!(find("it_IT-riccardo-x_low").unwrap().speaker(), "riccardo");
         assert_eq!(find("it_IT-riccardo-x_low").unwrap().region(), "it_IT");
+    }
+
+    /// `--optimize` through a stand-in helper (sh): the file, the progress, the errors.
+    #[test]
+    fn a_voice_is_optimized_by_the_helper() {
+        let dir = std::env::temp_dir().join(format!("lite-voice-optimize-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let helper = dir.join("helper");
+        std::fs::write(&helper, "#!/bin/sh\n[ \"$1\" = --optimize ] || exit 2\nsleep 0.3\ncp \"$2\" \"$3\" && echo ready\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let model = dir.join("v.onnx");
+        std::fs::write(&model, b"graph").unwrap();
+        let out = dir.join("v.ort.part");
+        let mut seen = Vec::new();
+        optimize(&helper, &model, &out, 0.2, &AtomicBool::new(false), true, |f| seen.push(f)).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"graph");
+        assert!(seen.len() >= 2 && seen.windows(2).all(|w| w[0] <= w[1]) && seen.last() == Some(&1.0), "{seen:?}");
+        assert!(seen[..seen.len() - 1].iter().all(|f| *f <= 0.95));
+        // A helper that fails leaves nothing behind.
+        std::fs::write(&helper, "#!/bin/sh\necho 'error model: broken'\nexit 1\n").unwrap();
+        let _ = std::fs::remove_file(&out);
+        assert!(optimize(&helper, &model, &out, 1.0, &AtomicBool::new(false), false, |_| {}).unwrap_err().contains("broken"));
+        assert!(!out.exists());
+        // Stopped: killed, nothing left.
+        std::fs::write(&helper, "#!/bin/sh\nsleep 5\ncp \"$2\" \"$3\"\n").unwrap();
+        assert_eq!(optimize(&helper, &model, &out, 1.0, &AtomicBool::new(true), false, |_| {}).unwrap_err(), "cancelled");
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

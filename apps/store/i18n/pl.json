@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Sprawdzanie aktualizacji…",
   "store.stage.finishing": "Kończenie…",
   "store.fit.weak": "Wymaga mocniejszego komputera",
+  "store.fit.gpu": "Wymaga karty graficznej",
   "store.fit.slow": "Może działać wolno na tym komputerze",
   "store.noBackend.title": "Instalowanie wymaga usługi pakietów",
   "store.noBackend.body": "Zainstaluj ją poleceniem: {command}",

@@ -1,0 +1,26 @@
+[package]
+name = "lite-videos"
+version = "0.1.4"
+edition = "2021"
+description = "Videos: your own videos, free and legal streaming and YouTube in one player"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-videos"
+path = "src/main.rs"
+
+[dependencies]
+futures = "0.3"
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-videos-core = { path = "core", version = "0.1.4" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+lite-audio = { path = "../../audio", version = "0.1.0" }
+lite-hw = { path = "../../hw", version = "0.1.0" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+tokio = { version = "1", features = ["rt", "net", "time"] }
+# Thumbnails and artwork: JPEG and PNG decoded at a reduced size off the UI thread.
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp"] }

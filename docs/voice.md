@@ -127,10 +127,13 @@ phonemes. The routes weighed:
   lite-voice's job (it already links eSpeak NG), so the helper is only the
   model. It is found installed by a package (`<prefix>/lib/lite/lite-voice-piper`,
   or `LITE_VOICE_PIPER`), else downloaded with the first voice from
-  `https://askscience.github.io/lite-packages/voice/lite-voice-piper-1-x86_64-musl.zip`,
+  `https://askscience.github.io/lite-packages/voice/lite-voice-piper-2-x86_64-musl.zip`,
   pinned by size and SHA-256 in `voice/src/piper.rs`, into
-  `~/.local/share/lite/voice/bin/lite-voice-piper-1/`; it goes away with
-  the last voice. Other architectures: Piper only with a packaged helper.
+  `~/.local/share/lite/voice/bin/lite-voice-piper-2/`; it goes away with
+  the last voice. A helper of an older version that is still on disk keeps
+  speaking (slower to load) until lite-voice fetches the current one in
+  the background, the first time a voice loads with it; the old one is
+  then deleted. Other architectures: Piper only with a packaged helper.
   The zip is an asset of the private release `piper-helper-<version>`; the
   publish job checks it against the pin and puts it on the package site at
   every release, with ONNX Runtime's license files. After a rebuild: raise
@@ -147,10 +150,33 @@ space after. Each sentence is one run of the model; the sound is scaled
 like Piper's (the loudest sample at full scale) and followed by the
 voice's `sentence_silence` (0.2 s).
 
+**A load in about a second.** Loading a voice took 20 s on the netbook:
+0.6 s to read the model, 2.3 s of graph optimization and 16.9 s in ONNX
+Runtime's memory planner, which for every buffer it placed walked the
+list of free buffers (thousands, with Piper's dynamic shapes) and parsed
+each one's type from its text to compare element sizes.
+`voice/native/piper/ort-planner.patch` gives each buffer a size
+signature (element size, rank, dimensions) computed once and compared
+first, and caches the element size per type: the same plan (the sound is
+bit for bit the same), 16.9 s down to 0.15 s. The optimization is then
+done once, right after the download (the last tenth of its progress):
+`lite-voice-piper --optimize` writes the optimized graph in ONNX
+Runtime's format beside the model (`<voice>.ort`, about as large as the
+model, with `.ort-stamp` naming the helper and the CPU it was made for,
+since at the "all" level the graph is fitted to the CPU). Later starts
+load it with the optimizer off and the weights read in place from the
+mapped file: 1.0 s on the netbook. A voice downloaded before this, or
+whose `.ort` is stale (another helper or CPU) or fails to load, starts
+from its `.onnx` (3 s) and is optimized again in the background at the
+lowest priority.
+
 **Light when unused.** Nothing of Piper is loaded until the first
 sentence it speaks: then lite-voice starts the helper with the voice
-(`--threads` the physical cores up to four, no memory arena on the
-minimal tier) and keeps it for the tier's idle time (60 s, 5 min,
+(`--threads` every logical processor up to four: on the netbook's two
+hyper-threaded cores four threads synthesize at 0.79 times real time,
+two at 1.11; ONNX Runtime's memory arena on, since without it the
+netbook saves 11 MB and loses 10 % of speed, and the laptop's musl
+malloc made it ten times slower) and keeps it for the tier's idle time (60 s, 5 min,
 10 min), then ends the process, which gives all its memory back. ONNX
 Runtime's threads do not spin: waiting costs no CPU. `preload` starts it
 ahead when Piper speaks first. Two voices never run together. Streaming
@@ -335,8 +361,7 @@ Next:
    not need it: the model loads while the microphone already records.
 2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
 3. `lite-voice-cpu` (Whisper) for strong machines.
-4. Piper: stop inside a long sentence (end the helper), a cache of the
-   optimized model (ONNX Runtime's optimized model file) for a shorter
-   load on the netbook, an operator-reduced ONNX Runtime build for a
-   smaller helper.
+4. Piper: stop inside a long sentence (end the helper), an
+   operator-reduced ONNX Runtime build for a smaller helper, the planner
+   patch offered to ONNX Runtime upstream.
 5. `lite-voice-gpu` for machines with a card.

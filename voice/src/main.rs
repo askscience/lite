@@ -169,7 +169,7 @@ fn run(args: &[String]) -> i32 {
         "voices" => {
             let tier = lite_hw::machine().tier;
             let only = args.get(1).and_then(|c| lang::find(c)).map(|l| l.code);
-            println!("engine: {}", piper::helper_path().map(|p| p.display().to_string()).unwrap_or_else(|| if piper::available() { "downloaded with the first voice".into() } else { "not available on this machine".into() }));
+            println!("engine: {}", piper::speaking_helper().map(|p| p.display().to_string()).unwrap_or_else(|| if piper::available() { "downloaded with the first voice".into() } else { "not available on this machine".into() }));
             for v in piper::VOICES.iter().filter(|v| only.is_none_or(|c| c == v.lang)) {
                 let suit = match piper::suits(v.quality, tier) {
                     piper::Suit::Good => "",

@@ -135,7 +135,11 @@ names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 | `LITE_OLLAMA_DIR` | the folder of the Ollama Lite downloads instead of `~/.local/share/lite/ollama` |
 | `LITE_STRATA_DIR`, `LITE_STRATA_MODEL` | an engine and a model of the local model (Strata) to adopt, besides LiteAura's places |
 | `LITE_AUDIO`, `LITE_AUDIO_IN` | lite-audio's output and input instead of `audio.conf` (`null`, `file:<path>` for tests; [audio/README.md](../audio/README.md)) |
+| `GPSD_HOST`, `GPSD_PORT` | lite-traveler: where gpsd is (default 127.0.0.1:2947) |
+| `LITE_MDNS_ADDR`, `LITE_CUPS_SOCKET`, `LITE_SCANIMAGE` | lite-scanprint, for tests: a simulator's responder instead of the network, another CUPS socket, another `scanimage` ([apps/scanprint/README.md](../apps/scanprint/README.md)) |
+| `LITE_VIDEOS_HWDEC=0`, `LITE_VIDEOS_TRACE`, `LITE_YTDLP`, `LITE_FFMPEG`, `LITE_FFPROBE` | lite-videos: no VA-API decoding; print the ffmpeg command and the steps to the first frame; the yt-dlp, ffmpeg and ffprobe to run ([video.md](video.md)) |
 | `LITE_STORE_ROOT`, `LITE_STORE_REPO`, `LITE_STORE_OFFLINE`, `LITE_STORE_TIMING` | lite-store: the root its catalogues are read under, Lite's repository, no downloads, start times on stderr ([store.md](store.md)) |
+| `LITE_HAPPYWALK_LOG`, `LITE_HAPPYWALK_SEED`, `LITE_HAPPYWALK_TEST`, `LITE_OORBIT_ENGINE`, `LITE_OORBIT_ARGS`, `OORBIT_QUERY` | the games, for measuring and tests ([games.md](games.md#measuring-and-tests)) |
 | `LITE_POLKIT_HELPER` | the program lite-polkit-agent runs instead of polkit's helper (tests) |
 | `LITE_HW_TIER` | the machine's tier for lite-hw (`minimal`, `mid`, `strong`, `gpu`) instead of the probe |
 | `LITE_VOICE_CONFIG`, `LITE_VOICE_DIR` | lite-voice's settings file and data folder instead of `~/.config/lite/voice.json` and `~/.local/share/lite/voice` |

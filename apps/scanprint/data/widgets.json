@@ -1,0 +1,71 @@
+{
+  "app": "lite-scanprint",
+  "widgets": [
+    {
+      "id": "printer",
+      "icon": "ui/printer",
+      "sizes": [
+        "2x1",
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Printer",
+      "description": "The default printer: ready, printing or what it needs (paper, ink), its ink levels and the jobs printing now, with a button to scan",
+      "names": {
+        "bg": "Принтер",
+        "cs": "Tiskárna",
+        "da": "Printer",
+        "de": "Drucker",
+        "el": "Εκτυπωτής",
+        "es": "Impresora",
+        "et": "Printer",
+        "fi": "Tulostin",
+        "fr": "Imprimante",
+        "ga": "Printéir",
+        "hr": "Pisač",
+        "hu": "Nyomtató",
+        "it": "Stampante",
+        "lt": "Spausdintuvas",
+        "lv": "Printeris",
+        "mt": "Printer",
+        "nl": "Printer",
+        "pl": "Drukarka",
+        "pt": "Impressora",
+        "ro": "Imprimantă",
+        "ru": "Принтер",
+        "sk": "Tlačiareň",
+        "sl": "Tiskalnik",
+        "sv": "Skrivare",
+        "uk": "Принтер"
+      },
+      "descriptions": {
+        "bg": "Принтерът по подразбиране: готов, печата или от какво има нужда (хартия, мастило), нивата на мастило и текущите задачи, с бутон за сканиране",
+        "cs": "Výchozí tiskárna: připravená, tiskne nebo co potřebuje (papír, inkoust), stav inkoustu a probíhající tisky, s tlačítkem pro skenování",
+        "da": "Standardprinteren: klar, udskriver eller hvad den mangler (papir, blæk), blækniveauer og igangværende udskrifter, med en knap til at scanne",
+        "de": "Der Standarddrucker: bereit, druckt oder was er braucht (Papier, Tinte), seine Füllstände und die laufenden Druckaufträge, mit einer Taste zum Scannen",
+        "el": "Ο προεπιλεγμένος εκτυπωτής: έτοιμος, εκτυπώνει ή τι χρειάζεται (χαρτί, μελάνι), τα επίπεδα μελανιού και οι τρέχουσες εκτυπώσεις, με κουμπί για σάρωση",
+        "es": "La impresora predeterminada: lista, imprimiendo o lo que necesita (papel, tinta), sus niveles de tinta y los trabajos en curso, con un botón para escanear",
+        "et": "Vaikeprinter: valmis, prindib või mida see vajab (paberit, tinti), tinditasemed ja käimasolevad prinditööd, koos skannimisnupuga",
+        "fi": "Oletustulostin: valmis, tulostaa tai mitä se tarvitsee (paperia, mustetta), mustetasot ja käynnissä olevat tulostukset, sekä skannauspainike",
+        "fr": "L’imprimante par défaut : prête, en impression ou ce qu’il lui faut (papier, encre), ses niveaux d’encre et les impressions en cours, avec un bouton pour numériser",
+        "ga": "An printéir réamhshocraithe: réidh, ag priontáil nó cad atá de dhíth air (páipéar, dúch), leibhéil dúigh agus na jabanna atá ar siúl, le cnaipe chun scanadh",
+        "hr": "Zadani pisač: spreman, ispisuje ili što mu treba (papir, tinta), razine tinte i ispisi u tijeku, s gumbom za skeniranje",
+        "hu": "Az alapértelmezett nyomtató: kész, nyomtat vagy mire van szüksége (papír, tinta), tintaszintek és a folyamatban lévő nyomtatások, szkennelés gombbal",
+        "it": "La stampante predefinita: pronta, in stampa o cosa le serve (carta, inchiostro), i livelli di inchiostro e le stampe in corso, con un pulsante per scansionare",
+        "lt": "Numatytasis spausdintuvas: paruoštas, spausdina arba ko jam reikia (popieriaus, rašalo), rašalo lygiai ir vykdomos užduotys, su mygtuku skenuoti",
+        "lv": "Noklusējuma printeris: gatavs, drukā vai kas tam vajadzīgs (papīrs, tinte), tintes līmeņi un pašreizējie drukas darbi, ar pogu skenēšanai",
+        "mt": "Il-printer default: lest, qed jistampa jew x’jeħtieġ (karta, linka), il-livelli tal-linka u l-istampar għaddej, b’buttuna biex tiskennja",
+        "nl": "De standaardprinter: klaar, aan het afdrukken of wat hij nodig heeft (papier, inkt), de inktniveaus en de lopende afdruktaken, met een knop om te scannen",
+        "pl": "Drukarka domyślna: gotowa, drukuje lub czego potrzebuje (papieru, tuszu), poziomy tuszu i bieżące wydruki, z przyciskiem do skanowania",
+        "pt": "A impressora predefinida: pronta, a imprimir ou o que precisa (papel, tinta), os níveis de tinta e os trabalhos em curso, com um botão para digitalizar",
+        "ro": "Imprimanta implicită: pregătită, imprimă sau ce îi trebuie (hârtie, cerneală), nivelurile de cerneală și lucrările în curs, cu un buton pentru scanare",
+        "ru": "Принтер по умолчанию: готов, печатает или что ему нужно (бумага, чернила), уровни чернил и текущие задания, с кнопкой сканирования",
+        "sk": "Predvolená tlačiareň: pripravená, tlačí alebo čo potrebuje (papier, atrament), stav atramentu a prebiehajúce tlače, s tlačidlom na skenovanie",
+        "sl": "Privzeti tiskalnik: pripravljen, tiska ali kaj potrebuje (papir, črnilo), ravni črnila in tiskanja v teku, z gumbom za skeniranje",
+        "sv": "Standardskrivaren: redo, skriver ut eller vad den behöver (papper, bläck), bläcknivåer och pågående utskrifter, med en knapp för att skanna",
+        "uk": "Типовий принтер: готовий, друкує або що йому потрібно (папір, чорнило), рівні чорнила та поточні завдання, з кнопкою сканування"
+      }
+    }
+  ]
+}

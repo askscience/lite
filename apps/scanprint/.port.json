@@ -1,0 +1,15 @@
+{
+ "core": {
+  "admin.rs": "1b927ccc87a4066d436d267720ee5b056f2d1cbdfc681917fad3994e31b7385a",
+  "discover.rs": "0c74ddc425f5d8d10665f532e2d99163c7a977680b2bf6e8986df8588470b0cd",
+  "pages.rs": "d3514de28b4a09869d53cdb0a98309e6905ea3393515baa97ff9bb4fb833432c",
+  "sane.rs": "d3272c985225f349c2a4d70ca72ef2775be481cfe9f0c2bf5c7b640ae4b48249",
+  "scan_routes.rs": "06be77a10bb92f7098a92e282089ddbe7fce1ca786c3b10d524627423870432c",
+  "testpage.rs": "4c4bea9e0c99c0e7d31a5c9989e28558a479b6898eb9995a17e7481c34f307af"
+ },
+ "crates": {
+  "shiny-print/examples/probe.rs": "291fda2e7967aae861ecc1fa4ac6a7061151c3308d246a62fc41d7cb985c0b44",
+  "shiny-print/src/ipp.rs": "3b64ed5859b9a4cf9d8f75daf39f0f310928229292e5391431a079b13e81a945",
+  "shiny-print/src/lib.rs": "98e22d3279f21e2c2c2bef70a9e6c4696bc4cd764623e061838d3248784e97f0"
+ }
+}

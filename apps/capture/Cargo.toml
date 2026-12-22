@@ -1,0 +1,19 @@
+[package]
+name = "lite-capture"
+version = "0.2.7"
+edition = "2021"
+description = "Capture: record the screen, a window or a region, with sound"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-capture"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-capture-core = { path = "core", version = "0.2.7" }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+image = { version = "0.24", default-features = false, features = ["jpeg"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

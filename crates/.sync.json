@@ -1,5 +1,10 @@
 {
  "crates": {
+  "shiny-filter-core/src/classify.rs": "8c4aaf1dab72a701d51ddf780e02ed431728ed6ed6d5c7b556b601ab8371624a",
+  "shiny-filter-core/src/engine.rs": "caca4aed5bce19a7f648099c8a2b639214678ef02f8216fd6307c597ecef0b1b",
+  "shiny-filter-core/src/lib.rs": "83c0869378027eed60075151f153dce2edacd3084a8ff926c38b70e1bb9ef778",
+  "shiny-vault/src/lib.rs": "b3d4b43b667e2b70f94d801a659a903eab848730fce632d0e284c64efab6d734",
+  "shiny-wlcapture/src/lib.rs": "0fac230ce264f2b5b9b328df281caf0a3264ddb467cb7b583b4c38bc41e8e699",
   "tsassist/examples/status.rs": "8c76fc8d3b1210c2396d12717ac4681f1fa4711bbcbb76b5672d0962b2938676",
   "tsassist/src/assistant.rs": "3793c531ebecfb73ba2df59e8ce2c5f5c36f5b788e8d646231f63bc96cce6a7e",
   "tsassist/src/cli.rs": "79441ac759ba1d77c57aeb2040441395e44f1900219e2697bc379c97f06398c9",
@@ -14,6 +19,9 @@
   "tsassist/tests/live.rs": "41ff720f8e645ed020a395f10168242f3a1dbc9be9825e0afcdb688465f74287"
  },
  "synced": [
+  "shiny-filter-core",
+  "shiny-vault",
+  "shiny-wlcapture",
   "tsassist"
  ]
 }

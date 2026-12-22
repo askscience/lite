@@ -15,9 +15,12 @@ nfpm: LITE_RPM_KEY_FILE (armored OpenPGP key) and LITE_APK_KEY_FILE (PEM RSA
 key). --unsigned leaves the signatures out (local tests).
 
 Packages built once per distribution (PER_FORMAT: lite-swayfx, from
-packaging/swayfx/build.sh) are written only with --format: their archive is
+packaging/swayfx/build.sh; lite-browser, from packaging/browser/build.sh; the
+games lite-happywalk and lite-oorbit, from packaging/games/build.sh) are
+written only with --format: their archive is
 DIR/<name>-<version>-<format>.tar.gz, their dependencies the lines of
-DIR/<name>-<version>-<format>.depends (names that format resolves).
+DIR/<name>-<version>-<format>.depends (names that format resolves). A package
+whose packages.toml entry has `formats` exists in those only.
 """
 
 import argparse
@@ -51,7 +54,9 @@ def toml_field(path, key):
 
 
 # Built per distribution, not by scripts/package.sh: package name -> license.
-PER_FORMAT = {"lite-swayfx": "MIT"}
+PER_FORMAT = {"lite-swayfx": "MIT", "lite-browser": "GPL-3.0-only"}
+# The build script, where it is not packaging/<name>/build.sh.
+BUILT_BY = {}
 
 # Programs outside apps/: package name -> source folder.
 EXTRA_PROGRAMS = {"lite-voice": "voice"}
@@ -73,7 +78,8 @@ def source_of(name):
 
 
 def app_packages():
-    return sorted(f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml"))
+    # An app built per distribution (lite-browser) is not in the static archives.
+    return sorted(n for n in (f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")) if n not in PER_FORMAT)
 
 
 def resolve(names, fmt, system, everything):
@@ -117,7 +123,7 @@ def per_format(name, fmt, p, dist, out, mtime, unsigned):
     """The nfpm config of a package built for one distribution; its packages.tsv row."""
     matches = sorted(dist.glob(f"{name}-*-{fmt}.tar.gz"))
     if len(matches) != 1:
-        die(f"{dist}/{name}-<version>-{fmt}.tar.gz: {len(matches)} found, want 1 (packaging/swayfx/build.sh)")
+        die(f"{dist}/{name}-<version>-{fmt}.tar.gz: {len(matches)} found, want 1 (packaging/{BUILT_BY.get(name, name.removeprefix('lite-'))}/build.sh)")
     archive = matches[0]
     version = archive.name[len(name) + 1:-len(f"-{fmt}.tar.gz")]
     deps_file = archive.with_name(archive.name.removesuffix(".tar.gz") + ".depends")
@@ -239,6 +245,8 @@ def main():
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")
     for name in sorted(PER_FORMAT) if args.format else []:
+        if args.format not in pkgs.get(name, {}).get("formats", FORMATS):
+            continue
         rows.append(per_format(name, args.format, pkgs.get(name, {}), dist, out, mtime, args.unsigned))
     (out / "packages.tsv").write_text("\n".join(rows) + "\n")
     print(f"{len(rows)} nfpm configs in {out}")

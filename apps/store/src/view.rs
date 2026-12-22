@@ -427,6 +427,11 @@ impl Store {
         self.machine.map(|m| m.fit(e)).unwrap_or(Fit::Fine)
     }
 
+    /// Why `e` does not run here.
+    fn weak_text(&self, e: &Entry) -> &'static str {
+        i18n::tn("store.fit", if self.machine.is_some_and(|m| m.needs_gpu(e)) { "gpu" } else { "weak" })
+    }
+
     fn app_card(&mut self, cv: &mut Canvas, r: R, e: &Entry, i: usize) {
         if !cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0) {
             self.hit_body(r, Hit::Entry(i as u32));
@@ -440,7 +445,7 @@ impl Store {
         self.text.draw_center(cv, &name, r.0 + r.2 / 2.0, r.1 + 100.0, TEXT, Weight::Medium, c.fg);
         let (sub, col) = match (self.fit_of(e), self.installed.contains_key(&e.pkgname)) {
             (_, true) => (i18n::t("store.installedLabel").to_string(), c.accent),
-            (Fit::TooWeak, _) => (i18n::t("store.fit.weak").to_string(), c.warn),
+            (Fit::TooWeak, _) => (self.weak_text(e).to_string(), c.warn),
             _ => (e.summary.clone(), c.muted),
         };
         let sub = self.text.fit(&sub, 12.0, Weight::Regular, r.2 - 16.0);
@@ -479,7 +484,7 @@ impl Store {
         let tw = br.0 - (r.0 + 64.0) - 10.0;
         self.text.draw_fit(cv, &e.name, r.0 + 64.0, r.1 + 29.0, 14.0, Weight::Medium, c.fg, tw);
         let (sub, col) = match self.fit_of(e) {
-            Fit::TooWeak => (i18n::t("store.fit.weak").to_string(), c.warn),
+            Fit::TooWeak => (self.weak_text(e).to_string(), c.warn),
             Fit::Slow => (format!("{} · {}", e.summary, i18n::t("store.fit.slow")), c.muted),
             Fit::Fine => (e.summary.clone(), c.muted),
         };
@@ -741,7 +746,8 @@ impl Store {
         match fit {
             Fit::TooWeak => {
                 icon::draw(cv, "ui/warning", tx + 8.0, ty - 4.0, 14.0, c.warn);
-                self.text.draw_fit(cv, i18n::t("store.fit.weak"), tx + 22.0, ty, 12.5, Weight::Medium, c.warn, tw - 22.0);
+                let why = entry.as_ref().map(|e| self.weak_text(e)).unwrap_or_default();
+                self.text.draw_fit(cv, why, tx + 22.0, ty, 12.5, Weight::Medium, c.warn, tw - 22.0);
                 ty += 18.0;
             }
             Fit::Slow => {

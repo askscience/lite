@@ -1,0 +1,20 @@
+[package]
+name = "lite-traveler-core"
+version = "0.2.3"
+edition = "2021"
+description = "Core of lite-traveler: maps, directions, turn-by-turn navigation, trips and diaries"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_traveler_core"
+path = "src/lib.rs"
+
+[dependencies]
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db", "http"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio = { version = "1", features = ["time", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+flate2 = "1"

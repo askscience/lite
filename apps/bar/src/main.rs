@@ -42,6 +42,8 @@ enum Button {
     Bell,
     /// The on-screen keyboard (lite-keyboard, when it is on in its settings).
     Keyboard,
+    /// A screen recording is on (lite-capture): a press stops it.
+    Recording,
     Power,
 }
 
@@ -91,6 +93,29 @@ struct Bar {
     keyboard: Option<bool>,
     /// What lite-notifications reported: unread notifications, Do not disturb.
     notif: (usize, bool),
+    /// What lite-capture reported: a screen recording is on (`Some(paused)`).
+    recording: Option<bool>,
+}
+
+/// A recording lite-capture left in its live file (the bar started after it).
+fn capture_live() -> Option<bool> {
+    let p = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("lite/capture.live");
+    let s = std::fs::read_to_string(p).ok()?;
+    // A flat JSON object written by lite-capture: `"key":value` pairs.
+    let field = |k: &str| {
+        let at = s.find(&format!("\"{k}\":"))? + k.len() + 3;
+        let v = s[at..].split([',', '}']).next()?.trim();
+        Some(v.trim_matches('"').to_string())
+    };
+    let pid = field("pid")?;
+    if pid.is_empty() || !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        return None;
+    }
+    match field("state")?.as_str() {
+        "recording" | "starting" => Some(false),
+        "paused" => Some(true),
+        _ => None,
+    }
 }
 
 /// Under SwayFX: brings its blur (radius, passes, on or off) in line with the
@@ -178,6 +203,15 @@ impl App for Bar {
             self.buttons.push((bb, Button::Bell));
             right = bb.0 - 2.0;
         }
+        // A screen recording: a red dot (a pause sign while paused); a press stops it.
+        if let Some(paused) = self.recording {
+            let rb = (right - 32.0, 3.0, 32.0, 24.0);
+            button_bg(cv, rb, Button::Recording);
+            let red = c("palette.danger");
+            lite_ui::icon::draw(cv, if paused { "ui/pause" } else { "ui/record" }, rb.0 + rb.2 / 2.0, rb.1 + rb.3 / 2.0, 17.0, red);
+            self.buttons.push((rb, Button::Recording));
+            right = rb.0 - 2.0;
+        }
         // The on-screen keyboard's button.
         if let Some(shown) = self.keyboard {
             let kb = (right - 32.0, 3.0, 32.0, 24.0);
@@ -231,6 +265,9 @@ impl App for Bar {
                     Button::Power => bus::send_or_start(bus::POWER, "toggle"),
                     Button::Bell => bus::send_or_start(bus::NOTIFICATIONS, &format!("toggle {} {}", r.0, r.2)),
                     Button::Keyboard => bus::send_or_start(bus::KEYBOARD, "toggle"),
+                    Button::Recording => {
+                        bus::send("lite-capture", "stop");
+                    }
                     // A menu opens under its button.
                     Button::Clock | Button::Chip(_) => {
                         let menu = b.menu().unwrap_or("sound");
@@ -269,6 +306,17 @@ impl App for Bar {
                     return;
                 }
                 (self.notif, self.bell) = ((unread, dnd), true);
+            }
+            // lite-capture: "capture recording|paused|off".
+            Some(("capture", state)) => {
+                let to = match state {
+                    "recording" => Some(false),
+                    "paused" => Some(true),
+                    _ => None,
+                };
+                if std::mem::replace(&mut self.recording, to) == to {
+                    return;
+                }
             }
             Some(("keyboard", state)) => {
                 let to = match state {
@@ -416,6 +464,7 @@ fn main() {
                 wmenu: appmenu::WindowMenu::new(),
                 bell: installed(bus::NOTIFICATIONS),
                 keyboard: None,
+                recording: capture_live(),
                 notif: (0, false),
             }
         });

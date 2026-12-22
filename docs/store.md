@@ -195,9 +195,11 @@ back.
 lite-hw rates the machine (minimal, mid, strong, gpu; `LITE_HW_TIER`
 overrides it). An app whose `Lite::tier` is above the machine's, or whose
 required memory is more than the machine has, is marked "Needs a stronger
-computer" and left out of the home page's picks; one whose recommended memory
-is more is marked "May be slow on this computer". Both still install. The MCP
-search returns `fits: false` for the first kind.
+computer" ("Needs a graphics card" when the tier it names is `gpu` and the
+machine has no such card) and left out of the home page's picks; one whose
+recommended memory is more is marked "May be slow on this computer". Both still
+install. The MCP search returns `fits: false` for the first kind. The `gpu` tier
+is lite-happywalk's and lite-oorbit's ([games.md](games.md)).
 
 ## The window
 

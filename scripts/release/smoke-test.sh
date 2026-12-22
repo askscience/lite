@@ -15,9 +15,11 @@
 #   2. every system package Lite names exists in the distribution;
 #   3. lite-desktop installs with the published key;
 #   4. two MCP servers answer `initialize`;
-#   5. lite-swayfx (built for this distribution) installs and its programs
-#      find every library;
-#   6. everything removes cleanly.
+#   5. lite-swayfx and lite-browser (built for this distribution) install,
+#      their programs find every library and lite-browser --mcp answers;
+#   6. lite-happywalk and lite-oorbit (built per C library) install, start as far
+#      as a machine with no display lets them and find their engine;
+#   7. everything removes cleanly.
 set -eu
 
 FMT=${1:?usage: smoke-test.sh deb|rpm|apk URL SITE}
@@ -60,6 +62,16 @@ swayfx_check() {
         [ -s "/usr/share/licenses/lite-swayfx/$f" ] || fail "lite-swayfx: no $f"
     done
     ok "lite-swayfx: $out"
+}
+
+browser_check() {
+    for f in /usr/bin/lite-browser; do
+        if ldd "$f" 2>&1 | grep 'not found'; then fail "$f: missing libraries"; fi
+    done
+    init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}'
+    out=$(printf '%s\n' "$init" | HOME="$T/home" timeout 30 lite-browser --mcp 2>"$T/browser.err") || { cat "$T/browser.err" >&2; fail "lite-browser --mcp"; }
+    echo "$out" | grep -q '"serverInfo"' || fail "lite-browser --mcp: no initialize answer"
+    ok "lite-browser installs, finds its libraries and answers --mcp"
 }
 
 files_check() {
@@ -108,6 +120,8 @@ deb)
     mcp_check
     apt-get install -y -qq lite-swayfx >/dev/null
     swayfx_check
+    apt-get install -y -qq lite-browser >/dev/null
+    browser_check
     apt-get purge -y -qq $(dpkg-query -W -f '${Package}\n' 'lite-*') >/dev/null
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after purge"
     ok "purged"
@@ -152,6 +166,8 @@ rpm)
     mcp_check
     dnf install -y -q lite-swayfx </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-swayfx"; }
     swayfx_check
+    dnf install -y -q lite-browser </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-browser"; }
+    browser_check
     dnf remove -y -q $(rpm -qa --qf '%{NAME}\n' 'lite-*') >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf remove"; }
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"
@@ -186,6 +202,8 @@ apk)
     mcp_check
     apk add -q lite-swayfx
     swayfx_check
+    apk add -q lite-browser
+    browser_check
     apk del -q $(apk info -q | grep '^lite-')
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"

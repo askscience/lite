@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Naar updates zoeken…",
   "store.stage.finishing": "Afronden…",
   "store.fit.weak": "Heeft een krachtigere computer nodig",
+  "store.fit.gpu": "Heeft een grafische kaart nodig",
   "store.fit.slow": "Kan traag zijn op deze computer",
   "store.noBackend.title": "Installeren vraagt een pakketdienst",
   "store.noBackend.body": "Installeer die met: {command}",

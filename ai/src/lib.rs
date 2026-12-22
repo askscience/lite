@@ -19,6 +19,8 @@
 //!   setup's models;
 //! - [`context`]: context windows (fixed by hand, asked of the server, known
 //!   families) and "about N pages";
+//! - [`ask`]: one question, one answer, for programs that are not the chat (the
+//!   games);
 //! - [`launch`]: local servers started on demand and stopped when idle;
 //! - [`ollama`]: the machine's Ollama or a private copy (download with a
 //!   pinned SHA-256, a supervisor), model list and delete;
@@ -29,6 +31,7 @@
 //! Every network call blocks: call them from a worker thread. Plain HTTP is
 //! always built in; HTTPS and the Ollama download need the `net` feature.
 
+pub mod ask;
 pub mod config;
 pub mod context;
 pub mod http;

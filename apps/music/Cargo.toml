@@ -1,6 +1,6 @@
 [package]
 name = "lite-music"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Music: your own music library and internet radio in one player"
 license = "GPL-3.0-only"

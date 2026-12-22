@@ -7,7 +7,8 @@ Lite is built once for every distribution: each app is a static musl program
 for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`
 (the two exceptions, built per distribution because they link the
 distribution's own libraries, are `lite-swayfx`, see [SwayFX](#swayfx), and
-`lite-browser`, see [Browser](#browser)). Only the package metadata differs, and it comes from one description,
+`lite-browser`, see [Browser](#browser), and the games `lite-happywalk` and `lite-oorbit`,
+built per C library, see [Games](#games)). Only the package metadata differs, and it comes from one description,
 [`packaging/packages.toml`](../packaging/packages.toml). The packages are
 published as signed repositories for Debian 13, Fedora and Alpine 3.24 at
 <https://askscience.github.io/lite-packages/>.
@@ -75,6 +76,8 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit, lite-swayfx; greetd, gtkgreet) |
 | lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
 | lite-browser | binary (desktop entry, icon, translations, widget), built per distribution | Qt 6 WebEngine and Widgets, by soname (rpm, apk) or package (deb), Chromium's helper process and Qt's Wayland plugin; not in lite-desktop |
+| lite-happywalk | binary (desktop entry, icon, translations, widget), built per C library | the Wayland client library, the Vulkan loader and drivers, EGL, xkbcommon, certificates, fonts, lite-icons; not in lite-desktop |
+| lite-oorbit | binary (the same), Godot's engine and the game's data in `/usr/lib/lite/oorbit/` | the Wayland libraries, GL and EGL, xkbcommon, fontconfig, ALSA's library, certificates, fonts, lite-icons; not in lite-desktop |
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
@@ -87,6 +90,7 @@ installed or enabled by the packages): see [session.md](session.md#login-screen)
 | lite-videos | binary, desktop entry, icon | curl, ffmpeg, fonts, lite-icons (alsa-utils, xdg-utils); yt-dlp is never packaged: the app downloads it ([video.md](video.md#youtube)) |
 | lite-reader | binary, desktop entry, icon | fonts, lite-icons (xdg-utils, a serif font) |
 | lite-screenshot | binary, desktop entry, icon, widget | fonts, lite-icons (wl-clipboard, libnotify, xdg-utils); no grim or slurp: it reads the screen itself |
+| lite-studio | binary, desktop entry, icon, widget | fonts, lite-icons (alsa-utils) |
 | lite-recorder | binary, desktop entry, icon, widget | fonts, lite-icons (ffmpeg: only for exports other than FLAC and WAV) |
 | lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
@@ -219,6 +223,10 @@ The jobs:
    the Actions cache; **repo** takes their archives. The install test also
    installs `lite-browser`, checks that it finds its libraries and that
    `lite-browser --mcp` answers `initialize`.
+   **games** and **games-musl** build lite-happywalk and lite-oorbit once per C
+   library ([Games](#games)), cached the same way; the test installs both,
+   runs them as far as a machine with no display lets them and lets Oorbit's
+   engine load its data.
 4. **publish**, only when all three passed and publishing was asked:
    `scripts/release/site.sh` adds the index page, the keys, `lite.repo` and
    `SHA256SUMS`; the site is pushed to `askscience/lite-packages` as one commit
@@ -346,6 +354,42 @@ packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora, alp
   `Cargo.lock`, the app and the crates it uses), so a release that changes
   none of them only restores it.
 
+## Games
+
+`lite-happywalk` and `lite-oorbit` ([games.md](games.md)) open the system's Vulkan
+and GL drivers, which a static program cannot, so they link the C library and are built
+once for each, by [`packaging/games/build.sh`](../packaging/games/build.sh):
+
+```sh
+packaging/games/build.sh glibc OUT [happywalk] [oorbit]   # as root in debian:13: deb and rpm
+packaging/games/build.sh musl OUT [happywalk] [oorbit]    # as root in alpine:3.24: apk
+# OUT/lite-<game>-<version>-<fmt>.tar.gz   the files, laid out from /
+# OUT/lite-<game>-<version>-<fmt>.depends  the system packages it needs
+# OUT/oorbit.pck                           Oorbit's data (glibc), which the musl build takes
+```
+
+- The glibc build runs on glibc 2.39 and later (Debian 13, Fedora). What the
+  programs open at run time is in no `DT_NEEDED`, so their dependencies are
+  written in the script, per format.
+- Oorbit's engine is Godot's release template, 4.7.2. For glibc it is the
+  official one: `fetch-godot.py` takes the 27 MB of the Linux template out of the
+  1.2 GB archive with ranged requests, and the editor, which packs the game's
+  data (`pack-oorbit.sh`), each checked by its SHA-256.
+- For musl the template is built from Godot's source by `godot-musl.sh` in
+  `alpine:3.24`, trimmed to what the game uses, and kept as the asset of a release
+  `godot-musl-<version>-<rev>` (no `v` at the start: tags `v[0-9]*` publish);
+  `build.sh` pins its SHA-256. To raise it: `GODOT_VERSION` or `GODOT_REV` in the
+  script, build, upload the archive to a release of that name, put its sum in
+  `GODOT_MUSL_SHA256`.
+- `/usr/share/licenses/lite-<game>/` holds, besides the GPL, `LICENSES.crates.txt`
+  (every Rust crate in the program, `scripts/release/crate-licenses.py`), and
+  `LICENSES.godot.txt` (Godot and everything in it, as the engine lists it) or
+  `LICENSE.DejaVu.txt` (Happy Walk's typeface).
+- `packages.toml` marks both with `tier = "gpu"`. A package with `formats` exists
+  in those formats only.
+- The Bevy build is long: about 10 minutes on 16 threads; expect an hour on the
+  runner when the cache does not have it.
+
 ## Package description
 
 [`packaging/packages.toml`](../packaging/packages.toml) holds:
@@ -355,7 +399,8 @@ packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora, alp
 - `[package.<name>]`: `depends`, `recommends`, `suggests` (roles or
   `lite-*` names), `summary` where the package has no `Cargo.toml`, `version`
   for lite-desktop and lite-archive-keyring, `files` for packages made of
-  files from the source tree, `release`, and `tier` and `memory` for
+  files from the source tree, `release`, `formats` (a package built per
+  distribution that does not exist in all of them), and `tier` and `memory` for
   lite-store's hardware check (only in the AppStream metainfo).
 
 Versions come from each app's `Cargo.toml`, `session/VERSION.toml` and

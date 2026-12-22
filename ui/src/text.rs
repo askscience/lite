@@ -563,14 +563,14 @@ fn blend_gray(data: &mut [u8], g: &Glyph, (gx, gy, pw): (i32, i32, i32), (c0, c1
     let gw = g.width;
     for row in r0..r1 {
         let src = &g.bmp[(row * gw) as usize..((row + 1) * gw) as usize];
-        let base = (((gy + row) * pw + gx) * 4) as usize;
+        let base = ((gy + row) * pw + gx) * 4;
         for col in c0..c1 {
             let raw = src[col as usize];
             if raw == 0 {
                 continue;
             }
             let cov = curve[raw as usize] as u32;
-            let i = base + (col * 4) as usize;
+            let i = (base + col * 4) as usize;
             let px = &mut data[i..i + 4];
             if cov == 255 && ca == 255 {
                 px[0] = cr as u8;
@@ -596,14 +596,14 @@ fn blend_lcd(data: &mut [u8], g: &Glyph, (gx, gy, pw): (i32, i32, i32), (c0, c1,
     let row_len = (g.width * 3) as usize;
     for row in r0..r1 {
         let src = &g.bmp[row as usize * row_len..(row as usize + 1) * row_len];
-        let base = (((gy + row) * pw + gx) * 4) as usize;
+        let base = ((gy + row) * pw + gx) * 4;
         for col in c0..c1 {
             let s3 = &src[col as usize * 3..col as usize * 3 + 3];
             if s3 == [0, 0, 0] {
                 continue;
             }
             let cov = [curve[s3[0] as usize] as u32, curve[s3[1] as usize] as u32, curve[s3[2] as usize] as u32];
-            let i = base + (col * 4) as usize;
+            let i = (base + col * 4) as usize;
             let px = &mut data[i..i + 4];
             for (k, cc) in [cr, cg, cb].into_iter().enumerate() {
                 let sa = mul255(ca, cov[k]);

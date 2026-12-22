@@ -1,0 +1,1 @@
+The Screenshot app captures the user's screen (the whole screen, a region, or one window), keeps a history of recent shots, and lets them annotate a shot (crop, arrows, boxes, highlighter, pen, text, pixelate), copy it, save it or open it in Image. Every shot belongs to the current user. It needs the machine's own screen: it does not work from a remote client.

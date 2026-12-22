@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Tikrinami naujinimai…",
   "store.stage.finishing": "Baigiama…",
   "store.fit.weak": "Reikia galingesnio kompiuterio",
+  "store.fit.gpu": "Reikia vaizdo plokštės",
   "store.fit.slow": "Šiame kompiuteryje gali veikti lėtai",
   "store.noBackend.title": "Diegimui reikia paketų tarnybos",
   "store.noBackend.body": "Įdiekite ją komanda: {command}",

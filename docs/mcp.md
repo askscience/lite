@@ -90,7 +90,11 @@ binaries. On LiteAura 0.6.2's tools, ported:
 | lite-reader | 14 | 688 | 10,055, ~2,510 | 227 |
 | lite-music | 20 | 782 | 12,554, ~3,140 | 337 |
 | lite-mail | 14 | 389 | 8,373, ~2,090 | 179 |
-| all fifteen | 170 | 8,768 | 98,916, ~24,730 | 2,590 (+ summaries) |
+| lite-word | 17 | 611 | 8,325, ~2,080 | 192 |
+| lite-calc | 14 | 473 | 8,758, ~2,190 | 158 |
+| lite-impress | 12 | 505 | 10,251, ~2,560 | 146 |
+| lite-studio | 20 | 817 | 14,647, ~3,660 | 378 |
+| all nineteen | 233 | 11,174 | 140,897, ~35,220 | 3,464 (+ summaries) |
 
 LiteAura's full prompt carried 52.9K characters for five plugins (13.6K in its
 index mode). Here the index is about 1K characters plus one summary line per
@@ -560,6 +564,81 @@ the Trash (freedesktop, restorable). `pdf_to_word` is not ported.
 | `pdf_undo` | pdf_id?, redo? |  | Undo the last change saved to a PDF (yours or the user's); redo: true re-applies an undone one. |
 | `pdf_watermark` | all?, pages?, pdf_id?, text |  | Add a diagonal text watermark to pages (0-based), or every page when pages is omitted. Replaces an earlier watermark. |
 
+### lite-word
+
+Data: the user's documents and `~/.local/share/lite/word/` (`recent.json`,
+`versions/`). A `doc_id` is a file's path or its title; without it the tools use
+the document used last. A tool that must write a file holding content the app cannot keep refuses and
+says what would go; `allow_loss: true` writes anyway (ask the user first). Every
+write keeps the version it replaces, is announced with `changed <path>` to the
+window and refreshes the widgets. Deleting moves the file to the Trash.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `doc_append` | allow_loss?, content, doc_id? |  | Add Markdown content at the end of a document. |
+| `doc_comment` | action?, allow_loss?, anchor?, comment_id?, doc_id?, text? |  | Add a comment on the text `anchor`, or reply to, resolve, reopen, edit or delete comment `comment_id`. |
+| `doc_comments` | doc_id?, resolved? | R | List the comment threads in the order of the text. |
+| `doc_create` | content?, template?, title? |  | Create a document from Markdown content, a template, or both. |
+| `doc_delete` | doc_id | D | Move a document to the Trash. |
+| `doc_design` | accent?, allow_loss?, author?, cover?, date?, doc_id?, header?, lang?, margin_bottom?, margin_left?, margin_right?, margin_top?, page_numbers?, paper?, subtitle?, template?, toc? | I | Set the look of the exported pages: template, cover, contents, header, page numbers, paper, margins (mm). Only the keys given change; a template turns on header and page numbers. |
+| `doc_edit` | allow_loss?, doc_id?, new?, old |  | Replace the first occurrence of `old` with `new`, keeping its formatting. |
+| `doc_export` | doc_id?, format? |  | Save a copy in Documents as docx, pdf, odt, md or html, composed with the design. |
+| `doc_find` | doc_id?, match_case?, text, whole_word? | R | Count and show where a text occurs. |
+| `doc_footnote` | action?, after?, allow_loss?, doc_id?, kind?, number?, text? |  | Add a footnote or endnote after the text `after`, or edit or delete the note shown as `number`. |
+| `doc_import` | path |  | Open a file from the user's home in Word (.odt, .docx, .rtf, .md, .html, .txt). |
+| `doc_insert_image` | after?, allow_loss?, caption?, doc_id?, path, width? |  | Put a picture file into a document, after the paragraph holding `after` or at the end. |
+| `doc_list` |  | R | List the recent documents, latest first. |
+| `doc_read` | doc_id? | R | Read a document as Markdown, notes as [^1]. |
+| `doc_replace` | all?, allow_loss?, doc_id?, find, match_case?, replace?, whole_word? |  | Replace every occurrence of a text (or the first, with all: false). |
+| `doc_templates` |  | R | List the templates doc_create takes. |
+| `doc_write` | allow_loss?, content, doc_id? | D | Replace the whole text of a document; its notes and comments go too. |
+
+### lite-calc
+
+Data: the user's spreadsheets and `~/.local/share/lite/calc/`. `sheet_id` is a
+file's path or title, `sheet` a tab. `calc_write` puts cells into the original
+file without rewriting the rest. Loss, versions and messages as lite-word.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `calc_chart` | action?, allow_loss?, anchor?, chart_id?, header?, height?, labels?, range?, sheet?, sheet_id?, title?, type?, width? |  | Add, update, delete or list charts drawn from a range. |
+| `calc_clear` | allow_loss?, range?, sheet?, sheet_id? | D | Empty cells: a range, a tab, or every tab; formats and charts stay. |
+| `calc_create` | cells?, cols?, data?, rows?, sheets?, title? |  | Create a spreadsheet, filled in the same call: `cells` for the first tab, or `sheets` for several. |
+| `calc_delete` | confirm?, sheet_id | D | Move a whole spreadsheet to the Trash. |
+| `calc_export` | format?, sheet_id? |  | Save a copy in Documents as xlsx, ods or csv. |
+| `calc_filter` | allow_loss?, clear_column?, column?, condition?, off?, range?, sheet?, sheet_id?, values? |  | Show only the rows of a table whose `column` has one of `values` or meets `condition` (>100, <>x, ap*); `off` removes the filter. |
+| `calc_format` | align?, allow_loss?, bold?, border?, border_style?, clear?, col_width?, color?, currency_symbol?, decimals?, fill?, italic?, number_format?, range?, ranges?, row_height?, sheet?, sheet_id?, strike?, thousands?, underline?, valign?, wrap? | I | Format cells: only the properties given change; "none" clears a color, `clear` starts from plain. |
+| `calc_freeze` | allow_loss?, cols?, rows?, sheet?, sheet_id? | I | Keep the first `rows` and `cols` in view while scrolling; 0 unfreezes. |
+| `calc_import` | path |  | Open a spreadsheet file from the user's home in Calc. |
+| `calc_list` |  | R | List the recent spreadsheets, latest first. |
+| `calc_read` | range?, sheet?, sheet_id? | R | Read a tab: its cells, what formulas compute to, formats, charts, filter. |
+| `calc_sheets` | action?, allow_loss?, confirm?, name?, position?, sheet?, sheet_id? |  | List, add, rename, delete, duplicate, move or activate the tabs of a spreadsheet; formulas follow a rename. |
+| `calc_sort` | allow_loss?, by?, desc?, header?, range, sheet?, sheet_id? |  | Sort the rows of a range by one or more columns; rows move whole, `header` keeps the first in place. |
+| `calc_write` | allow_loss?, cells?, sheet?, sheet_id? |  | Write cells (only the ones listed); an empty string clears one, a key like "Data!B2" names its tab. |
+
+### lite-impress
+
+Data: the user's decks and `~/.local/share/lite/impress/`. `deck_id` is a file's
+path or title, `index` a slide from 0. Object ids stay the same between calls;
+picture ids (`media:p1`) are those of the last `slide_read`. Loss, versions and
+messages as lite-word. A deck's title is its file name: `slide_write` takes no
+`title` (LiteAura's did).
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `slide_create` | slides?, theme?, title? |  | Create a presentation, filled in the same call from `slides`. Give every slide a transition and lists reveal: "bullets" unless asked otherwise. |
+| `slide_delete` | confirm?, deck_id | D | Move a whole presentation to the Trash. |
+| `slide_edit` | allow_loss?, deck_id?, index?, slide |  | Replace the slide at `index` (0-based), or append one without it. The slide is replaced whole, so read it first; its objects stay unless `elements` is given. |
+| `slide_element` | action?, align?, allow_loss?, alt?, behind?, bold?, color?, deck_id?, element_id, fill?, fit?, h?, index?, italic?, rows?, size?, stroke?, text?, valign?, w?, x?, y? |  | Change, reorder or delete one object of a slide, by the id slide_read gives. |
+| `slide_export` | deck_id?, format? |  | Save a copy in Documents as pdf (a page a slide), pptx or odp. |
+| `slide_image` | allow_loss?, alt?, deck_id?, element_id?, fit?, h?, index?, media?, path?, placement?, w?, x?, y? |  | Put a picture on a slide: `full` behind the text, `left` or `right` beside it, `center` framed, or a box of its own. |
+| `slide_import` | path |  | Open a .pptx or .odp file from the user's home in Impress. |
+| `slide_list` |  | R | List the recent presentations, latest first. |
+| `slide_read` | deck_id? | R | Read a presentation: theme and slides, in the shape slide_edit and slide_write take. |
+| `slide_shape` | align?, allow_loss?, behind?, bold?, color?, deck_id?, element_id?, fill?, h?, index?, italic?, shape?, size?, stroke?, stroke_width?, text?, valign?, w?, x?, y? |  | Put a text box or a shape on a slide; a line or arrow runs from x,y to x+w,y+h. |
+| `slide_table` | allow_loss?, deck_id?, element_id?, h?, header?, index?, rows?, size?, title?, w?, x?, y? |  | Put a table on a slide, in the theme's colors; keep it to about 6 rows by 5 columns of short text. |
+| `slide_write` | allow_loss?, deck_id?, slides, theme? |  | Replace every slide of a presentation, and its theme when given; only for full rewrites. A slide without `elements` keeps the objects at its position. |
+
 ### lite-photos
 
 Data: `~/.local/share/lite/photos/photos.db`, the window's store (index,
@@ -591,6 +670,38 @@ not the photo. Every change refreshes the window and the widget.
 | `photos_search` | album?, camera?, favorites?, from?, ids?, kind?, limit?, place?, text?, to?, view? | R N | Find photos and videos; returns the count, the date span and the first photos. |
 | `photos_show` | the search filters, slideshow?, title?, viewer? | N | Open the Photos window on photos. No filter opens the library. |
 | `photos_trash` | action?, ids? | D | Move to the trash, restore, delete for good or empty the trash. |
+
+### lite-studio
+
+Data: `~/.local/share/lite/studio/studio.db` (patterns, projects, presets) and
+the WAV files under `~/Music`. A project can be named by id or title; without
+one the tools take the most recent. Renders and measures run in the server
+with the engine the window plays with; nothing is played. After a change the
+window gets `track <id>` (a new pattern goes on a new track), `changed <id>`
+(it loads the project, asking first when it has unsaved edits) or `refresh`.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `studio_analyze` | bpm?, fx?, steps?, swing?, title?, tuning?, voices | R | Render a pattern without saving it and measure it: lufs, peak, rms_db, crest_db, clipped, range_lu, bands (sub, low, mid, highmid, air). |
+| `studio_arrangement_delete` | confirm, id |  | Permanently delete an arrangement, by its id. |
+| `studio_arrangement_edit` | arrangement_id?, ops |  | Change an arrangement with up to 64 small operations, in order. op: set, add_track, update_track, remove_track, add_clip, update_clip, remove_clip, set_automation. Returns the updated summary. |
+| `studio_arrangement_get` | id | R | A full arrangement: tracks, clips, automation, master. |
+| `studio_arrangement_list` |  | R | The user's arrangements (projects), newest first. |
+| `studio_arrangement_save` | bpm?, clips, fx?, id?, length_beats?, master?, master_fx?, returns?, title?, tracks |  | Create an arrangement, or replace the one with this id. For later changes prefer studio_arrangement_edit. |
+| `studio_audio_info` | path? | R | A WAV file's duration, tempo (bpm, may be null) and loudness. Without path: the WAV files under Music/, newest first. |
+| `studio_catalog` |  | R | Every instrument, effect, Grid module, MIDI effect, tuning and master option, with parameter names, ranges and defaults. |
+| `studio_create` | bpm?, fx?, steps?, swing?, title?, tuning?, voices |  | Compose a pattern, render it and put it on a new track of the open project. Returns its track_id, loudness and peak. |
+| `studio_delete` | confirm, track_id |  | Permanently delete a saved pattern. |
+| `studio_export` | arrangement_id?, bits?, name? |  | Master an arrangement and save it as a WAV under Music/Studio/. Returns its path, lufs, peak and duration_ms. |
+| `studio_get` | track_id | R | A saved pattern's metadata and its full config. |
+| `studio_import_audio` | arrangement_id?, create?, level?, match_tempo?, path, start_beat?, track_name? |  | Put a WAV on a new audio track of an arrangement (the most recent, or a new one with create). |
+| `studio_list` |  | R | The user's saved patterns (tracks), newest first. |
+| `studio_mix_analyze` | arrangement_id? | R | Render an arrangement and measure the master (as studio_analyze), the loudness trim, and each track's lufs and peak after its fader. |
+| `studio_preset_delete` | id |  | Delete a saved preset. |
+| `studio_preset_list` |  | R | Saved presets: instruments, SynthMe synths and WaveMe patches. |
+| `studio_preset_save` | kind?, name, params |  | Save a reusable sound: params as in a voice (synth, midi, fx, level, pan; grid for a WaveMe patch). |
+| `studio_render` | track_id | I | Render a saved pattern again from its config. Returns its length, loudness and peak. |
+| `studio_update` | bpm?, fx?, steps?, swing?, title?, track_id, tuning?, voices | I | Replace a saved pattern's config (send it whole, from studio_get); then studio_render. |
 
 ### lite-reader
 
@@ -750,3 +861,23 @@ starts in 3 ms (4.1 MB RSS).
 | `store_install` | package | | Install a package; the user confirms and may be asked the password. |
 | `store_update` | packages? | | Update the given packages, or everything when none is given. |
 | `store_remove` | package | D | Remove an installed package; its users' files stay. |
+
+### lite-traveler
+
+LiteAura's 22 tools on `traveler.db`. A missing position is gpsd's, else the one
+set by hand, else the last known. Read only: `list_trips`, `get_trip`,
+`get_active_trip`, `trip_stats`, `list_locations`, `trip_route`, `map_search`,
+`map_reverse`, `map_route`, `map_poi`, `list_diary`, `get_diary`, `search_diary`.
+Changes: `create_trip`, `start_trip`, `end_trip`, `submit_location`, `plan_trip`,
+`show_artifact`, `update_artifact`, `navigate_to` (starts guidance in the window).
+Destructive: `generate_diary` (replaces the day's entry). The caller writes the
+prose: `content`; `narrative`, `day_plans`, `guides`.
+
+### lite-scanprint
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `printers_list` | | R | Printers with state, problems and ink. |
+| `print_jobs` | finished? | R | Jobs under way and the last five finished. |
+| `print_file` | path, printer?, copies?, pages?, two_sided?, grey? | D | Opens the print dialog; the user prints. Answers `pending`. |
+| `scan_document` | scanner?, source?, mode?, resolution?, format?, name? | D | Asks in the window; the user scans. Answers `pending`. |

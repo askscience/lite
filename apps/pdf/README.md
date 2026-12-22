@@ -52,7 +52,8 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
   PDF, delete.
 - **Edits** run on a worker thread and are kept in memory with their undo
   steps (25 steps, 64 MB at most) until Save (Ctrl+S) writes the file; Save a
-  copy (Ctrl+Shift+S) writes elsewhere. Edits asked for while one runs follow
+  copy (Ctrl+Shift+S) writes elsewhere. Print (Ctrl+P, when Scan & Print is
+  installed) opens its print dialog with the pages as they are, edits included. Edits asked for while one runs follow
   in order. Closing or opening another file with unsaved changes asks first.
 - **Changes from outside**: the MCP server writes the file and sends
   `changed <path>`; a window with no unsaved changes reloads (also when the
@@ -115,7 +116,6 @@ opened last. See [docs/mcp.md](../../docs/mcp.md).
 
 ## Not yet
 
-- Printing (Lite has no print dialog yet).
 - Password-protected PDFs (the renderer takes a password; the window does not
   ask for one).
 - Editing text in place (LiteAura's "Change text" line editor and "Add text"

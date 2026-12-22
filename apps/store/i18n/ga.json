@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Nuashonruithe á seiceáil…",
   "store.stage.finishing": "Á chríochnú…",
   "store.fit.weak": "Teastaíonn ríomhaire níos cumhachtaí",
+  "store.fit.gpu": "Teastaíonn cárta grafaice",
   "store.fit.slow": "D'fhéadfadh sé a bheith mall ar an ríomhaire seo",
   "store.noBackend.title": "Teastaíonn seirbhís pacáistí le suiteáil",
   "store.noBackend.body": "Suiteáil é le: {command}",

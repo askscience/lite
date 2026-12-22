@@ -122,7 +122,8 @@ still gets its fast matrix code.
 
 `lite-voice-piper` is ONNX Runtime (CPU, standard operators) and
 `native/piper/lite-voice-piper.c`, static musl, built in the same kind of
-Alpine root (about 20 minutes on 16 threads, 3 GB of build tree):
+Alpine root (about 35 minutes on 16 threads, 1.1 GB of build tree; ONNX
+Runtime's memory planner is patched, `native/piper/ort-planner.patch`):
 
 ```sh
 unshare --user --map-root-user --map-auto --mount --fork sh -c \
@@ -130,9 +131,14 @@ unshare --user --map-root-user --map-auto --mount --fork sh -c \
 mkdir -p $R/src && cp -r voice/native/piper.sh voice/native/piper $R/src/
 unshare --user --map-root-user --map-auto --mount --pid --fork --mount-proc=$R/proc \
   /usr/sbin/chroot $R sh /src/piper.sh /work /out
-# $R/out/lite-voice-piper, and $R/lite-voice-piper-1-x86_64-musl.zip with its .sha256:
+# $R/out/lite-voice-piper, and $R/lite-voice-piper-<PIPER_VERSION>-x86_64-musl.zip with its .sha256:
 # its size and SHA-256 are pinned in src/piper.rs (HELPER_ZIP_SIZE, HELPER_ZIP_SHA256).
 ```
+
+The helper's own options, for measuring: `--times` (each step's time on
+stderr), `--verbose` (ONNX Runtime's log), `--level all|extended|basic|none`,
+`--no-prepack`, `--no-arena`; `--optimize MODEL.onnx OUT.ort` writes the
+optimized graph lite-voice keeps beside each voice.
 
 The voices' pins come from `python3 -I native/piper-voices.py` (writes
 `src/piper_voices.rs`).
@@ -143,8 +149,8 @@ The voices' pins come from `python3 -I native/piper-voices.py` (writes
 |---|---|
 | `~/.config/lite/voice.json` | settings (Settings › Voice writes it): engines, language, model size, remote setups (by id), speed, pitch, wait, unload time, when the chat reads replies aloud |
 | `~/.local/share/lite/voice/vosk/<model>/` | downloaded models (`LITE_VOICE_DIR` moves the folder) |
-| `~/.local/share/lite/voice/piper/<voice>/` | downloaded Piper voices (`.onnx`, `.onnx.json`) |
-| `~/.local/share/lite/voice/bin/lite-voice-piper-1/` | Piper's helper when no package installed it (`<prefix>/lib/lite/lite-voice-piper`, `LITE_VOICE_PIPER`) |
+| `~/.local/share/lite/voice/piper/<voice>/` | downloaded Piper voices (`.onnx`, `.onnx.json`) and their graph optimized for this machine (`.ort`, `.ort-stamp`) |
+| `~/.local/share/lite/voice/bin/lite-voice-piper-2/` | Piper's helper when no package installed it (`<prefix>/lib/lite/lite-voice-piper`, `LITE_VOICE_PIPER`) |
 | `<prefix>/share/lite/voice/espeak-ng-data/` | eSpeak NG's data (`LITE_VOICE_ESPEAK_DATA` overrides) |
 | `$XDG_RUNTIME_DIR/lite/lite-voice.sock`, `voice.json`, `voice-status.json` | the daemon's socket, its state, the status for Settings |
 

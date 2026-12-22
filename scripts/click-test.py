@@ -2,7 +2,8 @@
 """Counts how many clicks a Lite app acts on, in a private headless sway.
 
     scripts/click-test.py [--compositor sway|swayfx] [--scale 1|1.5|2]
-                          [--app calculator|music] [--rounds N]
+                          [--app calculator|music|capture|recorder|screenshot]
+                          [--rounds N]
 
 Starts its own headless sway (plain sway on pixman, or SwayFX on the GPU's
 render node with gles2), runs the app with LITE_UI_TRACE_INPUT=1 and a private
@@ -12,6 +13,9 @@ and quick clicks, touchpad taps with no motion before them, clicks while a
 hover fade is running, clicks right after the window took focus. It then
 counts the clicks the app reports as acted (`lite-ui input: acted ...`) and
 prints `registered/injected` for each pattern. Exit status 1 when one is lost.
+Capture, Recorder and Screenshot report their targets themselves (`debug
+hits`, lite_ui::hitmap); Recorder and Screenshot need a library to click:
+LITE_CLICK_FIXTURES names a home whose files are copied into the private one.
 
 Never touches the live session: its own runtime dir, no real input devices.
 The app binaries come from $CARGO_TARGET_DIR (default ~/.cache/lite-main-target)
@@ -150,7 +154,13 @@ class AppLog:
 def start_app(sway, name, fx, args=()):
     home = os.path.join(sway.dir, "home")
     os.makedirs(home, exist_ok=True)
-    env = dict(sway.env, HOME=home, LITE_UI_TRACE_INPUT="1")
+    # No sound, ever: a null sink and a stub lite-voice first on the PATH.
+    stub = os.path.join(sway.dir, "stub")
+    os.makedirs(stub, exist_ok=True)
+    with open(os.path.join(stub, "lite-voice"), "w") as f:
+        f.write("#!/bin/sh\nexit 0\n")
+    os.chmod(os.path.join(stub, "lite-voice"), 0o755)
+    env = dict(sway.env, HOME=home, LITE_UI_TRACE_INPUT="1", LITE_AUDIO="null", LITE_AUDIO_IN="null", PATH=stub + ":" + os.environ.get("PATH", ""))
     for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(k, None)
     if fx:
@@ -324,11 +334,76 @@ def music(sway, fx, rounds, chips=False):
         proc.terminate()
 
 
+def app_hits(sway, log, env, name):
+    """The targets `name` reports (`debug hits`, lite_ui::hitmap): {target: center}."""
+    ox, oy = card_origin(sway, name, log)
+    subprocess.run([os.path.join(BIN, name), "debug", "hits"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.4)
+    found = {}
+    for l in log.lines():
+        g = re.match(r"^" + re.escape(name) + r" hit (.+) (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)$", l)
+        if g:
+            k, x, y, w, h = g.groups()
+            found[k] = (ox + float(x) + float(w) / 2, oy + float(y) + float(h) / 2)
+    return found
+
+
+def ported(sway, fx, rounds, app):
+    """lite-screenshot, lite-recorder or lite-capture: clicks on targets that act
+    without leaving the window (a list row, the editor's tools, the source and
+    sound toggles, the player's skip buttons)."""
+    name = "lite-" + app
+    home = os.path.join(sway.dir, "home")
+    # A home with a recording and a screenshot in the libraries
+    # (LITE_CLICK_FIXTURES, a copy of a test home).
+    fixtures = os.environ.get("LITE_CLICK_FIXTURES")
+    if app in ("recorder", "screenshot"):
+        if not fixtures:
+            raise SystemExit(f"{name} needs LITE_CLICK_FIXTURES: a home with a {app} library")
+        shutil.copytree(fixtures, home, dirs_exist_ok=True)
+    proc, log, env = start_app(sway, name, fx)
+    try:
+        hits = app_hits(sway, log, env, name)
+        if app in ("recorder", "screenshot"):
+            # Open the first item, then ask again: the editor or player shows.
+            row = next((v for k, v in hits.items() if k.startswith("Row(")), None)
+            if not row:
+                raise SystemExit(f"{name} lists nothing: {log.path}")
+            bot = Bot(sway.env, sway.logical)
+            bot.do("click %.1f %.1f 60" % row)
+            bot.stop()
+            time.sleep(0.6)
+            hits = app_hits(sway, log, env, name)
+        want = {
+            "capture": ["Screen", "Window", "Region", "Mic", "Desktop", "Cursor"],
+            "recorder": ["Row(0)", "Back10", "Fwd10"],
+            "screenshot": ["Row(0)"],
+        }[app]
+        targets = [hits[k] for k in want if k in hits]
+        if app == "screenshot":
+            targets += [v for k, v in hits.items() if k.startswith("Ed(Tool")]
+        if len(targets) < 2:
+            raise SystemExit(f"{name}: too few targets in {sorted(hits)}: {log.path}")
+        print(f"{name} targets: {len(targets)} of {sorted(hits)}")
+        cw, ch, _ = log.margin()
+        ox, oy = card_origin(sway, name, log)
+        bot = Bot(sway.env, sway.logical)
+        away = (ox - 40 if ox > 60 else ox + cw + 40, oy + ch / 2)
+        try:
+            bot.do("move %.1f %.1f" % away)
+            res = run_pattern_counts(bot, log, targets, rounds, away, settle=0.4)
+        finally:
+            bot.stop()
+        return res, log
+    finally:
+        proc.terminate()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--compositor", choices=["sway", "swayfx"], default="sway")
     ap.add_argument("--scale", type=float, default=1.0)
-    ap.add_argument("--app", choices=["calculator", "music", "music-chips"], default="calculator")
+    ap.add_argument("--app", choices=["calculator", "music", "music-chips", "screenshot", "recorder", "capture"], default="calculator")
     ap.add_argument("--rounds", type=int, default=30)
     ap.add_argument("--size", default="1920x1080")
     ap.add_argument("--keep-log", action="store_true")
@@ -343,6 +418,8 @@ def main():
     try:
         if a.app == "calculator":
             res, log = calculator(sway, fx, a.rounds)
+        elif a.app in ("screenshot", "recorder", "capture"):
+            res, log = ported(sway, fx, a.rounds, a.app)
         else:
             res, log = music(sway, fx, a.rounds, chips=a.app == "music-chips")
         total = (0, 0)

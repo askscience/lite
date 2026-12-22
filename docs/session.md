@@ -95,6 +95,7 @@ draws the background).
 | Super+N | a new workspace (`lite-bar workspace new`) |
 | Super+K | show or hide the on-screen keyboard (`lite-keyboard toggle`) |
 | Print, Shift+Print, Alt+Print | a screenshot of the whole screen, a region, the focused window (`lite-screenshot full\|region\|focused`): saved to `~/Pictures/Screenshots` and copied |
+| Ctrl+Print | start a screen recording, or stop the one that is on (`lite-capture toggle`) |
 | Ctrl+Alt+Down, Ctrl+Alt+Up | open the launcher, close it |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |

@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Søger efter opdateringer…",
   "store.stage.finishing": "Afslutter…",
   "store.fit.weak": "Kræver en kraftigere computer",
+  "store.fit.gpu": "Kræver et grafikkort",
   "store.fit.slow": "Kan være langsom på denne computer",
   "store.noBackend.title": "Installation kræver en pakketjeneste",
   "store.noBackend.body": "Installer den med: {command}",

@@ -18,6 +18,7 @@ macro_rules! catalog {
 
 catalog! {
     doc => "ui/doc",
+    printer => "ui/printer",
     grid => "ui/grid",
     chevron_left => "ui/chevron-left",
     chevron_right => "ui/chevron-right",

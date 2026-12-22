@@ -1,6 +1,6 @@
 [package]
 name = "lite-store"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Store: find, install, update and remove apps from the distribution's packages and Lite's own repository"
 license = "GPL-3.0-only"

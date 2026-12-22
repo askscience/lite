@@ -1,0 +1,22 @@
+[package]
+name = "lite-screenshot-core"
+version = "0.1.4"
+edition = "2021"
+description = "Core of lite-screenshot: capture the screen, annotate and save the shot"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_screenshot_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+# PNG for the shots, JPEG for the history thumbnails.
+image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }
+# Text annotations: glyph rasterising with an installed font.
+rusttype = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }
+shiny-wlcapture = { path = "../../../crates/shiny-wlcapture", version = "0.1.0" }

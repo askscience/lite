@@ -1,6 +1,6 @@
 [package]
 name = "lite-reader"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2021"
 description = "Reader: EPUB e-books, plain text, markdown and comics, with highlights and notes"
 license = "GPL-3.0-only"

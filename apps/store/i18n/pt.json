@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Verificando atualizações…",
   "store.stage.finishing": "A concluir…",
   "store.fit.weak": "Precisa de um computador mais potente",
+  "store.fit.gpu": "Precisa de uma placa gráfica",
   "store.fit.slow": "Pode ser lenta neste computador",
   "store.noBackend.title": "Para instalar é preciso um serviço de pacotes",
   "store.noBackend.body": "Instale-o com: {command}",

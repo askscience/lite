@@ -159,7 +159,7 @@ pub fn status(v: &Voice) -> Status {
         offline_built: offline::BUILT,
         espeak_data: crate::paths::espeak_data().is_some(),
         piper: offline::BUILT && piper::available(),
-        piper_engine: piper::helper_path().is_some(),
+        piper_engine: piper::speaking_helper().is_some(),
         language: v.cfg.language(),
         stt: stt.iter().map(|s| s.name()).collect(),
         tts: v.tts_plan().iter().map(|t| t.name()).collect(),

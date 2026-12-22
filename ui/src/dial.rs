@@ -148,22 +148,29 @@ fn stroke_arc(cv: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, width
 /// Paints the dial in `r` (at least [`W`] x [`H`]; centred in it). `hover`
 /// 0..=1; `label` is shown in capitals as given.
 pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, d: &Dial, label: &str, value: &str, hover: f32) {
+    paint_sized(cv, text, r, KNOB, d, label, value, hover);
+}
+
+/// The same with a smaller knob, for dense panels (a mixer's strip): `r` is
+/// `knob + 18` tall at least.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_sized(cv: &mut Canvas, text: &mut Text, r: R, knob: f32, d: &Dial, label: &str, value: &str, hover: f32) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
     let accent = th.color("palette.accent");
     let cx = r.0 + r.2 / 2.0;
-    let cy = r.1 + KNOB / 2.0;
+    let cy = r.1 + knob / 2.0;
     let set = d.is_set() || d.dragging();
     // The knob's plate: the hover glass, accent-tinted when set.
     if set {
-        fill_circle(cv, cx, cy, KNOB / 2.0, fade(accent, 0.12));
+        fill_circle(cv, cx, cy, knob / 2.0, fade(accent, 0.12));
     } else if hover > 0.0 {
-        fill_circle(cv, cx, cy, KNOB / 2.0, fade(th.color("palette.text"), 0.06 * hover));
+        fill_circle(cv, cx, cy, knob / 2.0, fade(th.color("palette.text"), 0.06 * hover));
     }
     // 44-unit viewBox, radius 18: scaled to the knob.
-    let s = KNOB / 44.0;
+    let s = knob / 44.0;
     let rad = 18.0 * s;
     let start = 135f32.to_radians();
     let sweep = 270f32.to_radians();
@@ -172,8 +179,8 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, d: &Dial, label: &str, valu
     let (lo, hi) = (f.min(n), f.max(n));
     stroke_arc(cv, cx, cy, rad, start + sweep * lo, start + sweep * hi, 3.0 * s * 0.8, accent);
     let fg = if set { accent } else { th.color("palette.text") };
-    text.draw_center(cv, value, cx, (cy + 4.0).round(), 11.0, Weight::Regular, fg);
-    let (ly, max, muted) = (r.1 + KNOB + 14.0, r.2 + 6.0, th.color("palette.muted"));
+    text.draw_center(cv, value, cx, (cy + 4.0).round(), if knob < 44.0 { 9.5 } else { 11.0 }, Weight::Regular, fg);
+    let (ly, max, muted) = (r.1 + knob + if knob < 44.0 { 11.0 } else { 14.0 }, r.2 + 6.0, th.color("palette.muted"));
     if text.width(label, 9.0, Weight::Medium) <= max {
         text.draw_center(cv, label, cx, ly, 9.0, Weight::Medium, muted);
     } else {

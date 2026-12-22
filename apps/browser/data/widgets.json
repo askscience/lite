@@ -1,0 +1,71 @@
+{
+  "app": "lite-browser",
+  "widgets": [
+    {
+      "id": "bookmarks",
+      "icon": "ui/star",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x3"
+      ],
+      "default": "4x2",
+      "name": "Bookmarks",
+      "description": "Your bookmarks as tiles, with a search that opens the browser",
+      "names": {
+        "bg": "Отметки",
+        "cs": "Záložky",
+        "da": "Bogmærker",
+        "de": "Lesezeichen",
+        "el": "Σελιδοδείκτες",
+        "es": "Marcadores",
+        "et": "Järjehoidjad",
+        "fi": "Kirjanmerkit",
+        "fr": "Favoris",
+        "ga": "Leabharmharcanna",
+        "hr": "Zabilješke",
+        "hu": "Könyvjelzők",
+        "it": "Segnalibri",
+        "lt": "Adresynas",
+        "lv": "Grāmatzīmes",
+        "mt": "Bookmarks",
+        "nl": "Favorieten",
+        "pl": "Zakładki",
+        "pt": "Favoritos",
+        "ro": "Favorite",
+        "ru": "Закладки",
+        "sk": "Záložky",
+        "sl": "Zaznamki",
+        "sv": "Bokmärken",
+        "uk": "Закладки"
+      },
+      "descriptions": {
+        "bg": "Отметките ви като плочки, с търсене, което отваря браузъра",
+        "cs": "Vaše záložky jako dlaždice, s vyhledáváním, které otevře prohlížeč",
+        "da": "Dine bogmærker som felter, med en søgning der åbner browseren",
+        "de": "Deine Lesezeichen als Kacheln, mit einer Suche, die den Browser öffnet",
+        "el": "Οι σελιδοδείκτες σας σε πλακίδια, με αναζήτηση που ανοίγει τον περιηγητή",
+        "es": "Tus marcadores en mosaicos, con una búsqueda que abre el navegador",
+        "et": "Sinu järjehoidjad paanidena ja otsing, mis avab brauseri",
+        "fi": "Kirjanmerkkisi ruutuina sekä haku, joka avaa selaimen",
+        "fr": "Vos favoris en vignettes, avec une recherche qui ouvre le navigateur",
+        "ga": "Do leabharmharcanna mar thíleanna, le cuardach a osclaíonn an brabhsálaí",
+        "hr": "Vaše oznake kao pločice, s pretraživanjem koje otvara preglednik",
+        "hu": "A könyvjelzőid csempékként, a böngészőt megnyitó kereséssel",
+        "it": "I tuoi segnalibri in riquadri, con una ricerca che apre il browser",
+        "lt": "Jūsų žymės plytelėse ir paieška, atidaranti naršyklę",
+        "lv": "Tavas grāmatzīmes flīzēs un meklēšana, kas atver pārlūku",
+        "mt": "Il-bookmarks tiegħek f'madum, b'tfittxija li tiftaħ il-browser",
+        "nl": "Je bladwijzers als tegels, met een zoekveld dat de browser opent",
+        "pl": "Twoje zakładki jako kafelki, z wyszukiwaniem otwierającym przeglądarkę",
+        "pt": "Os seus marcadores em mosaicos, com uma pesquisa que abre o navegador",
+        "ro": "Marcajele tale ca dale, cu o căutare care deschide browserul",
+        "ru": "Ваши закладки плитками и поиск, который открывает браузер",
+        "sk": "Vaše záložky ako dlaždice, s vyhľadávaním, ktoré otvorí prehliadač",
+        "sl": "Vaši zaznamki kot ploščice, z iskanjem, ki odpre brskalnik",
+        "sv": "Dina bokmärken som rutor, med en sökning som öppnar webbläsaren",
+        "uk": "Ваші закладки плитками і пошук, що відкриває браузер"
+      }
+    }
+  ]
+}

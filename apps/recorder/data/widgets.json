@@ -1,0 +1,71 @@
+{
+  "app": "lite-recorder",
+  "widgets": [
+    {
+      "id": "record",
+      "icon": "ui/mic",
+      "sizes": [
+        "1x1",
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Record",
+      "description": "A big record button, the time while recording and the last memo to play",
+      "names": {
+        "bg": "Запис",
+        "cs": "Nahrávat",
+        "da": "Optag",
+        "de": "Aufnehmen",
+        "el": "Εγγραφή",
+        "es": "Grabar",
+        "et": "Salvesta",
+        "fi": "Tallenna",
+        "fr": "Enregistrer",
+        "ga": "Taifead",
+        "hr": "Snimi",
+        "hu": "Felvétel",
+        "it": "Registra",
+        "lt": "Įrašyti",
+        "lv": "Ierakstīt",
+        "mt": "Irreġistra",
+        "nl": "Opnemen",
+        "pl": "Nagrywaj",
+        "pt": "Gravar",
+        "ro": "Înregistrează",
+        "ru": "Запись",
+        "sk": "Nahrávať",
+        "sl": "Snemaj",
+        "sv": "Spela in",
+        "uk": "Запис"
+      },
+      "descriptions": {
+        "bg": "Голям бутон за запис, времето по време на запис и последната бележка за пускане",
+        "cs": "Velké tlačítko nahrávání, čas během nahrávání a poslední poznámka k přehrání",
+        "da": "En stor optageknap, tiden under optagelse og det seneste memo til afspilning",
+        "de": "Eine große Aufnahmetaste, die Zeit während der Aufnahme und das letzte Memo zum Abspielen",
+        "el": "Ένα μεγάλο κουμπί εγγραφής, ο χρόνος κατά την εγγραφή και η τελευταία σημείωση για αναπαραγωγή",
+        "es": "Un gran botón de grabar, el tiempo mientras grabas y la última nota para reproducir",
+        "et": "Suur salvestusnupp, aeg salvestamise ajal ja viimane memo esitamiseks",
+        "fi": "Iso tallennuspainike, aika tallennuksen aikana ja viimeisin muistio toistettavaksi",
+        "fr": "Un grand bouton d'enregistrement, le temps pendant l'enregistrement et le dernier mémo à écouter",
+        "ga": "Cnaipe mór taifeadta, an t-am le linn taifeadta agus an meabhrán is déanaí le seinm",
+        "hr": "Veliki gumb za snimanje, vrijeme tijekom snimanja i posljednja bilješka za reprodukciju",
+        "hu": "Nagy felvétel gomb, az idő felvétel közben és a legutóbbi jegyzet lejátszásra",
+        "it": "Un grande pulsante di registrazione, il tempo mentre registri e l'ultimo memo da ascoltare",
+        "lt": "Didelis įrašymo mygtukas, laikas įrašant ir paskutinis įrašas perklausai",
+        "lv": "Liela ierakstīšanas poga, laiks ierakstīšanas laikā un pēdējā piezīme atskaņošanai",
+        "mt": "Buttuna kbira biex tirreġistra, il-ħin waqt ir-reġistrazzjoni u l-aħħar nota biex tindaqq",
+        "nl": "Een grote opnameknop, de tijd tijdens het opnemen en het laatste memo om af te spelen",
+        "pl": "Duży przycisk nagrywania, czas podczas nagrywania i ostatnia notatka do odtworzenia",
+        "pt": "Um grande botão de gravar, o tempo durante a gravação e a última nota para reproduzir",
+        "ro": "Un buton mare de înregistrare, timpul în timpul înregistrării și ultima notiță de redat",
+        "ru": "Большая кнопка записи, время во время записи и последняя заметка для прослушивания",
+        "sk": "Veľké tlačidlo nahrávania, čas počas nahrávania a posledná poznámka na prehratie",
+        "sl": "Velik gumb za snemanje, čas med snemanjem in zadnji zapisek za predvajanje",
+        "sv": "En stor inspelningsknapp, tiden under inspelning och det senaste memot att spela upp",
+        "uk": "Велика кнопка запису, час під час запису й остання нотатка для відтворення"
+      }
+    }
+  ]
+}

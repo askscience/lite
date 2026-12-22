@@ -692,6 +692,7 @@ pub fn act(me: &mut Pdf, cx: &mut Cx<Pdf>, a: Act) {
         Act::Redo => me.step(cx, true),
         Act::Save => me.save(cx),
         Act::SaveAs => me.save_as_dialog(cx),
+        Act::Print => me.print(cx),
         Act::Open => me.open_dialog(cx),
     }
 }
@@ -716,6 +717,9 @@ pub fn doc_menu(me: &mut Pdf, cx: &mut Cx<Pdf>) {
     }
     entries.push(Entry::Item(Item::new(cmd::SAVE, t("plugin.pdf.toolbar.save"), "ui/save").disabled(!dirty)));
     entries.push(Entry::Item(Item::new(cmd::SAVE_AS, t("plugin.pdf.toolbar.saveAs"), "ui/download").disabled(!has)));
+    if lite_core::print::available() {
+        entries.push(Entry::Item(Item::new(cmd::PRINT, t("plugin.pdf.toolbar.print"), "ui/printer").disabled(!has)));
+    }
     entries.push(Entry::Separator);
     entries.push(Entry::Item(Item::new(cmd::MERGE, t("plugin.pdf.menu.mergeFrom"), "ui/layers").disabled(!has)));
     entries.push(Entry::Item(Item::new(cmd::HEADER_FOOTER, t("plugin.pdf.menu.headerFooter"), "ui/heading").disabled(!has)));
@@ -758,6 +762,7 @@ fn menu_item(me: &mut Pdf, cx: &mut Cx<Pdf>, what: MenuFor, id: u32) {
             cmd::OPEN => me.open_dialog(cx),
             cmd::SAVE => me.save(cx),
             cmd::SAVE_AS => me.save_as_dialog(cx),
+            cmd::PRINT => me.print(cx),
             cmd::MERGE => me.choose(cx, lite_ui::filechooser::Options::open(false).title(t("plugin.pdf.menu.mergeFrom")), Choose::Merge),
             cmd::HEADER_FOOTER => header_footer(me, cx),
             cmd::WATERMARK => me.prompt(cx, t("plugin.pdf.dialog.watermarkText"), t("plugin.pdf.dialog.watermarkDefault"), PromptFor::Watermark),
@@ -997,6 +1002,7 @@ pub fn key(me: &mut Pdf, cx: &mut Cx<Pdf>, k: Key) {
             Some('o') => me.open_dialog(cx),
             Some('s') if k.shift => me.save_as_dialog(cx),
             Some('s') => me.save(cx),
+            Some('p') => me.print(cx),
             Some('f') => me.open_find(cx),
             Some('z') if k.shift => me.step(cx, true),
             Some('z') => me.step(cx, false),

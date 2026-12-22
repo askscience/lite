@@ -348,6 +348,34 @@ impl Db {
         Ok(db)
     }
 
+    /// Opens another program's database only to read it, creating no file beside
+    /// it. While that program runs (its write-ahead log has something in it)
+    /// this is an ordinary reader; otherwise the file is opened as immutable,
+    /// so SQLite makes no `-wal` or `-shm` there.
+    pub fn open_read_only(path: &std::path::Path) -> Result<Self, AppError> {
+        if !path.is_file() {
+            return Err(AppError::Internal(format!("{}: no such database", path.display())));
+        }
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        let live = std::fs::metadata(&wal).is_ok_and(|m| m.len() > 0);
+        // Reserved characters of a URI file name.
+        let name = path.to_string_lossy().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+        let uri = CString::new(format!("file:{name}?mode=ro{}", if live { "" } else { "&immutable=1" }))
+            .map_err(|_| AppError::Internal("invalid database path".into()))?;
+        let flags = libsqlite3_sys::SQLITE_OPEN_READONLY | libsqlite3_sys::SQLITE_OPEN_URI;
+        let mut raw: *mut sqlite3 = std::ptr::null_mut();
+        let rc = unsafe { libsqlite3_sys::sqlite3_open_v2(uri.as_ptr(), &mut raw, flags, std::ptr::null()) };
+        if rc != SQLITE_OK {
+            if !raw.is_null() {
+                unsafe { libsqlite3_sys::sqlite3_close(raw) };
+            }
+            return Err(AppError::Internal(format!("{}: cannot be opened", path.display())));
+        }
+        unsafe { libsqlite3_sys::sqlite3_busy_timeout(raw, 3_000) };
+        Ok(Db { raw: Mutex::new(raw) })
+    }
+
     /// Runs every `(name, sql)` migration not run before, in order, each in its
     /// own transaction, and records it in `_lite_migrations`. Returns the names it
     /// ran. A migration that fails is rolled back and reported; later ones are still

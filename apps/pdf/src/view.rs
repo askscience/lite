@@ -73,6 +73,9 @@ pub fn actions<'a>(me: &Pdf, page: &'a str, zoom: &'a str) -> Vec<Action<'a, Act
         Action::icon(Act::Save, icons::save, t("plugin.pdf.toolbar.save")).disabled(!dirty || busy).keep(),
         Action::icon(Act::Open, icons::folder_open, t("plugin.pdf.menu.importPdf")),
     ];
+    if lite_core::print::available() {
+        v.insert(v.len() - 1, Action::icon(Act::Print, icons::printer, t("plugin.pdf.toolbar.print")).disabled(!has));
+    }
     if me.lay.compact {
         v.push(Action::icon(Act::Outline, icons::list, t("plugin.pdf.outline.title")).in_menu().disabled(!has));
         v.push(Action::icon(Act::SaveAs, icons::download, t("plugin.pdf.toolbar.saveAs")).in_menu().disabled(!has));

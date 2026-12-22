@@ -1,0 +1,33 @@
+[package]
+name = "lite-browser-core"
+version = "0.3.7"
+edition = "2021"
+description = "Core of lite-browser: history, bookmarks, downloads, news, previews, password vault, imports and ad blocking"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_browser_core"
+path = "src/lib.rs"
+
+[dependencies]
+lite-compat = { path = "../../../compat", features = ["db", "http"] }
+shiny-filter-core = { path = "../../../crates/shiny-filter-core" }
+shiny-vault = { path = "../../../crates/shiny-vault" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "stream", "blocking", "gzip", "brotli"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "rt"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+futures = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+parking_lot = "0.12"
+zeroize = "1"
+base64 = "0.22"
+semver = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"

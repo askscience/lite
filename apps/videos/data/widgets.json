@@ -1,0 +1,70 @@
+{
+  "app": "lite-videos",
+  "widgets": [
+    {
+      "id": "continue",
+      "icon": "ui/history",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "4x2",
+      "name": "Continue watching",
+      "description": "Pick up the videos you stopped halfway",
+      "names": {
+        "bg": "Продължи гледането",
+        "cs": "Pokračovat ve sledování",
+        "da": "Se videre",
+        "de": "Weiterschauen",
+        "el": "Συνέχεια παρακολούθησης",
+        "es": "Seguir viendo",
+        "et": "Jätka vaatamist",
+        "fi": "Jatka katsomista",
+        "fr": "Reprendre",
+        "ga": "Lean ort ag féachaint",
+        "hr": "Nastavi gledati",
+        "hu": "Folytatás",
+        "it": "Continua a guardare",
+        "lt": "Žiūrėti toliau",
+        "lv": "Turpināt skatīties",
+        "mt": "Kompli ara",
+        "nl": "Verder kijken",
+        "pl": "Oglądaj dalej",
+        "pt": "Continuar a ver",
+        "ro": "Continuă vizionarea",
+        "ru": "Продолжить просмотр",
+        "sk": "Pokračovať v sledovaní",
+        "sl": "Nadaljuj z ogledom",
+        "sv": "Fortsätt titta",
+        "uk": "Продовжити перегляд"
+      },
+      "descriptions": {
+        "bg": "Продължи видеата, които си спрял по средата",
+        "cs": "Navažte na videa, která jste zastavili v půlce",
+        "da": "Fortsæt de videoer, du stoppede halvvejs",
+        "de": "Mach mit den Videos weiter, die du mittendrin angehalten hast",
+        "el": "Συνέχισε τα βίντεο που σταμάτησες στη μέση",
+        "es": "Retoma los vídeos que dejaste a medias",
+        "et": "Jätka videoid, mis jäid pooleli",
+        "fi": "Jatka videoita, jotka jäivät kesken",
+        "fr": "Reprenez les vidéos arrêtées en cours de route",
+        "ga": "Lean ar aghaidh leis na físeáin a stop tú leath bealaigh",
+        "hr": "Nastavi videozapise koje si zaustavio na pola",
+        "hu": "Folytasd a félbehagyott videókat",
+        "it": "Riprendi i video lasciati a metà",
+        "lt": "Tęsk vaizdo įrašus, kuriuos sustabdei pusiaukelėje",
+        "lv": "Turpini video, ko apturēji pusceļā",
+        "mt": "Kompli l-vidjows li waqqaft f’nofshom",
+        "nl": "Kijk verder waar je bent gestopt",
+        "pl": "Wróć do filmów przerwanych w połowie",
+        "pt": "Retome os vídeos que deixou a meio",
+        "ro": "Reia videoclipurile oprite la jumătate",
+        "ru": "Продолжите видео, остановленные на середине",
+        "sk": "Pokračujte vo videách zastavených v polovici",
+        "sl": "Nadaljuj videoposnetke, ki si jih ustavil na pol",
+        "sv": "Fortsätt med videor du stoppade halvvägs",
+        "uk": "Продовжте відео, зупинені на півдорозі"
+      }
+    }
+  ]
+}

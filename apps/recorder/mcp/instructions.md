@@ -1,0 +1,1 @@
+The Recorder app keeps the user's voice memos: audio files in their home (~/Recordings by default), each with a title, tags, its date and, once transcribed, a word-timed transcript made by the desktop's local speech recognition (Whisper, on this machine). Every recording belongs to the current user.

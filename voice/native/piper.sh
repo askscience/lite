@@ -28,7 +28,7 @@
 
 set -eu
 
-PIPER_VERSION=1
+PIPER_VERSION=2
 WORK=$(mkdir -p "$1" && cd "$1" && pwd)
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 JOBS=${JOBS:-$(nproc)}
@@ -58,6 +58,9 @@ if [ ! -f "$WORK/.done-src" ]; then
     sed -i 's/^#if !defined(__ANDROID__) && !defined(__wasm__) && !defined(_OPSCHEMA_LIB_) && !defined(_AIX)$/#if defined(__GLIBC__) \&\& !defined(__ANDROID__) \&\& !defined(__wasm__) \&\& !defined(_OPSCHEMA_LIB_) \&\& !defined(_AIX)/' \
         "$SRC/onnxruntime/core/platform/posix/stacktrace.cc"
     grep -q '^#if defined(__GLIBC__) && !defined(__ANDROID__)' "$SRC/onnxruntime/core/platform/posix/stacktrace.cc"
+    # The memory planner parsed a type's text for every pair of buffers it
+    # compared: 17 of the 20 s a voice took to load on the netbook.
+    (cd "$SRC" && patch -p1 < "$HERE/piper/ort-planner.patch")
     touch "$WORK/.done-src"
 fi
 
@@ -80,9 +83,9 @@ if [ ! -f "$WORK/.done-ort" ]; then
         -Donnxruntime_USE_TELEMETRY=OFF \
         -DFLATBUFFERS_LOCALE_INDEPENDENT=0 \
         -Donnxruntime_RUN_ONNX_TESTS=OFF >/dev/null
-    cmake --build "$BUILD" -j "$JOBS"
     touch "$WORK/.done-ort"
 fi
+cmake --build "$BUILD" -j "$JOBS"
 # Static libraries link nothing, so re2 (the RegexFullMatch kernel's) is not
 # built on the way: build it too (nothing to do when it is there).
 cmake --build "$BUILD" -j "$JOBS" --target re2
@@ -95,6 +98,8 @@ LIBS=$(find "$BUILD" -name '*.a' ! -name '*gtest*' ! -name '*gmock*' ! -name '*b
 gcc $CFLAGS_BASE -std=c11 -I"$SRC/include/onnxruntime/core/session" -c -o "$WORK/lite-voice-piper.o" "$HERE/piper/lite-voice-piper.c"
 g++ -static -O2 -Wl,--gc-sections -o "$OUT/lite-voice-piper" "$WORK/lite-voice-piper.o" \
     -Wl,--start-group $LIBS -Wl,--end-group -lpthread -lm
+# The unstripped one stays in WORK for profiling (perf).
+cp "$OUT/lite-voice-piper" "$WORK/lite-voice-piper.debug"
 strip "$OUT/lite-voice-piper"
 "$OUT/lite-voice-piper" --version
 

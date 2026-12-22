@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Проверка за актуализации…",
   "store.stage.finishing": "Завършване…",
   "store.fit.weak": "Нужен е по-мощен компютър",
+  "store.fit.gpu": "Нужна е видеокарта",
   "store.fit.slow": "Може да е бавно на този компютър",
   "store.noBackend.title": "За инсталиране е нужна услуга за пакети",
   "store.noBackend.body": "Инсталирайте я с: {command}",

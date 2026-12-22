@@ -238,6 +238,9 @@ pub struct WindowRole {
     buf: Vec<u8>,
     /// Full screen, as the compositor last configured it.
     fullscreen: bool,
+    /// The full-screen state changed since the last surface configure: the app
+    /// hears of it through [`App::configured`] even when the size stayed.
+    full_changed: bool,
     /// The center of the header row that holds the window controls (`None`: none).
     controls: Option<f32>,
     /// The control under the pointer, and the one a press started on.
@@ -367,7 +370,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), configured: false, frac })
     }
 
@@ -960,6 +963,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         // Input and messages that wake the loop see the real time.
         crate::anim::end_turn();
         queue.flush().ok();
+        // Quit from tick or paint: end now, not after the next event.
+        if rt.cx.quit {
+            break;
+        }
         let Some(guard) = queue.prepare_read() else {
             queue.dispatch_pending(&mut rt).expect("wayland dispatch");
             continue;
@@ -1157,8 +1164,11 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         let size = (size.0.max(1), size.1.max(1));
         let first = !w.configured;
         role.xdg.set_window_geometry(0, 0, (size.0 + 2 * m) as i32, (size.1 + 2 * m) as i32);
-        role.size = size;
-        let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m);
+        // Full screen in the space the window already filled: the outer size stays, the
+        // card grows over its margin.
+        let grown = std::mem::replace(&mut role.size, size) != size;
+        let full_changed = std::mem::take(&mut role.full_changed);
+        let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m) || grown;
         // Clicks on the shadow go to what is under it.
         let region = compositor.create_region(qh, ());
         region.add(m as i32, m as i32, size.0 as i32, size.1 as i32);
@@ -1166,7 +1176,7 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         region.destroy();
         w.configured = true;
         trace_input(format_args!("window {id} card {}x{} margin {m}", size.0, size.1));
-        if changed || first {
+        if changed || first || full_changed {
             w.ui.invalidate_all();
             rt.with(|app, cx| app.configured(cx, id, size.0, size.1));
         }
@@ -1188,6 +1198,7 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
                     crate::glass::configured();
                     if r.fullscreen != full {
                         r.fullscreen = full;
+                        r.full_changed = true;
                         // The window moved under the pointer: no hover until it moves.
                         r.ctl_hover = None;
                         mark = r.controls;

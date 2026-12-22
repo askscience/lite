@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Nach Updates wird gesucht…",
   "store.stage.finishing": "Wird abgeschlossen…",
   "store.fit.weak": "Braucht einen stärkeren Computer",
+  "store.fit.gpu": "Braucht eine Grafikkarte",
   "store.fit.slow": "Kann auf diesem Computer langsam sein",
   "store.noBackend.title": "Zum Installieren fehlt ein Paketdienst",
   "store.noBackend.body": "Installiere ihn mit: {command}",

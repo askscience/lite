@@ -79,6 +79,12 @@ bindsym Ctrl+Mod1+Down exec lite-launcher open
 bindsym Ctrl+Mod1+Up exec lite-launcher close
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
+# Screenshots (lite-screenshot): saved to ~/Pictures/Screenshots and copied.
+bindsym Print exec lite-screenshot full
+bindsym Shift+Print exec lite-screenshot region
+bindsym Mod1+Print exec lite-screenshot focused
+# Screen recording (lite-capture): starts one, or stops the one that is on.
+bindsym Ctrl+Print exec lite-capture toggle
 # The on-screen keyboard (lite-keyboard), shown or hidden.
 bindsym $mod+k exec lite-keyboard toggle
 floating_modifier $mod normal

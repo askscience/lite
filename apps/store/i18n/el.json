@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Έλεγχος για ενημερώσεις…",
   "store.stage.finishing": "Ολοκλήρωση…",
   "store.fit.weak": "Χρειάζεται πιο ισχυρό υπολογιστή",
+  "store.fit.gpu": "Χρειάζεται κάρτα γραφικών",
   "store.fit.slow": "Μπορεί να είναι αργή σε αυτόν τον υπολογιστή",
   "store.noBackend.title": "Η εγκατάσταση χρειάζεται υπηρεσία πακέτων",
   "store.noBackend.body": "Εγκαταστήστε την με: {command}",

@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Uuenduste kontrollimine…",
   "store.stage.finishing": "Lõpetamine…",
   "store.fit.weak": "Vajab võimsamat arvutit",
+  "store.fit.gpu": "Vajab graafikakaarti",
   "store.fit.slow": "Võib selles arvutis aeglane olla",
   "store.noBackend.title": "Paigaldamiseks on vaja paketiteenust",
   "store.noBackend.body": "Paigalda see käsuga: {command}",

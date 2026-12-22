@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Tarkistetaan päivityksiä…",
   "store.stage.finishing": "Viimeistellään…",
   "store.fit.weak": "Vaatii tehokkaamman tietokoneen",
+  "store.fit.gpu": "Vaatii näytönohjaimen",
   "store.fit.slow": "Voi olla hidas tällä tietokoneella",
   "store.noBackend.title": "Asentaminen vaatii pakettipalvelun",
   "store.noBackend.body": "Asenna se komennolla: {command}",

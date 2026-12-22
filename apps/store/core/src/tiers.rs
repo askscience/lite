@@ -34,6 +34,12 @@ impl Machine {
         Machine { tier, ram_mib: (m.ram >> 20) as u32 }
     }
 
+    /// Whether what `e` lacks here is a graphics card (`Lite::tier` gpu): the
+    /// store then says so instead of asking for a stronger computer.
+    pub fn needs_gpu(&self, e: &Entry) -> bool {
+        e.tier == 4 && self.tier < 4
+    }
+
     pub fn fit(&self, e: &Entry) -> Fit {
         if (e.tier > 0 && e.tier > self.tier) || (e.mem > 0 && self.ram_mib > 0 && e.mem > self.ram_mib) {
             Fit::TooWeak
@@ -56,6 +62,9 @@ mod tests {
         assert_eq!(netbook.fit(&e), Fit::Fine);
         e.tier = 3;
         assert_eq!(netbook.fit(&e), Fit::TooWeak);
+        assert!(!netbook.needs_gpu(&e));
+        e.tier = 4;
+        assert!(netbook.needs_gpu(&e) && netbook.fit(&e) == Fit::TooWeak);
         e.tier = 0;
         e.mem = 2048;
         assert_eq!(netbook.fit(&e), Fit::TooWeak);
@@ -65,5 +74,6 @@ mod tests {
         let desktop = Machine { tier: 4, ram_mib: 32000 };
         e.tier = 4;
         assert_eq!(desktop.fit(&e), Fit::Fine);
+        assert!(!desktop.needs_gpu(&e));
     }
 }

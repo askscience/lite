@@ -1,0 +1,12 @@
+{
+ "core": {
+  "files.rs": "4eee3c81bfeed5b7a3312afdca64a13fa92af093852f5ec119fb6671ea9e5fef",
+  "media.rs": "c2884cee652e40f7a8c1dc28a08b585aac28dbcdc8f74134286f1746b63f78de",
+  "ops.rs": "d0d625cb70782b3d992fd6c9b82718dc23b60fa234a4ff95721a775e1168c91f",
+  "search.rs": "951e9ad7602df4cac3760e51a083931f7ef9489bc8bc561d370bb29eb9be4a8a",
+  "store.rs": "98a3051512cdad29cddd01748c1be3383fe27c64bfe7122f3a1ab58880929f78",
+  "transcribe.rs": "bd8c626f1fb3b67465cb53d6fee4669f6327b9d65904d53920d3fda7945d06ef",
+  "transcript.rs": "2b6bf7e6f655bafdbe97406d2fdf14f2dae222319974379f78e2de3cb1c18cb6",
+  "whisper.rs": "0e6f23f21bc63a683404ad27ae6621e36414ee31ef30867ff9fc094cd9b2c42c"
+ }
+}

@@ -98,9 +98,15 @@ def meta(folder):
 
 
 def release_date(folder):
-    r = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%cs", "--", str(folder / "Cargo.toml")],
-                       capture_output=True, text=True)
-    return r.stdout.strip() or datetime.date.today().isoformat()
+    """The day of the app's last commit; today where git is missing or does not
+    trust the tree (a build container)."""
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%cs", "--", str(folder / "Cargo.toml")],
+                           capture_output=True, text=True)
+        day = r.stdout.strip()
+    except OSError:
+        day = ""
+    return day or datetime.date.today().isoformat()
 
 
 def component(pkg, spec):

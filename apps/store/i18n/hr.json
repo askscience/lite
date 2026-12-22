@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Provjeravam ažuriranja…",
   "store.stage.finishing": "Završavanje…",
   "store.fit.weak": "Potrebno je jače računalo",
+  "store.fit.gpu": "Potrebna je grafička kartica",
   "store.fit.slow": "Može biti spora na ovom računalu",
   "store.noBackend.title": "Za instalaciju je potrebna usluga paketa",
   "store.noBackend.body": "Instalirajte je naredbom: {command}",

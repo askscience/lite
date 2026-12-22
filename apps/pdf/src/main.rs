@@ -119,6 +119,7 @@ pub enum Act {
     Redo,
     Save,
     SaveAs,
+    Print,
     Open,
 }
 
@@ -283,6 +284,7 @@ pub mod cmd {
     pub const WATERMARK: u32 = 6;
     pub const REPLACE: u32 = 7;
     pub const OUTLINE: u32 = 8;
+    pub const PRINT: u32 = 9;
     pub const ROT_LEFT: u32 = 20;
     pub const ROT_RIGHT: u32 = 21;
     pub const DUPLICATE: u32 = 22;
@@ -879,6 +881,16 @@ impl Pdf {
         let Some(d) = &self.doc else { return };
         let name = d.name();
         self.choose(cx, Options::save(&name), Choose::SaveAs);
+    }
+
+    /// Hands the document as it is on screen to the print dialog.
+    pub fn print(&mut self, cx: &mut Cx<Self>) {
+        let Some(d) = self.doc.as_ref().filter(|_| lite_core::print::available()) else { return };
+        if !d.dirty() {
+            lite_core::print::file(&d.path);
+        } else if let Err(e) = lite_core::print::bytes(&d.name(), &d.bytes) {
+            self.toast(cx, format!("{}: {e}", t("plugin.pdf.toast.saveFailed")), true);
+        }
     }
 
     pub fn close_window(&mut self, cx: &mut Cx<Self>, force: bool) {

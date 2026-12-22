@@ -16,11 +16,11 @@ three of its sets (`web/ui/iconsets/`), made by `scripts/sync-icons.py`:
 | `infinity/`, `infinity-dark/` | Infinity | coloured folders, apps and file types; light and dark artwork |
 | `frostedglass/` | FrostedGlass | frosted-glass app tiles, coloured folders and file types; one artwork for light and dark |
 
-The base catalog keeps three namespaces: `ui/*` (actions, navigation, files,
+The base catalog keeps four namespaces: `ui/*` (actions, navigation, files,
 the session), `hud/*` (Wi-Fi, volume and battery levels, the clock) and `apps/*`
-(one identity glyph per app), plus the eight `insights/weather-*` glyphs of
-the top bar's weather. The rest of LiteAura's `artifacts/*` and `insights/*`
-belongs to its Traveler and is not copied. `icons/base/INDEX.md` lists every name with
+(one identity glyph per app) and `artifacts/*` (Traveler's cards and map
+categories), plus the `insights/weather-*` glyphs of the top bar's weather and
+`insights/place-*` of Traveler's map. The rest of `insights/*` is not copied. `icons/base/INDEX.md` lists every name with
 its picture; a name missing there does not exist.
 
 Each folder has an `index.json`: the names it ships and, for every coloured

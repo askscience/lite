@@ -1,0 +1,89 @@
+# lite-recorder
+
+Recorder: voice memos with a live waveform, a player, trimming, export and
+searchable transcripts.
+
+Ported from LiteAura's `recorder` plugin: see PORTING.md.
+
+```sh
+lite-recorder                 # the window
+lite-recorder record          # the window, recording at once (the widget's button)
+lite-recorder stop | pause    # stop and save, pause or resume
+lite-recorder arm [TITLE]     # ready to record with that title, waiting for the user
+lite-recorder open <id>       # that recording in the player
+lite-recorder --widgets       # the desktop widget process
+lite-recorder --mcp           # the MCP server
+```
+
+A running copy takes the command (`lite_core::bus`).
+
+## Recording
+
+The microphone is lite-audio's capture, the one the voice bar uses
+(`LITE_AUDIO_IN`, else `source =` in `~/.config/lite/audio.conf`, else the
+sound server's pipe or ALSA directly), mono at 24 kHz. A thread of its own
+(`src/rec.rs`) reads it and writes **FLAC** while recording
+(`lite-recorder-core::flac`, the pure Rust `flacenc`: no codec library, no
+ffmpeg): one frame per 4096 samples, the file synced at least once a second,
+so a crash loses at most the last second. The header written first says
+"length unknown"; stopping writes the real one, and a file a crash left
+without it is repaired at the next start (its samples are counted and the
+header written). Voice takes about 30 KB a second.
+
+The live view shows the last 8 seconds as a waveform (`lite_ui::waveform`,
+peak buckets 20 a second, the same `{rate, min, max}` int8 peaks LiteAura
+stores) and a level meter on a dB scale. While recording the window repaints
+10 times a second, only the live area.
+
+## The window
+
+The list on the left (search over titles and transcripts, newest first, a
+red dot on a recording in progress), the recorder or the player on the right;
+narrow, one pane stack. Window controls on the left; New, Rename, Tags, Trim,
+Transcribe, Export and Delete in the top bar, folding into a menu when
+compact. A right click on a row: open, rename, transcribe, delete.
+
+- **Player**: lite-audio's player engine; the waveform seeks (click or drag),
+  back and forward 10 s, Space plays and pauses; transcript words and
+  segments jump there.
+- **Trim**: two handles over the waveform; Keep writes the part kept as FLAC
+  (without ffmpeg) and keeps the transcript words inside it.
+- **Export**: FLAC and WAV without ffmpeg; WebM, Ogg, MP3 and M4A through
+  ffmpeg when it is installed.
+- **Transcribe**: the desktop's Whisper server (`whisper.rs`), 16 kHz PCM
+  from the decoder; on its own thread with progress in the row. New
+  recordings are transcribed when `auto_transcribe` is on.
+
+## Widget
+
+"Record" (`data/widgets.json`): 1x1 the big red button (stop while
+recording); 2x2 the button and, under it, the time while recording or the
+last memo; 4x2 the button with the state and the time, or "Last recording",
+its title, date and length. The button sends `record` or `stop` to the
+window (starting it); the last memo opens in the player. The live state is
+`$XDG_RUNTIME_DIR/lite/recorder.live` (`state elapsed at_ms title`), written
+by the window on changes; the widget's time moves once a second only while
+recording.
+
+## MCP server
+
+`lite-recorder --mcp` serves LiteAura's agent tools with the same names,
+parameters and results: `recorder_list`, `recorder_search`, `recorder_get`
+(read only), `recorder_transcribe`, `recorder_rename`, `recorder_trim`
+(destructive), `recorder_export`, `recorder_delete` (destructive),
+`recorder_settings`, and `recorder_record`, which only opens the window ready
+to record (`arm`): the user presses the button.
+
+## Files
+
+- `~/.local/share/lite/recorder/recorder.db`: LiteAura's tables (recordings,
+  transcripts, search index, settings).
+- `~/Recordings/` (the `folder` setting): the FLAC files; exports go to
+  `~/Music` (`export_folder`).
+
+## Measured
+
+Laptop (i9-9980HK), release build, private headless sway at 1024x600,
+recording a WAV through `LITE_AUDIO_IN=file:`: 18.8 MB resident while
+recording, about 4% of one core (22 ticks in 5 s); idle after stopping 0
+ticks in 10 s, 20 MB resident. The netbook is not measured yet.

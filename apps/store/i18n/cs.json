@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Kontrola aktualizací…",
   "store.stage.finishing": "Dokončování…",
   "store.fit.weak": "Vyžaduje výkonnější počítač",
+  "store.fit.gpu": "Vyžaduje grafickou kartu",
   "store.fit.slow": "Na tomto počítači může být pomalá",
   "store.noBackend.title": "Instalace vyžaduje službu balíčků",
   "store.noBackend.body": "Nainstalujte ji příkazem: {command}",

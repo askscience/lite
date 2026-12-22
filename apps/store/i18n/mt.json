@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Qed jiġu ċċekkjati l-aġġornamenti…",
   "store.stage.finishing": "Qed nispiċċa…",
   "store.fit.weak": "Teħtieġ kompjuter aktar b'saħħtu",
+  "store.fit.gpu": "Jeħtieġ karta grafika",
   "store.fit.slow": "Tista' tkun bil-mod fuq dan il-kompjuter",
   "store.noBackend.title": "L-installazzjoni teħtieġ servizz tal-pakketti",
   "store.noBackend.body": "Installah b'dan: {command}",

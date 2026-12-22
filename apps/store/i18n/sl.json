@@ -63,6 +63,7 @@
   "store.stage.refreshing": "Preverjanje posodobitev…",
   "store.stage.finishing": "Zaključevanje…",
   "store.fit.weak": "Potrebuje zmogljivejši računalnik",
+  "store.fit.gpu": "Potrebuje grafično kartico",
   "store.fit.slow": "Na tem računalniku je lahko počasna",
   "store.noBackend.title": "Za nameščanje je potrebna storitev paketov",
   "store.noBackend.body": "Namestite jo z: {command}",

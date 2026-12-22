@@ -1,0 +1,70 @@
+{
+  "app": "lite-capture",
+  "widgets": [
+    {
+      "id": "rec",
+      "icon": "ui/video",
+      "sizes": [
+        "2x2",
+        "4x2"
+      ],
+      "default": "2x2",
+      "name": "Recording",
+      "description": "Start and stop a screen recording, see it live and play the last video",
+      "names": {
+        "bg": "Запис",
+        "cs": "Nahrávání",
+        "da": "Optagelse",
+        "de": "Aufnahme",
+        "el": "Εγγραφή",
+        "es": "Grabación",
+        "et": "Salvestus",
+        "fi": "Tallennus",
+        "fr": "Enregistrement",
+        "ga": "Taifeadadh",
+        "hr": "Snimanje",
+        "hu": "Felvétel",
+        "it": "Registrazione",
+        "lt": "Įrašymas",
+        "lv": "Ierakstīšana",
+        "mt": "Reġistrazzjoni",
+        "nl": "Opname",
+        "pl": "Nagrywanie",
+        "pt": "Gravação",
+        "ro": "Înregistrare",
+        "ru": "Запись",
+        "sk": "Nahrávanie",
+        "sl": "Snemanje",
+        "sv": "Inspelning",
+        "uk": "Запис"
+      },
+      "descriptions": {
+        "bg": "Стартирайте и спирайте запис на екрана, следете го на живо и пуснете последното видео",
+        "cs": "Spusťte a zastavte nahrávání obrazovky, sledujte ho živě a přehrajte poslední video",
+        "da": "Start og stop en skærmoptagelse, følg den live og afspil den seneste video",
+        "de": "Eine Bildschirmaufnahme starten und stoppen, live verfolgen und das letzte Video abspielen",
+        "el": "Ξεκινήστε και σταματήστε μια εγγραφή οθόνης, παρακολουθήστε τη ζωντανά και αναπαράγετε το τελευταίο βίντεο",
+        "es": "Inicia y detén una grabación de pantalla, síguela en directo y reproduce el último vídeo",
+        "et": "Alusta ja lõpeta ekraanisalvestus, jälgi seda otse ja esita viimane video",
+        "fi": "Aloita ja lopeta näytön tallennus, seuraa sitä livenä ja toista viimeisin video",
+        "fr": "Démarrez et arrêtez un enregistrement d'écran, suivez-le en direct et lisez la dernière vidéo",
+        "ga": "Tosaigh agus stop taifeadadh scáileáin, féach air beo agus seinn an físeán is déanaí",
+        "hr": "Pokrenite i zaustavite snimanje zaslona, pratite ga uživo i reproducirajte posljednji videozapis",
+        "hu": "Indítsa el és állítsa le a képernyőfelvételt, kövesse élőben, és játssza le a legutóbbi videót",
+        "it": "Avvia e ferma una registrazione dello schermo, seguila dal vivo e riproduci l'ultimo video",
+        "lt": "Pradėkite ir sustabdykite ekrano įrašymą, stebėkite jį tiesiogiai ir paleiskite paskutinį vaizdo įrašą",
+        "lv": "Sāciet un apturiet ekrāna ierakstu, sekojiet tam tiešraidē un atskaņojiet pēdējo video",
+        "mt": "Ibda u waqqaf reġistrazzjoni tal-iskrin, segwiha live u ndaqq l-aħħar vidjo",
+        "nl": "Start en stop een schermopname, volg die live en speel de laatste video af",
+        "pl": "Uruchamiaj i zatrzymuj nagrywanie ekranu, śledź je na żywo i odtwórz ostatni film",
+        "pt": "Inicie e pare uma gravação do ecrã, acompanhe-a em direto e reproduza o último vídeo",
+        "ro": "Pornește și oprește o înregistrare a ecranului, urmărește-o în direct și redă ultimul videoclip",
+        "ru": "Запускайте и останавливайте запись экрана, следите за ней вживую и смотрите последнее видео",
+        "sk": "Spustite a zastavte nahrávanie obrazovky, sledujte ho naživo a prehrajte posledné video",
+        "sl": "Začnite in ustavite snemanje zaslona, ga spremljajte v živo in predvajajte zadnji videoposnetek",
+        "sv": "Starta och stoppa en skärminspelning, följ den live och spela upp den senaste videon",
+        "uk": "Запускайте й зупиняйте запис екрана, стежте за ним наживо та відтворюйте останнє відео"
+      }
+    }
+  ]
+}

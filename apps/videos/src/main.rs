@@ -1,0 +1,1138 @@
+//! lite-videos: your own videos, free and legal streaming and YouTube in one
+//! player (LiteAura's Videos plugin with its YouTube part inside).
+//!
+//! One binary, three roles:
+//! - the window (no argument, or files to play): Home (chips, a banner,
+//!   shelves), Library, Discover and Lists, and the player page, which
+//!   plays in the window (`player.rs`, `engine.rs`);
+//! - `--widgets`: the Continue watching widget;
+//! - `--mcp`: the MCP server.
+//!
+//! Playback: ffmpeg decodes in a supervised child, the frames go to a
+//! subsurface the compositor scales (lite-ui's `video` module), the sound
+//! through lite-audio (docs/video.md). Nothing runs while nothing plays;
+//! while a video plays, the window repaints only the progress, at most four
+//! times a second, and only while the controls show.
+
+mod art;
+mod engine;
+mod input;
+mod mcp;
+mod model;
+mod net;
+mod player;
+mod view;
+mod widget;
+
+use std::os::fd::BorrowedFd;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use lite_compat::Db;
+use lite_ui::anim::Fades;
+use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
+use lite_ui::chipstrip::ChipStrip;
+use lite_ui::compact::{Align, Toolbar};
+use lite_ui::dialog::{Confirm, Prompt};
+use lite_ui::feedback::Toast;
+use lite_ui::field::TextField;
+use lite_ui::filechooser::FileChooser;
+use lite_ui::geom::inflate;
+use lite_ui::menu::ContextMenu;
+use lite_ui::overlay::Modal;
+use lite_ui::scroll::Scroll;
+use lite_ui::{i18n, Canvas, Key, Text, R};
+use lite_videos_core::discover::youtube::VideoResult;
+use lite_videos_core::discover::youtube_suggest as suggest;
+use lite_videos_core::discover::DVideo;
+use lite_videos_core::library::{self, Item, ScanStatus};
+use lite_videos_core::{ytdlp, MIGRATIONS};
+use serde::{Deserialize, Serialize};
+
+use model::Block;
+use player::{PHit, Player};
+
+/// The one user of a Lite desktop, where LiteAura's code takes a user id.
+pub const USER: &str = "local";
+pub const APP: &str = "lite-videos";
+
+pub const BAR: f32 = 50.0;
+pub const RAIL_OPEN: f32 = 190.0;
+pub const RAIL_ICONS: f32 = 56.0;
+pub const PAD: f32 = 14.0;
+pub const SEARCH_DELAY: Duration = Duration::from_millis(350);
+/// The progress bar moves at most this often.
+pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+pub const DISCOVER_PAGE: usize = 24;
+
+pub fn t(key: &'static str) -> &'static str {
+    i18n::t(key)
+}
+
+pub fn home_dir() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+pub fn db_path() -> PathBuf {
+    lite_core::paths::data_dir("videos").join("videos.db")
+}
+
+/// The store, migrated (the window, the MCP server and the widget share it).
+pub fn open_db() -> Result<Db, String> {
+    let path = db_path();
+    let db = Db::open_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    db.migrate(MIGRATIONS).map_err(|e| format!("migrations: {e}"))?;
+    Ok(db)
+}
+
+/// What the window plays, for the MCP server (`videos_now_playing`).
+pub fn state_path() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    dir.join("lite").join("videos-state.json")
+}
+
+/// The widget shows the library: tell it something changed.
+pub fn notify_widgets() {
+    lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
+}
+
+/// nice 19 and the idle I/O class for this thread (scans, thumbnails).
+pub fn low_priority() {
+    // SAFETY: plain syscalls on this thread's own id.
+    unsafe {
+        let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+        libc::setpriority(libc::PRIO_PROCESS, tid, 19);
+        // ioprio_set(IOPRIO_WHO_PROCESS, tid, IOPRIO_CLASS_IDLE << 13)
+        libc::syscall(libc::SYS_ioprio_set, 1, tid, 3 << 13);
+    }
+}
+
+/// Gives freed pages back to the system (glibc keeps them).
+pub fn trim_heap() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only walks the allocator's own arenas.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// Opens a link in the desktop's browser.
+pub fn open_link(url: &str) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = std::process::Command::new("xdg-open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    }
+}
+
+// ---------- navigation ----------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Section {
+    #[default]
+    Home,
+    Library,
+    Discover,
+    Lists,
+}
+
+pub const SECTIONS: [(Section, &str, &str); 4] = [
+    (Section::Home, "ui/home", "plugin.videos.section.home"),
+    (Section::Library, "ui/video", "plugin.videos.section.library"),
+    (Section::Discover, "ui/compass", "plugin.videos.section.discover"),
+    (Section::Lists, "ui/list-ordered", "plugin.videos.section.lists"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LibView {
+    #[default]
+    Overview,
+    Continue,
+    Shows,
+    Films,
+    Folders,
+    Recent,
+    Favorites,
+}
+
+/// The library's rail (LiteAura's `LIB_VIEWS`).
+pub const LIB_VIEWS: [(LibView, &str, &str); 7] = [
+    (LibView::Overview, "ui/grid", "plugin.videos.view.overview"),
+    (LibView::Continue, "ui/history", "plugin.videos.view.continue"),
+    (LibView::Shows, "ui/layers", "plugin.videos.view.shows"),
+    (LibView::Films, "ui/video", "plugin.videos.view.films"),
+    (LibView::Folders, "ui/folder", "plugin.videos.view.folders"),
+    (LibView::Recent, "ui/rotate-left", "plugin.videos.view.recent"),
+    (LibView::Favorites, "ui/star", "plugin.videos.view.favorites"),
+];
+
+/// A page opened from a card or a row (Back leaves it).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Detail {
+    Show(String),
+    Folder(String),
+    List { id: String, name: String },
+    /// A YouTube topic of the home's chips.
+    Topic(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiscoverState {
+    pub source: String,
+    pub view: String,
+}
+
+impl Default for DiscoverState {
+    fn default() -> Self {
+        DiscoverState { source: "archive".into(), view: "films".into() }
+    }
+}
+
+/// What the window keeps between runs (`window.json`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    pub section: Section,
+    pub lib: LibView,
+    pub discover: DiscoverState,
+    /// 0 to 1.
+    pub volume: f32,
+    /// The subtitle language last picked (empty: off).
+    pub sub_lang: String,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Saved { section: Section::Home, lib: LibView::Overview, discover: DiscoverState::default(), volume: 0.8, sub_lang: String::new() }
+    }
+}
+
+fn saved_path() -> PathBuf {
+    lite_core::paths::data_dir("videos").join("window.json")
+}
+
+// ---------- actions ----------
+
+/// A command of the top bar, a menu or a page.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Act {
+    Rescan,
+    Settings,
+    OpenFiles,
+    PlayAll,
+    NewList,
+    RenameList,
+    DeleteList,
+    Play,
+    PlayFromStart,
+    Watched,
+    Unwatched,
+    Favorite,
+    Unfavorite,
+    Later,
+    AddToList,
+    RemoveFromList,
+    OpenShow,
+    SourcePage,
+}
+
+pub const ACTS: [Act; 18] = [
+    Act::Rescan,
+    Act::Settings,
+    Act::OpenFiles,
+    Act::PlayAll,
+    Act::NewList,
+    Act::RenameList,
+    Act::DeleteList,
+    Act::Play,
+    Act::PlayFromStart,
+    Act::Watched,
+    Act::Unwatched,
+    Act::Favorite,
+    Act::Unfavorite,
+    Act::Later,
+    Act::AddToList,
+    Act::RemoveFromList,
+    Act::OpenShow,
+    Act::SourcePage,
+];
+
+impl Act {
+    pub fn label(self) -> &'static str {
+        t(match self {
+            Act::Rescan => "plugin.videos.action.rescan",
+            Act::Settings => "plugin.videos.settings.page",
+            Act::OpenFiles => "plugin.videos.action.openFiles",
+            Act::PlayAll => "plugin.videos.action.playAll",
+            Act::NewList => "plugin.videos.lists.new",
+            Act::RenameList => "plugin.videos.lists.rename",
+            Act::DeleteList => "plugin.videos.lists.delete",
+            Act::Play => "plugin.videos.action.play",
+            Act::PlayFromStart => "plugin.videos.action.playFromStart",
+            Act::Watched => "plugin.videos.action.markWatched",
+            Act::Unwatched => "plugin.videos.action.markUnwatched",
+            Act::Favorite => "plugin.videos.action.favorite",
+            Act::Unfavorite => "plugin.videos.action.unfavorite",
+            Act::Later => "plugin.videos.lists.addLater",
+            Act::AddToList => "plugin.videos.lists.addTo",
+            Act::RemoveFromList => "plugin.videos.lists.remove",
+            Act::OpenShow => "plugin.videos.action.openShow",
+            Act::SourcePage => "plugin.videos.discover.details",
+        })
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Act::Rescan => "ui/refresh",
+            Act::Settings => "ui/settings",
+            Act::OpenFiles => "ui/folder",
+            Act::PlayAll | Act::Play => "ui/play",
+            Act::PlayFromStart => "ui/rotate-left",
+            Act::NewList | Act::AddToList | Act::Later => "ui/plus",
+            Act::RenameList => "ui/pencil",
+            Act::DeleteList | Act::RemoveFromList => "ui/trash",
+            Act::Watched | Act::Unwatched => "ui/check",
+            Act::Favorite | Act::Unfavorite => "ui/star",
+            Act::OpenShow => "ui/layers",
+            Act::SourcePage => "ui/link",
+        }
+    }
+
+    pub fn danger(self) -> bool {
+        matches!(self, Act::DeleteList)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hit {
+    Section(u8),
+    LibView(u8),
+    Search,
+    SearchClear,
+    Act(Act),
+    More,
+    Back,
+    Chip(u16, u16),
+    /// A chip row (a press there may start a sideways drag).
+    Strip(u16),
+    Card(u16, u32),
+    ShelfPrev(u16),
+    ShelfNext(u16),
+    HeroAct(u16, u8),
+    HeroDot(u16, u8),
+    Folder(u16, u32),
+    /// A button of a page's action row.
+    PageAct(u16, u8),
+    LoadMore,
+    P(PHit),
+    Dlg(DHit),
+    /// A card that takes the clicks hitting nothing in it.
+    Modal,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum DHit {
+    Cancel,
+    Ok,
+    Close,
+    FolderRemove(u16),
+    AddFolder,
+    Reset,
+    /// yt-dlp: install, or update the copy Videos keeps.
+    Tool,
+}
+
+pub enum ConfirmFor {
+    DeleteList(String),
+}
+
+pub enum PromptFor {
+    /// A new list, with these videos in it.
+    NewList(Vec<String>),
+    RenameList(String),
+}
+
+pub struct FolderRow {
+    pub path: String,
+    pub display: String,
+    pub missing: bool,
+}
+
+/// The yt-dlp line of the settings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolState {
+    Missing,
+    /// Found: its version, whether Videos keeps it (and can update it).
+    Found { version: String, own: bool },
+    Working,
+}
+
+pub struct Settings {
+    pub modal: Modal,
+    pub folders: Vec<FolderRow>,
+    pub tool: ToolState,
+}
+
+pub enum Dialog {
+    Confirm(Confirm, ConfirmFor),
+    Prompt(Prompt, PromptFor),
+    Settings(Box<Settings>),
+}
+
+/// What the open menu is about.
+#[derive(Clone, Debug)]
+pub enum MenuFor {
+    Card(u16, u32),
+    /// Discover's source chip.
+    Source,
+}
+
+/// Window geometry, from `view::layout`.
+#[derive(Default, Debug)]
+pub struct Lay {
+    pub compact: bool,
+    pub bar: R,
+    pub sections: Vec<R>,
+    pub search: R,
+    pub rail: R,
+    pub views: Vec<R>,
+    pub status: R,
+    pub back: Option<R>,
+    pub body: R,
+    /// Each block's top and height, in content coordinates.
+    pub blocks: Vec<(f32, f32)>,
+    /// Chips and buttons of the blocks that have them (content coordinates).
+    pub parts: Vec<Vec<R>>,
+    pub content_h: f32,
+    pub cols: usize,
+    pub card_w: f32,
+    pub shelf_cols: usize,
+    pub shelf_w: f32,
+}
+
+pub struct Videos {
+    pub id: Id,
+    pub w: f32,
+    pub h: f32,
+    /// Full screen as last laid out.
+    pub full: bool,
+    /// The first scan waits for the files given on the command line.
+    pub scan_after_open: bool,
+    pub text: Text,
+    pub home: PathBuf,
+    pub db: Db,
+    pub db_path: PathBuf,
+    pub saved: Saved,
+    pub trail: Vec<Detail>,
+    pub query: String,
+    pub blocks: Vec<Block>,
+    /// Network answers awaited for the blocks shown (stale tickets are dropped).
+    pub waiting: Vec<u64>,
+    pub disc_offset: usize,
+    pub hero: usize,
+    pub scan: ScanStatus,
+    pub search: TextField,
+    pub search_due: Option<Instant>,
+    pub lay: Lay,
+    pub scroll: Scroll,
+    pub top_bar: Toolbar<Act>,
+    pub covers: Option<art::Covers>,
+    pub wanted: u64,
+    pub net: Option<net::Net>,
+    pub hits: Vec<(R, Hit)>,
+    pub fx: Fades<Hit>,
+    pub fx_running: bool,
+    pub pointer: (f32, f32),
+    pub menu: Option<(ContextMenu, MenuFor)>,
+    pub dialog: Option<Dialog>,
+    pub chooser: Option<FileChooser>,
+    pub strips: Vec<ChipStrip>,
+    pub strip_press: Option<(u16, Option<u16>)>,
+    pub toast: Toast,
+    pub toast_new: bool,
+    pub progress_due: Option<Instant>,
+    /// The YouTube home's last answer (kept while the page is rebuilt).
+    pub yt_chips: Vec<String>,
+    pub yt_shelves: Vec<net::YtShelf>,
+    /// Discover's shelves of the home, by source key.
+    pub home_disc: Vec<(String, Vec<DVideo>)>,
+    /// The page shown: Discover's or a YouTube search's results.
+    pub dvideos: Vec<DVideo>,
+    pub ytvideos: Vec<VideoResult>,
+    pub player: Player,
+    /// A ticket for the YouTube "up next" of the video playing.
+    pub next_ticket: Option<u64>,
+    /// The time the player state was last written for the MCP server.
+    pub state_written: Option<Instant>,
+}
+
+impl Videos {
+    fn new(id: Id, home: PathBuf, db: Db, db_path: PathBuf) -> Videos {
+        let saved: Saved = std::fs::read_to_string(saved_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let player = Player::new(saved.volume.clamp(0.0, 1.0), saved.sub_lang.clone());
+        Videos {
+            id,
+            full: false,
+            scan_after_open: false,
+            w: 0.0,
+            h: 0.0,
+            text: Text::new(),
+            home,
+            db,
+            db_path,
+            saved,
+            trail: Vec::new(),
+            query: String::new(),
+            blocks: Vec::new(),
+            waiting: Vec::new(),
+            disc_offset: 0,
+            hero: 0,
+            scan: ScanStatus::default(),
+            search: TextField::new(""),
+            search_due: None,
+            lay: Lay::default(),
+            scroll: Scroll::default(),
+            top_bar: Toolbar::new(Align::End),
+            covers: art::Covers::new(),
+            wanted: 0,
+            net: None,
+            hits: Vec::new(),
+            fx: Fades::default(),
+            fx_running: false,
+            pointer: (0.0, 0.0),
+            menu: None,
+            dialog: None,
+            chooser: None,
+            strips: Vec::new(),
+            strip_press: None,
+            toast: Toast::default(),
+            toast_new: false,
+            progress_due: None,
+            yt_chips: Vec::new(),
+            yt_shelves: Vec::new(),
+            home_disc: Vec::new(),
+            dvideos: Vec::new(),
+            ytvideos: Vec::new(),
+            player,
+            next_ticket: None,
+            state_written: None,
+        }
+    }
+
+    pub fn save_state(&mut self) {
+        self.saved.volume = self.player.volume;
+        self.saved.sub_lang = self.player.sub_lang.clone();
+        if let Ok(text) = serde_json::to_string(&self.saved) {
+            let _ = lite_core::paths::write_atomic(&saved_path(), text.as_bytes());
+        }
+    }
+
+    pub fn toast(&mut self, msg: impl Into<String>, error: bool) {
+        self.toast.show(msg.into(), error);
+        self.toast_new = true;
+    }
+
+    /// The player page shows (something was opened to play).
+    pub fn playing_page(&self) -> bool {
+        self.player.active()
+    }
+
+    /// The window's shadow margin (none in full screen), where subsurfaces start.
+    pub fn margin(&self, cx: &Cx<Self>) -> f32 {
+        if cx.is_fullscreen(self.id) {
+            0.0
+        } else {
+            app::window_frame() as f32
+        }
+    }
+
+    pub fn relayout(&mut self, cx: &mut Cx<Self>) {
+        let full = cx.is_fullscreen(self.id);
+        view::layout(self, full);
+        self.place_video(cx);
+        cx.mark(self.id);
+    }
+
+    /// Puts the picture and the overlay where the layout says; the window
+    /// commits when a subsurface moved (their place applies on its commit).
+    pub fn place_video(&mut self, cx: &mut Cx<Self>) {
+        let margin = self.margin(cx);
+        let scale = cx.win(self.id).map(|w| w.ui.scale()).unwrap_or(1.0);
+        if self.player.place(&self.text, margin, scale) {
+            cx.mark_area(self.id, (0.0, 0.0, 1.0, 1.0));
+        }
+        let fx = &self.fx;
+        self.player.draw_overlay(&mut self.text, margin, &|h| fx.get(Hit::P(h)));
+    }
+
+    /// Reads the content of the page shown again, keeping the scroll.
+    pub fn reload(&mut self, cx: &mut Cx<Self>) {
+        model::load(self);
+        self.relayout(cx);
+        trim_heap();
+    }
+
+    pub fn set_section(&mut self, cx: &mut Cx<Self>, s: Section) {
+        self.saved.section = s;
+        self.trail.clear();
+        self.query.clear();
+        self.search.set("");
+        self.disc_offset = 0;
+        self.save_state();
+        self.scroll.reset();
+        self.strips.clear();
+        self.reload(cx);
+    }
+
+    pub fn set_lib_view(&mut self, cx: &mut Cx<Self>, v: LibView) {
+        self.saved.section = Section::Library;
+        self.saved.lib = v;
+        self.trail.clear();
+        self.query.clear();
+        self.search.set("");
+        self.save_state();
+        self.scroll.reset();
+        self.reload(cx);
+    }
+
+    pub fn open_detail(&mut self, cx: &mut Cx<Self>, d: Detail) {
+        match d {
+            Detail::Show(_) | Detail::Folder(_) if self.saved.section != Section::Library => {
+                self.saved.section = Section::Library;
+                self.trail.clear();
+            }
+            Detail::List { .. } if self.saved.section != Section::Lists => {
+                self.saved.section = Section::Lists;
+                self.trail.clear();
+            }
+            _ => {}
+        }
+        self.trail.push(d);
+        self.scroll.reset();
+        self.strips.clear();
+        self.reload(cx);
+    }
+
+    pub fn back(&mut self, cx: &mut Cx<Self>) -> bool {
+        if self.playing_page() {
+            if cx.is_fullscreen(self.id) {
+                cx.set_fullscreen(self.id, false);
+            } else {
+                self.close_player(cx);
+            }
+            return true;
+        }
+        if self.trail.pop().is_some() {
+            self.scroll.reset();
+            self.strips.clear();
+            self.reload(cx);
+            return true;
+        }
+        if !self.query.is_empty() {
+            self.query.clear();
+            self.search.set("");
+            self.reload(cx);
+            return true;
+        }
+        false
+    }
+
+    pub fn run_search(&mut self, cx: &mut Cx<Self>) {
+        let q = self.search.text().trim().to_string();
+        if q == self.query {
+            return;
+        }
+        self.query = q;
+        self.trail.clear();
+        self.disc_offset = 0;
+        self.scroll.reset();
+        self.strips.clear();
+        self.reload(cx);
+    }
+
+    // ---------- the player ----------
+
+    /// Plays `items` from `index` (at `start` seconds, else where it was left).
+    pub fn play_items(&mut self, cx: &mut Cx<Self>, items: Vec<Item>, index: usize, start: Option<f64>) {
+        if items.is_empty() {
+            return;
+        }
+        self.menu = None;
+        self.player.menu = None;
+        // Music pauses while a video plays.
+        lite_core::bus::send("lite-music-player", "pause");
+        self.player.open(items, index, start);
+        self.after_start();
+        self.fx.reset();
+        if !cx.is_fullscreen(self.id) {
+            cx.set_window_controls(self.id, Some(player::HEADER / 2.0));
+        }
+        self.relayout(cx);
+        self.write_state();
+    }
+
+    /// What follows a new current video: the YouTube ranker learns from it
+    /// and "up next" is asked for.
+    fn after_start(&mut self) {
+        self.next_ticket = None;
+        let Some(it) = self.player.current().cloned() else { return };
+        if it.source == "youtube" {
+            let seed = suggest::Seed { video_id: it.source_id.clone(), title: it.title.clone(), channel: it.author.clone() };
+            suggest::ensure_loaded(&self.db, USER);
+            suggest::record_watch(&self.db, USER, &seed);
+            if !self.player.has_next() {
+                if let Some(n) = &mut self.net {
+                    self.next_ticket = Some(n.send(net::Job::YtSuggest(seed)));
+                }
+            }
+        }
+    }
+
+    pub fn close_player(&mut self, cx: &mut Cx<Self>) {
+        self.player.stop(&self.db);
+        self.next_ticket = None;
+        if cx.is_fullscreen(self.id) {
+            cx.set_fullscreen(self.id, false);
+        }
+        cx.set_window_controls(self.id, Some(BAR / 2.0));
+        self.fx.reset();
+        self.save_state();
+        notify_widgets();
+        self.write_state();
+        // What was watched moved the home's and the library's shelves.
+        self.reload(cx);
+    }
+
+    pub fn toggle_full(&mut self, cx: &mut Cx<Self>) {
+        let on = !cx.is_fullscreen(self.id);
+        cx.set_fullscreen(self.id, on);
+    }
+
+    /// Writes what plays for the MCP server (on changes, and every few
+    /// seconds while playing).
+    pub fn write_state(&mut self) {
+        self.state_written = Some(Instant::now());
+        let path = state_path();
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let mut v = self.player.state_json();
+        v["kind"] = if self.player.active() { "video" } else { "none" }.into();
+        let _ = lite_core::paths::write_atomic(&path, v.to_string().as_bytes());
+    }
+
+    fn player_ready(&mut self, cx: &mut Cx<Self>) {
+        let was = self.player.st.state;
+        let had = self.player.st.size;
+        let changed = self.player.take(&self.db);
+        let st = self.player.st.state;
+        if st == engine::State::Ended && was != engine::State::Ended {
+            self.player.save(&self.db);
+            if self.player.next(&self.db) {
+                self.after_start();
+            } else if let Some(v) = self.player.youtube_next.first().cloned() {
+                // A YouTube video ends: the first of "up next" follows.
+                let rows = model::youtube_rows(self, std::slice::from_ref(&v));
+                if !rows.is_empty() {
+                    let mut list = self.player.items.clone();
+                    let i = list.len();
+                    list.extend(rows);
+                    self.player.open(list, i, Some(0.0));
+                    self.after_start();
+                }
+            }
+            notify_widgets();
+        }
+        if st == engine::State::Error && was != engine::State::Error && self.player.current().is_some_and(|i| i.source == "youtube") && ytdlp::locate().is_none() {
+            // YouTube plays through yt-dlp: the settings offer to get it.
+            self.open_settings(cx);
+        }
+        if changed {
+            // The play button and the time on the full-screen bar too.
+            self.player.mark_overlay_all();
+            if had != self.player.st.size || was != self.player.st.state {
+                self.relayout(cx);
+            } else {
+                cx.mark(self.id);
+                self.place_video(cx);
+            }
+            self.write_state();
+        }
+        self.progress_due = (self.player.st.state == engine::State::Playing).then(|| Instant::now() + PROGRESS_EVERY);
+    }
+
+    // ---------- background work ----------
+
+    fn net_ready(&mut self, cx: &mut Cx<Self>) {
+        let Some(n) = &mut self.net else { return };
+        let done = n.take();
+        let mut dirty = false;
+        for (ticket, d) in done {
+            match d {
+                net::Done::Resolved(r, then) => match r {
+                    Ok(items) if !items.is_empty() => self.resolved(cx, items, then),
+                    Ok(_) => self.toast(t("plugin.videos.discover.unavailable"), true),
+                    Err(e) => {
+                        eprintln!("{APP}: discover: {e}");
+                        self.toast(t("plugin.videos.discover.unavailable"), true);
+                    }
+                },
+                net::Done::YtSuggest(v) => {
+                    if Some(ticket) == self.next_ticket {
+                        self.next_ticket = None;
+                        self.player.youtube_next = v;
+                    }
+                }
+                net::Done::Scanned(r) => {
+                    self.scan = ScanStatus::default();
+                    if let Err(e) = r {
+                        eprintln!("{APP}: scan: {e}");
+                    }
+                    if let Some(c) = &mut self.covers {
+                        c.retry();
+                    }
+                    notify_widgets();
+                    if !self.playing_page() && matches!(self.saved.section, Section::Library | Section::Home) {
+                        self.reload(cx);
+                    } else {
+                        cx.mark_area(self.id, self.lay.status);
+                    }
+                }
+                net::Done::Opened(r) => match {
+                    engine::mark("file opened");
+                    if std::mem::take(&mut self.scan_after_open) {
+                        self.start_scan(false);
+                    }
+                    r
+                } {
+                    Ok(items) if !items.is_empty() => self.play_items(cx, items, 0, None),
+                    Ok(_) => self.toast(t("plugin.videos.toast.openFailed"), true),
+                    Err(e) => {
+                        eprintln!("{APP}: open: {e}");
+                        self.toast(t("plugin.videos.toast.openFailed"), true);
+                    }
+                },
+                net::Done::Tool(r) => {
+                    match r {
+                        Ok(_) => self.toast(t("plugin.videos.youtube.ready"), false),
+                        Err(e) => {
+                            eprintln!("{APP}: yt-dlp: {e}");
+                            self.toast(t("plugin.videos.youtube.toolFailed"), true);
+                        }
+                    }
+                    if let Some(Dialog::Settings(s)) = &mut self.dialog {
+                        s.tool = input::tool_state();
+                        cx.mark(self.id);
+                    }
+                }
+                other => {
+                    if let Some(i) = self.waiting.iter().position(|t| *t == ticket) {
+                        self.waiting.remove(i);
+                        model::answer(self, other);
+                        dirty = true;
+                    }
+                }
+            }
+        }
+        if dirty && !self.playing_page() {
+            self.relayout(cx);
+        }
+        if self.waiting.is_empty() {
+            trim_heap();
+        }
+    }
+
+    fn resolved(&mut self, cx: &mut Cx<Self>, items: Vec<Item>, then: net::Then) {
+        let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+        match then {
+            net::Then::Play => self.play_items(cx, items, 0, None),
+            net::Then::Later => input::add_to_later(self, &ids),
+            net::Then::AddTo(list) => input::add_to_list(self, &list, &ids),
+        }
+    }
+
+    fn covers_ready(&mut self, cx: &mut Cx<Self>) {
+        if self.covers.as_mut().is_some_and(|c| c.take()) {
+            self.wanted = 0;
+            cx.mark(self.id);
+        }
+    }
+
+    pub fn mark_hit(&mut self, cx: &mut Cx<Self>, h: Hit) {
+        let margin = self.margin(cx);
+        let rects: Vec<R> = self.hits.iter().filter(|(_, hh)| *hh == h).map(|(r, _)| *r).collect();
+        for r in rects {
+            cx.mark_area(self.id, inflate(r, 2.0));
+            if let Hit::P(_) = h {
+                self.player.mark_overlay(inflate(r, 2.0), margin);
+            }
+        }
+    }
+
+    pub fn start_scan(&mut self, full: bool) {
+        if let Some(n) = &mut self.net {
+            n.send(net::Job::Scan(full));
+            self.scan.running = true;
+        }
+    }
+}
+
+fn main() {
+    engine::started();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
+    lite_core::theme::init();
+    i18n::load(APP, include_str!("../i18n/en.json"));
+    if args.first().map(String::as_str) == Some("--widgets") {
+        return widget::run();
+    }
+    // `lite-videos [<file>... | play <json> | control <json> | show | debug …]`:
+    // a running window takes it.
+    // (`lite_core::bus::send_or_start` passes the whole message as one argument.)
+    let joined = args.join(" ");
+    let cmd = match joined.split(' ').next().unwrap_or("") {
+        "" => "show".to_string(),
+        "play" | "control" | "debug" | "show" | "refresh" | "scan" | "open" => joined,
+        _ => format!("open {}", serde_json::to_string(&args).unwrap_or_default()),
+    };
+    if app::send(APP, &cmd) {
+        return;
+    }
+    let db = open_db().unwrap_or_else(|e| {
+        eprintln!("{APP}: {e}");
+        std::process::exit(1);
+    });
+    let home = home_dir();
+    app::run(APP, move |cx: &mut Cx<Videos>| {
+        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.videos.title").to_string(), size: (1000, 640), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(BAR / 2.0));
+        let mut me = Videos::new(id, home.clone(), db, db_path());
+        me.net = net::Net::new(me.db_path.clone(), home.clone());
+        model::load(&mut me);
+        // A first run with an empty library: scan the folders.
+        // Files to play go first (the scan would race their entries).
+        if library::summary(&me.db, USER).ok().and_then(|v| v["videos"].as_i64()).unwrap_or(0) == 0 {
+            if cmd.starts_with("open ") {
+                me.scan_after_open = true;
+            } else {
+                me.start_scan(false);
+            }
+        }
+        if cmd != "show" {
+            input::command(&mut me, cx, &cmd);
+        }
+        me
+    });
+}
+
+// ---------- the App ----------
+
+/// What a row of the top bar's window menu does.
+#[derive(Clone, Copy)]
+enum MenuKey {
+    Section(Section),
+    Act(Act),
+}
+
+impl Videos {
+    fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
+        use lite_ui::chrome::MenuEntry;
+        let mut v: Vec<(MenuKey, MenuEntry)> = SECTIONS
+            .iter()
+            .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
+            .collect();
+        for (a, mut e) in lite_ui::chrome::from_actions(&view::top_actions(self)) {
+            e.icon = Some(a.icon().to_string());
+            v.push((MenuKey::Act(a), e));
+        }
+        v
+    }
+}
+
+impl App for Videos {
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(self.menu_list())
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
+        match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Section(s)) => {
+                if self.playing_page() {
+                    self.close_player(cx);
+                }
+                self.set_section(cx, s)
+            }
+            Some(MenuKey::Act(a)) => self.act(cx, a),
+            None => return,
+        }
+        cx.mark(self.id);
+    }
+
+    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+        view::paint(self, cv);
+    }
+
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        self.w = w as f32;
+        self.h = h as f32;
+        self.full = cx.is_fullscreen(id);
+        engine::mark("window configured");
+        self.menu = None;
+        self.player.menu = None;
+        if self.player.view.is_none() {
+            if let Some(win) = cx.win(id) {
+                let (wl, scale, frac) = (win.ui.wl.clone(), win.ui.scale(), win.ui.has_viewport());
+                self.player.attach(&wl, scale, frac);
+            }
+        }
+        // In full screen the window controls go (the picture takes it all).
+        let full = cx.is_fullscreen(id);
+        let controls = if full { None } else { Some(if self.playing_page() { player::HEADER / 2.0 } else { BAR / 2.0 }) };
+        cx.set_window_controls(id, controls);
+        if let Some(fc) = &mut self.chooser {
+            fc.layout(&self.text, self.w, self.h);
+        }
+        self.relayout(cx);
+        self.layout_dialogs();
+        if self.player.active() {
+            self.write_state();
+        }
+    }
+
+    /// `show`, `refresh`, `scan`, `open <json paths>`, `play <json>`,
+    /// `control <json>` (the MCP server) and `debug …` for the tests.
+    fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        input::command(self, cx, msg.trim());
+    }
+
+    fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) {
+        self.player.stop(&self.db);
+        self.save_state();
+        let _ = std::fs::remove_file(state_path());
+        cx.destroy(id);
+        cx.quit();
+    }
+
+    fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        self.on_pointer(cx, id, ev);
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        self.on_key(cx, k);
+    }
+
+    fn tick(&mut self, cx: &mut Cx<Self>) {
+        let now = Instant::now();
+        if self.search_due.is_some_and(|due| now >= due) {
+            self.search_due = None;
+            self.run_search(cx);
+        }
+        if self.player.active() {
+            let margin = self.margin(cx);
+            let shown_before = self.player.controls_shown();
+            let (progress, over) = self.player.tick(&self.db);
+            if shown_before != self.player.controls_shown() || over {
+                // The bar came or went (full screen), or the cue changed.
+                self.player.mark_overlay_all();
+                self.place_video(cx);
+            }
+            if progress && self.player.controls_shown() && self.progress_due.is_none_or(|due| now >= due) {
+                self.progress_due = Some(now + PROGRESS_EVERY);
+                for r in self.player.progress_areas() {
+                    if self.player.lay.full {
+                        self.player.mark_overlay(r, margin);
+                    } else {
+                        cx.mark_area(self.id, r);
+                    }
+                }
+                let fx = &self.fx;
+                self.player.draw_overlay(&mut self.text, margin, &|h| fx.get(Hit::P(h)));
+            }
+            if progress && self.state_written.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(5)) {
+                self.write_state();
+            }
+        }
+        if let Some(r) = self.toast.rect {
+            if self.toast.expire(now) {
+                cx.mark_area(self.id, inflate(r, 14.0));
+            }
+        }
+        if self.toast_new {
+            self.toast_new = false;
+            if let Some(old) = self.toast.rect {
+                cx.mark_area(self.id, inflate(old, 14.0));
+            }
+            let r = self.toast.place(&self.text, self.w, self.h);
+            cx.mark_area(self.id, inflate(r, 14.0));
+        }
+        let running = self.fx.running();
+        self.fx_running = !running.is_empty();
+        let mut overlay = false;
+        for h in running {
+            overlay |= matches!(h, Hit::P(_));
+            self.mark_hit(cx, h);
+        }
+        if overlay {
+            let margin = self.margin(cx);
+            let fx = &self.fx;
+            self.player.draw_overlay(&mut self.text, margin, &|h| fx.get(Hit::P(h)));
+        }
+        if self.scroll.running() {
+            cx.mark_area(self.id, self.lay.body);
+        }
+        for b in 0..self.strips.len() {
+            if self.strips[b].running() {
+                cx.mark_area(self.id, view::strip_view(self, b));
+            }
+        }
+        if let Some(fc) = &mut self.chooser {
+            let ev = fc.tick();
+            self.chooser_event(cx, ev);
+        }
+    }
+
+    fn animating(&self, _id: Id) -> bool {
+        self.fx_running || self.scroll.running() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let player = self.player.wake_in(PROGRESS_EVERY).map(|d| now + d);
+        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, player].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
+    }
+
+    fn fds(&self) -> Vec<BorrowedFd<'_>> {
+        let mut v = Vec::new();
+        if let Some(c) = &self.covers {
+            v.push(c.fd());
+        }
+        if let Some(n) = &self.net {
+            v.push(n.fd());
+        }
+        v.extend(self.player.fds());
+        v
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        let mut i = index;
+        if self.covers.is_some() {
+            if i == 0 {
+                return self.covers_ready(cx);
+            }
+            i -= 1;
+        }
+        if self.net.is_some() {
+            if i == 0 {
+                return self.net_ready(cx);
+            }
+        }
+        self.player_ready(cx);
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        self.relayout(cx);
+    }
+}
