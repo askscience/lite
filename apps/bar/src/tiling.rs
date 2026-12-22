@@ -1,0 +1,350 @@
+//! Tiling (Settings › Desktop › Layout): Lite's windows share the screen instead
+//! of floating.
+//!
+//! sway does the tiling; the config floats every Lite window
+//! (`for_window [app_id="^lite-"] floating enable`). While Tiling is on, the bar
+//! adds a later rule that tiles new ones before they are first shown, and keeps
+//! the focused tile split along its longer side, so the next window takes half of
+//! it. Switching moves the open windows over: into tiles in the order they stand
+//! on the screen, and back to the places they had. A window floated on its own
+//! ($mod+Shift+space) stays so until the next switch.
+//!
+//! It works on the sway events the bar already gets for the window menu: nothing
+//! polls, and in Windows mode an event costs nothing here.
+
+use std::collections::HashMap;
+
+use lite_core::sway::Ipc;
+use lite_core::{bus, Settings};
+use serde_json::Value;
+
+type Rect = (i32, i32, i32, i32);
+
+/// The rule's windows: every Lite app but the password dialog.
+const APPS: &str = "^lite-(?!polkit-agent)";
+/// How far apart windows with no place of their own stand.
+const CASCADE: i32 = 28;
+
+#[derive(Default)]
+pub struct Tiler {
+    on: bool,
+    gap: Option<u32>,
+    /// Where the windows were before they were tiled, by container.
+    places: HashMap<i64, Rect>,
+    /// Rules added so far (sway keeps one of two equal ones).
+    rules: u32,
+}
+
+/// A window in the tree.
+#[derive(Clone, Debug, PartialEq)]
+struct Con {
+    id: i64,
+    app_id: String,
+    rect: Rect,
+    floating: bool,
+    focused: bool,
+    fullscreen: bool,
+    /// The layout of what holds it (`splith`, `splitv`, `tabbed`, `stacked`).
+    layout: String,
+    /// The workspace it is on, and its free area.
+    desk: i64,
+    area: Rect,
+}
+
+impl Con {
+    fn lite(&self) -> bool {
+        self.app_id.starts_with("lite-") && self.app_id != "lite-polkit-agent"
+    }
+}
+
+fn rect(v: &Value) -> Rect {
+    let g = |k: &str| v["rect"][k].as_i64().unwrap_or(0) as i32;
+    (g("x"), g("y"), g("width"), g("height"))
+}
+
+/// The windows of every workspace (not the scratchpad's).
+fn windows(tree: &Value) -> Vec<Con> {
+    fn walk(n: &Value, desk: (i64, Rect), layout: &str, floating: bool, out: &mut Vec<Con>) {
+        for (key, float) in [("nodes", floating), ("floating_nodes", true)] {
+            for c in n[key].as_array().into_iter().flatten() {
+                if c["pid"].is_null() || c["nodes"].as_array().is_some_and(|k| !k.is_empty()) {
+                    walk(c, desk, c["layout"].as_str().unwrap_or(""), float, out);
+                    continue;
+                }
+                out.push(Con {
+                    id: c["id"].as_i64().unwrap_or(0),
+                    app_id: c["app_id"].as_str().unwrap_or("").to_string(),
+                    rect: rect(c),
+                    floating: float,
+                    focused: c["focused"].as_bool().unwrap_or(false),
+                    fullscreen: c["fullscreen_mode"].as_i64().unwrap_or(0) != 0,
+                    layout: layout.to_string(),
+                    desk: desk.0,
+                    area: desk.1,
+                });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for o in tree["nodes"].as_array().into_iter().flatten().filter(|o| o["name"] != "__i3") {
+        for w in o["nodes"].as_array().into_iter().flatten().filter(|w| w["type"] == "workspace") {
+            walk(w, (w["id"].as_i64().unwrap_or(0), rect(w)), w["layout"].as_str().unwrap_or(""), false, &mut out);
+        }
+    }
+    out
+}
+
+/// Which way a tile of `w` x `h` is split: the next window goes beside it, or
+/// under it when it is taller than wide.
+fn along(w: i32, h: i32) -> &'static str {
+    if w >= h {
+        "splith"
+    } else {
+        "splitv"
+    }
+}
+
+/// The command that readies the focused tile for the next window; `None` when it
+/// is split that way, or is no tile.
+fn split(all: &[Con]) -> Option<String> {
+    let c = all.iter().find(|c| c.focused && !c.floating && !c.fullscreen)?;
+    let to = along(c.rect.2, c.rect.3);
+    (c.layout.starts_with("split") && c.layout != to).then(|| format!("[con_id={}] {to}", c.id))
+}
+
+/// The commands that tile the floating Lite windows: each one takes half of the
+/// tile before it.
+fn tile(all: &[Con]) -> Vec<String> {
+    const MARK: &str = "_lite_tile";
+    let mut desks: Vec<i64> = all.iter().map(|c| c.desk).collect();
+    desks.sort_unstable();
+    desks.dedup();
+    let mut out = Vec::new();
+    for d in desks {
+        let mut new: Vec<&Con> = all.iter().filter(|c| c.desk == d && c.floating && c.lite()).collect();
+        new.sort_by_key(|c| (c.rect.0, c.rect.1));
+        // Beside the largest tile there is.
+        let mut last = all.iter().filter(|c| c.desk == d && !c.floating).max_by_key(|c| c.rect.2 as i64 * c.rect.3 as i64).map(|c| (c.id, c.rect.2, c.rect.3));
+        for c in new {
+            let id = c.id;
+            let size = match last {
+                None => {
+                    out.push(format!("[con_id={id}] floating disable, border none"));
+                    (c.area.2, c.area.3)
+                }
+                Some((l, w, h)) => {
+                    let way = along(w, h);
+                    out.push(format!("[con_id={l}] mark --add {MARK}, {way}"));
+                    out.push(format!("[con_id={id}] floating disable, border none, move container to mark {MARK}"));
+                    out.push(format!("unmark {MARK}"));
+                    if way == "splith" {
+                        (w / 2, h)
+                    } else {
+                        (w, h / 2)
+                    }
+                }
+            };
+            last = Some((id, size.0, size.1));
+        }
+    }
+    out
+}
+
+/// The size and place `r` gets inside `area`, and the command for it.
+fn place(id: i64, r: Rect, area: Rect) -> String {
+    let (w, h) = (r.2.min(area.2), r.3.min(area.3));
+    let x = r.0.clamp(area.0, area.0 + area.2 - w);
+    let y = r.1.clamp(area.1, area.1 + area.3 - h);
+    format!("[con_id={id}] resize set width {w} px height {h} px, move absolute position {x} {y}")
+}
+
+/// Places windows that float again: where they were, else around the middle at the
+/// size they opened with, one after the other down and to the right.
+fn unfold(floated: &[Con], places: &HashMap<i64, Rect>) -> Vec<String> {
+    let mut seen: HashMap<i64, i32> = HashMap::new();
+    floated
+        .iter()
+        .map(|c| {
+            let r = places.get(&c.id).copied().unwrap_or_else(|| {
+                let k = seen.entry(c.desk).or_default();
+                *k += 1;
+                let step = (*k - 1) * CASCADE;
+                (c.area.0 + (c.area.2 - c.rect.2) / 2 + step, c.area.1 + (c.area.3 - c.rect.3) / 2 + step, c.rect.2, c.rect.3)
+            });
+            place(c.id, r, c.area)
+        })
+        .collect()
+}
+
+impl Tiler {
+    pub fn new(ipc: Option<&mut Ipc>, s: &Settings) -> Tiler {
+        let mut t = Tiler::default();
+        if let Some(ipc) = ipc {
+            (t.on, t.gap) = (s.tiling, s.gap);
+            t.configure(ipc);
+        }
+        t
+    }
+
+    /// The part sway forgets when it reads its config again: the rule for new
+    /// windows, and the gap.
+    pub fn configure(&mut self, ipc: &mut Ipc) {
+        if self.on || self.rules > 0 {
+            self.rules += 1;
+            // A comment in the pattern makes each rule a new one: the last one wins.
+            let n = format!("{}-{}", std::process::id(), self.rules);
+            let how = if self.on { "disable" } else { "enable" };
+            ipc.command(&format!("for_window [app_id=\"{APPS}(?#{n})\"] \"floating {how}, border none\""));
+        }
+        if let Some(g) = self.gap {
+            ipc.command(&format!("gaps inner {g}"));
+            ipc.command(&format!("gaps inner all set {g}"));
+        }
+    }
+
+    /// The settings changed.
+    pub fn apply(&mut self, ipc: &mut Ipc, s: &Settings) {
+        let switched = self.on != s.tiling;
+        if !switched && self.gap == s.gap {
+            return;
+        }
+        (self.on, self.gap) = (s.tiling, s.gap);
+        self.configure(ipc);
+        if !switched {
+            return;
+        }
+        let Some(all) = ipc.tree().map(|t| windows(&t)) else { return };
+        let focused = all.iter().find(|c| c.focused).map(|c| c.id);
+        if self.on {
+            self.places = all.iter().filter(|c| c.floating && c.lite() && !c.fullscreen).map(|c| (c.id, c.rect)).collect();
+            for c in tile(&all) {
+                ipc.command(&c);
+            }
+        } else {
+            let ids: Vec<i64> = all.iter().filter(|c| !c.floating && c.lite()).map(|c| c.id).collect();
+            for id in &ids {
+                ipc.command(&format!("[con_id={id}] floating enable, border none"));
+            }
+            let now: Vec<Con> = ipc.tree().map(|t| windows(&t)).unwrap_or_default().into_iter().filter(|c| ids.contains(&c.id) && !c.fullscreen).collect();
+            for c in unfold(&now, &self.places) {
+                ipc.command(&c);
+            }
+            self.places.clear();
+        }
+        if let Some(id) = focused {
+            ipc.command(&format!("[con_id={id}] focus"));
+        }
+        self.split(ipc);
+    }
+
+    /// A window event (`change`) of the window `con` of `app_id`.
+    pub fn event(&mut self, ipc: &mut Ipc, change: &str, con: i64, app_id: &str) {
+        if !self.on {
+            return;
+        }
+        match change {
+            "close" => {
+                self.places.remove(&con);
+            }
+            // sway gives a window that changes sides the border it had before.
+            "floating" => {
+                if app_id.starts_with("lite-") {
+                    ipc.command(&format!("[con_id={con}] border none"));
+                }
+                self.split(ipc);
+            }
+            "focus" | "move" => self.split(ipc),
+            _ => {}
+        }
+    }
+
+    /// Readies the focused tile for the next window.
+    pub fn split(&mut self, ipc: &mut Ipc) {
+        if !self.on {
+            return;
+        }
+        if let Some(c) = ipc.tree().and_then(|t| split(&windows(&t))) {
+            ipc.command(&c);
+        }
+    }
+}
+
+/// `lite-bar tiling on|off|toggle`: the setting, for a key; the running bar
+/// follows it. The exit code.
+pub fn command(what: &str) -> i32 {
+    let mut s = Settings::load();
+    s.tiling = match what {
+        "on" => true,
+        "off" => false,
+        "toggle" => !s.tiling,
+        _ => {
+            eprintln!("usage: lite-bar tiling on|off|toggle");
+            return 2;
+        }
+    };
+    s.save();
+    bus::settings_changed();
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn con(id: i64, rect: Rect, floating: bool) -> Con {
+        Con { id, app_id: "lite-notes".into(), rect, floating, focused: false, fullscreen: false, layout: "splith".into(), desk: 1, area: (0, 30, 1000, 600) }
+    }
+
+    #[test]
+    fn reads_the_tree() {
+        let tree: Value = serde_json::from_str(
+            r#"{"nodes":[
+              {"name":"__i3","nodes":[{"type":"workspace","id":9,"nodes":[],"floating_nodes":[{"id":8,"pid":1,"app_id":"foot","nodes":[]}]}]},
+              {"name":"eDP-1","nodes":[{"type":"workspace","id":2,"layout":"splith","rect":{"x":0,"y":30,"width":1000,"height":600},
+                "nodes":[{"id":3,"layout":"splitv","nodes":[{"id":4,"pid":5,"app_id":"lite-files","focused":true,"nodes":[],"rect":{"x":0,"y":30,"width":500,"height":600}}]}],
+                "floating_nodes":[{"id":6,"pid":7,"app_id":"lite-notes","nodes":[],"rect":{"x":50,"y":60,"width":300,"height":200}}]}]}]}"#,
+        )
+        .unwrap();
+        let w = windows(&tree);
+        assert_eq!(w.iter().map(|c| (c.id, c.floating, c.desk)).collect::<Vec<_>>(), [(4, false, 2), (6, true, 2)]);
+        assert_eq!((w[0].layout.as_str(), w[0].area), ("splitv", (0, 30, 1000, 600)));
+        // 500 x 600 is taller than wide and split that way already.
+        assert_eq!(split(&w), None);
+    }
+
+    #[test]
+    fn the_focused_tile_is_split_along_its_longer_side() {
+        let mut c = con(4, (0, 0, 300, 600), false);
+        assert_eq!(split(std::slice::from_ref(&c)), None);
+        c.focused = true;
+        assert_eq!(split(std::slice::from_ref(&c)).as_deref(), Some("[con_id=4] splitv"));
+        c.floating = true;
+        assert_eq!(split(std::slice::from_ref(&c)), None);
+        (c.floating, c.layout) = (false, "tabbed".into());
+        assert_eq!(split(&[c]), None);
+    }
+
+    #[test]
+    fn open_windows_become_tiles_left_to_right() {
+        let other = Con { app_id: "lite-polkit-agent".into(), ..con(7, (0, 0, 10, 10), true) };
+        let all = [con(1, (400, 50, 300, 200), true), con(2, (20, 50, 300, 200), true), con(3, (500, 50, 300, 200), true), other];
+        let c = tile(&all);
+        assert_eq!(c[0], "[con_id=2] floating disable, border none");
+        // 1000 x 600 splits across, its half of 500 x 600 down.
+        assert_eq!(c[1], "[con_id=2] mark --add _lite_tile, splith");
+        assert!(c[2].starts_with("[con_id=1] floating disable") && c[2].ends_with("move container to mark _lite_tile"));
+        assert_eq!(c[4], "[con_id=1] mark --add _lite_tile, splitv");
+        assert!(!c.iter().any(|c| c.contains("con_id=7")));
+    }
+
+    #[test]
+    fn windows_go_back_to_their_places_or_cascade() {
+        let floated = [con(1, (0, 0, 300, 200), true), con(2, (0, 0, 300, 200), true), con(3, (0, 0, 2000, 200), true)];
+        let places = HashMap::from([(1, (20, 40, 400, 300))]);
+        let c = unfold(&floated, &places);
+        assert_eq!(c[0], "[con_id=1] resize set width 400 px height 300 px, move absolute position 20 40");
+        assert_eq!(c[1], "[con_id=2] resize set width 300 px height 200 px, move absolute position 350 230");
+        // Wider than the screen: as wide as it, from its edge.
+        assert_eq!(c[2], "[con_id=3] resize set width 1000 px height 200 px, move absolute position 0 258");
+    }
+}

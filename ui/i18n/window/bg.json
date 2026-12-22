@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Затвори прозореца",
   "lite.window.newWindow": "Нов прозорец",
   "lite.window.closeAll": "Затвори всички прозорци",
-  "lite.window.keepInDock": "Задръж в дока"
+  "lite.window.keepInDock": "Задръж в дока",
+  "lite.window.menu.file": "Файл",
+  "lite.window.menu.edit": "Редактиране",
+  "lite.window.menu.view": "Изглед",
+  "lite.window.menu.insert": "Вмъкване",
+  "lite.window.menu.format": "Формат",
+  "lite.window.menu.tools": "Инструменти",
+  "lite.window.menu.go": "Отиване"
 }

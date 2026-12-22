@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Venster sluiten",
   "lite.window.newWindow": "Nieuw venster",
   "lite.window.closeAll": "Alle vensters sluiten",
-  "lite.window.keepInDock": "In het dock houden"
+  "lite.window.keepInDock": "In het dock houden",
+  "lite.window.menu.file": "Bestand",
+  "lite.window.menu.edit": "Bewerken",
+  "lite.window.menu.view": "Weergave",
+  "lite.window.menu.insert": "Invoegen",
+  "lite.window.menu.format": "Indeling",
+  "lite.window.menu.tools": "Gereedschap",
+  "lite.window.menu.go": "Ga"
 }

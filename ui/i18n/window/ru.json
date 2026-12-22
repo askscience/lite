@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Закрыть окно",
   "lite.window.newWindow": "Новое окно",
   "lite.window.closeAll": "Закрыть все окна",
-  "lite.window.keepInDock": "Оставить в доке"
+  "lite.window.keepInDock": "Оставить в доке",
+  "lite.window.menu.file": "Файл",
+  "lite.window.menu.edit": "Правка",
+  "lite.window.menu.view": "Вид",
+  "lite.window.menu.insert": "Вставка",
+  "lite.window.menu.format": "Формат",
+  "lite.window.menu.tools": "Инструменты",
+  "lite.window.menu.go": "Переход"
 }

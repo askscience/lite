@@ -1,7 +1,7 @@
 //! A select control and its drop-down menu. LiteAura: `menu.js` (`menuSurface`,
 //! `menuItem`) and `selectControl` of `field.js`; [`ContextMenu`] is the
 //! right-click menu of `contextMenu.js` (headings, separators, checks,
-//! disabled items, one level of submenus).
+//! disabled items, shortcuts, submenus), worked with the pointer or the keys.
 //!
 //! [`Select`] draws the closed control (the chosen value and its chevron);
 //! [`Menu`] is the list that opens from it, placed below the control (above when
@@ -241,6 +241,8 @@ pub struct Item {
     pub disabled: bool,
     /// In the danger color.
     pub danger: bool,
+    /// The keys that do the same (`Ctrl+N`), shown at the right.
+    pub keys: Option<String>,
 }
 
 impl Item {
@@ -257,6 +259,23 @@ impl Item {
         self.disabled = on;
         self
     }
+}
+
+/// What a key did to an open context menu ([`ContextMenu::key`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nav {
+    /// An item was chosen: close the menu and act.
+    Item(u32),
+    /// The menu changed: repaint it.
+    Moved,
+    /// Left or Right with nothing to open or leave here: a menu bar goes to the
+    /// menu before or after.
+    Before,
+    After,
+    /// Escape: close it.
+    Close,
+    /// Not a key of the menu.
+    None,
 }
 
 /// What a click on an open context menu did.
@@ -276,19 +295,29 @@ const CTX_HEAD_H: f32 = 24.0;
 const CTX_SEP_H: f32 = 9.0;
 const CTX_MIN_W: f32 = 200.0;
 const CTX_MAX_W: f32 = 300.0;
+/// Shortcuts: their size, and the space before them.
+const CTX_KEYS: f32 = 12.0;
+const CTX_KEYS_GAP: f32 = 22.0;
+/// How much wider a menu with shortcuts may be.
+const CTX_KEYS_MAX: f32 = 100.0;
 /// Check, icon and chevron columns.
 const CTX_MARK: f32 = 14.0;
 
 /// A right-click menu (LiteAura `contextMenu.js`): items with an icon, a check
-/// and a disabled look, headings, separators, and one level of submenus that
-/// open beside their row. The app owns it, hands it pointer positions and
-/// paints it last; it fits inside `bounds`.
+/// and a disabled look, shortcuts, headings, separators, and submenus that open
+/// beside their row. The app owns it, hands it pointer positions, wheel turns and
+/// keys, and paints it last; it fits inside `bounds`, and one taller than the
+/// room there is scrolls.
 #[derive(Clone, Debug)]
 pub struct ContextMenu {
     pub entries: Vec<Entry>,
     /// The card.
     pub rect: R,
+    /// The rows as they lie with nothing scrolled ([`ContextMenu::row_rect`]).
     rows: Vec<R>,
+    /// How far the rows are scrolled up, and how far they can be.
+    off: f32,
+    max: f32,
     pub hover: Option<usize>,
     /// The open submenu: the row it belongs to and its menu.
     pub sub: Option<(usize, Box<ContextMenu>)>,
@@ -300,7 +329,9 @@ impl ContextMenu {
     /// no room: over a dock at the bottom edge), inside `bounds`.
     pub fn open(text: &impl Metrics, entries: Vec<Entry>, anchor: R, bounds: (f32, f32)) -> ContextMenu {
         let (w, h) = ContextMenu::measure(text, &entries);
-        let rect = overlay::popover(anchor, w, h, bounds);
+        // Taller than the room on either side of the anchor: the larger one.
+        let room = (bounds.1 - anchor.1 - anchor.3).max(anchor.1) - 12.0;
+        let rect = overlay::popover(anchor, w, h.min(room.max(ROW_H + 2.0 * PAD)), bounds);
         ContextMenu::place(entries, rect, bounds)
     }
 
@@ -308,6 +339,7 @@ impl ContextMenu {
     /// moved back inside `bounds`.
     pub fn at(text: &impl Metrics, entries: Vec<Entry>, x: f32, y: f32, bounds: (f32, f32)) -> ContextMenu {
         let (w, h) = ContextMenu::measure(text, &entries);
+        let h = h.min((bounds.1 - 16.0).max(ROW_H + 2.0 * PAD));
         let x = x.min(bounds.0 - w - 8.0).max(8.0);
         let y = y.min(bounds.1 - h - 8.0).max(8.0);
         ContextMenu::place(entries, (x, y, w, h), bounds)
@@ -315,6 +347,7 @@ impl ContextMenu {
 
     fn measure(text: &impl Metrics, entries: &[Entry]) -> (f32, f32) {
         let mut widest: f32 = 0.0;
+        let mut keys: f32 = 0.0;
         let mut h = 2.0 * PAD;
         for e in entries {
             match e {
@@ -324,6 +357,9 @@ impl ContextMenu {
                 }
                 Entry::Item(it) => {
                     widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular));
+                    if let Some(k) = &it.keys {
+                        keys = keys.max(text.width(k, CTX_KEYS, Weight::Regular) + CTX_KEYS_GAP);
+                    }
                     h += ROW_H;
                 }
                 Entry::Submenu(it, _) => {
@@ -334,8 +370,8 @@ impl ContextMenu {
             }
         }
         // Padding, check, gap, icon, gap, label, padding.
-        let w = (widest + 2.0 * PAD + 20.0 + 2.0 * (CTX_MARK + 8.0)).ceil().clamp(CTX_MIN_W, CTX_MAX_W);
-        (w, h)
+        let w = (widest + 2.0 * PAD + 20.0 + 2.0 * (CTX_MARK + 8.0)).min(CTX_MAX_W) + keys.min(CTX_KEYS_MAX);
+        (w.ceil().max(CTX_MIN_W), h)
     }
 
     fn place(mut entries: Vec<Entry>, rect: R, bounds: (f32, f32)) -> ContextMenu {
@@ -353,12 +389,35 @@ impl ContextMenu {
             rows.push((rect.0 + PAD, y, rect.2 - 2.0 * PAD, h));
             y += h;
         }
-        ContextMenu { entries, rect, rows, hover: None, sub: None, bounds }
+        let max = (y + PAD - rect.1 - rect.3).max(0.0);
+        ContextMenu { entries, rect, rows, off: 0.0, max, hover: None, sub: None, bounds }
     }
 
-    /// The rectangle of entry `i`.
+    /// The rectangle of entry `i` (outside the card while it is scrolled away).
     pub fn row_rect(&self, i: usize) -> Option<R> {
-        self.rows.get(i).copied()
+        self.rows.get(i).map(|r| (r.0, r.1 - self.off, r.2, r.3))
+    }
+
+    /// The wheel over the menu, `dy` as [`crate::app::Pointer::Scroll`] gives it, at
+    /// (`x`, `y`): scrolls a menu taller than its room. True when it moved.
+    pub fn scroll(&mut self, x: f32, y: f32, dy: f32) -> bool {
+        if let Some((_, m)) = self.sub.as_mut() {
+            if m.contains(x, y) {
+                return m.scroll(x, y, dy);
+            }
+        }
+        inside(self.rect, x, y) && self.scroll_to(self.off + dy)
+    }
+
+    fn scroll_to(&mut self, off: f32) -> bool {
+        let to = off.clamp(0.0, self.max).round();
+        let moved = to != self.off;
+        if moved {
+            self.off = to;
+            // The submenu stands beside a row that moved.
+            self.sub = None;
+        }
+        moved
     }
 
     /// Whether (`x`, `y`) is on this menu or its submenu.
@@ -379,7 +438,7 @@ impl ContextMenu {
         if !inside(self.rect, x, y) {
             return None;
         }
-        self.rows.iter().position(|r| inside(*r, x, y))
+        self.rows.iter().position(|r| inside(*r, x, y + self.off))
     }
 
     fn actionable(&self, i: usize) -> bool {
@@ -394,7 +453,7 @@ impl ContextMenu {
             return;
         }
         let Entry::Submenu(_, items) = &self.entries[i] else { return };
-        let row = self.rows[i];
+        let Some(row) = self.row_rect(i) else { return };
         let (w, _) = ContextMenu::measure(text, items);
         let mut x = row.0 + row.2 + PAD + 4.0;
         if x + w > self.bounds.0 - 8.0 {
@@ -431,6 +490,79 @@ impl ContextMenu {
         changed
     }
 
+    /// The next row a key can stop on after `from` (`None`: from the edge), going
+    /// down or up, around the ends.
+    fn step(&self, from: Option<usize>, down: bool) -> Option<usize> {
+        let n = self.entries.len();
+        let start = from.unwrap_or(if down { n.wrapping_sub(1) } else { 0 });
+        (1..=n).map(|k| if down { start.wrapping_add(k) % n } else { (start + n - k) % n }).find(|&i| self.actionable(i))
+    }
+
+    fn hover_row(&mut self, i: Option<usize>) {
+        self.hover = i;
+        let Some(r) = i.and_then(|i| self.rows.get(i)).copied() else { return };
+        // Into view.
+        let (top, bottom) = (self.rect.1 + PAD, self.rect.1 + self.rect.3 - PAD);
+        if r.1 - self.off < top {
+            self.scroll_to(r.1 - top);
+        } else if r.1 + r.3 - self.off > bottom {
+            self.scroll_to(r.1 + r.3 - bottom);
+        }
+    }
+
+    /// Puts the keyboard on the first row (a menu opened with the keys).
+    pub fn first(&mut self) {
+        self.hover_row(self.step(None, true));
+    }
+
+    /// Works the menu with the keys: Up and Down (Home, End) move, Enter chooses,
+    /// Right opens a submenu and Left leaves it, Escape closes.
+    pub fn key(&mut self, text: &impl Metrics, key: &crate::Key) -> Nav {
+        use crate::keys::code;
+        // The submenu has the keys while one of its rows is marked.
+        if let Some((i, m)) = self.sub.as_mut() {
+            if m.hover.is_some() {
+                let i = *i;
+                return match m.key(text, key) {
+                    Nav::Before => {
+                        self.sub = None;
+                        self.hover = Some(i);
+                        Nav::Moved
+                    }
+                    n => n,
+                };
+            }
+        }
+        let at = self.hover.or(self.sub.as_ref().map(|(i, _)| *i));
+        let to = match key.code {
+            code::ESC => return Nav::Close,
+            code::DOWN => self.step(at, true),
+            code::UP => self.step(at, false),
+            code::HOME => self.step(None, true),
+            code::END => self.step(None, false),
+            code::LEFT => return Nav::Before,
+            code::RIGHT | code::ENTER => {
+                let Some(i) = at else { return if key.code == code::RIGHT { Nav::After } else { Nav::None } };
+                return match &self.entries[i] {
+                    Entry::Submenu(..) => {
+                        self.open_sub(text, i);
+                        self.hover = None;
+                        if let Some((_, m)) = self.sub.as_mut() {
+                            m.first();
+                        }
+                        Nav::Moved
+                    }
+                    Entry::Item(it) if key.code == code::ENTER => Nav::Item(it.id),
+                    _ => Nav::After,
+                };
+            }
+            _ => return Nav::None,
+        };
+        self.sub = None;
+        self.hover_row(to);
+        Nav::Moved
+    }
+
     /// A click at (`x`, `y`).
     pub fn click(&mut self, text: &impl Metrics, x: f32, y: f32) -> Click {
         if let Some((_, m)) = self.sub.as_mut() {
@@ -457,9 +589,30 @@ impl ContextMenu {
         let r = self.rect;
         let radius = th.num("style.control_radius") + 2.0;
         crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("palette.panel"));
+        if self.max > 0.0 {
+            let view = (r.0, r.1 + PAD, r.2, r.3 - 2.0 * PAD);
+            crate::canvas::clipped(cv, view, |cv| self.paint_rows(cv, text));
+            // An arrow in the edge that hides rows.
+            let (x, ink) = (r.0 + r.2 / 2.0, th.color("palette.muted"));
+            if self.off > 0.0 {
+                crate::icon::draw(cv, "ui/chevron-up", x, r.1 + PAD / 2.0 + 1.0, 10.0, ink);
+            }
+            if self.off < self.max {
+                crate::icon::draw(cv, "ui/chevron-down", x, r.1 + r.3 - PAD / 2.0 - 1.0, 10.0, ink);
+            }
+        } else {
+            self.paint_rows(cv, text);
+        }
+        if let Some((_, m)) = &self.sub {
+            m.paint(cv, text);
+        }
+    }
+
+    fn paint_rows(&self, cv: &mut Canvas, text: &mut Text) {
+        let th = theme::current();
         let (fg, muted, accent, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"), th.color("palette.danger"));
         for (i, e) in self.entries.iter().enumerate() {
-            let rr = self.rows[i];
+            let Some(rr) = self.row_rect(i) else { continue };
             if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
                 continue;
             }
@@ -489,16 +642,18 @@ impl ContextMenu {
                     }
                     x += CTX_MARK + 8.0;
                     let chevron = matches!(e, Entry::Submenu(..));
-                    let max = rr.0 + rr.2 - 10.0 - x - if chevron { CTX_MARK + 8.0 } else { 0.0 };
+                    let mut max = rr.0 + rr.2 - 10.0 - x - if chevron { CTX_MARK + 8.0 } else { 0.0 };
+                    if let Some(keys) = &it.keys {
+                        let kw = text.width(keys, CTX_KEYS, Weight::Regular);
+                        text.draw_right(cv, keys, rr.0 + rr.2 - 10.0, (mid + CTX_KEYS * 0.36).round(), CTX_KEYS, Weight::Regular, fade(muted, k));
+                        max -= kw + 10.0;
+                    }
                     text.draw_fit(cv, &it.label, x, (mid + CTX_TEXT * 0.36).round(), CTX_TEXT, Weight::Regular, label, max);
                     if chevron {
                         crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - 10.0 - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
                     }
                 }
             }
-        }
-        if let Some((_, m)) = &self.sub {
-            m.paint(cv, text);
         }
     }
 }
@@ -629,5 +784,59 @@ mod tests {
         m.pointer(&Fixed, x, y);
         let sub = m.sub.as_ref().map(|(_, s)| s.rect).unwrap();
         assert!(sub.0 + sub.2 <= m.rect.0);
+    }
+
+    fn press(code: u32) -> crate::Key {
+        crate::Key { code, ch: None, letter: None, ctrl: false, shift: false, alt: false }
+    }
+
+    #[test]
+    fn the_keys_work_a_context_menu() {
+        use crate::keys::code;
+        let mut m = ContextMenu::open(&Fixed, voice_menu(), (20.0, 10.0, 36.0, 20.0), (1024.0, 600.0));
+        assert_eq!(m.key(&Fixed, &press(code::DOWN)), Nav::Moved);
+        // The heading takes no key; Up from the first row goes round to the last.
+        assert_eq!(m.hover, Some(1));
+        assert_eq!(m.key(&Fixed, &press(code::ENTER)), Nav::Item(1));
+        assert_eq!(m.key(&Fixed, &press(code::LEFT)), Nav::Before);
+        assert_eq!(m.key(&Fixed, &press(code::RIGHT)), Nav::After);
+        // The disabled row and the separator are passed over.
+        m.key(&Fixed, &press(code::DOWN));
+        assert_eq!(m.hover, Some(4));
+        m.key(&Fixed, &press(code::RIGHT));
+        assert_eq!(m.sub.as_ref().and_then(|(_, s)| s.hover), Some(0));
+        m.key(&Fixed, &press(code::UP));
+        assert_eq!(m.key(&Fixed, &press(code::ENTER)), Nav::Item(5));
+        // Left leaves the submenu, not the menu.
+        assert_eq!(m.key(&Fixed, &press(code::LEFT)), Nav::Moved);
+        assert!(m.sub.is_none());
+        assert_eq!(m.hover, Some(4));
+        assert_eq!(m.key(&Fixed, &press(code::ESC)), Nav::Close);
+    }
+
+    #[test]
+    fn a_menu_taller_than_its_room_scrolls() {
+        use crate::keys::code;
+        let rows: Vec<Entry> = (0..40).map(|i| Entry::Item(Item::new(i, format!("row {i}"), "ui/plus"))).collect();
+        let mut m = ContextMenu::open(&Fixed, rows, (20.0, 4.0, 36.0, 26.0), (1024.0, 600.0));
+        assert!(m.rect.1 >= 30.0 && m.rect.1 + m.rect.3 <= 600.0);
+        let at = (m.rect.0 + 30.0, m.rect.1 + PAD + 5.0);
+        assert_eq!(m.click(&Fixed, at.0, at.1), Click::Item(0));
+        assert!(m.scroll(at.0, at.1, 2.0 * ROW_H));
+        assert_eq!(m.click(&Fixed, at.0, at.1), Click::Item(2));
+        // The last row comes into view with the keys.
+        m.key(&Fixed, &press(code::END));
+        let r = m.row_rect(39).unwrap();
+        assert!(r.1 + r.3 <= m.rect.1 + m.rect.3);
+        assert!(!m.scroll(at.0, at.1, 100.0));
+    }
+
+    #[test]
+    fn shortcuts_make_room_for_themselves() {
+        let one = |keys: Option<&str>| {
+            let it = Item { keys: keys.map(String::from), ..Item::new(1, "A name of a row", "ui/plus") };
+            ContextMenu::open(&Fixed, vec![Entry::Item(it)], (0.0, 0.0, 10.0, 10.0), (1024.0, 600.0)).rect.2
+        };
+        assert!(one(Some("Ctrl+N")) > one(None));
     }
 }

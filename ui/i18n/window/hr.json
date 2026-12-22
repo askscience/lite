@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Zatvori prozor",
   "lite.window.newWindow": "Novi prozor",
   "lite.window.closeAll": "Zatvori sve prozore",
-  "lite.window.keepInDock": "Zadrži u doku"
+  "lite.window.keepInDock": "Zadrži u doku",
+  "lite.window.menu.file": "Datoteka",
+  "lite.window.menu.edit": "Uredi",
+  "lite.window.menu.view": "Prikaz",
+  "lite.window.menu.insert": "Umetni",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Alati",
+  "lite.window.menu.go": "Idi"
 }

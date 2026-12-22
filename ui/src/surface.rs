@@ -6,6 +6,10 @@
 //! frames that buffer skipped). When the compositor takes RGBA (`ABGR8888`), the copy
 //! is a plain memcpy of rows; otherwise each pixel's red and blue are swapped.
 //!
+//! A window being resized gets another size with every step. Its shared memory is
+//! kept and only grows, with room to spare, so a step makes a new wl_buffer over
+//! memory it already has instead of asking for more ([`room`]).
+//!
 //! Animations ask for a frame callback with each frame and draw the next one when it
 //! arrives: one frame per display refresh, none while the compositor is not showing
 //! the surface, and no CPU at all once the motion ends.
@@ -112,10 +116,35 @@ where
 
 struct Buf {
     wl: WlBuffer,
+    /// The size `wl` was made for.
+    size: (u32, u32),
+    file: std::fs::File,
+    pool: WlShmPool,
     map: MmapMut,
     busy: BufFlag,
     /// Area that changed since this buffer was last filled.
     stale: Vec<IRect>,
+}
+
+impl Buf {
+    fn destroy(self) {
+        self.wl.destroy();
+        self.pool.destroy();
+    }
+}
+
+/// How many bytes to hold for a picture of `need` when `have` are held: as they are
+/// while it fits and does not waste most of them; growing past what was held, a
+/// quarter more than needed, so a window pulled larger asks again only now and then.
+/// A first picture gets just its size.
+fn room(have: usize, need: usize) -> usize {
+    if have == 0 || need < have / 3 {
+        need
+    } else if need <= have {
+        have
+    } else {
+        need + need / 4
+    }
 }
 
 /// The most buffers a surface uses; with three, a frame never waits on the compositor.
@@ -145,13 +174,15 @@ pub struct Surface {
     abgr: bool,
     alpha: Option<(AlphaSurface, u32)>,
     mapped: bool,
+    /// The next frame asks for a frame callback even with nothing moving.
+    pace: bool,
     /// When the last frame was drawn (traces only: the gap between frames).
     last: Option<std::time::Instant>,
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -214,14 +245,17 @@ impl Surface {
         if (w, h) == (self.w, self.h) {
             return false;
         }
-        for b in self.bufs.drain(..) {
-            b.wl.destroy();
-        }
         self.w = w;
         self.h = h;
         self.dw = dev_len(w, self.s);
         self.dh = dev_len(h, self.s);
-        self.back = vec![0; (self.dw as usize) * (self.dh as usize) * 4];
+        // What is in it does not matter: all of it is painted again.
+        let need = self.dw as usize * self.dh as usize * 4;
+        let hold = room(self.back.len(), need);
+        if hold != self.back.len() {
+            self.back = Vec::new();
+            self.back = vec![0; hold];
+        }
         self.damage.clear();
         self.invalidate_all();
         true
@@ -261,6 +295,15 @@ impl Surface {
                 }
             }
         }
+    }
+
+    /// Has the next frame wait for the one before to be shown, as an animation's do.
+    pub fn pace(&mut self, on: bool) {
+        self.pace |= on;
+    }
+
+    pub fn paced(&self) -> bool {
+        self.pace
     }
 
     /// Whether something waits to be painted.
@@ -376,7 +419,9 @@ impl Surface {
         for d in &merged {
             self.paint_area(*d, &mut paint);
         }
-        for b in &mut self.bufs {
+        let size = (self.dw, self.dh);
+        // One of another size is filled whole when it is used.
+        for b in self.bufs.iter_mut().filter(|b| b.size == size) {
             for d in &merged {
                 add_area(&mut b.stale, *d);
             }
@@ -412,6 +457,7 @@ impl Surface {
             self.wl.damage_buffer(d.x as i32, d.y as i32, d.w as i32, d.h as i32);
         }
         self.damage = areas;
+        self.pace = false;
         if animate {
             self.request_frame(qh);
         }
@@ -456,10 +502,16 @@ impl Surface {
     {
         // Of the free buffers, the one that misses least: after a full repaint
         // a buffer the compositor has already given back needs only the new
-        // damage, where the first free one in order may need everything.
+        // damage, where the first free one in order may need everything. One of
+        // another size comes last: it needs a wl_buffer of this size.
+        let size = (self.dw, self.dh);
         let free = self.bufs.iter().enumerate().filter(|(_, b)| !b.busy.0.load(Ordering::Acquire));
-        if let Some((i, _)) = free.min_by_key(|(_, b)| b.stale.iter().map(|a| a.area()).sum::<u64>()) {
-            return Some(i);
+        let best = free.min_by_key(|(_, b)| if b.size == size { b.stale.iter().map(|a| a.area()).sum::<u64>() } else { u64::MAX }).map(|(i, _)| i);
+        if let Some(i) = best {
+            if self.bufs[i].size == size || self.refit(i, qh).is_some() {
+                return Some(i);
+            }
+            self.bufs.swap_remove(i).destroy();
         }
         if self.bufs.len() >= MAX_BUFS {
             return None;
@@ -468,20 +520,53 @@ impl Surface {
             // Formats arrive after wl_shm is bound: decide with the first buffer.
             self.abgr = zero_copy();
         }
-        let (w, h) = (self.dw, self.dh);
-        let stride = w * 4;
-        let size = stride as u64 * h as u64;
+        let bytes = self.dw as usize * self.dh as usize * 4;
         let fd = rustix::fs::memfd_create("lite-ui", rustix::fs::MemfdFlags::CLOEXEC).ok()?;
         let file = std::fs::File::from(fd);
-        file.set_len(size).ok()?;
+        file.set_len(bytes as u64).ok()?;
         let map = unsafe { MmapMut::map_mut(&file) }.ok()?;
-        let pool = shm.create_pool(file.as_fd(), size as i32, qh, PoolData);
+        let pool = shm.create_pool(file.as_fd(), bytes as i32, qh, PoolData);
+        let (wl, busy) = self.wl_buffer(&pool, qh);
+        self.bufs.push(Buf { wl, size, file, pool, map, busy, stale: vec![IRect::full(size.0, size.1)] });
+        Some(self.bufs.len() - 1)
+    }
+
+    /// A wl_buffer of the surface's size at the start of `pool`.
+    fn wl_buffer<D>(&self, pool: &WlShmPool, qh: &QueueHandle<D>) -> (WlBuffer, BufFlag)
+    where
+        D: Dispatch<WlBuffer, BufFlag> + 'static,
+    {
         let format = if self.abgr { wl_shm::Format::Abgr8888 } else { wl_shm::Format::Argb8888 };
         let busy = BufFlag::default();
-        let wl = pool.create_buffer(0, w as i32, h as i32, stride as i32, format, qh, busy.clone());
-        pool.destroy();
-        self.bufs.push(Buf { wl, map, busy, stale: vec![IRect::full(w, h)] });
-        Some(self.bufs.len() - 1)
+        (pool.create_buffer(0, self.dw as i32, self.dh as i32, self.dw as i32 * 4, format, qh, busy.clone()), busy)
+    }
+
+    /// Makes buffer `i`, which the compositor does not hold, one of the surface's
+    /// size: in the memory it has, or more of it. `None` when it should be made anew
+    /// (much too large now, or no memory).
+    fn refit<D>(&mut self, i: usize, qh: &QueueHandle<D>) -> Option<()>
+    where
+        D: Dispatch<WlBuffer, BufFlag> + 'static,
+    {
+        let need = self.dw as usize * self.dh as usize * 4;
+        let have = self.bufs[i].map.len();
+        let hold = room(have, need);
+        // A pool never shrinks.
+        if hold < have || hold > i32::MAX as usize {
+            return None;
+        }
+        if hold > have {
+            let b = &mut self.bufs[i];
+            b.file.set_len(hold as u64).ok()?;
+            b.map = unsafe { MmapMut::map_mut(&b.file) }.ok()?;
+            b.pool.resize(hold as i32);
+        }
+        let (wl, busy) = self.wl_buffer(&self.bufs[i].pool, qh);
+        let size = (self.dw, self.dh);
+        let b = &mut self.bufs[i];
+        std::mem::replace(&mut b.wl, wl).destroy();
+        (b.busy, b.size, b.stale) = (busy, size, vec![IRect::full(size.0, size.1)]);
+        Some(())
     }
 
     /// Frees the buffers and the wl_surface (the caller destroys its role first).
@@ -493,14 +578,14 @@ impl Surface {
             vp.destroy();
         }
         for b in self.bufs.drain(..) {
-            b.wl.destroy();
+            b.destroy();
         }
         self.wl.destroy();
     }
 
     /// The current picture, premultiplied RGBA (for screenshots and tests).
     pub fn pixels(&self) -> &[u8] {
-        &self.back
+        &self.back[..self.dw as usize * self.dh as usize * 4]
     }
 }
 
@@ -607,6 +692,24 @@ mod area_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_pulled_larger_asks_for_memory_now_and_then() {
+        // From 800x600 to 1200x900 a pixel at a time, as a drag does.
+        let (mut have, mut grown) = (0, 0);
+        for k in 0..=400usize {
+            let need = (800 + k) * (600 + k * 3 / 4) * 4;
+            let hold = room(have, need);
+            assert!(hold >= need);
+            grown += (hold != have) as u32;
+            have = hold;
+        }
+        assert!(grown <= 6, "{grown} times");
+        // Back down it stays; far smaller it lets go.
+        assert_eq!(room(have, 800 * 600 * 4), have);
+        assert_eq!(room(have, 1000), 1000);
+        assert_eq!(room(0, 1000), 1000);
+    }
 
     #[test]
     fn swizzle_swaps_red_and_blue() {

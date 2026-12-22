@@ -35,6 +35,8 @@ bindsym --release Super_L exec lite-launcher toggle
 bindsym $mod+q kill
 bindsym $mod+f fullscreen
 bindsym $mod+Shift+space floating toggle
+# Windows or tiling: Settings > Desktop > Layout, for the whole desktop.
+bindsym $mod+t exec lite-bar tiling toggle
 bindsym $mod+Left focus left
 bindsym $mod+Right focus right
 bindsym $mod+Up focus up

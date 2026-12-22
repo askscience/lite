@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Κλείσιμο παραθύρου",
   "lite.window.newWindow": "Νέο παράθυρο",
   "lite.window.closeAll": "Κλείσιμο όλων των παραθύρων",
-  "lite.window.keepInDock": "Διατήρηση στο dock"
+  "lite.window.keepInDock": "Διατήρηση στο dock",
+  "lite.window.menu.file": "Αρχείο",
+  "lite.window.menu.edit": "Επεξεργασία",
+  "lite.window.menu.view": "Προβολή",
+  "lite.window.menu.insert": "Εισαγωγή",
+  "lite.window.menu.format": "Μορφή",
+  "lite.window.menu.tools": "Εργαλεία",
+  "lite.window.menu.go": "Μετάβαση"
 }

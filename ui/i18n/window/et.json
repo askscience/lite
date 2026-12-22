@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Sulge aken",
   "lite.window.newWindow": "Uus aken",
   "lite.window.closeAll": "Sulge kõik aknad",
-  "lite.window.keepInDock": "Hoia dokis"
+  "lite.window.keepInDock": "Hoia dokis",
+  "lite.window.menu.file": "Fail",
+  "lite.window.menu.edit": "Muuda",
+  "lite.window.menu.view": "Vaade",
+  "lite.window.menu.insert": "Lisa",
+  "lite.window.menu.format": "Vorming",
+  "lite.window.menu.tools": "Tööriistad",
+  "lite.window.menu.go": "Mine"
 }

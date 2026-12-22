@@ -34,6 +34,7 @@ mod voice;
 use std::time::{Duration, Instant};
 
 use lite_core::apps::{self, App as DesktopApp};
+use lite_core::settings::WindowMenu;
 use lite_core::theme::{c, dim, fg};
 use lite_core::{bus, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
@@ -88,6 +89,8 @@ pub enum Slider {
     Opacity,
     Volume,
     Brightness,
+    /// The space between tiled windows.
+    Gap,
 }
 
 /// What a select's open menu chooses.
@@ -95,6 +98,7 @@ pub enum Slider {
 pub enum MenuKind {
     Theme,
     Language,
+    WindowMenu,
 }
 
 /// What a point of the window does when clicked.
@@ -134,6 +138,9 @@ pub enum Hit {
     Wifi,
     Bluetooth,
     LanguageSelect,
+    /// Windows or tiling.
+    Layout(usize),
+    WindowMenuSelect,
     UpdatesCheck,
     Store,
     /// The Assistant page's link to the Voice page.
@@ -229,11 +236,11 @@ pub struct View {
     pub orb: Orb,
     pub orb_at: Option<R>,
     /// The sliders' tracks (x0, x1) and the one being dragged with its value.
-    pub tracks: [(f32, f32); 4],
+    pub tracks: [(f32, f32); 5],
     pub drag: Option<(Slider, f32)>,
     /// An open select: its menu, what it chooses, the values of its rows.
     pub menu: Option<(Menu, MenuKind, Vec<String>)>,
-    pub select_rects: [Option<R>; 2],
+    pub select_rects: [Option<R>; 3],
     pub rd: Readings,
     /// The window's size (dialogs center on it).
     pub win: (f32, f32),
@@ -781,6 +788,11 @@ impl SettingsApp {
                 let ch = v.iter().position(|c| *c == cur);
                 (v, l, ch)
             }
+            MenuKind::WindowMenu => {
+                let v = WindowMenu::ALL.map(|m| m.id().to_string()).to_vec();
+                let l = WindowMenu::ALL.map(|m| i18n::t(pages::window_menu_key(m)).to_string()).to_vec();
+                (v, l, WindowMenu::ALL.iter().position(|m| *m == self.v.settings.window_menu))
+            }
         };
         if values.is_empty() {
             return;
@@ -793,6 +805,11 @@ impl SettingsApp {
         let Some(v) = values.get(i) else { return };
         match kind {
             MenuKind::Theme => set_theme_base(v),
+            MenuKind::WindowMenu => {
+                self.v.settings.window_menu = WindowMenu::ALL.get(i).copied().unwrap_or_default();
+                self.v.settings.save();
+                bus::settings_changed();
+            }
             MenuKind::Language => {
                 let path = i18n::language_file();
                 let r = if v.is_empty() {
@@ -924,6 +941,10 @@ impl SettingsApp {
                 self.open_menu(MenuKind::Language);
                 return self.mark(cx);
             }
+            Some(Hit::WindowMenuSelect) => {
+                self.open_menu(MenuKind::WindowMenu);
+                return self.mark(cx);
+            }
             Some(Hit::ThemeEditor) => return bus::send_or_start(bus::THEME, "open"),
             Some(Hit::WidgetsEdit) => return bus::send_or_start(bus::WIDGETS, "edit"),
             Some(Hit::WidgetsAdd) => return bus::send_or_start(bus::WIDGETS, "add"),
@@ -953,6 +974,7 @@ impl SettingsApp {
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
             Some(Hit::Size(i)) => s.dock_size = i,
+            Some(Hit::Layout(i)) => s.tiling = i == 1,
             Some(Hit::Wallpaper(i)) => s.wallpaper = i,
             Some(Hit::Pin(i)) => {
                 let id = self.v.apps[i].id.clone();
@@ -979,7 +1001,7 @@ impl SettingsApp {
                     self.v.rd.brightness = v.max(0.02);
                 }
             }
-            Slider::Opacity | Slider::Volume => {}
+            Slider::Opacity | Slider::Volume | Slider::Gap => {}
         }
         self.mark(cx);
     }
@@ -994,6 +1016,10 @@ impl SettingsApp {
                 lite_core::system::set_volume(v);
                 self.v.rd.volume = Some((v, self.v.rd.volume.is_some_and(|x| x.1)));
                 bus::status_changed();
+            }
+            Slider::Gap => {
+                self.v.settings.gap = Some(pages::gap_at(v));
+                self.save(cx);
             }
             Slider::Brightness => {}
         }
@@ -1403,10 +1429,10 @@ fn main() {
                 previews_gen: 0,
                 orb: Orb::demo(),
                 orb_at: None,
-                tracks: [(0.0, 1.0); 4],
+                tracks: [(0.0, 1.0); 5],
                 drag: None,
                 menu: None,
-                select_rects: [None; 2],
+                select_rects: [None; 3],
                 rd: Readings::default(),
                 win: (0.0, 0.0),
                 compact: false,

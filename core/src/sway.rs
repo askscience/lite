@@ -259,6 +259,12 @@ impl Ipc {
         outs.iter().find(|o| o.0 == name).or(outs.first()).map(|o| o.1)
     }
 
+    /// The whole tree (`get_tree`): outputs, workspaces, containers.
+    pub fn tree(&mut self) -> Option<Value> {
+        send(&mut self.cmd, GET_TREE, "").ok()?;
+        serde_json::from_slice(&recv(&mut self.cmd).ok()?.1).ok()
+    }
+
     pub fn command(&mut self, c: &str) {
         if send(&mut self.cmd, RUN_COMMAND, c).is_ok() {
             let _ = recv(&mut self.cmd);

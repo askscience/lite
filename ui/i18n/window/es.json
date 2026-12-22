@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Cerrar ventana",
   "lite.window.newWindow": "Nueva ventana",
   "lite.window.closeAll": "Cerrar todas las ventanas",
-  "lite.window.keepInDock": "Mantener en el dock"
+  "lite.window.keepInDock": "Mantener en el dock",
+  "lite.window.menu.file": "Archivo",
+  "lite.window.menu.edit": "Editar",
+  "lite.window.menu.view": "Vista",
+  "lite.window.menu.insert": "Insertar",
+  "lite.window.menu.format": "Formato",
+  "lite.window.menu.tools": "Herramientas",
+  "lite.window.menu.go": "Ir"
 }

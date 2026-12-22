@@ -15,15 +15,26 @@
 //! both: they are icons already. LiteAura's third control, Focus, narrows the
 //! assistant to the focused plugins; Lite has no such mode, so it is left out.
 //!
-//! **Window menu.** The top bar shows the focused window's menu: its sections
-//! and actions, then Full screen and Close. A Lite app publishes them through
-//! its message socket, built only when asked (nothing runs while idle):
+//! **Window menu.** The top bar shows the focused window's menus. A Lite app
+//! publishes them through its message socket:
 //!
 //! ```text
-//! bar ──app-menu ask lite-bar──► lite-notes      (lite-ui's runtime answers)
+//! bar ──app-menu watch lite-bar──► lite-notes    (the window took the focus)
 //! lite-notes ──app-menu items lite-notes <json>──► lite-bar
+//! lite-notes ──app-menu items lite-notes <json>──► lite-bar   (they changed)
 //! bar ──app-menu run 7──► lite-notes             (App::window_menu_run)
+//! bar ──app-menu unwatch──► lite-notes           (another window has the focus)
 //! ```
+//!
+//! While it is watched, the runtime builds the entries again after input,
+//! messages and results, [`SETTLE`] later at most, and sends them only when they
+//! differ. An app nobody watches builds nothing. `app-menu ask lite-bar` is
+//! answered once (the bar's single menu asks when it opens).
+//!
+//! The entries are one flat list; each says where it goes with a [`Spot`]: its
+//! menu ([`Title`]), a submenu, its shortcut, a line before it ([`arrange`]
+//! gives a whole list its spots). [`tree`] builds the menus from the list. An
+//! entry without a spot goes to "Sections" or to "Tools".
 //!
 //! The entries come from `App::window_menu`; [`from_actions`] turns a compact
 //! toolbar's actions into entries, [`numbered`] and [`pick`] map them to the
@@ -118,8 +129,121 @@ pub fn paint(cv: &mut Canvas, cy: f32, full: bool, hover: Option<Control>) {
 
 /// The word that starts every window-menu message.
 pub const MSG: &str = "app-menu";
-/// Longest reply: one message datagram (the runtime reads 8 KB).
-const MAX_REPLY: usize = 8000;
+/// Longest reply: one message datagram (the runtime reads 16 KB).
+const MAX_REPLY: usize = 16000;
+/// The runtime's message buffer: the longest message an app gets.
+pub(crate) const MAX_MESSAGE: usize = 16384;
+/// How long after a change the menus are looked at again (a burst counts once).
+pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// A menu of the menu bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Title {
+    /// Under the window's name: what belongs to the app, such as its settings.
+    App,
+    File,
+    Edit,
+    Insert,
+    Format,
+    View,
+    Go,
+    /// A menu of the app's own, with its name in the user's language.
+    Own(String),
+    Tools,
+    /// What an entry without a spot gets: a section of the window.
+    Sections,
+}
+
+impl Title {
+    /// The menus every app shares, in the order they stand in the bar; an app's
+    /// own ones come before Tools.
+    const SHARED: [(&'static str, Title); 9] = [
+        ("@app", Title::App),
+        ("@file", Title::File),
+        ("@edit", Title::Edit),
+        ("@insert", Title::Insert),
+        ("@format", Title::Format),
+        ("@view", Title::View),
+        ("@go", Title::Go),
+        ("@sections", Title::Sections),
+        ("@tools", Title::Tools),
+    ];
+
+    fn rank(&self) -> usize {
+        let at = |t: &Title| Title::SHARED.iter().position(|(_, x)| x == t);
+        // Between Sections and Tools.
+        at(self).map_or(15, |i| if *self == Title::Tools { 20 } else { i })
+    }
+
+    /// The word in a message: shared menus are named by the bar, which has their
+    /// strings.
+    fn word(&self) -> &str {
+        match self {
+            Title::Own(s) => s,
+            t => Title::SHARED.iter().find(|(_, x)| x == t).map_or("", |(w, _)| w),
+        }
+    }
+
+    fn from_word(w: &str) -> Title {
+        Title::SHARED.iter().find(|(x, _)| *x == w).map_or_else(|| Title::Own(w.to_string()), |(_, t)| t.clone())
+    }
+
+    /// Its name in the bar ([`load_strings`] first).
+    pub fn label(&self) -> String {
+        let key = match self {
+            Title::Own(s) => return s.clone(),
+            Title::App => return String::new(),
+            Title::File => "lite.window.menu.file",
+            Title::Edit => "lite.window.menu.edit",
+            Title::Insert => "lite.window.menu.insert",
+            Title::Format => "lite.window.menu.format",
+            Title::View => "lite.window.menu.view",
+            Title::Go => "lite.window.menu.go",
+            Title::Tools => "lite.window.menu.tools",
+            Title::Sections => "hud.windowSections",
+        };
+        i18n::t(key).to_string()
+    }
+}
+
+/// Where an entry stands in the menu bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub menu: Title,
+    /// The submenus it is in, from the menu down.
+    pub sub: Vec<String>,
+    /// The keys that do the same in the window (`Ctrl+N`).
+    pub keys: Option<String>,
+    /// A line before it.
+    pub line: bool,
+}
+
+impl Spot {
+    pub fn new(menu: Title) -> Spot {
+        Spot { menu, sub: Vec::new(), keys: None, line: false }
+    }
+
+    /// In a menu of the app's own.
+    pub fn own(name: &str) -> Spot {
+        Spot::new(Title::Own(name.to_string()))
+    }
+
+    /// In the submenu `name` of the menu (or of the submenu before).
+    pub fn sub(mut self, name: &str) -> Spot {
+        self.sub.push(name.to_string());
+        self
+    }
+
+    pub fn keys(mut self, keys: &str) -> Spot {
+        self.keys = Some(keys.to_string());
+        self
+    }
+
+    pub fn line(mut self) -> Spot {
+        self.line = true;
+        self
+    }
+}
 
 /// One row a window offers to the top bar's window menu.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -135,6 +259,8 @@ pub struct MenuEntry {
     /// Checked: the current section, or an action that is on.
     pub on: bool,
     pub disabled: bool,
+    /// Its place in the menu bar.
+    pub spot: Option<Spot>,
 }
 
 impl MenuEntry {
@@ -145,7 +271,7 @@ impl MenuEntry {
 
     /// A section of the window; `on` while it shows.
     pub fn section(id: u32, label: impl Into<String>, icon: Option<&str>, on: bool) -> MenuEntry {
-        MenuEntry { id, label: label.into(), icon: icon.map(str::to_string), section: true, on, disabled: false }
+        MenuEntry { id, label: label.into(), icon: icon.map(str::to_string), section: true, on, ..MenuEntry::default() }
     }
 
     pub fn on(mut self, on: bool) -> MenuEntry {
@@ -157,6 +283,91 @@ impl MenuEntry {
         self.disabled = off;
         self
     }
+
+    pub fn at(mut self, spot: Spot) -> MenuEntry {
+        self.spot = Some(spot);
+        self
+    }
+}
+
+/// Gives each entry of a list its place in the menu bar, by its key.
+pub fn arrange<K>(mut list: Vec<(K, MenuEntry)>, spot: impl Fn(&K) -> Spot) -> Vec<(K, MenuEntry)> {
+    for (k, e) in &mut list {
+        e.spot = Some(spot(k));
+    }
+    list
+}
+
+/// A menu of the bar: its title and its rows. A row's id is `first` and the
+/// entry's place in the list.
+#[derive(Clone, Debug)]
+pub struct BarMenu {
+    pub title: Title,
+    pub rows: Vec<crate::menu::Entry>,
+}
+
+/// The menus made of a window's entries, in the bar's order (the app's own rows,
+/// [`Title::App`], first when there are any).
+pub fn tree(entries: &[MenuEntry], first: u32) -> Vec<BarMenu> {
+    use crate::menu::{Entry, Item};
+    let mut out: Vec<BarMenu> = Vec::new();
+    for (i, e) in entries.iter().enumerate() {
+        let title = match &e.spot {
+            Some(s) => s.menu.clone(),
+            None if e.section => Title::Sections,
+            None => Title::Tools,
+        };
+        let at = out.iter().position(|m| m.title == title).unwrap_or_else(|| {
+            out.push(BarMenu { title, rows: Vec::new() });
+            out.len() - 1
+        });
+        let mut rows = &mut out[at].rows;
+        let line = e.spot.as_ref().is_some_and(|s| s.line);
+        let subs = e.spot.as_ref().map_or(&[][..], |s| &s.sub);
+        for (depth, name) in subs.iter().enumerate() {
+            let k = rows.iter().position(|r| matches!(r, Entry::Submenu(it, _) if it.label == *name)).unwrap_or_else(|| {
+                // The line goes where the entry's outermost new part does.
+                if line && depth == 0 && !rows.is_empty() {
+                    rows.push(Entry::Separator);
+                }
+                rows.push(Entry::Submenu(Item { label: name.clone(), ..Item::default() }, Vec::new()));
+                rows.len() - 1
+            });
+            let Entry::Submenu(_, inner) = &mut rows[k] else { unreachable!() };
+            rows = inner;
+        }
+        if line && !rows.is_empty() {
+            rows.push(Entry::Separator);
+        }
+        rows.push(Entry::Item(Item {
+            id: first + i as u32,
+            label: e.label.clone(),
+            icon: e.icon.as_deref().map(icon_static),
+            checked: e.on,
+            disabled: e.disabled,
+            keys: e.spot.as_ref().and_then(|s| s.keys.clone()),
+            ..Item::default()
+        }));
+    }
+    out.sort_by_key(|m| m.title.rank());
+    out
+}
+
+/// An icon name a menu can hold (`Item::icon` is `&'static`): the names apps
+/// send are few, each kept once.
+fn icon_static(name: &str) -> &'static str {
+    thread_local! {
+        static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    NAMES.with(|n| {
+        let mut n = n.borrow_mut();
+        if let Some(s) = n.iter().find(|s| **s == name) {
+            return *s;
+        }
+        let s: &'static str = Box::leak(name.to_string().into_boxed_str());
+        n.push(s);
+        s
+    })
 }
 
 /// The actions of a compact toolbar as menu entries, in bar order (folded ones
@@ -166,7 +377,7 @@ pub fn from_actions<K: Copy>(acts: &[Action<'_, K>]) -> Vec<(K, MenuEntry)> {
         .filter(|a| !a.label.is_empty())
         .map(|a| {
             let icon = a.icon.and_then(crate::icons::name_of).map(str::to_string);
-            (a.id, MenuEntry { id: 0, label: a.label.to_string(), icon, section: false, on: a.active, disabled: a.disabled })
+            (a.id, MenuEntry { id: 0, label: a.label.to_string(), icon, on: a.active, disabled: a.disabled, ..MenuEntry::default() })
         })
         .collect()
 }
@@ -210,10 +421,12 @@ pub fn icon_name(f: IconFn) -> Option<&'static str> {
     crate::icons::name_of(f)
 }
 
-/// The entries as the reply's JSON, cut to fit one message.
+/// The entries as the reply's JSON, cut to fit one message. A menu and submenu
+/// are named only where they change from the entry before.
 pub fn encode(entries: &[MenuEntry]) -> String {
     let mut list: Vec<Value> = Vec::with_capacity(entries.len());
     let mut len = 2;
+    let mut place: Option<(&Title, &[String])> = None;
     for e in entries {
         let mut v = json!({ "id": e.id, "label": e.label });
         if let Some(i) = &e.icon {
@@ -228,11 +441,27 @@ pub fn encode(entries: &[MenuEntry]) -> String {
         if e.disabled {
             v["off"] = json!(true);
         }
+        let here = e.spot.as_ref().map(|s| (&s.menu, &s.sub[..]));
+        if here != place {
+            v["in"] = match here {
+                Some((m, sub)) => std::iter::once(m.word()).chain(sub.iter().map(String::as_str)).collect(),
+                None => Value::Null,
+            };
+        }
+        if let Some(s) = &e.spot {
+            if let Some(k) = &s.keys {
+                v["keys"] = json!(k);
+            }
+            if s.line {
+                v["line"] = json!(true);
+            }
+        }
         let s = v.to_string();
         if len + s.len() + 1 > MAX_REPLY - 200 {
             break;
         }
         len += s.len() + 1;
+        place = here;
         list.push(v);
     }
     Value::Array(list).to_string()
@@ -241,9 +470,18 @@ pub fn encode(entries: &[MenuEntry]) -> String {
 /// The entries of a reply's JSON (nothing when it does not parse).
 pub fn decode(json: &str) -> Vec<MenuEntry> {
     let Ok(Value::Array(list)) = serde_json::from_str::<Value>(json) else { return Vec::new() };
+    let mut place: Option<Spot> = None;
     list.iter()
         .filter_map(|v| {
             let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+            match v.get("in") {
+                Some(Value::Array(p)) => {
+                    let mut p = p.iter().filter_map(Value::as_str);
+                    place = p.next().map(|m| Spot { sub: p.map(str::to_string).collect(), ..Spot::new(Title::from_word(m)) });
+                }
+                Some(_) => place = None,
+                None => {}
+            }
             Some(MenuEntry {
                 id: u32::try_from(v.get("id")?.as_u64()?).ok()?,
                 label: v.get("label")?.as_str()?.to_string(),
@@ -251,6 +489,7 @@ pub fn decode(json: &str) -> Vec<MenuEntry> {
                 section: flag("section"),
                 on: flag("on"),
                 disabled: flag("off"),
+                spot: place.clone().map(|s| Spot { keys: v.get("keys").and_then(Value::as_str).map(str::to_string), line: flag("line"), ..s }),
             })
         })
         .collect()
@@ -259,19 +498,26 @@ pub fn decode(json: &str) -> Vec<MenuEntry> {
 /// A request a window got on its message socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request<'a> {
-    /// Send the menu to the app `reply_to`.
+    /// Send the menu to the app `reply_to`, once.
     Ask { reply_to: &'a str },
+    /// The same, and again whenever it changes.
+    Watch { reply_to: &'a str },
+    Unwatch,
     /// Run the entry `id`.
     Run(u32),
 }
 
-/// Reads a window-menu message (`app-menu ask <app>`, `app-menu run <id>`).
+/// Reads a window-menu message (`app-menu ask|watch <app>`, `app-menu unwatch`,
+/// `app-menu run <id>`).
 pub fn request(msg: &str) -> Option<Request<'_>> {
     let rest = msg.strip_prefix(MSG)?.strip_prefix(' ')?;
-    let (verb, arg) = rest.split_once(' ')?;
+    let (verb, arg) = rest.split_once(' ').unwrap_or((rest, ""));
+    // Only a plain app name: the reply goes to `<name>.sock` in the runtime folder.
+    let plain = !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     match verb {
-        // Only a plain app name: the reply goes to `<name>.sock` in the runtime folder.
-        "ask" if !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => Some(Request::Ask { reply_to: arg }),
+        "ask" if plain => Some(Request::Ask { reply_to: arg }),
+        "watch" if plain => Some(Request::Watch { reply_to: arg }),
+        "unwatch" => Some(Request::Unwatch),
         "run" => arg.trim().parse().ok().map(Request::Run),
         _ => None,
     }
@@ -363,6 +609,54 @@ mod tests {
         assert!(items("app-menu items lite-x not json").unwrap().1.is_empty());
     }
 
+    fn arranged() -> Vec<MenuEntry> {
+        let list = vec![
+            ('t', MenuEntry::action(0, "Translate", None)),
+            ('a', MenuEntry::section(0, "Archive", None, true)),
+            ('n', MenuEntry::action(0, "New", Some("ui/plus"))),
+            ('m', MenuEntry::action(0, "By name", None).on(true)),
+            ('d', MenuEntry::action(0, "By date", None)),
+            ('x', MenuEntry::action(0, "Delete", None).disabled(true)),
+            ('s', MenuEntry::action(0, "Settings", None)),
+            ('p', MenuEntry::action(0, "Pin", None)),
+        ];
+        numbered(arrange(list, |k| match k {
+            'a' => Spot::new(Title::Go),
+            'n' => Spot::new(Title::File).keys("Ctrl+N"),
+            'm' | 'd' => Spot::new(Title::View).sub("Sort by"),
+            'x' => Spot::new(Title::File).line(),
+            's' => Spot::new(Title::App),
+            'p' => Spot::own("Note"),
+            _ => Spot::new(Title::Tools),
+        }))
+    }
+
+    #[test]
+    fn spots_travel_with_the_entries() {
+        let entries = arranged();
+        assert_eq!(items(&reply("lite-notes", &entries)).unwrap().1, entries);
+        // One without a spot after one with.
+        let mixed = vec![entries[1].clone(), MenuEntry::action(1, "Plain", None), entries[3].clone()];
+        assert_eq!(items(&reply("lite-notes", &mixed)).unwrap().1, mixed);
+    }
+
+    #[test]
+    fn entries_become_the_bars_menus() {
+        use crate::menu::Entry;
+        let menus = tree(&arranged(), 100);
+        let titles: Vec<&Title> = menus.iter().map(|m| &m.title).collect();
+        assert_eq!(titles, [&Title::App, &Title::File, &Title::View, &Title::Go, &Title::Own("Note".into()), &Title::Tools]);
+        // File: New, a line, Delete; the ids are the places in the list.
+        assert!(matches!(&menus[1].rows[..], [Entry::Item(n), Entry::Separator, Entry::Item(x)]
+            if n.id == 102 && n.keys.as_deref() == Some("Ctrl+N") && x.id == 105 && x.disabled));
+        // View: one submenu with both orders.
+        assert!(matches!(&menus[2].rows[..], [Entry::Submenu(s, inner)] if s.label == "Sort by" && inner.len() == 2));
+        // What has no spot.
+        let plain = tree(&[MenuEntry::section(1, "All", None, true), MenuEntry::action(5, "New", None)], 0);
+        assert_eq!(plain.iter().map(|m| m.title.clone()).collect::<Vec<_>>(), [Title::Sections, Title::Tools]);
+        assert!(std::ptr::eq(icon_static("ui/plus"), icon_static("ui/plus")));
+    }
+
     #[test]
     fn long_menus_fit_one_message() {
         let entries: Vec<MenuEntry> = (0..500).map(|i| MenuEntry::action(i, "x".repeat(60), Some("ui/plus"))).collect();
@@ -374,6 +668,9 @@ mod tests {
     #[test]
     fn requests() {
         assert_eq!(request("app-menu ask lite-bar"), Some(Request::Ask { reply_to: "lite-bar" }));
+        assert_eq!(request("app-menu watch lite-bar"), Some(Request::Watch { reply_to: "lite-bar" }));
+        assert_eq!(request("app-menu unwatch"), Some(Request::Unwatch));
+        assert_eq!(request("app-menu watch a/b"), None);
         assert_eq!(request("app-menu run 7"), Some(Request::Run(7)));
         assert_eq!(request("app-menu ask ../etc"), None);
         assert_eq!(request("app-menu ask "), None);

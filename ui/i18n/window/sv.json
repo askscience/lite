@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Stäng fönster",
   "lite.window.newWindow": "Nytt fönster",
   "lite.window.closeAll": "Stäng alla fönster",
-  "lite.window.keepInDock": "Behåll i dockan"
+  "lite.window.keepInDock": "Behåll i dockan",
+  "lite.window.menu.file": "Arkiv",
+  "lite.window.menu.edit": "Redigera",
+  "lite.window.menu.view": "Visa",
+  "lite.window.menu.insert": "Infoga",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Verktyg",
+  "lite.window.menu.go": "Gå"
 }

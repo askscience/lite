@@ -12,5 +12,12 @@
   "touchbar.closeWindow": "Sulje ikkuna",
   "lite.window.newWindow": "Uusi ikkuna",
   "lite.window.closeAll": "Sulje kaikki ikkunat",
-  "lite.window.keepInDock": "Pidä telakassa"
+  "lite.window.keepInDock": "Pidä telakassa",
+  "lite.window.menu.file": "Tiedosto",
+  "lite.window.menu.edit": "Muokkaa",
+  "lite.window.menu.view": "Näkymä",
+  "lite.window.menu.insert": "Lisää",
+  "lite.window.menu.format": "Muoto",
+  "lite.window.menu.tools": "Työkalut",
+  "lite.window.menu.go": "Siirry"
 }

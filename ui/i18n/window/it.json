@@ -12,5 +12,12 @@
   "ctx.bringToFront": "Porta in primo piano",
   "lite.window.newWindow": "Nuova finestra",
   "lite.window.closeAll": "Chiudi tutte le finestre",
-  "lite.window.keepInDock": "Tieni nel dock"
+  "lite.window.keepInDock": "Tieni nel dock",
+  "lite.window.menu.file": "File",
+  "lite.window.menu.edit": "Modifica",
+  "lite.window.menu.view": "Vista",
+  "lite.window.menu.insert": "Inserisci",
+  "lite.window.menu.format": "Formato",
+  "lite.window.menu.tools": "Strumenti",
+  "lite.window.menu.go": "Vai"
 }

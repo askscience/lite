@@ -12,5 +12,12 @@
   "ctx.bringToFront": "Bring to front",
   "lite.window.newWindow": "New window",
   "lite.window.closeAll": "Close all windows",
-  "lite.window.keepInDock": "Keep in the dock"
+  "lite.window.keepInDock": "Keep in the dock",
+  "lite.window.menu.file": "File",
+  "lite.window.menu.edit": "Edit",
+  "lite.window.menu.view": "View",
+  "lite.window.menu.insert": "Insert",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Tools",
+  "lite.window.menu.go": "Go"
 }
