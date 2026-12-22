@@ -162,10 +162,11 @@ pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
 
 impl WindowRole {
     /// The space around the card, inside the window geometry: [`FRAME`], none in
-    /// full screen or tiled (the gaps between tiles are the compositor's). sway (1.10 and later) clips a window to its geometry, so a
-    /// shadow left outside it would be cut and only its part under the rounded
-    /// corners would show, as square corners: the geometry holds the shadow, and
-    /// the input region leaves it to what is under it.
+    /// full screen or tiled (the gaps between tiles are the compositor's). sway (1.10
+    /// and later) clips a window to its geometry, so a shadow left outside it would
+    /// be cut and only its part under the rounded corners would show, as square
+    /// corners: the geometry holds the shadow, and the input region leaves it to
+    /// what is under it.
     fn margin(&self) -> u32 {
         if self.fullscreen || self.tiled {
             0
@@ -243,8 +244,8 @@ pub struct WindowRole {
     tiled: bool,
     /// The axes that cannot change: the window opens at its smallest size there.
     fixed: (bool, bool),
-    /// The full-screen (or tiled) state changed since the last surface configure: the app
-    /// hears of it through [`App::configured`] even when the size stayed.
+    /// The full-screen (or tiled) state changed since the last surface configure: the
+    /// app hears of it through [`App::configured`] even when the size stayed.
     full_changed: bool,
     /// The center of the header row that holds the window controls (`None`: none).
     controls: Option<f32>,
@@ -666,8 +667,9 @@ impl<A: App> Cx<A> {
     }
 
     /// Something happened that may change the window's menu: looked at soon, once
-    /// for a burst, and only while somebody shows it.
-    fn menu_changed(&mut self) {
+    /// for a burst, and only while somebody shows it. The runtime calls it after
+    /// input and messages; an app does when its menus change by themselves.
+    pub fn menu_changed(&mut self) {
         if let Some(w) = self.menu_watch.as_mut().filter(|w| w.due.is_none()) {
             w.due = Some(Instant::now() + chrome::SETTLE);
         }
