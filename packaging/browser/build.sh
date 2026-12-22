@@ -44,7 +44,8 @@ rpm)
     EXTRA="qt6-qtwebengine qt6-qtwayland"
     ;;
 apk)
-    apk add -q curl build-base pkgconf python3 file bash qt6-qtbase-dev qt6-qtwebengine-dev
+    # GNU tar: scripts/package.sh sets the owner and modes in the archive.
+    apk add -q curl build-base pkgconf python3 file bash tar qt6-qtbase-dev qt6-qtwebengine-dev
     TARGET=x86_64-unknown-linux-musl
     EXTRA="qt6-qtwebengine qt6-qtwayland"
     # Qt is a shared library: the program links musl dynamically too.
