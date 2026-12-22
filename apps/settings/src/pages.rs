@@ -277,7 +277,7 @@ impl View {
             let ring = self.ring(Hit::Wallpaper(i), self.settings.wallpaper == i);
             frame(cv, sw, ring);
             let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
-            self.text.draw(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim());
+            self.text.draw_fit(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim(), sw.2 + 6.0);
         }
         y + p.r.3
     }

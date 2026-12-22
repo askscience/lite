@@ -254,6 +254,7 @@ impl Empty {
     pub fn layout(&mut self, text: &Text, body: &str, w: f32) -> f32 {
         let mut h = Fx::default();
         h.write(body.as_bytes());
+        h.write_u32(theme::text_scale().to_bits());
         let hash = h.finish();
         if w != self.width || hash != self.body_hash {
             text.wrap(body, BODY, Weight::Regular, (w - 32.0).max(40.0), &mut self.lines);

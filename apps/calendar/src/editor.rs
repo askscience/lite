@@ -426,9 +426,7 @@ impl Editor {
         y += CONTROL_H + GAP;
         label(&mut l, &mut y, 0.0, "plugin.calendar.dialog.notesField");
         // The notes field grows with its text, three lines at least.
-        if self.notes.rect().2 != w {
-            self.notes.set_rect((0.0, 0.0, w, 80.0), text);
-        }
+        self.notes.set_rect((0.0, 0.0, w, 80.0), text);
         let nh = self.notes.height(3);
         l.notes = (0.0, y, w, nh);
         y += nh + GAP + 4.0;

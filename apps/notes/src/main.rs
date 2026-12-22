@@ -337,7 +337,7 @@ struct Notes {
     empty_note: Empty,
     search_at: Option<Instant>,
     rows: Vec<Row>,
-    rows_w: f32,
+    rows_w: (f32, f32),
     list_scroll: Scroll,
     counts: [i64; 4],
     count_labels: [String; 4],
@@ -665,7 +665,7 @@ impl Notes {
         }
         self.tags = tags.into_iter().map(|(t, _)| t).collect();
         self.pinned.know(&tag_groups(&self.tags));
-        self.rows_w = -1.0;
+        self.rows_w.0 = -1.0;
         self.layout();
         self.fx.reset();
         cx.mark(self.id);
@@ -675,8 +675,9 @@ impl Notes {
     fn layout_rows(&mut self) {
         let Some(l) = self.lay.list else { return };
         let w = l.2 - 2.0 * ROW_PAD;
-        if w != self.rows_w {
-            self.rows_w = w;
+        let key = (w, theme::text_scale());
+        if key != self.rows_w {
+            self.rows_w = key;
             let untitled = i18n::t("plugin.notes.untitled");
             let trash = self.view == ViewId::Trash;
             let mut y = if trash { 52.0 } else { 0.0 };
@@ -2880,7 +2881,7 @@ impl App for Notes {
         self.search.relayout(&self.text);
         self.title.relayout(&self.text);
         self.body.relayout(&self.text);
-        self.rows_w = -1.0;
+        self.rows_w.0 = -1.0;
         self.preview_key = (u64::MAX, 0.0);
         self.layout();
         cx.mark_all();
@@ -2934,7 +2935,7 @@ fn main() {
             empty_note: Empty::default(),
             search_at: None,
             rows: Vec::new(),
-            rows_w: -1.0,
+            rows_w: (-1.0, 0.0),
             list_scroll: Scroll::default(),
             counts: [0; 4],
             count_labels: Default::default(),

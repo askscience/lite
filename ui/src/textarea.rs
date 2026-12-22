@@ -162,7 +162,8 @@ pub struct TextArea {
     /// First row of each line, and the row count at the end.
     starts: Vec<u32>,
     starts_ok: bool,
-    laid_w: f32,
+    /// The width and the user's text size the lines were wrapped for.
+    laid_w: (f32, f32),
     cur: Pos,
     anchor: Option<Pos>,
     /// The x a run of Up/Down keys keeps to.
@@ -215,7 +216,7 @@ impl TextArea {
             wraps: vec![Wrap::default()],
             starts: vec![0, 1],
             starts_ok: false,
-            laid_w: -1.0,
+            laid_w: (-1.0, 0.0),
             cur: Pos::default(),
             anchor: None,
             goal_x: None,
@@ -364,7 +365,7 @@ impl TextArea {
 
     /// Where the editor is drawn. A new width wraps the text again.
     pub fn set_rect(&mut self, r: R, m: &impl Metrics) {
-        if r != self.rect {
+        if r != self.rect || self.laid_w.1 != crate::theme::text_scale() {
             self.rect = r;
             self.damage = Damage::All;
             self.layout(m);
@@ -377,7 +378,7 @@ impl TextArea {
 
     /// Measures every line again (the text size of the theme changed).
     pub fn relayout(&mut self, m: &impl Metrics) {
-        self.laid_w = -1.0;
+        self.laid_w.0 = -1.0;
         self.damage = Damage::All;
         self.layout(m);
     }
@@ -393,8 +394,9 @@ impl TextArea {
     /// Wraps the lines that changed and updates the row index and the scroll range.
     fn layout(&mut self, m: &impl Metrics) {
         let w = self.wrap_w();
-        if w != self.laid_w {
-            self.laid_w = w;
+        let key = (w, crate::theme::text_scale());
+        if key != self.laid_w {
+            self.laid_w = key;
             for wr in &mut self.wraps {
                 wr.ok = false;
             }

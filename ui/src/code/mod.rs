@@ -520,6 +520,7 @@ impl CodeView {
 
     /// Measures again: the character width, the gutter, the wrapped rows.
     pub fn relayout(&mut self, m: &impl Metrics) {
+        self.set_metrics_size(self.size);
         self.cw = m.adv('0', self.size, Weight::Mono).max(1.0);
         self.digits = digits(self.buf.line_count());
         let room = if self.compact { 14.0 } else { 22.0 };
