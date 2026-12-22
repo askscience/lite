@@ -188,6 +188,8 @@ What is left, and only documented:
   `command = "lite-greeter"` in greetd's own `/etc/greetd/config.toml` and keep
   its `user` line (`_greetd` on Debian, `greetd` on Fedora and Alpine). On
   Alpine that user also needs the `seat`, `input` and `video` groups.
+- **The graphics clock rule** (`90-lite-gpu-clock.rules`, Intel i915 only) applies
+  from the next boot, or after `udevadm trigger -s drm`.
 - **The udev rule** (`/etc/udev/rules.d/90-lite-backlight.rules`) applies from
   the next boot, or after `udevadm trigger -s backlight`.
 - **Fedora with SELinux enforcing** has not been tried with Lite's login
