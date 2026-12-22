@@ -210,7 +210,7 @@ pub fn filter() -> Filter {
 
 fn blank() -> Doc {
     let name = format!("{} 1", t("plugin.calc.tabs.base"));
-    Doc::new(Workbook { sheets: vec![Sheet::named(&name)], active: 0 }, "", locale())
+    Doc::new(Workbook { sheets: vec![Sheet::named(&name)], ..Default::default() }, "", locale())
 }
 
 impl Calc {
@@ -469,27 +469,12 @@ impl Calc {
         let i = self.d.wb.active;
         self.hidden = lite_calc_core::workbook::hidden_rows(self.d.sheet(), &self.d.values[i]);
         let s = self.d.sheet();
-        let mut w = vec![COL_W; s.cols as usize];
-        for (k, v) in &s.col_widths {
-            if let Some(x) = k.parse::<usize>().ok().and_then(|k| w.get_mut(k)) {
-                *x = *v as f32;
-            }
-        }
-        let mut h = vec![ROW_H; s.rows as usize];
-        for (k, v) in &s.row_heights {
-            if let Some(x) = k.parse::<usize>().ok().and_then(|k| h.get_mut(k.wrapping_sub(1))) {
-                *x = *v as f32;
-            }
-        }
-        for r in &self.hidden {
-            if let Some(x) = h.get_mut(*r as usize - 1) {
-                *x = 0.0;
-            }
-        }
-        let freeze = (s.freeze.rows as usize, s.freeze.cols as usize);
-        self.grid.cols = Axis::new(w.len(), |i| w[i]);
-        self.grid.rows = Axis::new(h.len(), |i| h[i]);
-        self.grid.frozen = (freeze.0.min(h.len()), freeze.1.min(w.len()));
+        let own: std::collections::BTreeMap<usize, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
+        self.grid.cols = Axis::new(s.cols as usize, COL_W, own);
+        let mut own: std::collections::BTreeMap<usize, f32> = s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<usize>().ok()?.checked_sub(1)?, *v as f32))).collect();
+        own.extend(self.hidden.iter().map(|r| (*r as usize - 1, 0.0)));
+        self.grid.rows = Axis::new(s.rows as usize, ROW_H, own);
+        self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.zoom = self.zoom;
         self.grid.layout(self.lay_grid);
     }

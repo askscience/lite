@@ -367,8 +367,8 @@ impl Doc {
     }
 
     pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str, loc: Locale) -> Doc {
-        let base = l.base.or_else(|| Some(l.wb.clone()));
         let mut d = Doc::new(l.wb, title, loc);
+        let base = l.base.or_else(|| Some(d.wb.clone()));
         d.mtime = path.as_deref().and_then(files::mtime);
         (d.path, d.format, d.file, d.base, d.lock) = (path, l.format, Some(l.file), base, l.lock);
         d
@@ -456,7 +456,7 @@ impl Doc {
 
     pub fn compute(&mut self) {
         self.formulas = self.wb.sheets.iter().any(|s| s.cells.values().any(|v| v.trim_start().starts_with('=')));
-        self.values = self.wb.evaluate();
+        self.values = self.wb.settle();
         self.shown.clear();
     }
 
@@ -712,23 +712,20 @@ impl Doc {
 
     /// Where Ctrl+arrow goes: the edge of the data, or the sheet's.
     pub fn jump(&self, (r, c): (usize, usize), dr: i32, dc: i32) -> (usize, usize) {
-        let (rows, cols) = (self.sheet().rows as i32, self.sheet().cols as i32);
-        let ok = |r: i32, c: i32| r >= 0 && c >= 0 && r < rows && c < cols;
-        let full = |r: i32, c: i32| ok(r, c) && !self.raw(r as usize, c as usize).is_empty();
-        let (mut r, mut c) = (r as i32, c as i32);
-        // Inside the data: to its last cell; else over the gap to the next.
-        let run = full(r, c) && full(r + dr, c + dc);
-        while ok(r + dr, c + dc) {
-            if run && !full(r + dr, c + dc) {
-                break;
+        // The cells of this row or column that hold something.
+        let down = dr != 0;
+        let full: std::collections::BTreeSet<i64> = self.sheet().cells.iter().filter(|(_, v)| !v.is_empty()).filter_map(|(k, _)| parse_ref(k)).map(|p| (p.row as usize - 1, p.col as usize)).filter(|p| if down { p.1 == c } else { p.0 == r }).map(|p| if down { p.0 } else { p.1 } as i64).collect();
+        let (mut at, last, step) = if down { (r as i64, self.sheet().rows as i64 - 1, i64::from(dr)) } else { (c as i64, self.sheet().cols as i64 - 1, i64::from(dc)) };
+        if full.contains(&at) && full.contains(&(at + step)) {
+            // Inside the data: to its last cell.
+            while full.contains(&(at + step)) {
+                at += step;
             }
-            r += dr;
-            c += dc;
-            if !run && full(r, c) {
-                break;
-            }
+        } else {
+            // Over the gap to the next, or to the edge.
+            at = if step > 0 { full.range(at + 1..).next().copied().unwrap_or(last) } else { full.range(..at).next_back().copied().unwrap_or(0) };
         }
-        (r as usize, c as usize)
+        if down { (at as usize, c) } else { (r, at as usize) }
     }
 
     /// Sum, average and count of the numbers in `b`, and how many cells hold something.

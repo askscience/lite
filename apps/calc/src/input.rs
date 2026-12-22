@@ -88,7 +88,7 @@ pub fn event(me: &mut Calc, cx: &mut Cx<Calc>, e: Ev) -> bool {
 
 fn format(me: &mut Calc, cx: &mut Cx<Calc>, p: &FormatPatch) {
     let b = clip(me, me.sel());
-    if (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1) > 100_000 {
+    if (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1) > workbook::MAX_CELLS {
         return me.sh.say(cx, t("plugin.calc.toast.rangeTooLarge"), true);
     }
     me.d.format(b, p);
@@ -995,15 +995,13 @@ fn drag(me: &mut Calc, cx: &mut Cx<Calc>, x: f32, y: f32) {
         }
         Some(Drag::ColSize(c, w, at)) => {
             let w = (w + (x - at) / me.zoom).clamp(workbook::MIN_COL_WIDTH as f32, workbook::MAX_COL_WIDTH as f32);
-            let old = &me.grid.cols;
-            me.grid.cols = lite_ui::grid::Axis::new(old.len(), |i| if i == c { w } else { old.size(i) });
+            me.grid.cols = me.grid.cols.resized(c, w);
             me.grid.layout(v);
             cx.mark_area(me.sh.id, v);
         }
         Some(Drag::RowSize(r, h, at)) => {
             let h = (h + (y - at) / me.zoom).clamp(workbook::MIN_ROW_HEIGHT as f32, workbook::MAX_ROW_HEIGHT as f32);
-            let old = &me.grid.rows;
-            me.grid.rows = lite_ui::grid::Axis::new(old.len(), |i| if i == r { h } else { old.size(i) });
+            me.grid.rows = me.grid.rows.resized(r, h);
             me.grid.layout(v);
             cx.mark_area(me.sh.id, v);
         }

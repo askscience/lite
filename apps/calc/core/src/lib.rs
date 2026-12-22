@@ -3,6 +3,8 @@
 //! scripts/port-plugin.py; this copy is now Lite's own.
 
 pub mod engine;
+pub mod eval;
+pub mod functions;
 pub mod locale;
 pub mod numfmt;
 pub mod ods_chart;

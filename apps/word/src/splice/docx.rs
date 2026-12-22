@@ -754,6 +754,12 @@ impl<'a> Save<'a> {
                     s.para(x, part, p, first, &mine, &[])?;
                     s.edits(part).insert(x.els[site].close.0, inner);
                 } else {
+                    // It is the first of the two that goes on.
+                    let first_tag = x.tag(s.map.sites[own].el).to_string();
+                    let open = x.els[site].open;
+                    if first_tag != x.tag(site) {
+                        s.edits(part).put(open.0, open.1, first_tag);
+                    }
                     s.edits(part).insert(x.child(site, "w:pPr").map_or(x.els[site].open.1, |e| x.range(e).1), inner);
                     s.para(x, part, p, first, &mine, &[])?;
                 }

@@ -331,5 +331,5 @@ pub fn format_patch(params: &Value) -> Result<FormatPatch, String> {
 /// `B12`: capital letters then digits, inside the grid.
 fn is_valid_cell_ref(cell: &str) -> bool {
     let letters = cell.bytes().take_while(u8::is_ascii_uppercase).count();
-    (1..=2).contains(&letters) && letters < cell.len() && cell[letters..].bytes().all(|c| c.is_ascii_digit()) && engine::parse_ref(cell).is_some_and(|p| p.row <= engine::MAX_ROWS && p.col < engine::MAX_COLS)
+    (1..=3).contains(&letters) && letters < cell.len() && cell[letters..].bytes().all(|c| c.is_ascii_digit()) && engine::parse_ref(cell).is_some_and(|p| p.row <= engine::MAX_ROWS && p.col < engine::MAX_COLS)
 }

@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use lite_calc_core::engine::{col_name, parse_ref, Value};
 use lite_calc_core::workbook::Borders;
-use lite_ui::button::tool_button;
+use lite_ui::button::{tool_button, IconButton};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::fade;
 use lite_ui::compact::Action;
@@ -279,8 +279,8 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                 continue;
             }
             let on = filtered.contains(&c);
-            fill_rrect(cv, f.0, f.1, f.2, f.3, 4.0, if on { k.accent } else { k.head });
-            icons::chevron_down(cv, f.0 + f.2 / 2.0, f.1 + f.3 / 2.0, f.3 * 0.6, if on { k.ground } else { k.muted });
+            let (face, ink) = if on { (k.accent, k.ground) } else { (k.head, k.muted) };
+            IconButton::draw(icons::chevron_down).fill(face).color(ink).corner(4.0).size(f.3 * 0.6).paint(cv, f, 0.0);
         }
     }
 }

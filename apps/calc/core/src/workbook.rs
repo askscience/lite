@@ -14,12 +14,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
+use crate::eval::{self, Input, Kept, Name, Output, Table};
 use crate::numfmt::NumFormat;
 
 pub const MAX_SHEETS: usize = 64;
 /// Cells holding a value, across every sheet of a workbook.
-pub const MAX_CELLS: usize = 200_000;
-pub const MAX_CELL_VALUE_LEN: usize = 10_000;
+pub const MAX_CELLS: usize = 1_000_000;
+/// What a cell can hold, as in other programs.
+pub const MAX_CELL_VALUE_LEN: usize = 32_767;
+/// The text of all the cells read from a file, in bytes.
+const MAX_TEXT: usize = 64 << 20;
 pub const MAX_CHARTS: usize = 256;
 pub const MAX_NAME_LEN: usize = 31;
 pub const DEFAULT_ROWS: u32 = 100;
@@ -168,12 +172,49 @@ impl PartialEq for Origin {
 
 /// What the file says of formulas this engine cannot work out, by cell.
 #[derive(Debug, Clone, Default)]
-pub struct Kept(pub BTreeMap<String, Value>);
+pub struct Cached(pub BTreeMap<String, Kept>);
 
-impl PartialEq for Kept {
-    fn eq(&self, _: &Kept) -> bool {
+impl PartialEq for Cached {
+    fn eq(&self, _: &Cached) -> bool {
         true
     }
+}
+
+/// How much more a file being read may bring: some repeat a long text in thousands of
+/// cells.
+pub struct Room {
+    cells: usize,
+    text: usize,
+}
+
+impl Default for Room {
+    fn default() -> Room {
+        Room { cells: MAX_CELLS, text: MAX_TEXT }
+    }
+}
+
+impl Room {
+    /// Whether there is a place for `v`; it is taken then.
+    pub fn take(&mut self, v: &str) -> bool {
+        let ok = self.cells > 0 && self.text >= v.len();
+        if ok {
+            self.cells -= 1;
+            self.text -= v.len();
+        }
+        ok
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.cells == 0
+    }
+}
+
+/// The part of a text a cell can hold.
+pub fn cell_text(s: &str) -> &str {
+    if s.len() < MAX_CELL_VALUE_LEN {
+        return s;
+    }
+    s.char_indices().nth(MAX_CELL_VALUE_LEN - 1).map_or(s, |(i, _)| &s[..i])
 }
 
 pub const CHART_KINDS: &[&str] = &["bar", "column", "line", "area", "pie"];
@@ -314,7 +355,7 @@ pub struct Sheet {
     #[serde(skip)]
     pub origin: Origin,
     #[serde(skip)]
-    pub kept: Kept,
+    pub kept: Cached,
 }
 
 impl Default for Sheet {
@@ -331,7 +372,7 @@ impl Default for Sheet {
             charts: Vec::new(),
             filter: None,
             origin: Origin::default(),
-            kept: Kept::default(),
+            kept: Cached::default(),
         }
     }
 }
@@ -368,11 +409,16 @@ pub struct Workbook {
     pub sheets: Vec<Sheet>,
     /// The sheet the window last showed (and the AI reads by default).
     pub active: usize,
+    /// The names and tables of the file, for the formulas that use them.
+    #[serde(skip)]
+    pub names: Vec<Name>,
+    #[serde(skip)]
+    pub tables: Vec<Table>,
 }
 
 impl Default for Workbook {
     fn default() -> Self {
-        Workbook { sheets: vec![Sheet::default()], active: 0 }
+        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new() }
     }
 }
 
@@ -409,7 +455,7 @@ impl Workbook {
             }
         }
         sheet.fit();
-        Workbook { sheets: vec![sheet], active: 0 }
+        Workbook { sheets: vec![sheet], ..Default::default() }
     }
 
     pub fn to_json(&self) -> String {
@@ -531,8 +577,61 @@ impl Workbook {
 
     /// Compute every sheet.
     pub fn evaluate(&self) -> Vec<BTreeMap<String, Value>> {
-        let refs: Vec<(&str, &BTreeMap<String, String>)> = self.sheets.iter().map(|s| (s.name.as_str(), &s.cells)).collect();
-        engine::evaluate_workbook(&refs)
+        self.work().values
+    }
+
+    fn work(&self) -> Output {
+        let run = |hidden: &[BTreeSet<u32>]| {
+            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()) }).collect();
+            eval::evaluate(&input, &self.names, &self.tables)
+        };
+        let out = run(&[]);
+        // Some functions leave out the rows a filter hides, and what is hidden follows from
+        // the values.
+        let filtered = self.sheets.iter().any(|s| s.filter.as_ref().is_some_and(|f| !f.columns.is_empty()));
+        let asks = |v: &String| v.starts_with('=') && ["SUBTOT", "AGGREGA"].iter().any(|w| v.as_bytes().windows(w.len()).any(|x| x.eq_ignore_ascii_case(w.as_bytes())));
+        if !filtered || !self.sheets.iter().flat_map(|s| s.cells.values()).any(asks) {
+            return out;
+        }
+        let hidden: Vec<BTreeSet<u32>> = self.sheets.iter().zip(&out.values).map(|(s, v)| hidden_rows(s, v)).collect();
+        run(&hidden)
+    }
+
+    /// Compute every sheet; from now on a value of the file stands for a formula this
+    /// engine cannot read only while the cells it reads are what they are now.
+    pub fn settle(&mut self) -> Vec<BTreeMap<String, Value>> {
+        let out = self.work();
+        if self.sheets.iter().any(|s| s.kept.0.values().any(|k| k.seen.is_none())) {
+            let mut left: Vec<BTreeMap<String, Kept>> = self.sheets.iter_mut().map(|s| std::mem::take(&mut s.kept.0)).collect();
+            for (i, cell, n) in out.seen {
+                if let Some(mut k) = left.get_mut(i).and_then(|l| l.remove(&cell)) {
+                    k.seen = k.seen.or(Some(n));
+                    self.sheets[i].kept.0.insert(cell, k);
+                }
+            }
+        }
+        out.values
+    }
+
+    /// Names and tables after the sheet `old` was renamed, or deleted.
+    fn names_follow(&mut self, old: &str, new: Option<&str>) {
+        let is = |s: &str| s.eq_ignore_ascii_case(old);
+        if new.is_none() {
+            self.names.retain(|n| !n.sheet.as_deref().is_some_and(is));
+            self.tables.retain(|t| !is(&t.sheet));
+        }
+        for n in &mut self.names {
+            let body = engine::rename_sheet_in_formula(&format!("={}", n.body), old, new);
+            n.body = body[1..].to_string();
+            if let (Some(s), Some(new)) = (&mut n.sheet, new) {
+                if is(s) {
+                    *s = new.into();
+                }
+            }
+        }
+        for t in self.tables.iter_mut().filter(|t| is(&t.sheet)) {
+            t.sheet = new.unwrap_or_default().into();
+        }
     }
 
     /* ── sheet operations ───────────────────────────────────── */
@@ -598,6 +697,7 @@ impl Workbook {
         }
         self.sheets[idx].name = clean.clone();
         self.charts_follow(&old, Some(&clean));
+        self.names_follow(&old, Some(&clean));
         Ok(clean)
     }
 
@@ -628,6 +728,7 @@ impl Workbook {
             }
         }
         self.charts_follow(&removed.name, None);
+        self.names_follow(&removed.name, None);
         if self.active >= self.sheets.len() || self.active > idx {
             self.active = self.active.saturating_sub(1).min(self.sheets.len() - 1);
         }
@@ -1037,7 +1138,7 @@ mod tests {
                 .iter()
                 .map(|(n, cells)| Sheet { name: n.to_string(), cells: cells.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() })
                 .collect(),
-            active: 0,
+            ..Default::default()
         }
     }
 

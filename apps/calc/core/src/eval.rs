@@ -730,3 +730,115 @@ pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
 pub(crate) fn on_sheet(row: i64, col: i64) -> bool {
     (1..=MAX_ROWS as i64).contains(&row) && (0..MAX_COLS as i64).contains(&col)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbook::{Cached, Filter, FilterCol, Sheet, Workbook};
+
+    fn sheet(name: &str, cells: &[(&str, &str)]) -> Sheet {
+        Sheet { name: name.into(), cells: cells.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() }
+    }
+
+    fn name(name: &str, sheet: Option<&str>, body: &str) -> Name {
+        Name { name: name.into(), sheet: sheet.map(String::from), body: body.into() }
+    }
+
+    fn all(w: &Workbook, sheet: usize) -> Vec<String> {
+        let v = &w.evaluate()[sheet];
+        w.sheets[sheet].cells.iter().filter(|(_, v)| v.starts_with('=')).map(|(k, _)| format!("{k} {}", v[k].to_text())).collect()
+    }
+
+    #[test]
+    fn names_stand_for_cells_values_and_formulas() {
+        let mut w = Workbook {
+            sheets: vec![sheet("One", &[("A1", "2"), ("A2", "3"), ("B1", "=Total*Rate"), ("B2", "=Own"), ("B3", "=Two!Own"), ("B4", "=Round"), ("B5", "=nothing")]), sheet("Two", &[("A1", "7")])],
+            names: vec![name("Total", None, "SUM(One!$A$1:$A$2)"), name("Rate", None, "0.1"), name("Own", None, "One!$A$1"), name("Own", Some("Two"), "Two!$A$1"), name("Round", None, "Round+1")],
+            ..Default::default()
+        };
+        assert_eq!(all(&w, 0), ["B1 0.5", "B2 2", "B3 7", "B4 #NAME?", "B5 #NAME?"]);
+        w.rename_sheet(0, "First one").unwrap();
+        w.rename_sheet(1, "2nd").unwrap();
+        assert_eq!(all(&w, 0), ["B1 0.5", "B2 2", "B3 7", "B4 #NAME?", "B5 #NAME?"]);
+        w.delete_sheet(1).unwrap();
+        assert_eq!(w.names.len(), 4);
+    }
+
+    #[test]
+    fn tables_are_read_by_their_columns() {
+        let t = Table { name: "Sales".into(), sheet: "S".into(), area: (parse_ref("A1").unwrap(), parse_ref("C4").unwrap()), head: true, total: true, columns: vec!["Item".into(), "Q1".into(), "To [EU]".into()] };
+        let w = Workbook {
+            sheets: vec![sheet("S", &[
+                ("A1", "Item"), ("B1", "Q1"), ("C1", "To [EU]"), ("A2", "a"), ("B2", "2"), ("C2", "20"), ("A3", "b"), ("B3", "3"), ("C3", "=Sales[[#This Row],[Q1]]*10"), ("B4", "=SUBTOTAL(109,[Q1])"),
+                ("E3", "=Sales[@Q1]"), ("E5", "=SUM(Sales[Q1])"), ("E6", "=SUM(Sales[To '[EU']])"), ("E7", "=Sales[[#Headers],[Q1]]"), ("E8", "=ROWS(Sales[#All])"), ("E9", "=SUM(Sales[[Q1]:[To '[EU']]])"), ("F1", "=Sales[Gone]"),
+            ])],
+            tables: vec![t],
+            ..Default::default()
+        };
+        assert_eq!(all(&w, 0), ["B4 5", "C3 30", "E3 3", "E5 5", "E6 50", "E7 Q1", "E8 4", "E9 55", "F1 #REF!"]);
+        assert_eq!(crate::engine::shift_formula("=Sales[Q1]+B2", 1, 0), "=Sales[Q1]+B3");
+        assert_eq!(crate::engine::rename_sheet_in_formula("=[1]S!A1+S!A1", "S", Some("T")), "=[1]S!A1+T!A1");
+    }
+
+    #[test]
+    fn whole_columns_spans_and_lists() {
+        let w = Workbook {
+            sheets: vec![sheet("S", &[
+                ("A1", "1"), ("A2", "2"), ("A1048576", "4"), ("XFD1", "9"), ("B1", "=SUM(A:A)"), ("B2", "=SUM(XFD:XFD)"), ("B3", "=SUM($1:1)-B1-C1"), ("C1", "=SUM(A1:INDEX(A:A,2))"), ("C2", "=SUM({1,2;3,4})"), ("C3", "=SUM(OFFSET(A1,0,0,2):A2)"), ("C4", "=IF(FALSE,1,)"), ("C5", "=#REF!+1"),
+            ])],
+            ..Default::default()
+        };
+        // B3 reads itself nowhere: its row is the first.
+        assert_eq!(all(&w, 0), ["B1 7", "B2 9", "B3 10", "C1 3", "C2 10", "C3 3", "C4 0", "C5 #REF!"]);
+    }
+
+    #[test]
+    fn circles_are_told_and_long_chains_are_not() {
+        let mut cells: Vec<(String, String)> = (2..=20_000).map(|r| (format!("A{r}"), format!("=A{}+1", r - 1))).collect();
+        cells.extend([("A1".into(), "1".into()), ("B1".into(), "=B2".into()), ("B2".into(), "=SUM(B1:B1)".into()), ("B3".into(), "=B1+1".into()), ("C1".into(), "=INDIRECT(\"C1\")".into())]);
+        let s = Sheet { cells: cells.into_iter().collect(), ..Default::default() };
+        let v = Workbook { sheets: vec![s], ..Default::default() }.evaluate().remove(0);
+        assert_eq!(v["A20000"], Value::Number(20_000.0));
+        for k in ["B1", "B2", "B3"] {
+            assert_eq!(v[k], Value::Error(ErrorKind::Circ), "{k}");
+        }
+        assert!(v.contains_key("C1"));
+    }
+
+    #[test]
+    fn what_the_file_says_stands_until_its_cells_change() {
+        let mut s = sheet("S", &[("A1", "1"), ("A2", "=NOBODYKNOWS(A1:A1)"), ("A3", "=A2+1")]);
+        s.kept = Cached([("A2".to_string(), Kept { raw: "=NOBODYKNOWS(A1:A1)".into(), value: Value::Number(41.0), seen: None }), ("A3".to_string(), Kept { raw: "=A2+1".into(), value: Value::Number(5.0), seen: None })].into());
+        let mut w = Workbook { sheets: vec![s], ..Default::default() };
+        assert_eq!(w.settle()[0]["A3"], Value::Number(42.0), "what this engine knows is worked out");
+        assert_eq!(w.sheets[0].kept.0.len(), 1);
+        w.sheets[0].cells.insert("B1".into(), "5".into());
+        assert_eq!(w.settle()[0]["A2"], Value::Number(41.0));
+        w.sheets[0].cells.insert("A1".into(), "2".into());
+        assert_eq!(w.settle()[0]["A2"], Value::Error(ErrorKind::Name));
+        w.sheets[0].cells.insert("A1".into(), "1".into());
+        assert_eq!(w.settle()[0]["A2"], Value::Number(41.0));
+    }
+
+    #[test]
+    fn subtotals_leave_out_what_the_filter_hides() {
+        let mut s = sheet("S", &[("A1", "Kind"), ("B1", "Kg"), ("A2", "x"), ("B2", "1"), ("A3", "y"), ("B3", "2"), ("A4", "x"), ("B4", "4"), ("D1", "=SUBTOTAL(9,B2:B4)"), ("D2", "=SUM(B2:B4)")]);
+        s.filter = Some(Filter { range: "A1:B4".into(), columns: [("A".to_string(), FilterCol { values: Some(vec!["x".into()]), condition: None })].into() });
+        assert_eq!(all(&Workbook { sheets: vec![s], ..Default::default() }, 0), ["D1 5", "D2 7"]);
+    }
+
+    /// Lookups in a long list do not go through it for every formula.
+    #[test]
+    fn many_lookups_are_quick() {
+        let mut s = Sheet::default();
+        for r in 1..=20_000 {
+            s.cells.insert(format!("A{r}"), format!("k{r}"));
+            s.cells.insert(format!("B{r}"), r.to_string());
+            s.cells.insert(format!("D{r}"), format!("=VLOOKUP(\"k{}\",A:B,2,FALSE)+COUNTIF(A:A,\"k{r}\")", 20_001 - r));
+        }
+        let t = std::time::Instant::now();
+        let v = Workbook { sheets: vec![s], ..Default::default() }.evaluate().remove(0);
+        assert_eq!((&v["D1"], &v["D20000"]), (&Value::Number(20_001.0), &Value::Number(2.0)));
+        assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
+}
