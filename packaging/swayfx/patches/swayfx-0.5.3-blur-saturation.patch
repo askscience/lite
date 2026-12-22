@@ -1,0 +1,14 @@
+Lite: blur_saturation set the brightness, so the saturation stayed at 1.1 and the
+color correction pass always ran (docs/packaging.md#swayfx).
+
+--- a/sway/commands/blur_saturation.c
++++ b/sway/commands/blur_saturation.c
+@@ -13,7 +13,7 @@
+ 	}
+ 
+ 	struct wlr_scene *root_scene = root->root_scene;
+-	wlr_scene_set_blur_brightness(root_scene, value);
++	wlr_scene_set_blur_saturation(root_scene, value);
+ 
+ 	return cmd_results_new(CMD_SUCCESS, NULL);
+ }

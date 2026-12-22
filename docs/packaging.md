@@ -317,11 +317,12 @@ The pins (sources checked by SHA-256, in the script):
   (`so:libinput.so.10`), the owning packages on Debian (`dpkg -S`, names that
   carry the soname). `nfpm-configs.py --format FMT` reads them from the
   `.depends` file.
-- Patches in `packaging/swayfx/patches/scenefx-<version>-*.patch`, one set per
-  pinned version. `half-size-blur`: the last upscale of the backdrop blur, 8
+- Patches in `packaging/swayfx/patches/{scenefx,swayfx}-<version>-*.patch`, one
+  set per pinned version. `half-size-blur`: the last upscale of the backdrop blur, 8
   texture reads for every full size pixel, is folded into the draw that puts
   the blur on screen, which scales the half size picture with one bilinear
-  read.
+  read. `blur-saturation`: `blur_saturation` set the brightness, so the
+  saturation stayed at 1.1 and a color correction pass always ran.
 - Licenses: `/usr/share/licenses/lite-swayfx/LICENSE.swayfx`,
   `LICENSE.scenefx`, `LICENSE.wlroots` (MIT, each with its copyright notices)
   and a README naming the versions and sources. The package's license field is
