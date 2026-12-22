@@ -1,0 +1,87 @@
+Lite: a cheaper backdrop blur. The last upscale is folded into the draw that
+puts the blur on screen (docs/packaging.md#swayfx).
+
+--- a/render/fx_renderer/fx_pass.c
++++ b/render/fx_renderer/fx_pass.c
+@@ -828,9 +828,15 @@
+ 	wlr_texture_destroy(options->texture);
+ }
+ 
+-// Blurs the main_buffer content and returns the blurred framebuffer
++// Blurs the main_buffer content and returns the blurred framebuffer.
++//
++// Lite: with half_size, the last upscale may be left out: *half_size is then set
++// and the result fills the top left quarter of the framebuffer, at half the
++// size. That pass reads 8 texels for every pixel of the full size, more than
++// all the others together, and the caller scales a picture that is already
++// blurred with a single bilinear read instead.
+ static struct fx_framebuffer *get_main_buffer_blur(struct fx_gles_render_pass *pass,
+-		struct fx_render_blur_pass_options *fx_options) {
++		struct fx_render_blur_pass_options *fx_options, bool *half_size) {
+ 	struct fx_renderer *renderer = pass->buffer->renderer;
+ 	struct blur_data *blur_data = fx_options->blur_data;
+ 	struct wlr_box monitor_box = get_monitor_box(pass->output);
+@@ -865,10 +871,21 @@
+ 		render_blur_segments(pass, fx_options, &renderer->shaders.blur1);
+ 	}
+ 
++	// The effects need the full size (the noise is per pixel).
++	bool skip_last = half_size != NULL && blur_data->num_passes >= 2
++		&& !blur_data_should_parameters_blur_effects(blur_data);
++	if (half_size != NULL) {
++		*half_size = skip_last;
++	}
++
+ 	// Upscale
+-	for (int i = blur_data->num_passes - 1; i >= 0; --i) {
++	for (int i = blur_data->num_passes - 1; i >= (skip_last ? 1 : 0); --i) {
+ 		// when upsampling we make the region twice as big
+ 		wlr_region_scale(&scaled_damage, &damage, 1.0f / (1 << i));
++		if (skip_last && i == 1) {
++			// The caller's bilinear read reaches one texel further
++			wlr_region_expand(&scaled_damage, &scaled_damage, 1);
++		}
+ 		render_blur_segments(pass, fx_options, &renderer->shaders.blur2);
+ 	}
+ 
+@@ -926,6 +943,7 @@
+ 		goto damage_finish;
+ 	}
+ 
++	bool half_size = false;
+ 	struct fx_framebuffer *buffer = pass->fx_effect_framebuffers->optimized_blur_buffer;
+ 	if (!buffer || !fx_options->use_optimized_blur) {
+ 		if (!buffer) {
+@@ -938,7 +956,7 @@
+ 		struct fx_render_blur_pass_options blur_options = *fx_options;
+ 		blur_options.tex_options.base.clip = &translucent_region;
+ 		blur_options.current_buffer = pass->buffer;
+-		buffer = get_main_buffer_blur(pass, &blur_options);
++		buffer = get_main_buffer_blur(pass, &blur_options, &half_size);
+ 	}
+ 	struct wlr_texture *wlr_texture =
+ 		fx_texture_from_buffer(&renderer->wlr_renderer, buffer->buffer);
+@@ -961,9 +979,12 @@
+ 	tex_options->base.src_box = (struct wlr_fbox) {
+ 		.x = 0,
+ 		.y = 0,
+-		.width = buffer->buffer->width,
+-		.height = buffer->buffer->height,
++		.width = half_size ? buffer->buffer->width / 2.0 : buffer->buffer->width,
++		.height = half_size ? buffer->buffer->height / 2.0 : buffer->buffer->height,
+ 	};
++	if (half_size) {
++		tex_options->base.filter_mode = WLR_SCALE_FILTER_BILINEAR;
++	}
+ 	tex_options->base.texture = &blur_texture->wlr_texture;
+ 	fx_render_pass_add_texture(pass, tex_options);
+ 
+@@ -996,7 +1017,7 @@
+ 	struct fx_render_blur_pass_options blur_options = *fx_options;
+ 	blur_options.current_buffer = pass->buffer;
+ 	blur_options.tex_options.base.clip = &clip;
+-	struct fx_framebuffer *buffer = get_main_buffer_blur(pass, &blur_options);
++	struct fx_framebuffer *buffer = get_main_buffer_blur(pass, &blur_options, NULL);
+ 
+ 	// Update the optimized blur buffer if invalid
+ 	bool failed = false;

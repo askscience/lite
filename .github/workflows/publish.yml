@@ -107,7 +107,7 @@ jobs:
         id: cache
         with:
           path: swayfx-out
-          key: swayfx-${{ matrix.format }}-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/swayfx/build.sh') }}
+          key: swayfx-${{ matrix.format }}-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/swayfx/**') }}
 
       - name: Build SwayFX in ${{ matrix.image }}
         if: steps.cache.outputs.cache-hit != 'true'

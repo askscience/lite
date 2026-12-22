@@ -66,13 +66,13 @@ case $FMT in
 deb)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev meson ninja-build pkgconf \
+    apt-get install -y -qq --no-install-recommends ca-certificates curl patch gcc libc6-dev meson ninja-build pkgconf \
         libwayland-dev libwayland-bin wayland-protocols libdrm-dev libxkbcommon-dev libinput-dev libevdev-dev \
         libseat-dev libpixman-1-dev libgbm-dev libegl-dev libgles-dev libdisplay-info-dev hwdata libudev-dev \
         libjson-c-dev libpcre2-dev libcairo2-dev libpango1.0-dev dpkg-dev file >/dev/null
     ;;
 rpm)
-    dnf install -y -q --setopt=install_weak_deps=False curl gcc meson ninja-build pkgconf-pkg-config \
+    dnf install -y -q --setopt=install_weak_deps=False curl patch gcc meson ninja-build pkgconf-pkg-config \
         wayland-devel wayland-protocols-devel libdrm-devel libxkbcommon-devel libinput-devel libevdev-devel \
         libseat-devel pixman-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGLES-devel libdisplay-info-devel \
         hwdata-devel systemd-devel json-c-devel pcre2-devel cairo-devel pango-devel file >/dev/null
@@ -80,7 +80,7 @@ rpm)
     dnf install -y -q --setopt=install_weak_deps=False "pkgconfig(wlroots-$WLR_SERIES)" >/dev/null 2>&1 || true
     ;;
 apk)
-    apk add -q curl build-base meson ninja pkgconf wayland-dev wayland-protocols libdrm-dev libxkbcommon-dev \
+    apk add -q curl patch build-base meson ninja pkgconf wayland-dev wayland-protocols libdrm-dev libxkbcommon-dev \
         libinput-dev libevdev-dev libseat-dev pixman-dev mesa-dev libdisplay-info-dev hwdata-dev eudev-dev \
         json-c-dev pcre2-dev cairo-dev pango-dev file
     ;;
@@ -103,6 +103,9 @@ S="$SRC/swayfx-$SWAYFX"
 mkdir -p "$S/subprojects"
 tar -xzf "$WORK/scenefx-$SCENEFX.tar.gz" -C "$S/subprojects"
 mv "$S/subprojects/scenefx-$SCENEFX" "$S/subprojects/scenefx"
+for p in "$ROOT/packaging/swayfx/patches/scenefx-$SCENEFX"-*.patch; do
+    patch -d "$S/subprojects/scenefx" -p1 -s < "$p" || die "$(basename "$p") does not apply"
+done
 # wlroots: the distribution's when it ships the pinned series (0.20.x, any
 # patch release: same ABI), else built in. A distribution wlroots of another
 # version must not be visible to meson then, or scenefx would link it next
@@ -181,6 +184,8 @@ lite-swayfx: SwayFX $SWAYFX for the Lite desktop.
 SwayFX  $SWAYFX  $SWAYFX_URL  (MIT, LICENSE.swayfx; based on sway by Drew DeVault and contributors)
 scenefx $SCENEFX  $SCENEFX_URL  (MIT, LICENSE.scenefx)
 wlroots $WLROOTS  $WLROOTS_URL  (MIT, LICENSE.wlroots; $WLR_FROM)
+
+scenefx carries the changes in packaging/swayfx/patches (a cheaper blur).
 
 Built by packaging/swayfx/build.sh of the Lite source repository, installed in
 $PREFIX so that it never replaces the distribution's sway.

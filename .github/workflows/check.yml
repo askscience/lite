@@ -1,0 +1,42 @@
+# Trial builds for work in progress: push a branch called work/<topic> and read
+# the result here. Nothing is published.
+name: check
+
+on:
+  push:
+    branches: ["work/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swayfx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: deb
+            image: debian:13
+          - format: rpm
+            image: fedora:latest
+          - format: apk
+            image: alpine:3.24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build SwayFX in ${{ matrix.image }}
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" -e JOBS="$(nproc)" \
+            "${{ matrix.image }}" sh "$PWD/packaging/swayfx/build.sh" "${{ matrix.format }}" "$PWD/swayfx-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swayfx-${{ matrix.format }}
+          path: swayfx-out/lite-swayfx-*
+          if-no-files-found: error
+          retention-days: 3
