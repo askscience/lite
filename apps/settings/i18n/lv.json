@@ -369,5 +369,10 @@
   "lite.settings.lock.notifications": "Paziņojumi bloķēšanas ekrānā",
   "lite.settings.lock.notifications.desc": "Tikai to skaits, nekad saturs.",
   "lite.settings.lock.minutes.one": "{count} minūte",
-  "lite.settings.lock.minutes.other": "{count} minūtes"
+  "lite.settings.lock.minutes.other": "{count} minūtes",
+  "hud.clipboardHistory": "Starpliktuves vēsture",
+  "lite.settings.clipboard.desc": "Tas, ko nokopējāt, teksts un attēli, ar Super+V. Tas, ko paroļu pārvaldnieks atzīmē kā slepenu, netiek saglabāts nekad.",
+  "lite.settings.clipboard.keep": "Saglabāt pēc atteikšanās",
+  "lite.settings.clipboard.keep.desc": "Saglabāts šajā datorā, nešifrēts.",
+  "lite.settings.clipboard.size": "Atmiņa vēsturei"
 }

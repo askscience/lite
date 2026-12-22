@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Udklipsholder",
+  "clip.nothing": "Intet kopieret endnu",
+  "clip.unavailable": "Udklipsholderen er utilgængelig",
+  "clip.count.one": "{count} element · {shortcut}",
+  "clip.count.other": "{count} elementer · {shortcut}",
+  "lite.clipboard.search": "Søg",
+  "lite.clipboard.image": "Billede",
+  "lite.clipboard.no_match": "Ingen resultater",
+  "lite.clipboard.off": "Udklipshistorikken er slået fra",
+  "lite.clipboard.off.body": "Slå den til for at finde det, du har kopieret, igen.",
+  "lite.clipboard.nothing.body": "Det, du kopierer, tekst og billeder, havner her."
+}

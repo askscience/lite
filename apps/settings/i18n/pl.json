@@ -372,5 +372,10 @@
   "lite.settings.lock.minutes.one": "{count} minuta",
   "lite.settings.lock.minutes.other": "{count} minut",
   "lite.settings.lock.minutes.few": "{count} minuty",
-  "lite.settings.lock.minutes.many": "{count} minut"
+  "lite.settings.lock.minutes.many": "{count} minut",
+  "hud.clipboardHistory": "Historia schowka",
+  "lite.settings.clipboard.desc": "To, co zostało skopiowane, tekst i obrazy, po naciśnięciu Super+V. To, co menedżer haseł oznacza jako tajne, nigdy nie jest zachowywane.",
+  "lite.settings.clipboard.keep": "Zachowaj po wylogowaniu",
+  "lite.settings.clipboard.keep.desc": "Zapisywana na tym komputerze, bez szyfrowania.",
+  "lite.settings.clipboard.size": "Pamięć na historię"
 }

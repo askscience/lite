@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Schowek",
+  "clip.nothing": "Nic jeszcze nie skopiowano",
+  "clip.unavailable": "Schowek niedostępny",
+  "clip.count.one": "{count} element · {shortcut}",
+  "clip.count.few": "{count} elementy · {shortcut}",
+  "clip.count.many": "{count} elementów · {shortcut}",
+  "clip.count.other": "{count} elementu · {shortcut}",
+  "lite.clipboard.search": "Szukaj",
+  "lite.clipboard.image": "Obraz",
+  "lite.clipboard.no_match": "Brak wyników",
+  "lite.clipboard.off": "Historia schowka jest wyłączona",
+  "lite.clipboard.off.body": "Włącz ją, aby odnaleźć to, co zostało skopiowane.",
+  "lite.clipboard.nothing.body": "Tu trafia to, co kopiujesz: tekst i obrazy."
+}

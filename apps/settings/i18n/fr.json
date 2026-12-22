@@ -369,5 +369,10 @@
   "lite.settings.lock.notifications": "Notifications sur l’écran de verrouillage",
   "lite.settings.lock.notifications.desc": "Seulement leur nombre, jamais leur contenu.",
   "lite.settings.lock.minutes.one": "{count} minute",
-  "lite.settings.lock.minutes.other": "{count} minutes"
+  "lite.settings.lock.minutes.other": "{count} minutes",
+  "hud.clipboardHistory": "Historique du presse-papiers",
+  "lite.settings.clipboard.desc": "Ce que vous avez copié, texte et images, avec Super+V. Ce qu'un gestionnaire de mots de passe marque comme secret n'est jamais conservé.",
+  "lite.settings.clipboard.keep": "Conserver après la déconnexion",
+  "lite.settings.clipboard.keep.desc": "Enregistré sur cet ordinateur, non chiffré.",
+  "lite.settings.clipboard.size": "Mémoire pour l'historique"
 }

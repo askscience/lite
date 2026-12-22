@@ -370,5 +370,10 @@
   "lite.settings.lock.notifications.desc": "Samo koliko ih čeka, nikad njihov sadržaj.",
   "lite.settings.lock.minutes.one": "{count} minuta",
   "lite.settings.lock.minutes.other": "{count} minuta",
-  "lite.settings.lock.minutes.few": "{count} minute"
+  "lite.settings.lock.minutes.few": "{count} minute",
+  "hud.clipboardHistory": "Povijest međuspremnika",
+  "lite.settings.clipboard.desc": "Ono što ste kopirali, tekst i slike, uz Super+V. Ono što upravitelj lozinki označi kao tajno nikada se ne čuva.",
+  "lite.settings.clipboard.keep": "Zadrži nakon odjave",
+  "lite.settings.clipboard.keep.desc": "Spremljeno na ovom računalu, nešifrirano.",
+  "lite.settings.clipboard.size": "Memorija za povijest"
 }

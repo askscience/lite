@@ -187,5 +187,16 @@
   "lite.theme.key.glass.bar": "Opacità della barra",
   "lite.theme.key.glass.dock": "Opacità del dock",
   "lite.theme.key.glass.panel": "Opacità dei pannelli",
-  "lite.theme.key.glass.menu": "Opacità dei menu"
+  "lite.theme.key.glass.menu": "Opacità dei menu",
+  "lite.theme.section.lock": "Blocco schermo",
+  "lite.theme.section.overview": "Finestre",
+  "lite.theme.key.lock.shade": "Ombra",
+  "lite.theme.key.lock.text": "Testo",
+  "lite.theme.key.lock.dim": "Testo secondario",
+  "lite.theme.key.lock.card": "Pannello",
+  "lite.theme.key.lock.error": "Testo degli errori",
+  "lite.theme.key.overview.backdrop": "Sfondo",
+  "lite.theme.key.overview.desk": "Pannelli",
+  "lite.theme.key.overview.tile": "Riquadri",
+  "lite.theme.key.overview.faded": "Ombra"
 }

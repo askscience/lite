@@ -301,6 +301,25 @@ words).
 | `launcher.label` | color | `@text` | App names |
 | `launcher.selected` | number 0.0 to 0.4, step 0.02 | `0.14` | Selected app |
 
+### Overview (lite-overview)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `overview.backdrop` | color | `@background/84%` | Backdrop |
+| `overview.desk` | color | `@veil/7%` | A workspace's area |
+| `overview.tile` | color | `@panel` | A window's tile |
+| `overview.faded` | color | `@background/72%` | Over the windows the search leaves out |
+
+### Lock screen (lite-lock)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `lock.shade` | color | `#080a10/42%` | Over the blurred wallpaper |
+| `lock.text` | color | `#ffffff` | Clock and name |
+| `lock.dim` | color | `#ffffff/72%` | Date, status |
+| `lock.card` | color | `#0c0e14/40%` | The field and the music card |
+| `lock.error` | color | `#ff9a90` | Wrong password |
+
 ### Panels (lite-quick, lite-power, lite-settings, lite-theme)
 
 | Key | Kind | Default | What it is |

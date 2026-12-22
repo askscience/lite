@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Ειδοποιήσεις στην οθόνη κλειδώματος",
   "lite.settings.lock.notifications.desc": "Μόνο πόσες περιμένουν, ποτέ τι λένε.",
   "lite.settings.lock.minutes.one": "{count} λεπτό",
-  "lite.settings.lock.minutes.other": "{count} λεπτά"
+  "lite.settings.lock.minutes.other": "{count} λεπτά",
+  "hud.clipboardHistory": "Ιστορικό προχείρου",
+  "lite.settings.clipboard.desc": "Ό,τι αντιγράψατε, κείμενο και εικόνες, με Super+V. Ό,τι ένας διαχειριστής κωδικών σημειώνει ως μυστικό δεν κρατιέται ποτέ.",
+  "lite.settings.clipboard.keep": "Διατήρηση μετά την αποσύνδεση",
+  "lite.settings.clipboard.keep.desc": "Αποθηκεύεται σε αυτόν τον υπολογιστή, χωρίς κρυπτογράφηση.",
+  "lite.settings.clipboard.size": "Μνήμη για το ιστορικό"
 }

@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Meldingen op het vergrendelscherm",
   "lite.settings.lock.notifications.desc": "Alleen hoeveel er wachten, nooit wat erin staat.",
   "lite.settings.lock.minutes.one": "{count} minuut",
-  "lite.settings.lock.minutes.other": "{count} minuten"
+  "lite.settings.lock.minutes.other": "{count} minuten",
+  "hud.clipboardHistory": "Klembordgeschiedenis",
+  "lite.settings.clipboard.desc": "Wat je hebt gekopieerd, tekst en afbeeldingen, met Super+V. Wat een wachtwoordbeheerder als geheim markeert, wordt nooit bewaard.",
+  "lite.settings.clipboard.keep": "Bewaren na het afmelden",
+  "lite.settings.clipboard.keep.desc": "Op deze computer opgeslagen, niet versleuteld.",
+  "lite.settings.clipboard.size": "Geheugen voor de geschiedenis"
 }

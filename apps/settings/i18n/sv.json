@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Aviseringar på låsskärmen",
   "lite.settings.lock.notifications.desc": "Bara hur många som väntar, aldrig vad de säger.",
   "lite.settings.lock.minutes.one": "{count} minut",
-  "lite.settings.lock.minutes.other": "{count} minuter"
+  "lite.settings.lock.minutes.other": "{count} minuter",
+  "hud.clipboardHistory": "Urklippshistorik",
+  "lite.settings.clipboard.desc": "Det du kopierat, text och bilder, med Super+V. Det en lösenordshanterare märker som hemligt sparas aldrig.",
+  "lite.settings.clipboard.keep": "Behåll efter utloggning",
+  "lite.settings.clipboard.keep.desc": "Sparas på den här datorn, okrypterat.",
+  "lite.settings.clipboard.size": "Minne för historiken"
 }

@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Schránka",
+  "clip.nothing": "Zatím nic nezkopírováno",
+  "clip.unavailable": "Schránka není dostupná",
+  "clip.count.one": "{count} položka · {shortcut}",
+  "clip.count.few": "{count} položky · {shortcut}",
+  "clip.count.many": "{count} položky · {shortcut}",
+  "clip.count.other": "{count} položek · {shortcut}",
+  "lite.clipboard.search": "Hledat",
+  "lite.clipboard.image": "Obrázek",
+  "lite.clipboard.no_match": "Žádné výsledky",
+  "lite.clipboard.off": "Historie schránky je vypnutá",
+  "lite.clipboard.off.body": "Zapněte ji a najdete znovu, co jste zkopírovali.",
+  "lite.clipboard.nothing.body": "Sem se ukládá, co kopírujete: text i obrázky."
+}

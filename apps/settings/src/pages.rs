@@ -333,6 +333,8 @@ impl View {
         }
         y += p.r.3 + GROUP_GAP;
 
+        y = self.paint_clipboard(cv, x, w, y) + GROUP_GAP;
+
         y = self.heading(cv, x, y, w, "widgets.title");
         y = self.link_row(cv, x, y, w, "lite.settings.widgets_edit", i18n::t("lite.settings.widgets_edit.desc"), "", Hit::WidgetsEdit, Pos::First);
         self.link_row(cv, x, y, w, "lite.settings.widgets_add", "", "", Hit::WidgetsAdd, Pos::Last)

@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Értesítések a zárolási képernyőn",
   "lite.settings.lock.notifications.desc": "Csak a számuk, a tartalmuk soha.",
   "lite.settings.lock.minutes.one": "{count} perc",
-  "lite.settings.lock.minutes.other": "{count} perc"
+  "lite.settings.lock.minutes.other": "{count} perc",
+  "hud.clipboardHistory": "Vágólap előzményei",
+  "lite.settings.clipboard.desc": "Amit másolt, szöveg és képek, a Super+V billentyűkkel. Amit egy jelszókezelő titkosnak jelöl, azt soha nem őrzi meg.",
+  "lite.settings.clipboard.keep": "Megőrzés kijelentkezés után",
+  "lite.settings.clipboard.keep.desc": "Ezen a számítógépen tárolva, titkosítás nélkül.",
+  "lite.settings.clipboard.size": "Memória az előzményekhez"
 }

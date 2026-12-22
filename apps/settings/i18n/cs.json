@@ -371,5 +371,10 @@
   "lite.settings.lock.notifications.desc": "Jen kolik jich čeká, nikdy jejich obsah.",
   "lite.settings.lock.minutes.one": "{count} minuta",
   "lite.settings.lock.minutes.other": "{count} minut",
-  "lite.settings.lock.minutes.few": "{count} minuty"
+  "lite.settings.lock.minutes.few": "{count} minuty",
+  "hud.clipboardHistory": "Historie schránky",
+  "lite.settings.clipboard.desc": "Co jste zkopírovali, text i obrázky, pomocí Super+V. Co správce hesel označí jako tajné, se nikdy neuchovává.",
+  "lite.settings.clipboard.keep": "Zachovat po odhlášení",
+  "lite.settings.clipboard.keep.desc": "Uloženo v tomto počítači, nešifrovaně.",
+  "lite.settings.clipboard.size": "Paměť pro historii"
 }

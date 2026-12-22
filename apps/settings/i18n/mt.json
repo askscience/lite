@@ -371,5 +371,10 @@
   "lite.settings.lock.notifications": "Notifiki fuq l-iskrin imsakkar",
   "lite.settings.lock.notifications.desc": "Kemm hemm jistennew biss, qatt x’jgħidu.",
   "lite.settings.lock.minutes.one": "{count} minuta",
-  "lite.settings.lock.minutes.other": "{count} minuti"
+  "lite.settings.lock.minutes.other": "{count} minuti",
+  "hud.clipboardHistory": "Kronoloġija tal-clipboard",
+  "lite.settings.clipboard.desc": "Dak li kkupjajt, test u stampi, b'Super+V. Dak li maniġer tal-passwords jimmarka bħala sigriet ma jinżamm qatt.",
+  "lite.settings.clipboard.keep": "Żomm wara li toħroġ",
+  "lite.settings.clipboard.keep.desc": "Issejvjat fuq dan il-kompjuter, mhux kriptat.",
+  "lite.settings.clipboard.size": "Memorja għall-istorja"
 }

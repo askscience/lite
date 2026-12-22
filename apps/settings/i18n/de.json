@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Benachrichtigungen auf dem Sperrbildschirm",
   "lite.settings.lock.notifications.desc": "Nur wie viele warten, nie was darin steht.",
   "lite.settings.lock.minutes.one": "{count} Minute",
-  "lite.settings.lock.minutes.other": "{count} Minuten"
+  "lite.settings.lock.minutes.other": "{count} Minuten",
+  "hud.clipboardHistory": "Zwischenablage-Verlauf",
+  "lite.settings.clipboard.desc": "Was du kopiert hast, Text und Bilder, mit Super+V. Was ein Passwortmanager als geheim markiert, wird nie behalten.",
+  "lite.settings.clipboard.keep": "Nach dem Abmelden behalten",
+  "lite.settings.clipboard.keep.desc": "Auf diesem Computer gespeichert, nicht verschlüsselt.",
+  "lite.settings.clipboard.size": "Speicher für den Verlauf"
 }

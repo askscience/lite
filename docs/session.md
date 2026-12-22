@@ -93,10 +93,13 @@ draws the background).
 | Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
 | Super+N | a new workspace (`lite-bar workspace new`) |
+| Super+Tab | every window of every workspace (`lite-overview toggle`) |
+| Super+V | the clipboard's history (`lite-clipboard toggle`) |
+| Super+L | lock ([lock.md](lock.md)) |
 | Super+K | show or hide the on-screen keyboard (`lite-keyboard toggle`) |
 | Print, Shift+Print, Alt+Print | a screenshot of the whole screen, a region, the focused window (`lite-screenshot full\|region\|focused`): saved to `~/Pictures/Screenshots` and copied |
 | Ctrl+Print | start a screen recording, or stop the one that is on (`lite-capture toggle`) |
-| Ctrl+Alt+Down, Ctrl+Alt+Up | open the launcher, close it |
+| Ctrl+Alt+Down, Ctrl+Alt+Up | as the swipes down and up below |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
 
@@ -108,8 +111,8 @@ LiteAura's touchpad gestures, as sway's `bindgesture` lines:
 |---|---|
 | left | next workspace |
 | right | previous workspace |
-| down | open the launcher |
-| up | close the launcher (LiteAura opens the window overview; Lite has none yet) |
+| down | open the launcher, or close the overview |
+| up | open the overview (lite-overview), or close the launcher |
 
 The steps run `lite-bar workspace next|prev`, which follows LiteAura's rule:
 past the last workspace a new one when the current holds windows (up to 9),
@@ -130,7 +133,8 @@ exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
+    lite-clipboard &'
 ```
 
 `lite-background fix-outputs` runs first and the shell waits for it: it turns
@@ -165,6 +169,9 @@ elogind for it ([store.md](store.md#what-each-distribution-needs)).
 `lite-notifications` is the notification daemon (banners, the bell's center,
 do not disturb) and runs the periodic checks: Store updates and Contacts
 birthdays ([notifications.md](notifications.md)).
+`lite-lock --daemon` locks the session when nobody is there and before sleep and
+turns the screens off ([lock.md](lock.md)). `lite-clipboard` remembers what is copied
+([apps.md](apps.md#lite-clipboard)).
 `lite-keyboard --daemon` keeps the on-screen keyboard ready to open with a text
 field; it quits at once when the keyboard is off in its settings, as it is by
 default without a touch screen ([apps/keyboard](../apps/keyboard)).

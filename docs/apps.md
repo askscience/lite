@@ -171,6 +171,46 @@ lite-launcher [open|close|toggle]
 
 The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
 
+## lite-overview
+
+Every window of every workspace, under the bar: one area for each workspace with its
+windows as tiles. Super+Tab, Ctrl+Alt+Up or three fingers up open it.
+
+- A click goes to the window, or to the workspace when it lands beside one. A drag
+  moves a window to another workspace, or onto the plus: a new one. The cross, a
+  middle click or Delete close a window. Typing searches titles and apps.
+- On-screen windows show a picture, copied from the output once, before the panel
+  covers it, and shrunk straight from the compositor's buffer: the full picture is
+  never kept. sway draws only what is visible, so a window elsewhere keeps the last
+  picture seen of it, or its app's icon. When one copy takes more than 120 ms the
+  machine shows icons from then on.
+- Not started with the session; the first use starts it. It follows sway's events only
+  while it is open.
+
+```sh
+lite-overview [open|close|toggle|down]
+```
+
+## lite-clipboard
+
+The clipboard's history (Super+V): text, files and pictures, the newest first. Type to
+search, click or Enter to copy again; a pin keeps an item, the cross removes it, the
+bin removes all that is not pinned, the switch stops it and empties it.
+
+- In memory only, unless Settings (Desktop, Clipboard history) says to keep it after
+  logging out: then in `~/.local/state/lite/clipboard`, a file per item, mode 0600,
+  not encrypted. Turning that off, or the history off, deletes the files.
+- 16 MB in all by default (4, 16, 64) and 200 items. A copy larger than the limit is
+  not kept; reading stops at the limit.
+- What a password manager marks (`x-kde-passwordManagerHint` and its like) is not
+  read at all. The process cannot be traced or dumped.
+- When the program that copied ends, the copy is offered on, with its other forms
+  (HTML, file lists), so it can still be pasted.
+
+```sh
+lite-clipboard [open|close|toggle|clear]
+```
+
 ## lite-quick
 
 The top bar's menus, as LiteAura's (`clockMenu.js`, `weatherMenu.js`,
@@ -224,7 +264,7 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
 
-- Lock runs swaylock.
+- Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is not installed.
 - Suspend locks first, then suspends.
 - Log out ends sway (`swaymsg exit`), so the login screen comes back.
 - Restart, Shut down and Suspend run `doas -n <prefix>/sbin/lite-powerctl`; the

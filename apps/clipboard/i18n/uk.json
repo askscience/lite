@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Буфер обміну",
+  "clip.nothing": "Ще нічого не скопійовано",
+  "clip.unavailable": "Буфер обміну недоступний",
+  "clip.count.one": "{count} елемент · {shortcut}",
+  "clip.count.few": "{count} елементи · {shortcut}",
+  "clip.count.many": "{count} елементів · {shortcut}",
+  "clip.count.other": "{count} елемента · {shortcut}",
+  "lite.clipboard.search": "Пошук",
+  "lite.clipboard.image": "Зображення",
+  "lite.clipboard.no_match": "Нічого не знайдено",
+  "lite.clipboard.off": "Історію буфера обміну вимкнено",
+  "lite.clipboard.off.body": "Увімкніть її, щоб знову знайти скопійоване.",
+  "lite.clipboard.nothing.body": "Сюди потрапляє все, що ви копіюєте: текст і зображення."
+}

@@ -4,7 +4,8 @@
 
 | File | Written by | Read by |
 |---|---|---|
-| `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher | lite-dock, lite-background, lite-settings, lite-launcher |
+| `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher, lite-clipboard | lite-dock, lite-background, lite-settings, lite-launcher, lite-lock, lite-clipboard |
+| `~/.local/state/lite/clipboard/` (0700, files 0600) | lite-clipboard, only with `clipboard_keep=1` | lite-clipboard: the history, one file per item, not encrypted |
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |
@@ -35,13 +36,21 @@ intellihide=1          # hide it while a window covers it
 dock_size=0            # icon size: 0 small (36 px), 1 medium (44), 2 large (52)
 wallpaper=0            # 0 Night, 1 Dawn, 2 Forest
 pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
+lock_after=5           # minutes without input before the lock (0: never)
+screen_off_after=10    # and before the screens turn off (0: never)
+lock_on_suspend=1      # lock before sleep
+lock_music=1           # the music's controls on the lock screen
+lock_notifications=1   # how many notifications wait, never their text
+clipboard=1            # remember what is copied
+clipboard_keep=0       # keep it after logging out, on disk, not encrypted
+clipboard_mb=16        # the most it takes, in MB
 ```
 
 `pinned` lists desktop entry names (the file name without `.desktop`), in dock
 order. After editing it by hand, tell the apps:
 
 ```sh
-lite-dock reload; lite-background reload
+lite-dock reload; lite-background reload; lite-settings reload
 ```
 
 ### weather.conf

@@ -370,5 +370,10 @@
   "lite.settings.lock.notifications.desc": "Doar câte așteaptă, niciodată conținutul lor.",
   "lite.settings.lock.minutes.one": "{count} minut",
   "lite.settings.lock.minutes.other": "{count} de minute",
-  "lite.settings.lock.minutes.few": "{count} minute"
+  "lite.settings.lock.minutes.few": "{count} minute",
+  "hud.clipboardHistory": "Istoric clipboard",
+  "lite.settings.clipboard.desc": "Ce ai copiat, text și imagini, cu Super+V. Ce marchează un manager de parole ca secret nu se păstrează niciodată.",
+  "lite.settings.clipboard.keep": "Păstrează după deconectare",
+  "lite.settings.clipboard.keep.desc": "Salvat pe acest computer, necriptat.",
+  "lite.settings.clipboard.size": "Memorie pentru istoric"
 }

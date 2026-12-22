@@ -13,7 +13,7 @@ doas rule: logind gives the session its seat and allows the power actions.
 
 ```sh
 apk add sway seatd eudev dbus foot font-roboto font-dejavu \
-        alsa-utils swaylock curl doas greetd greetd-gtkgreet
+        alsa-utils linux-pam curl doas greetd greetd-gtkgreet
 rc-update add seatd default && rc-service seatd start
 rc-update add dbus default
 adduser $USER seat

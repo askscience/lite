@@ -372,5 +372,10 @@
   "lite.settings.lock.minutes.one": "{count} minuta",
   "lite.settings.lock.minutes.other": "{count} minut",
   "lite.settings.lock.minutes.two": "{count} minuti",
-  "lite.settings.lock.minutes.few": "{count} minute"
+  "lite.settings.lock.minutes.few": "{count} minute",
+  "hud.clipboardHistory": "Zgodovina odložišča",
+  "lite.settings.clipboard.desc": "Kar ste kopirali, besedilo in slike, s Super+V. Kar upravitelj gesel označi kot skrivno, se nikoli ne shrani.",
+  "lite.settings.clipboard.keep": "Ohrani po odjavi",
+  "lite.settings.clipboard.keep.desc": "Shranjeno v tem računalniku, nešifrirano.",
+  "lite.settings.clipboard.size": "Pomnilnik za zgodovino"
 }

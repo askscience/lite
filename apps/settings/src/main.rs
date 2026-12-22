@@ -55,7 +55,7 @@ use serde_json::Value;
 
 use assistant::AiHit;
 use display::ScreenHit;
-use lock::Idle;
+use lock::Number;
 use nav::{Cat, Found, CATS, INDEX};
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
@@ -82,11 +82,13 @@ pub enum Switch {
     Tint,
     Mute,
     LockOnSuspend,
+    Clipboard,
+    ClipboardKeep,
     LockMusic,
     LockNotifications,
 }
 
-pub const SWITCHES: [Switch; 7] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications];
+pub const SWITCHES: [Switch; 9] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep];
 
 /// A slider of the pages.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -107,7 +109,7 @@ pub enum MenuKind {
     /// A screen's scale, resolution or rate.
     Screen(ScreenHit),
     /// When the session locks, when the screens go off.
-    Idle(Idle),
+    Number(Number),
 }
 
 /// What a point of the window does when clicked.
@@ -123,7 +125,7 @@ pub enum Hit {
     Ai(AiHit),
     Vc(VHit),
     Screen(ScreenHit),
-    Idle(Idle),
+    Number(Number),
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
@@ -567,6 +569,8 @@ impl View {
             Switch::LockOnSuspend => self.settings.lock_on_suspend,
             Switch::LockMusic => self.settings.lock_music,
             Switch::LockNotifications => self.settings.lock_notifications,
+            Switch::Clipboard => self.settings.clipboard,
+            Switch::ClipboardKeep => self.settings.clipboard_keep,
         }
     }
 
@@ -789,7 +793,7 @@ impl SettingsApp {
             MenuKind::Theme => self.v.select_rects[0],
             MenuKind::Language => self.v.select_rects[1],
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
-            MenuKind::Idle(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Idle(i)).map(|b| b.0),
+            MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
         };
         let Some(anchor) = anchor else { return };
         let (values, labels, chosen): (Vec<String>, Vec<String>, Option<usize>) = match kind {
@@ -815,7 +819,7 @@ impl SettingsApp {
                 let (l, ch) = self.v.disp.choices(h);
                 (l.clone(), l, ch)
             }
-            MenuKind::Idle(i) => i.choices(&self.v.settings),
+            MenuKind::Number(i) => i.choices(&self.v.settings),
         };
         if values.is_empty() {
             return;
@@ -829,7 +833,7 @@ impl SettingsApp {
         match kind {
             MenuKind::Theme => set_theme_base(v),
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
-            MenuKind::Idle(i) => {
+            MenuKind::Number(i) => {
                 if let Ok(m) = v.parse() {
                     *i.of(&mut self.v.settings) = m;
                     self.save(cx);
@@ -975,8 +979,8 @@ impl SettingsApp {
                 }
                 return self.mark(cx);
             }
-            Some(Hit::Idle(i)) => {
-                self.open_menu(MenuKind::Idle(i));
+            Some(Hit::Number(i)) => {
+                self.open_menu(MenuKind::Number(i));
                 return self.mark(cx);
             }
             Some(Hit::DialogCancel | Hit::DialogOk) => return,
@@ -1020,6 +1024,8 @@ impl SettingsApp {
             Some(Hit::Toggle(Switch::LockOnSuspend)) => s.lock_on_suspend = !s.lock_on_suspend,
             Some(Hit::Toggle(Switch::LockMusic)) => s.lock_music = !s.lock_music,
             Some(Hit::Toggle(Switch::LockNotifications)) => s.lock_notifications = !s.lock_notifications,
+            Some(Hit::Toggle(Switch::Clipboard)) => s.clipboard = !s.clipboard,
+            Some(Hit::Toggle(Switch::ClipboardKeep)) => s.clipboard_keep = !s.clipboard_keep,
             Some(Hit::Size(i)) => s.dock_size = i,
             Some(Hit::Wallpaper(i)) => s.wallpaper = i,
             Some(Hit::Pin(i)) => {

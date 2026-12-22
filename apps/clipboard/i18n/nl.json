@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Klembord",
+  "clip.nothing": "Nog niets gekopieerd",
+  "clip.unavailable": "Klembord niet beschikbaar",
+  "clip.count.one": "{count} item · {shortcut}",
+  "clip.count.other": "{count} items · {shortcut}",
+  "lite.clipboard.search": "Zoeken",
+  "lite.clipboard.image": "Afbeelding",
+  "lite.clipboard.no_match": "Geen resultaten",
+  "lite.clipboard.off": "De klembordgeschiedenis staat uit",
+  "lite.clipboard.off.body": "Zet hem aan om terug te vinden wat je hebt gekopieerd.",
+  "lite.clipboard.nothing.body": "Wat je kopieert, tekst en afbeeldingen, komt hier."
+}

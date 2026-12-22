@@ -47,6 +47,14 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-dock | `ai name <text>` | the assistant's name, the menu's heading | lite-chat |
 | lite-dock | `ai level <0..1> <pan>` | the voice level (and pan, -1..1) for the dots while listening or speaking | lite-chat |
 | lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
+| lite-launcher | `up`, `down` | the three-finger swipes: `up` closes it or opens lite-overview, `down` closes lite-overview or opens it | sway gestures and keys |
+| lite-overview | `open`, `close`, `toggle` | show or hide | sway keys, lite-launcher |
+| lite-overview | `down` | closes it, else opens the launcher | lite-launcher |
+| lite-clipboard | `open`, `close`, `toggle` | show or hide | sway keys |
+| lite-clipboard | `clear`, `reload` | forget what is not pinned; read the settings again | command line; lite-settings |
+| lite-lock | `reload` | read the settings again (none of its messages locks or unlocks) | lite-settings |
+| lite-lock | `locked`, `unlocked` | the state changed: its daemon times the screens | lite-lock |
+| lite-lock-screen | `player <json>`, `count <n>` | the music and the number of notifications on the lock screen | the music player, lite-notifications |
 | lite-quick | `open\|toggle <menu> [x w]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide; a bare `open` or `toggle` is the sound menu | bar |
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |

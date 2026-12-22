@@ -371,5 +371,10 @@
   "lite.settings.lock.notifications": "Fógraí ar an scáileán glasála",
   "lite.settings.lock.notifications.desc": "Cé mhéad atá ag fanacht amháin, ní hiad a n-ábhar.",
   "lite.settings.lock.minutes.one": "{count} nóiméad",
-  "lite.settings.lock.minutes.other": "{count} nóiméad"
+  "lite.settings.lock.minutes.other": "{count} nóiméad",
+  "hud.clipboardHistory": "Stair na gearrthaise",
+  "lite.settings.clipboard.desc": "An méid a chóipeáil tú, téacs agus pictiúir, le Super+V. Ní choinnítear riamh an rud a mharcálann bainisteoir pasfhocal mar rún.",
+  "lite.settings.clipboard.keep": "Coinnigh tar éis logáil amach",
+  "lite.settings.clipboard.keep.desc": "Sábháilte ar an ríomhaire seo, gan chriptiú.",
+  "lite.settings.clipboard.size": "Cuimhne don stair"
 }

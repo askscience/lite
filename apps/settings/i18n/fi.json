@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Ilmoitukset lukitusnäytössä",
   "lite.settings.lock.notifications.desc": "Vain niiden määrä, ei koskaan sisältöä.",
   "lite.settings.lock.minutes.one": "{count} minuutti",
-  "lite.settings.lock.minutes.other": "{count} minuuttia"
+  "lite.settings.lock.minutes.other": "{count} minuuttia",
+  "hud.clipboardHistory": "Leikepöydän historia",
+  "lite.settings.clipboard.desc": "Kopioimasi teksti ja kuvat painamalla Super+V. Salasanojen hallinnan salaiseksi merkitsemää ei koskaan säilytetä.",
+  "lite.settings.clipboard.keep": "Säilytä uloskirjautumisen jälkeen",
+  "lite.settings.clipboard.keep.desc": "Tallennetaan tähän tietokoneeseen salaamattomana.",
+  "lite.settings.clipboard.size": "Historian muisti"
 }

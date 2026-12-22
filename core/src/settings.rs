@@ -21,7 +21,15 @@ pub struct Settings {
     /// notifications wait (never their text).
     pub lock_music: bool,
     pub lock_notifications: bool,
+    /// The clipboard's history (lite-clipboard), whether it outlives the session on
+    /// the disk, and the most memory it takes, in MB.
+    pub clipboard: bool,
+    pub clipboard_keep: bool,
+    pub clipboard_mb: u32,
 }
+
+/// The choices of [`Settings::clipboard_mb`].
+pub const CLIPBOARD_MB: [u32; 3] = [4, 16, 64];
 
 /// The choices of [`Settings::lock_after`] and [`Settings::screen_off_after`], in minutes.
 pub const IDLE_MINUTES: [u32; 8] = [0, 1, 2, 5, 10, 15, 30, 60];
@@ -43,6 +51,9 @@ impl Default for Settings {
             lock_on_suspend: true,
             lock_music: true,
             lock_notifications: true,
+            clipboard: true,
+            clipboard_keep: false,
+            clipboard_mb: 16,
         }
     }
 }
@@ -77,6 +88,9 @@ impl Settings {
                 "lock_on_suspend" => s.lock_on_suspend = v == "1",
                 "lock_music" => s.lock_music = v == "1",
                 "lock_notifications" => s.lock_notifications = v == "1",
+                "clipboard" => s.clipboard = v == "1",
+                "clipboard_keep" => s.clipboard_keep = v == "1",
+                "clipboard_mb" => s.clipboard_mb = v.parse().unwrap_or(s.clipboard_mb).clamp(1, 256),
                 _ => {}
             }
         }
@@ -90,7 +104,8 @@ impl Settings {
         }
         let text = format!(
             "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n\
-             lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n",
+             lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n\
+             clipboard={}\nclipboard_keep={}\nclipboard_mb={}\n",
             self.dock as u8,
             self.intellihide as u8,
             self.dock_size,
@@ -101,6 +116,9 @@ impl Settings {
             self.lock_on_suspend as u8,
             self.lock_music as u8,
             self.lock_notifications as u8,
+            self.clipboard as u8,
+            self.clipboard_keep as u8,
+            self.clipboard_mb,
         );
         let tmp = p.with_extension("tmp");
         if std::fs::write(&tmp, text).is_ok() {

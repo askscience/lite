@@ -24,6 +24,7 @@ package each part, and how to install the whole session.
 | [packaging.md](packaging.md) | one package per app; deb, rpm and apk repositories, releases, keys |
 | [install.md](install.md) | installing the session on a machine |
 | [session.md](session.md) | session start, sway config, login screen |
+| [lock.md](lock.md) | the lock screen: how it stays locked, how the password is checked, the way back in |
 | [configuration.md](configuration.md) | user files and environment variables |
 | [theming.md](theming.md) | colors and looks: where they live today |
 | [icons.md](icons.md) | the icon library: sets, names, resolution, tint, caches |

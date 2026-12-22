@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Urklipp",
+  "clip.nothing": "Inget kopierat än",
+  "clip.unavailable": "Urklipp är inte tillgängligt",
+  "clip.count.one": "{count} objekt · {shortcut}",
+  "clip.count.other": "{count} objekt · {shortcut}",
+  "lite.clipboard.search": "Sök",
+  "lite.clipboard.image": "Bild",
+  "lite.clipboard.no_match": "Inga träffar",
+  "lite.clipboard.off": "Urklippshistoriken är av",
+  "lite.clipboard.off.body": "Slå på den för att hitta det du kopierat igen.",
+  "lite.clipboard.nothing.body": "Det du kopierar, text och bilder, hamnar här."
+}

@@ -9,7 +9,7 @@ lite-power [open|close|toggle]
 ```
 
 - **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-power.sock`): `open`, `close`, `toggle`.
-- **Needs at run time:** a wlr-layer-shell compositor (sway), swaylock; `lite-powerctl` and its doas rule from lite-session for restart, shut down and suspend.
+- **Needs at run time:** a wlr-layer-shell compositor (sway), lite-lock; `lite-powerctl` and its doas rule from lite-session for restart, shut down and suspend.
 - **Build:** `cargo build --release -p lite-power`
 - **Package:** `scripts/package.sh lite-power`
 

@@ -38,7 +38,7 @@ Alpine 3.24:
 doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
-doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils wl-clipboard libnotify
+doas apk add lite-desktop foot alsa-utils iw xdg-utils wl-clipboard libnotify
 doas apk add lite-swayfx      # machines with a GPU: blur behind the shell (docs/session.md)
 ```
 
@@ -84,7 +84,7 @@ fit on GitHub Pages (1 GB).
 | Package | Contents | Depends on (Recommends, Suggests) |
 |---|---|---|
 | lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
-| lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit, lite-swayfx; greetd, gtkgreet) |
+| lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (lite-lock, foot, polkit, lite-swayfx; greetd, gtkgreet, swaylock) |
 | lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
 | lite-browser | binary (desktop entry, icon, translations, widget), built per distribution | Qt 6 WebEngine and Widgets, by soname (rpm, apk) or package (deb), Chromium's helper process and Qt's Wayland plugin; not in lite-desktop |
 | lite-happywalk | binary (desktop entry, icon, translations, widget), built per C library | the Wayland client library, the Vulkan loader and drivers, EGL, xkbcommon, certificates, fonts, lite-icons; not in lite-desktop |
@@ -93,7 +93,9 @@ fit on GitHub Pages (1 GB).
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
-| lite-power | binary | sway, swaylock, lite-session, fonts, lite-icons |
+| lite-power | binary | sway, lite-lock, lite-session, fonts, lite-icons |
+| lite-lock | binary, translations | sway, PAM's `unix_chkpwd` (libpam-modules-bin, pam, linux-pam), fonts, lite-icons |
+| lite-overview, lite-clipboard | binary, translations | sway, fonts, lite-icons |
 | lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils, lite-voice) |
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
 | lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
@@ -115,7 +117,8 @@ Alpine 3.24:
 
 | Role | Debian 13 | Fedora | Alpine 3.24 |
 |---|---|---|---|
-| compositor, lock | sway, swaylock | sway, swaylock | sway, swaylock |
+| compositor | sway | sway | sway |
+| password check of the lock | libpam-modules-bin | pam | linux-pam |
 | fonts | fonts-roboto-unhinted, fonts-dejavu-core | google-roboto-fonts, dejavu-sans-fonts, dejavu-sans-mono-fonts | font-roboto, font-dejavu |
 | serif font (Reader) | in fonts-dejavu-core | dejavu-serif-fonts | in font-dejavu |
 | session bus | dbus | dbus-daemon | dbus |

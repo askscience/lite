@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Notifikationer på låseskærmen",
   "lite.settings.lock.notifications.desc": "Kun hvor mange der venter, aldrig hvad de siger.",
   "lite.settings.lock.minutes.one": "{count} minut",
-  "lite.settings.lock.minutes.other": "{count} minutter"
+  "lite.settings.lock.minutes.other": "{count} minutter",
+  "hud.clipboardHistory": "Udklipshistorik",
+  "lite.settings.clipboard.desc": "Det, du har kopieret, tekst og billeder, med Super+V. Det, en adgangskodeadministrator markerer som hemmeligt, gemmes aldrig.",
+  "lite.settings.clipboard.keep": "Behold efter log ud",
+  "lite.settings.clipboard.keep.desc": "Gemt på denne computer, ikke krypteret.",
+  "lite.settings.clipboard.size": "Hukommelse til historikken"
 }

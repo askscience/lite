@@ -371,5 +371,10 @@
   "lite.settings.lock.notifications.desc": "Tik kiek jų laukia, niekada jų turinys.",
   "lite.settings.lock.minutes.one": "{count} minutė",
   "lite.settings.lock.minutes.other": "{count} minučių",
-  "lite.settings.lock.minutes.few": "{count} minutės"
+  "lite.settings.lock.minutes.few": "{count} minutės",
+  "hud.clipboardHistory": "Iškarpinės istorija",
+  "lite.settings.clipboard.desc": "Tai, ką nukopijavote, tekstas ir paveikslėliai, su Super+V. Tai, ką slaptažodžių tvarkyklė pažymi kaip slaptą, niekada nesaugoma.",
+  "lite.settings.clipboard.keep": "Išsaugoti atsijungus",
+  "lite.settings.clipboard.keep.desc": "Įrašoma šiame kompiuteryje, nešifruota.",
+  "lite.settings.clipboard.size": "Istorijos atmintis"
 }

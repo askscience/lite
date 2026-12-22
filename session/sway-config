@@ -79,6 +79,8 @@ bindsym Ctrl+Mod1+Right exec lite-bar workspace prev
 bindsym Ctrl+Mod1+Down exec lite-launcher down
 bindsym Ctrl+Mod1+Up exec lite-launcher up
 bindsym $mod+Tab exec lite-overview toggle
+# What was copied (lite-clipboard).
+bindsym $mod+v exec lite-clipboard toggle
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 # The lock screen (lite-lock); swaylock where it is not installed.
@@ -125,10 +127,13 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     (the bar's bell); idle until something is posted (docs/notifications.md).
 #   lite-lock --daemon locks the session when nobody is there and before sleep,
 #     and turns the screens off (Settings > Display; docs/lock.md).
+#   lite-clipboard remembers what is copied, for its panel (Super+V); it sleeps
+#     until something is.
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
+    lite-clipboard &'

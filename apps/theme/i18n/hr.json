@@ -187,5 +187,16 @@
   "lite.theme.key.glass.bar": "Neprozirnost trake",
   "lite.theme.key.glass.dock": "Neprozirnost docka",
   "lite.theme.key.glass.panel": "Neprozirnost ploča",
-  "lite.theme.key.glass.menu": "Neprozirnost izbornika"
+  "lite.theme.key.glass.menu": "Neprozirnost izbornika",
+  "lite.theme.section.lock": "Zaključani zaslon",
+  "lite.theme.section.overview": "Prozori",
+  "lite.theme.key.lock.shade": "Zasjenjenje",
+  "lite.theme.key.lock.text": "Tekst",
+  "lite.theme.key.lock.dim": "Sporedni tekst",
+  "lite.theme.key.lock.card": "Ploča",
+  "lite.theme.key.lock.error": "Tekst pogreške",
+  "lite.theme.key.overview.backdrop": "Pozadina",
+  "lite.theme.key.overview.desk": "Ploče",
+  "lite.theme.key.overview.tile": "Pločice",
+  "lite.theme.key.overview.faded": "Zasjenjenje"
 }

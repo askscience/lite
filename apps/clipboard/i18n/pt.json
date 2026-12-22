@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Área de transferência",
+  "clip.nothing": "Nada copiado ainda",
+  "clip.unavailable": "Área de transferência indisponível",
+  "clip.count.one": "{count} item · {shortcut}",
+  "clip.count.many": "{count} itens · {shortcut}",
+  "clip.count.other": "{count} itens · {shortcut}",
+  "lite.clipboard.search": "Pesquisar",
+  "lite.clipboard.image": "Imagem",
+  "lite.clipboard.no_match": "Nenhum resultado",
+  "lite.clipboard.off": "O histórico da área de transferência está desligado",
+  "lite.clipboard.off.body": "Ligue-o para reencontrar o que copiou.",
+  "lite.clipboard.nothing.body": "O que copia, texto e imagens, aparece aqui."
+}

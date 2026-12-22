@@ -369,5 +369,10 @@
   "lite.settings.lock.notifications": "Notificações no ecrã de bloqueio",
   "lite.settings.lock.notifications.desc": "Apenas quantas aguardam, nunca o que dizem.",
   "lite.settings.lock.minutes.one": "{count} minuto",
-  "lite.settings.lock.minutes.other": "{count} minutos"
+  "lite.settings.lock.minutes.other": "{count} minutos",
+  "hud.clipboardHistory": "Histórico da área de transferência",
+  "lite.settings.clipboard.desc": "O que copiou, texto e imagens, com Super+V. O que um gestor de palavras-passe marca como secreto nunca é guardado.",
+  "lite.settings.clipboard.keep": "Manter após terminar a sessão",
+  "lite.settings.clipboard.keep.desc": "Guardado neste computador, sem encriptação.",
+  "lite.settings.clipboard.size": "Memória para o histórico"
 }

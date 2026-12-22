@@ -372,5 +372,10 @@
   "lite.settings.lock.minutes.one": "{count} минута",
   "lite.settings.lock.minutes.other": "{count} минут",
   "lite.settings.lock.minutes.few": "{count} минуты",
-  "lite.settings.lock.minutes.many": "{count} минут"
+  "lite.settings.lock.minutes.many": "{count} минут",
+  "hud.clipboardHistory": "История буфера обмена",
+  "lite.settings.clipboard.desc": "Всё, что вы скопировали, текст и изображения, по Super+V. То, что менеджер паролей помечает как секретное, никогда не сохраняется.",
+  "lite.settings.clipboard.keep": "Сохранять после выхода",
+  "lite.settings.clipboard.keep.desc": "Хранится на этом компьютере без шифрования.",
+  "lite.settings.clipboard.size": "Память для истории"
 }

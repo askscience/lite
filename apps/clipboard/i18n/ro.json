@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Clipboard",
+  "clip.nothing": "Nimic copiat încă",
+  "clip.unavailable": "Clipboardul nu este disponibil",
+  "clip.count.one": "{count} element · {shortcut}",
+  "clip.count.few": "{count} elemente · {shortcut}",
+  "clip.count.other": "{count} de elemente · {shortcut}",
+  "lite.clipboard.search": "Caută",
+  "lite.clipboard.image": "Imagine",
+  "lite.clipboard.no_match": "Niciun rezultat",
+  "lite.clipboard.off": "Istoricul clipboardului este dezactivat",
+  "lite.clipboard.off.body": "Activează-l ca să regăsești ce ai copiat.",
+  "lite.clipboard.nothing.body": "Ce copiezi, text și imagini, ajunge aici."
+}

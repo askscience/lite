@@ -28,6 +28,8 @@ pub const ROW_H: f32 = 40.0;
 pub const ROW_SUB_H: f32 = 46.0;
 pub const SLIDER_H: f32 = 46.0;
 pub const NOTE_H: f32 = 30.0;
+/// The room of a row's picture.
+pub const PICTURE: (f32, f32) = (56.0, 38.0);
 /// The gap between sections.
 pub const GAP: f32 = 6.0;
 /// A quiet icon button in a row or a label.
@@ -144,6 +146,8 @@ pub fn label_button(right: f32, y: f32) -> R {
 #[derive(Default)]
 pub struct Row<'a> {
     pub icon: &'a str,
+    /// A small picture instead of the icon, drawn as it is ([`PICTURE`] at most).
+    pub picture: Option<&'a crate::tiny_skia::Pixmap>,
     pub title: &'a str,
     pub sub: Option<&'a str>,
     /// A small mono value at the end (a strength, a battery).
@@ -181,7 +185,12 @@ pub fn row(cv: &mut Canvas, text: &mut Text, r: R, row: &Row) -> Vec<R> {
     let cy = r.1 + r.3 / 2.0;
     let fade = |c: Color| if row.disabled { crate::color::fade(c, 0.5) } else { c };
     let mut x = r.0 + 10.0;
-    if !row.icon.is_empty() {
+    if let Some(p) = row.picture {
+        let s = cv.scale();
+        let (w, h) = (p.width() as f32 / s, p.height() as f32 / s);
+        cv.draw_device_pixmap((x + (PICTURE.0 - w) / 2.0 - 4.0).round(), (cy - h / 2.0).round(), p.as_ref(), &Default::default());
+        x += PICTURE.0 + 6.0;
+    } else if !row.icon.is_empty() {
         icon::draw(cv, row.icon, x + 8.5, cy, 17.0, fade(if row.selected { text_color() } else { col("palette.faint") }));
         x += 17.0 + 12.0;
     }

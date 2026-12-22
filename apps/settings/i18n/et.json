@@ -368,5 +368,10 @@
   "lite.settings.lock.notifications": "Teavitused lukustuskuval",
   "lite.settings.lock.notifications.desc": "Ainult mitu ootab, mitte kunagi nende sisu.",
   "lite.settings.lock.minutes.one": "{count} minut",
-  "lite.settings.lock.minutes.other": "{count} minutit"
+  "lite.settings.lock.minutes.other": "{count} minutit",
+  "hud.clipboardHistory": "Lõikelaua ajalugu",
+  "lite.settings.clipboard.desc": "Mida oled kopeerinud, tekst ja pildid, klahvidega Super+V. Seda, mille paroolihaldur salajaseks märgib, ei hoita kunagi.",
+  "lite.settings.clipboard.keep": "Säilita pärast väljalogimist",
+  "lite.settings.clipboard.keep.desc": "Salvestatakse sellesse arvutisse krüptimata.",
+  "lite.settings.clipboard.size": "Ajaloo mälu"
 }

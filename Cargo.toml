@@ -59,7 +59,7 @@ members = [
     "apps/polkit-agent",
     "apps/notifications",
     "apps/lock",
-    "apps/overview",
+    "apps/overview", "apps/clipboard",
     "apps/screenshot",
     "apps/screenshot/core",
     "apps/recorder",
