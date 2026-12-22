@@ -122,6 +122,32 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      # For runs on files that stay out of the repository (scripts/office-corpus.py):
+      # [tests: lite-word lite-calc] in the message keeps the test programs of these.
+      - name: Test programs
+        id: tests
+        if: contains(github.event.head_commit.message, '[tests:')
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -eu
+          mkdir tests-bin
+          for c in $(printf '%s' "$MESSAGE" | sed -n 's/.*\[tests:\([a-z0-9 -]*\)\].*/\1/p'); do
+            exe=$(cargo test --release --no-run -p "$c" --bin "$c" --message-format=json |
+              jq -r 'select(.executable != null and .profile.test) | .executable' | tail -1)
+            strip -o "tests-bin/$c-test" "$exe"
+          done
+          git rev-parse HEAD > tests-bin/COMMIT
+          ls -l tests-bin
+
+      - uses: actions/upload-artifact@v4
+        if: steps.tests.conclusion == 'success'
+        with:
+          name: lite-tests
+          path: tests-bin/
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Test
         run: |
           set -eu

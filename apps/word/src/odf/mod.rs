@@ -325,6 +325,36 @@ mod tests {
         assert_eq!(shape(&s), (2, 7, 1));
     }
 
+    /// A paragraph that looks empty may set variables: merged cells keep them.
+    #[test]
+    fn merged_cells_keep_what_does_not_show() {
+        let var = |n: &str| format!(r#"<text:variable-set text:name="{n}" text:display="none" x:v="1"/>"#);
+        let cell = |t: &str| format!("<table:table-cell><text:p>{t}</text:p></table:table-cell>");
+        let row = |a: &str, b: &str| format!("<table:table-row>{}{}</table:table-row>", cell(a), cell(b));
+        let table = |rows: String| format!(r#"<table:table table:name="T"><table:table-column table:number-columns-repeated="2"/>{rows}</table:table><text:p>after</text:p>"#);
+        let at = |r: u32, c: u32| Pos::new(StoryRef::Body, wordcraft_doc::Path(vec![0, r, c, 0]), 0);
+        for (rows, from, to) in [
+            (row(&var("one"), "b") + &row("c", "d"), at(0, 0), at(0, 1)),
+            (row("a", &var("one")) + &row("c", "d"), at(0, 0), at(0, 1)),
+            (row("a", "b") + &row(&var("one"), "d"), at(0, 0), at(1, 0)),
+            (row(&var("one"), "b") + &row("c", "d"), at(0, 0), at(1, 0)),
+            (row(&var("one"), &var("two")) + &row(&var("three"), "d"), at(0, 0), at(1, 1)),
+            (row(&var("one"), &var("two")) + &row("c", "d"), at(0, 0), at(0, 1)),
+        ] {
+            let body = table(rows);
+            let (s, _) = after(&body, |d| {
+                d.s.sel = wordcraft_engine::Selection { anchor: from, focus: to };
+                d.run("table.merge", json!({})).unwrap();
+            });
+            assert!(s.contains("spanned"), "{s}");
+            for n in ["one", "two", "three"] {
+                assert_eq!(s.matches(&var(n)).count(), body.matches(&var(n)).count(), "{n}: {s}");
+            }
+            let again = open(&s);
+            assert_eq!(again.snap().encode(Format::Odt).unwrap().1, vec![]);
+        }
+    }
+
     #[test]
     fn notes_have_their_number_and_headers_their_text() {
         let note = r#"<text:p>word<text:note text:id="n1" text:note-class="footnote" x:n="1"><text:note-citation>1</text:note-citation><text:note-body><text:p text:style-name="Letter">below</text:p></text:note-body></text:note> on</text:p>"#;

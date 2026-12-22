@@ -90,6 +90,28 @@ pub fn flat(d: &Document) -> Document {
     d
 }
 
+/// Puts `what` at the start of the first paragraph of `xml`.
+fn into_first(xml: &mut String, what: &str) {
+    let Some(at) = [xml.find("<text:p"), xml.find("<text:h")].into_iter().flatten().min() else { return };
+    let Some(end) = xml[at..].find('>').map(|e| at + e) else { return };
+    if xml[..end].ends_with('/') {
+        let name = &xml[at + 1..at + 7];
+        let close = format!(">{what}</{name}>");
+        xml.replace_range(end - 1..=end, &close);
+    } else {
+        xml.insert_str(end + 1, what);
+    }
+}
+
+/// Puts `what` in the first of the covered cells `xml`.
+fn covering(xml: String, what: &str) -> String {
+    const NONE: &str = "<table:covered-table-cell/>";
+    if what.is_empty() {
+        return xml;
+    }
+    xml.replacen(NONE, &format!("<table:covered-table-cell>{what}</table:covered-table-cell>"), 1)
+}
+
 /// The first paragraph of the note `id` without the note's own number, which the format
 /// leaves to whoever shows it ([`super::numbered`]).
 fn own_mark(id: u32, b: &Blocks) -> Option<Paragraph> {
@@ -518,6 +540,7 @@ impl<'a> Save<'a> {
                 self.part(part).edits.put(r.0, r.1, "");
             }
         }
+        let unseen = self.unseen(x, a, &list, &moved);
         // New blocks stand after the last old one, or before the first.
         let mut before: Option<(usize, Option<NumRef>)> = None;
         let mut run: Option<NumRef> = None;
@@ -570,7 +593,10 @@ impl<'a> Save<'a> {
                     run = None;
                 }
                 Op::Ins(j) => {
-                    let new = self.fresh(part, x, a, &list, k, &b[j], moved.get(&j).copied())?;
+                    let mut new = self.fresh(part, x, a, &list, k, &b[j], moved.get(&j).copied())?;
+                    if let Some(u) = unseen.get(&k).filter(|u| !new.contains(u.as_str())) {
+                        into_first(&mut new, u);
+                    }
                     let num = b[j].as_para().and_then(|p| p.props.numbering);
                     if held.is_some() {
                         let text = self.listed(part, num, &new, run.is_some_and(|r| Some(r.num) == num.map(|n| n.num)));
@@ -616,6 +642,36 @@ impl<'a> Save<'a> {
             self.part(part).edits.insert(at, between(x, &open, &text));
         }
         Ok(())
+    }
+
+    /// Paragraphs that go and look empty, but hold what a page does not show (variables,
+    /// marks): merged cells drop them. The number of the new block that takes it, and what.
+    fn unseen(&self, x: &Xml, a: &Blocks, list: &[Op], moved: &HashMap<usize, usize>) -> HashMap<usize, String> {
+        let mut out: HashMap<usize, String> = HashMap::new();
+        for (k, o) in list.iter().enumerate() {
+            let Op::Del(i) = o else { continue };
+            let Some(p) = a[*i].as_para().filter(|p| p.text.is_empty() && p.objects.is_empty()) else { continue };
+            let Some(e) = self.place(p).map(|pl| pl.el).filter(|e| x.children(*e).next().is_some()) else { continue };
+            if moved.values().any(|m| m == i) {
+                continue;
+            }
+            let gap = |o: &&(usize, &Op)| !matches!(o.1, Op::Same(..) | Op::Pair(..));
+            let ops: Vec<(usize, &Op)> = list.iter().enumerate().collect();
+            let new = |o: &&(usize, &Op)| matches!(o.1, Op::Ins(_));
+            let to = ops[k..].iter().take_while(gap).find(new).or_else(|| ops[..k].iter().rev().take_while(gap).find(new));
+            if let Some((n, _)) = to {
+                let r = x.inner(e);
+                out.entry(*n).or_default().push_str(&x.src[r.0..r.1]);
+            }
+        }
+        out
+    }
+
+    /// The paragraphs of a cell that look empty but hold something, as the file has them.
+    fn unseen_in(&self, x: &Xml, c: &Cell) -> String {
+        let empty = c.blocks.iter().filter_map(|b| b.as_para()).filter(|p| p.text.is_empty() && p.objects.is_empty());
+        let own = empty.filter_map(|p| self.place(p)).map(|p| p.el).filter(|e| x.children(*e).next().is_some());
+        own.map(|e| &x.src[x.range(e).0..x.range(e).1]).collect()
     }
 
     fn listed(&mut self, part: &str, n: Option<NumRef>, xml: &str, goes_on: bool) -> String {
@@ -1174,6 +1230,9 @@ impl<'a> Save<'a> {
                     }
                     let cops = diff::pairs(diff::diff(a.cells.len(), b.cells.len(), |c, d| a.cells[c] == b.cells[d]), |c, d| crate::splice::docx::cell_alike(&a.cells[c], &b.cells[d]));
                     let mut spot = line[i].first().map_or(x.inner(e).1, |c| x.range(*c).0);
+                    // What the cells that go hold and a page does not show: it stays in the
+                    // cells the merged one covers.
+                    let mut loose: String = cops.iter().filter_map(|o| if let Op::Del(c) = o { Some(self.unseen_in(x, &a.cells[*c])) } else { None }).collect();
                     for (n, o) in cops.iter().enumerate() {
                         match *o {
                             Op::Del(c) => {
@@ -1193,12 +1252,20 @@ impl<'a> Save<'a> {
                                 let hidden = (x.name(e) == "table:covered-table-cell", reach[j][d] == 0);
                                 if hidden.0 != hidden.1 {
                                     // A cell another one reaches into now, or no more.
-                                    let xml = self.cell(part, x, new, reach[j][d], None)?;
+                                    let mut xml = self.cell(part, x, new, reach[j][d], None)?;
+                                    if hidden.1 {
+                                        xml = covering(xml, &(self.unseen_in(x, old) + &std::mem::take(&mut loose)));
+                                    }
                                     self.part(part).edits.put(x.range(e).0, end, xml);
                                     continue;
                                 }
                                 if old.span() != new.span() {
-                                    self.part(part).edits.put(x.range(e).1, end, "<table:covered-table-cell/>".repeat(new.span() - 1));
+                                    let had = x.range(e).1;
+                                    let xml = match new.span().checked_sub(old.span()) {
+                                        Some(more) => x.src[had..end].to_string() + &covering("<table:covered-table-cell/>".repeat(more), &std::mem::take(&mut loose)),
+                                        None => "<table:covered-table-cell/>".repeat(new.span() - 1),
+                                    };
+                                    self.part(part).edits.put(had, end, xml);
                                 }
                                 if hidden.1 {
                                     continue;
