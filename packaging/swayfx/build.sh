@@ -103,8 +103,13 @@ S="$SRC/swayfx-$SWAYFX"
 mkdir -p "$S/subprojects"
 tar -xzf "$WORK/scenefx-$SCENEFX.tar.gz" -C "$S/subprojects"
 mv "$S/subprojects/scenefx-$SCENEFX" "$S/subprojects/scenefx"
-for p in "$ROOT/packaging/swayfx/patches/scenefx-$SCENEFX"-*.patch; do
-    patch -d "$S/subprojects/scenefx" -p1 -s < "$p" || die "$(basename "$p") does not apply"
+for p in "$ROOT/packaging/swayfx/patches"/*.patch; do
+    case ${p##*/} in
+    "scenefx-$SCENEFX"-*) d="$S/subprojects/scenefx" ;;
+    "swayfx-$SWAYFX"-*) d="$S" ;;
+    *) continue ;;
+    esac
+    patch -d "$d" -p1 -s < "$p" || die "${p##*/} does not apply"
 done
 # wlroots: the distribution's when it ships the pinned series (0.20.x, any
 # patch release: same ABI), else built in. A distribution wlroots of another
@@ -185,7 +190,7 @@ SwayFX  $SWAYFX  $SWAYFX_URL  (MIT, LICENSE.swayfx; based on sway by Drew DeVaul
 scenefx $SCENEFX  $SCENEFX_URL  (MIT, LICENSE.scenefx)
 wlroots $WLROOTS  $WLROOTS_URL  (MIT, LICENSE.wlroots; $WLR_FROM)
 
-scenefx carries the changes in packaging/swayfx/patches (a cheaper blur).
+SwayFX and scenefx carry the changes in packaging/swayfx/patches (a cheaper blur).
 
 Built by packaging/swayfx/build.sh of the Lite source repository, installed in
 $PREFIX so that it never replaces the distribution's sway.
