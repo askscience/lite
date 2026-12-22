@@ -24,6 +24,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QMap>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSocketNotifier>
@@ -333,7 +334,27 @@ void report_download(QWebEngineDownloadRequest *d, bool incognito) {
     lb_download(d->id(), j.constData());
 }
 
+// The scripts every page runs (lbh_page_script), by name. Kept here because
+// the profiles are made late.
+QMap<QString, QString> page_scripts;
+
+void apply_page_script(QWebEngineProfile *p, const QString &name) {
+    QWebEngineScriptCollection *all = p->scripts();
+    const QList<QWebEngineScript> old = all->find(name);
+    for (const QWebEngineScript &s : old) all->remove(s);
+    const auto it = page_scripts.constFind(name);
+    if (it == page_scripts.constEnd()) return;
+    QWebEngineScript s;
+    s.setName(name);
+    s.setSourceCode(*it);
+    s.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    s.setWorldId(QWebEngineScript::MainWorld);
+    s.setRunsOnSubFrames(true);
+    all->insert(s);
+}
+
 void install_profile(QWebEngineProfile *p, bool incognito) {
+    for (auto it = page_scripts.constBegin(); it != page_scripts.constEnd(); ++it) apply_page_script(p, it.key());
     p->setUrlRequestInterceptor(new Interceptor());
     // Sites treat "QtWebEngine" as an embedded browser: send Chrome's UA alone.
     QString ua = p->httpUserAgent();
@@ -602,6 +623,15 @@ void lbh_view_js(uint32_t id, const char *js, uint64_t token) {
         else out = QJsonDocument::fromVariant(r).toJson(QJsonDocument::Compact);
         lb_js_result(token, out.constData());
     });
+}
+
+void lbh_page_script(const char *name, const char *source) {
+    const QString n = QString::fromUtf8(name);
+    if (source) page_scripts.insert(n, QString::fromUtf8(source));
+    else page_scripts.remove(n);
+    if (!g) return;
+    for (QWebEngineProfile *p : {g->profile, g->incognito})
+        if (p) apply_page_script(p, n);
 }
 
 void lbh_view_state(uint32_t id, int state) {

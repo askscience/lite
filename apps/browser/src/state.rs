@@ -247,6 +247,7 @@ impl Browser {
     pub fn new(ctx: Arc<PluginCtx>, data: PathBuf, downloads_dir: PathBuf, minimal: bool, startup: Vec<String>) -> Browser {
         let settings = settings::get(&ctx, USER);
         lite_browser_core::filter::set_enabled(settings.adblock);
+        page::set_filter_scripts(settings.adblock);
         let worker = Worker::new(if minimal { 1 } else { 2 });
         let bus = {
             let path = lite_ui::app::socket_path(crate::APP);
@@ -1390,6 +1391,7 @@ impl Browser {
     pub fn set_adblock(&mut self, on: bool) {
         self.settings.adblock = on;
         lite_browser_core::filter::set_enabled(on);
+        page::set_filter_scripts(on);
         self.save_settings();
         // The cosmetic rules and the page's scripts apply to a new document.
         self.act(a::RELOAD);

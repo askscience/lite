@@ -87,6 +87,9 @@ void lbh_cursor(int surface, int shape);
 void lbh_watch_fd(int fd, int index);
 void lbh_timer(int ms);                         // one lb_tick after ms (< 0 cancels)
 void lbh_set_title(const char *title);
+// A script run at document creation in every frame, in the page's own world;
+// source NULL takes it away. Pages get the change with their next load.
+void lbh_page_script(const char *name, const char *source);
 void lbh_quit(void);
 
 // ---- Rust functions the shell calls ----
