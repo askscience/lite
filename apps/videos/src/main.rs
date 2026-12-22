@@ -984,6 +984,10 @@ impl App for Videos {
         view::paint(self, cv);
     }
 
+    fn keeps_awake(&self) -> Option<Id> {
+        (self.player.active() && self.player.playing()).then_some(self.id)
+    }
+
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
         self.w = w as f32;
         self.h = h as f32;

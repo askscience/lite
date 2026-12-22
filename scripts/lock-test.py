@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests lite-lock from end to end in a private headless sway.
 
-    scripts/lock-test.py [--out DIR] [--size 1024x600]
+    scripts/lock-test.py [--bin DIR] [--out DIR] [--size 1024x600]
 
-Needs a debug build: only that one takes a test password
-(LITE_LOCK_TEST_PASSWORD) instead of checking the account's.
+Needs a build that takes a test password (LITE_LOCK_TEST_PASSWORD) instead of
+checking the account's: a debug one, or an optimized one with lite-lock's
+`test-password` feature. DIR holds the programs and an `examples` folder with the
+two bots; check.yml makes such a set (artifacts lite-bin, then lite-test-bin over it).
 
     cargo build -p lite-lock -p lite-notifications
     cargo build -p lite-ui --example typebot --example clickbot
@@ -31,7 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("click_test", os.path.join(HERE, "click-test.py"))
 ct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ct)
-DEBUG = os.path.join(ct.TARGET, "debug")
+DEBUG = next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--bin"), os.path.join(ct.TARGET, "debug"))
+DEBUG = os.path.abspath(DEBUG)
 LOCK = os.path.join(DEBUG, "lite-lock")
 PASSWORD = "Tèst 42!"
 
@@ -83,6 +86,7 @@ sys.stdin.read()
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--bin", help="the folder of the programs (default: the debug build)")
     ap.add_argument("--out", default="/var/tmp/lite-lock-test")
     ap.add_argument("--size", default="1024x600")
     a = ap.parse_args()
@@ -208,7 +212,7 @@ def main():
 
         t0 = time.time()
         r = subprocess.run([LOCK], env=env, stderr=log)
-        print(f"     lite-lock returned after {(time.time() - t0) * 1000:.0f} ms (debug build)")
+        print(f"     lite-lock returned after {(time.time() - t0) * 1000:.0f} ms")
         check("lite-lock returns 0 with the session locked", r.returncode == 0 and locked())
         ready()
         tell("lite-lock-screen", "player " + json.dumps({"state": "playing", "title": "Clair de lune", "artist": "Claude Debussy"}))

@@ -541,6 +541,11 @@ impl App for Impress {
         }
     }
 
+    /// The screen stays on during a presentation.
+    fn keeps_awake(&self) -> Option<Id> {
+        self.show.is_some().then_some(self.sh.id)
+    }
+
     fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
         self.sh.resized(w, h);
         if let Some(p) = &mut self.show {

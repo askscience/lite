@@ -67,16 +67,18 @@ bindsym $mod+period exec lite-bar workspace next
 bindsym $mod+comma exec lite-bar workspace prev
 bindsym $mod+n exec lite-bar workspace new
 # The touchpad's three-finger swipes (LiteAura's gestures; discrete in sway):
-# left and right step through the workspaces, down opens the launcher, up
-# pulls it back. Ctrl+Alt+arrows do the same from the keyboard.
+# left and right step through the workspaces, up shows every window
+# (lite-overview), down opens the launcher; each pulls the other one back.
+# Ctrl+Alt+arrows do the same from the keyboard.
 bindgesture swipe:3:left exec lite-bar workspace next
 bindgesture swipe:3:right exec lite-bar workspace prev
-bindgesture swipe:3:down exec lite-launcher open
-bindgesture swipe:3:up exec lite-launcher close
+bindgesture swipe:3:down exec lite-launcher down
+bindgesture swipe:3:up exec lite-launcher up
 bindsym Ctrl+Mod1+Left exec lite-bar workspace next
 bindsym Ctrl+Mod1+Right exec lite-bar workspace prev
-bindsym Ctrl+Mod1+Down exec lite-launcher open
-bindsym Ctrl+Mod1+Up exec lite-launcher close
+bindsym Ctrl+Mod1+Down exec lite-launcher down
+bindsym Ctrl+Mod1+Up exec lite-launcher up
+bindsym $mod+Tab exec lite-overview toggle
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 # The lock screen (lite-lock); swaylock where it is not installed.

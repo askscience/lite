@@ -71,6 +71,7 @@
 pub mod anim;
 pub mod app;
 pub mod autocomplete;
+mod awake;
 pub mod back;
 pub mod boxtext;
 pub mod button;

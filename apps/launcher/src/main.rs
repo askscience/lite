@@ -4,7 +4,8 @@
 //! Typing filters the grid; arrows move the selection, Enter opens it, Esc or a click
 //! outside closes. A right click on an app pins it to the dock or unpins it.
 //!
-//! `lite-launcher open|close|toggle` controls the running launcher (or starts it open).
+//! `lite-launcher open|close|toggle` controls the running launcher (or starts it open);
+//! `up` and `down` are the three-finger swipes, shared with lite-overview.
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
@@ -233,6 +234,12 @@ impl App for Launcher {
             "close" => self.ov.close(cx),
             "toggle" if self.ov.is_open() => self.ov.close(cx),
             "toggle" => self.open(cx),
+            // The three-finger swipes: up pulls the launcher back, else shows every
+            // window; down pulls the overview back, else opens the launcher.
+            "up" if self.ov.is_open() => self.ov.close(cx),
+            "up" => bus::send_or_start(bus::OVERVIEW, "open"),
+            "down" if bus::send(bus::OVERVIEW, "down") => {}
+            "down" => self.open(cx),
             _ => {}
         }
     }
@@ -259,6 +266,13 @@ fn main() {
     // The shell theme keys and built-in themes, before anything draws.
     lite_core::theme::init();
     i18n::load("lite-launcher", include_str!("../i18n/en.json"));
+    // The swipes' words; with no launcher running they mean their first half.
+    if let Some(m) = std::env::args().nth(1).filter(|a| a == "up" || a == "down") {
+        if !bus::send(bus::LAUNCHER, &m) {
+            bus::send_or_start(if m == "up" { bus::OVERVIEW } else { bus::LAUNCHER }, "open");
+        }
+        return;
+    }
     let start_open = bus::panel_command_line(bus::LAUNCHER);
     app::run(bus::LAUNCHER, |cx: &mut Cx<Launcher>| {
         let mut l = Launcher {

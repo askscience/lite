@@ -40,7 +40,7 @@ sudo dnf install lite-desktop</code></pre>
 <pre><code>doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
-doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils</code></pre>
+doas apk add lite-desktop foot alsa-utils iw xdg-utils</code></pre>
 <p class="muted">apk has no recommended packages, so the useful extras are named in the command.
 Alpine has no logind: add your user to the <code>seat</code>, <code>video</code>, <code>input</code>
 and <code>audio</code> groups, enable <code>seatd</code> and <code>dbus</code>, and allow the power

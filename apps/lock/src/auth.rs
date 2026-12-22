@@ -108,7 +108,7 @@ fn may_gain() -> bool {
 
 /// Whether some program here can check a password: nothing locks without one.
 pub fn available() -> bool {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "test-password"))]
     if test_password().is_some() {
         return true;
     }
@@ -116,14 +116,14 @@ pub fn available() -> bool {
 }
 
 /// Debug builds only: the password the tests type, so that no real one is needed.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "test-password"))]
 fn test_password() -> Option<String> {
     std::env::var("LITE_LOCK_TEST_PASSWORD").ok()
 }
 
 /// Checks `pw` for `user` (this process's own). Blocks: call it on a thread.
 pub fn check(user: &str, mut pw: Secret) -> Verdict {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "test-password"))]
     if let Some(t) = test_password() {
         std::thread::sleep(Duration::from_millis(150));
         return if t.as_bytes() == pw.0 { Verdict::Right } else { Verdict::Wrong };

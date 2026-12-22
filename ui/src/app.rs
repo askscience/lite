@@ -396,6 +396,8 @@ pub struct Cx<A: App> {
     pub(crate) dnd: crate::dnd::Dnd,
     /// The session lock ([`crate::lock`]).
     pub(crate) lock: crate::lock::Lock,
+    /// The window that keeps the screen on ([`crate::awake`]).
+    pub(crate) awake: crate::awake::Awake,
 }
 
 /// How far the pointer moves with a button held on a window's header before
@@ -583,6 +585,7 @@ impl<A: App> Cx<A> {
     }
 
     pub fn destroy(&mut self, id: Id) {
+        self.forget_awake(id);
         self.outputs.forget(id);
         if let Some(w) = self.wins.get_mut(id).and_then(Option::take) {
             crate::glass::forget(id);
@@ -781,6 +784,11 @@ pub trait App: Sized + 'static {
     /// session as soon as the app is made ([`crate::lock`]).
     fn locks_session(&self) -> bool {
         false
+    }
+    /// The window that keeps the screen from locking and turning off while it
+    /// shows: a film that plays ([`crate::awake`]). `None`: the usual idle times.
+    fn keeps_awake(&self) -> Option<Id> {
+        None
     }
     /// What became of the lock.
     fn session_lock(&mut self, _cx: &mut Cx<Self>, _ev: crate::lock::LockEvent) {}
@@ -1099,6 +1107,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             move_pending: None,
             dnd: Default::default(),
             lock: Default::default(),
+            awake: Default::default(),
         },
     };
     rt.cx.bind_dnd(&globals);
@@ -1131,6 +1140,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     while !rt.cx.quit {
         crate::anim::begin_turn();
         rt.with(|app, cx| app.tick(cx));
+        rt.follow_awake(&globals);
         rt.render();
         // Input and messages that wake the loop see the real time.
         crate::anim::end_turn();
