@@ -94,6 +94,8 @@ struct Overview {
     live: Option<live::Live>,
     /// The compositor takes single windows (`None`: not tried yet).
     can_take: Option<bool>,
+    /// They are taken once the first frame is painted.
+    live_later: bool,
     kept: grab::Kept,
     /// The screen is copied for pictures ([`SLOW`]).
     copies: bool,
@@ -112,6 +114,7 @@ struct Overview {
     /// Not even the fade is smooth: it opens and closes at once.
     still: bool,
     slow: u8,
+    painted: bool,
     /// When it was asked to open, and the frames of the flight.
     asked: Instant,
     frames: (u32, Option<Instant>),
@@ -218,9 +221,8 @@ impl Overview {
         let focused = desks.iter().find(|d| d.focused).map(|d| d.output.clone());
         let outputs = ipc.outputs();
         self.used = desks.iter().map(|d| d.num).collect();
-        if self.can_take != Some(false) {
-            self.live = live::Live::new(&cx.shm);
-            self.can_take = Some(self.live.is_some());
+        if !self.plain {
+            self.start_live(cx);
         }
         let blur = glass::compositor_blur();
         let settings = lite_core::Settings::load();
@@ -257,23 +259,40 @@ impl Overview {
             self.live = None;
             return;
         }
-        if self.live.is_some() {
-            // Painting here is slow, and taking a window too: what was seen last is shown
-            // at once, and made new as the pictures come.
+        if self.can_take == Some(true) {
+            // Painting is slow where pictures are kept, and taking a window too: what was
+            // seen last is shown at once, and made new after the first frame.
             self.kept.retain(|id| desks.iter().flat_map(|d| &d.windows).any(|w| w.id == id));
             self.hand_out();
-        } else if painted_pointer() {
-            (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
-        } else {
-            self.copy_screen(&desks);
+            self.live_later = self.plain && self.screens.iter().all(|s| s.listed().iter().all(|&i| s.has(s.tiles[i].win.id)));
+        }
+        if !self.live_later && self.live.is_none() {
+            self.start_live(cx);
+        }
+        if self.can_take != Some(true) {
+            if painted_pointer() {
+                (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
+            } else {
+                self.copy_screen(&desks);
+            }
         }
         self.ipc = Some(ipc);
         self.open.set(0.0);
         self.frames = (0, None);
+        self.painted = false;
         self.wheel = (0.0, None);
         self.phase = Phase::Waiting(self.asked + PATIENCE);
         self.want(false);
         bus::panel_opened(bus::OVERVIEW);
+    }
+
+    /// Begins to take single windows, where the compositor can.
+    fn start_live(&mut self, cx: &mut Cx<Self>) {
+        self.live_later = false;
+        if self.can_take != Some(false) {
+            self.live = live::Live::new(&cx.shm);
+            self.can_take = Some(self.live.is_some());
+        }
     }
 
     /// Asks the compositor for the pictures the screens want now.
@@ -593,6 +612,7 @@ impl App for Overview {
         s.paint(cv, &mut self.text);
         glass::set_origin(None);
         app::trace_input(format_args!("painted in {:?}", t0.elapsed()));
+        self.painted = true;
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -850,6 +870,10 @@ impl App for Overview {
             self.copy_screen(&desks);
         }
         self.copied(cx);
+        if self.live_later && self.painted && self.phase == Phase::Open && !self.open.running() {
+            self.start_live(cx);
+            self.want(true);
+        }
         self.receive(cx);
         if let Phase::Waiting(until) = self.phase {
             let now = Instant::now();
@@ -941,7 +965,8 @@ impl App for Overview {
                 let next = if self.copying.is_some() { Some(Duration::from_millis(4)) } else { self.live.as_ref().and_then(|l| l.next()) };
                 // Closing with nothing left to move ends at the next turn.
                 let end = (self.phase == Phase::Closing).then_some(Duration::from_millis(16));
-                [ground, next, end].into_iter().flatten().min()
+                let later = self.live_later.then_some(Duration::from_millis(4));
+                [ground, next, end, later].into_iter().flatten().min()
             }
         }
     }
@@ -1039,6 +1064,7 @@ fn main() {
             ipc: None,
             live: None,
             can_take: None,
+            live_later: false,
             kept: grab::Kept::new(if plain { 6 << 20 } else { 24 << 20 }),
             copies: true,
             to_copy: None,
@@ -1049,6 +1075,7 @@ fn main() {
             grounds: Vec::new(),
             plain,
             still: false,
+            painted: false,
             slow: 0,
             asked: Instant::now(),
             frames: (0, None),

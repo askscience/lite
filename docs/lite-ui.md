@@ -82,6 +82,7 @@ a new program can use it without lite-core.
 | `access` | what is on a surface as a tree of roles and names ([The keyboard](#the-keyboard)): `add`, `Info`, `Role`, `Tree` |
 | `nav` | the keyboard going from control to control on that tree, `Targets` for the hit lists of apps |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
+| `sprites` | pictures the compositor moves, scales and fades over or under a surface, with nothing repainted: `Stage::new(&surface)`, `Picture` (wl_shm, painted once), `Sprite` (`show`, `place`, `fade`, `above`, `below`); what is set takes effect with the surface's next frame, all at once. `Stage::moves` is false where the compositor cannot (no subsurfaces, wp_viewporter or wp_alpha_modifier): paint at rest there (lite-overview) |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop; `frame_tile` and `round_top_corners` give the host the window card and shadow ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
