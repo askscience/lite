@@ -400,7 +400,7 @@ impl Widgets {
         let d = 38.0;
         let bottom = card.1 + card.3 - 12.0;
         let line_y = bottom - d - 12.0;
-        let title_y = line_y - 27.0;
+        let title_y = line_y - 31.0;
         let t = self.ground(i, cv, card, Fade::Down { picture: card.3, text: title_y - 16.0 - card.1 }, (card.2 / 2.0, 42.0, 40.0));
         if self.hover(i, Hit::Open) {
             widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.06, 1.0);
@@ -494,7 +494,7 @@ impl Widgets {
         let bottom = card.1 + card.3 - foot - PAD;
         let d = 52.0;
         let line_y = bottom - d - 18.0;
-        let title_y = line_y - 36.0;
+        let title_y = line_y - 45.0;
         // The whole width of the cover where there is room, so it is cut little.
         let picture = if list { title_y - card.1 + 20.0 } else { card.3 };
         let t = self.ground(i, cv, card, Fade::Down { picture, text: title_y - 24.0 - card.1 }, (card.2 / 2.0, (title_y - card.1) * 0.42, 84.0));

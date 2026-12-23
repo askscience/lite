@@ -309,7 +309,7 @@ class Run:
         self.a, self.home = a, home
         size = tuple(int(v) for v in a.size.split("x"))
         self.sway = ct.Sway(False, a.scale, size, extra="seat seat0 fallback true")
-        self.env = dict(self.sway.env, HOME=home.path, LITE_AUDIO="null", LITE_AUDIO_IN="null", LITE_LANG=a.lang, PULSE_SERVER="none", LITE_WIDGETS_DIR=self.dir_of_manifests(), DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.sway.dir}/none", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={self.sway.dir}/none")
+        self.env = dict(self.sway.env, HOME=home.path, LITE_AUDIO="null", LITE_AUDIO_IN="null", LITE_LANG=a.lang, PULSE_SERVER="none", LITE_WIDGETS_DIR=self.dir_of_manifests(), LITE_I18N_DIR=self.dir_of_words(), DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.sway.dir}/none", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={self.sway.dir}/none")
         stub = os.path.join(self.sway.dir, "stub")
         os.makedirs(stub)
         for n in ("lite-voice", "pactl", "amixer", "systemctl", "loginctl"):
@@ -341,6 +341,16 @@ class Run:
         os.makedirs(d)
         for app, (bin_, _) in manifests().items():
             shutil.copy(os.path.join(ROOT, "apps", app, "data/widgets.json"), os.path.join(d, bin_ + ".json"))
+        return d
+
+    def dir_of_words(self):
+        d = os.path.join(self.sway.dir, "i18n")
+        os.makedirs(d)
+        for app in os.listdir(os.path.join(ROOT, "apps")):
+            words = os.path.join(ROOT, "apps", app, "i18n")
+            if os.path.isdir(words):
+                os.symlink(words, os.path.join(d, app))
+                os.symlink(words, os.path.join(d, "lite-" + app))
         return d
 
     def place(self, items):

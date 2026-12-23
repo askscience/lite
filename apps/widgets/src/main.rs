@@ -212,6 +212,7 @@ impl Editor {
 
     fn open_list(&mut self, open: bool) {
         self.list.open = open;
+        self.notice = None;
         if open {
             if self.list.offers.is_empty() {
                 self.list.offers = offers::all(&self.manifests, ENGLISH);
@@ -364,11 +365,14 @@ impl App for Editor {
             let w = self.shown_to(r) - r.0;
             let name = self.name(it);
             let label = self.text.fit(&name, 14.0, Weight::Medium, w - 24.0);
-            let lw = self.text.width(&label, 14.0, Weight::Medium);
-            self.text.draw(cv, &label, r.0 + (w - lw) / 2.0, r.1 + r.3 / 2.0 - 2.0, 14.0, Weight::Medium, fg());
+            // A sliver beside the list has no room for a name.
+            if w >= 64.0 {
+                let lw = self.text.width(&label, 14.0, Weight::Medium);
+                self.text.draw(cv, &label, r.0 + (w - lw) / 2.0, r.1 + r.3 / 2.0 - 2.0, 14.0, Weight::Medium, fg());
+            }
             let size = format!("{}×{}", it.w, it.h);
             let sw = self.text.width(&size, 12.0, Weight::Regular);
-            if sw < w {
+            if sw < w && w >= 64.0 {
                 self.text.draw(cv, &size, r.0 + (w - sw) / 2.0, r.1 + r.3 / 2.0 + 16.0, 12.0, Weight::Regular, dim());
             }
             // Remove, top right; resize handle, bottom right.
