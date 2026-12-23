@@ -51,14 +51,16 @@ const LAND: Duration = Duration::from_millis(260);
 /// later than this, never later than the hand expects an answer.
 const PATIENCE: Duration = Duration::from_millis(90);
 /// How long an opening without flights waits for a wallpaper seen for the first time.
-const FIRST: Duration = Duration::from_millis(400);
+const FIRST: Duration = Duration::from_millis(200);
 /// A copy of the screen that took longer than this is not worth its wait: this
 /// machine then keeps no pictures of windows it does not show.
 const SLOW: Duration = Duration::from_millis(120);
 /// The desktop is still this long before its windows are kept.
 const STILL: Duration = Duration::from_millis(800);
-/// A flight whose frames take longer than this on the average is the last one.
+/// Two flights whose frames take longer than this on the average are the last ones.
 const SMOOTH: Duration = Duration::from_millis(45);
+/// The same for the fade that is left then.
+const FADE: Duration = Duration::from_millis(33);
 /// The scrolling that makes a step to the next workspace, and the rest after it.
 const WHEEL: f32 = 40.0;
 const NOTCH: f32 = 14.0;
@@ -107,6 +109,9 @@ struct Overview {
     grounds: Vec<(Id, Receiver<Ground>)>,
     /// Flights are not smooth here: everything is painted at rest.
     plain: bool,
+    /// Not even the fade is smooth: it opens and closes at once.
+    still: bool,
+    slow: u8,
     /// When it was asked to open, and the frames of the flight.
     asked: Instant,
     frames: (u32, Option<Instant>),
@@ -383,7 +388,7 @@ impl Overview {
         }
         bus::panel_closed(bus::OVERVIEW);
         self.phase = Phase::Closing;
-        self.open.to(0.0, if self.plain { FAST } else { LAND }, Ease::OutCubic);
+        self.open.to(0.0, if self.still { Duration::ZERO } else if self.plain { FAST } else { LAND }, Ease::OutCubic);
         if waiting {
             self.shut(cx);
         }
@@ -568,7 +573,9 @@ impl App for Overview {
     }
 
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
-        let Some(s) = self.screens.iter_mut().find(|s| s.root == id) else { return };
+        let waiting = matches!(self.phase, Phase::Waiting(_));
+        // Painted once, with the pictures that came (nothing of it shows before).
+        let Some(s) = self.screens.iter_mut().find(|s| s.root == id).filter(|s| !(waiting && s.plain)) else { return };
         glass::set_origin(Some((0.0, s.top as f32)));
         s.paint(cv, &mut self.text);
         glass::set_origin(None);
@@ -843,13 +850,17 @@ impl App for Overview {
             }
             for s in &mut self.screens {
                 s.stand_in();
+                if s.plain {
+                    cx.mark(s.root);
+                    continue;
+                }
                 // The small desktops too, now that there are pictures.
                 for i in s.stale() {
                     cx.mark_area(s.root, s.rect_of(Hit::Desk(i)));
                 }
             }
             self.phase = Phase::Open;
-            self.open.to(1.0, if self.plain { NORMAL } else { FLY }, Ease::OutCubic);
+            self.open.to(1.0, if self.still { Duration::ZERO } else if self.plain { NORMAL } else { FLY }, Ease::OutCubic);
             app::trace_input(format_args!("opens after {:?}, {} windows, {} pictured", self.asked.elapsed(), self.screens.iter().map(|s| s.tiles.len()).sum::<usize>(), self.screens.iter().map(Screen::pictured).sum::<usize>()));
         }
         let v = self.open.value();
@@ -958,6 +969,12 @@ impl Overview {
                 app::trace_input(format_args!("first frame after {:?}", self.asked.elapsed()));
                 self.frames = (1, Some(now));
             }
+            // Without motion it is at rest from the start.
+            (_, None) if self.phase == Phase::Open => {
+                app::trace_input(format_args!("there after {:?}", self.asked.elapsed()));
+                self.frames = (u32::MAX, Some(now));
+                self.want(true);
+            }
             (n, Some(t0)) if n < u32::MAX && self.phase == Phase::Open => {
                 if flying {
                     self.frames.0 = n + 1;
@@ -965,8 +982,14 @@ impl Overview {
                 }
                 let mean = (now - t0) / n.max(1);
                 app::trace_input(format_args!("flight of {n} frames, {mean:?} each"));
-                if !self.plain && mean > SMOOTH && std::env::var_os("LITE_OVERVIEW").is_none() {
-                    self.plain = true;
+                if std::env::var_os("LITE_OVERVIEW").is_none() {
+                    // Twice in a row: one hiccup says nothing of the machine.
+                    let slow = mean > if self.plain { FADE } else { SMOOTH };
+                    self.slow = if slow { self.slow + 1 } else { 0 };
+                    if self.slow >= 2 {
+                        self.slow = 0;
+                        (self.plain, self.still) = (true, self.plain);
+                    }
                 }
                 self.frames = (u32::MAX, Some(t0));
                 // At rest: the workspaces beside this one get their pictures.
@@ -1011,6 +1034,8 @@ fn main() {
             keep_at: None,
             grounds: Vec::new(),
             plain,
+            still: false,
+            slow: 0,
             asked: Instant::now(),
             frames: (0, None),
             wheel: (0.0, None),

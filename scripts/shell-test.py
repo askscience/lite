@@ -326,7 +326,7 @@ def overview(s):
     time.sleep(0.8)
     nums = desks(s)[0]
     at, _ = minis(s, len(nums))
-    s.drag(s.w * 0.3, s.h * 0.45, *at[-1])
+    s.drag(*mid, *at[-1])
     s.check("dragged to the plus it opens a new one", s.until(lambda: len({w for w, _ in s.windows().values()}) == 3))
     s.shot("overview-dragged-new")
     s.click(*at[1])

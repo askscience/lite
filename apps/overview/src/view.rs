@@ -664,7 +664,7 @@ impl Screen {
             self.unsorted = true;
         }
         let moving = d.moving;
-        let over = f32::from(u8::from(moving && matches!(self.drop_at(x, y), Some(Target::Desk(_) | Target::Plus))));
+        let over = f32::from(u8::from(moving && self.drop_at(x, y).is_some()));
         if let Some(d) = self.drag.as_mut().filter(|d| d.over.target() != over) {
             d.over.to(over, if plain { Duration::ZERO } else { FAST }, Ease::OutCubic);
         }
