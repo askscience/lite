@@ -10,8 +10,8 @@
 //!   (or GPU) when the machine has them.
 //!
 //! The ground of the card is the last minute and a half: the CPU as a hill at the
-//! card's foot, the memory behind it. CPU is in the widget's own color, memory in a second one; a high reading takes
-//! the theme's warning colors.
+//! card's foot. CPU is in the widget's own color, memory in a second one; a high
+//! reading takes the theme's warning colors.
 //!
 //! A reading every three seconds, and only while a widget is shown: like the
 //! window, the next reading waits until the compositor has presented the frame
@@ -92,7 +92,6 @@ struct Widgets {
     sampler: Sampler,
     snap: Option<Arc<Snapshot>>,
     cpu: Series,
-    mem: Series,
     surfs: Vec<Surf>,
     due: Instant,
     /// Every widget's last frame is still waiting to be shown (all hidden).
@@ -158,7 +157,6 @@ impl Widgets {
                 self.due = now + POLL;
                 let h = &snap.history;
                 self.cpu.assign(h.cpu.iter().map(|v| clamp_pct(*v)));
-                self.mem.assign(h.mem.iter().map(|v| clamp_pct(*v)));
                 self.snap = Some(snap);
                 for i in 0..self.surfs.len() {
                     self.layout(i);
@@ -296,13 +294,11 @@ impl Widgets {
         }
         let radius = th.num("widget.radius");
         let color = |k: usize| if k == 0 { widget::tint() } else { widget::Hue::Violet.color(&th) };
-        // Under the figures, so they keep their contrast: memory first, it is steadier.
-        // Both on one scale that a calm machine fills too: the rings have the figures.
-        let full = self.mem.iter().chain(self.cpu.iter()).fold(30.0f32, |a, v| a.max(v * 1.15));
-        for (k, series, strength) in [(1, &self.mem, 0.12), (0, &self.cpu, 0.24)] {
-            let v: Vec<f32> = series.iter().map(|v| (v / full).max(0.02)).collect();
-            widget::hill(cv, card, radius, &v, card.3 * HILL, fade(color(k), strength));
-        }
+        // Under the figures, so they keep their contrast, on a scale that a calm machine
+        // fills a little too: the rings have the exact numbers.
+        let full = self.cpu.iter().fold(30.0f32, |a, v| a.max(v * 1.15));
+        let load: Vec<f32> = self.cpu.iter().map(|v| (v / full).max(0.02)).collect();
+        widget::hill(cv, card, radius, &load, card.3 * HILL, fade(color(0), 0.24));
         for (k, g) in s.gauges.iter().enumerate() {
             let (cx, cy, r) = g.ring;
             let color = chart::tone_color(g.tone, color(k));
@@ -404,7 +400,6 @@ pub fn run() {
             sampler: Sampler::default(),
             snap: None,
             cpu: Series::new(KEEP),
-            mem: Series::new(KEEP),
             surfs: Vec::new(),
             due: Instant::now(),
             waiting: false,

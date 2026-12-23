@@ -284,8 +284,9 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
                     } else {
                         0.92 * smooth(t * 0.5, end * 1.1, x)
                     };
-                    // Longer sideways, where the picture has the whole height to itself.
-                    let ramp = if down { (t * 0.55).max(24.0 * k).min(90.0 * k) } else { (t * 0.85).max(24.0 * k).min(160.0 * k) };
+                    // Longer sideways, where the picture has the whole height to itself,
+                    // and short where the picture is all there is.
+                    let ramp = if under { 60.0 * k } else if down { (t * 0.55).max(24.0 * k).min(90.0 * k) } else { (t * 0.85).max(24.0 * k).min(160.0 * k) };
                     all.max(floor * smooth(t - ramp, t, x))
                 }
                 None => 0.0,

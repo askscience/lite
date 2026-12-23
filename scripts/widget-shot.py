@@ -394,16 +394,16 @@ class Run:
 
     def cost(self):
         for app, p in self.procs:
-            def ticks():
-                with open(f"/proc/{p.pid}/stat") as f:
-                    s = f.read().rsplit(")", 1)[1].split()
-                return int(s[11]) + int(s[12])
+            def spent():
+                with open(f"/proc/{p.pid}/schedstat") as f:
+                    return int(f.read().split()[0]) / 1e6
 
-            t = ticks()
-            time.sleep(5)
+            t = spent()
+            time.sleep(10)
+            t = (t, spent() - t)
             with open(f"/proc/{p.pid}/status") as f:
                 mem = {l.split(":")[0]: int(l.split()[1]) for l in f if l.startswith(("VmRSS:", "RssAnon:", "VmHWM:"))}
-            print(f"cost {app}: {ticks() - t} ticks in 5 s, {t} before; {mem['RssAnon']} kB of its own, {mem['VmRSS']} resident, {mem['VmHWM']} at most", flush=True)
+            print(f"cost {app}: {t[1]:.1f} ms of CPU in 10 s, {t[0]:.0f} before; {mem['RssAnon']} kB of its own, {mem['VmRSS']} resident, {mem['VmHWM']} at most", flush=True)
 
     def end(self):
         self.stop()

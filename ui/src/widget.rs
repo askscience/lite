@@ -23,7 +23,8 @@
 //! [`crate::backdrop`]); the rest is details. Texts are the caller's, already
 //! translated.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
 
@@ -98,7 +99,7 @@ impl Hue {
         let (h, s) = match self {
             Hue::Accent => {
                 let c = readable(th.color("palette.accent"), panel, 4.5);
-                return readable(c, ground_in(c, th), 4.5);
+                return settled(c, th);
             }
             Hue::Red => (2.0, 1.0),
             Hue::Orange => (24.0, 1.0),
@@ -117,8 +118,7 @@ impl Hue {
         };
         let s = s.min(1.0);
         let c = if dark { from_hsv(h, s * 0.6, 0.98, 1.0) } else { from_hsv(h, s * 0.85, 0.72, 1.0) };
-        let c = readable(c, panel, 4.5);
-        readable(c, ground_in(c, th), 4.5)
+        settled(readable(c, panel, 4.5), th)
     }
 }
 
@@ -131,6 +131,8 @@ impl From<Color> for Hue {
 
 thread_local! {
     static HUE: Cell<Hue> = const { Cell::new(Hue::Accent) };
+    /// The last [`tint`] and [`ground`], with the color and theme they were made for.
+    static MADE: RefCell<Option<(Hue, Rc<Theme>, Color, Color)>> = const { RefCell::new(None) };
 }
 
 /// Chooses the color of this program's widgets: once when they start, or before
@@ -145,7 +147,24 @@ fn is_dark(th: &Theme) -> bool {
 
 /// The color of this program's widgets ([`character`]).
 pub fn tint() -> Color {
-    HUE.with(Cell::get).color(&theme::current())
+    made().0
+}
+
+/// The tint and the ground, worked out once per color and theme: finding readable
+/// ones takes longer than painting a countdown.
+fn made() -> (Color, Color) {
+    let (hue, th) = (HUE.with(Cell::get), theme::current());
+    MADE.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some((_, _, tint, ground)) = m.as_ref().filter(|(h, t, ..)| *h == hue && Rc::ptr_eq(t, &th)) {
+            return (*tint, *ground);
+        }
+        let tint = hue.color(&th);
+        let mut ground = ground_in(tint, &th);
+        ground.set_alpha(opacity(&th));
+        *m = Some((hue, th, tint, ground));
+        (tint, ground)
+    })
 }
 
 /// What is drawn on a plate of color `c`.
@@ -153,6 +172,11 @@ pub fn on(c: Color) -> Color {
     let th = theme::current();
     let (text, ground) = (th.color("palette.text"), th.color("palette.background"));
     readable(if contrast(ground, c) >= contrast(text, c) { ground } else { text }, c, 4.5)
+}
+
+/// `c` moved until it can be read on its own ground, which moves with it a little.
+fn settled(c: Color, th: &Theme) -> Color {
+    (0..4).fold(c, |c, _| readable(c, ground_in(c, th), 4.6))
 }
 
 /// The ground of a card in the color `c`, opaque: as much of its deep or pale shade as
@@ -170,10 +194,7 @@ fn ground_in(c: Color, th: &Theme) -> Color {
 /// The ground of this program's cards at their top ([`character`]), as see-through as
 /// the theme's cards are, down to [`OPACITY_MIN`].
 pub fn ground() -> Color {
-    let th = theme::current();
-    let mut g = ground_in(tint(), &th);
-    g.set_alpha(opacity(&th));
-    g
+    made().1
 }
 
 /// The theme's, but never so little that a light wallpaper takes the text away.
@@ -217,7 +238,7 @@ pub fn hill(cv: &mut Canvas, card: R, radius: f32, values: &[f32], height: f32, 
     }
     let k = cv.scale();
     let (x0, bottom) = (cv.dev(card.0), cv.dev(card.1 + card.3));
-    let w = cv.dev(card.0 + card.2) - x0;
+    let (w, tall) = (cv.dev(card.0 + card.2) - x0, bottom - cv.dev(card.1));
     for i in 0..w {
         let at = (i as f32 + 0.5) / w as f32 * (values.len() - 1) as f32;
         let n = (at as usize).min(values.len() - 2);
@@ -225,6 +246,7 @@ pub fn hill(cv: &mut Canvas, card: R, radius: f32, values: &[f32], height: f32, 
         let v = values[n] + (values[n + 1] - values[n]) * t * t * (3.0 - 2.0 * t);
         let foot = corner(i, w, radius * k);
         let h = (v.clamp(0.0, 1.0) * height * k).round() as i32;
+        let h = h.min(tall - foot);
         if h > foot {
             fill_device_rect(cv, x0 + i, bottom - h, 1, h - foot, color);
         }
