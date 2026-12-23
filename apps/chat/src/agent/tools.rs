@@ -137,11 +137,6 @@ impl Toolbox {
         self.apps.push(app);
     }
 
-    /// The app a tool belongs to.
-    pub fn app_of(&self, tool: &str) -> Option<&App> {
-        self.by_tool.get(tool).map(|&(i, _)| &self.apps[i])
-    }
-
     /// The tool the model calls `name`; its own name is in the [`ToolInfo`].
     pub fn tool(&self, name: &str) -> Option<(&App, &ToolInfo)> {
         let &(i, j) = self.by_tool.get(name)?;

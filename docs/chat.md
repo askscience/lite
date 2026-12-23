@@ -111,6 +111,10 @@ not to try again), **Allow for this chat** (no more approvals in this
 conversation), **Allow**. A card that waits while the panel is closed makes the
 AI button's ring breathe (`ai asks 1`).
 
+A tool of a server the user added ([mcp.md](mcp.md#the-users-servers)) asks at the
+server's first use, even when it says it only reads; the card says that it is not
+one of Lite's and offers **Always allow** for this tool.
+
 Every card goes inert once answered and shows its outcome (Allowed, Denied,
 the chosen option, Approved...). A card left waiting when the turn ends (Stop)
 shows Expired.
@@ -128,6 +132,11 @@ these fields; the chat then remembers that this service and model refuse them,
 greys the button and tells lite-dock `ai think unsupported`.
 
 ## The MCP pool
+
+Which servers and tools there are, and which are off, is decided in Settings ›
+Assistant › Tools and read from one file by both ([mcp.md](mcp.md#the-users-servers)).
+A change counts from the next step of a running turn: what is off is neither
+described to the model nor callable.
 
 The servers start on the first call of one of their tools (`lite-<app> --mcp`)
 and stop after 60 s unused. The chat wakes at the pool's next reap time; nothing

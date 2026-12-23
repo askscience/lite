@@ -191,11 +191,7 @@ fn load(lang: &str) -> (Vec<Item>, bool) {
         .map(|s| {
             let tools = s.cached().map(|d| d.tools);
             match s {
-                Server::App(e) => {
-                    let own_icon = std::fs::read_to_string(&e.desktop).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("X-Lite-Icon=").map(|v| v.trim().to_string())));
-                    let icon = own_icon.unwrap_or_else(|| format!("apps/{}", e.id.trim_start_matches("lite-")));
-                    Item { icon, id: e.id, name: e.name, summary: e.summary, own: false, tools, found: true, error: None }
-                }
+                Server::App(e) => Item { icon: lite_core::apps::library_icon(&e.id), id: e.id, name: e.name, summary: e.summary, own: false, tools, found: true, error: None },
                 Server::User(u) => Item { icon: if u.remote() { "ui/globe" } else { "ui/plugins" }.into(), summary: u.summary(), own: true, tools, found: u.found(), error: u.last_error(), id: u.id, name: u.name },
             }
         })
@@ -1085,6 +1081,11 @@ mod tests {
         e.parts.iter().position(|q| *q == p).unwrap()
     }
 
+    fn set(e: &mut Edit, p: Part, v: &str) {
+        let i = part(e, p);
+        e.form.fields[i].field.set(v);
+    }
+
     #[test]
     fn every_error_has_words() {
         english();
@@ -1102,8 +1103,8 @@ mod tests {
         let f = read(r#"{"mcpServers": {"Files": {"command": "npx", "args": ["-y", "a b"], "env": {"KEY": "v1", "OPEN": "${input:x}"}, "cwd": "/srv"}}}"#).remove(0);
         let mut e = Edit::new(f.server.clone(), &f.missing);
         assert!(e.form.note.contains("OPEN") && e.form.focus() == Some(part(&e, Part::Env("OPEN".into()))));
-        e.form.fields[part(&e, Part::Env("OPEN".into()))].field.set("filled");
-        e.form.fields[part(&e, Part::MoreEnv)].field.set("A=1 B='x y'");
+        set(&mut e, Part::Env("OPEN".into()), "filled");
+        set(&mut e, Part::MoreEnv, "A=1 B='x y'");
         let s = e.read().unwrap();
         match &s.how {
             How::Command { command, args, env, dir, .. } => {
@@ -1114,8 +1115,8 @@ mod tests {
             _ => panic!(),
         }
         // Emptied: gone. Typed anew: taken apart, never by a shell.
-        e.form.fields[part(&e, Part::Env("KEY".into()))].field.set("");
-        e.form.fields[part(&e, Part::Command)].field.set("sh -c 'a; b' $HOME");
+        set(&mut e, Part::Env("KEY".into()), "");
+        set(&mut e, Part::Command, "sh -c 'a; b' $HOME");
         let s = e.read().unwrap();
         assert!(s.needs_ok());
         match &s.how {
@@ -1125,7 +1126,7 @@ mod tests {
             }
             _ => panic!(),
         }
-        e.form.fields[part(&e, Part::MoreEnv)].field.set("no equals");
+        set(&mut e, Part::MoreEnv, "no equals");
         assert!(e.read().is_err());
     }
 
@@ -1136,15 +1137,13 @@ mod tests {
         let mut e = Edit::new(f.server, &[]);
         assert!(e.read().is_ok_and(|s| !s.needs_ok()));
         let mut with = |url: &str| {
-            let i = part(&e, Part::Url);
-            e.form.fields[i].field.set(url);
+            set(&mut e, Part::Url, url);
             e.read()
         };
         assert_eq!(with("http://example.org/mcp").err(), Some(error_text("plain")));
         assert_eq!(with("example").err(), Some(error_text("address")));
         assert!(with("http://192.168.1.4:9000/mcp").is_ok_and(|s| s.needs_ok()));
-        let i = part(&e, Part::MoreHeaders);
-        e.form.fields[i].field.set("X-Key: a: b");
+        set(&mut e, Part::MoreHeaders, "X-Key: a: b");
         assert!(matches!(e.read().unwrap().how, How::Remote { headers, .. } if headers == [("X-Key".to_string(), "a: b".to_string())]));
     }
 
