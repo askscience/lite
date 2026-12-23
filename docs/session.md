@@ -51,7 +51,7 @@ loads `/etc/lite/sway-swayfx.conf` under SwayFX only (sway skips a missing
 include quietly; plain sway would refuse SwayFX's commands). That file turns
 blur and SwayFX's shadow on for Lite's windows (`for_window [app_id="^lite-"]
 blur enable, shadows enable`) and blur on for the layer surfaces (`layer_effects`
-for `lite-bar`, `lite-dock`, their menus and the panels, with
+for `lite-bar`, `lite-dock`, their menus, the panels and the widget editor, with
 `blur_ignore_transparent` so only painted pixels blur). Under SwayFX the
 compositor draws the corners and the shadow of Lite's windows: a window has no
 shadow margin, its geometry is its card ([lite-ui.md](lite-ui.md#windows)),

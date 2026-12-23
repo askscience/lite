@@ -27,6 +27,26 @@ pub fn over(base: Color, top: Color) -> Color {
     Color::from_rgba(l(base.red(), top.red()), l(base.green(), top.green()), l(base.blue(), top.blue()), 1.0).unwrap_or(base)
 }
 
+/// Relative luminance of `c` (0 black, 1 white), as WCAG defines it.
+pub fn luminance(c: Color) -> f32 {
+    let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * l(c.red()) + 0.7152 * l(c.green()) + 0.0722 * l(c.blue())
+}
+
+/// Contrast ratio of two opaque colors, 1 to 21 (WCAG): small text needs 4.5.
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `c` moved towards white or black, as little as needed, until its contrast on the
+/// opaque `ground` is at least `min`.
+pub fn readable(c: Color, ground: Color, min: f32) -> Color {
+    let far = if contrast(Color::WHITE, ground) >= contrast(Color::BLACK, ground) { Color::WHITE } else { Color::BLACK };
+    let (c, far) = (over(ground, c), far);
+    (0..=20).map(|i| mix(c, far, i as f32 / 20.0)).find(|m| contrast(*m, ground) >= min).unwrap_or(far)
+}
+
 /// Hue (0..360), saturation and value (0..=1) of `c`; alpha is left out.
 pub fn to_hsv(c: Color) -> (f32, f32, f32) {
     let (r, g, b) = (c.red(), c.green(), c.blue());
@@ -73,6 +93,24 @@ pub fn hsv_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contrast_as_wcag() {
+        assert!((contrast(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.01);
+        assert!((contrast(rgba(0x77, 0x77, 0x77, 1.0), Color::WHITE) - 4.48).abs() < 0.01);
+    }
+
+    #[test]
+    fn readable_moves_only_as_much_as_needed() {
+        let (white, black) = (Color::WHITE, Color::BLACK);
+        assert_eq!(readable(white, black, 4.5), white);
+        for h in (0..360).step_by(30) {
+            let c = from_hsv(h as f32, 0.9, 0.5, 1.0);
+            for ground in [black, white, rgba(20, 23, 32, 1.0), rgba(128, 128, 128, 1.0)] {
+                assert!(contrast(readable(c, ground, 4.5), ground) >= 4.5, "{h}");
+            }
+        }
+    }
 
     #[test]
     fn hsv_round_trip() {

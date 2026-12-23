@@ -169,10 +169,10 @@ fn some_ops(a: &Value) -> Result<Vec<Value>, ToolError> {
     Ok(v)
 }
 
-/// Transcribes new media at once, as the window does, when the user chose who
-/// listens.
+/// Transcribes new media at once, as the window does, once the user chose who
+/// listens (the choice is saved); the desktop's voice listens only when asked.
 fn hear(p: &Project) {
-    let chosen = speech::Settings::load(&services_file()).transcribe.chosen();
+    let chosen = services_file().is_file() && speech::Settings::load(&services_file()).transcribe.chosen();
     if chosen && job::heard(&p.media).any(|m| transcribe::cached(&m.path).is_none()) {
         let _ = job::start(&["transcribe", &p.id]);
     }

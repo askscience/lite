@@ -2,7 +2,7 @@
 //! desktop's own voice (`lite-voice`: Vosk, Piper, eSpeak NG), any service
 //! saved in Settings › Assistant that speaks OpenAI's audio protocol, a
 //! server given by its address, and LiteAura's two sidecars (Whisper,
-//! Supertonic). Nothing is chosen until the user does.
+//! Supertonic). Until the user chooses, it is the desktop's own voice.
 //!
 //! A key is read from the assistant's settings when a request starts and
 //! travels in its header only.
@@ -60,8 +60,11 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Until the user chooses here, the desktop's own voice listens and speaks:
+    /// the one of Settings > Voice.
     pub fn load(file: &Path) -> Settings {
-        std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let desktop = || Service { id: LOCAL.into(), ..Service::default() };
+        std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| Settings { transcribe: desktop(), speak: desktop() })
     }
 
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
@@ -437,7 +440,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn nothing_is_chosen_for_the_user() {
+    fn the_desktops_voice_serves_until_the_user_chooses() {
+        let d = std::env::temp_dir().join(format!("lite-speech-{}", std::process::id()));
+        let f = d.join("speech.json");
+        let s = Settings::load(&f);
+        assert!(s.transcribe.id == LOCAL && s.speak.id == LOCAL);
+        Settings::default().save(&f).unwrap();
+        assert!(!Settings::load(&f).transcribe.chosen(), "a choice of none is kept");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn no_choice_is_an_error() {
         let s = Settings::default();
         assert!(!s.transcribe.chosen() && !s.speak.chosen());
         assert!(words(&s.transcribe, &[0; 64], None, &mut |_| {}).unwrap_err().to_string().contains("no service chosen"));

@@ -3,7 +3,7 @@
 //!
 //! * 2x1: the default printer and how it is (ready, printing, or what it
 //!   needs);
-//! * 2x2: its ink or toner too;
+//! * 2x2: its ink or toner too, each a tank as full as it is;
 //! * 4x2: the jobs under way and a Scan button too.
 //!
 //! LiteAura asks every 5 to 30 seconds. Here a job under way is asked about
@@ -20,12 +20,12 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_scanprint_core::printers::{self, Device};
 use lite_scanprint_core::Job;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::Canvas;
-use lite_ui::icons::IconFn;
+use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, Canvas};
+use lite_ui::color::fade;
 use lite_ui::{i18n, inside, theme, widget as wui, Text, Weight, R};
 
 use crate::panel::job_state;
-use crate::{icons, load_book, load_jobs, status, t, APP};
+use crate::{icons, load_book, load_jobs, status, APP};
 
 const BUSY: Duration = Duration::from_secs(5);
 const CALM: Duration = Duration::from_secs(600);
@@ -63,13 +63,12 @@ struct Widgets {
 }
 
 fn card(s: &Surf) -> R {
-    let f = lw::FRAME as f32;
-    (f, f, s.w - 2.0 * f, s.h - 2.0 * f)
+    lw::card_rect(s.w, s.h)
 }
 
 fn scan_r(s: &Surf) -> Option<R> {
     let c = card(s);
-    (s.item.w >= 4).then_some((c.0 + c.2 - 16.0 - wui::ACTION, c.1 + (c.3 - wui::ACTION) / 2.0, wui::ACTION, wui::ACTION))
+    (s.item.w >= 4).then_some((c.0 + c.2 - 16.0 - wui::ACTION, c.1 + c.3 - 14.0 - wui::ACTION, wui::ACTION, wui::ACTION))
 }
 
 impl Widgets {
@@ -93,9 +92,7 @@ impl Widgets {
         let s = &mut self.surfs[i];
         s.empty = None;
         if s.w > 0.0 && self.known && self.printer.is_none() {
-            let b = wui::body(card(s));
-            let top = b.1 + wui::HEAD_H + wui::GAP;
-            s.empty = Some(wui::empty_layout(&self.text, (b.0, top, b.2, b.1 + b.3 - top), None));
+            s.empty = Some(wui::empty_layout(&self.text, wui::body(card(s)), (s.item.h > 1).then_some("")));
         }
     }
 
@@ -128,41 +125,63 @@ impl Widgets {
         lw::paint_card(cv, s.w, s.h);
         let b = wui::body(card(s));
         let text = &mut self.text;
-        let top = wui::head(cv, text, b, Some(icons::printer as IconFn), &wui::upper(t("widget.title")), "", s.hover == Some(Hit::Open));
         let Some(d) = &self.printer else {
             if let Some(e) = &s.empty {
-                wui::empty(cv, text, e, icons::printer, i18n::t("print.noPrinters"), None, false);
+                let open = (s.item.h > 1).then(|| i18n::t("plugin.scanprint.widget.title"));
+                wui::empty(cv, text, e, icons::printer, i18n::t("print.noPrinters"), open, s.hover == Some(Hit::Open));
             }
             return;
         };
-        let scan = scan_r(s);
-        let left = scan.map_or(b.2, |r| r.0 - b.0 - 14.0);
         let (state, bad) = status(&d.printer);
-        text.draw_fit(cv, d.label(), b.0, top + 14.0, 15.0, Weight::Medium, fg, left);
-        text.draw_fit(cv, state, b.0, top + 32.0, 12.5, Weight::Regular, if bad { danger } else { muted }, left);
-        if s.item.h >= 2 {
-            let mut y = top + 50.0;
-            if s.item.w >= 4 && !self.jobs.is_empty() {
-                let n = i18n::tf("plugin.scanprint.widget.jobs", &[("count", &self.jobs.len().to_string())]);
-                text.draw_fit(cv, &n, b.0, y + 4.0, 12.0, Weight::Medium, muted, left);
-                for j in self.jobs.iter().take(((b.1 + b.3 - y - 8.0) / 18.0).max(0.0) as usize) {
-                    y += 18.0;
-                    text.draw_fit(cv, &format!("{} \u{b7} {}", job_state(j.state), j.title), b.0, y + 4.0, 12.5, Weight::Regular, fg, left);
+        let name = if s.hover == Some(Hit::Open) { wui::tint() } else { fg };
+        let dot = if bad { danger } else { wui::Hue::Green.color(&th) };
+        if s.item.h < 2 {
+            // The state gets two lines: it is what one looks for.
+            fill_circle(cv, b.0 + 5.0, b.1 + 10.0, 5.0, dot);
+            text.draw_fit(cv, d.label(), b.0 + 18.0, b.1 + 15.0, 15.0, Weight::Medium, name, b.2 - 18.0);
+            wui::lines(cv, text, state, b.0, b.1 + 37.0, b.2, 12.5, 17.0, Weight::Regular, if bad { danger } else { muted }, 2);
+            return;
+        }
+        let scan = scan_r(s);
+        let wide = scan.is_some();
+        let size = if wide { 19.0 } else { 16.0 };
+        text.draw_fit(cv, d.label(), b.0, (b.1 + size * 0.85).round(), size, Weight::Medium, name, b.2);
+        let y = b.1 + size + 20.0;
+        fill_circle(cv, b.0 + 4.0, y - 4.5, 4.0, dot);
+        let n = wui::lines(cv, text, state, b.0 + 14.0, y, b.2 - 14.0, 13.0, 17.0, Weight::Regular, if bad { danger } else { muted }, 2);
+        let mut top = y + (n.max(1) - 1) as f32 * 17.0 + 14.0;
+        let bottom = b.1 + b.3;
+        let mut left = scan.map_or(b.2, |r| r.0 - b.0 - 14.0);
+        // Only the levels the printer knows.
+        let list: Vec<_> = d.printer.markers.iter().filter_map(|m| Some((m, m.level?))).collect();
+        if wide && !self.jobs.is_empty() {
+            // The jobs at the left, the tanks between them and the button.
+            let jobs = if list.is_empty() { left } else { (left * 0.6).round() };
+            for j in self.jobs.iter().take(((bottom - top + 6.0) / (wui::ROW_H + 6.0)).max(1.0) as usize) {
+                wui::row(cv, text, (b.0, top, jobs, wui::ROW_H), Some(wui::Art::Icon(icons::printer, None)), &j.title, job_state(j.state), 0.0, 0.0);
+                top += wui::ROW_H + 6.0;
+            }
+            if list.is_empty() {
+                left = 0.0;
+            }
+        }
+        if left > 0.0 && !list.is_empty() {
+            let (x0, room) = if wide && !self.jobs.is_empty() { (b.0 + (left * 0.6).round() + 14.0, left * 0.4 - 14.0) } else { (b.0, left) };
+            let top = y + (n.max(1) - 1) as f32 * 17.0 + 14.0;
+            let (tw, h) = (22.0, (bottom - top - 17.0).max(20.0));
+            let fit = ((room + 12.0) / (tw + 12.0)).floor().max(1.0) as usize;
+            for (k, (m, level)) in list.iter().take(fit).enumerate() {
+                let color = m.color.as_deref().and_then(|c| lite_ui::theme::parse_hex(c).ok()).unwrap_or(fg);
+                let x = b.0.max(x0) + k as f32 * (tw + 12.0);
+                let full = (*level as f32 / 100.0).clamp(0.0, 1.0);
+                fill_rrect(cv, x, top, tw, h, 7.0, fade(fg, 0.1));
+                if full > 0.0 {
+                    let fh = ((h - 4.0) * full).max(4.0);
+                    fill_rrect(cv, x + 2.0, top + h - 2.0 - fh, tw - 4.0, fh, 5.0, color);
                 }
-            } else {
-                // Only the levels the printer knows.
-                let list: Vec<_> = d.printer.markers.iter().filter_map(|m| Some((m, m.level?))).collect();
-                let step = 22.0;
-                for (m, level) in list.iter().take(((b.1 + b.3 - y + 8.0) / step).max(0.0) as usize) {
-                    let color = m.color.as_deref().and_then(|c| lite_ui::theme::parse_hex(c).ok()).unwrap_or(fg);
-                    // A ring, so black ink shows on a dark card.
-                    lite_ui::canvas::fill_circle(cv, b.0 + 4.0, y + 1.0, 5.0, muted);
-                    lite_ui::canvas::fill_circle(cv, b.0 + 4.0, y + 1.0, 4.0, color);
-                    text.draw_fit(cv, &m.name, b.0 + 14.0, y + 5.0, 11.5, Weight::Regular, muted, left * 0.45 - 14.0);
-                    let x = b.0 + left * 0.48;
-                    wui::meter(cv, (x, y - 1.0, left * 0.52, 4.0), *level as f32 / 100.0);
-                    y += step;
-                }
+                // An edge, so that black ink shows on a dark card.
+                fill_ring(cv, (x, top, tw, h, 7.0), (x + 1.0, top + 1.0, tw - 2.0, h - 2.0, 6.0), fade(fg, 0.35));
+                text.draw_center(cv, &level.to_string(), x + tw / 2.0, bottom, 11.5, Weight::Medium, if *level <= 10 { danger } else { muted });
             }
         }
         if let Some(r) = scan {
@@ -257,6 +276,7 @@ pub fn run() {
     let Ok((wake, tell)) = UnixStream::pair() else { return };
     let _ = wake.set_nonblocking(true);
     let _ = tell.set_nonblocking(true);
+    wui::character(wui::Hue::Gray);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let (tx, rx) = channel();
         let mut w = Widgets { host: Host::default(), text: Text::new(), printer: None, jobs: Vec::new(), known: false, asking: false, surfs: Vec::new(), next: None, tx, rx, wake, tell };

@@ -303,7 +303,7 @@ pub(crate) fn veil(cv: &Canvas) {
 
 /// A card was painted: it hides what is under it, and is a dialog over a veil.
 #[inline]
-pub(crate) fn card(cv: &Canvas, r: R) {
+pub fn card(cv: &Canvas, r: R) {
     if cv.asks() {
         let dialog = MAKING.with(|m| std::mem::take(&mut m.borrow_mut().veiled));
         put(cv, r, Info::new(if dialog { Role::Dialog } else { Role::Group }, ""));

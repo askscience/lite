@@ -144,6 +144,9 @@ right for trying things, not for the figures in [performance.md](performance.md)
 panels and lock screen in a private headless sway, with a home, buses, sound server and
 lights of their own, and leave a picture of each. The two helpers they need
 (`clickbot`, `typebot`) and the lock screen's test build are in `lite-test-bin`.
+`scripts/widget-shot.py --bin DIR --out DIR` takes a picture of every desktop widget at every
+size and `scripts/widget-add-test.py` goes through the list of widgets
+([widgets.md](widgets.md#the-look)).
 `scripts/sync-test.py --bin DIR` runs lite-sync as three computers with a folder each,
 with Settings beside it ([sync.md](sync.md#tests)). Artifacts are kept three days. To fetch one:
 

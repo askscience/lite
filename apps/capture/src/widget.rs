@@ -1,12 +1,12 @@
 //! `lite-capture --widgets`: the "Recording" desktop widget (LiteAura's
 //! `widget.js`).
 //!
-//! * 2x2 idle: the last video's thumbnail (a tap plays it) with its length,
-//!   and the red record button. Recording: the state, the big time, pause
-//!   and stop.
-//!   A press on the head opens the window, also then.
-//! * 4x2 idle: the thumbnail on the left; on the right its name, length,
-//!   size and date, and record. Recording: a small picture of it on the left
+//! * 2x2 idle: the last video's picture fills the card and fades into its own
+//!   color (a tap plays it), with its name, length and date, and the red record
+//!   button. Recording: the state, the big time, pause and stop.
+//!   The small camera, or the head while recording, opens the window.
+//! * 4x2 idle: the picture on the left fading towards the right; there its name,
+//!   length, size and date, and record. Recording: a small picture of it on the left
 //!   (the app makes one only while asked), the state, the time, pause and stop
 //!   on the right.
 //!
@@ -20,12 +20,12 @@ use std::time::{Duration, Instant};
 use lite_capture_core::library::{self, Recording};
 use lite_core::widgets::{self as lw, Host, Item};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rrect, Canvas};
-use lite_ui::color::fade;
+use lite_ui::backdrop::{self, Backdrops, Fade, Load};
+use lite_ui::canvas::{fill_circle, fill_rrect, Canvas};
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::widget::{self as wui, Tone};
-use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
+use lite_ui::{i18n, icon, inside, theme, widgets, Text, Weight, R};
 use serde_json::Value;
 
 use crate::{clock, dir, frame_path, load_thumb, mcp, size_label, title_of, when, APP};
@@ -35,7 +35,7 @@ macro_rules! named {
         $(fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
     };
 }
-named!(ic_video = "ui/video", ic_record = "ui/record", ic_stop = "ui/stop", ic_pause = "ui/pause", ic_play = "ui/play");
+named!(ic_video = "ui/video", ic_stop = "ui/stop", ic_pause = "ui/pause", ic_play = "ui/play");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -47,6 +47,9 @@ enum Hit {
 }
 
 /// How often the app hears that its pictures are still shown.
+/// The record button in the corner of a card, and the camera that opens the window.
+const RECORD: f32 = 46.0;
+const BADGE: f32 = 32.0;
 const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 struct Surf {
@@ -62,7 +65,7 @@ struct Widgets {
     host: Host,
     text: Text,
     last: Option<Recording>,
-    thumb: Option<Pixmap>,
+    backs: Option<Backdrops>,
     live: Option<Value>,
     /// The recording as it is now, for the 4x2.
     frame: Option<Pixmap>,
@@ -75,7 +78,6 @@ struct Widgets {
 impl Widgets {
     fn load(&mut self) {
         self.last = library::list(&dir()).into_iter().next();
-        self.thumb = self.last.as_ref().and_then(|r| load_thumb(&r.path));
         self.live = mcp::live();
         if self.live.is_none() {
             self.frame = None;
@@ -108,8 +110,19 @@ impl Widgets {
     }
 
     fn card(s: &Surf) -> R {
-        let f = lw::FRAME as f32;
-        (f, f, s.w - 2.0 * f, s.h - 2.0 * f)
+        lw::card_rect(s.w, s.h)
+    }
+
+    /// Where the time stands while recording: the one thing that moves.
+    fn time_rect(s: &Surf) -> R {
+        let b = wui::body(Self::card(s));
+        let y = b.1 + wui::HEAD_H + wui::GAP;
+        if s.item.w >= 4 {
+            let x = b.0 + b.2 / 2.0 + 6.0;
+            (x, y, b.0 + b.2 - x, 72.0)
+        } else {
+            (b.0, y, b.2, 72.0)
+        }
     }
 
     /// The rectangles of a surface, from its size and the state.
@@ -121,13 +134,14 @@ impl Widgets {
         if s.w <= 0.0 {
             return;
         }
-        let b = wui::body(Self::card(s));
-        s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
+        let card = Self::card(s);
+        let b = wui::body(card);
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
         let a = wui::ACTION;
         let wide = s.item.w >= 4;
         if rec {
+            s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
             // Pause and stop: side by side under the time (2x2), on the right (4x2).
             let (cy, x0) = if wide { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 + 6.0) } else { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 - a - 6.0) };
             if live {
@@ -139,12 +153,13 @@ impl Widgets {
                 s.hits.push(((x0 + a + 12.0, cy - a / 2.0, a, a), Hit::Stop));
             }
         } else {
-            let (cx, cy) = if wide { (area.0 + area.2 - a / 2.0, area.1 + area.3 - a / 2.0) } else { (area.0 + area.2 / 2.0, area.1 + area.3 - a / 2.0) };
-            s.hits.push(((cx - a / 2.0, cy - a / 2.0, a, a), Hit::Record));
-            let thumb = if wide { (area.0, area.1, (area.2 / 2.0 - 6.0).round(), area.3) } else { (area.0, area.1, area.2, (area.3 - a - wui::GAP).max(0.0)) };
             if self.last.is_some() {
-                s.hits.push((thumb, Hit::Last));
+                s.hits.push((card, Hit::Last));
+                s.hits.push(((b.0 - 2.0, b.1, BADGE, BADGE), Hit::Head));
+            } else {
+                s.hits.push((card, Hit::Head));
             }
+            s.hits.push(((b.0 + b.2 - RECORD, b.1 + b.3 - RECORD, RECORD, RECORD), Hit::Record));
         }
     }
 
@@ -169,6 +184,11 @@ impl Widgets {
             cx.quit();
             return;
         }
+        if let Some(b) = &mut self.backs {
+            for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+                b.forget(s.id as u64);
+            }
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
@@ -188,16 +208,16 @@ impl Widgets {
         let th = theme::current();
         let (fg, muted, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.danger"));
         cv.fill(Color::TRANSPARENT);
+        let wide = self.surfs[i].item.w >= 4;
+        if self.live.is_none() {
+            return self.paint_idle(i, cv, wide);
+        }
         let (w, h) = (self.surfs[i].w, self.surfs[i].h);
         let card = lw::paint_card(cv, w, h);
         let hover = self.surfs[i].hover;
-        let wide = self.surfs[i].item.w >= 4;
         let b = wui::body(card);
-        let label = wui::upper(i18n::t("plugin.capture.widget.rec.name"));
-        // The 2x2 has no room for the date elsewhere.
-        let date = self.last.as_ref().filter(|_| !wide && self.live.is_none()).map(|r| when(r.modified)).unwrap_or_default();
-        let date = date.split(' ').next().unwrap_or("");
-        wui::head(cv, &mut self.text, b, Some(ic_video as IconFn), &label, date, hover == Some(Hit::Head));
+        let label = String::from(i18n::t("plugin.capture.widget.rec.name"));
+        wui::head(cv, &mut self.text, b, Some(ic_video as IconFn), &label, "", hover == Some(Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
         let button = |me: &Self, cv: &mut Canvas, h: Hit, icon: IconFn, tone: Tone| {
@@ -224,59 +244,64 @@ impl Widgets {
                         icon::draw(cv, "ui/video", t.0 + t.2 / 2.0, t.1 + t.3 / 2.0, 22.0, muted);
                     }
                 }
-                let x = t.0 + half + 12.0;
-                self.text.draw_fit(cv, state, x, area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger }, half);
-                self.text.draw_fit(cv, &time, x, area.1 + 44.0, 26.0, Weight::Medium, fg, half);
-            } else {
-                let cxm = area.0 + area.2 / 2.0;
-                let sw = self.text.width(state, 12.0, Weight::Medium).min(area.2);
-                self.text.draw_fit(cv, state, (cxm - sw / 2.0).round(), area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger }, area.2 + 1.0);
-                self.text.draw_center(cv, &time, cxm, area.1 + 44.0, 26.0, Weight::Medium, fg);
             }
+            let r = Self::time_rect(&self.surfs[i]);
+            fill_circle(cv, r.0 + 4.0, r.1 + 9.0, 4.0, if paused { muted } else { danger });
+            self.text.draw_fit(cv, state, r.0 + 14.0, r.1 + 14.0, 13.0, Weight::Medium, if paused { muted } else { fg }, r.2 - 14.0);
+            self.text.draw_fit(cv, &time, r.0, r.1 + 56.0, 40.0, Weight::Medium, fg, r.2);
             button(self, cv, Hit::Pause, if paused { ic_play } else { ic_pause }, Tone::Neutral);
             button(self, cv, Hit::Stop, ic_stop, Tone::Danger);
-            return;
         }
-        button(self, cv, Hit::Record, ic_record, Tone::Danger);
-        let Some(r) = self.last.clone() else {
-            let msg = i18n::t("plugin.capture.widget.empty");
-            if wide {
-                self.text.draw_fit(cv, msg, area.0, area.1 + 18.0, 12.5, Weight::Regular, muted, area.2 - wui::ACTION - 12.0);
-            } else {
-                self.text.draw_center(cv, msg, area.0 + area.2 / 2.0, area.1 + 18.0, 12.5, Weight::Regular, muted);
-            }
-            return;
-        };
-        if let Some(t) = self.rect(i, Hit::Last) {
-            fill_rrect(cv, t.0, t.1, t.2, t.3, 10.0, th.color("control.button_secondary"));
-            match &self.thumb {
-                Some(pm) => Self::picture(cv, pm, t),
-                None => {
-                    icon::draw(cv, "ui/video", t.0 + t.2 / 2.0, t.1 + t.3 / 2.0, 22.0, muted);
-                }
-            }
+    }
+
+    /// No recording under way: the last video, else what the widget is for.
+    fn paint_idle(&mut self, i: usize, cv: &mut Canvas, wide: bool) {
+        let s = &self.surfs[i];
+        let hover = s.hover;
+        let card = Self::card(s);
+        let b = wui::body(card);
+        let foot = b.1 + b.3 - RECORD;
+        if let (Some(r), Some(backs)) = (&self.last, &mut self.backs) {
+            let radius = lw::paint_shell(cv, card);
+            let x = if wide { card.0 + (card.2 * 0.48).round() } else { b.0 };
+            let title_y = foot - 14.0;
+            let fade_to = if wide { Fade::Right { picture: (card.2 * 0.62).round(), text: x - card.0 - 6.0 } } else { Fade::Down { picture: card.3, text: title_y - 18.0 - card.1 } };
+            let path = r.path.clone();
+            let key = format!("{} {}", r.id, r.modified);
+            let load = move || Box::new(move |w, h| load_thumb(&path).and_then(|pm| backdrop::cover(&pm, w, h))) as Load;
+            let (t, _) = backs.paint(cv, s.id as u64, card, radius, fade_to, Some((key.as_str(), load)), wui::tint());
             if hover == Some(Hit::Last) {
-                fill_rrect(cv, t.0, t.1, t.2, t.3, 10.0, fade(Color::BLACK, 0.18));
-                icon::draw(cv, "ui/play", t.0 + t.2 / 2.0, t.1 + t.3 / 2.0, 24.0, Color::WHITE);
+                widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.06, 1.0);
             }
-            if let (Some(d), false) = (library::duration_s(&r), wide) {
-                let s = clock(d);
-                let lw = self.text.width(&s, 11.0, Weight::Medium) + 10.0;
-                fill_rrect(cv, t.0 + t.2 - lw - 6.0, t.1 + t.3 - 24.0, lw, 18.0, 6.0, fade(Color::BLACK, 0.6));
-                self.text.draw(cv, &s, t.0 + t.2 - lw - 1.0, t.1 + t.3 - 11.0, 11.0, Weight::Medium, Color::WHITE);
-            }
+            wui::badge(cv, b.0 - 2.0 + BADGE / 2.0, b.1 + BADGE / 2.0, BADGE, "ui/video", &t, hover == Some(Hit::Head));
+            // Play, in the middle of what is seen of the picture.
+            let at = if wide { (card.0 + card.2 * 0.24, card.1 + card.3 / 2.0) } else { (card.0 + card.2 / 2.0, card.1 + (title_y - 18.0 - card.1) / 2.0) };
+            wui::round(cv, at.0, at.1, 40.0, ic_play, t.text, t.ground, hover == Some(Hit::Last));
+            let mut sub: Vec<String> = library::duration_s(r).map(clock).into_iter().collect();
+            let date = when(r.modified);
             if wide {
-                let x = t.0 + t.2 + 12.0;
-                let mw = area.0 + area.2 - x;
-                self.text.draw_fit(cv, &title_of(&r), x, area.1 + 16.0, 13.5, Weight::Medium, fg, mw);
-                let mut sub = Vec::new();
-                if let Some(d) = library::duration_s(&r) {
-                    sub.push(clock(d));
-                }
+                let w = b.0 + b.2 - x;
+                let n = wui::lines(cv, &mut self.text, &title_of(r), x, b.1 + 16.0, w, 18.0, 22.0, Weight::Medium, t.text, 3);
                 sub.push(size_label(r.bytes));
-                self.text.draw_fit(cv, &sub.join(" \u{00b7} "), x, area.1 + 34.0, 11.5, Weight::Regular, muted, mw);
-                self.text.draw_fit(cv, &when(r.modified), x, area.1 + 51.0, 11.5, Weight::Regular, muted, mw - wui::ACTION - 8.0);
+                let y = b.1 + 14.0 + n as f32 * 22.0;
+                self.text.draw_fit(cv, &sub.join(" \u{00b7} "), x, (y + 6.0).round(), 12.5, Weight::Regular, t.muted, w);
+                self.text.draw_fit(cv, &date, x, (y + 24.0).round(), 12.5, Weight::Regular, t.muted, w - if y + 24.0 > foot { RECORD + 8.0 } else { 0.0 });
+            } else {
+                let w = b.2 - RECORD - 10.0;
+                self.text.draw_fit(cv, &title_of(r), x, title_y, 14.0, Weight::Medium, t.text, b.2);
+                if let Some(d) = sub.first() {
+                    self.text.draw_fit(cv, d, x, (foot + 20.0).round(), 20.0, Weight::Medium, t.text, w);
+                }
+                self.text.draw_fit(cv, date.split(' ').next().unwrap_or(""), x, (foot + 38.0).round(), 12.0, Weight::Regular, t.muted, w);
             }
+        } else {
+            lw::paint_card(cv, s.w, s.h);
+            let mut e = wui::empty_layout(&self.text, b, None);
+            e.text.2 -= RECORD + 10.0;
+            wui::empty(cv, &mut self.text, &e, ic_video, i18n::t("plugin.capture.widget.empty"), None, false);
+        }
+        if let Some(r) = self.rect(i, Hit::Record) {
+            wui::disc(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2, "ui/record", Tone::Danger, hover == Some(Hit::Record));
         }
     }
 }
@@ -367,7 +392,7 @@ impl App for Widgets {
         if self.recording() && !self.paused() && Instant::now() >= self.next {
             self.next = Instant::now() + Duration::from_secs(1);
             for s in &self.surfs {
-                cx.mark(s.id);
+                cx.mark_area(s.id, Self::time_rect(s));
             }
         }
     }
@@ -375,6 +400,18 @@ impl App for Widgets {
     fn wake_in(&self) -> Option<Duration> {
         // Only while recording: the time moves on.
         (self.recording() && !self.paused()).then(|| self.next.saturating_duration_since(Instant::now()) + Duration::from_millis(5))
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        self.backs.iter().map(Backdrops::fd).collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            for s in &self.surfs {
+                cx.mark(s.id);
+            }
+        }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
@@ -386,8 +423,9 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Red);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), text: Text::new(), last: None, thumb: None, live: None, frame: None, watch: Instant::now(), surfs: Vec::new(), next: Instant::now() };
+        let mut w = Widgets { host: Host::default(), text: Text::new(), last: None, backs: Backdrops::new().ok(), live: None, frame: None, watch: Instant::now(), surfs: Vec::new(), next: Instant::now() };
         w.load();
         w.sync(cx);
         w

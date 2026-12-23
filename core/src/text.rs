@@ -1,6 +1,6 @@
 //! Words compared as a person means them.
 
-/// Folds case and the accents of Latin letters, so "lumino" finds "Luminosità".
+/// Folds case and accents (Latin, Greek), so "lumino" finds "Luminosità".
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
@@ -19,6 +19,19 @@ pub fn fold(s: &str) -> String {
             'ù' | 'ú' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' | 'ų' => 'u',
             'ý' | 'ÿ' => 'y',
             'ž' | 'ź' | 'ż' => 'z',
+            'ġ' | 'ğ' => 'g',
+            'ħ' => 'h',
+            'ċ' => 'c',
+            'đ' => 'd',
+            'ά' => 'α',
+            'έ' => 'ε',
+            'ή' => 'η',
+            'ί' | 'ϊ' | 'ΐ' => 'ι',
+            'ό' => 'ο',
+            'ύ' | 'ϋ' | 'ΰ' => 'υ',
+            'ώ' => 'ω',
+            'ς' => 'σ',
+            'ё' => 'е',
             c => c,
         })
         .collect()
