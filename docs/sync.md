@@ -25,6 +25,7 @@ ends at once while sync is off: no process, no network, no file.
 | on, nobody paired | the process: its message socket and a watch on `~/.config/lite` | nothing |
 | on, a code is shown or entered | the same | an endpoint for that pairing, for three minutes at most |
 | on, paired | the same | one UDP port, the same each time; with a relay chosen, also a connection to it |
+| on, the last other one was just removed | the same | the port for four seconds more at most, to tell it |
 
 Nothing is chosen at first. On each computer one switches on what it shares and takes:
 settings, themes. An item travels between two computers when both have it on.
@@ -124,11 +125,25 @@ Whoever has the same statements agrees on the members.
 
 - Removing works from any computer of the group, for good, and takes effect there at
   once: what is under way with the removed one stops, the next connection is refused
-  before anything is sent. The others hear of it at their next meeting.
+  before anything but that word is sent. The others hear of it at their next meeting.
 - **A removed computer keeps what it already received.** It cannot read what is written
   after: the group gets a new key, which goes to each remaining one in a sealed box.
-- The removed computer, when it hears, starts anew with another key. It can be paired
-  again, as a new one.
+- The one that removes goes to the removed one and tells it, for four seconds, also when
+  nobody else is left. All it sends are the signed statements, the removal among them;
+  it takes nothing but the word that they were read.
+- The removed computer, when it hears, starts anew with another key, alone. It can be
+  paired again, as a new one.
+- **When it was off**, the remover keeps the statements for it. With somebody else still
+  paired the remover is on the network, and tells it when it comes back and calls. With
+  nobody paired the remover is not on the network, so the one that is back shows it as
+  away and nothing travels. Removing it there, leaving the group there, or pairing the
+  two again all work.
+- Pairing two that were together before starts with what the other has not heard: that it
+  is out, or that this one left. It takes that in, with a new key if it needs one, and
+  only then the six digits are made. So it works the first time, whichever shows the
+  code. A code alone, without a statement signed in the group, takes nobody out of it.
+- A computer that leaves tells the others for the same four seconds, then has another
+  key. One that was off hears it from the others, or when paired with it again.
 - When two computers have contradicting news, somebody is out rather than in.
 
 A computer in the group is trusted with everything that syncs: it can change any
@@ -208,6 +223,8 @@ its settings stay, it has to be paired anew.
 | somebody saw the code and is quicker, or sits in between | the six digits differ | `somebody_in_the_middle_with_the_code_shows_another_number` |
 | a relay or a storing node reads, alters, repeats or reorders | sealed, signed, numbered | `a_middleman_reads_nothing_and_cannot_change_repeat_or_swap` |
 | a removed computer comes back, or listens | refused by its key, no key for what is new | `a_removed_computer_gets_nothing_and_reads_nothing_later`, `a_third_one_joins_and_is_removed` |
+| a removed computer goes on believing it is paired | told within four seconds, or when they meet, or in the pairing itself | `of_two_one_is_removed_and_paired_again`, `of_two_one_is_removed_while_it_is_off`, `a_removed_one_hears_it_when_it_is_back`, `of_two_one_leaves` |
+| somebody with the code says that this computer is out of its group | only a statement signed in the group counts | `who_was_not_told_hears_it_when_paired_again` |
 | a stolen computer adds another before it is removed | what a removed one added counts only if its remover knew | `a_stolen_computer_cannot_bring_in_another_after_its_removal` |
 | a paired computer sends huge or odd things | limits on every size and number, values checked by kind, unknown keys passed over | `a_paired_computer_cannot_send_odd_things` |
 | a theme is called `../../.bashrc`, or its file is a link | names are letters, digits, `-` and `_`; links are left alone | `names_that_are_paths_go_nowhere`, `a_link_in_the_place_of_a_theme_is_left_alone` |

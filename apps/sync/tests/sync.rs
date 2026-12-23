@@ -103,6 +103,21 @@ impl Pc {
         }
     }
 
+    /// Has it an endpoint for its group? Its port is taken then.
+    fn on_the_network(&self) -> bool {
+        let port = std::fs::read_to_string(self.dir.path().join("data/port")).ok().and_then(|p| p.parse::<u16>().ok());
+        port.is_some_and(|p| std::net::UdpSocket::bind(("127.0.0.1", p)).is_err())
+    }
+
+    /// Nobody is paired, and the endpoint goes, at the latest when the time to say
+    /// goodbye is over.
+    async fn alone(&self) {
+        self.until("alone", |p| p.status().computers.is_empty()).await;
+        let from = Instant::now();
+        self.until("off the network", |p| !p.on_the_network()).await;
+        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(3), "{}: {:?}", self.name, from.elapsed());
+    }
+
     fn id_of(&self, name: &str) -> String {
         self.status().computers.iter().find(|c| c.name == name).map(|c| c.id.clone()).unwrap_or_default()
     }
@@ -234,6 +249,124 @@ fn a_third_one_joins_and_is_removed() {
             p.until("c left", |p| p.status().computers.len() == 1).await;
         }
         c.until("alone", |c| c.status().computers.is_empty()).await;
+    });
+}
+
+/// A setting changed on each reaches the other.
+async fn in_step(a: &Pc, b: &Pc, n: u32) {
+    for (x, y, n) in [(a, b, n), (b, a, n + 1)] {
+        x.put("settings.conf", &format!("gap={n}\n"));
+        y.until("the change", |y| y.text("settings.conf").contains(&format!("gap={n}\n"))).await;
+    }
+    for p in [a, b] {
+        assert_eq!(p.status().computers.len(), 1, "{}: nobody left over", p.name);
+        assert!(p.on_the_network());
+    }
+}
+
+fn two() -> (Pc, Pc) {
+    let two = (Pc::new("A", None), Pc::new("B", None));
+    for p in [&two.0, &two.1] {
+        p.say("item settings 1");
+    }
+    two
+}
+
+#[test]
+fn of_two_one_is_removed_and_paired_again() {
+    test(async {
+        let (a, b) = two();
+        pair(&a, &b).await;
+        in_step(&a, &b, 10).await;
+        // Both are on: it is told, though nobody is left to stay on the network for.
+        for (n, removed_shows) in [(20, false), (30, true)] {
+            let before = a.id_of("B");
+            a.say(&format!("remove {before}"));
+            b.until("told", |b| b.status().computers.is_empty() && b.status().pairing == Pairing::Failed { why: Trouble::Removed }).await;
+            a.alone().await;
+            b.alone().await;
+            if removed_shows { pair(&b, &a).await } else { pair(&a, &b).await }
+            assert_ne!(a.id_of("B"), before);
+            in_step(&a, &b, n).await;
+        }
+        // And without waiting for the word to arrive.
+        a.say(&format!("remove {}", a.id_of("B")));
+        a.until("removed", |a| a.status().computers.is_empty()).await;
+        pair(&b, &a).await;
+        in_step(&a, &b, 40).await;
+    });
+}
+
+#[test]
+fn of_two_one_is_removed_while_it_is_off() {
+    test(async {
+        let (a, mut b) = two();
+        pair(&a, &b).await;
+        for (n, removed_shows) in [(20, false), (30, true)] {
+            b.stop().await;
+            a.say(&format!("remove {}", a.id_of("B")));
+            a.alone().await;
+            // Back, it finds nobody: a is not on the network.
+            b.start();
+            b.until("back", |b| b.on_the_network()).await;
+            sleep(Duration::from_secs(2)).await;
+            assert!(matches!(&b.status().computers[..], [c] if c.name == "A" && c.state == State::Away), "{:?}", b.status());
+            assert!(!a.on_the_network());
+            if removed_shows { pair(&b, &a).await } else { pair(&a, &b).await }
+            in_step(&a, &b, n).await;
+        }
+        // Or it leaves by itself first.
+        b.stop().await;
+        a.say(&format!("remove {}", a.id_of("B")));
+        a.alone().await;
+        b.start();
+        b.until("back", |b| b.status().computers.len() == 1).await;
+        b.say("leave");
+        b.alone().await;
+        pair(&b, &a).await;
+        in_step(&a, &b, 40).await;
+    });
+}
+
+#[test]
+fn a_removed_one_hears_it_when_it_is_back() {
+    test(async {
+        let (a, mut b) = two();
+        pair(&a, &b).await;
+        b.stop().await;
+        a.say(&format!("remove {}", a.id_of("B")));
+        a.alone().await;
+        // a is in another group by now, as one that was taken in.
+        let c = Pc::new("C", None);
+        pair(&c, &a).await;
+        b.start();
+        b.until("told", |b| b.status().computers.is_empty() && b.status().pairing == Pairing::Failed { why: Trouble::Removed }).await;
+        b.alone().await;
+        assert_eq!((a.status().computers.len(), c.status().computers.len()), (1, 1));
+    });
+}
+
+#[test]
+fn of_two_one_leaves() {
+    test(async {
+        let (a, mut b) = two();
+        pair(&a, &b).await;
+        for (n, left_shows) in [(20, true), (30, false)] {
+            // b is on and hears it; then it is off.
+            a.say("leave");
+            a.alone().await;
+            b.alone().await;
+            if left_shows { pair(&a, &b).await } else { pair(&b, &a).await }
+            in_step(&a, &b, n).await;
+            b.stop().await;
+            a.say("leave");
+            a.alone().await;
+            b.start();
+            b.until("back", |b| b.on_the_network()).await;
+            assert_eq!(b.status().computers.len(), 1);
+            if left_shows { pair(&a, &b).await } else { pair(&b, &a).await }
+            in_step(&a, &b, n + 5).await;
+        }
     });
 }
 

@@ -33,6 +33,8 @@ pub const BLOBS_MAX: usize = 256;
 pub const TOTAL_MAX: usize = 8 * 1024 * 1024;
 /// Replaced values kept.
 const PAST_MAX: usize = 100;
+/// Computers still to be told that they are out, or that this one left.
+const UNTOLD_MAX: usize = 32;
 const VERSION: u8 = 1;
 
 /// Values that gave way to another computer's.
@@ -60,11 +62,14 @@ struct State {
     past: Vec<Kept>,
     /// The last whole exchange with each (ms).
     met: BTreeMap<Id, u64>,
+    /// Who is out by a word from here, or was left behind, and has not heard: the signed
+    /// statements that say so. They stay when this computer goes to another group.
+    untold: Vec<(Id, Vec<Op>)>,
 }
 
 impl State {
     fn new(who: &Identity) -> State {
-        State { group: Group::found(who), docs: Docs::new(), clock: Clock::default(), copies: 0, slots: BTreeMap::new(), seen: BTreeMap::new(), past: Vec::new(), met: BTreeMap::new() }
+        State { group: Group::found(who), docs: Docs::new(), clock: Clock::default(), copies: 0, slots: BTreeMap::new(), seen: BTreeMap::new(), past: Vec::new(), met: BTreeMap::new(), untold: Vec::new() }
     }
 }
 
@@ -230,6 +235,7 @@ impl Store {
 
     pub fn remove(&mut self, id: Id, now: u64) {
         self.state.group.remove(&self.who, id);
+        self.owe(id);
         self.state.met.remove(&id);
         self.state.seen.retain(|(i, _), _| *i != id);
         self.drop_records(now);
@@ -253,7 +259,71 @@ impl Store {
     pub fn leave(&mut self) {
         let me = self.id();
         self.state.group.remove(&self.who, me);
+        for id in self.others() {
+            self.owe(id);
+        }
         self.keep();
+    }
+
+    fn owe(&mut self, id: Id) {
+        let ops = self.state.group.ops().to_vec();
+        let u = &mut self.state.untold;
+        u.retain(|(i, _)| *i != id);
+        u.push((id, ops));
+        let extra = u.len().saturating_sub(UNTOLD_MAX);
+        u.drain(..extra);
+    }
+
+    /// Who is still to be told.
+    pub fn untold(&self) -> BTreeSet<Id> {
+        self.state.untold.iter().map(|(id, _)| *id).collect()
+    }
+
+    /// What to tell `id`, as a [`Store::hello`].
+    pub fn farewell(&self, id: &Id) -> Option<Vec<u8>> {
+        let (_, ops) = self.state.untold.iter().find(|(i, _)| i == id)?;
+        Some(encode(&Hello { v: VERSION, ops: ops.clone() }))
+    }
+
+    pub fn told(&mut self, id: &Id) {
+        let had = self.state.untold.len();
+        self.state.untold.retain(|(i, _)| i != id);
+        if self.state.untold.len() != had {
+            self.keep();
+        }
+    }
+
+    /// What the computer of `card` has not heard about its own group, when the two are
+    /// about to be paired: that it is out, or that this one left.
+    pub fn news_for(&self, card: &Card) -> Option<Vec<Op>> {
+        if card.group == self.state.group.id {
+            return self.was_removed(&card.id).then(|| self.state.group.ops().to_vec());
+        }
+        let says = |(id, ops): &&(Id, Vec<Op>)| *id == card.id && ops.first().is_some_and(|o| o.group == card.group);
+        self.state.untold.iter().find(says).map(|(_, ops)| ops.clone())
+    }
+
+    /// Takes such news. They are signed by the group's members, so it matters not who
+    /// brings them. When this computer is out it starts anew.
+    pub fn take_news(&mut self, ops: &[Op], now: u64) -> Result<(), Refused> {
+        match self.state.group.learn(ops) {
+            // Of a group it has left since: nothing to do.
+            Err(Refused::Group) => return Ok(()),
+            new => {
+                if new? {
+                    self.drop_records(now);
+                }
+            }
+        }
+        if !self.is_member(&self.id()) {
+            return self.reset().map_err(|e| {
+                eprintln!("lite-sync: {}: {e}", self.dir.display());
+                Refused::Stranger
+            });
+        }
+        self.state.group.renew();
+        self.keep();
+        Ok(())
     }
 
     /// Starts anew, alone: with a new key, because the old one is out for good. The
@@ -792,6 +862,51 @@ mod tests {
         assert!(!a.s.is_member(&c.s.id()));
         meet(&mut a, &mut b, NOW + 10).unwrap();
         meet(&mut a, &mut c, NOW + 11).unwrap();
+    }
+
+    #[test]
+    fn who_was_not_told_hears_it_when_paired_again() {
+        let (mut a, mut b, mut c) = (pc(), pc(), pc());
+        pair(&mut a, &mut b);
+        let (ida, idb, g) = (a.s.id(), b.s.id(), a.s.group().id);
+        a.s.remove(idb, NOW);
+        a.open_again();
+        assert!(a.s.untold().contains(&idb) && a.s.news_for(&b.card()).is_some());
+        assert!(a.s.news_for(&c.card()).is_none() && b.s.news_for(&a.card()).is_none());
+        // Also after a went into another group.
+        let (host, consent) = (c.card(), a.s.consent(&c.s.group().id));
+        let w = c.s.admit(&a.card(), consent).unwrap();
+        a.s.join(&host, &w).unwrap();
+        assert_ne!(a.s.group().id, g);
+        // Told as at any meeting.
+        assert!(b.s.is_member(&idb));
+        let words = a.s.farewell(&idb).unwrap();
+        // Not by somebody else's word, though it is the other's friend.
+        assert!(b.s.take_news(c.s.group().ops(), NOW).is_ok() && b.s.id() == idb);
+        assert!(c.s.farewell(&idb).is_none());
+        let news = a.s.news_for(&b.card()).unwrap();
+        let mut forged = news.clone();
+        if let Some(o) = forged.last_mut() {
+            o.by = c.s.id();
+        }
+        assert!(b.s.take_news(&forged, NOW).is_err() && b.s.id() == idb && b.s.is_member(&ida));
+        b.s.take_news(&news, NOW).unwrap();
+        assert!(b.s.id() != idb && b.s.others().is_empty());
+        // What it was told before does not count for the new one.
+        assert_eq!(b.s.take_hello(&ida, &words, NOW), Err(Refused::Stranger));
+        a.s.told(&idb);
+        assert!(a.s.untold().is_empty() && a.s.farewell(&idb).is_none());
+        pair(&mut a, &mut b);
+        meet(&mut a, &mut b, NOW + 1).unwrap();
+        // One that leaves: who stays hears of it, and is alone but the same.
+        let idb = b.s.id();
+        assert!(!a.s.group().left(&a.s.id()));
+        a.s.leave();
+        assert!(a.s.group().left(&a.s.id()));
+        a.s.reset().unwrap();
+        assert_eq!(b.s.others().len(), 2);
+        b.s.take_news(&a.s.news_for(&b.card()).unwrap(), NOW).unwrap();
+        assert_eq!((b.s.id(), b.s.others()), (idb, vec![c.s.id()]));
     }
 
     #[test]
