@@ -280,6 +280,7 @@
   "plugin.files.share.notEnabledLocal": "Saišu kopīgošana ir izslēgta. Ieslēdziet to sadaļā ⋯ → Failu koplietošana un mēģiniet vēlreiz.",
   "lite.files.share.tsSetup": "Tailscale vēl nav gatavs: iestatiet to sadaļā Iestatījumi › Attālā piekļuve › Tailscale un tad atgriezieties šeit.",
   "lite.files.share.tsOpen": "Iestatīt Tailscale",
+  "lite.files.always_open_with": "Vienmēr atvērt ar",
   "lite.files.automatic": "Automātiski",
-  "lite.files.always_open_with": "Vienmēr atvērt ar"
+  "lite.files.no_ffmpeg": "Šī video atskaņošanai nepieciešams ffmpeg, bet tas nav instalēts"
 }

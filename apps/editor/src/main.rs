@@ -32,12 +32,10 @@
 
 mod files;
 mod find;
-mod highlight;
 mod icons;
 mod input;
 mod mcp;
 mod preview;
-mod syntax;
 mod tab;
 mod view;
 mod watch;
@@ -64,7 +62,8 @@ use lite_ui::tabs::Strip;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
-use highlight::Matches;
+use lite_ui::code::highlight::{self, Matches};
+use lite_ui::code::syntax;
 use tab::{Disk, Tab};
 
 pub const APP: &str = "lite-editor";

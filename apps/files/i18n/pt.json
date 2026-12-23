@@ -280,6 +280,7 @@
   "plugin.files.share.notEnabledLocal": "O compartilhamento de links está desativado. Ative-o em ⋯ → Compartilhamento de arquivos e tente novamente.",
   "lite.files.share.tsSetup": "O Tailscale ainda não está pronto: configure-o em Definições › Acesso remoto › Tailscale e depois volte aqui.",
   "lite.files.share.tsOpen": "Configurar Tailscale",
+  "lite.files.always_open_with": "Abrir sempre com",
   "lite.files.automatic": "Automático",
-  "lite.files.always_open_with": "Abrir sempre com"
+  "lite.files.no_ffmpeg": "Este vídeo precisa do ffmpeg para ser reproduzido, e o ffmpeg não está instalado"
 }

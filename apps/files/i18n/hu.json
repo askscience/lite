@@ -280,6 +280,7 @@
   "plugin.files.share.notEnabledLocal": "A hivatkozásmegosztás ki van kapcsolva. Kapcsolja be itt: ⋯ → Fájlmegosztás, majd próbálja újra.",
   "lite.files.share.tsSetup": "A Tailscale még nem áll készen: állítsd be a Beállítások › Távoli elérés › Tailscale részben, majd térj vissza ide.",
   "lite.files.share.tsOpen": "Tailscale beállítása",
+  "lite.files.always_open_with": "Megnyitás mindig ezzel",
   "lite.files.automatic": "Automatikus",
-  "lite.files.always_open_with": "Megnyitás mindig ezzel"
+  "lite.files.no_ffmpeg": "Ennek a videónak a lejátszásához ffmpeg kell, de az nincs telepítve"
 }

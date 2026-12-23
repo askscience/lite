@@ -280,6 +280,7 @@
   "plugin.files.share.notEnabledLocal": "Udostępnianie linków jest wyłączone. Włącz je w ⋯ → Udostępnianie plików i spróbuj ponownie.",
   "lite.files.share.tsSetup": "Tailscale nie jest jeszcze gotowy: skonfiguruj go w Ustawienia › Dostęp zdalny › Tailscale, a potem wróć tutaj.",
   "lite.files.share.tsOpen": "Skonfiguruj Tailscale",
+  "lite.files.always_open_with": "Zawsze otwieraj w",
   "lite.files.automatic": "Automatycznie",
-  "lite.files.always_open_with": "Zawsze otwieraj w"
+  "lite.files.no_ffmpeg": "Do odtworzenia tego filmu potrzebny jest ffmpeg, a nie jest zainstalowany"
 }

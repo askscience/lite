@@ -280,6 +280,7 @@
   "plugin.files.share.notEnabledLocal": "Linkdeling staat uit. Zet het aan in ⋯ → Bestanden delen en probeer het opnieuw.",
   "lite.files.share.tsSetup": "Tailscale is nog niet klaar: stel het in bij Instellingen › Externe toegang › Tailscale en kom dan hier terug.",
   "lite.files.share.tsOpen": "Tailscale instellen",
+  "lite.files.always_open_with": "Altijd openen met",
   "lite.files.automatic": "Automatisch",
-  "lite.files.always_open_with": "Altijd openen met"
+  "lite.files.no_ffmpeg": "Deze video heeft ffmpeg nodig om te spelen, en ffmpeg is niet geïnstalleerd"
 }

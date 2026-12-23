@@ -196,9 +196,7 @@ pub fn max_height() -> u32 {
     }
 }
 
-fn ffprobe() -> String {
-    std::env::var("LITE_FFPROBE").unwrap_or_else(|_| "ffprobe".into())
-}
+use lite_video::ffprobe;
 
 /// Where `it` plays from, and its subtitle tracks (blocking: a probe or yt-dlp).
 fn resolve(it: &Item, sub_lang: &str) -> Result<(Source, Vec<Track>), String> {

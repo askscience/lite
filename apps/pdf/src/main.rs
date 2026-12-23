@@ -1472,6 +1472,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("--bench") {
         std::process::exit(render_bench(&args[1..]));
     }
+    // `lite-pdf --page <n from 0> <px> <file>`: one page's pixels for Files.
+    if args.first().map(String::as_str) == Some("--page") {
+        std::process::exit(render::print_page(&args[1..]));
+    }
     let started = Instant::now();
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));

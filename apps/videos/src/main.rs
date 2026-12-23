@@ -4,7 +4,7 @@
 //! One binary, three roles:
 //! - the window (no argument, or files to play): Home (chips, a banner,
 //!   shelves), Library, Discover and Lists, and the player page, which
-//!   plays in the window (`player.rs`, `engine.rs`);
+//!   plays in the window (`player.rs`, lite-video);
 //! - `--widgets`: the Continue watching widget;
 //! - `--mcp`: the MCP server.
 //!
@@ -15,7 +15,6 @@
 //! times a second, and only while the controls show.
 
 mod art;
-mod engine;
 mod input;
 mod mcp;
 mod model;
@@ -50,6 +49,7 @@ use lite_videos_core::library::{self, Item, ScanStatus};
 use lite_videos_core::{ytdlp, MIGRATIONS};
 use serde::{Deserialize, Serialize};
 
+use lite_video as engine;
 use model::Block;
 use player::{PHit, Player};
 

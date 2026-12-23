@@ -1,4 +1,5 @@
-//! The video engine: ffmpeg decodes, Lite shows and plays.
+//! The video engine: ffmpeg decodes, Lite shows and plays. Videos plays with it,
+//! and Files in its preview.
 //!
 //! One ffmpeg child per playback (a new one on each seek or speed change)
 //! reads the file or the stream(s) and writes two pipes: raw `bgr0` frames
@@ -12,7 +13,8 @@
 //! wall clock.
 //!
 //! Pausing stops reading: ffmpeg blocks on its full pipes, the sink pauses,
-//! nothing runs. Late frames are dropped (not shown) so the picture keeps up
+//! nothing runs, and the engine's thread sleeps until it is told something.
+//! Late frames are dropped (not shown) so the picture keeps up
 //! with the sound on a slow machine; frames the compositor has not asked for
 //! (the window hidden) are dropped too.
 //!
@@ -47,6 +49,10 @@ const LATE_S: f64 = 0.040;
 /// Frames rates above this are halved (the netbook cannot show more).
 const MAX_FPS_SMALL: f64 = 30.0;
 const MAX_FPS: f64 = 60.0;
+
+/// Quarters of a second the engine still looks for buffers coming back after it
+/// paused or stopped; then it sleeps.
+const IDLE_TURNS: u32 = 8;
 
 /// One input of ffmpeg: a file or a URL, with the HTTP headers a source wants.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -140,11 +146,20 @@ pub struct Options {
     pub max_size: (u32, u32),
 }
 
+/// The ffmpeg and ffprobe programs (`LITE_FFMPEG`, `LITE_FFPROBE`).
+pub fn ffmpeg() -> String {
+    std::env::var("LITE_FFMPEG").unwrap_or_else(|_| "ffmpeg".into())
+}
+
+pub fn ffprobe() -> String {
+    std::env::var("LITE_FFPROBE").unwrap_or_else(|_| "ffprobe".into())
+}
+
 impl Options {
     pub fn detect() -> Options {
         let small = lite_hw::machine().tier == lite_hw::Tier::Minimal;
         Options {
-            ffmpeg: std::env::var("LITE_FFMPEG").unwrap_or_else(|_| "ffmpeg".into()),
+            ffmpeg: ffmpeg(),
             vaapi: vaapi_node(),
             audio: Spec::from_env(),
             small,
@@ -514,16 +529,25 @@ pub fn parse_probe(v: &serde_json::Value, input: Input) -> Source {
 
 impl Runner {
     fn run(&mut self) {
+        let mut idle = 0;
         loop {
             // Paused, a new playback still reads until its first frame shows.
             let busy = self.play.as_ref().is_some_and(|p| !p.paused || !p.first_shown);
             let cmd = if busy {
+                idle = 0;
                 match self.rx.try_recv() {
                     Ok(c) => Some(c),
                     Err(mpsc::TryRecvError::Empty) => None,
                     Err(mpsc::TryRecvError::Disconnected) => return,
                 }
+            } else if idle >= IDLE_TURNS {
+                // The compositor gave the last buffers back: nothing to read.
+                match self.rx.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => return,
+                }
             } else {
+                idle += 1;
                 match self.rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(c) => Some(c),
                     Err(RecvTimeoutError::Timeout) => {
@@ -534,6 +558,7 @@ impl Runner {
                 }
             };
             if let Some(c) = cmd {
+                idle = 0;
                 match c {
                     Cmd::Quit => {
                         self.end_playback();
