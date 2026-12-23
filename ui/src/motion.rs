@@ -490,7 +490,10 @@ impl Stage {
             return None;
         }
         if theme && all > 0.9 {
-            return Some(Plan { page: true, slow: true, holes: self.running(), ..Plan::default() });
+            // The switch that did it shows itself, also when the app moves its knob.
+            let at = self.acted.filter(|a| a.0.elapsed() < ACT_PART).and_then(|a| a.1);
+            let holes = self.parts.iter().filter(|p| p.a.running() || at.is_some_and(|at| inside(p.r, at.0, at.1))).map(|p| p.r).collect();
+            return Some(Plan { page: true, slow: true, holes, ..Plan::default() });
         }
         let wants = |l: &Layer| acted || l.kind == Kind::Toast;
         came.retain(wants);
@@ -1295,6 +1298,21 @@ mod tests {
         paint(&mut s, &[WHOLE], page);
         s.moving();
         assert!(s.glow_in().is_none());
+    }
+
+    #[test]
+    fn the_switch_that_changes_the_theme_is_not_faded() {
+        let mut s = Stage::default();
+        let look = |cv: &mut Canvas| {
+            widgets::switch(cv, 20.0, 20.0, 0.0);
+            widgets::switch(cv, 20.0, 80.0, 0.0);
+        };
+        paint(&mut s, &[WHOLE], look);
+        s.press((30.0, 30.0));
+        s.theme_changed();
+        let plan = paint(&mut s, &[WHOLE], look).0.unwrap();
+        assert_eq!(plan.holes.len(), 1);
+        assert!(plan.slow && plan.holes[0].1 < 60.0);
     }
 
     #[test]
