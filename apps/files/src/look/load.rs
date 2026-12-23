@@ -127,8 +127,8 @@ pub enum Loaded {
     Doc(Box<Doc>),
     Archive(Value),
     Folder { rows: Vec<Row>, count: usize },
-    FolderSize { bytes: u64, files: u64 },
-    Font { name: String, glyphs: usize, lines: Vec<Pixmap> },
+    FolderSize(u64),
+    Font { name: String, lines: Vec<Pixmap> },
     Failed,
 }
 
@@ -546,8 +546,8 @@ fn folder(path: &Path, go: &Ticket, out: &mut dyn FnMut(Loaded)) -> Option<()> {
         r.2 = std::fs::metadata(path.join(&r.0)).map(|m| m.len()).unwrap_or(0);
     }
     out(Loaded::Folder { rows, count });
-    if let Some((bytes, files)) = tree_size(path, || go.stopped()) {
-        out(Loaded::FolderSize { bytes, files });
+    if let Some((bytes, _)) = tree_size(path, || go.stopped()) {
+        out(Loaded::FolderSize(bytes));
     }
     Some(())
 }
@@ -599,7 +599,7 @@ fn font(r: &Req) -> Option<Loaded> {
     }
     let style = if f.style.is_empty() { String::new() } else { format!(" {}", f.style) };
     let name = format!("{}{style}", f.family);
-    (!lines.is_empty()).then_some(Loaded::Font { name, glyphs: f.glyphs, lines })
+    (!lines.is_empty()).then_some(Loaded::Font { name, lines })
 }
 
 #[cfg(test)]
@@ -668,9 +668,9 @@ mod tests {
         std::fs::write(d.join("x/a.txt"), b"123").unwrap();
         std::fs::write(d.join("x/.hidden"), b"1").unwrap();
         let got = all(&req(&d, "x"));
-        let [Loaded::Folder { rows, count }, Loaded::FolderSize { bytes, files }] = &got[..] else { panic!() };
+        let [Loaded::Folder { rows, count }, Loaded::FolderSize(bytes)] = &got[..] else { panic!() };
         assert_eq!(rows, &vec![("Zed".to_string(), true, 0), ("a.txt".to_string(), false, 3)]);
-        assert_eq!((*count, *bytes, *files), (2, 9, 3));
+        assert_eq!((*count, *bytes), (2, 9));
         // Told to stop, it does.
         let now = AtomicU64::new(9);
         let mut n = 0;

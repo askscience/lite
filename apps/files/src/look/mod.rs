@@ -356,7 +356,8 @@ impl Preview {
             (Loaded::Picture { pm, size, page, pages }, _) => {
                 let asked = pm.width().max(pm.height());
                 // A page fills the room; a small picture keeps its size.
-                let mut iv = ImageView { upscale: self.kind != Kind::Picture, ..ImageView::default() };
+                let mut iv = ImageView::default();
+                iv.upscale = self.kind != Kind::Picture;
                 iv.set_source(size.0, size.1);
                 if let (Some(e), Kind::Picture) = (&mut self.file, self.kind) {
                     e.dims = Some(size);
@@ -399,11 +400,11 @@ impl Preview {
                 Body::Rows(Box::new(Rows { rows, count, bytes, cut: v["truncated"].as_bool() == Some(true), dir: String::new(), archive: Some(v), scroll: Scroll::default() }))
             }
             (Loaded::Folder { rows, count }, _) => Body::Rows(Box::new(Rows { cut: false, rows, count, bytes: None, dir: String::new(), archive: None, scroll: Scroll::default() })),
-            (Loaded::FolderSize { bytes, .. }, Body::Rows(mut r)) => {
+            (Loaded::FolderSize(bytes), Body::Rows(mut r)) => {
                 r.bytes = Some(bytes);
                 Body::Rows(r)
             }
-            (Loaded::Font { name, lines, .. }, _) => Body::Font { name, lines, scroll: Scroll::default() },
+            (Loaded::Font { name, lines }, _) => Body::Font { name, lines, scroll: Scroll::default() },
             // A finer picture that could not be made: the one there stays.
             (Loaded::Failed, Body::Picture(mut p)) => {
                 p.to = p.page;
