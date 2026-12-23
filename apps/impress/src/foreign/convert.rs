@@ -1,0 +1,380 @@
+//! A deck of another program in the other format: its design becomes the masters or the
+//! layouts of an empty file, and every object is written there as a new one. What goes
+//! over is what the slides hold: text with its looks, shapes, pictures, tables, charts
+//! with their values, films, links, steps, notes and remarks.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use lite_impress_core::foreign::*;
+use lite_impress_core::geometry::{Cmd, Outline, Shape};
+use lite_impress_core::model::{DeckSlide, Element};
+use lite_impress_core::package::{Picture, DRAWING};
+use lite_office::keep::{self, Lost};
+use lite_office::xml::Xml;
+
+use super::paint::{footed, frame, outline, rails, text_box};
+use super::{drawn, odp, pptx, save_odp, save_pptx, Parts};
+use crate::doc::{Format, Pictures, State};
+
+/// Longest side of a drawing that becomes a picture of dots.
+const SIDE: u32 = 2400;
+
+struct Way<'a> {
+    to: Format,
+    unit: f64,
+    /// Where the slides a link names are now.
+    slides: HashMap<String, usize>,
+    pics: &'a mut Pictures,
+    films: &'a Parts,
+    groups: usize,
+    lost: Vec<Lost>,
+}
+
+/// The deck `st` as a file of the format `to`; `from` is the package it was read from.
+pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Parts) -> Result<(Vec<u8>, Vec<Lost>), String> {
+    let fail = || "the presentation could not be put together".to_string();
+    let old = st.design.as_deref().ok_or_else(fail)?;
+    let mut pics: Pictures = pics.iter().map(|(k, p)| (k.clone(), picture(p, to))).collect();
+    let points = if to == Format::Pptx { pptx::PT } else { odp::PT };
+    // As large as it was, within what the format takes.
+    let inches = 640.0 / old.point / 72.0;
+    let inches = if to == Format::Pptx { inches.clamp(1.0, 56.0).min(56.0 * 640.0 / old.height.max(1.0)) } else { inches };
+    let unit = 640.0 / (inches * 72.0 * points);
+    let mut design = Design { unit, point: points * unit, ..old.clone() };
+    let mut w = Way { to, unit: old.unit, slides: slides(st, from), pics: &mut pics, films: from, groups: 0, lost: Vec::new() };
+    for l in &mut design.looks {
+        l.shapes = l.shapes.iter().filter(|e| foot(e).is_none()).flat_map(|e| w.object(e)).map(|e| e.0).collect();
+        l.holders = l.holders.iter().map(|e| fresh(e, None)).collect();
+        w.paint(&mut l.ground);
+    }
+    let made: Vec<DeckSlide> = st.slides.iter().enumerate().map(|(i, s)| w.slide(st, i, s)).collect();
+    let mut lost = std::mem::take(&mut w.lost);
+    let new = State { theme: st.theme.clone(), slides: made, design: Some(Arc::new(design)) };
+    let template = if to == Format::Pptx { save_pptx::template(&new, &pics, title) } else { save_odp::template(&new, &pics, title) }.ok_or_else(fail)?;
+    let file = keep::write_package(&template).ok_or_else(fail)?;
+    let mut none = Pictures::new();
+    let read = if to == Format::Pptx { pptx::read(&template, &mut none) } else { odp::read(&template, &mut none) }.ok_or_else(fail)?;
+    let design = Some(Arc::new(read.design));
+    let base = State { theme: st.theme.clone(), slides: Vec::new(), design: design.clone() };
+    let now = State { design, ..new };
+    let save = if to == Format::Pptx { save_pptx::save_with } else { save_odp::save_with };
+    let (bytes, left) = save(&file, &template, &base, &now, &pics, Some(from))?;
+    lost.extend(left.iter().map(|l| if l.2.contains("text") { Lost::Text } else { Lost::Formatting }));
+    lost.extend(beyond(from));
+    lost.sort();
+    lost.dedup();
+    if cfg!(test) && std::env::var_os("LITE_SPLICE_TRACE").is_some() {
+        left.iter().for_each(|l| eprintln!("converted: {l:?}"));
+    }
+    Ok((bytes, lost))
+}
+
+/// What a deck has that the other format takes in part or not at all.
+fn beyond(from: &Parts) -> Vec<Lost> {
+    let mut out = Vec::new();
+    if from.keys().any(|k| k.ends_with("vbaProject.bin") || k.starts_with("Basic/")) {
+        out.push(Lost::Macros);
+    }
+    // Steps go over as things that appear.
+    let effects = from.iter().filter(|(k, _)| *k == "content.xml" || k.starts_with("ppt/slides/slide")).filter_map(|p| Xml::parse(std::str::from_utf8(p.1).ok()?.trim_start_matches('\u{feff}'))).any(|x| {
+        (0..x.els.len()).any(|e| match x.name(e) {
+            "p:cTn" => x.attr(e, "presetClass").is_some_and(|c| c != "entr" || x.attr(e, "presetID").is_some_and(|i| i != "1")),
+            "anim:par" => x.attr(e, "presentation:preset-id").is_some_and(|i| i != "ooo-entrance-appear"),
+            _ => false,
+        })
+    });
+    if effects {
+        out.push(Lost::Animations);
+    }
+    out
+}
+
+/// The slides by what links call them, as they stand now.
+fn slides(st: &State, from: &Parts) -> HashMap<String, usize> {
+    let names: Vec<String> = match pptx::slide_paths(from) {
+        Some(v) => v.into_iter().map(|p| p.0).collect(),
+        None => {
+            let x = from.get("content.xml").and_then(|d| std::str::from_utf8(d).ok()).and_then(|s| Xml::parse(s.trim_start_matches('\u{feff}')));
+            x.map(|x| odp::pages(&x).into_iter().map(|p| x.attr(p, "draw:name").unwrap_or_default().into_owned()).collect()).unwrap_or_default()
+        }
+    };
+    names.into_iter().enumerate().filter_map(|(n, name)| Some((name, st.slides.iter().position(|s| s.more.as_ref().is_some_and(|m| m.src == n))?))).collect()
+}
+
+/// A picture as the format can show it.
+fn picture(p: &Picture, to: Format) -> Picture {
+    let mut p = p.clone();
+    let kind = if p.mime != DRAWING {
+        p.mime.as_str()
+    } else if p.bytes.starts_with(b"VCLMTF") {
+        "image/x-svm"
+    } else if p.bytes.get(40..44) == Some(b" EMF") {
+        "image/x-emf"
+    } else if p.bytes.starts_with(&[0x1f, 0x8b]) {
+        "image/x-packed"
+    } else {
+        "image/x-wmf"
+    };
+    if to == Format::Pptx && matches!(kind, "image/svg+xml" | "image/x-svm" | "image/x-packed") {
+        let k = f64::from(SIDE) / f64::from(p.width.max(p.height).max(1));
+        let side = |v: u32| (f64::from(v) * k).round().clamp(1.0, f64::from(SIDE)) as u32;
+        let (w, h) = (side(p.width), side(p.height));
+        let mut out = std::io::Cursor::new(Vec::new());
+        if drawn(&p, w, h).is_some_and(|i| i.write_to(&mut out, image::ImageFormat::Png).is_ok()) {
+            return Picture { bytes: out.into_inner(), mime: "image/png".into(), width: w, height: h };
+        }
+    }
+    p.mime = kind.to_string();
+    p
+}
+
+/// Which footer of the master an object is: the text, the date or the number.
+fn foot(e: &Element) -> Option<usize> {
+    let h = e.more.as_ref()?.holder.as_ref()?;
+    ["ftr", "dt", "sldNum"].iter().position(|k| *k == h.0)
+}
+
+/// `e` as if it was made here, filling the place `holder`.
+fn fresh(e: &Element, holder: Option<(String, String)>) -> Element {
+    let mut e = e.clone();
+    if let Some(m) = &mut e.more {
+        let m = Arc::make_mut(m);
+        (m.src, m.slide, m.unit, m.group, m.follows) = (NEW, NEW, NEW, None, false);
+        if let Some(h) = holder {
+            m.holder = Some(h);
+        }
+        m.hint &= m.holder.is_some();
+        let cells = m.table.iter_mut().flat_map(|t| {
+            t.style = None;
+            t.cells.iter_mut().flatten()
+        });
+        let bodies = cells.map(|c| {
+            (c.src, c.like) = (NEW, NEW);
+            &mut c.body
+        });
+        for p in bodies.chain(m.body.iter_mut()).flat_map(|b| &mut b.paras) {
+            (p.src, p.end.auto) = (NEW, None);
+            for r in &mut p.runs {
+                (r.src, r.look.auto) = (NEW, None);
+                r.field &= r.to.is_some();
+            }
+        }
+    }
+    e
+}
+
+/// Larger by `k`, with its text and lines.
+fn scaled(e: &mut Element, k: f64) {
+    (e.x, e.y, e.w, e.h) = (e.x * k, e.y * k, e.w * k, e.h * k);
+    let k = k as f32;
+    let Some(m) = e.more.as_mut().map(Arc::make_mut) else { return };
+    if let Some(l) = &mut m.line {
+        l.width *= k;
+    }
+    if let Some(s) = &mut m.shadow {
+        (s.dx, s.dy, s.blur) = (s.dx * k, s.dy * k, s.blur * k);
+    }
+    let Some(b) = &mut m.body else { return };
+    b.inset = b.inset.map(|v| v * k);
+    b.gap *= k;
+    b.all(&|c| (c.size, c.spacing) = (c.size * k, c.spacing * k));
+    for p in &mut b.paras {
+        (p.left, p.right, p.first) = (p.left * k, p.right * k, p.first * k);
+        for s in [&mut p.line, &mut p.before, &mut p.after] {
+            if let Space::Exact(v) = s {
+                *v *= k;
+            }
+        }
+    }
+}
+
+impl Way<'_> {
+    fn paint(&mut self, p: &mut Paint) {
+        // One whose picture is gone fills nothing.
+        if matches!(p, Paint::Picture { id, .. } if !self.pics.contains_key(id)) {
+            *p = Paint::None;
+        }
+    }
+
+    /// Where a link leads in the new file.
+    fn leads(&self, to: &mut Option<Arc<str>>) {
+        let Some(name) = to.as_deref().and_then(|t| t.strip_prefix('#')) else { return };
+        if !matches!(name, "next" | "prev" | "first" | "last" | "end") {
+            *to = self.slides.get(name).map(|n| format!("#{n}").into());
+        }
+    }
+
+    /// An object of the deck as new ones, and whether each is the object itself.
+    fn object(&mut self, e: &Element) -> Vec<(Element, bool)> {
+        let mut e = fresh(e, None);
+        let Some(m) = e.more.as_mut().map(Arc::make_mut) else { return Vec::new() };
+        self.paint(&mut m.fill);
+        self.leads(&mut m.to);
+        for r in m.body.iter_mut().flat_map(|b| &mut b.paras).chain(m.table.iter_mut().flat_map(|t| t.cells.iter_mut().flatten()).flat_map(|c| &mut c.body.paras)).flat_map(|p| &mut p.runs) {
+            if !r.field {
+                self.leads(&mut r.to);
+                // One that leads nowhere is only text.
+                r.look.link &= r.to.is_some();
+            }
+        }
+        let parts = std::mem::take(&mut m.parts);
+        if !parts.is_empty() {
+            let k = m.parts_w.take().filter(|v| *v > 0.0).map_or(1.0, |v| e.w.abs() / f64::from(v));
+            let (x, y) = (e.x.min(e.x + e.w), e.y.min(e.y + e.h));
+            let mut out: Vec<(Element, bool)> = Vec::new();
+            for p in &parts {
+                for (mut p, _) in self.object(p) {
+                    scaled(&mut p, k);
+                    (p.x, p.y) = (p.x + x, p.y + y);
+                    out.push((p, true));
+                }
+            }
+            // What was one object stays together.
+            if out.len() > 1 {
+                self.groups += 1;
+                for p in &mut out {
+                    if let Some(m) = p.0.more.as_mut().map(Arc::make_mut) {
+                        m.unit = self.groups;
+                    }
+                }
+            }
+            return out;
+        }
+        match m.fixed.as_str() {
+            "" => {}
+            "chart" if m.chart.is_some() => return vec![(e, true)],
+            "media" => {
+                let known = m.media.as_deref().is_some_and(|f| self.films.contains_key(f) || f.contains("://"));
+                if !known {
+                    m.fixed.clear();
+                    self.lost.push(Lost::Media);
+                }
+                if e.kind != "image" {
+                    // One without a picture of its own.
+                    let mut out = std::io::Cursor::new(Vec::new());
+                    if image::RgbImage::from_pixel(160, 90, image::Rgb([24, 24, 27])).write_to(&mut out, image::ImageFormat::Png).is_err() {
+                        return Vec::new();
+                    }
+                    self.pics.insert("film".into(), Picture { bytes: out.into_inner(), mime: "image/png".into(), width: 160, height: 90 });
+                    (e.kind, e.src) = ("image".into(), "media:film".into());
+                }
+            }
+            _ => {
+                // An object of another program goes over as what it shows.
+                m.fixed.clear();
+                m.chart = None;
+                self.lost.push(Lost::Other);
+                if e.kind != "image" && m.body.is_none() && m.table.is_none() && m.fill == Paint::None && m.line.is_none() {
+                    return Vec::new();
+                }
+            }
+        }
+        if e.kind == "image" && !e.src.strip_prefix("media:").is_some_and(|i| self.pics.contains_key(i)) {
+            self.lost.push(Lost::Pictures);
+            return Vec::new();
+        }
+        self.bent(e)
+    }
+
+    /// Bent text by the means of the other format.
+    fn bent(&self, mut e: Element) -> Vec<(Element, bool)> {
+        let Some(m) = e.more.as_deref().filter(|m| !m.warp.is_empty()).cloned() else { return vec![(e, true)] };
+        let b = frame(&e).0;
+        let shape = outline(&m, b.2, b.3, self.unit);
+        let q = text_box(&e, self.unit);
+        let q = (q.0 - b.0, q.1 - b.1, q.2, q.3);
+        let (top, low) = rails(&m.warp, &shape, q);
+        let mut n = m.clone();
+        let mut out = Vec::new();
+        if self.to == Format::Odp && m.warp != "path" {
+            if m.fill != Paint::None || m.line.is_some() {
+                // The shape behind the text is an object of its own.
+                let mut back = e.clone();
+                back.more = Some(Arc::new(More { warp: String::new(), body: None, ..m.clone() }));
+                out.push((back, false));
+            }
+            let path = |p: &[(f32, f32)]| Outline { stroke: true, cmds: p.iter().enumerate().map(|(i, p)| if i == 0 { Cmd::M(p.0, p.1) } else { Cmd::L(p.0, p.1) }).collect(), ..Outline::default() };
+            n.geo = Geo::Paths(Shape { paths: std::iter::once(&top).chain(&low).map(|p| path(p)).collect(), text: None }, b.2, b.3);
+            (n.warp, n.line) = ("path".into(), None);
+            n.fill = Paint::Solid(m.body.as_ref().map_or([0, 0, 0, 255], |b| b.look_at(0).color));
+        } else if self.to == Format::Pptx && m.warp == "path" {
+            // The form of the other program that runs nearest to it.
+            let far = |k: &str| {
+                let line = rails(k, &shape, (0.0, 0.0, b.2, b.3)).0;
+                let at = |v: &[(f32, f32)], i: usize| v[(v.len() - 1) * i / 8];
+                (0..=8).map(|i| { let (p, q) = (at(&top, i), at(&line, i)); (p.0 - q.0).hypot(p.1 - q.1) }).sum::<f32>()
+            };
+            let kinds: &[&str] = if low.is_some() { &["textPlain"] } else { &["textArchUp", "textArchDown", "textCircle", "textPlain"] };
+            n.warp = kinds.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(&"textPlain").to_string();
+            if let (Some(c), Some(b)) = (m.fill.color(), &mut n.body) {
+                b.all(&|k| k.color = c);
+            }
+            (n.geo, n.fill, n.line) = (Geo::Rect, Paint::None, None);
+        }
+        e.more = Some(Arc::new(n));
+        out.push((e, true));
+        out
+    }
+
+    fn slide(&mut self, st: &State, i: usize, s: &DeckSlide) -> DeckSlide {
+        let mut out = s.clone();
+        out.elements.clear();
+        let (Some(old), Some(d)) = (s.more.as_deref(), st.design.as_deref()) else { return out };
+        let mut more = SlideMore { src: NEW, builds: Vec::new(), foot: Default::default(), ..old.clone() };
+        if let Some(g) = &mut more.ground {
+            self.paint(g);
+        }
+        let look = d.looks.get(old.look);
+        // The footers this slide has on.
+        for e in look.into_iter().filter(|_| old.shapes).flat_map(|l| &l.shapes) {
+            let Some(k) = foot(e) else { continue };
+            let Some(says) = &old.foot[k] else { continue };
+            let mut e = if k == 2 { e.clone() } else { footed(e, says, false) };
+            if let Some(m) = e.more.as_mut().map(Arc::make_mut) {
+                m.holder = None;
+                for r in m.body.iter_mut().flat_map(|b| &mut b.paras).flat_map(|p| &mut p.runs).filter(|r| r.field && k == 2) {
+                    r.text = (d.first + i as i64).to_string();
+                }
+            }
+            out.elements.extend(self.object(&e).into_iter().map(|e| e.0));
+        }
+        let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut taken: Vec<(String, String)> = Vec::new();
+        let mut kinds: Vec<&str> = Vec::new();
+        for e in &s.elements {
+            let src = e.more.as_ref().map_or(NEW, |m| m.src);
+            for (mut e, own) in self.object(e) {
+                let plain = e.kind == "text";
+                if let Some(m) = e.more.as_mut().map(Arc::make_mut) {
+                    let kind = m.holder.take().filter(|_| plain && m.body.is_some()).and_then(|h| match h.0.as_str() {
+                        "title" | "ctrTitle" => Some("title"),
+                        "subTitle" => Some("subTitle"),
+                        "body" | "obj" | "" => Some("body"),
+                        _ => None,
+                    });
+                    m.holder = kind.and_then(|k| {
+                        if self.to == Format::Odp {
+                            return Some((k.to_string(), String::new()));
+                        }
+                        let free = look?.holders.iter().filter_map(|h| h.more.as_ref()?.holder.clone()).find(|h| h.0 == k && !taken.contains(h))?;
+                        taken.push(free.clone());
+                        Some(free)
+                    });
+                    m.hint &= m.holder.is_some();
+                    kinds.extend(kind);
+                }
+                if own && src != NEW {
+                    at.entry(src).or_default().push(out.elements.len());
+                }
+                out.elements.push(e);
+            }
+        }
+        more.builds = old.builds.iter().map(|b| b.iter().flat_map(|(src, p)| at.get(src).into_iter().flatten().map(|k| (*k, *p))).collect::<Vec<_>>()).filter(|b| !b.is_empty()).collect();
+        if self.to == Format::Odp {
+            more.look = old.look * odp::KINDS + odp::layout_of(&kinds);
+        }
+        out.more = Some(Arc::new(more));
+        out
+    }
+}

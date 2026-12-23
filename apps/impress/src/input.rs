@@ -4,12 +4,14 @@
 use std::path::Path;
 
 use lite_compat::odp_spec as spec;
+use lite_impress_core::foreign::{self as rich, Chars, Mark, Para, Rgba};
 use lite_impress_core::model::{self, DeckSlide, Element, PAGE_H, PAGE_W};
 use lite_impress_core::package::Picture;
 use lite_office::files;
 use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::boxtext::{Editor, Event as Typed};
 use lite_ui::button::ButtonKind;
+use lite_ui::dnd::Dropped;
 use lite_ui::filechooser::{Filter, Options};
 use lite_ui::keys::code;
 use lite_ui::menu::{Entry, Item};
@@ -18,11 +20,11 @@ use lite_ui::textarea::TaEvent;
 use lite_ui::{i18n, inside, Key};
 
 use crate::doc::{self, element, Format};
+use crate::foreign::edit;
 use crate::{present, stage, t, tag, view, Act, Answer, Drag, Event as Ev, Impress, Next, Place, APP, STORE};
 
 const SIZES: [&str; 12] = ["10", "12", "14", "16", "18", "20", "24", "28", "32", "40", "54", "72"];
 const WIDTHS: [&str; 6] = ["1", "2", "3", "4", "6", "10"];
-const PAGE: (f32, f32) = (PAGE_W as f32, PAGE_H as f32);
 const TRANSITIONS: [&str; 5] = ["none", "fade", "slide", "push", "zoom"];
 const PLACES: [&str; 4] = ["full", "left", "right", "center"];
 
@@ -33,6 +35,7 @@ fn item(id: u32, label: impl Into<String>, icon: &'static str) -> Entry {
 pub fn event(me: &mut Impress, cx: &mut Cx<Impress>, e: Ev) -> bool {
     match e {
         Ev::Pass => return false,
+        Ev::Form(tag::PASSWORD, f) => me.unlock(cx, lite_office::crypt::Secret::new(f.value(0).to_string())),
         Ev::Done | Ev::Status(_) | Ev::Form(..) => {}
         Ev::Do(a) => act(me, cx, a),
         Ev::Documents => documents(me, cx),
@@ -52,6 +55,7 @@ pub fn event(me: &mut Impress, cx: &mut Cx<Impress>, e: Ev) -> bool {
             }
         }
         Ev::Cancel(tag::SAVE_AS) => me.next = None,
+        Ev::Cancel(tag::PASSWORD) => me.locked = None,
         Ev::Cancel(_) => {}
     }
     true
@@ -70,9 +74,81 @@ fn object(me: &mut Impress, cx: &mut Cx<Impress>, what: Option<&str>, f: impl Fn
     });
 }
 
+/// Whether the chosen object is another program's, with looks of its own.
+fn is_rich(me: &Impress) -> bool {
+    me.object.and_then(|i| me.slide().elements.get(i)).is_some_and(|e| e.more.is_some())
+}
+
+/// What is selected of the text being typed, of a rich object: its bytes.
+fn part(me: &Impress) -> Option<(usize, usize)> {
+    me.edit.as_ref().and_then(|(_, e)| e.selection())
+}
+
+/// Changes the looks of what is selected; of the next letters while typing with nothing
+/// selected; else of the whole object.
+fn restyle(me: &mut Impress, cx: &mut Cx<Impress>, f: &dyn Fn(&mut Chars)) {
+    let (cell, part) = (view::cell(me), part(me));
+    if let (Some((_, e)), None) = (&me.edit, part) {
+        let at = e.cursor();
+        let now = me.object.and_then(|i| me.slide().elements.get(i)).and_then(|e| edit::look(e, cell, at)).map(|k| k.0);
+        if let Some(mut k) = me.pen.take().or(now) {
+            f(&mut k);
+            me.pen = Some(k);
+        }
+        return me.sync(cx);
+    }
+    object(me, cx, None, |e| edit::restyle(e, cell, part, f));
+}
+
+/// The same for the paragraphs the cursor or the selection is in.
+fn paras(me: &mut Impress, cx: &mut Cx<Impress>, f: &dyn Fn(&mut Para)) {
+    let cell = view::cell(me);
+    let part = me.edit.as_ref().map(|(_, e)| e.selection().unwrap_or((e.cursor(), e.cursor())));
+    object(me, cx, None, |e| edit::paras(e, cell, part, f));
+}
+
+/// The looks the toolbar shows: those a button turns around.
+fn looks(me: &Impress) -> Option<(Chars, Option<Mark>)> {
+    let at = me.edit.as_ref().map_or(0, |(_, e)| e.selection().map_or(e.cursor(), |s| s.0 + 1));
+    let (k, p) = edit::look(me.slide().elements.get(me.object?)?, view::cell(me), at)?;
+    Some((me.pen.clone().unwrap_or(k), p.bullet.as_ref().map(|b| b.mark.clone())))
+}
+
+/// The buttons that change text and paragraphs of a rich object.
+fn rich_act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) -> bool {
+    let Some((now, mark)) = looks(me) else { return false };
+    let point = me.d.st.design.as_ref().map_or(1.0, |d| d.point as f32);
+    match a {
+        Act::Bold => restyle(me, cx, &|c| c.bold = !now.bold),
+        Act::Italic => restyle(me, cx, &|c| c.italic = !now.italic),
+        Act::Underline => restyle(me, cx, &|c| c.underline = !now.underline),
+        Act::Left => paras(me, cx, &|p| p.align = 0),
+        Act::Center => paras(me, cx, &|p| p.align = 1),
+        Act::Right => paras(me, cx, &|p| p.align = 2),
+        Act::Bullets | Act::Numbers => {
+            let to = match (a, &mark) {
+                (Act::Bullets, Some(Mark::Text(_) | Mark::Picture(_))) | (Act::Numbers, Some(Mark::Count(..))) => None,
+                (Act::Bullets, _) => Some(Mark::Text("\u{2022}".into())),
+                _ => Some(Mark::Count("arabicPeriod".into(), 1)),
+            };
+            paras(me, cx, &|p| edit::listed(p, to.clone(), point));
+        }
+        Act::Indent => paras(me, cx, &|p| edit::indent(p, true, point)),
+        Act::Outdent => paras(me, cx, &|p| edit::indent(p, false, point)),
+        _ => return false,
+    }
+    true
+}
+
 pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
-    // Bold on what is being typed keeps the typing going.
-    if !matches!(a, Act::Bold | Act::Italic | Act::Left | Act::Center | Act::Right) {
+    let rich = is_rich(me);
+    let look = matches!(a, Act::Bold | Act::Italic | Act::Underline | Act::Left | Act::Center | Act::Right | Act::Bullets | Act::Numbers | Act::Indent | Act::Outdent);
+    if rich && look && rich_act(me, cx, a) {
+        return;
+    }
+    let cell = view::cell(me);
+    // Looks of what is being typed keep the typing going.
+    if !look && !(rich && matches!(a, Act::Size | Act::Ink | Act::VAlign)) {
         commit(me, cx);
     }
     let at = me.sh.anchor(a);
@@ -110,6 +186,12 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
         Act::AddSlide => add_slide(me, cx, false),
         Act::CopySlide => add_slide(me, cx, true),
         Act::DropSlide => drop_slide(me, cx),
+        Act::Layout if me.d.st.design.is_some() => {
+            let (Some(d), now) = (me.d.st.design.clone(), me.slide().more.as_ref().map(|m| m.look)) else { return };
+            let many = d.looks.iter().any(|l| l.part != d.looks[0].part && l.name.contains('\u{1f}'));
+            let rows = d.looks.iter().enumerate().map(|(i, l)| Entry::Item(Item::new(i as u32, view::look_label(l, many), "ui/present").checked(Some(i) == now))).collect();
+            me.sh.menu(cx, rows, at, tag::LAYOUT);
+        }
         Act::Layout => {
             let now = me.slide().base.layout.clone();
             let rows = spec::LAYOUTS.iter().enumerate().map(|(i, l)| Entry::Item(Item::new(i as u32, view::layout_label(l), "ui/present").checked(*l == now))).collect();
@@ -138,7 +220,7 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
             me.relayout(cx);
         }
         Act::Size => {
-            let now = e.map(|e| format!("{:.0}", e.size)).unwrap_or_default();
+            let now = view::look(me).size;
             let mut rows: Vec<Entry> = SIZES.iter().enumerate().map(|(i, s)| Entry::Item(Item::new(i as u32, *s, "ui/type").checked(*s == now))).collect();
             rows.push(item(100, t("lite.office.other"), "ui/more"));
             me.sh.menu(cx, rows, at, tag::SIZE);
@@ -148,10 +230,24 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
         Act::Left => object(me, cx, None, |e| e.align = "left".into()),
         Act::Center => object(me, cx, None, |e| e.align = "center".into()),
         Act::Right => object(me, cx, None, |e| e.align = "right".into()),
+        // Only a rich object has them.
+        Act::Underline | Act::Bullets | Act::Numbers | Act::Indent | Act::Outdent => {}
         Act::VAlign => {
             let now = e.map(|e| e.valign).unwrap_or_default();
             let rows = ["top", "middle", "bottom"].iter().enumerate().map(|(i, l)| Entry::Item(Item::new(i as u32, i18n::tn("plugin.impress.valign", l), "ui/swap-vertical").checked(*l == now))).collect();
             me.sh.menu(cx, rows, at, tag::VALIGN);
+        }
+        Act::Ink | Act::Fill | Act::Stroke if rich => {
+            // The palette at once: the deck's names for its colors are its own.
+            let k = looks(me).map(|k| k.0.color);
+            let of = |s: String| rich::rgba(&s);
+            let (tag, now) = match a {
+                Act::Ink => (tag::INK, k),
+                Act::Fill => (tag::FILL, e.and_then(|e| of(e.fill))),
+                _ => (tag::STROKE, e.and_then(|e| of(e.stroke))),
+            };
+            let auto = if a == Act::Ink { t("plugin.impress.color.auto") } else { t("plugin.impress.color.none") };
+            me.sh.colors(cx, at, auto, t("lite.office.colorCode"), now.map(|c| [c[0], c[1], c[2]]), tag + 1000);
         }
         Act::Ink | Act::Fill | Act::Stroke => {
             let (tag, auto) = match a {
@@ -169,7 +265,7 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
             me.sh.menu(cx, rows, at, tag);
         }
         Act::StrokeWidth => {
-            let rows = WIDTHS.iter().enumerate().map(|(i, w)| Entry::Item(Item::new(i as u32, *w, "ui/stroke").checked(e.as_ref().is_some_and(|e| format!("{:.0}", e.stroke_width) == *w)))).collect();
+            let rows = WIDTHS.iter().enumerate().map(|(i, w)| Entry::Item(Item::new(i as u32, *w, "ui/stroke").checked(e.as_ref().is_some_and(|e| format!("{:.0}", if rich { view::points(me, e.stroke_width) } else { e.stroke_width }) == *w)))).collect();
             me.sh.menu(cx, rows, at, tag::WIDTH);
         }
         Act::Place => {
@@ -180,6 +276,23 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
         Act::Alt => {
             let now = e.map(|e| e.alt).unwrap_or_default();
             me.sh.prompt(cx, t("plugin.impress.object.altPlaceholder"), &now, t("lite.office.ok"), t("lite.office.cancel"), tag::ALT);
+        }
+        Act::RowAdd | Act::RowDel | Act::ColAdd | Act::ColDel if rich => {
+            let Some(e) = e else { return };
+            let column = matches!(a, Act::ColAdd | Act::ColDel);
+            let n = if column { e.rows.first().map_or(0, Vec::len) } else { e.rows.len() };
+            let add = matches!(a, Act::RowAdd | Act::ColAdd);
+            // By the cell that was typed in, else at the end.
+            let at = cell.map_or(n.saturating_sub(1), |c| if column { c.1 } else { c.0 });
+            if n < 2 && !add {
+                return;
+            }
+            object(me, cx, None, |e| {
+                rich::table_edit(e, column, if add { at + 1 } else { at }, add);
+                if let Some(t) = e.more.as_ref().and_then(|m| m.table.as_ref()).filter(|_| !column) {
+                    e.h = t.rows.iter().map(|r| f64::from(r.0)).sum();
+                }
+            });
         }
         Act::RowAdd => object(me, cx, None, |e| {
             if e.rows.len() < model::MAX_TABLE_ROWS {
@@ -206,6 +319,12 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
         }),
         Act::Header => object(me, cx, None, |e| e.header = !e.header),
         Act::Behind => object(me, cx, None, |e| e.behind = !e.behind),
+        Act::Front | Act::Back if rich => {
+            let Some(i) = me.object else { return };
+            let mut to = i;
+            me.change(cx, None, |s| to = rich::order(&mut s.elements, i, a == Act::Front));
+            me.object = Some(to);
+        }
         Act::Front | Act::Back => {
             let Some(i) = me.object else { return };
             let to = if a == Act::Front { (i + 1).min(me.slide().elements.len() - 1) } else { i.saturating_sub(1) };
@@ -238,7 +357,11 @@ fn add_slide(me: &mut Impress, cx: &mut Cx<Impress>, copy: bool) {
         return;
     }
     me.d.change(at, None, |st| {
-        let mut s = if copy { st.slides[at].clone() } else { model::canonical_slide(DeckSlide::blank()) };
+        let mut s = if copy { st.slides[at].clone() } else if let Some(d) = &st.design {
+            // After a title comes the content; else another like this one.
+            let now = st.slides[at].more.as_ref().map_or(0, |m| m.look);
+            st.new_slide(if now == edit::look_for(d, "title") { edit::look_for(d, "content") } else { now })
+        } else { model::canonical_slide(DeckSlide::blank()) };
         if copy {
             s.elements.iter_mut().for_each(|e| e.id = model::new_element_id());
         } else {
@@ -271,6 +394,14 @@ fn put(me: &mut Impress, cx: &mut Cx<Impress>, mut e: Element, off: f64) {
     }
     e.id = model::new_element_id();
     (e.x, e.y) = (e.x + off, e.y + off);
+    if let Some(d) = &me.d.st.design {
+        if e.more.is_none() {
+            // The middle of this page, and the size of this deck's text.
+            e.y += (d.height - PAGE_H) / 2.0;
+            e.size *= if e.kind == "text" { 18.0 / 20.0 * d.point } else { d.point };
+            e = rich::adopt(e, d);
+        }
+    }
     me.change(cx, None, |s| s.elements.push(e));
     me.object = Some(me.slide().elements.len() - 1);
     me.changed(cx);
@@ -288,12 +419,19 @@ fn drop_object(me: &mut Impress, cx: &mut Cx<Impress>) {
     }
 }
 
-pub fn add_picture(me: &mut Impress, cx: &mut Cx<Impress>, p: Picture, name: &str) {
+pub fn add_picture(me: &mut Impress, cx: &mut Cx<Impress>, p: Picture, name: &str, at: Option<(f32, f32)>) {
     let (w, h) = (f64::from(p.width.max(1)), f64::from(p.height.max(1)));
     let k = (300.0 / w).min(220.0 / h);
+    if me.slide().elements.len() >= model::MAX_ELEMENTS {
+        return me.sh.say(cx, t("plugin.impress.toast.tooManyObjects"), true);
+    }
     let src = me.d.add_picture(p);
     let e = Element { src, alt: name.into(), w: w * k, h: h * k, x: (PAGE_W - w * k) / 2.0, y: (PAGE_H - h * k) / 2.0, ..element("image", "") };
     put(me, cx, e, 0.0);
+    if let Some((x, y)) = at {
+        me.d.seal();
+        object(me, cx, None, |e| (e.x, e.y) = (f64::from(x) - e.w / 2.0, f64::from(y) - e.h / 2.0));
+    }
 }
 
 // ---------- Menus ----------
@@ -320,7 +458,7 @@ fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
 
 fn slide_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
     let (i, n) = (me.at, me.d.st.slides.len());
-    let rows = vec![
+    let mut rows = vec![
         item(0, t("plugin.impress.ops.addSlide"), "ui/plus"),
         item(1, t("plugin.impress.object.duplicate"), "ui/copy"),
         Entry::Item(Item::new(2, t("plugin.impress.ops.moveUp"), "ui/chevron-up").disabled(i == 0)),
@@ -328,6 +466,9 @@ fn slide_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
         Entry::Separator,
         Entry::Item(Item::new(4, t("plugin.impress.ops.deleteSlide"), "ui/trash").disabled(n < 2)),
     ];
+    if let Some(m) = &me.slide().more {
+        rows.insert(4, Entry::Item(Item::new(5, t("lite.office.hideSlide"), "ui/eye").checked(m.hidden)));
+    }
     me.sh.menu_at(cx, rows, at, tag::SLIDE);
 }
 
@@ -344,10 +485,13 @@ fn object_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
             Entry::Separator,
             item(4, t("plugin.impress.object.forward"), "ui/chevron-up"),
             item(5, t("plugin.impress.object.backward"), "ui/chevron-down"),
-            Entry::Item(Item::new(6, t("plugin.impress.object.behind"), "ui/layers").checked(behind)),
             item(7, t("plugin.impress.object.duplicate"), "ui/copy"),
             item(8, t("plugin.impress.object.delete"), "ui/trash"),
         ]);
+    }
+    if one && !is_rich(me) {
+        let at = rows.len() - 2;
+        rows.insert(at, Entry::Item(Item::new(6, t("plugin.impress.object.behind"), "ui/layers").checked(behind)));
     }
     me.sh.menu_at(cx, rows, at, tag::CONTEXT);
 }
@@ -393,6 +537,13 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
                 }
             }
         },
+        tag::LAYOUT if me.d.st.design.is_some() => {
+            if let Some(d) = me.d.st.design.clone() {
+                me.change(cx, None, |s| rich::relook(s, &d, i));
+                me.object = None;
+                me.changed(cx);
+            }
+        }
         tag::LAYOUT => {
             let to = spec::LAYOUTS[i % spec::LAYOUTS.len()];
             me.change(cx, None, |s| doc::set_layout(s, to));
@@ -404,11 +555,18 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
         }
         tag::TRANSITION => me.change(cx, None, |s| s.base.transition = TRANSITIONS[i % 5].into()),
         tag::SIZE if id == 100 => {
-            let now = me.object.and_then(|i| me.slide().elements.get(i)).map(|e| format!("{:.0}", e.size)).unwrap_or_default();
+            let now = view::look(me).size;
             me.sh.prompt(cx, t("plugin.impress.object.size"), &now, t("lite.office.ok"), t("lite.office.cancel"), tag::SIZE_OTHER);
         }
-        tag::SIZE => object(me, cx, None, |e| e.size = SIZES[i % SIZES.len()].parse().unwrap_or(20.0)),
-        tag::WIDTH => object(me, cx, None, |e| e.stroke_width = WIDTHS[i % WIDTHS.len()].parse().unwrap_or(2.0)),
+        tag::SIZE => size(me, cx, SIZES[i % SIZES.len()].parse().unwrap_or(20.0)),
+        tag::WIDTH => {
+            let k = if is_rich(me) { me.d.st.design.as_ref().map_or(1.0, |d| d.point) } else { 1.0 };
+            object(me, cx, None, |e| e.stroke_width = k * WIDTHS[i % WIDTHS.len()].parse().unwrap_or(2.0));
+        }
+        tag::VALIGN if is_rich(me) => {
+            let cell = view::cell(me);
+            object(me, cx, None, |e| edit::stand(e, cell, (i % 3) as u8));
+        }
         tag::VALIGN => object(me, cx, None, |e| e.valign = ["top", "middle", "bottom"][i % 3].into()),
         tag::INK | tag::FILL | tag::STROKE => match id {
             0 => color(me, cx, what, None),
@@ -440,6 +598,12 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
             1 => add_slide(me, cx, true),
             2 => move_slide(me, cx, me.at, me.at.saturating_sub(1)),
             3 => move_slide(me, cx, me.at, me.at + 1),
+            5 => me.change(cx, None, |s| {
+                if let Some(m) = &mut s.more {
+                    let m = std::sync::Arc::make_mut(m);
+                    m.hidden = !m.hidden;
+                }
+            }),
             _ => drop_slide(me, cx),
         },
         tag::CONTEXT => match id {
@@ -473,8 +637,41 @@ fn move_slide(me: &mut Impress, cx: &mut Cx<Impress>, from: usize, to: usize) {
     }
 }
 
+/// The text is this large: points in another program's deck.
+fn size(me: &mut Impress, cx: &mut Cx<Impress>, n: f64) {
+    let n = n.clamp(1.0, 400.0);
+    let Some(d) = me.d.st.design.clone().filter(|_| is_rich(me)) else { return object(me, cx, None, |e| e.size = n) };
+    let to = (n * d.point) as f32;
+    if part(me).is_some() || me.edit.is_some() {
+        return restyle(me, cx, &|c| c.size = to);
+    }
+    // All of it: what is larger or smaller stays so.
+    if let Some(k) = looks(me).map(|k| to / k.0.size.max(0.1)) {
+        restyle(me, cx, &|c| c.size = (c.size * k).max(1.0));
+    }
+}
+
 fn color(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, c: Option<String>) {
     let what = if what >= 1000 { what - 1000 } else { what };
+    if let Some(d) = me.d.st.design.clone().filter(|_| is_rich(me)) {
+        let c: Option<Rgba> = c.and_then(|c| rich::color_in(&d, &c));
+        let under = edit::ground(&me.d.st, me.slide());
+        return match what {
+            tag::INK => {
+                // Without one of its own it goes with its ground.
+                let on = me.object.and_then(|i| rich::rgba(&me.slide().elements.get(i)?.fill)).unwrap_or(under);
+                restyle(me, cx, &|k| match c {
+                    Some(c) => (k.color, k.auto) = (c, None),
+                    None => {
+                        k.auto = Some(k.color);
+                        k.stand_on(on, &d);
+                    }
+                });
+            }
+            tag::FILL => object(me, cx, None, |e| edit::fill(e, c, under, &d)),
+            _ => object(me, cx, None, |e| e.stroke = c.map_or_else(|| "none".into(), rich::hex)),
+        };
+    }
     object(me, cx, None, |e| match what {
         tag::INK => e.color = c.unwrap_or_else(|| "auto".into()),
         tag::FILL => e.fill = c.unwrap_or_else(|| "none".into()),
@@ -486,7 +683,7 @@ fn text(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, s: &str) {
     match what {
         tag::SIZE_OTHER => {
             if let Ok(n) = s.replace(',', ".").parse::<f64>() {
-                object(me, cx, None, |e| e.size = n);
+                size(me, cx, n);
             }
         }
         tag::INK_CODE | tag::FILL_CODE | tag::STROKE_CODE => {
@@ -559,7 +756,7 @@ fn chosen(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, p: &Path) {
         tag::OPEN => me.leave(cx, Next::Open(p.to_path_buf())),
         tag::SAVE_AS => {
             let f = Format::of(&files::ext_of(p)).filter(|f| *f != Format::Pdf).unwrap_or(Format::Odp);
-            me.save_to(cx, p.to_path_buf(), f);
+            me.write(cx, p.to_path_buf(), f);
         }
         tag::EXPORT_TO => {
             commit(me, cx);
@@ -573,7 +770,7 @@ fn chosen(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, p: &Path) {
         tag::PICTURE => {
             let p = p.to_path_buf();
             me.busy(cx);
-            me.jobs.spawn(move || Answer::Picture { result: std::fs::read(&p).map_err(|e| e.to_string()).and_then(doc::picture), name: files::title_of(&p) });
+            me.jobs.spawn(move || Answer::Picture { result: std::fs::read(&p).map_err(|e| e.to_string()).and_then(doc::picture), name: files::title_of(&p), at: None });
         }
         _ => {}
     }
@@ -595,17 +792,21 @@ fn edit(me: &mut Impress, cx: &mut Cx<Impress>, p: Place, at: Option<(f32, f32)>
     commit(me, cx);
     let mut e = Editor::new(&text_at(me, &p));
     e.single = matches!(p, Place::Field("title" | "attribution"));
+    (me.pen, me.typing, me.typed_in) = (None, 0, None);
     me.object = match p {
         Place::Field(_) => None,
         Place::Text(i) | Place::Cell(i, ..) => Some(i),
     };
     me.edit = Some((p, e));
+    if let (true, Some((_, e))) = (is_rich(me), &mut me.edit) {
+        e.soft = Some(rich::BREAK);
+    }
     me.notes_focus = false;
     me.notes.focused = false;
     me.d.seal();
-    if let (Some((x, y)), Some((r, st, l))) = (at, view::typed(me)) {
+    if let (Some((x, y)), Some(l)) = (at, view::typed(me)) {
         if let Some((_, e)) = &mut me.edit {
-            let i = l.at(e.text(), &st, x - r.0, y - r.1, &me.sh.text);
+            let i = l.at(e, x, y, &me.sh.text);
             e.place(i, false);
         }
     }
@@ -613,38 +814,64 @@ fn edit(me: &mut Impress, cx: &mut Cx<Impress>, p: Place, at: Option<(f32, f32)>
     me.sync(cx);
 }
 
-/// Takes what is typed into the slide as it is typed: one step until it is left.
-fn typed(me: &mut Impress, cx: &mut Cx<Impress>) {
+/// Takes what is typed into the slide as it is typed: one step until it is left. `new`:
+/// the bytes that were put in, for the looks chosen before.
+fn typed(me: &mut Impress, cx: &mut Cx<Impress>, new: Option<(usize, usize)>) {
     let Some((p, e)) = &me.edit else { return };
     let (p, s) = (p.clone(), e.text().to_string());
     let what = format!("{p:?}");
-    me.change(cx, Some(&what), |slide| match &p {
+    let bars = |me: &Impress| (me.d.dirty(), me.d.can_undo(), me.d.can_redo(), view::look(me));
+    // What else moves with the text: the box that grows, the size all of a slide's text shares.
+    let around = |me: &Impress| (me.slide().base.fit, me.object.and_then(|i| me.slide().elements.get(i)).map(|e| (e.x, e.y, view::frame(me, e).0)));
+    let old = (bars(me), around(me));
+    let pen = me.pen.take().filter(|_| new.is_some());
+    let cell = view::cell(me);
+    me.quietly(Some(&what), |slide| match &p {
         Place::Field(f) => doc::set_field(slide, f, &s),
         Place::Text(i) => {
             if let Some(e) = slide.elements.get_mut(*i) {
                 // A label's look is only kept once it has a text.
-                if e.kind == "shape" && e.text.is_empty() {
+                if e.kind == "shape" && e.text.is_empty() && e.more.is_none() {
                     (e.size, e.align) = (if e.size > 0.0 { e.size } else { 18.0 }, if e.align.is_empty() { "center".into() } else { e.align.clone() });
                     if e.color.is_empty() {
                         e.color = "light".into();
                     }
                 }
                 e.text = s;
+                rich::settle(e);
             }
         }
         Place::Cell(i, r, c) => {
-            if let Some(x) = slide.elements.get_mut(*i).and_then(|e| e.rows.get_mut(*r)?.get_mut(*c)) {
+            let Some(e) = slide.elements.get_mut(*i) else { return };
+            if let Some(x) = e.rows.get_mut(*r).and_then(|r| r.get_mut(*c)) {
                 *x = s;
             }
+            rich::settle(e);
         }
     });
+    if let (Some(k), Some(part)) = (pen, new) {
+        let i = me.object;
+        me.quietly(Some(&what), |slide| {
+            if let Some(e) = i.and_then(|i| slide.elements.get_mut(i)) {
+                edit::restyle(e, cell, Some(part), &|c| *c = k.clone());
+            }
+        });
+    }
+    if bars(me) != old.0 {
+        me.sync(cx);
+    }
+    let same = around(me) == old.1;
+    me.typed(cx, same);
 }
 
 /// Stops typing.
 pub fn commit(me: &mut Impress, cx: &mut Cx<Impress>) {
     if me.edit.take().is_some() {
         me.d.seal();
+        me.pen = None;
+        me.thumb_due = None;
         cx.mark_area(me.sh.id, me.lay_stage);
+        cx.mark_area(me.sh.id, me.lay_strip);
     }
 }
 
@@ -678,8 +905,12 @@ pub fn pasted(me: &mut Impress, cx: &mut Cx<Impress>, s: String) {
             take_notes(me, cx);
         }
     } else if let Some((_, e)) = &mut me.edit {
+        let from = e.selection().map_or(e.cursor(), |s| s.0);
         e.insert(&s);
-        typed(me, cx);
+        let to = e.cursor();
+        me.d.seal();
+        typed(me, cx, Some((from, to)));
+        me.d.seal();
     } else if me.copied.is_some() {
         paste_object(me, cx);
     } else if !s.trim().is_empty() {
@@ -699,7 +930,11 @@ fn take_notes(me: &mut Impress, cx: &mut Cx<Impress>) {
 fn object_at(me: &Impress, x: f32, y: f32) -> Option<usize> {
     let reach = 4.0 / view::zoom(me);
     let list = &me.slide().elements;
-    let hit = |i: &usize| objects::on(stage::rect(&list[*i]), DeckSlide::is_line(&list[*i]), x, y, reach);
+    let hit = |i: &usize| {
+        let (r, angle) = view::frame(me, &list[*i]);
+        let (x, y) = objects::turned((x, y), (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), -angle);
+        objects::on(r, DeckSlide::is_line(&list[*i]), x, y, reach)
+    };
     let over = (0..list.len()).rev().filter(|i| !list[*i].behind).find(hit);
     // Those behind the text only where there is no text to click.
     over.or_else(|| {
@@ -772,12 +1007,13 @@ fn press(me: &mut Impress, cx: &mut Cx<Impress>, button: u32, x: f32, y: f32) {
     let (px, py) = view::to_page(me, x, y);
     let reach = 9.0 / view::zoom(me);
     // Inside what is being typed: the cursor.
-    if let Some((r, st, l)) = view::typed(me) {
+    if let Some(l) = view::typed(me) {
+        let r = l.area();
         if button == BTN_LEFT && inside((r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0), px, py) {
             let (_, shift) = cx.modifiers();
             let clicks = me.sh.clicks;
             if let Some((_, e)) = &mut me.edit {
-                e.place(l.at(e.text(), &st, px - r.0, py - r.1, &me.sh.text), shift);
+                e.place(l.at(e, px, py, &me.sh.text), shift);
                 match clicks {
                     2 => e.select_word(),
                     3 => e.select_all(),
@@ -785,18 +1021,21 @@ fn press(me: &mut Impress, cx: &mut Cx<Impress>, button: u32, x: f32, y: f32) {
                 }
             }
             me.drag = Some(Drag::Select);
-            return cx.mark_area(me.sh.id, me.lay_stage);
+            return moved(me, cx);
         }
     }
     // A handle of the chosen object.
     if let (Some(i), None, BTN_LEFT) = (me.object, &me.edit, button) {
         let e = &me.slide().elements[i];
-        if let Some(h) = objects::handle_at(stage::rect(e), DeckSlide::is_line(e), px, py, reach) {
-            me.drag = Some(Drag::Size(i, h, stage::rect(e)));
+        let (r, angle) = view::frame(me, e);
+        let (px, py) = objects::turned((px, py), (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), -angle);
+        if let Some(h) = objects::handle_at(r, DeckSlide::is_line(e), px, py, reach).filter(|_| !edit::fixed(e)) {
+            me.drag = Some(Drag::Size(i, h, r));
             me.d.seal();
             return;
         }
     }
+    let chosen = me.object;
     commit(me, cx);
     if let Some(i) = object_at(me, px, py) {
         me.choose(cx, Some(i));
@@ -804,7 +1043,13 @@ fn press(me: &mut Impress, cx: &mut Cx<Impress>, button: u32, x: f32, y: f32) {
             return object_menu(me, cx, (x, y));
         }
         let e = me.slide().elements[i].clone();
-        if me.sh.clicks == 2 {
+        if e.more.is_some() {
+            if let Some(p) = rich_place(me, i, &e, (px, py), chosen == Some(i)) {
+                edit(me, cx, p, Some((px, py)));
+                me.drag = Some(Drag::Select);
+                return;
+            }
+        } else if me.sh.clicks == 2 {
             match e.kind.as_str() {
                 "text" => return edit(me, cx, Place::Text(i), Some((px, py))),
                 "shape" if !DeckSlide::is_line(&e) => return edit(me, cx, Place::Text(i), None),
@@ -820,6 +1065,7 @@ fn press(me: &mut Impress, cx: &mut Cx<Impress>, button: u32, x: f32, y: f32) {
             }
         }
         me.d.seal();
+        // Moved by its own box: that of a table has the height of its text.
         me.drag = Some(Drag::Move(i, (px, py), stage::rect(&e), false));
         return;
     }
@@ -832,6 +1078,42 @@ fn press(me: &mut Impress, cx: &mut Cx<Impress>, button: u32, x: f32, y: f32) {
         edit(me, cx, Place::Field(f.name), Some((px, py)));
         me.drag = Some(Drag::Select);
     }
+}
+
+/// Where a click on a rich object types: the places of the layout at once, as on a slide
+/// made here (unless their edge is taken), others and those already chosen by two clicks.
+fn rich_place(me: &Impress, i: usize, e: &Element, at: (f32, f32), chosen: bool) -> Option<Place> {
+    if edit::fixed(e) {
+        return None;
+    }
+    let twice = me.sh.clicks == 2;
+    if e.kind == "table" {
+        let all = crate::foreign::paint::cells(e, &me.sh.text);
+        return all.into_iter().find(|q| twice && inside(q.2, at.0, at.1)).map(|q| Place::Cell(i, q.0, q.1));
+    }
+    if !edit::takes_text(e) {
+        return None;
+    }
+    let (r, angle) = view::frame(me, e);
+    let (x, y) = objects::turned(at, (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), -angle);
+    let near = 5.0 / view::zoom(me);
+    let within = inside((r.0 + near, r.1 + near, r.2 - 2.0 * near, r.3 - 2.0 * near), x, y);
+    let holder = e.more.as_ref().is_some_and(|m| m.holder.is_some());
+    (twice || (holder && within && !chosen)).then_some(Place::Text(i))
+}
+
+/// The cursor is somewhere else.
+fn moved(me: &mut Impress, cx: &mut Cx<Impress>) {
+    me.pen = None;
+    me.typing = 0;
+    me.d.seal();
+    let l = view::look(me);
+    if me.shown.as_ref() != Some(&l) {
+        me.shown = Some(l);
+        me.sync(cx);
+    }
+    let same = me.typed_in.is_some();
+    me.typed(cx, same);
 }
 
 fn drag(me: &mut Impress, cx: &mut Cx<Impress>, x: f32, y: f32) {
@@ -847,23 +1129,40 @@ fn drag(me: &mut Impress, cx: &mut Cx<Impress>, x: f32, y: f32) {
             }
             me.drag = Some(Drag::Move(i, from, r, true));
             let others: Vec<_> = me.slide().elements.iter().enumerate().filter(|(n, e)| *n != i && !DeckSlide::is_line(e)).map(|(_, e)| stage::rect(e)).collect();
-            let (to, g) = objects::moved(r, dx, dy, PAGE, &others, reach);
+            // A turned one snaps by nothing: its box is not where its edges are.
+            let turned = view::frame(me, &me.slide().elements[i]).1 != 0.0;
+            let page = me.d.st.page();
+            let (to, g) = objects::moved(r, dx, dy, (page.0 as f32, page.1 as f32), &others, if turned { 0.0 } else { reach });
             me.guides = g;
             object(me, cx, Some("move"), |e| (e.x, e.y) = (to.0.into(), to.1.into()));
         }
         Some(Drag::Size(i, h, r)) => {
-            let picture = me.slide().elements[i].kind == "image";
-            let (to, g) = objects::resized(r, h, px, py, picture != shift, 8.0, PAGE, reach);
+            let e = &me.slide().elements[i];
+            let picture = e.kind == "image";
+            let angle = view::frame(me, e).1;
+            let page = me.d.st.page();
+            let mid = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+            // Sized in its own directions.
+            let (px, py) = objects::turned((px, py), mid, -angle);
+            let (to, g) = objects::resized(r, h, px, py, picture != shift, 8.0, (page.0 as f32, page.1 as f32), if angle != 0.0 { 0.0 } else { reach });
+            let to = if angle != 0.0 { objects::settled(r, to, angle) } else { to };
+            let table = e.more.as_ref().is_some_and(|m| m.table.is_some());
+            let was = if table { crate::foreign::paint::rows(e, &me.sh.text).iter().sum::<f32>() } else { 0.0 };
             me.guides = g;
-            object(me, cx, Some("size"), |e| (e.x, e.y, e.w, e.h) = (to.0.into(), to.1.into(), to.2.into(), to.3.into()));
+            object(me, cx, Some("size"), |e| {
+                (e.x, e.y, e.w, e.h) = (to.0.into(), to.1.into(), to.2.into(), to.3.into());
+                if table && was > 0.0 {
+                    rich::stretch_rows(e, f64::from(to.3 / was));
+                }
+            });
         }
         Some(Drag::Select) => {
-            let Some((r, st, l)) = view::typed(me) else { return };
+            let Some(l) = view::typed(me) else { return };
             if let Some((_, e)) = &mut me.edit {
-                let at = l.at(e.text(), &st, px - r.0, py - r.1, &me.sh.text);
+                let at = l.at(e, px, py, &me.sh.text);
                 if at != e.cursor() {
                     e.place(at, true);
-                    cx.mark_area(me.sh.id, me.lay_stage);
+                    moved(me, cx);
                 }
             }
         }
@@ -951,6 +1250,7 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
             Some('v') => return request(me, cx),
             Some('b') if me.object.is_some() => return act(me, cx, Act::Bold),
             Some('i') if me.object.is_some() => return act(me, cx, Act::Italic),
+            Some('u') if me.object.is_some() => return act(me, cx, Act::Underline),
             _ => {}
         }
     }
@@ -973,9 +1273,14 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
         code::DELETE => drop_slide(me, cx),
         code::ENTER | code::F2 => {
             let i = me.object.unwrap_or(0);
-            match me.object.and_then(|i| me.slide().elements.get(i)).map(|e| (e.kind.clone(), DeckSlide::is_line(e))) {
+            match me.object.and_then(|i| me.slide().elements.get(i)).map(|e| (e.kind.clone(), DeckSlide::is_line(e) || (e.more.is_some() && e.kind != "table" && !edit::takes_text(e)))) {
                 Some((k, false)) if k == "text" || k == "shape" => edit(me, cx, Place::Text(i), None),
                 Some((k, _)) if k == "table" => edit(me, cx, Place::Cell(i, 0, 0), None),
+                None if me.d.st.design.is_some() => {
+                    if let Some(i) = me.slide().elements.iter().position(edit::takes_text) {
+                        edit(me, cx, Place::Text(i), None);
+                    }
+                }
                 None => {
                     if let Some(f) = stage::fields(me.slide(), &me.d.st.theme).first() {
                         edit(me, cx, Place::Field(f.name), None);
@@ -997,8 +1302,12 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
 
 fn typing_key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
     let Some((place, _)) = me.edit.clone() else { return };
+    let rich = is_rich(me);
+    if rich && rich_key(me, cx, k, &place) {
+        return;
+    }
     // Enter in a title goes on to the next box, Tab to the next box or cell.
-    let next = k.code == code::TAB || (k.code == code::ENTER && matches!(place, Place::Field("title" | "attribution")));
+    let next = (k.code == code::TAB && !(rich && matches!(place, Place::Text(_)))) || (k.code == code::ENTER && matches!(place, Place::Field("title" | "attribution")));
     if next {
         let to = match &place {
             Place::Field(f) => {
@@ -1022,20 +1331,129 @@ fn typing_key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
         commit(me, cx);
         return me.sync(cx);
     }
-    let Some((_, st, l)) = view::typed(me) else { return };
+    let Some(l) = view::typed(me) else { return };
     let Some((_, e)) = &mut me.edit else { return };
-    match e.key(k, &l, &st, &me.sh.text) {
-        Typed::Changed => typed(me, cx),
-        Typed::Moved => cx.mark_area(me.sh.id, me.lay_stage),
+    let from = e.selection().map_or(e.cursor(), |s| s.0);
+    match l.key(e, k, &me.sh.text) {
+        Typed::Changed => {
+            let to = e.cursor();
+            typed(me, cx, Some((from, to)).filter(|_| to > from));
+        }
+        Typed::Moved => moved(me, cx),
         Typed::Copy(s) => drop(me.sh.clip.as_mut().map(|c| c.set(s))),
         Typed::Cut(s) => {
             if let Some(c) = &mut me.sh.clip {
                 c.set(s);
             }
-            typed(me, cx);
+            typed(me, cx, None);
         }
         Typed::Paste => request(me, cx),
         Typed::Ignored => {}
+    }
+}
+
+/// The keys of rich text that are not only letters: looks, lists, steps back.
+fn rich_key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key, place: &Place) -> bool {
+    let letter = k.letter.map(|c| c.to_ascii_lowercase());
+    if k.ctrl && !k.alt {
+        let a = match letter {
+            Some('b') => Act::Bold,
+            Some('i') => Act::Italic,
+            Some('u') => Act::Underline,
+            Some('z') => {
+                retype(me, cx, !k.shift);
+                return true;
+            }
+            Some('y') => {
+                retype(me, cx, false);
+                return true;
+            }
+            _ => return false,
+        };
+        act(me, cx, a);
+        return true;
+    }
+    // Letters in a row are one step, and so are deletions; anything else is its own.
+    let kind = match k.code {
+        code::BACKSPACE | code::DELETE => 2,
+        code::ENTER | code::TAB => 3,
+        _ if k.text().is_some_and(|c| c != ' ') => 1,
+        _ => 0,
+    };
+    if kind != me.typing || kind == 3 {
+        me.d.seal();
+    }
+    me.typing = kind;
+    let (Some((_, e)), Place::Text(_) | Place::Cell(..)) = (&me.edit, place) else { return false };
+    let text = e.text();
+    let at = e.cursor();
+    let start = e.selection().is_none() && (at == 0 || text.as_bytes()[at - 1] == b'\n');
+    let empty = start && (at == text.len() || text.as_bytes()[at] == b'\n');
+    let item = looks(me).is_some_and(|l| l.1.is_some());
+    match k.code {
+        // The mark goes before the paragraph does.
+        code::ENTER if empty && item && !k.shift => paras(me, cx, &|p| edit::listed(p, None, 1.0)),
+        code::BACKSPACE if start && item => paras(me, cx, &|p| edit::listed(p, None, 1.0)),
+        code::TAB if matches!(place, Place::Text(_)) => {
+            if k.shift || (start && item) {
+                act(me, cx, if k.shift { Act::Outdent } else { Act::Indent });
+            } else if let Some((_, e)) = &mut me.edit {
+                e.insert("\t");
+                typed(me, cx, None);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// A step back or forward while typing: the typing goes on where it changed.
+fn retype(me: &mut Impress, cx: &mut Cx<Impress>, back: bool) {
+    let Some((p, e)) = me.edit.take() else { return };
+    let (old, slide, id) = (e.text().to_string(), me.at, me.object.and_then(|i| me.slide().elements.get(i)).map(|e| e.id.clone()));
+    step(me, cx, back);
+    if me.at != slide {
+        return;
+    }
+    let Some(i) = me.slide().elements.iter().position(|e| Some(&e.id) == id.as_ref()) else { return };
+    let p = match p {
+        Place::Cell(_, r, c) if me.slide().elements[i].rows.get(r).is_some_and(|r| c < r.len()) => Place::Cell(i, r, c),
+        Place::Text(_) => Place::Text(i),
+        _ => return,
+    };
+    edit(me, cx, p, None);
+    if let Some((_, e)) = &mut me.edit {
+        // After what came or went.
+        let new = e.text();
+        let same = old.chars().rev().zip(new.chars().rev()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+        let at = new.len() - same.min(new.len());
+        e.place(at, false);
+    }
+}
+
+/// Files let go over the window: pictures go on the slide, a deck is opened.
+pub fn dropped(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32), what: Dropped) {
+    let on = inside(me.page, at.0, at.1).then(|| view::to_page(me, at.0, at.1));
+    match what {
+        Dropped::Files(files) => {
+            let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let pictures: Vec<_> = files.iter().filter(|p| Filter::images().matches(&name(p))).cloned().collect();
+            if !pictures.is_empty() {
+                commit(me, cx);
+                me.busy(cx);
+                for (i, p) in pictures.into_iter().enumerate() {
+                    let at = on.map(|q| (q.0 + 12.0 * i as f32, q.1 + 12.0 * i as f32));
+                    me.jobs.spawn(move || Answer::Picture { result: std::fs::read(&p).map_err(|e| e.to_string()).and_then(doc::picture), name: files::title_of(&p), at });
+                }
+            } else if let Some(p) = files.into_iter().find(|p| crate::filter().matches(&name(p))) {
+                me.leave(cx, Next::Open(p));
+            }
+        }
+        Dropped::Picture(bytes) => {
+            commit(me, cx);
+            me.busy(cx);
+            me.jobs.spawn(move || Answer::Picture { result: doc::picture(bytes), name: String::new(), at: on });
+        }
     }
 }
 
@@ -1052,7 +1470,7 @@ pub fn debug(me: &mut Impress, cx: &mut Cx<Impress>, d: &str) {
             me.change(cx, None, |sl| doc::set_field(sl, &f, &s));
         }
         "act" => {
-            let all = [Act::Undo, Act::Redo, Act::Save, Act::Insert, Act::Present, Act::Export, Act::AddSlide, Act::CopySlide, Act::DropSlide, Act::Layout, Act::Theme, Act::Transition, Act::Reveal, Act::Notes, Act::Fill, Act::Ink, Act::Bold, Act::Behind];
+            let all = [Act::Undo, Act::Redo, Act::Save, Act::Insert, Act::Present, Act::Export, Act::AddSlide, Act::CopySlide, Act::DropSlide, Act::Layout, Act::Theme, Act::Transition, Act::Reveal, Act::Notes, Act::Fill, Act::Ink, Act::Bold, Act::Behind, Act::Italic, Act::Underline, Act::Left, Act::Center, Act::Right, Act::Bullets, Act::Numbers, Act::Indent, Act::Outdent, Act::Size, Act::Stroke, Act::VAlign, Act::RowAdd, Act::RowDel, Act::ColAdd, Act::ColDel, Act::Front, Act::Back, Act::Copy, Act::Drop, Act::ApplyAll];
             if let Some(a) = all.into_iter().find(|a| format!("{a:?}").eq_ignore_ascii_case(rest)) {
                 act(me, cx, a);
             }
@@ -1078,7 +1496,25 @@ pub fn debug(me: &mut Impress, cx: &mut Cx<Impress>, d: &str) {
             me.sh.tools.close_panel();
             cx.mark(me.sh.id);
         }
-        "stats" => eprintln!("{APP}: slides {} at {} objects {} dirty {} lost {:?}", me.d.st.slides.len(), me.at + 1, me.slide().elements.len(), me.d.dirty(), me.d.lost),
+        // debug type <object> Some text: at the end of what the object says
+        "type" => {
+            let (i, s) = rest.split_once(' ').unwrap_or((rest, ""));
+            if let Ok(i) = i.parse() {
+                edit(me, cx, Place::Text(i), None);
+                pasted(me, cx, s.replace("\\n", "\n"));
+            }
+        }
+        "key" => {
+            let (code, shift) = rest.split_once(' ').unwrap_or((rest, ""));
+            key(me, cx, Key { code: code.parse().unwrap_or(0), ch: None, letter: None, ctrl: false, shift: shift == "shift", alt: false });
+        }
+        "color" => {
+            let mut p = rest.split(' ');
+            if let (Some(what), Some(c)) = (p.next().and_then(|w| w.parse().ok()), p.next()) {
+                color(me, cx, what, Some(c.into()));
+            }
+        }
+        "stats" => eprintln!("{APP}: slides {} at {} objects {} dirty {} chosen {:?} typing {}", me.d.st.slides.len(), me.at + 1, me.slide().elements.len(), me.d.dirty(), me.object, me.edit.is_some()),
         "quit" => cx.quit(),
         _ => eprintln!("{APP}: unknown debug command {d:?}"),
     }
