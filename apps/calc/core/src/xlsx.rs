@@ -13,7 +13,7 @@ use roxmltree::{Document, Node};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{Kept, Name, Table};
-use crate::numfmt::NumFormat;
+use crate::numfmt::{NumFormat, BUILT_IN};
 use crate::workbook::{
     clean_color, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
     Room, cell_text,
@@ -224,14 +224,9 @@ impl Styles {
         let code = nf.code();
         let builtin = match code.as_str() {
             "General" => Some(0),
-            "0" => Some(1),
-            "0.00" => Some(2),
-            "#,##0" => Some(3),
-            "#,##0.00" => Some(4),
-            "0%" => Some(9),
-            "0.00%" => Some(10),
             "@" => Some(49),
-            _ => None,
+            // Those with a currency follow the language of who reads.
+            c => BUILT_IN.iter().find(|b| b.1 == c && !matches!(b.0, 5..=8 | 42 | 44)).map(|b| b.0),
         };
         if let Some(id) = builtin {
             return id;
@@ -397,7 +392,8 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         count + 1
     ));
     let workbook = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\"><bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        if wb.date1904 { "<workbookPr date1904=\"1\"/>" } else { "" },
         wb.active.min(count.saturating_sub(1)),
         if defined.is_empty() { String::new() } else { format!("<definedNames>{defined}</definedNames>") }
     );
@@ -849,17 +845,14 @@ pub fn read_styles(text: &str) -> Vec<CellFormat> {
             let num_id = n("numFmtId") as u32;
             f.num = match num_id {
                 0 => None,
-                1 => NumFormat::from_code("0"),
-                2 => NumFormat::from_code("0.00"),
-                3 => NumFormat::from_code("#,##0"),
-                4 => NumFormat::from_code("#,##0.00"),
-                9 => NumFormat::from_code("0%"),
-                10 => NumFormat::from_code("0.00%"),
-                14..=17 => Some(NumFormat { kind: "date".into(), ..Default::default() }),
-                18..=21 | 45..=47 => Some(NumFormat { kind: "time".into(), ..Default::default() }),
+                14 => Some(NumFormat { kind: "date".into(), ..Default::default() }),
+                21 => Some(NumFormat { kind: "time".into(), ..Default::default() }),
                 22 => Some(NumFormat { kind: "datetime".into(), ..Default::default() }),
                 49 => Some(NumFormat { kind: "text".into(), ..Default::default() }),
-                id => codes.get(&id).and_then(|c| NumFormat::from_code(c)),
+                id => match codes.get(&id) {
+                    Some(c) => NumFormat::from_code(c),
+                    None => BUILT_IN.iter().find(|b| b.0 == id).and_then(|b| NumFormat::from_code(b.1)),
+                },
             };
             if let Some(al) = child(&xf, NS_MAIN, "alignment") {
                 f.align = match attr(&al, "horizontal") {
@@ -871,6 +864,7 @@ pub fn read_styles(text: &str) -> Vec<CellFormat> {
                 f.valign = match attr(&al, "vertical") {
                     Some("top") => Some("top".into()),
                     Some("center") => Some("middle".into()),
+                    Some("bottom") => Some("bottom".into()),
                     _ => None,
                 };
                 f.wrap = matches!(attr(&al, "wrapText"), Some("1" | "true"));
@@ -906,7 +900,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .and_then(|v| attr(&v, "activeTab"))
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0);
-    let mut out = Workbook { sheets: Vec::new(), active, ..Default::default() };
+    let date1904 = child(&root, NS_MAIN, "workbookPr").is_some_and(|p| matches!(attr(&p, "date1904"), Some("1" | "true")));
+    crate::numfmt::since_1904(date1904);
+    let mut out = Workbook { sheets: Vec::new(), active, date1904, ..Default::default() };
     let mut room = Room::default();
     // Which of the file's sheets each one is, and the tables on it.
     let mut from: Vec<usize> = Vec::new();
@@ -1086,9 +1082,6 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                 attr(&col, "max").and_then(|v| v.parse::<u32>().ok()),
                 attr(&col, "width").and_then(|v| v.parse::<f64>().ok()),
             ) else { continue };
-            if !matches!(attr(&col, "customWidth"), Some("1" | "true")) {
-                continue;
-            }
             for c in min.max(1)..=max.min(MAX_COLS) {
                 sheet.col_widths.insert((c - 1).to_string(), width_to_px(w));
             }

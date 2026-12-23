@@ -509,7 +509,7 @@ fn schema(mut props: Value, need: &[&str], tab: bool, writes: bool) -> Value {
 
 pub fn tools() -> Vec<Tool> {
     let cells = json!({ "type": ["object", "array"], "description": "{\"A1\": \"value\", \"B2\": \"=SUM(B1)\"}, or rows of values" });
-    let num = json!({ "type": "string", "description": "number, percent, currency, date, time, datetime, text, general, or a code like 0.00%" });
+    let num = json!({ "type": "string", "description": "number, percent, currency, date, time, datetime, text, general, or a code like 0.00%, #,##0.0;[Red]-#,##0.0, d mmm yyyy, [h]:mm, # ?/?" });
     vec![
         Tool::new("calc_create", create)
             .description("Create a spreadsheet, filled in the same call: `cells` for the first tab, or `sheets` for several.")

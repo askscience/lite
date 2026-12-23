@@ -4,7 +4,7 @@
 //! same in every language.
 
 use crate::engine::{self, Value};
-use crate::numfmt::{self, NumFormat};
+use crate::numfmt::{self, NumFormat, Out, Words};
 
 /// How a language writes numbers and dates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +16,9 @@ pub struct Locale {
     order: Order,
     yes: &'static str,
     no: &'static str,
+    words: Words,
+    /// The workbook counts its dates from 1904.
+    pub since_1904: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,7 +46,15 @@ impl Locale {
             "lt" | "sv" => (',', NBSP, '-', Ymd),
             _ => (',', NBSP, '.', Dmy),
         };
-        Locale { decimal, group, date, order, yes, no }
+        Locale { decimal, group, date, order, yes, no, words: Words { decimal, group, date, ..Words::EN }, since_1904: false }
+    }
+
+    /// The names of months and days, whole and short, commas between them, from Monday.
+    pub fn names(mut self, months: [&'static str; 2], days: [&'static str; 2]) -> Locale {
+        if [months, days].concat().iter().zip([12, 12, 7, 7]).all(|(l, n)| l.split(',').count() == n) {
+            self.words = Words { months: months[0], months_short: months[1], days: days[0], days_short: days[1], ..self.words };
+        }
+        self
     }
 
     fn grouped(&self, digits: &str) -> String {
@@ -64,7 +75,8 @@ impl Locale {
 
     /// A number with `decimals` decimals.
     pub fn fixed(&self, n: f64, decimals: usize, group: bool) -> String {
-        let s = format!("{:.*}", decimals, n.abs());
+        let (int, frac) = numfmt::digits(n, decimals, 0);
+        let s = format!("{}{}{frac}", if int.is_empty() { "0" } else { &int }, if decimals > 0 { "." } else { "" });
         let zero = s.bytes().all(|b| b == b'0' || b == b'.');
         let body = if group { self.grouped(&s) } else { s.replace('.', &self.decimal.to_string()) };
         if n < 0.0 && !zero {
@@ -95,6 +107,7 @@ impl Locale {
     }
 
     pub fn date(&self, n: f64) -> String {
+        numfmt::since_1904(self.since_1904);
         let (y, m, d) = numfmt::ymd_from_serial(n);
         let s = self.date;
         match self.order {
@@ -106,8 +119,16 @@ impl Locale {
 
     /// A number under a cell's format; `None` when the format says nothing about it.
     pub fn with_format(&self, n: f64, f: &NumFormat) -> Option<String> {
+        self.under(n, f).map(|o| o.text)
+    }
+
+    fn under(&self, n: f64, f: &NumFormat) -> Option<Out> {
+        if let Some(c) = f.code.as_deref().filter(|c| !c.is_empty()) {
+            numfmt::since_1904(self.since_1904);
+            return Some(numfmt::show(n, c, &self.words));
+        }
         let dec = |d: u8| f.decimals.unwrap_or(d).min(10) as usize;
-        Some(match f.kind.as_str() {
+        let text = match f.kind.as_str() {
             "number" => self.fixed(n, dec(2), f.thousands),
             "percent" => format!("{}%", self.fixed(n * 100.0, dec(0), true)),
             "currency" => {
@@ -129,33 +150,41 @@ impl Locale {
                 let (h, m, _) = numfmt::hms_from_serial(n);
                 format!("{} {h:02}:{m:02}", self.date(n))
             }
-            _ => match &f.code {
-                Some(c) => numfmt::format_with_code(n, c),
-                None => return None,
-            },
-        })
+            _ => return None,
+        };
+        Some(Out { text, ..Out::default() })
     }
 
     /// What a cell shows.
     pub fn shown(&self, raw: &str, value: Option<&Value>, num: Option<&NumFormat>) -> String {
+        self.seen(raw, value, num).text
+    }
+
+    /// What a cell shows, with what its format says of the color and of filling the cell.
+    pub fn seen(&self, raw: &str, value: Option<&Value>, num: Option<&NumFormat>) -> Out {
+        let plain = |text: String| Out { text, ..Out::default() };
         if raw.is_empty() {
-            return String::new();
+            return Out::default();
         }
-        if num.is_some_and(|f| f.kind == "text") {
-            return raw.strip_prefix('\'').unwrap_or(raw).to_string();
+        let typed = raw.strip_prefix('\'').unwrap_or(raw);
+        let code = num.and_then(|f| f.code.as_deref()).filter(|c| !c.is_empty());
+        if num.is_some_and(|f| f.kind == "text") && code.is_none() {
+            return plain(typed.to_string());
         }
         if let (Some(Value::Number(n)), Some(f)) = (value, num) {
-            if let Some(s) = self.with_format(*n, f) {
+            if let Some(s) = self.under(*n, f) {
                 return s;
             }
         }
         let formula = raw.trim_start().starts_with('=');
+        let as_text = |t: String| code.and_then(|c| numfmt::show_text(&t, c)).unwrap_or_else(|| plain(t));
         match value {
-            Some(Value::Bool(b)) => (if *b { self.yes } else { self.no }).to_string(),
-            Some(Value::Number(n)) if formula => self.number(*n),
-            Some(Value::Number(_)) | None if !formula => self.plain(raw.strip_prefix('\'').unwrap_or(raw)),
-            Some(Value::Empty) | None => String::new(),
-            Some(v) => v.to_text(),
+            Some(Value::Bool(b)) => as_text((if *b { self.yes } else { self.no }).to_string()),
+            Some(Value::Number(n)) if formula => plain(self.number(*n)),
+            Some(Value::Text(t)) if code.is_some() => as_text(if formula { t.clone() } else { typed.to_string() }),
+            Some(Value::Number(_)) | None if !formula => plain(self.plain(typed)),
+            Some(Value::Empty) | None => Out::default(),
+            Some(v) => plain(v.to_text()),
         }
     }
 
@@ -218,7 +247,7 @@ impl Locale {
         }
         if let (Some(Value::Number(n)), Some(f)) = (value, num) {
             if f.is_date_like() {
-                return self.with_format(*n, f).unwrap_or_default();
+                return self.moment(*n, f);
             }
         }
         if self.decimal != ',' {
@@ -230,8 +259,29 @@ impl Locale {
         }
     }
 
+    /// A date or time in full, the way [`Self::parse_date`] reads it: what a format leaves
+    /// out would be lost by editing the cell.
+    fn moment(&self, n: f64, f: &NumFormat) -> String {
+        let ms = ((n - n.floor()) * 86_400_000.0).round() as u64;
+        let (day, ms) = (n.floor() + (ms / 86_400_000) as f64, ms % 86_400_000);
+        let secs = ms / 1000;
+        let goes_on = f.kind == "time" && f.code.as_deref().is_some_and(|c| numfmt::sections(c).0.iter().any(|s| s.toks.iter().any(|t| matches!(t, numfmt::Tok::Date { whole: true, .. }))));
+        let clock = |h: u64| {
+            let part = if ms % 1000 > 0 { format!(".{:03}", ms % 1000) } else { String::new() };
+            let short = f.kind == "datetime" && secs % 60 == 0 && part.is_empty();
+            format!("{h:02}:{:02}{}{part}", secs / 60 % 60, if short { String::new() } else { format!(":{:02}", secs % 60) })
+        };
+        match f.kind.as_str() {
+            _ if n < 0.0 => self.number(n),
+            "time" if day == 0.0 || goes_on => clock(day as u64 * 24 + secs / 3600),
+            "date" if ms == 0 => self.date(day),
+            _ => format!("{} {}", self.date(day), clock(secs / 3600)),
+        }
+    }
+
     /// A date or time typed in the language's order (ISO dates too), as a serial.
     pub fn parse_date(&self, s: &str) -> Option<f64> {
+        numfmt::since_1904(self.since_1904);
         let (day, time) = match s.split_once([' ', 'T']) {
             Some((d, t)) => (d, t.trim()),
             None if s.contains(':') => ("", s),
@@ -239,16 +289,21 @@ impl Locale {
         };
         let mut serial = 0.0;
         if !time.is_empty() {
+            let (time, part) = match time.split_once(['.', self.decimal]) {
+                Some((t, p)) if t.matches(':').count() == 2 && !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => (t, format!("0.{p}").parse().unwrap_or(0.0)),
+                _ => (time, 0.0),
+            };
             let p: Vec<u32> = time.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
             let (h, m, sec) = match p[..] {
                 [h, m] => (h, m, 0),
                 [h, m, s] => (h, m, s),
                 _ => return None,
             };
-            if h > 23 || m > 59 || sec > 59 {
+            // More than a day of hours is a time that goes on.
+            if h > if day.is_empty() { 99_999 } else { 23 } || m > 59 || sec > 59 {
                 return None;
             }
-            serial = f64::from(h * 3600 + m * 60 + sec) / 86400.0;
+            serial = (f64::from(h * 3600 + m * 60 + sec) + part) / 86400.0;
         }
         if day.is_empty() {
             return (!time.is_empty()).then_some(serial);
@@ -488,6 +543,28 @@ mod tests {
         assert_eq!(l.shown("0.5", Some(&n(0.5)), Some(&f("percent", Some(1)))), "50,0%");
         assert_eq!(en().number(1e20), "1E20");
         assert_eq!(l.number(-0.00000000001), "-1E-11");
+    }
+
+    #[test]
+    fn codes_in_the_language() {
+        let l = it().names(["gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre", "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic"], ["lunedì,martedì,mercoledì,giovedì,venerdì,sabato,domenica", "lun,mar,mer,gio,ven,sab,dom"]);
+        let f = |c: &str| NumFormat::from_code(c).unwrap();
+        let n = |v: f64| Value::Number(v);
+        for (v, c, s) in [(-1234.5, "#,##0.00_);[Red]\\(#,##0.00\\)", "(1.234,50)"), (45000.0, "dddd d mmmm yyyy", "mercoledì 15 marzo 2023"), (45000.0, "[$-409]ddd d-mmm-yy", "Wed 15-Mar-23"), (0.5, "# ?/?", " 1/2"), (1e6, "0.00E+00", "1,00E+06")] {
+            assert_eq!(l.shown("=x", Some(&n(v)), Some(&f(c))), s, "{c}");
+        }
+        assert_eq!(l.seen("=x", Some(&n(-1.0)), Some(&f("0;[Red]-0"))).color.as_deref(), Some("#ff0000"));
+        assert_eq!(l.shown("abc", Some(&Value::Text("abc".into())), Some(&f("0;-0;0;\"<\"@\">\""))), "<abc>");
+        assert_eq!(l.shown("=x", Some(&Value::Bool(true)), Some(&f("0.00"))), "VERO");
+        assert_eq!((l.fixed(2.5, 0, false), l.fixed(1.005, 2, false), l.fixed(-0.001, 2, false)), ("3".into(), "1,01".into(), "0,00".into()));
+        // Editing keeps what the format does not show.
+        for (v, c) in [(3.5, "[h]:mm"), (45000.75, "d-mmm"), (0.25, "h:mm"), (45000.0, "mmm-yy"), (45000.25, "h:mm")] {
+            let e = l.editable(&v.to_string(), Some(&n(v)), Some(&f(c)));
+            assert_eq!(l.stored_as(&e, Some(&f(c))), v.to_string(), "{e}");
+        }
+        let old = Locale { since_1904: true, ..l };
+        assert_eq!((old.date(0.0), old.parse_date("02/01/1904")), ("01/01/1904".into(), Some(1.0)));
+        assert_eq!(l.date(0.0), "30/12/1899");
     }
 
     #[test]

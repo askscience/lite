@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::locale::Locale;
+use lite_calc_core::numfmt::Out;
 use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
 use lite_calc_core::{ods_chart, ods_io, store, xlsx};
 use lite_office::crypt::{self, Lock};
@@ -80,6 +81,11 @@ struct Step {
 /// A cell as it is painted.
 pub struct Shown {
     pub text: String,
+    /// The color its number format asks for.
+    pub color: Option<String>,
+    /// Where in the text its number format fills up the cell, and with what.
+    pub fill: Option<(usize, char)>,
+    pub number: bool,
     /// 0 left, 1 center, 2 right.
     pub align: u8,
     pub error: bool,
@@ -359,6 +365,8 @@ fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, cryp
 
 impl Doc {
     pub fn new(wb: Workbook, title: &str, loc: Locale) -> Doc {
+        let mut loc = loc;
+        loc.since_1904 = wb.date1904;
         let mut d = Doc {
             wb,
             values: Vec::new(),
@@ -519,9 +527,13 @@ impl Doc {
 
     /// A cell's text on any sheet.
     fn text(&self, sheet: usize, k: &str) -> String {
+        self.seen(sheet, k).text
+    }
+
+    fn seen(&self, sheet: usize, k: &str) -> Out {
         let s = &self.wb.sheets[sheet];
         let look = s.formats.get(k);
-        s.cells.get(k).map(|raw| self.loc.shown(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
+        s.cells.get(k).map(|raw| self.loc.seen(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
     }
 
     /// A cell's text and look, kept until it changes.
@@ -533,7 +545,7 @@ impl Doc {
         let s = self.sheet();
         let look = s.formats.get(&k);
         let value = self.values[self.wb.active].get(&k);
-        let text = self.text(self.wb.active, &k);
+        let seen = self.seen(self.wb.active, &k);
         let align = match (look.and_then(|l| l.align.as_deref()), value) {
             (Some("left"), _) => 0,
             (Some("center"), _) => 1,
@@ -542,7 +554,7 @@ impl Doc {
             (_, Some(Value::Error(_) | Value::Bool(_))) => 1,
             _ => 0,
         };
-        let out = Rc::new(Shown { text, align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
+        let out = Rc::new(Shown { text: seen.text, color: seen.color, fill: seen.fill, number: matches!(value, Some(Value::Number(_))), align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
         if self.shown.len() > 20_000 {
             self.shown.clear();
         }
@@ -1077,6 +1089,8 @@ mod tests {
             ("beyond", |d| d.set_cells(vec![(97, 20, Some("far".into())), (0, 21, Some("=SUM(A1:A9)".into()))], at(97, 20))),
             ("bold", |d| look(d, FormatPatch { b: Some(true), ..Default::default() })),
             ("look", |d| look(d, FormatPatch { color: Some(Some("#336699".into())), fill: Some(Some("#ffeecc".into())), align: Some(Some("center".into())), wrap: Some(true), border: Some(("all".into(), "thin".into())), num: Some(workbook::num_format_from("number", Some(3), Some(true), None).flatten()), ..Default::default() })),
+            ("code", |d| look(d, FormatPatch { num: Some(lite_calc_core::numfmt::NumFormat::from_code("_($* #,##0.00_);[Red]_($* \\(#,##0.00\\);_($* \"-\"??_);_(@_)")), ..Default::default() })),
+            ("fraction", |d| look(d, FormatPatch { num: Some(lite_calc_core::numfmt::NumFormat::from_code("[<100]# ??/??;0.00E+00")), ..Default::default() })),
             ("plain", |d| look(d, FormatPatch { clear: true, ..Default::default() })),
             ("sizes", |d| { d.change(at(0, 0), |s| { s.col_widths.insert("1".into(), 173); s.row_heights.insert("2".into(), 47); }); true }),
             ("freeze", |d| { let f = d.sheet().freeze; d.change(at(0, 0), |s| s.freeze = if f.rows == 1 { Freeze::default() } else { Freeze { rows: 1, cols: 1 } }); true }),
@@ -1193,6 +1207,31 @@ mod tests {
             all.insert("work ms".into(), serde_json::json!(t.elapsed().as_millis() as u64));
         }
         let work = all.remove("work ms");
-        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other }));
+        // The same cells in the other format: what they show and how they look.
+        let mut converted = Vec::new();
+        let to = if format == Format::Ods { Format::Xlsx } else { Format::Ods };
+        match full(&d.wb, to).ok().and_then(|b| read(&b, to)) {
+            None => converted.push("not readable".to_string()),
+            Some(wb) => {
+                let mut e = Doc::new(wb, "x", loc);
+                e.values.clone_from(&d.values);
+                for (n, s) in d.wb.sheets.iter().enumerate().filter(|(n, _)| *n < e.wb.sheets.len()) {
+                    let rest = |f: Option<&CellFormat>| f.map(|f| CellFormat { num: None, ..f.clone() }).filter(|f| !f.is_empty());
+                    for k in s.cells.keys().chain(s.formats.keys()) {
+                        let (a, b) = (d.seen(n, k), e.seen(n, k));
+                        let looks = (rest(s.formats.get(k)), rest(e.wb.sheets[n].formats.get(k)));
+                        if (&a.text, &a.color) != (&b.text, &b.color) {
+                            let code = |w: &Workbook| w.sheets[n].formats.get(k).and_then(|f| f.num.as_ref()).map(|f| f.code());
+                            converted.push(format!("{}!{k} {:?} {:?} {:?} now {:?} {:?} {:?}", n + 1, a.text, a.color, code(&d.wb), b.text, b.color, code(&e.wb)));
+                        } else if looks.0 != looks.1 {
+                            converted.push(format!("{}!{k} {:?} now {:?}", n + 1, looks.0, looks.1));
+                        }
+                    }
+                }
+            }
+        }
+        let many = converted.len();
+        converted.truncate(12);
+        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other, "converted": many, "conversions": converted }));
     }
 }

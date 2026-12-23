@@ -650,7 +650,8 @@ Presentations, ported from LiteAura's Impress plugin
 - `.odp` and `.pptx`; six layouts, five themes, pictures, tables, text boxes and
   shapes with handles and guides, notes, transitions, lists point by point.
 - Full screen with F5; PDF export, a page a slide.
-- A deck of another program loses its design when written: it asks first.
+- A deck of another program keeps its design: it is edited in its own file, or
+  written with its masters and layouts in the other format.
 
 ```sh
 lite-impress [FILE]       # the window

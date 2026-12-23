@@ -752,7 +752,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let body = if changed {
             let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
             tag = set_attr(&set_attr(&set_attr(&tag, "t", kind), "cm", None), "vm", None);
-            if body.is_empty() && rest.is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
+            if body.is_empty() && rest.is_empty() && looks.have(style).is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
                 let r = x.range(e);
                 edits.put(r.0, r.1, "");
                 continue;

@@ -77,7 +77,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     let styles = text(&p, "styles.xml").ok();
     let x = xml(&src)?;
     let book = (0..x.els.len()).find(|e| x.name(*e) == "office:spreadsheet").ok_or(Why("no spreadsheet"))?;
-    let tables: Vec<usize> = x.children(book).filter(|c| x.name(*c) == "table:table").collect();
+    let tables: Vec<usize> = x.children(book).filter(|c| x.name(*c) == "table:table" && !x.attr(*c, "table:name").is_some_and(|n| ods_io::outside(&n))).collect();
     let old = &tables[..tables.len().min(MAX_SHEETS)];
     if old.len() != base.sheets.len() {
         return Err(Why("sheets that do not line up"));
@@ -541,7 +541,7 @@ impl Looks {
         if self.made.is_empty() {
             return Ok(());
         }
-        let all: String = self.made.iter().map(|(n, b)| b.replacen("\"{}\"", &format!("\"{n}\""), 1)).collect();
+        let all: String = self.made.iter().map(|(n, b)| b.replace("\"{}\"", &format!("\"{n}\"")).replace("\"{}P", &format!("\"{n}P"))).collect();
         match kid(x, 0, "office:automatic-styles") {
             Some(l) if x.is_empty(l) => {
                 let r = x.range(l);
@@ -630,7 +630,7 @@ fn rename(s: &str, old: &str, new: Option<&str>) -> String {
         if b[i] == '"' {
             text = !text;
         }
-        let start = !text && (i == 0 || !(b[i - 1].is_alphanumeric() || matches!(b[i - 1], '_' | '.' | '\'')));
+        let start = !text && (i == 0 || !(b[i - 1].is_alphanumeric() || matches!(b[i - 1], '_' | '.' | '\'')) && !(out.ends_with('#') || out.ends_with("#$")));
         if start {
             let rest: String = b[i..].iter().take(quoted.chars().count().max(old.chars().count()) + 1).collect();
             let hit = [quoted.as_str(), old].into_iter().find(|n| rest.to_lowercase().starts_with(&format!("{}.", n.to_lowercase())));
