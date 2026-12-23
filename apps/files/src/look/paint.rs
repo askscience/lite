@@ -315,8 +315,10 @@ fn poster(p: &Preview, cv: &mut Canvas, thumbs: Option<&mut Thumbs>) {
         }
         _ => None,
     };
+    // Files flying by: the fast way; finely once it stays.
+    let q = if p.settled() { Quality::Best } else { Quality::Fast };
     match pm {
-        Some(pm) => lite_ui::imageview::paint_scaled(cv, pm.as_ref().as_ref(), r, p.parts.body, Quality::Best),
+        Some(pm) => lite_ui::imageview::paint_scaled(cv, pm.as_ref().as_ref(), r, p.parts.body, q),
         None => {
             let th = theme::current();
             if p.kind == Kind::Video {

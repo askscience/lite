@@ -302,6 +302,11 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
     let mut hits = std::mem::take(&mut f.prev_hits);
     hits.clear();
     std::mem::swap(&mut f.prev_hits, &mut f.hits);
+    // Under the quick look nothing shows: its rows and pictures are not painted.
+    let over = f.preview.frame.filter(|x| x.over && bg.is_opaque() && matches!(f.dialogs.last(), Some(Dialog::Look(_))));
+    // Inside the card's rounded corners.
+    let inset = 0.3 * th.num("style.radius") + 1.0;
+    cv.cover(over.map(|x| (x.card.0 + inset, x.card.1 + inset, x.card.2 - 2.0 * inset, x.card.3 - 2.0 * inset)));
     paint_header(f, cv, &mut hits);
     let mut want = Vec::new();
     if f.lay.stacked {
@@ -324,6 +329,7 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
         paint_pane(f, cv, &mut hits, &mut want, Pane::Folder);
         paint_panel(f, cv, &mut hits);
     }
+    cv.cover(None);
     f.modal_from = hits.len();
     paint_drag(f, cv);
     paint_menu(f, cv, &mut hits);

@@ -148,6 +148,8 @@ runtime paints only the damaged areas, one `paint` call each (a hover fade in
 the body and a progress tick in the player are two calls in one frame), so a
 `paint` call may stand for a small part of the surface. The rule:
 
+- An opaque card over the page: `cv.cover(Some(inside of the card))` while the page is
+  painted makes `cv.visible(..)` false for what lies wholly under it (Files' quick look).
 - Push the hits of a part before skipping it with `cv.visible(..)`, or, when its
   areas are only known while drawing, put back the last paint's areas there with
   `geom::keep_hits(hits, &prev_hits, region)` (keep the last list in a
