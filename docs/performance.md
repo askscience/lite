@@ -1124,3 +1124,31 @@ A window with blur moved without pause over others, MacBook Pro (UHD 630,
 50 % is a steady 30 fps. The last rows need both changes: the released SwayFX
 still missed 35 % at the GPU's 1200 MHz. The rule costs nothing at idle: the GPU
 sleeps 97 % of the time with and without it.
+
+## Overview (lite-overview, 2026-12-23)
+
+Six windows on three workspaces and a photo as wallpaper (five windows on the netbook),
+each in a private headless session. "Before" is the overview of 0.1.8, which showed only
+the windows whole on the screen. First frame: from the message to the first visible
+commit, read from the protocol log, which costs some of the time itself.
+
+| | Laptop, SwayFX, 3072x1920 | Netbook, sway 1.12 (pixman), 1024x600 |
+|---|---|---|
+| First frame, before | 55 to 98 ms | 151 to 181 ms |
+| First frame, now | 64 to 73 ms (31 to 56 ms without the log) | 149 to 166 ms |
+| The very first one, now | 92 ms | 200 ms (373 ms with the log) |
+| Windows with a picture, before and now | those whole on the screen; all | the same |
+| Frames of the opening, now | 16 to 18 ms each, windows flying | no flight; the fade is dropped once it proves slower than 33 ms a frame |
+| CPU of one opening, before and now | 80 ms; 60 to 90 ms | 100 to 130 ms; 440 to 500 ms (every window is taken and made small) |
+| Open and at rest | no CPU | no CPU |
+| Closed | no CPU, no wakeups; 6 MB resident (53 before) | no CPU, no wakeups; 7 MB resident (12 before) |
+
+- The laptop slows down to a fifth for seconds when it is hot (a fixed loop took 68 ms
+  instead of 13); an opening just then took 150 to 570 ms. 23 warm openings out of 24
+  took 31 to 38 ms.
+- A flight repaints nothing: the pictures are surfaces the compositor moves. A window
+  that changes all the time cost the overview 30 ms of CPU in 3 s.
+- On the netbook the pictures of the last opening are shown at once and the windows
+  taken after the first frame; waiting for them cost 80 ms.
+- A wallpaper seen for the first time is read and darkened on a thread, once: about
+  2.5 s of CPU for a 3072x1920 PNG on the netbook, while the windows are there already.

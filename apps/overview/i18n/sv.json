@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Sök fönster",
   "lite.overview.workspace": "Arbetsyta {number}",
+  "lite.overview.new": "Ny arbetsyta",
   "lite.overview.empty": "Inga fönster",
   "lite.overview.nothing": "Inget hittades"
 }

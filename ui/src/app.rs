@@ -235,6 +235,9 @@ impl Screen {
 
 impl<A: App> Dispatch<WlOutput, ()> for Runtime<A> {
     fn event(rt: &mut Self, o: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_output::Event::Name { name } = event {
+            return rt.cx.outputs.named(o, name);
+        }
         if !rt.cx.outputs.is_first(o) {
             return;
         }
@@ -784,6 +787,22 @@ impl<A: App> Cx<A> {
         use wp_cursor_shape_device_v1::Shape;
         if let Some(d) = &self.cursor_dev {
             d.set_shape(self.edges.serial(), if across { Shape::ColResize } else { Shape::RowResize });
+        }
+    }
+
+    /// Shows or hides the pointer while it is over the app's surfaces (until it enters
+    /// another one). Sent at once: whoever copies the screen next sees it done.
+    pub fn show_pointer(&self, on: bool) {
+        let serial = self.edges.serial();
+        if on {
+            if let Some(d) = &self.cursor_dev {
+                d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+            }
+        } else if let Some(p) = &self.pointer {
+            p.set_cursor(serial, None, 0, 0);
+        }
+        if let Some(b) = self.pointer.as_ref().and_then(|p| wayland_client::Proxy::backend(p).upgrade()) {
+            let _ = b.flush();
         }
     }
 

@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Cuardaigh fuinneoga",
   "lite.overview.workspace": "Spás oibre {number}",
+  "lite.overview.new": "Spás oibre nua",
   "lite.overview.empty": "Gan aon fhuinneog",
   "lite.overview.nothing": "Níor aimsíodh aon rud"
 }

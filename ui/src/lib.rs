@@ -27,6 +27,8 @@
 //! - [`media`]: artwork cards, shelves and the hero banner of media homes.
 //! - [`video`]: a video picture and its overlay on subsurfaces of a window
 //!   (frames shown from a decoding thread, scaled by the compositor).
+//! - [`sprites`]: pictures on subsurfaces that the compositor moves, scales and
+//!   fades, so an animation paints nothing.
 //! - [`mapview`]: the viewport of a map (Web Mercator, zoom, bearing) over a
 //!   picture drawn elsewhere; [`column`]: a scrolling column of controls, the side
 //!   panel of a window.
@@ -149,6 +151,7 @@ pub mod screenmap;
 pub mod recents;
 pub mod scroll;
 pub mod sidecolumn;
+pub mod sprites;
 pub mod stepgrid;
 pub mod surface;
 pub mod swatches;

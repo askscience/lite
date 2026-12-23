@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Hľadať okná",
   "lite.overview.workspace": "Plocha {number}",
+  "lite.overview.new": "Nová plocha",
   "lite.overview.empty": "Žiadne okná",
   "lite.overview.nothing": "Nič sa nenašlo"
 }

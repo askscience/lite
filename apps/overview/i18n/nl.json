@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Vensters zoeken",
   "lite.overview.workspace": "Werkblad {number}",
+  "lite.overview.new": "Nieuw werkblad",
   "lite.overview.empty": "Geen vensters",
   "lite.overview.nothing": "Niets gevonden"
 }

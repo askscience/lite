@@ -1,402 +1,466 @@
-//! lite-overview: the windows of every workspace at a glance.
+//! lite-overview: the open windows at a glance, over the user's own background.
 //!
-//! A panel under the bar (Super+Tab, three fingers up): one area for each
-//! workspace with a tile for each of its windows, a picture where the screen shows
-//! the window ([`grab`]), else the app's icon. A click goes to the window or to
-//! the workspace, a drag moves a window to another workspace or to a new one, the
-//! cross closes it, typing searches titles and apps, the arrows and Enter do it all
-//! from the keyboard.
+//! Super+Tab or three fingers up: every window of the workspace flies from its place
+//! on the desktop to a place where all of it is seen, as large as they all fit; the
+//! workspaces are a row of small desktops under them. A click goes to a window or to a
+//! workspace, a drag moves a window to another one or to a new one, the cross closes
+//! it, typing searches titles and apps on every workspace, and the arrows and Enter do
+//! it all from the keyboard. Each screen shows its own workspaces.
 //!
-//! It asks sway for the windows when it opens and follows its events only while it
-//! is open; hidden it does nothing. Not started with the session: the first
-//! `lite-overview open` starts it.
+//! The pictures are the windows themselves ([`live`]), also covered ones and those on
+//! other workspaces; where the compositor cannot take a single window they are the
+//! last seen of it ([`grab`]), else a card with the app's icon. Motion is the
+//! compositor's work ([`view`]); on a machine without a GPU the same picture is
+//! painted once and only fades in.
+//!
+//! It asks sway for the windows when it opens and follows its events only while it is
+//! open; closed it does nothing (but for the last pictures, see [`grab::Kept`]). Not
+//! started with the session: the first `lite-overview open` starts it.
 //!
 //! Messages: `open`, `close`, `toggle`, and the gesture's `down` (closes, or hands
 //! the swipe to the launcher).
 
 mod grab;
+mod ground;
+mod live;
 mod plan;
+mod view;
 
-use std::collections::HashMap;
 use std::os::fd::{AsFd, BorrowedFd};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use lite_core::apps::{self, App as DesktopApp};
-use lite_core::overlay::Overlay;
-use lite_core::sway::{Desk, Ipc, Win};
-use lite_core::theme::{accent, app_icon, c, fg};
+use lite_core::sway::{self, Desk, Ipc};
 use lite_core::{bus, theme::BAR_H};
-use lite_ui::anim::Fades;
-use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_MIDDLE};
-use lite_ui::button::IconButton;
-use lite_ui::canvas::{fill_ring, fill_rrect};
-use lite_ui::field::{self, FieldEvent, TextField};
-use lite_ui::geom::inflate;
-use lite_ui::i18n::{self, t};
-use lite_ui::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
-use lite_ui::{feedback, glass, icon, inside, keys, overlaps, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::anim::{Anim, Ease, FAST, NORMAL};
+use lite_ui::app::{self, App, Cx, Id, KeyboardInteractivity, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE};
+use lite_ui::field::{self, FieldEvent};
+use lite_ui::i18n;
+use lite_ui::sprites::Stage;
+use lite_ui::{glass, keys, Canvas, Key, Text};
 
-use plan::Plan;
+use ground::{Ground, Look};
+use view::{Apps, Hit, Screen, Setup, Target};
 
-const RADIUS: f32 = 10.0;
-/// The line under a tile's picture.
-const LABEL_H: f32 = 26.0;
 /// How far the pointer moves before a press becomes a drag.
 const SLOP: f32 = 6.0;
-/// The last pictures kept for windows that no output shows.
-const KEPT: usize = 16;
+/// The flight from the desktop, and back.
+const FLY: Duration = Duration::from_millis(300);
+const LAND: Duration = Duration::from_millis(260);
+/// How long an opening waits for the windows' pictures: they come sharp a moment
+/// later than this, never later than the hand expects an answer.
+const PATIENCE: Duration = Duration::from_millis(90);
+/// How long an opening without flights waits for a wallpaper seen for the first time.
+const FIRST: Duration = Duration::from_millis(200);
 /// A copy of the screen that took longer than this is not worth its wait: this
-/// machine shows icons from then on.
+/// machine then keeps no pictures of windows it does not show.
 const SLOW: Duration = Duration::from_millis(120);
+/// The desktop is still this long before its windows are kept.
+const STILL: Duration = Duration::from_millis(800);
+/// Three flights whose frames take longer than this on the average are the last ones.
+const SMOOTH: Duration = Duration::from_millis(45);
+/// The same for the fade that is left then.
+const FADE: Duration = Duration::from_millis(33);
+/// After this many openings without motion it is tried again.
+const AGAIN: u8 = 20;
+/// The scrolling that makes a step to the next workspace, and the rest after it.
+const WHEEL: f32 = 40.0;
+const NOTCH: f32 = 14.0;
+const WHEEL_REST: Duration = Duration::from_millis(260);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Hit {
-    Search,
-    Clear,
-    /// A window, by its place in `View::windows`.
-    Tile(usize),
-    Close(usize),
-    Desk(usize),
-    Plus,
+/// What the overview is doing.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Phase {
+    Shut,
+    /// The surfaces are there, unseen; the pictures come until then.
+    Waiting(Instant),
+    Open,
+    Closing,
 }
 
-/// A window with its workspace's place in the list.
-#[derive(Clone)]
-struct Item {
-    desk: usize,
-    win: Win,
-    /// The app's name, for the search.
-    app: String,
+/// The screens being copied ([`grab::windows`]).
+struct Copying {
+    got: Receiver<grab::Got>,
+    since: Instant,
+    /// The copies are made; what is left is making the pictures small.
+    copied: bool,
 }
 
-struct Drag {
-    item: usize,
-    from: (f32, f32),
-    at: (f32, f32),
-    moving: bool,
-}
-
-#[derive(Default)]
-struct Pictures {
-    list: Vec<(i64, Pixmap)>,
-}
-
-impl Pictures {
-    fn get(&self, id: i64) -> Option<&Pixmap> {
-        self.list.iter().rev().find(|p| p.0 == id).map(|p| &p.1)
-    }
-
-    fn put(&mut self, id: i64, p: Pixmap) {
-        self.list.retain(|x| x.0 != id);
-        self.list.push((id, p));
-        if self.list.len() > KEPT {
-            self.list.remove(0);
-        }
-    }
-}
-
-struct View {
+struct Overview {
     text: Text,
-    size: (f32, f32),
-    desks: Vec<Desk>,
-    windows: Vec<Item>,
-    plan: Plan,
-    query: TextField,
-    /// The chosen window, when the search or the arrows chose one.
-    chosen: Option<usize>,
-    apps: HashMap<String, Option<DesktopApp>>,
-    pictures: Pictures,
-    fx: Fades<Hit>,
-    drag: Option<Drag>,
+    apps: Apps,
+    screens: Vec<Screen>,
+    phase: Phase,
+    open: Anim,
+    ipc: Option<Ipc>,
+    live: Option<live::Live>,
+    /// The compositor takes single windows (`None`: not tried yet).
+    can_take: Option<bool>,
+    /// They are taken once the first frame is painted.
+    live_later: bool,
+    kept: grab::Kept,
+    /// The screen is copied for pictures ([`SLOW`]).
+    copies: bool,
+    /// The screen waits to be copied until the pointer is out of the picture
+    /// ([`painted_pointer`]); whether it is over the overview's surface yet.
+    to_copy: Option<Vec<Desk>>,
+    entered: bool,
+    nudged: bool,
+    copying: Option<Copying>,
+    /// When to keep the desktop's windows, while closed.
+    keep_at: Option<Instant>,
+    /// The backgrounds on their way, by the surface they are for.
+    grounds: Vec<(Id, Receiver<Ground>)>,
+    /// Flights are not smooth here: everything is painted at rest.
+    plain: bool,
+    /// Not even the fade is smooth: it opens and closes at once.
+    still: bool,
+    slow: u8,
+    /// Openings left before motion is tried again, where it was given up.
+    again: u8,
+    painted: bool,
+    /// When it was asked to open, and the frames of the flight.
+    asked: Instant,
+    frames: (u32, Option<Instant>),
+    wheel: (f32, Option<Instant>),
+    /// The workspaces' numbers on every screen.
+    used: Vec<i32>,
+}
+
+/// The lowest free workspace number, 1 to 9.
+fn free_number(used: &[i32]) -> Option<i32> {
+    (1..=9).find(|n| !used.contains(n))
+}
+
+/// `workspace ...` for sway, by number or by name.
+fn workspace_command(d: &Desk) -> String {
+    if d.num > 0 {
+        format!("workspace number {}", d.num)
+    } else {
+        format!("workspace {}", sway::quote(&d.name))
+    }
+}
+
+/// How a window gets a workspace of its own between two (`all`: every workspace): the
+/// number it takes, and the ones above that have to move up for it, first to last.
+fn make_room(all: &[Desk], before: &Desk, after: &Desk) -> Option<(i32, Vec<(String, String)>)> {
+    let used = |n: i32| all.iter().any(|d| d.num == n);
+    if before.num <= 0 || after.num <= before.num {
+        return None;
+    }
+    if let Some(n) = (before.num + 1..after.num).find(|n| !used(*n)) {
+        return Some((n, Vec::new()));
+    }
+    let end = (after.num..=9).find(|n| !used(*n))?;
+    let up = (after.num..end).rev().filter_map(|n| all.iter().find(|d| d.num == n)).map(|d| {
+        let rest = d.name.strip_prefix(&d.num.to_string()).unwrap_or("");
+        (d.name.clone(), format!("{}{rest}", d.num + 1))
+    });
+    Some((after.num, up.collect()))
 }
 
 /// Whether window `i` of `all` is whole on the screen: visible and with no window
 /// above it in the way.
-fn uncovered(all: &[Win], i: usize) -> bool {
-    let r = |w: &Win| (w.rect.0 as f32, w.rect.1 as f32, w.rect.2 as f32, w.rect.3 as f32);
-    all[i].visible && !all[i + 1..].iter().any(|o| o.visible && overlaps(r(o), r(&all[i]))) && !all.iter().enumerate().any(|(j, o)| j != i && o.visible && o.fullscreen)
+fn uncovered(all: &[sway::Win], i: usize) -> bool {
+    let r = |w: &sway::Win| {
+        let b = view::body(w);
+        (b.0 as f32, b.1 as f32, b.2 as f32, b.3 as f32)
+    };
+    all[i].visible && !all[i + 1..].iter().any(|o| o.visible && lite_ui::overlaps(r(o), r(&all[i]))) && !all.iter().enumerate().any(|(j, o)| j != i && o.visible && o.fullscreen)
 }
 
-/// The lowest free workspace number, 1 to 9.
-fn free_number(desks: &[Desk]) -> Option<i32> {
-    (1..=9).find(|n| desks.iter().all(|d| d.num != *n))
+/// The session is locked: nothing of the screen is copied.
+fn locked() -> bool {
+    std::os::unix::net::UnixDatagram::unbound().is_ok_and(|s| s.connect(app::socket_path(bus::LOCK_SCREEN)).is_ok())
 }
 
-impl View {
-    /// Takes the windows as sway tells them.
-    fn set(&mut self, desks: Vec<Desk>) {
-        let was = self.chosen.and_then(|i| self.windows.get(i)).map(|w| w.win.id);
-        self.windows.clear();
-        for (d, desk) in desks.iter().enumerate() {
-            for win in &desk.windows {
-                let app = self.apps.entry(win.app_id.clone()).or_insert_with(|| apps::find(&win.app_id, i18n::language()));
-                let name = app.as_ref().map_or_else(|| win.app_id.clone(), |a| a.name.clone());
-                self.windows.push(Item { desk: d, win: win.clone(), app: name });
-            }
-        }
-        self.desks = desks;
-        self.chosen = was.and_then(|id| self.windows.iter().position(|w| w.win.id == id));
-        self.lay();
-    }
-
-    fn lay(&mut self) {
-        let counts: Vec<usize> = self.desks.iter().map(|d| d.windows.len()).collect();
-        self.plan = plan::plan(&counts, self.size.0, self.size.1);
-    }
-
-    /// The tiles in the order of `windows`.
-    fn tiles(&self) -> Vec<R> {
-        self.plan.tiles.iter().flatten().copied().collect()
-    }
-
-    fn picture_area(r: R) -> R {
-        (r.0, r.1, r.2, (r.3 - LABEL_H).max(8.0))
-    }
-
-    /// A window's picture inside `area`, in the window's own shape.
-    fn fit(area: R, w: &Win) -> R {
-        let (ww, wh) = (w.rect.2.max(1) as f32, w.rect.3.max(1) as f32);
-        let k = ((area.2 - 12.0) / ww).min((area.3 - 12.0) / wh).max(0.0);
-        let (pw, ph) = ((ww * k).round(), (wh * k).round());
-        ((area.0 + (area.2 - pw) / 2.0).round(), (area.1 + (area.3 - ph) / 2.0).round(), pw, ph)
-    }
-
-    /// Whether window `i` fits the search.
-    fn matches(&self, i: usize) -> bool {
-        let q = self.query.text().trim().to_lowercase();
-        let w = &self.windows[i];
-        q.split_whitespace().all(|p| w.win.title.to_lowercase().contains(p) || w.app.to_lowercase().contains(p))
-    }
-
-    fn searched(&mut self) {
-        self.chosen = if self.query.text().trim().is_empty() { None } else { (0..self.windows.len()).find(|&i| self.matches(i)) };
-    }
-
-    fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        if inside(self.plan.search, x, y) {
-            let clear = field::search_parts(self.plan.search, !self.query.is_empty()).clear;
-            return Some(if clear.is_some_and(|r| inside(r, x, y)) { Hit::Clear } else { Hit::Search });
-        }
-        if inside(self.plan.plus, x, y) {
-            return Some(Hit::Plus);
-        }
-        if let Some(i) = self.tiles().iter().position(|r| inside(*r, x, y)).filter(|&i| self.matches(i)) {
-            return Some(if inside(close_rect(self.tiles()[i]), x, y) { Hit::Close(i) } else { Hit::Tile(i) });
-        }
-        self.plan.desks.iter().position(|r| inside(*r, x, y)).map(Hit::Desk)
-    }
-
-    fn rect_of(&self, h: Hit) -> R {
-        match h {
-            Hit::Search | Hit::Clear => self.plan.search,
-            Hit::Tile(i) | Hit::Close(i) => self.tiles().get(i).copied().unwrap_or_default(),
-            Hit::Desk(i) => self.plan.desks.get(i).copied().unwrap_or_default(),
-            Hit::Plus => self.plan.plus,
-        }
-    }
-
-    fn tile(&mut self, cv: &mut Canvas, r: R, i: usize, hover: f32, over: Option<f32>) {
-        if !cv.visible(r.0 - 3.0, r.1 - 3.0, r.2 + 6.0, r.3 + 6.0) {
-            return;
-        }
-        let on = self.matches(i);
-        let chosen = self.chosen == Some(i);
-        let w = self.windows[i].win.clone();
-        if chosen || w.focused {
-            let ring = if chosen { accent() } else { lite_ui::color::fade(accent(), 0.55) };
-            fill_ring(cv, (r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, RADIUS + 2.0), (r.0, r.1, r.2, r.3, RADIUS), ring);
-        }
-        fill_rrect(cv, r.0, r.1, r.2, r.3, RADIUS, c("overview.tile"));
-        widgets::highlight(cv, r, RADIUS, 0.08, hover);
-        let area = Self::picture_area(r);
-        let name = self.windows[i].app.clone();
-        let app = self.apps.get(&w.app_id).and_then(Option::as_ref);
-        let small = 16.0;
-        if let Some(p) = self.pictures.get(w.id) {
-            let f = Self::fit(area, &w);
-            let s = cv.scale();
-            let (kx, ky) = (f.2 * s / p.width() as f32, f.3 * s / p.height() as f32);
-            if (kx - 1.0).abs() < 0.02 && (ky - 1.0).abs() < 0.02 {
-                cv.draw_device_pixmap(f.0, f.1, p.as_ref(), &PixmapPaint::default());
-            } else {
-                let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
-                cv.draw_pixmap(0, 0, p.as_ref(), &paint, Transform::from_row(kx / s, 0.0, 0.0, ky / s, f.0, f.1), None);
-            }
-            app_icon(cv, &mut self.text, app, &name, r.0 + 8.0, r.1 + r.3 - LABEL_H + 5.0, small);
-        } else {
-            let big = (area.3 * 0.62).clamp(18.0, 56.0).round();
-            app_icon(cv, &mut self.text, app, &name, r.0 + (r.2 - big) / 2.0, area.1 + (area.3 - big) / 2.0 + 3.0, big);
-        }
-        let title = if w.title.is_empty() { name } else { w.title.clone() };
-        let picture = self.pictures.get(w.id).is_some();
-        let tx = r.0 + if picture { 30.0 } else { 10.0 };
-        let base = r.1 + r.3 - 9.0;
-        let room = r.0 + r.2 - 8.0 - tx;
-        if picture {
-            self.text.draw_fit(cv, &title, tx, base, 12.5, Weight::Regular, fg(), room);
-        } else {
-            let title = self.text.fit(&title, 12.5, Weight::Regular, room);
-            self.text.draw_center(cv, &title, r.0 + r.2 / 2.0, base, 12.5, Weight::Regular, fg());
-        }
-        if !on {
-            // Not what is searched for: it steps back.
-            fill_rrect(cv, r.0, r.1, r.2, r.3, RADIUS, c("overview.faded"));
-        }
-        if let Some(h) = over {
-            IconButton::new("ui/close").over_picture().paint(cv, close_rect(r), h);
-        }
-    }
-
-    fn paint(&mut self, cv: &mut Canvas) {
-        self.query.focused = true;
-        let (sh, ch) = (self.fx.get(Hit::Search), self.fx.get(Hit::Clear));
-        field::search_bar(cv, &mut self.text, self.plan.search, &self.query, t("lite.overview.search"), sh, ch);
-        let target = self.drag.as_ref().filter(|d| d.moving).and_then(|d| self.drop_at(d.at));
-        for i in 0..self.desks.len() {
-            let r = self.plan.desks[i];
-            if !cv.visible(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
-                continue;
-            }
-            if target == Some(Hit::Desk(i)) {
-                fill_ring(cv, (r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 18.0), (r.0, r.1, r.2, r.3, 16.0), accent());
-            }
-            glass::fill(cv, glass::Kind::Panel, r, 16.0, c("overview.desk"));
-            widgets::highlight(cv, r, 16.0, 0.05, self.fx.get(Hit::Desk(i)));
-            let d = &self.desks[i];
-            let label = if d.num > 0 && d.name == d.num.to_string() { i18n::tf("lite.overview.workspace", &[("number", &d.name)]) } else { d.name.clone() };
-            let color = if d.focused { accent() } else { c("palette.muted") };
-            self.text.draw_fit(cv, &label, r.0 + 14.0, r.1 + 20.0, 13.0, Weight::Medium, color, r.2 - 28.0);
-            if d.windows.is_empty() {
-                let msg = self.text.fit(t("lite.overview.empty"), 13.0, Weight::Regular, r.2 - 20.0);
-                self.text.draw_center(cv, &msg, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0 + 5.0, 13.0, Weight::Regular, c("palette.faint"));
-            }
-        }
-        if free_number(&self.desks).is_some() {
-            let r = self.plan.plus;
-            if target == Some(Hit::Plus) {
-                fill_ring(cv, (r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 18.0), (r.0, r.1, r.2, r.3, 16.0), accent());
-            }
-            glass::fill(cv, glass::Kind::Panel, r, 16.0, c("overview.desk"));
-            widgets::highlight(cv, r, 16.0, 0.08, self.fx.get(Hit::Plus));
-            icon::draw(cv, "ui/plus", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 24.0, c("palette.muted"));
-        }
-        let held = self.drag.as_ref().filter(|d| d.moving).map(|d| d.item);
-        for (i, r) in self.tiles().into_iter().enumerate() {
-            if held == Some(i) {
-                continue;
-            }
-            let hover = self.fx.get(Hit::Tile(i)).max(self.fx.get(Hit::Close(i)));
-            let over = (hover > 0.02 && self.matches(i)).then(|| self.fx.get(Hit::Close(i)));
-            self.tile(cv, r, i, hover, over);
-        }
-        if !self.windows.is_empty() && !(0..self.windows.len()).any(|i| self.matches(i)) {
-            let s = self.plan.search;
-            let msg = t("lite.overview.nothing");
-            let w = feedback::badge_width(&self.text, msg);
-            feedback::badge(cv, &mut self.text, s.0 + s.2 + 12.0 + w, s.1 + s.3 / 2.0, msg, feedback::Tone::Neutral);
-        }
-        if let Some((i, r)) = held.map(|i| (i, self.held_rect())) {
-            self.tile(cv, r, i, 1.0, None);
-        }
-    }
-
-    /// The dragged tile, under the pointer.
-    fn held_rect(&self) -> R {
-        let Some(d) = &self.drag else { return R::default() };
-        let r = self.tiles().get(d.item).copied().unwrap_or_default();
-        (r.0 + d.at.0 - d.from.0, r.1 + d.at.1 - d.from.1, r.2, r.3)
-    }
-
-    /// Where a window let go at `at` goes; `None` where it already is.
-    fn drop_at(&self, at: (f32, f32)) -> Option<Hit> {
-        let d = self.drag.as_ref()?;
-        if inside(self.plan.plus, at.0, at.1) {
-            return free_number(&self.desks).map(|_| Hit::Plus);
-        }
-        let i = self.plan.desks.iter().position(|r| inside(*r, at.0, at.1))?;
-        (self.windows[d.item].desk != i).then_some(Hit::Desk(i))
-    }
+/// The compositor paints the pointer into the picture of the screen: no copy is
+/// without it unless it is hidden first. Everywhere else the pointer is a plane of its
+/// own, which a copy leaves out.
+fn painted_pointer() -> bool {
+    let is = |k: &str, words: &[&str]| std::env::var(k).is_ok_and(|v| words.iter().any(|w| v.contains(w)));
+    is("WLR_NO_HARDWARE_CURSORS", &["1"]) || is("WLR_BACKENDS", &["headless", "wayland", "x11"])
 }
 
-/// The cross in a tile's corner.
-fn close_rect(r: R) -> R {
-    (r.0 + r.2 - 32.0, r.1 + 6.0, 26.0, 26.0)
-}
-
-struct Overview {
-    ov: Overlay,
-    v: View,
-    ipc: Option<Ipc>,
-    fx_running: bool,
-    /// The screen is copied for pictures ([`SLOW`]).
-    copies: bool,
+/// Whether this machine is better off without flights, before one was tried.
+fn plain_machine() -> bool {
+    match std::env::var("LITE_OVERVIEW").as_deref() {
+        Ok("plain") => true,
+        Ok("fly") => false,
+        _ => std::env::var("WLR_RENDERER").is_ok_and(|r| r == "pixman") || lite_hw::machine().tier == lite_hw::Tier::Minimal,
+    }
 }
 
 impl Overview {
+    fn is_open(&self) -> bool {
+        matches!(self.phase, Phase::Waiting(_) | Phase::Open)
+    }
+
     fn open(&mut self, cx: &mut Cx<Self>) {
-        if self.ov.is_open() {
+        if self.is_open() || locked() {
             return;
         }
-        let Some(mut ipc) = Ipc::connect() else {
+        if self.phase == Phase::Closing {
+            // Turned back halfway.
+            self.phase = Phase::Open;
+            self.open.to(1.0, FLY, Ease::OutCubic);
+            for s in &mut self.screens {
+                s.back();
+                cx.set_input_region(s.root, None);
+                cx.set_keyboard(s.root, if s.main { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None });
+                cx.mark(s.root);
+            }
+            return bus::panel_opened(bus::OVERVIEW);
+        }
+        self.asked = Instant::now();
+        if self.again > 0 {
+            self.again -= 1;
+            if self.again == 0 {
+                (self.plain, self.still) = (plain_machine(), false);
+            }
+        }
+        let Some(mut ipc) = self.ipc.take().or_else(Ipc::connect) else {
             eprintln!("lite-overview: sway does not answer");
             return;
         };
-        let size = ipc.output_size().unwrap_or((1024, 600));
-        self.v.size = (size.0 as f32, size.1.saturating_sub(BAR_H) as f32);
-        self.v.apps.clear();
-        self.v.query.set("");
-        self.v.chosen = None;
-        self.v.drag = None;
-        self.v.fx.reset();
-        self.v.set(ipc.desks());
-        self.take_pictures(cx);
-        self.ipc = Some(ipc);
-        self.ov.open(cx);
-    }
-
-    /// Copies what the screen shows now, before the panel covers it.
-    fn take_pictures(&mut self, cx: &mut Cx<Self>) {
-        let ids: Vec<i64> = self.v.windows.iter().map(|w| w.win.id).collect();
-        self.v.pictures.list.retain(|p| ids.contains(&p.0));
-        if !self.copies {
+        // What happened while nobody looked is known by asking.
+        ipc.drain_events();
+        self.apps.forget();
+        self.keep_at = None;
+        let desks = ipc.desks();
+        let focused = desks.iter().find(|d| d.focused).map(|d| d.output.clone());
+        let outputs = ipc.outputs();
+        self.used = desks.iter().map(|d| d.num).collect();
+        if !self.plain {
+            self.start_live(cx);
+        }
+        let blur = glass::compositor_blur();
+        let settings = lite_core::Settings::load();
+        let shade = lite_core::theme::c(if blur && !self.plain { "overview.backdrop" } else { "overview.faded" });
+        for (name, rect, scale) in outputs {
+            let main = focused.as_deref().is_none_or(|f| f == name);
+            // A full-screen window covers the bar too.
+            let full = desks.iter().filter(|d| d.output == name && d.visible).flat_map(|d| &d.windows).any(|w| w.fullscreen);
+            let top = if full { 0 } else { BAR_H as i32 };
+            let mut spec = LayerSpec::overlay(bus::OVERVIEW, top);
+            if !main {
+                spec.keyboard = KeyboardInteractivity::None;
+            }
+            let root = cx.create_named(spec, &name);
+            let (qh, mgr) = (cx.qh.clone(), cx.alpha_manager().cloned());
+            let Some(w) = cx.win(root) else { continue };
+            w.ui.enable_opacity(mgr.as_ref(), &qh);
+            w.ui.set_opacity(0.0);
+            let Some(stage) = Stage::new(&w.ui.wl) else {
+                cx.destroy(root);
+                continue;
+            };
+            self.plain |= !stage.moves();
+            let plain = self.plain;
+            let mut s = Screen::new(Setup { root, name, out: rect, top, scale: scale as f32, stage, plain, main });
+            s.more = free_number(&self.used).is_some();
+            s.set(&desks, &mut self.apps);
+            s.take_off();
+            let look = Look { wallpaper: settings.wallpaper, screen: (rect.2 as u32, rect.3 as u32), scale: scale as f32, top: top as u32, blur: blur && !plain, shade };
+            self.grounds.push((root, ground::get(look)));
+            self.screens.push(s);
+        }
+        if self.screens.is_empty() {
+            self.live = None;
             return;
         }
-        let scale = self.ov.id.and_then(|id| cx.win(id)).map(|w| w.ui.scale()).filter(|s| *s >= 1.0).unwrap_or(1.0);
-        let mut wants = Vec::new();
-        let tiles = self.v.tiles();
-        let mut i = 0;
-        for d in &self.v.desks {
-            for k in 0..d.windows.len() {
-                if uncovered(&d.windows, k) {
-                    let f = View::fit(View::picture_area(tiles[i]), &d.windows[k]);
-                    if f.2 >= 24.0 && f.3 >= 16.0 {
-                        wants.push(grab::Want { id: d.windows[k].id, rect: d.windows[k].rect, size: ((f.2 * scale) as u32, (f.3 * scale) as u32) });
-                    }
-                }
-                i += 1;
+        if self.can_take == Some(true) {
+            // Painting is slow where pictures are kept, and taking a window too: what was
+            // seen last is shown at once, and made new after the first frame.
+            self.kept.retain(|id| desks.iter().flat_map(|d| &d.windows).any(|w| w.id == id));
+            self.hand_out();
+            self.live_later = self.plain && self.screens.iter().all(|s| s.listed().iter().all(|&i| s.has(s.tiles[i].win.id)));
+        }
+        if !self.live_later && self.live.is_none() {
+            self.start_live(cx);
+        }
+        if self.can_take != Some(true) {
+            if painted_pointer() {
+                (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
+            } else {
+                self.copy_screen(&desks);
             }
         }
-        if wants.is_empty() {
-            return;
-        }
-        let t0 = Instant::now();
-        for (id, p) in grab::windows(&wants) {
-            self.v.pictures.put(id, p);
-        }
-        let took = t0.elapsed();
-        lite_ui::app::trace_input(format_args!("pictures {} in {took:?}", wants.len()));
-        self.copies = took < SLOW;
+        self.ipc = Some(ipc);
+        self.open.set(0.0);
+        self.frames = (0, None);
+        self.painted = false;
+        self.wheel = (0.0, None);
+        self.phase = Phase::Waiting(self.asked + PATIENCE);
+        self.want(false);
+        bus::panel_opened(bus::OVERVIEW);
     }
 
-    fn close(&mut self, cx: &mut Cx<Self>) {
-        self.ipc = None;
-        self.v.drag = None;
-        self.ov.close(cx);
+    /// Begins to take single windows, where the compositor can.
+    fn start_live(&mut self, cx: &mut Cx<Self>) {
+        self.live_later = false;
+        if self.can_take != Some(false) {
+            self.live = live::Live::new(&cx.shm);
+            self.can_take = Some(self.live.is_some());
+        }
+    }
+
+    /// Asks the compositor for the pictures the screens want now.
+    fn want(&mut self, rest: bool) {
+        let Some(live) = &mut self.live else { return };
+        for s in &self.screens {
+            for (id, name, width, crop, follow) in s.wants(rest) {
+                live.want(id, name, width, crop, follow);
+            }
+        }
+        let screens = &self.screens;
+        live.keep(|id| screens.iter().any(|s| s.index(id).is_some()));
+    }
+
+    /// Copies the windows that are whole on the screens now, and hands every tile the
+    /// last picture there is of it.
+    fn copy_screen(&mut self, desks: &[Desk]) {
+        let mut wants = Vec::new();
+        for d in desks.iter().filter(|d| d.visible) {
+            let s = self.screens.iter().find(|s| s.name == d.output);
+            for (_, w) in d.windows.iter().enumerate().filter(|(i, _)| uncovered(&d.windows, *i)) {
+                let b = view::body(w);
+                let size = match s.and_then(|s| s.index(w.id).map(|i| s.picture_size(i))) {
+                    Some(size) => size,
+                    // About as large as it will be shown, whoever is beside it then.
+                    None => ((b.2 as f32 * 0.6) as u32, (b.3 as f32 * 0.6) as u32),
+                };
+                let k = (1400.0 / size.0.max(1) as f32).min(1.0);
+                wants.push(grab::Want { id: w.id, rect: b, size: ((size.0 as f32 * k) as u32, (size.1 as f32 * k) as u32) });
+            }
+        }
+        if self.copies && !wants.is_empty() && !locked() {
+            self.copying = Some(Copying { got: grab::windows(wants), since: Instant::now(), copied: false });
+        }
+        self.kept.retain(|id| desks.iter().flat_map(|d| &d.windows).any(|w| w.id == id));
+        self.hand_out();
+    }
+
+    /// Takes in what came from the copy of the screens.
+    fn copied(&mut self, cx: &mut Cx<Self>) {
+        use std::sync::mpsc::TryRecvError;
+        while let Some(c) = &mut self.copying {
+            match c.got.try_recv() {
+                Ok(grab::Got::Copied) => {
+                    if locked() {
+                        // It may be the lock screen that was copied.
+                        self.copying = None;
+                        break;
+                    }
+                    c.copied = true;
+                    let took = c.since.elapsed();
+                    app::trace_input(format_args!("copied the screens in {took:?}"));
+                    self.copies = took < SLOW;
+                    if painted_pointer() {
+                        cx.show_pointer(true);
+                    }
+                }
+                Ok(grab::Got::Picture(id, p)) => {
+                    for s in self.screens.iter_mut().filter(|s| s.index(id).is_some()) {
+                        if let Some(mut shown) = s.stage.picture(p.width(), p.height()) {
+                            shown.copy(&p);
+                            s.put(id, shown);
+                        }
+                        if let Some(i) = s.index(id).filter(|_| s.plain && self.phase == Phase::Open) {
+                            cx.mark_area(s.root, s.tile_area(i));
+                        }
+                    }
+                    self.kept.put(id, p);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.copying = None,
+            }
+        }
+    }
+
+    /// The kept pictures go to the tiles that have none.
+    fn hand_out(&mut self) {
+        for s in &mut self.screens {
+            for i in 0..s.tiles.len() {
+                let id = s.tiles[i].win.id;
+                let Some(k) = self.kept.get(id).filter(|_| !s.has(id)) else { continue };
+                if let Some(mut p) = s.stage.picture(k.width(), k.height()) {
+                    p.copy(k);
+                    s.put(id, p);
+                    // A newer one goes into the miniature at once.
+                    s.tiles[i].thumb_at = None;
+                }
+            }
+        }
+    }
+
+    /// Goes: `command` first, so the desktop is ready under the flight back.
+    fn close(&mut self, cx: &mut Cx<Self>, command: Option<&str>) {
+        if !self.is_open() {
+            return;
+        }
+        let waiting = matches!(self.phase, Phase::Waiting(_));
+        let desks = match self.ipc.as_mut() {
+            Some(ipc) => {
+                if let Some(c) = command {
+                    ipc.command(c);
+                }
+                ipc.desks()
+            }
+            None => Vec::new(),
+        };
+        for s in &mut self.screens {
+            if !desks.is_empty() {
+                s.land(&desks, &mut self.apps);
+            }
+            // The keyboard goes back at once, and clicks go through.
+            cx.set_keyboard(s.root, KeyboardInteractivity::None);
+            cx.set_input_region(s.root, Some((0.0, 0.0, 0.0, 0.0)));
+            cx.mark(s.root);
+        }
+        bus::panel_closed(bus::OVERVIEW);
+        self.phase = Phase::Closing;
+        self.open.to(0.0, if self.still { Duration::ZERO } else if self.plain { FAST } else { LAND }, Ease::OutCubic);
+        if waiting {
+            self.shut(cx);
+        }
+    }
+
+    /// Takes everything off the screens and frees it.
+    fn shut(&mut self, cx: &mut Cx<Self>) {
+        if self.live.is_some() && self.plain {
+            for s in &self.screens {
+                for t in &s.tiles {
+                    if let Some(p) = t.picture() {
+                        self.kept.put(t.win.id, p);
+                    }
+                }
+            }
+        }
+        (self.live, self.to_copy) = (None, None);
+        self.grounds.clear();
+        for s in self.screens.drain(..) {
+            let root = s.root;
+            // The sprites go before the surface they are on.
+            drop(s);
+            cx.destroy(root);
+        }
+        self.phase = Phase::Shut;
+        self.open.set(0.0);
+        let (n, first) = self.frames;
+        if let Some(t0) = first.filter(|_| n > 0) {
+            app::trace_input(format_args!("closed after {:?}", t0.elapsed()));
+        }
+        // Where no single window can be taken, the desktop's are kept as they change
+        // (not where each would have the pointer in it).
+        if self.can_take == Some(true) || !self.copies || painted_pointer() {
+            self.ipc = None;
+        }
     }
 
     fn mark(&self, cx: &mut Cx<Self>) {
-        if let Some(id) = self.ov.id {
-            cx.mark(id);
+        for s in &self.screens {
+            cx.mark(s.root);
         }
     }
 
@@ -406,157 +470,271 @@ impl Overview {
         }
     }
 
-    fn go(&mut self, cx: &mut Cx<Self>, i: usize) {
-        if let Some(w) = self.v.windows.get(i) {
-            let id = w.win.id;
-            self.close_first(cx, &format!("[con_id={id}] focus"));
+    /// Reads the workspaces again and moves everything to its new place.
+    fn refresh(&mut self, cx: &mut Cx<Self>) {
+        let Some(ipc) = self.ipc.as_mut() else { return };
+        let desks = ipc.desks();
+        if desks.is_empty() {
+            return;
         }
-    }
-
-    /// Runs `c`, then closes: sway gives the focus back to what it names.
-    fn close_first(&mut self, cx: &mut Cx<Self>, c: &str) {
-        self.command(c);
-        self.close(cx);
-    }
-
-    fn close_window(&mut self, i: usize) {
-        if let Some(w) = self.v.windows.get(i) {
-            let id = w.win.id;
-            self.command(&format!("[con_id={id}] kill"));
+        self.used = desks.iter().map(|d| d.num).collect();
+        let more = free_number(&self.used).is_some();
+        for s in &mut self.screens {
+            s.more = more;
+            s.set(&desks, &mut self.apps);
         }
+        self.want(false);
+        self.hand_out();
+        self.mark(cx);
     }
 
-    fn go_to(&mut self, cx: &mut Cx<Self>, h: Hit) {
-        let c = match h {
-            Hit::Desk(i) => workspace_command(&self.v.desks[i]),
-            _ => match free_number(&self.v.desks) {
-                Some(n) => format!("workspace number {n}"),
-                None => return,
-            },
+    fn go(&mut self, cx: &mut Cx<Self>, id: i64) {
+        // A full-screen window on the way would stay above it.
+        let full = self.screens.iter().flat_map(|s| &s.tiles).any(|t| t.win.visible && t.win.fullscreen && t.win.id != id && t.win.focused);
+        self.close(cx, Some(&format!("{}[con_id={id}] focus", if full { "fullscreen disable; " } else { "" })));
+    }
+
+    fn close_window(&mut self, id: i64) {
+        self.command(&format!("[con_id={id}] kill"));
+    }
+
+    /// Goes to the workspace beside the one screen `s` shows.
+    fn step_desk(&mut self, cx: &mut Cx<Self>, s: usize, by: i32) {
+        let screen = &self.screens[s];
+        let to = screen.current as i32 + by;
+        let Some(d) = usize::try_from(to).ok().and_then(|i| screen.desks.get(i)) else { return };
+        let c = workspace_command(d);
+        self.command(&c);
+        self.refresh(cx);
+    }
+
+    /// Lets window `id` go at `to`.
+    fn send(&mut self, cx: &mut Cx<Self>, s: usize, id: i64, to: Target) {
+        let screen = &self.screens[s];
+        let to = match to {
+            Target::Desk(d) => screen.desks.get(d).map(workspace_command),
+            Target::Plus => free_number(&self.used).map(|n| format!("workspace number {n}")),
+            Target::Before(i) => {
+                let all: Vec<Desk> = self.screens.iter().flat_map(|s| s.desks.iter().cloned()).collect();
+                let room = make_room(&all, &screen.desks[i - 1], &screen.desks[i]);
+                room.map(|(n, up)| {
+                    for (old, new) in up {
+                        self.command(&format!("rename workspace {} to {}", sway::quote(&old), sway::quote(&new)));
+                    }
+                    format!("workspace number {n}")
+                })
+            }
         };
-        self.close_first(cx, &c);
+        if let Some(to) = to {
+            self.command(&format!("[con_id={id}] move container to {to}"));
+        }
+        self.refresh(cx);
     }
 
-    /// Moves window `i` to the workspace at `h`.
-    fn send(&mut self, i: usize, h: Hit) {
-        let id = self.v.windows[i].win.id;
-        let to = match h {
-            Hit::Desk(d) => workspace_command(&self.v.desks[d]),
-            Hit::Plus => match free_number(&self.v.desks) {
-                Some(n) => format!("workspace number {n}"),
-                None => return,
-            },
-            _ => return,
-        };
-        self.command(&format!("[con_id={id}] move container to {to}"));
-        self.refresh();
+    /// The window the keyboard acts on: the chosen one, else the one with the focus.
+    fn subject(&self, s: usize) -> Option<i64> {
+        let s = &self.screens[s];
+        let listed = s.listed();
+        s.chosen.filter(|id| listed.iter().any(|&i| s.tiles[i].win.id == *id)).or_else(|| listed.iter().map(|&i| &s.tiles[i].win).find(|w| w.focused).map(|w| w.id))
     }
 
-    fn refresh(&mut self) {
-        if let Some(i) = self.ipc.as_mut() {
-            let d = i.desks();
-            self.v.set(d);
+    /// The pictures and backgrounds that came.
+    fn receive(&mut self, cx: &mut Cx<Self>) {
+        let late = self.phase == Phase::Open;
+        let mut done = Vec::new();
+        self.grounds.retain(|(id, rx)| match rx.try_recv() {
+            Ok(g) => {
+                done.push((*id, g));
+                false
+            }
+            Err(e) => e == std::sync::mpsc::TryRecvError::Empty,
+        });
+        for (id, g) in done {
+            if let Some(s) = self.screens.iter_mut().find(|s| s.root == id) {
+                s.ground(g);
+                cx.mark(id);
+            }
+        }
+        for s in &mut self.screens {
+            s.stage.pump();
+        }
+        let Some(live) = &mut self.live else { return };
+        let Some(stage) = self.screens.first().map(|s| &s.stage) else { return };
+        for (id, p) in live.pump(stage) {
+            let Some(s) = self.screens.iter_mut().find(|s| s.index(id).is_some()) else { continue };
+            if let Some(old) = s.put(id, p) {
+                live.give(id, old);
+            }
+            if s.plain && late {
+                if let Some(i) = s.index(id) {
+                    cx.mark_area(s.root, s.tile_area(i));
+                }
+            }
         }
     }
 
-    fn choose(&mut self, cx: &mut Cx<Self>, to: Option<usize>) {
-        let (Some(id), Some(to)) = (self.ov.id, to) else { return };
-        let old = self.v.chosen.replace(to);
-        for i in [old, Some(to)].into_iter().flatten() {
-            cx.mark_area(id, inflate(self.v.rect_of(Hit::Tile(i)), 3.0));
-        }
+    /// Whether everything an opening shows first is there.
+    fn ready(&self, cx: &mut Cx<Self>) -> bool {
+        let pictures = self.live.as_ref().is_none_or(|l| self.screens.iter().all(|s| s.listed().iter().map(|&i| s.tiles[i].win.id).all(|id| s.has(id) || !l.waits_for(id))));
+        pictures && self.to_copy.is_none() && self.copying.is_none() && self.grounds.is_empty() && self.shown(cx)
     }
-}
 
-/// `workspace ...` for sway, by number or by name.
-fn workspace_command(d: &Desk) -> String {
-    if d.num > 0 {
-        format!("workspace number {}", d.num)
-    } else {
-        format!("workspace \"{}\"", d.name.replace('\\', "\\\\").replace('"', "\\\""))
+    /// Whether the compositor has sized every surface.
+    fn shown(&self, cx: &mut Cx<Self>) -> bool {
+        self.screens.iter().all(|s| cx.win(s.root).is_some_and(|w| w.configured))
+    }
+
+    /// Keeps the pictures of the windows on the desktop, while closed.
+    fn keep(&mut self) {
+        self.keep_at = None;
+        let Some(ipc) = self.ipc.as_mut() else { return };
+        let desks = ipc.desks();
+        self.copy_screen(&desks);
     }
 }
 
 impl App for Overview {
     /// Tab goes from window to window.
     fn own_key(&self, _id: Id, k: &Key) -> bool {
-        k.code == lite_ui::keys::code::TAB
+        k.code == keys::code::TAB
     }
 
-    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        let size = (cv.width() as f32, cv.height() as f32);
-        if size != self.v.size {
-            self.v.size = size;
-            self.v.lay();
+    fn configured(&mut self, _cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        if let Some(s) = self.screens.iter_mut().find(|s| s.root == id) {
+            s.resized((w as f32, h as f32), s.scale);
         }
-        let v = &mut self.v;
-        self.ov.paint(cv, |cv| v.paint(cv));
+    }
+
+    fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
+        self.screens.retain(|s| s.root != id);
+        if self.screens.is_empty() && self.phase != Phase::Shut {
+            bus::panel_closed(bus::OVERVIEW);
+            self.shut(cx);
+        }
+    }
+
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        let waiting = matches!(self.phase, Phase::Waiting(_));
+        // Painted once, with the pictures that came (nothing of it shows before).
+        let Some(s) = self.screens.iter_mut().find(|s| s.root == id).filter(|s| !(waiting && s.plain)) else { return };
+        let t0 = Instant::now();
+        glass::set_origin(Some((0.0, s.top as f32)));
+        s.paint(cv, &mut self.text);
+        glass::set_origin(None);
+        app::trace_input(format_args!("painted in {:?}", t0.elapsed()));
+        self.painted = true;
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
-        if !self.ov.is(id) || !self.ov.is_open() {
-            return;
-        }
+        let Some(n) = self.screens.iter().position(|s| s.root == id).filter(|_| self.is_open()) else { return };
+        self.entered |= matches!(ev, Pointer::Enter { .. });
+        let s = &mut self.screens[n];
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                if self.v.drag.is_some() {
-                    let old = self.v.held_rect();
-                    let was = self.v.drag.as_ref().and_then(|d| d.moving.then(|| self.v.drop_at(d.at)).flatten());
-                    let Some(d) = self.v.drag.as_mut() else { return };
-                    d.at = (x, y);
-                    if !d.moving && (x - d.from.0).hypot(y - d.from.1) < SLOP {
+                if let Some(held) = s.drag.as_ref().map(|d| d.id) {
+                    let was = s.drag.as_ref().and_then(|d| d.moving.then(|| s.drop_at(d.at.0, d.at.1)).flatten());
+                    let old = s.index(held).map(|i| s.tile_area(i));
+                    if !s.pull(x, y, SLOP) {
                         return;
                     }
-                    d.moving = true;
-                    let now = self.v.drop_at((x, y));
-                    for r in [old, self.v.held_rect()] {
-                        cx.mark_area(id, inflate(r, 4.0));
+                    let now = s.drop_at(x, y);
+                    if s.plain {
+                        for r in [old, s.index(held).map(|i| s.tile_area(i))].into_iter().flatten() {
+                            cx.mark_area(id, r);
+                        }
                     }
                     if was != now {
-                        for h in [was, now].into_iter().flatten() {
-                            cx.mark_area(id, inflate(self.v.rect_of(h), 4.0));
+                        for r in [was, now].into_iter().flatten().map(|t| target_area(s, t)) {
+                            cx.mark_area(id, r);
                         }
                     }
                     return;
                 }
-                let h = self.v.hit_at(x, y);
-                self.v.fx.hover(h);
+                let h = s.hit_at(x, y);
+                s.fx.hover(h);
+                let on = match h {
+                    Some(Hit::Tile(i) | Hit::Close(i)) => Some(i),
+                    _ => None,
+                };
+                if on.is_some() || !s.by_key {
+                    let old = s.chosen;
+                    s.choose(on, false);
+                    if s.plain {
+                        for h in [old, on].into_iter().flatten().map(Hit::Tile) {
+                            cx.mark_area(id, s.rect_of(h));
+                        }
+                    }
+                }
             }
             Pointer::Leave => {
-                self.v.fx.hover(None);
+                s.fx.hover(None);
+                if !s.by_key && s.drag.is_none() {
+                    let old = s.chosen;
+                    s.choose(None, false);
+                    if let Some(i) = old.filter(|_| s.plain) {
+                        cx.mark_area(id, s.rect_of(Hit::Tile(i)));
+                    }
+                }
             }
-            Pointer::Press { button: BTN_LEFT, x, y } => match self.v.hit_at(x, y) {
-                Some(Hit::Tile(i)) => self.v.drag = Some(Drag { item: i, from: (x, y), at: (x, y), moving: false }),
+            Pointer::Press { button: BTN_LEFT, x, y } => match s.hit_at(x, y) {
+                Some(Hit::Tile(i)) => s.press(i, x, y),
                 Some(Hit::Close(i)) => self.close_window(i),
                 Some(Hit::Clear) => {
-                    self.v.query.set("");
-                    self.v.searched();
-                    self.mark(cx);
+                    s.query.set("");
+                    s.searched();
+                    self.want(false);
+                    cx.mark(id);
                 }
                 Some(Hit::Search) => {
-                    let r = field::search_parts(self.v.plan.search, !self.v.query.is_empty()).field;
-                    self.v.query.click(&self.v.text, r, x, 14.0);
-                    cx.mark_area(id, self.v.plan.search);
+                    let r = field::search_parts(s.plan.search, !s.query.is_empty()).field;
+                    s.query.click(&self.text, r, x, 14.0);
+                    cx.mark_area(id, s.plan.search);
                 }
-                Some(h @ (Hit::Desk(_) | Hit::Plus)) => self.go_to(cx, h),
-                None => self.close(cx),
+                Some(Hit::Desk(i)) => {
+                    let c = s.desks.get(i).map(workspace_command);
+                    self.close(cx, c.as_deref());
+                }
+                Some(Hit::Plus) => {
+                    if let Some(n) = free_number(&self.used) {
+                        self.close(cx, Some(&format!("workspace number {n}")));
+                    }
+                }
+                None => self.close(cx, None),
             },
             Pointer::Press { button: BTN_MIDDLE, x, y } => {
-                if let Some(Hit::Tile(i)) = self.v.hit_at(x, y) {
+                if let Some(Hit::Tile(i)) = s.hit_at(x, y) {
                     self.close_window(i);
                 }
             }
             Pointer::Release { button: BTN_LEFT, x, y } => {
-                let Some(d) = self.v.drag.as_mut() else { return };
+                let Some(d) = s.drag.as_mut() else { return };
                 d.at = (x, y);
-                let (item, moving) = (d.item, d.moving);
-                let to = moving.then(|| self.v.drop_at((x, y))).flatten();
-                self.v.drag = None;
-                self.mark(cx);
-                match to {
-                    Some(h) => self.send(item, h),
-                    None if !moving => self.go(cx, item),
-                    None => {}
+                let (held, moving) = (d.id, d.moving);
+                if !moving {
+                    s.drag = None;
+                    return self.go(cx, held);
+                }
+                let to = s.drop_at(x, y);
+                s.release(to);
+                cx.mark(id);
+                if let Some(to) = to {
+                    self.send(cx, n, held, to);
+                }
+            }
+            Pointer::Scroll { dy } => {
+                let now = Instant::now();
+                if self.wheel.1.is_some_and(|t| now < t) || s.searching() {
+                    return;
+                }
+                if self.wheel.0 * dy < 0.0 {
+                    self.wheel.0 = 0.0;
+                }
+                self.wheel.0 += dy;
+                // A notch of a wheel is one step, however far it says it scrolled.
+                if self.wheel.0.abs() >= WHEEL || dy.abs() >= NOTCH {
+                    let by = self.wheel.0.signum() as i32;
+                    self.wheel = (0.0, Some(now + WHEEL_REST));
+                    self.step_desk(cx, n, by);
                 }
             }
             _ => {}
@@ -568,93 +746,239 @@ impl App for Overview {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
-        if !self.ov.is_open() {
+        if !self.is_open() {
             return;
         }
-        let tiles = self.v.tiles();
-        let from = self.v.chosen.or_else(|| self.v.windows.iter().position(|w| w.win.focused));
+        let Some(n) = self.screens.iter().position(|s| s.main) else { return };
+        let from = self.subject(n);
+        let s = &mut self.screens[n];
+        let id = s.root;
+        let listed = s.listed();
         // Ctrl and a number: the chosen window goes to that workspace.
-        if let (true, Some(n), Some(i)) = (k.ctrl, k.letter.and_then(|l| l.to_digit(10)).filter(|n| *n > 0), from) {
-            let id = self.v.windows[i].win.id;
-            self.command(&format!("[con_id={id}] move container to workspace number {n}"));
-            self.refresh();
-            return self.mark(cx);
+        if let (true, Some(d), Some(w)) = (k.ctrl, k.letter.and_then(|l| l.to_digit(10)).filter(|d| *d > 0), from) {
+            self.command(&format!("[con_id={w}] move container to workspace number {d}"));
+            return self.refresh(cx);
         }
-        let step = |dx, dy| match from {
-            Some(f) => plan::step(&tiles, f, dx, dy),
-            None => (!tiles.is_empty()).then_some(0),
+        let empty = s.query.is_empty();
+        let place = from.and_then(|f| listed.iter().position(|&i| s.tiles[i].win.id == f));
+        let mut to = None;
+        let step = |dx, dy| {
+            let rects: Vec<_> = listed.iter().map(|&i| s.at(i)).collect();
+            match place.filter(|_| s.chosen.is_some()) {
+                Some(p) => plan::step(&rects, p, dx, dy).map(|i| listed[i]),
+                // The first arrow shows where the choice begins.
+                None => place.map(|p| listed[p]).or(listed.first().copied()),
+            }
         };
         match k.code {
-            keys::code::ESC if self.v.drag.is_some() => {
-                self.v.drag = None;
-                self.mark(cx);
+            keys::code::ESC if s.drag.is_some() => {
+                s.release(None);
+                cx.mark(id);
             }
-            keys::code::ESC if self.v.query.is_empty() => self.close(cx),
+            keys::code::ESC if empty => return self.close(cx, None),
             keys::code::ESC => {
-                self.v.query.set("");
-                self.v.searched();
-                self.mark(cx);
+                s.query.set("");
+                s.searched();
+                self.want(false);
+                return cx.mark(id);
             }
-            keys::code::ENTER => match from {
-                Some(i) => self.go(cx, i),
-                None => self.close(cx),
-            },
-            keys::code::TAB if !tiles.is_empty() => {
-                let n = tiles.len();
-                let to = from.map_or(0, |f| if k.shift { (f + n - 1) % n } else { (f + 1) % n });
-                self.choose(cx, Some(to));
+            keys::code::ENTER => {
+                return match from {
+                    Some(i) => self.go(cx, i),
+                    None => self.close(cx, None),
+                }
             }
-            keys::code::UP => self.choose(cx, step(0, -1)),
-            keys::code::DOWN => self.choose(cx, step(0, 1)),
+            keys::code::TAB if !listed.is_empty() => {
+                let len = listed.len();
+                let next = place.map_or(0, |p| if k.shift { (p + len - 1) % len } else { (p + 1) % len });
+                to = Some(listed[next]);
+            }
+            keys::code::PAGE_UP | keys::code::PAGE_DOWN => return self.step_desk(cx, n, if k.code == keys::code::PAGE_DOWN { 1 } else { -1 }),
+            keys::code::LEFT | keys::code::RIGHT if k.ctrl => return self.step_desk(cx, n, if k.code == keys::code::RIGHT { 1 } else { -1 }),
+            keys::code::UP => to = step(0, -1),
+            keys::code::DOWN => to = step(0, 1),
             // Left and right move in the text while there is some.
-            keys::code::LEFT if self.v.query.is_empty() => self.choose(cx, step(-1, 0)),
-            keys::code::RIGHT if self.v.query.is_empty() => self.choose(cx, step(1, 0)),
-            keys::code::DELETE if self.v.query.is_empty() => {
-                if let Some(i) = from {
-                    self.close_window(i);
+            keys::code::LEFT | keys::code::RIGHT if empty => {
+                let by = if k.code == keys::code::RIGHT { 1 } else { -1 };
+                to = step(by, 0);
+                if to.is_none() {
+                    // Past the last window: the next workspace.
+                    return self.step_desk(cx, n, by);
                 }
             }
-            _ => match self.v.query.key(k) {
+            keys::code::DELETE if empty => {
+                if let Some(i) = from {
+                    return self.close_window(i);
+                }
+            }
+            _ => match s.query.key(k) {
                 FieldEvent::Changed => {
-                    self.v.searched();
-                    self.mark(cx);
+                    s.searched();
+                    self.want(false);
+                    return cx.mark(id);
                 }
-                FieldEvent::Moved => {
-                    if let Some(id) = self.ov.id {
-                        cx.mark_area(id, self.v.plan.search);
-                    }
-                }
+                FieldEvent::Moved => cx.mark_area(id, s.plan.search),
                 _ => {}
             },
+        }
+        if let Some(i) = to {
+            let old = s.chosen.map(Hit::Tile);
+            let new = s.tiles[i].win.id;
+            s.choose(Some(new), true);
+            if s.plain {
+                for h in [old, Some(Hit::Tile(new))].into_iter().flatten() {
+                    cx.mark_area(id, s.rect_of(h));
+                }
+            }
         }
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         match msg {
             "open" => self.open(cx),
-            "close" => self.close(cx),
-            "toggle" if self.ov.is_open() => self.close(cx),
+            "close" => self.close(cx, None),
+            "toggle" if self.is_open() => self.close(cx, None),
             "toggle" => self.open(cx),
             // The swipe down pulls the overview back, else opens the launcher.
-            "down" if self.ov.is_open() => self.close(cx),
+            "down" if self.is_open() => self.close(cx, None),
             "down" => bus::send_or_start(bus::LAUNCHER, "open"),
             _ => {}
         }
     }
 
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        for s in &mut self.screens {
+            s.repaint();
+        }
+        self.mark(cx);
+    }
+
     fn tick(&mut self, cx: &mut Cx<Self>) {
-        self.ov.tick(cx);
-        let running = self.v.fx.running();
-        self.fx_running = !running.is_empty();
-        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
-            for h in running {
-                cx.mark_area(id, inflate(self.v.rect_of(h), 3.0));
+        if self.phase == Phase::Shut {
+            self.copied(cx);
+            if !self.copies && self.copying.is_none() {
+                self.ipc = None;
             }
+            if self.keep_at.is_some_and(|t| Instant::now() >= t) {
+                self.keep();
+            }
+            return;
+        }
+        if self.is_open() && locked() {
+            // Nothing is taken or shown any more; it comes back closed.
+            bus::panel_closed(bus::OVERVIEW);
+            return self.shut(cx);
+        }
+        if self.to_copy.is_some() && !self.nudged && self.screens.iter().all(|s| cx.win(s.root).is_some_and(|w| w.ui.shown())) {
+            // sway tells a new surface of the pointer over it only when that moves.
+            self.nudged = true;
+            self.command("seat * cursor move 0 0");
+        }
+        if self.to_copy.is_some() && self.shown(cx) && (self.entered || self.asked.elapsed() > PATIENCE / 2) {
+            let desks = self.to_copy.take().unwrap_or_default();
+            cx.show_pointer(!self.entered);
+            self.copy_screen(&desks);
+        }
+        self.copied(cx);
+        if self.live_later && self.painted && self.phase == Phase::Open && !self.open.running() {
+            self.start_live(cx);
+            self.want(true);
+        }
+        self.receive(cx);
+        if let Phase::Waiting(until) = self.phase {
+            let now = Instant::now();
+            // The background is slow only once for a wallpaper: the windows then fly over
+            // a dark ground and it comes in under them. What is painted at rest waits a
+            // little for it instead.
+            let late = now >= until && (self.grounds.is_empty() || !self.plain || now >= self.asked + FIRST);
+            // Nothing of the overview may be in the copy.
+            let clear = self.to_copy.is_none() && self.copying.as_ref().is_none_or(|c| c.copied);
+            if !(self.ready(cx) || (late && clear && self.shown(cx))) {
+                return;
+            }
+            for s in &mut self.screens {
+                s.stand_in();
+                if s.plain {
+                    cx.mark(s.root);
+                    continue;
+                }
+                // The small desktops too, now that there are pictures.
+                for i in s.stale() {
+                    cx.mark_area(s.root, s.rect_of(Hit::Desk(i)));
+                }
+            }
+            self.phase = Phase::Open;
+            self.open.to(1.0, if self.still { Duration::ZERO } else if self.plain { NORMAL } else { FLY }, Ease::OutCubic);
+            app::trace_input(format_args!("opens after {:?}, {} windows, {} pictured", self.asked.elapsed(), self.screens.iter().map(|s| s.tiles.len()).sum::<usize>(), self.screens.iter().map(Screen::pictured).sum::<usize>()));
+        }
+        let v = self.open.value();
+        let flying = self.open.running();
+        if self.phase == Phase::Closing && !flying && v <= 0.0 {
+            return self.shut(cx);
+        }
+        let qh = cx.qh.clone();
+        let mut framed = false;
+        for s in &mut self.screens {
+            let hovers = s.fx.running();
+            s.open = v;
+            s.settle();
+            for h in hovers.iter().filter(|h| !matches!(h, Hit::Tile(_)) && (s.plain || !matches!(h, Hit::Close(_)))) {
+                cx.mark_area(s.root, s.rect_of(*h));
+            }
+            if v >= 1.0 {
+                for i in s.stale() {
+                    cx.mark_area(s.root, s.rect_of(Hit::Desk(i)));
+                }
+            }
+            if s.plain && s.drag.as_ref().is_some_and(|d| d.moving) {
+                let held = s.drag.as_ref().map(|d| d.id).and_then(|id| s.index(id));
+                if let Some(i) = held.filter(|_| s.moving()) {
+                    cx.mark_area(s.root, s.tile_area(i));
+                }
+            }
+            let Some(w) = cx.win(s.root).filter(|w| w.configured && !w.ui.frame_pending()) else { continue };
+            if w.ui.scale() != s.scale {
+                // sway said another scale than the compositor asks for here.
+                s.resized(s.size, w.ui.scale());
+                w.ui.invalidate_all();
+            }
+            let veil = if s.plain { v } else { s.veil() };
+            let changed = w.ui.set_opacity(veil) | s.compose(&mut self.text);
+            // A frame that also repaints takes everything with it.
+            framed = true;
+            if (changed || flying || s.moving()) && w.ui.shown() && !w.ui.dirty() {
+                w.ui.commit_frame(&qh);
+            }
+        }
+        if framed {
+            self.pace(flying);
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running)
+        self.phase != Phase::Shut && !matches!(self.phase, Phase::Waiting(_)) && self.screens.iter().any(|s| s.root == id && (self.open.running() || s.moving()))
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let left = |t: Instant| t.saturating_duration_since(now);
+        match self.phase {
+            Phase::Shut if self.copying.is_some() => Some(Duration::from_millis(4)),
+            Phase::Shut => self.keep_at.map(left),
+            Phase::Waiting(until) => {
+                let soon = if self.grounds.is_empty() && self.to_copy.is_none() && self.copying.is_none() { left(until) } else { Duration::from_millis(4) };
+                let next = self.live.as_ref().and_then(|l| l.next()).unwrap_or(soon);
+                Some(soon.min(next).max(Duration::from_millis(2)))
+            }
+            _ => {
+                let ground = (!self.grounds.is_empty()).then_some(Duration::from_millis(16));
+                let next = if self.copying.is_some() { Some(Duration::from_millis(4)) } else { self.live.as_ref().and_then(|l| l.next()) };
+                // Closing with nothing left to move ends at the next turn.
+                let end = (self.phase == Phase::Closing).then_some(Duration::from_millis(16));
+                let later = self.live_later.then_some(Duration::from_millis(4));
+                [ground, next, end, later].into_iter().flatten().min()
+            }
+        }
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -666,17 +990,64 @@ impl App for Overview {
         let (any, alive) = i.drain_events();
         if !alive {
             self.ipc = None;
-        } else if any {
-            // A window closed, opened, moved or took another title. A drag goes on
-            // only when its window is still there.
-            let held = self.v.drag.as_ref().and_then(|d| self.v.windows.get(d.item)).map(|w| w.win.id);
-            self.refresh();
-            let at = held.and_then(|id| self.v.windows.iter().position(|w| w.win.id == id));
-            match (self.v.drag.as_mut(), at) {
-                (Some(d), Some(i)) => d.item = i,
-                _ => self.v.drag = None,
+        } else if any && self.phase == Phase::Shut {
+            self.keep_at = Some(Instant::now() + STILL);
+        } else if any && self.is_open() {
+            // A window closed, opened, moved or took another title.
+            self.refresh(cx);
+        }
+    }
+}
+
+/// What is painted anew when a window is held over `t`.
+fn target_area(s: &Screen, t: Target) -> lite_ui::R {
+    match t {
+        Target::Desk(i) => s.rect_of(Hit::Desk(i)),
+        Target::Plus => s.rect_of(Hit::Plus),
+        Target::Before(i) => lite_ui::geom::union(s.rect_of(Hit::Desk(i - 1)), s.rect_of(Hit::Desk(i))),
+    }
+}
+
+impl Overview {
+    /// Follows the frames of the first flight: on a machine where they come too slowly
+    /// the next opening has none.
+    fn pace(&mut self, flying: bool) {
+        let now = Instant::now();
+        match self.frames {
+            (_, None) if flying => {
+                app::trace_input(format_args!("first frame after {:?}", self.asked.elapsed()));
+                self.frames = (1, Some(now));
             }
-            self.mark(cx);
+            // Without motion it is at rest from the start.
+            (_, None) if self.phase == Phase::Open => {
+                app::trace_input(format_args!("there after {:?}", self.asked.elapsed()));
+                self.frames = (u32::MAX, Some(now));
+                self.want(true);
+            }
+            (n, Some(t0)) if n < u32::MAX && self.phase == Phase::Open => {
+                if flying {
+                    self.frames.0 = n + 1;
+                    return;
+                }
+                let mean = (now - t0) / n.max(1);
+                app::trace_input(format_args!("flight of {n} frames, {mean:?} each"));
+                if std::env::var_os("LITE_OVERVIEW").is_none() {
+                    // More than once in a row, and not a flight that a stall cut to a
+                    // frame or two: a laptop that is hot for a moment says nothing of
+                    // its compositor.
+                    let (slow, times) = if self.plain { (mean > FADE, 2) } else { (mean > SMOOTH && n >= 3, 3) };
+                    self.slow = if slow { self.slow + 1 } else { 0 };
+                    if self.slow >= times {
+                        self.slow = 0;
+                        (self.plain, self.still) = (true, self.plain);
+                        self.again = AGAIN;
+                    }
+                }
+                self.frames = (u32::MAX, Some(t0));
+                // At rest: the workspaces beside this one get their pictures.
+                self.want(true);
+            }
+            _ => {}
         }
     }
 }
@@ -692,28 +1063,38 @@ fn main() {
     }
     // Alt+Tab: the next window at once, with no panel.
     if let Some(dir) = std::env::args().nth(1).filter(|a| a == "next" || a == "prev") {
-        return lite_core::sway::cycle_focus(dir == "prev");
+        return sway::cycle_focus(dir == "prev");
     }
     let start_open = bus::panel_command_line(bus::OVERVIEW);
     app::run(bus::OVERVIEW, |cx: &mut Cx<Overview>| {
+        let plain = plain_machine();
         let mut o = Overview {
-            ov: Overlay::new(bus::OVERVIEW, "overview.backdrop"),
-            v: View {
-                text: Text::new(),
-                size: (0.0, 0.0),
-                desks: Vec::new(),
-                windows: Vec::new(),
-                plan: Plan::default(),
-                query: TextField::new(""),
-                chosen: None,
-                apps: HashMap::new(),
-                pictures: Pictures::default(),
-                fx: Fades::default(),
-                drag: None,
-            },
+            text: Text::new(),
+            apps: Apps::default(),
+            screens: Vec::new(),
+            phase: Phase::Shut,
+            open: Anim::new(0.0),
             ipc: None,
-            fx_running: false,
+            live: None,
+            can_take: None,
+            live_later: false,
+            kept: grab::Kept::new(if plain { 6 << 20 } else { 24 << 20 }),
             copies: true,
+            to_copy: None,
+            entered: false,
+            nudged: false,
+            copying: None,
+            keep_at: None,
+            grounds: Vec::new(),
+            plain,
+            still: false,
+            painted: false,
+            slow: 0,
+            again: 0,
+            asked: Instant::now(),
+            frames: (0, None),
+            wheel: (0.0, None),
+            used: Vec::new(),
         };
         if start_open {
             o.open(cx);
@@ -725,13 +1106,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lite_core::sway::Win;
 
     fn win(id: i64, x: i32, y: i32, visible: bool) -> Win {
-        Win { id, app_id: "a".into(), title: "t".into(), rect: (x, y, 100, 100), focused: false, visible, fullscreen: false, floating: true }
+        Win { id, app_id: "a".into(), title: "t".into(), rect: (x, y, 100, 100), focused: false, visible, fullscreen: false, floating: true, handle: String::new() }
+    }
+
+    fn desk(num: i32) -> Desk {
+        Desk { num, name: num.to_string(), output: String::new(), focused: false, visible: false, windows: Vec::new() }
     }
 
     #[test]
-    fn only_whole_windows_are_pictured() {
+    fn only_whole_windows_are_copied() {
         let all = [win(1, 0, 0, true), win(2, 200, 0, true), win(3, 50, 50, true), win(4, 500, 0, false)];
         assert_eq!((0..4).map(|i| uncovered(&all, i)).collect::<Vec<_>>(), [false, true, true, false]);
         let mut full = [win(1, 0, 0, true), win(2, 200, 0, true)];
@@ -741,10 +1127,22 @@ mod tests {
 
     #[test]
     fn new_workspaces_take_the_lowest_free_number() {
-        let d = |num| Desk { num, name: num.to_string(), output: String::new(), focused: false, visible: false, windows: Vec::new() };
-        assert_eq!(free_number(&[d(1), d(3)]), Some(2));
-        assert_eq!(free_number(&(1..=9).map(d).collect::<Vec<_>>()), None);
-        assert_eq!(workspace_command(&d(4)), "workspace number 4");
-        assert_eq!(workspace_command(&Desk { name: "a\"b".into(), ..d(-1) }), "workspace \"a\\\"b\"");
+        assert_eq!(free_number(&[1, 3]), Some(2));
+        assert_eq!(free_number(&(1..=9).collect::<Vec<_>>()), None);
+        assert_eq!(workspace_command(&desk(4)), "workspace number 4");
+        assert_eq!(workspace_command(&Desk { name: "a\"b".into(), ..desk(-1) }), "workspace \"a\\\"b\"");
+    }
+
+    #[test]
+    fn between_two_the_ones_above_move_up() {
+        // A number is free between them.
+        let all = [desk(1), desk(3)];
+        assert_eq!(make_room(&all, &all[0], &all[1]), Some((2, vec![])));
+        // None is: 2 and 3 move up to the gap at 4, the last first.
+        let all = [desk(1), desk(2), Desk { name: "3: mail".into(), ..desk(3) }, desk(5)];
+        let up = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(make_room(&all, &all[0], &all[1]), Some((2, vec![up("3: mail", "4: mail"), up("2", "3")])));
+        let full: Vec<Desk> = (1..=9).map(desk).collect();
+        assert_eq!(make_room(&full, &full[0], &full[1]), None);
     }
 }
