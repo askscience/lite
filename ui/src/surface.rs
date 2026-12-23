@@ -660,7 +660,8 @@ pub fn swizzle(src: &[u8], dst: &mut [u8]) {
     for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
         let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
         let v = (v & 0xff00_ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16);
-        d.copy_from_slice(&v.to_le_bytes());
+        let d: &mut [u8; 4] = d.try_into().unwrap();
+        *d = v.to_le_bytes();
     }
 }
 

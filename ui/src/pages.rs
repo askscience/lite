@@ -261,7 +261,7 @@ impl PageView {
         }
         let top = self.tops[i] + r[1].min(r[3]) * self.zoom - 40.0;
         let bottom = self.tops[i] + r[1].max(r[3]) * self.zoom + 40.0;
-        let moved = self.y.reveal(top, bottom);
+        let moved = self.y.reveal_page(top, bottom);
         let left = self.left(i) + r[0].min(r[2]) * self.zoom;
         let right = self.left(i) + r[0].max(r[2]) * self.zoom;
         if left < self.x || right > self.x + self.view.2 {

@@ -54,7 +54,6 @@ pub const APP: &str = "lite-word";
 pub const STORE: Store = Store { app: "word" };
 /// Screen pixels per point at 100 %.
 pub const FULL: f32 = 96.0 / 72.0;
-const RECOVERY_AFTER: Duration = Duration::from_secs(5);
 const COUNT_AFTER: Duration = Duration::from_millis(600);
 
 pub fn t(key: &str) -> &str {
@@ -173,7 +172,8 @@ pub enum Answer {
     Exported { path: PathBuf, result: Result<(), String> },
     Preview { doc: Box<Document>, lay: Arc<DocLayout> },
     Printed(Result<(), String>),
-    Recovered,
+    /// The recovery copy is written; how long it took.
+    Recovered(Duration),
 }
 
 /// The formatting at the caret, as the row shows it.
@@ -249,6 +249,8 @@ pub struct Word {
     pub pending: Option<(PathBuf, Format)>,
     pub count_due: Option<Instant>,
     pub recover_due: Option<Instant>,
+    /// How long the last recovery copy took to write.
+    recovery_took: Duration,
     pub words: usize,
     pub status: (String, String),
     pub saved_at: Option<i64>,
@@ -333,6 +335,7 @@ impl Word {
             pending: None,
             count_due: None,
             recover_due: None,
+            recovery_took: Duration::ZERO,
             words: 0,
             status: (String::new(), String::new()),
             saved_at: None,
@@ -572,7 +575,7 @@ impl Word {
                         self.d.saved(&path, format, bytes, rev, *was);
                         self.saved_at = Some(files::now());
                         if self.d.dirty() {
-                            self.recover_due = Some(Instant::now() + RECOVERY_AFTER);
+                            self.recover_due = Some(Instant::now() + lite_office::files::recovery_after(self.recovery_took));
                         }
                         STORE.touch(&path);
                         notify_widgets();
@@ -604,7 +607,7 @@ impl Word {
                 }
                 Answer::Printed(Ok(())) => {}
                 Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
-                Answer::Recovered => {}
+                Answer::Recovered(took) => self.recovery_took = took,
             }
         }
     }
@@ -660,7 +663,7 @@ impl Word {
             let now = Instant::now();
             self.count_due = Some(now + COUNT_AFTER);
             if self.d.dirty() && self.recover_due.is_none() {
-                self.recover_due = Some(now + RECOVERY_AFTER);
+                self.recover_due = Some(now + lite_office::files::recovery_after(self.recovery_took));
             }
             if self.outline_on || self.nav.is_open(Pane::Outline) {
                 let o = self.d.outline();
@@ -836,10 +839,11 @@ impl Word {
         let (snap, slot, path, title) = (self.d.snap(), self.d.slot(), self.d.path.clone(), self.title());
         let format = if self.d.format == Format::Docx { Format::Docx } else { Format::Odt };
         self.jobs.spawn(move || {
+            let start = Instant::now();
             if let Some(b) = snap.encode(format).ok().and_then(|(b, _)| snap.sealed(&b, format, true).ok()) {
                 STORE.write_recovery(&slot, path.as_deref(), &title, format.ext(), &b);
             }
-            Answer::Recovered
+            Answer::Recovered(start.elapsed())
         });
     }
 

@@ -634,7 +634,7 @@ changes; Impress draws the thumbnails in view and the stage. Reading, checking
 and writing files run on a thread, so the window never waits for the disk. The
 heap is trimmed after each. Measured on the development laptop, which was busy
 with builds (load average 20 to 40), release build, headless sway at 1024 x 600,
-pixman; not yet on the netbook:
+pixman:
 
 | | Word | Calc | Impress |
 |---|---|---|---|
@@ -649,6 +649,24 @@ Word, a 138-page document: read and checked in 131 ms, first layout 0.7 s, a key
 with its layout about 20 ms, .odt written in 93 ms, .docx in 46 ms, PDF in 1.1 s.
 WordCraft lays out the whole text after a change; keys typed faster than that
 are laid out once.
+
+Word on the netbook (Atom N2600, headless sway, 1024 x 600, pixman, the portable
+x86-64 build, 2026-12-23):
+
+| | Empty | About 10 pages | About 40 pages | 1,400 paragraphs, 56 tables |
+|---|---|---|---|---|
+| First frame | 453 ms cold, 120 ms warm | | | 163 to 232 ms |
+| PSS | 30 to 31 MB | 44 MB | 57 MB | 116 to 119 MB, 139 to 176 MB while editing |
+| Idle CPU | 0 | 0 | 0 | 0 |
+| A key (CPU of the main thread) | | 28 ms | 60 ms | about 150 ms |
+
+Over the budgets: the memory (WordCraft with its fonts and dictionaries), and a
+repaint of the whole page, 65 to 75 ms. Changed after that measurement, not
+measured again yet: opaque fills write 16 bytes at a time (`canvas::fill_px`;
+the call of memcpy for every pixel was most of a full repaint), a slow machine
+shows the caret's page at once instead of gliding there over several full frames
+(`Scroll::reveal_page`), and the recovery copy waits 20 times as long as the last
+one took, between 5 seconds and a minute (`lite_office::files::recovery_after`).
 
 ## Photos (lite-photos)
 
