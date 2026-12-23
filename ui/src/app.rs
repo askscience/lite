@@ -246,6 +246,8 @@ pub struct WindowRole {
     fixed: (bool, bool),
     /// The pointer is pulling an edge, as the compositor last configured it.
     resizing: bool,
+    /// Asked the compositor whether the pointer went on ([`Settle`]).
+    asking: bool,
     /// The full-screen (or tiled) state changed since the last surface configure: the
     /// app hears of it through [`App::configured`] even when the size stayed.
     full_changed: bool,
@@ -411,7 +413,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, asking: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
@@ -1380,14 +1382,48 @@ impl<A: App> Dispatch<XdgWmBase, ()> for Runtime<A> {
 }
 
 impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
-    fn event(rt: &mut Self, xs: &XdgSurface, event: xdg_surface::Event, id: &Id, _: &Connection, qh: &QueueHandle<Self>) {
+    fn event(rt: &mut Self, xs: &XdgSurface, event: xdg_surface::Event, id: &Id, conn: &Connection, qh: &QueueHandle<Self>) {
         let xdg_surface::Event::Configure { serial } = event else { return };
         xs.ack_configure(serial);
-        let id = *id;
+        let Some(w) = rt.cx.win(*id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
+        let role = w.window.as_mut().expect("window");
+        let m = 2 * role.margin();
+        if w.configured && role.resizing && role.pending != (role.size.0 + m, role.size.1 + m) {
+            if !std::mem::replace(&mut role.asking, true) {
+                w.ui.wl.commit();
+                conn.display().sync(qh, Settle(*id));
+            }
+            return;
+        }
+        rt.resized(*id, qh);
+    }
+}
+
+/// While an edge is pulled: a step was answered with the size the window has, and
+/// this comes back once the compositor saw that.
+///
+/// sway takes the size a floating window commits for the one it wants, over a newer
+/// one the pointer asked for in the meantime (while the app was painting): the pulled
+/// edge trails and the opposite one shakes. An answer without a new size has it send
+/// the newest first, and only that one is taken.
+struct Settle(Id);
+
+impl<A: App> Dispatch<wayland_client::protocol::wl_callback::WlCallback, Settle> for Runtime<A> {
+    fn event(rt: &mut Self, _: &wayland_client::protocol::wl_callback::WlCallback, _: wayland_client::protocol::wl_callback::Event, id: &Settle, _: &Connection, qh: &QueueHandle<Self>) {
+        if rt.cx.win(id.0).and_then(|w| w.window.as_mut()).is_some_and(|r| std::mem::take(&mut r.asking)) {
+            rt.resized(id.0, qh);
+        }
+    }
+}
+
+impl<A: App> Runtime<A> {
+    /// Takes the size the compositor last configured for window `id`.
+    fn resized(&mut self, id: Id, qh: &QueueHandle<Self>) {
+        let rt = self;
         let compositor = rt.cx.compositor.clone();
         let screen = rt.cx.screen.logical();
-        let Some(w) = rt.cx.win(id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
-        let role = w.window.as_mut().expect("window");
+        let Some(w) = rt.cx.win(id) else { return };
+        let Some(role) = w.window.as_mut() else { return };
         let (pw, ph) = role.pending;
         // When the app picks its size, keep the card inside the usable area, with a
         // small gap, so a big default never slides under the bar or off the screen.

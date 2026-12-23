@@ -19,7 +19,8 @@ input type:touchpad {
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.
 default_border pixel 2
-default_floating_border pixel 2
+# Wide enough to take hold of: the border is what resizes them with the mouse.
+default_floating_border pixel 4
 # Lite windows draw their own rounded card and shadow: no sway border around them,
 # and they float at their own size like the panels.
 for_window [app_id="^lite-"] border none, floating enable

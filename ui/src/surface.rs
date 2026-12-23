@@ -298,9 +298,7 @@ impl Surface {
     }
 
     /// Shows the last picture at the size of the last [`Surface::resize`] until the
-    /// next frame is painted. sway takes the size a floating window commits for the
-    /// one it wants, over a newer one the pointer asked for in the meantime: the
-    /// sooner the answer, the less the edges trail and shake.
+    /// next frame is painted, so the edges stay under the pointer.
     pub fn stretch(&mut self) {
         if self.mapped && self.viewport.is_some() {
             self.tell_scale();
