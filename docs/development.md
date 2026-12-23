@@ -147,5 +147,5 @@ Artifacts are kept three days. To fetch one:
 id=$(gh api "repos/askscience/lite/actions/artifacts?name=lite-bin&per_page=50" \
     --jq '[.artifacts[] | select(.workflow_run.head_branch == "work/<topic>")][0].id')
 d=$(mktemp -d -p ~/.cache) && gh api "repos/askscience/lite/actions/artifacts/$id/zip" > "$d/a.zip" &&
-    unzip -q "$d/a.zip" -d "$d/bin" && chmod +x "$d"/bin/lite-*
+    python3 -I -m zipfile -e "$d/a.zip" "$d/bin" && chmod +x "$d"/bin/lite-*
 ```

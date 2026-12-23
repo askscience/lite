@@ -92,6 +92,7 @@ pub mod datepicker;
 pub mod dial;
 pub mod dialog;
 pub mod dnd;
+pub mod edges;
 pub mod editorial;
 pub mod feedback;
 pub mod field;

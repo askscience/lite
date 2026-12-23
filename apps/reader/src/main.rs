@@ -997,6 +997,7 @@ pub fn parse_location(s: &str) -> Option<(usize, u32)> {
 #[derive(Clone, Copy)]
 enum MenuKey {
     Filter(u8),
+    Sort(u8),
     Act(Act),
 }
 
@@ -1009,8 +1010,25 @@ impl Reader {
         } else {
             Vec::new()
         };
-        v.extend(lite_ui::chrome::from_actions(&view::actions(self)).into_iter().map(|(a, e)| (MenuKey::Act(a), e)));
-        v
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
+        if self.open.is_none() {
+            v.extend(SORTS.iter().enumerate().map(|(i, (_, k))| (MenuKey::Sort(i as u8), MenuEntry::action(0, t(k), None).on(i == self.sort))));
+        }
+        // The bar's Sort opens the same choices.
+        v.extend(lite_ui::chrome::from_actions(&view::actions(self)).into_iter().filter(|(a, _)| *a != Act::Sort).map(|(a, e)| (MenuKey::Act(a), e)));
+        lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Filter(_) => Spot::new(Title::View),
+            MenuKey::Sort(0) => Spot::new(Title::View).line(),
+            MenuKey::Sort(_) => Spot::new(Title::View),
+            MenuKey::Act(a) => match a {
+                Act::Import => Spot::new(Title::File).keys("Ctrl+O"),
+                Act::Rescan | Act::Original => Spot::new(Title::File),
+                Act::Search => Spot::new(Title::Edit).keys("Ctrl+F"),
+                Act::Bookmark => Spot::new(Title::Edit).keys("Ctrl+D"),
+                Act::Assistant => Spot::new(Title::Tools),
+                Act::Contents | Act::Highlights | Act::Appearance | Act::Sort => Spot::new(Title::View),
+            },
+        })
     }
 }
 
@@ -1023,6 +1041,11 @@ impl App for Reader {
         match lite_ui::chrome::pick(self.menu_list(), action) {
             Some(MenuKey::Filter(i)) => {
                 self.filter = i as usize;
+                self.lib_scroll.reset();
+                self.load_library(cx);
+            }
+            Some(MenuKey::Sort(i)) => {
+                self.sort = i as usize;
                 self.lib_scroll.reset();
                 self.load_library(cx);
             }

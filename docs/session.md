@@ -88,7 +88,8 @@ draws the background).
 | Super+Return | terminal (lite-terminal, else foot) |
 | Super+Q | close the window |
 | Super+F | full screen |
-| Super+Shift+Space | floating on or off |
+| Super+Shift+Space | the focused window: floating, or a tile |
+| Super+T | windows or tiling, for the whole desktop (`lite-bar tiling toggle`) |
 | Super+arrows, Super+Shift+arrows | focus, move |
 | Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
@@ -106,6 +107,27 @@ draws the background).
 | Super+Space | the other keyboard layout, when Settings has two |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
+
+### Windows and tiling
+
+Settings > Desktop > Layout, one choice for every workspace as in LiteAura:
+
+- **Windows** (the default): Lite's windows float. The plain mouse moves one by its
+  header and resizes it from any side or corner
+  ([lite-ui.md](lite-ui.md#windows)). Other programs' windows are tiled by sway.
+- **Tiling**: Lite's windows are tiles too. A new one takes half of the focused
+  tile, split along its longer side. The password dialog stays floating, and so
+  does a window put so with Super+Shift+Space.
+
+The config has the rule for Windows (`for_window [app_id="^lite-"] ... floating
+enable`); with Tiling on, lite-bar adds one after it, at its start and whenever
+sway reads its config again, and follows the focus on the sway events it already
+gets. Switching moves the open windows: into tiles in the order they stand on the
+screen, and back to the size and place each had (a window opened as a tile goes
+around the middle). Gap is `gaps inner`, left at the config's 4 px until it is set.
+
+A tile is resized with Super and the right button, or moved with Super and the
+left one, onto another tile to swap or split it.
 
 ### Gestures
 

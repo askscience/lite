@@ -37,6 +37,9 @@
 dock=1                 # show the dock
 intellihide=1          # hide it while a window covers it
 dock_size=0            # icon size: 0 small (36 px), 1 medium (44), 2 large (52)
+windows=windows        # windows, or tiling: Lite's windows share the screen
+gap=8                  # pixels between tiles, 0 to 40; without it the sway config's
+window_menu=menubar    # the focused window's menus in the bar: menubar, single, off
 wallpaper=0            # 0 Night, 1 Dawn, 2 Forest, or the number of a picture
 pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
 lock_after=5           # minutes without input before the lock (0: never)

@@ -1943,12 +1943,12 @@ impl App for Chat {
 
     /// The top bar's menu for the detached window: the header's actions.
     fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
-        use lite_ui::chrome::MenuEntry;
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
         vec![
-            MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")),
-            MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")),
-            MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think),
-            MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")),
+            MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")).at(Spot::new(Title::File).keys("Ctrl+N")),
+            MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")).at(Spot::new(Title::View)),
+            MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think).at(Spot::new(Title::View)),
+            MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")).at(Spot::new(Title::App)),
         ]
     }
 

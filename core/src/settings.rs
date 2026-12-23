@@ -27,10 +27,42 @@ pub struct Settings {
     pub clipboard: bool,
     pub clipboard_keep: bool,
     pub clipboard_mb: u32,
+    /// Lite's windows share the screen as tiles, instead of floating.
+    pub tiling: bool,
+    /// The space between tiles in pixels; `None`: as the sway config says.
+    pub gap: Option<u32>,
+    /// How the top bar shows the focused window's menus.
+    pub window_menu: WindowMenu,
 }
 
 /// The choices of [`Settings::clipboard_mb`].
 pub const CLIPBOARD_MB: [u32; 3] = [4, 16, 64];
+
+/// LiteAura's `window_menu`: a row of menus after the window's name, everything
+/// under the name, or nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum WindowMenu {
+    #[default]
+    Menubar,
+    Single,
+    Off,
+}
+
+impl WindowMenu {
+    pub const ALL: [WindowMenu; 3] = [WindowMenu::Menubar, WindowMenu::Single, WindowMenu::Off];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            WindowMenu::Menubar => "menubar",
+            WindowMenu::Single => "single",
+            WindowMenu::Off => "off",
+        }
+    }
+}
+
+/// The widest gap between tiles, and the one of Lite's sway config.
+pub const GAP_MAX: u32 = 40;
+pub const GAP_DEFAULT: u32 = 4;
 
 /// The choices of [`Settings::lock_after`] and [`Settings::screen_off_after`], in minutes.
 pub const IDLE_MINUTES: [u32; 8] = [0, 1, 2, 5, 10, 15, 30, 60];
@@ -55,6 +87,9 @@ impl Default for Settings {
             clipboard: true,
             clipboard_keep: false,
             clipboard_mb: 16,
+            tiling: false,
+            gap: None,
+            window_menu: WindowMenu::Menubar,
         }
     }
 }
@@ -92,6 +127,9 @@ impl Settings {
                 "clipboard" => s.clipboard = v == "1",
                 "clipboard_keep" => s.clipboard_keep = v == "1",
                 "clipboard_mb" => s.clipboard_mb = v.parse().unwrap_or(s.clipboard_mb).clamp(1, 256),
+                "windows" => s.tiling = v == "tiling",
+                "gap" => s.gap = v.parse().ok().map(|g: u32| g.min(GAP_MAX)),
+                "window_menu" => s.window_menu = WindowMenu::ALL.into_iter().find(|m| m.id() == v).unwrap_or_default(),
                 _ => {}
             }
         }
@@ -106,7 +144,8 @@ impl Settings {
         let text = format!(
             "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n\
              lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n\
-             clipboard={}\nclipboard_keep={}\nclipboard_mb={}\n",
+             clipboard={}\nclipboard_keep={}\nclipboard_mb={}\n\
+             windows={}\nwindow_menu={}\n{}",
             self.dock as u8,
             self.intellihide as u8,
             self.dock_size,
@@ -120,6 +159,9 @@ impl Settings {
             self.clipboard as u8,
             self.clipboard_keep as u8,
             self.clipboard_mb,
+            if self.tiling { "tiling" } else { "windows" },
+            self.window_menu.id(),
+            self.gap.map(|g| format!("gap={g}\n")).unwrap_or_default(),
         );
         let tmp = p.with_extension("tmp");
         if std::fs::write(&tmp, text).is_ok() {

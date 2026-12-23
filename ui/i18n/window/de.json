@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Fenster schließen",
   "lite.window.newWindow": "Neues Fenster",
   "lite.window.closeAll": "Alle Fenster schließen",
-  "lite.window.keepInDock": "Im Dock behalten"
+  "lite.window.keepInDock": "Im Dock behalten",
+  "lite.window.menu.file": "Datei",
+  "lite.window.menu.edit": "Bearbeiten",
+  "lite.window.menu.view": "Ansicht",
+  "lite.window.menu.playback": "Wiedergabe",
+  "lite.window.menu.insert": "Einfügen",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Werkzeuge",
+  "lite.window.menu.go": "Gehe zu"
 }

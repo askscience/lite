@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Zavřít okno",
   "lite.window.newWindow": "Nové okno",
   "lite.window.closeAll": "Zavřít všechna okna",
-  "lite.window.keepInDock": "Ponechat v doku"
+  "lite.window.keepInDock": "Ponechat v doku",
+  "lite.window.menu.file": "Soubor",
+  "lite.window.menu.edit": "Úpravy",
+  "lite.window.menu.view": "Zobrazení",
+  "lite.window.menu.playback": "Přehrávání",
+  "lite.window.menu.insert": "Vložit",
+  "lite.window.menu.format": "Formát",
+  "lite.window.menu.tools": "Nástroje",
+  "lite.window.menu.go": "Přejít"
 }

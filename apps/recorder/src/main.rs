@@ -33,7 +33,7 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
@@ -1618,7 +1618,12 @@ impl App for Recorder {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        chrome::numbered(chrome::from_actions(&self.actions()))
+        chrome::numbered(chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
+            Hit::New | Hit::Export => Spot::new(Title::File),
+            Hit::Delete => Spot::new(Title::Edit).line(),
+            Hit::Transcribe => Spot::new(Title::Tools),
+            _ => Spot::new(Title::Edit),
+        }))
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {

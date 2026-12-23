@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Zamknij okno",
   "lite.window.newWindow": "Nowe okno",
   "lite.window.closeAll": "Zamknij wszystkie okna",
-  "lite.window.keepInDock": "Zachowaj w doku"
+  "lite.window.keepInDock": "Zachowaj w doku",
+  "lite.window.menu.file": "Plik",
+  "lite.window.menu.edit": "Edycja",
+  "lite.window.menu.view": "Widok",
+  "lite.window.menu.playback": "Odtwarzanie",
+  "lite.window.menu.insert": "Wstaw",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Narzędzia",
+  "lite.window.menu.go": "Idź"
 }

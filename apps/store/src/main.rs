@@ -665,7 +665,8 @@ impl Store {
         if !self.updates.is_empty() {
             v.push((Hit::UpdateAll, MenuEntry::action(11, i18n::t("store.updateAll"), Some("ui/download")).disabled(self.busy())));
         }
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| Spot::new(if matches!(h, Hit::Tab(_)) { Title::View } else { Title::File }))
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {

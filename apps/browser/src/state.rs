@@ -212,6 +212,10 @@ pub struct Browser {
     pub minimal: bool,
     pub filter_rules: usize,
     bus: Option<std::os::unix::net::UnixDatagram>,
+    /// The app that follows the menus (the top bar), what it was sent last, and
+    /// whether something changed since.
+    menu_to: Option<(String, String)>,
+    menu_dirty: bool,
     theme: Option<lite_ui::theme::Watcher>,
     /// The chrome had the keyboard (the address bar or the find field).
     pub chrome_focus: bool,
@@ -304,6 +308,8 @@ impl Browser {
             minimal,
             filter_rules: 0,
             bus,
+            menu_to: None,
+            menu_dirty: false,
             theme: lite_ui::theme::Watcher::new(),
             chrome_focus: false,
             addr_drag: false,
@@ -391,6 +397,7 @@ impl Browser {
 
     /// After every burst of events: timers for what is still moving.
     pub fn after_event(&mut self) {
+        self.follow_menu();
         let now = Instant::now();
         let mut wake: Option<Duration> = None;
         let mut soon = |d: Duration| wake = Some(wake.map_or(d, |w| w.min(d)));
@@ -1303,9 +1310,40 @@ impl Browser {
         }
     }
 
+    /// Sends the menus to the bar when they changed.
+    fn follow_menu(&mut self) {
+        if !std::mem::take(&mut self.menu_dirty) {
+            return;
+        }
+        let Some(to) = self.menu_to.as_ref().map(|w| w.0.clone()) else { return };
+        let now = lite_ui::chrome::reply(crate::APP, &crate::popups::bar_menu(self));
+        if self.menu_to.as_ref().is_some_and(|w| w.1 != now) {
+            self.menu_to = lite_ui::app::send(&to, &now).then_some((to, now));
+        }
+    }
+
+    /// The top bar's messages (`app-menu ...`, `lite_ui::chrome`).
+    fn menu_message(&mut self, req: lite_ui::chrome::Request) {
+        use lite_ui::chrome::{reply, Request};
+        match req {
+            Request::Ask { reply_to } => {
+                lite_ui::app::send(reply_to, &reply(crate::APP, &crate::popups::bar_menu(self)));
+            }
+            Request::Watch { reply_to } => {
+                self.menu_to = Some((reply_to.to_string(), String::new()));
+                self.menu_dirty = true;
+            }
+            Request::Unwatch => self.menu_to = None,
+            Request::Run(id) => crate::popups::run_bar_menu(self, id),
+        }
+    }
+
     /// A message on the socket: `open <url>`, `search <words>`, `find <text>`,
     /// `zoom <in|out|reset|percent>`, `print`, `refresh`, `raise`.
     pub fn message(&mut self, msg: &str) {
+        if let Some(req) = lite_ui::chrome::request(msg) {
+            return self.menu_message(req);
+        }
         let (cmd, arg) = msg.split_once(' ').map(|(c, a)| (c, a.trim())).unwrap_or((msg, ""));
         match cmd {
             "open" if !arg.is_empty() => self.open_url(arg, true),
@@ -1342,6 +1380,8 @@ impl Browser {
                 self.reload_bookmarks();
                 ffi::update_all(ffi::HOME);
             }
+            // The bar says when sway tiles the window: Qt does not tell.
+            "tiled" => ffi::window(if arg == "on" { ffi::W_TILED } else { ffi::W_FLOATS }),
             "raise" | "" => ffi::window(ffi::W_RAISE),
             _ => {}
         }
@@ -1498,6 +1538,7 @@ impl Browser {
     }
 
     pub fn mark_chrome(&mut self) {
+        self.menu_dirty = true;
         ffi::update_all(ffi::CHROME);
     }
 

@@ -13,6 +13,7 @@ use lite_ui::geom::inflate;
 use lite_ui::i18n;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry as MEntry, Item};
+use lite_ui::chrome::{MenuEntry, Spot, Title};
 use lite_ui::{inside, Key, R};
 
 use crate::jobs::{Job, Kind, Out};
@@ -92,27 +93,87 @@ fn plain(id: u32, label: String, on: bool) -> MEntry {
 
 /// Where the window menu's place rows start (above every command id).
 const PLACE_BASE: u32 = 1 << 20;
+/// Back and Forward, which no menu of the window has.
+const GO_BACK: u32 = PLACE_BASE - 2;
+const GO_FORWARD: u32 = PLACE_BASE - 1;
 
 impl Files {
-    /// The top bar's window menu: the places as sections, then the More
-    /// menu's rows (their command ids; places after `PLACE_BASE`).
-    pub fn window_menu_entries(&self) -> Vec<lite_ui::chrome::MenuEntry> {
-        let mut v: Vec<lite_ui::chrome::MenuEntry> = self
-            .places
-            .iter()
-            .enumerate()
-            .map(|(i, p)| lite_ui::chrome::MenuEntry::section(PLACE_BASE + i as u32, p.label.as_str(), Some(p.icon), p.path == self.cwd))
-            .collect();
-        v.extend(lite_ui::chrome::from_menu(&self.app_entries()));
+    /// The menus in the top bar: File, Edit and View are the entry menu's and the
+    /// More menu's commands (the ids are theirs), Go the history and the places
+    /// (after `PLACE_BASE`).
+    pub fn window_menu_entries(&self) -> Vec<MenuEntry> {
+        use Title::{App, Edit, File, Go, View};
+        let row = |id, key: &'static str, icon| MenuEntry::action(id, t(key), Some(icon));
+        let targets = self.targets();
+        let (one, none) = (targets.len() == 1, targets.is_empty());
+        let trashed = model::is_trash(&self.cwd);
+        let mut v = vec![
+            row(cmd::AUTOMOUNT, "plugin.files.menu.automount", "ui/usb-drive").on(self.automount).disabled(!self.can_mount).at(Spot::new(App)),
+            row(cmd::SHARING, "settings.remote.share.heading", "ui/settings").at(Spot::new(App)),
+            row(cmd::NEW_FOLDER, "plugin.files.menu.newFolder", "ui/folder-plus").at(Spot::new(File).keys("Ctrl+Shift+N")),
+            row(cmd::OPEN, "plugin.files.ctx.open", "ui/expand").disabled(!one).at(Spot::new(File).keys("Enter").line()),
+            row(cmd::PREVIEW, "plugin.files.ctx.preview", "ui/eye").disabled(!one).at(Spot::new(File)),
+            row(cmd::PROPS, "plugin.files.ctx.properties", "ui/info").disabled(self.cwd == RECENT && none).at(Spot::new(File)),
+        ];
+        if trashed {
+            v.push(row(cmd::RESTORE, "plugin.files.ctx.restore", "ui/undo").disabled(none).at(Spot::new(File).line()));
+            v.push(row(cmd::DELETE, "plugin.files.ctx.deletePermanently", "ui/trash").disabled(none).at(Spot::new(File).keys("Del")));
+        } else {
+            v.push(row(cmd::RENAME, "plugin.files.ctx.rename", "ui/pencil").disabled(!one).at(Spot::new(File).keys("F2").line()));
+            v.push(row(cmd::TRASH, "plugin.files.ctx.moveToTrash", "ui/trash").disabled(none).at(Spot::new(File).keys("Del")));
+        }
+        v.push(row(cmd::SHARED_LINKS, "plugin.files.menu.sharedLinks", "ui/link").at(Spot::new(File).line()));
+        v.push(row(cmd::EMPTY_TRASH, "plugin.files.menu.emptyTrash", "ui/trash").disabled(!trashed).at(Spot::new(File)));
+
+        v.push(row(cmd::CUT, "plugin.files.ctx.cut", "ui/scissors").disabled(none || trashed).at(Spot::new(Edit).keys("Ctrl+X")));
+        v.push(row(cmd::COPY, "plugin.files.ctx.copy", "ui/copy").disabled(none || trashed).at(Spot::new(Edit).keys("Ctrl+C")));
+        v.push(row(cmd::PASTE, "plugin.files.ctx.paste", "ui/clipboard").disabled(self.clip.is_none() || trashed).at(Spot::new(Edit).keys("Ctrl+V")));
+        v.push(row(cmd::SELECT_ALL, "plugin.files.ctx.selectAll", "ui/select-all").at(Spot::new(Edit).keys("Ctrl+A").line()));
+        v.push(if self.select_mode { row(cmd::DONE, "plugin.files.toolbar.done", "ui/check") } else { row(cmd::SELECT, "plugin.files.menu.select", "ui/check") }.at(Spot::new(Edit)));
+
+        v.push(row(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid").on(self.view == ViewMode::Grid).at(Spot::new(View).keys("Ctrl+2")));
+        v.push(row(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list").on(self.view == ViewMode::List).at(Spot::new(View).keys("Ctrl+1")));
+        let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
+        for (i, (f, key)) in TypeFilter::ALL.iter().zip(keys).enumerate() {
+            let spot = Spot::new(View).sub(t("plugin.files.filter.label"));
+            v.push(MenuEntry::action(cmd::FILTER + i as u32, t(key), None).on(*f == self.filter).at(if i == 0 { spot.line() } else { spot }));
+        }
+        if self.view == ViewMode::List {
+            let sort = |id, key: &'static str, on| MenuEntry::action(id, t(key), None).on(on).at(Spot::new(View).sub(t("plugin.files.menu.sortBy")));
+            v.push(sort(cmd::SORT_NAME, "plugin.files.column.name", self.sort == SortKey::Name));
+            v.push(sort(cmd::SORT_SIZE, "plugin.files.column.size", self.sort == SortKey::Size));
+            v.push(sort(cmd::SORT_MODIFIED, "plugin.files.column.modified", self.sort == SortKey::Modified));
+            v.push(sort(cmd::SORT_ASC, "plugin.files.sort.ascending", !self.desc));
+            v.push(sort(cmd::SORT_DESC, "plugin.files.sort.descending", self.desc));
+        }
+        v.push(row(cmd::HIDDEN, "plugin.files.menu.showHidden", "ui/eye").on(self.hidden).at(Spot::new(View).keys("Ctrl+H").line()));
+
+        v.push(row(GO_BACK, "plugin.files.toolbar.back", "ui/chevron-left").disabled(self.history.back.is_empty()).at(Spot::new(Go).keys("Alt+←")));
+        v.push(row(GO_FORWARD, "plugin.files.toolbar.forward", "ui/chevron-right").disabled(self.history.forward.is_empty()).at(Spot::new(Go).keys("Alt+→")));
+        // The rail's gaps are lines here.
+        let mut gap = true;
+        for (i, p) in self.places.iter().enumerate() {
+            if p.kind == PlaceKind::Sep {
+                gap = true;
+                continue;
+            }
+            let spot = if std::mem::take(&mut gap) { Spot::new(Go).line() } else { Spot::new(Go) };
+            v.push(MenuEntry::section(PLACE_BASE + i as u32, p.label.as_str(), Some(p.icon), p.path == self.cwd).at(spot));
+        }
         v
     }
 
     /// Runs a row of [`Files::window_menu_entries`].
     pub fn window_menu_do(&mut self, cx: &mut Cx<Self>, id: u32) {
-        if id >= PLACE_BASE {
-            self.press_place(cx, (id - PLACE_BASE) as usize, false, 0.0, 0.0);
-        } else {
-            self.command(cx, id, MenuFor::App);
+        match id {
+            GO_BACK => self.go_back(cx),
+            GO_FORWARD => self.go_forward(cx),
+            id if id >= PLACE_BASE => self.press_place(cx, (id - PLACE_BASE) as usize, false, 0.0, 0.0),
+            cmd::OPEN | cmd::PREVIEW | cmd::PROPS | cmd::RESTORE | cmd::DELETE | cmd::RENAME | cmd::TRASH | cmd::CUT | cmd::COPY => {
+                let t = self.targets();
+                self.command(cx, id, MenuFor::Entries(t));
+            }
+            _ => self.command(cx, id, MenuFor::App),
         }
         cx.mark(self.id);
     }

@@ -34,6 +34,7 @@ a new program can use it without lite-core.
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
 | `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
+| `edges` | the sides and corners of a window that resize it: `at` (which one is at a point), run by the runtime for every window ([Windows](#windows)) |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password and switch fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
 | `autocomplete` | `Autocomplete`: the suggestions list under a text field (a combobox: Mail's recipients); the owner looks up and hands over `Suggestion`s (title, second line, avatar initials) |
@@ -225,8 +226,19 @@ plain `w`×`h` area.
   held: an immediate `xdg_toplevel.move` made sway take the press's release, so
   a click that found no button under it (a stale hit list, a near miss) also
   ate the next hover and left the window "moved" by nothing.
-- The user can make a window as small as its `min_size` (Super and the right
-  button drag in sway); `configured` gives every new size. A window at or under
+- Every side and corner resizes the window with the plain mouse, with the cursor
+  that says so (`edges`): 10 px deep, 7 of them outside the card in the shadow
+  margin, or 6 px inside where the compositor draws the shadow; a corner reaches
+  16 px along both sides. The window controls keep their clicks, a drag begun in
+  the app goes on over the edges, and an axis where `min_size` leaves no choice, a
+  full screen window and a tile have none. No app does anything for it.
+- A resize paints at most once per frame the compositor asks for, into buffers with
+  some room to spare: they are made again when a window outgrows them, not at every
+  pixel.
+- A tile (sway says so in the configure) has no shadow and no margin: its card fills
+  the place it was given, square like the tiles beside it.
+- The user can make a window as small as its `min_size`; `configured` gives every
+  new size. A window at or under
   700 px wide follows LiteAura's narrow rules: compact toolbars
   ([compact](#compact)) and one pane at a time ([panes](#panes)).
 
@@ -251,18 +263,24 @@ paint, follows the pointer over them and runs them:
 They stay on narrow and phone sizes (icon-only already); Focus mode has no
 counterpart in Lite, so there is no third button.
 
-The top bar's app menu ([apps.md](apps.md#lite-bar)) asks the focused Lite
-window for its menu with `app-menu ask lite-bar`
-([messages.md](messages.md#window-menus)). The runtime answers from
-`App::window_menu` (sections: views, tabs, places; then actions) and runs a
-chosen row with `App::window_menu_run`. Nothing is built until the menu opens.
-An app usually lists what its bars already have:
+The top bar shows the focused window's menus ([apps.md](apps.md#lite-bar),
+[messages.md](messages.md#window-menus)). The runtime sends what
+`App::window_menu` returns, looks again after input and messages, and runs a
+chosen row with `App::window_menu_run`; an app whose menus change by themselves (a
+thread finished) calls `cx.menu_changed()`. An app lists what its bars already
+have and gives each row its `Spot`: the menu (`Title::File`, `Edit`, `Insert`,
+`Format`, `View`, `Go`, `Playback`, `Tools`, `App` for the name's menu, or
+`Spot::own(name)`), `.sub(name)` for a submenu, `.keys("Ctrl+N")`, `.line()`:
 
 ```rust
 fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
     let mut v = chrome::from_tabs(&self.tabs(), self.tab, |i| Hit::Tab(i as u8));
     v.extend(chrome::from_actions(&self.actions()));   // the toolbar's Actions
-    v
+    chrome::arrange(v, |h| match h {
+        Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
+        Hit::Delete => Spot::new(Title::Edit).line(),
+        _ => Spot::new(Title::View),
+    })
 }
 fn window_menu(&self, _id: Id) -> Vec<MenuEntry> { chrome::numbered(self.menu_list()) }
 fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
@@ -271,7 +289,8 @@ fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
 ```
 
 `chrome::from_menu` turns an app's own More menu (`ContextMenu` entries) into
-rows that keep their ids.
+rows that keep their ids. Rows without a spot go under Sections and Tools. The rows
+of a menu stand in the order of the list.
 
 ### Command line and messages
 
@@ -590,6 +609,12 @@ if m.pointer(&text, x, y) { /* hover or submenu changed: repaint m.area() */ }
 match m.click(&text, x, y) { Click::Item(id) => run(id), Click::Inside => {}, Click::Outside => close() }
 m.paint(cv, &mut text);
 ```
+
+`Item::keys` is the shortcut, drawn at the right. `m.key(&text, &key)` moves with the
+arrows (Right opens a submenu, Left closes it) and answers `Nav::Item(id)`,
+`Moved`, `Before` and `After` (Left and Right where there is no submenu: a menu bar
+goes to the menu beside), `Close` or `None`; `m.first()` marks the first row. A menu
+taller than the room scrolls (`m.scroll(x, y, dy)`).
 
 Headings show in small capitals; a checked item shows a check mark, a disabled
 one is faint and does not click. lite-dock shows it on its own full-screen

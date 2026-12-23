@@ -2649,6 +2649,7 @@ dependencies = [
  "lite-core",
  "lite-sys",
  "lite-ui",
+ "serde_json",
 ]
 
 [[package]]

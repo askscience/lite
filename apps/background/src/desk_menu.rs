@@ -28,11 +28,9 @@ struct Now {
     tiling: Option<bool>,
 }
 
-/// Settings, Desktop, Layout. TO ENABLE with the bar's tiling (work/menubar-tiling):
-/// `Some(lite_core::Settings::load().tiling)`. The submenu then shows, and its two
-/// rows run `lite-bar tiling on|off`; nothing else is needed.
+/// Settings, Desktop, Layout: the bar does the tiling.
 fn tiling() -> Option<bool> {
-    None
+    Some(lite_core::Settings::load().tiling)
 }
 
 impl Now {

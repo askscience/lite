@@ -27,6 +27,7 @@ use lite_ui::field::FieldEvent;
 use lite_ui::geom::{inflate, inside};
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
+use lite_ui::chrome::{Spot, Title};
 use lite_ui::{i18n, Key};
 
 use crate::render::GUTTER;
@@ -84,6 +85,32 @@ pub fn menu_entries(me: &Main, wi: usize, link: Option<&str>, _context: bool) ->
     }
     v.push(Entry::Item(Item { danger: true, ..Item::new(act::CLOSE_TAB, t("plugin.terminal.ctx.closeTab"), "ui/close") }));
     v
+}
+
+/// Where a row of [`menu_entries`], or a tab, stands in the top bar's menus.
+pub fn menu_spot(id: u32, font_size: &str) -> Spot {
+    let (file, edit, view, go) = (Spot::new(Title::File), Spot::new(Title::Edit), Spot::new(Title::View), Spot::new(Title::Go));
+    let font = |s: Spot| s.sub(&i18n::tf("plugin.terminal.font.title", &[("size", font_size)]));
+    match id {
+        act::COPY => edit.keys("Ctrl+Shift+C"),
+        act::PASTE => edit.keys("Ctrl+Shift+V"),
+        act::SELECT_ALL => edit.keys("Ctrl+Shift+A"),
+        act::FIND => edit.keys("Ctrl+Shift+F").line(),
+        act::CLEAR => edit,
+        act::NEW_TAB => file.keys("Ctrl+Shift+T"),
+        act::NEW_WINDOW => file.keys("Ctrl+Shift+N"),
+        act::SPLIT_RIGHT => file.keys("Ctrl+Shift+E").line(),
+        act::SPLIT_DOWN => file.keys("Ctrl+Shift+O"),
+        act::CLOSE_PANE => file.keys("Ctrl+Shift+W").line(),
+        act::CLOSE_TAB => file,
+        act::BIGGER => font(view).keys("Ctrl++"),
+        act::SMALLER => font(view).keys("Ctrl+-"),
+        act::RESET => font(view).keys("Ctrl+0"),
+        act::NEXT_PANE => go.keys("Ctrl+Shift+→"),
+        act::TAB => go.line(),
+        id if id > act::TAB => go,
+        _ => view.sub(t("plugin.terminal.palette.title")),
+    }
 }
 
 pub fn menu_action(me: &mut Main, cx: &mut Cx<Main>, wi: usize, action: u32, link: Option<String>) {

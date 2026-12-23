@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Ablak bezárása",
   "lite.window.newWindow": "Új ablak",
   "lite.window.closeAll": "Összes ablak bezárása",
-  "lite.window.keepInDock": "Megtartás a dokkban"
+  "lite.window.keepInDock": "Megtartás a dokkban",
+  "lite.window.menu.file": "Fájl",
+  "lite.window.menu.edit": "Szerkesztés",
+  "lite.window.menu.view": "Nézet",
+  "lite.window.menu.playback": "Lejátszás",
+  "lite.window.menu.insert": "Beszúrás",
+  "lite.window.menu.format": "Formátum",
+  "lite.window.menu.tools": "Eszközök",
+  "lite.window.menu.go": "Ugrás"
 }

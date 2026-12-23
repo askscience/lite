@@ -4,6 +4,7 @@
 //! title is an i18n key, recorded in `View::marks` where it is drawn so the
 //! search can bring it into view.
 
+use lite_core::settings::{WindowMenu, GAP_DEFAULT, GAP_MAX};
 use lite_core::theme::{accent, app_icon, c, dim, fg, n};
 use lite_core::wallpaper;
 use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_rrect, paint as solid};
@@ -52,6 +53,23 @@ fn frame(cv: &mut Canvas, r: R, color: Option<lite_ui::tiny_skia::Color>) {
 
 fn pct(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
+}
+
+fn px(v: u32) -> String {
+    format!("{v} px")
+}
+
+/// The gap at a position of its slider.
+pub fn gap_at(v: f32) -> u32 {
+    (v * GAP_MAX as f32).round() as u32
+}
+
+pub fn window_menu_key(m: WindowMenu) -> &'static str {
+    match m {
+        WindowMenu::Menubar => "settings.appearance.windowMenu.menubar",
+        WindowMenu::Single => "settings.appearance.windowMenu.single",
+        WindowMenu::Off => "settings.appearance.windowMenu.off",
+    }
 }
 
 impl View {
@@ -114,8 +132,11 @@ impl View {
         widgets::slider(cv, x0, x1, p.control.1 + 14.0, v, true);
         if !readout.is_empty() {
             let shown = match self.drag {
-                Some((d, _)) if d == s => crate::input::readout(s, v).unwrap_or_else(|| pct(if s == Slider::TextSize { text_size_at(v) } else { v })),
-                _ => readout.to_string(),
+                Some((d, _)) if d != s => readout.to_string(),
+                None => readout.to_string(),
+                Some((Slider::Gap, _)) => px(gap_at(v)),
+                Some((Slider::TextSize, _)) => pct(text_size_at(v)),
+                Some(_) => crate::input::readout(s, v).unwrap_or_else(|| pct(v)),
             };
             self.text.draw_right(cv, &shown, p.control.0 + p.control.2, p.control.1 + 19.0, 12.5, Weight::Regular, dim());
         }
@@ -323,6 +344,14 @@ impl View {
     // ---------- Desktop ----------
 
     pub fn paint_desktop(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
+        // The windows: how they lie, the space between tiles, their menus in the bar.
+        let layouts = [i18n::t("settings.desktop.mode.windows"), i18n::t("settings.desktop.mode.tiling")];
+        y = self.seg_row(cv, x, y, w, "settings.desktop.layout", "", &layouts, self.settings.tiling as usize, Hit::Layout, Pos::First);
+        let gap = self.settings.gap.unwrap_or(GAP_DEFAULT);
+        y = self.slider_row(cv, x, y, w, "settings.desktop.gap", "", gap as f32 / GAP_MAX as f32, Slider::Gap, &px(gap), Pos::Middle);
+        let menus = i18n::t(window_menu_key(self.settings.window_menu));
+        y = self.select_row(cv, x, y, w, "hud.windowMenu", "", menus, Hit::WindowMenuSelect, MenuKind::WindowMenu, Pos::Last) + GROUP_GAP;
+
         y = self.heading(cv, x, y, w, "lite.settings.dock");
         y = self.switch_row(cv, x, y, w, "lite.settings.show_dock", "", Switch::Dock, Pos::First);
         y = self.switch_row(cv, x, y, w, "lite.settings.intellihide", i18n::t("settings.appearance.barHideHint"), Switch::Intellihide, Pos::Middle);

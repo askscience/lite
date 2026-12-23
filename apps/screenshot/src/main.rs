@@ -36,7 +36,7 @@ use lite_screenshot_core::{clipboard, Rect, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::dialog::Confirm;
@@ -1382,7 +1382,12 @@ impl App for Shooter {
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
         let mut acts = self.cap_actions();
         acts.extend(self.ed_actions());
-        chrome::numbered(chrome::from_actions(&acts))
+        chrome::numbered(chrome::arrange(chrome::from_actions(&acts), |h| match h {
+            Hit::Copy => Spot::new(Title::Edit),
+            Hit::Delete => Spot::new(Title::Edit).line(),
+            Hit::Save => Spot::new(Title::File).line(),
+            _ => Spot::new(Title::File),
+        }))
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {

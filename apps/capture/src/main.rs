@@ -42,7 +42,7 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::dialog::Confirm;
@@ -1402,7 +1402,12 @@ impl App for Capturer {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        chrome::numbered(chrome::from_actions(&self.actions()))
+        chrome::numbered(chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
+            Hit::Quality => Spot::new(Title::App),
+            Hit::Screen | Hit::Window | Hit::Region => Spot::new(Title::View),
+            Hit::Mic | Hit::Desktop | Hit::Cursor => Spot::new(Title::Tools),
+            _ => Spot::new(Title::File),
+        }))
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {

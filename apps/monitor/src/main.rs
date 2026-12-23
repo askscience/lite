@@ -848,7 +848,11 @@ impl Monitor {
         let shown = if self.view == View::Overview { 0 } else { 1 };
         let mut v = lite_ui::chrome::from_tabs(&self.tabs(), shown, |i| Hit::Tab(i as u8));
         v.extend(lite_ui::chrome::from_actions(&self.actions()));
-        v
+        use lite_ui::chrome::{Spot, Title};
+        lite_ui::chrome::arrange(v, |h| match h {
+            Hit::Refresh => Spot::new(Title::View).keys("F5").line(),
+            _ => Spot::new(Title::View),
+        })
     }
 }
 

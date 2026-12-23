@@ -162,12 +162,13 @@ pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
 
 impl WindowRole {
     /// The space around the card, inside the window geometry: [`FRAME`], none in
-    /// full screen. sway (1.10 and later) clips a window to its geometry, so a
-    /// shadow left outside it would be cut and only its part under the rounded
-    /// corners would show, as square corners: the geometry holds the shadow, and
-    /// the input region leaves it to what is under it.
+    /// full screen or tiled (the gaps between tiles are the compositor's). sway (1.10
+    /// and later) clips a window to its geometry, so a shadow left outside it would
+    /// be cut and only its part under the rounded corners would show, as square
+    /// corners: the geometry holds the shadow, and the input region leaves it to
+    /// what is under it.
     fn margin(&self) -> u32 {
-        if self.fullscreen {
+        if self.fullscreen || self.tiled {
             0
         } else {
             window_frame()
@@ -300,8 +301,16 @@ pub struct WindowRole {
     buf: Vec<u8>,
     /// Full screen, as the compositor last configured it.
     fullscreen: bool,
-    /// The full-screen state changed since the last surface configure: the app
-    /// hears of it through [`App::configured`] even when the size stayed.
+    /// Tiled by the compositor: the card is the size it gives.
+    tiled: bool,
+    /// The axes that cannot change: the window opens at its smallest size there.
+    fixed: (bool, bool),
+    /// The pointer is pulling an edge, as the compositor last configured it.
+    resizing: bool,
+    /// Asked the compositor whether the pointer went on ([`Settle`]).
+    asking: bool,
+    /// The full-screen (or tiled) state changed since the last surface configure: the
+    /// app hears of it through [`App::configured`] even when the size stayed.
     full_changed: bool,
     /// The center of the header row that holds the window controls (`None`: none).
     controls: Option<f32>,
@@ -398,6 +407,20 @@ pub struct Cx<A: App> {
     pub(crate) lock: crate::lock::Lock,
     /// The window that keeps the screen on ([`crate::awake`]).
     pub(crate) awake: crate::awake::Awake,
+    /// Who follows the window menu, while somebody does ([`chrome`]).
+    menu_watch: Option<MenuWatch>,
+    /// The windows' edges ([`crate::edges`]).
+    edges: crate::edges::Edges,
+}
+
+/// The program that shows the focused window's menus: it gets them again when
+/// they change.
+struct MenuWatch {
+    to: String,
+    /// What it was sent last.
+    sent: String,
+    /// When to look again (something happened since).
+    due: Option<Instant>,
 }
 
 /// How far the pointer moves with a button held on a window's header before
@@ -471,7 +494,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, asking: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
@@ -729,6 +752,15 @@ impl<A: App> Cx<A> {
         }
     }
 
+    /// Something happened that may change the window's menu: looked at soon, once
+    /// for a burst, and only while somebody shows it. The runtime calls it after
+    /// input and messages; an app does when its menus change by themselves.
+    pub fn menu_changed(&mut self) {
+        if let Some(w) = self.menu_watch.as_mut().filter(|w| w.due.is_none()) {
+            w.due = Some(Instant::now() + chrome::SETTLE);
+        }
+    }
+
     /// Ends [`run`] after this loop turn.
     pub fn quit(&mut self) {
         self.quit = true;
@@ -853,6 +885,79 @@ impl<A: App> Runtime<A> {
         (x as f32 - m, y as f32 - m)
     }
 
+    /// The edges of window `id`: near one the cursor shows how the window would
+    /// change, and a press there has the compositor resize it. True when the event
+    /// was the edge's (the app does not get it).
+    fn window_edges(&mut self, id: Id, ev: Pointer) -> bool {
+        use crate::edges::Edge;
+        let Some(r) = self.cx.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()) else { return false };
+        let band = if r.margin() > 0 { crate::edges::Band::AROUND } else { crate::edges::Band::WITHIN };
+        let live = !r.fullscreen && !r.tiled;
+        let (size, fixed, controls) = (r.size, r.fixed, r.controls);
+        let radius = crate::theme::current().num("style.radius");
+        let at = |x: f32, y: f32| -> Option<Edge> {
+            // The window's own controls win over the edge beside them.
+            let e = if live && !controls.is_some_and(|cy| chrome::hit(cy, x, y).is_some()) { crate::edges::at((size.0 as f32, size.1 as f32), radius, band, x, y) } else { None };
+            e.and_then(|e| e.but_fixed(fixed))
+        };
+        match ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                // A drag that began in the app stays the app's.
+                if self.cx.edges.held {
+                    return false;
+                }
+                let was = self.cx.edges.over;
+                let now = at(x, y);
+                if was != now {
+                    self.cx.edges.over = now;
+                    if let Some(d) = &self.cx.cursor_dev {
+                        d.set_shape(self.cx.edges.serial(), now.map_or(wp_cursor_shape_device_v1::Shape::Default, Edge::cursor));
+                    }
+                }
+                match (was, now) {
+                    (None, None) => false,
+                    (None, Some(_)) => {
+                        // Off the app's things, so nothing stays lit under the edge.
+                        if matches!(ev, Pointer::Motion { .. }) {
+                            self.window_controls(id, Pointer::Leave);
+                            self.with(|app, cx| app.pointer(cx, id, Pointer::Leave));
+                        }
+                        true
+                    }
+                    (Some(_), Some(_)) => true,
+                    (Some(_), None) => {
+                        self.with(|app, cx| app.pointer(cx, id, Pointer::Enter { x, y }));
+                        self.window_controls(id, Pointer::Motion { x, y });
+                        true
+                    }
+                }
+            }
+            Pointer::Press { button: BTN_LEFT, x, y } => {
+                // Where the press is, also when no motion came before it (touch).
+                let Some(e) = at(x, y) else {
+                    self.cx.edges.held = true;
+                    return false;
+                };
+                trace_input(format_args!("resize {e:?}"));
+                let (seat, serial) = (self.cx.seat.clone(), self.cx.serial);
+                if let Some(r) = self.cx.win(id).and_then(|w| w.window.as_ref()) {
+                    r.top.resize(&seat, serial, e.toplevel());
+                }
+                true
+            }
+            Pointer::Release { button: BTN_LEFT, .. } => {
+                // The release of a press on an edge that the compositor did not take.
+                !std::mem::take(&mut self.cx.edges.held)
+            }
+            Pointer::Leave => {
+                self.cx.edges.held = false;
+                // The app has had its Leave when the pointer came onto the edge.
+                self.cx.edges.over.take().is_some()
+            }
+            _ => self.cx.edges.over.is_some(),
+        }
+    }
+
     /// Runs the window controls of window `id`: hover, and a press and release
     /// on one. True when the event was theirs (the app does not get it).
     fn window_controls(&mut self, id: Id, ev: Pointer) -> bool {
@@ -893,22 +998,57 @@ impl<A: App> Runtime<A> {
         own
     }
 
-    /// A window-menu message (`app-menu ...`, see [`chrome`]): answered here for
-    /// the window with the keyboard, else the first one.
+    /// The window the window menu is of: the one with the keyboard, else the first.
+    fn menu_window(&self) -> Option<Id> {
+        let focus = self.cx.keyboard_on.filter(|&i| self.cx.is_window(i)).or(self.cx.last_window).filter(|&i| self.cx.is_window(i));
+        focus.or_else(|| (0..self.cx.wins.len()).find(|&i| self.cx.is_window(i)))
+    }
+
+    /// The window's menu as a reply ([`chrome::reply`]).
+    fn menu_reply(&self, name: &str) -> String {
+        let entries = self.menu_window().and_then(|id| self.app.as_ref().map(|a| a.window_menu(id))).unwrap_or_default();
+        chrome::reply(name, &entries)
+    }
+
+    /// A window-menu message (`app-menu ...`, see [`chrome`]).
     fn window_menu(&mut self, name: &str, msg: &str) -> bool {
         let Some(req) = chrome::request(msg) else { return false };
-        let focus = self.cx.keyboard_on.or(self.cx.last_window).filter(|&i| self.cx.is_window(i));
-        let Some(id) = focus.or_else(|| (0..self.cx.wins.len()).find(|&i| self.cx.is_window(i))) else { return true };
         match req {
             chrome::Request::Ask { reply_to } => {
-                let entries = self.app.as_ref().map(|a| a.window_menu(id)).unwrap_or_default();
-                send(reply_to, &chrome::reply(name, &entries));
+                send(reply_to, &self.menu_reply(name));
             }
+            chrome::Request::Watch { reply_to } => {
+                let sent = self.menu_reply(name);
+                send(reply_to, &sent);
+                self.cx.menu_watch = Some(MenuWatch { to: reply_to.to_string(), sent, due: None });
+            }
+            chrome::Request::Unwatch => self.cx.menu_watch = None,
             chrome::Request::Run(action) => {
-                self.with(|app, cx| app.window_menu_run(cx, id, action));
+                if let Some(id) = self.menu_window() {
+                    self.with(|app, cx| app.window_menu_run(cx, id, action));
+                    self.cx.menu_changed();
+                }
             }
         }
         true
+    }
+
+    /// Sends the window's menu to who follows it, when it is time to look and it is
+    /// not what was sent last.
+    fn follow_menu(&mut self, name: &str) {
+        if !self.cx.menu_watch.as_ref().and_then(|w| w.due).is_some_and(|at| Instant::now() >= at) {
+            return;
+        }
+        let now = self.menu_reply(name);
+        let Some(w) = self.cx.menu_watch.as_mut() else { return };
+        w.due = None;
+        if w.sent != now {
+            w.sent = now;
+            // Nobody there any more: nothing to follow.
+            if !send(&w.to, &w.sent) {
+                self.cx.menu_watch = None;
+            }
+        }
     }
 
     pub(crate) fn id_of(&self, s: &WlSurface) -> Option<Id> {
@@ -921,7 +1061,7 @@ impl<A: App> Runtime<A> {
         for (id, slot) in self.cx.wins.iter_mut().enumerate() {
             let Some(w) = slot.as_mut() else { continue };
             if w.configured && w.ui.ready() {
-                let animate = app.animating(id);
+                let animate = app.animating(id) || w.ui.paced();
                 match w.window.as_mut() {
                     None => {
                         w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
@@ -1108,6 +1248,8 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             dnd: Default::default(),
             lock: Default::default(),
             awake: Default::default(),
+            menu_watch: None,
+            edges: Default::default(),
         },
     };
     rt.cx.bind_dnd(&globals);
@@ -1164,6 +1306,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
+        if let Some(at) = rt.cx.menu_watch.as_ref().and_then(|w| w.due) {
+            let ms = at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
         let (wl_ready, sock_ready, theme_ready, extra, glass_ready, drop_ready) = {
             let fd = guard.connection_fd();
             let extra_fds = app.fds();
@@ -1212,12 +1358,13 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         }
         queue.dispatch_pending(&mut rt).expect("wayland dispatch");
         if sock_ready {
-            // Room for a sentence (`lite-chat ask <text>`).
-            let mut buf = [0u8; 8192];
+            // Room for a sentence (`lite-chat ask <text>`) and a window's menus.
+            let mut buf = [0u8; chrome::MAX_MESSAGE];
             while let Ok(n) = sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
                 if !rt.window_menu(name, &msg) {
                     rt.with(|app, cx| app.message(cx, &msg));
+                    rt.cx.menu_changed();
                 }
             }
         }
@@ -1251,6 +1398,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         for (i, ready) in extra.into_iter().enumerate() {
             if ready {
                 rt.with(|app, cx| app.fd_ready(cx, i));
+                rt.cx.menu_changed();
             }
         }
         // A held key repeats once its time comes.
@@ -1263,6 +1411,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 rt.with(|app, cx| app.key(cx, k));
             }
         }
+        rt.follow_menu(name);
     }
     let _ = std::fs::remove_file(&path);
     // An unlock must reach the compositor before the connection closes.
@@ -1344,14 +1493,62 @@ impl<A: App> Dispatch<XdgWmBase, ()> for Runtime<A> {
 }
 
 impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
-    fn event(rt: &mut Self, xs: &XdgSurface, event: xdg_surface::Event, id: &Id, _: &Connection, qh: &QueueHandle<Self>) {
+    fn event(rt: &mut Self, xs: &XdgSurface, event: xdg_surface::Event, id: &Id, conn: &Connection, qh: &QueueHandle<Self>) {
         let xdg_surface::Event::Configure { serial } = event else { return };
         xs.ack_configure(serial);
-        let id = *id;
+        let Some(w) = rt.cx.win(*id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
+        let role = w.window.as_mut().expect("window");
+        let m = 2 * role.margin();
+        if w.configured && role.resizing {
+            // sway goes on with the next step only once this one is committed.
+            w.ui.wl.commit();
+            if role.pending != (role.size.0 + m, role.size.1 + m) {
+                if !std::mem::replace(&mut role.asking, true) {
+                    conn.display().sync(qh, Settle { id: *id, sent: false });
+                    let _ = conn.flush();
+                }
+                return;
+            }
+        }
+        rt.resized(*id, conn, qh);
+    }
+}
+
+/// While an edge is pulled: a step was answered with the size the window has, and
+/// this comes back once the compositor saw that.
+///
+/// sway takes the size a floating window commits for the one it wants, over a newer
+/// one the pointer asked for in the meantime (while the app was painting): the pulled
+/// edge trails and the opposite one shakes. An answer without a new size has it send
+/// the newest first, and only that one is taken. It asks twice: wlroots sends a new
+/// size after it is done with what the client sent, so after the first answer.
+struct Settle {
+    id: Id,
+    /// The newest size was sent before this answer.
+    sent: bool,
+}
+
+impl<A: App> Dispatch<wayland_client::protocol::wl_callback::WlCallback, Settle> for Runtime<A> {
+    fn event(rt: &mut Self, _: &wayland_client::protocol::wl_callback::WlCallback, _: wayland_client::protocol::wl_callback::Event, ask: &Settle, conn: &Connection, qh: &QueueHandle<Self>) {
+        let Some(role) = rt.cx.win(ask.id).and_then(|w| w.window.as_mut()).filter(|r| r.asking) else { return };
+        if ask.sent {
+            role.asking = false;
+            rt.resized(ask.id, conn, qh);
+        } else {
+            conn.display().sync(qh, Settle { id: ask.id, sent: true });
+            let _ = conn.flush();
+        }
+    }
+}
+
+impl<A: App> Runtime<A> {
+    /// Takes the size the compositor last configured for window `id`.
+    fn resized(&mut self, id: Id, conn: &Connection, qh: &QueueHandle<Self>) {
+        let rt = self;
         let compositor = rt.cx.compositor.clone();
         let screen = rt.cx.screen_size();
-        let Some(w) = rt.cx.win(id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
-        let role = w.window.as_mut().expect("window");
+        let Some(w) = rt.cx.win(id) else { return };
+        let Some(role) = w.window.as_mut() else { return };
         let (pw, ph) = role.pending;
         // When the app picks its size, keep the card inside the usable area, with a
         // small gap, so a big default never slides under the bar or off the screen.
@@ -1375,12 +1572,22 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         let grown = std::mem::replace(&mut role.size, size) != size;
         let full_changed = std::mem::take(&mut role.full_changed);
         let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m) || grown;
-        // Clicks on the shadow go to what is under it.
+        // Clicks on the shadow go to what is under it, but for a band along the card
+        // that resizes the window.
+        let out = if role.fixed == (true, true) { 0 } else { m.min(crate::edges::OUTSIDE as u32) };
         let region = compositor.create_region(qh, ());
-        region.add(m as i32, m as i32, size.0 as i32, size.1 as i32);
+        region.add((m - out) as i32, (m - out) as i32, (size.0 + 2 * out) as i32, (size.1 + 2 * out) as i32);
         w.ui.wl.set_input_region(Some(&region));
         region.destroy();
         w.configured = true;
+        // A window that follows the pointer paints once per frame, not once per size.
+        w.ui.pace(changed && !first);
+        if changed && w.window.as_ref().is_some_and(|r| r.resizing) {
+            w.ui.stretch();
+            // Now: painting comes next, and the longer the compositor waits, the more
+            // of the pointer's way this size undoes.
+            let _ = conn.flush();
+        }
         trace_input(format_args!("window {id} card {}x{} margin {m}", size.0, size.1));
         if changed || first || full_changed {
             w.ui.invalidate_all();
@@ -1397,13 +1604,15 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
         }
         match event {
             xdg_toplevel::Event::Configure { width, height, states } => {
-                let full = states.as_chunks::<4>().0.iter().any(|c| u32::from_ne_bytes(*c) == xdg_toplevel::State::Fullscreen as u32);
+                let is = |s: xdg_toplevel::State| states.as_chunks::<4>().0.iter().any(|c| u32::from_ne_bytes(*c) == s as u32);
+                let (full, tiled) = (is(xdg_toplevel::State::Fullscreen), is(xdg_toplevel::State::TiledLeft));
                 let mut mark = None;
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
+                    r.resizing = is(xdg_toplevel::State::Resizing);
                     crate::glass::configured();
-                    if r.fullscreen != full {
-                        r.fullscreen = full;
+                    if (r.fullscreen, r.tiled) != (full, tiled) {
+                        (r.fullscreen, r.tiled) = (full, tiled);
                         r.full_changed = true;
                         // The window moved under the pointer: no hover until it moves.
                         r.ctl_hover = None;
@@ -1513,6 +1722,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 if let Some(d) = &rt.cx.cursor_dev {
                     d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
                 }
+                rt.cx.edges.entered(serial);
                 rt.cx.pointer_on = Some(id);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
                 (id, Pointer::Enter { x: rt.cx.px, y: rt.cx.py })
@@ -1548,6 +1758,9 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             _ => return,
         };
+        if rt.window_edges(id, ev) {
+            return;
+        }
         if rt.window_controls(id, ev) {
             trace_input(format_args!("controls took {ev:?}"));
             return;
@@ -1556,6 +1769,9 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             trace_input(format_args!("app gets {ev:?} on {id}"));
         }
         rt.with(|app, cx| app.pointer(cx, id, ev));
+        if matches!(ev, Pointer::Press { .. } | Pointer::Release { .. }) {
+            rt.cx.menu_changed();
+        }
     }
 }
 
@@ -1576,7 +1792,12 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 let Some(id) = rt.id_of(&surface) else { return };
                 rt.cx.keyboard_on = Some(id);
                 if rt.cx.is_window(id) {
-                    rt.cx.last_window = Some(id);
+                    // Another window of the app: its menus, at once.
+                    if rt.cx.last_window.replace(id) != Some(id) {
+                        if let Some(w) = rt.cx.menu_watch.as_mut() {
+                            w.due = Some(Instant::now());
+                        }
+                    }
                 }
                 rt.with(|app, cx| app.focus(cx, id, true));
             }
@@ -1593,6 +1814,7 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 let repeat = rt.app.as_ref().is_some_and(|a| a.key_repeat()) && k.repeats() && rt.cx.repeat.0 > 0;
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
                 rt.with(|app, cx| app.key(cx, k));
+                rt.cx.menu_changed();
             }
             wl_keyboard::Event::Key { key, .. } if rt.cx.held.is_some_and(|(k, _)| k == key) => {
                 rt.cx.held = None;

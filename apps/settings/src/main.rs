@@ -37,12 +37,13 @@ mod voice;
 use std::time::{Duration, Instant};
 
 use lite_core::apps::{self, App as DesktopApp};
+use lite_core::settings::WindowMenu;
 use lite_core::theme::{c, dim, fg};
 use lite_core::{bus, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_rect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::data;
 use lite_ui::dialog::{DialogEvent, Prompt};
 use lite_ui::dots::now_ms;
@@ -109,6 +110,8 @@ pub enum Slider {
     Opacity,
     Volume,
     Brightness,
+    /// The space between tiled windows.
+    Gap,
     /// `style.text_scale`.
     TextSize,
     PadSpeed,
@@ -123,6 +126,7 @@ pub enum Slider {
 pub enum MenuKind {
     Theme,
     Language,
+    WindowMenu,
     /// A screen's scale, resolution or rate.
     Screen(ScreenHit),
     /// When the session locks, when the screens go off.
@@ -175,6 +179,9 @@ pub enum Hit {
     Wifi,
     Bluetooth,
     LanguageSelect,
+    /// Windows or tiling.
+    Layout(usize),
+    WindowMenuSelect,
     UpdatesCheck,
     Store,
     /// The Assistant page's link to the Voice page.
@@ -271,11 +278,11 @@ pub struct View {
     pub orb: Orb,
     pub orb_at: Option<R>,
     /// The sliders' tracks (x0, x1) and the one being dragged with its value.
-    pub tracks: [(f32, f32); 9],
+    pub tracks: [(f32, f32); 10],
     pub drag: Option<(Slider, f32)>,
     /// An open select: its menu, what it chooses, the values of its rows.
     pub menu: Option<(Menu, MenuKind, Vec<String>)>,
-    pub select_rects: [Option<R>; 2],
+    pub select_rects: [Option<R>; 3],
     pub rd: Readings,
     /// The window's size (dialogs center on it).
     pub win: (f32, f32),
@@ -889,6 +896,7 @@ impl SettingsApp {
         let anchor = match kind {
             MenuKind::Theme => self.v.select_rects[0],
             MenuKind::Language => self.v.select_rects[1],
+            MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
             MenuKind::Layout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Layout(i)).map(|b| b.0),
             MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
@@ -913,6 +921,11 @@ impl SettingsApp {
                 let ch = v.iter().position(|c| *c == cur);
                 (v, l, ch)
             }
+            MenuKind::WindowMenu => {
+                let v = WindowMenu::ALL.map(|m| m.id().to_string()).to_vec();
+                let l = WindowMenu::ALL.map(|m| i18n::t(pages::window_menu_key(m)).to_string()).to_vec();
+                (v, l, WindowMenu::ALL.iter().position(|m| *m == self.v.settings.window_menu))
+            }
             MenuKind::Screen(h) => {
                 let (l, ch) = self.v.disp.choices(h);
                 (l.clone(), l, ch)
@@ -931,6 +944,11 @@ impl SettingsApp {
         let Some(v) = values.get(i) else { return };
         match kind {
             MenuKind::Theme => set_theme_base(v),
+            MenuKind::WindowMenu => {
+                self.v.settings.window_menu = WindowMenu::ALL.get(i).copied().unwrap_or_default();
+                self.v.settings.save();
+                bus::settings_changed();
+            }
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
             MenuKind::Layout(second) => self.v.input.choose(second, v),
             MenuKind::Number(i) => {
@@ -1112,6 +1130,10 @@ impl SettingsApp {
                 self.open_menu(MenuKind::Language);
                 return self.mark(cx);
             }
+            Some(Hit::WindowMenuSelect) => {
+                self.open_menu(MenuKind::WindowMenu);
+                return self.mark(cx);
+            }
             Some(Hit::ThemeEditor) => return bus::send_or_start(bus::THEME, "open"),
             Some(Hit::WidgetsEdit) => return bus::send_or_start(bus::WIDGETS, "edit"),
             Some(Hit::WidgetsAdd) => return bus::send_or_start(bus::WIDGETS, "add"),
@@ -1151,6 +1173,7 @@ impl SettingsApp {
             Some(Hit::Toggle(Switch::Clipboard)) => s.clipboard = !s.clipboard,
             Some(Hit::Toggle(Switch::ClipboardKeep)) => s.clipboard_keep = !s.clipboard_keep,
             Some(Hit::Size(i)) => s.dock_size = i,
+            Some(Hit::Layout(i)) => s.tiling = i == 1,
             Some(Hit::Wallpaper(i)) => s.wallpaper = i,
             Some(Hit::Pin(i)) => {
                 let id = self.v.apps[i].id.clone();
@@ -1192,6 +1215,10 @@ impl SettingsApp {
                 lite_core::system::set_volume(v);
                 self.v.rd.volume = Some((v, self.v.rd.volume.is_some_and(|x| x.1)));
                 bus::status_changed();
+            }
+            Slider::Gap => {
+                self.v.settings.gap = Some(pages::gap_at(v));
+                self.save(cx);
             }
             Slider::TextSize => set_theme_key("style.text_scale", Value::from((pages::text_size_at(v) as f64 * 100.0).round() / 100.0)),
             Slider::Brightness => {}
@@ -1478,7 +1505,7 @@ impl App for SettingsApp {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat)).collect()
+        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat).at(Spot::new(Title::View))).collect()
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
@@ -1676,10 +1703,10 @@ fn main() {
                 previews_gen: 0,
                 orb: Orb::demo(),
                 orb_at: None,
-                tracks: [(0.0, 1.0); 9],
+                tracks: [(0.0, 1.0); 10],
                 drag: None,
                 menu: None,
-                select_rects: [None; 2],
+                select_rects: [None; 3],
                 rd: Readings::default(),
                 win: (0.0, 0.0),
                 compact: false,

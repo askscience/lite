@@ -13,10 +13,13 @@
 //! `lite-bar workspace next|prev|new` steps through the workspaces (gestures,
 //! keys). The weather is fetched by `lite-bar-weather` ([`status`]).
 //!
-//! After the left buttons: the focused window's name and its menu ([`appmenu`]).
+//! After the left buttons: the focused window's name and its menus ([`appmenu`]).
+//! The bar also runs the tiles of Settings › Desktop › Layout ([`tiling`]);
+//! `lite-bar tiling on|off|toggle` is the setting for a key.
 
 mod appmenu;
 mod status;
+mod tiling;
 mod workspaces;
 
 use std::time::Duration;
@@ -186,8 +189,8 @@ impl App for Bar {
         if let Some(r) = self.st.paint_weather(cv, &mut self.text, cr.0 + cr.2 + 2.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k))) {
             self.buttons.push((r, Button::Chip(status::Chip::Weather)));
         }
-        // The focused window's menu, after the left buttons.
-        self.wmenu.paint_trigger(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
+        // The focused window's menus, after the left buttons.
+        self.wmenu.paint_titles(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
 
         // Power button, right edge.
         let pb = (w - 38.0, 3.0, 32.0, 24.0);
@@ -251,14 +254,14 @@ impl App for Bar {
                 self.hover = at(self, x, y);
                 self.fx.hover(self.hover);
                 if self.wmenu.hover_at(Some((x, y))) {
-                    cx.mark(id);
+                    cx.mark_area(id, self.wmenu.area().unwrap_or_default());
                 }
             }
             Pointer::Leave => {
                 self.hover = None;
                 self.fx.hover(None);
                 if self.wmenu.hover_at(None) {
-                    cx.mark(id);
+                    cx.mark_area(id, self.wmenu.area().unwrap_or_default());
                 }
             }
             Pointer::Press { button: BTN_LEFT, x, y } if self.wmenu.press(cx, x, y) => cx.mark(id),
@@ -296,11 +299,19 @@ impl App for Bar {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
-        if self.wmenu.message(cx, &self.text, msg) {
+        if let Some(titles) = self.wmenu.message(cx, &self.text, msg) {
+            if titles {
+                cx.mark(0);
+            }
             return;
         }
         match msg.split_once(' ') {
-            Some(("opened", app)) => self.open = Some(app.to_string()),
+            Some(("opened", app)) => {
+                if app == bus::LAUNCHER {
+                    self.wmenu.window_may_come();
+                }
+                self.open = Some(app.to_string());
+            }
             // lite-quick closing closes the menu it showed.
             Some(("closed", app)) if self.open.as_deref().is_some_and(|o| o.split(':').next() == Some(app)) => self.open = None,
             Some(("notifications", rest)) => {
@@ -333,6 +344,7 @@ impl App for Bar {
                     return;
                 }
             }
+            _ if msg == "reload" => self.wmenu.reload(cx),
             _ if msg == "status" => self.st.reread(),
             _ if msg == "weather" => {
                 self.st.fetch_weather(true);
@@ -381,9 +393,11 @@ impl App for Bar {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, key: lite_ui::Key) {
-        if key.code == lite_ui::keys::code::ESC && self.wmenu.is_open() {
-            self.wmenu.close(cx);
-            cx.mark(0);
+        if self.wmenu.is_open() {
+            self.wmenu.key(cx, &self.text, &key);
+            if !self.wmenu.is_open() {
+                cx.mark(0);
+            }
         }
     }
 
@@ -448,6 +462,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("workspace") {
         std::process::exit(workspaces::command(args.get(1).map(String::as_str).unwrap_or("")));
+    }
+    if args.first().map(String::as_str) == Some("tiling") {
+        std::process::exit(tiling::command(args.get(1).map(String::as_str).unwrap_or("toggle")));
     }
     if app::command_line(bus::BAR, &["status", "weather"]) {
         // The unread count, when lite-notifications already runs (it tells
