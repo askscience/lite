@@ -301,7 +301,7 @@ pub(crate) fn pressed(cv: &Canvas, r: R, hover: f32) -> f32 {
 }
 
 /// How light a loading block is now: 0 to 1, one quiet wave across the surface each
-/// 1.6 s on a rich machine, still elsewhere. `x` is where the block is.
+/// 1.6 s on a rich machine, still elsewhere.
 pub(crate) fn shimmer(cv: &Canvas, r: R) -> f32 {
     if !live() || level() != Level::Rich {
         return 0.0;
@@ -311,8 +311,8 @@ pub(crate) fn shimmer(cv: &Canvas, r: R) -> f32 {
     STAGE.with(|s| {
         let s = &mut *s.borrow_mut();
         // Never there: painted again as long as the block is.
-        match s.parts.iter_mut().find(|p| p.key == key) {
-            Some(p) => p.seen = true,
+        match s.parts.iter().position(|p| p.key == key) {
+            Some(i) => s.parts[i].seen = true,
             None if s.parts.len() < MAX_PARTS => s.parts.push(Part { key, r: at, a: Anim::new(0.0), told: f32::NAN, seen: true }),
             None => {}
         }

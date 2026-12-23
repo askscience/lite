@@ -70,6 +70,9 @@ def main():
     scale = int(a.scale) if a.scale == int(a.scale) else a.scale
     size = tuple(int(v) for v in a.size.split("x"))
     os.makedirs(a.out, exist_ok=True)
+    os.environ["LITE_UI_TRACE"] = "1"
+    if a.level:
+        os.environ["LITE_UI_MOTION"] = a.level
     sway = ct.Sway(fx, scale, size, "output * bg #31465f solid_color")
     proc = bot = None
     try:
@@ -84,9 +87,6 @@ def main():
             theme.setdefault("style", {})["animation_speed"] = 0.125
         with open(os.path.join(conf, "theme.json"), "w") as f:
             json.dump(theme, f)
-        os.environ["LITE_UI_TRACE"] = "1"
-        if a.level:
-            os.environ["LITE_UI_MOTION"] = a.level
         proc, log, env = ct.start_app(sway, a.app, fx, a.args.split())
         if a.clickbot:
             ct.BIN = os.path.dirname(os.path.dirname(os.path.abspath(a.clickbot)))
@@ -165,27 +165,40 @@ def main():
 
 def strip(frames, out, full):
     """The frames side by side, cut to the area that changed."""
-    from PIL import Image, ImageChops
+    def read(f):
+        with open(f, "rb") as h:
+            kind, size, most = h.readline(), h.readline(), h.readline()
+            w, h2 = (int(v) for v in size.split())
+            assert kind.strip() == b"P6" and most.strip() == b"255"
+            return w, h2, h.read()
 
-    pics = [Image.open(f).convert("RGB") for f in frames]
-    box = None
-    for p in pics[1:]:
-        b = ImageChops.difference(pics[0], p).getbbox()
-        if b:
-            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
-    if box is None:
+    w, h, first = read(frames[0])
+    x0, y0, x1, y1 = w, h, 0, 0
+    for f in frames[1:]:
+        px = read(f)[2]
+        for y in range(h):
+            a, b = first[y * w * 3:(y + 1) * w * 3], px[y * w * 3:(y + 1) * w * 3]
+            if a == b:
+                continue
+            y0, y1 = min(y0, y), max(y1, y + 1)
+            # The ends of what differs, by halving.
+            lo, hi = 0, w
+            while hi - lo > 1:
+                m = (lo + hi) // 2
+                lo, hi = (lo, m) if a[:m * 3] != b[:m * 3] else (m, hi)
+            x0 = min(x0, lo)
+            lo, hi = 0, w
+            while hi - lo > 1:
+                m = (lo + hi) // 2
+                lo, hi = (m, hi) if a[m * 3:] != b[m * 3:] else (lo, m)
+            x1 = max(x1, hi)
+    if x1 <= x0:
         print("  nothing changed")
         return
     m = 12
-    box = (0, 0, *pics[0].size) if full else (max(0, box[0] - m), max(0, box[1] - m), min(pics[0].width, box[2] + m), min(pics[0].height, box[3] + m))
-    pics = [p.crop(box) for p in pics]
-    w, h = pics[0].size
-    cols = max(1, min(len(pics), 2400 // (w + 6)))
-    rows = -(-len(pics) // cols)
-    sheet = Image.new("RGB", (cols * (w + 6), rows * (h + 6)), (255, 0, 255))
-    for i, p in enumerate(pics):
-        sheet.paste(p, ((i % cols) * (w + 6), (i // cols) * (h + 6)))
-    sheet.save(out)
+    x0, y0, x1, y1 = (0, 0, w, h) if full else (max(0, x0 - m), max(0, y0 - m), min(w, x1 + m), min(h, y1 + m))
+    cols = max(1, min(len(frames), 2400 // (x1 - x0 + 6)))
+    subprocess.run(["montage", *frames, "-crop", f"{x1 - x0}x{y1 - y0}+{x0}+{y0}", "+repage", "-geometry", "+3+3", "-background", "magenta", "-tile", f"{cols}x", out], check=True)
 
 
 if __name__ == "__main__":
