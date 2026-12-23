@@ -170,20 +170,20 @@ pub fn run(id: &str) -> i32 {
         Ok(mut child) => {
             let _ = sock.set_read_timeout(Some(poll_every()));
             let mut buf = [0u8; 64];
+            let mut looked = Instant::now();
             let code = loop {
-                if let Ok(n) = sock.recv(&mut buf) {
-                    if &buf[..n] == b"quit" {
-                        break 0;
-                    }
-                    if matches!(child.try_wait(), Ok(None)) {
-                        continue;
-                    }
+                if sock.recv(&mut buf).is_ok_and(|n| &buf[..n] == b"quit") {
+                    break 0;
                 }
                 if let Ok(Some(_)) = child.try_wait() {
                     break fail(reason(&std::fs::read_to_string(log_file()).unwrap_or_default()));
                 }
-                if sleeping() {
-                    break 0;
+                // By the clock, not by the silence: an open page asks often.
+                if looked.elapsed() >= poll_every() {
+                    if sleeping() {
+                        break 0;
+                    }
+                    looked = Instant::now();
                 }
             };
             crate::daemon::end(&mut child);
@@ -328,12 +328,12 @@ http.server.HTTPServer(("127.0.0.1", int(arg("--port"))), H).serve_forever()
         assert!(ask("Bad-Q4_0").unwrap_err().contains("failed to load model"));
         assert!(ask("Gone").unwrap_err().contains("Gone"));
         ask("A-Q4_K_M").unwrap();
-        // The idle time is over: the process goes by itself.
+        // The idle time is over: the process goes by itself, however often it is asked.
         std::fs::write(d.join("sleep"), "").unwrap();
-        let gone = (0..100).any(|_| {
-            std::thread::sleep(Duration::from_millis(100));
-            !running() && !ready()
+        let gone = (0..1000).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            !running() && !ready() && !note().exists()
         });
-        assert!(gone && !note().exists());
+        assert!(gone);
     }
 }
