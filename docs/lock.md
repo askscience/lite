@@ -39,8 +39,13 @@ which lite-lock answers when nobody else does.
   before the compositor shows anything on them.
 - After the third wrong password there is a wait: 2, 4, 8, 16, then 30 seconds. A
   password typed during the wait is not looked at.
-- Without a program that can check a password lite-lock refuses to lock and says so
-  in a notification: a lock nobody can open is no protection.
+- Before it locks lite-lock makes sure that a password can be checked, and refuses with
+  a notification and the reason when not: a lock nobody can open is no protection. It
+  asks `unix_chkpwd` for the account's expiry, which takes the same shadow entry as a
+  password; where that does not work it looks whether `su` runs and whether its PAM
+  files and the modules they name are there; and `passwd -S` says when the account has
+  no password that could open it (BusyBox has no such thing). None of this is a login
+  attempt: nothing is counted and nothing waits.
 - What shows of the session is what the user allows: the music's title and buttons,
   and how many notifications wait. Never their text.
 
@@ -117,5 +122,7 @@ Display writes them: `lock_after` and `screen_off_after` (minutes, 0 never),
 `scripts/lock-test.py` runs it all in a private headless sway with a made-up password
 and stand-ins for logind and the buses: wrong and right passwords, crashes of the
 screen and of the keeper, outputs that come, go and change scale, sleep, idleness, the
-screens off and on. The packages' test ([packaging.md](packaging.md)) checks real
-passwords of a throwaway account on Debian, Fedora and Alpine.
+screens off and on. Real passwords, of accounts made up in throwaway containers, are
+tried by `scripts/lock-password-test.py` on Debian, Fedora and Alpine: a job of the
+check workflow, which installs the packages there and types into the lock screen; it
+does not run anywhere else.

@@ -165,6 +165,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dist/nfpm"))
     ap.add_argument("--format", choices=FORMATS, help="also the per-distribution packages of this format")
     ap.add_argument("--unsigned", action="store_true")
+    ap.add_argument("--only", nargs="+", metavar="NAME", help="these packages alone (their archives are enough)")
     ap.add_argument("--cpu", choices=["atom"], help="packages built for this processor: they refuse to install on one that cannot run them")
     args = ap.parse_args()
     dist, out = Path(args.dist), Path(args.out)
@@ -185,7 +186,7 @@ def main():
     mtime = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows = []
-    for name in everything + ["lite-archive-keyring", "lite-desktop"]:
+    for name in args.only or everything + ["lite-archive-keyring", "lite-desktop"]:
         p = pkgs.get(name, {})
         version, desc = source_of(name)
         version = p.get("version", version)

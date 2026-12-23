@@ -167,8 +167,14 @@ fn supervise() -> i32 {
             return 1;
         }
     };
-    if !auth::available() {
-        eprintln!("{APP}: no unix_chkpwd or su to check a password with: not locking");
+    // A session that is locked already gets its screen back whatever is broken.
+    let ready = match auth::me() {
+        _ if is_locked() => Ok(()),
+        Some(me) => auth::ready(&me.name),
+        None => Err("this user has no account".into()),
+    };
+    if let Err(why) = ready {
+        eprintln!("{APP}: not locking, for the password could not be checked: {why}");
         i18n::load(APP, include_str!("../i18n/en.json"));
         let n = serde_json::json!({ "app": APP, "title": i18n::t("lite.lock.cannot"), "body": i18n::t("lite.lock.cannot.body"), "icon": "ui/lock", "urgency": "critical", "key": "cannot-lock" });
         bus::send(bus::NOTIFICATIONS, &format!("notify {n}"));
