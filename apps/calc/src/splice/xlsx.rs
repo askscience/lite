@@ -253,6 +253,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     let empty = (Sheet::default(), BTreeMap::new());
     let original: Vec<String> = old.iter().map(|e| text(&p, &e.path)).collect::<Done<_>>()?;
     let mut formulas = false;
+    let forms = engine::Forms::new(now, false);
     for (j, s) in now.sheets.iter().enumerate() {
         let from = source(base, s);
         let new_tag = |p: &mut Parts, path: &str, ids: &mut Vec<u32>| -> Done<String> {
@@ -286,7 +287,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         let (a, v) = from.map_or((&empty.0, &empty.1), |(i, _)| (&base.sheets[i], &was[i]));
         let ch = changes(a, s, v, &values[j]);
         formulas |= ch.content.iter().any(|c| [&a.cells, &s.cells].iter().any(|m| m.get(&name(*c)).is_some_and(|r| r.trim_start().starts_with('=')))) || !ch.value.is_empty();
-        let mut out = cells(&src, a, s, &ch, &values[j], &mut looks)?;
+        let mut out = cells(&src, a, s, &ch, &values[j], (&forms, j), &mut looks)?;
         out = rows_of(&out, a, s, v, &values[j])?;
         if a.col_widths != s.col_widths {
             out = columns(&out, &a.col_widths, &s.col_widths)?;
@@ -625,17 +626,19 @@ fn selected(s: &str, on: bool) -> Done<String> {
 // ---------- Cells ----------
 
 /// The children of a new or changed cell and its kind.
-fn content(pre: &str, raw: &str, value: Option<&Value>) -> (Option<&'static str>, String) {
+/// `array`: the cells an array formula fills.
+fn content(pre: &str, raw: &str, array: Option<&str>, value: Option<&Value>) -> (Option<&'static str>, String) {
     let t = raw.trim();
     if t.starts_with('=') {
         let (kind, v) = result(pre, value);
-        return (kind, format!("<{pre}f>{}</{pre}f>{v}", escape(&xl::formula_out(t))));
+        let more = array.map_or(String::new(), |a| format!(" t=\"array\" ref=\"{a}\""));
+        return (kind, format!("<{pre}f{more}>{}</{pre}f>{v}", escape(&xl::formula_out(t))));
     }
     match engine::parse_value(raw) {
         Value::Number(n) => (None, format!("<{pre}v>{}</{pre}v>", engine::format_number(n))),
         Value::Bool(b) => (Some("b"), format!("<{pre}v>{}</{pre}v>", u8::from(b))),
         Value::Text(s) => (Some("inlineStr"), format!("<{pre}is><{pre}t xml:space=\"preserve\">{}</{pre}t></{pre}is>", escape(&clean(&s)))),
-        Value::Error(e) => (Some("inlineStr"), format!("<{pre}is><{pre}t>{}</{pre}t></{pre}is>", e.code())),
+        Value::Error(e) => (Some("e"), format!("<{pre}v>{}</{pre}v>", e.code())),
         Value::Empty => (None, String::new()),
     }
 }
@@ -656,7 +659,7 @@ fn result(pre: &str, value: Option<&Value>) -> (Option<&'static str>, String) {
     (k, format!("<{pre}v>{v}</{pre}v>"))
 }
 
-fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, looks: &mut Looks) -> Done<String> {
+fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, forms: (&engine::Forms, usize), looks: &mut Looks) -> Done<String> {
     let all = ch.all();
     if all.is_empty() {
         return Ok(src.to_string());
@@ -681,6 +684,7 @@ fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String
             at.insert(p, c);
         }
     }
+    let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
     // Formulas several cells share: when the one that holds it changes, every other gets its own.
     let f_of = |c: usize| kid(&x, c, "f");
     let mut alone: BTreeSet<Cell> = BTreeSet::new();
@@ -710,6 +714,8 @@ fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String
     for p in all.iter().chain(&alone).chain(&plain).copied().collect::<BTreeSet<Cell>>() {
         let key = name(p);
         let raw = b.cells.get(&key).map(String::as_str).unwrap_or("");
+        let (out, array) = xl::written(b, forms.0, forms.1, &key, raw, values, &filled);
+        let array = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { format!("{key}:{}", name((p.0 + r - 1, p.1 + c - 1))) });
         let old = at.get(&p).copied();
         let changed = ch.content.contains(&p);
         // The look: the cell's own, else what its row or column gives if nobody sees it.
@@ -729,7 +735,7 @@ fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String
         }
         let s_attr = |tag: &str| if was == Some(style) || was.is_none() && style == 0 { tag.to_string() } else { set_attr(tag, "s", Some(&style.to_string())) };
         let Some(e) = old else {
-            let (kind, body) = content(&pre, raw, values.get(&key));
+            let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
             if body.is_empty() && style == 0 {
                 continue;
             }
@@ -744,7 +750,7 @@ fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String
         let mut tag = s_attr(x.tag(e));
         let rest: String = x.children(e).filter(|c| !matches!(x.local(*c), "f" | "v" | "is")).map(|c| x.whole(c)).collect();
         let body = if changed {
-            let (kind, body) = content(&pre, raw, values.get(&key));
+            let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
             tag = set_attr(&set_attr(&set_attr(&tag, "t", kind), "cm", None), "vm", None);
             if body.is_empty() && rest.is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
                 let r = x.range(e);
@@ -761,7 +767,7 @@ fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String
                 kid(&x, e, "v").map_or(String::new(), |v| x.whole(v).to_string())
             };
             let f = if alone.contains(&p) {
-                format!("<{pre}f>{}</{pre}f>", escape(&xl::formula_out(a.cells.get(&key).map_or("", String::as_str))))
+                format!("<{pre}f>{}</{pre}f>", escape(&xl::formula_out(&out)))
             } else {
                 let f = f_of(e).map_or(String::new(), |f| x.whole(f).to_string());
                 if plain.contains(&p) { with_attrs(&f, &[("ref", Some(key.clone()))])? } else { f }

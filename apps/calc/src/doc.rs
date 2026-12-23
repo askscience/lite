@@ -537,11 +537,43 @@ impl Doc {
         self.set_all(cells, Vec::new(), at)
     }
 
+    /// The changes, with what they mean for array formulas of the file: another formula
+    /// typed in the first cell fills the same cells, and without it they keep their values.
+    fn with_arrays(&mut self, mut cells: Vec<(usize, usize, Option<String>)>) -> Vec<(usize, usize, Option<String>)> {
+        let i = self.wb.active;
+        if self.wb.sheets[i].arrays.0.is_empty() {
+            return cells;
+        }
+        let mut more = Vec::new();
+        for (r, c, v) in &cells {
+            let k = key(*r, *c);
+            let sheet = &mut self.wb.sheets[i];
+            if sheet.array_at(&k).is_none() || v.as_ref() == sheet.cells.get(&k) {
+                continue;
+            }
+            let Some(a) = sheet.arrays.0.get_mut(&k) else { continue };
+            match v {
+                Some(v) if cells.len() == 1 && v.starts_with('=') => a.raw.push(v.clone()),
+                _ => {
+                    for (h, raw) in &a.held {
+                        if let (Some(p), Some(v), true) = (parse_ref(h), self.values[i].get(h), sheet.cells.get(h) == Some(raw)) {
+                            more.push((p.row as usize - 1, p.col as usize, Some(lite_calc_core::xlsx::value_text(v))));
+                        }
+                    }
+                }
+            }
+        }
+        more.retain(|m| !cells.iter().any(|c| (c.0, c.1) == (m.0, m.1)));
+        cells.extend(more);
+        cells
+    }
+
     /// Texts and formats together (a paste).
     pub fn set_all(&mut self, cells: Vec<(usize, usize, Option<String>)>, looks: Vec<(usize, usize, Option<CellFormat>)>, at: Block) -> bool {
         let i = self.wb.active;
         let mut parts = Vec::new();
         let mut keys = Vec::new();
+        let cells = self.with_arrays(cells);
         for (r, c, v) in cells {
             let k = key(r, c);
             let v = v.filter(|v| !v.is_empty()).map(|v| v.chars().take(workbook::MAX_CELL_VALUE_LEN).collect::<String>());

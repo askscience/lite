@@ -74,9 +74,7 @@ fn followed(base: &Workbook, now: &Workbook) -> Workbook {
         if new == Some(s.name.as_str()) {
             continue;
         }
-        for v in b.sheets.iter_mut().flat_map(|s| s.cells.values_mut()).filter(|v| v.trim_start().starts_with('=')) {
-            *v = engine::rename_sheet_in_formula(v, &s.name, new);
-        }
+        b.sheets.iter_mut().for_each(|t| t.follow(&s.name, new));
         b.charts_follow(&s.name, new);
     }
     b
@@ -127,7 +125,7 @@ pub fn changes(a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, now: &BTreeM
     for k in a.cells.keys().chain(b.cells.keys()) {
         if a.cells.get(k) != b.cells.get(k) {
             c.content.extend(address(k));
-        } else if b.cells[k].trim_start().starts_with('=') && was.get(k) != now.get(k) {
+        } else if was.get(k) != now.get(k) {
             c.value.extend(address(k));
         }
     }
@@ -155,7 +153,8 @@ fn settled(raw: &str, format: Format) -> String {
         Value::Number(n) => engine::format_number(n),
         Value::Bool(b) => if b { "TRUE" } else { "FALSE" }.into(),
         Value::Text(s) => xl::text_cell(&s),
-        Value::Error(e) => xl::text_cell(e.code()),
+        Value::Error(e) if format == Format::Ods => format!("={}", e.code()),
+        Value::Error(e) => e.code().into(),
         Value::Empty => String::new(),
     }
 }
@@ -167,7 +166,12 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
         return Some(format!("sheets {:?}", names(back)));
     }
     for (a, b) in back.sheets.iter().zip(&now.sheets) {
+        let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
+            // What an array formula fills has its value of now.
+            if filled.contains_key(k.as_str()) && a.cells.get(k).is_some_and(|v| !v.starts_with('=')) {
+                continue;
+            }
             let (x, y) = (a.cells.get(k).map_or("", String::as_str), b.cells.get(k).map_or("", String::as_str));
             if x != y && x != settled(y, format) && format_free(x) != format_free(&settled(y, format)) {
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
@@ -216,7 +220,7 @@ fn used(c: &Chart, s: &Sheet) -> Option<(u32, u32, u32, u32)> {
 
 /// Without the spaces and dollar signs an engine may write its own way.
 fn format_free(s: &str) -> String {
-    if s.starts_with('=') { s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase() } else { s.to_string() }
+    if s.starts_with('=') { s.chars().filter(|c| !c.is_whitespace() && *c != '@').collect::<String>().to_uppercase() } else { s.to_string() }
 }
 
 /// Number formats have several ways to say one thing.

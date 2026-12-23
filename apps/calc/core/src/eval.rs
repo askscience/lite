@@ -47,9 +47,22 @@ pub struct Kept {
     pub seen: Option<u64>,
 }
 
+/// An array formula that fills several cells: the others hold what it came to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Area {
+    /// The formula in the first cell, and what it was changed to since.
+    pub raw: Vec<String>,
+    pub rows: u32,
+    pub cols: u32,
+    /// The other cells and what they hold.
+    pub held: Vec<(String, String)>,
+}
+
 pub struct Input<'a> {
     pub name: &'a str,
     pub cells: &'a BTreeMap<String, String>,
+    /// By their first cell.
+    pub arrays: Option<&'a BTreeMap<String, Area>>,
     pub kept: Option<&'a BTreeMap<String, Kept>>,
     /// Rows a filter hides, for `SUBTOTAL`.
     pub hidden: Option<&'a BTreeSet<u32>>,
@@ -75,6 +88,25 @@ struct Fx<'a> {
     slot: u32,
     busy: Cell<bool>,
     kept: Option<&'a Kept>,
+    /// An array formula, and whether it fills other cells too.
+    array: Option<bool>,
+    /// One of the cells an array formula fills: which formula, which row and column of it.
+    part: Option<(Key, usize, usize)>,
+}
+
+/// The cells array formulas fill, of those still as the file has them: their formula's
+/// cell, their row and column in it.
+pub fn filled<'a>(cells: &BTreeMap<String, String>, arrays: Option<&'a BTreeMap<String, Area>>) -> HashMap<&'a str, (crate::engine::Pos, usize, usize)> {
+    let mut out = HashMap::new();
+    for (first, a) in arrays.into_iter().flatten().filter(|(k, a)| cells.get(*k).is_some_and(|r| a.raw.contains(r))) {
+        let Some(p) = parse_ref(first) else { continue };
+        for (k, raw) in &a.held {
+            if let Some(q) = parse_ref(k).filter(|q| q.row >= p.row && q.col >= p.col && cells.get(k) == Some(raw)) {
+                out.insert(k.as_str(), (p, (q.row - p.row) as usize, (q.col - p.col) as usize));
+            }
+        }
+    }
+    out
 }
 
 /// The cells of the workbook: a place for each value, filled once.
@@ -91,14 +123,20 @@ impl<'a> Cells<'a> {
         let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new() };
         for (si, s) in input.iter().enumerate() {
             let mut cols: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+            let filled = filled(s.cells, s.arrays);
             for (name, raw) in s.cells {
                 let Some(p) = parse_ref(name) else { continue };
                 let slot = c.slots.len() as u32;
                 let text = raw.trim();
-                if let Some(src) = text.strip_prefix('=') {
+                if let Some((first, r, k)) = filled.get(name.as_str()) {
+                    c.of.push(c.fx.len() as u32);
+                    c.fx.push(Fx { key: Key::at(si as u16, p), src: raw, slot, busy: Cell::new(false), kept: None, array: None, part: Some((Key::at(si as u16, *first), *r, *k)) });
+                    c.slots.push(OnceCell::new());
+                } else if let Some(src) = text.strip_prefix('=') {
                     c.of.push(c.fx.len() as u32);
                     let kept = s.kept.and_then(|k| k.get(name)).filter(|k| k.raw == *raw);
-                    c.fx.push(Fx { key: Key { sheet: si as u16, row: p.row, col: p.col }, src, slot, busy: Cell::new(false), kept });
+                    let array = s.arrays.and_then(|a| a.get(name)).filter(|a| a.raw.contains(raw)).map(|a| !a.held.is_empty());
+                    c.fx.push(Fx { key: Key::at(si as u16, p), src, slot, busy: Cell::new(false), kept, array, part: None });
                     c.slots.push(OnceCell::new());
                 } else {
                     c.of.push(NONE);
@@ -309,6 +347,8 @@ pub struct Eval<'s> {
     pub now: f64,
     dice: Cell<u64>,
     seen: RefCell<Vec<(usize, String, u64)>>,
+    /// What array formulas that fill several cells came to.
+    lists: RefCell<HashMap<Key, Rc<Grid<'s>>>>,
 }
 
 /// Every cell a formula reads: single ones and ranges.
@@ -316,7 +356,7 @@ pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
     match e {
         Expr::Ref(p) => out.push((*p, *p)),
         Expr::Range(a, b) => out.push(square(*a, *b)),
-        Expr::Neg(x) | Expr::Percent(x) => collect(x, out),
+        Expr::Neg(x) | Expr::Percent(x) | Expr::One(x) => collect(x, out),
         Expr::Bin(_, a, b) | Expr::Span(a, b) => {
             collect(a, out);
             collect(b, out);
@@ -332,10 +372,10 @@ pub(crate) fn square(a: Key, b: Key) -> (Key, Key) {
 }
 
 /// Whether this engine knows all that is in a formula.
-fn known(e: &Expr) -> bool {
+pub(crate) fn known(e: &Expr) -> bool {
     match e {
         Expr::Error(ErrorKind::Name) => false,
-        Expr::Neg(x) | Expr::Percent(x) => known(x),
+        Expr::Neg(x) | Expr::Percent(x) | Expr::One(x) => known(x),
         Expr::Bin(_, a, b) | Expr::Span(a, b) => known(a) && known(b),
         Expr::Call(n, args) => functions::knows(n) && args.iter().all(known),
         _ => true,
@@ -442,7 +482,7 @@ impl<'s> Eval<'s> {
                 let (low, high) = (square(a, c).0, square(b, d).1);
                 Some((low, high))
             }
-            Expr::Call(..) => match self.eval(e) {
+            Expr::Call(..) | Expr::One(_) => match self.eval(e) {
                 Arg::Cell(_, k) => Some((k, k)),
                 Arg::Range(g) => g.from,
                 _ => None,
@@ -464,6 +504,7 @@ impl<'s> Eval<'s> {
                 Some((a, b)) => self.range(a, b),
                 None => Value::Error(ErrorKind::Ref).into(),
             },
+            Expr::One(x) => self.mine(self.eval(x)),
             Expr::List(rows, cols, v) => Arg::Range(Rc::new(Grid::own(*rows, *cols, v.clone()))),
             Expr::Neg(x) => self.over(&[self.near(x)], |v| functions::num(v[0]).map(|n| Value::Number(-n))),
             Expr::Percent(x) => self.over(&[self.near(x)], |v| functions::num(v[0]).map(|n| Value::Number(n / 100.0))),
@@ -481,10 +522,14 @@ impl<'s> Eval<'s> {
     /// for its cell in this column.
     fn near(&self, e: &Expr) -> Arg<'s> {
         let v = self.eval(e);
-        if self.deep.get() > 0 {
-            return v;
-        }
-        let Some((a, b)) = v.several().and_then(|g| g.from) else { return v };
+        if self.deep.get() > 0 || v.several().is_none_or(|g| g.from.is_none()) { v } else { self.mine(v) }
+    }
+
+    /// Of several cells the one in this row or column, `#VALUE!` when there is none; of a
+    /// list the first.
+    fn mine(&self, v: Arg<'s>) -> Arg<'s> {
+        let Some(g) = v.several() else { return v };
+        let Some((a, b)) = g.from else { return g.get(0, 0).unwrap_or(&EMPTY).clone().into() };
         let at = self.at.get();
         if a.col == b.col && (a.row..=b.row).contains(&at.row) {
             let k = Key { row: at.row, ..a };
@@ -494,7 +539,7 @@ impl<'s> Eval<'s> {
             let k = Key { col: at.col, ..a };
             return Arg::Cell(self.cell(k), k);
         }
-        v
+        Value::Error(ErrorKind::Value).into()
     }
 
     /// `f` of single values; over lists, of every place in them.
@@ -568,6 +613,9 @@ impl<'s> Eval<'s> {
     fn frame(&self, i: u32) -> Frame {
         let fx = &self.c.fx[i as usize];
         fx.busy.set(true);
+        if let Some((k, ..)) = fx.part {
+            return Frame { fx: i, expr: Err(ErrorKind::Value), refs: vec![(k, k)], at: (0, 0, 0), round: false };
+        }
         let expr = crate::engine::parse_formula(fx.src, fx.key, self.scope).map(Rc::new);
         let mut refs = Vec::new();
         if let Ok(e) = &expr {
@@ -643,6 +691,13 @@ impl<'s> Eval<'s> {
     }
 
     fn result(&self, fx: &Fx, expr: &Result<Rc<Expr>, ErrorKind>, refs: &[(Key, Key)]) -> Value {
+        if let Some((first, r, c)) = fx.part {
+            // Without its formula's list it is what the file says.
+            return match self.lists.borrow().get(&first) {
+                Some(g) => shown(g.get(if g.rows == 1 { 0 } else { r }, if g.cols == 1 { 0 } else { c }).cloned().unwrap_or(Value::Error(ErrorKind::NA))),
+                None => parse_value(fx.src),
+            };
+        }
         if let Some(k) = fx.kept.filter(|_| !expr.as_ref().is_ok_and(|e| known(e))) {
             let mut h = std::hash::DefaultHasher::new();
             for (a, b) in refs {
@@ -666,22 +721,30 @@ impl<'s> Eval<'s> {
             Ok(e) => e.clone(),
             Err(k) => return Value::Error(*k),
         };
-        let was = (self.at.replace(fx.key), self.deep.replace(0));
-        let v = match self.near(&e) {
+        let was = (self.at.replace(fx.key), self.deep.replace(u32::from(fx.array.is_some())));
+        let v = self.near(&e);
+        if fx.array == Some(true) {
+            self.lists.borrow_mut().insert(fx.key, v.grid());
+        }
+        let v = match v {
             // Several values are not one: a list has its first one here.
-            Arg::Range(g) if g.size() != 1 && g.from.is_some() => Value::Error(ErrorKind::Value),
             Arg::Range(g) => g.get(0, 0).unwrap_or(&EMPTY).clone(),
             a => a.one().clone(),
         };
         self.at.set(was.0);
         self.deep.set(was.1);
-        match v {
-            Value::Number(n) if !n.is_finite() => Value::Error(ErrorKind::Num),
-            Value::Number(n) => Value::Number(crate::engine::clean(n)),
-            // A reference to an empty cell is 0.
-            Value::Empty => Value::Number(0.0),
-            v => v,
-        }
+        shown(v)
+    }
+}
+
+/// What a formula came to as its cell has it.
+fn shown(v: Value) -> Value {
+    match v {
+        Value::Number(n) if !n.is_finite() => Value::Error(ErrorKind::Num),
+        Value::Number(n) => Value::Number(crate::engine::clean(n)),
+        // A reference to an empty cell is 0.
+        Value::Empty => Value::Number(0.0),
+        v => v,
     }
 }
 
@@ -709,6 +772,7 @@ pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
         now: now_serial(),
         dice: Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1),
         seen: Default::default(),
+        lists: Default::default(),
     };
     for i in 0..cells.fx.len() {
         if cells.slots[cells.fx[i].slot as usize].get().is_none() {
@@ -747,6 +811,109 @@ mod tests {
     fn all(w: &Workbook, sheet: usize) -> Vec<String> {
         let v = &w.evaluate()[sheet];
         w.sheets[sheet].cells.iter().filter(|(_, v)| v.starts_with('=')).map(|(k, _)| format!("{k} {}", v[k].to_text())).collect()
+    }
+
+    fn at(w: &Workbook, cell: &str) -> String {
+        w.evaluate()[0][cell].to_text()
+    }
+
+    #[test]
+    fn a_plain_formula_of_a_file_takes_one_of_several() {
+        let mut w = Workbook { sheets: vec![sheet("One", &[("A1", "-1"), ("A2", "-2"), ("A3", "-3"), ("B9", "7")])], names: vec![name("All", None, "One!$A$1:$A$3")], ..Default::default() };
+        let forms = |w: &Workbook, raw: &str, ods: bool| crate::engine::Forms::new(w, ods).read(raw, 0, parse_ref("C2").unwrap());
+        for (file, here) in [
+            ("=ABS(A1:A3)", "=ABS(@A1:A3)"),
+            ("=SUM(A1:A3*2)", "=SUM(@A1:A3*2)"),
+            ("=SUM(-One!A1:A3)", "=SUM(-@One!A1:A3)"),
+            ("=IF((A1:A3)>1,1,0)", "=IF(@(A1:A3)>1,1,0)"),
+            ("=VLOOKUP(A1:A3,A:B,2,FALSE)", "=VLOOKUP(@A1:A3,A:B,2,FALSE)"),
+            ("=ABS(All)", "=ABS(@All)"),
+            ("=SUM(ROW(A1:A3))", "=SUM(ROW(A1:A3))"),
+            ("=SUM(ROW(A1:A3)*1)", "=SUM(@ROW(A1:A3)*1)"),
+            ("=SUM(A1:A3)", "=SUM(A1:A3)"),
+            ("=A1:A3*2", "=A1:A3*2"),
+            ("=SUMPRODUCT(ABS(A1:A3)*(A1:A3>1))", "=SUMPRODUCT(ABS(A1:A3)*(A1:A3>1))"),
+            ("=LOOKUP(2,1/(A1:A3=-1),A1:A3)", "=LOOKUP(2,1/(A1:A3=-1),A1:A3)"),
+        ] {
+            assert_eq!(forms(&w, file, false).as_deref().unwrap_or(file), here);
+            // And back: only what works on a list is an array formula there.
+            assert_eq!(crate::engine::Forms::new(&w, false).write(here, 0, parse_ref("C2").unwrap()), (file.to_string(), false), "{here}");
+        }
+        assert_eq!(forms(&w, "=MATCH(1,A1:A3*1,0)", false).as_deref(), Some("=MATCH(1,@A1:A3*1,0)"));
+        assert_eq!(forms(&w, "=MATCH(1,A1:A3*1,0)", true), None);
+        let write = |w: &Workbook, raw: &str| crate::engine::Forms::new(w, false).write(raw, 0, parse_ref("C2").unwrap());
+        assert_eq!(write(&w, "=SUM(A1:A3*2)"), ("=SUM(A1:A3*2)".to_string(), true));
+        assert_eq!(write(&w, "=SUM(@A1:A3)"), ("=SUM(SINGLE(A1:A3))".to_string(), true));
+        assert_eq!(write(&w, "=@A1:A3"), ("=A1:A3".to_string(), false));
+        assert_eq!(crate::engine::with_ones("SUM(SINGLE(A1:A3),MYSINGLE(1),SINGLE(\")\"))"), "SUM(@A1:A3,MYSINGLE(1),@\")\")");
+        for (k, f, v) in [("C2", "=ABS(@A1:A3)", "2"), ("C3", "=SUM(ABS(A1:A3))", "6"), ("C1", "=SUM(@A1:A3*2)", "-2"), ("C5", "=ABS(@A1:A3)", "#VALUE!"), ("D1", "=SUM(@A1:A3,B9)", "6"), ("D2", "=A1:A3", "-2")] {
+            w.sheets[0].cells.insert(k.into(), f.into());
+            assert_eq!(at(&w, k), v, "{k} {f}");
+        }
+    }
+
+    #[test]
+    fn an_array_formula_fills_its_cells() {
+        let mut s = sheet("One", &[("A1", "1"), ("A2", "2"), ("A3", "3"), ("B1", "=A1:A3*10"), ("B2", "20"), ("B3", "30"), ("C1", "=SUM(B1:B3)"), ("D1", "=A1:A2")]);
+        s.arrayed(vec![(parse_ref("B1").unwrap(), 3, 1)]);
+        let mut w = Workbook { sheets: vec![s], ..Default::default() };
+        let list = |w: &Workbook| ["B1", "B2", "B3", "C1"].map(|k| at(w, k));
+        assert_eq!(list(&w), ["10", "20", "30", "60"]);
+        w.sheets[0].cells.insert("A3".into(), "4".into());
+        assert_eq!(list(&w), ["10", "20", "40", "70"]);
+        for (file, read) in [(crate::xlsx::export(&w).unwrap(), crate::xlsx::import as fn(&[u8]) -> Result<Workbook, String>), (crate::ods_io::export(&w).unwrap(), crate::ods_io::import)] {
+            let mut back = read(&file).unwrap();
+            assert_eq!(list(&back), ["10", "20", "40", "70"]);
+            assert_eq!(back.sheets[0].array_at("B1"), Some((3, 1)));
+            assert_eq!(back.sheets[0].array_at("D1"), None);
+            back.sheets[0].cells.insert("A3".into(), "5".into());
+            assert_eq!(list(&back), ["10", "20", "50", "80"]);
+            // One of them typed over is its own; the others go on.
+            back.sheets[0].cells.insert("B2".into(), "0".into());
+            assert_eq!(list(&back), ["10", "0", "50", "60"]);
+            back.rename_sheet(0, "Other").unwrap();
+            assert_eq!(list(&back), ["10", "0", "50", "60"]);
+        }
+    }
+
+    #[test]
+    fn values_as_other_programs_have_them() {
+        let t = [("A1", "1"), ("A2", "3"), ("A3", "5"), ("A4", "x"), ("A5", "7"), ("B1", "#N/A"), ("B2", "#DIV/0!"), ("B3", "'#N/A")];
+        for (f, v) in [
+            ("=B1", "#N/A"),
+            ("=COUNTIF(B1:B3,NA())", "1"),
+            ("=COUNTIF(B1:B3,1/0)", "1"),
+            ("=ISTEXT(B3)", "TRUE"),
+            ("=MATCH(6,A1:A5)", "3"),
+            ("=MATCH(8,A1:A5)", "5"),
+            ("=VLOOKUP(0,A1:A5,1)", "#N/A"),
+            ("=LOOKUP(2,1/(A1:A5>2),A1:A5)", "7"),
+            ("=SUM()", "0"),
+            ("=AVERAGE()", "#DIV/0!"),
+            ("=IF(A1)", "TRUE"),
+            ("=INDIRECT(\"R2C1\",FALSE)", "3"),
+            ("=INDIRECT(\"R[-8]C[-2]\",FALSE)", "1"),
+            ("=SUM(INDIRECT(\"One!R1C1:R3C1\",FALSE))", "9"),
+            ("=INDIRECT(\"R0C1\",FALSE)", "#REF!"),
+            ("=\"6:45 PM\"*96", "75"),
+            ("=\"12 AM\"+0", "0"),
+            ("=HOUR(\"2024-03-05 4PM\")", "16"),
+            ("=ISOWEEKNUM(45298)", "1"),
+            ("=ISOWEEKNUM(45298,1)", "2"),
+            ("=WEEKNUM(45298,150)", "1"),
+            ("=TEXT(0.00321341,\"hh:mm:ss.000\")", "00:04:37.639"),
+            ("=TEXT(0.5,\"hh:mm:ss\")", "12:00:00"),
+            ("=AVERAGEA(1,\"3\")", "2"),
+            ("=AVERAGEA(1,\"x\")", "#VALUE!"),
+            ("=AVERAGEA(A3:A4)", "2.5"),
+        ] {
+            let mut s = sheet("One", &t);
+            s.cells.insert("C9".into(), f.into());
+            assert_eq!(at(&Workbook { sheets: vec![s], ..Default::default() }, "C9"), v, "{f}");
+        }
+        use crate::ods_io::{from_openformula, to_openformula};
+        assert_eq!(from_openformula("of:=CEILING([.A1];2)+COM.MICROSOFT.FLOOR([.A1];2)"), "=CEILING.MATH(A1,2)+FLOOR(A1,2)");
+        assert_eq!(from_openformula(&to_openformula("=CEILING(A1,2)+FLOOR.MATH(A1,2)")), "=CEILING(A1,2)+FLOOR.MATH(A1,2)");
     }
 
     #[test]

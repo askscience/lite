@@ -84,6 +84,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     }
     let mut looks = Looks::new(&x, &src, styles.as_deref());
     let mut settings = text(&p, SETTINGS).ok();
+    let forms = engine::Forms::new(now, true);
     let mut out: Vec<(Option<usize>, String)> = Vec::new();
     let empty = (Sheet::default(), BTreeMap::new());
     let renamed: Vec<(String, Option<String>)> = base
@@ -108,7 +109,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
             t = own_objects(&mut p, &t)?;
         }
         let ch = changes(a, s, v, &values[j]);
-        t = body(&t, a, s, v, &values[j], &ch, &mut looks)?;
+        t = body(&t, a, s, v, &values[j], &ch, (&forms, j), &mut looks)?;
         t = draw(&mut p, &t, a, s, copy)?;
         if a.name != s.name || from.is_none() {
             let e = tag_end(&t);
@@ -175,7 +176,7 @@ fn listed(p: &mut Parts, name: &str, mime: &str) -> Done<()> {
 
 // ---------- Rows, columns, cells ----------
 
-fn body(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, values: &BTreeMap<String, Value>, ch: &Changes, looks: &mut Looks) -> Done<String> {
+fn body(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, values: &BTreeMap<String, Value>, ch: &Changes, forms: (&engine::Forms, usize), looks: &mut Looks) -> Done<String> {
     let mut todo: BTreeMap<u32, Row> = BTreeMap::new();
     for c in ch.all() {
         todo.entry(c.0).or_default().cells.insert(c.1);
@@ -208,7 +209,8 @@ fn body(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, values: 
     columns(&x, &cols, a, b, looks, &mut e)?;
     let rows: Vec<usize> = x.inside(0).filter(|e| x.name(*e) == "table:table-row").collect();
     let mut row = 1u32;
-    let ctx = Ctx { a, b, values, ch, given: &given };
+    let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
+    let ctx = Ctx { b, values, ch, given: &given, forms, filled: &filled };
     for r in &rows {
         let n = many(&x, *r, ROWS);
         let mine: Vec<u32> = todo.range(row..row.saturating_add(n)).map(|t| *t.0).collect();
@@ -304,12 +306,14 @@ fn columns(x: &Xml, cols: &[usize], a: &Sheet, b: &Sheet, looks: &mut Looks, e: 
 }
 
 struct Ctx<'c> {
-    a: &'c Sheet,
     b: &'c Sheet,
     values: &'c BTreeMap<String, Value>,
     ch: &'c Changes,
     /// The columns' own cell styles: how many, which.
     given: &'c [(u32, Option<String>)],
+    forms: (&'c engine::Forms<'c>, usize),
+    /// The cells array formulas fill.
+    filled: &'c HashMap<&'c str, (Pos, usize, usize)>,
 }
 
 /// What a cell's content is written in.
@@ -396,20 +400,20 @@ impl Ctx<'_> {
         for k in VALUE {
             tag = set_attr(&tag, k, None);
         }
-        let made = ods_io::cell_xml(raw, self.values.get(&key), None, want.num.as_ref());
+        let (raw, array) = lite_calc_core::xlsx::written(self.b, self.forms.0, self.forms.1, &key, raw, self.values, self.filled);
+        let made = ods_io::cell_xml(&raw, self.values.get(&key), None, want.num.as_ref());
         let m = xml(&made)?;
         for (k, v, _) in attrs(m.tag(0)) {
             tag = set_attr(&tag, k, Some(&unescape(v)));
         }
         if changed {
-            for k in ["table:number-matrix-columns-spanned", "table:number-matrix-rows-spanned"] {
-                tag = set_attr(&tag, k, None);
+            for (k, n) in [("table:number-matrix-columns-spanned", array.map(|a| a.1)), ("table:number-matrix-rows-spanned", array.map(|a| a.0))] {
+                tag = set_attr(&tag, k, n.map(|n| n.to_string()).as_deref());
             }
         } else if let Some(f) = formula {
             tag = set_attr(&tag, "table:formula", Some(&f));
         }
         let kept: String = x.children(0).filter(|c| !matches!(x.name(*c), "text:p" | "text:h" | "text:list")).map(|c| x.whole(c)).collect();
-        let _ = self.a;
         Ok(filled(&tag, &format!("{kept}{}", m.text(m.inner(0)))))
     }
 }

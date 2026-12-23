@@ -59,7 +59,7 @@ const XLFN: &[&str] = &[
     "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE",
     "GAUSS", "HSTACK", "HYPGEOM.DIST", "IFNA", "IFS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV",
     "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC", "PERCENTILE.INC",
-    "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "RRI", "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS",
+    "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "RRI", "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SINGLE",
     "SKEW.P", "SORTBY", "STDEV.P", "STDEV.S", "SWITCH", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE", "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TOCOL", "TOROW", "UNICHAR",
     "UNICODE", "UNIQUE", "VALUETOTEXT", "VAR.P", "VAR.S", "VSTACK", "WEBSERVICE", "WEIBULL.DIST", "WRAPCOLS", "WRAPROWS", "XLOOKUP", "XMATCH", "XOR", "Z.TEST",
 ];
@@ -118,7 +118,7 @@ pub fn formula_out(raw: &str) -> String {
 /// An `.xlsx` formula body back to the stored form.
 pub fn formula_in(f: &str) -> String {
     let body = f.trim().trim_start_matches('=');
-    format!("={}", body.replace("_xlfn._xlws.", "").replace("_xlfn.", "").replace("_xlws.", ""))
+    format!("={}", engine::with_ones(&body.replace("_xlfn._xlws.", "").replace("_xlfn.", "").replace("_xlws.", "")))
 }
 
 /// A cell's text as read from a file, kept as text when it would otherwise
@@ -128,6 +128,15 @@ pub fn text_cell(s: &str) -> String {
         format!("'{s}")
     } else {
         s.to_string()
+    }
+}
+
+/// What a cell holds when it holds this value.
+pub fn value_text(v: &Value) -> String {
+    match v {
+        Value::Number(n) => engine::format_number(*n),
+        Value::Text(s) => text_cell(s),
+        v => v.to_text(),
     }
 }
 
@@ -322,6 +331,7 @@ impl Styles {
 /// The whole workbook as `.xlsx` bytes.
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let values = wb.evaluate();
+    let forms = engine::Forms::new(wb, false);
     let mut styles = Styles::new();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -363,7 +373,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
             )?;
             drawing_rel = Some("rId1");
         }
-        let xml = sheet_xml(sheet, &values[si], &hidden, &mut styles, si == wb.active, drawing_rel);
+        let xml = sheet_xml(sheet, &values[si], &hidden, &mut styles, (&forms, si), si == wb.active, drawing_rel);
         put(&mut zip, &format!("xl/worksheets/sheet{n}.xml"), &xml)?;
         overrides.push_str(&format!(
             "<Override PartName=\"/xl/worksheets/sheet{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
@@ -419,11 +429,13 @@ fn sheet_xml(
     values: &BTreeMap<String, Value>,
     hidden: &std::collections::BTreeSet<u32>,
     styles: &mut Styles,
+    forms: (&engine::Forms, usize),
     selected: bool,
     drawing: Option<&str>,
 ) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
     s.push_str(&format!("<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">"));
+    let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let (max_r, max_c) = sheet.used_extent();
     if max_r > 0 {
         s.push_str(&format!("<dimension ref=\"A1:{}\"/>", ref_name(Pos { row: max_r, col: max_c.saturating_sub(1) })));
@@ -485,7 +497,9 @@ fn sheet_xml(
             }
             let style = if fmt.is_empty() { 0 } else { styles.xf(&fmt) };
             let sattr = if style == 0 { String::new() } else { format!(" s=\"{style}\"") };
-            s.push_str(&cell_xml(&key, raw, values.get(&key), &sattr));
+            let (raw, array) = written(sheet, forms.0, forms.1, &key, raw, values, &filled);
+            let area = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { parse_ref(&key).map_or(key.clone(), |p| format!("{key}:{}", ref_name(Pos { row: p.row + r - 1, col: p.col + c - 1 }))) });
+            s.push_str(&cell_xml(&key, &raw, values.get(&key), &sattr, area.as_deref()));
         }
         s.push_str("</row>");
     }
@@ -559,24 +573,43 @@ fn join_condition(op: &str, val: &str) -> String {
     format!("{sym}{val}")
 }
 
-fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str) -> String {
+/// A cell's text as files have it, and the rows and columns it fills when it is an array
+/// formula; one of the cells such a formula fills holds its value.
+#[allow(clippy::too_many_arguments)]
+pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, raw: &'r str, values: &BTreeMap<String, Value>, filled: &HashMap<&str, (Pos, usize, usize)>) -> (std::borrow::Cow<'r, str>, Option<(u32, u32)>) {
+    if filled.contains_key(key) {
+        return (values.get(key).map_or(raw.into(), |v| value_text(v).into()), None);
+    }
+    if !raw.trim_start().starts_with('=') {
+        return (raw.into(), None);
+    }
+    let (f, list) = parse_ref(key).map_or((raw.to_string(), false), |p| forms.write(raw, at, p));
+    // Without the cells that are their own by now.
+    let whole = || sheet.arrays.0.get(key).is_some_and(|a| a.held.iter().all(|h| filled.contains_key(h.0.as_str())));
+    let array = sheet.array_at(key).map(|a| if whole() { a } else { (1, 1) });
+    (f.into(), array.or(list.then_some((1, 1))))
+}
+
+/// `array`: the cells an array formula fills.
+fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str, array: Option<&str>) -> String {
     let t = raw.trim();
     if t.is_empty() {
         return format!("<c r=\"{key}\"{sattr}/>");
     }
     if t.starts_with('=') {
-        let f = xml_escape(&formula_out(t));
+        let f = format!("<f{}>{}</f>", array.map_or(String::new(), |a| format!(" t=\"array\" ref=\"{a}\"")), xml_escape(&formula_out(t)));
         return match value {
-            Some(Value::Number(n)) => format!("<c r=\"{key}\"{sattr}><f>{f}</f><v>{}</v></c>", engine::format_number(*n)),
-            Some(Value::Bool(b)) => format!("<c r=\"{key}\"{sattr} t=\"b\"><f>{f}</f><v>{}</v></c>", u8::from(*b)),
-            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\"><f>{f}</f><v>{}</v></c>", xml_escape(e.code())),
-            Some(Value::Text(s)) => format!("<c r=\"{key}\"{sattr} t=\"str\"><f>{f}</f><v>{}</v></c>", xml_escape(s)),
-            _ => format!("<c r=\"{key}\"{sattr}><f>{f}</f></c>"),
+            Some(Value::Number(n)) => format!("<c r=\"{key}\"{sattr}>{f}<v>{}</v></c>", engine::format_number(*n)),
+            Some(Value::Bool(b)) => format!("<c r=\"{key}\"{sattr} t=\"b\">{f}<v>{}</v></c>", u8::from(*b)),
+            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\">{f}<v>{}</v></c>", xml_escape(e.code())),
+            Some(Value::Text(s)) => format!("<c r=\"{key}\"{sattr} t=\"str\">{f}<v>{}</v></c>", xml_escape(s)),
+            _ => format!("<c r=\"{key}\"{sattr}>{f}</c>"),
         };
     }
     match engine::parse_value(raw) {
         Value::Number(n) => format!("<c r=\"{key}\"{sattr}><v>{}</v></c>", engine::format_number(n)),
         Value::Bool(b) => format!("<c r=\"{key}\"{sattr} t=\"b\"><v>{}</v></c>", u8::from(b)),
+        Value::Error(e) => format!("<c r=\"{key}\"{sattr} t=\"e\"><v>{}</v></c>", e.code()),
         Value::Text(s) => format!("<c r=\"{key}\"{sattr} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", xml_escape(&s)),
         _ => format!("<c r=\"{key}\"{sattr}/>"),
     }
@@ -932,6 +965,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             }
         }
     }
+    out.from_file(false);
     Ok(out)
 }
 
@@ -966,6 +1000,7 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
     let root = doc.root_element();
     // Shared formulas: si → (master position, master formula).
     let mut masters: HashMap<String, (Pos, String)> = HashMap::new();
+    let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
     if let Some(data) = child(&root, NS_MAIN, "sheetData") {
         let mut next_row = 1u32;
         for row in children(&data, NS_MAIN, "row") {
@@ -1013,6 +1048,10 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                             Some(shifted.trim_start_matches('=').to_string())
                         }
                     } else {
+                        if attr(&f, "t") == Some("array") {
+                            let (a, b) = attr(&f, "ref").and_then(|r| parse_range(r, MAX_ROWS)).filter(|r| r.0 == pos).unwrap_or((pos, pos));
+                            arrays.push((pos, b.row - a.row + 1, b.col - a.col + 1));
+                        }
                         (!text.trim().is_empty()).then_some(text)
                     }
                 });
@@ -1026,7 +1065,7 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                         "inlineStr" => child(&c, NS_MAIN, "is").map(|is| text_cell(cell_text(&all_text(&is)))).unwrap_or_default(),
                         "str" => text_cell(cell_text(v)),
                         "b" => if v == "1" { "TRUE".into() } else { "FALSE".into() },
-                        "e" => text_cell(v),
+                        "e" => if matches!(engine::parse_value(v), Value::Error(_)) { v.trim().to_string() } else { text_cell(v) },
                         _ => v.trim().parse::<f64>().map(engine::format_number).unwrap_or_default(),
                     }
                 };
@@ -1039,6 +1078,7 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
             }
         }
     }
+    sheet.arrayed(arrays);
     if let Some(cols) = child(&root, NS_MAIN, "cols") {
         for col in children(&cols, NS_MAIN, "col") {
             let (Some(min), Some(max), Some(w)) = (

@@ -16,7 +16,7 @@ use crate::engine::{self, col_name, parse_range, parse_ref, quote_sheet, ref_nam
 use crate::eval::{Kept, Name};
 use crate::numfmt::{self, NumFormat};
 use crate::workbook::{clean_color, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, MAX_CELLS};
-use crate::xlsx::{implied_format, text_cell};
+use crate::xlsx::{implied_format, text_cell, written};
 
 pub const MIME_ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
@@ -71,10 +71,10 @@ pub fn to_openformula(raw: &str) -> String {
 
 /// Functions OpenFormula names after who made them.
 const COM: &[&str] = &[
-    "AGGREGATE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.INV", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T",
-    "COVARIANCE.P", "COVARIANCE.S", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FILTER", "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.LINEAR", "GAMMA.DIST", "GAMMA.INV", "HYPGEOM.DIST", "IFS", "ISO.CEILING",
+    "AGGREGATE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.INV", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T",
+    "COVARIANCE.P", "COVARIANCE.S", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FILTER", "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.LINEAR", "GAMMA.DIST", "GAMMA.INV", "HYPGEOM.DIST", "IFS", "ISO.CEILING",
     "LET", "LOGNORM.DIST", "LOGNORM.INV", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "NEGBINOM.DIST", "NETWORKDAYS.INTL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "PERCENTILE.EXC", "PERCENTILE.INC",
-    "PERCENTRANK.EXC", "PERCENTRANK.INC", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "SEQUENCE", "SORT", "SORTBY", "STDEV.P", "STDEV.S", "SWITCH", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV",
+    "PERCENTRANK.EXC", "PERCENTRANK.INC", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "SEQUENCE", "SINGLE", "SORT", "SORTBY", "STDEV.P", "STDEV.S", "SWITCH", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV",
     "T.INV.2T", "T.TEST", "TEXTJOIN", "UNIQUE", "VAR.P", "VAR.S", "WEIBULL.DIST", "WORKDAY.INTL", "XLOOKUP", "XMATCH", "Z.TEST",
 ];
 const MADE_BY: &str = "COM.MICROSOFT.";
@@ -211,7 +211,20 @@ pub fn from_openformula(src: &str) -> String {
         }
         if c == 'C' && chars[i..].iter().zip(MADE_BY.chars()).filter(|(a, b)| **a == *b).count() == MADE_BY.len() {
             i += MADE_BY.len();
+            // Excel's own; the ones without its name round the way `CEILING.MATH` does.
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '.' | '_')) {
+                out.push(chars[i]);
+                i += 1;
+            }
             continue;
+        }
+        if matches!(c, 'C' | 'F') && !out.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '.' | '_')) {
+            if let Some(w) = ["CEILING", "FLOOR"].into_iter().find(|w| chars.get(i + w.len()) == Some(&'(') && chars[i..].iter().zip(w.chars()).all(|(a, b)| *a == b)) {
+                out.push_str(w);
+                out.push_str(".MATH");
+                i += w.len();
+                continue;
+            }
         }
         out.push(match c {
             ';' => ',',
@@ -220,7 +233,7 @@ pub fn from_openformula(src: &str) -> String {
         });
         i += 1;
     }
-    out
+    crate::engine::with_ones(&out)
 }
 
 /* ── export ─────────────────────────────────────────────────── */
@@ -453,6 +466,10 @@ pub fn cell_xml(raw: &str, value: Option<&Value>, style: Option<&str>, nf: Optio
     if t.is_empty() {
         return format!("<table:table-cell{st}/>");
     }
+    // The format has no other way to say an error.
+    if let Value::Error(e) = engine::parse_value(t) {
+        return cell_xml(&format!("={}", e.code()), Some(&Value::Error(e)), style, nf);
+    }
     let formula = t.starts_with('=').then(|| format!(" table:formula=\"{}\"", xml_escape(&to_openformula(t))));
     let shown_value = if formula.is_some() { value.cloned().unwrap_or(Value::Number(0.0)) } else { engine::parse_value(raw) };
     let f = formula.unwrap_or_default();
@@ -482,12 +499,13 @@ fn range_address(sheet: &str, a: Pos, b: Pos) -> String {
 /// The whole workbook as `.ods` bytes.
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let values = wb.evaluate();
+    let forms = engine::Forms::new(wb, true);
     let mut styles = OdsStyles::new();
     let mut tables = String::new();
     let mut db_ranges = String::new();
     for (si, sheet) in wb.sheets.iter().enumerate() {
         let hidden = crate::workbook::hidden_rows(sheet, &values[si]);
-        tables.push_str(&table_xml(sheet, &values[si], &hidden, &mut styles));
+        tables.push_str(&table_xml(sheet, &values[si], &hidden, (&forms, si), &mut styles));
         if let Some(f) = &sheet.filter {
             if let Some((a, b)) = parse_range(&f.range, sheet.rows) {
                 db_ranges.push_str(&format!(
@@ -567,7 +585,8 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
-fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<u32>, styles: &mut OdsStyles) -> String {
+fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<u32>, forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
+    let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"ta1\">", xml_escape(&sheet.name));
     let (used_rows, used_cols) = sheet.used_extent();
     let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).map(|c| c + 1).max().unwrap_or(0);
@@ -648,7 +667,11 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
                         fmt.num = implied_format(raw);
                     }
                     let style = (!fmt.is_empty()).then(|| styles.cell_style(&fmt));
-                    let mut xml = cell_xml(raw, values.get(&key), style.as_deref(), fmt.num.as_ref());
+                    let (raw, array) = written(sheet, forms.0, forms.1, &key, raw, values, &filled);
+                    let mut xml = cell_xml(&raw, values.get(&key), style.as_deref(), fmt.num.as_ref());
+                    if let Some((r, c)) = array {
+                        xml = xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-matrix-columns-spanned=\"{c}\" table:number-matrix-rows-spanned=\"{r}\""), 1);
+                    }
                     if let Some((a, b)) = merged.get(&row).and_then(|m| m.iter().find(|(a, b)| (a.col..=b.col).contains(&cc))) {
                         xml = if (a.row, a.col) == (row, cc) {
                             xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", b.col - a.col + 1, b.row - a.row + 1), 1)
@@ -978,6 +1001,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     let mut empty_formats = 0usize;
     for table in spreadsheet.children().filter(|n| n.has_tag_name((NS_TABLE, "table"))).take(crate::workbook::MAX_SHEETS) {
         let mut sheet = Sheet::named(table.attribute((NS_TABLE, "name")).unwrap_or("Sheet"));
+        let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
         let mut col = 0u32;
         let mut col_defaults: Vec<Option<String>> = Vec::new();
         for c in table.descendants().filter(|n| n.has_tag_name((NS_TABLE, "table-column"))) {
@@ -1012,6 +1036,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 let value = cell_value(&cell);
                 let span = |name: &str| repeat(&cell, name);
                 let (across, down) = (span("number-columns-spanned"), span("number-rows-spanned"));
+                if cell.has_attribute((NS_TABLE, "number-matrix-columns-spanned")) && c < MAX_COLS && row <= MAX_ROWS {
+                    arrays.push((Pos { row, col: c }, span("number-matrix-rows-spanned"), span("number-matrix-columns-spanned")));
+                }
                 if (across > 1 || down > 1) && c < MAX_COLS && row <= MAX_ROWS {
                     sheet.merge(Pos { row, col: c }, Pos { row: row.saturating_add(down - 1), col: c.saturating_add(across - 1) });
                 }
@@ -1069,6 +1096,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 break;
             }
         }
+        sheet.arrayed(arrays);
         sheet.fit();
         wb.sheets.push(sheet);
     }
@@ -1148,6 +1176,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         }
     }
     wb.sanitize_lenient();
+    wb.from_file(true);
     Ok(wb)
 }
 

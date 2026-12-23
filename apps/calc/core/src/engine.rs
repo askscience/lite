@@ -128,6 +128,11 @@ pub fn parse_value(raw: &str) -> Value {
     if s.is_empty() {
         return Value::Empty;
     }
+    if s.starts_with('#') {
+        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse)) {
+            return Value::Error(k);
+        }
+    }
     match s.to_ascii_uppercase().as_str() {
         "TRUE" | "VERO" => return Value::Bool(true),
         "FALSE" | "FALSO" => return Value::Bool(false),
@@ -395,18 +400,28 @@ fn list(text: &str) -> Option<Vec<Vec<Value>>> {
 }
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
+    placed(src).map(|t| t.0)
+}
+
+/// The pieces of a formula, and where each starts and ends, in characters.
+fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
     if src.len() > MAX_FORMULA_LEN {
         return Err(ErrorKind::Parse);
     }
     let chars: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
+    let (mut spans, mut start) = (Vec::new(), 0);
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    loop {
+        if out.len() > spans.len() {
+            spans.push((start, i));
+        }
+        let Some(&c) = chars.get(i) else { break };
         if c.is_whitespace() {
             i += 1;
             continue;
         }
+        start = i;
         if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
@@ -526,11 +541,6 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
             out.push(Tok::Error(k));
             continue;
         }
-        if c == '@' {
-            // One of several: that is what one gets here anyway.
-            i += 1;
-            continue;
-        }
         let two: String = chars[i..(i + 2).min(chars.len())].iter().collect();
         let op: &'static str = match two.as_str() {
             "<=" => "<=",
@@ -551,13 +561,14 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
                 ',' | ';' => ",",
                 ':' => ":",
                 '%' => "%",
+                '@' => "@",
                 _ => return Err(ErrorKind::Parse),
             },
         };
         i += op.len();
         out.push(Tok::Op(op));
     }
-    Ok(out)
+    Ok((out, spans))
 }
 
 /* ── syntax tree ────────────────────────────────────────────── */
@@ -598,6 +609,8 @@ pub(crate) enum Expr {
     Span(Box<Expr>, Box<Expr>),
     /// Rows, columns and the values of `{1,2;3,4}`.
     List(usize, usize, Vec<Value>),
+    /// `@A1:A9`: of several cells the one in this row or column.
+    One(Box<Expr>),
 }
 
 const MAX_DEPTH: u32 = 96;
@@ -611,6 +624,26 @@ struct Parser<'a> {
     scope: &'a Scope<'a>,
     /// How many names it came through.
     names: u32,
+    within: Within,
+    /// OpenDocument and Excel tell apart which arguments may be lists.
+    ods: bool,
+    /// Pieces that start what stands for several values where one is asked.
+    several: Vec<usize>,
+    /// From where to where `@` goes, in pieces.
+    ones: Vec<(usize, usize)>,
+    /// Those of them that are the formula itself or an operand of it.
+    outer: Vec<usize>,
+}
+
+/// What an operand is part of.
+#[derive(Clone, Copy, PartialEq)]
+enum Within {
+    /// The formula itself: one value, whatever it is.
+    Formula,
+    /// A function: several values are a list there, unless the file means one of them.
+    Function,
+    /// A function that takes lists apart from the rest, like `SUMPRODUCT`.
+    List,
 }
 
 impl Parser<'_> {
@@ -625,6 +658,22 @@ impl Parser<'_> {
         self.pos += 1;
         t
     }
+    /// One value is asked of what starts at piece `at`.
+    fn asks(&mut self, at: usize, e: &Expr) {
+        if self.within == Within::Function && functions::several(e) {
+            self.several.push(at);
+        }
+    }
+
+    fn pair(&mut self, op: &'static str, at: usize, left: Expr, right: fn(&mut Self) -> Result<Expr, ErrorKind>) -> Result<Expr, ErrorKind> {
+        self.bump();
+        let next = self.pos;
+        let right = right(self)?;
+        self.asks(at, &left);
+        self.asks(next, &right);
+        Ok(Expr::Bin(op, Box::new(left), Box::new(right)))
+    }
+
     fn enter(&mut self) -> Result<(), ErrorKind> {
         self.depth += 1;
         if self.depth > MAX_DEPTH { Err(ErrorKind::Parse) } else { Ok(()) }
@@ -638,57 +687,52 @@ impl Parser<'_> {
     }
 
     fn comparison(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.concat()?;
         loop {
             let op = match self.peek() {
                 Some(Tok::Op(o)) if matches!(*o, "=" | "<>" | "<" | ">" | "<=" | ">=") => *o,
                 _ => break,
             };
-            self.bump();
-            let right = self.concat()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::concat)?;
         }
         Ok(left)
     }
 
     fn concat(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.additive()?;
         while self.peek_op("&") {
-            self.bump();
-            let right = self.additive()?;
-            left = Expr::Bin("&", Box::new(left), Box::new(right));
+            left = self.pair("&", at, left, Self::additive)?;
         }
         Ok(left)
     }
 
     fn additive(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.term()?;
         loop {
             let op = if self.peek_op("+") { "+" } else if self.peek_op("-") { "-" } else { break };
-            self.bump();
-            let right = self.term()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::term)?;
         }
         Ok(left)
     }
 
     fn term(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.power()?;
         loop {
             let op = if self.peek_op("*") { "*" } else if self.peek_op("/") { "/" } else { break };
-            self.bump();
-            let right = self.power()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::power)?;
         }
         Ok(left)
     }
 
     fn power(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.unary()?;
         while self.peek_op("^") {
-            self.bump();
-            let right = self.unary()?;
-            left = Expr::Bin("^", Box::new(left), Box::new(right));
+            left = self.pair("^", at, left, Self::unary)?;
         }
         Ok(left)
     }
@@ -698,9 +742,12 @@ impl Parser<'_> {
         if self.peek_op("-") {
             self.bump();
             self.enter()?;
+            let at = self.pos;
             let inner = self.unary();
             self.depth -= 1;
-            return Ok(Expr::Neg(Box::new(inner?)));
+            let inner = inner?;
+            self.asks(at, &inner);
+            return Ok(Expr::Neg(Box::new(inner)));
         }
         if self.peek_op("+") {
             self.bump();
@@ -713,9 +760,21 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> Result<Expr, ErrorKind> {
-        let mut e = self.primary()?;
+        let at = self.pos;
+        let mut e = if self.peek_op("@") {
+            self.bump();
+            let e = self.primary()?;
+            self.ones.push((at, self.pos));
+            if self.within == Within::Formula {
+                self.outer.push(at);
+            }
+            Expr::One(Box::new(e))
+        } else {
+            self.primary()?
+        };
         while self.peek_op("%") {
             self.bump();
+            self.asks(at, &e);
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
@@ -833,6 +892,8 @@ impl Parser<'_> {
             Some(Tok::Word(w)) => {
                 if self.peek_op("(") {
                     self.bump();
+                    let name = canonical_name(&w);
+                    let outer = self.within;
                     let mut args = Vec::new();
                     if self.peek_op(")") {
                         self.bump();
@@ -842,7 +903,14 @@ impl Parser<'_> {
                             if self.peek_op(",") || self.peek_op(")") {
                                 args.push(Expr::Missing);
                             } else {
-                                args.push(self.expr()?);
+                                let at = self.pos;
+                                self.within = if outer == Within::List || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
+                                let e = self.expr()?;
+                                if functions::takes_one(&name, args.len()) {
+                                    self.asks(at, &e);
+                                }
+                                self.within = outer;
+                                args.push(e);
                             }
                             match self.bump() {
                                 Some(Tok::Op(",")) => continue,
@@ -851,7 +919,7 @@ impl Parser<'_> {
                             }
                         }
                     }
-                    let call = Expr::Call(canonical_name(&w), args);
+                    let call = if name == "SINGLE" && args.len() == 1 { Expr::One(Box::new(args.remove(0))) } else { Expr::Call(name, args) };
                     // `OFFSET(..):B3`
                     if self.peek_op(":") {
                         self.bump();
@@ -891,16 +959,123 @@ pub(crate) fn parse_formula(src: &str, at: Key, scope: &Scope) -> Result<Expr, E
 }
 
 fn parse_named(src: &str, at: Key, scope: &Scope, names: u32) -> Result<Expr, ErrorKind> {
-    let toks = tokenize(src)?;
+    parse_pieces(tokenize(src)?, at, scope, names, false).map(|p| p.0)
+}
+
+/// The formula, and the parser with what it saw on the way.
+fn parse_pieces<'a>(toks: Vec<Tok>, at: Key, scope: &'a Scope<'a>, names: u32, ods: bool) -> Result<(Expr, Parser<'a>), ErrorKind> {
     if toks.is_empty() {
         return Err(ErrorKind::Parse);
     }
-    let mut p = Parser { toks, pos: 0, depth: 0, at, scope, names };
+    let mut p = Parser { toks, pos: 0, depth: 0, at, scope, names, within: Within::Formula, ods, several: Vec::new(), ones: Vec::new(), outer: Vec::new() };
     let e = p.expr()?;
     if p.pos != p.toks.len() {
         return Err(ErrorKind::Parse);
     }
-    Ok(e)
+    Ok((e, p))
+}
+
+/// Between the formulas here and those of files. Where a function asks one value and gets
+/// several cells, a plain formula of a file takes the one in its row or column, and only
+/// an array formula works on all of them. Here it is always all of them, and `@` before
+/// them says one.
+pub struct Forms<'a> {
+    scope: Scope<'a>,
+    named: bool,
+    ods: bool,
+}
+
+impl<'a> Forms<'a> {
+    pub fn new(wb: &'a crate::workbook::Workbook, ods: bool) -> Forms<'a> {
+        Forms { scope: Scope::new(wb.sheets.iter().map(|s| s.name.as_str()), &wb.names, &wb.tables), named: !wb.names.is_empty(), ods }
+    }
+
+    /// A plain formula of a file as it is written here, when that is another way.
+    pub fn read(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
+        let src = raw.trim_start().strip_prefix('=')?;
+        if !self.named && !src.contains([':', '[']) || !src.contains('(') {
+            return None;
+        }
+        let (toks, spans) = placed(src).ok()?;
+        let (e, p) = parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods).ok()?;
+        let mut several = p.several;
+        if several.is_empty() || !crate::eval::known(&e) {
+            return None;
+        }
+        several.sort_unstable();
+        several.dedup();
+        let mut starts = several.into_iter().filter_map(|t| spans.get(t)).map(|s| s.0).peekable();
+        let mut out = String::from("=");
+        for (i, c) in src.chars().enumerate() {
+            if starts.next_if_eq(&i).is_some() {
+                out.push('@');
+            }
+            out.push(c);
+        }
+        Some(out)
+    }
+
+    /// A formula as files have it, and whether it has to be an array formula there.
+    pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
+        let Some(src) = raw.trim_start().strip_prefix('=') else { return (raw.into(), false) };
+        if !src.contains('@') {
+            return (raw.into(), self.read(raw, sheet, at).is_some());
+        }
+        let Ok((toks, spans)) = placed(src) else { return (raw.into(), false) };
+        let Ok((_, p)) = parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods) else { return (raw.into(), false) };
+        let place = |t: usize| spans.get(t).copied().unwrap_or_default();
+        // A formula is one value: at the top of it `@` changes nothing.
+        let own = |outer: bool| p.ones.iter().filter(|o| p.outer.contains(&o.0) == outer).map(|(a, b)| (place(*a).0, place(b - 1).1)).collect::<Vec<_>>();
+        let (outer, inner) = (own(true), own(false));
+        let written = |ones: &[(usize, usize)], open: &str, close: &str| {
+            let mut out = String::from("=");
+            for (i, c) in src.chars().chain([' ']).enumerate() {
+                ones.iter().filter(|o| o.1 == i).for_each(|_| out.push_str(close));
+                if ones.iter().any(|o| o.0 == i) { out.push_str(open) } else { out.push(c) }
+            }
+            out.pop();
+            out
+        };
+        let all: Vec<(usize, usize)> = outer.iter().chain(&inner).copied().collect();
+        let (raw, bare) = (written(&outer, "", ""), written(&all, "", ""));
+        let asks = self.read(&bare, sheet, at);
+        if inner.is_empty() || asks.as_ref() == Some(&raw) { (bare, inner.is_empty() && asks.is_some()) } else { (written(&all, "SINGLE(", ")"), true) }
+    }
+}
+
+/// `SINGLE(x)`, as files write it, is `@x` here.
+pub fn with_ones(f: &str) -> String {
+    let word = |c: Option<char>| c.is_some_and(is_word_char);
+    let mut s = f.to_string();
+    let mut from = 0;
+    while let Some(i) = s[from..].find("SINGLE(").map(|i| i + from) {
+        from = i + 7;
+        if word(s[..i].chars().next_back()) {
+            continue;
+        }
+        let (mut deep, mut quote, mut end) = (1, None, None);
+        for (k, c) in s[from..].char_indices() {
+            match (c, quote) {
+                (c, Some(q)) => {
+                    if c == q {
+                        quote = None;
+                    }
+                }
+                ('"' | '\'', None) => quote = Some(c),
+                ('(', None) => deep += 1,
+                (')', None) => deep -= 1,
+                _ => {}
+            }
+            if deep == 0 {
+                end = Some(from + k);
+                break;
+            }
+        }
+        let Some(end) = end else { break };
+        s = format!("{}@{}{}", &s[..i], &s[from..end], &s[end + 1..]);
+        from = i;
+    }
+    s
 }
 
 /// The cells of a table that `Table[part]` stands for: `Price`, `[#All],[Price]`,
@@ -1373,7 +1548,7 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, kept: None, hidden: None }).collect();
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
     evaluate(&input, &[], &[]).values
 }
 
@@ -1458,6 +1633,15 @@ impl Criterion {
             (v, &self.value),
             (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_))
         ) || matches!((v, &self.value), (Value::Empty, Value::Empty));
+        if let Value::Error(k) = &self.value {
+            // An error is only like itself.
+            let same = matches!(v, Value::Error(e) if e == k);
+            return match self.op {
+                "=" => same,
+                "<>" => !same,
+                _ => false,
+            };
+        }
         let ord = compare(v, &self.value);
         match self.op {
             "=" => comparable && ord == Equal,

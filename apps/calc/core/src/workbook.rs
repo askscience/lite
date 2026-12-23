@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
-use crate::eval::{self, Input, Kept, Name, Output, Table};
+use crate::eval::{self, Area, Input, Kept, Name, Output, Table};
 use crate::numfmt::NumFormat;
 
 /// Most merged blocks kept of a sheet.
@@ -178,6 +178,16 @@ pub struct Cached(pub BTreeMap<String, Kept>);
 
 impl PartialEq for Cached {
     fn eq(&self, _: &Cached) -> bool {
+        true
+    }
+}
+
+/// The array formulas of a file that fill cells beside their own, or work on lists.
+#[derive(Debug, Clone, Default)]
+pub struct Arrays(pub BTreeMap<String, Area>);
+
+impl PartialEq for Arrays {
+    fn eq(&self, _: &Arrays) -> bool {
         true
     }
 }
@@ -361,6 +371,8 @@ pub struct Sheet {
     pub origin: Origin,
     #[serde(skip)]
     pub kept: Cached,
+    #[serde(skip)]
+    pub arrays: Arrays,
 }
 
 impl Default for Sheet {
@@ -379,6 +391,7 @@ impl Default for Sheet {
             merged: Vec::new(),
             origin: Origin::default(),
             kept: Cached::default(),
+            arrays: Arrays::default(),
         }
     }
 }
@@ -389,6 +402,39 @@ impl Sheet {
     }
 
     /// The bottom-right corner any cell, format or chart reaches.
+    /// Its formulas after the sheet `old` was renamed, or deleted.
+    pub fn follow(&mut self, old: &str, new: Option<&str>) {
+        let word = |v: &mut String| {
+            if v.trim_start().starts_with('=') {
+                *v = engine::rename_sheet_in_formula(v, old, new);
+            }
+        };
+        self.cells.values_mut().for_each(word);
+        self.kept.0.values_mut().for_each(|k| word(&mut k.raw));
+        self.arrays.0.values_mut().for_each(|a| a.raw.iter_mut().for_each(word));
+    }
+
+    /// Notes the array formulas of a file, by their cells, with how many rows and columns
+    /// each fills, once all cells are read.
+    pub fn arrayed(&mut self, list: Vec<(Pos, u32, u32)>) {
+        for (p, rows, cols) in list {
+            let key = ref_name(p);
+            let Some(raw) = self.cells.get(&key).filter(|r| r.starts_with('=')).cloned() else { continue };
+            let (rows, cols) = (rows.min(MAX_ROWS - p.row + 1), cols.min(MAX_COLS - p.col));
+            let held = if rows as usize * cols as usize <= MAX_CELLS {
+                (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).skip(1).map(|(r, c)| ref_name(Pos { row: p.row + r, col: p.col + c })).filter_map(|k| Some((k.clone(), self.cells.get(&k).filter(|r| !r.starts_with('='))?.clone()))).collect()
+            } else {
+                Vec::new()
+            };
+            self.arrays.0.insert(key, Area { raw: vec![raw], rows, cols, held });
+        }
+    }
+
+    /// The rows and columns an array formula in a cell fills.
+    pub fn array_at(&self, key: &str) -> Option<(u32, u32)> {
+        self.arrays.0.get(key).filter(|a| self.cells.get(key).is_some_and(|r| a.raw.contains(r))).map(|a| (a.rows, a.cols))
+    }
+
     pub fn used_extent(&self) -> (u32, u32) {
         let mut rows = 0;
         let mut cols = 0;
@@ -596,7 +642,7 @@ impl Workbook {
 
     fn work(&self) -> Output {
         let run = |hidden: &[BTreeSet<u32>]| {
-            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()) }).collect();
+            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()) }).collect();
             eval::evaluate(&input, &self.names, &self.tables)
         };
         let out = run(&[]);
@@ -625,6 +671,26 @@ impl Workbook {
             }
         }
         out.values
+    }
+
+    /// Writes the plain formulas of a file as they are written here ([`engine::Forms`]).
+    pub fn from_file(&mut self, ods: bool) {
+        let forms = engine::Forms::new(self, ods);
+        let new: Vec<(usize, String, String)> = self
+            .sheets
+            .iter()
+            .enumerate()
+            .flat_map(|(i, s)| s.cells.iter().filter(|(k, _)| s.array_at(k).is_none()).map(move |(k, v)| (i, k, v)))
+            .filter_map(|(i, k, v)| Some((i, k.clone(), forms.read(v, i, parse_ref(k)?)?)))
+            .collect();
+        drop(forms);
+        for (i, k, v) in new {
+            let s = &mut self.sheets[i];
+            if let Some(kept) = s.kept.0.get_mut(&k) {
+                kept.raw = v.clone();
+            }
+            s.cells.insert(k, v);
+        }
     }
 
     /// Names and tables after the sheet `old` was renamed, or deleted.
@@ -702,13 +768,7 @@ impl Workbook {
             return Err(format!("There is already a sheet called \"{clean}\""));
         }
         let old = self.sheets.get(idx).ok_or("No such sheet")?.name.clone();
-        for s in &mut self.sheets {
-            for v in s.cells.values_mut() {
-                if v.trim_start().starts_with('=') {
-                    *v = engine::rename_sheet_in_formula(v, &old, Some(&clean));
-                }
-            }
-        }
+        self.sheets.iter_mut().for_each(|s| s.follow(&old, Some(&clean)));
         self.sheets[idx].name = clean.clone();
         self.charts_follow(&old, Some(&clean));
         self.names_follow(&old, Some(&clean));
@@ -734,13 +794,7 @@ impl Workbook {
             return Err("No such sheet".into());
         }
         let removed = self.sheets.remove(idx);
-        for s in &mut self.sheets {
-            for v in s.cells.values_mut() {
-                if v.trim_start().starts_with('=') {
-                    *v = engine::rename_sheet_in_formula(v, &removed.name, None);
-                }
-            }
-        }
+        self.sheets.iter_mut().for_each(|s| s.follow(&removed.name, None));
         self.charts_follow(&removed.name, None);
         self.names_follow(&removed.name, None);
         if self.active >= self.sheets.len() || self.active > idx {
@@ -992,6 +1046,10 @@ pub fn sort_range(
     }
     if sheet.merged.iter().any(|(p, q)| p.row <= b.row && q.row >= first && p.col <= b.col && q.col >= a.col) {
         return Err("The range has merged cells".into());
+    }
+    let inside = |k: &str| parse_ref(k).is_some_and(|p| (first..=b.row).contains(&p.row) && (a.col..=b.col).contains(&p.col));
+    if sheet.arrays.0.iter().any(|(k, x)| !x.held.is_empty() && sheet.array_at(k).is_some() && (inside(k) || x.held.iter().any(|h| inside(&h.0)))) {
+        return Err("The range has cells of an array formula".into());
     }
     let rows: Vec<u32> = (first..=b.row).collect();
     let value_at = |row: u32, col: u32| values.get(&ref_name(Pos { row, col })).cloned().unwrap_or(Value::Empty);
