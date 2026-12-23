@@ -104,6 +104,8 @@ pub enum TrackFrom {
 /// What the resolving thread answers.
 enum Msg {
     Ready(u64, Box<Source>, Vec<Track>),
+    /// yt-dlp is being downloaded first.
+    Fetching(u64),
     Failed(u64, String),
     Cues(u64, Vec<Cue>),
 }
@@ -150,6 +152,12 @@ pub struct Player {
     pub st: engine::Status,
     pub resolving: bool,
     pub error: Option<String>,
+    /// What the wait is for, under the spinner.
+    note: Option<String>,
+    /// The next start is a second try: YouTube refused the first addresses.
+    again: bool,
+    /// This video had its second try.
+    tried: bool,
     ticket: u64,
     sub_ticket: u64,
     tx: Sender<Msg>,
@@ -196,18 +204,20 @@ pub fn max_height() -> u32 {
     }
 }
 
+/// Whether ffmpeg says the server refused the address.
+fn refused(error: &str) -> bool {
+    ["403", "410", "404"].iter().any(|c| error.contains(&format!("Server returned {c}")) || error.contains(&format!("HTTP error {c}")))
+}
+
 fn ffprobe() -> String {
     std::env::var("LITE_FFPROBE").unwrap_or_else(|_| "ffprobe".into())
 }
 
 /// Where `it` plays from, and its subtitle tracks (blocking: a probe or yt-dlp).
-fn resolve(it: &Item, sub_lang: &str) -> Result<(Source, Vec<Track>), String> {
+fn resolve(it: &Item, sub_lang: &str, again: bool) -> Result<(Source, Vec<Track>), String> {
     let mut tracks = Vec::new();
     if it.source == "youtube" {
-        if ytdlp::locate().is_none() {
-            return Err(t("plugin.videos.youtube.needTool").into());
-        }
-        let r = ytdlp::resolve(&youtube::watch_url(&it.source_id), max_height(), sub_lang)?;
+        let r = ytdlp::resolve(&youtube::watch_url(&it.source_id), max_height(), sub_lang, again)?;
         for (lang, name, url) in &r.subtitles {
             tracks.push(Track { label: name.clone(), lang: lang.clone(), from: TrackFrom::Url(url.clone()) });
         }
@@ -287,6 +297,9 @@ impl Player {
             st: engine::Status::default(),
             resolving: false,
             error: None,
+            note: None,
+            again: false,
+            tried: false,
             ticket: 0,
             sub_ticket: 0,
             tx,
@@ -385,8 +398,11 @@ impl Player {
             v.clear();
         }
         self.ticket += 1;
+        let again = std::mem::take(&mut self.again);
+        self.tried = again;
         self.resolving = true;
         self.error = None;
+        self.note = None;
         self.st = engine::Status { state: State::Loading, duration: it.duration_ms as f64 / 1000.0, ..Default::default() };
         self.tracks.clear();
         self.sub_on = None;
@@ -401,7 +417,21 @@ impl Player {
         let tell = self.tell.try_clone().ok();
         engine::mark("player opens");
         let _ = std::thread::Builder::new().name("resolve".into()).spawn(move || {
-            let r = resolve(&it, &lang);
+            let mut tell = tell;
+            // The first YouTube video brings yt-dlp along.
+            let ready = if it.source == "youtube" && ytdlp::locate().is_none() {
+                let _ = tx.send(Msg::Fetching(ticket));
+                if let Some(s) = &mut tell {
+                    let _ = s.write_all(b"1");
+                }
+                ytdlp::ensure().map_err(|e| {
+                    eprintln!("lite-videos: yt-dlp: {e}");
+                    t("plugin.videos.youtube.toolFailed").to_string()
+                })
+            } else {
+                Ok(())
+            };
+            let r = ready.and_then(|_| resolve(&it, &lang, again));
             engine::mark("probed");
             let msg = match r {
                 Ok((src, tracks)) => Msg::Ready(ticket, Box::new(src), tracks),
@@ -422,8 +452,13 @@ impl Player {
         let mut changed = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
+                Msg::Fetching(id) if id == self.ticket => {
+                    self.note = Some(t("plugin.videos.youtube.working").into());
+                    changed = true;
+                }
                 Msg::Ready(t, src, tracks) if t == self.ticket => {
                     self.resolving = false;
+                    self.note = None;
                     self.tracks = tracks;
                     if let Some(e) = &self.engine {
                         e.set_volume(if self.muted { 0.0 } else { self.volume });
@@ -439,6 +474,7 @@ impl Player {
                 }
                 Msg::Failed(t, e) if t == self.ticket => {
                     self.resolving = false;
+                    self.note = None;
                     self.error = Some(e);
                     self.st.state = State::Error;
                     changed = true;
@@ -466,8 +502,16 @@ impl Player {
             }
             let was = self.st.state;
             self.st = st;
+            // YouTube refuses an address now and then, or when it has grown old
+            // in a pause: new ones are asked for, once, and it goes on from there.
+            if self.st.state == State::Error && self.error.is_none() && !self.tried && refused(&self.st.error) && self.current().is_some_and(|i| i.source == "youtube") {
+                let at = if self.st.position > 0.0 { self.st.position } else { self.start_at };
+                self.again = true;
+                self.start_current(Some(at));
+                return true;
+            }
             if self.st.state == State::Error && self.error.is_none() {
-                self.error = Some(if self.st.error.is_empty() { t("plugin.videos.player.failed").into() } else { self.st.error.clone() });
+                self.error = Some(if self.st.error.is_empty() { t("plugin.videos.player.failed").into() } else if refused(&self.st.error) { t("plugin.videos.discover.unavailable").into() } else { self.st.error.clone() });
             }
             if was != State::Paused && self.st.state == State::Paused {
                 self.save(db);
@@ -658,6 +702,7 @@ impl Player {
         self.ticket += 1;
         self.resolving = false;
         self.error = None;
+        self.note = None;
         self.st = engine::Status::default();
     }
 
@@ -902,6 +947,10 @@ impl Player {
                 text.draw_center(cv, &msg, s.0 + s.2 / 2.0, cy + 20.0, 14.0, Weight::Medium, white);
             } else if self.st.state == State::Loading || self.resolving {
                 lite_ui::feedback::spinner(cv, s.0 + s.2 / 2.0, cy, 28.0, 0.0, white);
+                if let Some(n) = &self.note {
+                    let msg = text.fit(n, 14.0, Weight::Medium, s.2 - 40.0);
+                    text.draw_center(cv, &msg, s.0 + s.2 / 2.0, cy + 40.0, 14.0, Weight::Medium, white);
+                }
             }
         }
     }
@@ -1127,5 +1176,18 @@ impl Player {
             // For measurements: frames shown and dropped since this video opened.
             "frames": { "shown": self.st.shown, "dropped": self.st.dropped },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_address_is_told_from_other_errors() {
+        assert!(refused("Error opening input files: Server returned 403 Forbidden (access denied)"));
+        assert!(refused("HTTP error 403 Forbidden"));
+        assert!(!refused("Invalid data found when processing input"));
+        assert!(!refused("No such file or directory: /v/403.mkv"));
     }
 }

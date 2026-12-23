@@ -47,7 +47,7 @@ use lite_videos_core::discover::youtube::VideoResult;
 use lite_videos_core::discover::youtube_suggest as suggest;
 use lite_videos_core::discover::DVideo;
 use lite_videos_core::library::{self, Item, ScanStatus};
-use lite_videos_core::{ytdlp, MIGRATIONS};
+use lite_videos_core::MIGRATIONS;
 use serde::{Deserialize, Serialize};
 
 use model::Block;
@@ -752,10 +752,6 @@ impl Videos {
                 }
             }
             notify_widgets();
-        }
-        if st == engine::State::Error && was != engine::State::Error && self.player.current().is_some_and(|i| i.source == "youtube") && ytdlp::locate().is_none() {
-            // YouTube plays through yt-dlp: the settings offer to get it.
-            self.open_settings(cx);
         }
         if changed {
             // The play button and the time on the full-screen bar too.
