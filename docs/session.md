@@ -139,8 +139,8 @@ another tile, to swap or split it.
 sway sees no difference between a tap of Super and Super held to drag a window: the
 binding on its release runs in both cases. So the config binds Super going down and up
 to commands that do nothing (`nop lite-super down`, `up`), lite-bar hears both as
-binding events and opens the launcher for a tap only: when no window changed its place,
-size or focus in between and, over tiles, when it was shorter than 0.6 s (a tile stays in
+binding events and opens the launcher for a tap only: when no window changed its place
+or size in between and, over tiles, when it was shorter than 0.6 s (a tile stays in
 its place until it is dropped).
 
 ### Gestures
