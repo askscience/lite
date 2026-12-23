@@ -2,7 +2,7 @@
 //! its rules, first the one that counts first; [`judge`] works out the cells of a part of
 //! a sheet, once its values are known.
 
-pub(crate) mod ods;
+pub mod ods;
 pub(crate) mod xlsx;
 
 use std::collections::{BTreeMap, HashMap};
@@ -464,6 +464,7 @@ pub fn judge(wb: &Workbook, values: &[BTreeMap<String, Value>], si: usize, (a, b
                         let number = if let Value::Number(n) = v { Some(*n) } else { None };
                         let with: Vec<Value> = formulas.iter_mut().map(|f| f.at(ev, r.base, k).clone()).collect();
                         let hit = match &r.test {
+                            Test::Cell(is, _) if wb.apart && matches!((v, with.first()), (Value::Text(_), Some(Value::Number(_))) | (Value::Number(_), Some(Value::Text(_)))) => *is == Is::Other,
                             Test::Cell(is, _) => compare(*is, v, &with),
                             Test::Formula(_) => with.first().is_some_and(|v| functions::truth(v).unwrap_or(false)),
                             Test::Top { count, percent, low } => {
@@ -529,6 +530,39 @@ pub fn judge(wb: &Workbook, values: &[BTreeMap<String, Value>], si: usize, (a, b
     out
 }
 
+/// The workbook with rules that say in a file of the other kind what they say here:
+/// programs of .ods files (`ods`) never find text more than a number, the others always do.
+pub(crate) fn spoken(wb: &Workbook, ods: bool) -> Option<Workbook> {
+    let unlike = |r: &Rule| matches!(r.test, Test::Cell(Is::More | Is::AtLeast | Is::Outside, _));
+    if wb.apart == ods || !wb.sheets.iter().any(|s| s.rules.iter().any(unlike)) {
+        return None;
+    }
+    let values = wb.evaluate();
+    let mut out = wb.clone();
+    for (s, v) in out.sheets.iter_mut().zip(&values) {
+        for r in s.rules.iter_mut().filter(|r| unlike(r)) {
+            // Only where there is text to tell apart.
+            let text = v.iter().any(|(k, v)| matches!(v, Value::Text(t) if !t.is_empty()) && engine::parse_ref(k).is_some_and(|p| r.ranges.iter().any(|(a, b)| (a.row..=b.row).contains(&p.row) && (a.col..=b.col).contains(&p.col))));
+            if let Some(f) = Some(r.base).filter(|_| text).and_then(|b| ods::asked(r, b, wb.apart)) {
+                r.test = Test::Formula(format!("={f}"));
+            }
+        }
+    }
+    Some(out)
+}
+
+impl Workbook {
+    /// Its rules as a file of the kind it goes into now says them.
+    pub fn speak(&mut self, ods: bool) {
+        if let Some(w) = spoken(self, ods) {
+            for (s, w) in self.sheets.iter_mut().zip(w.sheets) {
+                s.rules = w.rules;
+            }
+        }
+        self.apart = ods;
+    }
+}
+
 /// The rules of a sheet after the sheet `old` was renamed, or deleted.
 pub(crate) fn follow(s: &mut Sheet, old: &str, new: Option<&str>) {
     for r in &mut s.rules {
@@ -583,6 +617,26 @@ mod tests {
             Rule { dress: Dress::default(), ..rule("A1:A4", Test::Icons(Icons { set: "3Arrows".into(), stops: vec![(at(Mark::Percent, "0"), true), (at(Mark::Percent, "33"), true), (at(Mark::Formula, "=C$1*4"), false)], reverse: false, values: false, own: Vec::new() }), "") },
         ];
         w
+    }
+
+    #[test]
+    fn text_is_no_number_in_one_kind_of_file() {
+        let mut w = Workbook { apart: true, ..Default::default() };
+        for (k, v) in [("A1", "Total"), ("A2", "7"), ("A3", "-7")] {
+            w.sheets[0].cells.insert(k.into(), v.into());
+        }
+        w.sheets[0].rules = vec![rule("A1:A5", Test::Cell(Is::More, vec!["=3".into()]), "#110000")];
+        let hit = |w: &Workbook| {
+            let v = judge(w, &w.evaluate(), 0, (Pos { row: 1, col: 0 }, Pos { row: 9, col: 1 }));
+            (1..6).filter(|r| v.contains_key(&(*r, 0))).collect::<Vec<u32>>()
+        };
+        assert_eq!(hit(&w), [2]);
+        let x = crate::xlsx::import(&crate::xlsx::export(&w).unwrap()).unwrap();
+        assert_eq!((x.apart, hit(&x)), (false, vec![2]));
+        w.apart = false;
+        assert_eq!(hit(&w), [1, 2]);
+        let o = crate::ods_io::import(&crate::ods_io::export(&w).unwrap()).unwrap();
+        assert_eq!((o.apart, hit(&o)), (true, vec![1, 2]));
     }
 
     #[test]

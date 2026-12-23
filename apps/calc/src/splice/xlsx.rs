@@ -8,6 +8,8 @@ use lite_calc_core::workbook::{unseen_rows, CellFormat, Chart, Filter, Freeze, S
 use lite_calc_core::xlsx as xl;
 use lite_office::xml::{escape, escape_attr, set_attr, unescape, Edits, Xml};
 
+use lite_impress::floats::{ForXlsx, Made};
+
 use super::{address, changes, charts, name, source, Cell, Changes, Parts, Why};
 
 const BOOK: &str = "xl/workbook.xml";
@@ -112,7 +114,7 @@ fn resolve(dir: &str, target: &str) -> String {
 /// The relationships of a part: id, kind, part named (or the address, outside).
 /// The parts with one spelling for each: the format does not mind the case of a name, so
 /// a file may say `Sheet1.xml` here and `sheet1.xml` there.
-fn spelled(mut p: Parts) -> Parts {
+pub fn spelled(mut p: Parts) -> Parts {
     let own: HashMap<String, String> = p.keys().map(|n| (n.to_ascii_lowercase(), n.clone())).collect();
     let list: Vec<String> = p.keys().filter(|n| n.ends_with(".rels")).cloned().collect();
     for r in &list {
@@ -142,7 +144,7 @@ fn spelled(mut p: Parts) -> Parts {
     p
 }
 
-fn rels(p: &Parts, part: &str) -> Vec<(String, String, String, bool)> {
+pub fn rels(p: &Parts, part: &str) -> Vec<(String, String, String, bool)> {
     let Ok(s) = text(p, &rels_name(part)) else { return Vec::new() };
     let Some(x) = Xml::parse(&s) else { return Vec::new() };
     (0..x.els.len())
@@ -156,12 +158,16 @@ fn rels(p: &Parts, part: &str) -> Vec<(String, String, String, bool)> {
 }
 
 fn add_rel(p: &mut Parts, part: &str, kind: &str, target: &str) -> Done<String> {
+    add_rel_to(p, part, kind, target, false)
+}
+
+fn add_rel_to(p: &mut Parts, part: &str, kind: &str, target: &str, outside: bool) -> Done<String> {
     let name = rels_name(part);
     let old = text(p, &name).unwrap_or_else(|_| "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>".into());
     let n = (1..).find(|n| !old.contains(&format!("\"rIdLite{n}\""))).unwrap_or(1);
     let id = format!("rIdLite{n}");
     let pre = prefix(&xml(&old)?);
-    let new = format!("<{pre}Relationship Id=\"{id}\" Type=\"{}\" Target=\"/{}\"/>", if kind.contains("://") { kind.to_string() } else { format!("{REL}/{kind}") }, escape(target));
+    let new = format!("<{pre}Relationship Id=\"{id}\" Type=\"{}\" Target=\"{}{}\"{}/>", if kind.contains("://") { kind.to_string() } else { format!("{REL}/{kind}") }, if outside { "" } else { "/" }, escape_attr(target), if outside { " TargetMode=\"External\"" } else { "" });
     let s = put_last(&old, &new)?;
     p.insert(name, s.into_bytes());
     Ok(id)
@@ -223,16 +229,27 @@ fn entries(p: &Parts, book: &str) -> Done<Vec<(Option<usize>, Entry)>> {
         .map(|c| {
             let id = lite_office::xml::attrs(x.tag(c)).find(|a| a.0.ends_with(":id")).map(|a| unescape(a.1).into_owned());
             let path = id.and_then(|id| rels.iter().find(|r| r.0 == id)).map(|r| r.2.clone()).unwrap_or_default();
-            let seen = n < MAX_SHEETS && text(p, &path).is_ok_and(|s| xl::has_cells(&s));
+            let seen = n < MAX_SHEETS && text(p, &path).is_ok_and(|s| xl::is_sheet(&s));
             n += usize::from(seen);
             (seen.then(|| n - 1), Entry { path, tag: x.whole(c).to_string() })
         })
         .collect())
 }
 
+/// The parts of the sheets, by their place in the workbook read from the file.
+pub fn sheets(p: &Parts) -> Vec<(usize, String)> {
+    text(p, BOOK).and_then(|b| entries(p, &b)).unwrap_or_default().into_iter().filter_map(|(i, e)| Some((i?, e.path))).collect()
+}
+
 pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<String, Value>], values: &[BTreeMap<String, Value>]) -> Done<Parts> {
     p = spelled(p);
     let mut book = text(&p, BOOK)?;
+    for (i, path) in sheets(&p) {
+        if text(&p, &path).is_ok_and(|s| xl::all_chart(&s)) && base.sheets.get(i).is_some_and(|_| unlike(base, now, i)) {
+            book = with_cells(&mut p, &book, &path)?;
+        }
+    }
+    p.insert(BOOK.into(), book.clone().into_bytes());
     let list = entries(&p, &book)?;
     let old: Vec<&Entry> = list.iter().filter(|e| e.0.is_some()).map(|e| &e.1).collect();
     if old.len() != base.sheets.len() {
@@ -286,6 +303,10 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         };
         tags.push((tag, from.filter(|f| !f.1).map(|f| f.0)));
         let (a, v) = from.map_or((&empty.0, &empty.1), |(i, _)| (&base.sheets[i], &was[i]));
+        if xl::all_chart(&src) {
+            draw(&mut p, &path, a, s, false)?;
+            continue;
+        }
         let ch = changes(a, s, v, &values[j]);
         formulas |= ch.content.iter().any(|c| [&a.cells, &s.cells].iter().any(|m| m.get(&name(*c)).is_some_and(|r| r.trim_start().starts_with('=')))) || !ch.value.is_empty();
         let mut out = cells(&src, s, &ch, &values[j], (&forms, j), &mut looks)?;
@@ -366,6 +387,68 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     }
     untyped(&mut p, &before.difference(&after).map(String::as_str).collect::<Vec<_>>())?;
     Ok(p)
+}
+
+/// Whether sheet `i` of the file, which is all chart, has become something else, or has a copy.
+fn unlike(base: &Workbook, now: &Workbook, i: usize) -> bool {
+    now.sheets.iter().any(|s| match source(base, s) {
+        Some((k, copy)) if k == i => {
+            let mut was = base.sheets[i].clone();
+            (was.name, was.hidden) = (s.name.clone(), s.hidden);
+            // What its chart shows is in a part of its own.
+            if was.charts.len() == s.charts.len() {
+                for (c, n) in was.charts.iter_mut().zip(&s.charts).filter(|(c, n)| (&c.anchor, c.width, c.height, c.origin.id) == (&n.anchor, n.width, n.height, n.origin.id)) {
+                    c.clone_from(n);
+                }
+            }
+            copy || was != *s
+        }
+        _ => false,
+    })
+}
+
+/// Makes the sheet at `path`, which is all chart, one of cells with the chart on it, and
+/// gives the workbook that has it.
+fn with_cells(p: &mut Parts, book: &str, path: &str) -> Done<String> {
+    let src = text(p, path)?;
+    let x = xml(&src)?;
+    let new = free(p, "xl/worksheets", "sheet", "xml");
+    let drawing = kid(&x, 0, "drawing").and_then(|d| lite_office::xml::attrs(x.tag(d)).find(|a| a.0.ends_with(":id")).map(|a| a.1.to_string()));
+    let body = drawing.as_ref().map_or(String::new(), |id| format!("<drawing r:id=\"{id}\"/>"));
+    p.insert(new.clone(), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"{REL}\"><sheetData/>{body}</worksheet>").into_bytes());
+    if let Some(r) = p.remove(&rels_name(path)) {
+        // The folder is another, as deep as the old one.
+        p.insert(rels_name(&new), r);
+    }
+    // It begins at a cell now.
+    for part in rels(p, &new).into_iter().filter(|r| r.1.ends_with("/drawing")).map(|r| r.2) {
+        let s = text(p, &part)?;
+        let x = xml(&s)?;
+        let mut e = Edits::default();
+        for a in x.children(0).filter(|a| x.local(*a) == "absoluteAnchor") {
+            let pre = prefix(&x);
+            let r = x.range(a);
+            let mut inner = x.text(x.inner(a)).to_string();
+            if let Some(q) = kid(&x, a, "pos") {
+                inner = inner.replacen(x.whole(q), "", 1);
+            }
+            e.put(r.0, r.1, format!("<{pre}oneCellAnchor><{pre}from><{pre}col>0</{pre}col><{pre}colOff>0</{pre}colOff><{pre}row>0</{pre}row><{pre}rowOff>0</{pre}rowOff></{pre}from>{inner}</{pre}oneCellAnchor>"));
+        }
+        let s = e.apply(&s).ok_or(Why("overlapping changes"))?;
+        p.insert(part, s.into_bytes());
+    }
+    add_type(p, &new, &format!("{MIME}.spreadsheetml.worksheet+xml"))?;
+    let id = add_rel(p, BOOK, "worksheet", &new)?;
+    let old = rels(p, BOOK).into_iter().find(|r| r.2 == path).ok_or(Why("a sheet of no workbook"))?.0;
+    drop_rel(p, BOOK, &old)?;
+    p.remove(path);
+    untyped(p, &[path])?;
+    let x = xml(book)?;
+    let e = (0..x.els.len()).find(|e| x.local(*e) == "sheet" && lite_office::xml::attrs(x.tag(*e)).any(|a| a.0.ends_with(":id") && a.1 == old)).ok_or(Why("a sheet of no workbook"))?;
+    let key = lite_office::xml::attrs(x.tag(e)).find(|a| a.0.ends_with(":id")).map(|a| a.0.to_string()).unwrap_or_default();
+    let mut edits = Edits::default();
+    edits.put(x.els[e].open.0, x.els[e].open.1, set_attr(x.tag(e), &key, Some(&id)));
+    edits.apply(book).ok_or(Why("overlapping changes"))
 }
 
 /// The parts one gets to from the package's own relationships.
@@ -733,9 +816,10 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
             }
             style = looks.of(style, &want)?;
         }
+        let lettered = b.letters(&key).filter(|_| changed).map(|l| (Some("inlineStr"), format!("<{pre}is>{}</{pre}is>", lite_calc_core::rich::xlsx(&l, &looks.font, &pre))));
         let s_attr = |tag: &str| if was == Some(style) || was.is_none() && style == 0 { tag.to_string() } else { set_attr(tag, "s", Some(&style.to_string())) };
         let Some(e) = old else {
-            let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
+            let (kind, body) = lettered.clone().unwrap_or_else(|| content(&pre, &out, array.as_deref(), values.get(&key)));
             if body.is_empty() && style == given {
                 continue;
             }
@@ -750,7 +834,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let mut tag = s_attr(x.tag(e));
         let rest: String = x.children(e).filter(|c| !matches!(x.local(*c), "f" | "v" | "is")).map(|c| x.whole(c)).collect();
         let body = if changed {
-            let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
+            let (kind, body) = lettered.unwrap_or_else(|| content(&pre, &out, array.as_deref(), values.get(&key)));
             tag = set_attr(&set_attr(&set_attr(&tag, "t", kind), "cm", None), "vm", None);
             if body.is_empty() && rest.is_empty() && looks.have(style).is_empty() && looks.have(given).is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
                 let r = x.range(e);
@@ -1225,6 +1309,9 @@ impl<'a> Looks<'a> {
             }
             out = with_attrs(&with_child(&out, "alignment", Some(&al), &["alignment", "protection", "extLst"])?, &[("applyAlignment", Some("1".into()))])?;
         }
+        if (have.unlocked, have.formula_hidden) != (want.unlocked, want.formula_hidden) {
+            out = with_attrs(&with_child(&out, "protection", Some(&xl::protection(want, &pre)), &["alignment", "protection", "extLst"])?, &[("applyProtection", Some("1".into()))])?;
+        }
         let mut xfs = xfs;
         self.pad(4, &mut xfs);
         let n = xfs.len() as u32;
@@ -1286,6 +1373,71 @@ impl<'a> Looks<'a> {
 const DRAWING: &str = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"";
 const PX: i64 = 9525;
 
+/// An empty drawing for a sheet that has none.
+fn new_drawing(p: &mut Parts, sheet: &str) -> Done<String> {
+    let d = free(p, "xl/drawings", "drawing", "xml");
+    p.insert(d.clone(), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr {DRAWING}></xdr:wsDr>").into_bytes());
+    add_type(p, &d, &format!("{MIME}.drawing+xml"))?;
+    let id = add_rel(p, sheet, "drawing", &d)?;
+    let s = text(p, sheet)?;
+    let new = format!("<{}drawing xmlns:r=\"{REL}\" r:id=\"{id}\"/>", prefix(&xml(&s)?));
+    let s = with_child(&s, "drawing", Some(&new), SHEET)?;
+    p.insert(sheet.into(), s.into_bytes());
+    Ok(d)
+}
+
+/// Puts pictures and shapes on sheet `n` of a file this app wrote: each with the text of
+/// its anchor, before and after it.
+pub fn floats(p: &mut Parts, n: usize, list: &[((String, &str), &Made)]) -> Done<()> {
+    let sheet = sheets(p).into_iter().find(|s| s.0 == n).map(|s| s.1).ok_or(Why("a sheet without a part"))?;
+    let part = match rels(p, &sheet).into_iter().find(|r| r.1.ends_with("/drawing")) {
+        Some(r) => r.2,
+        None => new_drawing(p, &sheet)?,
+    };
+    let mut all = String::new();
+    for ((before, after), m) in list {
+        let mut ids = HashMap::new();
+        for (id, r) in &m.rels {
+            ids.insert(id.as_str(), add_rel_to(p, &part, &r.kind, &r.path, r.outside)?);
+        }
+        let x = xml(&m.xml)?;
+        let mut e = Edits::default();
+        for c in 0..x.els.len() {
+            let mut tag = x.tag(c).to_string();
+            for (k, v, _) in lite_office::xml::attrs(x.tag(c)).filter(|a| a.0.starts_with("r:")) {
+                if let Some(new) = ids.get(v) {
+                    tag = set_attr(&tag, k, Some(new));
+                }
+            }
+            if tag != x.tag(c) {
+                e.put(x.els[c].open.0, x.els[c].open.1, tag);
+            }
+        }
+        // The names it uses go with it.
+        let before = before.replacen('>', &format!(" {DRAWING} xmlns:r=\"{REL}\">"), 1);
+        all.push_str(&format!("{before}{}<xdr:clientData/>{after}", e.apply(&m.xml).ok_or(Why("overlapping changes"))?));
+    }
+    // Under the charts, which are drawn later.
+    let src = text(p, &part)?;
+    let at = xml(&src)?.els[0].open.1;
+    p.insert(part, format!("{}{all}{}", &src[..at], &src[at..]).into_bytes());
+    Ok(())
+}
+
+/// The parts those lead to.
+pub fn float_parts(p: &mut Parts, made: &ForXlsx) -> Done<()> {
+    p.extend(made.parts.iter().map(|(n, d)| (n.clone(), d.clone())));
+    for (n, mime) in &made.types {
+        add_type(p, n, mime)?;
+    }
+    let s = text(p, TYPES)?;
+    let known = s.to_lowercase();
+    let more: String = made.defaults.iter().filter(|d| !known.contains(&format!("extension=\"{}\"", d.0.to_lowercase()))).map(|(e, mime)| format!("<Default Extension=\"{}\" ContentType=\"{}\"/>", escape_attr(e), escape_attr(mime))).collect();
+    let at = xml(&s)?.els[0].open.1;
+    p.insert(TYPES.into(), format!("{}{more}{}", &s[..at], &s[at..]).into_bytes());
+    Ok(())
+}
+
 fn draw(p: &mut Parts, sheet: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<()> {
     let pairs = charts(&a.charts, &b.charts, copy);
     let gone: Vec<usize> = (0..a.charts.len()).filter(|i| !pairs.values().any(|v| v == i)).collect();
@@ -1301,16 +1453,7 @@ fn draw(p: &mut Parts, sheet: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<()
     let part = match part {
         Some(d) => d,
         None if new.is_empty() => return Err(Why("a chart without a drawing")),
-        None => {
-            let d = free(p, "xl/drawings", "drawing", "xml");
-            p.insert(d.clone(), format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr {DRAWING}></xdr:wsDr>").into_bytes());
-            add_type(p, &d, &format!("{MIME}.drawing+xml"))?;
-            let id = add_rel(p, sheet, "drawing", &d)?;
-            let new = format!("<{}drawing xmlns:r=\"{REL}\" r:id=\"{id}\"/>", prefix(&x));
-            let s = with_child(&s, "drawing", Some(&new), SHEET)?;
-            p.insert(sheet.into(), s.into_bytes());
-            d
-        }
+        None => new_drawing(p, sheet)?,
     };
     let src = text(p, &part)?;
     let x = xml(&src)?;
@@ -1498,6 +1641,9 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
             let mut fresh = m.whole(mp).to_string();
             if new.range.is_empty() {
                 // Its cells are of another file, or gone: its lines stay, without looks of the old kind.
+                if let (Some(a), Some(b)) = (fresh.find("<c:ser>"), fresh.rfind("</c:ser>")) {
+                    fresh.replace_range(a..b + "</c:ser>".len(), "");
+                }
                 let mut own = String::new();
                 for s in &sers {
                     own.push_str("<c:ser>");

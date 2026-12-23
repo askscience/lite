@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::Xml;
 
 use super::{diagram, font, media, Affine, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Points and EMU: an EMU is 1/12700 point.
 pub const PT: f64 = 12_700.0;
@@ -361,7 +361,7 @@ impl<'a> Cx<'a> {
     }
 
     fn face(&self, name: &str) -> String {
-        let f = |i: usize| self.master.theme.as_ref().map(|t| t.fonts[i].clone()).unwrap_or_default();
+        let f = |i: usize| self.master.theme.as_ref().map(|t| t.fonts[i].clone()).filter(|f| !f.is_empty()).unwrap_or_else(|| "Calibri".into());
         match name {
             "+mj-lt" | "+mj-ea" | "+mj-cs" => f(0),
             "+mn-lt" | "+mn-ea" | "+mn-cs" => f(1),
@@ -1220,11 +1220,30 @@ impl<'a> Reader<'a, '_> {
             v.retain(|p| p.0 < 4096);
             v
         };
+        let val = |e: usize, n: &str| x.child(e, n).and_then(|d| x.attr(d, "val")).map(|v| v.into_owned());
+        let plots = || x.children(area).filter(|e| x.name(*e).ends_with("Chart") || x.name(*e).ends_with("Chart3D"));
+        let axes: Vec<usize> = x.children(area).filter(|e| matches!(x.name(*e), "c:catAx" | "c:dateAx" | "c:valAx")).collect();
+        // The axis of the numbers a group goes by is the last it names, that of the names the first.
+        let of = |g: usize| -> Vec<usize> { x.children(g).filter(|e| x.name(*e) == "c:axId").filter_map(|e| x.attr(e, "val").map(|v| v.into_owned())).filter_map(|id| axes.iter().copied().find(|a| val(*a, "c:axId").as_ref() == Some(&id))).collect() };
+        let numbers = |g: usize| of(g).into_iter().rev().find(|a| x.name(*a) == "c:valAx");
+        let axis = |a: usize| {
+            let end = |k: &str| x.child(a, "c:scaling").and_then(|s| val(s, k)).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+            Axis { title: x.child(a, "c:title").map(letters).unwrap_or_default(), ends: (end("c:min"), end("c:max")) }
+        };
+        let main = plots().next().and_then(numbers);
+        out.up[0] = main.map(axis).unwrap_or_default();
+        out.across = plots().next().and_then(|g| of(g).into_iter().find(|a| Some(*a) != main)).and_then(|a| x.child(a, "c:title")).map(letters).unwrap_or_default();
+        let says = |e: usize| {
+            let l = x.child(e, "c:dLbls")?;
+            let on = |k: &str| matches!(val(l, k).as_deref(), Some("1" | "true"));
+            if on("c:showPercent") { Some("percent") } else { on("c:showVal").then_some("value") }
+        };
         let palette = |i: usize| self.cx.scheme(["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"][i % 6]);
-        for g in x.children(area).filter(|e| x.name(*e).ends_with("Chart") || x.name(*e).ends_with("Chart3D")) {
+        for g in plots() {
             let kind = match x.local(g).trim_end_matches("3D").trim_end_matches("Chart") {
                 "bar" => if x.child(g, "c:barDir").and_then(|d| x.attr(d, "val")).is_some_and(|v| v == "bar") { "bar" } else { "column" },
-                "line" | "stock" | "radar" => "line",
+                "line" | "stock" => "line",
+                "radar" => "radar",
                 "area" | "surface" => "area",
                 "pie" | "ofPie" => "pie",
                 "doughnut" => "doughnut",
@@ -1234,8 +1253,17 @@ impl<'a> Reader<'a, '_> {
                 out.kind = kind.into();
             }
             out.stacked |= x.child(g, "c:grouping").and_then(|d| x.attr(d, "val")).is_some_and(|v| v == "stacked" || v == "percentStacked");
+            out.shares |= val(g, "c:grouping").as_deref() == Some("percentStacked");
+            let by = numbers(g);
+            let second = by.is_some() && by != main && matches!(kind, "column" | "line" | "area");
+            if let Some(a) = by.filter(|_| second) {
+                out.up[1] = axis(a);
+            }
             for s in x.children(g).filter(|e| x.name(*e) == "c:ser") {
-                let mut r = Series { kind: kind.into(), name: x.child(s, "c:tx").map(letters).unwrap_or_default(), ..Series::default() };
+                if let (true, Some(w)) = (out.says.is_empty(), says(s).or_else(|| says(g))) {
+                    out.says = w.into();
+                }
+                let mut r = Series { kind: kind.into(), second, name: x.child(s, "c:tx").map(letters).unwrap_or_default(), ..Series::default() };
                 if let Some(cat) = x.child(s, "c:cat").filter(|_| out.names.is_empty()) {
                     for (i, n) in points(cat) {
                         if out.names.len() <= i {

@@ -35,6 +35,8 @@ pub struct Table {
     pub head: bool,
     pub total: bool,
     pub columns: Vec<String>,
+    /// How its cells look where they say nothing themselves.
+    pub style: Option<std::sync::Arc<crate::banding::Style>>,
 }
 
 /// What the file says a formula comes to that this engine cannot read: it stands while
@@ -1000,7 +1002,7 @@ mod tests {
 
     #[test]
     fn tables_are_read_by_their_columns() {
-        let t = Table { name: "Sales".into(), sheet: "S".into(), area: (parse_ref("A1").unwrap(), parse_ref("C4").unwrap()), head: true, total: true, columns: vec!["Item".into(), "Q1".into(), "To [EU]".into()] };
+        let t = Table { name: "Sales".into(), sheet: "S".into(), area: (parse_ref("A1").unwrap(), parse_ref("C4").unwrap()), head: true, total: true, columns: vec!["Item".into(), "Q1".into(), "To [EU]".into()], style: None };
         let w = Workbook {
             sheets: vec![sheet("S", &[
                 ("A1", "Item"), ("B1", "Q1"), ("C1", "To [EU]"), ("A2", "a"), ("B2", "2"), ("C2", "20"), ("A3", "b"), ("B3", "3"), ("C3", "=Sales[[#This Row],[Q1]]*10"), ("B4", "=SUBTOTAL(109,[Q1])"),

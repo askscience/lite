@@ -1,26 +1,117 @@
 //! Charts in .ods files, which LiteAura's writer leaves out: each is a small
 //! document of its own (`Object N/content.xml`) shown by a frame over the cells.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::engine::{parse_range, parse_ref, quote_sheet, ref_name, Pos};
 use crate::workbook::{Drawn, NOWHERE, new_chart_id, xml_escape, Chart, Sheet, Workbook};
 
 type Parts = BTreeMap<String, Vec<u8>>;
 
-/// Sizes of cells without one of their own, CSS pixels.
-const COL: f32 = 100.0;
-const ROW: f32 = 24.0;
+/// Sizes of cells without one of their own in the files this app writes, CSS pixels.
+pub const COL: f32 = 110.0;
+pub const ROW: f32 = 30.0;
 const PER_INCH: f32 = 96.0;
 
 const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\"";
 
-pub fn width(s: &Sheet, c: u32) -> f32 {
+fn width(s: &Sheet, c: u32) -> f32 {
     s.col_widths.get(&c.to_string()).map_or(COL, |w| *w as f32)
 }
 
-pub fn height(s: &Sheet, r: u32) -> f32 {
+fn height(s: &Sheet, r: u32) -> f32 {
     s.row_heights.get(&r.to_string()).map_or(ROW, |h| *h as f32)
+}
+
+/// The columns or rows of a sheet one after the other: runs of so many of one size, then
+/// `each` for all that come after.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lines {
+    runs: Vec<(u32, f32)>,
+    pub each: f32,
+}
+
+impl Lines {
+    pub fn new(each: f32) -> Lines {
+        Lines { runs: Vec::new(), each }
+    }
+
+    pub fn push(&mut self, times: u32, size: f32) {
+        match self.runs.last_mut() {
+            Some(l) if l.1 == size => l.0 = l.0.saturating_add(times),
+            _ if times > 0 => self.runs.push((times, size)),
+            _ => {}
+        }
+    }
+
+    /// The sizes of columns, by their index; hidden ones have none.
+    pub fn cols_of(s: &Sheet) -> BTreeMap<u32, f32> {
+        let mut m: BTreeMap<u32, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
+        m.extend(s.hidden_cols.iter().map(|c| (*c, 0.0)));
+        m
+    }
+
+    /// The same for rows, those in `hidden` (from 1) without a height.
+    pub fn rows_of(s: &Sheet, hidden: &BTreeSet<u32>) -> BTreeMap<u32, f32> {
+        let mut m: BTreeMap<u32, f32> = s.own_heights.iter().filter(|h| *h.1 as f32 > ROW).filter_map(|(k, v)| Some((k.checked_sub(1)?, *v as f32))).collect();
+        m.extend(s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<u32>().ok()?.checked_sub(1)?, *v as f32))));
+        m.extend(hidden.iter().filter_map(|r| Some((r.checked_sub(1)?, 0.0))));
+        m
+    }
+
+    /// These with some of another size.
+    pub fn with(&self, own: &BTreeMap<u32, f32>) -> Lines {
+        let mut out = Lines::new(self.each);
+        let mut at = 0u32;
+        for (times, size) in &self.runs {
+            let end = at.saturating_add(*times);
+            for (k, v) in own.range(at..end) {
+                out.push(k - at, *size);
+                out.push(1, *v);
+                at = k + 1;
+            }
+            out.push(end - at, *size);
+            at = end;
+        }
+        for (k, v) in own.range(at..) {
+            out.push(k - at, self.each);
+            out.push(1, *v);
+            at = k + 1;
+        }
+        out
+    }
+
+    /// Where the one at `n` (from 0) begins.
+    pub fn start(&self, n: u32) -> f32 {
+        let (mut left, mut at) = (n, 0.0);
+        for (times, size) in &self.runs {
+            let k = left.min(*times);
+            at += k as f32 * size;
+            left -= k;
+        }
+        at + left as f32 * self.each
+    }
+
+    pub fn size(&self, n: u32) -> f32 {
+        let mut end = 0u32;
+        self.runs.iter().find(|r| { end = end.saturating_add(r.0); n < end }).map_or(self.each, |r| r.1)
+    }
+
+    /// The one a place falls in, and where in it.
+    pub fn find(&self, at: f32) -> (u32, f32) {
+        let (mut n, mut left) = (0u32, at.max(0.0));
+        for (times, size) in &self.runs {
+            let all = size * *times as f32;
+            if left < all {
+                let k = (left / size) as u32;
+                return (n + k, left - k as f32 * size);
+            }
+            left -= all;
+            n = n.saturating_add(*times);
+        }
+        let k = (left / self.each) as u32;
+        (n.saturating_add(k), left - k as f32 * self.each)
+    }
 }
 
 /// `Sheet.A1` as ODF writes addresses.
@@ -36,30 +127,39 @@ pub fn write(parts: &mut Parts, wb: &Workbook) {
     let text = |p: &Parts, n: &str| p.get(n).and_then(|b| String::from_utf8(b.clone()).ok());
     let (Some(mut content), Some(mut manifest)) = (text(parts, "content.xml"), text(parts, "META-INF/manifest.xml")) else { return };
     let (mut at, mut n) = (0, 0);
-    for s in &wb.sheets {
+    let values = wb.evaluate();
+    for (i, s) in wb.sheets.iter().enumerate() {
         let Some(p) = content[at..].find("<table:table ").map(|p| p + at) else { return };
         let Some(gt) = content[p..].find('>').map(|g| g + p + 1) else { return };
         at = gt;
         let mut shapes = String::new();
+        // What the filter hides takes no place.
+        let unseen = if s.charts.is_empty() { BTreeSet::new() } else { crate::workbook::unseen_rows(s, &values[i]) };
         for c in &s.charts {
-            let Some((lo, hi)) = parse_range(&c.range, s.rows) else { continue };
+            let block = parse_range(&c.range, s.rows);
+            if block.is_none() && c.drawn.series.is_empty() {
+                continue;
+            }
             n += 1;
             while parts.contains_key(&format!("Object {n}/content.xml")) {
                 n += 1;
             }
             let a = parse_ref(&c.anchor).unwrap_or(Pos { row: 2, col: 4 });
-            let x: f32 = (0..a.col).map(|i| width(s, i)).sum();
-            let y: f32 = (1..a.row).map(|i| height(s, i)).sum();
+            let (x, y) = (Lines::new(COL).with(&Lines::cols_of(s)).start(a.col), Lines::new(ROW).with(&Lines::rows_of(s, &unseen)).start(a.row.max(1) - 1));
             let inch = |v: f32| format!("{:.4}in", v / PER_INCH);
             shapes.push_str(&format!(
                 "<draw:frame draw:name=\"Chart {n}\" svg:x=\"{}\" svg:y=\"{}\" svg:width=\"{}\" svg:height=\"{}\"><draw:object draw:notify-on-update-of-ranges=\"{}\" xlink:href=\"./Object {n}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>",
-                inch(x), inch(y), inch(c.width as f32), inch(c.height as f32), xml_escape(&format!("{}:{}", address(c.on(&s.name), lo), ref_name(hi)))
+                inch(x), inch(y), inch(c.width as f32), inch(c.height as f32), block.map_or(String::new(), |(lo, hi)| xml_escape(&format!("{}:{}", address(c.on(&s.name), lo), ref_name(hi))))
             ));
-            parts.insert(format!("Object {n}/content.xml"), chart_xml(c.on(&s.name), c, lo, hi).into_bytes());
+            parts.insert(format!("Object {n}/content.xml"), chart_xml(&s.name, c, block, s.rows).into_bytes());
             manifest = manifest.replacen("</manifest:manifest>", &format!("<manifest:file-entry manifest:full-path=\"Object {n}/\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/><manifest:file-entry manifest:full-path=\"Object {n}/content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>"), 1);
         }
         if !shapes.is_empty() {
-            let xml = format!("<table:shapes>{shapes}</table:shapes>");
+            // There may be other shapes over the sheet.
+            const OPEN: &str = "<table:shapes>";
+            let more = content[at..].starts_with(OPEN);
+            at += if more { OPEN.len() } else { 0 };
+            let xml = if more { shapes } else { format!("{OPEN}{shapes}</table:shapes>") };
             content.insert_str(at, &xml);
             at += xml.len();
         }
@@ -73,22 +173,18 @@ pub fn write(parts: &mut Parts, wb: &Workbook) {
     parts.insert("META-INF/manifest.xml".into(), manifest.into_bytes());
 }
 
-pub fn chart_xml(sheet: &str, c: &Chart, lo: Pos, hi: Pos) -> String {
-    let labels = c.labels && hi.col > lo.col;
-    let first = Pos { row: lo.row + u32::from(c.header), col: lo.col + u32::from(labels) };
-    let range = |a: Pos, b: Pos| xml_escape(&format!("{}:{}", address(sheet, a), ref_name(b)));
+/// The document of a chart on `sheet` that reads the cells `block`.
+pub fn chart_xml(sheet: &str, c: &Chart, block: Option<(Pos, Pos)>, rows: u32) -> String {
+    let look = c.laid(rows);
+    let made = crate::chart::write_ods(sheet, c, &look);
+    let labels = c.labels && block.is_some_and(|(lo, hi)| hi.col > lo.col);
     let class = match c.kind.as_str() {
         "line" => "chart:line",
         "area" => "chart:area",
+        "pie" if look.hole => "chart:ring",
         "pie" => "chart:circle",
         _ => "chart:bar",
     };
-    let mut series = String::new();
-    for col in first.col..=hi.col {
-        let name = if c.header { format!(" chart:label-cell-address=\"{}\"", xml_escape(&address(sheet, Pos { row: lo.row, col }))) } else { String::new() };
-        series.push_str(&format!("<chart:series chart:values-cell-range-address=\"{}\"{name} chart:class=\"{class}\"/>", range(Pos { row: first.row, col }, Pos { row: hi.row, col })));
-    }
-    let categories = if labels { format!("<chart:categories table:cell-range-address=\"{}\"/>", range(Pos { row: first.row, col: lo.col }, Pos { row: hi.row, col: lo.col })) } else { String::new() };
     let has = match (c.header, labels) {
         (true, true) => "both",
         (true, false) => "row",
@@ -98,11 +194,17 @@ pub fn chart_xml(sheet: &str, c: &Chart, lo: Pos, hi: Pos) -> String {
     let title = if c.title.is_empty() { String::new() } else { format!("<chart:title><text:p>{}</text:p></chart:title>", xml_escape(&c.title)) };
     let inch = |v: u32| format!("{:.4}in", v as f32 / PER_INCH);
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {NS} office:version=\"1.2\"><office:automatic-styles><style:style style:name=\"plot\" style:family=\"chart\"><style:chart-properties chart:vertical=\"{}\" chart:auto-position=\"true\" chart:auto-size=\"true\"/></style:style><style:style style:name=\"axis\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"/></style:style></office:automatic-styles><office:body><office:chart><chart:chart chart:class=\"{class}\" svg:width=\"{}\" svg:height=\"{}\">{title}<chart:legend chart:legend-position=\"bottom\"/><chart:plot-area chart:style-name=\"plot\" table:cell-range-address=\"{}\" chart:data-source-has-labels=\"{has}\"><chart:axis chart:dimension=\"x\" chart:name=\"primary-x\" chart:style-name=\"axis\">{categories}</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\" chart:style-name=\"axis\"><chart:grid chart:class=\"major\"/></chart:axis>{series}</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {NS} office:version=\"1.2\"><office:automatic-styles><style:style style:name=\"plot\" style:family=\"chart\"><style:chart-properties chart:vertical=\"{}\" chart:auto-position=\"true\" chart:auto-size=\"true\"{}/></style:style><style:style style:name=\"axis\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"/></style:style>{}</office:automatic-styles><office:body><office:chart><chart:chart chart:class=\"{class}\" svg:width=\"{}\" svg:height=\"{}\">{title}{}<chart:plot-area chart:style-name=\"plot\"{} chart:data-source-has-labels=\"{has}\">{}{}</chart:plot-area>{}</chart:chart></office:chart></office:body></office:document-content>",
         c.kind == "bar",
+        if look.shares { " chart:percentage=\"true\"" } else if look.stacked { " chart:stacked=\"true\"" } else { "" },
+        made.styles,
         inch(c.width),
         inch(c.height),
-        range(lo, hi),
+        if look.legend { format!("<chart:legend chart:legend-position=\"{}\"/>", match look.corner.as_str() { "t" => "top", "l" => "start", "r" => "end", _ => "bottom" }) } else { String::new() },
+        block.map_or(String::new(), |(lo, hi)| format!(" table:cell-range-address=\"{}\"", xml_escape(&format!("{}:{}", address(c.on(sheet), lo), ref_name(hi))))),
+        made.axes,
+        made.lines,
+        made.table,
     )
 }
 
@@ -111,7 +213,7 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     Some(&tag[p..p + tag[p..].find('"')?])
 }
 
-fn px(v: &str) -> Option<f32> {
+pub fn px(v: &str) -> Option<f32> {
     let cut = v.find(|c: char| c.is_ascii_alphabetic())?;
     let n: f32 = v[..cut].parse().ok()?;
     Some(n * match &v[cut..] {
@@ -125,7 +227,7 @@ fn px(v: &str) -> Option<f32> {
 }
 
 /// `$Sheet1.$A$1:.$C$9` as its sheet and its cells, `A1:C9`.
-fn plain_range(v: &str) -> Option<(String, String)> {
+pub(crate) fn plain_range(v: &str) -> Option<(String, String)> {
     // The first of several ranges; a quoted sheet name may hold spaces.
     let v = v.replace("&apos;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
     let mut quoted = false;
@@ -202,6 +304,12 @@ pub fn read(parts: &Parts, wb: &mut Workbook) -> usize {
             }
             crate::workbook::sanitize_chart(&mut c);
             c.origin.at = n;
+            if let Some(mut l) = c.drawn.look.take().map(std::sync::Arc::unwrap_or_clone) {
+                for k in l.lines.iter_mut().flat_map(|l| [&mut l.name, &mut l.places, &mut l.numbers]).flatten().filter(|k| k.0.eq_ignore_ascii_case(&s.name)) {
+                    k.0.clear();
+                }
+                c.set_look(l);
+            }
             s.charts.push(c);
         }
     }
@@ -238,7 +346,7 @@ fn chart_of(xml: &str) -> Option<Chart> {
         "bar" => "column",
         "line" => "line",
         "area" => "area",
-        "circle" => "pie",
+        "circle" | "ring" => "pie",
         _ => return None,
     };
     // The whole range, or the block its series and categories cover.
@@ -271,7 +379,8 @@ fn chart_of(xml: &str) -> Option<Chart> {
         }
     };
     let has = attr(plot, "chart:data-source-has-labels").unwrap_or("");
-    let title = tag(xml, "chart:title", 0).map(|(p, _)| {
+    // Its axes have titles too.
+    let title = tag(&xml[..xml.find("<chart:plot-area").unwrap_or(xml.len())], "chart:title", 0).map(|(p, _)| {
         let end = xml[p..].find("</chart:title>").map_or(xml.len(), |e| p + e);
         let mut out = String::new();
         let mut skip = false;
@@ -290,7 +399,7 @@ fn chart_of(xml: &str) -> Option<Chart> {
         kind: kind.into(),
         range,
         source,
-        drawn: drawn(xml),
+        drawn: Drawn { look: Some(std::sync::Arc::new(crate::chart::read_ods(xml))), ..drawn(xml) },
         title: title.unwrap_or_default(),
         header: matches!(has, "both" | "row") || (has.is_empty() && xml.contains("chart:label-cell-address")),
         labels: matches!(has, "both" | "column") || (has.is_empty() && xml.contains("<chart:categories")),
@@ -301,6 +410,15 @@ fn chart_of(xml: &str) -> Option<Chart> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_are_added_up_and_found() {
+        let l = Lines::new(10.0).with(&[(2, 30.0), (3, 0.0)].into());
+        assert_eq!((l.start(2), l.start(3), l.start(4), l.start(6)), (20.0, 50.0, 50.0, 70.0));
+        assert_eq!((l.find(19.0), l.find(45.0), l.find(50.0), l.find(75.0)), ((1, 9.0), (2, 25.0), (4, 0.0), (6, 5.0)));
+        assert_eq!((l.size(2), l.size(3), l.size(9)), (30.0, 0.0, 10.0));
+        assert_eq!(l.with(&[(0, 5.0), (3, 7.0)].into()).start(5), 5.0 + 10.0 + 30.0 + 7.0 + 10.0);
+    }
 
     #[test]
     fn charts_come_back() {

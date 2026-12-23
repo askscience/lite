@@ -12,6 +12,7 @@
 
 mod args;
 mod doc;
+mod floats;
 mod icons;
 mod input;
 mod marks;
@@ -24,8 +25,10 @@ mod widget;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use lite_calc_core::engine::Pos;
 use lite_calc_core::locale::Locale;
 use lite_calc_core::workbook::{Sheet, Workbook};
+use lite_impress::stage::Stage;
 use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
@@ -180,6 +183,10 @@ pub struct Calc {
     pub active: (usize, usize),
     pub edit: Option<Edit>,
     pub chart: Option<usize>,
+    /// The pictures and shapes on the sheet: which, the cell each is anchored to, and its
+    /// box from there.
+    pub floats: Vec<(usize, Pos, [f64; 4])>,
+    pub stage: Stage,
     /// A chart as it is dragged: its rectangle.
     pub ghost: Option<R>,
     pub drag: Option<Drag>,
@@ -252,6 +259,8 @@ impl Calc {
             active: (0, 0),
             edit: None,
             chart: None,
+            floats: Vec::new(),
+            stage: Stage::default(),
             ghost: None,
             drag: None,
             look: Default::default(),
@@ -305,6 +314,7 @@ impl Calc {
 
     fn show(&mut self, cx: &mut Cx<Self>, d: Doc) {
         self.d = d;
+        self.stage.clear();
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.edit = None;
         self.hints.close();
@@ -513,6 +523,7 @@ impl Calc {
     /// The sheet's sizes changed (or another sheet shows): the grid's axes anew.
     pub fn axes(&mut self) {
         let (rows, hidden) = self.d.heights();
+        self.floats = self.d.sheet().extras.floats.iter().filter_map(|f| Some((f.id, f.at, f.now(self.d.sheet(), &hidden)?.map(f64::from)))).collect();
         self.hidden = hidden;
         let cols = self.d.widths();
         let s = self.d.sheet();
@@ -521,6 +532,7 @@ impl Calc {
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
+        (self.grid.leftward, self.grid.plain) = (s.setup.leftward, s.setup.no_grid);
         self.grid.layout(self.lay_grid);
     }
 
