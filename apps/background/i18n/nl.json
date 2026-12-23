@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Bureaublad",
+  "ctx.exitFullscreenFor": "Volledig scherm sluiten ({name})",
+  "ctx.newWorkspace": "Nieuwe werkruimte",
+  "ctx.removeWorkspace": "Werkruimte verwijderen",
+  "ctx.switchToWorkspace": "Naar werkruimte wisselen",
+  "ctx.workspaceNumber": "Werkruimte {n}",
+  "ctx.layout": "Indeling",
+  "ctx.layoutTiling": "Tegels",
+  "ctx.layoutWindows": "Vensters",
+  "widgets.edit": "Widgets bewerken"
+}

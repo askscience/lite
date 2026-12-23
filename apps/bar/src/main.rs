@@ -13,10 +13,14 @@
 //! `lite-bar workspace next|prev|new` steps through the workspaces (gestures,
 //! keys). The weather is fetched by `lite-bar-weather` ([`status`]).
 //!
-//! After the left buttons: the focused window's name and its menu ([`appmenu`]).
+//! After the left buttons: the focused window's name and its menus ([`appmenu`]).
+//! The bar also runs the tiles of Settings › Desktop › Layout ([`tiling`]);
+//! `lite-bar tiling on|off|toggle` is the setting for a key.
 
 mod appmenu;
+mod seams;
 mod status;
+mod tiling;
 mod workspaces;
 
 use std::time::Duration;
@@ -85,6 +89,8 @@ struct Bar {
     minute: u32,
     /// The focused window's menu.
     wmenu: appmenu::WindowMenu,
+    /// What drags the gaps between tiles.
+    strips: seams::Strips,
     /// The SwayFX commands last sent for the theme's blur.
     glass_sent: String,
     /// lite-notifications is installed: the bell shows.
@@ -139,7 +145,15 @@ fn sync_swayfx(sent: &mut String) {
 
 
 impl App for Bar {
+    /// The window menu's drop-downs go from title to title with the arrows themselves.
+    fn own_key(&self, _id: Id, _k: &lite_ui::Key) -> bool {
+        self.wmenu.is_open()
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if self.strips.has(id) {
+            return; // See-through.
+        }
         // The bar and its menu surface both start at the screen's corner.
         lite_ui::glass::set_origin(Some((0.0, 0.0)));
         if self.wmenu.is_menu(id) {
@@ -186,8 +200,8 @@ impl App for Bar {
         if let Some(r) = self.st.paint_weather(cv, &mut self.text, cr.0 + cr.2 + 2.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k))) {
             self.buttons.push((r, Button::Chip(status::Chip::Weather)));
         }
-        // The focused window's menu, after the left buttons.
-        self.wmenu.paint_trigger(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
+        // The focused window's menus, after the left buttons.
+        self.wmenu.paint_titles(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
 
         // Power button, right edge.
         let pb = (w - 38.0, 3.0, 32.0, 24.0);
@@ -230,7 +244,7 @@ impl App for Bar {
             right = kb.0 - 2.0;
         }
         // The status chips (LiteAura's glyphs), then the workspaces.
-        let (chips, x) = self.st.paint_right(cv, &mut self.text, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
+        let (chips, x) = self.st.paint_right(cv, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
         self.buttons.extend(chips.into_iter().map(|(r, k)| (r, Button::Chip(k))));
         let ww = self.ws.width(&self.text);
         self.ws_zones = if ww > 0.0 { self.ws.paint(cv, &mut self.text, (x - 10.0 - ww).round(), &|i| fx.get(Button::Workspace(i))) } else { Vec::new() };
@@ -245,20 +259,29 @@ impl App for Bar {
             }
             return;
         }
+        if self.strips.has(id) {
+            let wmenu = &mut self.wmenu;
+            if self.strips.pointer(cx, id, ev, |s| wmenu.seam_edge(s)) {
+                self.pull_seam();
+                self.strips.drop_it();
+                self.wmenu.seam_dropped();
+            }
+            return;
+        }
         let at = |b: &Bar, x: f32, y: f32| b.buttons.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, b)| *b);
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.hover = at(self, x, y);
                 self.fx.hover(self.hover);
                 if self.wmenu.hover_at(Some((x, y))) {
-                    cx.mark(id);
+                    cx.mark_area(id, self.wmenu.area().unwrap_or_default());
                 }
             }
             Pointer::Leave => {
                 self.hover = None;
                 self.fx.hover(None);
                 if self.wmenu.hover_at(None) {
-                    cx.mark(id);
+                    cx.mark_area(id, self.wmenu.area().unwrap_or_default());
                 }
             }
             Pointer::Press { button: BTN_LEFT, x, y } if self.wmenu.press(cx, x, y) => cx.mark(id),
@@ -296,11 +319,19 @@ impl App for Bar {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
-        if self.wmenu.message(cx, &self.text, msg) {
+        if let Some(titles) = self.wmenu.message(cx, &self.text, msg) {
+            if titles {
+                cx.mark(0);
+            }
             return;
         }
         match msg.split_once(' ') {
-            Some(("opened", app)) => self.open = Some(app.to_string()),
+            Some(("opened", app)) => {
+                if app == bus::LAUNCHER {
+                    self.wmenu.window_may_come();
+                }
+                self.open = Some(app.to_string());
+            }
             // lite-quick closing closes the menu it showed.
             Some(("closed", app)) if self.open.as_deref().is_some_and(|o| o.split(':').next() == Some(app)) => self.open = None,
             Some(("notifications", rest)) => {
@@ -333,6 +364,7 @@ impl App for Bar {
                     return;
                 }
             }
+            _ if msg == "reload" => self.wmenu.reload(cx),
             _ if msg == "status" => self.st.reread(),
             _ if msg == "weather" => {
                 self.st.fetch_weather(true);
@@ -344,6 +376,10 @@ impl App for Bar {
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
+        self.pull_seam();
+        if let Some(seams) = self.wmenu.seams() {
+            self.strips.show(cx, seams);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for b in running {
@@ -365,6 +401,9 @@ impl App for Bar {
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        if id == 0 {
+            self.wmenu.screen_changed();
+        }
         self.wmenu.configured(cx, &self.text, id, w, h);
     }
 
@@ -374,6 +413,7 @@ impl App for Bar {
     }
 
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
+        self.strips.closed(id);
         if self.wmenu.is_menu(id) {
             self.wmenu.close(cx);
             cx.mark(0);
@@ -381,9 +421,11 @@ impl App for Bar {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, key: lite_ui::Key) {
-        if key.code == lite_ui::keys::code::ESC && self.wmenu.is_open() {
-            self.wmenu.close(cx);
-            cx.mark(0);
+        if self.wmenu.is_open() {
+            self.wmenu.key(cx, &self.text, &key);
+            if !self.wmenu.is_open() {
+                cx.mark(0);
+            }
         }
     }
 
@@ -422,7 +464,16 @@ impl App for Bar {
     fn wake_in(&self) -> Option<Duration> {
         let now = Local::now();
         let ms = (60 - now.second() as u64) * 1000 - now.timestamp_subsec_millis().min(999) as u64 + 20;
-        Some(Duration::from_millis(ms))
+        let minute = Duration::from_millis(ms);
+        Some(self.wmenu.wake_in().map_or(minute, |d| d.min(minute)))
+    }
+}
+
+impl Bar {
+    fn pull_seam(&mut self) {
+        if let Some((s, to)) = self.strips.step() {
+            self.wmenu.pull_seam(&s, to);
+        }
     }
 }
 
@@ -449,6 +500,9 @@ fn main() {
     if args.first().map(String::as_str) == Some("workspace") {
         std::process::exit(workspaces::command(args.get(1).map(String::as_str).unwrap_or("")));
     }
+    if args.first().map(String::as_str) == Some("tiling") {
+        std::process::exit(tiling::command(args.get(1).map(String::as_str).unwrap_or("toggle")));
+    }
     if app::command_line(bus::BAR, &["status", "weather"]) {
         // The unread count, when lite-notifications already runs (it tells
         // the bar itself when it starts later).
@@ -472,6 +526,7 @@ fn main() {
                 ws_zones: Vec::new(),
                 minute: u32::MAX,
                 wmenu: appmenu::WindowMenu::new(),
+                strips: seams::Strips::default(),
                 bell: installed(bus::NOTIFICATIONS),
                 keyboard: None,
                 recording: capture_live(),

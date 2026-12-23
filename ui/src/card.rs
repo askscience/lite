@@ -12,6 +12,7 @@
 //! if disc.open { /* paint the body under head */ }
 //! ```
 
+use crate::access::{self, Info};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
 use crate::text::{Text, Weight};
@@ -137,9 +138,8 @@ impl Disclosure {
         }
         let th = theme::current();
         divider(cv, r.0, r.1, r.2);
-        if hover > 0.0 {
-            widgets::highlight(cv, (r.0 - 4.0, r.1 + 1.0, r.2 + 8.0, r.3 - 1.0), 6.0, 0.05, hover);
-        }
+        access::add(cv, r, || Info::button(title).on(self.open));
+        widgets::highlight(cv, (r.0 - 4.0, r.1 + 1.0, r.2 + 8.0, r.3 - 1.0), 6.0, 0.05, hover);
         let col = th.color("palette.muted");
         let cy = r.1 + r.3 / 2.0;
         // LiteAura's disclosure: ui/chevron-right, turned down while open.

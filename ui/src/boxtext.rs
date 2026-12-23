@@ -181,8 +181,8 @@ impl Layout {
         let lh = size * st.line;
         let Some(l) = self.lines.iter().find(|l| y < l.y + lh).or(self.lines.last()) else { return 0 };
         let mut at = l.x;
-        for (i, c) in s[l.start..l.end].char_indices() {
-            let w = m.adv(c, size, st.weight);
+        for (i, c) in crate::emoji::pieces(&s[l.start..l.end]) {
+            let w = m.piece(c, size, st.weight);
             if x < at + w / 2.0 {
                 return l.start + i;
             }
@@ -269,11 +269,11 @@ pub struct Editor {
 }
 
 fn before(s: &str, at: usize) -> usize {
-    s[..at].char_indices().next_back().map_or(0, |(i, _)| i)
+    crate::emoji::prev(s, at)
 }
 
 fn after(s: &str, at: usize) -> usize {
-    s[at..].chars().next().map_or(at, |c| at + c.len_utf8())
+    crate::emoji::next(s, at)
 }
 
 fn word_left(s: &str, at: usize) -> usize {

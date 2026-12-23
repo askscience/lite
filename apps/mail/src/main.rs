@@ -86,6 +86,12 @@ const SEARCH_DELAY: Duration = Duration::from_millis(300);
 /// Where the setup form starts below the setup page's top.
 const SETUP_FORM_Y: f32 = 140.0;
 
+/// The form's top: lower with larger text, for the lines above it.
+fn setup_form_y() -> f32 {
+    SETUP_FORM_Y + 3.0 * (lite_ui::theme::line(18.0) - 18.0)
+}
+
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Pane {
     Rail,
@@ -1527,7 +1533,7 @@ impl Mail {
             let s = self.lay.setup;
             let fw = (s.2 - 48.0).clamp(240.0, 640.0);
             f.layout(&self.text, fw);
-            self.setup_scroll.layout(SETUP_FORM_Y + f.height + 32.0, s.3);
+            self.setup_scroll.layout(setup_form_y() + f.height + 32.0, s.3);
         }
     }
 
@@ -1763,7 +1769,7 @@ impl Mail {
     fn setup_origin(&self) -> (f32, f32) {
         let s = self.lay.setup;
         let fw = self.setup.as_ref().map(|f| f.width()).unwrap_or(0.0);
-        (s.0 + ((s.2 - fw) / 2.0).round(), s.1 + SETUP_FORM_Y - self.setup_scroll.offset())
+        (s.0 + ((s.2 - fw) / 2.0).round(), s.1 + setup_form_y() - self.setup_scroll.offset())
     }
 
     /// The onboarding page: no verified account yet (LiteAura's `renderSetup`).
@@ -1782,7 +1788,7 @@ impl Mail {
         let fw = f.width();
         let x = o.0;
         clipped_setup(cv, s, |cv| {
-            let y = o.1 - SETUP_FORM_Y + 24.0;
+            let y = o.1 - setup_form_y() + 24.0;
             lite_ui::canvas::fill_rrect(cv, x, y, 44.0, 44.0, 12.0, th.color("control.search"));
             icons::mail(cv, x + 22.0, y + 22.0, 22.0, th.color("palette.accent"));
             let tx = x + 58.0;
@@ -1795,7 +1801,7 @@ impl Mail {
             let mut ly = y + 56.0;
             for (a, b) in lines.iter().take(4) {
                 text.draw(cv, &body[*a..*b], tx, ly.round(), 13.0, Weight::Regular, muted);
-                ly += 18.0;
+                ly += lite_ui::theme::line(18.0);
             }
             f.paint(cv, text, o);
         });
@@ -2360,7 +2366,18 @@ impl Mail {
     fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
         let mut v = chrome::from_actions(&self.head_actions());
         v.extend(chrome::from_actions(&self.reader_actions()));
-        v
+        use chrome::{Spot, Title};
+        let message = || Spot::own(t("plugin.mail.reader.eyebrow"));
+        chrome::arrange(v, |a| match a {
+            Act::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Act::Sync => Spot::new(Title::File).keys("Ctrl+R"),
+            Act::Accounts => Spot::new(Title::App),
+            Act::Unread | Act::Starred => Spot::new(Title::View),
+            Act::Threads => Spot::new(Title::View).line(),
+            Act::Archive => message().line(),
+            Act::More | Act::Close => message().line(),
+            Act::Reply | Act::Forward | Act::Delete | Act::Star => message(),
+        })
     }
 
     fn pointer_dialog(&mut self, cx: &mut Cx<Self>, ev: Pointer) {
@@ -2652,6 +2669,15 @@ impl App for Mail {
             cx.mark(self.id);
         }
         self.sync_controls(cx);
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
+    /// Tab takes the address that is offered.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.compose.as_ref().is_some_and(|c| c.ac.is_open())
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Σαβ",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Το Ημερολόγιο δεν είναι εγκατεστημένο",
-  "lite.quick.calendarMissingBody": "Εγκαταστήστε το lite-calendar για να βλέπετε εδώ τα γεγονότα σας."
+  "lite.quick.calendarMissingBody": "Εγκαταστήστε το lite-calendar για να βλέπετε εδώ τα γεγονότα σας.",
+  "settings.power.keyboardBacklight": "Οπίσθιος φωτισμός πληκτρολογίου",
+  "power.mode": "Λειτουργία τροφοδοσίας",
+  "power.saver": "Εξοικονόμηση ενέργειας",
+  "power.balanced": "Ισορροπημένη",
+  "power.performance": "Απόδοση",
+  "clock.nextAlarm": "Επόμενο ξυπνητήρι",
+  "clock.tomorrow": "Αύριο",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Δείχνει το {name} {code};",
+  "lite.quick.bt.show": "Πληκτρολογήστε {code} στο {name} και πατήστε Enter.",
+  "lite.quick.bt.pin": "Το PIN του {name}"
 }

@@ -179,7 +179,18 @@ impl Studio {
     }
 
     pub fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
-        chrome::from_actions(&self.actions())
+        use chrome::{Spot, Title};
+        chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
+            Hit::Play => Spot::new(Title::Playback).keys("Space"),
+            Hit::Loop => Spot::new(Title::Playback).keys("L").line(),
+            Hit::Metronome | Hit::Tempo => Spot::new(Title::Playback),
+            Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Open => Spot::new(Title::File).keys("Ctrl+O"),
+            Hit::Save => Spot::new(Title::File).keys("Ctrl+S"),
+            Hit::SaveAs => Spot::new(Title::File),
+            Hit::Export => Spot::new(Title::File).keys("Ctrl+Shift+E"),
+            _ => Spot::new(Title::View),
+        })
     }
 
     fn layout_bar(&mut self) {
@@ -797,7 +808,7 @@ impl Studio {
                 }
                 let mut lines = Vec::new();
                 text.wrap(&s, 12.5, Weight::Regular, area.2 - 32.0, &mut lines);
-                let h = lines.len() as f32 * 17.0;
+                let h = lines.len() as f32 * lite_ui::theme::line(17.0);
                 b.add((16.0, y, area.2 - 32.0, h), None, Kind::Note { s, tone });
                 y += h + 8.0;
             }

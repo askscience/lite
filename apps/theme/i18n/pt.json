@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Painel aberto",
   "lite.theme.key.dock.background": "Plano de fundo",
   "lite.theme.key.dock.edge": "Margem",
-  "lite.theme.key.dock.shadow": "Sombra",
   "lite.theme.key.dock.radius": "Cantos",
   "lite.theme.key.dock.separator": "Separador",
   "lite.theme.key.dock.dot": "Ponto de aplicação aberta",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Opacidade da barra",
   "lite.theme.key.glass.dock": "Opacidade da dock",
   "lite.theme.key.glass.panel": "Opacidade dos painéis",
-  "lite.theme.key.glass.menu": "Opacidade dos menus"
+  "lite.theme.key.glass.menu": "Opacidade dos menus",
+  "lite.theme.section.lock": "Tela de bloqueio",
+  "lite.theme.section.overview": "Janelas",
+  "lite.theme.key.lock.shade": "Sombreado",
+  "lite.theme.key.lock.text": "Texto",
+  "lite.theme.key.lock.dim": "Texto secundário",
+  "lite.theme.key.lock.card": "Painel",
+  "lite.theme.key.lock.error": "Texto dos erros",
+  "lite.theme.key.overview.backdrop": "Fundo",
+  "lite.theme.key.overview.desk": "Painéis",
+  "lite.theme.key.overview.tile": "Mosaicos",
+  "lite.theme.key.overview.faded": "Sombreado"
 }

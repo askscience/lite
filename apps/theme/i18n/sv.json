@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Öppen panel",
   "lite.theme.key.dock.background": "Bakgrund",
   "lite.theme.key.dock.edge": "Kant",
-  "lite.theme.key.dock.shadow": "Skugga",
   "lite.theme.key.dock.radius": "Hörn",
   "lite.theme.key.dock.separator": "Avgränsare",
   "lite.theme.key.dock.dot": "Punkt för öppen app",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Fältets opacitet",
   "lite.theme.key.glass.dock": "Dockans opacitet",
   "lite.theme.key.glass.panel": "Panelernas opacitet",
-  "lite.theme.key.glass.menu": "Menyernas opacitet"
+  "lite.theme.key.glass.menu": "Menyernas opacitet",
+  "lite.theme.section.lock": "Låsskärm",
+  "lite.theme.section.overview": "Fönster",
+  "lite.theme.key.lock.shade": "Skugga",
+  "lite.theme.key.lock.text": "Text",
+  "lite.theme.key.lock.dim": "Sekundär text",
+  "lite.theme.key.lock.card": "Panel",
+  "lite.theme.key.lock.error": "Feltext",
+  "lite.theme.key.overview.backdrop": "Bakgrund",
+  "lite.theme.key.overview.desk": "Paneler",
+  "lite.theme.key.overview.tile": "Rutor",
+  "lite.theme.key.overview.faded": "Skugga"
 }

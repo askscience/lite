@@ -180,7 +180,7 @@ pub fn layout_month(c: &mut Cal) {
                 }
             } else {
                 let lines = shown + (more > 0) as usize;
-                lines as f32 * CHIP_LINE + lines.saturating_sub(1) as f32 * CHIP_GAP + if lines > 0 { 6.0 } else { 0.0 }
+                lines as f32 * lite_ui::theme::line(CHIP_LINE) + lines.saturating_sub(1) as f32 * CHIP_GAP + if lines > 0 { 6.0 } else { 0.0 }
             };
             need = need.max(2.0 * m.pad + NUM_H + chips_h);
             let x0 = (col as f32 * col_w).round();
@@ -292,8 +292,8 @@ pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let chip_top = r.1 + pad + NUM_H + 6.0;
         if !m.dots {
             for k in 0..cell.chips.len() {
-                let cy = chip_top + k as f32 * (CHIP_LINE + CHIP_GAP);
-                hits.push(((r.0 + pad - 2.0, cy - 1.0, r.2 - 2.0 * pad + 4.0, CHIP_LINE + 2.0), Hit::Chip(ci as u16, k as u8)));
+                let cy = chip_top + k as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
+                hits.push(((r.0 + pad - 2.0, cy - 1.0, r.2 - 2.0 * pad + 4.0, lite_ui::theme::line(CHIP_LINE) + 2.0), Hit::Chip(ci as u16, k as u8)));
             }
         }
         if !cv.visible(r.0, r.1, r.2, r.3) {
@@ -335,7 +335,7 @@ pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         }
         for (k, &i) in cell.chips.iter().enumerate() {
             let it = &c.items[i];
-            let cy = chip_top + k as f32 * (CHIP_LINE + CHIP_GAP);
+            let cy = chip_top + k as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
             if it.multi_day() {
                 // A span: tinted from edge to edge between its days.
                 let first = cell.date == it.date;
@@ -343,15 +343,15 @@ pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 let x0 = if first { r.0 + pad - 4.0 } else { r.0 };
                 let x1 = if last { r.0 + r.2 - pad + 4.0 } else { r.0 + r.2 };
                 let rad = if first && last { 4.0 } else { 0.0 };
-                fill_rrect(cv, x0, cy - 1.0, x1 - x0, CHIP_LINE + 1.0, rad, fade(it.color, 0.16 * chip_dim));
+                fill_rrect(cv, x0, cy - 1.0, x1 - x0, lite_ui::theme::line(CHIP_LINE) + 1.0, rad, fade(it.color, 0.16 * chip_dim));
             }
             let hv = c.fx.get(Hit::Chip(ci as u16, k as u8));
-            fill_circle(cv, r.0 + pad + 2.5, cy + CHIP_LINE / 2.0, 2.5, fade(it.color, chip_dim));
+            fill_circle(cv, r.0 + pad + 2.5, cy + lite_ui::theme::line(CHIP_LINE) / 2.0, 2.5, fade(it.color, chip_dim));
             let col = fade(mix(th.color("palette.text"), muted, 0.25 - 0.25 * hv), chip_dim);
             c.text.draw_fit(cv, &it.title, r.0 + pad + 11.0, (cy + 11.0).round(), 11.5, Weight::Regular, col, r.2 - 2.0 * pad - 11.0);
         }
         if !cell.more.is_empty() {
-            let cy = chip_top + cell.chips.len() as f32 * (CHIP_LINE + CHIP_GAP);
+            let cy = chip_top + cell.chips.len() as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
             c.text.draw(cv, &cell.more, r.0 + pad, (cy + 10.5).round(), 10.0, Weight::Mono, fade(muted, chip_dim));
         }
     }

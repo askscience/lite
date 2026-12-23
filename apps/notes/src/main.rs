@@ -51,7 +51,7 @@ use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
 use lite_ui::icons::IconFn;
-use lite_ui::{chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{access, chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use lite_ui::clipboard::Clipboard;
 use edit::Prefix;
@@ -337,7 +337,7 @@ struct Notes {
     empty_note: Empty,
     search_at: Option<Instant>,
     rows: Vec<Row>,
-    rows_w: f32,
+    rows_w: (f32, f32),
     list_scroll: Scroll,
     counts: [i64; 4],
     count_labels: [String; 4],
@@ -501,10 +501,10 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
         let mut x = 0.0;
         let mut space = None;
         let mut end = s.len();
-        for (i, ch) in s[start..].char_indices() {
+        for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
             let i = start + i;
-            let cw = text.advance(ch, size, w);
-            if ch == ' ' {
+            let cw = text.piece(ch, size, w);
+            if ch == " " {
                 space = Some(i);
             } else if x + cw > max && i > start {
                 end = match space {
@@ -518,13 +518,13 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
         if out.len() + 1 == max_lines && end < s.len() {
             let ell = text.advance('…', size, w);
             let (mut x, mut e) = (0.0, start);
-            for (i, ch) in s[start..].char_indices() {
-                let cw = text.advance(ch, size, w);
+            for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
+                let cw = text.piece(ch, size, w);
                 if x + cw + ell > max {
                     break;
                 }
                 x += cw;
-                e = start + i + ch.len_utf8();
+                e = start + i + ch.len();
             }
             out.push((start, e, true));
             break;
@@ -665,7 +665,7 @@ impl Notes {
         }
         self.tags = tags.into_iter().map(|(t, _)| t).collect();
         self.pinned.know(&tag_groups(&self.tags));
-        self.rows_w = -1.0;
+        self.rows_w.0 = -1.0;
         self.layout();
         self.fx.reset();
         cx.mark(self.id);
@@ -675,8 +675,9 @@ impl Notes {
     fn layout_rows(&mut self) {
         let Some(l) = self.lay.list else { return };
         let w = l.2 - 2.0 * ROW_PAD;
-        if w != self.rows_w {
-            self.rows_w = w;
+        let key = (w, theme::text_scale());
+        if key != self.rows_w {
+            self.rows_w = key;
             let untitled = i18n::t("plugin.notes.untitled");
             let trash = self.view == ViewId::Trash;
             let mut y = if trash { 52.0 } else { 0.0 };
@@ -703,7 +704,7 @@ impl Notes {
                     .collect();
                 r.meta = self.text.fit(&r.meta_src, 10.5, Weight::Mono, w);
                 r.y = y;
-                r.h = 12.0 + 20.0 + r.sub.len() as f32 * SUB_LH + 16.0 + 10.0;
+                r.h = 12.0 + 20.0 + r.sub.len() as f32 * lite_ui::theme::line(SUB_LH) + 16.0 + 10.0;
                 y += r.h + 1.0;
             }
             self.list_scroll.layout(y, l.3);
@@ -1819,8 +1820,10 @@ impl Notes {
         let s = self.lay.search;
         if cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
             let focus = self.focus == Focus::Search;
-            field::frame(cv, s, s.3 / 2.0, focus);
+            field::frame(cv, s, s.3 / 2.0, focus && !access::elsewhere());
             icons::search(cv, s.0 + 17.0, s.1 + s.3 / 2.0, 18.0, dim);
+            access::add(cv, s, || access::Info::new(access::Role::Field, i18n::t("plugin.notes.search")).on(focus));
+            let _parts = access::quiet(cv);
             self.search.paint(cv, &mut self.text, i18n::t("plugin.notes.search"));
         }
         if !self.search.is_empty() {
@@ -1969,7 +1972,7 @@ impl Notes {
                 if rw.pinned && !trash {
                     icons::pin(cv, end + 12.0, ty - 5.0, 14.0, dim);
                 }
-                let mut sy = ty + SUB_LH + 1.0;
+                let mut sy = ty + lite_ui::theme::line(SUB_LH) + 1.0;
                 let sx = l.0 + ROW_PAD;
                 for (s, hits) in &rw.sub {
                     for &(a, b) in hits {
@@ -1978,7 +1981,7 @@ impl Notes {
                         fill_rrect(cv, hx - 1.0, sy - 12.0, hw + 2.0, 16.0, 3.0, mark);
                     }
                     text.draw(cv, s, sx, sy, 12.5, Weight::Regular, dim);
-                    sy += SUB_LH;
+                    sy += lite_ui::theme::line(SUB_LH);
                 }
                 text.draw(cv, &rw.meta, sx, y + rw.h - 12.0, 10.5, Weight::Mono, faint);
             }
@@ -2466,7 +2469,30 @@ impl Notes {
         v.push((Hit::Import, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.import"), Some("ui/upload"))));
         let (acts, n) = note_actions_of(self.cur.as_ref());
         v.extend(chrome::from_actions(&acts[..n]));
-        v
+        // The formatting row, while a note can be written.
+        if n > 2 {
+            v.extend(chrome::from_actions(&format_actions()));
+        }
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::View(_) => Spot::new(Title::View),
+            Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Import => Spot::new(Title::File).line(),
+            Hit::Export => Spot::new(Title::File),
+            Hit::Delete | Hit::Purge => Spot::new(Title::Edit).line(),
+            Hit::Format(f) => {
+                let s = Spot::new(Title::Format);
+                match f {
+                    Fmt::Bold => s.keys("Ctrl+B"),
+                    Fmt::Italic => s.keys("Ctrl+I"),
+                    Fmt::Strike => s.keys("Ctrl+Shift+X"),
+                    Fmt::Link => s.keys("Ctrl+K").line(),
+                    Fmt::Task => s.keys("Ctrl+Enter").line(),
+                    _ => s,
+                }
+            }
+            _ => Spot::new(Title::Edit),
+        })
     }
 }
 
@@ -2489,6 +2515,15 @@ impl App for Notes {
             self.press(cx, hit);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
+    /// Tab goes from the title to the text and indents there; F6 goes to the buttons.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && matches!(self.popup, Popup::None) && self.chooser.is_none() && ((self.focus == Focus::Title && !k.shift) || (self.focus == Focus::Body && !self.body.read_only))
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
@@ -2880,7 +2915,7 @@ impl App for Notes {
         self.search.relayout(&self.text);
         self.title.relayout(&self.text);
         self.body.relayout(&self.text);
-        self.rows_w = -1.0;
+        self.rows_w.0 = -1.0;
         self.preview_key = (u64::MAX, 0.0);
         self.layout();
         cx.mark_all();
@@ -2934,7 +2969,7 @@ fn main() {
             empty_note: Empty::default(),
             search_at: None,
             rows: Vec::new(),
-            rows_w: -1.0,
+            rows_w: (-1.0, 0.0),
             list_scroll: Scroll::default(),
             counts: [0; 4],
             count_labels: Default::default(),

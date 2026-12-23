@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Sath",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Níl Féilire suiteáilte",
-  "lite.quick.calendarMissingBody": "Suiteáil lite-calendar chun d’imeachtaí a fheiceáil anseo."
+  "lite.quick.calendarMissingBody": "Suiteáil lite-calendar chun d’imeachtaí a fheiceáil anseo.",
+  "settings.power.keyboardBacklight": "Soilsiú cúlra an mhéarchláir",
+  "power.mode": "Mód cumhachta",
+  "power.saver": "Sábháil Cumhachta",
+  "power.balanced": "Cothrom",
+  "power.performance": "Feidhmíocht",
+  "clock.nextAlarm": "An chéad aláram eile",
+  "clock.tomorrow": "Amárach",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "An dtaispeánann {name} {code}?",
+  "lite.quick.bt.show": "Clóscríobh {code} ar {name}, ansin brúigh Enter.",
+  "lite.quick.bt.pin": "PIN {name}"
 }

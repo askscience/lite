@@ -86,17 +86,14 @@ fn detect() -> String {
     if let Some(c) = chosen_language() {
         return c;
     }
-    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Some(c) = env(var) {
-            return c;
-        }
-    }
-    "en".into()
+    system_language()
 }
 
 /// The language the system's locale names (what "Automatic" means).
+/// `LITE_SYSTEM_LANG` is that locale as it was before lite-session gave the
+/// session the language chosen in Settings.
 pub fn system_language() -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).map(|v| code_of(&v)).find(|c| !c.is_empty()).unwrap_or_else(|| "en".into())
+    ["LITE_SYSTEM_LANG", "LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).map(|v| code_of(&v)).find(|c| !c.is_empty()).unwrap_or_else(|| "en".into())
 }
 
 /// Where the catalogs of `app` are installed: `$LITE_I18N_DIR/<app>`, else

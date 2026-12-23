@@ -165,6 +165,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dist/nfpm"))
     ap.add_argument("--format", choices=FORMATS, help="also the per-distribution packages of this format")
     ap.add_argument("--unsigned", action="store_true")
+    ap.add_argument("--only", nargs="+", metavar="NAME", help="these packages alone (their archives are enough)")
     ap.add_argument("--cpu", choices=["atom"], help="packages built for this processor: they refuse to install on one that cannot run them")
     args = ap.parse_args()
     dist, out = Path(args.dist), Path(args.out)
@@ -172,9 +173,9 @@ def main():
 
     spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text())
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
-    apps = app_packages()
+    apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold")]
     extras = sorted(EXTRA_PROGRAMS)
-    unknown = set(pkgs) - set(apps) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + ["lite-session", "lite-icons"]
@@ -185,7 +186,7 @@ def main():
     mtime = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows = []
-    for name in everything + ["lite-archive-keyring", "lite-desktop"]:
+    for name in args.only or everything + ["lite-archive-keyring", "lite-desktop"]:
         p = pkgs.get(name, {})
         version, desc = source_of(name)
         version = p.get("version", version)
@@ -214,7 +215,9 @@ def main():
         # Machine code only in the app packages; the rest is the same on any CPU.
         arch = "amd64" if name in apps or name in extras else "all"
         release = int(p.get("release", 1))
-        rel = {k: p.get(k, defaults.get(k, []) if name in apps else []) for k in ("depends", "recommends", "suggests")}
+        # What every app needs (fonts, icons), then what this one adds: an app that names
+        # its own dependencies still draws text.
+        rel = {k: (defaults.get(k, []) if name in apps else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
         overrides = {}
         for fmt in FORMATS:
             o = {k: resolve(v, fmt, system, everything) for k, v in rel.items()}

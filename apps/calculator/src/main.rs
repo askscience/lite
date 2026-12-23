@@ -512,12 +512,18 @@ impl Calc {
     fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
         let t = i18n::t;
         let angle = if self.degrees { "plugin.calculator.toolbar.angleDeg" } else { "plugin.calculator.toolbar.angleRad" };
-        vec![
+        use chrome::{Spot, Title};
+        let v = vec![
             (Hit::HistoryToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.history"), Some("ui/history")).on(self.history_open)),
             (Hit::SciToggle, MenuEntry::action(0, t("plugin.calculator.toolbar.scientific"), Some("ui/scientific")).on(self.scientific)),
             (Hit::Angle, MenuEntry::action(0, t(angle), None)),
             (Hit::ClearHistory, MenuEntry::action(0, t("plugin.calculator.toolbar.clearHistory"), Some("ui/trash")).disabled(self.history.items.is_empty())),
-        ]
+        ];
+        chrome::arrange(v, |h| match h {
+            Hit::ClearHistory => Spot::new(Title::Edit),
+            Hit::Angle => Spot::new(Title::View).line(),
+            _ => Spot::new(Title::View),
+        })
     }
 
     // ---------- Input ----------
@@ -599,16 +605,17 @@ fn fit_left(text: &Text, s: &str, size: f32, w: Weight, max: f32) -> String {
     if text.width(s, size, w) <= max {
         return s.to_string();
     }
-    let mut out: Vec<char> = Vec::new();
+    let mut from = s.len();
     let mut used = text.width("…", size, w);
-    for c in s.chars().rev() {
-        used += text.advance(c, size, w);
+    while from > 0 {
+        let at = lite_ui::emoji::prev(s, from);
+        used += text.piece(&s[at..from], size, w);
         if used > max {
             break;
         }
-        out.push(c);
+        from = at;
     }
-    std::iter::once('…').chain(out.into_iter().rev()).collect()
+    format!("…{}", &s[from..])
 }
 
 fn digit(c: char) -> &'static str {
@@ -624,6 +631,10 @@ impl App for Calc {
         if let Some(hit) = chrome::pick(self.menu_list(), action) {
             self.press(cx, hit);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

@@ -1,0 +1,16 @@
+{
+  "hud.clipboard": "Clipboard",
+  "clip.nothing": "Għadu ma ġie kkopjat xejn",
+  "clip.unavailable": "Il-clipboard mhux disponibbli",
+  "clip.count.one": "{count} element · {shortcut}",
+  "clip.count.two": "{count} elementi · {shortcut}",
+  "clip.count.few": "{count} elementi · {shortcut}",
+  "clip.count.many": "{count}-il element · {shortcut}",
+  "clip.count.other": "{count} element · {shortcut}",
+  "lite.clipboard.search": "Fittex",
+  "lite.clipboard.image": "Immaġni",
+  "lite.clipboard.no_match": "Ebda riżultat",
+  "lite.clipboard.off": "L-istorja tal-klippbord hija mitfija",
+  "lite.clipboard.off.body": "Ixgħelha biex terġa' ssib dak li kkupjajt.",
+  "lite.clipboard.nothing.body": "Dak li tikkopja, test u stampi, jasal hawn."
+}

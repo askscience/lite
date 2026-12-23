@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Presse-papiers",
+  "clip.nothing": "Rien de copié pour l'instant",
+  "clip.unavailable": "Presse-papiers indisponible",
+  "clip.count.one": "{count} élément · {shortcut}",
+  "clip.count.many": "{count} éléments · {shortcut}",
+  "clip.count.other": "{count} éléments · {shortcut}",
+  "lite.clipboard.search": "Rechercher",
+  "lite.clipboard.image": "Image",
+  "lite.clipboard.no_match": "Aucun résultat",
+  "lite.clipboard.off": "L'historique du presse-papiers est désactivé",
+  "lite.clipboard.off.body": "Activez-le pour retrouver ce que vous avez copié.",
+  "lite.clipboard.nothing.body": "Ce que vous copiez, texte et images, arrive ici."
+}

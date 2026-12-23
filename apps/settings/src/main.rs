@@ -27,6 +27,7 @@
 
 mod assistant;
 mod display;
+mod input;
 mod lock;
 mod nav;
 mod pages;
@@ -36,15 +37,18 @@ mod voice;
 use std::time::{Duration, Instant};
 
 use lite_core::apps::{self, App as DesktopApp};
+use lite_core::settings::WindowMenu;
 use lite_core::theme::{c, dim, fg};
 use lite_core::{bus, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_rect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::data;
+use lite_ui::dialog::{DialogEvent, Prompt};
 use lite_ui::dots::now_ms;
 use lite_ui::field::{self, FieldEvent, TextField, SEARCH_H};
+use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter, Options};
 use lite_ui::menu::Menu;
 use lite_ui::orb::Orb;
 use lite_ui::panes::{self, Frame, PaneStack};
@@ -55,7 +59,7 @@ use serde_json::Value;
 
 use assistant::AiHit;
 use display::ScreenHit;
-use lock::Idle;
+use lock::Number;
 use nav::{Cat, Found, CATS, INDEX};
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
@@ -82,11 +86,22 @@ pub enum Switch {
     Tint,
     Mute,
     LockOnSuspend,
+    Clipboard,
+    ClipboardKeep,
     LockMusic,
     LockNotifications,
+    // The touchpad and the mouse.
+    Tap,
+    PadNatural,
+    Typing,
+    MouseNatural,
+    LeftHanded,
 }
 
-pub const SWITCHES: [Switch; 7] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications];
+pub const SWITCHES: [Switch; 14] = [
+    Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
+    Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
+];
 
 /// A slider of the pages.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -95,8 +110,15 @@ pub enum Slider {
     Opacity,
     Volume,
     Brightness,
+    /// The space between tiled windows.
+    Gap,
     /// `style.text_scale`.
     TextSize,
+    PadSpeed,
+    MouseSpeed,
+    /// How long before a held key repeats, and how fast.
+    Delay,
+    Rate,
 }
 
 /// What a select's open menu chooses.
@@ -104,10 +126,13 @@ pub enum Slider {
 pub enum MenuKind {
     Theme,
     Language,
+    WindowMenu,
     /// A screen's scale, resolution or rate.
     Screen(ScreenHit),
     /// When the session locks, when the screens go off.
-    Idle(Idle),
+    Number(Number),
+    /// The keyboard's layout, or the second one.
+    KeyLayout(bool),
 }
 
 /// What a point of the window does when clicked.
@@ -123,7 +148,12 @@ pub enum Hit {
     Ai(AiHit),
     Vc(VHit),
     Screen(ScreenHit),
-    Idle(Idle),
+    Number(Number),
+    KeyLayout(bool),
+    /// A picture of the user's as the wallpaper.
+    Picture,
+    /// Where the weather is asked for.
+    Place,
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
@@ -149,6 +179,9 @@ pub enum Hit {
     Wifi,
     Bluetooth,
     LanguageSelect,
+    /// Windows or tiling.
+    Layout(usize),
+    WindowMenuSelect,
     UpdatesCheck,
     Store,
     /// The Assistant page's link to the Voice page.
@@ -202,6 +235,8 @@ pub struct Readings {
     /// About: label and value rows, read once.
     pub about: Vec<(&'static str, String)>,
     pub themes: Vec<theme::ThemeInfo>,
+    /// The weather's place, as the user wrote it.
+    pub place: String,
 }
 
 pub struct View {
@@ -243,11 +278,11 @@ pub struct View {
     pub orb: Orb,
     pub orb_at: Option<R>,
     /// The sliders' tracks (x0, x1) and the one being dragged with its value.
-    pub tracks: [(f32, f32); 5],
+    pub tracks: [(f32, f32); 10],
     pub drag: Option<(Slider, f32)>,
     /// An open select: its menu, what it chooses, the values of its rows.
     pub menu: Option<(Menu, MenuKind, Vec<String>)>,
-    pub select_rects: [Option<R>; 2],
+    pub select_rects: [Option<R>; 3],
     pub rd: Readings,
     /// The window's size (dialogs center on it).
     pub win: (f32, f32),
@@ -258,6 +293,13 @@ pub struct View {
     pub vc: voice::Page,
     pub vc_summary: String,
     pub disp: display::Page,
+    pub input: input::Page,
+    /// Choosing a picture for the wallpaper.
+    pub chooser: Option<FileChooser>,
+    /// The chosen picture's thumbnail, and which picture it is of.
+    pub picture: Option<(usize, Pixmap)>,
+    /// Asking for the weather's place.
+    pub place: Option<Prompt>,
 }
 
 /// Writes one key into the user's theme; every running app follows.
@@ -304,6 +346,9 @@ impl View {
             }
         }
         self.paint_overlays(cv, w, h);
+        if let Some(fc) = self.chooser.as_mut() {
+            fc.paint(cv, &mut self.text);
+        }
     }
 
     fn paint_pane(&mut self, cv: &mut Canvas, p: Pane, area: R) {
@@ -523,6 +568,10 @@ impl View {
         } else if let Some(b) = self.vc.dialog_buttons() {
             self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
             Some(b)
+        } else if let Some(p) = self.place.as_mut() {
+            p.layout(&self.text, w, h);
+            p.paint(cv, &mut self.text, (0.0, 0.0, w, h), hover);
+            Some([p.cancel_r, p.ok_r])
         } else if self.disp.asking() {
             self.disp.paint_dialog(cv, &mut self.text, w, h, hover);
             self.disp.dialog_buttons()
@@ -536,7 +585,7 @@ impl View {
     }
 
     fn dialog_open(&self) -> bool {
-        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.disp.asking()
+        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.disp.asking() || self.place.is_some()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -567,6 +616,9 @@ impl View {
             Switch::LockOnSuspend => self.settings.lock_on_suspend,
             Switch::LockMusic => self.settings.lock_music,
             Switch::LockNotifications => self.settings.lock_notifications,
+            Switch::Clipboard => self.settings.clipboard,
+            Switch::ClipboardKeep => self.settings.clipboard_keep,
+            _ => self.input.is_on(s),
         }
     }
 
@@ -664,6 +716,8 @@ impl SettingsApp {
                 v.disp.show();
             }
             Cat::Appearance => v.rd.themes = theme::list(),
+            Cat::Desktop => v.input.show(),
+            Cat::Language => v.rd.place = weather_place(),
             Cat::About if v.rd.about.is_empty() => v.rd.about = pages::about_rows(),
             _ => {}
         }
@@ -784,12 +838,68 @@ impl SettingsApp {
         self.mark(cx);
     }
 
+    fn chooser_event(&mut self, cx: &mut Cx<Self>, ev: ChooserEvent) {
+        let Some(id) = self.id else { return };
+        match ev {
+            ChooserEvent::None => return,
+            ChooserEvent::Repaint(Some(r)) => return cx.mark_area(id, r),
+            ChooserEvent::Repaint(None) => {}
+            ChooserEvent::Cancel => self.v.chooser = None,
+            ChooserEvent::Chosen(files) => {
+                self.v.chooser = None;
+                if let Some(f) = files.first() {
+                    // lite-background reads the picture (this window has no codecs), then
+                    // tells everybody to look at the settings again.
+                    let cmd = r#"lite-background picture "$0" >/dev/null 2>&1 &"#;
+                    let _ = std::process::Command::new("sh").arg("-c").arg(cmd).arg(f).status();
+                }
+            }
+        }
+        self.v.fx.reset();
+        cx.mark(id);
+    }
+
+    /// The weather's place: written where lite-sys reads it, then asked for at once.
+    fn place_event(&mut self, cx: &mut Cx<Self>, ev: DialogEvent) {
+        match ev {
+            DialogEvent::Submit => {
+                let Some(p) = self.v.place.take() else { return };
+                let name = p.value().trim().to_string();
+                let path = lite_core::settings::config_dir().join("weather.conf");
+                let r = if name.is_empty() {
+                    match std::fs::remove_file(&path) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                        _ => Ok(()),
+                    }
+                } else {
+                    path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, format!("place = {name}\n")))
+                };
+                if let Err(e) = r {
+                    eprintln!("lite-settings: {}: {e}", path.display());
+                }
+                self.v.rd.place = name;
+                // The readings kept are the other place's.
+                let cache = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".cache")));
+                if let Some(c) = cache {
+                    let _ = std::fs::remove_file(c.join("lite/weather.json"));
+                }
+                bus::send(bus::BAR, "weather");
+            }
+            DialogEvent::Cancel => self.v.place = None,
+            _ => {}
+        }
+        self.v.fx.reset();
+        self.mark(cx);
+    }
+
     fn open_menu(&mut self, kind: MenuKind) {
         let anchor = match kind {
             MenuKind::Theme => self.v.select_rects[0],
             MenuKind::Language => self.v.select_rects[1],
+            MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
-            MenuKind::Idle(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Idle(i)).map(|b| b.0),
+            MenuKind::KeyLayout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::KeyLayout(i)).map(|b| b.0),
+            MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
         };
         let Some(anchor) = anchor else { return };
         let (values, labels, chosen): (Vec<String>, Vec<String>, Option<usize>) = match kind {
@@ -811,11 +921,17 @@ impl SettingsApp {
                 let ch = v.iter().position(|c| *c == cur);
                 (v, l, ch)
             }
+            MenuKind::WindowMenu => {
+                let v = WindowMenu::ALL.map(|m| m.id().to_string()).to_vec();
+                let l = WindowMenu::ALL.map(|m| i18n::t(pages::window_menu_key(m)).to_string()).to_vec();
+                (v, l, WindowMenu::ALL.iter().position(|m| *m == self.v.settings.window_menu))
+            }
             MenuKind::Screen(h) => {
                 let (l, ch) = self.v.disp.choices(h);
                 (l.clone(), l, ch)
             }
-            MenuKind::Idle(i) => i.choices(&self.v.settings),
+            MenuKind::KeyLayout(second) => self.v.input.choices(second),
+            MenuKind::Number(i) => i.choices(&self.v.settings),
         };
         if values.is_empty() {
             return;
@@ -828,8 +944,14 @@ impl SettingsApp {
         let Some(v) = values.get(i) else { return };
         match kind {
             MenuKind::Theme => set_theme_base(v),
+            MenuKind::WindowMenu => {
+                self.v.settings.window_menu = WindowMenu::ALL.get(i).copied().unwrap_or_default();
+                self.v.settings.save();
+                bus::settings_changed();
+            }
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
-            MenuKind::Idle(i) => {
+            MenuKind::KeyLayout(second) => self.v.input.choose(second, v),
+            MenuKind::Number(i) => {
                 if let Ok(m) = v.parse() {
                     *i.of(&mut self.v.settings) = m;
                     self.save(cx);
@@ -872,6 +994,10 @@ impl SettingsApp {
             self.v.vc.dialog_press(x, y);
             self.v.fx.reset();
             return self.mark(cx);
+        }
+        if let Some(p) = self.v.place.as_mut() {
+            let e = p.press(&self.v.text, x, y);
+            return self.place_event(cx, e);
         }
         if let Some([cancel, ok]) = self.v.disp.dialog_buttons() {
             if inside(ok, x, y) {
@@ -975,8 +1101,23 @@ impl SettingsApp {
                 }
                 return self.mark(cx);
             }
-            Some(Hit::Idle(i)) => {
-                self.open_menu(MenuKind::Idle(i));
+            Some(Hit::KeyLayout(second)) => {
+                self.open_menu(MenuKind::KeyLayout(second));
+                return self.mark(cx);
+            }
+            Some(Hit::Picture) => {
+                let mut fc = FileChooser::open(Options::open(false).title(i18n::t("settings.appearance.background.chooseImage")).filter(Filter::images()));
+                fc.layout(&self.v.text, self.v.win.0, self.v.win.1);
+                self.v.chooser = Some(fc);
+                return self.mark(cx);
+            }
+            Some(Hit::Place) => {
+                let msg = format!("{}\n{}", i18n::t("lite.settings.weather_place"), i18n::t("lite.settings.weather_place.desc"));
+                self.v.place = Some(Prompt::new(msg, &self.v.rd.place, i18n::t("common.ok"), i18n::t("common.cancel")));
+                return self.mark(cx);
+            }
+            Some(Hit::Number(i)) => {
+                self.open_menu(MenuKind::Number(i));
                 return self.mark(cx);
             }
             Some(Hit::DialogCancel | Hit::DialogOk) => return,
@@ -987,6 +1128,10 @@ impl SettingsApp {
             }
             Some(Hit::LanguageSelect) => {
                 self.open_menu(MenuKind::Language);
+                return self.mark(cx);
+            }
+            Some(Hit::WindowMenuSelect) => {
+                self.open_menu(MenuKind::WindowMenu);
                 return self.mark(cx);
             }
             Some(Hit::ThemeEditor) => return bus::send_or_start(bus::THEME, "open"),
@@ -1015,12 +1160,20 @@ impl SettingsApp {
                 self.v.sync_switches(true);
                 return self.mark(cx);
             }
+            Some(Hit::Toggle(sw @ (Switch::Tap | Switch::PadNatural | Switch::Typing | Switch::MouseNatural | Switch::LeftHanded))) => {
+                self.v.input.toggle(sw);
+                self.v.sync_switches(true);
+                return self.mark(cx);
+            }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
             Some(Hit::Toggle(Switch::LockOnSuspend)) => s.lock_on_suspend = !s.lock_on_suspend,
             Some(Hit::Toggle(Switch::LockMusic)) => s.lock_music = !s.lock_music,
             Some(Hit::Toggle(Switch::LockNotifications)) => s.lock_notifications = !s.lock_notifications,
+            Some(Hit::Toggle(Switch::Clipboard)) => s.clipboard = !s.clipboard,
+            Some(Hit::Toggle(Switch::ClipboardKeep)) => s.clipboard_keep = !s.clipboard_keep,
             Some(Hit::Size(i)) => s.dock_size = i,
+            Some(Hit::Layout(i)) => s.tiling = i == 1,
             Some(Hit::Wallpaper(i)) => s.wallpaper = i,
             Some(Hit::Pin(i)) => {
                 let id = self.v.apps[i].id.clone();
@@ -1047,7 +1200,7 @@ impl SettingsApp {
                     self.v.rd.brightness = v.max(0.02);
                 }
             }
-            Slider::Opacity | Slider::Volume | Slider::TextSize => {}
+            _ => {}
         }
         self.mark(cx);
     }
@@ -1063,11 +1216,22 @@ impl SettingsApp {
                 self.v.rd.volume = Some((v, self.v.rd.volume.is_some_and(|x| x.1)));
                 bus::status_changed();
             }
+            Slider::Gap => {
+                self.v.settings.gap = Some(pages::gap_at(v));
+                self.save(cx);
+            }
             Slider::TextSize => set_theme_key("style.text_scale", Value::from((pages::text_size_at(v) as f64 * 100.0).round() / 100.0)),
             Slider::Brightness => {}
+            Slider::PadSpeed | Slider::MouseSpeed | Slider::Delay | Slider::Rate => self.v.input.slide(s, v),
         }
         self.mark(cx);
     }
+}
+
+/// The place in `weather.conf` (lite-sys `weather` reads the file).
+fn weather_place() -> String {
+    let text = std::fs::read_to_string(lite_core::settings::config_dir().join("weather.conf")).unwrap_or_default();
+    text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "place").map(|(_, v)| v.trim().to_string()).unwrap_or_default()
 }
 
 /// The window's first size: most of the focused screen, at most 960 x 640.
@@ -1079,15 +1243,26 @@ fn window_size() -> (u32, u32) {
 }
 
 impl App for SettingsApp {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.v.hits);
+        if !self.v.dialog_open() {
+            out.hits(&self.v.side_hits);
+            out.hits_in(self.v.body, lite_ui::access::Role::Item, &self.v.body_hits);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.v.paint(cv);
     }
 
-    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, _h: u32) {
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
         if self.v.nav.resize(w as f32) {
             self.v.menu = None;
             self.v.ai.close_menu();
             self.v.vc.close_menu();
+        }
+        if let Some(fc) = self.v.chooser.as_mut() {
+            fc.layout(&self.v.text, w as f32, h as f32);
         }
         cx.mark(id);
     }
@@ -1100,6 +1275,10 @@ impl App for SettingsApp {
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
         if self.id != Some(id) {
             return;
+        }
+        if let Some(fc) = self.v.chooser.as_mut() {
+            let e = fc.pointer(&self.v.text, ev, cx.modifiers());
+            return self.chooser_event(cx, e);
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
@@ -1165,6 +1344,14 @@ impl App for SettingsApp {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if let Some(fc) = self.v.chooser.as_mut() {
+            let e = fc.key(k);
+            return self.chooser_event(cx, e);
+        }
+        if let Some(p) = self.v.place.as_mut() {
+            let e = p.key(k);
+            return self.place_event(cx, e);
+        }
         if self.v.menu.is_some() && k.code == keys::code::ESC {
             self.v.menu = None;
             return self.mark(cx);
@@ -1276,10 +1463,22 @@ impl App for SettingsApp {
                 self.v.reveal = Some("lite.settings.music.title");
                 self.mark(cx);
             }
+            // The desktop's menu: which wallpaper.
+            "background" => {
+                self.open(cx);
+                self.select(cx, Cat::Appearance);
+                self.v.reveal = Some("settings.appearance.background.heading");
+                self.mark(cx);
+            }
             "open" => {
                 self.open(cx);
                 if let Some(c) = cat {
                     self.select(cx, c);
+                }
+                // One setting of it, by its key: what the launcher found.
+                if let Some(e) = words.next().and_then(|k| INDEX.iter().find(|e| e.key == k)) {
+                    self.v.reveal = Some(e.key);
+                    self.mark(cx);
                 }
             }
             "close" => self.close(cx),
@@ -1314,7 +1513,7 @@ impl App for SettingsApp {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat)).collect()
+        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat).at(Spot::new(Title::View))).collect()
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
@@ -1332,9 +1531,18 @@ impl App for SettingsApp {
             self.v.ai.tick(now);
         }
         let Some(id) = self.id else {
+            // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
+            self.v.orb.set_paused(true);
+            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast] {
+                toast.expire(now);
+            }
             return;
         };
+        if let Some(fc) = self.v.chooser.as_mut() {
+            let e = fc.tick();
+            self.chooser_event(cx, e);
+        }
         if self.v.disp.tick(now) {
             cx.mark(id);
         }
@@ -1404,7 +1612,7 @@ impl App for SettingsApp {
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.id == Some(id) && (self.fx_running || self.v.orb.animating())
+        self.id == Some(id) && (self.fx_running || self.v.orb.animating() || self.v.chooser.as_ref().is_some_and(FileChooser::animating))
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1413,7 +1621,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline()];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
@@ -1446,18 +1654,25 @@ impl App for SettingsApp {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let arg = args.first().map(String::as_str);
+    // A program that starts this one passes the whole message as one word.
+    let arg = args.first().and_then(|a| a.split(' ').next());
     if arg == Some(lite_tailscale::daemon::FLAG) {
         std::process::exit(lite_tailscale::daemon::run());
     }
     if arg == Some(lite_ai::ollama::daemon::FLAG) {
         std::process::exit(lite_ai::ollama::daemon::run());
     }
+    // The settings by name, for the launcher's search.
+    if arg == Some("index") {
+        i18n::load(APP, include_str!("../i18n/en.json"));
+        print!("{}", nav::index());
+        return;
+    }
     // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
     let msg = args.join(" ").trim().to_string();
-    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "tailscale" | "debug"));
+    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "background" | "tailscale" | "debug"));
     if !known {
-        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
         std::process::exit(2);
     }
     if !msg.is_empty() && bus::send(APP, &msg) {
@@ -1501,10 +1716,10 @@ fn main() {
                 previews_gen: 0,
                 orb: Orb::demo(),
                 orb_at: None,
-                tracks: [(0.0, 1.0); 5],
+                tracks: [(0.0, 1.0); 10],
                 drag: None,
                 menu: None,
-                select_rects: [None; 2],
+                select_rects: [None; 3],
                 rd: Readings::default(),
                 win: (0.0, 0.0),
                 compact: false,
@@ -1514,6 +1729,10 @@ fn main() {
                 vc: voice::Page::default(),
                 vc_summary: String::new(),
                 disp: display::Page::default(),
+                input: input::Page::default(),
+                chooser: None,
+                picture: None,
+                place: None,
             },
             fx_running: false,
         };

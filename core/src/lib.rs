@@ -4,6 +4,7 @@
 //! - [`settings`]: the shell settings file (dock, icon size, wallpaper, pinned apps).
 //! - [`sway`]: a minimal sway IPC client (window list, commands, events).
 //! - [`displays`]: the screens: scale, mode, place, on and off, and the file they are kept in.
+//! - [`input`]: the touchpad, the mouse and the keyboard, and the file they are kept in.
 //! - [`system`]: backlight, volume, Wi-Fi, power actions.
 //! - [`status`]: battery and Wi-Fi level as the bar shows them.
 //! - [`theme`]: colors, the panel card, app icons, the bar height.
@@ -16,6 +17,7 @@
 pub mod apps;
 pub mod bus;
 pub mod displays;
+pub mod input;
 pub mod overlay;
 pub mod paths;
 pub mod print;
@@ -23,6 +25,7 @@ pub mod settings;
 pub mod status;
 pub mod sway;
 pub mod system;
+pub mod text;
 pub mod theme;
 pub mod wallpaper;
 pub mod widgets;

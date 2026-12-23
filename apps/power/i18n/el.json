@@ -3,5 +3,10 @@
   "lite.power.suspend": "Αναστολή",
   "lite.power.logout": "Αποσύνδεση",
   "lite.power.reboot": "Επανεκκίνηση",
-  "lite.power.poweroff": "Τερματισμός"
+  "lite.power.poweroff": "Τερματισμός",
+  "power.restartConfirmTitle": "Επανεκκίνηση αυτού του μηχανήματος;",
+  "power.restartConfirmBody": "Θα γίνει επανεκκίνηση τώρα. Αποθηκεύστε πρώτα κάθε ανοιχτή εργασία.",
+  "power.powerOffConfirmTitle": "Τερματισμός λειτουργίας αυτού του μηχανήματος;",
+  "power.powerOffConfirmBody": "Θα απενεργοποιηθεί τώρα. Αποθηκεύστε πρώτα κάθε ανοιχτή εργασία.",
+  "common.cancel": "Άκυρο"
 }

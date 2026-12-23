@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Namizje",
+  "ctx.exitFullscreenFor": "Zapri celoten zaslon ({name})",
+  "ctx.newWorkspace": "Nov delovni prostor",
+  "ctx.removeWorkspace": "Odstrani delovni prostor",
+  "ctx.switchToWorkspace": "Preklopi na delovni prostor",
+  "ctx.workspaceNumber": "Delovni prostor {n}",
+  "ctx.layout": "Postavitev",
+  "ctx.layoutTiling": "Razporeditev",
+  "ctx.layoutWindows": "Okna",
+  "widgets.edit": "Uredi gradnike"
+}

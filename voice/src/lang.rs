@@ -120,23 +120,39 @@ pub fn all_models() -> impl Iterator<Item = &'static VoskModel> {
     LANGS.iter().flat_map(|l| l.small.iter().chain(l.large.iter()))
 }
 
-/// The interface language: `LITE_LANG`, else the POSIX locale, else `en`
-/// (the rule of `lite_ui::i18n::language`).
+/// The interface language: `LITE_LANG`, else the one chosen in Settings
+/// (`~/.config/lite/language`), else the POSIX locale, else `en` (the rule of
+/// `lite_ui::i18n::language`).
 pub fn interface() -> String {
-    for var in ["LITE_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(v) = std::env::var(var) {
-            let code: String = v.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
-            if code.len() >= 2 && code != "c" && code != "posix" {
-                return code;
-            }
-        }
-    }
-    "en".into()
+    let chosen = std::fs::read_to_string(crate::paths::config_dir().join("language")).ok();
+    pick(|var| std::env::var(var).ok(), chosen)
+}
+
+fn pick(env: impl Fn(&str) -> Option<String>, chosen: Option<String>) -> String {
+    let code = |v: String| {
+        let code: String = v.trim().chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().to_ascii_lowercase();
+        (code.len() >= 2 && code != "posix").then_some(code)
+    };
+    env("LITE_LANG")
+        .and_then(code)
+        .or_else(|| chosen.and_then(code))
+        .or_else(|| ["LITE_SYSTEM_LANG", "LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| env(v).and_then(code)))
+        .unwrap_or_else(|| "en".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_chosen_in_settings_wins_over_the_system_one() {
+        let system = |v: &str| (v == "LANG").then(|| "en_US.UTF-8".to_string());
+        assert_eq!(pick(system, Some("it\n".into())), "it");
+        assert_eq!(pick(system, Some(String::new())), "en");
+        assert_eq!(pick(system, None), "en");
+        assert_eq!(pick(|v| (v == "LITE_LANG").then(|| "fr".into()), Some("it".into())), "fr");
+        assert_eq!(pick(|v| Some(if v == "LANG" { "de_DE" } else { "C" }.into()), None), "de");
+    }
 
     #[test]
     fn every_model_is_pinned() {

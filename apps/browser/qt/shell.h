@@ -35,7 +35,7 @@ enum {
 };
 
 // Window operations (lbh_window).
-enum { LB_W_CLOSE = 0, LB_W_FULLSCREEN = 1, LB_W_MOVE = 2, LB_W_RAISE = 3 };
+enum { LB_W_CLOSE = 0, LB_W_FULLSCREEN = 1, LB_W_MOVE = 2, LB_W_RAISE = 3, LB_W_TILED = 4, LB_W_FLOATS = 5 };
 
 // Popup kinds (lbh_popup): a menu grabs the pointer and keyboard; a list
 // shown under the address bar does not (typing goes on in the field).
@@ -87,6 +87,9 @@ void lbh_cursor(int surface, int shape);
 void lbh_watch_fd(int fd, int index);
 void lbh_timer(int ms);                         // one lb_tick after ms (< 0 cancels)
 void lbh_set_title(const char *title);
+// A script run at document creation in every frame, in the page's own world;
+// source NULL takes it away. Pages get the change with their next load.
+void lbh_page_script(const char *name, const char *source);
 void lbh_quit(void);
 
 // ---- Rust functions the shell calls ----
@@ -99,6 +102,8 @@ void lb_focus(int surface, int on);
 // The card's size (the window without its shadow margin); framed: the window
 // draws its own card and shadow.
 void lb_resize(int w, int h, double scale, int framed);
+// The edge that resizes the window at a point of the card: Qt::Edges, 0 for none.
+int lb_edge(int w, int h, int framed, double x, double y);
 // The outer size a window wanting want_w x want_h gets on a screen_w x screen_h
 // output (lite-ui's rule: clear of the top bar, a small gap around).
 void lb_fit_window(int want_w, int want_h, int screen_w, int screen_h, int *w, int *h);

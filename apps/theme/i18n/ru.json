@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Открытая панель",
   "lite.theme.key.dock.background": "Фон",
   "lite.theme.key.dock.edge": "Край",
-  "lite.theme.key.dock.shadow": "Тень",
   "lite.theme.key.dock.radius": "Углы",
   "lite.theme.key.dock.separator": "Разделитель",
   "lite.theme.key.dock.dot": "Точка запущенного приложения",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Непрозрачность панели",
   "lite.theme.key.glass.dock": "Непрозрачность дока",
   "lite.theme.key.glass.panel": "Непрозрачность панелей",
-  "lite.theme.key.glass.menu": "Непрозрачность меню"
+  "lite.theme.key.glass.menu": "Непрозрачность меню",
+  "lite.theme.section.lock": "Экран блокировки",
+  "lite.theme.section.overview": "Окна",
+  "lite.theme.key.lock.shade": "Тень",
+  "lite.theme.key.lock.text": "Текстовый",
+  "lite.theme.key.lock.dim": "Второстепенный текст",
+  "lite.theme.key.lock.card": "Панель",
+  "lite.theme.key.lock.error": "Текст ошибок",
+  "lite.theme.key.overview.backdrop": "Фон",
+  "lite.theme.key.overview.desk": "Панели",
+  "lite.theme.key.overview.tile": "Плитки",
+  "lite.theme.key.overview.faded": "Тень"
 }

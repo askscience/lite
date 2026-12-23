@@ -111,7 +111,7 @@ impl Ui {
     }
 }
 
-fn parse(json: &str) -> Value {
+pub fn parse(json: &str) -> Value {
     serde_json::from_str(json).unwrap_or(Value::Null)
 }
 
@@ -536,9 +536,9 @@ fn show(mut ui: NonSendMut<Ui>, windows: Query<&Window, With<PrimaryWindow>>, mu
             if !(ui.panels.take_dirty(layer.part) | resized | appears) {
                 continue;
             }
-            crate::probe::PAINTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let panels = &mut ui.panels;
             layer.buffer.paint((0.0, 0.0, r.2, r.3), |cv| panels.paint(layer.part, cv, r));
+            crate::probe::painted(panels, layer.part);
             if let Some(mut image) = images.get_mut(&layer.image) {
                 let (width, height) = layer.buffer.device_size();
                 image.texture_descriptor.size = Extent3d { width, height, depth_or_array_layers: 1 };

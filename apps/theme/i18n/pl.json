@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Otwarty panel",
   "lite.theme.key.dock.background": "Tło",
   "lite.theme.key.dock.edge": "Krawędź",
-  "lite.theme.key.dock.shadow": "Cień",
   "lite.theme.key.dock.radius": "Narożniki",
   "lite.theme.key.dock.separator": "Separator",
   "lite.theme.key.dock.dot": "Kropka uruchomionej aplikacji",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Krycie paska",
   "lite.theme.key.glass.dock": "Krycie doku",
   "lite.theme.key.glass.panel": "Krycie paneli",
-  "lite.theme.key.glass.menu": "Krycie menu"
+  "lite.theme.key.glass.menu": "Krycie menu",
+  "lite.theme.section.lock": "Ekran blokady",
+  "lite.theme.section.overview": "Okna",
+  "lite.theme.key.lock.shade": "Przyciemnienie",
+  "lite.theme.key.lock.text": "Tekstowy",
+  "lite.theme.key.lock.dim": "Tekst drugorzędny",
+  "lite.theme.key.lock.card": "Panel",
+  "lite.theme.key.lock.error": "Tekst błędów",
+  "lite.theme.key.overview.backdrop": "Tło",
+  "lite.theme.key.overview.desk": "Panele",
+  "lite.theme.key.overview.tile": "Kafelki",
+  "lite.theme.key.overview.faded": "Przyciemnienie"
 }

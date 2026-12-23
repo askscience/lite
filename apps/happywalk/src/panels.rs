@@ -19,7 +19,7 @@ use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
 use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::{chrome, data, editorial, i18n, icon, icons, inside, rgba, swatches, theme, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, data, editorial, i18n, icon, inside, rgba, swatches, theme, widgets, Canvas, Key, Text, Weight, R};
 use serde::Deserialize;
 
 use crate::map::Map;
@@ -539,6 +539,11 @@ impl Panels {
         self.hits[p as usize].iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, a)| *a)
     }
 
+    /// The buttons of a part and the middle of each, for tests.
+    pub fn buttons(&self, p: Part) -> impl Iterator<Item = (Act, (f32, f32))> + '_ {
+        self.hits[p as usize].iter().map(|(r, a)| (*a, (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)))
+    }
+
     // ---------- input ----------
 
     pub fn pointer(&mut self, at: Option<(f32, f32)>) {
@@ -824,7 +829,9 @@ impl Panels {
             editorial::eyebrow(cv, &mut self.text, x, y + 12.0, &w("clues").to_uppercase(), None);
             y += 32.0;
             for note in &book.notes {
-                fill_circle(cv, x + 4.0, y - 4.5, 2.0, muted);
+                // Beside the middle of the first line's small letters.
+                let first = y + (theme::line(18.0) - 18.0) / 2.0;
+                fill_circle(cv, x + 4.0, first - 4.5, 2.0, muted);
                 y = wrapped(cv, &mut self.text, note, x + 16.0, y, 13.0, Weight::Regular, ink, width - 16.0, 18.0) + 4.0;
             }
             y -= 6.0;

@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Закрити вікно",
   "lite.window.newWindow": "Нове вікно",
   "lite.window.closeAll": "Закрити всі вікна",
-  "lite.window.keepInDock": "Залишити в доці"
+  "lite.window.keepInDock": "Залишити в доці",
+  "lite.window.menu.file": "Файл",
+  "lite.window.menu.edit": "Редагування",
+  "lite.window.menu.view": "Вигляд",
+  "lite.window.menu.playback": "Відтворення",
+  "lite.window.menu.insert": "Вставити",
+  "lite.window.menu.format": "Формат",
+  "lite.window.menu.tools": "Інструменти",
+  "lite.window.menu.go": "Перехід"
 }

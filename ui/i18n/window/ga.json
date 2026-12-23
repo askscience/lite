@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Dún an fhuinneog",
   "lite.window.newWindow": "Fuinneog nua",
   "lite.window.closeAll": "Dún na fuinneoga go léir",
-  "lite.window.keepInDock": "Coinnigh sa duga"
+  "lite.window.keepInDock": "Coinnigh sa duga",
+  "lite.window.menu.file": "Comhad",
+  "lite.window.menu.edit": "Eagar",
+  "lite.window.menu.view": "Amharc",
+  "lite.window.menu.playback": "Athsheinm",
+  "lite.window.menu.insert": "Ionsáigh",
+  "lite.window.menu.format": "Formáid",
+  "lite.window.menu.tools": "Uirlisí",
+  "lite.window.menu.go": "Téigh"
 }

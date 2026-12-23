@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "So",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Kalendár nie je nainštalovaný",
-  "lite.quick.calendarMissingBody": "Nainštalujte lite-calendar a uvidíte tu svoje udalosti."
+  "lite.quick.calendarMissingBody": "Nainštalujte lite-calendar a uvidíte tu svoje udalosti.",
+  "settings.power.keyboardBacklight": "Podsvietenie klávesnice",
+  "power.mode": "Režim napájania",
+  "power.saver": "Úsporný režim",
+  "power.balanced": "Vyvážený",
+  "power.performance": "Výkon",
+  "clock.nextAlarm": "Ďalší budík",
+  "clock.tomorrow": "Zajtra",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Zobrazuje {name} {code}?",
+  "lite.quick.bt.show": "Napíšte {code} na {name} a stlačte Enter.",
+  "lite.quick.bt.pin": "PIN zariadenia {name}"
 }

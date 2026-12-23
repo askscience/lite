@@ -4,6 +4,7 @@
 //! title is an i18n key, recorded in `View::marks` where it is drawn so the
 //! search can bring it into view.
 
+use lite_core::settings::{WindowMenu, GAP_DEFAULT, GAP_MAX};
 use lite_core::theme::{accent, app_icon, c, dim, fg, n};
 use lite_core::wallpaper;
 use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_rrect, paint as solid};
@@ -52,6 +53,23 @@ fn frame(cv: &mut Canvas, r: R, color: Option<lite_ui::tiny_skia::Color>) {
 
 fn pct(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
+}
+
+fn px(v: u32) -> String {
+    format!("{v} px")
+}
+
+/// The gap at a position of its slider.
+pub fn gap_at(v: f32) -> u32 {
+    (v * GAP_MAX as f32).round() as u32
+}
+
+pub fn window_menu_key(m: WindowMenu) -> &'static str {
+    match m {
+        WindowMenu::Menubar => "settings.appearance.windowMenu.menubar",
+        WindowMenu::Single => "settings.appearance.windowMenu.single",
+        WindowMenu::Off => "settings.appearance.windowMenu.off",
+    }
 }
 
 impl View {
@@ -113,7 +131,13 @@ impl View {
         };
         widgets::slider(cv, x0, x1, p.control.1 + 14.0, v, true);
         if !readout.is_empty() {
-            let shown = if matches!(self.drag, Some((d, _)) if d == s) { pct(if s == Slider::TextSize { text_size_at(v) } else { v }) } else { readout.to_string() };
+            let shown = match self.drag {
+                Some((d, _)) if d != s => readout.to_string(),
+                None => readout.to_string(),
+                Some((Slider::Gap, _)) => px(gap_at(v)),
+                Some((Slider::TextSize, _)) => pct(text_size_at(v)),
+                Some(_) => crate::input::readout(s, v).unwrap_or_else(|| pct(v)),
+            };
             self.text.draw_right(cv, &shown, p.control.0 + p.control.2, p.control.1 + 19.0, 12.5, Weight::Regular, dim());
         }
         self.tracks[s as usize] = (x0, x1);
@@ -268,8 +292,11 @@ impl View {
         }
         let inner = w - 2.0 * PAD_X;
         let p = self.row(cv, x, y, w, "settings.appearance.background.heading", i18n::t("settings.appearance.background.heading"), "", (inner, 54.0 + 22.0), Pos::Only, None);
+        // Closer together in a narrow window, so that all of them fit.
+        let at = wallpaper::PRESETS.len() as f32;
+        let step = ((inner - 96.0) / at).min(110.0);
         for i in 0..wallpaper::PRESETS.len() {
-            let sw = (p.control.0 + i as f32 * 110.0, p.control.1, 96.0, 54.0);
+            let sw = (p.control.0 + i as f32 * step, p.control.1, 96.0, 54.0);
             self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
             if let Some(thumb) = self.thumbs.get(i) {
                 cv.draw_pixmap(sw.0 as i32, sw.1 as i32, thumb.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -277,8 +304,29 @@ impl View {
             let ring = self.ring(Hit::Wallpaper(i), self.settings.wallpaper == i);
             frame(cv, sw, ring);
             let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
-            self.text.draw(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim());
+            self.text.draw_fit(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim(), sw.2 + 6.0);
         }
+        // A picture of the user's: the one in use, else the way to choose one.
+        let own = self.settings.wallpaper;
+        let sw = (p.control.0 + at * step, p.control.1, 96.0, 54.0);
+        self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Picture));
+        fill_rrect(cv, sw.0, sw.1, sw.2, sw.3, 4.0, c("panel.tile"));
+        if wallpaper::is_picture(own) {
+            if self.picture.as_ref().is_none_or(|p| p.0 != own) {
+                self.picture = Pixmap::new(96, 54).map(|mut t| {
+                    wallpaper::paint(&mut t, own, false);
+                    (own, t)
+                });
+            }
+            if let Some((_, t)) = &self.picture {
+                cv.draw_pixmap(sw.0 as i32, sw.1 as i32, t.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            }
+        } else {
+            icon::draw(cv, "ui/image", sw.0 + sw.2 / 2.0, sw.1 + sw.3 / 2.0, 22.0, dim());
+        }
+        let ring = self.ring(Hit::Picture, wallpaper::is_picture(own));
+        frame(cv, sw, ring);
+        self.text.draw_fit(cv, i18n::t("background.yourImage"), sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim(), step - 6.0);
         y + p.r.3
     }
 
@@ -296,6 +344,14 @@ impl View {
     // ---------- Desktop ----------
 
     pub fn paint_desktop(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
+        // The windows: how they lie, the space between tiles, their menus in the bar.
+        let layouts = [i18n::t("settings.desktop.mode.windows"), i18n::t("settings.desktop.mode.tiling")];
+        y = self.seg_row(cv, x, y, w, "settings.desktop.layout", "", &layouts, self.settings.tiling as usize, Hit::Layout, Pos::First);
+        let gap = self.settings.gap.unwrap_or(GAP_DEFAULT);
+        y = self.slider_row(cv, x, y, w, "settings.desktop.gap", "", gap as f32 / GAP_MAX as f32, Slider::Gap, &px(gap), Pos::Middle);
+        let menus = i18n::t(window_menu_key(self.settings.window_menu));
+        y = self.select_row(cv, x, y, w, "hud.windowMenu", "", menus, Hit::WindowMenuSelect, MenuKind::WindowMenu, Pos::Last) + GROUP_GAP;
+
         y = self.heading(cv, x, y, w, "lite.settings.dock");
         y = self.switch_row(cv, x, y, w, "lite.settings.show_dock", "", Switch::Dock, Pos::First);
         y = self.switch_row(cv, x, y, w, "lite.settings.intellihide", i18n::t("settings.appearance.barHideHint"), Switch::Intellihide, Pos::Middle);
@@ -332,6 +388,9 @@ impl View {
             }
         }
         y += p.r.3 + GROUP_GAP;
+
+        y = self.paint_input(cv, x, w, y);
+        y = self.paint_clipboard(cv, x, w, y) + GROUP_GAP;
 
         y = self.heading(cv, x, y, w, "widgets.title");
         y = self.link_row(cv, x, y, w, "lite.settings.widgets_edit", i18n::t("lite.settings.widgets_edit.desc"), "", Hit::WidgetsEdit, Pos::First);
@@ -401,13 +460,15 @@ impl View {
 
     // ---------- Language and region ----------
 
-    pub fn paint_language(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
+    pub fn paint_language(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
         let name_of = |code: &str| LANGUAGES.iter().find(|l| l.0 == code).map_or(code.to_string(), |l| l.1.to_string());
         let label = match i18n::chosen_language() {
             Some(code) => name_of(&code),
             None => format!("{} · {}", i18n::t("settings.manifest.auto"), name_of(&i18n::system_language())),
         };
-        self.select_row(cv, x, y, w, "settings.system.interfaceLanguage", i18n::t("lite.settings.language.hint"), &label, Hit::LanguageSelect, MenuKind::Language, Pos::Only)
+        y = self.select_row(cv, x, y, w, "settings.system.interfaceLanguage", i18n::t("lite.settings.language.hint"), &label, Hit::LanguageSelect, MenuKind::Language, Pos::First);
+        let place = if self.rd.place.is_empty() { i18n::t("settings.manifest.auto").to_string() } else { self.rd.place.clone() };
+        self.link_row(cv, x, y, w, "lite.settings.weather_place", i18n::t("lite.settings.weather_place.desc"), &place, Hit::Place, Pos::Last)
     }
 
     // ---------- Updates ----------

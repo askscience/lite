@@ -9,6 +9,7 @@
 //! let hit = tabs::rect(r, tabs.len(), i);
 //! ```
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rrect, Canvas};
 use crate::geom::R;
 use crate::icons::IconFn;
@@ -54,6 +55,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usi
     fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, th.color("control.segment"));
     for (i, tab) in tabs.iter().enumerate() {
         let sr = rect(r, tabs.len(), i);
+        access::add(cv, sr, || Info::new(Role::Choice, tab.label).on(i == selected));
         let fg = segment_cell(cv, &th, sr, i == selected, hover(i));
         let cy = sr.1 + sr.3 / 2.0;
         if labels {
@@ -71,6 +73,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usi
 /// its icon by name and `label`, the icon alone when `label` is empty.
 #[allow(clippy::too_many_arguments)]
 pub fn section(cv: &mut Canvas, text: &mut Text, r: R, icon: &str, label: &str, selected: bool, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Choice, label).icon(icon).on(selected));
     let th = theme::current();
     let radius = r.3 / 2.0;
     if selected {
@@ -144,7 +147,7 @@ pub struct Strip {
 }
 
 fn spaced_width(text: &impl Metrics, s: &str) -> f32 {
-    s.chars().map(|c| text.adv(c, TAB_SIZE, Weight::Mono) + TAB_SPACING).sum::<f32>() - if s.is_empty() { 0.0 } else { TAB_SPACING }
+    crate::emoji::pieces(s).map(|c| text.piece(c.1, TAB_SIZE, Weight::Mono) + TAB_SPACING).sum::<f32>() - if s.is_empty() { 0.0 } else { TAB_SPACING }
 }
 
 impl Strip {
@@ -255,6 +258,10 @@ impl Strip {
                 continue;
             }
             let on = i == active;
+            access::add(cv, tr, || Info::new(Role::Choice, &t.label).on(on));
+            if on {
+                access::add(cv, t.close, || Info::button("").icon("ui/close"));
+            }
             let h = hover(StripHit::Tab(i)).max(hover(StripHit::Close(i)));
             if on {
                 fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, tr.3 / 2.0, th.color("control.button_secondary"));
@@ -274,19 +281,23 @@ impl Strip {
             let mut pen = x;
             let limit = if full > max + 1.0 { max - text.advance(ell, TAB_SIZE, Weight::Mono) } else { f32::MAX };
             let mut buf = [0u8; 4];
-            for c in t.label.chars() {
-                let a = text.advance(c, TAB_SIZE, Weight::Mono);
+            for (_, c) in crate::emoji::pieces(&t.label) {
+                let a = text.piece(c, TAB_SIZE, Weight::Mono);
                 if pen + a - x > limit {
                     text.draw(cv, ell.encode_utf8(&mut buf), pen, base, TAB_SIZE, Weight::Mono, color);
                     break;
                 }
-                text.draw(cv, c.encode_utf8(&mut buf), pen, base, TAB_SIZE, Weight::Mono, color);
+                text.draw(cv, c, pen, base, TAB_SIZE, Weight::Mono, color);
                 pen += a + TAB_SPACING;
             }
             // The close button: on the active tab and on hover.
             let ch = hover(StripHit::Close(i));
             let shown = if on { 0.6 } else { 0.6 * h };
-            if shown > 0.01 || ch > 0.01 {
+            if !on && ch <= 0.01 && shown <= 0.01 {
+                continue;
+            }
+            {
+                let _q = access::quiet(cv);
                 let c = t.close;
                 crate::widgets::highlight(cv, c, CLOSE / 2.0, 0.12, ch);
                 let alpha = shown + (1.0 - shown) * ch;

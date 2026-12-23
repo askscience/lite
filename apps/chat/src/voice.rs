@@ -24,6 +24,9 @@ enum Phase {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     None,
+    /// The assistant asked something aloud and has finished speaking: listen
+    /// for the answer, with nothing to press.
+    Listen,
     /// Show the dots this level (`ai level`).
     Level(f32),
     /// The words heard: the question.
@@ -41,6 +44,8 @@ pub struct Voice {
     phase: Phase,
     /// The question of the running turn was spoken.
     spoken: bool,
+    /// What is being read aloud asks something.
+    awaits: bool,
     last_download: Option<u8>,
 }
 
@@ -67,6 +72,7 @@ impl Voice {
         }
         client::listen(APP);
         self.phase = Phase::Listening;
+        self.awaits = false;
         self.last_download = None;
         true
     }
@@ -85,18 +91,26 @@ impl Voice {
         }
     }
 
+    /// Whether the turn that starts is a conversation by voice: a spoken
+    /// question whose answer will be heard.
+    pub fn by_voice(&self) -> bool {
+        self.spoken && client::installed() && will_speak(&lite_voice::Config::load(), true)
+    }
+
     /// Whether the question of the turn that ends was spoken (and forget it).
     pub fn take_spoken(&mut self) -> bool {
         std::mem::take(&mut self.spoken)
     }
 
     /// The answer to a spoken question (or to any, per the settings) is
-    /// read aloud. True when it is.
-    pub fn speak_reply(&mut self, spoken: bool, text: &str) -> bool {
+    /// read aloud. True when it is. `asked`: it asks the user something, so
+    /// the microphone opens when it ends.
+    pub fn speak_reply(&mut self, spoken: bool, asked: bool, text: &str) -> bool {
         if !will_speak(&lite_voice::Config::load(), spoken) || !client::installed() {
             return false;
         }
         client::speak(APP, text);
+        self.awaits = spoken && (asked || is_question(text));
         self.phase = Phase::Speaking;
         true
     }
@@ -142,6 +156,9 @@ impl Voice {
             Reply::Spoken => {
                 if self.phase == Phase::Speaking {
                     self.phase = Phase::Off;
+                    if std::mem::take(&mut self.awaits) {
+                        return Outcome::Listen;
+                    }
                 }
                 Outcome::None
             }
@@ -164,6 +181,11 @@ impl Voice {
             }
         }
     }
+}
+
+/// Whether an answer ends by asking something.
+fn is_question(text: &str) -> bool {
+    text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '»' | '”' | ')' | '*')).ends_with('?')
 }
 
 /// Whether an answer is read aloud: `speak_replies` is `always`, or
@@ -214,6 +236,17 @@ mod tests {
         let mut v = Voice { phase: Phase::Speaking, ..Voice::default() };
         assert_eq!(v.reply(Reply::Spoken), Outcome::None);
         assert_eq!(v.phase(), "");
+    }
+
+    #[test]
+    fn a_question_read_aloud_is_answered_without_pressing_anything() {
+        assert!(is_question("Rosso o blu? ") && is_question("**Sicuro?**") && !is_question("Fatto."));
+        let mut v = Voice { phase: Phase::Speaking, awaits: true, ..Voice::default() };
+        assert_eq!(v.reply(Reply::Spoken), Outcome::Listen);
+        // Stopped while speaking: the microphone stays closed.
+        let mut v = Voice { phase: Phase::Speaking, awaits: true, ..Voice::default() };
+        assert_eq!(v.reply(Reply::Error { code: "cancelled".into(), message: String::new() }), Outcome::None);
+        assert_eq!(v.reply(Reply::Spoken), Outcome::None);
     }
 
     #[test]

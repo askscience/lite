@@ -981,6 +981,11 @@ fn start_from(arg: &Value) -> Start {
 }
 
 impl App for Main {
+    /// Every key belongs to the program that runs.
+    fn own_key(&self, id: Id, _k: &Key) -> bool {
+        self.win(id).is_some_and(|i| self.wins[i].dialog.is_none() && self.wins[i].menu.is_none())
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if let Some(wi) = self.win(id) {
             view::paint(self, wi, cv);
@@ -1171,10 +1176,9 @@ impl App for Main {
     fn window_menu(&self, id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
         let Some(wi) = self.win(id) else { return Vec::new() };
         let w = &self.wins[wi];
-        let mut v: Vec<lite_ui::chrome::MenuEntry> =
-            w.tabs.iter().enumerate().map(|(i, tab)| lite_ui::chrome::MenuEntry::section(act::TAB + i as u32, self.tab_label(tab), Some("ui/monitor"), i == w.active)).collect();
-        v.extend(lite_ui::chrome::from_menu(&input::menu_entries(self, wi, None, false)));
-        v
+        let mut v = lite_ui::chrome::from_menu(&input::menu_entries(self, wi, None, false));
+        v.extend(w.tabs.iter().enumerate().map(|(i, tab)| lite_ui::chrome::MenuEntry::section(act::TAB + i as u32, self.tab_label(tab), None, i == w.active)));
+        v.into_iter().map(|e| { let spot = input::menu_spot(e.id, &self.settings.font_size.to_string()); e.at(spot) }).collect()
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, id: Id, action: u32) {

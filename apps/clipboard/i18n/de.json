@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Zwischenablage",
+  "clip.nothing": "Noch nichts kopiert",
+  "clip.unavailable": "Zwischenablage nicht verfügbar",
+  "clip.count.one": "{count} Eintrag · {shortcut}",
+  "clip.count.other": "{count} Einträge · {shortcut}",
+  "lite.clipboard.search": "Suchen",
+  "lite.clipboard.image": "Bild",
+  "lite.clipboard.no_match": "Keine Ergebnisse",
+  "lite.clipboard.off": "Der Zwischenablageverlauf ist aus",
+  "lite.clipboard.off.body": "Schalte ihn ein, um Kopiertes wiederzufinden.",
+  "lite.clipboard.nothing.body": "Was du kopierst, Text und Bilder, landet hier."
+}

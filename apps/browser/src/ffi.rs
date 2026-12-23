@@ -68,6 +68,8 @@ pub const W_CLOSE: i32 = 0;
 pub const W_FULLSCREEN: i32 = 1;
 pub const W_MOVE: i32 = 2;
 pub const W_RAISE: i32 = 3;
+pub const W_TILED: i32 = 4;
+pub const W_FLOATS: i32 = 5;
 
 pub const P_MENU: i32 = 0;
 pub const P_LIST: i32 = 1;
@@ -124,6 +126,7 @@ mod sys {
         pub fn lbh_watch_fd(fd: c_int, index: c_int);
         pub fn lbh_timer(ms: c_int);
         pub fn lbh_set_title(title: *const c_char);
+        pub fn lbh_page_script(name: *const c_char, source: *const c_char);
         pub fn lbh_quit();
     }
 }
@@ -167,6 +170,7 @@ mod sys {
     pub unsafe fn lbh_timer(_: c_int) {}
     pub unsafe fn lbh_set_title(_: *const c_char) {}
     #[allow(dead_code)]
+    pub unsafe fn lbh_page_script(_: *const c_char, _: *const c_char) {}
     pub unsafe fn lbh_quit() {}
 }
 
@@ -251,6 +255,12 @@ pub fn view_state(id: u32, state: i32) {
 pub fn view_print(id: u32, path: &str) {
     let p = cs(path);
     unsafe { sys::lbh_view_print(id, p.as_ptr()) }
+}
+/// A script every page runs from its creation on (None takes it away).
+pub fn page_script(name: &str, source: Option<&str>) {
+    let n = cs(name);
+    let s = source.map(cs);
+    unsafe { sys::lbh_page_script(n.as_ptr(), s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) }
 }
 pub fn popup(kind: i32, r: Option<(f32, f32, f32, f32)>) {
     let r = r.unwrap_or((0.0, 0.0, 0.0, 0.0));
@@ -425,6 +435,27 @@ pub extern "C" fn lb_focus(surface: c_int, on: c_int) {
 #[no_mangle]
 pub extern "C" fn lb_resize(w: c_int, h: c_int, scale: f64, framed: c_int) {
     dispatch(Event::Resize { w: w as f32, h: h as f32, scale: scale as f32, framed: framed != 0 });
+}
+
+/// The edge that resizes the window at (`x`, `y`) of its card
+/// ([`lite_ui::edges`]), as Qt's edge flags; 0 for none.
+#[no_mangle]
+pub extern "C" fn lb_edge(w: c_int, h: c_int, framed: c_int, x: f64, y: f64) -> c_int {
+    use lite_ui::edges::{at, Band};
+    let band = if framed != 0 { Band::AROUND } else { Band::WITHIN };
+    let (x, y) = (x as f32, y as f32);
+    let Some(e) = at((w as f32, h as f32), lite_ui::hosted::frame_radius() as f32, band, x, y) else { return 0 };
+    // The window controls keep their clicks.
+    if try_with(|b| crate::bar::on_controls(b, x, y)).unwrap_or(false) {
+        return 0;
+    }
+    let (across, down) = e.sides();
+    let mut q = 0;
+    q |= if down < 0 { 1 } else { 0 };
+    q |= if across < 0 { 2 } else { 0 };
+    q |= if across > 0 { 4 } else { 0 };
+    q |= if down > 0 { 8 } else { 0 };
+    q
 }
 
 /// The outer size a window asking for `want_w`×`want_h` (card and shadow,

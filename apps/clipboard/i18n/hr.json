@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Međuspremnik",
+  "clip.nothing": "Još ništa nije kopirano",
+  "clip.unavailable": "Međuspremnik nije dostupan",
+  "clip.count.one": "{count} stavka · {shortcut}",
+  "clip.count.few": "{count} stavke · {shortcut}",
+  "clip.count.other": "{count} stavki · {shortcut}",
+  "lite.clipboard.search": "Pretraži",
+  "lite.clipboard.image": "Slika",
+  "lite.clipboard.no_match": "Nema rezultata",
+  "lite.clipboard.off": "Povijest međuspremnika je isključena",
+  "lite.clipboard.off.body": "Uključite je da ponovno pronađete što ste kopirali.",
+  "lite.clipboard.nothing.body": "Ovdje dolazi ono što kopirate: tekst i slike."
+}

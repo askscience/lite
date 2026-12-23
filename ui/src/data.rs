@@ -17,6 +17,7 @@
 
 use resvg::tiny_skia::{Color, FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode, Transform};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_circle, fill_rect, fill_rrect, Canvas};
 use crate::feedback::{badge, Tone};
 use crate::geom::R;
@@ -55,6 +56,7 @@ pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<Ic
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
+    access::add(cv, r, || Info::button(label).on(active));
     let th = theme::current();
     let radius = r.3 / 2.0;
     let (bg, fg) = if active { (th.color("control.chip_active"), th.color("palette.accent")) } else { (th.color("control.button_secondary"), th.color("palette.text")) };
@@ -124,11 +126,13 @@ pub fn one_line(widths: &[f32], more_w: f32, x: f32, y: f32, max_w: f32, h: f32,
 
 /// The hover layer of a row.
 pub fn row_hover(cv: &mut Canvas, r: R, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Row, ""));
     widgets::highlight(cv, r, 8.0, 0.06, hover);
 }
 
 /// The ground of a list row: the selection, or the hover.
 pub fn row_ground(cv: &mut Canvas, r: R, selected: bool, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Row, "").on(selected));
     if selected {
         fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, selected_fill());
     } else {
@@ -149,6 +153,7 @@ pub const NAV_LABEL_X: f32 = 38.0;
 /// The ground of a navigation entry: the selection, or the hover ([`nav_row`]
 /// draws it with the label).
 pub fn nav_ground(cv: &mut Canvas, r: R, active: bool, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Row, "").on(active));
     let radius = theme::current().num("style.control_radius").min(r.3 / 2.0);
     if active {
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());

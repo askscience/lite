@@ -163,8 +163,9 @@ is rebuilt. The window opens at once and fills in when the index is ready.
 
 Screenshots and remote icons are fetched lazily by an image thread, only when
 on screen, decoded at most 640 px wide (JPEG at a reduced DCT scale) and kept
-in `~/.cache/lite/store/media` (60 MB, oldest out); 8 MB of decoded pictures
-stay in memory.
+in `~/.cache/lite/store/media` (60 MB, oldest out); the decoded pictures
+in memory stay within 8 MB, or twice the window's pixels when that is more
+(`lite_ui::canvas::picture_budget`).
 
 ### Lite's apps
 

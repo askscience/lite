@@ -38,7 +38,7 @@ Alpine 3.24:
 doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
-doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils wl-clipboard libnotify
+doas apk add lite-desktop foot alsa-utils iw xdg-utils wl-clipboard libnotify font-noto-emoji
 doas apk add lite-swayfx      # machines with a GPU: blur behind the shell (docs/session.md)
 ```
 
@@ -84,7 +84,7 @@ fit on GitHub Pages (1 GB).
 | Package | Contents | Depends on (Recommends, Suggests) |
 |---|---|---|
 | lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
-| lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (swaylock, foot, polkit, lite-swayfx; greetd, gtkgreet) |
+| lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (lite-lock, foot, polkit, lite-swayfx; greetd, gtkgreet, swaylock) |
 | lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
 | lite-browser | binary (desktop entry, icon, translations, widget), built per distribution | Qt 6 WebEngine and Widgets, by soname (rpm, apk) or package (deb), Chromium's helper process and Qt's Wayland plugin; not in lite-desktop |
 | lite-happywalk | binary (desktop entry, icon, translations, widget), built per C library | the Wayland client library, the Vulkan loader and drivers, EGL, xkbcommon, certificates, fonts, lite-icons; not in lite-desktop |
@@ -93,7 +93,9 @@ fit on GitHub Pages (1 GB).
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
-| lite-power | binary | sway, swaylock, lite-session, fonts, lite-icons |
+| lite-power | binary | sway, lite-lock, lite-session, fonts, lite-icons |
+| lite-lock | binary, translations | sway, PAM's `unix_chkpwd` (libpam-modules-bin, pam, linux-pam), fonts, lite-icons |
+| lite-overview, lite-clipboard | binary, translations | sway, fonts, lite-icons |
 | lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils, lite-voice) |
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
 | lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
@@ -115,9 +117,12 @@ Alpine 3.24:
 
 | Role | Debian 13 | Fedora | Alpine 3.24 |
 |---|---|---|---|
-| compositor, lock | sway, swaylock | sway, swaylock | sway, swaylock |
+| compositor | sway | sway | sway |
+| password check of the lock | libpam-modules-bin | pam | linux-pam |
 | fonts | fonts-roboto-unhinted, fonts-dejavu-core | google-roboto-fonts, dejavu-sans-fonts, dejavu-sans-mono-fonts | font-roboto, font-dejavu |
 | serif font (Reader) | in fonts-dejavu-core | dejavu-serif-fonts | in font-dejavu |
+| colour emoji (Recommends) | fonts-noto-color-emoji | google-noto-color-emoji-fonts | font-noto-emoji |
+| Chinese, Japanese, Korean (Suggests) | fonts-noto-cjk | google-noto-sans-cjk-vf-fonts | font-noto-cjk |
 | session bus | dbus | dbus-daemon | dbus |
 | seat | systemd-logind (nothing to add) | systemd-logind | seatd |
 | power actions | polkitd (Recommends) | polkit (Recommends) | doas |
@@ -155,7 +160,11 @@ reads in `data/keys/` (`share/lite/<app>/keys/`). In `packages.toml`, `tier`
 (minimal, mid, strong, gpu) and `memory` (MiB) of a package go into its
 metainfo for lite-store's hardware check ([store.md](store.md#lites-apps)).
 
-Each package also installs its README and the GPL-3.0 license. Files under
+Each package also installs its README and the GPL-3.0 license. Beside it,
+`LICENSES.crates.txt.gz` holds the licences of every Rust crate linked into the
+program, with the fonts they embed (`scripts/release/crate-licenses.py`, run by
+`scripts/package.sh`), and lite-voice adds those of its native libraries
+(`voice/native/licenses/`). Files under
 `/etc` are configuration files (kept when changed: `dpkg` conffiles, rpm
 `%config(noreplace)`; apk keeps a changed file and writes the new one as
 `.apk-new`). No package runs a script on install or removal.
@@ -172,7 +181,7 @@ what the system has:
 | Wi-Fi and Bluetooth radio on/off | NetworkManager or BlueZ over D-Bus, else `/dev/rfkill` | `/dev/rfkill` when writable, else `doas -n lite-powerctl rfkill` (or `sudo -n`) | `sys/src/rfkill.rs`, `sys/src/helper.rs` |
 | brightness | sysfs when writable (video group, udev rule), else logind's `SetBrightness` | sysfs: the user must be in `video` | `core/src/system.rs` |
 | language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmap`, `/etc/locale.conf`; English (US) otherwise | `session/session-env.sh` |
-| fonts | Roboto and DejaVu folders of each distribution | | `ui/src/text.rs` |
+| fonts | Roboto, DejaVu and Noto Color Emoji folders of each distribution; every other font by looking into the files | | `ui/src/text.rs`, `emoji.rs`, `fonts.rs` |
 
 What is left, and only documented:
 
@@ -188,6 +197,8 @@ What is left, and only documented:
   `command = "lite-greeter"` in greetd's own `/etc/greetd/config.toml` and keep
   its `user` line (`_greetd` on Debian, `greetd` on Fedora and Alpine). On
   Alpine that user also needs the `seat`, `input` and `video` groups.
+- **The graphics clock rule** (`90-lite-gpu-clock.rules`, Intel i915 only) applies
+  from the next boot, or after `udevadm trigger -s drm`.
 - **The udev rule** (`/etc/udev/rules.d/90-lite-backlight.rules`) applies from
   the next boot, or after `udevadm trigger -s backlight`.
 - **Fedora with SELinux enforcing** has not been tried with Lite's login
@@ -282,7 +293,7 @@ wayland), so it is built in each distribution's own container by
 [`packaging/swayfx/build.sh`](../packaging/swayfx/build.sh):
 
 ```sh
-packaging/swayfx/build.sh deb|rpm|apk OUT    # as root in debian:13, fedora, alpine:3.24
+packaging/swayfx/build.sh deb|rpm|apk OUT    # as root in debian:13, fedora:43, alpine:3.24
 # OUT/lite-swayfx-<version>-<fmt>.tar.gz   the files, laid out from /
 # OUT/lite-swayfx-<version>-<fmt>.depends  what the programs link, one per line
 ```
@@ -292,17 +303,24 @@ The pins (sources checked by SHA-256, in the script):
 | Format | SwayFX | scenefx | wlroots | Why |
 |---|---|---|---|---|
 | deb (Debian 13) | 0.5.3 (sway 1.11) | 0.4.1 | 0.19.3, built in | Debian 13 has wayland 1.23 and libdrm 2.4.124, older than SwayFX 0.6 needs (1.24, 2.4.129), and wlroots 0.18 only |
-| rpm (Fedora 45) | 0.6.2 (sway 1.12) | 0.5 | Fedora's 0.20.x | Fedora ships the same wlroots series |
+| rpm (Fedora 43 and newer) | 0.6.2 (sway 1.12) | 0.5 | 0.20.3, built in | One package for every Fedora, and each has a wlroots of another series |
 | apk (Alpine 3.24) | 0.6.2 (sway 1.12) | 0.5 | 0.20.3, built in | Alpine 3.24 has wlroots 0.19 only |
 
 - Everything goes in `/usr/lib/lite/swayfx` (prefix of the meson build) plus
   `/usr/bin/lite-swayfx`, which puts that `bin/` first on `PATH` (so the
   `swaymsg` and `swaynag` sway runs are SwayFX's) and runs its `sway`. The
   distribution's sway is never touched; both can be installed.
+- The Fedora package is built in the oldest Fedora still supported
+  (`fedora:43`; raise it in `publish.yml` and `check.yml` when that one ends):
+  what it links there is in the newer ones too, not the other way round. One
+  library breaks that rule, libdisplay-info (`.so.2` in 43, `.so.3` in 45): it
+  is built in. The
+  install test runs on that release and on `fedora:latest`. lite-browser's
+  package follows the same rule.
 - scenefx is in no distribution and is always linked in statically. wlroots is
-  the distribution's when it has the series SwayFX needs (any patch release:
-  same ABI), else built in statically; the distribution's other wlroots is
-  then removed from the build container, or scenefx would link both. The
+  Alpine's when it has the series SwayFX needs (any patch release: same ABI),
+  else built in statically; a wlroots of another series is then removed from
+  the build container, or scenefx would link both. The
   static wlroots and scenefx both define two wlroots-internal helpers (the
   same code; the shared libwlroots hides them), so the link takes
   `--allow-multiple-definition`.
@@ -345,7 +363,7 @@ against that distribution's Qt. So it is the one app built per distribution,
 by [`packaging/browser/build.sh`](../packaging/browser/build.sh):
 
 ```sh
-packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora, alpine:3.24
+packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora:43, alpine:3.24
 # OUT/lite-browser-<version>-<fmt>.tar.gz   the files, laid out from /
 # OUT/lite-browser-<version>-<fmt>.depends  the system packages it needs
 ```
@@ -398,8 +416,8 @@ packaging/games/build.sh musl OUT [happywalk] [oorbit]    # as root in alpine:3.
   `build.sh` pins its SHA-256. To raise it: `GODOT_VERSION` or `GODOT_REV` in the
   script, build, upload the archive to a release of that name, put its sum in
   `GODOT_MUSL_SHA256`.
-- `/usr/share/licenses/lite-<game>/` holds, besides the GPL, `LICENSES.crates.txt`
-  (every Rust crate in the program, `scripts/release/crate-licenses.py`), and
+- `/usr/share/licenses/lite-<game>/` holds, besides the GPL, `LICENSES.crates.txt.gz`
+  as every app, and
   `LICENSES.godot.txt` (Godot and everything in it, as the engine lists it) or
   `LICENSE.DejaVu.txt` (Happy Walk's typeface).
 - `packages.toml` marks both with `tier = "gpu"`. A package with `formats` exists
@@ -612,6 +630,10 @@ eSpeak NG data 12 MB, the compressed archive 17.8 MB; the stripped lite-voice
 binary 22.8 MB.
 
 ## Versions
+
+An app that is still being finished carries `hold = true` in
+`packaging/packages.toml`: it is built and tested with the rest, but has no
+package and is not in the store's catalog.
 
 Each crate has its own version in its `Cargo.toml`; lite-session's is in
 `session/VERSION.toml`. Raise only the version of what changed. An app that

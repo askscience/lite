@@ -265,7 +265,7 @@ impl Renderer {
     /// just made).
     fn trim(&mut self) {
         for thumbs in [false, true] {
-            let budget = if thumbs { THUMB_BUDGET } else { page_budget() };
+            let budget = if thumbs { THUMB_BUDGET } else { lite_ui::canvas::picture_budget(page_budget()) };
             while (if thumbs { self.thumb_bytes } else { self.page_bytes }) > budget {
                 let oldest = self.pix.iter().filter(|(k, _)| matches!(k, Key::Thumb(_)) == thumbs).min_by_key(|(_, e)| e.used).map(|(k, e)| (*k, e.used));
                 let Some((k, used)) = oldest else { break };

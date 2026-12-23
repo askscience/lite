@@ -1,0 +1,6 @@
+# Intel graphics (i915): raise the clock at 60 % load instead of 95 %, lower it
+# below 40 % instead of 85 %. A compositor that misses every second refresh is
+# busy 70 % of the time: with the driver's limits the clock then stays low and the
+# desktop locks at 30 fps. At idle the GPU sleeps as before (docs/performance.md).
+# The lower limit first: the driver may refuse an upper one below it.
+ACTION=="add|change", SUBSYSTEM=="drm", KERNEL=="card[0-9]", DRIVERS=="i915", TEST=="gt/gt0/rps_up_threshold_pct", ATTR{gt/gt0/rps_down_threshold_pct}="40", ATTR{gt/gt0/rps_up_threshold_pct}="60"

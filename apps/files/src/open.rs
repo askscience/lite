@@ -121,8 +121,7 @@ impl Apps {
             return;
         }
         self.loaded = true;
-        let lang = std::env::var("LANG").unwrap_or_default();
-        let lang = lang.split(['_', '.']).next().unwrap_or("").to_string();
+        let lang = lite_ui::i18n::language().to_string();
         let mut seen = std::collections::HashSet::new();
         for d in data_dirs() {
             let dir = d.join("applications");

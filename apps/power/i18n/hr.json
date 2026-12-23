@@ -3,5 +3,10 @@
   "lite.power.suspend": "Suspendiraj",
   "lite.power.logout": "Odjava",
   "lite.power.reboot": "Ponovno pokretanje",
-  "lite.power.poweroff": "Isključi"
+  "lite.power.poweroff": "Isključi",
+  "power.restartConfirmTitle": "Ponovno pokrenuti ovo računalo?",
+  "power.restartConfirmBody": "Odmah će se ponovno pokrenuti. Prvo spremite sve otvorene radove.",
+  "power.powerOffConfirmTitle": "Isključiti ovo računalo?",
+  "power.powerOffConfirmBody": "Odmah će se isključiti. Prvo spremite sve otvorene radove.",
+  "common.cancel": "Odustani"
 }

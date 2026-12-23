@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Lõikelaud",
+  "clip.nothing": "Veel pole midagi kopeeritud",
+  "clip.unavailable": "Lõikelaud pole saadaval",
+  "clip.count.one": "{count} üksus · {shortcut}",
+  "clip.count.other": "{count} üksust · {shortcut}",
+  "lite.clipboard.search": "Otsi",
+  "lite.clipboard.image": "Pilt",
+  "lite.clipboard.no_match": "Tulemusi pole",
+  "lite.clipboard.off": "Lõikelaua ajalugu on välja lülitatud",
+  "lite.clipboard.off.body": "Lülita see sisse, et kopeeritu uuesti üles leida.",
+  "lite.clipboard.nothing.body": "Siia jõuab kõik, mida kopeerid, nii tekst kui ka pildid."
+}

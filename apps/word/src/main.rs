@@ -874,6 +874,11 @@ impl Word {
 }
 
 impl App for Word {
+    /// Tab in the text.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open()
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
         if !self.traced {

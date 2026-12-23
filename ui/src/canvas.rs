@@ -22,10 +22,16 @@ pub struct Canvas<'a> {
     h: u32,
     /// Device pixels per logical pixel (the output's scale; 1 on the netbook).
     s: f32,
+    /// Controls painted here say what they are ([`crate::access`]).
+    asks: bool,
+    /// How far what is painted is moved from its place ([`Canvas::shifted`]), logical.
+    moved: (f32, f32),
 }
 
 thread_local! {
     static PAINT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+    /// Device pixels of the largest surface painted so far.
+    static PAINT_PIXELS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The scale of the surface being painted (or last painted): for code that
@@ -34,8 +40,18 @@ pub fn paint_scale() -> f32 {
     PAINT_SCALE.with(|s| s.get())
 }
 
-pub(crate) fn set_paint_scale(s: f32) {
+/// Bytes a cache of pictures made for the screen may keep: `floor`, or twice
+/// the largest surface painted so far when that is more. What a window shows at
+/// once always fits: under a fixed limit a large HiDPI window threw out pictures
+/// still on show, asked for them again, and they flickered without end.
+pub fn picture_budget(floor: usize) -> usize {
+    floor.max(PAINT_PIXELS.with(|p| p.get()).saturating_mul(4 * 2))
+}
+
+/// A surface of `dw` x `dh` device pixels at scale `s` is about to be painted.
+pub(crate) fn set_paint_target(s: f32, dw: u32, dh: u32) {
     PAINT_SCALE.with(|c| c.set(s));
+    PAINT_PIXELS.with(|p| p.set(p.get().max(dw as usize * dh as usize)));
 }
 
 pub fn paint(color: Color) -> Paint<'static> {
@@ -51,7 +67,7 @@ impl<'a> Canvas<'a> {
     /// A canvas whose pixels are the area at (`ox`, `oy`) of a `w`×`h` surface,
     /// one pixel per logical pixel.
     pub fn new(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0 }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0, asks: false, moved: (0.0, 0.0) }
     }
 
     /// A canvas for a surface of `w`×`h` logical pixels drawn at `scale` device
@@ -59,7 +75,32 @@ impl<'a> Canvas<'a> {
     /// (`ox`, `oy`), in device pixels. Painting code keeps logical coordinates;
     /// shapes, text and icons are drawn at the device resolution.
     pub fn scaled(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32, scale: f32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 } }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 }, asks: false, moved: (0.0, 0.0) }
+    }
+
+    /// Whether the controls painted here should say what they are ([`crate::access`]).
+    #[inline]
+    pub fn asks(&self) -> bool {
+        self.asks
+    }
+
+    pub(crate) fn ask(&mut self, on: bool) {
+        self.asks = on;
+    }
+
+    /// Lets a layer of `from` (a canvas of its own, its corner at (`x`, `y`) of
+    /// `from`) tell of its controls where `from` does.
+    pub fn part_of(mut self, from: &Canvas, x: f32, y: f32) -> Canvas<'a> {
+        self.asks = from.asks;
+        self.moved = (from.moved.0 + x, from.moved.1 + y);
+        self
+    }
+
+    /// `r` and what shows of the canvas, where they are on the surface.
+    pub(crate) fn on_surface(&self, r: R) -> (R, R) {
+        let (dx, dy) = self.moved;
+        let c = self.clip();
+        ((r.0 + dx, r.1 + dy, r.2, r.3), (c.0 + dx, c.1 + dy, c.2, c.3))
     }
 
     /// Surface width in logical pixels (not the clip's).
@@ -237,11 +278,14 @@ impl<'a> Canvas<'a> {
     /// it, with no new layout. What lands outside the surface is cut off.
     pub fn shifted(&mut self, dx: f32, dy: f32, draw: impl FnOnce(&mut Canvas)) {
         let (dx, dy) = ((dx.round() * self.s).round(), (dy.round() * self.s).round());
+        let moved = self.moved;
+        self.moved = (moved.0 + dx / self.s, moved.1 + dy / self.s);
         self.ox -= dx;
         self.oy -= dy;
         draw(self);
         self.ox += dx;
         self.oy += dy;
+        self.moved = moved;
     }
 }
 
@@ -651,6 +695,15 @@ mod tests {
     use resvg::tiny_skia::Pixmap;
 
     #[test]
+    fn pictures_on_show_always_fit() {
+        // A maximised window on a 3072 x 1920 screen, then a small menu.
+        assert_eq!(picture_budget(6 << 20), 6 << 20);
+        set_paint_target(2.0, 3072, 1920);
+        set_paint_target(2.0, 300, 200);
+        assert_eq!(picture_budget(6 << 20), 3072 * 1920 * 4 * 2);
+    }
+
+    #[test]
     fn fill_px_writes_every_pixel() {
         for n in [1usize, 3, 4, 7] {
             let mut area = vec![0u8; n * 4];
@@ -835,7 +888,7 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
     let Some(mut layer) = Pixmap::new(w, h) else { return };
     {
-        let mut sub = Canvas::scaled(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height(), s);
+        let mut sub = Canvas::scaled(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height(), s).part_of(cv, 0.0, 0.0);
         draw(&mut sub);
     }
     blend_device(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);

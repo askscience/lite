@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Aizvērt logu",
   "lite.window.newWindow": "Jauns logs",
   "lite.window.closeAll": "Aizvērt visus logus",
-  "lite.window.keepInDock": "Paturēt dokā"
+  "lite.window.keepInDock": "Paturēt dokā",
+  "lite.window.menu.file": "Fails",
+  "lite.window.menu.edit": "Rediģēt",
+  "lite.window.menu.view": "Skats",
+  "lite.window.menu.playback": "Atskaņošana",
+  "lite.window.menu.insert": "Ievietot",
+  "lite.window.menu.format": "Formāts",
+  "lite.window.menu.tools": "Rīki",
+  "lite.window.menu.go": "Doties"
 }

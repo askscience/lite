@@ -3,5 +3,10 @@
   "lite.power.suspend": "Slumre",
   "lite.power.logout": "Log ud",
   "lite.power.reboot": "Genstart",
-  "lite.power.poweroff": "Sluk"
+  "lite.power.poweroff": "Sluk",
+  "power.restartConfirmTitle": "Genstart denne maskine?",
+  "power.restartConfirmBody": "Den genstarter nu. Gem åbent arbejde først.",
+  "power.powerOffConfirmTitle": "Sluk denne maskine?",
+  "power.powerOffConfirmBody": "Den lukker ned nu. Gem åbent arbejde først.",
+  "common.cancel": "Annuller"
 }

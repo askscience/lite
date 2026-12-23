@@ -12,6 +12,7 @@
 
 use super::TextField;
 use crate::button::IconButton;
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rrect, Canvas};
 use crate::color::mix;
 use crate::geom::R;
@@ -58,16 +59,21 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
     }
     let th = theme::current();
     let radius = r.3 / 2.0;
-    if f.focused {
+    let focused = f.focused && !access::elsewhere();
+    if focused {
         super::frame(cv, r, radius, true);
     } else {
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
     }
-    let icon = if f.focused { th.color("palette.text") } else { th.color("palette.muted") };
+    let icon = if focused { th.color("palette.text") } else { th.color("palette.muted") };
     icons::search(cv, r.0 + r.3 * 0.45 + 2.0, r.1 + r.3 / 2.0, 16.0, icon);
     // The placeholder ends in an ellipsis inside the pill, never under the clear
     // button or a control beside it (typed text is clipped by the field).
-    f.paint_bare(cv, text, parts.field, SIZE, "");
+    access::add(cv, r, || Info::new(Role::Field, placeholder).on(f.focused));
+    {
+        let _parts = access::quiet(cv);
+        f.paint_bare(cv, text, parts.field, SIZE, "");
+    }
     if f.is_empty() && !placeholder.is_empty() {
         let fr = parts.field;
         let base = (fr.1 + fr.3 / 2.0 + SIZE * 0.36).round();

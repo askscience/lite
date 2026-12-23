@@ -2,15 +2,20 @@
 //!
 //! One surface on every output, also on a screen plugged in later. The picture is
 //! painted once per preset and output size, then only copied.
+//! `lite-background input` gives sway the touchpad, mouse and keyboard settings of
+//! Settings > Desktop ([`lite_core::input`]).
 //! `lite-background png FILE [WIDTH HEIGHT [PRESET]]` writes it as a PNG instead
 //! (the login screen uses it). Message: `reload` (the settings changed).
-//! A right click on the empty desktop opens the widget editor (`lite-widgets edit`).
-
+//! `lite-background picture FILE` makes a picture of the user's the wallpaper
+//! ([`picture`]). A right click on the empty desktop opens its menu ([`desk_menu`]).
 //!
 //! It also looks after the screens, being the one part that is always there: when a
 //! screen is plugged in or out it brings them to the settings saved in Settings >
 //! Display ([`lite_core::displays`]), and never leaves the user without one.
 //! `lite-background fix-outputs` does the same once, at the start of a session.
+
+mod desk_menu;
+mod picture;
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::{Duration, Instant};
@@ -18,8 +23,11 @@ use std::time::{Duration, Instant};
 use lite_core::sway::Ipc;
 use lite_core::{bus, displays, wallpaper, Settings};
 use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_RIGHT};
+use lite_ui::keys;
 use lite_ui::tiny_skia::{Pixmap, PixmapPaint, Transform};
-use lite_ui::Canvas;
+use lite_ui::{Canvas, Key};
+
+use desk_menu::DeskMenu;
 
 /// How long the shell takes to settle on a screen that came or went.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -33,6 +41,7 @@ struct Background {
     screens: Vec<(String, bool)>,
     /// When to bring stray windows back on screen: once the bar has its place again.
     fit_at: Option<Instant>,
+    menu: Option<DeskMenu>,
 }
 
 /// Turns off outputs without a mode (`Ipc::disable_phantom_outputs`), then brings
@@ -48,13 +57,24 @@ fn fix_outputs() {
     }
 }
 
+impl Background {
+    fn close_menu(&mut self, cx: &mut Cx<Self>) {
+        if let Some(m) = self.menu.take() {
+            cx.destroy(m.id);
+        }
+    }
+}
+
 impl App for Background {
     /// The wallpaper does not use the theme: a theme edit costs nothing here.
     fn uses_theme(&self) -> bool {
         false
     }
 
-    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+    fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.id == id) {
+            return m.paint(cv);
+        }
         let (w, h) = (cv.width(), cv.height());
         let which = self.preset;
         self.pictures.retain(|(k, _)| *k == which);
@@ -70,7 +90,11 @@ impl App for Background {
     }
 
     /// An output came, went or got another size: pictures of old sizes go.
-    fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, _w: u32, _h: u32) {
+    fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.id == id) {
+            m.configured(w, h);
+            return cx.mark(id);
+        }
         let sizes: Vec<_> = cx.covers().filter_map(|i| cx.size(i)).collect();
         self.pictures.retain(|(_, p)| sizes.contains(&(p.width(), p.height())));
     }
@@ -112,10 +136,25 @@ impl App for Background {
         self.fit_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
     }
 
-    fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
-        if let Pointer::Press { button: BTN_RIGHT, .. } = ev {
-            bus::send_or_start(bus::WIDGETS, "edit");
+    fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if let Some(m) = self.menu.as_mut().filter(|m| m.id == id) {
+            if m.pointer(cx, ev) {
+                self.close_menu(cx);
+            }
+        } else if let Pointer::Press { button: BTN_RIGHT, x, y } = ev {
+            self.close_menu(cx);
+            self.menu = Some(DeskMenu::open(cx, x, y));
         }
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if k.code == keys::code::ESC {
+            self.close_menu(cx);
+        }
+    }
+
+    fn closed(&mut self, _cx: &mut Cx<Self>, id: Id) {
+        self.menu = self.menu.take().filter(|m| m.id != id);
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
@@ -152,6 +191,21 @@ fn main() {
         // Run by the session before the shell starts.
         return fix_outputs();
     }
+    if args.get(1).map(String::as_str) == Some("input") {
+        // Run by the session at its start and after every reload of sway.
+        return lite_core::input::Input::load().apply(&Default::default());
+    }
+    if args.get(1).map(String::as_str) == Some("picture") {
+        let Some(file) = args.get(2) else {
+            eprintln!("usage: lite-background picture FILE");
+            std::process::exit(2);
+        };
+        if let Err(e) = picture::choose(file.as_ref()) {
+            eprintln!("lite-background: {file}: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("png") {
         export_png(&args);
     }
@@ -160,7 +214,7 @@ fn main() {
             cx.cover_outputs(LayerSpec::background("lite-background"));
             let ipc = Ipc::connect_to(r#"["output"]"#);
             let screens = displays::connected(&displays::screens_now());
-            Background { preset: Settings::load().wallpaper, pictures: Vec::new(), ipc, screens, fit_at: None }
+            Background { preset: Settings::load().wallpaper, pictures: Vec::new(), ipc, screens, fit_at: None, menu: None }
         });
     }
 }

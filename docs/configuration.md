@@ -4,7 +4,8 @@
 
 | File | Written by | Read by |
 |---|---|---|
-| `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher | lite-dock, lite-background, lite-settings, lite-launcher |
+| `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher, lite-clipboard | lite-dock, lite-background, lite-settings, lite-launcher, lite-lock, lite-clipboard |
+| `~/.local/state/lite/clipboard/` (0700, files 0600) | lite-clipboard, only with `clipboard_keep=1` | lite-clipboard: the history, one file per item, not encrypted |
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |
@@ -14,8 +15,11 @@
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
+| `~/.config/lite/input.conf` | lite-settings (Desktop) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
+| `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
+| `~/.local/share/lite/clock/next-alarm` | lite-clock | lite-quick (the clock's menu) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
-| `~/.config/lite/weather.conf` | the user (optional) | lite-bar (the weather's place) |
+| `~/.config/lite/weather.conf` | lite-settings (Language and region), the user | lite-bar (the weather's place) |
 | `~/.local/share/lite/studio/songs/*.json` (0600) | lite-studio (its window and `--song-job` process) | the same: AI songs under way, with no key; gone once the song is on its track |
 | `~/.cache/lite/studio/stems/*.stem` | lite-studio | lite-studio (window, MCP server): clips and tracks rendered ahead ([apps/studio](../apps/studio/README.md)); at most a quarter of the free disk or 2 GB, safe to delete |
 | `~/.cache/lite/weather.json` | `lite-bar-weather` (started by lite-bar) | lite-bar, lite-quick (the last reading, 30 min) |
@@ -33,15 +37,26 @@
 dock=1                 # show the dock
 intellihide=1          # hide it while a window covers it
 dock_size=0            # icon size: 0 small (36 px), 1 medium (44), 2 large (52)
-wallpaper=0            # 0 Night, 1 Dawn, 2 Forest
+windows=windows        # windows, or tiling: Lite's windows share the screen
+gap=8                  # pixels between tiles, 0 to 40; without it the sway config's
+window_menu=menubar    # the focused window's menus in the bar: menubar, single, off
+wallpaper=0            # 0 Night, 1 Dawn, 2 Forest, or the number of a picture
 pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
+lock_after=5           # minutes without input before the lock (0: never)
+screen_off_after=10    # and before the screens turn off (0: never)
+lock_on_suspend=1      # lock before sleep
+lock_music=1           # the music's controls on the lock screen
+lock_notifications=1   # how many notifications wait, never their text
+clipboard=1            # remember what is copied
+clipboard_keep=0       # keep it after logging out, on disk, not encrypted
+clipboard_mb=16        # the most it takes, in MB
 ```
 
 `pinned` lists desktop entry names (the file name without `.desktop`), in dock
 order. After editing it by hand, tell the apps:
 
 ```sh
-lite-dock reload; lite-background reload
+lite-dock reload; lite-background reload; lite-settings reload
 ```
 
 ### weather.conf
@@ -129,6 +144,12 @@ Language and region; absent means Automatic), else `LC_ALL`, `LC_MESSAGES`,
 `LANG`, falling back to English
 ([porting.md](porting.md#translations)). The bar's date uses the weekday and month
 names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
+
+The other programs of the session follow at the next login: lite-session reads
+the same file and sets `LANGUAGE`, and `LC_MESSAGES` where that locale exists
+(always on musl). Only messages change: dates, numbers and the rest of the
+system keep their locale, and nothing needs root. `LITE_SYSTEM_LANG` holds the
+system's own locale, so Automatic still means that one.
 
 ## Environment variables
 

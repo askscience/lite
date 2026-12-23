@@ -76,6 +76,11 @@ fn bar_y(b: &Browser) -> f32 {
 }
 
 /// The y of the window controls' row.
+/// Whether (`x`, `y`) is on a window control.
+pub fn on_controls(b: &Browser, x: f32, y: f32) -> bool {
+    chrome::hit(controls_cy(b), x, y).is_some()
+}
+
 fn controls_cy(b: &Browser) -> f32 {
     if b.compact() {
         BAR_H / 2.0

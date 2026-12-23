@@ -61,11 +61,13 @@ card; SwayFX's `corner_radius` is global, so other programs' windows get the
 same corners (no blur, no shadow). Windows have no `blur_ignore_transparent`
 in SwayFX: the corner radius keeps the blur inside the card, and `blur_xray`
 stays off so a window blurs what is really behind it. Layer surfaces keep
-their own corners and shadows; their soft shadows are blurred under too (only
-fully transparent pixels are left out), so the blur's colors stay neutral
-(`blur_brightness`, `blur_contrast`, `blur_saturation` 1.0, `blur_noise` 0):
-SwayFX's defaults darkened the blurred area and the shadows of the dock and
-the menus ended in a hard band. A copied `~/.config/lite/sway-config` needs the
+their own corners and shadows. Lite's SwayFX leaves what is under a shadow sharp
+(`scenefx-*-sharp-shadows.patch`: black and less than half opaque counts as
+transparent), as around windows; unpatched it blurs under every pixel that is
+not fully transparent, and the shadow of the dock and the menus is a halo. The
+blur's colors stay neutral (`blur_brightness`, `blur_contrast`,
+`blur_saturation` 1.0, `blur_noise` 0): SwayFX's defaults darken the blurred
+area. A copied `~/.config/lite/sway-config` needs the
 `include` line too. lite-bar sends the theme's blur radius and passes (and blur
 off for `style.blur` off), corner radius and shadow (color alpha 0 with
 `style.shadows` off) to SwayFX when it starts and whenever the theme changes
@@ -88,17 +90,60 @@ draws the background).
 | Super+Return | terminal (lite-terminal, else foot) |
 | Super+Q | close the window |
 | Super+F | full screen |
-| Super+Shift+Space | floating on or off |
+| Super+Shift+Space | the focused window: floating, or a tile |
+| Super+T | windows or tiling, for the whole desktop (`lite-bar tiling toggle`) |
 | Super+arrows, Super+Shift+arrows | focus, move |
 | Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
 | Super+N | a new workspace (`lite-bar workspace new`) |
+| Super+Shift+N | remove this workspace: its windows go to the one before, else after (`lite-bar workspace remove`) |
+| Super+Tab | every window of every workspace (`lite-overview toggle`) |
+| Alt+Tab, Alt+Shift+Tab | the next and the previous window of the workspace (`lite-overview next\|prev`) |
+| Super+V | the clipboard's history (`lite-clipboard toggle`) |
+| Super+L | lock ([lock.md](lock.md)) |
 | Super+K | show or hide the on-screen keyboard (`lite-keyboard toggle`) |
 | Print, Shift+Print, Alt+Print | a screenshot of the whole screen, a region, the focused window (`lite-screenshot full\|region\|focused`): saved to `~/Pictures/Screenshots` and copied |
 | Ctrl+Print | start a screen recording, or stop the one that is on (`lite-capture toggle`) |
-| Ctrl+Alt+Down, Ctrl+Alt+Up | open the launcher, close it |
+| Ctrl+Alt+Down, Ctrl+Alt+Up | as the swipes down and up below |
+| the sound, microphone and light keys | volume, mute, the screen's and the keyboard's light, with a card that shows the value (`lite-quick volume up` and its like); also while locked |
+| Super+Space | the other keyboard layout, when Settings has two |
 | Super+Shift+C | reload the config |
 | Super+Shift+E | leave the session |
+
+### Windows and tiling
+
+Settings > Desktop > Layout, one choice for every workspace as in LiteAura:
+
+- **Windows** (the default): Lite's windows float. The plain mouse moves one by its
+  header and resizes it from any side or corner
+  ([lite-ui.md](lite-ui.md#windows)). Other programs' windows are tiled by sway.
+- **Tiling**: Lite's windows are tiles too. A new one takes half of the focused
+  tile, split along its longer side. The password dialog stays floating, and so
+  does a window put so with Super+Shift+Space.
+
+The config has the rule for Windows (`for_window [app_id="^lite-"] ... floating
+enable`); with Tiling on, lite-bar adds one after it, at its start and whenever
+sway reads its config again, and follows the focus on the sway events it already
+gets. Switching moves the open windows: into tiles in the order they stand on the
+screen, and back to the size and place each had (a window opened as a tile goes
+around the middle). Gap is `gaps inner`, left at the config's 4 px until it is set.
+
+Dragging the gap between two tiles resizes them. lite-bar keeps a see-through
+strip in every gap of the workspace on screen (`apps/bar/src/seams.rs`), 12 px wide
+with the usual gap: the gap and the 4 px that Lite's tiles leave to it on each side.
+It lies under the windows, so what floats is never covered. The strips are looked at
+once, 60 ms after a window or workspace event, and not otherwise. Super with the right
+button resizes a tile from anywhere in it; Super with the left one moves it onto
+another tile, to swap or split it.
+
+### The Super key
+
+sway sees no difference between a tap of Super and Super held to drag a window: the
+binding on its release runs in both cases. So the config binds Super going down and up
+to commands that do nothing (`nop lite-super down`, `up`), lite-bar hears both as
+binding events and opens the launcher for a tap only: when no window changed its place
+or size in between and, over tiles, when it was shorter than 0.6 s (a tile stays in
+its place until it is dropped).
 
 ### Gestures
 
@@ -108,8 +153,8 @@ LiteAura's touchpad gestures, as sway's `bindgesture` lines:
 |---|---|
 | left | next workspace |
 | right | previous workspace |
-| down | open the launcher |
-| up | close the launcher (LiteAura opens the window overview; Lite has none yet) |
+| down | open the launcher, or close the overview |
+| up | open the overview (lite-overview), or close the launcher |
 
 The steps run `lite-bar workspace next|prev`, which follows LiteAura's rule:
 past the last workspace a new one when the current holds windows (up to 9),
@@ -130,8 +175,41 @@ exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
+    lite-clipboard &'
 ```
+
+### Screens
+
+Settings > Display sets each screen's scale, resolution and refresh rate, turns it on
+or off and says where it stands beside the others. A change goes to sway at once and
+asks "Keep these settings?": without an answer in 15 seconds the screens go back to
+how they were, and so do the windows it moved. What is kept is written to
+`~/.config/lite/displays.conf`, one `output` line of sway configuration per screen,
+which the sway config includes, so it holds from the first frame of the next login,
+after a reload and when a screen is plugged in again:
+
+```
+output "Dell Inc. U2720Q ABC123" enable mode 3840x2160@59.997Hz scale 1.5 position 1536 0
+output "Apple Computer Inc Color LCD Unknown" enable mode 3072x1920@60.000Hz scale 2 position 0 0
+```
+
+- A screen is named by make, model and serial, so it keeps its settings on another
+  connector; by the connector when it says none of them, or when two equal screens
+  are connected. Lines of screens that are not there are kept.
+- One screen always stays on. A laptop whose own panel is turned off beside a monitor
+  gets it back when the monitor is not there: `lite-background` hears sway's output
+  events, brings a screen that comes or goes to its saved settings and turns one on
+  when none is left. Windows left outside the screens are brought back in.
+- The bar, the dock and the widgets go to a screen that is there when theirs is
+  turned off; every screen has the wallpaper.
+- A copy of the sway config made before this (`~/.config/lite/sway-config`) lacks the
+  `include ~/.config/lite/displays.conf` line: `fix-outputs` sets the saved screens at
+  login all the same.
+
+The logic is `lite_core::displays`; the map of the screens is `lite_ui::screenmap`.
+
+### fix-outputs
 
 `lite-background fix-outputs` runs first and the shell waits for it: it turns
 off outputs that sway reports active with no mode (`0x0`). Some Macs show such a
@@ -165,6 +243,9 @@ elogind for it ([store.md](store.md#what-each-distribution-needs)).
 `lite-notifications` is the notification daemon (banners, the bell's center,
 do not disturb) and runs the periodic checks: Store updates and Contacts
 birthdays ([notifications.md](notifications.md)).
+`lite-lock --daemon` locks the session when nobody is there and before sleep and
+turns the screens off ([lock.md](lock.md)). `lite-clipboard` remembers what is copied
+([apps.md](apps.md#lite-clipboard)).
 `lite-keyboard --daemon` keeps the on-screen keyboard ready to open with a text
 field; it quits at once when the keyboard is off in its settings, as it is by
 default without a touch screen ([apps/keyboard](../apps/keyboard)).

@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Sob",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Koledar ni nameščen",
-  "lite.quick.calendarMissingBody": "Namestite lite-calendar, da tukaj vidite svoje dogodke."
+  "lite.quick.calendarMissingBody": "Namestite lite-calendar, da tukaj vidite svoje dogodke.",
+  "settings.power.keyboardBacklight": "Osvetlitev tipkovnice",
+  "power.mode": "Način napajanja",
+  "power.saver": "Varčevanje z energijo",
+  "power.balanced": "Uravnoteženo",
+  "power.performance": "Zmogljivost",
+  "clock.nextAlarm": "Naslednji alarm",
+  "clock.tomorrow": "Jutri",
+  "common.ok": "V redu",
+  "lite.quick.bt.confirm": "Ali {name} prikazuje {code}?",
+  "lite.quick.bt.show": "Vtipkajte {code} na {name} in pritisnite Enter.",
+  "lite.quick.bt.pin": "PIN naprave {name}"
 }

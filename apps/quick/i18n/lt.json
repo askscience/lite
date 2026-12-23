@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Št",
   "lite.quick.monthYear": "{year} m. {month}",
   "lite.quick.calendarMissing": "Kalendorius neįdiegtas",
-  "lite.quick.calendarMissingBody": "Įdiekite lite-calendar, kad čia matytumėte savo įvykius."
+  "lite.quick.calendarMissingBody": "Įdiekite lite-calendar, kad čia matytumėte savo įvykius.",
+  "settings.power.keyboardBacklight": "Klaviatūros apšvietimas",
+  "power.mode": "Maitinimo režimas",
+  "power.saver": "Energijos taupymas",
+  "power.balanced": "Subalansuota",
+  "power.performance": "Našumas",
+  "clock.nextAlarm": "Kitas žadintuvas",
+  "clock.tomorrow": "Rytoj",
+  "common.ok": "Gerai",
+  "lite.quick.bt.confirm": "Ar {name} rodo {code}?",
+  "lite.quick.bt.show": "Įveskite {code} įrenginyje {name} ir paspauskite Enter.",
+  "lite.quick.bt.pin": "Įrenginio {name} PIN kodas"
 }

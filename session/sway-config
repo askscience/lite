@@ -16,10 +16,13 @@ input type:touchpad {
     natural_scroll disabled
     dwt enabled
 }
+# What the user chose in Settings > Desktop, again after every reload.
+exec_always lite-background input
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.
 default_border pixel 2
-default_floating_border pixel 2
+# Wide enough to take hold of: the border is what resizes them with the mouse.
+default_floating_border pixel 4
 # Lite windows draw their own rounded card and shadow: no sway border around them,
 # and they float at their own size like the panels.
 for_window [app_id="^lite-"] border none, floating enable
@@ -31,10 +34,15 @@ client.unfocused        #1c2130 #1c2130 #9aa1b2 #1c2130 #1c2130
 bindsym $mod+Return exec $term
 bindsym $mod+d exec lite-launcher toggle
 bindsym $mod+c exec lite-chat toggle
-bindsym --release Super_L exec lite-launcher toggle
+# A tap of Super opens the launcher. lite-bar hears both of these and tells a tap from
+# Super held to move or resize a window with the mouse.
+bindsym --no-repeat Super_L nop lite-super down
+bindsym --release Super_L nop lite-super up
 bindsym $mod+q kill
 bindsym $mod+f fullscreen
 bindsym $mod+Shift+space floating toggle
+# Windows or tiling: Settings > Desktop > Layout, for the whole desktop.
+bindsym $mod+t exec lite-bar tiling toggle
 bindsym $mod+Left focus left
 bindsym $mod+Right focus right
 bindsym $mod+Up focus up
@@ -66,21 +74,38 @@ bindsym $mod+Shift+9 move container to workspace number 9
 bindsym $mod+period exec lite-bar workspace next
 bindsym $mod+comma exec lite-bar workspace prev
 bindsym $mod+n exec lite-bar workspace new
+bindsym $mod+Shift+n exec lite-bar workspace remove
 # The touchpad's three-finger swipes (LiteAura's gestures; discrete in sway):
-# left and right step through the workspaces, down opens the launcher, up
-# pulls it back. Ctrl+Alt+arrows do the same from the keyboard.
+# left and right step through the workspaces, up shows every window
+# (lite-overview), down opens the launcher; each pulls the other one back.
+# Ctrl+Alt+arrows do the same from the keyboard.
 bindgesture swipe:3:left exec lite-bar workspace next
 bindgesture swipe:3:right exec lite-bar workspace prev
-bindgesture swipe:3:down exec lite-launcher open
-bindgesture swipe:3:up exec lite-launcher close
+bindgesture swipe:3:down exec lite-launcher down
+bindgesture swipe:3:up exec lite-launcher up
 bindsym Ctrl+Mod1+Left exec lite-bar workspace next
 bindsym Ctrl+Mod1+Right exec lite-bar workspace prev
-bindsym Ctrl+Mod1+Down exec lite-launcher open
-bindsym Ctrl+Mod1+Up exec lite-launcher close
+bindsym Ctrl+Mod1+Down exec lite-launcher down
+bindsym Ctrl+Mod1+Up exec lite-launcher up
+bindsym $mod+Tab exec lite-overview toggle
+bindsym Mod1+Tab exec lite-overview next
+bindsym Mod1+Shift+Tab exec lite-overview prev
+# What was copied (lite-clipboard).
+bindsym $mod+v exec lite-clipboard toggle
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
 # The lock screen (lite-lock); swaylock where it is not installed.
 bindsym $mod+l exec sh -c 'lite-lock || swaylock -f -c 141a2a'
+# The sound and light keys, also while the screen is locked; lite-quick shows the
+# new level for a moment.
+bindsym --locked XF86AudioRaiseVolume exec lite-quick volume up
+bindsym --locked XF86AudioLowerVolume exec lite-quick volume down
+bindsym --locked XF86AudioMute exec lite-quick volume mute
+bindsym --locked XF86AudioMicMute exec lite-quick mic mute
+bindsym --locked XF86MonBrightnessUp exec lite-quick brightness up
+bindsym --locked XF86MonBrightnessDown exec lite-quick brightness down
+bindsym --locked XF86KbdBrightnessUp exec lite-quick keyboard up
+bindsym --locked XF86KbdBrightnessDown exec lite-quick keyboard down
 # Screenshots (lite-screenshot): saved to ~/Pictures/Screenshots and copied.
 bindsym Print exec lite-screenshot full
 bindsym Shift+Print exec lite-screenshot region
@@ -123,10 +148,13 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     (the bar's bell); idle until something is posted (docs/notifications.md).
 #   lite-lock --daemon locks the session when nobody is there and before sleep,
 #     and turns the screens off (Settings > Display; docs/lock.md).
+#   lite-clipboard remembers what is copied, for its panel (Super+V); it sleeps
+#     until something is.
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
+    lite-clipboard &'

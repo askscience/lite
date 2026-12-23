@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Szo",
   "lite.quick.monthYear": "{year}. {month}",
   "lite.quick.calendarMissing": "A Naptár nincs telepítve",
-  "lite.quick.calendarMissingBody": "Telepítse a lite-calendar alkalmazást, hogy itt lássa az eseményeit."
+  "lite.quick.calendarMissingBody": "Telepítse a lite-calendar alkalmazást, hogy itt lássa az eseményeit.",
+  "settings.power.keyboardBacklight": "Billentyűzet-háttérvilágítás",
+  "power.mode": "Energiaprofil",
+  "power.saver": "Energiatakarékos",
+  "power.balanced": "Kiegyensúlyozott",
+  "power.performance": "Teljesítmény",
+  "clock.nextAlarm": "Következő ébresztés",
+  "clock.tomorrow": "Holnap",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "A(z) {name} ezt mutatja: {code}?",
+  "lite.quick.bt.show": "Írja be: {code} itt: {name}, majd nyomjon Entert.",
+  "lite.quick.bt.pin": "{name} PIN-kódja"
 }

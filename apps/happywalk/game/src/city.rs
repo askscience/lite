@@ -124,6 +124,25 @@ impl Solids {
         self.find(at, radius, |s| s.kind == kind).is_some()
     }
 
+    /// Every solid of the chunks between two corners, or of the room.
+    pub fn within(&self, low: Vec2, high: Vec2) -> Vec<Solid> {
+        if !self.room.is_empty() {
+            return self.room.clone();
+        }
+        let (from, to) = (gen::chunk_of(low), gen::chunk_of(high));
+        let mut out = Vec::new();
+        for x in from.x..=to.x {
+            for z in from.y..=to.y {
+                let coord = IVec2::new(x, z);
+                match self.loaded.get(&coord) {
+                    Some(solids) => out.extend(solids),
+                    None => out.extend(self.of(&gen::chunk(self.seed, coord))),
+                }
+            }
+        }
+        out
+    }
+
     fn find(&self, at: Vec2, radius: f32, wanted: impl Fn(&Solid) -> bool) -> Option<Solid> {
         // A lot's solids stay on its pavement, so only the chunks the square
         // itself lies in can matter.

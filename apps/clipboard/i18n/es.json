@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Portapapeles",
+  "clip.nothing": "Aún no se ha copiado nada",
+  "clip.unavailable": "Portapapeles no disponible",
+  "clip.count.one": "{count} elemento · {shortcut}",
+  "clip.count.many": "{count} elementos · {shortcut}",
+  "clip.count.other": "{count} elementos · {shortcut}",
+  "lite.clipboard.search": "Buscar",
+  "lite.clipboard.image": "Imagen",
+  "lite.clipboard.no_match": "No hay resultados",
+  "lite.clipboard.off": "El historial del portapapeles está desactivado",
+  "lite.clipboard.off.body": "Actívalo para volver a encontrar lo que copiaste.",
+  "lite.clipboard.nothing.body": "Lo que copias, texto e imágenes, aparece aquí."
+}

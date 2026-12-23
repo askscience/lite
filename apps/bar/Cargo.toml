@@ -1,6 +1,6 @@
 [package]
 name = "lite-bar"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 description = "Lite shell top bar: launcher, window menu, clock and calendar, weather, workspaces, status chips and power"
 license = "GPL-3.0-only"
@@ -20,3 +20,4 @@ lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 lite-sys = { path = "../../sys", version = "0.1.0", features = ["fetch"] }
+serde_json = "1"

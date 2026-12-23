@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Atvērts panelis",
   "lite.theme.key.dock.background": "Fons",
   "lite.theme.key.dock.edge": "Mala",
-  "lite.theme.key.dock.shadow": "Ēna",
   "lite.theme.key.dock.radius": "Stūri",
   "lite.theme.key.dock.separator": "Atdalītājs",
   "lite.theme.key.dock.dot": "Atvērtas lietotnes punkts",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Joslas necaurredzamība",
   "lite.theme.key.glass.dock": "Doka necaurredzamība",
   "lite.theme.key.glass.panel": "Paneļu necaurredzamība",
-  "lite.theme.key.glass.menu": "Izvēlņu necaurredzamība"
+  "lite.theme.key.glass.menu": "Izvēlņu necaurredzamība",
+  "lite.theme.section.lock": "Bloķēšanas ekrāns",
+  "lite.theme.section.overview": "Logi",
+  "lite.theme.key.lock.shade": "Aptumšojums",
+  "lite.theme.key.lock.text": "Teksts",
+  "lite.theme.key.lock.dim": "Sekundārais teksts",
+  "lite.theme.key.lock.card": "Panelis",
+  "lite.theme.key.lock.error": "Kļūdu teksts",
+  "lite.theme.key.overview.backdrop": "Fons",
+  "lite.theme.key.overview.desk": "Paneļi",
+  "lite.theme.key.overview.tile": "Flīzes",
+  "lite.theme.key.overview.faded": "Aptumšojums"
 }

@@ -177,8 +177,17 @@ ones it sends to lite-dock are in [messages.md](messages.md).
 `listen single` (the AI button's double tap or long press) asks lite-voice to
 listen once; the words heard become the question, as `ask` would send them,
 and the answer is read aloud after a spoken question (Settings › Voice says
-when). `stop` also stops the reading. The daemon's answers (`voice ...`)
-arrive on the chat's own socket.
+when). `stop` also stops the reading.
+
+A turn whose answer will be heard is a conversation: the message carries the
+rules for spoken replies (plain sentences, no Markdown) and no card is shown.
+`ask_user`, `choose` and `plan_propose` make the assistant ask aloud; a tool
+that needs approval is parked with its exact arguments and runs only if the
+user's next spoken words, within two minutes, are a plain yes. Only a password
+still opens its card. When the answer read aloud asks something, the microphone
+opens by itself at its end; silence closes it.
+
+The daemon's answers (`voice ...`) arrive on the chat's own socket.
 
 ## Testing
 

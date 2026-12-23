@@ -1162,7 +1162,7 @@ impl Videos {
     /// arrows or j and l skip ten seconds, up and down the volume, f full
     /// screen, m mute, c the subtitles, Shift+N and Shift+P the next and
     /// previous video, Esc leaves full screen then the player.
-    fn player_key(&mut self, cx: &mut Cx<Self>, k: Key) {
+    pub fn player_key(&mut self, cx: &mut Cx<Self>, k: Key) {
         let letter = k.letter.or(k.ch).map(|c| c.to_ascii_lowercase());
         let p = &mut self.player;
         match (k.code, letter) {

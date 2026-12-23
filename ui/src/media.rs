@@ -20,6 +20,7 @@
 
 use resvg::tiny_skia::{Color, Pixmap};
 
+use crate::access::{self, Info, Role};
 use crate::button::{Button, ButtonKind};
 use crate::canvas::{blend_pixmap_px, fill_circle, fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
@@ -162,7 +163,9 @@ pub fn card(cv: &mut Canvas, text: &mut Text, r: R, art: Option<&Pixmap>, fallba
     let a = art_rect_for(r, shape);
     artwork(cv, a, art, fallback, shape);
     let radius = shape.radius(a.2);
-    if hover > 0.0 {
+    access::add(cv, r, || Info::new(Role::Row, title).on(current));
+    {
+        let _parts = access::quiet(cv);
         widgets::highlight(cv, a, radius, 0.12, hover);
     }
     if current {
@@ -227,6 +230,7 @@ pub fn shelf_head(cv: &mut Canvas, text: &mut Text, r: R, title: &str, parts: &S
     for (i, (p, on)) in [(parts.prev, can.0), (parts.next, can.1)].into_iter().enumerate() {
         let Some(p) = p else { continue };
         let c = if on { th.color("palette.text") } else { faded(th.color("palette.muted"), 0.45) };
+        access::add(cv, p, || Info::button("").icon(if i == 0 { "ui/chevron-left" } else { "ui/chevron-right" }).disabled(!on));
         widgets::highlight(cv, p, p.3 / 2.0, 0.10, if on { hover[i] } else { 0.0 });
         icon::draw(cv, if i == 0 { "ui/chevron-left" } else { "ui/chevron-right" }, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, 18.0, c);
     }
@@ -338,6 +342,7 @@ pub fn hero(cv: &mut Canvas, text: &mut Text, r: R, parts: &HeroParts, art: Opti
     }
     for (i, d) in parts.dots.iter().enumerate() {
         let on = i == shown;
+        access::add(cv, *d, || Info::new(Role::Choice, &(i + 1).to_string()).on(on));
         let c = if on { acc } else { faded(th.color("palette.muted"), 0.5) };
         let w = if on { 12.0 } else { 6.0 };
         fill_rrect(cv, d.0 + (d.2 - w) / 2.0, d.1 + d.3 / 2.0 - 3.0, w, 6.0, 3.0, c);

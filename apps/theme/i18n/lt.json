@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Atidarytas skydelis",
   "lite.theme.key.dock.background": "Fonas",
   "lite.theme.key.dock.edge": "Kraštas",
-  "lite.theme.key.dock.shadow": "Šešėlis",
   "lite.theme.key.dock.radius": "Kampai",
   "lite.theme.key.dock.separator": "Skirtukas",
   "lite.theme.key.dock.dot": "Veikiančios programos taškas",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Juostos nepermatomumas",
   "lite.theme.key.glass.dock": "Doko nepermatomumas",
   "lite.theme.key.glass.panel": "Skydelių nepermatomumas",
-  "lite.theme.key.glass.menu": "Meniu nepermatomumas"
+  "lite.theme.key.glass.menu": "Meniu nepermatomumas",
+  "lite.theme.section.lock": "Užrakinimo ekranas",
+  "lite.theme.section.overview": "Langai",
+  "lite.theme.key.lock.shade": "Patamsinimas",
+  "lite.theme.key.lock.text": "Tekstas",
+  "lite.theme.key.lock.dim": "Antrinis tekstas",
+  "lite.theme.key.lock.card": "Skydelis",
+  "lite.theme.key.lock.error": "Klaidų tekstas",
+  "lite.theme.key.overview.backdrop": "Fonas",
+  "lite.theme.key.overview.desk": "Skydeliai",
+  "lite.theme.key.overview.tile": "Plytelės",
+  "lite.theme.key.overview.faded": "Patamsinimas"
 }

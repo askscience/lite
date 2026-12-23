@@ -134,17 +134,21 @@ programs of these crates, for tests on files that stay out of the repository
 | `lite-bin` | the programs, and `COMMIT` with the commit they are from |
 | `lite-tests` | the test programs a message asked for, as `<crate>-test` |
 | `browser-deb` | `lite-browser` for Debian 13, as its archive |
-| `games-glibc` | the games for glibc, as their archives |
+| `games-glibc`, `games-shots` | the games for glibc, as their archives; pictures of `scripts/games-test.py` |
 | `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |
 
 The programs are uploaded before the tests run, so they are there when a test
 fails. They are optimized like a release but without link-time optimization:
 right for trying things, not for the figures in [performance.md](performance.md).
+`scripts/shell-test.py --bin DIR` and `scripts/lock-test.py --bin DIR` run a build's
+panels and lock screen in a private headless sway, with a home, buses, sound server and
+lights of their own, and leave a picture of each. The two helpers they need
+(`clickbot`, `typebot`) and the lock screen's test build are in `lite-test-bin`.
 Artifacts are kept three days. To fetch one:
 
 ```sh
 id=$(gh api "repos/askscience/lite/actions/artifacts?name=lite-bin&per_page=50" \
     --jq '[.artifacts[] | select(.workflow_run.head_branch == "work/<topic>")][0].id')
 d=$(mktemp -d -p ~/.cache) && gh api "repos/askscience/lite/actions/artifacts/$id/zip" > "$d/a.zip" &&
-    unzip -q "$d/a.zip" -d "$d/bin" && chmod +x "$d"/bin/lite-*
+    python3 -I -m zipfile -e "$d/a.zip" "$d/bin" && chmod +x "$d"/bin/lite-*
 ```

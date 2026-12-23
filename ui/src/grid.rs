@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::color::{fade, over};
 use crate::scroll::Scroll;
@@ -415,6 +416,7 @@ impl Grid {
         if !cv.visible(v.0, v.1, v.2, v.3) {
             return;
         }
+        access::add(cv, v, || Info::new(Role::Area, ""));
         // Cells have the sizes of the document and its zoom, not the interface's.
         let _page = theme::unscaled();
         let (rows, cols) = self.visible();

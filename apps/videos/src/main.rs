@@ -944,11 +944,13 @@ fn main() {
 enum MenuKey {
     Section(Section),
     Act(Act),
+    /// A key of the player, with Shift.
+    Player(char, bool),
 }
 
 impl Videos {
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
-        use lite_ui::chrome::MenuEntry;
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
         let mut v: Vec<(MenuKey, MenuEntry)> = SECTIONS
             .iter()
             .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
@@ -957,7 +959,29 @@ impl Videos {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
-        v
+        if self.playing_page() {
+            let p = &self.player;
+            let n = crate::player::SKIP_S.to_string();
+            let mut row = |c, shift, label: &str, icon, on: bool, off: bool| v.push((MenuKey::Player(c, shift), MenuEntry::action(0, label, Some(icon)).on(on).disabled(off)));
+            row(' ', false, t(if p.playing() { "plugin.videos.action.pause" } else { "plugin.videos.action.play" }), if p.playing() { "ui/pause" } else { "ui/play" }, false, false);
+            row('j', false, &i18n::tf("plugin.videos.action.back10", &[("n", &n)]), "ui/undo", false, false);
+            row('l', false, &i18n::tf("plugin.videos.action.forward10", &[("n", &n)]), "ui/redo", false, false);
+            row('n', true, t("plugin.videos.action.next"), "ui/skip-next", false, !p.has_next());
+            row('p', true, t("plugin.videos.action.previous"), "ui/skip-previous", false, !p.has_prev());
+            row('m', false, t("plugin.videos.action.mute"), "ui/volume", p.muted, false);
+        }
+        lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Section(_) => Spot::new(Title::Go),
+            MenuKey::Act(Act::Settings) => Spot::new(Title::App),
+            MenuKey::Act(Act::OpenFiles) => Spot::new(Title::File).keys("Ctrl+O"),
+            MenuKey::Act(_) => Spot::new(Title::File),
+            MenuKey::Player(' ', _) => Spot::new(Title::Playback).keys("Space"),
+            MenuKey::Player('j', _) => Spot::new(Title::Playback).keys("←"),
+            MenuKey::Player('l', _) => Spot::new(Title::Playback).keys("→"),
+            MenuKey::Player('n', _) => Spot::new(Title::Playback).keys("Shift+N").line(),
+            MenuKey::Player('p', _) => Spot::new(Title::Playback).keys("Shift+P"),
+            MenuKey::Player(..) => Spot::new(Title::Playback).keys("M").line(),
+        })
     }
 }
 
@@ -975,13 +999,22 @@ impl App for Videos {
                 self.set_section(cx, s)
             }
             Some(MenuKey::Act(a)) => self.act(cx, a),
+            Some(MenuKey::Player(c, shift)) => self.player_key(cx, Key { code: 0, ch: Some(c), letter: Some(c), ctrl: false, shift, alt: false }),
             None => return,
         }
         cx.mark(self.id);
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
+    }
+
+    fn keeps_awake(&self) -> Option<Id> {
+        (self.player.active() && self.player.playing()).then_some(self.id)
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {

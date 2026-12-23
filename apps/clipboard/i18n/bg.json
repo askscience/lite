@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Клипборд",
+  "clip.nothing": "Още нищо не е копирано",
+  "clip.unavailable": "Клипбордът е недостъпен",
+  "clip.count.one": "{count} елемент · {shortcut}",
+  "clip.count.other": "{count} елемента · {shortcut}",
+  "lite.clipboard.search": "Търсене",
+  "lite.clipboard.image": "Изображение",
+  "lite.clipboard.no_match": "Няма резултати",
+  "lite.clipboard.off": "Историята на клипборда е изключена",
+  "lite.clipboard.off.body": "Включете я, за да намерите отново копираното.",
+  "lite.clipboard.nothing.body": "Тук идва това, което копирате: текст и изображения."
+}

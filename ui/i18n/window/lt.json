@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Uždaryti langą",
   "lite.window.newWindow": "Naujas langas",
   "lite.window.closeAll": "Uždaryti visus langus",
-  "lite.window.keepInDock": "Laikyti doke"
+  "lite.window.keepInDock": "Laikyti doke",
+  "lite.window.menu.file": "Failas",
+  "lite.window.menu.edit": "Taisyti",
+  "lite.window.menu.view": "Rodinys",
+  "lite.window.menu.playback": "Atkūrimas",
+  "lite.window.menu.insert": "Įterpti",
+  "lite.window.menu.format": "Formatas",
+  "lite.window.menu.tools": "Įrankiai",
+  "lite.window.menu.go": "Eiti"
 }

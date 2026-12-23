@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Otvorený panel",
   "lite.theme.key.dock.background": "Pozadie",
   "lite.theme.key.dock.edge": "Okraj",
-  "lite.theme.key.dock.shadow": "Tieň",
   "lite.theme.key.dock.radius": "Rohy",
   "lite.theme.key.dock.separator": "Oddeľovač",
   "lite.theme.key.dock.dot": "Bodka spustenej aplikácie",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Krytie lišty",
   "lite.theme.key.glass.dock": "Krytie doku",
   "lite.theme.key.glass.panel": "Krytie panelov",
-  "lite.theme.key.glass.menu": "Krytie ponúk"
+  "lite.theme.key.glass.menu": "Krytie ponúk",
+  "lite.theme.section.lock": "Uzamknutá obrazovka",
+  "lite.theme.section.overview": "Okná",
+  "lite.theme.key.lock.shade": "Tieň",
+  "lite.theme.key.lock.text": "Text",
+  "lite.theme.key.lock.dim": "Vedľajší text",
+  "lite.theme.key.lock.card": "Panel",
+  "lite.theme.key.lock.error": "Text chýb",
+  "lite.theme.key.overview.backdrop": "Pozadie",
+  "lite.theme.key.overview.desk": "Panely",
+  "lite.theme.key.overview.tile": "Dlaždice",
+  "lite.theme.key.overview.faded": "Tieň"
 }

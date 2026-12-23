@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Pulpit",
+  "ctx.exitFullscreenFor": "Wyjdź z pełnego ekranu ({name})",
+  "ctx.newWorkspace": "Nowy obszar roboczy",
+  "ctx.removeWorkspace": "Usuń obszar roboczy",
+  "ctx.switchToWorkspace": "Przełącz na obszar roboczy",
+  "ctx.workspaceNumber": "Obszar roboczy {n}",
+  "ctx.layout": "Układ",
+  "ctx.layoutTiling": "Kafelkowanie",
+  "ctx.layoutWindows": "Okna",
+  "widgets.edit": "Edytuj widżety"
+}

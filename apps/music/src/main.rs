@@ -968,12 +968,14 @@ fn main() {
 enum MenuKey {
     Section(Section),
     Act(Act),
+    /// A command to the player.
+    Player(&'static str),
 }
 
 impl Music {
-    /// The top bar's window menu: the sections, then the bar's actions.
+    /// The menus in the top bar: the sections, the bar's actions, the player's.
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
-        use lite_ui::chrome::MenuEntry;
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
         let mut v: Vec<(MenuKey, MenuEntry)> = SECTIONS
             .iter()
             .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
@@ -982,7 +984,30 @@ impl Music {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
-        v
+        if self.has_player() {
+            let playing = self.ps.playing();
+            let mut row = |cmd, key, icon, on: bool| v.push((MenuKey::Player(cmd), MenuEntry::action(0, t(key), Some(icon)).on(on)));
+            row("toggle", if playing { "plugin.music.action.pause" } else { "plugin.music.action.play" }, if playing { "ui/pause" } else { "ui/play" }, false);
+            row("next", "plugin.music.action.next", "ui/skip-next", false);
+            row("previous", "plugin.music.action.previous", "ui/skip-previous", false);
+            row("shuffle toggle", "plugin.music.action.shuffle", "ui/shuffle", self.ps.shuffle);
+            row("repeat cycle", "plugin.music.action.repeat", "ui/loop", !matches!(self.ps.repeat.as_str(), "" | "off"));
+            row("mute toggle", "plugin.music.action.mute", "ui/volume", self.ps.muted);
+        }
+        lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Section(_) => Spot::new(Title::Go),
+            MenuKey::Act(Act::Settings) => Spot::new(Title::App),
+            MenuKey::Act(Act::Queue) => Spot::new(Title::View),
+            MenuKey::Act(_) => Spot::new(Title::File),
+            MenuKey::Player(cmd) => match *cmd {
+                "toggle" => Spot::new(Title::Playback).keys("Space"),
+                "next" => Spot::new(Title::Playback).keys("Ctrl+→"),
+                "previous" => Spot::new(Title::Playback).keys("Ctrl+←"),
+                "shuffle toggle" => Spot::new(Title::Playback).line(),
+                "mute toggle" => Spot::new(Title::Playback).line(),
+                _ => Spot::new(Title::Playback),
+            },
+        })
     }
 }
 
@@ -995,9 +1020,16 @@ impl App for Music {
         match lite_ui::chrome::pick(self.menu_list(), action) {
             Some(MenuKey::Section(s)) => self.set_section(cx, s),
             Some(MenuKey::Act(a)) => self.act(cx, a),
+            Some(MenuKey::Player(cmd)) => {
+                proto::send(cmd);
+            }
             None => return,
         }
         cx.mark(self.id);
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

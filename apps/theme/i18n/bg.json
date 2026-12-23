@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Отворен панел",
   "lite.theme.key.dock.background": "Фон",
   "lite.theme.key.dock.edge": "Ръб",
-  "lite.theme.key.dock.shadow": "Сянка",
   "lite.theme.key.dock.radius": "Ъгли",
   "lite.theme.key.dock.separator": "Разделител",
   "lite.theme.key.dock.dot": "Точка за работещо приложение",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Непрозрачност на лентата",
   "lite.theme.key.glass.dock": "Непрозрачност на дока",
   "lite.theme.key.glass.panel": "Непрозрачност на панелите",
-  "lite.theme.key.glass.menu": "Непрозрачност на менютата"
+  "lite.theme.key.glass.menu": "Непрозрачност на менютата",
+  "lite.theme.section.lock": "Заключен екран",
+  "lite.theme.section.overview": "Прозорци",
+  "lite.theme.key.lock.shade": "Затъмняване",
+  "lite.theme.key.lock.text": "Текст",
+  "lite.theme.key.lock.dim": "Второстепенен текст",
+  "lite.theme.key.lock.card": "Панел",
+  "lite.theme.key.lock.error": "Текст на грешките",
+  "lite.theme.key.overview.backdrop": "Фон",
+  "lite.theme.key.overview.desk": "Панели",
+  "lite.theme.key.overview.tile": "Плочки",
+  "lite.theme.key.overview.faded": "Затъмняване"
 }

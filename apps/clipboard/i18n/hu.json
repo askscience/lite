@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Vágólap",
+  "clip.nothing": "Még nincs másolt elem",
+  "clip.unavailable": "A vágólap nem érhető el",
+  "clip.count.one": "{count} elem · {shortcut}",
+  "clip.count.other": "{count} elem · {shortcut}",
+  "lite.clipboard.search": "Keresés",
+  "lite.clipboard.image": "Kép",
+  "lite.clipboard.no_match": "Nincs találat",
+  "lite.clipboard.off": "A vágólap előzményei ki vannak kapcsolva",
+  "lite.clipboard.off.body": "Kapcsolja be, hogy újra megtalálja, amit másolt.",
+  "lite.clipboard.nothing.body": "Ide kerül, amit másol: szöveg és képek."
+}

@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Avoin paneeli",
   "lite.theme.key.dock.background": "Tausta",
   "lite.theme.key.dock.edge": "Reuna",
-  "lite.theme.key.dock.shadow": "Varjo",
   "lite.theme.key.dock.radius": "Kulmat",
   "lite.theme.key.dock.separator": "Erotin",
   "lite.theme.key.dock.dot": "Käynnissä olevan sovelluksen piste",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Palkin peittävyys",
   "lite.theme.key.glass.dock": "Telakan peittävyys",
   "lite.theme.key.glass.panel": "Paneelien peittävyys",
-  "lite.theme.key.glass.menu": "Valikoiden peittävyys"
+  "lite.theme.key.glass.menu": "Valikoiden peittävyys",
+  "lite.theme.section.lock": "Lukitusnäyttö",
+  "lite.theme.section.overview": "Ikkunat",
+  "lite.theme.key.lock.shade": "Varjostus",
+  "lite.theme.key.lock.text": "Teksti",
+  "lite.theme.key.lock.dim": "Toissijainen teksti",
+  "lite.theme.key.lock.card": "Paneeli",
+  "lite.theme.key.lock.error": "Virheteksti",
+  "lite.theme.key.overview.backdrop": "Tausta",
+  "lite.theme.key.overview.desk": "Paneelit",
+  "lite.theme.key.overview.tile": "Ruudut",
+  "lite.theme.key.overview.faded": "Varjostus"
 }

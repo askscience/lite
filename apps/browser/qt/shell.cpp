@@ -24,6 +24,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
+#include <QMap>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSocketNotifier>
@@ -207,9 +208,16 @@ struct Shell {
     QList<QSocketNotifier *> notifiers;
     bool page_fullscreen = false;
     bool was_fullscreen = false;
+    // sway shows the window as a tile: no shadow, no edges to pull.
+    bool tiled = false;
 };
 
 Shell *g = nullptr;
+
+// How far the resize edges reach out of the card (lite_ui::edges::OUTSIDE).
+constexpr int EDGE = 7;
+// How much of each side a tile leaves to the gap beside it (lite_ui::edges::PASS).
+constexpr int PASS = 4;
 
 class Window : public QWidget {
 public:
@@ -217,7 +225,7 @@ public:
 
     // The shadow margin now: none in full screen or where the compositor draws it.
     int margin() const {
-        if (g->cfg.frame <= 0 || (windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized))) return 0;
+        if (g->cfg.frame <= 0 || g->tiled || (windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized))) return 0;
         return g->cfg.frame;
     }
     // Lays the card out inside the margin, the page above a strip as tall as
@@ -229,7 +237,11 @@ public:
         if (QWindow *w = windowHandle()) {
             // QWindow::setMask on Wayland is the input region only; QWidget::setMask
             // would also cut the shadow out of the painting.
-            w->setMask(m ? QRegion(m, m, width() - 2 * m, height() - 2 * m) : QRegion());
+            // It reaches a little out of the card, for the edges that resize.
+            const int o = qMin(m, EDGE);
+            const bool full = windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized);
+            if (g->tiled && !full) w->setMask(QRegion(PASS, PASS, width() - 2 * PASS, height() - 2 * PASS));
+            else w->setMask(m ? QRegion(m - o, m - o, width() - 2 * (m - o), height() - 2 * (m - o)) : QRegion());
         }
         lb_resize(width() - 2 * m, height() - 2 * m, devicePixelRatioF(), m ? 1 : 0);
     }
@@ -298,6 +310,59 @@ private:
     int corner_ = 0;
 };
 
+// The window's edges resize it with the plain mouse, as in every lite-ui window
+// (lite_ui::edges says where they are). It sees the window's mouse events before
+// any widget, the page's too.
+class EdgeFilter : public QObject {
+public:
+    explicit EdgeFilter(QObject *parent) : QObject(parent) {}
+
+protected:
+    bool eventFilter(QObject *, QEvent *e) override {
+        switch (e->type()) {
+        case QEvent::MouseMove: {
+            auto *me = static_cast<QMouseEvent *>(e);
+            // A drag that began in the window goes on over its edges.
+            if (me->buttons() != Qt::NoButton) return false;
+            const Qt::Edges at = edge(me->position());
+            if (at != over_) {
+                if (at && !over_) lb_pointer(LB_CHROME, LB_LEAVE, 0, 0, 0);
+                cursor(at);
+            }
+            return bool(at);
+        }
+        case QEvent::MouseButtonPress: {
+            auto *me = static_cast<QMouseEvent *>(e);
+            const Qt::Edges at = edge(me->position());
+            if (me->button() != Qt::LeftButton || !at) return false;
+            // The compositor keeps the pointer until the button is let go.
+            cursor({});
+            g->window->windowHandle()->startSystemResize(at);
+            return true;
+        }
+        case QEvent::Leave: cursor({}); return false;
+        default: return false;
+        }
+    }
+
+private:
+    Qt::Edges edge(QPointF p) const {
+        auto *w = static_cast<Window *>(g->window);
+        if (g->tiled || (w->windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized))) return {};
+        const int m = w->margin();
+        return Qt::Edges(lb_edge(w->width() - 2 * m, w->height() - 2 * m, m ? 1 : 0, p.x() - m, p.y() - m));
+    }
+    void cursor(Qt::Edges at) {
+        if (over_) QGuiApplication::restoreOverrideCursor();
+        over_ = at;
+        if (!at) return;
+        const bool down = at & (Qt::TopEdge | Qt::BottomEdge), across = at & (Qt::LeftEdge | Qt::RightEdge);
+        const bool fall = at == (Qt::TopEdge | Qt::LeftEdge) || at == (Qt::BottomEdge | Qt::RightEdge);
+        QGuiApplication::setOverrideCursor(!across ? Qt::SizeVerCursor : !down ? Qt::SizeHorCursor : fall ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
+    }
+    Qt::Edges over_;
+};
+
 // Where a point of the card is on screen: Rust places popups in card coordinates.
 static QPoint card_to_global(QPoint p) {
     const int m = static_cast<Window *>(g->window)->margin();
@@ -347,7 +412,27 @@ void report_download(QWebEngineDownloadRequest *d, bool incognito) {
     lb_download(d->id(), j.constData());
 }
 
+// The scripts every page runs (lbh_page_script), by name. Kept here because
+// the profiles are made late.
+QMap<QString, QString> page_scripts;
+
+void apply_page_script(QWebEngineProfile *p, const QString &name) {
+    QWebEngineScriptCollection *all = p->scripts();
+    const QList<QWebEngineScript> old = all->find(name);
+    for (const QWebEngineScript &s : old) all->remove(s);
+    const auto it = page_scripts.constFind(name);
+    if (it == page_scripts.constEnd()) return;
+    QWebEngineScript s;
+    s.setName(name);
+    s.setSourceCode(*it);
+    s.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    s.setWorldId(QWebEngineScript::MainWorld);
+    s.setRunsOnSubFrames(true);
+    all->insert(s);
+}
+
 void install_profile(QWebEngineProfile *p, bool incognito) {
+    for (auto it = page_scripts.constBegin(); it != page_scripts.constEnd(); ++it) apply_page_script(p, it.key());
     p->setUrlRequestInterceptor(new Interceptor());
     // Sites treat "QtWebEngine" as an embedded browser: send Chrome's UA alone.
     QString ua = p->httpUserAgent();
@@ -618,6 +703,15 @@ void lbh_view_js(uint32_t id, const char *js, uint64_t token) {
     });
 }
 
+void lbh_page_script(const char *name, const char *source) {
+    const QString n = QString::fromUtf8(name);
+    if (source) page_scripts.insert(n, QString::fromUtf8(source));
+    else page_scripts.remove(n);
+    if (!g) return;
+    for (QWebEngineProfile *p : {g->profile, g->incognito})
+        if (p) apply_page_script(p, n);
+}
+
 void lbh_view_state(uint32_t id, int state) {
     QWebEngineView *v = view(id);
     if (!v) return;
@@ -701,6 +795,12 @@ void lbh_window(int op) {
         break;
     case LB_W_MOVE:
         if (QWindow *w = g->window->windowHandle()) w->startSystemMove();
+        break;
+    case LB_W_TILED:
+    case LB_W_FLOATS:
+        g->tiled = op == LB_W_TILED;
+        static_cast<Window *>(g->window)->apply_frame();
+        g->window->update();
         break;
     case LB_W_RAISE:
         g->window->show();
@@ -803,6 +903,7 @@ int lbh_run(int argc, char **argv, const lb_config *cfg) {
 
     lb_started();
     win->show();
+    if (QWindow *w = win->windowHandle()) w->installEventFilter(new EdgeFilter(win));
     win->apply_frame();
     // A smaller output, or the window on another one: fit again.
     auto watch = [win](QScreen *sc) {

@@ -2001,7 +2001,17 @@ impl Feeds {
     fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
         let mut v = chrome::from_actions(&self.head_actions());
         v.extend(chrome::from_actions(&self.art_actions()));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |a| match a {
+            Act::Add | Act::Download => Spot::new(Title::File),
+            Act::Refresh => Spot::new(Title::File).keys("Ctrl+R"),
+            Act::Settings => Spot::new(Title::App),
+            Act::Star => Spot::new(Title::Edit).keys("S").line(),
+            Act::Read => Spot::new(Title::Edit).keys("M"),
+            Act::MarkAll => Spot::new(Title::Edit),
+            Act::Open | Act::Full => Spot::new(Title::View),
+            Act::Play | Act::Queue => Spot::new(Title::Playback),
+        })
     }
 }
 
@@ -2015,6 +2025,10 @@ impl App for Feeds {
             self.act(cx, a);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

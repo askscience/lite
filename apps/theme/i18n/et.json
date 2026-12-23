@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Avatud paneel",
   "lite.theme.key.dock.background": "Taust",
   "lite.theme.key.dock.edge": "Serv",
-  "lite.theme.key.dock.shadow": "Vari",
   "lite.theme.key.dock.radius": "Nurgad",
   "lite.theme.key.dock.separator": "Eraldaja",
   "lite.theme.key.dock.dot": "Töötava rakenduse täpp",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Riba läbipaistmatus",
   "lite.theme.key.glass.dock": "Doki läbipaistmatus",
   "lite.theme.key.glass.panel": "Paneelide läbipaistmatus",
-  "lite.theme.key.glass.menu": "Menüüde läbipaistmatus"
+  "lite.theme.key.glass.menu": "Menüüde läbipaistmatus",
+  "lite.theme.section.lock": "Lukustuskuva",
+  "lite.theme.section.overview": "Aknad",
+  "lite.theme.key.lock.shade": "Varjund",
+  "lite.theme.key.lock.text": "Tekst",
+  "lite.theme.key.lock.dim": "Teisene tekst",
+  "lite.theme.key.lock.card": "Paneel",
+  "lite.theme.key.lock.error": "Vea tekst",
+  "lite.theme.key.overview.backdrop": "Taust",
+  "lite.theme.key.overview.desk": "Paneelid",
+  "lite.theme.key.overview.tile": "Paanid",
+  "lite.theme.key.overview.faded": "Varjund"
 }

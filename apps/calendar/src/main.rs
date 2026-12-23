@@ -1466,7 +1466,15 @@ impl Cal {
         let shown = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
         let mut v = chrome::from_tabs(&view_tabs(), shown, |i| Hit::Tab(i as u8));
         v.extend(chrome::from_actions(&actions(self.view, false)));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| match h {
+            Hit::NewEvent => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Calendars => Spot::new(Title::View).line(),
+            Hit::Today => Spot::new(Title::Go).keys("T"),
+            Hit::Prev => Spot::new(Title::Go).keys("←"),
+            Hit::Next => Spot::new(Title::Go).keys("→"),
+            _ => Spot::new(Title::View),
+        })
     }
 }
 
@@ -1479,6 +1487,12 @@ impl App for Cal {
         if let Some(hit) = chrome::pick(self.menu_list(), action) {
             self.press(cx, hit, 0.0, 0.0);
             self.mark_all(cx);
+        }
+    }
+
+    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
+        if Some(id) == self.id {
+            out.hits(&self.hits);
         }
     }
 

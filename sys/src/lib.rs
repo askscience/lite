@@ -20,6 +20,7 @@ pub mod helper;
 pub mod link;
 pub mod mixer;
 pub mod power;
+pub mod profiles;
 pub mod rfkill;
 pub mod weather;
 pub mod wifi;

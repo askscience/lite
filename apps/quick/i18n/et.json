@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "L",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Kalender pole paigaldatud",
-  "lite.quick.calendarMissingBody": "Paigalda lite-calendar, et näha siin oma sündmusi."
+  "lite.quick.calendarMissingBody": "Paigalda lite-calendar, et näha siin oma sündmusi.",
+  "settings.power.keyboardBacklight": "Klaviatuuri taustavalgustus",
+  "power.mode": "Toiterežiim",
+  "power.saver": "Energiasääst",
+  "power.balanced": "Tasakaalustatud",
+  "power.performance": "Jõudlus",
+  "clock.nextAlarm": "Järgmine äratus",
+  "clock.tomorrow": "Homme",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Kas {name} näitab {code}?",
+  "lite.quick.bt.show": "Sisesta {code} seadmes {name} ja vajuta Enter.",
+  "lite.quick.bt.pin": "Seadme {name} PIN-kood"
 }

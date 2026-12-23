@@ -41,7 +41,9 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{clipped, fill_rect, Canvas};
+use crate::emoji;
 use crate::geom::R;
 use crate::keys::{code, Key};
 use crate::scroll::Scroll;
@@ -77,9 +79,14 @@ impl TaStyle {
         TaStyle { size, weight: Weight::Regular, line_h: (size * 1.45).round(), pad: (10.0, 8.0), single_line: false, framed: true }
     }
 
-    /// The height of a row at the user's text size.
+    /// The height of a row at the user's text size. A one-line field keeps the height
+    /// its owner gave the box: the text is centred in it.
     pub fn row_h(&self) -> f32 {
-        crate::theme::line(self.line_h)
+        if self.single_line {
+            self.line_h
+        } else {
+            crate::theme::line(self.line_h)
+        }
     }
 }
 
@@ -157,7 +164,8 @@ pub struct TextArea {
     /// First row of each line, and the row count at the end.
     starts: Vec<u32>,
     starts_ok: bool,
-    laid_w: f32,
+    /// The width and the user's text size the lines were wrapped for.
+    laid_w: (f32, f32),
     cur: Pos,
     anchor: Option<Pos>,
     /// The x a run of Up/Down keys keeps to.
@@ -187,11 +195,11 @@ fn word_char(c: char) -> bool {
 }
 
 fn prev_boundary(s: &str, i: usize) -> usize {
-    s[..i].char_indices().next_back().map_or(0, |(j, _)| j)
+    crate::emoji::prev(s, i)
 }
 
 fn next_boundary(s: &str, i: usize) -> usize {
-    s[i..].chars().next().map_or(i, |c| i + c.len_utf8())
+    crate::emoji::next(s, i)
 }
 
 /// The largest char boundary of `s` not after `i`.
@@ -210,7 +218,7 @@ impl TextArea {
             wraps: vec![Wrap::default()],
             starts: vec![0, 1],
             starts_ok: false,
-            laid_w: -1.0,
+            laid_w: (-1.0, 0.0),
             cur: Pos::default(),
             anchor: None,
             goal_x: None,
@@ -359,7 +367,7 @@ impl TextArea {
 
     /// Where the editor is drawn. A new width wraps the text again.
     pub fn set_rect(&mut self, r: R, m: &impl Metrics) {
-        if r != self.rect {
+        if r != self.rect || self.laid_w.1 != crate::theme::text_scale() {
             self.rect = r;
             self.damage = Damage::All;
             self.layout(m);
@@ -372,7 +380,7 @@ impl TextArea {
 
     /// Measures every line again (the text size of the theme changed).
     pub fn relayout(&mut self, m: &impl Metrics) {
-        self.laid_w = -1.0;
+        self.laid_w.0 = -1.0;
         self.damage = Damage::All;
         self.layout(m);
     }
@@ -388,8 +396,9 @@ impl TextArea {
     /// Wraps the lines that changed and updates the row index and the scroll range.
     fn layout(&mut self, m: &impl Metrics) {
         let w = self.wrap_w();
-        if w != self.laid_w {
-            self.laid_w = w;
+        let key = (w, crate::theme::text_scale());
+        if key != self.laid_w {
+            self.laid_w = key;
             for wr in &mut self.wraps {
                 wr.ok = false;
             }
@@ -400,7 +409,7 @@ impl TextArea {
                 continue;
             }
             let old = wr.breaks.len();
-            wrap_line(&self.lines[i], w, &mut wr.breaks, |c| m.adv(c, size, weight));
+            wrap_line(&self.lines[i], w, &mut wr.breaks, |c| m.piece(c, size, weight));
             wr.ok = true;
             if wr.breaks.len() != old {
                 self.starts_ok = false;
@@ -462,7 +471,7 @@ impl TextArea {
     fn x_in_row(&self, p: Pos, m: &impl Metrics) -> f32 {
         let (a, _) = self.row_range(p.line, self.row_in_line(p));
         let (size, w) = (self.style.size, self.style.weight);
-        self.lines[p.line][a..p.col.max(a)].chars().map(|c| m.adv(c, size, w)).sum()
+        m.width(&self.lines[p.line][a..p.col.max(a)], size, w)
     }
 
     fn col_at_x(&self, line: usize, k: usize, x: f32, m: &impl Metrics) -> usize {
@@ -471,13 +480,13 @@ impl TextArea {
         let (size, w) = (self.style.size, self.style.weight);
         let mut pos = 0.0;
         let mut col = a;
-        for (i, c) in s[a..b].char_indices() {
-            let cw = m.adv(c, size, w);
+        for (i, c) in emoji::pieces(&s[a..b]) {
+            let cw = m.piece(c, size, w);
             if x < pos + cw / 2.0 {
                 return a + i;
             }
             pos += cw;
-            col = a + i + c.len_utf8();
+            col = a + i + c.len();
         }
         // Past the end of a wrapped row: stay on it, before its last character.
         if k < self.wraps[line].breaks.len() && col == b && b > a {
@@ -1126,11 +1135,13 @@ impl TextArea {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        access::add(cv, r, || Info::new(if self.style.single_line { Role::Field } else { Role::Text }, placeholder).on(self.focused));
+        let focused = self.focused && !access::elsewhere();
         let th = theme::current();
         let st = self.style;
         if st.framed {
             let radius = th.num("style.control_radius").min(r.3 / 2.0);
-            crate::field::frame(cv, r, radius, self.focused);
+            crate::field::frame(cv, r, radius, focused);
         }
         let fg = self.color.unwrap_or_else(|| th.color("palette.text"));
         let sel_c = th.color("control.selection");
@@ -1139,7 +1150,7 @@ impl TextArea {
         let x0 = r.0 + st.pad.0 - self.hscroll;
         let base_dy = (st.row_h() / 2.0 + st.size * 0.36).round();
         let sel = self.selection();
-        let show_cursor = self.focused;
+        let show_cursor = focused;
         let mut body = |cv: &mut Canvas| {
             if self.is_empty() {
                 let y = r.1 + st.pad.1 - off;
@@ -1164,7 +1175,7 @@ impl TextArea {
                             let last_row = k == self.wraps[line].breaks.len();
                             let newline = line < sb.line && last_row;
                             if from <= to && (from < to || newline) && !(line == sb.line && sb.col < a) && !(line == sa.line && sa.col > b) {
-                                let w = |t: &str| -> f32 { t.chars().map(|c| text.advance(c, st.size, st.weight)).sum() };
+                                let w = |t: &str| -> f32 { text.width(t, st.size, st.weight) };
                                 let sx = x0 + w(&s[a..from]);
                                 let mut sw = w(&s[from..to]);
                                 if newline {
@@ -1189,7 +1200,7 @@ impl TextArea {
             if show_cursor {
                 let cy = r.1 + st.pad.1 + self.global_row(self.cur) as f32 * st.row_h() - off;
                 let (a, _) = self.row_range(self.cur.line, self.row_in_line(self.cur));
-                let cx: f32 = self.lines[self.cur.line][a..self.cur.col.max(a)].chars().map(|c| text.advance(c, st.size, st.weight)).sum();
+                let cx = text.width(&self.lines[self.cur.line][a..self.cur.col.max(a)], st.size, st.weight);
                 let pad = (st.row_h() - st.size * 1.25).max(0.0) / 2.0;
                 fill_rect(cv, (x0 + cx).round() - 0.5, cy + pad, 1.5, st.row_h() - 2.0 * pad, cur_c);
             }
@@ -1210,7 +1221,7 @@ impl TextArea {
 
 /// Greedy word wrap of `s` at width `w`: fills `breaks` with the byte offsets where
 /// rows after the first start. A word longer than a row is cut by characters.
-fn wrap_line(s: &str, w: f32, breaks: &mut Vec<u32>, adv: impl Fn(char) -> f32) {
+fn wrap_line(s: &str, w: f32, breaks: &mut Vec<u32>, adv: impl Fn(&str) -> f32) {
     breaks.clear();
     if !w.is_finite() {
         return;
@@ -1219,9 +1230,9 @@ fn wrap_line(s: &str, w: f32, breaks: &mut Vec<u32>, adv: impl Fn(char) -> f32) 
     let mut row_start = 0usize;
     // Where the current row could break: after the last space, and the width there.
     let mut last_space: Option<(usize, f32)> = None;
-    for (i, c) in s.char_indices() {
+    for (i, c) in emoji::pieces(s) {
         let cw = adv(c);
-        if c == ' ' {
+        if c == " " {
             // Spaces may hang past the edge.
             x += cw;
             last_space = Some((i + 1, x));
@@ -1254,9 +1265,9 @@ fn draw_wrapped(cv: &mut Canvas, text: &mut Text, s: &str, x: f32, mut y: f32, w
     let mut xx = 0.0;
     let mut start = 0;
     let mut space: Option<(usize, f32)> = None;
-    for (i, c) in s.char_indices() {
-        let cw = text.advance(c, st.size, st.weight);
-        if c == ' ' {
+    for (i, c) in emoji::pieces(s) {
+        let cw = text.piece(c, st.size, st.weight);
+        if c == " " {
             xx += cw;
             space = Some((i + 1, xx));
             continue;
@@ -1343,6 +1354,21 @@ mod tests {
         assert_eq!(ta.cursor(), Pos { line: 0, col: "però è".len() });
         ta.key(key(code::DELETE, None), &Fixed);
         assert_eq!(ta.text(), "però èi");
+    }
+
+    #[test]
+    fn a_joined_emoji_is_one_step_and_one_deletion() {
+        let mut ta = area("a👩‍👩‍👧🇮🇹b", 200.0);
+        ta.key(key(code::HOME, None), &Fixed);
+        for col in [1, "a👩‍👩‍👧".len(), "a👩‍👩‍👧🇮🇹".len()] {
+            ta.key(key(code::RIGHT, None), &Fixed);
+            assert_eq!(ta.cursor().col, col);
+        }
+        ta.key(key(code::BACKSPACE, None), &Fixed);
+        assert_eq!(ta.text(), "a👩‍👩‍👧b");
+        ta.key(key(code::LEFT, None), &Fixed);
+        ta.key(key(code::DELETE, None), &Fixed);
+        assert_eq!(ta.text(), "ab");
     }
 
     #[test]

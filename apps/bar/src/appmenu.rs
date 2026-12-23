@@ -1,35 +1,46 @@
-//! The focused window's menu at the left of the bar (LiteAura: `hudWindowMenu.js`,
-//! the `single` style).
+//! The focused window's menus at the left of the bar (LiteAura:
+//! `hudWindowMenu.js`; `window_menu` in the settings).
 //!
-//! The trigger is the focused window's icon and name. A click opens a menu of
-//! what the window can do: its sections (the current one checked) and actions,
-//! which a Lite app publishes through its message socket (lite-ui `chrome`:
-//! `app-menu ask lite-bar`, answered with `app-menu items <app> <json>`, run with
-//! `app-menu run <id>`), then Full screen and Close window, done through sway so
-//! they work for every window (foot, Flatpak apps). A window that publishes
-//! nothing gets only those two.
+//! `menubar` (the default), as on a Mac: the window's icon and name, whose menu
+//! holds what belongs to the app and to the window, then a title for each menu
+//! the window publishes (File, Edit, View...). A press opens a menu; with one open
+//! the pointer over another title opens that one, and Left and Right go from one to
+//! the next. Titles that do not fit before the clock go into a last "More" menu.
+//! `single`: everything in the name's menu. `off`: nothing.
+//!
+//! A Lite app sends its menus through its message socket (lite-ui `chrome`): in
+//! the menu bar when its window takes the focus and again when they change, for one
+//! menu when it opens. Full screen and Close window go through sway, so they work
+//! for every window (foot, Flatpak apps), and are all another program's window has.
 //!
 //! Cost: the focused window comes from sway's events on a subscribed socket
 //! (no polling); a window's desktop entry is read when it first gets the
 //! focus (`<app_id>.desktop` alone; all entries only when no file has that
-//! name) and kept; the menu is built only when it opens.
+//! name) and kept; a menu is built when it opens.
 
 use lite_core::apps::{self, App as DesktopApp};
+use lite_core::settings::WindowMenu as Mode;
 use lite_core::theme::{app_icon, c, n};
-use lite_core::{bus, sway};
+use lite_core::{bus, sway, Settings};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, BarMenu, MenuEntry, Title};
 use lite_ui::i18n::{self, t};
-use lite_ui::menu::{Click, ContextMenu, Entry, Item};
-use lite_ui::{inside, widgets, Canvas, Text, Weight, R};
+use lite_ui::menu::{Click, ContextMenu, Entry, Item, Nav};
+use lite_ui::{geom, inside, widgets, Canvas, Key, Text, Weight, R};
+
+use crate::seams::{self, Seam};
+use crate::tiling::Tiler;
 
 /// Menu ids of the window rows; the app's entries are `APP + index`.
 const FULLSCREEN: u32 = 1;
 const CLOSE: u32 = 2;
 const APP: u32 = 1000;
-/// The trigger's icon and its widest name.
+/// The window's icon and its widest name.
 const ICON: f32 = 18.0;
 const NAME_MAX: f32 = 180.0;
+/// The titles' text and the space at each side of it.
+const TEXT: f32 = 13.0;
+const PAD: f32 = 9.0;
 
 /// The window with the focus, as sway reports it.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,14 +50,29 @@ pub struct Focus {
     pub fullscreen: bool,
 }
 
+impl Focus {
+    /// Whether its app answers for its menus (a plain Lite name: it names a socket).
+    fn lite(&self) -> bool {
+        self.app_id.starts_with("lite-") && self.app_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }
+}
+
+/// A title in the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    /// The window's name.
+    Name,
+    /// `menus[i]`.
+    Menu(usize),
+    /// The menus from `i` on, which had no room.
+    More(usize),
+}
+
 struct Open {
     id: Id,
+    slot: Slot,
     menu: Option<ContextMenu>,
-    anchor: R,
     bounds: (f32, f32),
-    focus: Focus,
-    /// The window's own entries, once it answered.
-    entries: Vec<MenuEntry>,
 }
 
 /// How many windows' desktop entries the bar keeps.
@@ -54,23 +80,126 @@ const FOUND_MAX: usize = 8;
 
 pub struct WindowMenu {
     ipc: Option<sway::Ipc>,
+    tiler: Tiler,
+    mode: Mode,
     pub focus: Option<Focus>,
     /// Desktop entries found by app id (`None`: the app id has no file of its
     /// own), a few, kept for their names and rendered icons.
     found: Vec<(String, Option<DesktopApp>)>,
     /// All desktop entries, read only for an app id without a file of its own.
     apps: Option<Vec<DesktopApp>>,
-    /// Where the trigger was drawn (empty while no window has the focus).
-    pub trigger: Option<R>,
-    pub hover: bool,
+    /// The app that sends its menus as they change.
+    watched: Option<String>,
+    /// The focused window's entries, and the menus made of them.
+    own: Vec<MenuEntry>,
+    menus: Vec<BarMenu>,
+    /// Where the titles were drawn (none while no window has the focus).
+    slots: Vec<(R, Slot)>,
+    hover: Option<Slot>,
     open: Option<Open>,
+}
+
+fn focus_of(w: sway::Win) -> Focus {
+    Focus { con: w.id, app_id: w.app_id, fullscreen: w.fullscreen }
 }
 
 impl WindowMenu {
     pub fn new() -> WindowMenu {
-        let mut ipc = sway::Ipc::connect();
-        let focus = ipc.as_mut().and_then(|i| i.windows().into_iter().find(|w| w.focused)).map(|w| Focus { con: w.id, app_id: w.app_id, fullscreen: w.fullscreen });
-        WindowMenu { ipc, focus, found: Vec::new(), apps: None, trigger: None, hover: false, open: None }
+        let s = Settings::load();
+        let mut ipc = sway::Ipc::connect_to(r#"["window","workspace","binding"]"#);
+        let focus = ipc.as_mut().and_then(|i| i.windows().into_iter().find(|w| w.focused)).map(focus_of);
+        let tiler = Tiler::new(ipc.as_mut(), &s);
+        let mut m = WindowMenu {
+            ipc,
+            tiler,
+            mode: s.window_menu,
+            focus,
+            found: Vec::new(),
+            apps: None,
+            watched: None,
+            own: Vec::new(),
+            menus: Vec::new(),
+            slots: Vec::new(),
+            hover: None,
+            open: None,
+        };
+        m.follow(true);
+        m
+    }
+
+    /// The settings changed: the tiles, and how the menus show.
+    pub fn reload<A: App>(&mut self, cx: &mut Cx<A>) {
+        let s = Settings::load();
+        if let Some(ipc) = self.ipc.as_mut() {
+            self.tiler.apply(ipc, &s);
+        }
+        if s.window_menu != self.mode {
+            self.close(cx);
+            self.mode = s.window_menu;
+            self.follow(true);
+        }
+    }
+
+    /// The launcher opened: a window may come. (The focused tile may have another
+    /// shape since it was last looked at: sway tells nothing of a resize.)
+    pub fn window_may_come(&mut self) {
+        if let Some(ipc) = self.ipc.as_mut() {
+            self.tiler.split(ipc);
+        }
+    }
+
+    /// The screen changed: the tiles got other places.
+    pub fn screen_changed(&mut self) {
+        self.tiler.moved();
+    }
+
+    pub fn wake_in(&self) -> Option<std::time::Duration> {
+        self.tiler.wake_in()
+    }
+
+    /// The seams between the tiles, when they may have changed.
+    pub fn seams(&mut self) -> Option<Vec<Seam>> {
+        self.tiler.seams(self.ipc.as_mut()?)
+    }
+
+    /// Where a seam is now.
+    pub fn seam_edge(&mut self, s: &Seam) -> Option<i32> {
+        seams::edge(&self.ipc.as_mut()?.tree()?, s.con, s.across)
+    }
+
+    /// Brings a seam to `to`.
+    pub fn pull_seam(&mut self, s: &Seam, to: i32) {
+        let Some(ipc) = self.ipc.as_mut() else { return };
+        if let Some(c) = ipc.tree().and_then(|t| seams::pull(&t, s.con, s.across, to)) {
+            ipc.command(&c);
+        }
+    }
+
+    /// A seam was let go.
+    pub fn seam_dropped(&mut self) {
+        self.tiler.moved();
+        self.window_may_come();
+    }
+
+    /// Asks the focused window's app for its menus, and tells the one before that
+    /// they are not shown any more. `moved`: another window has the focus.
+    fn follow(&mut self, moved: bool) {
+        let app = self.focus.as_ref().filter(|f| self.mode == Mode::Menubar && f.lite()).map(|f| f.app_id.clone());
+        if !moved {
+            return;
+        }
+        if self.watched != app {
+            if let Some(w) = self.watched.take() {
+                app::send(&w, &format!("{} unwatch", chrome::MSG));
+            }
+            self.take(Vec::new());
+        }
+        self.watched = app.filter(|a| app::send(a, &format!("{} watch {}", chrome::MSG, bus::BAR)));
+    }
+
+    fn take(&mut self, own: Vec<MenuEntry>) {
+        self.menus = chrome::tree(&own, APP);
+        self.own = own;
     }
 
     /// The sway events socket, to wait on.
@@ -79,7 +208,7 @@ impl WindowMenu {
         self.ipc.as_ref().map(|i| i.events.as_fd())
     }
 
-    /// Reads sway's events; true when the trigger changed.
+    /// Reads sway's events; true when the titles changed.
     pub fn sway_events(&mut self) -> bool {
         let Some(ipc) = self.ipc.as_mut() else { return false };
         let mut events = Vec::new();
@@ -100,8 +229,11 @@ impl WindowMenu {
                     if change == "new" && w.app_id.starts_with("lite-") && lite_ui::glass::swayfx() && !lite_ui::glass::compositor_blur() {
                         glass.push(format!("[con_id={}] blur disable", w.id));
                     }
+                    if let Some(ipc) = self.ipc.as_mut() {
+                        self.tiler.event(ipc, &change, w.id, &w.app_id);
+                    }
                     match change.as_str() {
-                        "focus" => self.focus = Some(Focus { con: w.id, app_id: w.app_id, fullscreen: w.fullscreen }),
+                        "focus" => self.focus = Some(focus_of(w)),
                         "close" if mine => self.focus = None,
                         "fullscreen_mode" if mine => {
                             if let Some(f) = self.focus.as_mut() {
@@ -112,7 +244,25 @@ impl WindowMenu {
                     }
                 }
                 // Another workspace: its focused window, or none (rare: read the tree).
-                sway::EVENT_WORKSPACE if sway::workspace_change(&body).as_deref() == Some("focus") => reread = true,
+                sway::EVENT_WORKSPACE => match sway::workspace_change(&body).as_deref() {
+                    Some("focus") => {
+                        reread = true;
+                        self.tiler.moved();
+                    }
+                    // sway read its config again, which has none of the bar's rules.
+                    Some("reload") => {
+                        if let Some(ipc) = self.ipc.as_mut() {
+                            self.tiler.configure(ipc);
+                        }
+                    }
+                    _ => {}
+                },
+                sway::EVENT_BINDING => {
+                    let (Some(c), Some(ipc)) = (sway::binding_command(&body), self.ipc.as_mut()) else { continue };
+                    if self.tiler.super_key(ipc, &c) {
+                        bus::send_or_start(bus::LAUNCHER, "toggle");
+                    }
+                }
                 _ => {}
             }
         }
@@ -123,9 +273,11 @@ impl WindowMenu {
         }
         if reread {
             if let Some(ipc) = self.ipc.as_mut() {
-                self.focus = ipc.windows().into_iter().find(|w| w.focused).map(|w| Focus { con: w.id, app_id: w.app_id, fullscreen: w.fullscreen });
+                self.focus = ipc.windows().into_iter().find(|w| w.focused).map(focus_of);
             }
         }
+        let con = |f: &Option<Focus>| f.as_ref().map(|f| f.con);
+        self.follow(con(&self.focus) != con(&before));
         self.focus != before
     }
 
@@ -164,10 +316,15 @@ impl WindowMenu {
         }
     }
 
-    /// Paints the trigger from `x`, no further than `max_x`, on a bar `h` tall.
-    pub fn paint_trigger(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, max_x: f32, h: f32) {
-        self.trigger = None;
-        if self.focus.is_none() {
+    /// The menus in the bar: all but the app's own rows, which the name's has.
+    fn bar_menus(&self) -> impl Iterator<Item = (usize, &BarMenu)> {
+        self.menus.iter().enumerate().filter(|(_, m)| m.title != Title::App)
+    }
+
+    /// Paints the titles from `x`, no further than `max_x`, on a bar `h` tall.
+    pub fn paint_titles(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, max_x: f32, h: f32) {
+        self.slots.clear();
+        if self.focus.is_none() || self.mode == Mode::Off {
             return;
         }
         let name = self.name();
@@ -175,27 +332,71 @@ impl WindowMenu {
         if room < 24.0 {
             return;
         }
-        let tw = text.width(&name, 13.0, Weight::Medium).min(room);
-        let r = (x, 3.0, ICON + tw + 22.0, h - 6.0);
-        let open = self.open.is_some();
-        if open {
-            widgets::highlight(cv, r, 8.0, n("bar.open"), 1.0);
-        } else {
-            widgets::highlight(cv, r, 8.0, n("bar.hover"), if self.hover { 1.0 } else { 0.0 });
-        }
+        let r = (x, 3.0, ICON + text.width(&name, TEXT, Weight::Medium).min(room) + 22.0, h - 6.0);
+        self.plate(cv, r, Slot::Name);
         let cy = h / 2.0;
         // `name` read the desktop entries: the icon comes from the same one.
         app_icon(cv, text, self.app(), &name, x + 8.0, (cy - ICON / 2.0).round(), ICON);
-        text.draw_fit(cv, &name, x + 8.0 + ICON + 7.0, (cy + 4.5).round(), 13.0, Weight::Medium, c("bar.text"), room);
-        self.trigger = Some(r);
+        text.draw_fit(cv, &name, x + 8.0 + ICON + 7.0, (cy + 4.5).round(), TEXT, Weight::Medium, c("bar.text"), room);
+        self.slots.push((r, Slot::Name));
+        if self.mode != Mode::Menubar {
+            return;
+        }
+        let titles: Vec<(usize, String, f32)> = self
+            .bar_menus()
+            .map(|(i, m)| {
+                let l = m.title.label();
+                let w = (text.width(&l, TEXT, Weight::Regular) + 2.0 * PAD).round();
+                (i, l, w)
+            })
+            .collect();
+        let more = t("common.more");
+        let more_w = (text.width(more, TEXT, Weight::Regular) + 2.0 * PAD).round();
+        let widths: Vec<f32> = titles.iter().map(|t| t.2).collect();
+        let n = fitting(&widths, more_w, max_x - r.0 - r.2 - 2.0);
+        let mut x = r.0 + r.2 + 2.0;
+        let mut put = |me: &mut WindowMenu, label: &str, w: f32, slot: Slot| {
+            let r = (x, 3.0, w, h - 6.0);
+            me.plate(cv, r, slot);
+            text.draw(cv, label, (x + PAD).round(), (cy + 4.5).round(), TEXT, Weight::Regular, c("bar.text"));
+            me.slots.push((r, slot));
+            x += w;
+        };
+        for (i, label, w) in &titles[..n] {
+            put(self, label, *w, Slot::Menu(*i));
+        }
+        if let Some((i, ..)) = titles.get(n) {
+            if x_fits(max_x, r, &widths[..n], more_w) {
+                put(self, more, more_w, Slot::More(*i));
+            }
+        }
     }
 
-    /// The pointer moved on the bar; true when the trigger's look changed.
+    /// The plate under a title: lit while its menu is open or the pointer is on it.
+    fn plate(&self, cv: &mut Canvas, r: R, slot: Slot) {
+        match &self.open {
+            Some(o) if o.slot == slot => widgets::highlight(cv, r, 8.0, n("bar.open"), 1.0),
+            _ => widgets::highlight(cv, r, 8.0, n("bar.hover"), if self.hover == Some(slot) { 1.0 } else { 0.0 }),
+        }
+    }
+
+    fn slot_at(&self, x: f32, y: f32) -> Option<Slot> {
+        self.slots.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, s)| *s)
+    }
+
+    fn rect_of(&self, slot: Slot) -> Option<R> {
+        self.slots.iter().find(|(_, s)| *s == slot).map(|(r, _)| *r)
+    }
+
+    /// What the titles cover, to repaint them alone.
+    pub fn area(&self) -> Option<R> {
+        self.slots.iter().map(|(r, _)| *r).reduce(geom::union)
+    }
+
+    /// The pointer moved on the bar; true when a title's look changed.
     pub fn hover_at(&mut self, at: Option<(f32, f32)>) -> bool {
-        let on = matches!((at, self.trigger), (Some((x, y)), Some(r)) if inside(r, x, y));
-        let changed = on != self.hover;
-        self.hover = on;
-        changed
+        let on = at.and_then(|(x, y)| self.slot_at(x, y));
+        std::mem::replace(&mut self.hover, on) != on
     }
 
     pub fn is_open(&self) -> bool {
@@ -206,18 +407,14 @@ impl WindowMenu {
         self.open.as_ref().is_some_and(|o| o.id == id)
     }
 
-    /// A press at (`x`, `y`) on the bar: opens the menu when it is on the trigger.
+    /// A press at (`x`, `y`) on the bar: opens the menu of the title there.
     pub fn press<A: App>(&mut self, cx: &mut Cx<A>, x: f32, y: f32) -> bool {
-        let (Some(r), Some(focus)) = (self.trigger, self.focus.clone()) else { return false };
-        if !inside(r, x, y) {
-            return false;
-        }
+        let (Some(slot), Some(focus)) = (self.slot_at(x, y), self.focus.as_ref()) else { return false };
         if self.open.is_some() {
             self.close(cx);
             return true;
         }
-        // Ask a Lite app for its sections and actions; others have none.
-        if focus.app_id.starts_with("lite-") && focus.app_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        if self.mode == Mode::Single && focus.lite() {
             app::send(&focus.app_id, &format!("{} ask {}", chrome::MSG, bus::BAR));
         }
         // The panels close: one menu or panel at a time.
@@ -233,7 +430,8 @@ impl WindowMenu {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
-        self.open = Some(Open { id, menu: None, anchor: r, bounds: (0.0, 0.0), focus, entries: Vec::new() });
+        self.hover = None;
+        self.open = Some(Open { id, slot, menu: None, bounds: (0.0, 0.0) });
         true
     }
 
@@ -241,34 +439,85 @@ impl WindowMenu {
         if let Some(o) = self.open.take() {
             cx.destroy(o.id);
         }
+        if self.mode == Mode::Single {
+            self.take(Vec::new());
+        }
     }
 
     /// The menu's surface got its size: build the menu.
     pub fn configured<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, id: Id, w: u32, h: u32) {
-        if !self.is_menu(id) {
-            return;
+        if let Some(o) = self.open.as_mut().filter(|o| o.id == id) {
+            o.bounds = (w as f32, h as f32);
+            self.build(text);
+            cx.mark(id);
         }
-        let name = self.name();
-        let Some(o) = self.open.as_mut() else { return };
-        o.bounds = (w as f32, h as f32);
-        o.menu = Some(ContextMenu::open(text, entries(&name, &o.focus, &o.entries), o.anchor, o.bounds));
-        cx.mark(id);
     }
 
-    /// `app-menu items <app> <json>`: the window's answer. True when it was one.
-    pub fn message<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, msg: &str) -> bool {
-        let Some((from, items)) = chrome::items(msg) else { return false };
+    /// The rows of the menu under `slot`.
+    fn rows(&mut self, slot: Slot) -> Vec<Entry> {
         let name = self.name();
-        let Some(o) = self.open.as_mut() else { return true };
-        if from != o.focus.app_id {
-            return true;
+        let full = self.focus.as_ref().is_some_and(|f| f.fullscreen);
+        let sub = |m: &BarMenu| Entry::Submenu(Item { label: m.title.label(), ..Item::default() }, m.rows.clone());
+        match slot {
+            Slot::Menu(i) => self.menus.get(i).map(|m| m.rows.clone()).unwrap_or_default(),
+            Slot::More(i) => self.bar_menus().filter(|(k, _)| *k >= i).map(|(_, m)| sub(m)).collect(),
+            Slot::Name => name_rows(&name, full, &self.menus, self.mode == Mode::Single),
         }
-        o.entries = items;
-        if o.menu.is_some() {
-            o.menu = Some(ContextMenu::open(text, entries(&name, &o.focus, &o.entries), o.anchor, o.bounds));
-            cx.mark(o.id);
+    }
+
+    /// Builds the open menu under its title.
+    fn build(&mut self, text: &Text) {
+        let Some((slot, bounds)) = self.open.as_ref().map(|o| (o.slot, o.bounds)) else { return };
+        let (rows, anchor) = (self.rows(slot), self.rect_of(slot));
+        let Some(o) = self.open.as_mut() else { return };
+        o.menu = anchor.filter(|_| !rows.is_empty() && bounds.0 > 0.0).map(|a| ContextMenu::open(text, rows, a, bounds));
+    }
+
+    /// Goes to the menu under `slot` with one open.
+    fn go<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, slot: Slot) {
+        let Some(o) = self.open.as_mut() else { return };
+        let (id, before) = (o.id, o.menu.as_ref().map(ContextMenu::area));
+        o.slot = slot;
+        self.build(text);
+        let after = self.open.as_ref().and_then(|o| o.menu.as_ref()).map(ContextMenu::area);
+        for a in [before, after].into_iter().flatten() {
+            cx.mark_area(id, a);
         }
-        true
+        if let Some(a) = self.area() {
+            cx.mark_area(0, a);
+        }
+    }
+
+    /// `app-menu items <app> <json>`: a window's menus. `None`: not that message;
+    /// else whether the titles are to be painted again.
+    pub fn message<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, msg: &str) -> Option<bool> {
+        let (from, items) = chrome::items(msg)?;
+        let wanted = self.focus.as_ref().is_some_and(|f| f.app_id == from) && (self.watched.is_some() || self.open.is_some());
+        if !wanted || items == self.own {
+            return Some(false);
+        }
+        let titles = |m: &WindowMenu| m.menus.iter().map(|m| m.title.clone()).collect::<Vec<_>>();
+        let before = titles(self);
+        self.take(items);
+        let changed = before != titles(self);
+        // The open menu shows the change too; when the titles moved, it closes.
+        if let Some(o) = self.open.as_ref() {
+            if changed && o.slot != Slot::Name {
+                self.close(cx);
+            } else {
+                let (id, slot) = (o.id, o.slot);
+                let was = o.menu.as_ref().map(|m| (m.hover, m.entries.len()));
+                self.go(cx, text, slot);
+                // The row under the pointer stays marked.
+                if let (Some((hover, len)), Some(m)) = (was, self.open.as_mut().and_then(|o| o.menu.as_mut())) {
+                    if m.entries.len() == len {
+                        m.hover = hover;
+                    }
+                }
+                cx.mark(id);
+            }
+        }
+        Some(changed)
     }
 
     pub fn paint(&self, id: Id, cv: &mut Canvas, text: &mut Text) {
@@ -278,127 +527,191 @@ impl WindowMenu {
     }
 
     pub fn pointer<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, ev: Pointer) {
-        let Some(o) = self.open.as_mut() else { return };
-        let Some(m) = o.menu.as_mut() else { return };
-        let id = o.id;
+        let Some(o) = self.open.as_ref() else { return };
+        let (id, slot) = (o.id, o.slot);
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                // The menu's surface lies over the bar too: another title opens its menu.
+                if let Some(to) = self.slot_at(x, y).filter(|s| *s != slot) {
+                    return self.go(cx, text, to);
+                }
+                let Some(m) = self.open.as_mut().and_then(|o| o.menu.as_mut()) else { return };
                 let before = m.area();
                 if m.pointer(text, x, y) {
-                    cx.mark_area(id, lite_ui::geom::union(before, m.area()));
+                    cx.mark_area(id, geom::union(before, m.area()));
                 }
             }
-            Pointer::Press { x, y, .. } => match m.click(text, x, y) {
-                Click::Item(action) => {
-                    let (focus, entries) = (o.focus.clone(), std::mem::take(&mut o.entries));
-                    self.close(cx);
-                    self.run(&focus, &entries, action);
+            Pointer::Press { x, y, .. } => {
+                if self.slot_at(x, y).is_some() {
+                    return self.close(cx);
                 }
-                Click::Inside => {
-                    let a = m.area();
-                    cx.mark_area(id, a);
+                let Some(m) = self.open.as_mut().and_then(|o| o.menu.as_mut()) else { return self.close(cx) };
+                match m.click(text, x, y) {
+                    Click::Item(action) => self.choose(cx, action),
+                    Click::Inside => {
+                        let a = m.area();
+                        cx.mark_area(id, a);
+                    }
+                    Click::Outside => self.close(cx),
                 }
-                Click::Outside => self.close(cx),
-            },
+            }
+            Pointer::Scroll { dy } => {
+                let Some((_, x, y)) = cx.pointer() else { return };
+                let Some(m) = self.open.as_mut().and_then(|o| o.menu.as_mut()) else { return };
+                let before = m.area();
+                if m.scroll(x, y, dy) {
+                    cx.mark_area(id, before);
+                }
+            }
             _ => {}
         }
     }
 
-    fn run(&mut self, focus: &Focus, own: &[MenuEntry], action: u32) {
-        let sway = |w: &mut WindowMenu, cmd: String| {
-            if let Some(ipc) = w.ipc.as_mut() {
-                ipc.command(&cmd);
+    /// A key while a menu is open.
+    pub fn key<A: App>(&mut self, cx: &mut Cx<A>, text: &Text, key: &Key) {
+        let Some(o) = self.open.as_mut() else { return };
+        let id = o.id;
+        let Some(m) = o.menu.as_mut() else {
+            if key.code == lite_ui::keys::code::ESC {
+                self.close(cx);
             }
+            return;
         };
-        match action {
-            FULLSCREEN => sway(self, format!("[con_id={}] fullscreen toggle", focus.con)),
-            // sway asks the window to close: the app's own close path runs.
-            CLOSE => sway(self, format!("[con_id={}] kill", focus.con)),
-            a if a >= APP => {
-                if let Some(e) = own.get((a - APP) as usize) {
-                    app::send(&focus.app_id, &format!("{} run {}", chrome::MSG, e.id));
+        let before = m.area();
+        match m.key(text, key) {
+            Nav::Item(action) => self.choose(cx, action),
+            Nav::Moved => cx.mark_area(id, geom::union(before, m.area())),
+            n @ (Nav::Before | Nav::After) => {
+                let slot = o.slot;
+                let len = self.slots.len();
+                let Some(at) = self.slots.iter().position(|(_, s)| *s == slot).filter(|_| len > 1) else { return };
+                let to = self.slots[if n == Nav::After { (at + 1) % len } else { (at + len - 1) % len }].1;
+                self.go(cx, text, to);
+                if let Some(m) = self.open.as_mut().and_then(|o| o.menu.as_mut()) {
+                    m.first();
                 }
             }
-            _ => {}
+            Nav::Close => self.close(cx),
+            Nav::None => {}
+        }
+    }
+
+    /// Runs the row `action` of the open menu and closes it.
+    fn choose<A: App>(&mut self, cx: &mut Cx<A>, action: u32) {
+        let Some(focus) = self.focus.clone() else { return self.close(cx) };
+        let entry = action.checked_sub(APP).and_then(|i| self.own.get(i as usize)).map(|e| e.id);
+        self.close(cx);
+        match action {
+            FULLSCREEN => self.sway(&format!("[con_id={}] fullscreen toggle", focus.con)),
+            // sway asks the window to close: the app's own close path runs.
+            CLOSE => self.sway(&format!("[con_id={}] kill", focus.con)),
+            _ => {
+                if let Some(id) = entry {
+                    app::send(&focus.app_id, &format!("{} run {id}", chrome::MSG));
+                }
+            }
+        }
+    }
+
+    fn sway(&mut self, cmd: &str) {
+        if let Some(ipc) = self.ipc.as_mut() {
+            ipc.command(cmd);
         }
     }
 }
 
-/// A catalog icon name the menu can hold (`Item::icon` is `&'static`): the
-/// names an app sends are few, each kept once.
-fn icon_name(name: &str) -> &'static str {
-    thread_local! {
-        static NAMES: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+/// How many titles of `widths` fit in `room`, leaving space for a "More" title of
+/// `more` when some do not.
+fn fitting(widths: &[f32], more: f32, room: f32) -> usize {
+    if widths.iter().sum::<f32>() <= room {
+        return widths.len();
     }
-    NAMES.with(|n| {
-        let mut n = n.borrow_mut();
-        if let Some(s) = n.iter().find(|s| **s == name) {
-            return *s;
-        }
-        let s: &'static str = Box::leak(name.to_string().into_boxed_str());
-        n.push(s);
-        s
-    })
+    let mut used = more;
+    widths.iter().take_while(|w| {
+        used += **w;
+        used <= room
+    }).count()
 }
 
-/// The menu: the window's name, its sections, its actions, then the window rows.
-fn entries(name: &str, focus: &Focus, own: &[MenuEntry]) -> Vec<Entry> {
-    let mut v = vec![Entry::Heading(name.to_string())];
-    let item = |i: usize, e: &MenuEntry| {
-        let mut it = Item { id: APP + i as u32, label: e.label.clone(), checked: e.on, disabled: e.disabled, ..Item::default() };
-        it.icon = e.icon.as_deref().map(icon_name);
-        Entry::Item(it)
+/// Whether "More" itself fits after the name (`name`) and the `shown` titles.
+fn x_fits(max_x: f32, name: R, shown: &[f32], more: f32) -> bool {
+    name.0 + name.2 + 2.0 + shown.iter().sum::<f32>() + more <= max_x
+}
+
+/// The name's menu: the app's own rows, then the window's. `all` (the single
+/// menu) puts the other menus in it too: the named ones as submenus, what a window
+/// gave no place as rows, sections first.
+fn name_rows(name: &str, full: bool, menus: &[BarMenu], all: bool) -> Vec<Entry> {
+    let mut v = Vec::new();
+    let group = |v: &mut Vec<Entry>, rows: Vec<Entry>| {
+        if !rows.is_empty() {
+            if v.iter().any(|e| !matches!(e, Entry::Heading(_))) {
+                v.push(Entry::Separator);
+            }
+            v.extend(rows);
+        }
     };
-    let sections: Vec<Entry> = own.iter().enumerate().filter(|(_, e)| e.section).map(|(i, e)| item(i, e)).collect();
-    let actions: Vec<Entry> = own.iter().enumerate().filter(|(_, e)| !e.section).map(|(i, e)| item(i, e)).collect();
-    if !sections.is_empty() {
-        v.push(Entry::Heading(t("hud.windowSections").to_string()));
-        v.extend(sections);
-    }
-    if !actions.is_empty() {
-        if v.len() > 1 {
-            v.push(Entry::Separator);
+    if all {
+        v.push(Entry::Heading(name.to_string()));
+        let named = |m: &&BarMenu| !matches!(m.title, Title::App | Title::Sections | Title::Tools);
+        group(&mut v, menus.iter().filter(named).map(|m| Entry::Submenu(Item { label: m.title.label(), ..Item::default() }, m.rows.clone())).collect());
+        for m in menus.iter().filter(|m| matches!(m.title, Title::Sections | Title::Tools)) {
+            group(&mut v, m.rows.clone());
         }
-        v.extend(actions);
     }
-    if v.len() > 1 {
-        v.push(Entry::Separator);
+    for m in menus.iter().filter(|m| m.title == Title::App) {
+        group(&mut v, m.rows.clone());
     }
-    v.push(Entry::Heading(t("hud.windowGroup").to_string()));
-    let full = if focus.fullscreen { t("ctx.exitFullscreen") } else { t("ctx.fullscreen") };
-    v.push(Entry::Item(Item::new(FULLSCREEN, full, if focus.fullscreen { "ui/compress" } else { "ui/expand" }).checked(focus.fullscreen)));
-    v.push(Entry::Item(Item::new(CLOSE, t("touchbar.closeWindow"), "ui/close")));
+    let label = if full { t("ctx.exitFullscreen") } else { t("ctx.fullscreen") };
+    group(
+        &mut v,
+        vec![
+            Entry::Item(Item::new(FULLSCREEN, label, if full { "ui/compress" } else { "ui/expand" }).checked(full)),
+            Entry::Item(Item::new(CLOSE, t("touchbar.closeWindow"), "ui/close")),
+        ],
+    );
     v
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lite_ui::chrome::Spot;
 
-    fn focus() -> Focus {
-        Focus { con: 7, app_id: "lite-notes".into(), fullscreen: false }
+    fn ids(v: &[Entry]) -> Vec<u32> {
+        v.iter().filter_map(|e| if let Entry::Item(i) = e { Some(i.id) } else { None }).collect()
     }
 
     #[test]
     fn a_window_without_entries_gets_the_window_rows() {
-        let v = entries("foot", &focus(), &[]);
-        let ids: Vec<u32> = v.iter().filter_map(|e| if let Entry::Item(i) = e { Some(i.id) } else { None }).collect();
-        assert_eq!(ids, vec![FULLSCREEN, CLOSE]);
-        assert!(matches!(&v[0], Entry::Heading(s) if s == "foot"));
+        assert_eq!(ids(&name_rows("foot", false, &[], false)), [FULLSCREEN, CLOSE]);
+        let one = name_rows("foot", true, &[], true);
+        assert!(matches!(&one[..], [Entry::Heading(s), Entry::Item(f), Entry::Item(_)] if s == "foot" && f.checked));
     }
 
     #[test]
-    fn sections_then_actions_then_the_window() {
-        let own = vec![
-            MenuEntry::action(5, "New", Some("ui/plus")),
-            MenuEntry::section(1, "All", None, true),
-            MenuEntry::section(2, "Archive", None, false),
+    fn the_names_menu_holds_the_apps_own_rows() {
+        let own = [
+            MenuEntry::action(0, "Settings", None).at(Spot::new(Title::App)),
+            MenuEntry::action(1, "New", None).at(Spot::new(Title::File)),
+            MenuEntry::section(2, "All", None, true),
         ];
-        let v = entries("Notes", &Focus { fullscreen: true, ..focus() }, &own);
-        let items: Vec<(u32, bool)> = v.iter().filter_map(|e| if let Entry::Item(i) = e { Some((i.id, i.checked)) } else { None }).collect();
-        // Sections first (in their order), then actions, then the window rows.
-        assert_eq!(items, vec![(APP + 1, true), (APP + 2, false), (APP, false), (FULLSCREEN, true), (CLOSE, false)]);
-        assert_eq!(icon_name("ui/plus"), icon_name("ui/plus"));
-        assert!(std::ptr::eq(icon_name("ui/plus"), icon_name("ui/plus")));
+        let menus = chrome::tree(&own, APP);
+        let v = name_rows("Notes", false, &menus, false);
+        assert!(matches!(&v[..], [Entry::Item(s), Entry::Separator, Entry::Item(_), Entry::Item(_)] if s.id == APP));
+        // The single menu: the File menu inside, the section as a row.
+        let v = name_rows("Notes", false, &menus, true);
+        assert!(matches!(&v[1], Entry::Submenu(it, rows) if !it.label.is_empty() && rows.len() == 1));
+        assert_eq!(ids(&v), [APP + 2, APP, FULLSCREEN, CLOSE]);
+    }
+
+    #[test]
+    fn titles_without_room_go_into_more() {
+        let w = [40.0, 40.0, 40.0, 60.0];
+        assert_eq!(fitting(&w, 50.0, 180.0), 4);
+        assert_eq!(fitting(&w, 50.0, 179.0), 3);
+        assert_eq!(fitting(&w, 50.0, 100.0), 1);
+        assert_eq!(fitting(&w, 50.0, 60.0), 0);
+        assert_eq!(fitting(&[], 50.0, 0.0), 0);
     }
 }

@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Сб",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Календарь не установлен",
-  "lite.quick.calendarMissingBody": "Установите lite-calendar, чтобы видеть здесь свои события."
+  "lite.quick.calendarMissingBody": "Установите lite-calendar, чтобы видеть здесь свои события.",
+  "settings.power.keyboardBacklight": "Подсветка клавиатуры",
+  "power.mode": "Режим питания",
+  "power.saver": "Экономия энергии",
+  "power.balanced": "Сбалансированный",
+  "power.performance": "Производительность",
+  "clock.nextAlarm": "Следующий будильник",
+  "clock.tomorrow": "Завтра",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "{name} показывает {code}?",
+  "lite.quick.bt.show": "Введите {code} на {name} и нажмите Enter.",
+  "lite.quick.bt.pin": "PIN-код {name}"
 }

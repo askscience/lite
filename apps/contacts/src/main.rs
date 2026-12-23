@@ -1415,7 +1415,17 @@ impl Contacts {
     fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
         let mut v = chrome::from_actions(&if self.selecting { self.sel_actions() } else { self.head_actions() });
         v.extend(chrome::from_actions(&self.detail_actions()));
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |a| match a {
+            Act::New => Spot::new(Title::File).keys("Ctrl+N"),
+            Act::Save => Spot::new(Title::File).keys("Ctrl+S").line(),
+            Act::Import => Spot::new(Title::File).line(),
+            Act::ExportAll | Act::ExportOne | Act::SelExport => Spot::new(Title::File),
+            Act::Settings => Spot::new(Title::App),
+            Act::Birthdays | Act::Dupes | Act::SelMerge => Spot::new(Title::Tools),
+            Act::Delete | Act::SelDelete => Spot::new(Title::Edit).line(),
+            _ => Spot::new(Title::Edit),
+        })
     }
 }
 
@@ -1429,6 +1439,10 @@ impl App for Contacts {
             self.act(cx, a);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

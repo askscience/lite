@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Desktop",
+  "ctx.exitFullscreenFor": "Oħroġ mill-skrin sħiħ ({name})",
+  "ctx.newWorkspace": "Spazju tax-xogħol ġdid",
+  "ctx.removeWorkspace": "Neħħi spazju tax-xogħol",
+  "ctx.switchToWorkspace": "Aqbeż għal spazju tax-xogħol",
+  "ctx.workspaceNumber": "Spazju tax-xogħol {n}",
+  "ctx.layout": "Tqassim",
+  "ctx.layoutTiling": "Madum",
+  "ctx.layoutWindows": "Twieqi",
+  "widgets.edit": "Editja l-widgets"
+}

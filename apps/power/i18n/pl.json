@@ -3,5 +3,10 @@
   "lite.power.suspend": "Uśpij",
   "lite.power.logout": "Wyloguj",
   "lite.power.reboot": "Uruchom ponownie",
-  "lite.power.poweroff": "Wyłącz"
+  "lite.power.poweroff": "Wyłącz",
+  "power.restartConfirmTitle": "Ponownie uruchomić ten komputer?",
+  "power.restartConfirmBody": "Komputer uruchomi się ponownie. Najpierw zapisz otwarte prace.",
+  "power.powerOffConfirmTitle": "Wyłączyć ten komputer?",
+  "power.powerOffConfirmBody": "Komputer wyłączy się teraz. Najpierw zapisz otwarte prace.",
+  "common.cancel": "Anuluj"
 }

@@ -1,0 +1,32 @@
+No blur under the drop shadows of layer surfaces: with blur_ignore_transparent only
+fully transparent pixels were left out, so the soft shadow of a dock or a menu showed
+as a blurred halo, unlike the shadows of windows.
+
+--- a/render/fx_renderer/gles2/shaders/tex.frag
++++ b/render/fx_renderer/gles2/shaders/tex.frag
+@@ -58,7 +58,10 @@
+     );
+ 	gl_FragColor = mix(sample_texture() * alpha, vec4(0.0), corner_alpha);
+ 
+-	if (discard_transparent && gl_FragColor.a == 0.0) {
++	// Lite: a drop shadow is black and mostly see-through; what is behind it
++	// stays sharp, as behind the shadows the compositor draws.
++	if (discard_transparent && (gl_FragColor.a == 0.0 || (gl_FragColor.a < 0.5 &&
++			max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)) < 0.002))) {
+ 		discard;
+ 		return;
+ 	}
+--- a/render/fx_renderer/gles3/shaders/tex.frag
++++ b/render/fx_renderer/gles3/shaders/tex.frag
+@@ -58,7 +58,10 @@
+     );
+ 	fragColor = mix(sample_texture() * alpha, vec4(0.0), corner_alpha);
+ 
+-	if (discard_transparent && fragColor.a == 0.0) {
++	// Lite: a drop shadow is black and mostly see-through; what is behind it
++	// stays sharp, as behind the shadows the compositor draws.
++	if (discard_transparent && (fragColor.a == 0.0 || (fragColor.a < 0.5 &&
++			max(fragColor.r, max(fragColor.g, fragColor.b)) < 0.002))) {
+ 		discard;
+ 		return;
+ 	}

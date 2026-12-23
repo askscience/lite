@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Open panel",
   "lite.theme.key.dock.background": "Background",
   "lite.theme.key.dock.edge": "Edge",
-  "lite.theme.key.dock.shadow": "Shadow",
   "lite.theme.key.dock.radius": "Corners",
   "lite.theme.key.dock.separator": "Separator",
   "lite.theme.key.dock.dot": "Running dot",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Bar opacity",
   "lite.theme.key.glass.dock": "Dock opacity",
   "lite.theme.key.glass.panel": "Panel opacity",
-  "lite.theme.key.glass.menu": "Menu opacity"
+  "lite.theme.key.glass.menu": "Menu opacity",
+  "lite.theme.section.lock": "Lock screen",
+  "lite.theme.section.overview": "Windows",
+  "lite.theme.key.lock.shade": "Shade",
+  "lite.theme.key.lock.text": "Text",
+  "lite.theme.key.lock.dim": "Secondary text",
+  "lite.theme.key.lock.card": "Panel",
+  "lite.theme.key.lock.error": "Error text",
+  "lite.theme.key.overview.backdrop": "Backdrop",
+  "lite.theme.key.overview.desk": "Panels",
+  "lite.theme.key.overview.tile": "Tiles",
+  "lite.theme.key.overview.faded": "Shade"
 }

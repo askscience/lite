@@ -43,6 +43,8 @@ const DAY: u32 = 100;
 
 const HEAD_H: f32 = 34.0;
 const TIME_H: f32 = 22.0;
+/// The next alarm's line, when there is one.
+const ALARM_H: f32 = 20.0;
 const WEEKDAYS_H: f32 = 18.0;
 const CELL_H: f32 = 30.0;
 const EVENT_H: f32 = 19.0;
@@ -174,6 +176,23 @@ pub struct CalendarMenu {
     zones: Vec<(R, u32)>,
     week_start: u32,
     zone: Option<String>,
+    alarm: Option<String>,
+}
+
+/// "Next alarm · Tomorrow 07:30 · Work".
+fn alarm_line(at: chrono::DateTime<Local>, label: &str, today: NaiveDate) -> String {
+    let time = format!("{:02}:{:02}", at.hour(), at.minute());
+    let day = match (at.date_naive() - today).num_days() {
+        0 => String::new(),
+        1 => format!("{} ", i18n::t("clock.tomorrow")),
+        _ => format!("{} ", i18n::t(WEEKDAY_KEYS[at.weekday().num_days_from_sunday() as usize])),
+    };
+    let mut s = format!("{} · {day}{time}", i18n::t("clock.nextAlarm"));
+    if !label.is_empty() {
+        s.push_str(" · ");
+        s.push_str(label);
+    }
+    s
 }
 
 impl CalendarMenu {
@@ -187,6 +206,7 @@ impl CalendarMenu {
             zones: Vec::new(),
             week_start: week_start(),
             zone: None,
+            alarm: None,
         }
     }
 
@@ -259,7 +279,8 @@ impl Menu for CalendarMenu {
 
     fn height(&mut self, _text: &Text, max: f32) -> f32 {
         let grid = self.rows() as f32 * (CELL_H + 1.0) + 6.0;
-        (HEAD_H + TIME_H + WEEKDAYS_H + grid + self.detail_h() + ACTIONS_H).min(max)
+        let alarm = if self.alarm.is_some() { ALARM_H } else { 0.0 };
+        (HEAD_H + TIME_H + alarm + WEEKDAYS_H + grid + self.detail_h() + ACTIONS_H).min(max)
     }
 
     fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
@@ -289,6 +310,11 @@ impl Menu for CalendarMenu {
         };
         p.text.draw_center(cv, &line, r.0 + r.2 / 2.0, y + 11.0, 10.5, Weight::Mono, dim);
         y += TIME_H;
+        if let Some(a) = &self.alarm {
+            let a = p.text.fit(a, 11.0, Weight::Regular, r.2 - 24.0);
+            p.text.draw_center(cv, &a, r.0 + r.2 / 2.0, y + 9.0, 11.0, Weight::Regular, fg);
+            y += ALARM_H;
+        }
 
         // Weekday names.
         let (gx, gw) = (r.0 + 8.0, r.2 - 16.0);
@@ -407,6 +433,9 @@ impl Menu for CalendarMenu {
         self.selected = Some(today);
         self.week_start = week_start();
         self.zone = lite_sys::weather::load().and_then(|w| w.timezone).or_else(lite_sys::weather::system_zone);
+        let now = Local::now();
+        self.alarm = lite_core::paths::next_alarm(now.timestamp_millis())
+            .and_then(|(at, label)| Some(alarm_line(chrono::DateTime::from_timestamp_millis(at)?.with_timezone(&Local), &label, today)));
         self.load();
     }
 

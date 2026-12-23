@@ -29,7 +29,6 @@ pub const SHELL: &[Entry] = &[
     // Dock.
     Entry::color("dock.background", "@background/92%"),
     Entry::color("dock.edge", "@veil/10%"),
-    Entry::color("dock.shadow", "@shade/8%"),
     Entry::number("dock.radius", "20", 0.0, 30.0, 1.0),
     Entry::color("dock.separator", "@veil/14%"),
     Entry::color("dock.dot", "@text/70%"),
@@ -64,7 +63,7 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.check", "#ffffff"),
     Entry::color("power.poweroff", "#ff8076"),
     // Workspace overview.
-    Entry::color("overview.backdrop", "@background/84%"),
+    Entry::color("overview.backdrop", "@background"),
     Entry::color("overview.desk", "@veil/7%"),
     Entry::color("overview.tile", "@panel"),
     Entry::color("overview.faded", "@background/72%"),

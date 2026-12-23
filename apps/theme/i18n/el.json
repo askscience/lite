@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Ανοιχτό πάνελ",
   "lite.theme.key.dock.background": "Φόντο",
   "lite.theme.key.dock.edge": "Άκρη",
-  "lite.theme.key.dock.shadow": "Σκιά",
   "lite.theme.key.dock.radius": "Γωνίες",
   "lite.theme.key.dock.separator": "Διαχωριστικό",
   "lite.theme.key.dock.dot": "Κουκκίδα ανοιχτής εφαρμογής",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Αδιαφάνεια γραμμής",
   "lite.theme.key.glass.dock": "Αδιαφάνεια dock",
   "lite.theme.key.glass.panel": "Αδιαφάνεια πλαισίων",
-  "lite.theme.key.glass.menu": "Αδιαφάνεια μενού"
+  "lite.theme.key.glass.menu": "Αδιαφάνεια μενού",
+  "lite.theme.section.lock": "Οθόνη κλειδώματος",
+  "lite.theme.section.overview": "Παράθυρα",
+  "lite.theme.key.lock.shade": "Σκίαση",
+  "lite.theme.key.lock.text": "Κείμενο",
+  "lite.theme.key.lock.dim": "Δευτερεύον κείμενο",
+  "lite.theme.key.lock.card": "Πάνελ",
+  "lite.theme.key.lock.error": "Κείμενο σφαλμάτων",
+  "lite.theme.key.overview.backdrop": "Φόντο",
+  "lite.theme.key.overview.desk": "Πάνελ",
+  "lite.theme.key.overview.tile": "Πλακίδια",
+  "lite.theme.key.overview.faded": "Σκίαση"
 }

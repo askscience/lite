@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Töölaud",
+  "ctx.exitFullscreenFor": "Välju täisekraanilt ({name})",
+  "ctx.newWorkspace": "Uus tööala",
+  "ctx.removeWorkspace": "Eemalda tööala",
+  "ctx.switchToWorkspace": "Vaheta tööalale",
+  "ctx.workspaceNumber": "Tööala {n}",
+  "ctx.layout": "Paigutus",
+  "ctx.layoutTiling": "Paanid",
+  "ctx.layoutWindows": "Aknad",
+  "widgets.edit": "Muuda vidinaid"
+}

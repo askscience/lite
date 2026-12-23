@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Відкрита панель",
   "lite.theme.key.dock.background": "Фон",
   "lite.theme.key.dock.edge": "Край",
-  "lite.theme.key.dock.shadow": "Тінь",
   "lite.theme.key.dock.radius": "Кути",
   "lite.theme.key.dock.separator": "Роздільник",
   "lite.theme.key.dock.dot": "Крапка запущеного застосунку",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Непрозорість панелі",
   "lite.theme.key.glass.dock": "Непрозорість дока",
   "lite.theme.key.glass.panel": "Непрозорість панелей",
-  "lite.theme.key.glass.menu": "Непрозорість меню"
+  "lite.theme.key.glass.menu": "Непрозорість меню",
+  "lite.theme.section.lock": "Екран блокування",
+  "lite.theme.section.overview": "Вікна",
+  "lite.theme.key.lock.shade": "Тінь",
+  "lite.theme.key.lock.text": "Текстовий",
+  "lite.theme.key.lock.dim": "Другорядний текст",
+  "lite.theme.key.lock.card": "Панель",
+  "lite.theme.key.lock.error": "Текст помилок",
+  "lite.theme.key.overview.backdrop": "Тло",
+  "lite.theme.key.overview.desk": "Панелі",
+  "lite.theme.key.overview.tile": "Плитки",
+  "lite.theme.key.overview.faded": "Тінь"
 }

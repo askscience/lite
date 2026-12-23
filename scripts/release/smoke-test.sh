@@ -95,7 +95,8 @@ games_check() {
 
 files_check() {
     for f in /usr/bin/lite-session /usr/bin/lite-bar /usr/bin/lite-calculator /etc/lite/sway-config \
-        /usr/share/wayland-sessions/lite.desktop /usr/share/lite/icons /usr/sbin/lite-powerctl; do
+        /usr/share/wayland-sessions/lite.desktop /usr/share/lite/icons /usr/sbin/lite-powerctl \
+        /usr/share/licenses/lite-calculator/LICENSES.crates.txt.gz; do
         [ -e "$f" ] || fail "$f not installed"
     done
     for f in Roboto-Regular.ttf DejaVuSans.ttf DejaVuSansMono.ttf; do

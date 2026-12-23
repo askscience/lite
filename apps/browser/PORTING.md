@@ -39,7 +39,8 @@ dropped: the app owns its tabs, saved to `session.json`.
   are real Wayland popups above the page.
 - `crates/liteaura` (the Qt shell of LiteAura's webviews): its interceptor,
   downloads, colour scheme and user agent ideas are in `qt/shell.cpp`, written
-  again for a window Qt owns.
+  again for a window Qt owns. Its YouTube script is `js/youtube-ads.js`, put in
+  every page while the ad filter is on (`lbh_page_script`).
 
 ## The window
 

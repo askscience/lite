@@ -12,5 +12,13 @@
   "touchbar.closeWindow": "Agħlaq it-tieqa",
   "lite.window.newWindow": "Tieqa ġdida",
   "lite.window.closeAll": "Agħlaq it-twieqi kollha",
-  "lite.window.keepInDock": "Żomm fid-dock"
+  "lite.window.keepInDock": "Żomm fid-dock",
+  "lite.window.menu.file": "Fajl",
+  "lite.window.menu.edit": "Editja",
+  "lite.window.menu.view": "Veduta",
+  "lite.window.menu.playback": "Daqq",
+  "lite.window.menu.insert": "Daħħal",
+  "lite.window.menu.format": "Format",
+  "lite.window.menu.tools": "Għodod",
+  "lite.window.menu.go": "Mur"
 }

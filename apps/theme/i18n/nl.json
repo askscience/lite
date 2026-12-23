@@ -82,7 +82,6 @@
   "lite.theme.key.bar.open": "Geopend paneel",
   "lite.theme.key.dock.background": "Achtergrond",
   "lite.theme.key.dock.edge": "Rand",
-  "lite.theme.key.dock.shadow": "Schaduw",
   "lite.theme.key.dock.radius": "Hoeken",
   "lite.theme.key.dock.separator": "Scheidingslijn",
   "lite.theme.key.dock.dot": "Stip voor geopende app",
@@ -187,5 +186,16 @@
   "lite.theme.key.glass.bar": "Dekking van de balk",
   "lite.theme.key.glass.dock": "Dekking van het dock",
   "lite.theme.key.glass.panel": "Dekking van de panelen",
-  "lite.theme.key.glass.menu": "Dekking van de menu’s"
+  "lite.theme.key.glass.menu": "Dekking van de menu’s",
+  "lite.theme.section.lock": "Vergrendelscherm",
+  "lite.theme.section.overview": "Vensters",
+  "lite.theme.key.lock.shade": "Schaduwtint",
+  "lite.theme.key.lock.text": "Tekst",
+  "lite.theme.key.lock.dim": "Secundaire tekst",
+  "lite.theme.key.lock.card": "Paneel",
+  "lite.theme.key.lock.error": "Fouttekst",
+  "lite.theme.key.overview.backdrop": "Achtergrond",
+  "lite.theme.key.overview.desk": "Panelen",
+  "lite.theme.key.overview.tile": "Tegels",
+  "lite.theme.key.overview.faded": "Schaduwtint"
 }

@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Plocha",
+  "ctx.exitFullscreenFor": "Ukončiť celú obrazovku ({name})",
+  "ctx.newWorkspace": "Nová pracovná plocha",
+  "ctx.removeWorkspace": "Odstrániť pracovnú plochu",
+  "ctx.switchToWorkspace": "Prepnúť na pracovnú plochu",
+  "ctx.workspaceNumber": "Pracovná plocha {n}",
+  "ctx.layout": "Rozloženie",
+  "ctx.layoutTiling": "Dlaždice",
+  "ctx.layoutWindows": "Okná",
+  "widgets.edit": "Upraviť widgety"
+}

@@ -33,7 +33,7 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
-use lite_ui::chrome::{self, MenuEntry};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
@@ -405,7 +405,7 @@ impl Recorder {
                 last = *seg;
                 v.push(((d.0 + 16.0, y, d.2 - 32.0, 20.0), Hit::Segment(*seg as u16)));
             }
-            y += 20.0;
+            y += lite_ui::theme::line(20.0);
         }
         v
     }
@@ -415,7 +415,7 @@ impl Recorder {
         if self.on_recorder {
             return 0.0;
         }
-        56.0 + 48.0 + WAVE_H + 44.0 + 64.0 + self.shown.lines.len() as f32 * 20.0 + self.shown.segs.len() as f32 * 6.0 + 30.0
+        56.0 + 48.0 + WAVE_H + 44.0 + 64.0 + self.shown.lines.len() as f32 * lite_ui::theme::line(20.0) + self.shown.segs.len() as f32 * 6.0 + 30.0
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -1318,7 +1318,7 @@ impl Recorder {
                 let c = if current == Some(*seg) && self.play_state == PlayState::Playing { fg } else { fade(fg, 0.82) };
                 self.text.draw(cv, line, d.0 + 76.0, y + 14.0, 13.5, Weight::Regular, c);
             }
-            y += 20.0;
+            y += lite_ui::theme::line(20.0);
         }
     }
 
@@ -1618,7 +1618,12 @@ impl App for Recorder {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        chrome::numbered(chrome::from_actions(&self.actions()))
+        chrome::numbered(chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
+            Hit::New | Hit::Export => Spot::new(Title::File),
+            Hit::Delete => Spot::new(Title::Edit).line(),
+            Hit::Transcribe => Spot::new(Title::Tools),
+            _ => Spot::new(Title::Edit),
+        }))
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {

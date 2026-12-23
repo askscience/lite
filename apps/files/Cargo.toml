@@ -1,6 +1,6 @@
 [package]
 name = "lite-files"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 description = "File browser: browse, preview and manage your home folders"
 license = "GPL-3.0-only"

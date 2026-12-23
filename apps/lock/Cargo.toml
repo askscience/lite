@@ -9,6 +9,11 @@ license = "GPL-3.0-only"
 name = "lite-lock"
 path = "src/main.rs"
 
+# For scripts/lock-test.py with an optimized build: takes the password of
+# LITE_LOCK_TEST_PASSWORD instead of asking the system. Never in a package.
+[features]
+test-password = []
+
 [dependencies]
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }

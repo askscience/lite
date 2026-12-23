@@ -94,7 +94,7 @@ impl Hosted {
             return None;
         }
         let (dw, dh) = (x1 - x0, y1 - y0);
-        crate::canvas::set_paint_scale(s);
+        crate::canvas::set_paint_target(s, self.dw, self.dh);
         let stride = self.stride();
         if x0 == 0 && dw == self.dw {
             let rows = &mut self.buf[y0 as usize * stride..y1 as usize * stride];

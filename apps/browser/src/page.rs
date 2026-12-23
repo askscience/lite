@@ -3,6 +3,16 @@
 
 use std::path::Path;
 
+/// YouTube's video ads come from the same addresses as the videos, so no
+/// filter rule can stop them: this script takes them out of what the player is
+/// told, and skips the ones that start anyway.
+pub const YOUTUBE_ADS: &str = include_str!("../js/youtube-ads.js");
+
+/// Follows the ad filter: its scripts are in every page while it is on.
+pub fn set_filter_scripts(on: bool) {
+    crate::ffi::page_script("lite:youtube-ads", on.then_some(YOUTUBE_ADS));
+}
+
 /// Adds the cosmetic filter's CSS to the page (once per document).
 pub fn inject_css(css: &str) -> String {
     let css = serde_json::to_string(css).unwrap_or_else(|_| "\"\"".into());
@@ -69,6 +79,13 @@ pub fn load_icon(path: &str) -> Option<lite_ui::tiny_skia::Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_youtube_script_only_touches_youtube() {
+        let gate = YOUTUBE_ADS.find("host !== 'youtube.com'").expect("host gate");
+        assert!(gate < YOUTUBE_ADS.find("window.fetch").expect("fetch patch"));
+        assert!(YOUTUBE_ADS.contains("adPlacements") && YOUTUBE_ADS.trim_end().ends_with("})();"));
+    }
 
     #[test]
     fn scripts_escape_what_they_carry() {

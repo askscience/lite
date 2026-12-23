@@ -8,6 +8,7 @@
 //! events come back in window coordinates too.
 
 use lite_browser_core::{bookmarks, downloads, history, import, settings, suggest, vault, USER};
+use lite_ui::chrome::{MenuEntry, Spot, Title};
 use lite_ui::geom::{inflate, inside};
 use lite_ui::hudmenu::{self, Row};
 use lite_ui::keys::code;
@@ -19,6 +20,9 @@ use crate::bar::{self, Hit};
 use crate::ffi::{self, a};
 use crate::state::Browser;
 use crate::worker::VaultDone;
+
+/// Where the tabs' rows in the top bar's menus start.
+const TAB: u32 = 1 << 16;
 
 /// Room around a popup's card for its shadow.
 const MARGIN: f32 = 14.0;
@@ -191,6 +195,60 @@ pub fn open_main_menu(b: &mut Browser, anchor: R) {
     let menu = ContextMenu::open(&b.text, e, anchor, (b.w, b.h));
     b.close_popup();
     b.open_popup(Popup::Menu { menu, page: None });
+}
+
+/// The menus in the top bar: what the browser menu and the shortcuts do, and the
+/// open tabs (after `TAB`).
+pub fn bar_menu(b: &Browser) -> Vec<MenuEntry> {
+    use Title::{App, Edit, File, Go, Tools, View};
+    let at = Spot::new;
+    let row = |id, key: &'static str, icon| MenuEntry::action(id, t(key), Some(icon));
+    let home = b.tab().is_none_or(|t| t.is_home());
+    let zoom = b.tab().map(|t| t.zoom).unwrap_or(100);
+    let (back, fwd) = b.tab().map(|t| (t.back, t.forward)).unwrap_or_default();
+    let zoomed = || at(View).sub(&i18n::tf("plugin.browser.zoom.level", &[("level", &zoom.to_string())]));
+    let mark = if b.is_bookmarked() { "plugin.browser.bookmarks.remove" } else { "plugin.browser.bookmarks.add" };
+    let mut v = vec![
+        row(ADBLOCK, "plugin.browser.shield.label", "ui/shield").on(b.settings.adblock).at(at(App)),
+        row(NEWS, "plugin.browser.menu.news", "ui/globe").on(b.settings.news).at(at(App)),
+        row(DRM, "plugin.browser.menu.drm", "ui/play").on(crate::drm_enabled()).at(at(App)),
+        row(NEW_TAB, "plugin.browser.tabs.newTab", "ui/plus").at(at(File).keys("Ctrl+T")),
+        row(NEW_INCOGNITO, "plugin.browser.tabs.newIncognito", "ui/incognito").at(at(File).keys("Ctrl+Shift+N")),
+        row(PRINT, "plugin.browser.print.menu", "ui/printer").disabled(home).at(at(File).keys("Ctrl+P").line()),
+        row(IMPORT, "plugin.browser.import.menu", "ui/folder-open").at(at(File)),
+        row(COPY_ADDRESS, "plugin.browser.ctx.copyAddress", "ui/copy").disabled(home).at(at(Edit)),
+        row(PASTE_GO, "plugin.browser.ctx.pasteAndGo", "ui/clipboard").at(at(Edit)),
+        row(FIND, "plugin.browser.find.title", "ui/search").disabled(home).at(at(Edit).keys("Ctrl+F").line()),
+        row(RELOAD, "plugin.browser.toolbar.reload", "ui/refresh").at(at(View).keys("Ctrl+R")),
+        row(ZOOM_IN, "plugin.browser.zoom.in", "ui/plus").disabled(home).at(zoomed().keys("Ctrl++")),
+        row(ZOOM_OUT, "plugin.browser.zoom.out", "ui/minus").disabled(home).at(zoomed().keys("Ctrl+-")),
+        row(ZOOM_RESET, "plugin.browser.zoom.reset", "ui/refresh").disabled(home).at(zoomed().keys("Ctrl+0")),
+        row(P_BACK, "plugin.browser.toolbar.back", "ui/arrow-left").disabled(!back).at(at(Go).keys("Alt+←")),
+        row(FORWARD, "plugin.browser.toolbar.forward", "ui/forward").disabled(!fwd).at(at(Go).keys("Alt+→")),
+        row(HOME, "plugin.browser.toolbar.home", "ui/launcher").disabled(home).at(at(Go)),
+        row(HISTORY, "plugin.browser.history.title", "ui/history").at(at(Go).keys("Ctrl+H").line()),
+        row(BOOKMARKS, "plugin.browser.bookmarks.title", "ui/star").at(at(Go)),
+        row(BOOKMARK, mark, "ui/star").on(b.is_bookmarked()).disabled(home).at(at(Go).keys("Ctrl+D")),
+        row(DOWNLOADS, "plugin.browser.downloads.title", "ui/download").at(at(Tools).keys("Ctrl+J")),
+        row(PASSWORDS, "plugin.browser.passwords.title", "ui/lock").at(at(Tools)),
+    ];
+    for (i, name) in settings::SEARCH_ENGINES.iter().enumerate() {
+        v.push(MenuEntry::action(ENGINE + i as u32, engine_name(name), None).on(b.settings.search_engine == *name).at(at(App).sub(&t("plugin.browser.menu.searchEngine"))));
+    }
+    for (i, tab) in b.tabs.iter().enumerate() {
+        v.push(MenuEntry::section(TAB + i as u32, tab.label(), None, i == b.active).at(at(Title::Own(t("plugin.browser.tabs.label").to_string()))));
+    }
+    v
+}
+
+/// Runs a row of [`bar_menu`].
+pub fn run_bar_menu(b: &mut Browser, id: u32) {
+    if id >= TAB {
+        b.activate((id - TAB) as usize);
+        b.mark_chrome();
+    } else {
+        run_menu(b, id, None);
+    }
 }
 
 fn engine_name(n: &str) -> String {

@@ -7,6 +7,7 @@
 //! row.paint(cv, &mut text, (x, y, w, h), on_anim, hover);
 //! ```
 
+use crate::access::{self, Info, Role};
 use crate::canvas::Canvas;
 use crate::geom::R;
 use crate::text::{self, Metrics, Text, Weight};
@@ -49,6 +50,8 @@ impl ToggleRow {
             return;
         }
         let th = theme::current();
+        access::add(cv, r, || Info::new(Role::Switch, &self.label).on(on > 0.5));
+        let _parts = access::quiet(cv);
         widgets::highlight(cv, (r.0 - 6.0, r.1, r.2 + 12.0, r.3), th.num("style.control_radius"), 0.05, hover);
         let room = r.2 - SWITCH_W - 16.0;
         let (label_y, sw_y) = if self.lines.is_empty() { (r.1 + r.3 / 2.0, r.1 + (r.3 - SWITCH_H) / 2.0) } else { (r.1 + 17.0, r.1 + 6.0) };

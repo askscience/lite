@@ -319,10 +319,28 @@ impl Clock {
             None => self.ringer.stop(),
         }
         self.load_alarms();
+        self.publish_next();
         self.load_timers();
         self.load_cities();
         self.refresh_minute();
         self.layout();
+    }
+
+    /// Leaves the next alarm where the clock's menu looks (lite-quick), on a change only.
+    fn publish_next(&self) {
+        let next = self.alarms.iter().filter_map(|i| i.a.snoozed_until.or(i.a.next_at.filter(|_| i.a.enabled)).map(|t| (t, &i.a.label))).min();
+        let file = lite_core::paths::next_alarm_file();
+        let text = next.map(|(t, label)| format!("{t} {}", label.replace('\n', " ")));
+        if std::fs::read_to_string(&file).ok() == text {
+            return;
+        }
+        let r = match text {
+            Some(t) => lite_core::paths::write_atomic(&file, t.as_bytes()),
+            None => std::fs::remove_file(&file),
+        };
+        if let Err(e) = r {
+            eprintln!("{APP}: {}: {e}", file.display());
+        }
     }
 
     /// Text that changes with the minute: "in 2 h", the world's times.
@@ -771,7 +789,8 @@ impl Clock {
         if let Some(k) = add.filter(|_| self.page.is_none()) {
             v.push((Hit::Add, MenuEntry::action(0, i18n::t(k), Some("ui/plus"))));
         }
-        v
+        use chrome::{Spot, Title};
+        chrome::arrange(v, |h| if *h == Hit::Add { Spot::new(Title::File).keys("N") } else { Spot::new(Title::View) })
     }
 }
 
@@ -786,6 +805,12 @@ impl App for Clock {
                 self.page = None;
             }
             self.press(cx, hit);
+        }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        for (r, ..) in &self.hits {
+            out.one(*r, lite_ui::access::Role::Item);
         }
     }
 

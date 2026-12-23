@@ -22,22 +22,33 @@ running window to `refresh` after a change. Their desktop entries say so with
 
 The desktop background: one of three gradient presets (Night, Dawn, Forest), two
 soft lights each, dithered against banding. It is painted once per preset and
-output size, then only copied to the screen.
+output size, then only copied to the screen. Or a picture of the user's (Settings,
+Appearance, Background): it is turned upright, made no larger than the largest screen
+needs and kept as `~/.config/lite/wallpaper-<number>.png`, so the lock screen and the
+glass show it too and the original may go. Every screen has it. It also looks after
+the screens that come and go ([session.md](session.md#screens)).
+
+A right click on the empty desktop opens LiteAura's menu: the way out of a fullscreen
+window on another screen, a new workspace, remove this one, switch to another, the
+layout (windows or tiling), edit the widgets. A click elsewhere or Esc closes it.
 
 ```sh
 lite-background [reload]                 # run, or tell the running one to reload
+lite-background picture FILE             # a PNG, JPEG, WebP, GIF or BMP as the wallpaper
+lite-background input                    # give sway the mouse, touchpad and keyboard settings
+lite-background fix-outputs              # the screens as saved, at least one on; run once by the session
 lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and exit
 ```
 
 - Messages: `reload` (read the settings: the preset may have changed).
-- Reads: `settings.conf` (`wallpaper`).
+- Reads: `settings.conf` (`wallpaper`), `input.conf`.
 - The login screen uses a PNG export of the Night preset.
 
 ## lite-bar
 
 The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
 
-- Left: the launcher button, then the focused window's name and menu.
+- Left: the launcher button, then the focused window's name and menus.
 - Center: the date and time (repainted once a minute); a click opens the clock
   menu. The weather after it: icon and temperature, a click opens the forecast.
 - Right: the workspaces as numbered pills (shown from two workspaces on; the
@@ -56,17 +67,26 @@ The chips, the clock and the weather open their menus in lite-quick:
 under it. The launcher and power buttons send `toggle` to their apps. The
 button of the open panel or menu stays lit.
 
-The app menu (LiteAura's window menu, `single` style): the focused window's
-icon and name, from its desktop file (the app id when it has none). A click
-opens a menu under it: the app's name, its sections (views, tabs, places; the
-shown one checked), its actions, then the Window group with Full screen (Exit
-full screen when it is) and Close window. A Lite app gives its sections and
-actions on request (`app-menu ask`, [messages.md](messages.md#window-menus))
-and runs the one chosen; another app (foot, a Flatpak app) gets the Window
-group alone, done through sway. The name follows sway's `window` events
-(focus, title, close, fullscreen_mode) on the connection the workspaces already
-use; the menu and its rows are built only when it opens, and the desktop files
-are read the first time a name is needed. Esc or a click outside closes it.
+The window's menus (LiteAura's `window_menu`, Settings > Desktop): in the menu
+bar (the default), as on a Mac, the focused window's icon and name, then a title
+for each of its menus: File, Edit, View, Go, and an app's own. The name's menu
+holds what belongs to the app (its settings) and to the window (full screen,
+close). A press opens a menu and a press on its title closes it; with one open the
+pointer over another title opens that one, Left and Right go from one to the next,
+Up, Down, Enter and Esc work inside. Titles without room before the clock go into
+a last More menu. `single` puts everything in the name's menu, `off` shows
+nothing.
+
+A Lite app sends its menus when its window takes the focus and again when they
+change (`app-menu watch`, [messages.md](messages.md#window-menus)), and runs the
+row chosen; what an app gives no place goes under Sections and Tools. Another
+program's window (foot, a Flatpak app) has the name's menu alone, done through
+sway. The name follows sway's `window` events on the connection the workspaces
+already use; a menu is built when it opens, and the desktop files are read the
+first time a name is needed.
+
+The bar also runs the tiles of Settings > Desktop
+([session.md](session.md#windows-and-tiling)): `lite-bar tiling on|off|toggle`.
 
 Nothing polls. The network chip follows the kernel (an rtnetlink socket and
 `/dev/rfkill`), the volume the mixer's events (ALSA's control device, or `pactl
@@ -155,13 +175,15 @@ transparent strip along the bottom edge that catches the pointer.
 ## lite-launcher
 
 A full-screen panel: a search field and the grid of installed apps (from desktop
-entries, Flatpak exports included).
+entries, Flatpak exports included). A dot marks the ones that are running.
 
 | Input | Action |
 |---|---|
-| typing | filters by name |
+| typing | filters by name; under the apps, the settings and the files and folders of the home whose name matches |
 | arrows | move the selection |
-| Enter | opens the selected app |
+| Enter, click | opens the selected app, or goes to its window when it is running |
+| Shift+Enter, middle click | opens another copy |
+| wheel | more rows, when they do not all fit |
 | Esc, click outside | closes |
 | right click on an app | pin to the dock or unpin |
 
@@ -169,7 +191,55 @@ entries, Flatpak exports included).
 lite-launcher [open|close|toggle]
 ```
 
-The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
+Settings come from `lite-settings index`; a file opens with the app of its type, a
+folder in Files. The names are read when the first letter is typed, hidden and build
+folders left out, for six seconds or 60 000 names at most; nothing is written, and
+closing the launcher frees them.
+
+Super+D runs `lite-launcher toggle`; a tap of Super does the same through lite-bar
+([session.md](session.md#the-super-key)).
+
+## lite-overview
+
+Every window of every workspace, under the bar: one area for each workspace with its
+windows as tiles. Super+Tab, Ctrl+Alt+Up or three fingers up open it.
+
+- A click goes to the window, or to the workspace when it lands beside one. A drag
+  moves a window to another workspace, or onto the plus: a new one. The cross, a
+  middle click or Delete close a window. Typing searches titles and apps.
+- On-screen windows show a picture, copied from the output once, before the panel
+  covers it, and shrunk straight from the compositor's buffer: the full picture is
+  never kept. sway draws only what is visible, so a window elsewhere keeps the last
+  picture seen of it, or its app's icon. When one copy takes more than 120 ms the
+  machine shows icons from then on.
+- Alt+Tab and Alt+Shift+Tab (`lite-overview next|prev`) go to the next window of the
+  workspace at once, without the panel.
+- Not started with the session; the first use starts it. It follows sway's events only
+  while it is open.
+
+```sh
+lite-overview [open|close|toggle|down|next|prev]
+```
+
+## lite-clipboard
+
+The clipboard's history (Super+V): text, files and pictures, the newest first. Type to
+search, click or Enter to copy again; a pin keeps an item, the cross removes it, the
+bin removes all that is not pinned, the switch stops it and empties it.
+
+- In memory only, unless Settings (Desktop, Clipboard history) says to keep it after
+  logging out: then in `~/.local/state/lite/clipboard`, a file per item, mode 0600,
+  not encrypted. Turning that off, or the history off, deletes the files.
+- 16 MB in all by default (4, 16, 64) and 200 items. A copy larger than the limit is
+  not kept; reading stops at the limit.
+- What a password manager marks (`x-kde-passwordManagerHint` and its like) is not
+  read at all. The process cannot be traced or dumped.
+- When the program that copied ends, the copy is offered on, with its other forms
+  (HTML, file lists), so it can still be pasted.
+
+```sh
+lite-clipboard [open|close|toggle|clear]
+```
 
 ## lite-quick
 
@@ -185,22 +255,36 @@ they look alike.
   Calendar. Events come from lite-calendar's own store through `lite-calendar
   --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
   or the month changes. Page Up and Page Down change the month. Without
-  lite-calendar the menu says so.
+  lite-calendar the menu says so. The next alarm stands under the time: lite-clock
+  leaves it in `~/.local/share/lite/clock/next-alarm`.
 - **weather**: the conditions now and five days, from the cache the bar writes.
   Opened with an old reading, it asks the bar for a new one.
 - **network**: the Wi-Fi switch, the connection (signal, security, band,
   address), the networks around with a password dialog for a secured one,
-  the saved networks with Forget, and a wired line. Works with NetworkManager,
+  the saved networks with Forget, and a wired line. The plus joins a network that
+  hides its name. Works with NetworkManager,
   iwd or wpa_supplicant, found at run time.
 - **bluetooth**: the switch, connected, paired and nearby devices (a scan of
-  12 s), connect, disconnect, forget with a confirmation. BlueZ over D-Bus.
+  12 s), connect, disconnect, forget with a confirmation. A device being paired may
+  ask to compare a number, to type one on it, or for its PIN. BlueZ over D-Bus.
 - **sound**: the output volume as a big percentage, the output and input
   sliders with their mute buttons and devices. A sound server through `pactl`
   when one runs, else ALSA's mixer through the kernel's control device; with
   ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
   reads.
-- **battery**: the charge, its state and time left, and the screen brightness
-  (the brightness alone without a battery).
+- **battery**: the charge, its state and time left, the brightness of the screen and
+  of the keyboard's light, and the power mode where power-profiles-daemon runs (the
+  brightness alone without a battery).
+
+The keyboard's sound and light keys run it too, also while the screen is locked, and it
+shows the new value for a moment in a card that takes no clicks:
+
+```sh
+lite-quick volume up|down|mute
+lite-quick mic mute
+lite-quick brightness up|down
+lite-quick keyboard up|down      # the keyboard's light
+```
 
 ```sh
 lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w]
@@ -224,7 +308,10 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
 
-- Lock runs swaylock.
+- Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
+  machine) is not listed: the kernel's `/sys/power/state` and logind tell.
+- Up, Down and Enter work too.
+- Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is not installed.
 - Suspend locks first, then suspends.
 - Log out ends sway (`swaymsg exit`), so the login screen comes back.
 - Restart, Shut down and Suspend run `doas -n <prefix>/sbin/lite-powerctl`; the
@@ -244,8 +331,8 @@ starts it with no window.
 | Category | What it holds |
 |---|---|
 | Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
-| Desktop | Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Display | Screen brightness (the backlight), the screens sway reports (model, size, rate, scale) |
+| Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
+| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |

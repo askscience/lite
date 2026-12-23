@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Рабочий стол",
+  "ctx.exitFullscreenFor": "Выйти из полноэкранного режима ({name})",
+  "ctx.newWorkspace": "Новая рабочая область",
+  "ctx.removeWorkspace": "Удалить рабочую область",
+  "ctx.switchToWorkspace": "Переключиться на рабочую область",
+  "ctx.workspaceNumber": "Рабочая область {n}",
+  "ctx.layout": "Раскладка",
+  "ctx.layoutTiling": "Мозаика",
+  "ctx.layoutWindows": "Окна",
+  "widgets.edit": "Изменить виджеты"
+}

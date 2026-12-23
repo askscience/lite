@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Desktop",
+  "ctx.exitFullscreenFor": "Vollbild beenden ({name})",
+  "ctx.newWorkspace": "Neue Arbeitsfläche",
+  "ctx.removeWorkspace": "Arbeitsfläche entfernen",
+  "ctx.switchToWorkspace": "Zu Arbeitsfläche wechseln",
+  "ctx.workspaceNumber": "Arbeitsfläche {n}",
+  "ctx.layout": "Layout",
+  "ctx.layoutTiling": "Kachelung",
+  "ctx.layoutWindows": "Fenster",
+  "widgets.edit": "Widgets bearbeiten"
+}

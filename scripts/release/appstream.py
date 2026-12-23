@@ -233,7 +233,7 @@ def main():
     if media.exists():
         shutil.rmtree(media)
     parts = []
-    for pkg in app_packages():
+    for pkg in (p for p in app_packages() if not spec.get(p, {}).get("hold")):
         text, files = component(pkg, spec)
         parts.append(text)
         for f, name in files:

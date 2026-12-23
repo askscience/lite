@@ -11,6 +11,19 @@ pub fn data_dir(app: &str) -> PathBuf {
     base.join("lite").join(app)
 }
 
+/// Where lite-clock leaves its next alarm for the clock's menu: the time (epoch, ms),
+/// a space and the label. No file: no alarm.
+pub fn next_alarm_file() -> PathBuf {
+    data_dir("clock").join("next-alarm")
+}
+
+/// The next alarm after `now` (epoch, ms).
+pub fn next_alarm(now: i64) -> Option<(i64, String)> {
+    let text = std::fs::read_to_string(next_alarm_file()).ok()?;
+    let (at, label) = text.trim_end().split_once(' ').unwrap_or((text.trim_end(), ""));
+    Some((at.parse().ok().filter(|t| *t > now)?, label.to_string()))
+}
+
 /// Writes `data` to `path` through a temporary file and a rename, so a crash never
 /// leaves half a file. Creates the folder.
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {

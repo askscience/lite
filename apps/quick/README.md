@@ -6,6 +6,8 @@ Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w]
+lite-quick volume up|down|mute        # a step and a card that says the level; also
+                                      # mic mute, brightness up|down, keyboard up|down
 ```
 
 The machine is found at run time, with no per-distribution code ([lite-sys](../../sys/README.md)): Wi-Fi through NetworkManager, iwd or wpa_supplicant; Bluetooth through BlueZ; sound through a sound server's `pactl` when one runs, else ALSA's mixer through the kernel's control device (no libasound). Each menu reads its state when it opens and watches it only while open.

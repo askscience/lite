@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "lör",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Kalender är inte installerad",
-  "lite.quick.calendarMissingBody": "Installera lite-calendar för att se dina händelser här."
+  "lite.quick.calendarMissingBody": "Installera lite-calendar för att se dina händelser här.",
+  "settings.power.keyboardBacklight": "Tangentbordsbelysning",
+  "power.mode": "Strömläge",
+  "power.saver": "Strömsparläge",
+  "power.balanced": "Balanserad",
+  "power.performance": "Prestanda",
+  "clock.nextAlarm": "Nästa alarm",
+  "clock.tomorrow": "I morgon",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Visar {name} {code}?",
+  "lite.quick.bt.show": "Skriv {code} på {name} och tryck på Retur.",
+  "lite.quick.bt.pin": "PIN-koden för {name}"
 }

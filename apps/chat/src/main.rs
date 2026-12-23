@@ -59,6 +59,8 @@ use view::{Hit, Md, PaintCx, Thread, BPAD, GAP};
 
 const APP: &str = "lite-chat";
 const PANEL_W: u32 = 360;
+/// A question asked aloud waits this long for its yes (LiteAura's `VOICE_ASK_TTL`).
+const CONSENT_TTL: Duration = Duration::from_secs(120);
 const FRAME: u32 = app::FRAME;
 /// Width of the docked surface: the card and the room for its shadow.
 const DOCK_W: u32 = PANEL_W + 2 * FRAME;
@@ -200,6 +202,8 @@ struct Chat {
     failed: bool,
     /// The voice daemon's side: listening, speaking, the spoken question.
     voice: voice::Voice,
+    /// A call that waits for a spoken yes: its conversation and when it was asked.
+    parked: Option<(String, Instant, (String, serde_json::Value))>,
     /// Services that refused the optional fields (thinking, usage), by base and model.
     no_extras: HashSet<String>,
     used: usize,
@@ -325,7 +329,7 @@ impl Chat {
         };
         for q in &live.queued {
             let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
-            y += lines.len() as f32 * view::LH + 2.0 * BPAD + GAP;
+            y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD + GAP;
         }
         g.fold = y;
         if !live.thinking.trim().is_empty() {
@@ -602,6 +606,13 @@ impl Chat {
     fn start_turn(&mut self, text: String) {
         let (ctl_tx, ctl_rx) = mpsc::channel();
         let cancel = Cancel::new();
+        let voice = self.voice.by_voice();
+        // Only speech answers a question asked aloud, and only a plain yes runs
+        // the call; any other spoken answer drops it.
+        let consent = if voice { self.parked.take() } else { None }
+            .filter(|(chat, at, _)| *chat == self.conv.id && at.elapsed() < CONSENT_TTL)
+            .filter(|_| agent::prompt::spoken_answer(&text) == agent::prompt::SpokenAnswer::Yes)
+            .map(|(_, _, call)| call);
         let inp = TurnInput {
             ep: self.conf.endpoint(),
             think: self.conf.think_mode(),
@@ -615,6 +626,8 @@ impl Chat {
             allow_all: self.conv.allow_all,
             text,
             context: context_block(),
+            voice,
+            consent,
             conversation: self.conv.id.clone(),
             catalog: None,
         };
@@ -681,10 +694,13 @@ impl Chat {
         self.failed = end.error.is_some();
         // A spoken question gets a spoken answer (voice.json's `speak_replies`).
         let spoken = self.voice.take_spoken();
-        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.reply.trim()) {
+        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.asked_aloud, end.reply.trim()) {
             // Heard, not read: the panel stays as it was.
         } else if spoken && !self.shown() {
             self.show(cx);
+        }
+        if let Some(call) = end.parked {
+            self.parked = Some((self.conv.id.clone(), Instant::now(), call));
         }
         self.conv.log = end.log;
         self.conv.apps = end.apps;
@@ -1122,6 +1138,11 @@ impl Chat {
         self.update_link();
         match out {
             voice::Outcome::None => {}
+            voice::Outcome::Listen => {
+                if self.live.is_none() && self.voice.listen() {
+                    self.update_link();
+                }
+            }
             voice::Outcome::Level(l) => {
                 lite_ui::app::send("lite-dock", &format!("ai level {l:.2}"));
             }
@@ -1556,12 +1577,12 @@ impl Chat {
                 let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
                 let widest = lines.iter().map(|&(s, e)| self.text.width(q[s..e].trim_end(), view::SIZE, Weight::Regular)).fold(0.0f32, f32::max);
                 let bw = (widest + 2.0 * BPAD).clamp(40.0, w * 0.82);
-                let bh = lines.len() as f32 * view::LH + 2.0 * BPAD;
+                let bh = lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD;
                 lite_ui::canvas::fill_rrect(cv, x + w - bw, y, bw, bh, 12.0, c("chat.user_bubble"));
                 let mut ly = y + BPAD;
                 for &(s, e) in &lines {
                     self.text.draw(cv, q[s..e].trim_end_matches('\n'), x + w - bw + BPAD, ly + 15.0, view::SIZE, Weight::Regular, c("chat.user_text"));
-                    ly += view::LH;
+                    ly += lite_ui::theme::line(view::LH);
                 }
                 y += bh + GAP;
             }
@@ -1801,7 +1822,7 @@ fn size_label(n: usize) -> String {
 fn live_answer_h(l: &Live) -> f32 {
     let stable = if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + 8.0 };
     let tail = if l.tail.lines.is_empty() { 0.0 } else { l.tail.height };
-    (stable + tail).max(view::LH) + 2.0 * BPAD
+    (stable + tail).max(lite_ui::theme::line(view::LH)) + 2.0 * BPAD
 }
 
 /// Where the finished part of a streaming answer ends: after its last blank
@@ -1896,6 +1917,15 @@ fn open_app(id: &str) {
 }
 
 impl App for Chat {
+    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
+        if Some(id) == self.id {
+            let m = self.margin_off();
+            for (r, _) in &self.hits {
+                out.one((r.0 + m, r.1 + m, r.2, r.3), lite_ui::access::Role::Item);
+            }
+        }
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if Some(id) != self.id {
             return;
@@ -1943,12 +1973,12 @@ impl App for Chat {
 
     /// The top bar's menu for the detached window: the header's actions.
     fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
-        use lite_ui::chrome::MenuEntry;
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
         vec![
-            MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")),
-            MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")),
-            MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think),
-            MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")),
+            MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")).at(Spot::new(Title::File).keys("Ctrl+N")),
+            MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")).at(Spot::new(Title::View)),
+            MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think).at(Spot::new(Title::View)),
+            MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")).at(Spot::new(Title::App)),
         ]
     }
 
@@ -2510,6 +2540,7 @@ fn main() {
             link: ai::Link::default(),
             failed: false,
             voice: voice::Voice::default(),
+            parked: None,
             no_extras: HashSet::new(),
             used,
             tx,

@@ -13,10 +13,12 @@ const GET_WORKSPACES: u32 = 1;
 const SUBSCRIBE: u32 = 2;
 const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
+const GET_INPUTS: u32 = 100;
 /// Event types of a subscribed socket ([`Ipc::drain_each`]).
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
 pub const EVENT_OUTPUT: u32 = 0x8000_0001;
 pub const EVENT_WINDOW: u32 = 0x8000_0003;
+pub const EVENT_BINDING: u32 = 0x8000_0005;
 
 #[derive(Clone, Debug)]
 pub struct Win {
@@ -236,9 +238,19 @@ fn fitted(r: (i32, i32, i32, i32), areas: &[(i32, i32, i32, i32)]) -> Option<(i3
     (to != r).then_some(to)
 }
 
+/// A name as sway's commands take it.
+pub fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Runs a sway command without a subscribed connection.
 pub fn run_once(c: &str) -> bool {
     request_once(RUN_COMMAND, c).is_some()
+}
+
+/// sway's list of input devices, as JSON.
+pub fn inputs_raw() -> Option<Vec<u8>> {
+    request_once(GET_INPUTS, "")
 }
 
 /// Runs sway commands; true when sway accepted every one of them.
@@ -249,6 +261,12 @@ pub fn run_checked(c: &str) -> bool {
         eprintln!("sway: {}", e["error"].as_str().unwrap_or("a command was refused"));
     }
     list.iter().all(|r| r["success"].as_bool() == Some(true))
+}
+
+/// The command of the key binding that ran (a binding event).
+pub fn binding_command(body: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    Some(v.get("binding")?.get("command")?.as_str()?.to_string())
 }
 
 /// A workspace event's change (`focus`, `init`, `empty`...).
@@ -287,6 +305,32 @@ pub fn parse_desks(tree: &[u8], workspaces: &[Workspace]) -> Vec<Desk> {
     }
     out.sort_by_key(|d| if d.num < 0 { i32::MAX } else { d.num });
     out
+}
+
+/// The window after the focused one (before it with `back`) on its workspace, around
+/// the ends; the first one when none has the focus. `None` with nowhere to go.
+pub fn next_window(desks: &[Desk], back: bool) -> Option<i64> {
+    let list = &desks.iter().find(|d| d.focused)?.windows;
+    let at = list.iter().position(|w| w.focused);
+    let n = list.len();
+    let next = match at {
+        Some(_) if n < 2 => return None,
+        Some(i) => (i + if back { n - 1 } else { 1 }) % n,
+        None if n == 0 => return None,
+        None => 0,
+    };
+    Some(list[next].id)
+}
+
+/// Gives the focus to the next window of the workspace (Alt+Tab).
+pub fn cycle_focus(back: bool) {
+    let Some(mut ipc) = Ipc::connect_to("[]") else { return };
+    let desks = ipc.desks();
+    if let Some(id) = next_window(&desks, back) {
+        // A fullscreen window would stay above the one that takes the focus.
+        let full = desks.iter().filter(|d| d.focused).flat_map(|d| &d.windows).any(|w| w.focused && w.fullscreen);
+        ipc.command(&format!("{}[con_id={id}] focus", if full { "fullscreen disable; " } else { "" }));
+    }
 }
 
 impl Ipc {
@@ -353,6 +397,12 @@ impl Ipc {
         let name = self.free_areas().into_iter().next()?.0;
         let outs = self.outputs();
         outs.iter().find(|o| o.0 == name).or(outs.first()).map(|o| o.1)
+    }
+
+    /// The whole tree (`get_tree`): outputs, workspaces, containers.
+    pub fn tree(&mut self) -> Option<Value> {
+        send(&mut self.cmd, GET_TREE, "").ok()?;
+        serde_json::from_slice(&recv(&mut self.cmd).ok()?.1).ok()
     }
 
     pub fn command(&mut self, c: &str) {
@@ -527,6 +577,15 @@ mod tests {
         assert_eq!(d.iter().map(|d| (d.num, d.windows.iter().map(|w| w.id).collect::<Vec<_>>())).collect::<Vec<_>>(), [(1, vec![7, 8]), (2, vec![9])]);
         assert!(d[0].focused && d[0].visible && d[0].output == "eDP-1");
         assert_eq!(d[0].windows[0].rect, (0, 30, 5, 6));
+        // Around the ends of the focused workspace only.
+        let mut d = d;
+        assert_eq!(next_window(&d, false), Some(7));
+        d[0].windows[1].focused = true;
+        assert_eq!((next_window(&d, false), next_window(&d, true)), (Some(7), Some(7)));
+        d[0].windows.truncate(1);
+        d[0].windows[0].focused = true;
+        assert_eq!(next_window(&d, false), None);
+        assert_eq!(next_window(&[], false), None);
     }
 
     #[test]

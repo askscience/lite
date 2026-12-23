@@ -75,7 +75,8 @@ impl<K: Clone + Eq + Hash> Lru<K> {
         if let Some((old, _)) = self.map.insert(k, (Rc::new(p), self.clock)) {
             self.bytes -= old.data().len();
         }
-        while self.bytes > self.budget && self.map.len() > 1 {
+        let budget = lite_ui::canvas::picture_budget(self.budget);
+        while self.bytes > budget && self.map.len() > 1 {
             let Some(oldest) = self.map.iter().min_by_key(|(_, (_, u))| *u).map(|(k, _)| k.clone()) else { break };
             if let Some((p, _)) = self.map.remove(&oldest) {
                 self.bytes -= p.data().len();
