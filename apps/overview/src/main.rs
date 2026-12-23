@@ -257,12 +257,15 @@ impl Overview {
             self.live = None;
             return;
         }
-        if self.live.is_none() {
-            if painted_pointer() {
-                (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
-            } else {
-                self.copy_screen(&desks);
-            }
+        if self.live.is_some() {
+            // Painting here is slow, and taking a window too: what was seen last is shown
+            // at once, and made new as the pictures come.
+            self.kept.retain(|id| desks.iter().flat_map(|d| &d.windows).any(|w| w.id == id));
+            self.hand_out();
+        } else if painted_pointer() {
+            (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
+        } else {
+            self.copy_screen(&desks);
         }
         self.ipc = Some(ipc);
         self.open.set(0.0);
@@ -396,6 +399,15 @@ impl Overview {
 
     /// Takes everything off the screens and frees it.
     fn shut(&mut self, cx: &mut Cx<Self>) {
+        if self.live.is_some() && self.plain {
+            for s in &self.screens {
+                for t in &s.tiles {
+                    if let Some(p) = t.picture() {
+                        self.kept.put(t.win.id, p);
+                    }
+                }
+            }
+        }
         (self.live, self.to_copy) = (None, None);
         self.grounds.clear();
         for s in self.screens.drain(..) {
@@ -534,7 +546,7 @@ impl Overview {
 
     /// Whether everything an opening shows first is there.
     fn ready(&self, cx: &mut Cx<Self>) -> bool {
-        let pictures = self.live.as_ref().is_none_or(|l| self.screens.iter().all(|s| s.listed().iter().all(|&i| !l.waits_for(s.tiles[i].win.id))));
+        let pictures = self.live.as_ref().is_none_or(|l| self.screens.iter().all(|s| s.listed().iter().map(|&i| s.tiles[i].win.id).all(|id| s.has(id) || !l.waits_for(id))));
         pictures && self.to_copy.is_none() && self.copying.is_none() && self.grounds.is_empty() && self.shown(cx)
     }
 
@@ -576,9 +588,11 @@ impl App for Overview {
         let waiting = matches!(self.phase, Phase::Waiting(_));
         // Painted once, with the pictures that came (nothing of it shows before).
         let Some(s) = self.screens.iter_mut().find(|s| s.root == id).filter(|s| !(waiting && s.plain)) else { return };
+        let t0 = Instant::now();
         glass::set_origin(Some((0.0, s.top as f32)));
         s.paint(cv, &mut self.text);
         glass::set_origin(None);
+        app::trace_input(format_args!("painted in {:?}", t0.elapsed()));
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {

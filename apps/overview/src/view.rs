@@ -137,6 +137,13 @@ pub struct Tile {
     fly: Option<Flying>,
 }
 
+impl Tile {
+    /// The window's own picture, to keep.
+    pub fn picture(&self) -> Option<Pixmap> {
+        self.pic.as_ref().filter(|_| self.real).and_then(Picture::pixmap).map(|p| p.to_owned())
+    }
+}
+
 pub struct Screen {
     pub root: Id,
     pub name: String,
