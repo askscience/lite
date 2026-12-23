@@ -191,6 +191,10 @@ release builds in a headless sway, 60 Hz output:
 | 1280x800 | UHD 630, Vulkan | 45 to 54 | 0.65 core |
 | on another workspace | | 0 | under 1% of a core |
 
+Measured again on 2026-12-23 with the programs built on GitHub, same laptop on mains, headless
+sway, `scripts/games-test.py --hardware measure`: Happy Walk 61 frames/s on both cards (107% of
+a core with its own threads, 161 to 177% with Bevy's), Oorbit 30 on both (21 to 22% of a core).
+
 | Oorbit, a planet of 198 people (about 115,000 triangles) | Card | Frames a second | Processor |
 |---|---|---|---|
 | 3072x1920 (scale 2), full screen | Radeon Pro 5500M, GL | 30 (its own limit) | 0.5 core |
