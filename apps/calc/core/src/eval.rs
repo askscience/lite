@@ -188,7 +188,11 @@ impl<'a> Cells<'a> {
                     c.slots.push(OnceCell::new());
                 } else {
                     c.of.push(NONE);
-                    c.slots.push(OnceCell::from(parse_value(raw)));
+                    let v = match (parse_value(raw), s.digits) {
+                        (Value::Number(n), Some(d)) => Value::Number(d(name).map_or(n, |d| functions::round(n, f64::from(d), "ROUND"))),
+                        (v, _) => v,
+                    };
+                    c.slots.push(OnceCell::from(v));
                 }
                 cols.entry(p.col).or_default().push((p.row, slot));
             }
@@ -760,8 +764,15 @@ impl<'s> Eval<'s> {
             let k = match (parse_ref(word), col, s) {
                 (Some(p), _, Some(sheet)) => Key { sheet, row: p.row, col: p.col },
                 (None, Some(col), Some(sheet)) => Key { sheet, row: if joined { MAX_ROWS } else { 1 }, col },
-                _ => continue,
+                _ => {
+                    last = None;
+                    continue;
+                }
             };
+            // The other end is of a sheet that is not there.
+            if joined && last.is_none() {
+                continue;
+            }
             match last.filter(|_| joined) {
                 Some(a) => {
                     out.pop();
@@ -1009,6 +1020,7 @@ mod tests {
             ("=SUM(A1:A3)", "=SUM(A1:A3)"),
             ("=A1:A3*2", "=A1:A3*2"),
             ("=SUMPRODUCT(ABS(A1:A3)*(A1:A3>1))", "=SUMPRODUCT(ABS(A1:A3)*(A1:A3>1))"),
+            ("=SUMPRODUCT(IF(A1:A3>1,A1:A3))", "=SUMPRODUCT(IF(@A1:A3>1,A1:A3))"),
             ("=LOOKUP(2,1/(A1:A3=-1),A1:A3)", "=LOOKUP(2,1/(A1:A3=-1),A1:A3)"),
         ] {
             assert_eq!(forms(&w, file, false).as_deref().unwrap_or(file), here);
@@ -1072,7 +1084,7 @@ mod tests {
     fn numbers_count_as_they_show_when_the_file_says_so() {
         let mut s = sheet("One", &[("A1", "1.24"), ("A2", "1.24"), ("A3", "=A1+A2"), ("A4", "=A1*2")]);
         for k in ["A1", "A2", "A4"] {
-            s.formats.insert(k.into(), crate::workbook::CellFormat { num: Some(crate::numfmt::NumFormat { kind: "number".into(), decimals: Some(1), ..Default::default() }), ..Default::default() });
+            s.formats.insert(k.into(), crate::workbook::CellFormat { num: Some(crate::numfmt::NumFormat { kind: "number".into(), decimals: Some(1), ..Default::default() }), ..Default::default() }.into());
         }
         let mut w = Workbook { sheets: vec![s], ..Default::default() };
         assert_eq!(at(&w, "A3"), "2.48");
@@ -1119,6 +1131,32 @@ mod tests {
         assert_eq!((at(&w(false), "C9"), at(&w(true), "C9")), ("7".into(), "5".into()));
     }
 
+    /// As a file of another program may have it: a filter besides the one of the sheet.
+    #[test]
+    fn totals_leave_out_what_any_filter_of_a_file_hides() {
+        let mut s = sheet("S", &[("A1", "n"), ("A2", "1"), ("A3", "2"), ("A4", "4"), ("C9", "=SUBTOTAL(9,A2:A4)")]);
+        s.hidden_rows.extend([3, 4]);
+        s.sifted.insert(3);
+        let w = Workbook { sheets: vec![s], ..Default::default() };
+        assert_eq!(at(&w, "C9"), "5");
+        let back = crate::ods_io::import(&crate::ods_io::export(&w).unwrap()).unwrap();
+        assert_eq!((back.sheets[0].hidden_rows.clone(), back.sheets[0].sifted.clone()), ([3, 4].into(), [3].into()));
+        assert_eq!(at(&back, "C9"), "5");
+    }
+
+    /// The file has yesterday's values: what its filter shows then it shows now.
+    #[test]
+    fn a_filter_goes_with_the_values_of_formulas() {
+        let mut s = sheet("S", &[("A1", "n"), ("A2", "=1+1"), ("A3", "=2+2"), ("A4", "7")]);
+        for (k, raw, v) in [("A2", "=1+1", 1.0), ("A3", "=2+2", 3.0)] {
+            s.kept.0.insert(k.into(), Kept { raw: raw.into(), value: Value::Number(v), seen: None });
+        }
+        s.filter = Some(Filter { range: "A1:A4".into(), columns: [("A".to_string(), FilterCol { values: Some(vec!["3".into(), "7".into()]), ..Default::default() })].into() });
+        let mut w = Workbook { sheets: vec![s], ..Default::default() };
+        w.meet_filters();
+        assert_eq!(w.sheets[0].filter.as_ref().unwrap().columns["A"].values, Some(vec!["4".into(), "7".into()]));
+    }
+
     #[test]
     fn lists_come_out_of_lists() {
         let cells = [("A1", "Name"), ("B1", "City"), ("C1", "Sum"), ("A2", "Mia"), ("B2", "Rome"), ("C2", "3"), ("A3", "Ada"), ("B3", "Oslo"), ("C3", "1"), ("A4", "Bo"), ("B4", "rome"), ("C4", "2"), ("E1", "City"), ("E2", "Rome"), ("E4", "=SUM(C2:C4)")];
@@ -1155,6 +1193,7 @@ mod tests {
         for (f, want) in [
             ("=DSUM(A1:C4,\"Sum\",E1:E2)", "5"),
             ("=DCOUNTA(A1:C4,1,E1:E2)", "2"),
+            ("=SUM(FREQUENCY(\"\",{1;2}))", "#VALUE!"),
             ("=DGET(A1:C4,\"Name\",E1:E2)", "#NUM!"),
             ("=CELL(\"address\",B2)", "$B$2"),
             ("=CELL(\"address\",'Other one'!A1)", "'Other one'!$A$1"),
@@ -1162,7 +1201,12 @@ mod tests {
             ("=FORMULATEXT(E4)", "=SUM(C2:C4)"),
             ("=SHEETS()&SHEET('Other one'!A1)&SHEET(\"one\")", "221"),
             ("=ISREF(A1)&ISREF(1)", "TRUEFALSE"),
-            ("=ERROR.TYPE(1/0)", "2"),
+            ("=ERROR.TYPE(1/0)&ERROR.TYPE(#NULL!)", "21"),
+            ("=ISO.CEILING(1.2)&ISLEAPYEAR(DATE(2024,1,1))&CEILING(5,Z9)", "210"),
+            ("=SUMXMY2(A2:A4,B2:B4)", "#DIV/0!"),
+            ("=MINVERSE({1,2})", "#VALUE!"),
+            ("=SUMPRODUCT(A2:A2,C2:C2)", "#VALUE!"),
+            ("=MODE(1,1,\"1\")", "#VALUE!"),
             ("=SUM(TRANSPOSE(C2:C4)*{1,10,100})", "213"),
             ("=TEXTBEFORE(\"a-b-c\",\"-\",-1)&TEXTAFTER(\"a-b-c\",\"-\")", "a-bb-c"),
             ("=ROUND(T.TEST({1;2;3;4},{2;4;5;9},1,1),6)", "0.03159"),
@@ -1179,10 +1223,10 @@ mod tests {
         }
         // And in files, where some have other names.
         for f in ["=NORMSDIST(1)", "=FDIST(1,2,3)", "=T.DIST(1,2,TRUE)", "=FORMULATEXT(A1)", "=ROT13(\"a\")", "=BINOM.DIST.RANGE(9,0.5,2)", "=SORT(A1:A9)", "=ERFC.PRECISE(1)"] {
-            assert_eq!(from_openformula(&crate::ods_io::to_openformula(f)), f);
+            assert_eq!(crate::ods_io::from_openformula(&crate::ods_io::to_openformula(f)), f);
             assert_eq!(crate::xlsx::formula_in(&crate::xlsx::formula_out(f)), f);
         }
-        assert_eq!(from_openformula("of:=FDIST([.A1];8;12;0)+LEGACY.FDIST(1;2;3)"), "=F.DIST(A1,8,12,0)+FDIST(1,2,3)");
+        assert_eq!(crate::ods_io::from_openformula("of:=FDIST([.A1];8;12;0)+LEGACY.FDIST(1;2;3)"), "=F.DIST(A1,8,12,0)+FDIST(1,2,3)");
     }
 
     #[test]
@@ -1253,7 +1297,7 @@ mod tests {
         };
         assert_eq!(all(&w, 0), ["B4 5", "C3 30", "E3 3", "E5 5", "E6 50", "E7 Q1", "E8 4", "E9 55", "F1 #REF!"]);
         assert_eq!(crate::engine::shift_formula("=Sales[Q1]+B2", 1, 0), "=Sales[Q1]+B3");
-        assert_eq!(crate::engine::rename_sheet_in_formula("=[1]S!A1+S!A1", "S", Some("T")), "=[1]S!A1+T!A1");
+        assert_eq!(crate::engine::rename_sheet_in_formula("=[1]S!A1+S!A1", "S", Some("T")), "='[1]S'!A1+T!A1");
     }
 
     #[test]

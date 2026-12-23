@@ -215,6 +215,9 @@ struct Reader<'a, 'p> {
     colors: [Rgba; 12],
     /// The ids of paragraphs: the object and the paragraph's place in it.
     ids: HashMap<String, (usize, Option<usize>)>,
+    /// What is hidden, and whether that is being read.
+    unseen: Vec<Element>,
+    hidden: bool,
 }
 
 /// LibreOffice's own colors, for a file without a theme.
@@ -502,7 +505,7 @@ impl<'a> Reader<'a, '_> {
         let c = prop(chain, "svg:stroke-color").and_then(|c| hex(&c)).unwrap_or([0x34, 0x65, 0xa4, 255]);
         let real = prop(chain, "svg:stroke-width").and_then(|v| length(&v)).unwrap_or(0.0);
         // No width at all is the thinnest line there is.
-        let width = self.px(real).max(0.4);
+        let width = if real > 0.0 { self.px(real) } else { 0.4 };
         let tip = |which: &str| {
             let name = prop(chain, &format!("draw:marker-{which}")).unwrap_or_default().to_ascii_lowercase();
             if name.is_empty() {
@@ -876,6 +879,14 @@ impl<'a> Reader<'a, '_> {
         if deep > 40 || !is_shape(x, e) {
             return;
         }
+        if !self.hidden && x.attr(e, "draw:display").is_some_and(|v| matches!(&*v, "none" | "printer")) {
+            self.hidden = true;
+            let mut v = Vec::new();
+            self.one(x, e, unit, master, ground, &mut v, deep + 1);
+            self.hidden = false;
+            self.unseen.append(&mut v);
+            return;
+        }
         if matches!(x.name(e), "draw:g" | "draw:a") {
             for c in x.children(e) {
                 self.one(x, c, unit, master, ground, out, deep + 1);
@@ -1146,13 +1157,15 @@ impl<'a> Reader<'a, '_> {
                 "draw:object" | "draw:object-ole" | "draw:plugin" | "draw:applet" | "draw:floating-frame" => {
                     m.fixed = if x.name(c) == "draw:plugin" { "media" } else { "object" }.into();
                     m.fill = Paint::None;
-                    if x.name(c) == "draw:plugin" {
-                        m.media = x.attr(c, "xlink:href").map(|h| h.trim_start_matches("./").into());
-                    }
+                    m.media = x.attr(c, "xlink:href").filter(|_| matches!(x.name(c), "draw:plugin" | "draw:object" | "draw:object-ole")).map(|h| h.trim_start_matches("./").into());
                     let at = x.attr(c, "xlink:href").map(|h| h.trim_start_matches("./").to_string()).unwrap_or_default();
                     if let Some(ch) = self.parts.get(&format!("{at}/content.xml")).and_then(|d| std::str::from_utf8(d).ok()).and_then(chart) {
-                        (m.fixed, m.chart) = ("chart".into(), Some(ch));
+                        (m.fixed, m.chart, m.media) = ("chart".into(), Some(ch), None);
                         return;
+                    }
+                    if m.fixed == "object" && !at.is_empty() && !super::beyond(&at) && !self.parts.contains_key(&at) && !self.parts.contains_key(&format!("{at}/content.xml")) {
+                        // It is gone from the file: only its picture is there.
+                        (m.fixed, m.media) = ("nothing".into(), None);
                     }
                     break;
                 }
@@ -1182,7 +1195,7 @@ impl<'a> Reader<'a, '_> {
             m.flip.0 = prop(chain, "style:mirror").is_some_and(|v| v.contains("horizontal"));
             m.flip.1 = prop(chain, "style:mirror").is_some_and(|v| v.contains("vertical"));
         } else if m.fixed.is_empty() {
-            m.fixed = "object".into();
+            m.fixed = "nothing".into();
         }
     }
 
@@ -1355,7 +1368,10 @@ impl<'a> Reader<'a, '_> {
             match w {
                 "none" | "hidden" => return None,
                 "dashed" => l.dash = vec![4.0, 3.0],
+                "fine-dashed" => l.dash = vec![3.0, 1.0],
                 "dotted" => l.dash = vec![1.0, 1.0],
+                "dash-dot" => l.dash = vec![4.0, 3.0, 1.0, 3.0],
+                "dash-dot-dot" => l.dash = vec![3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
                 _ => {
                     if let Some(c) = hex(w) {
                         l.color = c;
@@ -1781,7 +1797,7 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
             design.colors[slot] = v;
         }
     }
-    let mut r = Reader { s: &sheets, parts, pics, unit, slide: NEW, number: 0, name: String::new(), pages: list.len(), colors: design.colors, ids: HashMap::new() };
+    let mut r = Reader { s: &sheets, parts, pics, unit, slide: NEW, number: 0, name: String::new(), pages: list.len(), colors: design.colors, ids: HashMap::new(), unseen: Vec::new(), hidden: false };
     let mut grounds = Vec::new();
     for m in &masters {
         let master = name(*m);
@@ -1877,9 +1893,11 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
         let ground = r.fill(&chain).filter(|f| *f != Paint::None).or_else(|| (!yes("presentation:background-visible", true)).then_some(Paint::Solid([255; 4])));
         let on = ground.as_ref().and_then(Paint::color).unwrap_or(grounds[master.min(grounds.len() - 1)]);
         let mut els = Vec::new();
+        r.unseen.clear();
         for c in x.children(*p) {
             r.one(x, c, c, false, on, &mut els, 0);
         }
+        let unseen = std::mem::take(&mut r.unseen);
         let kinds: Vec<&str> = els.iter().filter_map(|e| e.more.as_ref()?.holder.as_ref().map(|h| h.0.as_str())).collect();
         let look = if masters.is_empty() { 0 } else { master * LAYOUTS.len() + layout_of(&kinds) };
         let mut s = super::blank(n, look);
@@ -1898,6 +1916,7 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
                 foot("presentation:display-page-number", Some((n + 1).to_string())),
             ],
             comments: comments(x, *p, unit),
+            unseen,
         };
         s.base.transition = transition(&chain);
         s.base.notes = notes_of(x, *p).map(|n| n.1).unwrap_or_default();

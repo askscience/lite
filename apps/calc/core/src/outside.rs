@@ -245,7 +245,7 @@ mod tests {
     fn formulas_read_what_is_known_of_other_files() {
         let far = |name: &str| Far { name: name.into(), cells: [("A1", "2"), ("A2", "3"), ("B2", "pear"), ("C4", "TRUE")].map(|(k, v)| (k.to_string(), v.to_string())).into() };
         let cells = [("A1", "=[1]Prices!A1*2"), ("A2", "=SUM('[1]Prices'!$A$1:$A$9)"), ("A3", "=VLOOKUP(3,[1]Prices!A:B,2,0)"), ("A4", "=[2]Gone!A1")];
-        let s = Sheet { name: "Own".into(), cells: cells.map(|(k, v)| (k.to_string(), v.to_string())).into(), ..Default::default() };
+        let s = Sheet { name: "Own".into(), cells: cells.map(|(k, v)| (k.to_string(), v.to_string())).into_iter().collect(), ..Default::default() };
         let wb = Workbook { sheets: vec![s], outside: Outside { links: vec!["file:///srv/it's/prices.xlsx".into(), "b.xlsx".into()], sheets: vec![far("[1]Prices")] }, ..Default::default() };
         let seen = |w: &Workbook| {
             let v = w.evaluate();

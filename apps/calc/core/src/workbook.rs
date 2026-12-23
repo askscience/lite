@@ -8,7 +8,7 @@
 //! formulas following a renamed or deleted sheet), formatting a range,
 //! sorting a range, which rows a filter hides, and the limits.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -16,6 +16,7 @@ use serde_json::{json, Value as Json};
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{self, Area, Input, Kept, Name, Output, Table};
 use crate::numfmt::NumFormat;
+use crate::shared::Shared;
 
 /// Most merged blocks kept of a sheet.
 pub const MAX_MERGED: usize = 65_536;
@@ -38,6 +39,10 @@ pub const MIN_COL_WIDTH: u32 = 1;
 pub const MAX_COL_WIDTH: u32 = 1800;
 pub const MIN_ROW_HEIGHT: u32 = 1;
 pub const MAX_ROW_HEIGHT: u32 = 560;
+
+fn no_formats(f: &Shared<BTreeMap<String, Shared<CellFormat>>>) -> bool {
+    f.is_empty()
+}
 
 fn is_false(b: &bool) -> bool {
     !*b
@@ -412,6 +417,9 @@ pub struct FilterCol {
     pub second: Option<(bool, String)>,
 }
 
+/// A cell that holds a text of no letters.
+pub const NOTHING: &str = "'";
+
 /// How a file names a value of a filter.
 pub enum FilterWord {
     Text(String),
@@ -431,9 +439,9 @@ pub struct Filter {
 #[serde(default)]
 pub struct Sheet {
     pub name: String,
-    pub cells: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub formats: BTreeMap<String, CellFormat>,
+    pub cells: Shared<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "no_formats")]
+    pub formats: Shared<BTreeMap<String, Shared<CellFormat>>>,
     /// Column index (0-based, as text) → width in CSS pixels.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub col_widths: BTreeMap<String, u32>,
@@ -454,6 +462,9 @@ pub struct Sheet {
     /// of them that are in the grid, others are put there as the grid grows.
     #[serde(skip)]
     pub hidden_rest: Option<u32>,
+    /// Those of the hidden rows that a filter of the file hides besides `filter`.
+    #[serde(skip)]
+    pub sifted: BTreeSet<u32>,
     /// Columns (from 0) that do not show.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_cols: BTreeSet<u32>,
@@ -493,8 +504,8 @@ impl Default for Sheet {
     fn default() -> Self {
         Sheet {
             name: "Sheet1".into(),
-            cells: BTreeMap::new(),
-            formats: BTreeMap::new(),
+            cells: Default::default(),
+            formats: Default::default(),
             col_widths: BTreeMap::new(),
             row_heights: BTreeMap::new(),
             rows: DEFAULT_ROWS,
@@ -504,6 +515,7 @@ impl Default for Sheet {
             filter: None,
             hidden_rows: BTreeSet::new(),
             hidden_rest: None,
+            sifted: BTreeSet::new(),
             hidden_cols: BTreeSet::new(),
             hidden: false,
             own_heights: BTreeMap::new(),
@@ -546,6 +558,12 @@ impl Sheet {
             let key = ref_name(p);
             let Some(raw) = self.cells.get(&key).filter(|r| r.starts_with('=')).cloned() else { continue };
             let (rows, cols) = (rows.min(MAX_ROWS - p.row + 1), cols.min(MAX_COLS - p.col));
+            // The cells it leaves empty now are its own too.
+            if rows as usize * cols as usize <= 20_000 {
+                for (r, c) in (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).skip(1) {
+                    self.cells.entry(ref_name(Pos { row: p.row + r, col: p.col + c })).or_insert_with(|| NOTHING.into());
+                }
+            }
             let held = if rows as usize * cols as usize <= MAX_CELLS {
                 (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).skip(1).map(|(r, c)| ref_name(Pos { row: p.row + r, col: p.col + c })).filter_map(|k| Some((k.clone(), self.cells.get(&k).filter(|r| !r.starts_with('='))?.clone()))).collect()
             } else {
@@ -557,15 +575,21 @@ impl Sheet {
 
     /// How a cell looks: by itself, else as its row or column.
     pub fn look(&self, key: &str) -> Option<&CellFormat> {
-        self.formats.get(key).or_else(|| self.under.at(parse_ref(key).filter(|_| !self.under.is_empty())?)).filter(|f| !f.is_empty())
+        self.formats.get(key).map(|f| &**f).or_else(|| self.under.at(parse_ref(key).filter(|_| !self.under.is_empty())?)).filter(|f| !f.is_empty())
     }
 
     /// Gives a cell a look; returns what was noted of it before.
-    pub fn set_look(&mut self, key: &str, look: Option<CellFormat>) -> Option<CellFormat> {
+    pub fn set_look(&mut self, key: &str, look: Option<CellFormat>) -> Option<Shared<CellFormat>> {
+        self.lay_look(key, look.map(Shared::from))
+    }
+
+    /// The same with a look that other cells have too.
+    pub fn lay_look(&mut self, key: &str, look: Option<Shared<CellFormat>>) -> Option<Shared<CellFormat>> {
         let under = if self.under.is_empty() { None } else { parse_ref(key).and_then(|p| self.under.at(p)) };
         let look = look.unwrap_or_default();
-        if under.map_or(look.is_empty(), |u| *u == look) {
-            self.formats.remove(key)
+        if under.map_or(look.is_empty(), |u| *u == *look) {
+            // Asked first: a change of what is shared makes a copy.
+            if self.formats.contains_key(key) { self.formats.remove(key) } else { None }
         } else {
             self.formats.insert(key.to_string(), look)
         }
@@ -818,11 +842,18 @@ impl Workbook {
                 })
                 .collect();
             let under = &sheet.under;
+            // The looks met so far, by where they are: many cells share one.
+            let mut clean: HashMap<usize, (Shared<CellFormat>, Shared<CellFormat>)> = HashMap::new();
             sheet.formats = std::mem::take(&mut sheet.formats)
                 .into_iter()
-                .filter_map(|(k, mut f)| {
+                .filter_map(|(k, f)| {
                     let p = parse_ref(&k.trim().to_uppercase())?;
-                    f.sanitize();
+                    let entry = clean.entry(Shared::place(&f)).or_insert_with(|| {
+                        let mut c = CellFormat::clone(&f);
+                        c.sanitize();
+                        (f, c.into())
+                    });
+                    let f = entry.1.clone();
                     (p.row <= MAX_ROWS && p.col < MAX_COLS && (!f.is_empty() || under.at(p).is_some())).then(|| (ref_name(p), f))
                 })
                 .collect();
@@ -924,21 +955,68 @@ impl Workbook {
         let out = run(&[]);
         // Some functions leave out the rows a filter hides, and what is hidden follows from
         // the values.
-        let filtered = self.sheets.iter().any(|s| s.filter.as_ref().is_some_and(|f| !f.columns.is_empty())) || self.tables.iter().any(|t| t.filtered);
+        let filtered = self.sheets.iter().any(|s| !s.sifted.is_empty() || s.filter.as_ref().is_some_and(|f| !f.columns.is_empty())) || self.tables.iter().any(|t| t.filtered);
         let asks = |v: &String| v.starts_with('=') && ["SUBTOT", "AGGREGA"].iter().any(|w| v.as_bytes().windows(w.len()).any(|x| x.eq_ignore_ascii_case(w.as_bytes())));
         if !filtered || !self.sheets.iter().flat_map(|s| s.cells.values()).any(asks) {
             return out;
         }
-        let hidden: Vec<BTreeSet<u32>> = (self.sheets.iter().zip(&out.values))
-            .map(|(s, v)| {
-                let mut h = hidden_rows(s, v);
-                for t in self.tables.iter().filter(|t| t.filtered && t.sheet == s.name) {
-                    h.extend(s.hidden_rows.range(t.area.0.row..=t.area.1.row.max(t.area.0.row)));
-                }
-                h
-            })
-            .collect();
+        let hidden: Vec<BTreeSet<u32>> = self.sheets.iter().zip(&out.values).map(|(s, v)| self.left_out(s, v)).collect();
         run(&hidden)
+    }
+
+    /// The rows of a sheet that filters hide, its own and those of tables.
+    pub fn left_out(&self, s: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<u32> {
+        let mut h = hidden_rows(s, values);
+        for t in self.tables.iter().filter(|t| t.filtered && t.sheet == s.name) {
+            h.extend(s.hidden_rows.range(t.area.0.row..=t.area.1.row.max(t.area.0.row)));
+        }
+        h.extend(s.sifted.intersection(&s.hidden_rows));
+        h
+    }
+
+    /// After reading: a filter lets through what formulas come to now, where the file has
+    /// what they came to then.
+    pub fn meet_filters(&mut self) {
+        // By sheet and column: what a value of the file is by now.
+        type Moved = Vec<(usize, String, BTreeMap<String, BTreeSet<String>>)>;
+        let asked = |s: &Sheet| -> Vec<(String, u32, Pos, Pos)> {
+            let Some((f, (a, b))) = s.filter.as_ref().and_then(|f| Some((f, parse_range(&f.range, s.rows)?))) else { return Vec::new() };
+            f.columns.iter().filter(|c| c.1.values.is_some()).filter_map(|(k, _)| Some((k.clone(), col_index(k)?, a, b))).collect()
+        };
+        let kept = |s: &Sheet, row: u32, col: u32| {
+            let k = ref_name(Pos { row, col });
+            s.kept.0.get(&k).filter(|k2| s.cells.get(&k) == Some(&k2.raw)).map(|v| (k, filter_text(Some(&v.value))))
+        };
+        if !self.sheets.iter().any(|s| asked(s).iter().any(|(_, c, a, b)| (a.row + 1..=b.row).any(|r| kept(s, r, *c).is_some()))) {
+            return;
+        }
+        let values = self.evaluate();
+        let mut moved: Moved = Vec::new();
+        for (i, s) in self.sheets.iter().enumerate() {
+            for (letter, c, a, b) in asked(s) {
+                let mut now: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                for row in a.row + 1..=b.row {
+                    let (was, k) = match kept(s, row, c) {
+                        Some((k, was)) => (was, k),
+                        None => {
+                            let k = ref_name(Pos { row, col: c });
+                            (filter_text(values[i].get(&k)), k)
+                        }
+                    };
+                    now.entry(was).or_default().insert(filter_text(values[i].get(&k)));
+                }
+                moved.push((i, letter, now));
+            }
+        }
+        for (i, letter, now) in moved {
+            let list = self.sheets[i].filter.as_mut().and_then(|f| f.columns.get_mut(&letter)).and_then(|c| c.values.as_mut());
+            if let Some(list) = list {
+                let new: BTreeSet<String> = list.iter().flat_map(|v| now.get(v).cloned().unwrap_or_else(|| [v.clone()].into())).collect();
+                if new != list.iter().cloned().collect() {
+                    *list = new.into_iter().collect();
+                }
+            }
+        }
     }
 
     /// Compute every sheet; from now on a value of the file stands for a formula this
@@ -1475,6 +1553,10 @@ pub fn filter_words(sheet: &Sheet, values: &BTreeMap<String, Value>, col: u32, c
     out
 }
 
+/// Before the year, month or day of a filter that lets all days of it through, while a
+/// file is read.
+pub(crate) const DAYS: char = '\u{1}';
+
 /// After reading: the values a filter lets through are known by what cells hold, not by what
 /// they show. What the file shows its filter lets through, however it says so.
 pub fn read_filter(sheet: &mut Sheet) {
@@ -1497,7 +1579,8 @@ pub fn read_filter(sheet: &mut Sheet) {
                 FilterWord::Text(t) => t,
                 FilterWord::Day(y, m, d) => format!("{y:04}-{m:02}-{d:02}"),
             };
-            let said = list.iter().find(|l| **l == word).or_else(|| list.iter().find(|l| **l == plain));
+            let day = |l: &&String| l.strip_prefix(DAYS).is_some_and(|l| matches!(filter_word(sheet.look(&k), &v), FilterWord::Day(..)) && word.starts_with(l));
+            let said = list.iter().find(|l| **l == word || day(l)).or_else(|| list.iter().find(|l| **l == plain));
             if let Some(l) = said {
                 used.insert(l.clone());
             }
@@ -1505,7 +1588,7 @@ pub fn read_filter(sheet: &mut Sheet) {
                 found.insert(plain);
             }
         }
-        let mut now: Vec<String> = list.iter().filter(|l| !used.contains(*l)).cloned().collect();
+        let mut now: Vec<String> = list.iter().filter(|l| !used.contains(*l) && !l.starts_with(DAYS)).cloned().collect();
         now.extend(found.into_iter().filter(|p| !list.contains(p) || used.contains(p)));
         new.push((letter.clone(), now));
     }
@@ -1737,7 +1820,7 @@ mod tests {
             ("A5", "Di"), ("B5", ""), ("C5", "1"),
             ("D2", "=C2*2"), ("D3", "=C3*2"), ("D4", "=C4*2"), ("D5", "=C5*2"),
         ])]);
-        w.sheets[0].formats.insert("A3".into(), CellFormat { b: true, ..Default::default() });
+        w.sheets[0].formats.insert("A3".into(), CellFormat { b: true, ..Default::default() }.into());
         let values = w.evaluate().remove(0);
         let (a, b) = parse_range("A1:D5", 100).unwrap();
         let n = sort_range(&mut w.sheets[0], &values, a, b, &[(1, false), (2, true)], true).unwrap();
@@ -1748,6 +1831,23 @@ mod tests {
         assert_eq!(s.cells["D2"], "=C2*2");
         assert!(s.formats["A2"].b);
         assert!(!s.formats.contains_key("A3"));
+    }
+
+    #[test]
+    fn a_filter_lets_whole_years_and_months_through() {
+        let mut s = Sheet::named("One");
+        for (k, v) in [("A1", "Day"), ("A2", "42796.25"), ("A3", "42536.5"), ("A4", "41913.5"), ("A5", "41883")] {
+            s.cells.insert(k.into(), v.into());
+            s.formats.insert(k.into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() }.into());
+        }
+        // Row 2 is hidden by hand, rows 3 and 5 by the filter.
+        s.hidden_rows.extend([2, 3, 5]);
+        let list = ["2017", "2014-10"].map(|d| format!("{DAYS}{d}"));
+        s.filter = Some(Filter { range: "A1:A5".into(), columns: [("A".to_string(), FilterCol { values: Some(list.to_vec()), ..Default::default() })].into() });
+        read_filter(&mut s);
+        let mut got = s.filter.unwrap().columns["A"].values.clone().unwrap();
+        got.sort();
+        assert_eq!(got, ["41913.5", "42796.25"]);
     }
 
     #[test]

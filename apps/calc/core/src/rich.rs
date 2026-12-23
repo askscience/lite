@@ -238,7 +238,7 @@ mod tests {
         let s = &mut wb.sheets[0];
         let bold = Letters { b: true, ..Default::default() };
         s.cells.insert("A1".into(), "one two\n three & 2 ".into());
-        s.formats.insert("A1".into(), CellFormat { b: true, ..Default::default() });
+        s.formats.insert("A1".into(), CellFormat { b: true, ..Default::default() }.into());
         let runs: Vec<Run> = vec![("one ".into(), bold.clone()), ("two\n ".into(), red()), ("three &".into(), Letters { size: Some(20.0), font: Some("Courier New".into()), u: true, i: true, s: true, ..Default::default() }), (" 2 ".into(), Letters { raised: 1, ..bold.clone() })];
         s.enrich("A1", bold, runs.clone());
         assert_eq!(s.letters("A1").unwrap(), runs);
@@ -260,9 +260,9 @@ mod tests {
         // Undone, and a look for the whole cell.
         s.cells.insert("A1".into(), "red black".into());
         assert_eq!(s.letters("A1").unwrap()[0].0, "red");
-        s.formats.insert("A1".into(), CellFormat { color: Some("#0000ff".into()), ..Default::default() });
+        s.formats.insert("A1".into(), CellFormat { color: Some("#0000ff".into()), ..Default::default() }.into());
         assert_eq!(s.letters("A1"), None);
-        s.formats.insert("A1".into(), CellFormat { b: true, ..Default::default() });
+        s.formats.insert("A1".into(), CellFormat { b: true, ..Default::default() }.into());
         assert!(s.letters("A1").unwrap().iter().all(|r| r.1.b));
         s.cells.insert("A1".into(), "other".into());
         assert_eq!(s.letters("A1"), None);

@@ -62,6 +62,23 @@ pub fn rels(parts: &Parts, part: &str) -> HashMap<String, Rel> {
         .collect()
 }
 
+/// Whether a path leads out of the package: an address, or a file beside it.
+pub fn beyond(path: &str) -> bool {
+    path.contains("://") || path.starts_with("../") || path.starts_with('/')
+}
+
+impl Rel {
+    /// The path, or where a file outside is: `../` before one beside the document.
+    pub fn place(&self) -> String {
+        let far = beyond(&self.path) || self.path.contains(':') || self.path.contains('\\');
+        match (self.outside, far) {
+            (true, false) => format!("../{}", self.path),
+            (true, true) if !beyond(&self.path) => format!("file:///{}", self.path.trim_start_matches("file:").replace('\\', "/").trim_start_matches('/')),
+            _ => self.path.clone(),
+        }
+    }
+}
+
 /// A path from a folder of the package.
 pub fn resolve(dir: &str, target: &str) -> String {
     if let Some(t) = target.strip_prefix('/') {

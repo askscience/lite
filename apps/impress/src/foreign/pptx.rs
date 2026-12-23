@@ -493,10 +493,20 @@ struct Reader<'a, 'p> {
     pics: &'p mut Pictures,
     /// Reads what a place of a layout gives, not the text that stands there.
     bare: bool,
+    /// What is hidden, and whether that is being read.
+    unseen: Vec<Element>,
+    hidden: bool,
 }
 
 fn sp_pr(x: &Xml, e: usize) -> Option<usize> {
     x.children(e).find(|c| matches!(x.name(*c), "p:spPr" | "p:grpSpPr" | "dsp:spPr"))
+}
+
+/// What a picture shows; one for programs that know more gives way to the plain one.
+fn fill_of(x: &Xml, e: usize) -> Option<usize> {
+    let of = |e: usize| x.child(e, "p:blipFill");
+    let both = |e: usize| ["mc:Fallback", "mc:Choice"].iter().find_map(|n| of(x.child(e, n)?));
+    of(e).or_else(|| both(x.child(e, "mc:AlternateContent")?))
 }
 
 /// The placeholder an object fills: type and index.
@@ -785,6 +795,15 @@ impl<'a> Reader<'a, '_> {
     fn one(&mut self, p: &'a Part<'a>, layout: Option<&'a Part<'a>>, e: usize, top: usize, tf: &Affine, own: bool, out: &mut Vec<Element>, deep: u32) {
         let x = &p.x;
         let at = At { x, rels: &p.rels, e };
+        let hides = |e: usize| x.children(e).find(|c| x.name(*c).contains(":nv")).and_then(|n| x.children(n).next()).is_some_and(|c| yes(x, c, "hidden") == Some(true));
+        if !self.hidden && deep < 60 && hides(e) {
+            self.hidden = true;
+            let mut v = Vec::new();
+            self.one(p, layout, e, top, tf, own, &mut v, deep + 1);
+            self.hidden = false;
+            self.unseen.append(&mut v);
+            return;
+        }
         match x.name(e) {
             "p:grpSp" | "dsp:grpSp" => {
                 let g = group_of(x, e, tf);
@@ -819,10 +838,6 @@ impl<'a> Reader<'a, '_> {
             return;
         }
         let under = self.inherited(layout, ph.as_ref());
-        let hidden = x.children(e).find(|c| x.name(*c).contains(":nv")).and_then(|n| x.children(n).next()).is_some_and(|c| yes(x, c, "hidden") == Some(true));
-        if hidden {
-            return;
-        }
         let xfrm = if x.name(e) == "p:graphicFrame" { x.child(e, "p:xfrm") } else { sp_pr(x, e).and_then(|p| x.child(p, "a:xfrm")) };
         let own_place = xfrm.and_then(|f| place(x, f));
         let from_holder = || under.shapes.iter().rev().find_map(|a| place(a.x, a.x.child(sp_pr(a.x, a.e)?, "a:xfrm")?));
@@ -891,14 +906,14 @@ impl<'a> Reader<'a, '_> {
         }
         if pic {
             el.kind = "image".into();
-            if let Some(Paint::Picture { id, alpha, crop, .. }) = x.child(e, "p:blipFill").and_then(|f| self.cx.blip(At { e: f, ..at }, self.pics)) {
+            if let Some(Paint::Picture { id, alpha, crop, .. }) = fill_of(x, e).and_then(|f| self.cx.blip(At { e: f, ..at }, self.pics)) {
                 el.src = format!("media:{id}");
                 (m.alpha, m.crop) = (alpha, crop);
             }
             let nv = x.child(e, "p:nvPicPr").and_then(|n| x.child(n, "p:nvPr"));
             if nv.is_some_and(|n| x.inside(n).any(|c| matches!(x.name(c), "a:videoFile" | "a:audioFile" | "p14:media" | "a:audioCd" | "a:quickTimeFile"))) {
                 m.fixed = "media".into();
-                let of = |n: &str, a: &str| nv.and_then(|n0| x.inside(n0).find(|c| x.name(*c) == n)).and_then(|c| x.attr(c, a)).and_then(|i| at.rels.get(&*i)).map(|r| Arc::from(r.path.as_str()));
+                let of = |n: &str, a: &str| nv.and_then(|n0| x.inside(n0).find(|c| x.name(*c) == n)).and_then(|c| x.attr(c, a)).and_then(|i| at.rels.get(&*i)).map(|r| Arc::from(r.place()));
                 m.media = of("p14:media", "r:embed").or_else(|| ["a:videoFile", "a:audioFile", "a:quickTimeFile"].iter().find_map(|n| of(n, "r:link")));
             }
             return;
@@ -1021,13 +1036,35 @@ impl<'a> Reader<'a, '_> {
         }
         // An embedded object shows the picture its program left.
         m.fixed = "object".into();
+        let held = x.inside(e).filter(|c| x.name(*c) == "p:oleObj").last();
+        m.media = held.and_then(|o| p.rels.get(&*x.attr(o, "r:id")?)).map(|r| Arc::from(r.place()));
+        if held.is_some() && !m.media.as_deref().is_some_and(|f| super::beyond(f) || self.cx.parts.contains_key(f)) {
+            // It is gone from the file: only its picture is there.
+            (m.fixed, m.media) = ("nothing".into(), None);
+        }
         if let Some(q) = x.inside(e).filter(|c| x.name(*c) == "p:pic").last() {
-            if let Some(Paint::Picture { id, crop, .. }) = x.child(q, "p:blipFill").and_then(|f| self.cx.blip(At { x, rels: &p.rels, e: f }, self.pics)) {
+            if let Some(Paint::Picture { id, crop, alpha, .. }) = fill_of(x, q).and_then(|f| self.cx.blip(At { x, rels: &p.rels, e: f }, self.pics)) {
                 el.kind = "image".into();
                 el.src = format!("media:{id}");
-                m.crop = crop;
+                (m.crop, m.alpha) = (crop, alpha);
             }
+            if let Some(l) = sp_pr(x, q).and_then(|s| x.child(s, "a:ln")) {
+                m.line = self.cx.line(At { x, rels: &p.rels, e: l }, None, None, self.pics);
+            }
+        } else if let Some(id) = held.and_then(|o| x.attr(o, "spid")).and_then(|s| self.older(p, &s)) {
+            el.kind = "image".into();
+            el.src = format!("media:{id}");
         }
+    }
+
+    /// The picture of an object in a deck of 2007: it stands in a drawing beside the slide.
+    fn older(&mut self, p: &Part, shape: &str) -> Option<String> {
+        let path = &p.of_type("vmlDrawing")?.path;
+        let q = part(self.cx.parts, path)?;
+        let s = (0..q.x.els.len()).find(|e| q.x.name(*e) == "v:shape" && ["id", "o:spid"].iter().any(|n| q.x.attr(*e, n).is_some_and(|v| v == shape)))?;
+        let d = q.x.inside(s).find(|c| q.x.name(*c) == "v:imagedata")?;
+        let id = ["o:relid", "r:id", "r:pict"].iter().find_map(|n| q.x.attr(d, n))?;
+        super::media(self.cx.parts, q.rels.get(&*id)?, self.pics)
     }
 
     /// The shapes a diagram was last drawn as.
@@ -1036,7 +1073,7 @@ impl<'a> Reader<'a, '_> {
         // The part does not live as long as the deck's: read with a reader of its own.
         let cx = Cx { parts: self.cx.parts, unit: self.cx.unit, master: self.cx.master, map: self.cx.map.clone(), number: self.cx.number, slide: NEW };
         let u = self.cx.unit;
-        let mut r = Reader { cx: shorter(cx), pics: self.pics, bare: false };
+        let mut r = Reader { cx: shorter(cx), pics: self.pics, bare: false, unseen: Vec::new(), hidden: false };
         let mut out = Vec::new();
         r.tree(q, None, t, &Affine([u, 0.0, 0.0, u, 0.0, 0.0]), true, &mut out, deep + 1);
         out
@@ -1058,7 +1095,7 @@ impl<'a> Reader<'a, '_> {
         let mut base = Chars { size, color: white, font: self.cx.face("+mn-lt"), ..Chars::default() };
         (base.face, base.narrow) = font(&base.font);
         let cx = Cx { parts: self.cx.parts, unit: self.cx.unit, master: self.cx.master, map: self.cx.map.clone(), number: self.cx.number, slide: NEW };
-        let mut r = Reader { cx: shorter(cx), pics: self.pics, bare: false };
+        let mut r = Reader { cx: shorter(cx), pics: self.pics, bare: false, unseen: Vec::new(), hidden: false };
         let mut out = Vec::new();
         for (i, s) in spots.iter().enumerate() {
             let mut body = Body { paras: Vec::new(), inset: [inset; 4], valign: 1, ..Body::default() };
@@ -1436,7 +1473,7 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
     }
     for (mi, l) in &layouts {
         let m = &masters[*mi];
-        let mut r = Reader { cx: Cx { parts, unit, master: m, map: mapped(m, &l.x), number: 0, slide: NEW }, pics, bare: false };
+        let mut r = Reader { cx: Cx { parts, unit, master: m, map: mapped(m, &l.x), number: 0, slide: NEW }, pics, bare: false, unseen: Vec::new(), hidden: false };
         let mut look = Look { name: l.x.child(0, "p:cSld").and_then(|c| l.x.attr(c, "name")).unwrap_or_default().into_owned(), part: l.path.clone(), ..Look::default() };
         look.ground = ground(&mut r, l).or_else(|| ground(&mut r, &m.part)).unwrap_or(Paint::Solid(r.cx.scheme("bg1")));
         if yes(&l.x, 0, "showMasterSp") != Some(false) {
@@ -1491,11 +1528,12 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
         {
             // The part lives only for this slide.
             let (p, l): (&Part, &Part) = (&p, l);
-            let mut r = Reader { cx: shorter(Cx { parts, unit, master: m, map, number: first + n as i64, slide: n }), pics, bare: false };
+            let mut r = Reader { cx: shorter(Cx { parts, unit, master: m, map, number: first + n as i64, slide: n }), pics, bare: false, unseen: Vec::new(), hidden: false };
             more.ground = ground(&mut r, p);
             if let Some(t) = down(&p.x, 0, &["p:cSld", "p:spTree"]) {
                 r.tree(p, Some(l), t, &base, true, &mut els, 0);
             }
+            more.unseen = std::mem::take(&mut r.unseen);
         }
         let ids: HashMap<String, usize> = els.iter().filter_map(|e| e.more.as_ref()).filter_map(|m| Some((super::shape_id(&p.x, m.src)?, m.src))).collect();
         more.builds = builds(&p.x, &ids);

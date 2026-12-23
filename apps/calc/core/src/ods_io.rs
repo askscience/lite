@@ -20,6 +20,7 @@ use crate::numfmt::{self, NumFormat, Op, Section, Tok};
 use crate::workbook::{border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, FONT, MAX_CELLS, MAX_CELL_VALUE_LEN, STACKED, Under};
 use crate::rules::{self, Dress};
 use crate::setup;
+use crate::shared::Shared;
 use crate::xlsx::{implied_format, text_cell, written};
 
 pub const MIME_ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
@@ -771,7 +772,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let mut db_ranges = String::new();
     let mut checks = String::new();
     for (si, sheet) in wb.sheets.iter().enumerate() {
-        let filtered = crate::workbook::hidden_rows(sheet, &values[si]);
+        let filtered = wb.left_out(sheet, &values[si]);
         let hidden = &sheet.hidden_rows - &filtered;
         let mut table = table_xml(sheet, &values[si], (&filtered, &hidden), (&forms, si), &mut styles);
         for (i, c) in sheet.extras.checks.iter().enumerate() {
@@ -887,6 +888,44 @@ fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> Strin
     if list.is_empty() { list } else { format!("<table:named-expressions>{list}</table:named-expressions>") }
 }
 
+/// The cells of a row; empty ones that look the same are told once.
+#[derive(Default)]
+struct Line {
+    out: String,
+    last: Option<(String, u32)>,
+}
+
+impl Line {
+    /// `xml`: an element without anything in it, `n` times.
+    fn empty(&mut self, xml: String, n: u32) {
+        match &mut self.last {
+            Some((x, m)) if *x == xml => *m += n,
+            _ => {
+                self.flush();
+                self.last = Some((xml, n));
+            }
+        }
+    }
+
+    fn full(&mut self, xml: &str) {
+        self.flush();
+        self.out.push_str(xml);
+    }
+
+    fn flush(&mut self) {
+        match self.last.take() {
+            Some((x, 1)) => self.out.push_str(&x),
+            Some((x, n)) => self.out.push_str(&format!("{} table:number-columns-repeated=\"{n}\"/>", x.trim_end_matches("/>"))),
+            None => {}
+        }
+    }
+
+    fn done(mut self) -> String {
+        self.flush();
+        self.out
+    }
+}
+
 fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden): (&BTreeSet<u32>, &BTreeSet<u32>), forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let up = &sheet.setup;
@@ -927,8 +966,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
     let mark = |p: Pos| check_at(p).map_or(String::new(), |i| format!(" table:content-validation-name=\"{}\"", check_name(forms.1, i)));
     // The looks columns give their cells, and what of a row (from, to) stands out from that.
     let col_look = |c: u32| under.cols.iter().find(|s| (s.0..=s.1).contains(&c)).map(|s| &*s.2);
-    let gap = |row: u32, from: u32, to: u32, styles: &mut OdsStyles| {
-        let mut s = String::new();
+    let gap = |line: &mut Line, row: u32, from: u32, to: u32, styles: &mut OdsStyles| {
         let mut at = from;
         while at < to {
             let of = |c: u32| (under.at(Pos { row, col: c }), col_look(c));
@@ -942,11 +980,9 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                 Some(f) => format!(" table:style-name=\"{}\"", styles.cell_style(f)),
                 None => " table:style-name=\"Default\"".into(),
             };
-            let n = next - at;
-            s.push_str(&if n > 1 { format!("<table:table-cell{style}{check} table:number-columns-repeated=\"{n}\"/>") } else { format!("<table:table-cell{style}{check}/>") });
+            line.empty(format!("<table:table-cell{style}{check}/>"), next - at);
             at = next;
         }
-        s
     };
     // Columns, runs of the same width together.
     let mut c = 0;
@@ -1015,16 +1051,17 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                     run += 1;
                 }
                 let rep = if run > 1 { format!(" table:number-rows-repeated=\"{run}\"") } else { String::new() };
-                s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{rep}{vis}>{}</table:table-row>", gap(row, 0, ncols, styles)));
+                let mut line = Line::default();
+                gap(&mut line, row, 0, ncols, styles);
+                s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{rep}{vis}>{}</table:table-row>", line.done()));
                 row += run;
             }
             Some(cols) => {
                 s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{vis}>"));
                 let mut col = 0;
-                // The empty cell before, where it ends and begins, and how many it stands for.
-                let mut last: Option<(String, usize, usize, u32)> = None;
+                let mut line = Line::default();
                 for &cc in cols {
-                    s.push_str(&gap(row, col, cc, styles));
+                    gap(&mut line, row, col, cc, styles);
                     let key = ref_name(Pos { row, col: cc });
                     let raw = sheet.cells.get(&key).map(String::as_str).unwrap_or("");
                     let mut fmt = sheet.look(&key).cloned().unwrap_or_default();
@@ -1062,29 +1099,24 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                             xml.replacen("<table:table-cell", "<table:covered-table-cell", 1).replace("</table:table-cell>", "</table:covered-table-cell>")
                         };
                     }
-                    // Empty cells that look the same are told once.
-                    let bare = xml.starts_with("<table:table-cell") && xml.ends_with("/>") && !xml.contains("-spanned=");
-                    if bare && last.as_ref().is_some_and(|l| l.0 == xml && l.1 == s.len()) {
-                        let n = last.as_ref().map_or(1, |l| l.3) + 1;
-                        let from = last.as_ref().map_or(0, |l| l.2);
-                        s.truncate(from);
-                        s.push_str(&xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-repeated=\"{n}\""), 1));
-                        last = Some((xml, s.len(), from, n));
+                    if xml.starts_with("<table:table-cell") && xml.ends_with("/>") && !xml.contains("-spanned=") {
+                        line.empty(xml, 1);
                     } else {
-                        let from = s.len();
-                        s.push_str(&xml);
-                        last = bare.then(|| (xml, s.len(), from, 1));
+                        line.full(&xml);
                     }
                     col = cc + 1;
                 }
-                s.push_str(&gap(row, col, ncols, styles));
+                gap(&mut line, row, col, ncols, styles);
+                s.push_str(&line.done());
                 s.push_str("</table:table-row>");
                 row += 1;
             }
         }
     }
     if sheet.hidden_rest.is_some() && nrows < MAX_ROWS {
-        s.push_str(&format!("<table:table-row table:style-name=\"{}\" table:number-rows-repeated=\"{}\" table:visibility=\"collapse\">{}</table:table-row>", styles.row_style(DEFAULT_ROW_PX, true, false), MAX_ROWS - nrows, gap(nrows + 1, 0, ncols, styles)));
+        let mut line = Line::default();
+        gap(&mut line, nrows + 1, 0, ncols, styles);
+        s.push_str(&format!("<table:table-row table:style-name=\"{}\" table:number-rows-repeated=\"{}\" table:visibility=\"collapse\">{}</table:table-row>", styles.row_style(DEFAULT_ROW_PX, true, false), MAX_ROWS - nrows, line.done()));
     }
     s.push_str(&around.at(None));
     s.push_str(&rules::ods::write(sheet, &mut |d| styles.dress(d)));
@@ -1925,6 +1957,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     read_faces(&root, &mut faces);
     read_cell_styles(&root, &data, &faces, &mut cell_styles);
     let font = own_fonts(&mut cell_styles);
+    let looks: HashMap<&str, Shared<CellFormat>> = cell_styles.iter().map(|(k, f)| (k.as_str(), f.clone().into())).collect();
     // Conditions lead to styles by the name they show or the one they have.
     let mut maps = rules::ods::read_maps(&root);
     let mut names: HashMap<&str, &str> = HashMap::new();
@@ -2024,6 +2057,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 let end = row.saturating_add(reps - 1);
                 if end < MAX_ROWS {
                     sheet.hidden_rows.extend(row..=end);
+                    if r.attribute((NS_TABLE, "visibility")) == Some("filter") {
+                        sheet.sifted.extend(row..=end);
+                    }
                 }
             }
             if row <= MAX_ROWS {
@@ -2110,7 +2146,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
                 for (cc, (value, known), style) in &cells {
                     let key = ref_name(Pos { row: this, col: *cc });
-                    if let Some(f) = style.as_ref().and_then(|s| cell_styles.get(s)) {
+                    if let Some(f) = style.as_ref().and_then(|s| looks.get(s.as_str())) {
                         if !f.is_empty() && (value.is_some() || !full) {
                             if value.is_none() {
                                 empty_formats += 1;
@@ -2270,6 +2306,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     }
     wb.sanitize_lenient();
     wb.from_file(true);
+    wb.meet_filters();
     Ok(wb)
 }
 
@@ -2334,9 +2371,9 @@ mod tests {
         for (k, v) in [("A1", "Fruit"), ("B1", "Kg"), ("A2", "apple"), ("B2", "5"), ("A3", "pear"), ("B3", "10%"), ("A4", "'007"), ("B4", "=SUM(B2:B3)"), ("C1", "45000"), ("C2", "Two\nlines")] {
             data.cells.insert(k.into(), v.into());
         }
-        data.formats.insert("A1".into(), CellFormat { b: true, i: true, u: true, color: Some("#ff0000".into()), fill: Some("#ffff00".into()), align: Some("center".into()), wrap: true, border: Some(Borders { bottom: Some("thick".into()), top: Some("thin".into()), ..Default::default() }), ..Default::default() });
-        data.formats.insert("B2".into(), CellFormat { num: Some(NumFormat { kind: "number".into(), decimals: Some(2), thousands: true, ..Default::default() }), ..Default::default() });
-        data.formats.insert("C1".into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() });
+        data.formats.insert("A1".into(), CellFormat { b: true, i: true, u: true, color: Some("#ff0000".into()), fill: Some("#ffff00".into()), align: Some("center".into()), wrap: true, border: Some(Borders { bottom: Some("thick".into()), top: Some("thin".into()), ..Default::default() }), ..Default::default() }.into());
+        data.formats.insert("B2".into(), CellFormat { num: Some(NumFormat { kind: "number".into(), decimals: Some(2), thousands: true, ..Default::default() }), ..Default::default() }.into());
+        data.formats.insert("C1".into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() }.into());
         data.col_widths.insert("1".into(), 200);
         data.row_heights.insert("2".into(), 48);
         data.freeze = Freeze { rows: 1, cols: 0 };
@@ -2418,7 +2455,7 @@ mod tests {
         let mut s = Sheet::named("S");
         for (i, c) in codes.iter().enumerate() {
             s.cells.insert(format!("A{}", i + 1), "1234.5678".into());
-            s.formats.insert(format!("A{}", i + 1), CellFormat { num: NumFormat::from_code(c), ..Default::default() });
+            s.formats.insert(format!("A{}", i + 1), CellFormat { num: NumFormat::from_code(c), ..Default::default() }.into());
         }
         let wb = Workbook { sheets: vec![s], ..Default::default() };
         let back = import(&export(&wb).unwrap()).unwrap();
@@ -2440,9 +2477,9 @@ mod tests {
             s.cells.insert(k.into(), v.into());
         }
         let f = |c: &str| CellFormat { num: NumFormat::from_code(c), ..Default::default() };
-        s.formats.insert("A1".into(), f("yyyy-mm-dd"));
-        s.formats.insert("A2".into(), f("yyyy-mm-dd hh:mm:ss.000"));
-        s.formats.insert("A4".into(), f("[h]:mm"));
+        s.formats.insert("A1".into(), f("yyyy-mm-dd").into());
+        s.formats.insert("A2".into(), f("yyyy-mm-dd hh:mm:ss.000").into());
+        s.formats.insert("A4".into(), f("[h]:mm").into());
         let wb = Workbook { sheets: vec![s], date1904: true, ..Default::default() };
         let file = export(&wb).unwrap();
         let mut z = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();

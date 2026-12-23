@@ -181,6 +181,11 @@ fn clear(a: &Value) -> Result<Value, ToolError> {
     Ok(v)
 }
 
+/// Whether a cell is in a range; without one all are.
+fn within(r: Option<(Pos, Pos)>, k: &str) -> bool {
+    r.is_none_or(|(a, b)| parse_ref(k).is_some_and(|p| (a.row..=b.row).contains(&p.row) && (a.col..=b.col).contains(&p.col)))
+}
+
 fn read(a: &Value) -> Result<Value, ToolError> {
     let w = Work::open(a)?;
     let i = w.tab(a)?;
@@ -197,10 +202,13 @@ fn read(a: &Value) -> Result<Value, ToolError> {
     v["rows"] = json!(s.rows);
     v["cols"] = json!(s.cols);
     v["values"] = Value::Object(engine::formula_results_json(&cells, &values[i]));
-    v["cells"] = json!(cells);
+    v["cells"] = json!(&cells);
     v["count"] = json!(total);
     v["hint"] = json!("`values` holds what each formula computes to: report those instead of redoing the math. Change cells with calc_write.");
-    let meta = workbook::sheet_meta_json(s);
+    // The looks of what was asked for, not of a whole tab.
+    let mut part = s.clone();
+    part.formats = s.formats.iter().filter(|(k, _)| if total > READ_LIMIT { cells.contains_key(*k) } else { within(r, k) }).take(READ_LIMIT).map(|(k, f)| (k.clone(), f.clone())).collect();
+    let meta = workbook::sheet_meta_json(&part);
     for k in ["formats", "charts", "freeze", "filter"] {
         if let Some(m) = meta.get(k) {
             v[k] = m.clone();

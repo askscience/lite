@@ -15,6 +15,7 @@ use lite_calc_core::locale::Locale;
 use lite_calc_core::numfmt::Out;
 use lite_calc_core::rules::{self, Bar, Verdict};
 use lite_calc_core::setup::Letters;
+use lite_calc_core::shared::Shared;
 use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
 use lite_calc_core::{ods_chart, ods_io, store, xlsx};
 use lite_impress::floats::Floats;
@@ -77,7 +78,7 @@ struct Meta {
 /// One thing a step puts back; applying it gives the thing to redo.
 enum Part {
     Cell(usize, String, Option<String>),
-    Look(usize, String, Option<CellFormat>),
+    Look(usize, String, Option<Shared<CellFormat>>),
     /// What a formula that fills several cells fills.
     Area(usize, String, Option<Area>),
     Meta(usize, Box<Meta>),
@@ -762,7 +763,7 @@ impl Doc {
         let mut own: BTreeMap<usize, f32> = s.own_heights.iter().filter(|h| *h.1 as f32 > crate::ROW_H).filter_map(|(k, v)| Some((k.checked_sub(1)? as usize, *v as f32))).collect();
         let base = self.wb.font_size();
         let laid = s.cells.keys().filter(|_| !s.under.is_empty()).filter(|k| !s.formats.contains_key(*k)).filter_map(|k| Some((k, s.look(k)?)));
-        for (k, f) in s.formats.iter().chain(laid) {
+        for (k, f) in s.formats.iter().map(|(k, f)| (k, &**f)).chain(laid) {
             let Some(size) = f.size.filter(|z| *z > base && s.cells.contains_key(k)) else { continue };
             let Some(p) = parse_ref(k) else { continue };
             let h = (crate::view::CELL_TEXT * size / base * 1.3 + 7.0).ceil();
@@ -840,10 +841,11 @@ impl Doc {
             if sheet.cells.contains_key(&k) && !was.contains(&&k) {
                 return None;
             }
-            let x = lite_calc_core::xlsx::value_text(x);
-            if !x.is_empty() {
-                held.push((k, x.clone()));
+            let mut x = lite_calc_core::xlsx::value_text(x);
+            if x.is_empty() {
+                x = workbook::NOTHING.into();
             }
+            held.push((k, x.clone()));
             out.push((r, c, Some(x)));
         }
         for p in was.iter().filter(|w| !held.iter().any(|h| h.0 == ***w)).filter_map(|w| parse_ref(w)) {
@@ -956,7 +958,7 @@ impl Doc {
     pub fn format(&mut self, b: Block, p: &FormatPatch) {
         let i = self.wb.active;
         let (lo, hi) = corners(b);
-        let old: Vec<(String, Option<CellFormat>)> = (b.r0..=b.r1).flat_map(|r| (b.c0..=b.c1).map(move |c| key(r, c))).map(|k| { let f = self.wb.sheets[i].formats.get(&k).cloned(); (k, f) }).collect();
+        let old: Vec<(String, Option<Shared<CellFormat>>)> = (b.r0..=b.r1).flat_map(|r| (b.c0..=b.c1).map(move |c| key(r, c))).map(|k| { let f = self.wb.sheets[i].formats.get(&k).cloned(); (k, f) }).collect();
         workbook::format_range(&mut self.wb.sheets[i], lo, hi, p);
         let parts: Vec<Part> = old.into_iter().filter(|(k, f)| self.wb.sheets[i].formats.get(k) != f.as_ref()).map(|(k, f)| Part::Look(i, k, f)).collect();
         if !parts.is_empty() {
@@ -1339,22 +1341,22 @@ mod tests {
     fn a_formula_of_several_values_fills_their_cells() {
         for f in [Format::Ods, Format::Xlsx] {
             let mut d = Doc::opened(load("a", doc().snap().encode(f).unwrap().bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
-            let shown = |d: &Doc| (0..4).map(|r| d.shown(r, 4).text).collect::<Vec<_>>();
+            let shown = |d: &mut Doc| (0..4).map(|r| d.shown(r, 4).text.clone()).collect::<Vec<_>>();
             d.set_cells(vec![(0, 4, Some("=SORT(A1:A3)".into()))], at(0, 4));
-            assert_eq!(shown(&d), ["Item", "Rice", "Tea", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Tea", ""]);
             d.set_cells(vec![(1, 0, Some("Zest".into()))], at(1, 0));
-            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Zest", ""]);
             // Again with fewer, and back.
             d.set_cells(vec![(0, 4, Some("=SORT(A2:A3)".into()))], at(0, 4));
-            assert_eq!(shown(&d), ["Rice", "Zest", "", ""]);
+            assert_eq!(shown(&mut d), ["Rice", "Zest", "", ""]);
             d.step(true);
-            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Zest", ""]);
             let w = d.snap().encode(f).unwrap();
             assert_eq!(w.lost, vec![], "{f:?}");
             let mut back = Doc::opened(load("a", w.bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
-            assert_eq!(shown(&back), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut back), ["Item", "Rice", "Zest", ""]);
             back.set_cells(vec![(1, 0, Some("Basil".into()))], at(1, 0));
-            assert_eq!(shown(&back), ["Basil", "Item", "Rice", ""], "{f:?}");
+            assert_eq!(shown(&mut back), ["Basil", "Item", "Rice", ""], "{f:?}");
             // Nothing is written over.
             d.set_cells(vec![(1, 5, Some("mine".into()))], at(1, 5));
             d.set_cells(vec![(0, 5, Some("=SORT(A1:A3)".into()))], at(0, 5));
@@ -1371,7 +1373,7 @@ mod tests {
         let s = String::from_utf8(p[&part].clone()).unwrap();
         let t = s.replacen("Tea</t>", "Tea</t></r>", 1);
         let a = t[..t.find("Tea</t>").unwrap()].rfind("<t").unwrap();
-        let look = lite_calc_core::xlsx::default_font(std::str::from_utf8(&p["xl/styles.xml"]).unwrap()).unwrap();
+        let look = lite_calc_core::xlsx::default_font(std::str::from_utf8(&p["xl/styles.xml"]).unwrap()).unwrap_or((workbook::FONT.0.into(), workbook::FONT.1));
         let t = format!("{}<r><rPr><i/><sz val=\"{}\"/><rFont val=\"{}\"/></rPr>{}", &t[..a], look.1, look.0, &t[a..]);
         p.insert(part, t.into_bytes());
         let mut e = Doc::opened(load("a.xlsx", keep::write_package(&p).unwrap()).unwrap(), None, "a", d.loc);
@@ -1380,6 +1382,42 @@ mod tests {
         assert!(w.lost.is_empty());
         let back = load("a.xlsx", w.bytes).unwrap().wb;
         assert!(back.sheets[0].letters("A2").is_none() && back.sheets[0].look("A2").is_some_and(|f| f.b && f.i));
+
+        let mut p = keep::parts(&full(&d.wb, None, Format::Ods).unwrap()).unwrap();
+        let s = String::from_utf8(p["content.xml"].clone()).unwrap();
+        let s = s.replacen("</office:automatic-styles>", "<style:style style:name=\"TT\" style:family=\"text\"><style:text-properties fo:font-style=\"italic\"/></style:style></office:automatic-styles>", 1);
+        let t = s.replacen("<text:p>Tea</text:p>", "<text:p><text:span text:style-name=\"TT\">Tea</text:span></text:p>", 1);
+        assert_ne!(s, t);
+        p.insert("content.xml".into(), t.into_bytes());
+        let mut e = Doc::opened(load("a.ods", keep::write_package(&p).unwrap()).unwrap(), None, "a", d.loc);
+        e.format(at(1, 0), &FormatPatch { i: Some(false), ..Default::default() });
+        let w = e.snap().encode(Format::Ods).unwrap();
+        assert!(w.lost.is_empty());
+        let back = load("a.ods", w.bytes).unwrap().wb;
+        assert!(back.sheets[0].letters("A2").is_none() && back.sheets[0].look("A2").is_none_or(|f| !f.i));
+    }
+
+    /// Cells an array formula leaves empty fill again when it comes to more.
+    #[test]
+    fn what_a_formula_leaves_empty_stays_its_own() {
+        for format in [Format::Xlsx, Format::Ods] {
+            let mut wb = Workbook::default();
+            for (k, v) in [("A1", "2"), ("A2", "5"), ("A3", "8"), ("C1", "4"), ("B1", "=IF(A1:A3>C1,A1:A3,\"\")")] {
+                wb.sheets[0].cells.insert(k.into(), v.into());
+            }
+            wb.sheets[0].arrayed(vec![(parse_ref("B1").unwrap(), 3, 1)]);
+            let d = Doc::new(wb, "x", Locale::of("en", "TRUE", "FALSE"));
+            let mut e = Doc::opened(load("a", d.snap().encode(format).unwrap().bytes).unwrap(), None, "a", d.loc);
+            let now = |e: &Doc| (1..=3).map(|r| e.values[0].get(&format!("B{r}")).map_or(String::new(), Value::to_text)).collect::<Vec<_>>();
+            assert_eq!(now(&e), ["", "5", "8"], "{format:?}");
+            for (c1, want) in [("1", ["2", "5", "8"]), ("6", ["", "", "8"])] {
+                e.set_cells(vec![(0, 2, Some(c1.into()))], at(0, 2));
+                assert_eq!(now(&e), want, "{format:?}");
+                let w = e.snap().encode(format).unwrap();
+                assert!(w.lost.is_empty(), "{format:?} {:?}", w.lost);
+                assert_eq!(now(&Doc::opened(load("a", w.bytes).unwrap(), None, "a", d.loc)), want, "{format:?}");
+            }
+        }
     }
 
     #[test]
@@ -1511,7 +1549,7 @@ mod tests {
             ("filter", |d| {
                 let b = first(d);
                 if d.sheet().filter.is_some() || b.r1 == b.r0 { return false }
-                let (letter, shown) = (engine::col_name(b.c0 as u32), d.shown(b.r1, b.c0).text.clone());
+                let (letter, shown) = (engine::col_name(b.c0 as u32), workbook::filter_text(d.values[d.wb.active].get(&key(b.r1, b.c0))));
                 let range = block_name(b);
                 d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), ..Default::default() })].into() }));
                 true
@@ -1525,7 +1563,7 @@ mod tests {
                 let v = d.values[i].clone();
                 d.book(b, |w| { workbook::sort_range(&mut w.sheets[i], &v, lo, hi, &[(lo.col, true)], true).map(|_| ()) }).is_ok()
             }),
-            ("addsheet", |d| d.book(at(0, 0), |w| { let i = w.add_sheet(Some("Lite new"), Some(0))?; w.sheets[i].cells.insert("B2".into(), "5".into()); w.sheets[i].formats.insert("B2".into(), CellFormat { b: true, ..Default::default() }); Ok(()) }).is_ok()),
+            ("addsheet", |d| d.book(at(0, 0), |w| { let i = w.add_sheet(Some("Lite new"), Some(0))?; w.sheets[i].cells.insert("B2".into(), "5".into()); w.sheets[i].formats.insert("B2".into(), CellFormat { b: true, ..Default::default() }.into()); Ok(()) }).is_ok()),
             ("rename", |d| d.book(at(0, 0), |w| w.rename_sheet(0, "Lite's name")).is_ok()),
             ("delsheet", |d| d.wb.sheets.len() > 1 && d.book(at(0, 0), |w| w.delete_sheet(0)).is_ok()),
             ("copysheet", |d| d.book(at(0, 0), |w| w.duplicate_sheet(0, None)).is_ok()),
@@ -1563,8 +1601,8 @@ mod tests {
         for r in 1..=6 {
             s.cells.insert(format!("A{r}"), format!("{r}"));
         }
-        s.formats.insert("A1".into(), look.clone());
-        s.formats.insert("A2".into(), CellFormat { turn: workbook::STACKED, ..Default::default() });
+        s.formats.insert("A1".into(), look.clone().into());
+        s.formats.insert("A2".into(), CellFormat { turn: workbook::STACKED, ..Default::default() }.into());
         s.hidden_rows.extend([3, 5]);
         s.hidden_cols.insert(2);
         for format in [Format::Ods, Format::Xlsx] {
@@ -1588,7 +1626,7 @@ mod tests {
             let snap = d.snap();
             let (_, now) = snap.spliced(snap.file.as_deref().unwrap(), snap.base.as_ref().unwrap(), format).unwrap();
             let n = &now.unwrap().sheets[0];
-            assert_eq!(n.formats["A1"], CellFormat { size: None, font: Some("Arial".into()), turn: -90, indent: 0, ..look.clone() }, "{format:?}");
+            assert_eq!(*n.formats["A1"], CellFormat { size: None, font: Some("Arial".into()), turn: -90, indent: 0, ..look.clone() }, "{format:?}");
             assert_eq!((n.hidden_rows.iter().copied().collect::<Vec<_>>(), n.hidden_cols.iter().copied().collect::<Vec<_>>()), (vec![2, 5], vec![4]), "{format:?}");
         }
     }
@@ -1642,7 +1680,7 @@ mod tests {
         let format = l.format;
         let mut d = Doc::opened(l, None, "x", loc);
         let same = d.snap().encode(format).unwrap();
-        assert!(same.bytes == bytes || d.lock.is_some(), "an untouched file changed");
+        assert!(d.lock.is_some() || same.bytes == lite_office::strict::loosened(bytes.clone()), "an untouched file changed");
         let ext = path.extension().unwrap().to_string_lossy().into_owned();
         let want = std::env::var("LITE_CORPUS_EDITS").unwrap_or_default();
         let mut all = serde_json::Map::new();

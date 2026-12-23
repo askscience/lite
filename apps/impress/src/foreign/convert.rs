@@ -14,7 +14,7 @@ use lite_office::keep::{self, Lost};
 use lite_office::xml::Xml;
 
 use super::paint::{footed, frame, outline, rails, text_box};
-use super::{drawn, odp, pptx, save_odp, save_pptx, Parts};
+use super::{beyond as beyond_file, drawn, odp, pptx, save_odp, save_pptx, Parts};
 use crate::deck::{Format, Pictures, State};
 
 /// Longest side of a drawing that becomes a picture of dots.
@@ -54,7 +54,7 @@ pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Part
     let made: Vec<DeckSlide> = st.slides.iter().enumerate().map(|(i, s)| w.slide(st, i, s)).collect();
     let mut lost = std::mem::take(&mut w.lost);
     let new = State { theme: st.theme.clone(), slides: made, design: Some(Arc::new(design)) };
-    let template = if to == Format::Pptx { save_pptx::template(&new, &pics, title) } else { save_odp::template(&new, &pics, title) }.ok_or_else(fail)?;
+    let template = if to == Format::Pptx { save_pptx::template(&new, &pics, title, from) } else { save_odp::template(&new, &pics, title, from) }.ok_or_else(fail)?;
     let file = keep::write_package(&template).ok_or_else(fail)?;
     let mut none = Pictures::new();
     let read = if to == Format::Pptx { pptx::read(&template, &mut none) } else { odp::read(&template, &mut none) }.ok_or_else(fail)?;
@@ -67,7 +67,7 @@ pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Part
     lost.extend(beyond(from));
     lost.sort();
     lost.dedup();
-    if cfg!(test) {
+    if std::env::var_os("LITE_SPLICE_TRACE").is_some() {
         left.iter().for_each(|l| eprintln!("converted: {l:?}"));
     }
     Ok((bytes, lost))
@@ -157,6 +157,10 @@ fn fresh(e: &Element, holder: Option<(String, String)>) -> Element {
             &mut c.body
         });
         for p in bodies.chain(m.body.iter_mut()).flat_map(|b| &mut b.paras) {
+            // Letters without a font are drawn with this one, and say so in the new file.
+            for k in p.runs.iter_mut().map(|r| &mut r.look).chain([&mut p.end]).filter(|k| k.font.is_empty()) {
+                k.font = "Arial".into();
+            }
             (p.src, p.end.auto) = (NEW, None);
             for r in &mut p.runs {
                 (r.src, r.look.auto) = (NEW, None);
@@ -167,10 +171,33 @@ fn fresh(e: &Element, holder: Option<(String, String)>) -> Element {
     e
 }
 
-/// The spaces around its paragraphs as lengths: an .odp has none that go with the size of
-/// the text.
+/// A color without letting anything through, over `ground`; one that is not to be seen is
+/// none.
+fn solid(c: [u8; 4], ground: [u8; 4]) -> Option<[u8; 4]> {
+    let mix = |i: usize| ((u32::from(c[i]) * u32::from(c[3]) + u32::from(ground[i]) * (255 - u32::from(c[3])) + 127) / 255) as u8;
+    (c[3] > 0).then(|| [mix(0), mix(1), mix(2), 255])
+}
+
+/// What an .odp says in another way: the spaces around paragraphs are lengths there, not
+/// parts of the size of the text, and the lines of cells and the ground of letters let
+/// nothing through.
 fn lengths(e: &mut Element) {
     let Some(m) = e.more.as_mut().map(Arc::make_mut) else { return };
+    let white = [255; 4];
+    for c in m.table.iter_mut().flat_map(|t| t.cells.iter_mut().flatten()) {
+        let on = c.fill.color().unwrap_or(white);
+        for l in &mut c.edges {
+            match l.as_mut().and_then(|l| Some((solid(l.color, on)?, l))) {
+                Some((c, l)) => l.color = c,
+                None => *l = None,
+            }
+        }
+        c.body.all(&|k| k.back = k.back.and_then(|b| solid(b, on)));
+    }
+    let on = m.fill.color().unwrap_or(white);
+    if let Some(b) = &mut m.body {
+        b.all(&|k| k.back = k.back.and_then(|b| solid(b, on)));
+    }
     let cells = m.table.iter_mut().flat_map(|t| t.cells.iter_mut().flatten()).map(|c| &mut c.body);
     for p in cells.chain(m.body.iter_mut()).flat_map(|b| &mut b.paras) {
         let size = p.look_at(0).size;
@@ -213,11 +240,42 @@ fn scaled(e: &mut Element, k: f64) {
     }
 }
 
+/// A form mirrored across in its box, which is `w` wide.
+fn mirrored(mut s: Shape, w: f32) -> Shape {
+    for c in s.paths.iter_mut().flat_map(|p| &mut p.cmds) {
+        match c {
+            Cmd::M(x, _) | Cmd::L(x, _) => *x = w - *x,
+            Cmd::C(a, _, c, _, x, _) => (*a, *c, *x) = (w - *a, w - *c, w - *x),
+            Cmd::Z => {}
+        }
+    }
+    if let Some([l, _, r, _]) = &mut s.text {
+        (*l, *r) = (w - *r, w - *l);
+    }
+    s
+}
+
 impl Way<'_> {
     fn paint(&mut self, p: &mut Paint) {
         // One whose picture is gone fills nothing.
         if matches!(p, Paint::Picture { id, .. } if !self.pics.contains_key(id)) {
             *p = Paint::None;
+        }
+    }
+
+    fn has(&self, src: &str) -> bool {
+        src.strip_prefix("media:").is_some_and(|i| self.pics.contains_key(i))
+    }
+
+    /// Gives an object that has no picture of its own a plain one.
+    fn shown(&mut self, e: &mut Element, name: &str, color: [u8; 3]) {
+        if e.kind == "image" && self.has(&e.src) {
+            return;
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        if image::RgbImage::from_pixel(160, 90, image::Rgb(color)).write_to(&mut out, image::ImageFormat::Png).is_ok() {
+            self.pics.insert(name.into(), Picture { bytes: out.into_inner(), mime: "image/png".into(), width: 160, height: 90 });
+            (e.kind, e.src) = ("image".into(), format!("media:{name}"));
         }
     }
 
@@ -275,24 +333,24 @@ impl Way<'_> {
             }
             return out;
         }
+        let gone = m.fixed == "nothing" && e.kind == "shape";
         match m.fixed.as_str() {
             "" => {}
             "chart" if m.chart.is_some() => return vec![(e, true)],
             "media" => {
-                let known = m.media.as_deref().is_some_and(|f| self.films.contains_key(f) || f.contains("://"));
+                let known = m.media.as_deref().is_some_and(|f| self.films.contains_key(f) || beyond_file(f));
                 if !known {
                     m.fixed.clear();
                     self.lost.push(Lost::Media);
                 }
-                if e.kind != "image" {
-                    // One without a picture of its own.
-                    let mut out = std::io::Cursor::new(Vec::new());
-                    if image::RgbImage::from_pixel(160, 90, image::Rgb([24, 24, 27])).write_to(&mut out, image::ImageFormat::Png).is_err() {
-                        return Vec::new();
-                    }
-                    self.pics.insert("film".into(), Picture { bytes: out.into_inner(), mime: "image/png".into(), width: 160, height: 90 });
-                    (e.kind, e.src) = ("image".into(), "media:film".into());
-                }
+                self.shown(&mut e, "film", [24, 24, 27]);
+            }
+            // The file has no picture for it: there is nothing to take over but its lines.
+            "nothing" => m.fixed.clear(),
+            "object" if m.media.as_deref().is_some_and(|f| self.films.contains_key(f) || self.films.contains_key(&format!("{f}/content.xml")) || beyond_file(f)) => {
+                // What it holds goes along, with the picture its program left.
+                (m.chart, m.body) = (None, None);
+                self.shown(&mut e, "sheet", [255, 255, 255]);
             }
             _ => {
                 // An object of another program goes over as what it shows.
@@ -304,11 +362,106 @@ impl Way<'_> {
                 }
             }
         }
-        if e.kind == "image" && !e.src.strip_prefix("media:").is_some_and(|i| self.pics.contains_key(i)) {
-            self.lost.push(Lost::Pictures);
-            return Vec::new();
+        if e.kind == "image" && !self.has(&e.src) || gone {
+            // The file has no picture there: what is left of it is its box.
+            (e.kind, e.src) = ("shape".into(), String::new());
+            if e.more.as_ref().is_some_and(|m| m.body.is_none() && m.fill == Paint::None && m.line.is_none() && m.to.is_none()) {
+                return Vec::new();
+            }
+        }
+        if self.to == Format::Odp {
+            return self.pictured(e);
         }
         self.bent(e)
+    }
+
+    /// Pictures as an .odp has them. A frame there is square and mirrored only across; a
+    /// fill has no cuts and is never mirrored with its shape.
+    fn pictured(&mut self, mut e: Element) -> Vec<(Element, bool)> {
+        let b = frame(&e).0;
+        let mut back = e.clone();
+        let Some(m) = e.more.as_mut().map(Arc::make_mut) else { return Vec::new() };
+        let mut out = Vec::new();
+        if e.kind == "image" && m.geo != Geo::Rect && m.fixed.is_empty() {
+            let id = e.src.trim_start_matches("media:").to_string();
+            if m.fill != Paint::None {
+                // What shows through the picture is an object of its own.
+                back.src = String::new();
+                back.kind = "shape".into();
+                if let Some(k) = back.more.as_mut().map(Arc::make_mut) {
+                    (k.line, k.crop, k.alpha, k.holder, k.shadow) = (None, [0.0; 4], 1.0, None, None);
+                }
+                out.push((back, false));
+            }
+            m.fill = Paint::Picture { id, tile: None, alpha: m.alpha, crop: m.crop };
+            (m.crop, m.alpha, m.holder) = ([0.0; 4], 1.0, None);
+            e.kind = "shape".into();
+            e.src = String::new();
+        }
+        if m.flip.1 && (e.kind == "image" || matches!(m.fill, Paint::Picture { .. })) {
+            // Upside down is across and half a turn, with its text.
+            m.flip = (!m.flip.0, false);
+            m.angle = (m.angle + 180.0).rem_euclid(360.0);
+        }
+        if e.kind != "image" {
+            let turned = m.flip.0;
+            if let Paint::Picture { id, tile, crop, .. } = &m.fill {
+                if turned || (tile.is_none() && *crop != [0.0; 4]) {
+                    let cut = if tile.is_none() { *crop } else { [0.0; 4] };
+                    if let Some(new) = self.baked(id, cut, turned) {
+                        if turned {
+                            // The outline is mirrored by itself, and its text never is.
+                            m.geo = Geo::Paths(mirrored(outline(m, b.2, b.3, self.unit), b.2), b.2, b.3);
+                            m.flip = (false, false);
+                        }
+                        if let Paint::Picture { id, crop, .. } = &mut m.fill {
+                            (*id, *crop) = (new, [0.0; 4]);
+                        }
+                    }
+                }
+            }
+        }
+        out.extend(self.bent(e));
+        out
+    }
+
+    /// The picture `id` cut and maybe mirrored in its own dots, as a new picture.
+    fn baked(&mut self, id: &str, cut: [f32; 4], mirror: bool) -> Option<String> {
+        let name = format!("{id}-{cut:?}-{mirror}");
+        if self.pics.contains_key(&name) {
+            return Some(name);
+        }
+        let p = self.pics.get(id)?;
+        let dots = image::load_from_memory(&p.bytes).ok().or_else(|| {
+            let k = f64::from(SIDE) / f64::from(p.width.max(p.height).max(1));
+            let side = |v: u32| (f64::from(v) * k).round().clamp(1.0, f64::from(SIDE)) as u32;
+            drawn(&Picture { mime: if p.mime == "image/svg+xml" { p.mime.clone() } else { DRAWING.into() }, ..p.clone() }, side(p.width), side(p.height))
+        })?;
+        let (w, h) = (dots.width() as f32, dots.height() as f32);
+        // A cut below zero leaves an empty border.
+        let at = |v: f32, full: f32| (v * full).round() as i64;
+        let (x, y) = (at(cut[0], w), at(cut[1], h));
+        let (nw, nh) = (at(1.0 - cut[2], w) - x, at(1.0 - cut[3], h) - y);
+        if nw < 1 || nh < 1 || nw > 8000 || nh > 8000 {
+            return None;
+        }
+        let mut new = image::RgbaImage::new(nw as u32, nh as u32);
+        image::imageops::replace(&mut new, &dots.to_rgba8(), -x, -y);
+        if mirror {
+            image::imageops::flip_horizontal_in_place(&mut new);
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        // Without holes it can stay as small as a photo is.
+        let photo = image::guess_format(&p.bytes).is_ok_and(|f| f == image::ImageFormat::Jpeg) && cut.iter().all(|c| *c >= 0.0);
+        let mime = if photo {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&image::DynamicImage::ImageRgba8(new).to_rgb8()).ok()?;
+            "image/jpeg"
+        } else {
+            new.write_to(&mut out, image::ImageFormat::Png).ok()?;
+            "image/png"
+        };
+        self.pics.insert(name.clone(), Picture { bytes: out.into_inner(), mime: mime.into(), width: nw as u32, height: nh as u32 });
+        Some(name)
     }
 
     /// Bent text by the means of the other format.
@@ -418,6 +571,12 @@ impl Way<'_> {
                 out.elements.push(e);
             }
         }
+        more.unseen = old.unseen.iter().flat_map(|e| self.object(e)).map(|(mut e, _)| {
+            if let Some(m) = e.more.as_mut().map(Arc::make_mut) {
+                (m.holder, m.unit) = (None, NEW);
+            }
+            e
+        }).collect();
         more.builds = old.builds.iter().map(|b| b.iter().flat_map(|(src, p)| at.get(src).into_iter().flatten().map(|k| (*k, *p))).collect::<Vec<_>>()).filter(|b| !b.is_empty()).collect();
         if self.to == Format::Odp {
             more.look = old.look * odp::KINDS + odp::layout_of(&kinds);

@@ -65,7 +65,6 @@ pub fn save(file: &[u8], base: &Workbook, now: &Workbook, format: Format) -> Res
     match differs(&back, now, &values, format) {
         Some(w) => {
             trace(&format!("read back: {w}"));
-            if let Some(f) = std::env::var_os("LITE_SPLICE_DUMP") { let _ = std::fs::write(f, &bytes); }
             Err(Why("something else when read back"))
         }
         None => Ok(Some((bytes, back))),
@@ -202,7 +201,8 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
             // What an array formula fills has its value of now.
-            if filled.contains_key(k.as_str()) && a.cells.get(k).is_some_and(|v| !v.starts_with('=') || v.starts_with("=#")) {
+            let blank = || values.get(k).is_none_or(|v| lite_calc_core::xlsx::value_text(v).is_empty());
+            if filled.contains_key(k.as_str()) && a.cells.get(k).map_or_else(blank, |v| !v.starts_with('=') || v.starts_with("=#")) {
                 continue;
             }
             let (x, y) = (a.cells.get(k).map_or("", String::as_str), b.cells.get(k).map_or("", String::as_str));
@@ -211,6 +211,10 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
             }
         }
         for k in a.formats.keys().chain(b.formats.keys()) {
+            let (x, y) = (a.look(k), b.look(k));
+            if x == y && (y.is_some_and(|f| f.num.is_some()) || b.cells.get(k).is_none_or(|r| xl::implied_format(r).is_none())) {
+                continue;
+            }
             let (x, mut y) = (a.look(k).cloned().unwrap_or_default(), b.look(k).cloned().unwrap_or_default());
             if y.num.is_none() {
                 y.num = b.cells.get(k).and_then(|r| xl::implied_format(r));
@@ -234,7 +238,7 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         if a.freeze != b.freeze {
             return Some(format!("{}: {:?}", b.name, a.freeze));
         }
-        if a.filter != b.filter && !same_filter(a, b) {
+        if a.filter != b.filter && !same_filter(a, b, values) {
             return Some(format!("{}: {:?} for {:?}", b.name, a.filter, b.filter));
         }
         let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>| x.keys().chain(y.keys()).all(|k| x.get(k).zip(y.get(k)).is_some_and(|(x, y)| x.abs_diff(*y) <= 1));
@@ -282,15 +286,20 @@ fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workb
     rest(a) == rest(b) && (code(a) == code(b) || style(a) == style(b))
 }
 
-fn same_filter(a: &Sheet, b: &Sheet) -> bool {
+fn same_filter(a: &Sheet, b: &Sheet, values: &BTreeMap<String, Value>) -> bool {
     let (Some(x), Some(y)) = (&a.filter, &b.filter) else { return false };
     let range = |r: &str, s: &Sheet| engine::parse_range(r, s.rows);
     let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.clone())).collect::<Vec<_>>();
+    // A value no row has any more is not looked for.
+    let some = |col: &str, v: &String| {
+        let (Some((lo, hi)), Some(col)) = (range(&y.range, b), lite_calc_core::workbook::col_index(col)) else { return false };
+        (lo.row + 1..=hi.row).any(|row| lite_calc_core::workbook::filter_text(values.get(&engine::ref_name(engine::Pos { row, col }))) == *v)
+    };
     // Values that show the same are one in the file.
     let alike = |(p, q): (&(String, _), &(String, _))| {
         let (c, d): (&lite_calc_core::workbook::FilterCol, &lite_calc_core::workbook::FilterCol) = (&p.1, &q.1);
         let held = match (&c.values, &d.values) {
-            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v)),
+            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v) || !some(&q.0, v)),
             (c, d) => c.is_none() && d.is_none(),
         };
         p.0 == q.0 && held && c.condition == d.condition && c.second == d.second

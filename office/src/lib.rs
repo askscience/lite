@@ -12,6 +12,7 @@
 //! - [`xml`]: XML by position, edits that leave the rest as it was;
 //! - [`pdf`]: a PDF of drawn pages; [`shell::print`] hands one to Scan & Print.
 pub mod crypt;
+pub mod embed;
 pub mod files;
 pub mod jobs;
 pub mod keep;

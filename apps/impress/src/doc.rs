@@ -822,7 +822,7 @@ mod tests {
         }
         let Some(o) = d.origin.clone() else { return say(json!({ "ours": true })) };
         // What was damaged is saved whole again.
-        assert!(damaged || d.snap().encode(f).unwrap() == bytes, "an untouched file changed");
+        assert!(damaged || d.snap().encode(f).unwrap() == strict::loosened(bytes.clone()), "an untouched file changed");
         if std::env::var_os("LITE_CORPUS_CONVERT").is_some() {
             // In the other format, and as it looks when it is read back.
             let to = if f == Format::Pptx { Format::Odp } else { Format::Pptx };
@@ -863,6 +863,137 @@ mod tests {
         }
         let objects: usize = d.st.slides.iter().map(|s| s.elements.len()).sum();
         say(json!({ "edits": all, "open ms": ms, "slides": d.st.slides.len(), "objects": objects }));
+    }
+
+    /// A picture that is mirrored, upside down, cut or round goes over as it looks: an .odp
+    /// has square frames, mirrors them across and neither cuts nor mirrors a fill.
+    #[test]
+    fn pictures_keep_their_form_in_the_other_format() {
+        use lite_impress_core::foreign::{Geo, More, Paint};
+        let mut d = Doc::opened(load(foreign_sample(Format::Pptx)).unwrap(), None, "x");
+        // Red, green over blue, white.
+        let dots = image::RgbaImage::from_raw(2, 2, vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]).unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        dots.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let id = d.add_picture(picture(png.into_inner()).unwrap());
+        let round = || Geo::Preset("ellipse".into(), Vec::new());
+        let looks = [
+            More { flip: (true, false), ..More::default() },
+            More { flip: (false, true), ..More::default() },
+            More { flip: (true, false), crop: [0.5, 0.0, 0.0, 0.0], geo: round(), ..More::default() },
+            More { flip: (false, true), geo: round(), ..More::default() },
+        ];
+        let s = &mut d.st.slides[2];
+        let first = s.elements.len();
+        for (i, m) in looks.into_iter().enumerate() {
+            s.elements.push(Element { id: model::new_element_id(), kind: "image".into(), src: id.clone(), x: 20.0 + 110.0 * i as f64, y: 200.0, w: 100.0, h: 60.0, more: Some(Arc::new(More { src: 100_000 + i, alpha: 1.0, ..m })), ..Element::default() });
+        }
+        let w = d.snap().written(Format::Odp).unwrap();
+        let back = load(w.bytes).unwrap();
+        let e = &back.st.slides[2].elements;
+        let e = &e[e.len() - 4..];
+        assert_eq!(d.st.slides[2].elements.len(), first + 4);
+        let more = |i: usize| e[i].more.as_ref().unwrap();
+        assert_eq!((e[0].kind.as_str(), more(0).flip, more(0).angle), ("image", (true, false), 0.0));
+        assert_eq!((e[1].kind.as_str(), more(1).flip, more(1).angle), ("image", (true, false), 180.0));
+        let dots = |i: usize| {
+            assert!(e[i].kind == "shape" && more(i).geo != Geo::Rect, "{i}: {:?}", more(i).geo);
+            let Paint::Picture { id, .. } = &more(i).fill else { panic!("{i}: {:?}", more(i).fill) };
+            image::load_from_memory(&back.pictures[id].bytes).unwrap().to_rgb8()
+        };
+        assert_eq!((dots(2).dimensions(), dots(2).get_pixel(0, 0).0, more(2).flip), ((1, 2), [0, 255, 0], (false, false)));
+        assert_eq!((dots(3).get_pixel(0, 0).0, more(3).angle), ([0, 255, 0], 180.0));
+    }
+
+    /// The file an object holds goes along, and what somebody hid stays hidden: there and
+    /// back again.
+    #[test]
+    fn objects_keep_what_they_hold_in_the_other_format() {
+        use lite_impress_core::foreign::{More, Paint, SlideMore};
+        let pack = |v: &[(&str, &str)]| keep::write_package(&v.iter().map(|(n, d)| (n.to_string(), d.as_bytes().to_vec())).collect()).unwrap();
+        let sheet = pack(&[("[Content_Types].xml", "<Types><Override ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/></Types>"), ("xl/workbook.xml", "<workbook/>")]);
+        let words = "<office:document-content><office:body><office:text>words</office:text></office:body></office:document-content>";
+        for f in [Format::Pptx, Format::Odp] {
+            let to = if f == Format::Pptx { Format::Odp } else { Format::Pptx };
+            let mut d = Doc::opened(load(foreign_sample(f)).unwrap(), None, "x");
+            let o = d.origin.clone().unwrap();
+            let mut p = keep::parts(&o.file).unwrap();
+            let (part, data) = if f == Format::Pptx { ("ppt/embeddings/a.xlsx", sheet.clone()) } else { ("Object 7/content.xml", words.as_bytes().to_vec()) };
+            p.insert(part.into(), data.clone());
+            d.origin = Some(Arc::new(Origin { format: f, file: Arc::new(keep::write_package(&p).unwrap()), base: o.base.clone() }));
+            let src = d.add_picture(picture(png()).unwrap());
+            let object = |x: f64, more: More| Element { id: model::new_element_id(), kind: "image".into(), shape: "rect".into(), src: src.clone(), x, y: 200.0, w: 100.0, h: 60.0, more: Some(Arc::new(More { src: 100_000, alpha: 1.0, ..more })), ..Element::default() };
+            let from = part.trim_end_matches("/content.xml");
+            let s = &mut d.st.slides[2];
+            s.elements.push(object(10.0, More { fixed: "object".into(), media: Some(from.into()), ..More::default() }));
+            let hidden = Element { kind: "shape".into(), src: String::new(), ..object(120.0, More { fill: Paint::Solid([1, 2, 3, 255]), ..More::default() }) };
+            s.more = Some(Arc::new(SlideMore { unseen: vec![hidden], ..SlideMore::clone(s.more.as_ref().unwrap()) }));
+            let mut file = d.snap().written(to).unwrap();
+            for format in [f, to, f] {
+                assert!(!file.lost.contains(&Lost::Other) && !file.lost.contains(&Lost::Formatting), "{f:?} {:?}", file.lost);
+                let back = load(file.bytes).unwrap();
+                let s = &back.st.slides[2];
+                assert_eq!(s.more.as_ref().unwrap().unseen.len(), 1, "{f:?}");
+                assert!(s.elements.iter().all(|e| e.more.as_ref().unwrap().fill != Paint::Solid([1, 2, 3, 255])));
+                let m = s.elements.last().unwrap().more.clone().unwrap();
+                assert_eq!(m.fixed, "object");
+                let back = Doc::opened(back, None, "x");
+                file = back.snap().written(format).unwrap();
+            }
+            let p = keep::parts(&file.bytes).unwrap();
+            if f == Format::Pptx {
+                assert!(p.values().any(|d| *d == data), "{:?}", p.keys());
+            } else {
+                assert!(p.iter().any(|(n, d)| n.starts_with("Object ") && n.ends_with("/content.xml") && *d == data), "{:?}", p.keys());
+            }
+        }
+    }
+
+    /// What the other format has other words for: dashes and unseen lines of cells, a mark on
+    /// letters that lets things through, the thinnest lines, the second level of a list.
+    #[test]
+    fn looks_keep_in_the_other_format() {
+        use lite_impress_core::foreign::{Body, Cell, Chars, Line, More, Para, Run, Table};
+        let line = |dash: &[f32], alpha: u8| Some(Line { color: [10, 20, 30, alpha], width: 1.0, dash: dash.to_vec(), ..Line::default() });
+        for f in [Format::Pptx, Format::Odp] {
+            let to = if f == Format::Pptx { Format::Odp } else { Format::Pptx };
+            let mut d = Doc::opened(load(foreign_sample(f)).unwrap(), None, "x");
+            let size = {
+                // The second level as large as the first, where a new layout makes it smaller.
+                let e = d.st.slides.iter_mut().flat_map(|s| &mut s.elements).find(|e| e.more.as_ref().is_some_and(|m| m.holder.as_ref().is_some_and(|h| h.0 == "body" || h.0.is_empty()) && m.body.as_ref().is_some_and(|b| !b.text().is_empty()))).unwrap();
+                let b = Arc::make_mut(e.more.as_mut().unwrap()).body.as_mut().unwrap();
+                let mut p = b.paras[0].clone();
+                (p.level, p.src) = (1, NEW);
+                p.runs.iter_mut().for_each(|r| (r.src, r.text) = (NEW, "second".into()));
+                let size = p.look_at(0).size;
+                b.paras.push(p);
+                size
+            };
+            let look = Chars { font: "Arial".into(), size: 12.0, color: [0, 0, 0, 255], back: Some([0, 0, 0, 0]), ..Chars::default() };
+            let cell = |edges| Cell { edges, cols: 1, rows: 1, body: Body { paras: vec![Para { runs: vec![Run { text: "cell".into(), look: look.clone(), ..Run::default() }], end: look.clone(), ..Para::default() }], ..Body::default() }, ..Cell::default() };
+            let edges = [
+                [line(&[3.0, 1.0], 255), line(&[1.0, 3.0], 255), line(&[4.0, 3.0, 1.0, 3.0], 255), line(&[3.0, 1.0, 1.0, 1.0, 1.0, 1.0], 255)],
+                [line(&[], 0), line(&[8.0, 3.0], 255), line(&[], 255), None],
+            ];
+            let table = Table { cols: vec![(50.0, NEW), (50.0, NEW)], rows: vec![(30.0, NEW)], cells: vec![edges.map(cell).to_vec()], style: None };
+            let more = |m: More| Some(Arc::new(More { src: 100_000, alpha: 1.0, ..m }));
+            let new = |kind: &str, m: More| Element { id: model::new_element_id(), kind: kind.into(), shape: "rect".into(), x: 20.0, y: 200.0, w: 100.0, h: 30.0, more: more(m), ..Element::default() };
+            let s = &mut d.st.slides[2].elements;
+            s.push(new("table", More { table: Some(table), ..More::default() }));
+            s.push(new("shape", More { line: Some(Line { color: [1, 2, 3, 255], width: 0.25, ..Line::default() }), ..More::default() }));
+            let w = d.snap().written(to).unwrap();
+            assert!(!w.lost.contains(&Lost::Formatting), "{f:?} {:?}", w.lost);
+            let back = load(w.bytes).unwrap();
+            let e = &back.st.slides[2].elements;
+            let thin = e.last().unwrap().more.as_ref().unwrap().line.clone().unwrap();
+            assert!((thin.width - 0.25).abs() < 0.01, "{f:?} {thin:?}");
+            let cells = &e[e.len() - 2].more.as_ref().unwrap().table.as_ref().unwrap().cells[0];
+            let dash = |c: usize, i: usize| cells[c].edges[i].as_ref().filter(|l| l.color[3] > 0).map(|l| l.dash.len());
+            assert_eq!([dash(0, 0), dash(0, 1), dash(0, 2), dash(0, 3), dash(1, 0), dash(1, 1), dash(1, 2), dash(1, 3)], [Some(2), Some(2), Some(4), Some(6), None, Some(2), Some(0), None], "{f:?}");
+            assert!(cells[0].body.look_at(0).back.is_none_or(|b| b[3] == 0));
+            let two = back.st.slides.iter().flat_map(|s| &s.elements).filter_map(|e| e.more.as_ref()?.body.as_ref()).flat_map(|b| &b.paras).find(|p| p.text() == "second").unwrap();
+            assert!(two.level == 1 && (two.look_at(0).size / size - 1.0).abs() < 0.01, "{f:?} {two:?}");
+        }
     }
 
     /// A deck of another program in the other format has all it had: text and its looks,

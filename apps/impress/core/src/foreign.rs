@@ -633,7 +633,7 @@ pub struct More {
     pub table: Option<Table>,
     pub chart: Option<Chart>,
     /// What it is when it can only be moved and taken off: `chart`, `diagram`, `object`,
-    /// `media`, `picture`.
+    /// `media`, `picture`, or `nothing` where the file has no picture for it.
     pub fixed: String,
     /// What such an object shows (a diagram's shapes), in page units from its corner.
     pub parts: Vec<Element>,
@@ -643,7 +643,8 @@ pub struct More {
     pub hint: bool,
     /// Where a click on it leads, as the file says it.
     pub to: Option<Arc<str>>,
-    /// The film or sound it plays: a part of the file, or an address.
+    /// The film or sound it plays, or the file it holds: a part of the file, a folder of
+    /// it, or an address. One that begins with `../` lies beside the file.
     pub media: Option<Arc<str>>,
 }
 
@@ -676,6 +677,8 @@ pub struct SlideMore {
     /// what they say (an .odp turns them on slide by slide).
     pub foot: [Option<String>; 3],
     pub comments: Vec<Comment>,
+    /// Objects somebody hid: nobody sees them, but they are there.
+    pub unseen: Vec<Element>,
 }
 
 /// A layout of the file with its master: what is under every slide that uses it.

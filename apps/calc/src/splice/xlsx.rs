@@ -829,7 +829,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let old = at.get(&p).copied();
         // Letters that looked as the whole cell does go on doing so.
         let pieces = |e: usize| match x.attr(e, "t").as_deref() {
-            Some("s") => kid(&x, e, "v").and_then(|v| x.text(x.inner(v)).trim().parse().ok()).is_some_and(|i| own.contains(&i)),
+            Some("s") => kid(&x, e, "v").and_then(|v| x.text(x.inner(v)).trim().parse::<u32>().ok()).is_some_and(|i| own.contains(&i)),
             Some("inlineStr") => kid(&x, e, "is").is_some_and(|i| kid(&x, i, "r").is_some()),
             _ => false,
         };
@@ -1254,16 +1254,18 @@ impl<'a> Looks<'a> {
         })
     }
 
+    /// The format of a cell without a look, whose font need not be the first one.
+    fn bare(&self) -> String {
+        let font = kid(&self.x, 0, "cellStyleXfs").and_then(|l| self.x.children(l).next()).and_then(|e| num(&self.x, e, "fontId")).unwrap_or(0);
+        format!("<{}xf numFmtId=\"0\" fontId=\"{font}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre)
+    }
+
     fn pad(&mut self, k: usize, all: &mut Vec<String>) {
         let none = match k {
             0 => format!("<{0}font><{0}sz val=\"11\"/><{0}name val=\"Calibri\"/></{0}font>", self.pre),
             1 => format!("<{0}fill><{0}patternFill patternType=\"none\"/></{0}fill>", self.pre),
             2 => format!("<{}border/>", self.pre),
-            // The font of cells without a look need not be the first one.
-            4 => {
-                let font = kid(&self.x, 0, "cellStyleXfs").and_then(|l| self.x.children(l).next()).and_then(|e| num(&self.x, e, "fontId")).unwrap_or(0);
-                format!("<{}xf numFmtId=\"0\" fontId=\"{font}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre)
-            }
+            4 => self.bare(),
             _ => return,
         };
         while all.len() < self.ends[k] {
@@ -1285,7 +1287,7 @@ impl<'a> Looks<'a> {
         }
         let pre = self.pre.clone();
         let xfs = self.list(4);
-        let mut out = xfs.get(xf as usize).map(|s| plain(s)).unwrap_or_else(|| format!("<{pre}xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"));
+        let mut out = xfs.get(xf as usize).map(|s| plain(s)).unwrap_or_else(|| self.bare());
         let id = |s: &str, k: &str| Xml::parse(s).and_then(|x| num(&x, 0, k)).unwrap_or(0) as usize;
         if (have.b, have.i, have.u, have.s, &have.color, have.size, &have.font) != (want.b, want.i, want.u, want.s, &want.color, want.size, &want.font) {
             let mut f = self.list(0).get(id(&out, "fontId")).map(|s| plain(s)).unwrap_or_else(|| format!("<{pre}font/>"));

@@ -18,6 +18,7 @@ pub mod outside;
 pub mod rich;
 pub mod rules;
 pub mod setup;
+pub mod shared;
 pub mod store;
 pub mod workbook;
 pub mod xlsx;

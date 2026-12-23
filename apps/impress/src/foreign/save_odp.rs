@@ -10,7 +10,7 @@ use lite_impress_core::foreign::*;
 use lite_impress_core::geometry::{Cmd, Shade, Shape};
 use lite_impress_core::model::{DeckSlide, Element};
 use lite_impress_core::package::ext_for_mime;
-use lite_office::keep;
+use lite_office::{embed, keep};
 use lite_office::xml::{attrs, declare, escape, escape_attr, set_attr, unescape, Edits, Xml};
 
 use super::bit::Bit;
@@ -1057,8 +1057,7 @@ impl<'a> Save<'a> {
         for (i, n) in ["fo:border-left", "fo:border-right", "fo:border-top", "fo:border-bottom"].into_iter().enumerate() {
             if base.is_none_or(|b| b.edges[i] != now.edges[i]) {
                 let v = now.edges[i].as_ref().map_or("none".into(), |l| {
-                    let kind = if l.dash.is_empty() { "solid" } else if l.dash[0] < 2.0 { "dotted" } else { "dashed" };
-                    format!("{} {kind} {}", self.pt(l.width), hex(l.color))
+                    format!("{} {} {}", self.pt(l.width), super::save_pptx::dashes(l), hex(l.color))
                 });
                 out.set(PARA, n, v);
             }
@@ -1526,12 +1525,44 @@ impl<'a> Save<'a> {
     /// An object that is not in the file.
     /// A chart as an object of its own: the element that shows it.
     fn chart(&mut self, c: &Chart, size: (f64, f64)) -> String {
-        let n = (1..).find(|n| !self.parts.contains_key(&format!("Object {n}/content.xml"))).unwrap_or(1);
+        let name = self.free_object();
         let s = super::charts::object(c, &self.cm(size.0), &self.cm(size.1));
-        self.parts.insert(format!("Object {n}/content.xml"), declare(&s).unwrap_or(s).into_bytes());
-        self.files.push((format!("Object {n}/"), "application/vnd.oasis.opendocument.chart".into()));
-        self.files.push((format!("Object {n}/content.xml"), "text/xml".into()));
-        format!("<draw:object xlink:href=\"./Object {n}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>")
+        self.parts.insert(format!("{name}/content.xml"), declare(&s).unwrap_or(s).into_bytes());
+        self.files.push((format!("{name}/"), "application/vnd.oasis.opendocument.chart".into()));
+        self.files.push((format!("{name}/content.xml"), "text/xml".into()));
+        format!("<draw:object xlink:href=\"./{name}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>")
+    }
+
+    /// A name no object of the file has.
+    fn free_object(&self) -> String {
+        let n = (1..).find(|n| { let o = format!("Object {n}"); !self.parts.keys().any(|k| *k == o || k.starts_with(&format!("{o}/")) || *k == format!("ObjectReplacements/{o}")) && !self.files.iter().any(|f| f.0.starts_with(&o)) }).unwrap_or(1);
+        format!("Object {n}")
+    }
+
+    /// What an object of another program holds, as a part or a folder of this file: the
+    /// element that leads there.
+    fn held(&mut self, from: &str) -> Option<String> {
+        let element = |tag: &str, to: &str| format!("<draw:{tag} xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>", escape_attr(to));
+        let parts = self.films?;
+        let name = self.free_object();
+        let data = match parts.get(from) {
+            Some(d) => d.clone(),
+            None => match embed::folder(parts, from) {
+                Some(d) => d,
+                None => return super::beyond(from).then(|| element("object", from)),
+            },
+        };
+        let inner = embed::unstored(&data);
+        if let Some((types, files)) = embed::unfolded(inner.as_deref().unwrap_or(&data), &name) {
+            self.files.extend(types);
+            self.parts.extend(files);
+            return Some(element("object", &format!("./{name}")));
+        }
+        // The newer packages stand in a storage there.
+        let data = if embed::is_storage(&data) { data } else { embed::stored(&data).unwrap_or(data) };
+        self.files.push((name.clone(), "application/vnd.sun.star.oleobject".into()));
+        self.parts.insert(name.clone(), data);
+        Some(element("object-ole", &format!("./{name}")))
     }
 
     /// The film or sound of an object: the element that plays it.
@@ -1544,7 +1575,7 @@ impl<'a> Save<'a> {
                 self.parts.insert(part.clone(), data.clone());
                 part
             }
-            None if from.contains("://") => from.to_string(),
+            None if super::beyond(from) => from.to_string(),
             None => return None,
         };
         Some(format!("<draw:plugin xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\" draw:mime-type=\"application/vnd.sun.star.media\"/>", escape_attr(&at)))
@@ -1611,7 +1642,8 @@ impl<'a> Save<'a> {
             let tag = set_attr(&tag, "presentation:class", Some(class));
             if text.is_empty() {
                 // Its bullet is in the style it stands on, or in an empty paragraph.
-                let dotted = !known && now.paras.first().is_some_and(|p| p.bullet.is_some());
+                let dot = |b: &Body| b.paras.first().and_then(|p| p.bullet.clone());
+                let dotted = dot(now) != was.and_then(dot);
                 let inner = if dotted { format!("<draw:text-box>{}</draw:text-box>", self.new_text(now, was, chain, class == "outline")) } else { "<draw:text-box/>".into() };
                 return format!("{}{inner}{framed_desc}</draw:frame>", set_attr(&tag, "presentation:placeholder", Some("true")));
             }
@@ -1641,6 +1673,9 @@ impl<'a> Save<'a> {
         let id = e.src.strip_prefix("media:").filter(|_| e.kind == "image");
         if let Some(id) = id {
             props.set(GRAPHIC, "draw:image-opacity", percent(f64::from(m.alpha)));
+            if m.flip != (false, false) {
+                props.set(GRAPHIC, "style:mirror", match m.flip { (true, true) => "horizontal vertical", (true, _) => "horizontal", _ => "vertical" });
+            }
             if m.crop != [0.0; 4] {
                 if let Some(c) = self.crop(id, m.crop) {
                     props.set(GRAPHIC, "fo:clip", c);
@@ -1671,7 +1706,12 @@ impl<'a> Save<'a> {
         }
         if let Some(id) = id {
             let Some(part) = self.picture(id) else { return String::new() };
-            let film = m.media.as_deref().filter(|_| m.fixed == "media").and_then(|f| self.film(f)).unwrap_or_default();
+            let film = match (m.media.as_deref(), m.fixed.as_str()) {
+                (Some(f), "media") => self.film(f),
+                (Some(f), "object") => self.held(f),
+                _ => None,
+            }
+            .unwrap_or_default();
             return format!("{}{film}{}{framed_desc}</draw:frame>", place(self, "draw:frame", &key), Self::image(&part));
         }
         let text = m.body.as_ref().map(|b| self.new_text(b, None, Vec::new(), false)).unwrap_or_default();
@@ -2004,6 +2044,9 @@ impl<'a> Save<'a> {
         }
         shapes.push_str(if group != NEW { "</draw:g>" } else { "" });
         shapes.push_str(&steps(builds, &ids));
+        for e in s.more.iter().flat_map(|m| &m.unseen) {
+            shapes.push_str(&self.made(e, None).replacen(" draw:layer=\"layout\"", " draw:layer=\"layout\" draw:display=\"none\"", 1));
+        }
         for c in s.more.iter().flat_map(|m| &m.comments) {
             let lines: String = c.text.split('\n').map(|l| format!("<text:p>{}</text:p>", escape(l))).collect();
             let date = if c.date.is_empty() { String::new() } else { format!("<dc:date>{}</dc:date>", escape(&c.date)) };
@@ -2245,7 +2288,7 @@ fn settled(old: &Xml, page: usize, text: &str) -> String {
 }
 
 /// An empty .odp with the design of `st`, whose units are those of an .odp already.
-pub fn template(st: &State, pics: &Pictures, title: &str) -> Option<Parts> {
+pub fn template(st: &State, pics: &Pictures, title: &str, films: &Parts) -> Option<Parts> {
     let d = st.design.as_deref()?;
     let content = "<office:document-content office:version=\"1.3\"><office:automatic-styles></office:automatic-styles><office:body><office:presentation></office:presentation></office:body></office:document-content>";
     let bare = "<office:document-styles office:version=\"1.3\"><office:styles></office:styles></office:document-styles>";
@@ -2259,7 +2302,7 @@ pub fn template(st: &State, pics: &Pictures, title: &str) -> Option<Parts> {
     let head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     let meta = declare(&format!("{head}<office:document-meta office:version=\"1.3\"><office:meta><meta:generator>Lite Impress</meta:generator><dc:title>{}</dc:title></office:meta></office:document-meta>", escape(title)))?;
     let parts: Parts = [("mimetype", kind.to_string()), (MAIN, format!("{head}{}", declare(content)?)), ("meta.xml", meta)].into_iter().map(|(n, s)| (n.to_string(), s.into_bytes())).collect();
-    let mut s = Save { x: &x, s: &sheets, parts, base: &empty, now: &empty, pics, unit: d.unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: HashSet::new(), media: HashMap::new(), files: Vec::new(), ids: 0, remaster: None, films: None };
+    let mut s = Save { x: &x, s: &sheets, parts, base: &empty, now: &empty, pics, unit: d.unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: HashSet::new(), media: HashMap::new(), files: Vec::new(), ids: 0, remaster: None, films: Some(films) };
     let (named, own, pages) = s.masters(d);
     let entries = s.named.concat();
     let (w, h) = (cm(640.0 / d.unit), cm(d.height / d.unit));

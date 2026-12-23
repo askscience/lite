@@ -16,6 +16,7 @@ use crate::eval::{Kept, Name, Table};
 use crate::extras;
 use crate::numfmt::{NumFormat, BUILT_IN};
 use crate::setup;
+use crate::shared::Shared;
 use crate::rules;
 use crate::workbook::{
     border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
@@ -1179,7 +1180,7 @@ pub fn read_styles(text: &str, theme: &Theme) -> Vec<CellFormat> {
     }
     let own = palette(&root);
     let whole = default_font(text).unwrap_or((FONT.0.into(), FONT.1));
-    let list = |name: &str, one: &str| -> Vec<Node> { child(&root, NS_MAIN, name).map(|l| l.children().filter(|n| n.has_tag_name((NS_MAIN, one))).collect()).unwrap_or_default() };
+    let list = |name: &str, one: &'static str| -> Vec<Node> { child(&root, NS_MAIN, name).map(|l| children(&l, NS_MAIN, one).collect()).unwrap_or_default() };
     let fonts: Vec<CellFormat> = list("fonts", "font")
         .iter()
         .map(|f| {
@@ -1387,6 +1388,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     }
     out.name_charts();
     out.from_file(false);
+    out.meet_filters();
     Ok(out)
 }
 
@@ -1426,6 +1428,7 @@ type RichTexts = HashMap<usize, Vec<(String, Option<setup::Letters>)>>;
 
 fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &dyn Fn(&Node) -> CellFormat), styles: &[CellFormat], sheet: &mut Sheet, room: &mut Room) {
     let root = doc.root_element();
+    let looks: Vec<Shared<CellFormat>> = styles.iter().cloned().map(Shared::from).collect();
     // Shared formulas: si → (master position, master formula).
     let mut masters: HashMap<String, (Pos, String)> = HashMap::new();
     let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
@@ -1508,7 +1511,7 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                 let key = ref_name(pos);
                 // One that names no look has the first.
                 let s = attr(&c, "s").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-                sheet.set_look(&key, styles.get(s).cloned());
+                sheet.lay_look(&key, looks.get(s).cloned());
                 if room.is_full() {
                     continue;
                 }
@@ -1595,6 +1598,13 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                 if let Some(filters) = child(&fc, NS_MAIN, "filters") {
                     let vals: Vec<String> = children(&filters, NS_MAIN, "filter").filter_map(|n| attr(&n, "val").map(str::to_string)).collect();
                     let mut vals = vals;
+                    for d in children(&filters, NS_MAIN, "dateGroupItem").filter(|d| attr(d, "hour").is_none()) {
+                        let part = |k: &str| attr(&d, k).and_then(|v| v.parse::<u32>().ok()).map(|n| format!("{n:02}"));
+                        let day: Vec<String> = ["year", "month", "day"].into_iter().map_while(part).collect();
+                        if !day.is_empty() {
+                            vals.push(format!("{}{}", crate::workbook::DAYS, day.join("-")));
+                        }
+                    }
                     if matches!(attr(&filters, "blank"), Some("1" | "true")) {
                         vals.push(String::new());
                     }
@@ -1767,9 +1777,9 @@ mod tests {
         ] {
             data.cells.insert(k.into(), v.into());
         }
-        data.formats.insert("A1".into(), CellFormat { b: true, fill: Some("#ffcc00".into()), align: Some("center".into()), border: Some(Borders { bottom: Some("thick".into()), ..Default::default() }), ..Default::default() });
-        data.formats.insert("B2".into(), CellFormat { num: Some(NumFormat { kind: "number".into(), decimals: Some(1), thousands: true, ..Default::default() }), i: true, color: Some("#ff0000".into()), wrap: true, ..Default::default() });
-        data.formats.insert("E1".into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() });
+        data.formats.insert("A1".into(), CellFormat { b: true, fill: Some("#ffcc00".into()), align: Some("center".into()), border: Some(Borders { bottom: Some("thick".into()), ..Default::default() }), ..Default::default() }.into());
+        data.formats.insert("B2".into(), CellFormat { num: Some(NumFormat { kind: "number".into(), decimals: Some(1), thousands: true, ..Default::default() }), i: true, color: Some("#ff0000".into()), wrap: true, ..Default::default() }.into());
+        data.formats.insert("E1".into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() }.into());
         data.cells.insert("E1".into(), "45000".into());
         data.col_widths.insert("0".into(), 180);
         data.row_heights.insert("1".into(), 40);

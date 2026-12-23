@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn a_cell_that_says_something_wins() {
         let mut s = Sheet::named("S");
-        s.formats.insert("C3".into(), CellFormat { fill: Some("#ff0000".into()), ..Default::default() });
+        s.formats.insert("C3".into(), CellFormat { fill: Some("#ff0000".into()), ..Default::default() }.into());
         let mut wb = Workbook { sheets: vec![s], tables: vec![table(style("TableStyleMedium2"), false)], ..Default::default() };
         let of = |wb: &Workbook, k: &str| wb.banded(0, parse_ref(k).unwrap(), wb.sheets[0].look(k));
         assert_eq!(of(&wb, "C3").unwrap().fill.as_deref(), Some("#ff0000"));
