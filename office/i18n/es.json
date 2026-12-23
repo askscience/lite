@@ -58,5 +58,8 @@
   "lite.office.unlock": "Abrir",
   "lite.office.wrongPassword": "Contraseña incorrecta.",
   "lite.office.weekdays": "lunes,martes,miércoles,jueves,viernes,sábado,domingo",
-  "lite.office.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre"
+  "lite.office.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
+  "lite.office.titleOnly": "Solo título",
+  "lite.office.centeredText": "Texto centrado",
+  "lite.office.hideSlide": "Ocultar diapositiva"
 }

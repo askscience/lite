@@ -58,5 +58,8 @@
   "lite.office.unlock": "Odpri",
   "lite.office.wrongPassword": "Napačno geslo.",
   "lite.office.weekdays": "ponedeljek,torek,sreda,četrtek,petek,sobota,nedelja",
-  "lite.office.months": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december"
+  "lite.office.months": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december",
+  "lite.office.titleOnly": "Samo naslov",
+  "lite.office.centeredText": "Sredinsko besedilo",
+  "lite.office.hideSlide": "Skrij diapozitiv"
 }
