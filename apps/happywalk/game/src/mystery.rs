@@ -1444,13 +1444,14 @@ mod tests {
                 }
                 assert!(a.door.distance(scene) < 200.0, "case {number}: too far");
             }
-            // From each door the character finds its way to the next one.
+            // From each door the character finds its way to the next one, near
+            // enough to go in (rooms.rs, DOOR).
             let solids = Solids::new(seed);
             for pair in spaces.windows(2) {
                 let (from, to) = (pair[0].outside(), pair[1].door);
                 let way = crate::nav::way(&solids, from, to);
                 let end = way.back().unwrap_or(&from).distance(to);
-                assert!(end < 0.7, "case {number}: {from} to {to} ends {end} m short: {way:?}");
+                assert!(end < 0.75, "case {number}: {from} to {to} ends {end} m short: {way:?}");
             }
         }
     }

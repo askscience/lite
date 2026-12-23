@@ -43,7 +43,7 @@ pub const REACH: i32 = 8;
 const CLOSE: f32 = 0.6;
 /// A leg bent round something may pass this close to its corners: nearer than
 /// `CLOSE`, or cutting the bend short would walk into them.
-const CLOSE_BEND: f32 = 0.2;
+const CLOSE_BEND: f32 = 0.12;
 /// The squares a way round is looked for on, and how far beside the leg.
 const CELL: f32 = 0.5;
 const ASIDE: f32 = 12.0;
