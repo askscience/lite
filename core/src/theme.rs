@@ -29,7 +29,6 @@ pub const SHELL: &[Entry] = &[
     // Dock.
     Entry::color("dock.background", "@background/92%"),
     Entry::color("dock.edge", "@veil/10%"),
-    Entry::color("dock.shadow", "@shade/8%"),
     Entry::number("dock.radius", "20", 0.0, 30.0, 1.0),
     Entry::color("dock.separator", "@veil/14%"),
     Entry::color("dock.dot", "@text/70%"),

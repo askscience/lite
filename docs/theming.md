@@ -253,7 +253,6 @@ sets, the resolution and the tint. A theme can also ship its own glyphs in
 |---|---|---|---|
 | `dock.background` | color | `@background/92%` | Background |
 | `dock.edge` | color | `@veil/10%` | Edge |
-| `dock.shadow` | color | `@shade/8%` | Shadow |
 | `dock.radius` | number 0.0 to 30.0, step 1.0 | `20` | Corners |
 | `dock.separator` | color | `@veil/14%` | Separator |
 | `dock.dot` | color | `@text/70%` | Running dot |

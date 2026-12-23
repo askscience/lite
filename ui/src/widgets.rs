@@ -38,6 +38,15 @@ pub fn compositor_shadow(t: &theme::Theme) -> (u32, u32, f32) {
     (SHADOW_LAYERS * 2, SHADOW_DY as u32, edge.min(1.0))
 }
 
+/// The shadow of a [`card`] around a body drawn some other way (the dock's
+/// glass): the same reach, drop and strength as every card and window.
+pub fn card_shadow(cv: &mut Canvas, (x, y, w, h): R, radius: f32) {
+    let a = shadow_alpha(&theme::current());
+    if a > 0.0 {
+        shadow(cv, x, y, w, h, radius, SHADOW_LAYERS, a, SHADOW_DY);
+    }
+}
+
 /// Margin of the frame around the body: shadow spread plus its drop.
 const FRAME_PAD: u32 = SHADOW_LAYERS * 2 + SHADOW_DY as u32 + 1;
 /// Room a [`card`] needs around it for its shadow: the margin a surface that is

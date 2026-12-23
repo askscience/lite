@@ -61,11 +61,13 @@ card; SwayFX's `corner_radius` is global, so other programs' windows get the
 same corners (no blur, no shadow). Windows have no `blur_ignore_transparent`
 in SwayFX: the corner radius keeps the blur inside the card, and `blur_xray`
 stays off so a window blurs what is really behind it. Layer surfaces keep
-their own corners and shadows; their soft shadows are blurred under too (only
-fully transparent pixels are left out), so the blur's colors stay neutral
-(`blur_brightness`, `blur_contrast`, `blur_saturation` 1.0, `blur_noise` 0):
-SwayFX's defaults darkened the blurred area and the shadows of the dock and
-the menus ended in a hard band. A copied `~/.config/lite/sway-config` needs the
+their own corners and shadows. Lite's SwayFX leaves what is under a shadow sharp
+(`scenefx-*-sharp-shadows.patch`: black and less than half opaque counts as
+transparent), as around windows; unpatched it blurs under every pixel that is
+not fully transparent, and the shadow of the dock and the menus is a halo. The
+blur's colors stay neutral (`blur_brightness`, `blur_contrast`,
+`blur_saturation` 1.0, `blur_noise` 0): SwayFX's defaults darken the blurred
+area. A copied `~/.config/lite/sway-config` needs the
 `include` line too. lite-bar sends the theme's blur radius and passes (and blur
 off for `style.blur` off), corner radius and shadow (color alpha 0 with
 `style.shadows` off) to SwayFX when it starts and whenever the theme changes

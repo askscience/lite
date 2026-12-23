@@ -576,14 +576,8 @@ impl App for Dock {
         if orb_frame && self.under_orb.key == key && self.under_orb.px.len() == cv.data_mut().len() {
             cv.data_mut().copy_from_slice(&self.under_orb.px);
         } else {
-            if t.flag("style.shadows") {
-                // A smooth falloff from the darkness of four layers of
-                // `dock.shadow` at the body's edge (the three stacked rings it
-                // replaces, in all), and none under the (glass) body.
-                let mut shade = lite_ui::color::fade(t.color("dock.shadow"), t.num("style.shadow_strength"));
-                shade.set_alpha(1.0 - (1.0 - shade.alpha()).powi(4));
-                lite_ui::canvas::soft_shadow(cv, (body.0, body.1, body.2, body.3, radius), PAD - 1.0, 3.0, shade);
-            }
+            // The shadow of every other card and of the windows, in their strength.
+            lite_ui::widgets::card_shadow(cv, body, radius);
             // A ring, not a filled shape under the body: a glass body shows what is under it.
             lite_ui::canvas::fill_ring(cv, (body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0), (body.0, body.1, body.2, body.3, radius), t.color("dock.edge"));
             lite_ui::glass::fill(cv, lite_ui::glass::Kind::Dock, body, radius, t.color("dock.background"));
