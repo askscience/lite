@@ -96,21 +96,7 @@ pub fn settle(parts: &Parts, back: &Read, now: &Document) -> Result<Option<Parts
                     put(&mut tags, pl.el, "text:is-list-header", Some("true"));
                     continue;
                 }
-                // A style like its own, in no list.
-                let old = x.attr(pl.el, "text:style-name").map(|v| v.into_owned());
-                let (mut more, mut body) = (String::new(), String::new());
-                match old.as_deref().and_then(|n| w.content.auto("paragraph", n)) {
-                    Some(a) => {
-                        more = attrs(x.tag(a)).filter(|a| !matches!(a.0, "style:name" | "style:family" | "style:list-style-name")).map(|(k, v, _)| format!(" {k}=\"{v}\"")).collect();
-                        body = x.text(x.inner(a)).to_string();
-                    }
-                    None => {
-                        if let Some(n) = &old {
-                            more = format!(" style:parent-style-name=\"{}\"", escape(n));
-                        }
-                    }
-                }
-                let s = w.content.gen.style("paragraph", &format!("{more} style:list-style-name=\"\""), &body);
+                let s = listed(&mut w, pl.el, Some(""));
                 put(&mut tags, pl.el, "text:style-name", Some(&s));
             }
             (Some(n), None) => {
@@ -137,6 +123,14 @@ pub fn settle(parts: &Parts, back: &Read, now: &Document) -> Result<Option<Parts
                     l.pop();
                 }
                 let Some(l) = l.last().copied() else {
+                    // The number of its style: the same one?
+                    let name = |d: &Document, n: u32| d.numbering.abstract_of(n).and_then(|a| a.name.clone());
+                    let (a, b) = (name(now, n.num), name(&back.doc, g.num));
+                    if a != b && a.is_some() && p.props.numbering.is_none() && matches!(x.name(pl.el), "text:p" | "text:h") && x.attr(pl.el, "text:style-name").is_some_and(|s| w.content.auto("paragraph", &s).is_some_and(|e| x.attr(e, "style:list-style-name").is_some())) {
+                        wrong = true;
+                        let s = listed(&mut w, pl.el, None);
+                        put(&mut tags, pl.el, "text:style-name", Some(&s));
+                    }
                     same.entry(g.num).or_insert(n.num);
                     continue;
                 };
@@ -221,6 +215,27 @@ pub fn settle(parts: &Parts, back: &Read, now: &Document) -> Result<Option<Parts
         }
     }
     w.finish(parts)
+}
+
+/// A paragraph style like the one of `p`, with another list style: `Some("")` none at all,
+/// `None` what the style it is based on has.
+fn listed(w: &mut Save, p: usize, list: Option<&str>) -> String {
+    let x = w.content.x;
+    let old = x.attr(p, "text:style-name").map(|v| v.into_owned());
+    let (mut more, mut body) = (String::new(), String::new());
+    match old.as_deref().and_then(|n| w.content.auto("paragraph", n)) {
+        Some(a) => {
+            more = attrs(x.tag(a)).filter(|a| !matches!(a.0, "style:name" | "style:family" | "style:list-style-name")).map(|(k, v, _)| format!(" {k}=\"{v}\"")).collect();
+            body = x.text(x.inner(a)).to_string();
+        }
+        None => {
+            if let Some(n) = &old {
+                more = format!(" style:parent-style-name=\"{}\"", escape(n));
+            }
+        }
+    }
+    let list = list.map(|l| format!(" style:list-style-name=\"{}\"", escape(l))).unwrap_or_default();
+    w.content.gen.style("paragraph", &format!("{more}{list}"), &body)
 }
 
 /// List styles whose look was changed in the document.
