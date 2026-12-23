@@ -461,10 +461,12 @@ pub fn cover(covers: &mut Option<covers::Covers>, want: &mut Vec<Key>, url: &str
     match c.get(&key) {
         Some(pm) => Some(pm),
         None => {
-            if !c.missing(&key) {
-                want.push(key);
+            if c.missing(&key) {
+                return None;
             }
-            None
+            let near = c.near(&key);
+            want.push(key);
+            near
         }
     }
 }
