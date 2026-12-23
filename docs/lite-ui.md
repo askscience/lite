@@ -54,7 +54,7 @@ a new program can use it without lite-core.
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
 | `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
-| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
+| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag, `leftward` (columns from right to left), `plain` (no grid lines); the app paints the cells that show |
 | `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
 | `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box, letters set apart; `Editor`, the text being typed in it |
 | `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |

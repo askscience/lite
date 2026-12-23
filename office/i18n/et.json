@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Näita veerge",
   "lite.office.openLink": "Ava link",
   "lite.office.linkFailed": "Seda linki ei saa avada",
-  "lite.office.notAllowed": "See lahter ei võta seda väärtust vastu"
+  "lite.office.notAllowed": "See lahter ei võta seda väärtust vastu",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Punkt"
 }

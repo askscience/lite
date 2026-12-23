@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use lite_calc_core::engine::{self, col_name, parse_range, parse_ref, Pos};
 use lite_calc_core::workbook::{self, Chart, Filter, Freeze, Sheet, Workbook};
+use lite_impress::floats::Floats;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_office::files;
 use serde_json::{json, Value};
@@ -46,6 +47,7 @@ struct Work {
     /// The workbook as the file has it.
     base: Option<Workbook>,
     lock: Option<lite_office::crypt::Lock>,
+    floats: Option<Floats>,
 }
 
 impl Work {
@@ -59,7 +61,7 @@ impl Work {
         if l.damaged.is_some() {
             return Err(err("the file is damaged: Calc can open what is left of it and save that as a new file"));
         }
-        Ok(Work { path, format: l.format, base: Some(l.wb.clone()), wb: l.wb, file: Some(l.file), lock: l.lock })
+        Ok(Work { path, format: l.format, base: Some(l.wb.clone()), wb: l.wb, file: Some(l.file), lock: l.lock, floats: l.floats })
     }
 
     fn title(&self) -> String {
@@ -75,10 +77,14 @@ impl Work {
         tab_index(&self.wb, a).map_err(err)
     }
 
+    fn doc(&self) -> Doc {
+        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone(), floats: self.floats.clone(), damaged: None };
+        if self.file.is_some() { Doc::opened(l, None, "", crate::locale()) } else { Doc::new(l.wb, "", crate::locale()) }
+    }
+
     fn save(&mut self, a: &Value) -> Result<(), ToolError> {
         self.wb.validate().map_err(err)?;
-        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone(), damaged: None };
-        let d = if self.file.is_some() { Doc::opened(l, None, "", crate::locale()) } else { Doc::new(l.wb, "", crate::locale()) };
+        let d = self.doc();
         let snap = d.snap();
         let w = snap.encode(self.format).map_err(err)?;
         let lost = if self.format == Format::Csv { d.format_loses(Format::Csv) } else { w.lost };
@@ -131,7 +137,7 @@ fn create(a: &Value) -> Result<Value, ToolError> {
     }
     wb.sheets.iter_mut().for_each(Sheet::fit);
     let path = files::free_path(&files::documents(), &files::file_name(&title, "ods"));
-    let mut w = Work { path, format: Format::Ods, wb, file: None, base: None, lock: None };
+    let mut w = Work { path, format: Format::Ods, wb, file: None, base: None, lock: None, floats: None };
     w.save(a)?;
     let mut v = w.reply();
     v["rows"] = json!(w.wb.sheets[0].rows);
@@ -480,13 +486,20 @@ fn export(a: &Value) -> Result<Value, ToolError> {
     let f = a.param_str("format").unwrap_or_else(|| "xlsx".into()).to_lowercase();
     let format = Format::of(f.trim_start_matches('.')).ok_or_else(|| err("format must be xlsx, ods or csv"))?;
     let w = Work::open(a)?;
-    let bytes = Doc::new(w.wb.clone(), "", crate::locale()).snap().encode(format).map_err(err)?.bytes;
+    let d = w.doc();
+    let lost = d.format_loses(format);
+    let snap = d.snap();
+    let bytes = snap.encode(format).map_err(err)?.bytes;
+    let bytes = snap.sealed(&bytes, format, false).map_err(err)?;
     let path = files::free_path(&files::documents(), &files::file_name(&w.title(), format.ext()));
     lite_core::paths::write_atomic(&path, &bytes)?;
     let mut v = w.reply();
     v["format"] = json!(format.ext());
     v["filename"] = json!(path.file_name().unwrap_or_default().to_string_lossy());
     v["path"] = json!(path.to_string_lossy());
+    if !lost.is_empty() {
+        v["left_out"] = json!(lost.iter().map(|l| format!("{l:?}").to_lowercase()).collect::<Vec<_>>());
+    }
     Ok(v)
 }
 
@@ -536,7 +549,7 @@ pub fn tools() -> Vec<Tool> {
             .aliases(&["set_cell", "set_cells", "write_sheet", "edit_spreadsheet", "update_spreadsheet"])
             .schema(schema(json!({ "cells": cells }), &[], true, true)),
         Tool::new("calc_clear", clear).description("Empty cells: a range, a tab, or every tab; formats and charts stay.").aliases(&["clear_sheet", "clear_spreadsheet", "empty_sheet", "wipe_sheet"]).destructive().schema(schema(json!({ "range": "string" }), &[], true, true)),
-        Tool::new("calc_read", read).description("Read a tab: its cells, what formulas compute to, formats, charts, filter.").aliases(&["read_sheet", "read_spreadsheet", "get_sheet", "get_spreadsheet"]).read_only().schema(schema(json!({ "range": "string" }), &[], true, false)),
+        Tool::new("calc_read", read).description("Read a tab: its cells, what formulas compute to, formats, notes, links, allowed values, charts, filter.").aliases(&["read_sheet", "read_spreadsheet", "get_sheet", "get_spreadsheet"]).read_only().schema(schema(json!({ "range": "string" }), &[], true, false)),
         Tool::new("calc_list", list).description("List the recent spreadsheets, latest first.").aliases(&["list_sheets", "list_spreadsheets", "sheets", "spreadsheets"]).read_only().schema(json!({ "type": "object", "properties": {} })),
         Tool::new("calc_delete", delete).description("Move a whole spreadsheet to the Trash.").aliases(&["delete_spreadsheet", "remove_spreadsheet"]).destructive().schema(schema(json!({ "sheet_id": "string", "confirm": "boolean" }), &["sheet_id"], false, false)),
         Tool::new("calc_sheets", sheets)
@@ -562,7 +575,7 @@ pub fn tools() -> Vec<Tool> {
         Tool::new("calc_chart", chart)
             .description("Add, update, delete or list charts drawn from a range, on the tab or another one (`Data!A1:C8`).")
             .aliases(&["add_chart", "spreadsheet_chart", "calc_charts", "insert_chart"])
-            .schema(schema(json!({ "action": { "type": "string", "enum": ["add", "update", "delete", "list"] }, "chart_id": "string", "type": { "type": "string", "enum": ["column", "bar", "line", "area", "pie"] }, "range": "string", "title": "string", "anchor": "string", "width": "integer", "height": "integer", "header": "boolean", "labels": "boolean" }), &[], true, true)),
+            .schema(schema(json!({ "action": { "type": "string", "enum": ["add", "update", "delete", "list"] }, "chart_id": "string", "type": { "type": "string", "enum": ["column", "bar", "line", "area", "pie", "scatter", "radar"] }, "range": "string", "title": "string", "anchor": "string", "width": "integer", "height": "integer", "header": "boolean", "labels": "boolean" }), &[], true, true)),
         Tool::new("calc_freeze", freeze).description("Keep the first `rows` and `cols` in view while scrolling; 0 unfreezes.").aliases(&["freeze_panes", "freeze_rows", "spreadsheet_freeze"]).idempotent().schema(schema(json!({ "rows": "integer", "cols": "integer" }), &[], true, true)),
         Tool::new("calc_import", import).description("Open a spreadsheet file from the user's home in Calc.").aliases(&["import_spreadsheet", "open_spreadsheet_file", "calc_open"]).schema(schema(json!({ "sheet_id": null, "path": "string" }), &["path"], false, false)),
         Tool::new("calc_export", export).description("Save a copy in Documents as xlsx, ods or csv.").aliases(&["export_spreadsheet", "save_spreadsheet_as", "calc_save_as"]).schema(schema(json!({ "format": { "type": "string", "enum": ["xlsx", "ods", "csv"] } }), &[], false, false)),

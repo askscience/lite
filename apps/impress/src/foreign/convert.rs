@@ -15,7 +15,7 @@ use lite_office::xml::Xml;
 
 use super::paint::{footed, frame, outline, rails, text_box};
 use super::{drawn, odp, pptx, save_odp, save_pptx, Parts};
-use crate::doc::{Format, Pictures, State};
+use crate::deck::{Format, Pictures, State};
 
 /// Longest side of a drawing that becomes a picture of dots.
 const SIDE: u32 = 2400;
@@ -67,7 +67,7 @@ pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Part
     lost.extend(beyond(from));
     lost.sort();
     lost.dedup();
-    if cfg!(test) && std::env::var_os("LITE_SPLICE_TRACE").is_some() {
+    if cfg!(test) {
         left.iter().for_each(|l| eprintln!("converted: {l:?}"));
     }
     Ok((bytes, lost))
@@ -376,7 +376,18 @@ impl Way<'_> {
         let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut taken: Vec<(String, String)> = Vec::new();
         let mut kinds: Vec<&str> = Vec::new();
+        // Groups stay together; steps bring in single objects, so those of a step stand alone.
+        let mut many: HashMap<usize, (usize, usize)> = HashMap::new();
+        for m in s.elements.iter().filter_map(|e| e.more.as_deref()).filter(|m| m.unit != NEW) {
+            many.entry(m.unit).or_default().0 += if old.builds.iter().flatten().any(|b| b.0 == m.src) { 0 } else { 1 };
+        }
+        many.retain(|_, n| n.0 > 1);
+        for (_, n) in many.values_mut() {
+            self.groups += 1;
+            *n = self.groups;
+        }
         for e in &s.elements {
+            let group = e.more.as_ref().filter(|m| !old.builds.iter().flatten().any(|b| b.0 == m.src)).and_then(|m| many.get(&m.unit)).map(|g| g.1);
             let src = e.more.as_ref().map_or(NEW, |m| m.src);
             for (mut e, own) in self.object(e) {
                 let plain = e.kind == "text";
@@ -395,6 +406,9 @@ impl Way<'_> {
                         taken.push(free.clone());
                         Some(free)
                     });
+                    if let Some(g) = group {
+                        (m.unit, m.holder) = (g, None);
+                    }
                     m.hint &= m.holder.is_some();
                     kinds.extend(kind);
                 }

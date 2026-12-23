@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Показать столбцы",
   "lite.office.openLink": "Открыть ссылку",
   "lite.office.linkFailed": "Не удалось открыть эту ссылку",
-  "lite.office.notAllowed": "Эта ячейка не принимает такое значение"
+  "lite.office.notAllowed": "Эта ячейка не принимает такое значение",
+  "lite.office.chart.radar": "Лепестковая",
+  "lite.office.chart.scatter": "Точечная"
 }

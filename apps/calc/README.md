@@ -46,9 +46,17 @@ lite-calc --mcp           # the MCP server
 - **Status**: sum, average and count of the selection.
 - **Clipboard**: cells as text with tabs, also from and to other programs;
   formulas pasted inside Calc move their references.
-- **Print** (Ctrl+P, with lite-scanprint installed): the sheet on A4 pages,
-  without the rows a filter hides, frozen rows on every page; a wide sheet turns
-  the paper, shrinks to 60 %, then goes on over more pages.
+- **From files**: notes (a tip over the cell), links (Ctrl+click), allowed values (a list
+  at the cell, an entry that is not allowed is refused or asked about, as the file says),
+  conditional formats with bars, scales and icons, letters of several looks in one cell,
+  tab colors, sheets without grid lines, sheets that run from right to left, hidden
+  sheets, pictures and drawn shapes on the sheet (`src/floats.rs`).
+- **Print** (Ctrl+P, with lite-scanprint installed), as the file's page setup says
+  (`core/src/setup/`): paper, margins, scale or fit to pages, print areas, repeated rows
+  and columns, page breaks, order, centering, headings, grid, headers and footers with
+  page numbers. A sheet without one goes on A4, frozen rows on every page; a wide one
+  turns the paper, shrinks to 60 %, then goes on over more pages. Rows a filter hides
+  stay out.
 - **Keys**: Ctrl+S, Shift+S, O, N, Z, Y, B, I, U, A, C, X, V, arrows with Ctrl to
   the edge of the data, Ctrl+PageUp and PageDown between sheets, F2 to edit.
 
@@ -58,9 +66,21 @@ A file made elsewhere is edited, not written anew: only the cells, styles, sheet
 charts that changed get new XML inside the file as it was (`src/splice/`), and every
 other byte stays: pivot tables, macros, conditional formats, drawings, comments,
 validations, names, tables, extensions. The result is read back and compared with what
-the window shows before it replaces the file. If that ever fails, or the format changes,
-the window names what the new file cannot hold and asks first. CSV keeps values only and
-says so. Protected files are opened with their password and stay protected. Saves are
+the window shows before it replaces the file. If that ever fails, the window names what
+would be missing and asks first.
+
+**In the other format** (`.ods` from `.xlsx` or the other way) the workbook is written new,
+with cells, formulas, formats, conditional formats, allowed values, notes, links, charts,
+pictures, shapes, filters, names, page setup, groups of rows and columns, protection, and
+letters of several looks. What the other format has no place for is named in a question first:
+
+- pivot tables (their cells stay, as values) and macros;
+- form controls, which become drawings; pictures behind a sheet or in a header;
+- the key of a sheet locked in a way the other format does not know (keys are stored as
+  one-way hashes; the older kind goes both ways). The sheet stays locked, without a key;
+- a conditional format that stops icons or bars after it, `.xlsx` to `.ods`.
+
+CSV keeps values only and says so. Protected files are opened with their password and stay protected. Saves are
 atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
 

@@ -4,8 +4,8 @@
 //! formats, pivot tables, macros, themes, printer settings) stays as it was, byte for
 //! byte. The result is read back and compared before it is used.
 
-mod ods;
-mod xlsx;
+pub mod ods;
+pub mod xlsx;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -141,6 +141,12 @@ pub fn changes(a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, now: &BTreeM
             c.look.extend(address(k));
         }
     }
+    // A look for the whole cell wins over that of its letters.
+    for k in b.rich.keys() {
+        if a.letters(k) != b.letters(k) {
+            c.content.extend(address(k));
+        }
+    }
     // A number typed as `10%` brings its format.
     for k in c.content.clone() {
         let n = name(k);
@@ -211,6 +217,9 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
             }
         }
+        if let Some(k) = a.rich.keys().chain(b.rich.keys()).find(|k| a.letters(k) != b.letters(k)) {
+            return Some(format!("{}!{k}: letters {:?} for {:?}", b.name, a.letters(k), b.letters(k)));
+        }
         if a.rules.len() != b.rules.len() {
             return Some(format!("{}: {} conditional formats for {}", b.name, a.rules.len(), b.rules.len()));
         }
@@ -229,7 +238,7 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         }
         let mut left: Vec<&Chart> = a.charts.iter().collect();
         for c in &b.charts {
-            let Some(i) = left.iter().position(|x| x.kind == c.kind && x.title == c.title && x.source.eq_ignore_ascii_case(&c.source) && used(x, a) == used(c, b)) else { return Some(format!("{}: chart {c:?} in {left:?}", b.name)) };
+            let Some(i) = left.iter().position(|x| x.kind == c.kind && x.title == c.title && (x.source.eq_ignore_ascii_case(&c.source) && used(x, a) == used(c, b) || lines(x).is_some_and(|l| Some(l) == lines(c)))) else { return Some(format!("{}: chart {c:?} in {left:?}", b.name)) };
             left.remove(i);
         }
         if !left.is_empty() {
@@ -237,6 +246,11 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         }
     }
     None
+}
+
+/// The cells of each line of a chart, where the file says them line by line.
+fn lines(c: &Chart) -> Option<Vec<[Option<&lite_calc_core::chart::Cells>; 3]>> {
+    Some(c.look()?.lines.iter().map(|l| [l.name.as_ref(), l.places.as_ref(), l.numbers.as_ref()]).collect())
 }
 
 /// The cells a chart takes its names and numbers from.

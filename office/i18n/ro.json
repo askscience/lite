@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Afișează coloanele",
   "lite.office.openLink": "Deschide linkul",
   "lite.office.linkFailed": "Acest link nu poate fi deschis",
-  "lite.office.notAllowed": "Această celulă nu acceptă valoarea"
+  "lite.office.notAllowed": "Această celulă nu acceptă valoarea",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Dispersie"
 }

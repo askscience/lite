@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Zobrazit sloupce",
   "lite.office.openLink": "Otevřít odkaz",
   "lite.office.linkFailed": "Tento odkaz nelze otevřít",
-  "lite.office.notAllowed": "Tato buňka tuto hodnotu nepřijímá"
+  "lite.office.notAllowed": "Tato buňka tuto hodnotu nepřijímá",
+  "lite.office.chart.radar": "Paprskový",
+  "lite.office.chart.scatter": "Bodový"
 }

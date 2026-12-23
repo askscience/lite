@@ -18,7 +18,7 @@ use super::odp::{self, chain_of, density, inner_list, is_shape, level_of, notes_
 use super::paint::outline;
 use super::save_pptx::{near, space_near, told, Save as Pptx};
 use super::Parts;
-use crate::doc::{Pictures, State};
+use crate::deck::{Pictures, State};
 
 const GRAPHIC: &str = "style:graphic-properties";
 const PARA: &str = "style:paragraph-properties";

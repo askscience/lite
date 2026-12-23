@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Taispeáin colúin",
   "lite.office.openLink": "Oscail an nasc",
   "lite.office.linkFailed": "Ní féidir an nasc seo a oscailt",
-  "lite.office.notAllowed": "Ní ghlacann an chill seo leis an luach sin"
+  "lite.office.notAllowed": "Ní ghlacann an chill seo leis an luach sin",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Scaipthe"
 }

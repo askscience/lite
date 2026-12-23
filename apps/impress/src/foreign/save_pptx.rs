@@ -14,7 +14,7 @@ use lite_office::xml::{attrs, escape, escape_attr, set_attr, unescape, Edits, Xm
 use super::bit::Bit;
 use super::pptx::{self, down, num, PT};
 use super::{rels, rels_path, shape_id, Affine, Parts, Rel};
-use crate::doc::{Pictures, State};
+use crate::deck::{Pictures, State};
 
 const REL_EXT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
