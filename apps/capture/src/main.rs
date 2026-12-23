@@ -18,18 +18,20 @@
 //! |---|---|
 //! | (none), `show` | the window |
 //! | `record [screen\|window\|region]` | start recording at once (widget, keys) |
+//! | `live` | go live on the destinations that are turned on |
 //! | `toggle` | record, or stop when recording |
 //! | `stop`, `pause` | stop and save, pause or resume |
 //! | `marker [label]` | mark this moment |
 //! | `open` | the window, also while recording |
 //! | `controls` | the pill, also over a full-screen recording |
-//! | `ask <source> [mic=1] [desktop=1] [webcam=1] [window=<name>]` | the assistant's request: the window asks first |
+//! | `ask <source> [mic=1] [desktop=1] [webcam=1] [window=<name>] [live=<id>,<id> record=1]` | the assistant's request: the window asks first |
 //! | `play <id>` | play a recording |
 //! | `refresh` | read the folder again |
 //!
 //! `--mcp` serves the agent tools (`mcp.rs`), `--widgets` the desktop widget.
 
 mod bubble;
+mod live;
 mod look;
 mod mcp;
 mod meters;
@@ -49,6 +51,8 @@ use lite_capture_core::encoder::{self, Backend};
 use lite_capture_core::library::{self, Recording};
 use lite_capture_core::screen::Screen;
 use lite_capture_core::session::{Plan, Session, SourceKind, State, Status};
+use lite_capture_core::destinations::Store;
+use lite_capture_core::rtmp::Address;
 use lite_capture_core::{devices, Rect};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
@@ -58,7 +62,7 @@ use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::column::Column;
 use lite_ui::compact::{self, Action, Align, Toolbar};
-use lite_ui::dialog::Confirm;
+use lite_ui::dialog::{Confirm, Form, FormPart};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::keys::{code, Key};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
@@ -155,6 +159,13 @@ pub enum Hit {
     Fps(u32),
     Quality(u8),
     Folder,
+    GoLive,
+    Dest(u8),
+    DestEdit(u8),
+    DestRemove(u8),
+    DestAdd,
+    AlsoRecord,
+    Form(FormPart),
     More,
     MoreRow(u8),
     Row(u16),
@@ -187,6 +198,10 @@ struct Target {
 enum Ask {
     Delete(PathBuf),
     Record(Prefs, Option<String>),
+    /// Stream to these destinations; whether to record too.
+    Live(Prefs, Option<String>, Vec<String>, bool),
+    /// Remove this destination.
+    Remove(String),
 }
 
 const MENU_PLAY: u32 = 1;
@@ -209,7 +224,12 @@ enum PickFor {
     /// The source to keep.
     Choose,
     Record,
+    /// Record, stream or both ([`Capturer::going`]).
+    Live,
 }
+
+/// Where a stream goes, its rate (kbit/s), and whether it is recorded too.
+type Going = (Vec<(String, Address)>, u32, bool);
 
 /// The inputs to choose from, read off the loop.
 #[derive(Default)]
@@ -409,6 +429,11 @@ struct Capturer {
     hud_hover: Option<Hit>,
     pick: Option<(Id, Pick, Prefs, PickFor)>,
     pending: Option<Pending>,
+    /// The stream about to start, until its session has it.
+    going: Option<Going>,
+    dests: Store,
+    /// The dialog of a destination, and which one it changes.
+    form: Option<(Form, Option<String>)>,
     /// The recorded window, and when to look at the windows again.
     follow: Option<i64>,
     follow_due: Instant,
@@ -455,6 +480,8 @@ mod icons {
         play = "ui/play",
         stop = "ui/stop",
         crop = "ui/crop",
+        plus = "ui/plus",
+        broadcast = "ui/broadcast",
     );
 }
 
@@ -517,17 +544,27 @@ impl Capturer {
         if self.session.is_some() {
             let paused = self.status.state == State::Paused;
             let (icon, name): (lite_ui::icons::IconFn, _) = if paused { (icons::play, "plugin.capture.action.resume") } else { (icons::pause, "plugin.capture.action.pause") };
-            return vec![
-                Action::icon(Hit::Marker, icons::pin, i18n::t("plugin.capture.action.marker")).keep(),
-                Action::icon(Hit::Pause, icon, i18n::t(name)).keep(),
-                Action::button(Hit::Stop, i18n::t("plugin.capture.action.stop"), ButtonKind::Danger).with_icon(icons::stop).keep(),
-            ];
+            let marker = Action::icon(Hit::Marker, icons::pin, i18n::t("plugin.capture.action.marker")).keep();
+            let pause = Action::icon(Hit::Pause, icon, i18n::t(name)).keep();
+            // A stream has no pause.
+            let first = if self.on_air() { vec![marker] } else { vec![marker, pause] };
+            return [
+                first,
+                vec![Action::button(Hit::Stop, i18n::t("plugin.capture.action.stop"), ButtonKind::Danger).with_icon(icons::stop).keep()],
+            ]
+            .concat();
         }
         let off = !self.can_record() || self.busy();
         vec![
             Action::icon(Hit::Folder, icons::folder, i18n::t("plugin.capture.library.recordings")),
+            Action::icon(Hit::GoLive, icons::broadcast, i18n::t("plugin.capture.action.live")).keep().disabled(off),
             Action::button(Hit::Record, i18n::t("plugin.capture.action.record"), ButtonKind::Primary).with_icon(icons::record).keep().disabled(off),
         ]
+    }
+
+    /// A live stream runs.
+    fn on_air(&self) -> bool {
+        self.session.is_some() && !self.status.live.is_empty()
     }
 
     /// The window's menu: the bar's buttons and the side's main choices.
@@ -593,6 +630,9 @@ impl Capturer {
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
+        if let Some((f, _)) = &mut self.form {
+            f.layout(&self.text, self.w, self.h);
+        }
     }
 
     fn views(&self) -> [Tab<'static>; 2] {
@@ -622,6 +662,9 @@ impl Capturer {
             }
             return None;
         }
+        if self.form.is_some() {
+            return self.form_hit(x, y).map(Hit::Form);
+        }
         for (r, k) in self.bar.hits() {
             if inside(r, x, y) {
                 return Some(k.unwrap_or(Hit::More));
@@ -643,6 +686,7 @@ impl Capturer {
             Hit::Row(i) => Some(self.row_rect(i as usize)),
             Hit::DlgOk => self.dialog.as_ref().map(|d| d.0.ok_r),
             Hit::DlgCancel => self.dialog.as_ref().map(|d| d.0.cancel_r),
+            Hit::Form(p) => self.form.as_ref().and_then(|(f, _)| f.parts().into_iter().find(|(_, q)| *q == p)).map(|(r, _)| r),
             Hit::More => self.bar.area(),
             Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
             Hit::ViewRecord => Some(tabs::rect(self.tabs_r, 2, 0)),
@@ -702,6 +746,7 @@ impl Capturer {
                 "encoder": st.encoder,
                 "started_at": st.started_at,
                 "markers": st.markers,
+                "live": st.live,
                 "pid": std::process::id(),
             });
             let _ = std::fs::write(&p, v.to_string());
@@ -729,7 +774,10 @@ impl Capturer {
         if self.busy() {
             return;
         }
-        if choose == PickFor::Record && !self.can_record() {
+        if choose != PickFor::Live {
+            self.going = None;
+        }
+        if choose != PickFor::Choose && !self.can_record() {
             let msg = self.note().unwrap_or_default();
             self.fail(cx, &msg);
             return;
@@ -746,7 +794,7 @@ impl Capturer {
         }
         (self.look, self.pic, self.unseen) = (None, None, None);
         self.meters.stop();
-        if choose == PickFor::Record && prefs.camera && self.bubble.is_none() {
+        if choose != PickFor::Choose && prefs.camera && self.bubble.is_none() {
             self.open_bubble(cx, &prefs);
         }
         let scale = screen_scale();
@@ -755,7 +803,7 @@ impl Capturer {
             (SourceKind::Screen, _) => (None, None, None),
             (_, Some((r, t, id))) => (Some(to_layout(r, scale)), Some(t), Some(id)),
             // What the window shows on its stage.
-            (kind, None) if choose == PickFor::Record && window.is_none() && self.target_now(kind).is_some() => {
+            (kind, None) if choose != PickFor::Choose && window.is_none() && self.target_now(kind).is_some() => {
                 let t = self.target.clone().expect("just looked at");
                 (Some(t.rect), (!t.title.is_empty()).then_some(t.title), t.id)
             }
@@ -775,12 +823,17 @@ impl Capturer {
 
     fn plan(&mut self, prefs: &Prefs, rect: Option<Rect>, title: Option<String>) -> Plan {
         let preset = if self.slow { "ultrafast" } else { "superfast" };
+        let going = self.going.take();
         let fps = self.fps();
         // Probed once (each VA-API probe starts ffmpeg).
         let backend = self.backend.get_or_insert_with(|| match std::env::var("LITE_CAPTURE_ENCODER").ok().as_deref() {
             Some("x264") => Backend::X264 { preset: preset.into() },
             _ => encoder::choose_cached(Path::new("ffmpeg"), preset, &lite_core::paths::data_dir("capture").join("encoder.cache")),
         });
+        let mut backend = backend.clone();
+        if going.is_some() {
+            backend = encoder::for_live(Path::new("ffmpeg"), &backend, preset, &lite_core::paths::data_dir("capture").join("live-encoder.cache"));
+        }
         let mut audio = Vec::new();
         let mut names = Vec::new();
         if prefs.mic {
@@ -805,9 +858,11 @@ impl Capturer {
             audio,
             audio_names: names,
             camera: self.bubble.as_ref().filter(|_| prefs.camera).map(|b| b.plan(prefs)),
-            record_dir: dir(),
+            record_dir: going.as_ref().is_none_or(|g| g.2).then(dir),
+            live_kbps: going.as_ref().map_or(0, |g| g.1),
+            live: going.map(|g| g.0).unwrap_or_default(),
             quality: prefs.qp(),
-            backend: backend.clone(),
+            backend,
             ffmpeg: PathBuf::from("ffmpeg"),
         }
     }
@@ -877,7 +932,7 @@ impl Capturer {
     }
 
     fn cancel(&mut self, cx: &mut Cx<Self>) {
-        self.pending = None;
+        (self.pending, self.going) = (None, None);
         if let Some((id, ..)) = self.pick.take() {
             cx.destroy(id);
         }
@@ -913,6 +968,9 @@ impl Capturer {
     }
 
     fn toggle_pause(&mut self, cx: &mut Cx<Self>) {
+        if self.on_air() {
+            return;
+        }
         if let Some(s) = &self.session {
             s.set_paused(self.status.state != State::Paused);
             // The state flips on the session's next tick.
@@ -952,6 +1010,11 @@ impl Capturer {
                     announce(i18n::t("plugin.capture.notify.saved"), &name);
                 }
             }
+            // A stream that was not kept.
+            (State::Done, None) => {
+                self.come_back(cx);
+                self.relayout(cx);
+            }
             _ => {
                 let err = st.error.unwrap_or_default();
                 let msg = i18n::tf("plugin.capture.toast.failed", &[("error", &err)]);
@@ -966,7 +1029,12 @@ impl Capturer {
         let st = s.status();
         let changed = st.state != self.status.state;
         let second = st.elapsed_us / 1_000_000 != self.status.elapsed_us / 1_000_000;
+        // Written again when a destination connects, fails or comes back.
+        let links = st.live.len() != self.status.live.len() || st.live.iter().zip(&self.status.live).any(|(a, b)| a.state != b.state);
         self.status = st;
+        if links && !changed {
+            self.write_live();
+        }
         if changed {
             self.write_live();
             // Paused: the pill comes back (nothing is recorded); resumed: it goes.
@@ -980,7 +1048,7 @@ impl Capturer {
                 cx.mark(h);
             }
             if let Some(w) = self.win {
-                if changed {
+                if changed || self.on_air() {
                     self.relayout(cx);
                 } else {
                     cx.mark_area(w, self.time_r);
@@ -1030,11 +1098,18 @@ impl Capturer {
         self.relayout(cx);
     }
 
-    fn ask_record(&mut self, cx: &mut Cx<Self>, prefs: Prefs, window: Option<String>) {
+    fn ask_record(&mut self, cx: &mut Cx<Self>, prefs: Prefs, window: Option<String>, live: Vec<String>, keep: bool) {
         self.open_window(cx);
-        let mut d = Confirm::new(i18n::t("plugin.capture.confirm.record").to_string(), i18n::t("plugin.capture.action.record"), i18n::t("plugin.capture.cancel"), false);
+        let names: Vec<&str> = self.dests.list.iter().filter(|d| live.contains(&d.id)).map(|d| d.name.as_str()).collect();
+        let (msg, ok) = if live.is_empty() {
+            (i18n::t("plugin.capture.confirm.record").to_string(), "plugin.capture.action.record")
+        } else {
+            (i18n::tf("plugin.capture.confirm.live", &[("names", &names.join(", "))]), "plugin.capture.action.live")
+        };
+        let mut d = Confirm::new(msg, i18n::t(ok), i18n::t("plugin.capture.cancel"), false);
         d.layout(&self.text, self.w, self.h);
-        self.dialog = Some((d, Ask::Record(prefs, window)));
+        let ask = if live.is_empty() { Ask::Record(prefs, window) } else { Ask::Live(prefs, window, live, keep) };
+        self.dialog = Some((d, ask));
         self.relayout(cx);
     }
 
@@ -1050,6 +1125,13 @@ impl Capturer {
                 self.relayout(cx);
             }
             Ask::Record(prefs, window) => self.start(cx, prefs, window, PickFor::Record),
+            Ask::Live(prefs, window, ids, keep) => self.start_live(cx, prefs, window, ids, keep),
+            Ask::Remove(id) => {
+                if let Err(e) = self.dests.remove(&id) {
+                    self.toast(cx, e.to_string(), true);
+                }
+                self.relayout(cx);
+            }
         }
     }
 
@@ -1099,6 +1181,12 @@ impl Capturer {
                 self.drag = Some(h);
                 self.slide(cx, h, x);
             }
+            Hit::GoLive => self.go_live(cx),
+            Hit::Dest(i) => self.turn_destination(cx, i as usize),
+            Hit::DestEdit(i) => self.edit_destination(cx, Some(i as usize)),
+            Hit::DestRemove(i) => self.ask_remove(cx, i as usize),
+            Hit::DestAdd => self.edit_destination(cx, None),
+            Hit::AlsoRecord => self.set_prefs(cx, |p| p.also_record = !p.also_record),
             Hit::Fps(n) => self.set_prefs(cx, |p| p.fps = n),
             Hit::Quality(i) => self.set_prefs(cx, |p| p.quality = QUALITIES[(i as usize).min(2)].0),
             Hit::Folder => {
@@ -1117,7 +1205,7 @@ impl Capturer {
                 self.dialog = None;
                 self.relayout(cx);
             }
-            Hit::MoreRow(_) | Hit::HudMarker | Hit::HudPause | Hit::HudStop | Hit::HudOpen => {}
+            Hit::Form(_) | Hit::MoreRow(_) | Hit::HudMarker | Hit::HudPause | Hit::HudStop | Hit::HudOpen => {}
         }
     }
 
@@ -1169,6 +1257,13 @@ impl Capturer {
                 }
                 self.start(cx, p, (!window.is_empty()).then(|| window.trim().to_string()), PickFor::Record);
             }
+            "live" => {
+                if self.win.is_none() && !self.busy() {
+                    // A missing key or destination is told in the window.
+                    self.open_window(cx);
+                }
+                self.go_live(cx);
+            }
             "toggle" => {
                 if self.session.is_some() {
                     self.stop();
@@ -1195,19 +1290,21 @@ impl Capturer {
                     return;
                 }
                 let mut p = self.prefs.clone();
-                let mut window = None;
+                let (mut window, mut live, mut keep) = (None, Vec::new(), false);
                 for (i, a) in rest.split_whitespace().enumerate() {
                     match a.split_once('=') {
                         Some(("mic", v)) => p.mic = v == "1",
                         Some(("desktop", v)) => p.desktop = v == "1",
                         Some(("webcam", v)) => p.camera = v == "1",
+                        Some(("live", v)) => live = v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+                        Some(("record", v)) => keep = v == "1",
                         // Spaces in the name travel as U+001F.
                         Some(("window", v)) => window = Some(v.replace('\u{1f}', " ")),
                         None if i == 0 => p.source = SourceKind::parse(a),
                         _ => {}
                     }
                 }
-                self.ask_record(cx, p, window);
+                self.ask_record(cx, p, window, live, keep);
             }
             "play" => {
                 if let Some(p) = library::resolve(&dir(), rest) {
@@ -1289,6 +1386,10 @@ impl Capturer {
         let win = (0.0, 0.0, self.w, self.h);
         if let Some((d, _)) = &self.dialog {
             d.paint(cv, &mut self.text, win, [self.fx.get(Hit::DlgCancel), self.fx.get(Hit::DlgOk)]);
+        }
+        if let Some((f, _)) = &self.form {
+            let fx = &self.fx;
+            f.paint(cv, &mut self.text, win, |p| fx.get(Hit::Form(p)));
         }
         let tr = self.toast.place(&self.text, self.w, self.h);
         if cv.visible(tr.0, tr.1, tr.2, tr.3) {
@@ -1392,6 +1493,7 @@ impl App for Capturer {
             cx.destroy(id);
             (self.look, self.pic) = (None, None);
             self.meters.stop();
+            self.form = None;
             if !self.busy() {
                 self.quit(cx);
             }
@@ -1414,7 +1516,7 @@ impl App for Capturer {
         if Some(id) == self.hud {
             match ev {
                 Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                    let h = Self::hud_hit(x, y);
+                    let h = self.hud_hit(x, y);
                     if h != self.hud_hover {
                         self.hud_hover = h;
                         cx.mark(id);
@@ -1424,7 +1526,7 @@ impl App for Capturer {
                     self.hud_hover = None;
                     cx.mark(id);
                 }
-                Pointer::Release { button: BTN_LEFT, x, y } => match Self::hud_hit(x, y) {
+                Pointer::Release { button: BTN_LEFT, x, y } => match self.hud_hit(x, y) {
                     Some(Hit::HudMarker) => self.mark_moment(cx),
                     Some(Hit::HudPause) => self.toggle_pause(cx),
                     Some(Hit::HudOpen) => self.command(cx, "open"),
@@ -1461,6 +1563,11 @@ impl App for Capturer {
                     }
                     return;
                 }
+                if let Some((f, _)) = &mut self.form {
+                    if f.hover_at(x, y) {
+                        cx.mark(id);
+                    }
+                }
                 let h = if self.bar.menu_open() { self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
                 for k in self.fx.hover(h) {
                     if let Some(r) = self.rect_of(k) {
@@ -1476,6 +1583,11 @@ impl App for Capturer {
                     }
                 }
                 self.fx_running = true;
+            }
+            Pointer::Scroll { dy } if self.form.is_some() => {
+                if self.form.as_mut().is_some_and(|(f, _)| f.scroll.by(dy)) {
+                    cx.mark(id);
+                }
             }
             Pointer::Scroll { dy } => {
                 match self.view {
@@ -1507,6 +1619,11 @@ impl App for Capturer {
                         }
                     }
                     return;
+                }
+                if let Some((f, _)) = &mut self.form {
+                    let e = f.press(&self.text, x, y);
+                    app::trace_input(format_args!("acted {e:?}"));
+                    return self.form_event(cx, e);
                 }
                 if self.bar.menu_open() {
                     let acts = self.actions();
@@ -1551,6 +1668,10 @@ impl App for Capturer {
                 _ => {}
             }
             return;
+        }
+        if let Some((f, _)) = &mut self.form {
+            let e = f.key(key);
+            return self.form_event(cx, e);
         }
         if key.code == code::ESC {
             if self.menu.take().is_some() || self.dialog.take().is_some() || self.bar.close_menu().is_some() {
@@ -1720,6 +1841,9 @@ fn main() {
             hud_hover: None,
             pick: None,
             pending: None,
+            going: None,
+            dests: live::store(),
+            form: None,
             follow: None,
             follow_due: Instant::now(),
             front: None,

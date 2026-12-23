@@ -18,7 +18,7 @@ use lite_ui::{fader, i18n, icon, inside, theme, video, Canvas, Weight, R};
 use crate::bubble::Bubble;
 use crate::look::Look;
 use crate::prefs::{Prefs, QUALITIES, SIZES};
-use crate::{clock, frame_path, icons, meters, screen_scale, sway_windows, to_layout, Capturer, Hit, Inputs, MenuFor, PickFor, Target, View, APP, HUD_H, HUD_W, MENU_DEVICE};
+use crate::{clock, live, frame_path, icons, meters, screen_scale, sway_windows, to_layout, Capturer, Hit, Inputs, MenuFor, PickFor, Target, View, APP, HUD_H, HUD_W, MENU_DEVICE};
 
 /// From this width on the choices stand beside the picture, else under it.
 const WIDE: f32 = 700.0;
@@ -128,6 +128,9 @@ impl Capturer {
             if let Some(b) = &self.backend {
                 c.para(t, &b.friendly(), Ink::Muted);
             }
+            live::lay_out(c, t, &self.dests.list, p.also_record);
+        } else if !self.status.live.is_empty() {
+            live::lay_out_links(c, &self.status.live);
         }
         c.end();
     }
@@ -526,14 +529,17 @@ impl Capturer {
         );
     }
 
-    fn hud_parts() -> [(R, Hit); 4] {
+    /// The pill's buttons; a stream has no pause.
+    fn hud_parts(&self) -> Vec<(R, Hit)> {
         let (w, h) = (HUD_W as f32, HUD_H as f32);
-        let at = |i: usize| (w - 10.0 - 36.0 * (4 - i) as f32 + 4.0, 6.0, 32.0, h - 12.0);
-        [(at(0), Hit::HudMarker), (at(1), Hit::HudPause), (at(2), Hit::HudStop), (at(3), Hit::HudOpen)]
+        let all = [Hit::HudMarker, Hit::HudPause, Hit::HudStop, Hit::HudOpen];
+        let n = all.len() - self.on_air() as usize;
+        let at = |i: usize| (w - 10.0 - 36.0 * (n - i) as f32 + 4.0, 6.0, 32.0, h - 12.0);
+        all.into_iter().filter(|k| *k != Hit::HudPause || !self.on_air()).enumerate().map(|(i, k)| (at(i), k)).collect()
     }
 
-    pub(crate) fn hud_hit(x: f32, y: f32) -> Option<Hit> {
-        Self::hud_parts().into_iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| h)
+    pub(crate) fn hud_hit(&self, x: f32, y: f32) -> Option<Hit> {
+        self.hud_parts().into_iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| h)
     }
 
     pub(crate) fn paint_hud(&mut self, cv: &mut Canvas) {
@@ -548,9 +554,10 @@ impl Capturer {
         let label = match st.state {
             State::Starting => i18n::t("plugin.capture.hud.recTitle").to_string(),
             State::Finishing => "\u{2026}".to_string(),
+            _ if self.on_air() => format!("{} {}", i18n::t("plugin.capture.hud.live"), clock(st.elapsed_us as f64 / 1e6)),
             _ => clock(st.elapsed_us as f64 / 1e6),
         };
-        let parts = Self::hud_parts();
+        let parts = self.hud_parts();
         self.text.draw_fit(cv, &label, 36.0, h / 2.0 + 6.0, 16.0, Weight::Medium, th.color("palette.text"), parts[0].0 .0 - 42.0);
         for (r, hit) in parts {
             let name = match hit {

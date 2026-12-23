@@ -20,6 +20,7 @@ use crate::canvas::{fill_rrect, Canvas};
 use crate::field::{FieldEvent, TextField, ToggleRow};
 use crate::geom::{inside, R};
 use crate::keys::{code, Key};
+use crate::menu::{Menu, Select};
 use crate::scroll::Scroll;
 use crate::text::{Text, Weight};
 use crate::theme;
@@ -286,6 +287,8 @@ pub enum FormKind {
     Password,
     /// An on/off switch ([`ToggleRow`]).
     Toggle,
+    /// One of a few names, in a drop-down list.
+    Choice,
 }
 
 /// One field of a [`Form`].
@@ -296,6 +299,9 @@ pub struct FormField {
     pub hint: String,
     pub field: TextField,
     pub on: bool,
+    /// The names of a [`FormKind::Choice`] and the chosen one.
+    pub options: Vec<String>,
+    pub chosen: usize,
     toggle: ToggleRow,
     hint_lines: Vec<(usize, usize)>,
     /// The control's rectangle (the text box, or the whole toggle row), in the
@@ -317,8 +323,8 @@ const FORM_HINT: f32 = 12.0;
 const FORM_HINT_LINE: f32 = 16.0;
 const FORM_GAP: f32 = 14.0;
 
-/// A small form in a dialog: text, password and on/off fields with labels and
-/// hints, an optional note and an error line, Cancel and a submit button
+/// A small form in a dialog: text, password, on/off and choice fields with
+/// labels and hints, an optional note and an error line, Cancel and a submit button
 /// (LiteAura: `formDialog`). The body scrolls when the window is short.
 ///
 /// ```ignore
@@ -354,6 +360,10 @@ pub struct Form {
     pub cancel_r: R,
     pub submit_r: R,
     pub scroll: Scroll,
+    /// The open list of a choice, the row under the pointer, the window.
+    menu: Option<(usize, Menu)>,
+    menu_hover: Option<usize>,
+    win: (f32, f32),
 }
 
 impl Form {
@@ -376,6 +386,9 @@ impl Form {
             cancel_r: zero,
             submit_r: zero,
             scroll: Scroll::default(),
+            menu: None,
+            menu_hover: None,
+            win: (0.0, 0.0),
         }
     }
 
@@ -384,8 +397,8 @@ impl Form {
         field.secret = kind == FormKind::Password;
         let toggle = ToggleRow::new(label, hint);
         let zero = (0.0, 0.0, 0.0, 0.0);
-        self.fields.push(FormField { kind, label: label.to_string(), hint: hint.to_string(), field, on, toggle, hint_lines: Vec::new(), rect: zero, top: 0.0 });
-        if self.focus.is_none() && kind != FormKind::Toggle {
+        self.fields.push(FormField { kind, label: label.to_string(), hint: hint.to_string(), field, on, options: Vec::new(), chosen: 0, toggle, hint_lines: Vec::new(), rect: zero, top: 0.0 });
+        if self.focus.is_none() && !matches!(kind, FormKind::Toggle | FormKind::Choice) {
             let i = self.fields.len() - 1;
             self.set_focus(Some(i));
         }
@@ -405,6 +418,35 @@ impl Form {
     /// Adds an on/off switch.
     pub fn toggle(self, label: &str, hint: &str, on: bool) -> Form {
         self.push(FormKind::Toggle, label, "", hint, on)
+    }
+
+    /// Adds a choice among `options`.
+    pub fn choice(self, label: &str, options: &[&str], chosen: usize) -> Form {
+        let mut f = self.push(FormKind::Choice, label, "", "", false);
+        if let Some(c) = f.fields.last_mut() {
+            (c.options, c.chosen) = (options.iter().map(|s| s.to_string()).collect(), chosen);
+        }
+        f
+    }
+
+    /// The chosen option of choice `i`.
+    pub fn chosen(&self, i: usize) -> usize {
+        self.fields.get(i).map_or(0, |f| f.chosen)
+    }
+
+    /// The pointer moved while the list of a choice is open; whether to repaint.
+    pub fn hover_at(&mut self, x: f32, y: f32) -> bool {
+        let Some((_, m)) = &self.menu else { return false };
+        let at = (0..m.items.len()).find(|&i| m.row_rect(i).is_some_and(|r| inside(r, x, y)));
+        std::mem::replace(&mut self.menu_hover, at) != at
+    }
+
+    fn open_choice(&mut self, text: &Text, i: usize) {
+        let off = self.scroll.offset();
+        let f = &self.fields[i];
+        let r = (f.rect.0, f.rect.1 - off, f.rect.2, f.rect.3);
+        self.menu = Some((i, Menu::open(text, &f.options, Some(f.chosen), r, self.win)));
+        self.menu_hover = None;
     }
 
     /// The text of field `i` ("" for a switch or no such field).
@@ -431,6 +473,9 @@ impl Form {
 
     /// Places the dialog in a `w`×`h` window.
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
+        if self.win != (w, h) {
+            (self.win, self.menu) = ((w, h), None);
+        }
         let cw = (w - 48.0).clamp(240.0, 440.0).min(w - 16.0);
         let inner = cw - 2.0 * PAD;
         text.wrap(&self.note, FORM_HINT, Weight::Regular, inner, &mut self.note_lines);
@@ -518,7 +563,12 @@ impl Form {
                         FormKind::Toggle => f.toggle.paint(cv, text, f.rect, if f.on { 1.0 } else { 0.0 }, hv),
                         _ => {
                             text.draw_fit(cv, &f.label, b.0, (f.top + 14.0).round(), FORM_LABEL, Weight::Medium, fg, b.2);
-                            f.field.paint(cv, text, f.rect, FIELD_TEXT, "");
+                            if f.kind == FormKind::Choice {
+                                let open = self.menu.as_ref().is_some_and(|(k, _)| *k == i) || self.focus == Some(i);
+                                Select::new(f.options.get(f.chosen).map_or("", String::as_str)).open(open).paint(cv, text, f.rect, hv);
+                            } else {
+                                f.field.paint(cv, text, f.rect, FIELD_TEXT, "");
+                            }
                             let mut hy = f.rect.1 + f.rect.3 + 4.0;
                             for &(s, e) in &f.hint_lines {
                                 if let Some(line) = f.hint.get(s..e) {
@@ -545,13 +595,16 @@ impl Form {
         Button::new(&self.cancel, ButtonKind::Secondary).disabled(self.busy).paint(cv, text, self.cancel_r, hover(FormPart::Cancel));
         let kind = if self.danger { ButtonKind::Danger } else { ButtonKind::Primary };
         Button::new(&self.submit, kind).disabled(self.busy).paint(cv, text, self.submit_r, hover(FormPart::Submit));
+        if let Some((_, m)) = &self.menu {
+            m.paint(cv, text, |i| (self.menu_hover == Some(i)) as u8 as f32);
+        }
     }
 
     /// Handles a key: typing in the focused field, Tab and Shift+Tab between
     /// fields, Space on a focused switch, Enter (submit), Escape (cancel).
     pub fn key(&mut self, k: Key) -> DialogEvent {
         if k.code == code::ESC {
-            return DialogEvent::Cancel;
+            return if self.menu.take().is_some() { DialogEvent::Changed } else { DialogEvent::Cancel };
         }
         if self.busy {
             return DialogEvent::None;
@@ -578,6 +631,16 @@ impl Form {
                 _ => DialogEvent::None,
             };
         }
+        if f.kind == FormKind::Choice {
+            let to = match k.code {
+                code::ENTER => return DialogEvent::Submit,
+                code::UP => f.chosen.saturating_sub(1),
+                code::DOWN => (f.chosen + 1).min(f.options.len().saturating_sub(1)),
+                _ => return DialogEvent::None,
+            };
+            self.menu = None;
+            return if std::mem::replace(&mut f.chosen, to) == to { DialogEvent::None } else { DialogEvent::Changed };
+        }
         field_key(&mut f.field, k)
     }
 
@@ -592,6 +655,12 @@ impl Form {
     /// Handles a press at (x, y): a button, a field (focus and cursor), a
     /// switch (flipped).
     pub fn press(&mut self, text: &Text, x: f32, y: f32) -> DialogEvent {
+        if let Some((i, m)) = self.menu.take() {
+            if let Some(k) = (0..m.items.len()).find(|&k| m.row_rect(k).is_some_and(|r| inside(r, x, y))) {
+                self.fields[i].chosen = k;
+            }
+            return DialogEvent::Changed;
+        }
         let hit = self.parts().into_iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, p)| p);
         match hit {
             Some(FormPart::Submit) if !self.busy => DialogEvent::Submit,
@@ -602,6 +671,10 @@ impl Form {
                 let f = &mut self.fields[i];
                 if f.kind == FormKind::Toggle {
                     f.on = !f.on;
+                    return DialogEvent::Changed;
+                }
+                if f.kind == FormKind::Choice {
+                    self.open_choice(text, i);
                     return DialogEvent::Changed;
                 }
                 let r = (f.rect.0, f.rect.1 - off, f.rect.2, f.rect.3);
@@ -637,6 +710,22 @@ mod tests {
         assert_eq!(p.value(), "Frx");
         assert_eq!(p.key(key(code::ENTER, None)), DialogEvent::Submit);
         assert_eq!(p.key(key(code::ESC, None)), DialogEvent::Cancel);
+    }
+
+    #[test]
+    fn form_opens_a_list_of_choices() {
+        let text = Text::new();
+        let mut f = Form::new("Place", "Save", "Cancel").choice("Kind", &["One", "Two", "Three"], 0).text("Name", "", "");
+        f.layout(&text, 800.0, 600.0);
+        assert_eq!(f.focus(), Some(1));
+        let r = f.fields[0].rect;
+        assert_eq!(f.press(&text, r.0 + 5.0, r.1 + 5.0), DialogEvent::Changed);
+        let row = f.menu.as_ref().and_then(|(_, m)| m.row_rect(2)).unwrap();
+        assert!(f.hover_at(row.0 + 5.0, row.1 + 5.0) && !f.hover_at(row.0 + 6.0, row.1 + 5.0));
+        f.press(&text, row.0 + 5.0, row.1 + 5.0);
+        assert_eq!((f.chosen(0), f.menu.is_some()), (2, false));
+        assert_eq!(f.key(key(code::UP, None)), DialogEvent::Changed);
+        assert_eq!(f.chosen(0), 1);
     }
 
     #[test]

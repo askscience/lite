@@ -97,6 +97,12 @@ impl Widgets {
         self.live.is_some()
     }
 
+    /// The names of the destinations of a live stream.
+    fn on_air(&self) -> Option<String> {
+        let l = self.live.as_ref()?.get("live")?.as_array().filter(|l| !l.is_empty())?;
+        Some(l.iter().filter_map(|d| d.get("name")?.as_str()).collect::<Vec<_>>().join(", "))
+    }
+
     fn paused(&self) -> bool {
         self.live.as_ref().and_then(|v| v.get("state")).and_then(Value::as_str) == Some("paused")
     }
@@ -109,6 +115,7 @@ impl Widgets {
     /// The rectangles of a surface, from its size and the state.
     fn layout(&mut self, i: usize) {
         let rec = self.recording();
+        let live = self.on_air().is_some();
         let s = &mut self.surfs[i];
         s.hits.clear();
         if s.w <= 0.0 {
@@ -123,8 +130,14 @@ impl Widgets {
         if rec {
             // Pause and stop: side by side under the time (2x2), on the right (4x2).
             let (cy, x0) = if wide { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 + 6.0) } else { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 - a - 6.0) };
-            s.hits.push(((x0, cy - a / 2.0, a, a), Hit::Pause));
-            s.hits.push(((x0 + a + 12.0, cy - a / 2.0, a, a), Hit::Stop));
+            if live {
+                // Its viewers would wait: no pause.
+                let x = if wide { x0 } else { area.0 + (area.2 - a) / 2.0 };
+                s.hits.push(((x, cy - a / 2.0, a, a), Hit::Stop));
+            } else {
+                s.hits.push(((x0, cy - a / 2.0, a, a), Hit::Pause));
+                s.hits.push(((x0 + a + 12.0, cy - a / 2.0, a, a), Hit::Stop));
+            }
         } else {
             let (cx, cy) = if wide { (area.0 + area.2 - a / 2.0, area.1 + area.3 - a / 2.0) } else { (area.0 + area.2 / 2.0, area.1 + area.3 - a / 2.0) };
             s.hits.push(((cx - a / 2.0, cy - a / 2.0, a, a), Hit::Record));
@@ -194,7 +207,12 @@ impl Widgets {
         };
         if let Some(v) = &self.live {
             let paused = self.paused();
-            let state = if paused { i18n::t("plugin.capture.widget.paused") } else { i18n::t("plugin.capture.widget.recording") };
+            let on_air = self.on_air().map(|names| i18n::tf("plugin.capture.widget.liveOn", &[("names", &names)]));
+            let state = match &on_air {
+                Some(s) => s.as_str(),
+                None if paused => i18n::t("plugin.capture.widget.paused"),
+                None => i18n::t("plugin.capture.widget.recording"),
+            };
             let time = clock(mcp::elapsed_s(v));
             if wide {
                 let half = (area.2 / 2.0 - 6.0).round();
@@ -211,7 +229,8 @@ impl Widgets {
                 self.text.draw_fit(cv, &time, x, area.1 + 44.0, 26.0, Weight::Medium, fg, half);
             } else {
                 let cxm = area.0 + area.2 / 2.0;
-                self.text.draw_center(cv, state, cxm, area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger });
+                let sw = self.text.width(state, 12.0, Weight::Medium).min(area.2);
+                self.text.draw_fit(cv, state, (cxm - sw / 2.0).round(), area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger }, area.2 + 1.0);
                 self.text.draw_center(cv, &time, cxm, area.1 + 44.0, 26.0, Weight::Medium, fg);
             }
             button(self, cv, Hit::Pause, if paused { ic_play } else { ic_pause }, Tone::Neutral);

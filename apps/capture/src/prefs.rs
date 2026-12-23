@@ -39,6 +39,8 @@ pub struct Prefs {
     pub mirror: bool,
     pub border: bool,
     pub at: Option<(f32, f32)>,
+    /// A live stream is also recorded.
+    pub also_record: bool,
 }
 
 impl Default for Prefs {
@@ -59,6 +61,7 @@ impl Default for Prefs {
             mirror: true,
             border: false,
             at: None,
+            also_record: true,
         }
     }
 }
@@ -94,6 +97,7 @@ impl Prefs {
             mirror: b.get("mirror").and_then(Value::as_bool).unwrap_or(d.mirror),
             border: num("border").unwrap_or(0.0) > 0.0,
             at: num("x").zip(num("y")),
+            also_record: on("record", d.also_record),
         }
     }
 
@@ -109,6 +113,7 @@ impl Prefs {
             "fps": self.fps,
             "camera": self.camera,
             "cameraDevice": self.camera_device,
+            "record": self.also_record,
             "bubble": {
                 "size": self.size,
                 "roundness": self.roundness,
@@ -163,6 +168,7 @@ mod tests {
             mirror: false,
             border: true,
             at: Some((12.0, 40.0)),
+            also_record: false,
             ..Prefs::default()
         };
         assert_eq!(Prefs::read(&p.json()), p);

@@ -104,6 +104,7 @@ Ticked when `src/mcp.rs` registers the tool with a real handler.
 
 - [x] `capture_status`, `capture_record_start`, `capture_stop`, `capture_marker`, `capture_recordings`
   (LiteAura's recording tools, served by `src/mcp.rs`)
+- [x] `capture_live_start`
 - [ ] `capture_edit`, `capture_propose`: not ported. They edit projects on LiteAura's
   timeline editor, which Lite does not have; recordings are finished MP4 files.
 

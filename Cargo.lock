@@ -2786,8 +2786,11 @@ version = "0.2.7"
 dependencies = [
  "jpeg-encoder",
  "libc",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
+ "shiny-vault",
  "shiny-wlcapture",
 ]
 

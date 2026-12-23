@@ -11,7 +11,8 @@ its own compositor, home and runtime folder; the webcam is a drawn picture
 ffmpeg's pulse input first on the PATH, and nothing plays.
 
 Steps: window (preview, meters, sources), webcam, idle (CPU), record (file,
-events, the window meanwhile), region.
+events, the window meanwhile), region, live (a stream to an ffmpeg listening on
+127.0.0.1, never a platform).
 With --shots each step leaves pictures of the screen to look at.
 """
 
@@ -144,6 +145,20 @@ class Capture:
         self.bot.do("click %.1f %.1f 60" % h[key])
         time.sleep(0.5)
 
+    def keys(self, lines):
+        chars = "".join(sorted(set("".join(l[5:] for l in lines if l.startswith("text "))))) or "a"
+        p = subprocess.Popen([os.path.join(ct.BIN, "examples", "typebot"), "--lines", chars], env=self.sway.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        # The compositor takes a moment to give a new keyboard the focus.
+        time.sleep(0.4)
+        for l in lines:
+            print(l, file=p.stdin, flush=True)
+            p.stdout.readline()
+            time.sleep(0.03)
+        time.sleep(0.2)
+        p.stdin.close()
+        p.wait(5)
+        time.sleep(0.2)
+
     def shot(self, name):
         if not self.a.shots:
             return
@@ -157,6 +172,13 @@ class Capture:
                 return json.load(f)
         except (OSError, ValueError):
             return None
+
+    def bubble(self):
+        try:
+            with open(os.path.join(self.home, ".local/share/lite/capture/settings.json")) as f:
+                return json.load(f)["camera"]
+        except (OSError, ValueError, KeyError):
+            return False
 
     def files(self):
         return sorted(f for f in os.listdir(self.videos) if f.endswith(".mp4")) if os.path.isdir(self.videos) else []
@@ -205,7 +227,7 @@ def step_meters(c):
     if "MicDevice" in c.hits():
         c.click("MicDevice")
         c.shot("devices")
-        c.bot.do("click 5 5 60")
+        c.keys(["down 1", "up 1"])
     c.click("ViewLibrary")
     time.sleep(0.6)
     c.shot("library")
@@ -214,6 +236,9 @@ def step_meters(c):
 
 
 def step_webcam(c):
+    if c.children():
+        for k in ("Mic", "Desktop"):
+            c.click(k)
     c.click("Webcam")
     time.sleep(2.5)
     c.shot("webcam")
@@ -223,8 +248,6 @@ def step_webcam(c):
 
 
 def step_idle(c):
-    for k in ("Mic", "Desktop"):
-        c.click(k)
     c.bot.do("move 2 2")
     time.sleep(3)
     a = cpu(c.app.pid)
@@ -232,7 +255,8 @@ def step_idle(c):
     print(f"      with the webcam: {(cpu(c.app.pid) - a) * 10:.1f}% of a core")
     c.click("Webcam")
     c.bot.do("move 2 2")
-    time.sleep(4)
+    # The picture of the window inside its own picture takes a few rounds to settle.
+    time.sleep(10)
     a = cpu(c.app.pid)
     time.sleep(10)
     used = (cpu(c.app.pid) - a) * 10
@@ -249,6 +273,9 @@ def step_idle(c):
 
 def step_record(c):
     before = len(c.files())
+    if c.bubble():
+        # It covers the switches below its own.
+        c.click("Webcam")
     for k in ("Mic", "Desktop", "Webcam"):
         c.click(k)
     time.sleep(1)
@@ -277,7 +304,7 @@ def step_record(c):
     path = os.path.join(c.videos, c.files()[-1])
     kinds = [s["codec_type"] for s in probe(path, "stream=codec_type")["streams"]]
     check("a picture, a mix and both sounds", kinds == ["video", "audio", "audio", "audio"], str(kinds))
-    with open(os.path.join(c.videos, "." + c.files()[-1] + ".json")) as f:
+    with open(os.path.join(c.videos, "." + c.files()[-1] + ".capture.json")) as f:
         meta = json.load(f)
     check("the sidecar has the marker and the webcam", [m["label"] for m in meta["markers"]] == ["here"] and meta["camera"] is True)
     if c.a.shots:
@@ -302,7 +329,64 @@ def step_region(c):
     c.shot("region-chosen")
 
 
-STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region}
+def step_live(c):
+    """A stream to an ffmpeg that listens on this computer: never a platform."""
+    c.click("ViewRecord")
+    c.click("DestAdd") if "DestAdd" in c.hits() else c.bot.do("move 2 2")
+    if "Form(Field(1))" not in c.hits():
+        # The group is below the fold: turn the wheel over the side panel.
+        x, y = c.hits()["Cursor"]
+        c.bot.do(f"move {x} {y}")
+        for _ in range(40):
+            c.bot.do("wheel 60")
+        time.sleep(0.3)
+        c.shot("live-empty")
+        c.click("DestAdd")
+    c.shot("destination")
+    c.click("Form(Field(0))")
+    c.shot("platforms")
+    c.click("Form(Field(0))")
+    # Down to the last one, by keyboard.
+    c.keys(["down 108", "up 108"] * 4)
+    port, key = 19350, "test-key-1234567"
+    for i, t in ((1, "Here"), (2, f"rtmp://127.0.0.1:{port}/live"), (3, key)):
+        c.click(f"Form(Field({i}))")
+        c.keys([f"text {t}"])
+    c.shot("destination-filled")
+    c.click("Form(Submit)")
+    path = os.path.join(c.home, ".local/share/lite/capture/destinations.json")
+    text = c.until(lambda: os.path.exists(path) and open(path).read()) or ""
+    check("the destination is saved, its key sealed", '"custom"' in text and key not in text, text.replace("\n", ""))
+    check("only the user reads it", text and os.stat(path).st_mode & 0o777 == 0o600)
+    c.shot("live-ready")
+    out = os.path.join(c.sway.dir, "received.mkv")
+    receiver = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-listen", "1", "-i", f"rtmp://127.0.0.1:{port}/live/{key}", "-c", "copy", out], stdin=subprocess.DEVNULL)
+    c.procs.append(receiver)
+    time.sleep(0.5)
+    c.click("GoLive")
+    state = lambda: [d["state"] for d in (c.live() or {}).get("live", [])]
+    check("it is live", bool(c.until(lambda: state() == ["live"], 20)), json.dumps(c.live()))
+    args = "".join(open(f"/proc/{pid}/cmdline").read() for pid, _ in c.children())
+    check("no program was told the key", key not in args)
+    c.send("open")
+    time.sleep(3)
+    c.shot("live")
+    c.send("controls")
+    time.sleep(0.4)
+    c.shot("live-pill")
+    c.send("stop")
+    check("it ends", bool(c.until(lambda: not c.live(), 20)))
+    try:
+        receiver.wait(10)
+    except subprocess.TimeoutExpired:
+        check("the receiver heard the end", False)
+        receiver.terminate()
+    kinds = [s["codec_type"] for s in probe(out, "stream=codec_type").get("streams", [])]
+    check("the receiver has picture and sound", kinds == ["video", "audio"], str(kinds))
+    check("no key in the log", key not in "\n".join(c.log.lines()))
+
+
+STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region, "live": step_live}
 
 
 def main():

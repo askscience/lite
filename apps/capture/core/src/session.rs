@@ -18,9 +18,11 @@
 use crate::bubble::{Bubble, Style};
 use crate::camera;
 use crate::clock::Ticker;
-use crate::encoder::{AudioIn, Backend, Encoder, Health, Settings};
+use crate::encoder::{self, AudioIn, Backend, Encoder, Health, Settings};
+use crate::live::{Link, Relay};
 use crate::nv12::{bgrx_into, Convert, Nv12};
 use crate::patch::Patch;
+use crate::rtmp::Address;
 use crate::scale::Scaler;
 use crate::screen::{Changes, Screen};
 use crate::{Rect, Result};
@@ -82,7 +84,11 @@ pub struct Plan {
     /// Track names, in the order of `audio` ("mic", "desktop").
     pub audio_names: Vec<&'static str>,
     pub camera: Option<CameraPlan>,
-    pub record_dir: PathBuf,
+    /// Where the recording goes; `None`: a live stream that is not kept.
+    pub record_dir: Option<PathBuf>,
+    /// The destinations of a live stream, with their names, and its rate (kbit/s).
+    pub live: Vec<(String, Address)>,
+    pub live_kbps: u32,
     /// Quality (QP for VA-API, CRF for x264); lower is better.
     pub quality: u32,
     /// The encoder, chosen once by the app ([`crate::encoder::choose`]).
@@ -158,6 +164,8 @@ pub struct Status {
     pub output: Option<PathBuf>,
     pub started_at: u64,
     pub markers: usize,
+    /// How each live destination is doing; empty: a recording.
+    pub live: Vec<Link>,
 }
 
 /// A preview nobody asked for lately is not made.
@@ -197,7 +205,7 @@ impl Session {
             let mut st = s2.status.lock().unwrap();
             match r {
                 Ok(out) => {
-                    st.output = Some(out);
+                    st.output = out;
                     st.state = State::Done;
                 }
                 Err(e) => {
@@ -430,7 +438,7 @@ impl Cam {
     }
 }
 
-fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
+fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<Option<PathBuf>> {
     let fps = plan.fps.clamp(5, 60);
     let mut screen = Screen::open(plan.cursor)?;
     let bounds = screen.bounds();
@@ -438,7 +446,7 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
         SourceKind::Screen => bounds,
         _ => plan.rect.ok_or("a region or window needs a rectangle")?,
     };
-    let half = plan.half.unwrap_or(want.w > 2560 || want.h > 1600);
+    let half = plan.half.unwrap_or(want.w > 2560 || want.h > 1600 || (!plan.live.is_empty() && want.h > 1440));
     let scale: u32 = if half { 2 } else { 1 };
     let step = 2 * scale;
     let mut src = aligned(want, &bounds, step);
@@ -487,16 +495,25 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
         .map(|(a, n)| (a.clone(), n))
         .unzip();
 
-    std::fs::create_dir_all(&plan.record_dir)?;
-    let dir = plan.record_dir.canonicalize().unwrap_or_else(|_| plan.record_dir.clone());
-    let mut segs = Segments { dir, stem: chrono_stem(), parts: Vec::new(), lens: Vec::new() };
+    if plan.record_dir.is_none() && plan.live.is_empty() {
+        return Err("nothing to do: neither a recording nor a live stream".into());
+    }
+    let dir = match &plan.record_dir {
+        Some(d) => {
+            std::fs::create_dir_all(d)?;
+            Some(d.canonicalize().unwrap_or_else(|_| d.clone()))
+        }
+        None => None,
+    };
+    let mut segs = Segments { dir: dir.clone().unwrap_or_default(), stem: chrono_stem(), parts: Vec::new(), lens: Vec::new() };
+    let live = !plan.live.is_empty();
     // A slow CPU: x264 on one thread less than the cores, so the capture
     // thread keeps one.
     let threads = match &plan.backend {
         Backend::X264 { preset } if preset == "ultrafast" => Some((std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) as u32).saturating_sub(1).max(1)),
         _ => None,
     };
-    let settings = |out: PathBuf, base: u64| Settings {
+    let settings = |out: Option<PathBuf>, base: u64| Settings {
         width: fw,
         height: fh,
         fps,
@@ -505,8 +522,9 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
         keyint_s: 2,
         threads,
         tune: Some("zerolatency".into()),
-        out: Some(out),
+        out,
         audio: audio.clone(),
+        live: live.then_some(encoder::Live { kbps: plan.live_kbps.clamp(500, 51_000), fd: 0 }),
         ts_base_us: base,
     };
 
@@ -529,7 +547,13 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
     let first_base = base;
     let mut seg_start = Instant::now();
     sh.status.lock().unwrap().state = State::Recording;
-    let mut enc = Some(Encoder::spawn(&plan.ffmpeg, &settings(segs.next(), base))?);
+    let mut enc = Some(Encoder::spawn(&plan.ffmpeg, &settings(dir.as_ref().map(|_| segs.next()), base))?);
+    // Its end stops the destinations, also when the session fails.
+    let relay = live.then(|| Ending(Relay::start(&plan.live, plan.live_kbps)));
+    if let (Some(r), Some(s)) = (&relay, enc.as_mut().and_then(Encoder::stream)) {
+        r.0.feed(s);
+        sh.status.lock().unwrap().live = r.0.links();
+    }
     if let Some(e) = enc.as_mut() {
         e.write(0, &frame.data)?;
     }
@@ -564,7 +588,8 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
                 e.t_us = rec_now;
                 events.push(e);
             }
-            (c.stop, c.paused, c.rect.take(), c.camera.take())
+            // A stream has no pause: its viewers would wait.
+            (c.stop, c.paused && !live, c.rect.take(), c.camera.take())
         };
         if stop {
             break;
@@ -600,7 +625,7 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
                 dirty.clear();
                 base = now_us();
                 seg_start = Instant::now();
-                let mut e = Encoder::spawn(&plan.ffmpeg, &settings(segs.next(), base))?;
+                let mut e = Encoder::spawn(&plan.ffmpeg, &settings(Some(segs.next()), base))?;
                 e.write(0, &frame.data)?;
                 frames += 1;
                 enc = Some(e);
@@ -719,6 +744,10 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
             let pts = now_us().saturating_sub(base);
             e.write(pts, &frame.data)?;
             frames += 1;
+        } else if live && ready {
+            // Platforms want a steady stream, also of a still screen.
+            e.write(now_us().saturating_sub(base), &frame.data)?;
+            frames += 1;
         }
         if !e.alive() {
             let err = e.health.lock().unwrap().errors.join("\n");
@@ -744,6 +773,9 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
             st.cpu = (cpu - cpu_mark.1).as_secs_f32() / wall * 100.0;
             st.encoder_cpu = ecpu.saturating_sub(cpu_mark.2).as_secs_f32() / wall * 100.0;
             st.health = e.health.lock().unwrap().clone();
+            if let Some(r) = &relay {
+                st.live = r.0.links();
+            }
             cpu_mark = (Instant::now(), cpu, ecpu);
         }
         let mut st = sh.status.lock().unwrap();
@@ -763,7 +795,14 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
         let _ = close_segment(&mut e, &frame, base);
         let _ = e.finish();
     }
+    if let Some(r) = relay {
+        r.0.stop();
+        sh.status.lock().unwrap().live = r.0.links();
+    }
     sh.status.lock().unwrap().elapsed_us = elapsed_before;
+    if dir.is_none() {
+        return Ok(None);
+    }
     let out = finish_recording(&segs, audio.len(), &plan.ffmpeg, elapsed_before)?;
     let meta = serde_json::json!({
         "file": out.file_name().map(|n| n.to_string_lossy().to_string()),
@@ -780,13 +819,23 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
         "encoder": plan.backend.label(),
         "markers": markers,
         "camera": plan.camera.is_some(),
+        "live": plan.live.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "events": events,
     });
     std::fs::write(crate::library::sidecar(&out), serde_json::to_vec_pretty(&meta)?)?;
     if let Some(j) = crate::jpeg::Preview::new(320).jpeg(&frame, 75) {
         let _ = std::fs::write(crate::library::thumb(&out), j);
     }
-    Ok(out)
+    Ok(Some(out))
+}
+
+/// Stops the live destinations when it goes.
+struct Ending(Relay);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }
 
 /// Repeat the last frame at the end of a segment, so the video lasts as long

@@ -10,6 +10,7 @@ lite-capture                          # the window
 lite-capture record [screen|window|region]   # record at once (widget, keys)
 lite-capture record window NAME       # one window, by its app id or title, no picker
 lite-capture toggle                   # record, or stop when recording
+lite-capture live                     # go live on the destinations turned on
 lite-capture stop | pause             # stop and save, pause or resume
 lite-capture marker [LABEL]           # mark this moment
 lite-capture open                     # the window, also while recording
@@ -123,6 +124,24 @@ read with V4L2 (`core/src/v4l2.rs`, MJPEG or YUYV) by one thread both share and
 closed when neither needs it. `LITE_CAPTURE_CAMERA=test` takes a drawn picture
 instead of a device, `none` finds no camera.
 
+### Live streams
+
+*Go live* streams to the destinations that are turned on (YouTube, Twitch, Kick,
+Facebook or any RTMP server; none is set up beforehand), and records too when
+*Also save a recording* is on. ffmpeg encodes once, at a constant bitrate that
+suits the strictest platform, into a pipe (`tee` with the recording); the app
+itself speaks RTMP and RTMPS (`core/src/rtmp.rs`) to every destination, each on a
+thread with a queue of four seconds (`core/src/live.rs`): one that is slow skips to
+a later key frame, one that fails tries again after 2 to 15 seconds, and neither
+holds up the others or the recording. A stream sends every frame, also of a still
+screen, and cannot be paused.
+
+A stream key is sealed (`shiny-vault`) in
+`~/.local/share/lite/capture/destinations.json` with the computer's key beside it
+(`live.key`, both 0600). It is never on a command line, where every user could read
+it, nor in a log, an error or the answer of a tool: only its last four characters
+show in the window.
+
 ### Recording
 
 Record: the window leaves the screen; for a window or a region not
@@ -160,8 +179,14 @@ changes) and moves its time once a second only while recording.
 `lite-capture --mcp` serves LiteAura's recording tools with the same names,
 parameters and results: `capture_status` and `capture_recordings` (read
 only), `capture_record_start` (only asks: the window opens a question and
-the user confirms), `capture_stop`, `capture_marker`. The live and editor
-tools are not served.
+the user confirms), `capture_live_start` (the same, for the user's destinations),
+`capture_stop`, `capture_marker`. The editor's tools are not served.
+
+## Tests
+
+`cargo test -p lite-capture -p lite-capture-core`; `scripts/capture-test.py` drives
+the window in a private headless sway with a drawn webcam and generated sound, and
+streams to an ffmpeg listening on 127.0.0.1.
 
 ## Runtime
 

@@ -11,6 +11,8 @@
 
 use crate::Result;
 use std::io::Write;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 
@@ -83,10 +85,21 @@ pub struct Settings {
     /// Sound recorded alongside (microphone, desktop sound), each on its own
     /// track.
     pub audio: Vec<AudioIn>,
+    /// Also (or only) a stream for live platforms.
+    pub live: Option<Live>,
     /// Wall-clock origin of the video timestamps (µs since the Unix epoch).
     /// ffmpeg's pulse and alsa inputs stamp audio with the wall clock, so
     /// they are shifted by the same origin and every track shares one clock.
     pub ts_base_us: u64,
+}
+
+/// A live stream: FLV written to a pipe, from where [`crate::live`] sends it.
+#[derive(Clone, Copy, Debug)]
+pub struct Live {
+    /// Its constant bitrate, which the recording beside it shares.
+    pub kbps: u32,
+    /// The pipe's descriptor in ffmpeg; [`Encoder::spawn`] sets it.
+    pub fd: i32,
 }
 
 /// `[-]S.uuuuuu` for ffmpeg's duration options.
@@ -122,16 +135,38 @@ pub fn args(s: &Settings) -> Vec<String> {
     // for more frames, and a still screen sends none).
     a.extend(["-probesize", "32", "-analyzeduration", "0", "-thread_queue_size", "64", "-f", "matroska", "-i", "pipe:0"].map(String::from));
     let n = s.audio.len();
+    // A live stream has one sound track: the only source, their mix, or silence
+    // (platforms refuse a stream without sound).
+    if s.live.is_some() && n == 0 {
+        a.extend(["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"].map(String::from));
+    }
+    if s.live.is_some() && n > 1 {
+        let pads: String = (0..n).map(|i| format!("[{i}:a]aresample=async=1:first_pts=0[p{i}];")).collect();
+        let ins: String = (0..n).map(|i| format!("[p{i}]")).collect();
+        a.extend(["-filter_complex".into(), format!("{pads}{ins}amix=inputs={n}:duration=longest:normalize=0[mix]")]);
+    }
     a.extend(["-map".into(), format!("{n}:v")]);
+    match (&s.live, n) {
+        (Some(_), 0) => a.extend(["-map", "1:a", "-ac", "2"].map(String::from)),
+        (Some(_), 2..) => a.extend(["-map", "[mix]"].map(String::from)),
+        _ => {}
+    }
     // Every source on its own track; the finished file gets a mix first.
     for i in 0..n {
         a.extend(["-map".into(), format!("{i}:a")]);
+    }
+    if s.live.is_some() && n == 0 {
+        a.extend(["-c:a", "aac", "-b:a", "96k"].map(String::from));
     }
     if !s.audio.is_empty() {
         // Silence from the segment's time 0 to where the sound starts (ffmpeg
         // opens it once running, a few tenths in), and over any gap: every
         // track starts with the picture, so segments join without a shift.
-        a.extend(["-af", "aresample=async=1:first_pts=0"].map(String::from));
+        // The mix, when there is one, is made of padded sounds already.
+        for i in 0..n {
+            let at = i + (s.live.is_some() && n > 1) as usize;
+            a.extend([format!("-filter:a:{at}"), "aresample=async=1:first_pts=0".into()]);
+        }
         a.extend(["-c:a", "aac", "-b:a", "160k", "-ar", "48000"].map(String::from));
     }
     a.extend(["-fps_mode", "passthrough"].map(String::from));
@@ -142,27 +177,40 @@ pub fn args(s: &Settings) -> Vec<String> {
     let k = s.keyint_s.max(1);
     // A generous frame cap; the time rule below places the real keyframes.
     let g = (s.fps * k).to_string();
+    let cbr = |k: u32| ["-b:v".to_string(), format!("{k}k"), "-maxrate".into(), format!("{k}k"), "-bufsize".into(), format!("{}k", 2 * k)];
     match &s.backend {
         Backend::X264 { preset } => {
             a.extend(["-c:v", "libx264", "-preset", preset].map(String::from));
             if let Some(t) = &s.tune {
                 a.extend(["-tune".into(), t.clone()]);
             }
-            a.extend(["-crf".into(), s.quality.to_string()]);
+            match s.live {
+                Some(l) => {
+                    a.extend(cbr(l.kbps));
+                    a.extend(["-x264-params", "nal-hrd=cbr"].map(String::from));
+                }
+                None => a.extend(["-crf".into(), s.quality.to_string()]),
+            }
             a.extend(["-g", &g, "-pix_fmt", "nv12"].map(String::from));
         }
         Backend::OpenH264 => {
             // Bitrate only: about 0.1 bit a pixel at "balanced" (quality 22),
             // twice that at 18, half at 27; it takes planar 4:2:0.
             let bpp = 0.1 * 2f64.powf((22.0 - s.quality as f64) / 4.5);
-            let kbps = ((s.width * s.height) as f64 * s.fps as f64 * bpp / 1000.0).clamp(300.0, 20_000.0) as u32;
+            let kbps = s.live.map_or(((s.width * s.height) as f64 * s.fps as f64 * bpp / 1000.0).clamp(300.0, 20_000.0) as u32, |l| l.kbps);
             a.extend(["-c:v".into(), "libopenh264".into(), "-b:v".into(), format!("{kbps}k"), "-g".into(), g.clone(), "-pix_fmt".into(), "yuv420p".into()]);
         }
         Backend::Vaapi { .. } => {
             // No B-frames, as with x264's zerolatency: decode order is
             // display order, so the recording's join can set dts = pts.
             a.extend(["-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-bf", "0"].map(String::from));
-            a.extend(["-rc_mode".into(), "CQP".into(), "-qp".into(), s.quality.to_string()]);
+            match s.live {
+                Some(l) => {
+                    a.extend(["-rc_mode".into(), "CBR".into()]);
+                    a.extend(cbr(l.kbps));
+                }
+                None => a.extend(["-rc_mode".into(), "CQP".into(), "-qp".into(), s.quality.to_string()]),
+            }
             a.extend(["-g".into(), g]);
         }
     }
@@ -171,11 +219,33 @@ pub fn args(s: &Settings) -> Vec<String> {
         a.extend(["-threads".into(), t.to_string()]);
     }
     a.extend(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"].map(String::from));
+    if let Some(l) = s.live {
+        // One encode for both; the file keeps every source on its own track.
+        let stream = format!("[f=flv:flvflags=no_duration_filesize:flush_packets=1:select=\\'v,a:0\\']pipe:{}", l.fd);
+        let file = s.out.as_ref().map(|p| {
+            let tracks = if n == 0 { "v".to_string() } else { std::iter::once("v".into()).chain((0..n).map(|i| format!("a:{}", i + (n > 1) as usize))).collect::<Vec<_>>().join(",") };
+            format!("[f=matroska:select=\\'{tracks}\\']{}|", tee_escape(&p.display().to_string()))
+        });
+        a.extend(["-flags".into(), "+global_header".into(), "-f".into(), "tee".into(), file.unwrap_or_default() + &stream]);
+        return a;
+    }
     match &s.out {
         Some(p) => a.extend(["-f".into(), "matroska".into(), p.display().to_string()]),
         None => a.extend(["-f", "null", "-"].map(String::from)),
     }
     a
+}
+
+/// A file name for ffmpeg's `tee`, where `|`, quotes and brackets mean something.
+fn tee_escape(s: &str) -> String {
+    let mut v = String::new();
+    for c in s.chars() {
+        if matches!(c, '\\' | '\'' | '|' | '[' | ']' | ' ') {
+            v.push('\\');
+        }
+        v.push(c);
+    }
+    v
 }
 
 /// What ffmpeg reports about itself while it runs (`-progress`, once a
@@ -199,6 +269,8 @@ pub struct Encoder {
     child: Child,
     stdin: Option<ChildStdin>,
     pub health: SharedHealth,
+    /// The live stream, until [`Encoder::stream`] takes it.
+    flv: Option<std::fs::File>,
     sent: u64,
     vfr: bool,
     /// The last timestamp sent: frames stay at least 1 ms apart.
@@ -257,6 +329,14 @@ fn spawn_readers(child: &mut Child, health: &SharedHealth) {
 
 impl Encoder {
     pub fn spawn(ffmpeg: &Path, s: &Settings) -> Result<Self> {
+        let mut s = s.clone();
+        let mut pipe = None;
+        if let Some(l) = &mut s.live {
+            let (r, w) = high_pipe()?;
+            l.fd = w.as_raw_fd();
+            pipe = Some((r, w));
+        }
+        let s = &s;
         if std::env::var_os("CAPTURE_DEBUG").is_some() {
             eprintln!("capture: ffmpeg {}", args(s).join(" "));
         }
@@ -266,7 +346,19 @@ impl Encoder {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some((_, w)) = &pipe {
+            let fd = w.as_raw_fd();
+            // SAFETY: only fcntl runs between fork and exec: the child keeps its end.
+            unsafe {
+                cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+                    -1 => Err(std::io::Error::last_os_error()),
+                    _ => Ok(()),
+                })
+            };
+        }
         let mut child = cmd.spawn()?;
+        // Our copy of its end goes: the stream ends when ffmpeg does.
+        let flv = pipe.map(|(r, _)| r.into());
         let health = SharedHealth::default();
         spawn_readers(&mut child, &health);
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
@@ -276,10 +368,16 @@ impl Encoder {
             child,
             stdin: Some(stdin),
             health,
+            flv,
             sent: 0,
             vfr: true,
             last_pts: None,
         })
+    }
+
+    /// The live stream (FLV), to read on another thread.
+    pub fn stream(&mut self) -> Option<std::fs::File> {
+        self.flv.take()
     }
 
     /// Whether ffmpeg is still running.
@@ -313,7 +411,6 @@ impl Encoder {
     /// Whether ffmpeg has read everything sent so far (the last frame may
     /// change again). Never waits.
     pub fn drained(&self) -> bool {
-        use std::os::fd::AsRawFd;
         let Some(stdin) = self.stdin.as_ref() else {
             return true;
         };
@@ -326,7 +423,6 @@ impl Encoder {
     /// may be modified again. Usually returns at once: ffmpeg reads a frame
     /// within a millisecond or two, and the next tick is 33 ms away.
     pub fn wait_drained(&self) {
-        use std::os::fd::AsRawFd;
         let Some(stdin) = self.stdin.as_ref() else {
             return;
         };
@@ -389,9 +485,28 @@ impl Encoder {
     }
 }
 
+/// A pipe whose writing end has a high number: a low one could be where the
+/// child puts something of its own.
+fn high_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [0; 2];
+    // SAFETY: pipe2 fills two descriptors, which nobody else owns.
+    let (r, w) = unsafe {
+        if libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))
+    };
+    // SAFETY: a new descriptor for the same end.
+    let high = unsafe { libc::fcntl(w.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 64) };
+    if high < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: just made, owned by nobody else.
+    Ok((r, unsafe { OwnedFd::from_raw_fd(high) }))
+}
+
 /// Move `data` into the pipe by reference (see [`Encoder::write`]).
 fn splice_all(stdin: &ChildStdin, mut data: &[u8]) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
     let fd = stdin.as_raw_fd();
     while !data.is_empty() {
         let iov = libc::iovec {
@@ -416,7 +531,6 @@ fn splice_all(stdin: &ChildStdin, mut data: &[u8]) -> std::io::Result<()> {
 /// Raise the pipe buffer to the system maximum (1 MiB by default) so short
 /// encoder stalls are absorbed instead of blocking the capture loop.
 fn grow_pipe(stdin: &ChildStdin) {
-    use std::os::fd::AsRawFd;
     let max = std::fs::read_to_string("/proc/sys/fs/pipe-max-size")
         .ok()
         .and_then(|s| s.trim().parse::<libc::c_int>().ok())
@@ -448,11 +562,12 @@ pub fn audio_works(ffmpeg: &Path, src: &AudioIn) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn va_try(ffmpeg: &Path, dev: &Path) -> bool {
+fn va_try(ffmpeg: &Path, dev: &Path, rate: &[&str]) -> bool {
     Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "quiet", "-vaapi_device"])
         .arg(dev)
-        .args(["-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.2", "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-rc_mode", "CQP"])
+        .args(["-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.2", "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-rc_mode"])
+        .args(rate)
         .args(["-f", "null", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -468,7 +583,7 @@ pub fn probe_vaapi(ffmpeg: &Path) -> Vec<VaNode> {
         .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("renderD"))).collect())
         .unwrap_or_default();
     nodes.sort_by_key(|p| (!is_intel(p), p.clone()));
-    nodes.into_iter().filter(|dev| va_try(ffmpeg, dev)).map(|path| VaNode { intel: is_intel(&path), path }).collect()
+    nodes.into_iter().filter(|dev| va_try(ffmpeg, dev, &["CQP"])).map(|path| VaNode { intel: is_intel(&path), path }).collect()
 }
 
 fn is_intel(node: &Path) -> bool {
@@ -492,6 +607,19 @@ pub fn choose_cached(ffmpeg: &Path, preset: &str, cache: &Path) -> Backend {
     if let Some(d) = cache.parent() {
         let _ = std::fs::create_dir_all(d);
     }
+    let _ = std::fs::write(cache, to_cache(&b, &key));
+    b
+}
+
+/// The encoder for a live stream beside `best`, the recordings' one: a stream
+/// has a constant bitrate, which not every GPU offers. Kept in `cache` too.
+pub fn for_live(ffmpeg: &Path, best: &Backend, preset: &str, cache: &Path) -> Backend {
+    let Backend::Vaapi { device } = best else { return best.clone() };
+    let key = probe_key(ffmpeg);
+    if let Some(b) = std::fs::read_to_string(cache).ok().and_then(|t| from_cache(&t, &key, preset)) {
+        return b;
+    }
+    let b = if va_try(ffmpeg, device, &["CBR", "-b:v", "1000k", "-maxrate", "1000k", "-bufsize", "2000k"]) { best.clone() } else { choose(&[], preset, list_encoders(ffmpeg).as_deref()) };
     let _ = std::fs::write(cache, to_cache(&b, &key));
     b
 }
@@ -587,8 +715,24 @@ mod tests {
             tune: Some("zerolatency".into()),
             out: Some("/x/out.mkv".into()),
             audio: Vec::new(),
+            live: None,
             ts_base_us: 0,
         }
+    }
+
+    #[test]
+    fn a_live_stream_goes_to_the_pipe_and_the_file_keeps_its_tracks() {
+        let mut s = base(Backend::X264 { preset: "superfast".into() });
+        s.live = Some(Live { kbps: 4500, fd: 64 });
+        s.out = Some("/x/it's a.mkv".into());
+        let a = args(&s).join(" ");
+        assert!(a.contains("-re -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v -map 1:a"), "{a}");
+        assert!(a.contains("-b:v 4500k -maxrate 4500k -bufsize 9000k -x264-params nal-hrd=cbr") && !a.contains("-crf"));
+        assert!(a.ends_with(r"-f tee [f=matroska:select=\'v\']/x/it\'s\ a.mkv|[f=flv:flvflags=no_duration_filesize:flush_packets=1:select=\'v,a:0\']pipe:64"), "{a}");
+        s.audio = vec![AudioIn { format: "pulse", device: "mic".into() }, AudioIn { format: "pulse", device: "out".into() }];
+        let a = args(&s).join(" ");
+        assert!(a.contains("amix=inputs=2:duration=longest:normalize=0[mix] -map 2:v -map [mix] -map 0:a -map 1:a -filter:a:1 "), "{a}");
+        assert!(a.contains(r"select=\'v,a:1,a:2\'"));
     }
 
     #[test]
@@ -638,7 +782,7 @@ mod tests {
         assert!(a.contains("-copyts"));
         assert!(a.contains("-f pulse -sample_rate 48000 -fragment_size 3840 -wallclock 1 -itsoffset -1700000000.123456 -i mic"));
         assert!(a.contains("-f alsa -itsoffset -1700000000.123456 -i default"));
-        assert!(a.contains("-map 2:v -map 0:a -map 1:a -af aresample=async=1:first_pts=0 -c:a aac"));
+        assert!(a.contains("-map 2:v -map 0:a -map 1:a -filter:a:0 aresample=async=1:first_pts=0 -filter:a:1 aresample=async=1:first_pts=0 -c:a aac"));
         // Sound inputs open before the picture pipe.
         assert!(a.find("-i mic").unwrap() < a.find("-i pipe:0").unwrap());
     }
