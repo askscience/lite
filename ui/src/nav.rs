@@ -777,11 +777,13 @@ impl<A: App> Runtime<A> {
                 self.with(|app, cx| app.pointer(cx, id, *ev));
             }
         }
+        self.cx.menu_changed();
         self.cx.drop_move();
         self.cx.put_pointer(was);
         if self.cx.exists(id) {
             let ev = match was {
-                Some((on, x, y)) if on == id => Pointer::Motion { x, y },
+                // On the window's edge the app has no pointer ([`crate::edges`]).
+                Some((on, x, y)) if on == id && self.cx.edges.over.is_none() => Pointer::Motion { x, y },
                 _ => Pointer::Leave,
             };
             if !self.window_controls(id, ev) {

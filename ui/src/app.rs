@@ -416,7 +416,7 @@ pub struct Cx<A: App> {
     /// Who follows the window menu, while somebody does ([`chrome`]).
     menu_watch: Option<MenuWatch>,
     /// The windows' edges ([`crate::edges`]).
-    edges: crate::edges::Edges,
+    pub(crate) edges: crate::edges::Edges,
     /// The keyboard moving from control to control ([`crate::nav`]).
     pub(crate) nav: crate::nav::Nav,
 }
@@ -1468,6 +1468,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 if !rt.nav_key(k) {
                     rt.with(|app, cx| app.key(cx, k));
                 }
+                rt.cx.menu_changed();
             }
         }
         rt.follow_menu(name);
@@ -1859,7 +1860,7 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
 }
 
 impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
-    fn event(rt: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(rt: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), conn: &Connection, _: &QueueHandle<Self>) {
         if tracing_input() && !matches!(event, wl_pointer::Event::Frame) {
             trace_input(format_args!("wl {event:?} on {:?}", rt.cx.pointer_on));
         }
@@ -1884,7 +1885,11 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 let Some(id) = rt.cx.pointer_on else { return };
                 crate::glass::pointer(false);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
+                let waits = rt.cx.move_pending.is_some();
                 rt.cx.follow_move(id, rt.cx.px, rt.cx.py);
+                if waits && rt.cx.move_pending.is_none() {
+                    let _ = conn.flush();
+                }
                 (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Button { serial, button, state: WEnum::Value(bs), .. } => {
@@ -1910,6 +1915,11 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             _ => return,
         };
         if rt.window_edges(id, ev) {
+            // The compositor pulls from where the pointer is when it hears of it: at
+            // once, not after the next paint.
+            if matches!(ev, Pointer::Press { .. }) {
+                let _ = conn.flush();
+            }
             return;
         }
         if rt.window_controls(id, ev) {
