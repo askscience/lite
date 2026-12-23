@@ -13,7 +13,7 @@ use lite_ui::menu::ContextMenu;
 use lite_ui::{i18n, theme, Weight, R};
 
 use crate::editor::{At, Ed, EdChoose, Editor, Mods, Out};
-use crate::{announce_file, home, Capturer, FormFor, Hit, MenuFor, View, APP, BAR};
+use crate::{announce_file, home, Capturer, FormFor, Hit, MenuFor, View, BAR};
 
 /// A question for the assistant, as from the other apps.
 fn ask_chat(q: &str) {

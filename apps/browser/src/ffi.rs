@@ -183,6 +183,12 @@ fn cs(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
 
+/// Draws one HTML graphic to stdout ([`crate::graphic`]); its exit code.
+pub fn graphic(html: &std::ffi::CStr, (width, height, fps): (i32, i32, i32), duration: f64, at: f64, png: bool) -> i32 {
+    // SAFETY: the page outlives the call, which only reads it.
+    unsafe { sys::lbh_graphic(html.as_ptr(), width, height, fps, duration, at, png as c_int) }
+}
+
 /// LITE_BROWSER_DEBUG: the shell's events on stderr.
 pub fn debug() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

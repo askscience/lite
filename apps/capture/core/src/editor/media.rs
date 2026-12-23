@@ -52,7 +52,7 @@ pub fn allowed(home: &Path, p: &Path) -> Option<PathBuf> {
     (p.starts_with(&home) && p.is_file() && kind_of(&p).is_some()).then_some(p)
 }
 
-pub(crate) fn cache_dir() -> PathBuf {
+pub fn cache_dir() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
     std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".cache")).join("lite").join("capture")
 }

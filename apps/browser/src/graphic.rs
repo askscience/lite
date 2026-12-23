@@ -72,8 +72,7 @@ pub fn run() -> i32 {
         }
     };
     let page = CString::new(page).unwrap_or_default();
-    // SAFETY: the page outlives the call, which only reads it.
-    unsafe { crate::ffi::lbh_graphic(page.as_ptr(), a.width, a.height, a.fps, a.duration, a.at, a.png as i32) }
+    crate::ffi::graphic(&page, (a.width, a.height, a.fps), a.duration, a.at, a.png)
 }
 
 fn library(src: &str) -> Option<&'static str> {
