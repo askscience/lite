@@ -132,7 +132,7 @@ pub enum MenuKind {
     /// When the session locks, when the screens go off.
     Number(Number),
     /// The keyboard's layout, or the second one.
-    Layout(bool),
+    KeyLayout(bool),
 }
 
 /// What a point of the window does when clicked.
@@ -149,7 +149,7 @@ pub enum Hit {
     Vc(VHit),
     Screen(ScreenHit),
     Number(Number),
-    Layout(bool),
+    KeyLayout(bool),
     /// A picture of the user's as the wallpaper.
     Picture,
     /// Where the weather is asked for.
@@ -898,7 +898,7 @@ impl SettingsApp {
             MenuKind::Language => self.v.select_rects[1],
             MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
-            MenuKind::Layout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Layout(i)).map(|b| b.0),
+            MenuKind::KeyLayout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::KeyLayout(i)).map(|b| b.0),
             MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
         };
         let Some(anchor) = anchor else { return };
@@ -930,7 +930,7 @@ impl SettingsApp {
                 let (l, ch) = self.v.disp.choices(h);
                 (l.clone(), l, ch)
             }
-            MenuKind::Layout(second) => self.v.input.choices(second),
+            MenuKind::KeyLayout(second) => self.v.input.choices(second),
             MenuKind::Number(i) => i.choices(&self.v.settings),
         };
         if values.is_empty() {
@@ -950,7 +950,7 @@ impl SettingsApp {
                 bus::settings_changed();
             }
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
-            MenuKind::Layout(second) => self.v.input.choose(second, v),
+            MenuKind::KeyLayout(second) => self.v.input.choose(second, v),
             MenuKind::Number(i) => {
                 if let Ok(m) = v.parse() {
                     *i.of(&mut self.v.settings) = m;
@@ -1101,8 +1101,8 @@ impl SettingsApp {
                 }
                 return self.mark(cx);
             }
-            Some(Hit::Layout(second)) => {
-                self.open_menu(MenuKind::Layout(second));
+            Some(Hit::KeyLayout(second)) => {
+                self.open_menu(MenuKind::KeyLayout(second));
                 return self.mark(cx);
             }
             Some(Hit::Picture) => {

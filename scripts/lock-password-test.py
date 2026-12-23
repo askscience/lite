@@ -212,7 +212,7 @@ def run(b):
     chk = b.root("readlink -f /usr/sbin/unix_chkpwd || readlink -f /sbin/unix_chkpwd").strip()
     su = b.root("readlink -f /bin/su").strip()
     b.root(f"mkdir -p /keep && cp -a {chk} /keep/chk && cp -a {su} /keep/su && cp -a /etc/pam.d /keep/pam.d 2>/dev/null || true")
-    fix = f"rm -f {chk} {su}; cp -a /keep/chk {chk}; cp -a /keep/su {su}; rm -rf /etc/pam.d; cp -a /keep/pam.d /etc/pam.d"
+    fix = f"rm -f {chk} {su}; cp -a /keep/chk {chk}; cp -a /keep/su {su}; if [ -d /keep/pam.d ]; then rm -rf /etc/pam.d; cp -a /keep/pam.d /etc/pam.d; fi"
     junk = lambda f: f"rm -f {f}; echo junk > {f}; chmod 4755 {f}"
     fails = lambda f: f"rm -f {f}; printf '#!/bin/sh\\nexit 127\\n' > {f}; chmod 4755 {f}"
     b.refuses("unix_chkpwd and su missing", f"rm -f {chk} {su}", fix)

@@ -165,9 +165,9 @@ impl View {
             let label = |l: &str, none: &str| if l.is_empty() { i18n::t(none).to_string() } else { self.input.title(l) };
             let (first, second) = (label(&set.layout, "settings.manifest.auto"), label(&set.second, "settings.manifest.off"));
             y = self.heading(cv, x, y, w, "settings.keyboard.physical");
-            y = self.select_row(cv, x, y, w, "settings.keyboard.hwLayout", "", &first, Hit::Layout(false), MenuKind::Layout(false), Pos::First);
+            y = self.select_row(cv, x, y, w, "settings.keyboard.hwLayout", "", &first, Hit::KeyLayout(false), MenuKind::KeyLayout(false), Pos::First);
             if !set.layout.is_empty() {
-                y = self.select_row(cv, x, y, w, "lite.settings.keyboard.second", i18n::t("lite.settings.keyboard.second.desc"), &second, Hit::Layout(true), MenuKind::Layout(true), Pos::Middle);
+                y = self.select_row(cv, x, y, w, "lite.settings.keyboard.second", i18n::t("lite.settings.keyboard.second.desc"), &second, Hit::KeyLayout(true), MenuKind::KeyLayout(true), Pos::Middle);
             }
             y = self.device_slider(cv, x, y, w, "settings.keyboard.repeatDelay", between(DELAY, set.delay.unwrap_or(delay) as f32), Slider::Delay, Pos::Middle);
             y = self.device_slider(cv, x, y, w, "settings.keyboard.repeatRate", between(RATE, set.rate.unwrap_or(rate) as f32), Slider::Rate, Pos::Last) + GROUP_GAP;
