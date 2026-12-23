@@ -7,7 +7,7 @@ use lite_sync_core::items::{Key, LOCAL, SETTINGS};
 #[test]
 fn every_setting_syncs_or_stays_on_purpose() {
     let dir = tempfile::tempdir().unwrap();
-    // The only test of this program: nothing else reads the environment.
+    // The only test of this program that reads or changes the environment.
     std::env::set_var("XDG_CONFIG_HOME", dir.path());
     Settings { gap: Some(4), ..Settings::default() }.save();
     let conf = std::fs::read_to_string(dir.path().join("lite/settings.conf")).unwrap();
@@ -25,5 +25,21 @@ fn every_setting_syncs_or_stays_on_purpose() {
     let input = lite_core::input::Input { tap: on, touchpad_natural: on, typing: on, touchpad_speed: Some(0.5), mouse_speed: Some(0.5), mouse_natural: on, left_handed: on, layout: "it".into(), second: "us".into(), delay: Some(300), rate: Some(30) };
     for (k, _) in all(&input.text()) {
         assert!(synced("input.conf", &k).is_some() != LOCAL.contains(&("input.conf", &k)), "input.conf {k}: in SETTINGS or in LOCAL");
+    }
+}
+
+/// The Sync page says which settings another computer replaced: by their names, not
+/// their keys.
+#[test]
+fn every_setting_that_syncs_has_a_name_in_the_page() {
+    let page = include_str!("../../settings/src/sync.rs");
+    let names = &page[page.find("fn key_name").unwrap()..page.find("fn past_title").unwrap()];
+    for k in SETTINGS {
+        let name = match k.file {
+            "settings.conf" => k.key.to_string(),
+            "input.conf" => format!("input.{}", k.key),
+            f => f.to_string(),
+        };
+        assert!(names.contains(&format!("\"{name}\"")), "{name}: in key_name of apps/settings/src/sync.rs");
     }
 }

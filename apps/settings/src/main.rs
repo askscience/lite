@@ -31,6 +31,7 @@ mod input;
 mod lock;
 mod nav;
 mod pages;
+mod sync;
 mod tailscale;
 mod voice;
 
@@ -61,6 +62,7 @@ use assistant::AiHit;
 use display::ScreenHit;
 use lock::Number;
 use nav::{Cat, Found, CATS, INDEX};
+use sync::SyncHit;
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
 
@@ -96,11 +98,16 @@ pub enum Switch {
     Typing,
     MouseNatural,
     LeftHanded,
+    // Sync, and what it takes.
+    Sync,
+    SyncSettings,
+    SyncThemes,
 }
 
-pub const SWITCHES: [Switch; 14] = [
+pub const SWITCHES: [Switch; 17] = [
     Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
     Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
+    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes,
 ];
 
 /// A slider of the pages.
@@ -147,6 +154,7 @@ pub enum Hit {
     Ts(TsHit),
     Ai(AiHit),
     Vc(VHit),
+    Sync(SyncHit),
     Screen(ScreenHit),
     Number(Number),
     KeyLayout(bool),
@@ -294,6 +302,7 @@ pub struct View {
     pub vc_summary: String,
     pub disp: display::Page,
     pub input: input::Page,
+    pub sync: sync::Page,
     /// Choosing a picture for the wallpaper.
     pub chooser: Option<FileChooser>,
     /// The chosen picture's thumbnail, and which picture it is of.
@@ -500,6 +509,7 @@ impl View {
             Cat::Display => self.paint_display(cv, x, w, top),
             Cat::Sound => self.paint_sound(cv, x, w, top),
             Cat::Network => self.paint_network(cv, x, w, top),
+            Cat::Sync => self.paint_sync(cv, x, w, top),
             Cat::Language => self.paint_language(cv, x, w, top),
             Cat::Updates => self.paint_updates(cv, x, w, top),
             Cat::About => self.paint_about(cv, x, w, top),
@@ -538,6 +548,7 @@ impl View {
             Cat::Assistant => toast_of(&mut self.ai.toast, &mut self.text, cv),
             Cat::Voice => toast_of(&mut self.vc.toast, &mut self.text, cv),
             Cat::Display => toast_of(&mut self.disp.toast, &mut self.text, cv),
+            Cat::Sync => toast_of(&mut self.sync.toast, &mut self.text, cv),
             _ => {}
         }
         let fx = &self.fx;
@@ -568,6 +579,9 @@ impl View {
         } else if let Some(b) = self.vc.dialog_buttons() {
             self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
             Some(b)
+        } else if let Some(b) = self.sync.dialog_buttons() {
+            self.sync.paint_dialog(cv, &mut self.text, w, h, hover);
+            Some(b)
         } else if let Some(p) = self.place.as_mut() {
             p.layout(&self.text, w, h);
             p.paint(cv, &mut self.text, (0.0, 0.0, w, h), hover);
@@ -585,7 +599,7 @@ impl View {
     }
 
     fn dialog_open(&self) -> bool {
-        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.disp.asking() || self.place.is_some()
+        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.sync.dialog.is_some() || self.disp.asking() || self.place.is_some()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -618,6 +632,7 @@ impl View {
             Switch::LockNotifications => self.settings.lock_notifications,
             Switch::Clipboard => self.settings.clipboard,
             Switch::ClipboardKeep => self.settings.clipboard_keep,
+            Switch::Sync | Switch::SyncSettings | Switch::SyncThemes => self.sync.is_on(s),
             _ => self.input.is_on(s),
         }
     }
@@ -697,6 +712,9 @@ impl SettingsApp {
         self.v.ai.hidden();
         self.v.vc.hidden();
         self.v.disp.hidden();
+        if self.v.cat == Cat::Sync {
+            self.v.sync.hidden();
+        }
     }
 
     /// The page of `cat` came on screen: what it shows is read now.
@@ -709,6 +727,7 @@ impl SettingsApp {
             }
             Cat::Assistant => v.ai.show(),
             Cat::Voice => v.vc.show(),
+            Cat::Sync => v.sync.show(),
             Cat::Sound => v.rd.volume = lite_core::system::volume(),
             Cat::Display => {
                 v.rd.backlight = lite_core::system::Backlight::find();
@@ -745,6 +764,7 @@ impl SettingsApp {
                     self.v.vc_summary = voice::summary_of(&self.v.vc.cfg);
                 }
                 Cat::Display => self.v.disp.hidden(),
+                Cat::Sync => self.v.sync.hidden(),
                 _ => {}
             }
             self.v.cat = cat;
@@ -995,6 +1015,11 @@ impl SettingsApp {
             self.v.fx.reset();
             return self.mark(cx);
         }
+        if self.v.sync.dialog.is_some() {
+            self.v.sync.dialog_press(&self.v.text, x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
         if let Some(p) = self.v.place.as_mut() {
             let e = p.press(&self.v.text, x, y);
             return self.place_event(cx, e);
@@ -1163,6 +1188,15 @@ impl SettingsApp {
             Some(Hit::Toggle(sw @ (Switch::Tap | Switch::PadNatural | Switch::Typing | Switch::MouseNatural | Switch::LeftHanded))) => {
                 self.v.input.toggle(sw);
                 self.v.sync_switches(true);
+                return self.mark(cx);
+            }
+            Some(Hit::Toggle(sw @ (Switch::Sync | Switch::SyncSettings | Switch::SyncThemes))) => {
+                self.v.sync.toggle(sw);
+                self.v.sync_switches(true);
+                return self.mark(cx);
+            }
+            Some(Hit::Sync(h)) => {
+                self.v.sync.click(h, &self.v.text, self.v.win);
                 return self.mark(cx);
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
@@ -1373,6 +1407,9 @@ impl App for SettingsApp {
         if self.v.cat == Cat::Voice && self.v.vc.key(k) {
             return self.mark(cx);
         }
+        if self.v.cat == Cat::Sync && self.v.sync.key(k) {
+            return self.mark(cx);
+        }
         if k.ctrl && k.letter == Some('f') {
             self.v.search.focused = true;
             if self.v.compact {
@@ -1436,6 +1473,15 @@ impl App for SettingsApp {
         if msg.starts_with("voice ") {
             let visible = self.page_shown(Cat::Voice);
             if self.v.vc.message(msg, visible) && self.id.is_some() {
+                self.mark(cx);
+            }
+            return;
+        }
+        // lite-sync's state changed.
+        if msg == "sync status" {
+            if self.page_shown(Cat::Sync) {
+                self.v.sync.read();
+                self.v.sync_switches(true);
                 self.mark(cx);
             }
             return;
@@ -1534,7 +1580,7 @@ impl App for SettingsApp {
             // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
             self.v.orb.set_paused(true);
-            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast] {
+            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
                 toast.expire(now);
             }
             return;
@@ -1546,7 +1592,7 @@ impl App for SettingsApp {
         if self.v.disp.tick(now) {
             cx.mark(id);
         }
-        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast] {
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
             if toast.expire(now) {
                 if let Some(r) = toast.rect {
                     cx.mark_area(id, r);
@@ -1621,7 +1667,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
@@ -1630,16 +1676,21 @@ impl App for SettingsApp {
         let mut v = self.v.ts.fds();
         v.extend(self.v.ai.fds());
         v.extend(self.v.disp.fds());
+        v.extend(self.v.sync.fds());
         v
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
-        // The Tailscale page's descriptors first, then the Assistant page's, the screens' last.
+        // The Tailscale page's descriptors first, then the Assistant page's, then the screens',
+        // the Sync page's last.
         let ts = self.v.ts.fds().len();
         let ai = self.v.ai.fds().len();
         let changed = if index < ts {
             let visible = self.page_shown(Cat::Network);
             self.v.ts.fd_ready(index, visible)
+        } else if index >= ts + ai + self.v.disp.fds().len() {
+            let at = index - ts - ai - self.v.disp.fds().len();
+            self.v.sync.fd_ready(at)
         } else if index >= ts + ai {
             self.v.disp.fd_ready()
         } else {
@@ -1730,6 +1781,7 @@ fn main() {
                 vc_summary: String::new(),
                 disp: display::Page::default(),
                 input: input::Page::default(),
+                sync: sync::Page::default(),
                 chooser: None,
                 picture: None,
                 place: None,

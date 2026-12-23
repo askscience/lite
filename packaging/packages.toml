@@ -152,8 +152,16 @@ depends = ["sway"]
 [package.lite-clipboard]
 depends = ["sway"]
 
+# Without lite-sync the Sync page only says so.
 [package.lite-settings]
 depends = ["sway"]
+recommends = ["lite-sync"]
+
+# Settings and themes the same on a person's computers (docs/sync.md). No window, no
+# text of its own: Settings shows it. Relays are checked against its own list of
+# certificate authorities.
+[package.lite-sync]
+depends = []
 
 [package.lite-theme]
 depends = ["sway"]

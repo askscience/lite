@@ -176,7 +176,7 @@ exec sh -c 'lite-background fix-outputs; \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
     lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
-    lite-clipboard &'
+    lite-clipboard & lite-sync --daemon &'
 ```
 
 ### Screens

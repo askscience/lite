@@ -4520,6 +4520,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-sync"
+version = "0.1.0"
+dependencies = [
+ "iroh",
+ "libc",
+ "lite-core",
+ "lite-sync-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "lite-sync-core"
 version = "0.1.0"
 dependencies = [
@@ -10001,6 +10015,7 @@ version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

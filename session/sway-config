@@ -150,6 +150,8 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     and turns the screens off (Settings > Display; docs/lock.md).
 #   lite-clipboard remembers what is copied, for its panel (Super+V); it sleeps
 #     until something is.
+#   lite-sync --daemon keeps settings and themes the same on the user's computers
+#     when it is on (Settings > Sync; docs/sync.md); quits at once otherwise.
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
@@ -157,4 +159,4 @@ exec sh -c 'lite-background fix-outputs; \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
     lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
-    lite-clipboard &'
+    lite-clipboard & lite-sync --daemon &'
