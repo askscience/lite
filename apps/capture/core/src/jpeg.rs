@@ -1,5 +1,5 @@
-//! JPEG previews straight from NV12 (the camera bubble on screen and the
-//! Capture window's preview). Small images only: the frame is scaled first,
+//! Small pictures and JPEG straight from NV12 (a recording's thumbnail and the
+//! previews while it runs). Small images only: the frame is scaled first,
 //! then expanded to full-range 4:4:4 through a lookup table.
 
 use crate::nv12::Nv12;
@@ -69,23 +69,25 @@ impl Preview {
     }
 
     pub fn jpeg(&mut self, f: &Nv12, quality: u8) -> Option<Vec<u8>> {
+        encode(self.small(f), quality)
+    }
+
+    /// `f` no wider than the preview (itself when it already is).
+    pub fn small<'a>(&'a mut self, f: &'a Nv12) -> &'a Nv12 {
         if f.w <= self.max_w {
-            return encode(f, quality);
+            return f;
         }
         let dw = self.max_w & !1;
         let dh = ((f.h * dw / f.w) & !1).max(2);
         if (self.small.w, self.small.h) != (dw, dh) {
             self.small = Nv12::new(dw, dh);
-            self.scaler = None;
         }
-        let s = self
-            .scaler
-            .get_or_insert_with(|| Scaler::new(f.w, f.h, dw, dh));
+        let s = self.scaler.get_or_insert_with(|| Scaler::new(f.w, f.h, dw, dh));
         if !s.matches(f, &self.small) {
             *s = Scaler::new(f.w, f.h, dw, dh);
         }
         s.run(f, &mut self.small);
-        encode(&self.small, quality)
+        &self.small
     }
 }
 

@@ -9,6 +9,8 @@ use std::ffi::{c_char, c_float, c_int, c_short, CStr, CString};
 use std::path::Path;
 use std::sync::Once;
 
+use crate::engine::Word;
+
 #[repr(C)]
 struct VoskModel {
     _p: [u8; 0],
@@ -23,6 +25,7 @@ extern "C" {
     fn vosk_model_new(path: *const c_char) -> *mut VoskModel;
     fn vosk_model_free(model: *mut VoskModel);
     fn vosk_recognizer_new(model: *mut VoskModel, rate: c_float) -> *mut VoskRecognizer;
+    fn vosk_recognizer_set_words(r: *mut VoskRecognizer, words: c_int);
     fn vosk_recognizer_accept_waveform_s(r: *mut VoskRecognizer, data: *const c_short, len: c_int) -> c_int;
     fn vosk_recognizer_result(r: *mut VoskRecognizer) -> *const c_char;
     fn vosk_recognizer_partial_result(r: *mut VoskRecognizer) -> *const c_char;
@@ -89,6 +92,18 @@ fn text_of(p: *const c_char, key: &str) -> String {
     serde_json::from_str::<serde_json::Value>(&s).ok().and_then(|v| v.get(key).and_then(|t| t.as_str()).map(|t| t.trim().to_string())).unwrap_or_default()
 }
 
+/// The words of a result with their times, seconds from the first sample fed.
+fn words_of(p: *const c_char) -> Vec<Word> {
+    if p.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: Vosk returns a NUL-terminated JSON string it owns until the next call.
+    let s = unsafe { CStr::from_ptr(p) }.to_string_lossy();
+    let v: serde_json::Value = serde_json::from_str(&s).unwrap_or_default();
+    let list = v["result"].as_array().into_iter().flatten();
+    list.filter_map(|w| Some((w["word"].as_str()?.to_string(), w["start"].as_f64()?, w["end"].as_f64()?))).collect()
+}
+
 impl Recognizer {
     pub fn new(model: &Model, rate: u32) -> Result<Recognizer, String> {
         // SAFETY: a live model; the recognizer keeps its own reference.
@@ -97,6 +112,19 @@ impl Recognizer {
             return Err("Vosk recognizer".into());
         }
         Ok(Recognizer { ptr })
+    }
+
+    /// Results carry each word's time from now on ([`Recognizer::timed`]).
+    pub fn time_words(&mut self) {
+        // SAFETY: our recognizer.
+        unsafe { vosk_recognizer_set_words(self.ptr, 1) }
+    }
+
+    /// The words of the segment that ended with their times; with `last`,
+    /// everything heard since the last result.
+    pub fn timed(&mut self, last: bool) -> Vec<Word> {
+        // SAFETY: our recognizer; the string is read before the next call.
+        words_of(unsafe { if last { vosk_recognizer_final_result(self.ptr) } else { vosk_recognizer_result(self.ptr) } })
     }
 
     /// Feeds mono 16-bit samples. True when Vosk found a pause (a result is ready).

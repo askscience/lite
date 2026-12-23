@@ -36,7 +36,10 @@ fn plan_with(dir: &Path, rect: Option<Rect>, backend: Backend, sound: bool) -> P
         cursor: false,
         audio: if sound { vec![lite_capture_core::devices::microphone()] } else { Vec::new() },
         audio_names: if sound { vec!["mic"] } else { Vec::new() },
-        record_dir: dir.to_path_buf(),
+        camera: None,
+        record_dir: Some(dir.to_path_buf()),
+        live: Vec::new(),
+        live_kbps: 0,
         quality: 23,
         backend,
         ffmpeg: PathBuf::from("ffmpeg"),
@@ -71,7 +74,7 @@ fn record(dir: &Path, rect: Option<Rect>, backend: Backend, secs: f64) -> (f64, 
 }
 
 fn record_with(dir: &Path, rect: Option<Rect>, backend: Backend, secs: f64, sound: bool) -> (f64, f64, f64, f64) {
-    let s = Session::start(plan_with(dir, rect, backend, sound), |_| {}).expect("start");
+    let s = Session::start(plan_with(dir, rect, backend, sound), || {}, |_| {}).expect("start");
     // The clock starts with the first frame (the state turns Recording).
     let t0 = Instant::now();
     while s.status().state == State::Starting {
@@ -102,7 +105,7 @@ fn record_with(dir: &Path, rect: Option<Rect>, backend: Backend, secs: f64, soun
 
 /// Recorded 1 s, paused 1 s, recorded 1 s: (wall recorded, sidecar, file, sound in the file).
 fn record_paused(dir: &Path, backend: Backend, sound: bool) -> (f64, f64, f64, f64) {
-    let s = Session::start(plan_with(dir, None, backend, sound), |_| {}).expect("start");
+    let s = Session::start(plan_with(dir, None, backend, sound), || {}, |_| {}).expect("start");
     while s.status().state == State::Starting {
         std::thread::sleep(Duration::from_millis(2));
     }

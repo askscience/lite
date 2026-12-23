@@ -136,6 +136,11 @@ impl<'a, K> Action<'a, K> {
         Action { disabled, ..self }
     }
 
+    /// The same command under another id (a part of the window with keys of its own).
+    pub fn map<L>(self, f: impl FnOnce(K) -> L) -> Action<'a, L> {
+        Action { id: f(self.id), label: self.label, icon: self.icon, kind: self.kind, icon_only: self.icon_only, keep: self.keep, active: self.active, disabled: self.disabled, in_menu: self.in_menu }
+    }
+
     /// Only in the More menu (it never shows on the bar).
     pub fn in_menu(self) -> Action<'a, K> {
         Action { in_menu: true, ..self }

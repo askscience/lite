@@ -4,6 +4,7 @@
 
 mod bar;
 mod ffi;
+mod graphic;
 mod home;
 mod login;
 mod mcp;
@@ -115,6 +116,10 @@ fn main() {
     // `lite-browser --mcp`: the MCP server on stdin/stdout, no window.
     if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
         std::process::exit(mcp::run());
+    }
+    // `lite-browser --render-graphic …`: a graphic of a video, for lite-capture.
+    if std::env::args().nth(1).as_deref() == Some(graphic::FLAG) {
+        std::process::exit(graphic::run());
     }
     // `lite-browser [url | open <url> | search <words>]`: one window; a second
     // start hands its request to the running one.

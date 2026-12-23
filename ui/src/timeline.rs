@@ -10,10 +10,16 @@
 //! timeline::ruler(cv, &mut text, r, &s, &Marks { length: 32.0, looped, start: 4.0 });
 //! timeline::grid(cv, lane, &s);
 //! ```
+//!
+//! A film's timeline runs in seconds instead: [`Seconds`] with its ruler and
+//! timecodes, and [`clip`] for what lies on the tracks.
 
-use crate::canvas::{fill_rect, fill_rrect, Canvas};
+use resvg::tiny_skia::{Color, PixmapRef};
+
+use crate::canvas::{clipped, fill_rect, fill_rrect, Canvas};
 use crate::color::fade;
 use crate::geom::R;
+use crate::imageview::{paint_scaled, Quality};
 use crate::text::{Text, Weight};
 use crate::theme;
 
@@ -165,6 +171,264 @@ pub fn playhead(cv: &mut Canvas, x: f32, top: f32, h: f32) {
     fill_rect(cv, x.round(), top, 1.0, h, theme::current().color("palette.accent"));
 }
 
+// ---------- a timeline in seconds ----------
+
+/// Pixels a second at the ends of the zoom.
+pub const MIN_PPS: f32 = 1.0;
+pub const MAX_PPS: f32 = 600.0;
+/// Room between two numbers of the seconds' ruler, at least.
+const MAJOR: f32 = 84.0;
+const STEPS: [f64; 17] = [0.04, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0];
+/// How near a clip's end the pointer takes the end instead of the clip.
+pub const EDGE: f32 = 7.0;
+
+/// A timeline in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seconds {
+    /// Pixels a second.
+    pub pps: f32,
+}
+
+impl Seconds {
+    pub fn new(pps: f32) -> Seconds {
+        Seconds { pps: pps.clamp(MIN_PPS, MAX_PPS) }
+    }
+
+    pub fn x(&self, t: f64) -> f32 {
+        (t * self.pps as f64) as f32
+    }
+
+    pub fn at(&self, x: f32) -> f64 {
+        x as f64 / self.pps as f64
+    }
+
+    /// Changes the zoom, keeping the moment at view position `at` still. The
+    /// new scroll offset.
+    pub fn zoom(&mut self, pps: f32, at: f32, scroll: f32) -> f32 {
+        let t = self.at(scroll + at);
+        *self = Seconds::new(pps);
+        (self.x(t) - at).max(0.0)
+    }
+
+    /// The zoom that shows `secs` in `w` pixels.
+    pub fn fit(secs: f64, w: f32) -> Seconds {
+        Seconds::new(w / secs.max(1.0) as f32)
+    }
+
+    /// Seconds between two numbers of the ruler, and the lines between them.
+    fn steps(&self) -> (f64, u32) {
+        let major = STEPS.into_iter().find(|s| *s as f32 * self.pps >= MAJOR).unwrap_or(STEPS[16]);
+        let minor = match major {
+            m if m >= 60.0 => {
+                if m % 300.0 == 0.0 {
+                    5
+                } else {
+                    4
+                }
+            }
+            0.2 | 2.0 => 4,
+            _ => 5,
+        };
+        (major, minor)
+    }
+
+    /// The ruler's lines from `x0` to `x1`: where, and the time of a numbered one.
+    fn ticks(&self, x0: f32, x1: f32) -> impl Iterator<Item = (f32, Option<f64>)> {
+        let ((major, n), pps) = (self.steps(), self.pps as f64);
+        let minor = major / n as f64;
+        let first = (x0.max(0.0) as f64 / pps / minor).floor() as u64;
+        (first..).map(move |k| ((k as f64 * minor * pps) as f32, (k % n as u64 == 0).then(|| k as f64 * minor))).take_while(move |(x, _)| *x < x1)
+    }
+}
+
+/// `m:ss` or `h:mm:ss`, with `digits` decimals of a second.
+pub fn timecode(t: f64, digits: usize) -> String {
+    let unit = 10u64.pow(digits as u32);
+    let v = (t.abs() * unit as f64).round() as u64;
+    let (s, part) = (v / unit, v % unit);
+    let head = if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) };
+    let sign = if t < 0.0 && v > 0 { "-" } else { "" };
+    if digits == 0 {
+        format!("{sign}{head}")
+    } else {
+        format!("{sign}{head}.{part:0digits$}")
+    }
+}
+
+/// `t`, or the nearest of `points` when it is within `reach` of it.
+pub fn snap_to(t: f64, points: &[f64], reach: f64) -> f64 {
+    points.iter().copied().filter(|p| (p - t).abs() <= reach).min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).unwrap_or(t)
+}
+
+/// The ruler in seconds, in `r` (content coordinates).
+pub fn seconds_ruler(cv: &mut Canvas, text: &mut Text, r: R, s: &Seconds) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let th = theme::current();
+    let (muted, line) = (th.color("palette.muted"), th.color("control.separator"));
+    let digits = match s.steps().0 {
+        m if m < 0.1 => 2,
+        m if m < 1.0 => 1,
+        _ => 0,
+    };
+    let (clip, bottom) = (cv.clip(), r.1 + r.3);
+    for (x, major) in s.ticks(clip.0 - r.0 - 80.0, clip.0 + clip.2 - r.0) {
+        let x = r.0 + x;
+        let h = if major.is_some() { r.3 } else { 5.0 };
+        fill_rect(cv, x.round(), bottom - h, 1.0, h, line);
+        if let Some(t) = major {
+            text.draw(cv, &timecode(t, digits), x + 4.0, r.1 + 12.0, 10.0, Weight::Regular, muted);
+        }
+    }
+}
+
+/// The lines of the numbered seconds behind a lane.
+pub fn seconds_grid(cv: &mut Canvas, r: R, s: &Seconds) {
+    let line = fade(theme::current().color("control.separator"), 0.6);
+    let clip = cv.clip();
+    for (x, major) in s.ticks(clip.0 - r.0, clip.0 + clip.2 - r.0) {
+        if major.is_some() {
+            fill_rect(cv, (r.0 + x).round(), r.1, 1.0, r.3, line);
+        }
+    }
+}
+
+/// An end of a clip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Edge {
+    Start,
+    End,
+}
+
+/// The end of the clip at `r` that a pointer at `x` takes. A narrow clip
+/// keeps a middle to move it by.
+pub fn edge_at(r: R, x: f32) -> Option<Edge> {
+    let reach = EDGE.min(r.2 / 3.0);
+    if x - r.0 < reach {
+        Some(Edge::Start)
+    } else if r.0 + r.2 - x < reach {
+        Some(Edge::End)
+    } else {
+        None
+    }
+}
+
+/// How a clip on a track looks.
+#[derive(Clone, Copy, Debug)]
+pub struct ClipLook<'a> {
+    pub label: &'a str,
+    pub color: Color,
+    pub selected: bool,
+    /// Only proposed: an outline.
+    pub ghost: bool,
+    /// Its track is silent, hidden or locked.
+    pub dim: bool,
+    /// 0 to 1.
+    pub hover: f32,
+    /// Where the tracks start to show: the name of a clip that began before
+    /// stays there.
+    pub left: f32,
+}
+
+/// Room for the name of a clip.
+pub const CLIP_LABEL: f32 = 15.0;
+
+/// A clip in `r`: its card, `body` under the name, its ends while the pointer is
+/// on it.
+pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl FnOnce(&mut Canvas, R)) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let th = theme::current();
+    let k = if look.dim { 0.45 } else { 1.0 };
+    let rad = 5.0f32.min(r.2 / 2.0);
+    if look.selected {
+        fill_rrect(cv, r.0 - 1.5, r.1 - 1.5, r.2 + 3.0, r.3 + 3.0, rad + 1.5, th.color("palette.text"));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, rad, th.color("palette.panel"));
+    } else if look.ghost {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, rad, fade(look.color, 0.8));
+        fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (rad - 1.0).max(0.0), th.color("palette.panel"));
+    }
+    fill_rrect(cv, r.0, r.1, r.2, r.3, rad, fade(look.color, if look.ghost { 0.14 } else { 0.34 * k }));
+    let inner = (r.0 + 2.0, r.1 + CLIP_LABEL, r.2 - 4.0, r.3 - CLIP_LABEL - 2.0);
+    if inner.2 > 3.0 && r.3 >= 36.0 {
+        body(cv, inner);
+    }
+    crate::widgets::highlight(cv, r, rad, 0.08, look.hover);
+    if look.hover > 0.0 && r.2 > 14.0 {
+        let c = fade(th.color("palette.text"), 0.7 * look.hover);
+        for x in [r.0 + 1.5, r.0 + r.2 - 3.5] {
+            fill_rrect(cv, x, r.1 + r.3 * 0.3, 2.0, r.3 * 0.4, 1.0, c);
+        }
+    }
+    // The name stays in sight while part of the clip is.
+    let from = r.0.max(look.left);
+    let room = r.0 + r.2 - from - 8.0;
+    if room > 14.0 && !look.label.is_empty() {
+        // Alone on a low track it stands in the middle.
+        let y = if r.3 < 36.0 { r.1 + r.3 / 2.0 + 3.5 } else { r.1 + 11.5 };
+        text.draw_fit(cv, look.label, from + 5.0, y, 10.5, Weight::Medium, fade(th.color("palette.text"), k), room);
+    }
+}
+
+/// The part `from..to` (0 to 1 of the whole media; `from` past `to` runs
+/// backwards) of a film in `r`: pictures side by side, each the nearest in time
+/// of the `n` that `strip` holds in a row. Only what shows is drawn.
+pub fn film(cv: &mut Canvas, r: R, strip: PixmapRef, n: u32, from: f64, to: f64) {
+    let (n, sw, sh) = (n.max(1), strip.width() as f32, strip.height() as f32);
+    if sw < 1.0 || sh < 1.0 || r.3 < 1.0 {
+        return;
+    }
+    let cell = (r.3 * sw / n as f32 / sh).max(4.0);
+    let clip = cv.clip();
+    let (x0, x1) = (r.0.max(clip.0), (r.0 + r.2).min(clip.0 + clip.2));
+    let mut i = ((x0 - r.0) / cell).floor().max(0.0);
+    while r.0 + i * cell < x1 {
+        let x = r.0 + i * cell;
+        let t = from + (to - from) * ((i + 0.5) * cell / r.2).min(1.0) as f64;
+        let k = (t * n as f64).floor().clamp(0.0, n as f64 - 1.0) as f32;
+        let part = (x, r.1, cell.min(r.0 + r.2 - x), r.3);
+        paint_scaled(cv, strip, (x - k * cell, r.1, cell * n as f32, r.3), part, Quality::Fast);
+        i += 1.0;
+    }
+}
+
+/// The columns of peaks `a..b` (buckets, as fractions of one) of a sound, filling
+/// `r`; `gain` as it plays. Only what shows is drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn sound(cv: &mut Canvas, r: R, min: &[i8], max: &[i8], a: f64, b: f64, gain: f32, color: Color) {
+    let n = min.len().min(max.len());
+    if n == 0 || r.2 < 1.0 || b <= a {
+        return;
+    }
+    let clip = cv.clip();
+    let (x0, x1) = (r.0.max(clip.0).floor(), (r.0 + r.2).min(clip.0 + clip.2));
+    let (mid, per) = (r.1 + r.3 / 2.0, (b - a) / r.2 as f64);
+    // On a grid of its own, so that a part painted again fits the rest.
+    let mut x = r.0 + ((x0 - r.0) / 2.0).floor() * 2.0;
+    while x < x1 {
+        let i = (a + (x - r.0) as f64 * per).max(0.0) as usize;
+        let j = ((a + (x - r.0 + 2.0) as f64 * per).ceil().max(0.0) as usize).clamp(i, n);
+        let v = (i.min(n)..j.max(i + 1).min(n)).map(|k| (max[k] as i32).max(-(min[k] as i32))).max().unwrap_or(0);
+        let h = (v as f32 / 127.0 * gain).clamp(0.0, 1.0) * r.3;
+        if h >= 0.5 {
+            fill_rect(cv, x, mid - h / 2.0, 1.5, h.max(1.0), color);
+        }
+        x += 2.0;
+    }
+}
+
+/// A key of an animated value, on a clip.
+pub fn key_mark(cv: &mut Canvas, x: f32, y: f32, color: Color) {
+    crate::icon::draw(cv, "ui/diamond", x, y, 9.0, color);
+}
+
+/// Runs `draw` with only `r` showing: the lanes beside the track heads.
+pub fn lanes(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
+    clipped(cv, r, draw);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +451,36 @@ mod tests {
         assert_eq!([56.0, 8.0].map(|p| Scale::new(p).snap()), [1.0, 4.0]);
         let s = Scale::new(10.0);
         assert_eq!(s.bars(35.0, 125.0).map(|b| b.0).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn timecodes_round_and_carry() {
+        assert_eq!(timecode(75.5, 1), "1:15.5");
+        assert_eq!(timecode(59.96, 1), "1:00.0");
+        assert_eq!(timecode(3661.0, 0), "1:01:01");
+        assert_eq!(timecode(-2.25, 2), "-0:02.25");
+        assert_eq!(timecode(-0.001, 0), "0:00");
+    }
+
+    #[test]
+    fn seconds_keep_their_place_and_their_numbers_apart() {
+        let mut s = Seconds::new(40.0);
+        let to = s.zoom(80.0, 100.0, 300.0);
+        assert!((s.at(to + 100.0) - 10.0).abs() < 1e-4);
+        for pps in [1.0, 7.0, 40.0, 95.0, 600.0] {
+            let s = Seconds::new(pps);
+            let numbered: Vec<f32> = s.ticks(0.0, 2000.0).filter(|t| t.1.is_some()).map(|t| t.0).collect();
+            assert!(numbered.windows(2).all(|w| w[1] - w[0] >= MAJOR - 0.1), "{pps}: {numbered:?}");
+            assert_eq!(s.ticks(0.0, 10.0).next().unwrap().1, Some(0.0));
+        }
+    }
+
+    #[test]
+    fn a_clip_has_ends_and_a_middle() {
+        let r = (100.0, 0.0, 60.0, 40.0);
+        assert_eq!([edge_at(r, 103.0), edge_at(r, 130.0), edge_at(r, 158.0)], [Some(Edge::Start), None, Some(Edge::End)]);
+        assert_eq!(edge_at((100.0, 0.0, 9.0, 40.0), 104.5), None);
+        assert_eq!(snap_to(4.9, &[0.0, 5.0, 4.0], 0.2), 5.0);
+        assert_eq!(snap_to(4.5, &[0.0, 5.0], 0.2), 4.5);
     }
 }

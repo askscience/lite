@@ -1,17 +1,20 @@
 //! `lite-capture --mcp`: Capture's tools for AI clients, over MCP on stdin and
 //! stdout (docs/mcp.md). Ported from LiteAura's agent tools
-//! (`plugins/capture/src/tools`), the recording ones: the same names,
-//! parameters and results, on the window's live state and the recordings
-//! folder. Live streaming and the editor's tools are not part of the app.
+//! (`plugins/capture/src/tools`), the same names, parameters
+//! and results, on the window's live state and the recordings folder.
 //!
-//! Nothing records without the user: `capture_record_start` opens the
-//! window with a question.
+//! Nothing records or goes live without the user: `capture_record_start` and
+//! `capture_live_start` open the window with a question. A stream key is never in
+//! an answer.
 
+use lite_capture_core::destinations::Destination;
 use lite_capture_core::library;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use serde_json::{json, Value};
 
-use crate::{dir, live_path, now_ms, APP};
+use crate::{dir, live, live_path, now_ms, APP};
+
+mod editor;
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
 
@@ -48,7 +51,7 @@ pub fn elapsed_s(v: &Value) -> f64 {
 }
 
 pub fn tools() -> Vec<Tool> {
-    vec![
+    let mut all = vec![
         Tool::new("capture_status", status)
             .title("Recording status")
             .description("Is a screen recording running, for how long, any problem.")
@@ -63,12 +66,28 @@ pub fn tools() -> Vec<Tool> {
                     "source": { "type": "string", "enum": ["screen", "window", "region"] },
                     "window": { "type": "string", "description": "The window to record: its title or app name." },
                     "mic": { "type": "boolean", "description": "Record the microphone too." },
-                    "desktop_audio": { "type": "boolean", "description": "Record the desktop's sound too." }
+                    "desktop_audio": { "type": "boolean", "description": "Record the desktop's sound too." },
+                    "webcam": { "type": "boolean", "description": "Show the webcam in a bubble over the picture." }
+                }
+            })),
+        Tool::new("capture_live_start", live_start)
+            .title("Go live")
+            .description("Ask to go live on the destinations the user set up (the user confirms on screen; nothing is sent before).")
+            .schema(json!({
+                "type": "object",
+                "properties": {
+                    "destinations": { "type": "array", "items": { "type": "string" }, "description": "Names or platforms (youtube, twitch, kick, facebook, custom); none: those that are turned on." },
+                    "record": { "type": "boolean", "description": "Save a recording too." },
+                    "source": { "type": "string", "enum": ["screen", "window", "region"] },
+                    "window": { "type": "string", "description": "The window to show: its title or app name." },
+                    "mic": { "type": "boolean" },
+                    "desktop_audio": { "type": "boolean" },
+                    "webcam": { "type": "boolean" }
                 }
             })),
         Tool::new("capture_stop", stop)
             .title("Stop recording")
-            .description("Stop the recording (the file is saved).")
+            .description("Stop the recording or the live stream (the file is saved).")
             .schema(json!({ "type": "object", "properties": {} })),
         Tool::new("capture_marker", marker)
             .title("Add a marker")
@@ -79,7 +98,9 @@ pub fn tools() -> Vec<Tool> {
             .description("Recordings in the Videos folder, newest first (id = file name).")
             .read_only()
             .schema(json!({ "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } })),
-    ]
+    ];
+    all.extend(editor::tools());
+    all
 }
 
 fn status(_: &Value) -> Result<Value, ToolError> {
@@ -93,12 +114,32 @@ fn status(_: &Value) -> Result<Value, ToolError> {
             "fps": v["fps"],
             "encoder": v["encoder"],
             "markers": v["markers"],
+            "live": v["live"],
         }),
         None => json!({ "state": "idle", "recording": false }),
     })
 }
 
 fn record_start(a: &Value) -> Result<Value, ToolError> {
+    ask(a, &[], true)
+}
+
+fn live_start(a: &Value) -> Result<Value, ToolError> {
+    let want: Vec<String> = a.get("destinations").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect();
+    let all = live::store().list;
+    if all.is_empty() {
+        return Err(ToolError::new("no live destinations yet: the user adds them (with the stream key) in the Capture window"));
+    }
+    let chosen: Vec<Destination> = all.iter().filter(|d| if want.is_empty() { d.on } else { want.iter().any(|w| d.name.to_lowercase().contains(w) || d.platform == *w) }).cloned().collect();
+    if chosen.is_empty() {
+        let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
+        return Err(ToolError::new(format!("none of the destinations matches; they are: {}", names.join(", "))));
+    }
+    ask(a, &chosen, a.param_bool("record").unwrap_or(false))
+}
+
+/// Opens the window with the question.
+fn ask(a: &Value, dests: &[Destination], record: bool) -> Result<Value, ToolError> {
     if live().is_some() {
         return Err(ToolError::new("a recording is already running"));
     }
@@ -114,14 +155,22 @@ fn record_start(a: &Value) -> Result<Value, ToolError> {
     if let Some(d) = a.param_bool("desktop_audio") {
         cmd.push_str(if d { " desktop=1" } else { " desktop=0" });
     }
+    if let Some(c) = a.param_bool("webcam") {
+        cmd.push_str(if c { " webcam=1" } else { " webcam=0" });
+    }
     let window = a.param_str("window").filter(|w| !w.trim().is_empty());
     if let Some(w) = &window {
         cmd.push_str(&format!(" window={}", w.split_whitespace().collect::<Vec<_>>().join("\u{1f}")));
     }
+    if !dests.is_empty() {
+        let ids: Vec<&str> = dests.iter().map(|d| d.id.as_str()).collect();
+        cmd.push_str(&format!(" live={} record={}", ids.join(","), record as u8));
+    }
     lite_core::bus::send_or_start(APP, &cmd);
+    let to: Vec<Value> = dests.iter().map(|d| json!({ "id": d.id, "name": d.name, "platform": d.platform })).collect();
     Ok(json!({
         "pending": true,
-        "request": { "source": source, "window": window, "mic": a.param_bool("mic"), "desktop": a.param_bool("desktop_audio"), "record": true },
+        "request": { "source": source, "window": window, "mic": a.param_bool("mic"), "desktop": a.param_bool("desktop_audio"), "webcam": a.param_bool("webcam"), "record": record, "live": to },
         "note": "The user must confirm in the Capture window before anything is recorded. Tell them so in one short sentence.",
     }))
 }

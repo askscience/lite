@@ -3,6 +3,8 @@
 //! ```text
 //! lite-voice listen --once [--source SPEC]   listen once, print the words
 //! lite-voice transcribe FILE [--stats]       print the words in a sound file
+//! lite-voice transcribe FILE --words [--lang LANG]
+//!                                            one `["word", start, end]` a line (seconds), heard on this computer
 //! lite-voice say TEXT [--out SPEC]           speak TEXT
 //! lite-voice tier [--json]                   this machine and the engines it gets
 //! lite-voice models                          languages, models, what is downloaded
@@ -26,10 +28,11 @@ use std::time::Instant;
 
 use lite_audio::capture::SourceSpec;
 use lite_audio::sink::Spec;
+use lite_voice::config::Config;
 use lite_voice::engine::Event;
 use lite_voice::{lang, models, piper, Voice};
 
-const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
+const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats | --words [--lang LANG]] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
 
 /// Requests the daemon understands.
 const REQUESTS: [&str; 10] = ["listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
@@ -49,6 +52,32 @@ fn verbose_events(e: Event) {
         Event::Download(p) => eprint!("\rdownload {p}%{}", if p == 100 { "\n" } else { "" }),
         Event::Partial(t) => eprintln!("… {t}"),
         Event::Level(_) => {}
+    }
+}
+
+/// `transcribe FILE --words`: for lite-capture's captions and text editing.
+fn time_words(file: &str, lang: Option<String>) -> i32 {
+    use std::io::Write;
+    // This computer's own model, whatever dictation is set to.
+    let mut cfg = Config { stt: "vosk".into(), ..Config::load() };
+    if let Some(l) = lang {
+        cfg.language = l;
+    }
+    let v = Voice::with(cfg, lite_hw::machine().tier);
+    let mut out = std::io::stdout().lock();
+    let stop = AtomicBool::new(false);
+    let r = v.time_words(std::path::Path::new(file), &stop, &verbose_events, &mut |w| {
+        // Who reads is gone: nothing more is wanted.
+        if writeln!(out, "{}", serde_json::json!(w)).and_then(|_| out.flush()).is_err() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("lite-voice: {e}");
+            1
+        }
     }
 }
 
@@ -83,6 +112,9 @@ fn run(args: &[String]) -> i32 {
                 eprintln!("{USAGE}");
                 return 2;
             };
+            if args.iter().any(|a| a == "--words") {
+                return time_words(file, opt(args, "--lang"));
+            }
             let v = Voice::new();
             let stats = args.iter().any(|a| a == "--stats");
             // With --stats the model loads first, so loading and decoding are timed apart.

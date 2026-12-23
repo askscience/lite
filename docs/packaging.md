@@ -105,7 +105,7 @@ fit on GitHub Pages (1 GB).
 | lite-screenshot | binary, desktop entry, icon, widget | fonts, lite-icons (wl-clipboard, libnotify, xdg-utils); no grim or slurp: it reads the screen itself |
 | lite-studio | binary, desktop entry, icon, widget | fonts, lite-icons (alsa-utils) |
 | lite-recorder | binary, desktop entry, icon, widget | fonts, lite-icons (ffmpeg: only for exports other than FLAC and WAV) |
-| lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils) |
+| lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils, lite-browser, lite-voice) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
 | lite-keyboard | binary, desktop entry, icon | sway, ca-certificates (its dictionaries come over HTTPS), fonts, lite-icons |
 | lite-polkit-agent | binary, desktop entry (hidden) | fonts, lite-icons (polkit) |
