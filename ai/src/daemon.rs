@@ -1,6 +1,6 @@
 //! The small processes behind the assistant: one program, `lite-settings`,
-//! with a flag for each ([`crate::ollama::daemon`], [`crate::local::jobs`],
-//! [`crate::local::server`]). Each has a message socket in
+//! with a flag for each ([`crate::ollama::daemon`],
+//! [`crate::downloads::jobs`]). Each has a message socket in
 //! `$XDG_RUNTIME_DIR/lite`, exists only while it has work, and outlives the
 //! window that asked for it.
 
@@ -39,10 +39,10 @@ fn program() -> PathBuf {
     PathBuf::from(PROGRAM)
 }
 
-/// Starts `lite-settings FLAG ARGS` in a session of its own.
-pub fn spawn(flag: &str, args: &[&str]) -> bool {
+/// Starts `lite-settings FLAG` in a session of its own.
+pub fn spawn(flag: &str) -> bool {
     let mut cmd = Command::new(program());
-    cmd.arg(flag).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.arg(flag).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // SAFETY: setsid is async-signal-safe; nothing else runs in the child.
     unsafe {
         cmd.pre_exec(|| {

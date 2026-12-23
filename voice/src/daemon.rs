@@ -118,7 +118,7 @@ impl Daemon {
             if self.voice.unload_idle() {
                 self.write_state();
             }
-            if self.job.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
+            if self.job.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.voice.qwen_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
                 self.quit = true;
             }
         }
@@ -334,6 +334,7 @@ impl Daemon {
         }
         // Piper's helper stays when it runs the voice that still speaks.
         fresh.adopt_piper(&self.voice);
+        fresh.adopt_qwen(&self.voice);
         self.voice = Arc::new(fresh);
     }
 
@@ -373,6 +374,7 @@ impl Daemon {
             "job": self.job.as_ref().map(|j| j.kind).unwrap_or("idle"),
             "model": v.loaded(),
             "piper": v.piper_loaded(),
+            "qwen": v.qwen_loaded(),
             "tier": v.tier.name(),
             "language": v.cfg.language(),
             "stt": v.stt_plan().iter().map(|s| s.name()).collect::<Vec<_>>(),

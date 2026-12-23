@@ -44,7 +44,7 @@ pub fn running() -> bool {
 
 /// Starts a detached supervisor unless one runs. False when it could not be started.
 pub fn start() -> bool {
-    running() || crate::daemon::spawn(FLAG, &[])
+    running() || crate::daemon::spawn(FLAG)
 }
 
 /// Asks a running supervisor to quit and waits until it is gone (8 s at most).

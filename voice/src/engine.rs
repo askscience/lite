@@ -23,6 +23,7 @@ use crate::lang::{self, Lang, VoskModel};
 use crate::offline::{Espeak, Model, Recognizer};
 use crate::piper::{self, PiperVoice};
 use crate::plan::{self, Facts, Stt, Tts};
+use crate::qwen;
 use crate::remote::{self, Endpoint};
 use crate::vad::{self, Endpointer, Event as Vad, Preroll};
 use crate::{models, text};
@@ -114,6 +115,7 @@ pub struct Voice {
     pub tier: Tier,
     model: Mutex<Option<Loaded>>,
     piper: Mutex<Option<PiperLoaded>>,
+    qwen: Mutex<Option<qwen::Server>>,
     stt_ep: Option<Endpoint>,
     tts_ep: Option<Endpoint>,
 }
@@ -135,7 +137,7 @@ impl Voice {
 
     pub fn with(cfg: Config, tier: Tier) -> Voice {
         let (stt_ep, tts_ep) = remote::endpoints(&cfg);
-        Voice { cfg, tier, model: Mutex::new(None), piper: Mutex::new(None), stt_ep, tts_ep }
+        Voice { cfg, tier, model: Mutex::new(None), piper: Mutex::new(None), qwen: Mutex::new(None), stt_ep, tts_ep }
     }
 
     /// Reads the settings again (the model stays loaded).
@@ -158,6 +160,8 @@ impl Voice {
             large_installed: lang.and_then(|l| l.large).is_some_and(|m| models::installed(&m)),
             offline: crate::offline::BUILT,
             piper: self.piper_voice(lang),
+            // The disk is looked at only when it is asked for.
+            qwen: lang.filter(|_| self.cfg.tts == "qwen").and_then(|l| qwen::ready(&self.cfg.qwen_model, l.code)),
         }
     }
 
@@ -187,7 +191,7 @@ impl Voice {
         }
     }
 
-    /// Frees the model and stops Piper's helper when unused long enough.
+    /// Frees the model and stops Piper's helper and Qwen3-TTS when unused long enough.
     /// True when something was freed.
     pub fn unload_idle(&self) -> bool {
         let after = self.unload_secs();
@@ -205,10 +209,16 @@ impl Voice {
                 freed = true;
             }
         }
+        if let Ok(mut q) = self.qwen.try_lock() {
+            if q.as_ref().is_some_and(|s| s.used.elapsed() >= qwen::IDLE) {
+                *q = None;
+                freed = true;
+            }
+        }
         freed
     }
 
-    /// When the loaded model or Piper's helper should be freed (None: nothing loaded).
+    /// When the loaded model, Piper's helper or Qwen3-TTS should be freed (None: nothing loaded).
     pub fn unload_in(&self) -> Option<Duration> {
         let after = self.unload_secs();
         let m = self.model.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| after.saturating_sub(l.used.elapsed()));
@@ -216,9 +226,19 @@ impl Voice {
             Ok(g) => g.as_ref().map(|l| after.saturating_sub(l.used.elapsed())),
             Err(_) => Some(after),
         };
-        match (m, p) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
+        let q = match self.qwen.try_lock() {
+            Ok(g) => g.as_ref().map(|s| qwen::IDLE.saturating_sub(s.used.elapsed())),
+            Err(_) => Some(qwen::IDLE),
+        };
+        [m, p, q].into_iter().flatten().min()
+    }
+
+    /// The size of Qwen3-TTS that is loaded now.
+    pub fn qwen_loaded(&self) -> Option<&'static str> {
+        match self.qwen.try_lock() {
+            Ok(g) => g.as_ref().map(|s| s.model),
+            // Busy speaking or starting.
+            Err(_) => Some(""),
         }
     }
 
@@ -250,9 +270,18 @@ impl Voice {
         }
     }
 
+    /// Takes Qwen3-TTS from `other` when this one would use the same.
+    pub fn adopt_qwen(&self, other: &Voice) {
+        let mut g = other.qwen.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|s| self.tts_plan().contains(&Tts::Qwen(s.model))) {
+            *self.qwen.lock().unwrap_or_else(|e| e.into_inner()) = g.take();
+        }
+    }
+
     pub fn unload(&self) {
         *self.model.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.piper.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.qwen.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Piper's helper with `v` loaded: started when it is not running (or
@@ -329,6 +358,26 @@ impl Voice {
         }
         l.used = Instant::now();
         Ok((out, rate))
+    }
+
+    /// One piece of text by Qwen3-TTS, started when it is not running.
+    fn qwen_synth(&self, model: &'static str, text: &str, stop: &AtomicBool) -> Result<(Vec<i16>, u32), Error> {
+        let failed = |e: String| if e.is_empty() { Error::Cancelled } else { Error::Audio(e) };
+        let language = self.lang().and_then(|l| lite_ai::qwen_tts::language(l.code)).unwrap_or("English");
+        let speaker = if self.cfg.qwen_voice.is_empty() { lite_ai::qwen_tts::SPEAKER } else { &self.cfg.qwen_voice };
+        let mut g = self.qwen.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|s| s.model != model) {
+            *g = None;
+        }
+        if g.is_none() {
+            *g = Some(qwen::Server::start(&lite_ai::qwen_tts::Ctx::here(), model, stop).map_err(failed)?);
+        }
+        let r = g.as_mut().expect("qwen").say(text, language, speaker, stop).map_err(failed);
+        if matches!(r, Err(Error::Audio(_))) {
+            // One that failed is not reused.
+            *g = None;
+        }
+        r.map(|s| (s, qwen::RATE))
     }
 
     /// The model `m`, loaded (downloaded first when missing and `download` is on).
@@ -607,7 +656,7 @@ impl Voice {
     /// Synthesizes `text` with the first engine that works, piece by piece:
     /// `piece(samples, rate)` gets each one as soon as it is ready.
     pub fn synthesize(&self, text: &str, stop: &AtomicBool, piece: &mut dyn FnMut(Vec<i16>, u32) -> Result<(), Error>) -> Result<(), Error> {
-        let engines = self.tts_plan();
+        let mut engines = self.tts_plan();
         if engines.is_empty() {
             return Err(Error::NoEngine("no voice can speak (text to speech is off)".into()));
         }
@@ -623,6 +672,7 @@ impl Voice {
                 let r = match e {
                     Tts::Espeak => Espeak::synth(&p, voice, self.cfg.rate, self.cfg.pitch).map_err(Error::Audio),
                     Tts::Piper(v) => self.piper_synth(v, &p, stop),
+                    Tts::Qwen(m) => self.qwen_synth(m, &p, stop),
                     Tts::Remote => match &self.tts_ep {
                         Some(ep) => remote::speech(ep, &self.cfg.remote_tts_model, &self.cfg.remote_tts_voice, self.cfg.rate, &p).map_err(Error::Remote).and_then(|bytes| decode_mono(bytes).map_err(Error::Remote)),
                         None => continue,
@@ -639,6 +689,10 @@ impl Voice {
                         last = Some(err);
                     }
                 }
+            }
+            if last.is_some() && engines.len() > 1 && matches!(engines[0], Tts::Qwen(_)) {
+                // It can take minutes to fail: not again for this text.
+                engines.remove(0);
             }
             match sound {
                 Some((s, rate)) => piece(s, rate)?,
@@ -785,6 +839,29 @@ mod tests {
         let stop = AtomicBool::new(false);
         let e = v.say("ciao", &Spec::Null, &stop, &|_| {}).unwrap_err();
         assert_eq!(e.code(), "no-engine");
+    }
+
+    #[test]
+    fn qwen_is_kept_while_it_is_the_one_and_ends_with_the_choice() {
+        let d = tempfile::tempdir().unwrap();
+        let Some(ctx) = qwen::tests::fake(d.path()) else { return };
+        let v = Voice::with(Config { tts: "espeak".into(), language: "it".into(), ..Config::default() }, Tier::Gpu);
+        assert_eq!((v.qwen_loaded(), v.unload_in()), (None, None));
+        *v.qwen.lock().unwrap() = Some(qwen::Server::start(&ctx, "0.6b", &AtomicBool::new(false)).unwrap());
+        assert_eq!(v.qwen_loaded(), Some("0.6b"));
+        // Not idle yet; a quarter of an hour later it is.
+        assert!(!v.unload_idle() && v.unload_in().is_some_and(|t| t > Duration::from_secs(60)));
+        if let Some(early) = Instant::now().checked_sub(qwen::IDLE) {
+            v.qwen.lock().unwrap().as_mut().unwrap().used = early;
+            assert!(v.unload_idle() && v.qwen_loaded().is_none());
+            *v.qwen.lock().unwrap() = Some(qwen::Server::start(&ctx, "0.6b", &AtomicBool::new(false)).unwrap());
+        }
+        // Settings that speak with another engine leave it behind.
+        let other = Voice::with(Config { tts: "espeak".into(), ..Config::default() }, Tier::Gpu);
+        other.adopt_qwen(&v);
+        assert!(other.qwen_loaded().is_none() && v.qwen_loaded().is_some());
+        v.unload();
+        assert!(v.qwen_loaded().is_none());
     }
 
     #[cfg(feature = "offline")]

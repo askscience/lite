@@ -9,6 +9,7 @@
 //!   (`offline` feature), behind [`offline`]'s stand-ins otherwise;
 //! - [`piper`]: Piper's neural voices, run by the `lite-voice-piper` helper
 //!   (ONNX Runtime) with phonemes from eSpeak NG; [`piper_voices`] pins them;
+//! - [`qwen`]: Qwen3-TTS through an installed `tts-server`, when asked for;
 //! - [`remote`]: OpenAI-compatible `/audio/transcriptions` and
 //!   `/audio/speech` on a saved setup of Settings › Assistant;
 //! - [`models`]: Vosk models downloaded on demand, pinned by SHA-256;
@@ -43,6 +44,8 @@ pub mod piper;
 pub mod piper_voices;
 #[cfg(feature = "engine")]
 pub mod plan;
+#[cfg(feature = "engine")]
+pub mod qwen;
 #[cfg(feature = "engine")]
 pub mod remote;
 pub mod status;

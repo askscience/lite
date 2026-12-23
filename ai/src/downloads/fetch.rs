@@ -4,8 +4,7 @@
 //! breaks and is continued with a `Range` request, also after a restart. The
 //! file takes its name only when its size and SHA-256 are the ones known
 //! before the download. Only https, only the hosts in [`HOSTS`], through
-//! redirects too; a Hugging Face token goes to huggingface.co alone. The disk
-//! is looked at before and during.
+//! redirects too. The disk is looked at before and during.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -13,16 +12,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reqwest::blocking::{Client, Response};
-use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, LOCATION, RANGE};
+use reqwest::header::{CONTENT_RANGE, LOCATION, RANGE};
 use sha2::{Digest, Sha256};
 
-use super::fit::DISK_KEEP;
 use super::jobs::Want;
 use super::Failure;
 use crate::url::Url;
 
 /// Where downloads may come from (a leading dot: every host under it).
-pub const HOSTS: [&str; 7] = ["huggingface.co", ".huggingface.co", ".hf.co", "github.com", ".githubusercontent.com", "launchpad.net", "launchpadlibrarian.net"];
+pub const HOSTS: [&str; 5] = ["huggingface.co", ".huggingface.co", ".hf.co", "github.com", ".githubusercontent.com"];
+
+/// Disk space left alone.
+const DISK_KEEP: u64 = 1 << 30;
 
 pub type Fail = (Failure, String);
 
@@ -33,11 +34,6 @@ pub enum Step {
     Checking(u64),
     /// Bytes on the disk.
     Got(u64),
-}
-
-/// Disk space left alone; tests ask for more than there is.
-fn keep() -> u64 {
-    std::env::var("LITE_MODELS_DISK_KEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(DISK_KEEP)
 }
 
 /// `url` may be asked, given that the download began at `first`. A download
@@ -72,8 +68,7 @@ pub fn client() -> Result<Client, Fail> {
 }
 
 /// GET through allowed redirects, from byte `at`.
-fn ask(client: &Client, url: &str, token: &str, at: u64) -> Result<Response, Fail> {
-    let home = Url::parse(url).map(|u| u.host).unwrap_or_default();
+fn ask(client: &Client, url: &str, at: u64) -> Result<Response, Fail> {
     let mut now = url.to_string();
     for _ in 0..8 {
         if !allowed(url, &now) {
@@ -82,13 +77,6 @@ fn ask(client: &Client, url: &str, token: &str, at: u64) -> Result<Response, Fai
         let mut r = client.get(&now);
         if at > 0 {
             r = r.header(RANGE, format!("bytes={at}-"));
-        }
-        let host = Url::parse(&now).map(|u| u.host).unwrap_or_default();
-        // The token is Hugging Face's and stays with it: not to its storage, not elsewhere.
-        if !token.is_empty() && host == home && (home == "huggingface.co" || home.starts_with("127.")) {
-            let mut v = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| (Failure::Denied, "the token holds a character it may not".to_string()))?;
-            v.set_sensitive(true);
-            r = r.header(AUTHORIZATION, v);
         }
         let resp = r.send().map_err(|e| (Failure::Network, e.without_url().to_string()))?;
         if !resp.status().is_redirection() {
@@ -158,7 +146,7 @@ fn room(w: &Want, have: u64) -> Result<(), Fail> {
 /// `bytes` more fit on the disk of `to`, with some left.
 pub fn room_for(to: &Path, bytes: u64) -> Result<(), Fail> {
     let free = crate::strata::disk_free(to);
-    let need = bytes.saturating_add(keep());
+    let need = bytes.saturating_add(DISK_KEEP);
     if free < need {
         return Err((Failure::Disk, format!("{:.1} GB more needed", (need - free) as f64 / 1e9)));
     }
@@ -181,7 +169,7 @@ impl Default for Patience {
 
 /// Fetches `w`, continuing what is there. Blocks until it is whole, `stop`
 /// says so (what came stays) or it fails.
-pub fn fetch(client: &Client, w: &Want, token: &str, patience: Patience, tell: &mut dyn FnMut(Step), stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+pub fn fetch(client: &Client, w: &Want, patience: Patience, tell: &mut dyn FnMut(Step), stop: &dyn Fn() -> bool) -> Result<(), Fail> {
     if !allowed(&w.url, &w.url) {
         return Err((Failure::Host, crate::url::host_of(&w.url)));
     }
@@ -207,7 +195,7 @@ pub fn fetch(client: &Client, w: &Want, token: &str, patience: Patience, tell: &
         if stop() {
             return Err((Failure::Stopped, String::new()));
         }
-        let broken = match ask(client, &w.url, token, done) {
+        let broken = match ask(client, &w.url, done) {
             Err((Failure::Network, e)) => e,
             Err(e) => return Err(e),
             Ok(mut r) => {
@@ -256,8 +244,7 @@ pub fn fetch(client: &Client, w: &Want, token: &str, patience: Patience, tell: &
                             }
                         }
                     }
-                    401 | 403 => return Err((Failure::Denied, format!("HTTP {status}"))),
-                    404 | 410 => return Err((Failure::Gone, format!("HTTP {status}"))),
+                    401 | 403 | 404 | 410 => return Err((Failure::Gone, format!("HTTP {status}"))),
                     416 => {
                         out.set_len(0).map_err(io)?;
                         h = Sha256::new();
@@ -316,7 +303,7 @@ mod tests {
 
     fn go(w: &Want, stop: &dyn Fn() -> bool) -> (Result<(), Fail>, Vec<Step>) {
         let mut steps = Vec::new();
-        let r = fetch(&client().unwrap(), w, "", FAST, &mut |s| steps.push(s), stop);
+        let r = fetch(&client().unwrap(), w, FAST, &mut |s| steps.push(s), stop);
         (r, steps)
     }
 
@@ -398,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_named_hosts_and_the_token_stays_home() {
+    fn only_the_named_hosts() {
         let hf = "https://huggingface.co/a/b/resolve/main/x.gguf";
         for ok in ["https://us.aws.cdn.hf.co/x", "https://cas-bridge.xethub.hf.co/x", "https://cdn-lfs.huggingface.co/x", hf] {
             assert!(allowed(hf, ok), "{ok}");
@@ -413,13 +400,12 @@ mod tests {
         let far = s.url().replace("127.0.0.1", "localhost");
         s.redirect("/go", format!("{far}/m.gguf"));
         let w = Want { url: format!("{}/go", s.url()), ..want(&s, dir.path(), &d) };
-        fetch(&client().unwrap(), &w, "hf_secret", FAST, &mut |_| {}, &|| false).unwrap();
-        let heads = s.heads();
-        assert!(heads[0].contains("hf_secret") && !heads[1].contains("hf_secret"), "{}", heads.len());
-        // A model behind terms.
+        fetch(&client().unwrap(), &w, FAST, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(s.ranges().len(), 2);
+        // Closed to us.
         s.deny("/closed");
         let w = Want { url: format!("{}/closed", s.url()), to: dir.path().join("c"), ..w };
-        assert_eq!(go(&w, &|| false).0.unwrap_err().0, Failure::Denied);
+        assert_eq!(go(&w, &|| false).0.unwrap_err().0, Failure::Gone);
         // A redirect off this computer is not followed.
         s.redirect("/away", "https://example.com/m.gguf".into());
         let w = Want { url: format!("{}/away", s.url()), ..w };

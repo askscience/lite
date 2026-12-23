@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 /// Speech to text.
 pub const STT: [&str; 4] = ["auto", "vosk", "remote", "off"];
 /// Text to speech.
-pub const TTS: [&str; 5] = ["auto", "espeak", "piper", "remote", "off"];
+pub const TTS: [&str; 6] = ["auto", "espeak", "piper", "qwen", "remote", "off"];
+/// The sizes of Qwen3-TTS; `""`: the first one downloaded.
+pub const QWEN_MODEL: [&str; 3] = ["", "0.6b", "1.7b"];
 /// Which Vosk model: by tier, or forced.
 pub const VOSK_SIZE: [&str; 3] = ["auto", "small", "large"];
 
@@ -36,7 +38,10 @@ pub struct Config {
     /// The Piper voice chosen (`it_IT-paola-medium`); `""` or a voice of
     /// another language: the best one downloaded for the language.
     pub piper_voice: String,
-    /// Speaking speed, 0.5 to 2.0.
+    /// Qwen3-TTS: [`QWEN_MODEL`], and who speaks (`""`: its default).
+    pub qwen_model: String,
+    pub qwen_voice: String,
+    /// Speaking speed, 0.5 to 2.0 (Qwen3-TTS has one of its own).
     pub rate: f32,
     /// eSpeak NG pitch, 0 to 99 (50 is its default).
     pub pitch: u8,
@@ -61,6 +66,8 @@ impl Default for Config {
             remote_tts_model: "tts-1".into(),
             remote_tts_voice: "alloy".into(),
             piper_voice: String::new(),
+            qwen_model: String::new(),
+            qwen_voice: String::new(),
             rate: 1.0,
             pitch: 50,
             silence_seconds: 8,
@@ -115,6 +122,9 @@ impl Config {
         if !VOSK_SIZE.contains(&self.vosk_size.as_str()) {
             self.vosk_size = d.vosk_size;
         }
+        if !QWEN_MODEL.contains(&self.qwen_model.as_str()) {
+            self.qwen_model = d.qwen_model;
+        }
         if !SPEAK_REPLIES.contains(&self.speak_replies.as_str()) {
             self.speak_replies = d.speak_replies;
         }
@@ -150,9 +160,10 @@ mod tests {
     fn a_bad_file_is_tidied() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("voice.json");
-        std::fs::write(&p, r#"{"stt":"whisper","rate":9,"silence_seconds":1,"remote_tts_voice":" "}"#).unwrap();
+        std::fs::write(&p, r#"{"stt":"whisper","tts":"qwen","qwen_model":"70b","rate":9,"silence_seconds":1,"remote_tts_voice":" "}"#).unwrap();
         let c = Config::load_from(&p).unwrap();
         assert_eq!(c.stt, "auto");
+        assert_eq!((c.tts.as_str(), c.qwen_model.as_str()), ("qwen", ""));
         assert_eq!(c.rate, 2.0);
         assert_eq!(c.silence_seconds, 3);
         assert_eq!(c.remote_tts_voice, "alloy");
