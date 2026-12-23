@@ -232,7 +232,7 @@ impl Store {
         let inner = w - 64.0 - if self.compact { 0.0 } else { bw };
         // A line break in `body` starts a new paragraph (wrap keeps it).
         self.text.wrap(body, 13.0, Weight::Regular, inner.max(80.0), &mut lines);
-        let mut h = 22.0 + 20.0 + lines.len() as f32 * 18.0 + 16.0;
+        let mut h = 22.0 + 20.0 + lines.len() as f32 * lite_ui::theme::line(18.0) + 16.0;
         if self.compact && button.is_some() {
             h += 44.0;
         }
@@ -245,7 +245,7 @@ impl Store {
             if let Some(l) = body.get(s..e) {
                 self.text.draw(cv, l, x + 50.0, ly, 13.0, Weight::Regular, c.muted);
             }
-            ly += 18.0;
+            ly += lite_ui::theme::line(18.0);
         }
         if let Some((label, hit)) = button {
             let b = if self.compact { (x + 50.0, y + h - 46.0, bw - 8.0, 34.0) } else { (x + w - bw - 8.0, y + (h - 34.0) / 2.0, bw - 8.0, 34.0) };
@@ -920,7 +920,7 @@ impl Store {
                     if let Some(l) = body.get(a..b) {
                         self.text.draw(cv, l, x + indent, y + 15.0, 14.0, Weight::Regular, c.fg);
                     }
-                    y += 21.0;
+                    y += lite_ui::theme::line(21.0);
                 }
             }
             y += 10.0;

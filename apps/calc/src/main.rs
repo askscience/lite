@@ -619,6 +619,11 @@ fn g_rect(me: &Calc) -> R {
 }
 
 impl App for Calc {
+    /// Tab goes to the next cell.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open()
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
         if !self.traced {

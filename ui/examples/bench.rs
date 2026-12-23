@@ -129,6 +129,12 @@ fn main() {
     time("text 30 chars 14px", 200, |cv| {
         text.draw(cv, "Hide when a window covers it", 100.0, 100.0, 14.0, Weight::Regular, theme::current().color("palette.text"));
     });
+    time("text 30 chars with an ellipsis", 200, |cv| {
+        text.draw(cv, "Hide when a window covers i…", 100.0, 100.0, 14.0, Weight::Regular, theme::current().color("palette.text"));
+    });
+    time("text 30 chars with 3 emoji", 200, |cv| {
+        text.draw(cv, "Hide 😀 when a 👍🏽 window ❤️ it", 100.0, 100.0, 14.0, Weight::Regular, theme::current().color("palette.text"));
+    });
     time("icons settings+wifi+volume", 200, |cv| {
         let ink = theme::current().color("palette.text");
         icon::draw(cv, "ui/settings", 100.0, 100.0, 20.0, ink);

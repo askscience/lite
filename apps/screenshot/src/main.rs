@@ -362,7 +362,6 @@ impl Shooter {
         self.list = list;
         self.list_scroll.layout(self.shots.len() as f32 * ROW_H + 8.0, list.3);
         self.ed.layout(&self.text, ed, stacked);
-        self.empty.layout(&self.text, i18n::t("plugin.screenshot.empty.body"), (list.2 - 40.0).max(120.0));
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
@@ -970,7 +969,7 @@ impl Shooter {
         let l = self.list;
         if self.shots.is_empty() {
             let body = if self.can_grab { i18n::t("plugin.screenshot.empty.body") } else { i18n::t("plugin.screenshot.empty.unsupported") };
-            self.empty.paint(cv, &mut self.text, l, icons::crop, i18n::t("plugin.screenshot.empty.title"), body);
+            self.empty.paint_in(cv, &mut self.text, l, "ui/crop", i18n::t("plugin.screenshot.empty.title"), body);
             return;
         }
         let sel = self.ed.id().map(str::to_string);
@@ -1049,7 +1048,7 @@ mod icons {
             $(pub fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
         };
     }
-    named!(monitor = "ui/monitor", marquee = "ui/marquee-rect", window = "ui/window", history = "ui/history", copy = "ui/copy", save = "ui/save", trash = "ui/trash", crop = "ui/crop");
+    named!(monitor = "ui/monitor", marquee = "ui/marquee-rect", window = "ui/window", history = "ui/history", copy = "ui/copy", save = "ui/save", trash = "ui/trash");
 }
 
 impl App for Shooter {

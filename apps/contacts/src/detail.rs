@@ -203,7 +203,7 @@ fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str
         d.notes.push_str(&c.notes);
         d.notes_y = y + 18.0 + 18.0 + 6.0;
         wrap(text, &d.notes, NOTE_SIZE, Weight::Regular, inner, &mut d.notes_lines);
-        y = d.notes_y + d.notes_lines.len() as f32 * NOTE_LINE;
+        y = d.notes_y + d.notes_lines.len() as f32 * lite_ui::theme::line(NOTE_LINE);
     }
     d.account.clear();
     if let Some(name) = account {
@@ -419,10 +419,10 @@ fn paint_contact(
         editorial::eyebrow(cv, text, x, (o.1 + d.notes_y - 12.0).round(), &t("plugin.contacts.field.notes").to_uppercase(), None);
         let mut y = o.1 + d.notes_y;
         for &(a, b) in &d.notes_lines {
-            if cv.visible(x, y, inner, NOTE_LINE) {
+            if cv.visible(x, y, inner, lite_ui::theme::line(NOTE_LINE)) {
                 text.draw(cv, &d.notes[a..b], x, (y + 14.0).round(), NOTE_SIZE, Weight::Regular, fg);
             }
-            y += NOTE_LINE;
+            y += lite_ui::theme::line(NOTE_LINE);
         }
     }
     if !d.account.is_empty() {

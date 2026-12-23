@@ -42,7 +42,9 @@ use resvg::tiny_skia::Color;
 pub use buffer::{Buffer, Pos};
 pub use edit::{Comment, IndentRules};
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{clipped, fill_rect, fill_rrect, Canvas};
+use crate::emoji;
 use crate::geom::R;
 use crate::keys::{code, Key};
 use crate::scroll::Scroll;
@@ -173,11 +175,11 @@ fn word_char(c: char) -> bool {
 }
 
 fn prev_boundary(s: &str, i: usize) -> usize {
-    s[..i].char_indices().next_back().map_or(0, |(j, _)| j)
+    crate::emoji::prev(s, i)
 }
 
 fn next_boundary(s: &str, i: usize) -> usize {
-    s[i..].chars().next().map_or(i, |c| i + c.len_utf8())
+    crate::emoji::next(s, i)
 }
 
 /// The scroll position to bring into view.
@@ -520,6 +522,7 @@ impl CodeView {
 
     /// Measures again: the character width, the gutter, the wrapped rows.
     pub fn relayout(&mut self, m: &impl Metrics) {
+        self.set_metrics_size(self.size);
         self.cw = m.adv('0', self.size, Weight::Mono).max(1.0);
         self.digits = digits(self.buf.line_count());
         let room = if self.compact { 14.0 } else { 22.0 };
@@ -579,8 +582,8 @@ impl CodeView {
         out.clear();
         let (mut x, mut row_start, mut last_space) = (0.0f32, 0usize, None::<usize>);
         let tab = self.cw * self.tab_width as f32;
-        for (i, c) in s.char_indices() {
-            let a = if c == '\t' { ((x / tab).floor() + 1.0) * tab - x } else { self.adv(c, m) };
+        for (i, c) in emoji::pieces(s) {
+            let a = if c == "\t" { ((x / tab).floor() + 1.0) * tab - x } else { self.adv(c, m) };
             if x + a > w && i > row_start {
                 let at = match last_space {
                     Some(sp) if sp > row_start => sp,
@@ -591,19 +594,19 @@ impl CodeView {
                 x = self.x_in(s, at, i, m);
                 last_space = None;
             }
-            x += if c == '\t' { ((x / tab).floor() + 1.0) * tab - x } else { a };
-            if c == ' ' {
+            x += if c == "\t" { ((x / tab).floor() + 1.0) * tab - x } else { a };
+            if c == " " {
                 last_space = Some(i + 1);
             }
         }
     }
 
     #[inline]
-    fn adv(&self, c: char, m: &impl Metrics) -> f32 {
-        if c.is_ascii() {
+    fn adv(&self, c: &str, m: &impl Metrics) -> f32 {
+        if c.len() == 1 {
             self.cw
         } else {
-            m.adv(c, self.size, Weight::Mono)
+            m.piece(c, self.size, Weight::Mono)
         }
     }
 
@@ -619,8 +622,8 @@ impl CodeView {
             }
             return x;
         }
-        for c in s[a..b].chars() {
-            x = if c == '\t' { ((x / tab).floor() + 1.0) * tab } else { x + self.adv(c, m) };
+        for (_, c) in emoji::pieces(&s[a..b]) {
+            x = if c == "\t" { ((x / tab).floor() + 1.0) * tab } else { x + self.adv(c, m) };
         }
         x
     }
@@ -1192,8 +1195,8 @@ impl CodeView {
         let s = self.buf.line(line);
         let tab = self.cw * self.tab_width as f32;
         let mut cx = 0.0;
-        for (i, c) in s[a..b].char_indices() {
-            let nx = if c == '\t' { ((cx / tab).floor() + 1.0) * tab } else { cx + self.adv(c, m) };
+        for (i, c) in emoji::pieces(&s[a..b]) {
+            let nx = if c == "\t" { ((cx / tab).floor() + 1.0) * tab } else { cx + self.adv(c, m) };
             if x < (cx + nx) / 2.0 {
                 return a + i;
             }
@@ -1270,7 +1273,7 @@ impl CodeView {
             return;
         }
         let s = self.buf.line(self.cur.line);
-        let before = s[..self.cur.col].chars().next_back().map(|c| (prev_boundary(s, self.cur.col), c));
+        let before = s[..self.cur.col].char_indices().next_back();
         let at = s[self.cur.col..].chars().next().map(|c| (self.cur.col, c));
         for (col, c) in [before, at].into_iter().flatten() {
             let p = Pos::new(self.cur.line, col);
@@ -1580,6 +1583,7 @@ impl CodeView {
         if !cv.visible(r.0, r.1, r.2, r.3) || r.2 <= 0.0 || r.3 <= 0.0 {
             return;
         }
+        access::add(cv, r, || Info::new(Role::Text, "").on(self.focused));
         let th = theme::current();
         let paper = th.color("palette.panel");
         let ink = th.color("palette.text");
@@ -1754,7 +1758,7 @@ impl CodeView {
                         at = end;
                     }
                     // The cursor.
-                    if this.focused && line == cline && ccol >= a && (ccol < b || (ccol == b && (!this.wrap || k == this.breaks[line].len()))) {
+                    if this.focused && !access::elsewhere() && line == cline && ccol >= a && (ccol < b || (ccol == b && (!this.wrap || k == this.breaks[line].len()))) {
                         let cx = xa(text, ccol);
                         fill_rect(cv, cx.round() - 0.5, y + 2.0, 1.5, lh - 4.0, cur_c);
                     }

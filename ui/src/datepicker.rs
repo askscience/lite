@@ -14,6 +14,7 @@
 //! for (r, part) in p.parts() { /* hit-test: Part::Prev, Next, Day(date), Shortcut(i) */ }
 //! ```
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_circle, fill_ring, Canvas};
 use crate::geom::{inside, R};
 use crate::overlay;
@@ -216,6 +217,7 @@ impl DatePicker {
         }
         let radius = th.num("style.control_radius") + 2.0;
         widgets::card(cv, r, radius, th.color("palette.panel"));
+        access::add(cv, r, || Info::new(Role::Dialog, &self.title));
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let accent = th.color("palette.accent");
@@ -229,6 +231,8 @@ impl DatePicker {
                 Part::Day(d) => {
                     let (cx, cy) = (rr.0 + rr.2 / 2.0, rr.1 + rr.3 / 2.0);
                     let chosen = self.selected == Some(d);
+                    access::add(cv, rr, || Info::new(Role::Row, DAYS[d.day as usize - 1]).on(chosen));
+                    let _parts = access::quiet(cv);
                     let rad = (rr.3 / 2.0 - 2.0).min(rr.2 / 2.0 - 1.0);
                     if chosen {
                         fill_circle(cv, cx, cy, rad, accent);

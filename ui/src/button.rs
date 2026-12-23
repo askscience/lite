@@ -8,6 +8,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::color::{fade, mix, rgba};
 use crate::geom::R;
@@ -101,6 +102,8 @@ impl<'a> Button<'a> {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        access::add(cv, r, || Info::button(self.label).disabled(self.disabled));
+        let _parts = access::quiet(cv);
         let th = theme::current();
         let radius = th.num("style.control_radius").min(r.3 / 2.0);
         let fg = match self.kind {
@@ -295,6 +298,8 @@ impl<'a> IconButton<'a> {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        access::add(cv, r, || Info::button("").icon(if let Glyph::Name(n) = self.glyph { n } else { "" }).on(self.active).disabled(self.disabled));
+        let _parts = access::quiet(cv);
         let th = theme::current();
         let hover = if self.disabled { 0.0 } else { hover };
         let (cx, cy, d) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2.min(r.3));
@@ -338,6 +343,7 @@ impl<'a> IconButton<'a> {
 /// The round hover background of an icon button centered at (cx, cy), for an
 /// icon the app draws itself; any other is an [`IconButton`].
 pub fn icon_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, hover: f32) {
+    access::add(cv, square(cx, cy, size), || Info::button(""));
     highlight(cv, square(cx, cy, size), size / 2.0, 0.10, hover);
 }
 

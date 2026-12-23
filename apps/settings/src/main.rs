@@ -1243,6 +1243,14 @@ fn window_size() -> (u32, u32) {
 }
 
 impl App for SettingsApp {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.v.hits);
+        if !self.v.dialog_open() {
+            out.hits(&self.v.side_hits);
+            out.hits_in(self.v.body, lite_ui::access::Role::Item, &self.v.body_hits);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.v.paint(cv);
     }

@@ -984,6 +984,34 @@ mod tests {
     }
 
     #[test]
+    fn text_sizes_follow_the_setting() {
+        start();
+        set_text_scale(1.0);
+        assert_eq!((text_size(13.0), line(24.0)), (13.0, 24.0));
+        set_text_scale(1.6);
+        // Small text grows by all of it, titles by less, and never past a larger size.
+        assert!((text_size(12.0) - 12.0 * 1.6).abs() < 0.01);
+        assert!(text_size(48.0) < 48.0 * 1.6);
+        let mut last = 0.0;
+        for i in 8..80 {
+            let s = text_size(i as f32);
+            assert!(s > last && s >= i as f32, "{i}: {s} after {last}");
+            last = s;
+        }
+        assert_eq!(line(20.0), 32.0);
+        // Rows never get lower than they were drawn for.
+        set_text_scale(0.8);
+        assert_eq!(line(20.0), 20.0);
+        assert!((text_size(20.0) - 16.0).abs() < 0.01);
+        {
+            let _g = unscaled();
+            assert_eq!((text_size(20.0), text_scale()), (20.0, 1.0));
+        }
+        assert_eq!(text_scale(), 0.8);
+        set_text_scale(1.0);
+    }
+
+    #[test]
     fn defaults_and_references() {
         let t = theme("{}");
         assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());

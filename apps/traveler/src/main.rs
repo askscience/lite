@@ -1149,6 +1149,15 @@ fn window_spec() -> WindowSpec {
 }
 
 impl App for Traveler {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
+    /// Tab takes the place that is offered.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.ac.is_open()
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }

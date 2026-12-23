@@ -68,6 +68,7 @@
 //! it uses and hands wl_buffer, wl_shm and wl_callback events to lite-ui with
 //! [`delegate_ui!`].
 
+pub mod access;
 pub mod anim;
 pub mod app;
 pub mod autocomplete;
@@ -94,10 +95,12 @@ pub mod dialog;
 pub mod dnd;
 pub mod edges;
 pub mod editorial;
+pub mod emoji;
 pub mod feedback;
 pub mod field;
 pub mod fader;
 pub mod filechooser;
+mod fonts;
 pub mod formatbar;
 pub mod geom;
 pub mod glyphs;
@@ -119,6 +122,7 @@ pub mod machine;
 pub mod mapview;
 pub mod media;
 pub mod menu;
+pub mod nav;
 pub mod notification;
 pub mod objects;
 pub mod orb;

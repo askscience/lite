@@ -707,6 +707,11 @@ impl ThemePanel {
 }
 
 impl App for ThemePanel {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.v.hits);
+        out.hits(&self.v.content_hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         let v = &mut self.v;
         self.ov.paint(cv, |cv| v.paint(cv));

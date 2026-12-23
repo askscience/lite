@@ -808,6 +808,12 @@ impl App for Clock {
         }
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        for (r, ..) in &self.hits {
+            out.one(*r, lite_ui::access::Role::Item);
+        }
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }

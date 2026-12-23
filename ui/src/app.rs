@@ -393,7 +393,7 @@ pub struct Cx<A: App> {
     py: f32,
     quit: bool,
     /// The surface with the keyboard focus.
-    keyboard_on: Option<Id>,
+    pub(crate) keyboard_on: Option<Id>,
     /// The window that had the keyboard last (the window menu's window, even
     /// while the bar's menu holds the keyboard).
     last_window: Option<Id>,
@@ -414,6 +414,8 @@ pub struct Cx<A: App> {
     menu_watch: Option<MenuWatch>,
     /// The windows' edges ([`crate::edges`]).
     edges: crate::edges::Edges,
+    /// The keyboard moving from control to control ([`crate::nav`]).
+    pub(crate) nav: crate::nav::Nav,
 }
 
 /// The program that shows the focused window's menus: it gets them again when
@@ -689,6 +691,18 @@ impl<A: App> Cx<A> {
         self.pointer_on.map(|id| (id, self.px, self.py))
     }
 
+    /// Stands the pointer somewhere else for events the keyboard makes.
+    pub(crate) fn put_pointer(&mut self, at: Option<(Id, f32, f32)>) {
+        self.pointer_on = at.map(|p| p.0).filter(|&id| self.exists(id));
+        if let Some((_, x, y)) = at {
+            (self.px, self.py) = (x, y);
+        }
+    }
+
+    pub(crate) fn drop_move(&mut self) {
+        self.move_pending = None;
+    }
+
     /// Ctrl and Shift held now, as the last keyboard event left them (for
     /// Ctrl+click and Shift+click; a pointer event carries no modifiers).
     pub fn modifiers(&self) -> (bool, bool) {
@@ -825,6 +839,15 @@ pub trait App: Sized + 'static {
     fn keeps_awake(&self) -> Option<Id> {
         None
     }
+    /// Whether the app wants key `k` on surface `id` for itself while the keyboard moves
+    /// around ([`crate::nav`]): Tab in a text that takes tabs, every key in a terminal.
+    fn own_key(&self, _id: Id, _k: &Key) -> bool {
+        false
+    }
+    /// What surface `id` holds that lite-ui's controls did not paint, for the keyboard:
+    /// the hit list the app keeps ([`crate::nav::Targets`]). Asked for only while the
+    /// keyboard moves around.
+    fn targets(&self, _id: Id, _out: &mut crate::nav::Targets) {}
     /// What became of the lock.
     fn session_lock(&mut self, _cx: &mut Cx<Self>, _ev: crate::lock::LockEvent) {}
     /// The keyboard layout or Caps Lock changed ([`Cx::layout`], [`Cx::caps_lock`]).
@@ -963,7 +986,7 @@ impl<A: App> Runtime<A> {
 
     /// Runs the window controls of window `id`: hover, and a press and release
     /// on one. True when the event was theirs (the app does not get it).
-    fn window_controls(&mut self, id: Id, ev: Pointer) -> bool {
+    pub(crate) fn window_controls(&mut self, id: Id, ev: Pointer) -> bool {
         let Some(r) = self.cx.win(id).and_then(|w| w.window.as_mut()) else { return false };
         let Some(cy) = r.controls else { return false };
         let (hover, own) = match ev {
@@ -1065,14 +1088,21 @@ impl<A: App> Runtime<A> {
             let Some(w) = slot.as_mut() else { continue };
             if w.configured && w.ui.ready() {
                 let animate = app.animating(id) || w.ui.paced();
+                let nav = &mut self.cx.nav;
+                let controls = w.window.as_ref().and_then(|r| r.controls);
+                let mut paint = |cv: &mut Canvas| {
+                    nav.before(id, cv);
+                    app.paint(id, cv);
+                    nav.after(id, cv, controls, |t| app.targets(id, t));
+                };
                 match w.window.as_mut() {
                     None => {
-                        w.ui.draw(&shm, &qh, animate, |cv| app.paint(id, cv));
+                        w.ui.draw(&shm, &qh, animate, paint);
                     }
                     Some(role) => {
                         let look = WindowLook { margin: role.margin(), at: crate::glass::window_origin(id), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
                         let (size, buf) = (role.size, &mut role.buf);
-                        w.ui.draw(&shm, &qh, animate, |cv| paint_card(cv, size, buf, look, |inner| app.paint(id, inner)));
+                        w.ui.draw(&shm, &qh, animate, |cv| paint_card(cv, size, buf, look, &mut paint));
                     }
                 }
             }
@@ -1141,6 +1171,10 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
         let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s);
+        if cv.asks() {
+            // A card an app paints by itself, off the surface's corner.
+            inner = inner.part_of(cv, m, m);
+        }
         paint(&mut inner);
         if let Some(cy) = look.controls {
             chrome::paint(&mut inner, cy, look.full, look.hover);
@@ -1253,6 +1287,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             awake: Default::default(),
             menu_watch: None,
             edges: Default::default(),
+            nav: Default::default(),
         },
     };
     rt.cx.bind_dnd(&globals);
@@ -1287,6 +1322,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         rt.with(|app, cx| app.tick(cx));
         rt.follow_awake(&globals);
         rt.render();
+        // What the keyboard asked for shows in the next frame.
+        if rt.nav_turn() {
+            continue;
+        }
         // Input and messages that wake the loop see the real time.
         crate::anim::end_turn();
         queue.flush().ok();
@@ -1411,7 +1450,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 let every = Duration::from_millis((1000 / rt.cx.repeat.0.max(1)) as u64);
                 rt.cx.held = Some((raw, now + every));
                 let k = rt.cx.keymap.press(raw);
-                rt.with(|app, cx| app.key(cx, k));
+                if !rt.nav_key(k) {
+                    rt.with(|app, cx| app.key(cx, k));
+                }
             }
         }
         rt.follow_menu(name);
@@ -1750,7 +1791,10 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 rt.cx.serial = serial;
                 let (x, y) = (rt.cx.px, rt.cx.py);
                 match bs {
-                    wl_pointer::ButtonState::Pressed => (id, Pointer::Press { button, x, y }),
+                    wl_pointer::ButtonState::Pressed => {
+                        rt.nav_stop();
+                        (id, Pointer::Press { button, x, y })
+                    }
                     _ => {
                         rt.cx.move_pending = None;
                         (id, Pointer::Release { button, x, y })
@@ -1808,6 +1852,7 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             }
             wl_keyboard::Event::Leave { .. } => {
                 rt.cx.held = None;
+                rt.nav_stop();
                 if let Some(id) = rt.cx.keyboard_on.take() {
                     rt.with(|app, cx| app.focus(cx, id, false));
                 }
@@ -1816,9 +1861,11 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             wl_keyboard::Event::Key { serial, key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 rt.cx.serial = serial;
                 let k = rt.cx.keymap.press(key);
-                let repeat = rt.app.as_ref().is_some_and(|a| a.key_repeat()) && k.repeats() && rt.cx.repeat.0 > 0;
+                let repeat = rt.app.as_ref().is_some_and(|a| a.key_repeat() || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
-                rt.with(|app, cx| app.key(cx, k));
+                if !rt.nav_key(k) {
+                    rt.with(|app, cx| app.key(cx, k));
+                }
                 rt.cx.menu_changed();
             }
             wl_keyboard::Event::Key { key, .. } if rt.cx.held.is_some_and(|(k, _)| k == key) => {

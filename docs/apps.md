@@ -25,7 +25,8 @@ soft lights each, dithered against banding. It is painted once per preset and
 output size, then only copied to the screen. Or a picture of the user's (Settings,
 Appearance, Background): it is turned upright, made no larger than the largest screen
 needs and kept as `~/.config/lite/wallpaper-<number>.png`, so the lock screen and the
-glass show it too and the original may go.
+glass show it too and the original may go. Every screen has it. It also looks after
+the screens that come and go ([session.md](session.md#screens)).
 
 A right click on the empty desktop opens LiteAura's menu: the way out of a fullscreen
 window on another screen, a new workspace, remove this one, switch to another, the
@@ -35,6 +36,7 @@ layout (windows or tiling), edit the widgets. A click elsewhere or Esc closes it
 lite-background [reload]                 # run, or tell the running one to reload
 lite-background picture FILE             # a PNG, JPEG, WebP, GIF or BMP as the wallpaper
 lite-background input                    # give sway the mouse, touchpad and keyboard settings
+lite-background fix-outputs              # the screens as saved, at least one on; run once by the session
 lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and exit
 ```
 
@@ -329,7 +331,7 @@ starts it with no window.
 |---|---|
 | Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Display | Screen brightness (the backlight), the screens sway reports (model, size, rate, scale) |
+| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |

@@ -187,7 +187,7 @@ pub fn panel_items(me: &Pdf, w: f32) -> Vec<(f32, f32, PanelItem)> {
     let Some(list) = &d.comments else { return out };
     if list.is_empty() {
         let lines = wrap(t("plugin.pdf.panel.empty"), w - 32.0, 6);
-        let h = 24.0 + lines.len() as f32 * LINE;
+        let h = 24.0 + lines.len() as f32 * lite_ui::theme::line(LINE);
         push(h, PanelItem::Empty(lines), &mut y);
         return out;
     }
@@ -199,7 +199,7 @@ pub fn panel_items(me: &Pdf, w: f32) -> Vec<(f32, f32, PanelItem)> {
         }
         let body = cm.text.clone().unwrap_or_default();
         let lines = if body.trim().is_empty() { Vec::new() } else { wrap(body.trim(), w - 24.0 - 2.0 * CARD_PAD, 4) };
-        let h = CARD_PAD + 18.0 + lines.len() as f32 * LINE + 6.0 + BTN + CARD_PAD + 8.0;
+        let h = CARD_PAD + 18.0 + lines.len() as f32 * lite_ui::theme::line(LINE) + 6.0 + BTN + CARD_PAD + 8.0;
         push(h, PanelItem::Comment(i, lines), &mut y);
     }
     out
@@ -651,7 +651,7 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
                 }
                 PanelItem::Empty(lines) => {
                     for (k, l) in lines.iter().enumerate() {
-                        text.draw(cv, l, r.0 + 4.0, r.1 + 18.0 + k as f32 * LINE, 13.0, Weight::Regular, muted);
+                        text.draw(cv, l, r.0 + 4.0, r.1 + 18.0 + k as f32 * lite_ui::theme::line(LINE), 13.0, Weight::Regular, muted);
                     }
                 }
                 PanelItem::Mark(i) => {
@@ -681,7 +681,7 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
                     let head = if who.is_empty() { kind } else { format!("{kind} · {who}") };
                     text.draw_fit(cv, &head, card.0 + CARD_PAD + 16.0, card.1 + CARD_PAD + 13.0, 12.5, Weight::Medium, fg, card.2 - 2.0 * CARD_PAD - 16.0);
                     for (k, l) in lines.iter().enumerate() {
-                        text.draw(cv, l, card.0 + CARD_PAD, card.1 + CARD_PAD + 18.0 + 14.0 + k as f32 * LINE, 13.0, Weight::Regular, fg);
+                        text.draw(cv, l, card.0 + CARD_PAD, card.1 + CARD_PAD + 18.0 + 14.0 + k as f32 * lite_ui::theme::line(LINE), 13.0, Weight::Regular, fg);
                     }
                     let can_edit = cm.parent.is_none();
                     for (b, k) in card_buttons(r, can_edit) {

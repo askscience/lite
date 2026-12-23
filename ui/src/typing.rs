@@ -51,10 +51,11 @@ const US: [(u32, char, char); 47] = [
 ];
 
 /// Keys with a name: evdev code, keysym.
-const NAMED: [(u32, &str); 12] = [
+const NAMED: [(u32, &str); 18] = [
     (code::ESC, "Escape"), (code::BACKSPACE, "BackSpace"), (code::TAB, "Tab"), (code::ENTER, "Return"),
     (57, "space"), (42, "Shift_L"), (29, "Control_L"), (code::DELETE, "Delete"),
     (code::UP, "Up"), (code::DOWN, "Down"), (code::LEFT, "Left"), (code::RIGHT, "Right"),
+    (code::HOME, "Home"), (code::END, "End"), (code::PAGE_UP, "Prior"), (code::PAGE_DOWN, "Next"), (code::F6, "F6"), (code::MENU, "Menu"),
 ];
 
 /// Key codes for everything else: from F13 up to the last one XKB can name.

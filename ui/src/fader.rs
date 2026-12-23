@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_circle, fill_rect, fill_rrect, Canvas};
 use crate::color::{fade, rgba};
 use crate::geom::R;
@@ -199,6 +200,8 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, value: f32, meter: Option<&
     let th = theme::current();
     let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
     let t = track(r);
+    let pad = crate::nav::SLIDER_PAD;
+    access::add(cv, (r.0, t.1 - pad, r.2, t.3 + 2.0 * pad), || Info::new(Role::Slider, "").value(place(value)));
     for db in [6.0f32, 0.0, -6.0, -12.0, -24.0, -48.0] {
         let y = (t.1 + t.3 * (1.0 - place(from_db(db)))).round();
         fill_rect(cv, t.0 - 7.0, y, 5.0, 1.0, fade(muted, 0.5));

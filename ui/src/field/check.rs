@@ -8,6 +8,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_circle, fill_ring, fill_rrect, Canvas};
 use crate::color::{fade, mix};
 use crate::geom::R;
@@ -20,6 +21,7 @@ use crate::theme;
 /// `hover` 0..=1 brightens the ring and hints the check.
 #[allow(clippy::too_many_arguments)]
 pub fn round_check(cv: &mut Canvas, cx: f32, cy: f32, d: f32, done: bool, ring: Option<Color>, width: f32, hover: f32) {
+    access::add(cv, (cx - d / 2.0, cy - d / 2.0, d, d), || Info::new(Role::Switch, "").on(done));
     let r = d / 2.0;
     if !cv.visible(cx - r - 1.0, cy - r - 1.0, d + 2.0, d + 2.0) {
         return;
@@ -41,6 +43,7 @@ pub fn round_check(cv: &mut Canvas, cx: f32, cy: f32, d: f32, done: bool, ring: 
 
 /// A square checkbox filling `r` (rounded by a quarter of its side).
 pub fn checkbox(cv: &mut Canvas, r: R, checked: bool, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Switch, "").on(checked));
     if !cv.visible(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0) {
         return;
     }
@@ -60,6 +63,7 @@ pub fn checkbox(cv: &mut Canvas, r: R, checked: bool, hover: f32) {
 /// `checked`, filled with the text color and a check in `ink` (the surface's
 /// background). `hover` 0..=1 brightens the ring and hints the check.
 pub fn text_box(cv: &mut Canvas, r: R, checked: bool, border: Option<Color>, width: f32, ink: Color, hover: f32) {
+    access::add(cv, r, || Info::new(Role::Switch, "").on(checked));
     if !cv.visible(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0) {
         return;
     }

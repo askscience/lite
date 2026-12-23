@@ -11,6 +11,7 @@
 //! keypad::cap(cv, &mut text, r, &Cap::letter("a", 15.0), hover, pressed);
 //! ```
 
+use crate::access::{self, Info};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::color::{fade, mix};
 use crate::geom::{overlaps, R};
@@ -58,6 +59,8 @@ pub fn cap(cv: &mut Canvas, text: &mut Text, r: R, c: &Cap, hover: f32, down: bo
         return;
     }
     let th = theme::current();
+    access::add(cv, r, || Info::button(c.label).icon(c.icon).on(down));
+    let _parts = access::quiet(cv);
     let radius = th.num("style.control_radius").min(r.3 / 2.0);
     let ink = th.color("palette.text");
     let fg = match c.look {
@@ -142,6 +145,8 @@ pub fn slot(cv: &mut Canvas, text: &mut Text, r: R, s: &Slot, hover: f32, down: 
     if s.word.is_empty() {
         return;
     }
+    access::add(cv, r, || Info::button(s.word));
+    let _parts = access::quiet(cv);
     let ink = th.color("palette.text");
     let radius = th.num("style.control_radius").min(r.3 / 2.0);
     let fg = if down {

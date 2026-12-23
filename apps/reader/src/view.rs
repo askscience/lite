@@ -579,7 +579,7 @@ pub fn footnote(me: &Reader, text: &str, chapter: usize, anchor: String, from: (
     }
     let go = Button::new(t("plugin.reader.action.goToNote"), ButtonKind::Ghost).icon(icons::arrow_left).size(13.0);
     let gw = go.width(&me.text);
-    let h = 16.0 + lines.len() as f32 * 20.0 + 8.0 + 34.0 + 10.0;
+    let h = 16.0 + lines.len() as f32 * lite_ui::theme::line(20.0) + 8.0 + 34.0 + 10.0;
     let card = lite_ui::overlay::popover((from.0 - 20.0, from.1 - 10.0, 40.0, 20.0), w, h, (me.w, me.h));
     let go_r = (card.0 + card.2 - 10.0 - gw, card.1 + card.3 - 10.0 - 34.0, gw, 34.0);
     Footnote { lines, chapter, anchor, card, go: go_r }
@@ -1138,7 +1138,7 @@ fn paint_footnote(me: &mut Reader, cv: &mut Canvas, card: R, go: R) {
     let mut y = card.1 + 16.0 + 13.5;
     for l in &f.lines {
         me.text.draw(cv, l, card.0 + 14.0, y.round(), 13.5, Weight::Regular, fg);
-        y += 20.0;
+        y += lite_ui::theme::line(20.0);
     }
     Button::new(t("plugin.reader.action.goToNote"), ButtonKind::Ghost).icon(icons::arrow_left).size(13.0).paint(cv, &mut me.text, go, me.fx.get(Hit::FootGo));
 }

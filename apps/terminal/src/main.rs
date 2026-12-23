@@ -981,6 +981,11 @@ fn start_from(arg: &Value) -> Start {
 }
 
 impl App for Main {
+    /// Every key belongs to the program that runs.
+    fn own_key(&self, id: Id, _k: &Key) -> bool {
+        self.win(id).is_some_and(|i| self.wins[i].dialog.is_none() && self.wins[i].menu.is_none())
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if let Some(wi) = self.win(id) {
             view::paint(self, wi, cv);

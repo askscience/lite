@@ -298,7 +298,7 @@ impl Studio {
                 let mut lines = Vec::new();
                 text.wrap(s, 12.5, Weight::Regular, r.2, &mut lines);
                 for (i, (a, b)) in lines.iter().enumerate() {
-                    text.draw(cv, &s[*a..*b], r.0, r.1 + 12.5 + i as f32 * 17.0, 12.5, Weight::Regular, tone(*tn));
+                    text.draw(cv, &s[*a..*b], r.0, r.1 + 12.5 + i as f32 * lite_ui::theme::line(17.0), 12.5, Weight::Regular, tone(*tn));
                 }
             }
             Kind::Area(a) => {

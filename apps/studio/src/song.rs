@@ -171,7 +171,7 @@ impl Studio {
             }
             let mut lines = Vec::new();
             text.wrap(s, 12.5, Weight::Regular, iw, &mut lines);
-            let h = lines.len() as f32 * 17.0;
+            let h = lines.len() as f32 * lite_ui::theme::line(17.0);
             b.add((X, *y, iw, h), None, Kind::Note { s: s.to_string(), tone });
             *y += h + 8.0;
         };

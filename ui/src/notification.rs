@@ -17,6 +17,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::button::{Button, ButtonKind};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::geom::R;
@@ -233,6 +234,7 @@ impl Row<'_> {
             return;
         }
         let th = theme::current();
+        access::add(cv, r, || Info::new(Role::Row, self.title));
         widgets::highlight(cv, r, 10.0, 0.08, hover);
         let accent = th.color("palette.accent");
         let mut soft = accent;

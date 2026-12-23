@@ -3697,6 +3697,7 @@ dependencies = [
  "memmap2",
  "resvg",
  "rustix 0.38.44",
+ "rustybuzz",
  "serde_json",
  "wayland-client",
  "wayland-protocols",

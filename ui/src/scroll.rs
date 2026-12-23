@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use crate::access::{self, Info, Role};
 use crate::anim::{Anim, Ease};
 use crate::canvas::{fill_rrect, Canvas};
 use crate::geom::R;
@@ -90,8 +91,10 @@ impl Scroll {
         self.max() > 0.5
     }
 
-    /// The scrollbar at the right edge of view `r`, when the content is taller.
+    /// The scrollbar at the right edge of view `r`, when the content is taller. Call
+    /// it always: the keyboard learns from it which part scrolls ([`crate::access`]).
     pub fn paint_bar(&self, cv: &mut Canvas, r: R) {
+        access::add(cv, r, || Info { role: Some(Role::Scroll), value: self.pos.value(), max: self.max(), moving: self.running(), ..Info::default() });
         if !self.scrolls() {
             return;
         }

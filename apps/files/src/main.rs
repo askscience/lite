@@ -990,6 +990,10 @@ impl App for Files {
         self.window_menu_do(cx, action);
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

@@ -211,17 +211,17 @@ impl Sheet {
             let h = match it {
                 Item::Hint(s, _) => {
                     text.wrap(s, HINT, Weight::Regular, iw, &mut ln);
-                    ln.len().max(1) as f32 * HINT_LINE
+                    ln.len().max(1) as f32 * lite_ui::theme::line(HINT_LINE)
                 }
                 Item::Field { hint, .. } => {
                     text.wrap(hint, 12.0, Weight::Regular, iw, &mut ln);
-                    LABEL_H + FIELD_H + if ln.is_empty() { 0.0 } else { 4.0 + ln.len() as f32 * 16.0 }
+                    LABEL_H + FIELD_H + if ln.is_empty() { 0.0 } else { 4.0 + ln.len() as f32 * lite_ui::theme::line(16.0) }
                 }
                 Item::Seg(_) => LABEL_H + SEG_H,
                 Item::Toggle(i) => self.toggles.get(*i as usize).map(|(r, _)| r.h).unwrap_or(0.0),
                 Item::Choice(_, label, _) => {
                     text.wrap(label, 14.0, Weight::Regular, iw - 34.0, &mut ln);
-                    (ln.len().max(1) as f32 * 19.0 + 12.0).max(36.0)
+                    (ln.len().max(1) as f32 * lite_ui::theme::line(19.0) + 12.0).max(36.0)
                 }
                 Item::Progress(..) => 26.0,
                 Item::Buttons(_) => BTN_H,
@@ -385,14 +385,14 @@ impl Sheet {
                                 Tone::Text => fg,
                                 Tone::Danger => danger,
                             };
-                            draw_lines(cv, text, s, lines, r.0, r.1, HINT, HINT_LINE, Weight::Regular, c);
+                            draw_lines(cv, text, s, lines, r.0, r.1, HINT, lite_ui::theme::line(HINT_LINE), Weight::Regular, c);
                         }
                         Item::Field { idx, label, placeholder, hint, .. } => {
                             text.draw_fit(cv, label, r.0, r.1 + 14.0, 12.5, Weight::Medium, fg, r.2);
                             if let Some(f) = self.fields.get(*idx as usize) {
                                 f.paint(cv, text, (r.0, r.1 + LABEL_H, r.2, FIELD_H), FIELD_TEXT, placeholder);
                             }
-                            draw_lines(cv, text, hint, lines, r.0, r.1 + LABEL_H + FIELD_H + 4.0, 12.0, 16.0, Weight::Regular, muted);
+                            draw_lines(cv, text, hint, lines, r.0, r.1 + LABEL_H + FIELD_H + 4.0, 12.0, lite_ui::theme::line(16.0), Weight::Regular, muted);
                         }
                         Item::Seg(label) => {
                             text.draw_fit(cv, label, r.0, r.1 + 14.0, 12.5, Weight::Medium, fg, r.2);
@@ -406,8 +406,8 @@ impl Sheet {
                         }
                         Item::Choice(k, label, on) => {
                             field::round_check(cv, r.0 + 11.0, r.1 + r.3 / 2.0, 20.0, *on, None, 1.5, hover(SHit::Choice(*k)));
-                            let top = r.1 + (r.3 - lines.len().max(1) as f32 * 19.0) / 2.0;
-                            draw_lines(cv, text, label, lines, r.0 + 34.0, top - 1.0, 14.0, 19.0, Weight::Regular, fg);
+                            let top = r.1 + (r.3 - lines.len().max(1) as f32 * lite_ui::theme::line(19.0)) / 2.0;
+                            draw_lines(cv, text, label, lines, r.0 + 34.0, top - 1.0, 14.0, lite_ui::theme::line(19.0), Weight::Regular, fg);
                         }
                         Item::Progress(frac, caption) => {
                             let cw = if caption.is_empty() { 0.0 } else { text.width(caption, 12.0, Weight::Regular) + 10.0 };

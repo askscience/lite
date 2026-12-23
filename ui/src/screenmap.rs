@@ -11,6 +11,7 @@
 //! if let Some(places) = m.release() { /* where each stands now */ }
 //! ```
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_ring, fill_rrect};
 use crate::text::{Text, Weight};
 use crate::{color, inside, theme, Canvas, R};
@@ -249,6 +250,7 @@ impl ScreenMap {
                 continue;
             }
             let on = i == chosen;
+            access::add(cv, r, || Info::new(Role::Row, labels.get(i).map(String::as_str).unwrap_or("")).on(on));
             fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, field);
             fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, color::fade(accent, if on { 0.22 } else { 0.06 + 0.08 * hover(i) }));
             let line = if on { accent } else { color::fade(ink, 0.35) };

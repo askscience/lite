@@ -152,7 +152,7 @@ Italian.
 |---|---|---|---|
 | `style.radius` | number 0.0 to 28.0, step 1.0 | `16` | Panel corners |
 | `style.control_radius` | number 0.0 to 20.0, step 1.0 | `10` | Control corners |
-| `style.text_scale` | number 0.85 to 1.25, step 0.05 | `1` | Text size |
+| `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
 | `style.reduced_motion` | switch | `false` | Reduced motion: moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
 | `style.shadows` | switch | `true` | Shadows |

@@ -636,6 +636,12 @@ fn parse_anchor(s: &str) -> Option<(f32, f32)> {
 }
 
 impl App for Notifications {
+    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
+        if self.ov.id == Some(id) {
+            out.hits(&self.hits);
+        }
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if self.ov.id == Some(id) {
             let mut ov = std::mem::replace(&mut self.ov, Overlay::new(APP, "panel.menu_backdrop"));

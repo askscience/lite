@@ -527,6 +527,11 @@ impl Impress {
 }
 
 impl App for Impress {
+    /// Tab goes to the next box or cell; a running show takes every key.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        self.show.is_some() || (k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open())
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         if self.show.is_some() {
             present::paint(self, cv);

@@ -172,9 +172,7 @@ pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art>, title: &str
         return;
     }
     let th = theme::current();
-    if hover > 0.0 {
-        widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 10.0, 0.06, hover);
-    }
+    widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 10.0, 0.06, hover);
     let cy = r.1 + r.3 / 2.0;
     let mut x = r.0;
     match art {
