@@ -213,15 +213,19 @@ published from a developer machine.
 
 | Trigger | What runs |
 |---|---|
-| tag `v<version>` | build, packages, repositories, install tests, publish |
+| tag `v<version>` | publish what a run by hand built from the same commit; without one: build, packages, repositories, install tests, publish |
 | Actions, "Publish Lite packages", Run workflow | the same; publishes only with **publish** ticked |
 
 The jobs:
 
+0. **plan**: checks that a tag is `v` + the version of `lite-desktop` in
+   `packaging/packages.toml`, and looks for an earlier run on exactly this commit
+   whose four repositories passed their install tests and are still kept
+   (`scripts/release/earlier-run.py`). With one, jobs 1 to 3 are skipped and
+   **publish** takes its repositories, byte for byte what was tried.
 1. **build** (ubuntu runner, cargo cache): `scripts/package.sh -p /usr`, one
    cargo build of every app for `x86_64-unknown-linux-musl` (C code with
-   `musl-gcc`), one `.tar.gz` per package. On a tag it first checks that the
-   tag is `v` + the version of `lite-desktop` in `packaging/packages.toml`.
+   `musl-gcc`), one `.tar.gz` per package.
 2. **repo**, once per format, each in its own job:
    - `scripts/release/nfpm-configs.py` unpacks the archives and writes one nfpm
      config per package, with each format's dependencies under `overrides`;
@@ -258,16 +262,20 @@ The jobs:
    push workflow files, so `lite-packages` cannot run a release workflow, and
    the signed repositories are the way to install anyway.
 
-To release:
+To release, building once:
 
 ```sh
-# raise version in [package.lite-desktop] of packaging/packages.toml, commit
-git tag v0.1.0
-git push origin v0.1.0
+# 1. The last commit: versions raised, lite-desktop's in packaging/packages.toml too.
+git push origin work/<version>          # check.yml: every test
+# 2. The packages of that commit, signed and installed, not published:
+gh workflow run publish.yml --ref work/<version> -f publish=false
+# 3. Try its programs (artifacts lite-archives, lite-archives-atom), then tag the same
+#    commit: online in some minutes. Another commit, even an empty one, builds again.
+git push origin HEAD:master && git tag v<version> && git push origin v<version>
 ```
 
-A dry run (everything but publishing): Actions, Publish Lite packages, Run
-workflow, publish off.
+The repositories are kept five days for step 3. A tag without step 2, or after
+that, builds and tests everything itself.
 
 Actions minutes (free, the repository is public; its runners have 4 CPUs): the
 build is the bulk. The **swayfx** jobs cost about 5
@@ -281,8 +289,8 @@ minutes (installing sway and its dependencies in the test container is most of
 it) and publishing 1 to 2: about 35 billed minutes per release with a warm
 cache, about 60 with a cold one. There is no CI on every push: a build of the
 release binaries costs most of a release, and pushes are many a day; run the
-workflow by hand instead (publish off). Artifacts are kept one day, and the
-site artifacts are only uploaded when publishing.
+workflow by hand instead (publish off). Artifacts are kept one day, the signed
+repositories (`site-*`) five.
 
 ## SwayFX
 

@@ -4,6 +4,9 @@
 #
 # - Tag v<version> (the version of lite-desktop in packaging/packages.toml):
 #   build, package, test, publish.
+#   When a run by hand already did the first three on the same commit, its
+#   repositories are published as they are: nothing is built twice, and what
+#   goes online is what was tried.
 # - Run by hand (workflow_dispatch): build, package and test; publish only
 #   when the `publish` input is on.
 name: Publish Lite packages
@@ -33,11 +36,52 @@ env:
   NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
 
 jobs:
+  # What this run is for, and whether an earlier one on this very commit left
+  # the four signed repositories that passed their install tests (`from`).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+      from: ${{ steps.from.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release version
+        id: meta
+        env:
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: |
+          set -eu
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("packaging/packages.toml", "rb"))["package"]["lite-desktop"]["version"])')
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but lite-desktop in packaging/packages.toml is $version."
+            exit 1
+          fi
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ] || [ "$PUBLISH_INPUT" = true ]; then publish=true; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Lite $version, publish: $publish"
+
+      - name: Repositories already built from this commit
+        id: from
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/earlier-run.py --repo "$GITHUB_REPOSITORY" --commit "$(git rev-parse HEAD)" --not "$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+
   # Vosk and eSpeak NG for lite-voice, built once per NATIVE_VERSION of
   # voice/native/build.sh (about 40 minutes in an Alpine container) and kept
   # as the assets of the release voice-native-<version>: later runs download
   # them (seconds). Raise NATIVE_VERSION when build.sh changes.
   voice-native:
+    needs: plan
+    if: needs.plan.outputs.from == ''
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -79,6 +123,8 @@ jobs:
   # minutes each). Kept in the Actions cache per format, distribution release
   # and build script: a release that changes neither only restores it.
   swayfx:
+    needs: plan
+    if: needs.plan.outputs.from == ''
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -133,6 +179,8 @@ jobs:
   # container (packaging/browser/build.sh). Kept in the Actions cache per format,
   # distribution release and the sources it builds from.
   browser:
+    needs: plan
+    if: needs.plan.outputs.from == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -188,6 +236,8 @@ jobs:
   # for glibc (deb and rpm, on Debian 13) and one for musl (apk). Bevy is most of
   # it. Kept in the Actions cache per C library and sources.
   games:
+    needs: plan
+    if: needs.plan.outputs.from == ''
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -296,7 +346,6 @@ jobs:
     timeout-minutes: 90
     # Built twice: for any x86-64 processor, and for the Intel Atoms of old
     # netbooks (in-order cores that gain most from code scheduled for them).
-    # The outputs are the same from both.
     strategy:
       matrix:
         include:
@@ -304,28 +353,8 @@ jobs:
             archives: lite-archives
           - cpu: bonnell
             archives: lite-archives-atom
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-      publish: ${{ steps.meta.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Release version
-        id: meta
-        env:
-          PUBLISH_INPUT: ${{ inputs.publish }}
-        run: |
-          set -eu
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("packaging/packages.toml", "rb"))["package"]["lite-desktop"]["version"])')
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME, but lite-desktop in packaging/packages.toml is $version."
-            exit 1
-          fi
-          publish=false
-          if [ "$GITHUB_EVENT_NAME" = push ] || [ "$PUBLISH_INPUT" = true ]; then publish=true; fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "Lite $version, publish: $publish"
 
       - name: Install the musl C compiler
         run: |
@@ -493,20 +522,25 @@ jobs:
               "$PWD/scripts/release/smoke-test.sh" "$FORMAT" "http://127.0.0.1:8000$DIR" "$PWD/work/site$DIR"
           done
 
-      - if: needs.build.outputs.publish == 'true'
-        uses: actions/upload-artifact@v4
+      # Kept for a release tag on this commit (the `plan` job).
+      - uses: actions/upload-artifact@v4
         with:
           name: site-${{ matrix.format }}${{ matrix.suffix }}
           path: work/site
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 5
           compression-level: 0
 
   # Only when every distribution passed: the site to askscience/lite-packages
   # (one commit on main, replaced each time; GitHub Pages serves it).
   publish:
-    needs: [build, repo]
-    if: needs.build.outputs.publish == 'true'
+    needs: [plan, repo]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true' &&
+      (needs.plan.outputs.from != '' || needs.repo.result == 'success')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -517,6 +551,9 @@ jobs:
           pattern: site-*
           path: work/site
           merge-multiple: true
+          # This run's, or those of the run that already tried them.
+          run-id: ${{ needs.plan.outputs.from || github.run_id }}
+          github-token: ${{ github.token }}
 
       # Piper's helper, which lite-voice downloads with the first Piper voice.
       # Built once by voice/native/piper.sh and kept as a release asset: the
@@ -562,12 +599,12 @@ jobs:
           done
 
       - name: Complete the site
-        run: scripts/release/site.sh work/site "${{ needs.build.outputs.version }}"
+        run: scripts/release/site.sh work/site "${{ needs.plan.outputs.version }}"
 
       - name: Push to askscience/lite-packages
         env:
           DEPLOY_KEY: ${{ secrets.LITE_PACKAGES_DEPLOY_KEY }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -eu
           [ -n "$DEPLOY_KEY" ] || { echo "::error::The LITE_PACKAGES_DEPLOY_KEY secret is not set."; exit 1; }
