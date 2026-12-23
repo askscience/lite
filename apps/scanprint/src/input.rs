@@ -132,7 +132,7 @@ impl ScanPrint {
             }
             Hit::Web => {
                 if let Some(u) = self.current().and_then(|d| d.web()) {
-                    let _ = std::process::Command::new("sh").args(["-c", r#"setsid xdg-open "$0" >/dev/null 2>&1 &"#, u]).status();
+                    lite_core::open::later(u);
                 }
             }
             Hit::Rename => {

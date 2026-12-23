@@ -17,7 +17,8 @@ sway, or SwayFX ([Compositor](#compositor)):
   `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmap`),
   English with a US keyboard when the system names none; sway takes the layout from them because
   the system sway config sets none;
-- `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
+- `XDG_CURRENT_DESKTOP=Lite:sway` (Lite for its default apps,
+  [default-apps.md](default-apps.md); sway for the portals), `XDG_SESSION_TYPE=wayland`;
 - `XDG_DATA_DIRS` with the Flatpak export folders, so Flatpak apps show in the
   launcher and the dock;
 - a D-Bus session bus (`dbus-run-session`) as long as sway lives.
@@ -176,7 +177,7 @@ exec sh -c 'lite-background fix-outputs; \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
     lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
-    lite-clipboard &'
+    lite-clipboard & lite-sync --daemon &'
 ```
 
 ### Screens
@@ -246,6 +247,8 @@ birthdays ([notifications.md](notifications.md)).
 `lite-lock --daemon` locks the session when nobody is there and before sleep and
 turns the screens off ([lock.md](lock.md)). `lite-clipboard` remembers what is copied
 ([apps.md](apps.md#lite-clipboard)).
+`lite-sync --daemon` keeps settings and themes the same on one's computers; it quits at
+once while sync is off, as it is at first ([sync.md](sync.md)).
 `lite-keyboard --daemon` keeps the on-screen keyboard ready to open with a text
 field; it quits at once when the keyboard is off in its settings, as it is by
 default without a touch screen ([apps/keyboard](../apps/keyboard)).

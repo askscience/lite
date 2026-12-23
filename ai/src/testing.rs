@@ -100,3 +100,142 @@ fn serve(mut c: TcpStream, seen: &Mutex<Vec<(String, String, String)>>, routes: 
     let _ = write!(c, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     let _ = c.write_all(&body);
 }
+
+#[cfg(feature = "net")]
+#[derive(Default)]
+struct Shelf {
+    files: Vec<(String, Vec<u8>)>,
+    moved: Vec<(String, String)>,
+    closed: Vec<String>,
+    heads: Vec<String>,
+    /// Bytes given before a drop, and how many more drops.
+    cut: (usize, u32),
+    whole_only: bool,
+}
+
+/// A server of files for the downloads: ranges, connections that drop,
+/// redirects, refusals.
+#[cfg(feature = "net")]
+pub struct Files {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    shelf: Arc<Mutex<Shelf>>,
+}
+
+#[cfg(feature = "net")]
+impl Files {
+    pub fn start(files: Vec<(&str, Vec<u8>)>) -> Files {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let shelf = Arc::new(Mutex::new(Shelf { files: files.into_iter().map(|(p, d)| (p.to_string(), d)).collect(), ..Shelf::default() }));
+        let (st, sh) = (stop.clone(), shelf.clone());
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                if st.load(Ordering::SeqCst) {
+                    break;
+                }
+                if let Ok(c) = c {
+                    let sh = sh.clone();
+                    std::thread::spawn(move || give(c, &sh));
+                }
+            }
+        });
+        Files { port, stop, shelf }
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// The next `times` answers stop after `bytes`.
+    pub fn cut(&self, bytes: usize, times: u32) {
+        self.shelf.lock().unwrap().cut = (bytes, times);
+    }
+
+    pub fn no_ranges(&self) {
+        self.shelf.lock().unwrap().whole_only = true;
+    }
+
+    pub fn redirect(&self, from: &str, to: String) {
+        self.shelf.lock().unwrap().moved.push((from.to_string(), to));
+    }
+
+    pub fn deny(&self, path: &str) {
+        self.shelf.lock().unwrap().closed.push(path.to_string());
+    }
+
+    pub fn heads(&self) -> Vec<String> {
+        self.shelf.lock().unwrap().heads.clone()
+    }
+
+    /// Where each request asked to start.
+    pub fn ranges(&self) -> Vec<Option<u64>> {
+        self.heads().iter().map(|h| start_of(h)).collect()
+    }
+}
+
+#[cfg(feature = "net")]
+impl Drop for Files {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+    }
+}
+
+#[cfg(feature = "net")]
+fn start_of(head: &str) -> Option<u64> {
+    head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("range: bytes=")?.trim_end_matches('-').parse().ok())
+}
+
+#[cfg(feature = "net")]
+fn give(mut c: TcpStream, shelf: &Mutex<Shelf>) {
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+        match c.read(&mut buf) {
+            Ok(n) if n > 0 => raw.extend_from_slice(&buf[..n]),
+            _ => return,
+        }
+    }
+    let head = String::from_utf8_lossy(&raw).to_string();
+    let target = head.split_whitespace().nth(1).unwrap_or("").to_string();
+    let path = target.split('?').next().unwrap_or("").to_string();
+    let answer = {
+        let mut s = shelf.lock().unwrap();
+        s.heads.push(head.clone());
+        if let Some((_, to)) = s.moved.iter().find(|m| m.0 == path) {
+            Err(format!("302 Found\r\nLocation: {to}"))
+        } else if s.closed.contains(&path) {
+            Err("403 Forbidden".to_string())
+        } else {
+            // A file named with its query comes before the plain path.
+            match s.files.iter().find(|f| f.0 == target).or_else(|| s.files.iter().find(|f| f.0 == path)).map(|f| f.1.clone()) {
+                None => Err("404 Not Found".to_string()),
+                Some(d) => {
+                    let at = start_of(&head).filter(|_| !s.whole_only).map(|a| (a as usize).min(d.len()));
+                    let from = at.unwrap_or(0);
+                    let mut end = d.len();
+                    if s.cut.1 > 0 && end - from > s.cut.0 {
+                        s.cut.1 -= 1;
+                        end = from + s.cut.0;
+                    }
+                    let first = match at {
+                        Some(a) => format!("206 Partial Content\r\nContent-Range: bytes {a}-{}/{}", d.len() - 1, d.len()),
+                        None => "200 OK".to_string(),
+                    };
+                    Ok((first, d.len() - from, d[from..end].to_vec()))
+                }
+            }
+        }
+    };
+    match answer {
+        Err(line) => {
+            let _ = write!(c, "HTTP/1.1 {line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+        Ok((first, len, body)) => {
+            let _ = write!(c, "HTTP/1.1 {first}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+            let _ = c.write_all(&body);
+        }
+    }
+}

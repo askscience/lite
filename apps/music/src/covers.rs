@@ -55,6 +55,11 @@ pub fn source_of(url: &str) -> Option<String> {
     (url.starts_with("https://") || url.starts_with("http://") || url.starts_with('/')).then(|| url.to_string())
 }
 
+/// Whether two sizes of a picture have the same outline (round or not).
+fn same_shape(a: &Key, b: &Key) -> bool {
+    (a.2 * 2 + 1 >= a.1) == (b.2 * 2 + 1 >= b.1)
+}
+
 struct Done(Key, Option<Pixmap>);
 
 #[derive(Default)]
@@ -107,6 +112,14 @@ impl Covers {
             *used = clock;
             p.clone()
         })
+    }
+
+    /// The pixmap of the same picture and shape whose size is the closest to
+    /// `key`'s: it stands in while a window is being resized, until the exact
+    /// one is made.
+    pub fn near(&mut self, key: &Key) -> Option<Rc<Pixmap>> {
+        let best = self.cache.keys().filter(|k| k.0 == key.0 && same_shape(k, key)).min_by_key(|k| k.1.abs_diff(key.1)).cloned()?;
+        self.get(&best)
     }
 
     /// Whether `key` will never come (the source failed).
@@ -348,6 +361,20 @@ pub fn cover(img: &DynamicImage, w: u32, h: u32, round: f32) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_size_stands_in() {
+        let mut c = Covers::new().unwrap();
+        let key = |side: u32, r: u32| ("a".to_string(), side, r);
+        for (side, r) in [(100, 8), (160, 8), (150, 75)] {
+            c.cache.insert(key(side, r), (Rc::new(Pixmap::new(side, side).unwrap()), 0));
+        }
+        assert_eq!(c.near(&key(152, 8)).unwrap().width(), 160);
+        assert_eq!(c.near(&key(101, 8)).unwrap().width(), 100);
+        // A round picture never stands in for a square one, nor another source.
+        assert_eq!(c.near(&key(160, 80)).unwrap().width(), 150);
+        assert!(c.near(&("b".to_string(), 100, 8)).is_none());
+    }
 
     #[test]
     fn sources() {

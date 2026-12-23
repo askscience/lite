@@ -10,6 +10,8 @@ pub struct Settings {
     pub dock_size: usize,
     /// A preset, or a picture's number ([`crate::wallpaper`]).
     pub wallpaper: usize,
+    /// A wallpaper that can move (a GIF) does.
+    pub wallpaper_moves: bool,
     /// Desktop entry ids (file names without .desktop), in dock order.
     pub pinned: Vec<String>,
     /// Minutes without input after which the session locks (0: never), and after
@@ -76,6 +78,7 @@ impl Default for Settings {
             intellihide: true,
             dock_size: 1,
             wallpaper: 0,
+            wallpaper_moves: true,
             pinned: vec!["ai.storyteller.artcraft-launcher".into(), "lite-settings".into(), "lite-terminal".into()],
             // LiteAura's lock screen comes after five minutes; here the screen goes
             // off a little later.
@@ -118,6 +121,7 @@ impl Settings {
                 "intellihide" => s.intellihide = v == "1",
                 "dock_size" => s.dock_size = v.parse().unwrap_or(1).min(2),
                 "wallpaper" => s.wallpaper = v.parse().ok().filter(|w| crate::wallpaper::is_picture(*w) || *w < crate::wallpaper::PRESETS.len()).unwrap_or(0),
+                "wallpaper_moves" => s.wallpaper_moves = v == "1",
                 "pinned" => s.pinned = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
                 "lock_after" => s.lock_after = v.parse().unwrap_or(s.lock_after),
                 "screen_off_after" => s.screen_off_after = v.parse().unwrap_or(s.screen_off_after),
@@ -142,7 +146,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         let text = format!(
-            "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n\
+            "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\nwallpaper_moves={}\npinned={}\n\
              lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n\
              clipboard={}\nclipboard_keep={}\nclipboard_mb={}\n\
              windows={}\nwindow_menu={}\n{}",
@@ -150,6 +154,7 @@ impl Settings {
             self.intellihide as u8,
             self.dock_size,
             self.wallpaper,
+            self.wallpaper_moves as u8,
             self.pinned.join(","),
             self.lock_after,
             self.screen_off_after,

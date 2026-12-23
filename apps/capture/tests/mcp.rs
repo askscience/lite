@@ -14,7 +14,13 @@ fn lists_liteauras_tools() {
     let tools = c.list_tools(TIMEOUT).unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["capture_marker", "capture_record_start", "capture_recordings", "capture_status", "capture_stop"]);
+    #[rustfmt::skip]
+    let liteaura = [
+        "capture_edit", "capture_export", "capture_graphic", "capture_import", "capture_live_start", "capture_marker", "capture_project_create", "capture_project_get", "capture_projects",
+        "capture_proposal", "capture_propose", "capture_record_start", "capture_recordings", "capture_status", "capture_stop", "capture_style", "capture_transcribe", "capture_undo",
+        "capture_voice", "capture_voices",
+    ];
+    assert_eq!(names, liteaura);
     assert!(tools.iter().find(|t| t.name == "capture_status").unwrap().read_only());
     assert!(tools.iter().find(|t| t.name == "capture_recordings").unwrap().read_only());
 }
@@ -48,6 +54,18 @@ fn tools_end_to_end() {
     assert_eq!(ask["pending"], true);
     assert_eq!(ask["request"]["source"], "window");
 
+    // Going live needs a destination of the user's; its key stays out of every answer.
+    assert!(sb.err(&mut c, "capture_live_start", json!({})).to_string().contains("no live destinations"));
+    let data = sb.data_dir("capture");
+    std::fs::create_dir_all(&data).unwrap();
+    let one = |id: &str, platform: &str, name: &str, on: bool| json!({ "id": id, "platform": platform, "name": name, "server": "rtmp://127.0.0.1:1/live", "on": on, "key": "sealed-key", "hint": "" });
+    std::fs::write(data.join("destinations.json"), json!([one("a1", "twitch", "My channel", true), one("b2", "custom", "Club", false)]).to_string()).unwrap();
+    sb.err(&mut c, "capture_live_start", json!({ "destinations": ["youtube"] }));
+    let live = sb.ok(&mut c, "capture_live_start", json!({ "destinations": ["club"], "record": true }));
+    assert_eq!((&live["pending"], &live["request"]["live"][0]["name"]), (&json!(true), &json!("Club")));
+    assert!(!live.to_string().contains("sealed-key"));
+    sb.ok(&mut c, "capture_live_start", json!({}));
+
     // A recording in progress, as the window's live file says (this
     // process stands in for the window).
     let live = sb.runtime_dir().join("lite/capture.live");
@@ -65,6 +83,7 @@ fn tools_end_to_end() {
 
     let msgs = win.messages();
     assert!(msgs.iter().any(|m| m == "ask window mic=1 window=Text\u{1f}Editor"), "{msgs:?}");
+    assert!(msgs.iter().any(|m| m == "ask screen live=b2 record=1") && msgs.iter().any(|m| m == "ask screen live=a1 record=0"), "{msgs:?}");
     assert!(msgs.iter().any(|m| m == "marker demo"), "{msgs:?}");
     assert!(msgs.iter().any(|m| m == "stop"), "{msgs:?}");
 }

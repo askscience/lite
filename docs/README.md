@@ -9,6 +9,7 @@ package each part, and how to install the whole session.
 | [architecture.md](architecture.md) | how the workspace is split: libraries, apps, session |
 | [apps.md](apps.md) | every app: what it does, command line, messages, files |
 | [messages.md](messages.md) | the message protocol between the apps |
+| [default-apps.md](default-apps.md) | which program opens a file or a link, the standard files behind it, Settings › Default apps |
 | [store.md](store.md) | the app store: package backends, AppStream catalogues, Lite's repository, the polkit agent, what each distribution needs |
 | [mcp.md](mcp.md) | every app's MCP server: tools for AI clients, the catalog cache, the lazy pool |
 | [chat.md](chat.md) | the assistant: its agent loop, tools, approvals, thinking, files |
@@ -25,6 +26,7 @@ package each part, and how to install the whole session.
 | [install.md](install.md) | installing the session on a machine |
 | [session.md](session.md) | session start, sway config, login screen |
 | [lock.md](lock.md) | the lock screen: how it stays locked, how the password is checked, the way back in |
+| [sync.md](sync.md) | sync between a person's computers: what travels, who sees what, pairing, keys, merging, threats |
 | [configuration.md](configuration.md) | user files and environment variables |
 | [theming.md](theming.md) | colors and looks: where they live today |
 | [icons.md](icons.md) | the icon library: sets, names, resolution, tint, caches |

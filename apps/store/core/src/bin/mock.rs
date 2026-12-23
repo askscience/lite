@@ -18,7 +18,7 @@ use std::time::Duration;
 use lite_store_core::mock::{self, Options};
 
 fn opts(args: &[String]) -> Options {
-    Options { seconds: args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4.0), deny: args.iter().any(|a| a == "deny"), stall: args.iter().any(|a| a == "stall") }
+    Options { seconds: args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4.0), deny: args.iter().any(|a| a == "deny"), stall: args.iter().any(|a| a == "stall"), stale: args.iter().any(|a| a == "stale") }
 }
 
 fn main() {

@@ -13,17 +13,20 @@ use lite_ui::i18n;
 pub enum Cat {
     Appearance,
     Desktop,
+    Input,
     Display,
     Sound,
     Network,
+    Sync,
     Assistant,
     Voice,
+    Apps,
     Language,
     Updates,
     About,
 }
 
-pub const CATS: [Cat; 10] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 13] = [Cat::Appearance, Cat::Desktop, Cat::Input, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Apps, Cat::Language, Cat::Updates, Cat::About];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -31,11 +34,14 @@ impl Cat {
         match self {
             Cat::Appearance => "appearance",
             Cat::Desktop => "desktop",
+            Cat::Input => "input",
             Cat::Display => "display",
             Cat::Sound => "sound",
             Cat::Network => "network",
+            Cat::Sync => "sync",
             Cat::Assistant => "assistant",
             Cat::Voice => "voice",
+            Cat::Apps => "apps",
             Cat::Language => "language",
             Cat::Updates => "updates",
             Cat::About => "about",
@@ -51,11 +57,14 @@ impl Cat {
         match self {
             Cat::Appearance => "ui/droplet",
             Cat::Desktop => "ui/grid",
+            Cat::Input => "ui/keyboard",
             Cat::Display => "ui/monitor",
             Cat::Sound => "hud/volume-2",
             Cat::Network => "hud/wifi-3",
+            Cat::Sync => "ui/refresh",
             Cat::Assistant => "ui/message-circle",
             Cat::Voice => "ui/mic",
+            Cat::Apps => "ui/launcher",
             Cat::Language => "ui/globe",
             Cat::Updates => "ui/download",
             Cat::About => "ui/info",
@@ -67,11 +76,14 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance",
             Cat::Desktop => "settings.section.desktop",
+            Cat::Input => "lite.settings.section.input",
             Cat::Display => "common.display",
             Cat::Sound => "hud.sound",
             Cat::Network => "hud.network",
+            Cat::Sync => "lite.settings.section.sync",
             Cat::Assistant => "settings.section.assistant",
             Cat::Voice => "settings.section.voice",
+            Cat::Apps => "lite.settings.section.apps",
             Cat::Language => "lite.settings.section.language",
             Cat::Updates => "plugins.tabUpdates",
             Cat::About => "plugins.about",
@@ -82,11 +94,14 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance.desc",
             Cat::Desktop => "lite.settings.section.desktop.desc",
+            Cat::Input => "lite.settings.section.input.desc",
             Cat::Display => "lite.settings.section.display.desc",
             Cat::Sound => "lite.settings.section.sound.desc",
             Cat::Network => "lite.settings.section.network.desc",
+            Cat::Sync => "lite.settings.section.sync.desc",
             Cat::Assistant => "settings.section.assistant.desc",
             Cat::Voice => "settings.section.voice.desc",
+            Cat::Apps => "lite.settings.section.apps.desc",
             Cat::Language => "lite.settings.section.language.desc",
             Cat::Updates => "lite.settings.section.updates.desc",
             Cat::About => "lite.settings.section.about.desc",
@@ -127,6 +142,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Appearance, "settings.appearance.glassBlur"),
     e(Cat::Appearance, "settings.appearance.windowOpacity"),
     ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
+    ea(Cat::Appearance, "settings.appearance.background.animated", "settings.appearance.background.heading"),
     e(Cat::Appearance, "lite.settings.icon_set"),
     e(Cat::Appearance, "lite.settings.tinted_icons"),
     e(Cat::Appearance, "lite.settings.orb_style"),
@@ -140,19 +156,19 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Desktop, "lite.settings.intellihide"),
     e(Cat::Desktop, "lite.settings.icon_size"),
     e(Cat::Desktop, "lite.settings.dock_apps"),
-    ea(Cat::Desktop, "settings.pointer.speed", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.naturalScroll", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.leftHanded", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.keyboard.hwLayout", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Desktop, "hud.clipboardHistory"),
     e(Cat::Desktop, "lite.settings.clipboard.keep"),
     e(Cat::Desktop, "lite.settings.clipboard.size"),
     e(Cat::Desktop, "lite.settings.widgets_edit"),
     e(Cat::Desktop, "lite.settings.widgets_add"),
+    ea(Cat::Input, "settings.pointer.speed", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.naturalScroll", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.leftHanded", "settings.section.pointer"),
+    ea(Cat::Input, "settings.keyboard.hwLayout", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Display, "settings.power.screenBrightness"),
     e(Cat::Display, "lite.settings.text_size"),
     e(Cat::Display, "lite.settings.screens"),
@@ -171,6 +187,14 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Network, "hud.bluetooth"),
     e(Cat::Network, "settings.remote.ts.program"),
     e(Cat::Network, "settings.remote.publicUrl"),
+    e(Cat::Sync, "lite.settings.sync.on"),
+    e(Cat::Sync, "lite.settings.sync.name"),
+    ea(Cat::Sync, "lite.settings.sync.add", "lite.settings.sync.computers"),
+    e(Cat::Sync, "lite.settings.sync.settings"),
+    e(Cat::Sync, "lite.settings.sync.themes"),
+    ea(Cat::Sync, "lite.settings.sync.net.local", "lite.settings.sync.way"),
+    ea(Cat::Sync, "lite.settings.sync.net.public", "lite.settings.sync.way"),
+    ea(Cat::Sync, "lite.settings.sync.net.own", "lite.settings.sync.way"),
     e(Cat::Assistant, "settings.assistant.enabled"),
     e(Cat::Assistant, "settings.assistant.name"),
     e(Cat::Assistant, "settings.assistant.savedSetups"),
@@ -180,10 +204,22 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "settings.assistant.apiKey"),
     e(Cat::Assistant, "settings.assistant.model"),
     e(Cat::Assistant, "settings.assistant.aiModel"),
-    e(Cat::Assistant, "settings.assistant.local.title"),
+    e(Cat::Assistant, "lite.settings.models.title"),
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
     e(Cat::Voice, "settings.voice.language"),
+    e(Cat::Apps, "lite.settings.apps.web"),
+    e(Cat::Apps, "lite.settings.apps.mail"),
+    e(Cat::Apps, "lite.settings.apps.photos"),
+    e(Cat::Apps, "lite.settings.apps.video"),
+    e(Cat::Apps, "lite.settings.apps.music"),
+    e(Cat::Apps, "lite.settings.apps.documents"),
+    e(Cat::Apps, "lite.settings.apps.spreadsheets"),
+    e(Cat::Apps, "lite.settings.apps.presentations"),
+    e(Cat::Apps, "lite.settings.apps.pdf"),
+    e(Cat::Apps, "lite.settings.apps.text"),
+    e(Cat::Apps, "lite.settings.apps.folders"),
+    e(Cat::Apps, "lite.settings.apps.archives"),
     e(Cat::Language, "settings.system.interfaceLanguage"),
     e(Cat::Language, "lite.settings.weather_place"),
     e(Cat::Updates, "lite.settings.updates_check"),
@@ -272,7 +308,9 @@ mod tests {
         let en = en.as_object().unwrap();
         let sources = [
             include_str!("main.rs"),
+            include_str!("defaults.rs"),
             include_str!("pages.rs"),
+            include_str!("sync.rs"),
             include_str!("nav.rs"),
             include_str!("display.rs"),
             include_str!("lock.rs"),
@@ -293,6 +331,18 @@ mod tests {
                     let known = en.contains_key(key) || en.keys().any(|k| k.strip_prefix(key).is_some_and(|r| r.starts_with('.')));
                     assert!(known, "{key}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_of_the_sync_page_is_in_the_catalog() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        let src = include_str!("sync.rs");
+        for call in ["tr(\"", "\"lite.settings.sync."] {
+            for part in src.split(call).skip(1) {
+                let key = format!("lite.settings.sync.{}", part.split('"').next().unwrap());
+                assert!(en.get(&key).is_some(), "{key}");
             }
         }
     }

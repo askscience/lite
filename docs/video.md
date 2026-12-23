@@ -37,7 +37,7 @@ file / URL ──▶ ffmpeg ──stdout: bgr0 frames──▶ engine thread ─
 window (lite-ui) ──▶ controls, subtitles, menus ──▶ overlay subsurface (painted only when they change)
 ```
 
-- **ffmpeg** (`apps/videos/src/engine.rs`) decodes to `bgr0` (XRGB8888,
+- **ffmpeg** (`video/src/lib.rs`, the lite-video crate) decodes to `bgr0` (XRGB8888,
   what `wl_shm` shows with no conversion) at a size that fits the window in
   device pixels (never larger than the source, even sides), at a constant
   frame rate (above 30 fps on the minimal tier, 60 elsewhere, the rate is
@@ -88,11 +88,15 @@ browser engine. Lite has no browser engine in Videos, so:
   and run by Lite freely. It changes often (YouTube changes), so Lite never
   packages it: the app looks for `LITE_YTDLP`, then its own copy
   (`~/.local/share/lite/videos/bin/yt-dlp`), then the system's on `PATH`.
-  Settings › YouTube downloads Lite's own copy from yt-dlp's latest GitHub
-  release, checked against the release's `SHA2-256SUMS`: the zipapp when
+  The first YouTube video played downloads Lite's own copy (the player says
+  so) from yt-dlp's latest GitHub release, checked against the release's `SHA2-256SUMS`: the zipapp when
   Python 3.9 or newer is there (3 MB), else the standalone build for glibc
-  or musl. The same row updates it (`yt-dlp -U`). Playing a YouTube video
-  without yt-dlp opens that row.
+  or musl. Settings › YouTube does it too, and updates it (`yt-dlp -U`).
+- When yt-dlp fails or gives 360p only, it is asked once more with the
+  system's Node.js (22 or newer) or QuickJS, after updating Lite's own copy
+  if that is older than a day.
+- YouTube refuses an address now and then (403), and an address grows old in
+  a long pause: the player asks for new ones once and goes on from there.
 
 ## Measurements
 
@@ -145,7 +149,10 @@ that cost.
 
 ## Files
 
-- `apps/videos/src/engine.rs`: the ffmpeg child, the A/V clock, frame pacing.
+- `video/src/lib.rs` (lite-video): the ffmpeg child, the A/V clock, frame
+  pacing. Videos and the preview of Files (`apps/files/src/look`) play with it.
+  Two seconds after the last playback its thread sleeps until it is told
+  something: no wake-ups.
 - `apps/videos/src/player.rs`: the player page, its controls and menus.
 - `ui/src/video.rs`: `VideoView` (the picture and overlay subsurfaces),
   `FrameTarget`, `fit`.

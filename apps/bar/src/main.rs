@@ -29,7 +29,7 @@ use lite_core::theme::{c, n, BAR_H};
 use lite_core::bus;
 use lite_ui::i18n;
 use lite_ui::anim::Fades;
-use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_LEFT};
+use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::fill_rect;
 use lite_ui::{icons, inside, widgets, Canvas, Text, Weight, R};
 use chrono::{DateTime, Datelike, Local, Timelike};
@@ -46,7 +46,8 @@ enum Button {
     Bell,
     /// The on-screen keyboard (lite-keyboard, when it is on in its settings).
     Keyboard,
-    /// A screen recording is on (lite-capture): a press stops it.
+    /// A screen recording is on (lite-capture): a press stops it, the right
+    /// button shows its controls.
     Recording,
     Power,
 }
@@ -308,6 +309,10 @@ impl App for Bar {
                     }
                 }
                 let _ = cx;
+            }
+            // The recording's controls: pause, marker, stop.
+            Pointer::Press { button: BTN_RIGHT, x, y } if at(self, x, y) == Some(Button::Recording) => {
+                bus::send("lite-capture", "controls");
             }
             _ => {}
         }

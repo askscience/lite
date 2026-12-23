@@ -23,10 +23,10 @@
 //!   blending in the compositor while only the picture shows).
 //!
 //! Positions are logical pixels in the parent surface's coordinates (a
-//! window's card starts at its margin: add [`crate::app::window_frame`] when
-//! not full screen). The subsurfaces' positions are the parent's state: they
-//! apply with the window's next commit, so the app repaints (at least a
-//! pixel of) the window after [`VideoView::place`].
+//! window's card starts at its margin: add [`crate::app::Cx::window_margin`]).
+//! The subsurfaces' positions are the parent's state: they apply with the
+//! window's next commit, so the app repaints (at least a pixel of) the window
+//! after [`VideoView::place`].
 
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -259,6 +259,13 @@ impl VideoView {
         let _ = self.conn.flush();
     }
 
+    /// Shows only the part `src` of the picture (its own pixels: x, y, width, height)
+    /// in the place given with [`VideoView::place`]; the frames to come must hold it.
+    /// Applies with the next frame.
+    pub fn crop(&mut self, src: (f64, f64, f64, f64)) {
+        self.video_vp.set_source(src.0, src.1, src.2, src.3);
+    }
+
     /// Where the picture is, when shown.
     pub fn rect(&self) -> Option<R> {
         self.shown.lock().ok().and_then(|s| s.rect)
@@ -439,8 +446,20 @@ impl FrameTarget {
         placed && (!self.tick.0.load(Ordering::Acquire) || self.last.map_or(true, |t| t.elapsed() > TICK_TIMEOUT))
     }
 
+    /// Whether the compositor asked for a frame since the last one, however long ago
+    /// that was: it does not for a surface that is covered or on a screen that is off.
+    pub fn asked(&self) -> bool {
+        !self.tick.0.load(Ordering::Acquire)
+    }
+
     /// Shows buffer `i`. Returns false when it was not shown (hidden).
     pub fn present(&mut self, i: usize) -> bool {
+        self.present_areas(i, &[(0, 0, self.size.0, self.size.1)])
+    }
+
+    /// The same for a frame that differs from the one on screen only in `areas` (x, y,
+    /// width, height in its own pixels): the compositor redraws no more than those.
+    pub fn present_areas(&mut self, i: usize, areas: &[(u32, u32, u32, u32)]) -> bool {
         let Some(b) = self.bufs.get(i) else { return false };
         let Ok(mut s) = self.shown.lock() else { return false };
         s.attached = Some(b.wl.clone());
@@ -449,7 +468,9 @@ impl FrameTarget {
         }
         b.busy.0.store(true, Ordering::Release);
         self.wl.attach(Some(&b.wl), 0, 0);
-        self.wl.damage_buffer(0, 0, self.size.0 as i32, self.size.1 as i32);
+        for a in areas {
+            self.wl.damage_buffer(a.0 as i32, a.1 as i32, a.2 as i32, a.3 as i32);
+        }
         self.tick.0.store(true, Ordering::Release);
         self.wl.frame(&self.qh, self.tick.clone());
         self.wl.commit();

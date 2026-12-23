@@ -803,10 +803,9 @@ fn main() {
     if args.first().map(String::as_str) == Some("--widgets") {
         return widget::run();
     }
-    let cwd = std::env::current_dir().unwrap_or_default();
     let cmds: Vec<String> = args
         .iter()
-        .map(|a| if a == "new" || a == "show" || a.starts_with("open ") || a.starts_with("debug ") { a.clone() } else { format!("open {}", cwd.join(a.strip_prefix("file://").unwrap_or(a)).display()) })
+        .map(|a| if a == "new" || a == "show" || a.starts_with("open ") || a.starts_with("debug ") { a.clone() } else { format!("open {}", lite_core::open::arg_path(a).display()) })
         .collect();
     if app::send(APP, cmds.first().map_or("show", String::as_str)) {
         for c in cmds.iter().skip(1) {

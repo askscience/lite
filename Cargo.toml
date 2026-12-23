@@ -44,6 +44,7 @@ members = [
     "apps/music",
     "apps/music/core",
     "audio",
+    "video",
     "crates/tsassist",
     "sys",
     "tailscale",
@@ -93,6 +94,8 @@ members = [
     "games",
     "apps/oorbit",
     "crates/oorbit-sim",
+    "apps/sync",
+    "apps/sync/core",
 ]
 
 [profile.release]

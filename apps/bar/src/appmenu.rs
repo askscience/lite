@@ -1,7 +1,7 @@
 //! The focused window's menus at the left of the bar (LiteAura:
 //! `hudWindowMenu.js`; `window_menu` in the settings).
 //!
-//! `menubar` (the default), as on a Mac: the window's icon and name, whose menu
+//! `menubar` (the default): the window's icon and name, whose menu
 //! holds what belongs to the app and to the window, then a title for each menu
 //! the window publishes (File, Edit, View...). A press opens a menu; with one open
 //! the pointer over another title opens that one, and Left and Right go from one to

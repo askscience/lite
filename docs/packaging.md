@@ -96,6 +96,7 @@ fit on GitHub Pages (1 GB).
 | lite-power | binary | sway, lite-lock, lite-session, fonts, lite-icons |
 | lite-lock | binary, translations | sway, PAM's `unix_chkpwd` (libpam-modules-bin, pam, linux-pam), fonts, lite-icons |
 | lite-overview, lite-clipboard | binary, translations | sway, fonts, lite-icons |
+| lite-sync | the sync service ([sync.md](sync.md)); no window, no texts of its own | fonts, lite-icons |
 | lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils, lite-voice) |
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |
 | lite-photos | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; ffmpeg) |
@@ -105,7 +106,7 @@ fit on GitHub Pages (1 GB).
 | lite-screenshot | binary, desktop entry, icon, widget | fonts, lite-icons (wl-clipboard, libnotify, xdg-utils); no grim or slurp: it reads the screen itself |
 | lite-studio | binary, desktop entry, icon, widget | fonts, lite-icons (alsa-utils) |
 | lite-recorder | binary, desktop entry, icon, widget | fonts, lite-icons (ffmpeg: only for exports other than FLAC and WAV) |
-| lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils) |
+| lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils, lite-browser, lite-voice) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
 | lite-keyboard | binary, desktop entry, icon | sway, ca-certificates (its dictionaries come over HTTPS), fonts, lite-icons |
 | lite-polkit-agent | binary, desktop entry (hidden) | fonts, lite-icons (polkit) |
@@ -341,6 +342,8 @@ The pins (sources checked by SHA-256, in the script):
   the blur on screen, which scales the half size picture with one bilinear
   read. `blur-saturation`: `blur_saturation` set the brightness, so the
   saturation stayed at 1.1 and a color correction pass always ran.
+  `swayfx-0.6.2-unmapped-layers`: a closed panel keeps its surface, and SwayFX 0.6 went
+  on blurring the whole screen for it; blur and shadow now go off with the surface.
 - Licenses: `/usr/share/licenses/lite-swayfx/LICENSE.swayfx`,
   `LICENSE.scenefx`, `LICENSE.wlroots` (MIT, each with its copyright notices)
   and a README naming the versions and sources. The package's license field is

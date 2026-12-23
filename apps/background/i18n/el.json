@@ -8,5 +8,6 @@
   "ctx.layout": "Διάταξη",
   "ctx.layoutTiling": "Πλακίδια",
   "ctx.layoutWindows": "Παράθυρα",
-  "widgets.edit": "Επεξεργασία γραφικών στοιχείων"
+  "widgets.edit": "Επεξεργασία γραφικών στοιχείων",
+  "settings.appearance.background.heading": "Φόντο"
 }

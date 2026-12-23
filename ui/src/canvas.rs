@@ -26,6 +26,8 @@ pub struct Canvas<'a> {
     asks: bool,
     /// How far what is painted is moved from its place ([`Canvas::shifted`]), logical.
     moved: (f32, f32),
+    /// What an opaque card painted later will hide ([`Canvas::cover`]).
+    cover: Option<R>,
 }
 
 thread_local! {
@@ -67,7 +69,7 @@ impl<'a> Canvas<'a> {
     /// A canvas whose pixels are the area at (`ox`, `oy`) of a `w`×`h` surface,
     /// one pixel per logical pixel.
     pub fn new(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0, asks: false, moved: (0.0, 0.0) }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0, asks: false, moved: (0.0, 0.0), cover: None }
     }
 
     /// A canvas for a surface of `w`×`h` logical pixels drawn at `scale` device
@@ -75,7 +77,7 @@ impl<'a> Canvas<'a> {
     /// (`ox`, `oy`), in device pixels. Painting code keeps logical coordinates;
     /// shapes, text and icons are drawn at the device resolution.
     pub fn scaled(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32, scale: f32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 }, asks: false, moved: (0.0, 0.0) }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 }, asks: false, moved: (0.0, 0.0), cover: None }
     }
 
     /// Whether the controls painted here should say what they are ([`crate::access`]).
@@ -93,6 +95,7 @@ impl<'a> Canvas<'a> {
     pub fn part_of(mut self, from: &Canvas, x: f32, y: f32) -> Canvas<'a> {
         self.asks = from.asks;
         self.moved = (from.moved.0 + x, from.moved.1 + y);
+        self.cover = from.cover.filter(|_| (x, y) == (0.0, 0.0));
         self
     }
 
@@ -124,9 +127,21 @@ impl<'a> Canvas<'a> {
         (self.ox / s, self.oy / s, self.pm.width() as f32 / s, self.pm.height() as f32 / s)
     }
 
+    /// Says that an opaque card will be painted over `r` (inside its rounded
+    /// corners): until `None`, what lies wholly under it is not [`visible`](Self::visible),
+    /// so a page that asks skips those rows and pictures.
+    pub fn cover(&mut self, r: Option<R>) {
+        self.cover = r;
+    }
+
     /// Whether anything inside `(x, y, w, h)` (logical) can show on this canvas.
     #[inline]
     pub fn visible(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        if let Some(c) = self.cover {
+            if x >= c.0 && y >= c.1 && x + w <= c.0 + c.2 && y + h <= c.1 + c.3 {
+                return false;
+            }
+        }
         let s = self.s;
         x * s < self.ox + self.pm.width() as f32 && y * s < self.oy + self.pm.height() as f32 && (x + w) * s > self.ox && (y + h) * s > self.oy
     }
@@ -282,7 +297,9 @@ impl<'a> Canvas<'a> {
         self.moved = (moved.0 + dx / self.s, moved.1 + dy / self.s);
         self.ox -= dx;
         self.oy -= dy;
+        let cover = self.cover.take();
         draw(self);
+        self.cover = cover;
         self.ox += dx;
         self.oy += dy;
         self.moved = moved;
@@ -693,6 +710,19 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
 mod tests {
     use super::*;
     use resvg::tiny_skia::Pixmap;
+
+    #[test]
+    fn what_a_card_hides_is_not_visible() {
+        let mut pm = Pixmap::new(100, 100).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 100, 100);
+        assert!(cv.visible(20.0, 20.0, 10.0, 10.0));
+        cv.cover(Some((10.0, 10.0, 50.0, 50.0)));
+        assert!(!cv.visible(20.0, 20.0, 10.0, 10.0));
+        assert!(cv.visible(5.0, 20.0, 10.0, 10.0) && cv.visible(0.0, 0.0, 100.0, 100.0));
+        cv.shifted(5.0, 0.0, |cv| assert!(cv.visible(20.0, 20.0, 10.0, 10.0)));
+        cv.cover(None);
+        assert!(cv.visible(20.0, 20.0, 10.0, 10.0));
+    }
 
     #[test]
     fn pictures_on_show_always_fit() {

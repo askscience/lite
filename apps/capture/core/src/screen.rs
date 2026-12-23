@@ -45,6 +45,16 @@ impl Screen {
         Ok(if rects.is_empty() { Changes::None } else { Changes::Rects(merge(rects)) })
     }
 
+    /// As [`Screen::changes`], waiting up to `timeout` for something to change.
+    pub fn wait(&mut self, timeout: Duration) -> Result<Vec<Rect>> {
+        Ok(self.0.poll(timeout)?.into_iter().map(|a| Rect::new(a.x, a.y, a.w, a.h)).filter(|r| !r.is_empty()).collect())
+    }
+
+    /// Every pixel of the layout as packed BGRX rows of `bounds().w * 4` bytes.
+    pub fn pixels(&self) -> &[u8] {
+        self.0.pixels()
+    }
+
     /// `r` (inside the screen) as packed BGRX, `r.w * 4` bytes a row.
     pub fn grab(&mut self, r: Rect) -> Result<&[u8]> {
         Ok(self.0.region(Area::new(r.x, r.y, r.w, r.h)))

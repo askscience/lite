@@ -19,6 +19,9 @@ enum { LB_CHROME = 0, LB_HOME = 1, LB_POPUP = 2, LB_STATUS = 3, LB_FRAME = 4 };
 // Pointer event kinds.
 enum { LB_ENTER = 0, LB_LEAVE = 1, LB_MOTION = 2, LB_PRESS = 3, LB_RELEASE = 4, LB_SCROLL = 5 };
 
+// One HTML graphic, offscreen, to stdout: RGBA frames or one PNG (graphic.cpp).
+int lbh_graphic(const char *html, int width, int height, int fps, double duration, double at, int png);
+
 // Page events (lb_view_event).
 enum {
     LB_V_URL = 0, LB_V_TITLE = 1, LB_V_LOAD_START = 2, LB_V_LOAD_PROGRESS = 3, LB_V_LOAD_DONE = 4,

@@ -383,7 +383,7 @@ def ported(sway, fx, rounds, app):
             time.sleep(0.6)
             hits = app_hits(sway, log, env, name)
         want = {
-            "capture": ["Screen", "Window", "Region", "Mic", "Desktop", "Cursor"],
+            "capture": ["Screen", "Mic", "Desktop", "Cursor"],
             "recorder": ["Row(0)", "Back10", "Fwd10"],
             "screenshot": ["Row(0)"],
         }[app]

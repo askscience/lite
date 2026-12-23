@@ -53,6 +53,12 @@ pub fn source_of(url: &str) -> Option<String> {
     (url.starts_with("https://") || url.starts_with("http://") || url.starts_with('/') || url.starts_with("video:")).then(|| url.to_string())
 }
 
+/// Whether two sizes of a picture have the same proportions.
+fn same_shape(a: &Key, b: &Key) -> bool {
+    let (x, y) = (a.1 as f32 / a.2.max(1) as f32, b.1 as f32 / b.2.max(1) as f32);
+    (x - y).abs() < 0.1 * x.max(y)
+}
+
 struct Done(Key, Option<Pixmap>);
 
 #[derive(Default)]
@@ -105,6 +111,14 @@ impl Covers {
             *used = clock;
             p.clone()
         })
+    }
+
+    /// The pixmap of the same picture and shape whose size is the closest to
+    /// `key`'s: it stands in while a window is being resized, until the exact
+    /// one is made.
+    pub fn near(&mut self, key: &Key) -> Option<Rc<Pixmap>> {
+        let best = self.cache.keys().filter(|k| k.0 == key.0 && same_shape(k, key)).min_by_key(|k| k.1.abs_diff(key.1)).cloned()?;
+        self.get(&best)
     }
 
     /// Whether `key` will never come (the source failed).
@@ -375,6 +389,18 @@ pub fn cover(img: &DynamicImage, w: u32, h: u32, round: f32) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_size_stands_in() {
+        let mut c = Covers::new().unwrap();
+        let key = |w: u32, h: u32| ("a".to_string(), w, h, 8);
+        for (w, h) in [(160, 90), (320, 180), (200, 200)] {
+            c.cache.insert(key(w, h), (Rc::new(Pixmap::new(w, h).unwrap()), 0));
+        }
+        assert_eq!(c.near(&key(200, 113)).unwrap().width(), 160);
+        assert_eq!(c.near(&key(300, 169)).unwrap().width(), 320);
+        assert!(c.near(&("b".to_string(), 160, 90, 8)).is_none());
+    }
 
     #[test]
     fn sources() {

@@ -911,28 +911,9 @@ fn problem_key(code: ProblemCode) -> &'static str {
     }
 }
 
-/// Opens `url` in the browser through xdg-open, detached. False when there
-/// is no xdg-open.
+/// Opens `url` in the browser. False when nothing opens links.
 pub(crate) fn open_url(url: &str) -> bool {
-    use std::os::unix::process::CommandExt;
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    // SAFETY: setsid is async-signal-safe; nothing else runs in the child.
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    match cmd.spawn() {
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new().name("xdg-open".into()).stack_size(64 * 1024).spawn(move || {
-                let _ = child.wait();
-            });
-            true
-        }
-        Err(_) => false,
-    }
+    lite_core::open::target(url)
 }
 
 /// Status equality through an Option (fewer repaints).

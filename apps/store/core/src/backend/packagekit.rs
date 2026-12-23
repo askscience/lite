@@ -34,6 +34,8 @@ pub const INFO_INSTALLED: u32 = 1;
 pub const EXIT_SUCCESS: u32 = 1;
 pub const EXIT_CANCELLED: u32 = 3;
 pub const EXIT_CANCELLED_PRIORITY: u32 = 9;
+pub const ERROR_PACKAGE_NOT_FOUND: u32 = 8;
+pub const ERROR_PACKAGE_DOWNLOAD_FAILED: u32 = 10;
 pub const ERROR_TRANSACTION_CANCELLED: u32 = 17;
 pub const ERROR_NOT_AUTHORIZED: u32 = 48;
 
@@ -83,6 +85,21 @@ impl PackageKit {
         let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).unwrap_or_else(|| "C".into());
         c.timeout = Duration::from_secs(60);
         Ok(PackageKit { c, backend, version, locale })
+    }
+
+    /// Runs `op`; when a package of the list is no longer in its repository,
+    /// fetches the list again and runs `op` once more. The first error stands
+    /// when the list cannot be fetched (no network).
+    fn fresh(&mut self, progress: OnProgress, mut op: impl FnMut(&mut Self, OnProgress) -> OpResult<()>) -> OpResult<()> {
+        let first = match op(self, &mut *progress) {
+            Err(e) if e.code == super::STALE_LIST => e,
+            r => return r,
+        };
+        match self.run("RefreshCache", vec![Value::Bool(true)], Some(&mut *progress)) {
+            Ok(_) => op(self, progress),
+            Err(e) if e.cancelled => Err(e),
+            Err(_) => Err(first),
+        }
     }
 
     /// Runs one transaction method to its end.
@@ -181,12 +198,16 @@ impl PackageKit {
                     }
                     let not_authorized = matches!(error, Some((ERROR_NOT_AUTHORIZED, _)));
                     let cancelled = exit == EXIT_CANCELLED || exit == EXIT_CANCELLED_PRIORITY || not_authorized || matches!(error, Some((ERROR_TRANSACTION_CANCELLED, _)));
+                    let error_code = error.as_ref().map(|e| e.0);
                     let message = error.map(|(_, d)| d).filter(|d| !d.is_empty()).unwrap_or_else(|| format!("{method} failed"));
                     if not_authorized && cancel_sent.is_none() {
                         // Refused without an agent: no prompt was ever shown.
                         return Err(OpError::refused(message, true));
                     }
-                    return Err(OpError { message, cancelled, code: "" });
+                    // The package list may be older than the repository, which
+                    // keeps only the current packages.
+                    let gone = matches!(error_code, Some(ERROR_PACKAGE_NOT_FOUND | ERROR_PACKAGE_DOWNLOAD_FAILED));
+                    return Err(OpError { message, cancelled, code: if gone { super::STALE_LIST } else { "" } });
                 }
                 (TX, "Destroy") => return Err(OpError::new(format!("{method}: the transaction ended"))),
                 (PROPERTIES, "PropertiesChanged") => {
@@ -345,9 +366,11 @@ impl Backend for PackageKit {
     }
 
     fn install(&mut self, names: &[String], progress: OnProgress) -> OpResult<()> {
-        progress(&Progress { stage: Stage::Resolving, can_cancel: false, ..Default::default() });
-        let ids = self.resolve(names, FILTER_NOT_INSTALLED | FILTER_NEWEST | FILTER_ARCH)?;
-        self.run("InstallPackages", vec![Value::U64(ONLY_TRUSTED), strings(&ids)], Some(progress)).map(|_| ())
+        self.fresh(progress, |pk, progress| {
+            progress(&Progress { stage: Stage::Resolving, can_cancel: false, ..Default::default() });
+            let ids = pk.resolve(names, FILTER_NOT_INSTALLED | FILTER_NEWEST | FILTER_ARCH)?;
+            pk.run("InstallPackages", vec![Value::U64(ONLY_TRUSTED), strings(&ids)], Some(progress)).map(|_| ())
+        })
     }
 
     fn remove(&mut self, names: &[String], progress: OnProgress) -> OpResult<()> {
@@ -357,13 +380,15 @@ impl Backend for PackageKit {
     }
 
     fn update(&mut self, names: &[String], progress: OnProgress) -> OpResult<()> {
-        progress(&Progress { stage: Stage::Resolving, can_cancel: false, ..Default::default() });
-        let out = self.run("GetUpdates", vec![Value::U64(FILTER_NONE)], None)?;
-        let ids: Vec<String> = out.packages.into_iter().map(|p| p.1).filter(|id| names.is_empty() || names.iter().any(|n| n == split_id(id).0)).collect();
-        if ids.is_empty() {
-            return Ok(());
-        }
-        self.run("UpdatePackages", vec![Value::U64(ONLY_TRUSTED), strings(&ids)], Some(progress)).map(|_| ())
+        self.fresh(progress, |pk, progress| {
+            progress(&Progress { stage: Stage::Resolving, can_cancel: false, ..Default::default() });
+            let out = pk.run("GetUpdates", vec![Value::U64(FILTER_NONE)], None)?;
+            let ids: Vec<String> = out.packages.into_iter().map(|p| p.1).filter(|id| names.is_empty() || names.iter().any(|n| n == split_id(id).0)).collect();
+            if ids.is_empty() {
+                return Ok(());
+            }
+            pk.run("UpdatePackages", vec![Value::U64(ONLY_TRUSTED), strings(&ids)], Some(progress)).map(|_| ())
+        })
     }
 
     fn refresh(&mut self, progress: OnProgress) -> OpResult<()> {

@@ -6,6 +6,9 @@ set $term sh -c 'command -v lite-terminal >/dev/null && exec lite-terminal || ex
 # No swaybg: lite-background draws it. No Xwayland: Wayland apps only.
 xwayland disable
 swaybg_command -
+# A film smaller than the screen (a moving background) is enlarged smoothly: sway's own
+# choice is hard blocks on a screen with a whole scale.
+output * scale_filter linear
 font pango:Roboto 10
 
 # The keyboard layout is the system's: lite-session sets XKB_DEFAULT_LAYOUT
@@ -16,7 +19,7 @@ input type:touchpad {
     natural_scroll disabled
     dwt enabled
 }
-# What the user chose in Settings > Desktop, again after every reload.
+# What the user chose in Settings > Mouse, touchpad, keyboard, again after every reload.
 exec_always lite-background input
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.
@@ -150,6 +153,8 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     and turns the screens off (Settings > Display; docs/lock.md).
 #   lite-clipboard remembers what is copied, for its panel (Super+V); it sleeps
 #     until something is.
+#   lite-sync --daemon keeps settings and themes the same on the user's computers
+#     when it is on (Settings > Sync; docs/sync.md); quits at once otherwise.
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
@@ -157,4 +162,4 @@ exec sh -c 'lite-background fix-outputs; \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
     lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon & \
-    lite-clipboard &'
+    lite-clipboard & lite-sync --daemon &'

@@ -129,13 +129,18 @@ pub fn art_badge(cv: &mut Canvas, text: &mut Text, a: R, label: &str, icon_name:
     }
 }
 
-/// Paints artwork in `a` (a square): the pixmap, or `fallback` on a tint.
+/// Paints artwork in `a` (a square): the pixmap, or `fallback` on a tint. A
+/// pixmap of another size (the one shown before a resize) is stretched to fit.
 pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shape: Shape) {
     if !cv.visible(a.0, a.1, a.2, a.3) {
         return;
     }
     let th = theme::current();
     match art {
+        Some(pm) if (pm.width() as f32 - a.2 * cv.scale()).abs() >= 1.5 || (pm.height() as f32 - a.3 * cv.scale()).abs() >= 1.5 => {
+            let to = (a.0.round(), a.1.round(), a.2.round(), a.3.round());
+            crate::imageview::paint_scaled(cv, pm.as_ref(), to, to, crate::imageview::Quality::Best)
+        }
         // Made at the device size (HiDPI): one pixel per device pixel.
         Some(pm) if cv.scale() != 1.0 && (pm.width() as f32 - a.2 * cv.scale()).abs() < 1.5 => {
             cv.draw_device_pixmap(a.0.round(), a.1.round(), pm.as_ref(), &resvg::tiny_skia::PixmapPaint::default())
@@ -376,6 +381,22 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture a pixmap of another size stands in for fills its box.
+    #[test]
+    fn artwork_of_another_size_fills_the_box() {
+        let mut art = Pixmap::new(40, 40).unwrap();
+        art.fill(Color::from_rgba8(200, 10, 10, 255));
+        for side in [24.0f32, 40.0, 57.0] {
+            let mut out = Pixmap::new(80, 80).unwrap();
+            let mut cv = Canvas::new(out.as_mut(), 0, 0, 80, 80);
+            artwork(&mut cv, (10.0, 10.0, side, side), Some(&art), "ui/music", Shape::Square);
+            let red = |x: u32, y: u32| out.pixel(x, y).unwrap().red() > 150;
+            let last = 10 + side as u32 - 1;
+            assert!(red(11, 11) && red(last - 1, last - 1), "side {side}");
+            assert!(!red(last + 2, last + 2), "side {side}");
+        }
+    }
 
     #[test]
     fn grid_fills_the_width() {

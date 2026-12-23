@@ -30,7 +30,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 
 | App | Message | Meaning | Sent by |
 |---|---|---|---|
-| lite-background | `reload` | settings changed | settings, dock, launcher |
+| lite-background | `reload` | settings changed, or the film of a moving picture is ready | settings, dock, launcher |
 | lite-bar | `opened <app>` | a panel opened: light its button; `opened lite-quick:<menu>` lights the chip of that menu | panels, lite-quick |
 | lite-bar | `closed <app>` | a panel closed: unlight its button (`closed lite-quick` unlights any of its chips) | panels |
 | lite-bar | `app-menu items <app> <json>` | the focused window's menus, the answer to `app-menu watch` or `ask` ([Window menus](#window-menus)) | any lite-ui window app |
@@ -60,13 +60,15 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-quick | `volume up\|down\|mute`, `mic mute`, `brightness up\|down`, `keyboard up\|down` | the sound and light keys: change it and show the value for a moment | sway keys |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
-| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `display`, `sound`, `network`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
+| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `input`, `display`, `sound`, `network`, `sync`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
 | lite-settings | `debug cat NAME`, `debug search TEXT`, `debug click X Y`, `debug scroll DY`, `debug type TEXT`, `debug key enter\|esc\|backspace\|tab` | drive the window in headless screenshot tests | test scripts |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
 | lite-settings | `background` | show the wallpapers, on the Appearance page | lite-background (the desktop's menu) |
 | lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
+| lite-settings | `sync status` | the state of sync is new: read it again ([Sync](#sync)) | lite-sync |
+| lite-sync | `on`, `pair`, `item …`, … | see [Sync](#sync) | lite-settings (Sync page), `lite-sync <message>` |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
@@ -94,7 +96,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
 | lite-keyboard | `toggle`, `open`, `close`, `settings`, `reload`, `forget`, `state` | show or hide the keyboard, open its settings window, read `keyboard.json` again, forget the learned words, tell the bar its state | lite-bar, sway keys, the command line |
 | lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
-| lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
+| lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `hold <pid>\|off`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, no banners while that process records the screen (lite-capture sends it; urgent ones still show), clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
 | any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)) | lite-bar |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 | lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
@@ -195,6 +197,29 @@ Answers, to `<app>`'s own socket:
 
 After each job the daemon writes `$XDG_RUNTIME_DIR/lite/voice.json`
 (`job`, `model`, `tier`, `language`, `stt`, `tts`, `pid`).
+
+## Sync
+
+lite-sync ([sync.md](sync.md)) runs only while sync is on, so `on` is sent with
+`send_or_start`. How things are is in `$XDG_RUNTIME_DIR/lite/sync.json`
+(`lite_sync_core::status`), and lite-settings gets `sync status` each time it changes.
+
+| Message | Meaning |
+|---|---|
+| `off` | switch sync off: the service ends |
+| `quit` | end, without switching off |
+| `name NAME` | this computer's name for the others |
+| `item settings\|themes 0\|1` | share it and take it, or not |
+| `net local`, `net public`, `net own [ADDRESS]` | the local network only, iroh's public relays, a relay of one's own |
+| `pair` | show a code |
+| `join CODE` | go to the computer that shows this code (or the QR code's link) |
+| `yes`, `no` | the two numbers are the same, or not |
+| `pair-stop` | enough of the pairing, or its result was read |
+| `remove ID` | take a computer out of the group |
+| `leave` | take this one out |
+| `undo N` | bring back what a change from elsewhere replaced |
+| `now` | look for the others now |
+| `status` | write the state again |
 
 ## Window menus
 

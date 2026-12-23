@@ -50,7 +50,7 @@ for text, source, config and markup types) open files here.
   changed lines for 1.6 s.
 - **Markdown preview** (the eye button, Ctrl+Shift+M): beside the text from
   640 px, over it in a narrow window; headings, lists with task boxes, quotes,
-  code, tables, links (opened with `xdg-open`). Parsed 150 ms after typing
+  code, tables, links (opened in the default browser). Parsed 150 ms after typing
   stops, up to 1 MB.
 - **Recent files**: the history button, the empty state (no tab open) and the
   widget; Clear recent files in the menu.

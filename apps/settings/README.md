@@ -1,6 +1,6 @@
 # lite-settings
 
-Lite's settings, as an ordinary window: a sidebar of categories with icons (Appearance, Desktop, Display, Sound, Network, Assistant, Voice, Language and region, Updates, About), a search field that finds any setting and jumps to it, settings as rows of grouped cards (title, description, control; `lite_ui::layout`), and under 700 px a pane stack (the list, then a page with back). Every change is saved at once and announced to the dock and the background.
+Lite's settings, as an ordinary window: a sidebar of categories with icons (Appearance, Desktop, Mouse and keyboard, Display, Sound, Network, Assistant, Voice, Language and region, Updates, About), a search field that finds any setting and jumps to it, settings as rows of grouped cards (title, description, control; `lite_ui::layout`), and under 700 px a pane stack (the list, then a page with back). Every change is saved at once and announced to the dock and the background.
 
 Settings > Tailscale is LiteAura's Tailscale setup assistant (system Tailscale or a private copy for this user, sign-in with a QR code, Funnel for an app's port), drawn natively on [lite-tailscale](../../tailscale/README.md); see [docs/apps.md](../../docs/apps.md#tailscale).
 
@@ -17,6 +17,8 @@ lite-settings --tailscale-daemon                     # the private Tailscale's s
 lite-settings assistant                              # the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded (Start, the chat)
+lite-settings --models-daemon                        # downloads of models and engines, while there are any
+lite-settings --llama-daemon MODEL                   # llama.cpp with a model of this computer (the chat)
 ```
 
 - **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-settings.sock`): `open [CATEGORY]`, `close`, `toggle [CATEGORY]`, `reload` (pins changed from the dock or the launcher), `tailscale [TARGET]` (the Tailscale page), `assistant` (the Assistant page; it sends lite-chat `reload` after each change), `voice` (the Voice page), `voice ...` (the voice daemon's answers to that page), `debug cat NAME|search TEXT|click X Y|scroll DY|type TEXT|key enter|esc|backspace|tab` (screenshot tests in a headless sway, which has no pointer).

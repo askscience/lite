@@ -304,6 +304,8 @@ impl Videos {
                 });
                 if let Some(b) = strip.filter(|b| self.strips.get_mut(*b).is_some_and(|s| s.wheel(dy))) {
                     cx.mark_area(self.id, view::strip_view(self, b));
+                } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
+                    cx.mark_area(self.id, self.lay.rail);
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
                     cx.mark_area(self.id, self.lay.body);
                 }
@@ -852,7 +854,7 @@ impl Videos {
             Act::Rescan => {
                 self.start_scan(true);
                 self.toast(t("plugin.videos.scan.started"), false);
-                cx.mark_area(self.id, self.lay.status);
+                self.mark_scan(cx);
             }
             Act::Settings => self.open_settings(cx),
             Act::OpenFiles => {

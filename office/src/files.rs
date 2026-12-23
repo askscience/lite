@@ -378,8 +378,8 @@ pub fn linked(target: &str, beside: Option<&Path>) -> Option<PathBuf> {
 /// nothing to open ([`linked`]).
 pub fn open_link(target: &str, beside: Option<&Path>) -> bool {
     let Some(p) = linked(target, beside) else { return false };
-    let null = std::process::Stdio::null;
-    std::process::Command::new("xdg-open").arg(p).stdin(null()).stdout(null()).stderr(null()).spawn().is_ok()
+    lite_core::open::later(p.to_string_lossy());
+    true
 }
 
 /// A time in the local zone, formatted by strftime.

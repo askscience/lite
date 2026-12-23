@@ -494,7 +494,7 @@ stay inside `$HOME`; downloads go to `~/Podcasts/<podcast>/`, on the window's
 download thread when it runs, else on a thread of the server (an unfinished one
 resumes when the window starts). `feeds_read` with no id reads the article the
 window opened last (within six hours). Lite has no built-in player:
-`podcasts_play` opens the episode with `xdg-open` and `podcasts_control` keeps
+`podcasts_play` opens the episode in the default app and `podcasts_control` keeps
 only the speed (the other ops return an error saying so). A change refreshes
 the window and the widgets.
 
@@ -710,6 +710,41 @@ window gets `track <id>` (a new pattern goes on a new track), `changed <id>`
 | `studio_preset_save` | kind?, name, params |  | Save a reusable sound: params as in a voice (synth, midi, fx, level, pan; grid for a WaveMe patch). |
 | `studio_render` | track_id | I | Render a saved pattern again from its config. Returns its length, loudness and peak. |
 | `studio_update` | bpm?, fx?, steps?, swing?, title?, track_id, tuning?, voices | I | Replace a saved pattern's config (send it whole, from studio_get); then studio_render. |
+
+### lite-capture
+
+Files: the recordings folder (`~/Videos/Screen recordings`), its `Projects`,
+`Exports` and `Voices`. The window and the server change a project under one lock
+and the window follows (`project ID` on its socket). Exports and transcriptions run
+in a process of their own (`lite-capture --job`), so a server that its client stops
+does not take them along. Who transcribes and who speaks is chosen by the user in
+the editor (the desktop's own voice, any saved assistant setup, a server's address);
+until then those tools say so.
+
+| Tool | Arguments (`?` optional) | Hints | What it does |
+|---|---|---|---|
+| `capture_status` | | R | Is something recording or live, for how long, any problem. |
+| `capture_record_start` | desktop_audio?, mic?, source?, webcam?, window? |  | Asks to record: the user confirms on screen. |
+| `capture_live_start` | desktop_audio?, destinations?, mic?, record?, source?, webcam?, window? |  | Asks to go live on the user's destinations: the user confirms on screen. |
+| `capture_stop`, `capture_marker` | label? (marker) |  | Ends the recording or stream; marks this moment. |
+| `capture_recordings` | limit? | R | The recordings, newest first. |
+| `capture_projects` | | R | The editor's projects. |
+| `capture_project_create` | media?, title? |  | A new project with media one after another. |
+| `capture_project_get` | project | R | Tracks, clips, transcripts, events, style, proposals, the last export. |
+| `capture_import` | files, place?, project |  | Adds media. |
+| `capture_transcribe` | lang?, project | I N | Words with times, in the background. |
+| `capture_edit` | ops, project |  | Applies operations at once, all or nothing. |
+| `capture_propose` | ops, project, summary |  | Operations the user accepts, rejects or refines on the timeline. |
+| `capture_proposal` | accept, project, proposal |  | Accepts or drops one, when the user says so. |
+| `capture_graphic` | at, dur, html, id?, name?, project, propose?, rect? |  | An HTML graphic over the video. |
+| `capture_style` | css?, guide?, project | I | The look every graphic follows. |
+| `capture_undo` | project, version? |  | Back one change, or to a version. |
+| `capture_export` | preset?, project |  | Renders to a file, in the background. |
+| `capture_voices` | lang? | R N | The chosen service's voices. |
+| `capture_voice` | at?, captions?, lang?, lines, project, speed?, track?, voice?, voices? | N | Speaks lines onto the timeline: a narrator or a dialogue. |
+
+Nothing here deletes a file, so no tool is destructive: the steps back are
+`capture_undo` and the proposals.
 
 ### lite-reader
 

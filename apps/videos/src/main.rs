@@ -4,7 +4,7 @@
 //! One binary, three roles:
 //! - the window (no argument, or files to play): Home (chips, a banner,
 //!   shelves), Library, Discover and Lists, and the player page, which
-//!   plays in the window (`player.rs`, `engine.rs`);
+//!   plays in the window (`player.rs`, lite-video);
 //! - `--widgets`: the Continue watching widget;
 //! - `--mcp`: the MCP server.
 //!
@@ -15,7 +15,6 @@
 //! times a second, and only while the controls show.
 
 mod art;
-mod engine;
 mod input;
 mod mcp;
 mod model;
@@ -42,14 +41,16 @@ use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
+use lite_ui::sidecolumn::SideColumn;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use lite_videos_core::discover::youtube::VideoResult;
 use lite_videos_core::discover::youtube_suggest as suggest;
 use lite_videos_core::discover::DVideo;
 use lite_videos_core::library::{self, Item, ScanStatus};
-use lite_videos_core::{ytdlp, MIGRATIONS};
+use lite_videos_core::MIGRATIONS;
 use serde::{Deserialize, Serialize};
 
+use lite_video as engine;
 use model::Block;
 use player::{PHit, Player};
 
@@ -120,7 +121,7 @@ pub fn trim_heap() {
 /// Opens a link in the desktop's browser.
 pub fn open_link(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
-        let _ = std::process::Command::new("xdg-open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        lite_core::open::later(url);
     }
 }
 
@@ -440,6 +441,8 @@ pub struct Videos {
     pub search_due: Option<Instant>,
     pub lay: Lay,
     pub scroll: Scroll,
+    /// The library's rail.
+    pub side: SideColumn,
     pub top_bar: Toolbar<Act>,
     pub covers: Option<art::Covers>,
     pub wanted: u64,
@@ -501,6 +504,7 @@ impl Videos {
             search_due: None,
             lay: Lay::default(),
             scroll: Scroll::default(),
+            side: SideColumn::default(),
             top_bar: Toolbar::new(Align::End),
             covers: art::Covers::new(),
             wanted: 0,
@@ -547,13 +551,16 @@ impl Videos {
         self.player.active()
     }
 
-    /// The window's shadow margin (none in full screen), where subsurfaces start.
+    /// The window's shadow margin (none tiled or in full screen), where subsurfaces start.
     pub fn margin(&self, cx: &Cx<Self>) -> f32 {
-        if cx.is_fullscreen(self.id) {
-            0.0
-        } else {
-            app::window_frame() as f32
-        }
+        cx.window_margin(self.id)
+    }
+
+    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        let was = self.side.area();
+        view::layout_rail(self);
+        cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -753,10 +760,6 @@ impl Videos {
             }
             notify_widgets();
         }
-        if st == engine::State::Error && was != engine::State::Error && self.player.current().is_some_and(|i| i.source == "youtube") && ytdlp::locate().is_none() {
-            // YouTube plays through yt-dlp: the settings offer to get it.
-            self.open_settings(cx);
-        }
         if changed {
             // The play button and the time on the full-screen bar too.
             self.player.mark_overlay_all();
@@ -805,7 +808,7 @@ impl Videos {
                     if !self.playing_page() && matches!(self.saved.section, Section::Library | Section::Home) {
                         self.reload(cx);
                     } else {
-                        cx.mark_area(self.id, self.lay.status);
+                        self.mark_scan(cx);
                     }
                 }
                 net::Done::Opened(r) => match {
@@ -905,7 +908,12 @@ fn main() {
     let cmd = match joined.split(' ').next().unwrap_or("") {
         "" => "show".to_string(),
         "play" | "control" | "debug" | "show" | "refresh" | "scan" | "open" => joined,
-        _ => format!("open {}", serde_json::to_string(&args).unwrap_or_default()),
+        _ => {
+            // Files as paths, from here or as `file://`; web addresses as they are.
+            let web = |a: &String| a.starts_with("http://") || a.starts_with("https://");
+            let list: Vec<String> = args.iter().map(|a| if web(a) { a.clone() } else { lite_core::open::arg_path(a).to_string_lossy().into_owned() }).collect();
+            format!("open {}", serde_json::to_string(&list).unwrap_or_default())
+        }
     };
     if app::send(APP, &cmd) {
         return;
@@ -1126,6 +1134,9 @@ impl App for Videos {
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
+        if self.side.running() {
+            cx.mark_area(self.id, self.side.area());
+        }
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
@@ -1141,7 +1152,7 @@ impl App for Videos {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {

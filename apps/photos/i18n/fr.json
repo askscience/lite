@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "{count} photos importées",
   "plugin.photos.toast.savedCopy": "Enregistré : {path}",
   "plugin.photos.widget.yearsAgo.one": "L'an dernier",
-  "plugin.photos.widget.yearsAgo.other": "Il y a {n} ans"
+  "plugin.photos.widget.yearsAgo.other": "Il y a {n} ans",
+  "lite.background.set": "Définir comme arrière-plan",
+  "settings.appearance.background.updated": "Image d'arrière-plan mise à jour"
 }

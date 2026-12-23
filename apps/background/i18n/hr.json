@@ -8,5 +8,6 @@
   "ctx.layout": "Raspored",
   "ctx.layoutTiling": "Popločavanje",
   "ctx.layoutWindows": "Prozori",
-  "widgets.edit": "Uredi widgete"
+  "widgets.edit": "Uredi widgete",
+  "settings.appearance.background.heading": "Pozadina"
 }

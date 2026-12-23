@@ -533,6 +533,35 @@ Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and
 each buffer uploads only the areas it misses.
 
+## A moving background (lite-background)
+
+An animated GIF or WebP plays from a film made once ([apps.md](apps.md#lite-background)).
+Measured on the laptop in a headless sway with software rendering (pixman),
+`scripts/shell-test.py moving`, 2026-12-23; percent of one core, not yet on the netbook:
+
+| | lite-background | sway |
+|---|---|---|
+| 480 x 270, a square that wanders, 20 a second, 1024x600 | 0.5 % | 0.8 % |
+| 960 x 540, all of it new 25 times a second, 1024x600 | 6.0 % | 4.8 % |
+| the same, made for two cores or fewer (10 a second, the screen's size) | 4.0 % | 0.2 % |
+| the same, 1536x960 at scale 1.5 | 5.5 % | 9.0 % |
+| 1920 x 1080, all of it new 30 times a second, 1024x600 | 12.3 % | |
+| covered by a tile or a fullscreen window, screen off, locked, nobody there | 0.0 % | |
+| a still | 0 ticks in 5 s | |
+
+| | Resident | Of its own |
+|---|---|---|
+| a still, 1024x600 | 14.8 to 20 MB | 5.5 MB |
+| the 960 x 540 film, 1024x600 | 21.4 MB | 8.1 MB, and 8.9 MB of buffers |
+| the 1920 x 1080 film, 1024x600 | 43.6 MB | 15.7 MB, the rest buffers |
+
+Memory depends on the size of a frame, never on how many there are. Making a film: 1.0 s
+for a 2.8 MB GIF of 960 x 540, 12 s and 67 MB at most for one of 35 MB, 1920 x 1080, in a
+program of its own at low priority that ends with it, while the still is already shown.
+
+- **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
+  each: 38.8 % for what now takes 5 to 6 %.
+
 ## Top bar and status menus (lite-bar, lite-quick)
 
 Measured on the laptop in a headless sway at 1024x600, release builds, 2026-12-21
@@ -848,6 +877,30 @@ not been measured yet.
 The private daemon costs only while the user wants it: Stop ends it and the
 session starts nothing when it is off. A machine with its own Tailscale runs
 no second daemon.
+
+## Sync (lite-sync)
+
+The release build for the Atom (LTO, 8.7 MB), 2026-12-23, `scripts/sync-test.py --cost`. Off, nothing runs.
+
+| At rest | Netbook | Laptop | Laptop, iroh's public relay |
+|---|---|---|---|
+| on, nobody paired: resident, its own | 3.0 MB, 0.3 MB | 3.5 MB, 0.3 MB | the same: no endpoint yet |
+| CPU, wakeups a minute | 0, 0 | 0, 0 | |
+| paired: resident, its own | 9.4 MB, 2.8 MB | 7.9 MB, 0.8 MB | 9.4 MB, 1.7 MB |
+| CPU, wakeups a minute, just after an exchange | 0.13 %, 46 | 0.017 %, 38 | 0.15 %, 99 |
+| the same, the other away | 0.005 %, 24 | 0.003 %, 25 | 0.35 %, 128 |
+
+| At work | Netbook | Laptop | Laptop, iroh's public relay |
+|---|---|---|---|
+| a setting until it is on the other (0.7 s of it is the wait for more) | 1.24 s | 0.76 s | 1.01 s |
+| CPU for it | 96 ms | 11 ms | 14 ms |
+| a pairing code's keys (Argon2id) | 0.42 s, 19.3 MB for that time | | |
+
+Both computers were two processes on one machine, over 90 s on the netbook, 60 s on the
+laptop and 40 s with the relay. A relay is held on to while somebody is paired, which is
+what its column pays for: a ping every 15 s and a look at the network every 20 to 26 s.
+That is why connections to the other computers are not held: with one open, a prototype
+of the endpoint woke 88 times a minute instead of 20.
 
 ## Assistant settings (lite-settings, lite-ai)
 

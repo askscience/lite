@@ -101,6 +101,7 @@ mod sys {
     use super::*;
     extern "C" {
         pub fn lbh_run(argc: c_int, argv: *mut *mut c_char, cfg: *const Config) -> c_int;
+        pub fn lbh_graphic(html: *const c_char, width: c_int, height: c_int, fps: c_int, duration: f64, at: f64, png: c_int) -> c_int;
         pub fn lbh_update(surface: c_int, x: f64, y: f64, w: f64, h: f64);
         pub fn lbh_layout(chrome_h: c_int, find_h: c_int);
         pub fn lbh_view_create(id: u32, incognito: c_int);
@@ -140,6 +141,10 @@ mod sys {
         eprintln!("lite-browser: built without Qt WebEngine; only --mcp works");
         1
     }
+    pub unsafe fn lbh_graphic(_: *const c_char, _: c_int, _: c_int, _: c_int, _: f64, _: f64, _: c_int) -> c_int {
+        eprintln!("lite-browser: built without Qt WebEngine; no graphics");
+        2
+    }
     pub unsafe fn lbh_update(_: c_int, _: f64, _: f64, _: f64, _: f64) {}
     pub unsafe fn lbh_layout(_: c_int, _: c_int) {}
     pub unsafe fn lbh_view_create(_: u32, _: c_int) {}
@@ -176,6 +181,12 @@ mod sys {
 
 fn cs(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+/// Draws one HTML graphic to stdout ([`crate::graphic`]); its exit code.
+pub fn graphic(html: &std::ffi::CStr, (width, height, fps): (i32, i32, i32), duration: f64, at: f64, png: bool) -> i32 {
+    // SAFETY: the page outlives the call, which only reads it.
+    unsafe { sys::lbh_graphic(html.as_ptr(), width, height, fps, duration, at, png as c_int) }
 }
 
 /// LITE_BROWSER_DEBUG: the shell's events on stderr.

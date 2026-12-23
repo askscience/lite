@@ -279,5 +279,10 @@
   "plugin.files.share.offLocal": "Deljenje povezav je izklopljeno. Vklopite ga v ⋯ → Deljenje datotek.",
   "plugin.files.share.notEnabledLocal": "Deljenje povezav je izklopljeno. Vklopite ga v ⋯ → Deljenje datotek in poskusite znova.",
   "lite.files.share.tsSetup": "Tailscale še ni pripravljen: nastavite ga v Nastavitve › Oddaljeni dostop › Tailscale in se nato vrnite sem.",
-  "lite.files.share.tsOpen": "Nastavi Tailscale"
+  "lite.files.share.tsOpen": "Nastavi Tailscale",
+  "lite.background.set": "Nastavi kot ozadje",
+  "settings.appearance.background.updated": "Slika ozadja posodobljena",
+  "lite.files.always_open_with": "Vedno odpri z",
+  "lite.files.automatic": "Samodejno",
+  "lite.files.no_ffmpeg": "Ta videoposnetek za predvajanje potrebuje ffmpeg, ki ni nameščen"
 }

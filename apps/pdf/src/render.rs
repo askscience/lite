@@ -130,6 +130,41 @@ pub fn to_pixmap(w: u32, h: u32, rgba: &[u8]) -> Option<Pixmap> {
     Pixmap::from_vec(rgba.to_vec(), IntSize::from_wh(w, h)?)
 }
 
+/// Page `page` (from 0) with its long side `px` pixels, as `lite-pdf --page`
+/// prints it: "LPAGE <width> <height> <pages>", a line feed, then the pixels
+/// (RGBA, premultiplied).
+pub fn page_answer(bytes: Arc<Vec<u8>>, page: usize, px: f32) -> Result<Vec<u8>, String> {
+    let pages = crate::doc::scan(&bytes)?;
+    let p = pages.get(page).ok_or("no such page")?;
+    let scale = px.clamp(16.0, 4096.0) / p.width.max(p.height).max(1.0);
+    let out = pdfcraft_render::PageRenderer::new(bytes, RenderConfig::default().on_screen()).render(RenderRequest { page, scale, ..Default::default() });
+    if let Some(e) = out.error {
+        return Err(e.to_string());
+    }
+    let mut v = format!("LPAGE {} {} {}\n", out.width, out.height, pages.len()).into_bytes();
+    v.extend_from_slice(&out.rgba);
+    Ok(v)
+}
+
+/// `lite-pdf --page <n from 0> <px> <file>`: Files shows a PDF with this, so
+/// the renderer's memory is a short-lived process's and not the file manager's.
+pub fn print_page(args: &[String]) -> i32 {
+    use std::io::Write;
+    let [page, px, path] = args else {
+        eprintln!("usage: lite-pdf --page <n from 0> <px> <file.pdf>");
+        return 2;
+    };
+    let (Ok(page), Ok(px)) = (page.parse(), px.parse()) else { return 2 };
+    let answer = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| page_answer(Arc::new(b), page, px));
+    match answer {
+        Ok(v) => i32::from(std::io::stdout().write_all(&v).is_err()),
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            1
+        }
+    }
+}
+
 impl Renderer {
     /// A new document: everything made for the old one is dropped.
     pub fn open(&mut self, bytes: Arc<Vec<u8>>) {
@@ -342,6 +377,18 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].2.w, 2380 - 2048);
         assert!(tiled(595.0, 842.0, 4.0) && !tiled(595.0, 842.0, 1.5));
+    }
+
+    #[test]
+    fn a_page_for_files() {
+        let bytes = Arc::new(lite_pdf_core::ops::create("# Hello\n\nSome text on a page.", "", "markdown").unwrap());
+        let v = page_answer(bytes.clone(), 0, 400.0).unwrap();
+        let end = v.iter().position(|&b| b == b'\n').unwrap();
+        let head = std::str::from_utf8(&v[..end]).unwrap();
+        let n: Vec<usize> = head.strip_prefix("LPAGE ").unwrap().split(' ').map(|n| n.parse().unwrap()).collect();
+        assert!((399..=401).contains(&n[0].max(n[1])) && n[2] == 1, "{head}");
+        assert_eq!(v.len() - end - 1, n[0] * n[1] * 4);
+        assert!(page_answer(bytes, 7, 400.0).is_err());
     }
 
     #[test]

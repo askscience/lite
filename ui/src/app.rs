@@ -595,6 +595,12 @@ impl<A: App> Cx<A> {
         self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).is_some_and(|r| r.fullscreen)
     }
 
+    /// The shadow's margin around the card of window `id` as it is now (none
+    /// tiled or in full screen): where a subsurface's positions start.
+    pub fn window_margin(&self, id: Id) -> f32 {
+        self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).map_or(0, WindowRole::margin) as f32
+    }
+
     /// Asks the compositor to put window `id` in full screen, or to take it out.
     /// The state changes when the compositor configures the window.
     pub fn set_fullscreen(&mut self, id: Id, on: bool) {
@@ -827,6 +833,11 @@ pub trait App: Sized + 'static {
     /// in a text editor. Off by default: a held key is one press.
     fn key_repeat(&self) -> bool {
         false
+    }
+    /// The same for one key: a timeline steps on while an arrow is held, but plays
+    /// once for a held space bar.
+    fn repeats(&self, _k: &Key) -> bool {
+        self.key_repeat()
     }
     /// Surface `id` got (`true`) or lost the keyboard.
     fn focus(&mut self, _cx: &mut Cx<Self>, _id: Id, _on: bool) {}
@@ -1971,7 +1982,7 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             wl_keyboard::Event::Key { serial, key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 rt.cx.serial = serial;
                 let k = rt.cx.keymap.press(key);
-                let repeat = rt.app.as_ref().is_some_and(|a| a.key_repeat() || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
+                let repeat = rt.app.as_ref().is_some_and(|a| a.repeats(&k) || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
                 if !rt.nav_key(k) {
                     rt.with(|app, cx| app.key(cx, k));

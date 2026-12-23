@@ -273,6 +273,8 @@ pub struct Contacts {
     pub clip: Option<Clipboard>,
     /// A contact to open once the window has its size (`open <id>`).
     pub open_later: Option<String>,
+    /// A vCard file to import once the window has its size.
+    pub import_later: Option<PathBuf>,
     pub empty: lite_ui::feedback::Empty,
 }
 
@@ -1176,7 +1178,7 @@ impl Contacts {
             }
             Hit::Value(n) => {
                 if let Some(url) = self.dlay.link_of(n as usize) {
-                    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+                    lite_core::open::later(url);
                 }
             }
             Hit::HeroGroup(n) => {
@@ -1462,6 +1464,9 @@ impl App for Contacts {
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
         }
+        if let Some(p) = self.import_later.take() {
+            self.import_from(cx, &p);
+        }
         if let Some(id) = self.open_later.take() {
             self.open_contact(cx, &id);
         }
@@ -1479,6 +1484,9 @@ impl App for Contacts {
             } else {
                 self.open_later = Some(id.trim().to_string());
             }
+        } else if let Some(p) = msg.strip_prefix("import ") {
+            self.import_from(cx, Path::new(p));
+            cx.mark(self.id);
         } else if msg == "pins" {
             self.tags.reload();
             self.relayout(cx);
@@ -1760,8 +1768,12 @@ fn main() {
         [] | ["show"] => "show".to_string(),
         ["new"] => "new".to_string(),
         ["open", id] => format!("open {id}"),
+        // A vCard, from Files.
+        _ if args.first().is_some_and(|a| a.starts_with("file://") || Path::new(a.as_str()).is_file()) => {
+            format!("import {}", lite_core::open::arg_path(&args[0]).display())
+        }
         _ => {
-            eprintln!("usage: {APP} [open <contact id> | new | show | --widgets | --check-birthdays]");
+            eprintln!("usage: {APP} [<file.vcf> | open <contact id> | new | show | --widgets | --check-birthdays]");
             std::process::exit(2);
         }
     };
@@ -1830,6 +1842,7 @@ fn main() {
             sync_queue: Vec::new(),
             clip: Clipboard::connect(),
             open_later: None,
+            import_later: cmd.strip_prefix("import ").map(PathBuf::from),
             empty: lite_ui::feedback::Empty::default(),
         };
         me.reload();

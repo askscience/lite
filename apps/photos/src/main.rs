@@ -54,6 +54,7 @@ use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::scroll::Scroll;
+use lite_ui::sidecolumn::SideColumn;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
@@ -192,6 +193,7 @@ pub enum Act {
     Download,
     CopyTo,
     Cover,
+    Background,
     Info,
     StopSlideshow,
     RotateLeft,
@@ -236,6 +238,7 @@ impl Act {
             Act::Download => "plugin.photos.action.download",
             Act::CopyTo => "plugin.photos.action.copyTo",
             Act::Cover => "plugin.photos.album.useAsCover",
+            Act::Background => "lite.background.set",
             Act::Info => "plugin.photos.viewer.info",
             Act::StopSlideshow => "plugin.photos.viewer.stopSlideshow",
             Act::RotateLeft => "plugin.photos.viewer.rotateLeft",
@@ -275,6 +278,7 @@ impl Act {
             Act::Open => "ui/expand",
             Act::CopyTo => "ui/folder",
             Act::Cover => "ui/image",
+            Act::Background => "ui/monitor",
             Act::Info => "ui/info",
             Act::RotateLeft => "ui/rotate-left",
             Act::RotateRight => "ui/rotate-right",
@@ -494,6 +498,8 @@ pub struct Photos {
     pub reload_due: Option<Instant>,
     pub lay: Lay,
     pub scroll: Scroll,
+    /// The rail's sections.
+    pub side: SideColumn,
     pub top_bar: Toolbar<Act>,
     pub head_bar: Toolbar<Act>,
     pub sel_bar: Toolbar<Act>,
@@ -622,6 +628,7 @@ impl Photos {
             reload_due: None,
             lay: Lay::default(),
             scroll: Scroll::default(),
+            side: SideColumn::default(),
             top_bar: bar(),
             head_bar: bar(),
             sel_bar: bar(),
@@ -769,6 +776,13 @@ impl Photos {
             _ => self.grid.height + 2.0 * PAD,
         };
         self.scroll.layout(content, body.3);
+    }
+
+    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        let was = self.side.area();
+        view::layout_rail(self);
+        cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -1521,7 +1535,7 @@ impl Photos {
                     if grew && self.reload_due.is_none() {
                         self.reload_due = Some(self.last_reload + RELOAD_EVERY);
                     }
-                    cx.mark_area(self.id, self.lay.status);
+                    self.mark_scan(cx);
                 }
                 indexer::Event::Done { changed, error } => {
                     self.scan = library::scan_status(USER);
@@ -1536,7 +1550,7 @@ impl Photos {
                 }
                 indexer::Event::Naming(on) => {
                     self.naming = on;
-                    cx.mark_area(self.id, self.lay.status);
+                    self.mark_scan(cx);
                 }
             }
         }
@@ -1605,9 +1619,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("--widgets") {
         return widget::run();
     }
-    // `lite-photos [open <id> | view <json>]`: a running window takes it.
+    // `lite-photos [open <id> | view <json> | <file>]`: a running window takes it.
     let cmd = match args.first() {
         Some(m) if m.starts_with("open ") || m.starts_with("view ") => m.clone(),
+        Some(m) if m != "show" => format!("file {}", lite_core::open::arg_path(m).display()),
         _ => "show".into(),
     };
     if app::send(APP, &cmd) {
@@ -1632,6 +1647,8 @@ fn main() {
             }
         } else if let Some(rest) = cmd.strip_prefix("view ") {
             me.pending = serde_json::from_str(rest).ok();
+        } else if let Some(p) = cmd.strip_prefix("file ") {
+            me.pending = Some(json!({ "file": p }));
         }
         me
     });
@@ -1729,7 +1746,10 @@ impl App for Photos {
         self.layout_dialogs();
         self.layout_viewer();
         if let Some(v) = self.pending.take() {
-            self.show_json(cx, &v);
+            match v["file"].as_str() {
+                Some(p) => self.open_file(cx, std::path::Path::new(p)),
+                None => self.show_json(cx, &v),
+            }
         }
         cx.mark(self.id);
     }
@@ -1759,6 +1779,8 @@ impl App for Photos {
             if let Ok(id) = rest.trim().parse::<i64>() {
                 self.open_id(cx, id);
             }
+        } else if let Some(p) = msg.strip_prefix("file ") {
+            self.open_file(cx, std::path::Path::new(p));
         } else if let Some(rest) = msg.strip_prefix("view ") {
             if let Ok(v) = serde_json::from_str::<Value>(rest) {
                 self.show_json(cx, &v);
@@ -1828,6 +1850,9 @@ impl App for Photos {
         for h in running {
             self.mark_hit(cx, h);
         }
+        if self.side.running() {
+            cx.mark_area(self.id, self.side.area());
+        }
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
@@ -1843,6 +1868,7 @@ impl App for Photos {
         self.fx_running
             || self.tags.animating()
             || self.scroll.running()
+            || self.side.running()
             || matches!(self.press, Press::Cell { long: false, .. })
             || self.viewer.as_ref().is_some_and(|v| v.animating())
             || self.editor.as_ref().is_some_and(|e| e.saving.is_some())

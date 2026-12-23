@@ -10,6 +10,7 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=qt/shell.cpp");
+    println!("cargo:rerun-if-changed=qt/graphic.cpp");
     println!("cargo:rerun-if-changed=qt/shell.h");
     println!("cargo:rerun-if-env-changed=LITE_BROWSER_NO_QT");
     println!("cargo:rerun-if-env-changed=LITE_BROWSER_REQUIRE_QT");
@@ -38,7 +39,7 @@ fn main() {
         }
     }
     let mut build = cc::Build::new();
-    build.cpp(true).std("c++17").file("qt/shell.cpp").include("qt").flag_if_supported("-fPIC").flag_if_supported("-Wno-deprecated-declarations");
+    build.cpp(true).std("c++17").file("qt/shell.cpp").file("qt/graphic.cpp").include("qt").flag_if_supported("-fPIC").flag_if_supported("-Wno-deprecated-declarations");
     for i in &includes {
         build.include(i);
     }

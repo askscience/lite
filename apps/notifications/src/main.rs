@@ -21,6 +21,7 @@
 //!
 //! Messages: `notify <json>`, `withdraw <app> <key>`, `open|close|toggle [x w]`
 //! (the center, under the bar button at x with width w), `dnd on|off|toggle`,
+//! `hold <pid>|off` (no banners while that process records the screen),
 //! `clear`, `state` (tells the bar the unread count), `check <name>`.
 //! `lite-notifications post TITLE [BODY]` posts one from a shell.
 
@@ -163,6 +164,8 @@ struct Notifications {
     fx_running: bool,
     /// What the bar was told: unread, Do not disturb.
     bar_sent: Option<(usize, bool)>,
+    /// The process that records the screen now ([`Center::held`]).
+    hold: Option<u32>,
     /// Bumped on every change of the history (the rows' cache key).
     generation: u64,
 }
@@ -231,7 +234,7 @@ impl Notifications {
         if e.history {
             self.save();
         }
-        let quiet = self.hist.dnd && e.urgency != Urgency::Critical;
+        let quiet = (self.hist.dnd || self.held()) && e.urgency != Urgency::Critical;
         if let Some(i) = self.shown.iter().position(|s| s.e.id == id) {
             // Replaces the banner on screen: same place, its time starts over.
             self.shown[i] = self.shown_of(e);
@@ -414,6 +417,12 @@ impl Notifications {
         }
     }
 
+    /// A screen recording runs: what comes waits in the center. Only as long as
+    /// its process lives.
+    fn held(&self) -> bool {
+        self.hold.is_some_and(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists())
+    }
+
     fn set_dnd(&mut self, cx: &mut Cx<Self>, on: bool) {
         if self.hist.dnd == on {
             return;
@@ -594,6 +603,7 @@ impl Notifications {
                 };
                 self.set_dnd(cx, on);
             }
+            "hold" => self.hold = rest.parse().ok(),
             "clear" => self.clear(cx),
             "state" => self.tell_bar(true),
             "check" => self.checks.run_now(rest, Instant::now()),
@@ -850,6 +860,7 @@ fn main() {
             empty: Empty::default(),
             fx_running: false,
             bar_sent: None,
+            hold: None,
             generation: 1,
         };
         me.tell_bar(true);

@@ -13,6 +13,7 @@
 //! - [`field`], [`textarea`], [`picker`], [`scroll`]: form controls (a one-line text
 //!   field, check boxes, a number spinner), a multi-line editor, a color picker
 //!   and scrolling.
+//! - [`sidecolumn`]: the column of sections at the side of a window, scrolling by itself.
 //! - [`tabs`], [`menu`], [`datepicker`]: a tab strip, a select with its drop-down
 //!   menu, a month calendar.
 //! - [`chart`]: live histories (a ring buffer of samples), sparklines, bars and
@@ -42,6 +43,7 @@
 //! - [`keypad`], [`typing`]: the keys of an on-screen keyboard; typing into other
 //!   programs (virtual keyboard, input method).
 //! - [`screenmap`]: the screens of a desk drawn small, to drag into place.
+//! - [`idle`]: whether somebody is at the computer.
 //! - [`lock`]: locking the session, one surface for each output.
 //! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
@@ -101,6 +103,7 @@ pub mod field;
 pub mod fader;
 pub mod filechooser;
 mod fonts;
+pub mod fontsample;
 pub mod formatbar;
 pub mod geom;
 pub mod glyphs;
@@ -112,6 +115,7 @@ pub mod hudmenu;
 pub mod icon;
 pub mod icons;
 pub mod i18n;
+pub mod idle;
 pub mod image;
 pub mod imageview;
 pub mod keypad;
@@ -120,6 +124,7 @@ pub mod layout;
 pub mod lock;
 pub mod machine;
 pub mod mapview;
+pub mod markdown;
 pub mod media;
 pub mod menu;
 pub mod nav;
@@ -135,12 +140,14 @@ pub mod pianoroll;
 pub mod picker;
 pub mod pinned;
 pub mod plot;
+pub mod preview;
 pub mod qr;
 pub mod richbox;
 pub mod richtext;
 pub mod ruler;
 pub mod screenmap;
 pub mod scroll;
+pub mod sidecolumn;
 pub mod stepgrid;
 pub mod surface;
 pub mod swatches;
@@ -150,6 +157,7 @@ pub mod textarea;
 pub mod timeline;
 pub mod theme;
 pub mod tip;
+pub mod transport;
 pub mod typing;
 pub mod video;
 pub mod waveform;
