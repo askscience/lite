@@ -4,6 +4,7 @@ The theme editor of the Lite shell. It picks a theme, changes any key of it (col
 
 - **Themes page:** the themes with a small preview each; a click applies one as it is. Themes you saved have a delete button on hover. A field at the bottom saves the current look as a new theme.
 - **One page per section** (Colors, Style, Controls, Bar, Dock, App, Panels, Power menu, Chat): a row per key. Colors open an editor with a color square, hue and opacity bars, a field for any value (`#6fa8ff`, `#000000/35%`, `@accent/20%`) and the palette colors to refer to. Numbers have a slider, switches a switch. A key you changed shows its value in full color and a reset button.
+- **Any size:** the column of sections scrolls by itself and keeps the open one in view. Under 700 px the sections are a page of their own and a key page slides in over them, with a Back button.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 

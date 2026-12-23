@@ -280,6 +280,8 @@
   "plugin.files.share.notEnabledLocal": "Dijeljenje poveznica je isključeno. Uključite ga u ⋯ → Dijeljenje datoteka, zatim pokušajte ponovno.",
   "lite.files.share.tsSetup": "Tailscale još nije spreman: postavite ga u Postavke › Udaljeni pristup › Tailscale, zatim se vratite ovamo.",
   "lite.files.share.tsOpen": "Postavi Tailscale",
+  "lite.background.set": "Postavi kao pozadinu",
+  "settings.appearance.background.updated": "Pozadinska slika ažurirana",
   "lite.files.always_open_with": "Uvijek otvori pomoću",
   "lite.files.automatic": "Automatski",
   "lite.files.no_ffmpeg": "Ovaj video treba ffmpeg za reprodukciju, a ffmpeg nije instaliran"

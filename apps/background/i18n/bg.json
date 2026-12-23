@@ -8,5 +8,6 @@
   "ctx.layout": "Оформление",
   "ctx.layoutTiling": "Плочки",
   "ctx.layoutWindows": "Прозорци",
-  "widgets.edit": "Редактиране на джаджите"
+  "widgets.edit": "Редактиране на джаджите",
+  "settings.appearance.background.heading": "Фон"
 }

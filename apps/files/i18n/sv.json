@@ -280,6 +280,8 @@
   "plugin.files.share.notEnabledLocal": "Länkdelning är av. Slå på den i ⋯ → Fildelning och försök igen.",
   "lite.files.share.tsSetup": "Tailscale är inte klart än: konfigurera det under Inställningar › Fjärråtkomst › Tailscale och kom sedan tillbaka hit.",
   "lite.files.share.tsOpen": "Konfigurera Tailscale",
+  "lite.background.set": "Använd som bakgrund",
+  "settings.appearance.background.updated": "Bakgrundsbilden uppdaterad",
   "lite.files.always_open_with": "Öppna alltid med",
   "lite.files.automatic": "Automatiskt",
   "lite.files.no_ffmpeg": "Den här videon behöver ffmpeg för att spelas, och ffmpeg är inte installerat"

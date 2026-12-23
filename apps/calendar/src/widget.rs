@@ -4,12 +4,12 @@
 //! One process draws every placed `today` widget on its own bottom-layer
 //! surface (see `lite_core::widgets::Host`). Sizes:
 //!
-//! - 2x2: today's events;
-//! - 2x3: today and the next six days, grouped by day;
-//! - 4x3: the same beside a mini month (today ringed in the accent, a dot in
-//!   the colour of a day's first event).
+//! - 2x2: the date, its number large, over today's events;
+//! - 2x3: the same with the next six days, grouped by day;
+//! - 4x3: the events beside a mini month (today on a disc, a dot in the colour of a
+//!   day's first event).
 //!
-//! Each event shows its calendar's colour bar, its title, its time and place;
+//! Each event lies on its calendar's colour, with its title, its time and place;
 //! what is over today is dimmed and dropped first when rows do not fit, then
 //! the latest rows, and the head counts what was left out ("+N"). A tap on an
 //! event opens the window on it (`open <id> <date>`), anywhere else opens the
@@ -29,9 +29,9 @@ use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item as Placed};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect};
-use lite_ui::color::fade;
+use lite_ui::color::{fade, mix};
 use lite_ui::widget;
-use lite_ui::{i18n, inside, theme, widgets, Canvas, Text, Weight, R};
+use lite_ui::{i18n, inside, theme, Canvas, Text, Weight, R};
 
 use crate::model::{self, Item};
 use crate::{icons, APP, USER};
@@ -40,9 +40,12 @@ const REFRESH: Duration = Duration::from_secs(60);
 const AHEAD_DAYS: i64 = 7;
 const ROW_H: f32 = 36.0;
 const ROW_GAP: f32 = 6.0;
-const DAY_LABEL_H: f32 = 14.0;
+const DAY_LABEL_H: f32 = 16.0;
 const GROUP_GAP: f32 = 5.0;
 const MONTH_GAP: f32 = 18.0;
+/// The day's number over the list, and the height of that line.
+const DATE_SIZE: f32 = 44.0;
+const DATE_H: f32 = 38.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -81,7 +84,6 @@ struct Surf {
     w: f32,
     h: f32,
     head: R,
-    label: String,
     trailing: String,
     rows: Vec<Row>,
     days: Vec<DayHead>,
@@ -210,7 +212,6 @@ impl Widgets {
                     w: 0.0,
                     h: 0.0,
                     head: (0.0, 0.0, 0.0, 0.0),
-                    label: String::new(),
                     trailing: String::new(),
                     rows: Vec::new(),
                     days: Vec::new(),
@@ -267,16 +268,15 @@ impl Widgets {
             }
             s.month = Some(m);
         }
-        let to = model::add_days(today, if h3 { AHEAD_DAYS - 1 } else { 0 });
+        let to = model::add_days(today, if h3 { AHEAD_DAYS - 1 } else { 1 });
         let groups = model::agenda_days(items, today, to);
         let today_n = groups.iter().find(|g| g.0 == today).map_or(0, |g| g.1.len());
-        let label = if h3 { format!("{} {} {}", model::weekday_name(model::weekday0(today)), today.day(), model::month_name(today.month())) } else { i18n::t("plugin.calendar.toolbar.today").to_string() };
-        s.label = widget::upper(&label);
         s.trailing = if today_n > 0 { today_n.to_string() } else { String::new() };
-        s.head = (side.0, side.1, side.2, widget::HEAD_H);
-        let top = side.1 + widget::HEAD_H + widget::GAP;
+        // Beside the month grid, which marks the day, the list needs no date of its own.
+        s.head = (side.0, side.1, side.2, if w4 { 0.0 } else { DATE_H });
+        let top = if w4 { side.1 } else { side.1 + DATE_H + widget::GAP };
         let area = (side.0, top, side.2, (side.1 + side.3 - top).max(0.0));
-        if !self.ok || groups.is_empty() || (!h3 && today_n == 0) {
+        if !self.ok || groups.is_empty() {
             let msg = if !self.ok {
                 "plugin.calendar.widget.unavailable"
             } else if h3 {
@@ -290,10 +290,9 @@ impl Widgets {
         // Every candidate row, then the ones that fit.
         let mut cand: Vec<(usize, NaiveDate, bool)> = Vec::new();
         for (day, list) in &groups {
-            if !h3 && *day != today {
-                continue;
-            }
-            for &k in list {
+            // A small card has tomorrow's first ones when today leaves them the room.
+            let most = if h3 || *day == today { usize::MAX } else { 2usize.saturating_sub(today_n) };
+            for &k in list.iter().take(most) {
                 cand.push((k, *day, is_over(&items[k], *day, today, now_min)));
             }
         }
@@ -302,7 +301,7 @@ impl Widgets {
             .iter()
             .enumerate()
             .map(|(n, (_, day, over))| {
-                let first = h3 && (n == 0 || cand[n - 1].1 != *day);
+                let first = (h3 || *day != today) && (n == 0 || cand[n - 1].1 != *day);
                 (ROW_H + if first { DAY_LABEL_H + GROUP_GAP + if n > 0 { 4.0 } else { 0.0 } } else { 0.0 }, *over)
             })
             .collect();
@@ -317,11 +316,11 @@ impl Widgets {
             if !keep[n] {
                 continue;
             }
-            if h3 && last_day != Some(*day) {
+            if (h3 || *day != today) && last_day != Some(*day) {
                 if !first {
                     y += 4.0;
                 }
-                s.days.push(DayHead { y, label: day_label(*day, today).to_uppercase() });
+                s.days.push(DayHead { y, label: day_label(*day, today) });
                 y += DAY_LABEL_H + GROUP_GAP;
                 last_day = Some(*day);
             }
@@ -347,14 +346,31 @@ impl Widgets {
         if s.w <= 0.0 {
             return;
         }
+        // The card has the color of the calendar the next event is in.
+        let next = s.rows.iter().find(|r| !r.over).and_then(|r| self.items.get(r.item));
+        widget::character(next.map_or(widget::Hue::Red, |it| it.color.into()));
         lw::paint_card(cv, s.w, s.h);
         let th = theme::current();
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let text = &mut self.text;
-        widget::head(cv, text, s.head, Some(icons::calendar), &s.label, &s.trailing, false);
+        let tint = widget::tint();
+        if s.month.is_none() {
+            // The day as on a tear-off calendar: its number large, its name beside it.
+            let h = s.head;
+            let x = text.draw(cv, &self.today.day().to_string(), h.0 - 1.0, (h.1 + DATE_SIZE * 0.8).round(), DATE_SIZE, Weight::Medium, tint) + 11.0;
+            let mut right = h.0 + h.2;
+            if !s.trailing.is_empty() {
+                right = text.draw_right(cv, &s.trailing, right, h.1 + 15.0, 13.0, Weight::Medium, muted) - 8.0;
+            }
+            text.draw_fit(cv, model::weekday_name(model::weekday0(self.today)), x, h.1 + 15.0, 14.5, Weight::Medium, fg, right - x);
+            text.draw_fit(cv, model::month_name(self.today.month()), x, h.1 + 33.0, 13.0, Weight::Regular, muted, h.0 + h.2 - x);
+        }
         if let Some(m) = &s.month {
-            text.draw_fit(cv, &m.title, m.r.0, m.r.1 + 13.0, 15.0, Weight::Medium, fg, m.r.2);
+            if !s.trailing.is_empty() {
+                text.draw_right(cv, &s.trailing, s.head.0 + s.head.2, s.head.1 + 12.0, 12.5, Weight::Medium, muted);
+            }
+            text.draw_fit(cv, &m.title, m.r.0, m.r.1 + 14.0, 17.0, Weight::Medium, fg, m.r.2);
             let gy = m.r.1 + 26.0;
             let rows = (m.days.len() / 7).max(1) + 1;
             let cw = m.r.2 / 7.0;
@@ -363,8 +379,8 @@ impl Widgets {
             for (k, n) in m.names.iter().enumerate() {
                 text.draw_center(cv, n, m.r.0 + cw * (k as f32 + 0.5), (gy + rh / 2.0 + 4.0).round(), 10.5, Weight::Medium, muted);
             }
-            let accent = th.color("palette.accent");
-            let on_accent = th.color("palette.on_accent");
+            let accent = tint;
+            let on_accent = widget::on(tint);
             for (k, (date, num, first)) in m.days.iter().enumerate() {
                 let cx = m.r.0 + cw * ((k % 7) as f32 + 0.5);
                 let cy = gy + rh * ((k / 7) as f32 + 1.5);
@@ -390,19 +406,20 @@ impl Widgets {
             return;
         }
         for d in &s.days {
-            text.draw_fit(cv, &d.label, s.head.0, (d.y + 11.0).round(), 11.0, Weight::Medium, muted, s.head.2);
+            text.draw_fit(cv, &d.label, s.head.0, (d.y + 12.0).round(), 12.5, Weight::Medium, muted, s.head.2);
         }
         for (n, row) in s.rows.iter().enumerate() {
             let Some(it) = self.items.get(row.item) else { continue };
             let r = row.r;
             let k = if row.over { 0.5 } else { 1.0 };
-            if s.hover == Some(Hit::Row(n)) {
-                widgets::highlight(cv, (r.0 - 2.0, r.1, r.2 + 4.0, r.3), 8.0, 0.06, 1.0);
-            }
-            fill_rrect(cv, r.0, r.1 + 2.0, 4.0, r.3 - 4.0, 2.0, fade(it.color, k));
+            // The event lies on its calendar's color.
+            let on = s.hover == Some(Hit::Row(n));
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 9.0, fade(it.color, if on { 0.26 } else { 0.15 } * k));
+            fill_rrect(cv, r.0 + 5.0, r.1 + 6.0, 3.5, r.3 - 12.0, 1.75, fade(it.color, k));
             let title = if it.title.is_empty() { i18n::t("plugin.calendar.widget.untitled") } else { it.title.as_str() };
-            text.draw_fit(cv, title, r.0 + 13.0, r.1 + 16.0, 14.0, Weight::Medium, fade(fg, k), r.2 - 17.0);
-            text.draw_fit(cv, &row.sub, r.0 + 13.0, r.1 + 32.0, 12.0, Weight::Regular, fade(muted, k), r.2 - 17.0);
+            let mid = r.1 + r.3 / 2.0;
+            text.draw_fit(cv, title, r.0 + 15.0, (mid - 2.5).round(), 13.5, Weight::Medium, fade(fg, k), r.2 - 21.0);
+            text.draw_fit(cv, &row.sub, r.0 + 15.0, (mid + 13.0).round(), 12.0, Weight::Regular, fade(mix(muted, fg, 0.4), k), r.2 - 21.0);
         }
     }
 

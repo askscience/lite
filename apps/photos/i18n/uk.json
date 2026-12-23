@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Імпортовано фото: {count}",
   "plugin.photos.toast.savedCopy": "Збережено: {path}",
   "plugin.photos.widget.yearsAgo.one": "Торік",
-  "plugin.photos.widget.yearsAgo.other": "{n} р. тому"
+  "plugin.photos.widget.yearsAgo.other": "{n} р. тому",
+  "lite.background.set": "Встановити як фон",
+  "settings.appearance.background.updated": "Фонове зображення оновлено"
 }

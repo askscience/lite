@@ -34,6 +34,31 @@ pub fn picture_file(which: usize) -> std::path::PathBuf {
     lite_ui::theme::config_dir().join(format!("wallpaper-{which}.png"))
 }
 
+/// Where its film is, when it moves (a GIF): `lite-background` plays it over the still.
+pub fn film_file(which: usize) -> std::path::PathBuf {
+    picture_file(which).with_extension("film")
+}
+
+/// The picture kept last, to choose it again after a preset.
+pub fn kept() -> Option<usize> {
+    let list = std::fs::read_dir(lite_ui::theme::config_dir()).ok()?;
+    list.flatten().filter_map(|e| e.file_name().to_str()?.strip_prefix("wallpaper-")?.strip_suffix(".png")?.parse().ok()).filter(|w| is_picture(*w)).max()
+}
+
+/// Whether `file` can be the wallpaper, by its name: the kinds `lite-background` reads.
+pub fn can_be(file: &std::path::Path) -> bool {
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    ["jpg", "jpeg", "png", "gif", "webp", "bmp"].contains(&ext.as_str())
+}
+
+/// Makes the picture `file` the wallpaper: `lite-background` reads it, then tells
+/// everybody to look at the settings again. It goes on in the background, giving way to
+/// everything else (a long GIF takes a while).
+pub fn choose(file: &std::path::Path) {
+    let cmd = r#"nice -n 10 lite-background picture "$0" >/dev/null 2>&1 &"#;
+    let _ = std::process::Command::new("sh").arg("-c").arg(cmd).arg(file).status();
+}
+
 /// The part of a `pic`-sized picture that covers a `w` x `h` screen, as the scale and
 /// the place of its corner.
 fn cover(pic: (f32, f32), (w, h): (f32, f32)) -> (f32, f32, f32) {
@@ -119,6 +144,7 @@ mod tests {
         assert_eq!(cover((200.0, 100.0), (100.0, 100.0)), (1.0, -50.0, 0.0));
         assert_eq!(cover((100.0, 100.0), (200.0, 100.0)), (2.0, 0.0, -50.0));
         assert!(!is_picture(PRESETS.len()) && is_picture(1_700_000_000));
+        assert!(can_be("a/b.GIF".as_ref()) && !can_be("a/b.heic".as_ref()) && !can_be("gif".as_ref()));
         // One that is not there: the first preset, never an empty desktop.
         let mut pm = Pixmap::new(8, 8).unwrap();
         paint(&mut pm, 1001, false);

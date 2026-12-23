@@ -8,5 +8,6 @@
   "ctx.layout": "Leagan amach",
   "ctx.layoutTiling": "Leacáil",
   "ctx.layoutWindows": "Fuinneoga",
-  "widgets.edit": "Cuir giuirléidí in eagar"
+  "widgets.edit": "Cuir giuirléidí in eagar",
+  "settings.appearance.background.heading": "Cúlra"
 }

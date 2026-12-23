@@ -8,5 +8,6 @@
   "ctx.layout": "Tqassim",
   "ctx.layoutTiling": "Madum",
   "ctx.layoutWindows": "Twieqi",
-  "widgets.edit": "Editja l-widgets"
+  "widgets.edit": "Editja l-widgets",
+  "settings.appearance.background.heading": "Sfond"
 }

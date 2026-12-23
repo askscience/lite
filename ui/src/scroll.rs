@@ -92,6 +92,11 @@ impl Scroll {
         moved
     }
 
+    /// Ends a glide where it was going.
+    pub fn settle(&mut self) {
+        self.pos.set(self.pos.target());
+    }
+
     pub fn running(&self) -> bool {
         self.pos.running()
     }

@@ -64,6 +64,7 @@ pub const SETTINGS: &[Key] = &[
 /// memory. And its lock: a stolen computer must not be able to weaken another's.
 pub const LOCAL: &[(&str, &str)] = &[
     (CONF, "dock_size"),
+    (CONF, "wallpaper_moves"),
     (CONF, "lock_after"),
     (CONF, "screen_off_after"),
     (CONF, "lock_on_suspend"),
@@ -755,7 +756,7 @@ mod tests {
         ] {
             assert!(!wanted(id, k, Some(&Val::text(v))), "{k}={v}");
         }
-        assert!(!wanted(&DocId::new("ai", ""), "key", None) && !is_doc(&DocId::new("settings", "ai.json")));
+        assert!(!wanted(&DocId::new("ai", ""), "key", None) && !is_doc(&DocId::new("settings", "ai.json")) && !is_doc(&DocId::new("settings", "mcp.json")));
         assert!(!wanted(&s, "dock", None) && wanted(&s, "gap", None));
     }
 

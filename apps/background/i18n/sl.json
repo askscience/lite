@@ -8,5 +8,6 @@
   "ctx.layout": "Postavitev",
   "ctx.layoutTiling": "Razporeditev",
   "ctx.layoutWindows": "Okna",
-  "widgets.edit": "Uredi gradnike"
+  "widgets.edit": "Uredi gradnike",
+  "settings.appearance.background.heading": "Ozadje"
 }

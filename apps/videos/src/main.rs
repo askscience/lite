@@ -41,6 +41,7 @@ use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
+use lite_ui::sidecolumn::SideColumn;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use lite_videos_core::discover::youtube::VideoResult;
 use lite_videos_core::discover::youtube_suggest as suggest;
@@ -440,6 +441,8 @@ pub struct Videos {
     pub search_due: Option<Instant>,
     pub lay: Lay,
     pub scroll: Scroll,
+    /// The library's rail.
+    pub side: SideColumn,
     pub top_bar: Toolbar<Act>,
     pub covers: Option<art::Covers>,
     pub wanted: u64,
@@ -501,6 +504,7 @@ impl Videos {
             search_due: None,
             lay: Lay::default(),
             scroll: Scroll::default(),
+            side: SideColumn::default(),
             top_bar: Toolbar::new(Align::End),
             covers: art::Covers::new(),
             wanted: 0,
@@ -550,6 +554,13 @@ impl Videos {
     /// The window's shadow margin (none tiled or in full screen), where subsurfaces start.
     pub fn margin(&self, cx: &Cx<Self>) -> f32 {
         cx.window_margin(self.id)
+    }
+
+    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        let was = self.side.area();
+        view::layout_rail(self);
+        cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -797,7 +808,7 @@ impl Videos {
                     if !self.playing_page() && matches!(self.saved.section, Section::Library | Section::Home) {
                         self.reload(cx);
                     } else {
-                        cx.mark_area(self.id, self.lay.status);
+                        self.mark_scan(cx);
                     }
                 }
                 net::Done::Opened(r) => match {
@@ -1123,6 +1134,9 @@ impl App for Videos {
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
+        if self.side.running() {
+            cx.mark_area(self.id, self.side.area());
+        }
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
@@ -1138,7 +1152,7 @@ impl App for Videos {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {

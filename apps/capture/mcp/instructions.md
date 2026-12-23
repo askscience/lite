@@ -14,5 +14,5 @@ The video editor works on projects. Times are seconds; clips have ids, transcrip
 5. Never invent content that is not in the transcript or the events. `capture_transcribe` only when captions or text-based editing are wanted.
 6. Graphics are pages designed from nothing for the moment, not templates. Change one in place with `update_overlay`. After the first graphic the user approves, write the style with `capture_style`; follow `style.user`, never change a `style.locked` one.
 7. Voices: only say what the user asked for or approved, in short natural sentences; time graphics and captions to the times that `capture_voice` returns.
-8. Who transcribes and who speaks is the user's choice in the editor: when none is chosen, say so.
+8. Who transcribes and who speaks is the user's choice in the editor (this computer's own voice to start with): when a tool says that nobody can, pass its reason on.
 9. `capture_undo` goes back one change, again for one more. `capture_export` renders in the background.

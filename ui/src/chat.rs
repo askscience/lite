@@ -1,12 +1,13 @@
 //! The parts of an assistant's chat, after LiteAura's text chat (`textInput.js`,
 //! `toolCards.js`, `askCards.js`, `chatModel.js`): the pending row (a spinner
-//! and one status line), the folded thinking, the tool card, the cards that wait
+//! and one status line), the folded thinking, the line of steps with its opened
+//! list, the row of a result, the cards that wait
 //! for the user (an approval, a question, a plan, a choice), the "stopped" mark
 //! of an answer and the context gauge.
 //!
 //! Like every control, they hold no words: titles, labels and button captions
-//! come from the app. Each card is laid out once into a small view struct
-//! (`ToolCardView`, `AskView`) that keeps its line breaks and the rectangles the
+//! come from the app. What wraps is laid out once into a small view struct
+//! (`StepDetails`, `AskView`) that keeps its line breaks and the rectangles the
 //! app hit-tests, relative to the card's corner; painting reuses it.
 
 use resvg::tiny_skia::{LineCap, PathBuilder, Stroke, Transform};
@@ -45,11 +46,11 @@ const CODE_LINE: f32 = 16.0;
 const CODE_MAX_LINES: usize = 6;
 const OPTION_H: f32 = 34.0;
 
-fn th_card(cv: &mut Canvas, r: R, error: bool) {
+fn th_card(cv: &mut Canvas, r: R) {
     let th = theme::current();
     let radius = th.num("style.control_radius").max(10.0);
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("chat.card_edge"));
-    let body = th.color(if error { "chat.card_error" } else { "chat.card" });
+    let body = th.color("chat.card");
     fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), body);
 }
 
@@ -160,106 +161,241 @@ pub fn gauge(cv: &mut Canvas, cx: f32, cy: f32, size: f32, frac: f32, tone: Tone
     }
 }
 
-// ---------- the tool card ----------
+// ---------- what the assistant did ----------
 
-/// What a tool card shows (LiteAura's generic and error cards).
+/// Height of the line of steps, and of one step in its opened list.
+pub const STEP_H: f32 = 26.0;
+/// Height of a result's row.
+pub const RESULT_H: f32 = 34.0;
+/// Where the label of a line starts: after its icon or spinner.
+const STEP_TEXT: f32 = 26.0;
+/// How far the opened list is indented under its line.
+const STEP_INDENT: f32 = 16.0;
+/// A step's details show at most this many fields and lines of an error.
+const DETAIL_FIELDS: usize = 10;
+const DETAIL_LINES: usize = 6;
+
+/// The slim line that stands for everything the assistant did between two
+/// pieces of its text ("PDF · Read 12 times"). While it works the same line
+/// holds the spinner and the current step.
 #[derive(Clone, Copy, Debug)]
-pub struct ToolCardSpec<'a> {
-    /// A catalog icon name (`apps/notes`), drawn at 14 px.
+pub struct StepsHead<'a> {
+    /// The first app's catalog icon.
     pub icon: &'a str,
-    /// The label, "Notes · Created".
     pub label: &'a str,
-    /// Identical calls folded into this card: a "×N" badge when above 1.
-    pub repeat: u32,
-    /// Show the ↗ button that opens the tool's window.
-    pub can_open: bool,
-    /// A failed call: the message, on the error tint.
-    pub error: Option<&'a str>,
+    /// Some step failed: the word for it (the sign has no text on the screen).
+    pub failed: Option<&'a str>,
+    pub open: bool,
+    /// Still working: the angle of the spinner that takes the icon's place.
+    pub busy: Option<f32>,
 }
 
-/// A laid-out tool card: its height and the open button, relative to its corner.
+fn draw_icon(cv: &mut Canvas, name: &str, cx: f32, cy: f32, size: f32, col: resvg::tiny_skia::Color) {
+    if !icon::draw(cv, name, cx, cy, size, col) {
+        icon::draw(cv, "ui/puzzle", cx, cy, size, col);
+    }
+}
+
+/// The small error sign with its middle at (`cx`, `cy`).
+fn failed_mark(cv: &mut Canvas, cx: f32, cy: f32) {
+    icon::draw(cv, "ui/warning", cx, cy, 13.0, theme::current().color("palette.danger"));
+}
+
+/// Draws a [`StepsHead`] in `r` (`STEP_H` tall): icon, label, error sign, chevron.
+pub fn steps_head(cv: &mut Canvas, text: &mut Text, r: R, spec: &StepsHead, hover: f32) {
+    if !cv.visible(r.0 - 4.0, r.1, r.2 + 8.0, r.3) {
+        return;
+    }
+    let th = theme::current();
+    access::add(cv, r, || Info::button(&spoken(spec.label, "", spec.failed)).on(spec.open));
+    crate::widgets::highlight(cv, (r.0 - 4.0, r.1, r.2 + 8.0, r.3), 6.0, 0.05, hover);
+    let muted = th.color("palette.muted");
+    let cy = r.1 + r.3 / 2.0;
+    let tail = 18.0 + if spec.failed.is_some() { 18.0 } else { 0.0 };
+    let max = (r.2 - STEP_TEXT - tail).max(0.0);
+    let lw = text.width(spec.label, BODY, Weight::Regular).min(max);
+    match spec.busy {
+        Some(angle) => pending(cv, text, r.0, cy, STEP_TEXT + max, spec.label, angle),
+        None => {
+            draw_icon(cv, spec.icon, r.0 + 8.0, cy, 14.0, muted);
+            text.draw_fit(cv, spec.label, r.0 + STEP_TEXT, (cy + BODY * 0.36).round(), BODY, Weight::Regular, muted, max);
+        }
+    }
+    let mut x = r.0 + STEP_TEXT + lw + 12.0;
+    if spec.failed.is_some() {
+        failed_mark(cv, x, cy);
+        x += 18.0;
+    }
+    let chevron = if spec.open { crate::icons::chevron_down } else { crate::icons::chevron_right };
+    chevron(cv, x, cy, 12.0, muted);
+}
+
+/// What a screen reader hears of a step.
+fn spoken(label: &str, title: &str, failed: Option<&str>) -> String {
+    [label, title, failed.unwrap_or("")].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ")
+}
+
+/// One step in the opened list.
+#[derive(Clone, Copy, Debug)]
+pub struct StepRow<'a> {
+    pub icon: &'a str,
+    /// "PDF · Read"
+    pub label: &'a str,
+    /// What it was about: the title of the file, the words searched.
+    pub title: &'a str,
+    /// Equal steps counted together: "×N" when above 1.
+    pub repeat: u32,
+    pub failed: Option<&'a str>,
+    /// It has details to open, and they are open.
+    pub can_open: bool,
+    pub open: bool,
+}
+
+/// A "×N" at the left of `right`; returns the new right edge.
+fn times(cv: &mut Canvas, text: &mut Text, n: u32, right: f32, cy: f32) -> f32 {
+    if n < 2 {
+        return right;
+    }
+    let s = format!("\u{d7}{n}");
+    text.draw_right(cv, &s, right, (cy + 11.0 * 0.36).round(), 11.0, Weight::Medium, theme::current().color("palette.muted"));
+    right - text.width(&s, 11.0, Weight::Medium) - 8.0
+}
+
+/// Label and title side by side between `x` and `right`: the label keeps at most
+/// 60 % when a title follows.
+fn label_title(cv: &mut Canvas, text: &mut Text, (x, right, cy): (f32, f32, f32), label: &str, title: &str) {
+    let th = theme::current();
+    let room = (right - x).max(0.0);
+    let max = if title.is_empty() { room } else { room * 0.6 };
+    let lw = text.width(label, LABEL, Weight::Regular).min(max);
+    let base = (cy + LABEL * 0.36).round();
+    text.draw_fit(cv, label, x, base, LABEL, Weight::Regular, th.color("palette.muted"), max);
+    if !title.is_empty() {
+        text.draw_fit(cv, title, x + lw + 8.0, base, LABEL, Weight::Regular, th.color("palette.text"), (room - lw - 8.0).max(0.0));
+    }
+}
+
+/// The part of a line of steps' width its opened list has: (x offset, width).
+pub fn steps_inset(w: f32) -> (f32, f32) {
+    (STEP_INDENT, (w - STEP_INDENT).max(20.0))
+}
+
+/// Draws one step of the opened list in `r` (`STEP_H` tall).
+pub fn step_row(cv: &mut Canvas, text: &mut Text, r: R, spec: &StepRow, hover: f32) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let muted = theme::current().color("palette.muted");
+    access::add(cv, r, || {
+        let i = Info::button(&spoken(spec.label, spec.title, spec.failed));
+        if spec.can_open { i.on(spec.open) } else { i }
+    });
+    if spec.can_open {
+        crate::widgets::highlight(cv, r, 6.0, 0.05, hover);
+    }
+    let cy = r.1 + r.3 / 2.0;
+    draw_icon(cv, spec.icon, r.0 + 12.0, cy, 13.0, muted);
+    let mut right = r.0 + r.2 - 6.0;
+    if spec.can_open {
+        let chevron = if spec.open { crate::icons::chevron_down } else { crate::icons::chevron_right };
+        chevron(cv, right - 5.0, cy, 11.0, muted);
+    }
+    right -= 18.0;
+    if spec.failed.is_some() {
+        failed_mark(cv, right - 6.0, cy);
+        right -= 20.0;
+    }
+    right = times(cv, text, spec.repeat, right, cy);
+    label_title(cv, text, (r.0 + STEP_TEXT, right, cy), spec.label, spec.title);
+}
+
+/// The hairline at the left of an opened list, `h` tall.
+pub fn steps_rule(cv: &mut Canvas, x: f32, y: f32, h: f32) {
+    if cv.visible(x, y, STEP_INDENT, h) {
+        fill_rect(cv, x + 8.0, y, 1.0, h, theme::current().color("chat.card_edge"));
+    }
+}
+
+/// The details of an opened step: its fields, or why it failed. Laid out only
+/// when the step is opened.
 #[derive(Debug, Default)]
-pub struct ToolCardView {
+pub struct StepDetails {
     pub height: f32,
-    pub width: f32,
-    pub open: Option<R>,
     kv: KeyValue,
+    error: String,
     msg: Vec<(usize, usize)>,
 }
 
-impl ToolCardView {
-    /// Lays the card out `w` wide with its key/value `fields` (at most four are
-    /// shown, as in LiteAura). Returns the height.
-    pub fn layout<'a>(&mut self, m: &impl Metrics, spec: &ToolCardSpec, fields: impl IntoIterator<Item = (&'a str, &'a str)>, w: f32) -> f32 {
-        let inner = (w - 2.0 * PAD_X).max(20.0);
-        let mut h = PAD_Y + HEAD_H;
-        self.msg.clear();
-        if let Some(e) = spec.error {
-            text::wrap(m, e, BODY, Weight::Regular, inner, &mut self.msg);
-            self.msg.truncate(6);
-            self.kv.layout(m, std::iter::empty(), inner, 0.0);
-            if !self.msg.is_empty() {
-                h += 6.0 + self.msg.len() as f32 * theme::line(BODY_LINE);
-            }
+impl StepDetails {
+    pub fn layout<'a>(m: &impl Metrics, error: Option<&str>, fields: impl IntoIterator<Item = (&'a str, &'a str)>, w: f32) -> StepDetails {
+        let mut d = StepDetails { error: error.unwrap_or("").to_string(), ..Default::default() };
+        let inner = (w - STEP_TEXT - 6.0).max(20.0);
+        let h = if error.is_some() {
+            text::wrap(m, &d.error, BODY, Weight::Regular, inner, &mut d.msg);
+            d.msg.truncate(DETAIL_LINES);
+            d.msg.len() as f32 * theme::line(BODY_LINE)
         } else {
-            let kh = self.kv.layout(m, fields.into_iter().take(4), inner, 0.0);
-            if kh > 0.0 {
-                h += 6.0 + kh;
-            }
-        }
-        h += PAD_Y;
-        self.open = spec.can_open.then_some((w - PAD_X - 22.0 + 4.0, PAD_Y - 2.0, 22.0, 22.0));
-        self.height = h.round();
-        self.width = w;
-        self.height
+            d.kv.layout(m, fields.into_iter().take(DETAIL_FIELDS), inner, 0.0)
+        };
+        d.height = if h > 0.0 { (h + 8.0).round() } else { 0.0 };
+        d
     }
 
-    /// Paints the card with its corner at (`x`, `y`); `open_hover` 0..=1.
-    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, spec: &ToolCardSpec, open_hover: f32) {
-        let r = (x, y, self.width, self.height);
-        if !cv.visible(r.0, r.1, r.2, r.3) {
+    /// Paints them under a step's row, in the row's width `w`.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32) {
+        if self.height <= 0.0 || !cv.visible(x, y, w, self.height) {
             return;
         }
-        let th = theme::current();
-        th_card(cv, r, spec.error.is_some());
-        let muted = th.color("chat.card_label");
-        let cy = y + PAD_Y + HEAD_H / 2.0;
-        let icon_c = if spec.error.is_some() { th.color("palette.danger") } else { muted };
-        if !icon::draw(cv, spec.icon, x + PAD_X + 7.0, cy, 14.0, icon_c) {
-            icon::draw(cv, "ui/puzzle", x + PAD_X + 7.0, cy, 14.0, icon_c);
+        let fg = theme::current().color("palette.text");
+        let x = x + STEP_TEXT;
+        if self.msg.is_empty() {
+            self.kv.paint(cv, text, x, y, (w - STEP_TEXT - 6.0).max(20.0), |_| 0.0, |_| fg);
+            return;
         }
-        let mut right = x + self.width - PAD_X;
-        if let Some(o) = self.open {
-            let (ox, oy) = (x + o.0 + o.2 / 2.0, y + o.1 + o.3 / 2.0);
-            access::add(cv, (x + o.0, y + o.1, o.2, o.3), || Info::button("").icon("ui/arrow-up"));
-            crate::widgets::highlight(cv, (x + o.0, y + o.1, o.2, o.3), 6.0, 0.1, open_hover);
-            icon::draw(cv, "ui/arrow-up", ox, oy, 12.0, if open_hover > 0.5 { th.color("palette.text") } else { muted });
-            right = x + o.0 - 4.0;
-        }
-        if spec.repeat > 1 {
-            let badge = format!("×{}", spec.repeat);
-            let bw = text.width(&badge, 11.0, Weight::Medium) + 10.0;
-            let br = (right - bw, cy - 9.0, bw, 18.0);
-            fill_rrect(cv, br.0, br.1, br.2, br.3, 9.0, th.color("chat.card_edge"));
-            text.draw_center(cv, &badge, br.0 + bw / 2.0, (cy + 11.0 * 0.36).round(), 11.0, Weight::Medium, muted);
-            right = br.0 - 6.0;
-        }
-        let lx = x + PAD_X + 21.0;
-        text.draw_fit(cv, spec.label, lx, (cy + LABEL * 0.36).round(), LABEL, Weight::Mono, muted, right - lx);
-        let top = y + PAD_Y + HEAD_H + 6.0;
-        if let Some(e) = spec.error {
-            let mut by = top;
-            for &(a, b) in &self.msg {
-                if let Some(s) = e.get(a..b) {
-                    text.draw(cv, s.trim_end(), x + PAD_X, (by + theme::line(BODY_LINE) / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, th.color("palette.text"));
-                }
-                by += theme::line(BODY_LINE);
+        let mut by = y;
+        for &(a, b) in &self.msg {
+            if let Some(s) = self.error.get(a..b) {
+                text.draw(cv, s.trim_end(), x, (by + theme::line(BODY_LINE) / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, fg);
             }
-        } else if !self.kv.rows.is_empty() {
-            let fg = th.color("palette.text");
-            self.kv.paint(cv, text, x + PAD_X, top, self.width - 2.0 * PAD_X, |_| 0.0, |_| fg);
+            by += theme::line(BODY_LINE);
         }
     }
+}
+
+/// Something the assistant made, changed or removed: one compact row, with the
+/// arrow that opens its app.
+#[derive(Clone, Copy, Debug)]
+pub struct ResultRow<'a> {
+    pub icon: &'a str,
+    /// "Notes · Created"
+    pub label: &'a str,
+    pub title: &'a str,
+    pub repeat: u32,
+    pub can_open: bool,
+}
+
+/// Draws a [`ResultRow`] in `r` (`RESULT_H` tall); the whole row is the target.
+pub fn result_row(cv: &mut Canvas, text: &mut Text, r: R, spec: &ResultRow, hover: f32) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let th = theme::current();
+    th_card(cv, r);
+    let muted = th.color("chat.card_label");
+    access::add(cv, r, || {
+        let i = Info::button(&spoken(spec.label, spec.title, None));
+        if spec.can_open { i.icon("ui/arrow-up") } else { i }
+    });
+    let cy = r.1 + r.3 / 2.0;
+    draw_icon(cv, spec.icon, r.0 + PAD_X + 7.0, cy, 14.0, muted);
+    let mut right = r.0 + r.2 - PAD_X;
+    if spec.can_open {
+        crate::widgets::highlight(cv, r, 10.0, 0.06, hover);
+        icon::draw(cv, "ui/arrow-up", right - 5.0, cy, 12.0, if hover > 0.5 { th.color("palette.text") } else { muted });
+        right -= 20.0;
+    }
+    right = times(cv, text, spec.repeat, right, cy);
+    label_title(cv, text, (r.0 + PAD_X + 21.0, right, cy), spec.label, spec.title);
 }
 
 // ---------- the cards that wait for the user ----------
@@ -442,7 +578,7 @@ impl AskView {
             return;
         }
         let th = theme::current();
-        th_card(cv, r, false);
+        th_card(cv, r);
         let muted = th.color("chat.card_label");
         let fg = th.color("palette.text");
         let cy = y + PAD_Y + HEAD_H / 2.0;
@@ -553,20 +689,18 @@ mod tests {
     }
 
     #[test]
-    fn tool_card_grows_with_its_fields_and_error() {
-        let spec = ToolCardSpec { icon: "apps/notes", label: "Notes · Created", repeat: 1, can_open: true, error: None };
-        let mut v = ToolCardView::default();
-        let bare = v.layout(&Fixed, &spec, std::iter::empty(), 300.0);
-        assert_eq!(bare, (2.0 * PAD_Y + HEAD_H).round());
-        assert!(v.open.is_some());
-        let two = v.layout(&Fixed, &spec, [("title", "Milk"), ("tags", "shop")], 300.0);
-        assert!(two > bare);
-        let five = v.layout(&Fixed, &spec, [("a", "1"), ("b", "2"), ("c", "3"), ("d", "4"), ("e", "5")], 300.0);
-        let four = v.layout(&Fixed, &spec, [("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")], 300.0);
-        assert_eq!(five, four);
-        let err = ToolCardSpec { error: Some("No note is called Milk."), can_open: false, ..spec };
-        let e = v.layout(&Fixed, &err, std::iter::empty(), 300.0);
-        assert!(e > bare && v.open.is_none());
+    fn step_details_grow_with_their_fields_and_error() {
+        let none = StepDetails::layout(&Fixed, None, std::iter::empty(), 300.0);
+        assert_eq!(none.height, 0.0);
+        let one = StepDetails::layout(&Fixed, None, [("title", "Milk")], 300.0);
+        let two = StepDetails::layout(&Fixed, None, [("title", "Milk"), ("tags", "shop")], 300.0);
+        assert!(two.height > one.height && one.height > 0.0);
+        // A long list and a long error stay within a few lines.
+        let many = |n: usize| StepDetails::layout(&Fixed, None, (0..n).map(|_| ("a", "1")), 300.0).height;
+        assert_eq!(many(DETAIL_FIELDS), many(DETAIL_FIELDS + 20));
+        let e = StepDetails::layout(&Fixed, Some(&"no such page ".repeat(400)), std::iter::empty(), 300.0);
+        assert_eq!(e.height, (DETAIL_LINES as f32 * theme::line(BODY_LINE) + 8.0).round());
+        assert_eq!(spoken("PDF · Read", "Report", Some("Failed")), "PDF · Read, Report, Failed");
     }
 
     #[test]

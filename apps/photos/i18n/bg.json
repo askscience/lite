@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Импортирани са {count} снимки",
   "plugin.photos.toast.savedCopy": "Запазено: {path}",
   "plugin.photos.widget.yearsAgo.one": "Миналата година",
-  "plugin.photos.widget.yearsAgo.other": "Преди {n} години"
+  "plugin.photos.widget.yearsAgo.other": "Преди {n} години",
+  "lite.background.set": "Задаване като фон",
+  "settings.appearance.background.updated": "Фоновото изображение е обновено"
 }

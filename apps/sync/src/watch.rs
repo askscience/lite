@@ -61,7 +61,7 @@ fn concerns(mut events: &[u8]) -> bool {
         let Some(name) = events.get(HEAD..HEAD + len) else { return true };
         let name = name.split(|b| *b == 0).next().unwrap_or_default();
         let conf = [&b"settings.conf"[..], b"input.conf", b"language"].contains(&name);
-        if conf || (name.ends_with(b".json") && !matches!(name, b"sync.json" | b"ai.json" | b"voice.json")) {
+        if conf || (name.ends_with(b".json") && !matches!(name, b"sync.json" | b"ai.json" | b"voice.json" | b"mcp.json" | b"mcp-tokens.json")) {
             return true;
         }
         events = &events[HEAD + len..];
@@ -81,6 +81,8 @@ mod tests {
             let wait = std::time::Duration::from_millis(200);
             std::fs::write(dir.path().join("chat.conf"), "x").unwrap();
             std::fs::write(dir.path().join("ai.json"), "x").unwrap();
+            std::fs::write(dir.path().join("mcp.json"), "x").unwrap();
+            std::fs::write(dir.path().join("mcp-tokens.json"), "x").unwrap();
             assert!(tokio::time::timeout(wait, w.changed()).await.is_err());
             std::fs::write(dir.path().join("chat.conf"), "x").unwrap();
             std::fs::write(dir.path().join("settings.conf"), "x").unwrap();

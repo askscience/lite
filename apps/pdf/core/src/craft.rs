@@ -404,20 +404,32 @@ pub fn extract(bytes: &[u8], pages: &[usize]) -> Result<Vec<u8>, AppError> {
 
 /// Plain text of each page, in reading order.
 pub fn text(bytes: &[u8], pages: Option<&[usize]>) -> Result<Vec<(usize, String)>, AppError> {
+    text_within(bytes, pages, usize::MAX)
+}
+
+/// The same, stopping before the page that would pass `limit` characters: the
+/// pages after it are not even read. The first page always comes whole.
+pub fn text_within(bytes: &[u8], pages: Option<&[usize]>, limit: usize) -> Result<Vec<(usize, String)>, AppError> {
     let n = page_count(bytes)?;
     let mut r = pdfcraft_render::PageRenderer::new(Arc::new(bytes.to_vec()), Default::default());
     let wanted: Vec<usize> = match pages {
         Some(p) => p.iter().copied().filter(|&p| p < n).collect(),
         None => (0..n).collect(),
     };
-    Ok(wanted
-        .into_iter()
-        .map(|page| {
-            let req = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, ..Default::default() };
-            let text = r.render(req).text.map(|t| t.plain_text()).unwrap_or_default();
-            (page, text)
-        })
-        .collect())
+    let mut out = Vec::new();
+    let mut chars = 0usize;
+    for page in wanted {
+        let req = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, ..Default::default() };
+        let text = r.render(req).text.map(|t| t.plain_text()).unwrap_or_default();
+        if limit < usize::MAX {
+            chars += text.chars().count();
+            if chars > limit && !out.is_empty() {
+                break;
+            }
+        }
+        out.push((page, text));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

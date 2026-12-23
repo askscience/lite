@@ -280,6 +280,8 @@
   "plugin.files.share.notEnabledLocal": "Tá comhroinnt nasc múchta. Cas air í in ⋯ → Comhroinnt comhad, agus ansin bain triail eile as.",
   "lite.files.share.tsSetup": "Níl Tailscale réidh fós: socraigh é i Socruithe › Cianrochtain › Tailscale, ansin fill anseo.",
   "lite.files.share.tsOpen": "Socraigh Tailscale",
+  "lite.background.set": "Socraigh mar chúlra",
+  "settings.appearance.background.updated": "Nuashonraíodh an íomhá chúlra",
   "lite.files.always_open_with": "Oscail i gcónaí le",
   "lite.files.automatic": "Uathoibríoch",
   "lite.files.no_ffmpeg": "Tá ffmpeg ag teastáil leis an bhfíseán seo a sheinm, agus níl ffmpeg suiteáilte"

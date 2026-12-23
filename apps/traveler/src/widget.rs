@@ -1,10 +1,13 @@
 //! `lite-traveler --widgets`: the "Trip" desktop widget (LiteAura's
 //! `widget.js`).
 //!
-//! * 2x2: the active trip's name in the head, the place you are at and the
-//!   distance covered today;
-//! * 4x2: the place on the left, today's distance large on the right;
-//! * 4x4: the same, with the last diary entry under it.
+//! The card's ground is the map around you with today's route, drawn off the UI
+//! thread from the tiles the window has kept (nothing is downloaded here) and fading
+//! into its color where the text is.
+//!
+//! * 2x2: the place you are at and the distance covered today under the map;
+//! * 4x2: the map at the left, the trip, the place and the distance at the right;
+//! * 4x4: the map on top, then the place, the distance and the last diary entry.
 //!
 //! The points come from the window's database: it stores one every 30 s while
 //! a trip records and sends `refresh`. The place's name is asked from the map
@@ -15,25 +18,33 @@ use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item};
 use lite_traveler_core::osm::OsmClient;
 use lite_traveler_core::store::{self, DiaryEntry, Location};
+use lite_traveler_core::tiles::ATTRIBUTION;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rect, Canvas};
-use lite_ui::icons::IconFn;
-use lite_ui::{i18n, inside, theme, widget as wui, Text, Weight, R};
+use lite_ui::backdrop::{Backdrops, Fade, Load, Look as BackLook, Tones};
+use lite_ui::canvas::{fill_circle, fill_rrect, Canvas};
+use lite_ui::color::fade;
+use lite_ui::mapview::{project, MapView, Wanted};
+use lite_ui::tiny_skia::Color;
+use lite_ui::{i18n, inside, widget as wui, Text, Weight, R};
 use serde_json::{json, Value};
 
 use crate::state::{open_db, Settings};
-use crate::{fmt, icons, net, t, APP, USER};
+use crate::render::{Line, Look};
+use crate::{fmt, icons, map, net, t, APP, USER};
 
 /// A position older than this is "last seen", not "here".
 const FRESH: i64 = 10 * 60;
 /// Slower than this (m/s, about 3 km/h) is standing still.
 const MOVING: f64 = 0.8;
+/// Points of the route drawn.
+const ROUTE: usize = 600;
 /// Place names kept.
 const NAMES: usize = 40;
 
@@ -43,8 +54,6 @@ struct Surf {
     w: f32,
     h: f32,
     hover: bool,
-    /// The diary's text in lines.
-    lines: Vec<(usize, usize)>,
     empty: Option<wui::EmptyBox>,
 }
 
@@ -54,6 +63,9 @@ struct Widgets {
     db: Option<Db>,
     trip: String,
     today: f64,
+    /// Today's points, thinned out.
+    route: Arc<Vec<[f64; 2]>>,
+    backs: Backdrops,
     here: Option<Location>,
     diary: Option<(DiaryEntry, String)>,
     names: Vec<(String, String, String)>,
@@ -115,7 +127,11 @@ impl Widgets {
         let Some(db) = &self.db else { return };
         self.trip = store::active_trip(db, USER).ok().flatten().map(|t| t.name).unwrap_or_default();
         let day = chrono::Local::now().format("%Y-%m-%d").to_string();
-        self.today = store::day_points(db, USER, &day).map(|p| store::day_distance(&p)).unwrap_or(0.0);
+        let points = store::day_points(db, USER, &day).unwrap_or_default();
+        self.today = store::day_distance(&points);
+        let step = points.len().div_ceil(ROUTE).max(1);
+        self.route = Arc::new(points.iter().step_by(step).map(|p| [p.longitude, p.latitude]).collect());
+        self.backs.retry();
         self.here = store::locations(db, USER, None, 1).ok().and_then(|v| v.into_iter().next());
         self.diary = store::diary(db, USER, 1).ok().and_then(|v| v.into_iter().next()).map(|e| {
             let p = plain(&e.content_markdown);
@@ -169,7 +185,6 @@ impl Widgets {
 
     fn layout(&mut self, i: usize) {
         let s = &mut self.surfs[i];
-        s.lines.clear();
         s.empty = None;
         if s.w <= 0.0 {
             return;
@@ -178,8 +193,6 @@ impl Widgets {
         if self.here.is_none() {
             let top = b.1 + wui::HEAD_H + wui::GAP;
             s.empty = Some(wui::empty_layout(&self.text, (b.0, top, b.2, b.1 + b.3 - top), Some(t("widget.open"))));
-        } else if let (true, Some((_, p))) = (s.item.h >= 4, &self.diary) {
-            self.text.wrap(p, 12.5, Weight::Regular, b.2, &mut s.lines);
         }
     }
 
@@ -195,87 +208,157 @@ impl Widgets {
         if self.host.shown.is_empty() {
             return cx.quit();
         }
+        for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+            self.backs.forget(s.id as u64);
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hover: false, lines: Vec::new(), empty: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hover: false, empty: None }),
             }
         }
     }
 
+    /// The card's ground: the map with today's route, `(x, y)` (in the card) the middle
+    /// of the part of it that stays clear and `clear` that part's size.
+    fn ground(&mut self, i: usize, cv: &mut Canvas, card: R, fade_to: Fade, (x, y): (f32, f32), clear: (f32, f32)) -> Tones {
+        let radius = lw::paint_shell(cv, card);
+        let slot = self.surfs[i].id as u64;
+        let dark = BackLook::current().dark;
+        let picture = self.here.as_ref().map(|l| {
+            let here = [l.longitude, l.latitude];
+            let route = self.route.clone();
+            let corner = route.iter().fold([here[0], here[1], here[0], here[1]], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+            // About 100 m: a new map while travelling, not at every reading.
+            let id = format!("{:.3},{:.3} {:.3},{:.3},{:.3},{:.3} {dark}", here[0], here[1], corner[0], corner[1], corner[2], corner[3]);
+            let (tint, scale, lang) = (wui::tint(), cv.scale(), i18n::language().to_string());
+            (id, move || -> Load {
+                Box::new(move |w, h| {
+                    let (lw, lh) = (w as f32 / scale, h as f32 / scale);
+                    let mut view = MapView::default();
+                    view.layout((0.0, 0.0, clear.0, clear.1));
+                    let mut camera = view.fitting(corner, 26.0);
+                    camera.zoom = camera.zoom.clamp(3.0, 14.5);
+                    // The middle of the clear part is what the camera looks at.
+                    let (px, py) = camera.from_offset((lw / 2.0 - x) as f64, (lh / 2.0 - y) as f64);
+                    (camera.x, camera.y) = (px, py);
+                    let casing = if dark { Color::BLACK } else { Color::WHITE };
+                    let lines = if route.len() > 1 { vec![Line { points: route, color: tint, width: 4.0, casing: Some(casing) }] } else { Vec::new() };
+                    let look = if dark { Look::Dark } else { Look::Light };
+                    let ask = map::Ask { want: Wanted { camera, w: lw, h: lh }, scale, look, lang, lines: Arc::new(lines) };
+                    let mut pm = map::offline(&ask)?.pm;
+                    // Where you are.
+                    let (hx, hy) = project(here[0], here[1]);
+                    let (dx, dy) = camera.offset(hx, hy);
+                    let (cx, cy) = ((lw / 2.0 + dx as f32) * scale, (lh / 2.0 + dy as f32) * scale);
+                    let (pw, ph) = (pm.width(), pm.height());
+                    let mut cv = Canvas::new(pm.as_mut(), 0, 0, pw, ph);
+                    fill_circle(&mut cv, cx, cy, 9.0 * scale, Color::WHITE);
+                    fill_circle(&mut cv, cx, cy, 6.5 * scale, tint);
+                    Some(pm)
+                })
+            })
+        });
+        let (id, load) = picture.unzip();
+        let (t, has) = self.backs.paint(cv, slot, card, radius, fade_to, id.as_deref().zip(load), wui::tint());
+        if !has {
+            icons::compass(cv, card.0 + x, card.1 + y, 52.0, fade(Color::WHITE, 0.9));
+        } else {
+            // The map's makers, out of the way of the text.
+            let cw = self.text.width(ATTRIBUTION, 10.0, Weight::Regular) + 10.0;
+            let (ax, ay) = match fade_to {
+                Fade::Right { .. } => (card.0 + 8.0, card.1 + card.3 - 23.0),
+                _ => (card.0 + card.2 - cw - 8.0, card.1 + 8.0),
+            };
+            if cw < clear.0 - 16.0 {
+                fill_rrect(cv, ax, ay, cw, 15.0, 7.5, t.ground);
+                self.text.draw(cv, ATTRIBUTION, ax + 5.0, ay + 11.0, 10.0, Weight::Regular, t.muted);
+            }
+        }
+        t
+    }
+
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
-        let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-        cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
-        lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
+        cv.fill(Color::TRANSPARENT);
+        let (w, h, wide, tall, hover) = {
+            let s = &self.surfs[i];
+            (s.w, s.h, s.item.w >= 4, s.item.h >= 4, s.hover)
+        };
         let place = self.place();
         let (age, today) = (self.age().unwrap_or(0), fmt::distance(self.today, self.miles));
         let speed = self.here.as_ref().and_then(|l| l.speed).filter(|v| age < 180 && *v > MOVING).map(|v| fmt::speed(v, self.miles)).unwrap_or_default();
-        let s = &self.surfs[i];
-        let text = &mut self.text;
-        let b = body(s);
-        let label = wui::upper(if self.trip.is_empty() { t("widget.title") } else { &self.trip });
-        let label = text.fit(&label, wui::HEAD_SIZE, Weight::Medium, b.2 - 30.0 - if s.item.w < 4 { text.width(&speed, 12.0, Weight::Medium) } else { 0.0 });
-        let top = wui::head(cv, text, b, Some(icons::compass as IconFn), &label, "", s.hover);
+        let trip = if self.trip.is_empty() { t("widget.title").to_string() } else { self.trip.clone() };
         let Some((name, area)) = place else {
-            if let Some(e) = &s.empty {
-                wui::empty(cv, text, e, icons::pin, t("widget.noPosition"), Some(t("widget.open")), s.hover);
+            let b = wui::body(lw::paint_card(cv, w, h));
+            wui::head(cv, &mut self.text, b, None, &trip, "", hover);
+            if let Some(e) = &self.surfs[i].empty {
+                wui::empty(cv, &mut self.text, e, icons::pin, t("widget.noPosition"), Some(t("widget.open")), hover);
             }
             return;
         };
         let area = if age >= FRESH { i18n::tf("plugin.traveler.widget.lastSeen", &[("when", &ago(age))]) } else { area };
-        let wide = s.item.w >= 4;
-        if !wide && !speed.is_empty() {
-            text.draw_right(cv, &speed, b.0 + b.2, b.1 + 12.0, 12.0, Weight::Medium, accent);
-        }
-        let left = if wide { b.2 * 0.58 } else { b.2 };
-        let mut lines = Vec::new();
-        text.wrap(&name, 16.0, Weight::Medium, left, &mut lines);
-        let mut y = top + 16.0;
-        for (k, &(a, z)) in lines.iter().take(2).enumerate() {
-            // The rest of a long name on the second line, cut.
-            let part = if k == 1 { &name[a..] } else { &name[a..z] };
-            text.draw_fit(cv, part, b.0, y, 16.0, Weight::Medium, fg, left);
-            y += 20.0;
-        }
-        text.draw_fit(cv, &area, b.0, y - 2.0, 12.0, Weight::Regular, muted, left);
-        let top_h = if s.item.h >= 4 { 104.0 } else { b.1 + b.3 - top };
-        if wide {
-            let right = b.0 + b.2;
-            text.draw_right(cv, t("widget.today"), right, top + 12.0, 11.5, Weight::Medium, muted);
-            text.draw_right(cv, &today, right, top + 40.0, 24.0, Weight::Medium, fg);
-            text.draw_right(cv, &speed, right, top + 60.0, 13.0, Weight::Medium, accent);
+        let card = lw::card_rect(w, h);
+        let (right, bottom) = (card.0 + card.2 - 16.0, card.1 + card.3);
+        let x = card.0 + if wide && !tall { (card.2 * 0.47).round() } else { 16.0 };
+        let (size, lh) = if tall { (21.0, 26.0) } else if wide { (18.0, 23.0) } else { (15.0, 19.0) };
+        // Beside the distance on the tall card.
+        let far = if tall { self.text.width(&today, 26.0, Weight::Medium).max(90.0) + 16.0 } else { 0.0 };
+        let room = right - x - far;
+        let n = wui::count_lines(&self.text, &name, room, size, Weight::Medium, 2) as f32;
+        let y = if tall {
+            card.1 + 214.0
+        } else if wide {
+            card.1 + 54.0
         } else {
-            let y = top + top_h - 4.0;
-            let e = text.draw(cv, &today, b.0, y, 18.0, Weight::Medium, fg);
-            text.draw(cv, t("widget.today"), e + 6.0, y, 11.5, Weight::Regular, muted);
+            bottom - 57.0 - (n - 1.0) * lh
+        };
+        let text_top = y - size - 4.0 - card.1;
+        let ts = if wide && !tall {
+            let part = x - card.0 - 6.0;
+            self.ground(i, cv, card, Fade::Right { picture: (card.2 * 0.66).round(), text: part }, (part / 2.0, card.3 / 2.0), (part, card.3))
+        } else {
+            let picture = if tall { text_top + 26.0 } else { card.3 };
+            self.ground(i, cv, card, Fade::Down { picture, text: text_top }, (card.2 / 2.0, text_top / 2.0 + 4.0), (card.2, text_top))
+        };
+        if hover {
+            lite_ui::widgets::highlight(cv, card, lite_ui::theme::current().num("widget.radius"), 0.05, 1.0);
         }
-        if s.item.h >= 4 {
-            let y = top + top_h;
-            fill_rect(cv, b.0, y, b.2, 1.0, th.color("control.separator"));
-            let Some((e, p)) = &self.diary else {
-                text.draw_fit(cv, t("widget.noDiary"), b.0, y + 26.0, 12.5, Weight::Regular, muted, b.2);
-                return;
-            };
-            let day = chrono::NaiveDate::parse_from_str(&e.date, "%Y-%m-%d").map(fmt::day).unwrap_or_else(|_| e.date.clone());
-            let x = text.draw(cv, t("widget.diary"), b.0, y + 22.0, 11.5, Weight::Medium, muted);
-            text.draw(cv, &day, x + 8.0, y + 22.0, 11.5, Weight::Regular, muted);
-            let mut ly = y + 42.0;
-            if let Some(title) = e.title.as_deref().filter(|t| !t.is_empty() && *t != e.date) {
-                text.draw_fit(cv, title, b.0, ly, 14.0, Weight::Medium, fg, b.2);
-                ly += 20.0;
-            }
-            for (k, &(a, z)) in s.lines.iter().enumerate() {
-                let last = ly + 17.0 > b.1 + b.3;
-                if ly > b.1 + b.3 {
-                    break;
-                }
-                let part = if last && k + 1 < s.lines.len() { &p[a..] } else { &p[a..z] };
-                text.draw_fit(cv, part, b.0, ly, 12.5, Weight::Regular, fg, b.2);
-                ly += 17.0;
-            }
+        let text = &mut self.text;
+        if wide && !tall {
+            text.draw_fit(cv, &trip, x, card.1 + 29.0, wui::HEAD_SIZE, Weight::Medium, ts.muted, right - x);
         }
+        wui::lines(cv, text, &name, x, y, room, size, lh, Weight::Medium, ts.text, 2);
+        let under = y + (n - 1.0) * lh + 18.0;
+        text.draw_fit(cv, &area, x, under.round(), 12.5, Weight::Regular, ts.muted, room);
+        // The day's distance, with how fast you go when you do.
+        if tall {
+            text.draw_right(cv, &today, right, y + 2.0, 26.0, Weight::Medium, ts.accent);
+            let below = if speed.is_empty() { t("widget.today") } else { &speed };
+            text.draw_right(cv, below, right, (y + 20.0).round(), 12.5, Weight::Regular, ts.muted);
+        } else {
+            let base = bottom - 17.0;
+            let e = text.draw(cv, &today, x, base, if wide { 28.0 } else { 19.0 }, Weight::Medium, ts.accent);
+            let mut end = right;
+            if !speed.is_empty() {
+                end = text.draw_right(cv, &speed, right, base, 13.0, Weight::Medium, ts.text) - 8.0;
+            }
+            text.draw_fit(cv, t("widget.today"), e + 7.0, base, 12.5, Weight::Regular, ts.muted, (end - e - 7.0).max(0.0));
+            return;
+        }
+        // The last diary entry.
+        let mut ly = y + (n - 1.0).max(0.0) * lh + 54.0;
+        let Some((e, p)) = &self.diary else {
+            text.draw_fit(cv, t("widget.noDiary"), x, ly.round(), 13.0, Weight::Regular, ts.muted, right - x);
+            return;
+        };
+        let day = chrono::NaiveDate::parse_from_str(&e.date, "%Y-%m-%d").map(fmt::day).unwrap_or_else(|_| e.date.clone());
+        let title = e.title.as_deref().filter(|t| !t.is_empty() && *t != e.date).unwrap_or(t("widget.diary"));
+        let end = text.draw_right(cv, &day, right, ly.round(), 12.0, Weight::Regular, ts.muted);
+        text.draw_fit(cv, title, x, ly.round(), 15.0, Weight::Medium, ts.text, end - 12.0 - x);
+        ly += 24.0;
+        let rows = (((bottom - 14.0 - ly) / 19.0).floor() + 1.0).max(0.0) as usize;
+        wui::lines(cv, text, p, x, ly.round(), right - x, 13.0, 19.0, Weight::Regular, ts.text, rows);
     }
 }
 
@@ -359,7 +442,15 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        vec![self.wake.as_fd()]
+        vec![self.wake.as_fd(), self.backs.fd()]
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        if index == 1 && self.backs.take() {
+            for s in &self.surfs {
+                cx.mark(s.id);
+            }
+        }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
@@ -374,6 +465,8 @@ pub fn run() {
     let Ok((wake, tell)) = UnixStream::pair() else { return };
     let _ = wake.set_nonblocking(true);
     let _ = tell.set_nonblocking(true);
+    let Ok(backs) = Backdrops::new() else { return };
+    wui::character(wui::Hue::Teal);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let (tx, rx) = channel();
         let mut w = Widgets {
@@ -382,6 +475,8 @@ pub fn run() {
             db: None,
             trip: String::new(),
             today: 0.0,
+            route: Arc::default(),
+            backs,
             here: None,
             diary: None,
             names: load_names(),

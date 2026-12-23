@@ -1,5 +1,5 @@
 //! The desktop's right-click menu, LiteAura's `desktopMenu()` (`contextMenu.js`): the
-//! same entries in the same order with the same words and icons.
+//! same entries in the same order with the same words and icons, and the background's.
 
 use lite_core::sway::{self, Workspace};
 use lite_core::{apps, bus};
@@ -14,6 +14,7 @@ const EXIT_FULLSCREEN: u32 = 4;
 const TILES: u32 = 5;
 const WINDOWS: u32 = 6;
 const NOTHING: u32 = 7;
+const BACKGROUND: u32 = 8;
 /// The workspaces of the submenu, in their order.
 const SWITCH: u32 = 100;
 
@@ -62,6 +63,7 @@ impl Now {
             v.push(Entry::Submenu(item(NOTHING, "ctx.layout", "ui/arranger"), list));
         }
         v.push(Entry::Separator);
+        v.push(Entry::Item(item(BACKGROUND, "settings.appearance.background.heading", "ui/image")));
         v.push(Entry::Item(item(WIDGETS, "widgets.edit", "ui/grid")));
         v
     }
@@ -71,6 +73,7 @@ impl Now {
             NEW => bar("workspace new"),
             REMOVE => bar("workspace remove"),
             WIDGETS => bus::send_or_start(bus::WIDGETS, "edit"),
+            BACKGROUND => bus::send_or_start(bus::SETTINGS, "background"),
             EXIT_FULLSCREEN => {
                 if let Some((win, _)) = &self.fullscreen {
                     sway::run_once(&format!("[con_id={win}] fullscreen disable"));
@@ -178,13 +181,13 @@ mod tests {
         i18n::load(bus::BACKGROUND, include_str!("../i18n/en.json"));
         let ws = |num: i32, focused| Workspace { num, name: num.to_string(), focused, visible: focused, urgent: false, windows: true };
         let mut n = Now { workspaces: vec![ws(1, true)], ..Now::default() };
-        assert_eq!(labels(&n.entries()), ["# Desktop", "New workspace", "Remove workspace (off)", "-", "Switch to workspace > *Workspace 1", "-", "Edit widgets"]);
+        assert_eq!(labels(&n.entries()), ["# Desktop", "New workspace", "Remove workspace (off)", "-", "Switch to workspace > *Workspace 1", "-", "Background", "Edit widgets"]);
         n.workspaces = vec![ws(1, false), ws(3, true), Workspace { name: "mail".into(), ..ws(-1, false) }];
         n.fullscreen = Some((7, "Videos".into()));
         n.tiling = Some(true);
         assert_eq!(
             labels(&n.entries()),
-            ["# Desktop", "Exit full screen (Videos)", "-", "New workspace", "Remove workspace", "-", "Switch to workspace > Workspace 1, *Workspace 3, mail", "Layout > *Tiling, Windows", "-", "Edit widgets"]
+            ["# Desktop", "Exit full screen (Videos)", "-", "New workspace", "Remove workspace", "-", "Switch to workspace > Workspace 1, *Workspace 3, mail", "Layout > *Tiling, Windows", "-", "Background", "Edit widgets"]
         );
     }
 }

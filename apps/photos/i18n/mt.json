@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Ġew importati {count} ritratti",
   "plugin.photos.toast.savedCopy": "Issejvjat: {path}",
   "plugin.photos.widget.yearsAgo.one": "Is-sena l-oħra",
-  "plugin.photos.widget.yearsAgo.other": "{n} snin ilu"
+  "plugin.photos.widget.yearsAgo.other": "{n} snin ilu",
+  "lite.background.set": "Issettja bħala sfond",
+  "settings.appearance.background.updated": "L-immaġni tal-isfond ġiet aġġornata"
 }

@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Импортировано фото: {count}",
   "plugin.photos.toast.savedCopy": "Сохранено: {path}",
   "plugin.photos.widget.yearsAgo.one": "В прошлом году",
-  "plugin.photos.widget.yearsAgo.other": "{n} г. назад"
+  "plugin.photos.widget.yearsAgo.other": "{n} г. назад",
+  "lite.background.set": "Сделать фоном",
+  "settings.appearance.background.updated": "Фоновое изображение обновлено"
 }

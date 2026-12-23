@@ -477,7 +477,11 @@ impl Photos {
                 }
                 entries.push(Entry::Item(MenuItem::new(4, Act::Download.label(), Act::Download.icon())));
                 entries.push(Entry::Item(MenuItem::new(5, Act::CopyTo.label(), Act::CopyTo.icon())));
-                if v.video {
+                let video = v.video;
+                if self.background_file(id).is_some() {
+                    entries.push(Entry::Item(MenuItem::new(7, Act::Background.label(), Act::Background.icon())));
+                }
+                if video {
                     entries.push(Entry::Item(MenuItem::new(6, Act::Play.label(), Act::Play.icon())));
                 }
                 let m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
@@ -500,6 +504,7 @@ impl Photos {
             4 => self.ask_download(cx, vec![pid]),
             5 => self.ask_copy_to(cx, vec![pid]),
             6 => play(v.item.as_ref()),
+            7 => self.set_background(cx, pid),
             _ => {}
         }
     }

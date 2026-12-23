@@ -18,7 +18,7 @@ use crate::model::Level;
 use crate::{indexer, t, view, Act, BarId, ConfirmFor, DHit, Dialog, Hit, Kind, MenuFor, Photos, PlaceInfo, Press, PromptFor, View, SEARCH_DELAY, SECTIONS, USER};
 
 /// Every action, by its menu id (`act as u32`).
-const ALL: [Act; 39] = [
+const ALL: [Act; 40] = [
     Act::ZoomOut,
     Act::ZoomIn,
     Act::Select,
@@ -44,6 +44,7 @@ const ALL: [Act; 39] = [
     Act::Download,
     Act::CopyTo,
     Act::Cover,
+    Act::Background,
     Act::Info,
     Act::StopSlideshow,
     Act::RotateLeft,
@@ -159,6 +160,8 @@ impl Photos {
                     } else if self.scroll.by(dy) {
                         cx.mark_area(self.id, self.lay.body);
                     }
+                } else if self.side.wheel(x, y, dy) {
+                    cx.mark_area(self.id, self.side.area());
                 }
             }
             _ => {}
@@ -385,6 +388,9 @@ impl Photos {
             }
             v.push(item(Act::Download));
             v.push(item(Act::CopyTo));
+            if ids.len() == 1 && self.background_file(ids[0]).is_some() {
+                v.push(item(Act::Background));
+            }
             v.push(Entry::Separator);
             v.push(item(Act::Trash));
             v
@@ -393,6 +399,20 @@ impl Photos {
         self.menu = Some((m, MenuFor::Photos(idx, ids)));
         self.fx.reset();
         cx.mark(self.id);
+    }
+
+    /// The file of photo `id`, when it can be the desktop's background.
+    pub fn background_file(&self, id: i64) -> Option<std::path::PathBuf> {
+        let it = lite_photos_core::store::item(&self.db, USER, id).ok().flatten().filter(|i| !i.is_video())?;
+        Some(std::path::PathBuf::from(it.file_path())).filter(|p| lite_core::wallpaper::can_be(p))
+    }
+
+    pub fn set_background(&mut self, cx: &mut Cx<Self>, id: i64) {
+        if let Some(f) = self.background_file(id) {
+            lite_core::wallpaper::choose(&f);
+            self.info(t("settings.appearance.background.updated").to_string());
+            cx.mark(self.id);
+        }
     }
 
     fn menu_command(&mut self, cx: &mut Cx<Self>, id: u32, what: MenuFor) {
@@ -423,6 +443,7 @@ impl Photos {
                 }
                 Some(Act::Download) => self.ask_download(cx, ids),
                 Some(Act::CopyTo) => self.ask_copy_to(cx, ids),
+                Some(Act::Background) => self.set_background(cx, ids[0]),
                 Some(Act::Trash) => self.trash(cx, ids),
                 Some(Act::Restore) => self.restore(cx, ids),
                 Some(Act::DeleteForever) => self.ask_confirm(cx, ConfirmFor::DeleteForever(ids)),

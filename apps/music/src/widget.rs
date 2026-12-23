@@ -5,24 +5,27 @@
 //! bottom-layer surface (see `lite_core::widgets::Host`):
 //!
 //! * 1x1: the cover with play/pause over it;
-//! * 2x2: the cover full-bleed with the title and play;
-//! * 4x2: cover, title, artist (or the station and its in-stream title),
-//!   progress, previous/play/next and the favourite star;
-//! * 4x4: the same with the next tracks of the queue; a station, or nothing
-//!   queued after the current track, draws the cover full-bleed instead.
+//! * 2x2: the cover, going over to its own color at the bottom, where the title,
+//!   the progress and the controls are;
+//! * 4x2: the cover at the left fading into its color towards the right, with the
+//!   title and artist (or the station and its in-stream title) and the favourite
+//!   star; previous/play/next and the progress at the bottom;
+//! * 4x4: the cover on top, then the controls and the next tracks of the queue; a
+//!   station, or nothing queued after the current track, has the whole card.
+//!
+//! Without a cover a gradient in the theme's accent takes its place, with an icon.
 //!
 //! What it shows comes from the player daemon (`lite-music --player`): its
 //! `player <json>` messages while it runs, else the state file it left, the
 //! saved queue, or the newest of "recently played". The buttons drive the
 //! player directly (starting it when needed), so the window need not be open.
 //!
-//! Netbook first: covers are decoded by the window's cover worker (on its own
-//! thread, from the shared disk cache). Nothing runs while paused or stopped;
-//! while playing only the progress strip of a 4x2 or 4x4 widget is painted
-//! again, once a second.
+//! Netbook first: the cover is decoded (from the window's disk cache), scaled and
+//! faded once per song and size on a worker ([`lite_ui::backdrop`]); the last one
+//! stays until the next is ready. Nothing runs while paused or stopped; while
+//! playing only the progress strip is painted again, once a second.
 
 use std::os::fd::BorrowedFd;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use lite_core::widgets::{self as lw, Host, Item};
@@ -32,14 +35,14 @@ use serde_json::{json, Value};
 
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_rrect, Canvas};
-use lite_ui::color::fade;
-use lite_ui::icons::IconFn;
-use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::widget::{self as wui, Art, EmptyBox};
+use lite_ui::backdrop::{Backdrops, Fade, Load, Tones};
+use lite_ui::canvas::{fill_circle, Canvas};
+use lite_ui::color::{fade, mix};
+use lite_ui::tiny_skia::Color;
+use lite_ui::widget::{self as wui, EmptyBox};
 use lite_ui::{i18n, icon, inside, theme, widgets, Text, Weight, R};
 
-use crate::covers::{self, Covers, Key};
+use crate::covers;
 use crate::model::clock;
 use crate::proto::{self, PlayerState, QueueFile};
 use crate::{APP, USER};
@@ -99,8 +102,6 @@ struct Surf {
     empty: Option<EmptyBox>,
     /// The progress strip (repainted alone while playing).
     progress: Option<R>,
-    /// The cover darkened at the bottom for a full-bleed card.
-    bleed: Option<(Key, Pixmap)>,
 }
 
 struct Widgets {
@@ -110,19 +111,13 @@ struct Widgets {
     surfs: Vec<Surf>,
     show: Show,
     queue_gen: Option<u64>,
-    covers: Option<Covers>,
-    /// Every cover the widgets miss: asked for together, as the worker's
-    /// queue holds the last request only.
-    wanted: Vec<Key>,
+    /// The cards' pictures, by surface.
+    backs: Option<Backdrops>,
     next_tick: Option<Instant>,
 }
 
 fn ic_music(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
     icon::draw(cv, "ui/music", x, y, s, c);
-}
-
-fn ic_radio(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
-    icon::draw(cv, "ui/broadcast", x, y, s, c);
 }
 
 /// The cover of a store row: the library's cover cache, else a streamed
@@ -135,28 +130,16 @@ fn stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Darkens the bottom `band` pixels of a premultiplied picture (the scrim
-/// under the title of a full-bleed card).
-fn darken_bottom(pm: &mut Pixmap, band: f32) {
-    let (w, h) = (pm.width() as usize, pm.height() as usize);
-    let band = (band as usize).min(h);
-    let data = pm.data_mut();
-    for row in h - band..h {
-        let t = (row + band + 1 - h) as f32 / band as f32;
-        let k = ((1.0 - 0.62 * t * t) * 256.0) as u32;
-        for px in data[row * w * 4..(row + 1) * w * 4].as_chunks_mut::<4>().0 {
-            for c in &mut px[..3] {
-                *c = ((*c as u32 * k) >> 8) as u8;
-            }
-        }
-    }
+/// Whether a card lists the queue under the cover: 4x4, after a track that has
+/// something after it.
+fn lists(item: &Item, show: &Show) -> bool {
+    item.w >= 4 && item.h >= 4 && !show.station && !show.upcoming.is_empty()
 }
 
-/// Whether a card draws the cover full-bleed: 2x2 always, 4x4 when there is
-/// no queue to list (a station, or nothing after the current track).
-fn bleed_size(item: &Item, show: &Show) -> bool {
-    item.w <= 2 || (item.h >= 4 && (show.station || show.upcoming.is_empty()))
-}
+/// Room left between a card's edge and its content.
+const PAD: f32 = 16.0;
+/// The strip of the progress line with its times, at the bottom of a wide card.
+const TIMES_W: f32 = 40.0;
 
 impl Widgets {
     fn db(&mut self) -> Option<&lite_compat::Db> {
@@ -251,9 +234,6 @@ impl Widgets {
             }
         }
         s.ps = ps;
-        if s.cover != self.show.cover {
-            self.wanted.clear();
-        }
         self.show = s;
         for i in 0..self.surfs.len() {
             self.layout(i);
@@ -264,14 +244,13 @@ impl Widgets {
     /// Ticks once a second while playing, if a widget shows the progress.
     fn plan_tick(&mut self) {
         let ps = &self.show.ps;
-        let shows = self.surfs.iter().any(|s| s.item.w >= 4);
+        let shows = self.surfs.iter().any(|s| s.item.w >= 2);
         self.next_tick = (ps.playing() && shows && !ps.live && ps.duration > 0.0).then(|| Instant::now() + TICK);
     }
 
     fn card(&self, i: usize) -> R {
         let s = &self.surfs[i];
-        let f = lw::FRAME as f32;
-        (f, f, s.w - 2.0 * f, s.h - 2.0 * f)
+        lw::card_rect(s.w, s.h)
     }
 
     fn layout(&mut self, i: usize) {
@@ -285,8 +264,8 @@ impl Widgets {
         let b = wui::body(card);
         let head = if s.item.w >= 2 { wui::HEAD_H + wui::GAP } else { 0.0 };
         let area = (b.0, b.1 + head, b.2, (b.3 - head).max(0.0));
-        let action = (s.item.h >= 2).then(|| i18n::t("plugin.music.widget.open").to_string());
-        s.empty = Some(wui::empty_layout(&self.text, area, action.as_deref()));
+        let action = (s.item.h >= 2).then(|| i18n::t("plugin.music.widget.open"));
+        s.empty = Some(wui::empty_layout(&self.text, area, action));
     }
 
     fn sync(&mut self, cx: &mut Cx<Self>) {
@@ -295,16 +274,16 @@ impl Widgets {
             cx.quit();
             return;
         }
+        if let Some(b) = &mut self.backs {
+            for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+                b.forget(s.id as u64);
+            }
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in self.host.shown.clone() {
             match self.surfs.iter_mut().find(|s| s.id == id) {
-                Some(s) => {
-                    if (s.item.w, s.item.h) != (item.w, item.h) {
-                        s.bleed = None;
-                    }
-                    s.item = item;
-                }
-                None => self.surfs.push(Surf { id, item, w: 0.0, h: 0.0, hits: Vec::new(), hover: None, empty: None, progress: None, bleed: None }),
+                Some(s) => s.item = item,
+                None => self.surfs.push(Surf { id, item, w: 0.0, h: 0.0, hits: Vec::new(), hover: None, empty: None, progress: None }),
             }
         }
         for id in fresh {
@@ -319,51 +298,37 @@ impl Widgets {
         }
     }
 
-    /// The cover of side `side` (rounded `radius`), asked for when missing.
-    fn cover(&mut self, side: f32, radius: f32) -> Option<(Key, Rc<Pixmap>)> {
-        let src = covers::source_of(&self.show.cover)?;
-        let side = side.round().max(1.0) as u32;
-        let key: Key = (src, side, radius.round() as u32);
-        let c = self.covers.as_mut()?;
-        match c.get(&key) {
-            Some(pm) => Some((key, pm)),
-            None => {
-                if !c.missing(&key) && !self.wanted.contains(&key) {
-                    self.wanted.push(key);
-                    c.want(self.wanted.clone());
-                }
-                None
-            }
-        }
-    }
-
     // ---------- painting ----------
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
         cv.fill(Color::TRANSPARENT);
-        let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
         self.surfs[i].hits.clear();
         self.surfs[i].progress = None;
+        let card = self.card(i);
         if let Some(e) = self.surfs[i].empty {
+            lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
             let b = wui::body(card);
-            if self.surfs[i].item.w >= 2 {
-                let label = wui::upper(i18n::t("plugin.music.widget.nowPlaying"));
-                wui::head(cv, &mut self.text, b, Some(ic_music), &label, "", false);
+            let small = self.surfs[i].item.w < 2;
+            if small {
+                icon::draw(cv, "ui/music", card.0 + card.2 / 2.0, card.1 + card.3 / 2.0, 34.0, wui::tint());
+            } else {
+                wui::head(cv, &mut self.text, b, None, i18n::t("plugin.music.widget.nowPlaying"), "", false);
+                let hover = self.surfs[i].hover == Some(Hit::Empty);
+                let action = e.button.map(|_| i18n::t("plugin.music.widget.open"));
+                wui::empty(cv, &mut self.text, &e, ic_music, i18n::t("plugin.music.widget.empty"), action, hover);
             }
-            let hover = self.surfs[i].hover == Some(Hit::Empty);
-            let action = e.button.map(|_| i18n::t("plugin.music.widget.open"));
-            wui::empty(cv, &mut self.text, &e, ic_music, i18n::t("plugin.music.widget.empty"), action, hover);
-            self.surfs[i].hits.push((e.button.unwrap_or(card), Hit::Empty));
+            self.surfs[i].hits.push((card, Hit::Empty));
             return;
         }
         let item = self.surfs[i].item.clone();
         if item.w <= 1 {
             self.paint_tiny(i, cv, card);
-        } else if bleed_size(&item, &self.show) {
-            self.paint_bleed(i, cv, card, item.w >= 4);
+        } else if item.w <= 2 {
+            self.paint_square(i, cv, card);
+        } else if item.h <= 2 {
+            self.paint_wide(i, cv, card);
         } else {
-            self.paint_full(i, cv, card);
+            self.paint_tall(i, cv, card, lists(&item, &self.show));
         }
     }
 
@@ -371,189 +336,200 @@ impl Widgets {
         self.surfs[i].hover == Some(h)
     }
 
-    /// The cover filling `r` (darkened at the bottom for surface `bleed`), or
-    /// an icon on a tinted square when there is none. Whether a cover drew.
-    fn art(&mut self, cv: &mut Canvas, r: R, radius: f32, bleed: Option<usize>) -> bool {
-        let th = theme::current();
-        let (x, y) = (r.0.round() as i32, r.1.round() as i32);
-        match self.cover(r.2, radius) {
-            Some((key, pm)) => {
-                match bleed {
-                    Some(i) => {
-                        let s = &mut self.surfs[i];
-                        if s.bleed.as_ref().map(|(k, _)| k) != Some(&key) {
-                            let mut p = (*pm).clone();
-                            darken_bottom(&mut p, (r.3 * 0.62).max(40.0));
-                            s.bleed = Some((key, p));
-                        }
-                        if let Some((_, p)) = &s.bleed {
-                            blend_pixmap_px(cv, p.as_ref(), 0, 0, p.width(), p.height(), x, y);
-                        }
-                    }
-                    None => blend_pixmap_px(cv, (*pm).as_ref(), 0, 0, pm.width(), pm.height(), x, y),
-                }
-                true
-            }
-            None => {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(th.color("palette.accent"), 0.16));
-                let name = if self.show.station { "ui/broadcast" } else { "ui/music" };
-                let cy = if bleed.is_some() { r.1 + r.3 * 0.36 } else { r.1 + r.3 / 2.0 };
-                icon::draw(cv, name, r.0 + r.2 / 2.0, cy, (r.2 * 0.3).clamp(16.0, 64.0).round(), th.color("palette.accent"));
-                false
-            }
+    /// The card's ground: the cover with its fade, or a gradient in the accent with
+    /// the icon at `mark` (center and size) when there is none. Returns the colors to
+    /// write on it with.
+    fn ground(&mut self, i: usize, cv: &mut Canvas, card: R, fade_to: Fade, mark: (f32, f32, f32)) -> Tones {
+        let radius = lw::paint_shell(cv, card);
+        let slot = self.surfs[i].id as u64;
+        let Some(backs) = self.backs.as_mut() else { return Tones::plain() };
+        let src = covers::source_of(&self.show.cover);
+        let picture = src.as_ref().map(|s| (s.as_str(), move || Box::new({ let s = s.clone(); move |w, h| covers::picture(&s, w, h) }) as Load));
+        let (tones, has) = backs.paint(cv, slot, card, radius, fade_to, picture, theme::current().color("palette.accent"));
+        if !has {
+            let name = if self.show.station { "ui/broadcast" } else { "ui/music" };
+            icon::draw(cv, name, card.0 + mark.0, card.1 + mark.1, mark.2, fade(Color::WHITE, 0.92));
         }
+        tones
     }
 
-    fn play_button(&self, cv: &mut Canvas, c: (f32, f32), d: f32, hover: bool) {
-        wui::disc(cv, c.0, c.1, d, if self.show.playing { "ui/pause" } else { "ui/play" }, wui::Tone::Accent, hover);
+    /// The round play or pause button in the cover's color.
+    fn play_button(&self, cv: &mut Canvas, i: usize, c: (f32, f32), d: f32, t: &Tones) {
+        let name = if self.show.playing { "ui/pause" } else { "ui/play" };
+        let on = self.hover(i, Hit::Play);
+        fill_circle(cv, c.0, c.1, d / 2.0 * if on { 1.05 } else { 1.0 }, t.text);
+        icon::draw(cv, name, c.0, c.1, (d * 0.44).round(), t.ground);
     }
 
     fn small_button(&self, cv: &mut Canvas, i: usize, r: R, hit: Hit, b: IconButton) {
-        b.size((r.2 * 0.56).round()).paint(cv, r, if self.hover(i, hit) { 1.0 } else { 0.0 });
+        b.size((r.2 * 0.6).round()).paint(cv, r, if self.hover(i, hit) { 1.0 } else { 0.0 });
+    }
+
+    /// Previous, play and next in a row centered on `c`; returns their hits.
+    fn controls(&self, cv: &mut Canvas, i: usize, c: (f32, f32), d: f32, gap: f32, t: &Tones) -> [(R, Hit); 3] {
+        let side = (d * 0.86).round();
+        let prev = (c.0 - d / 2.0 - gap - side, c.1 - side / 2.0, side, side);
+        let next = (c.0 + d / 2.0 + gap, c.1 - side / 2.0, side, side);
+        // A station has nothing before or after.
+        let skip = if self.show.station { fade(t.text, 0.35) } else { t.text };
+        self.small_button(cv, i, prev, Hit::Prev, IconButton::new("ui/skip-previous").color(skip));
+        self.small_button(cv, i, next, Hit::Next, IconButton::new("ui/skip-next").color(skip));
+        self.play_button(cv, i, c, d, t);
+        [((c.0 - d / 2.0, c.1 - d / 2.0, d, d), Hit::Play), (prev, Hit::Prev), (next, Hit::Next)]
     }
 
     /// 1x1: the cover with play/pause over it.
     fn paint_tiny(&mut self, i: usize, cv: &mut Canvas, card: R) {
-        let radius = theme::current().num("widget.radius");
-        let has = self.art(cv, card, radius, None);
+        let t = self.ground(i, cv, card, Fade::None, (card.2 - 20.0, 20.0, 18.0));
         let c = (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0);
-        if has {
-            fill_circle(cv, c.0, c.1, 20.0, Color::from_rgba8(0, 0, 0, 90));
-        }
-        self.play_button(cv, c, 34.0, self.hover(i, Hit::Play));
+        // A rim, so the button is seen on a cover of its own color.
+        fill_circle(cv, c.0, c.1, 24.0, fade(t.ground, 0.7));
+        self.play_button(cv, i, c, 40.0, &t);
         self.surfs[i].hits.push((card, Hit::Play));
     }
 
-    /// 2x2 (and a 4x4 with no queue): the cover full-bleed, the title on it.
-    fn paint_bleed(&mut self, i: usize, cv: &mut Canvas, card: R, big: bool) {
-        let th = theme::current();
-        let radius = th.num("widget.radius");
-        let has = self.art(cv, card, radius, Some(i));
-        let (fg, dim) = if has { (Color::WHITE, fade(Color::WHITE, 0.78)) } else { (th.color("palette.text"), th.color("palette.muted")) };
-        let pad = if big { 18.0 } else { 12.0 };
-        let bottom = card.1 + card.3 - pad;
-        let (title, sub) = (self.show.title.clone(), self.show.sub.clone());
+    /// The title and under it the artist, the title's baseline at `y`.
+    #[allow(clippy::too_many_arguments)]
+    fn titles(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, size: f32, t: &Tones) {
+        self.text.draw_fit(cv, &self.show.title, x, y.round(), size, Weight::Medium, t.text, w);
+        let sub = (size * 0.72).max(12.5);
+        self.text.draw_fit(cv, &self.show.sub, x, (y + sub * 1.5).round(), sub, Weight::Regular, t.muted, w);
+    }
+
+    /// 2x2: the cover, and at the bottom the title, the progress and the controls.
+    fn paint_square(&mut self, i: usize, cv: &mut Canvas, card: R) {
+        let d = 38.0;
+        let bottom = card.1 + card.3 - 12.0;
+        let line_y = bottom - d - 12.0;
+        let title_y = line_y - 31.0;
+        let t = self.ground(i, cv, card, Fade::Down { picture: card.3, text: title_y - 16.0 - card.1 }, (card.2 / 2.0, 42.0, 40.0));
+        if self.hover(i, Hit::Open) {
+            widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.06, 1.0);
+        }
         // The card opens the window; the buttons over it come after.
         let mut hits = vec![(card, Hit::Open)];
-        if self.hover(i, Hit::Open) {
-            widgets::highlight(cv, card, radius, 0.06, 1.0);
-        }
-        if big {
-            // Previous, play, next at the bottom right; progress above.
-            let d = 48.0;
-            let next = (card.0 + card.2 - pad - 36.0, bottom - d / 2.0 - 18.0, 36.0, 36.0);
-            let pc = (next.0 - 6.0 - d / 2.0, bottom - d / 2.0);
-            let prev = (pc.0 - d / 2.0 - 6.0 - 36.0, next.1, 36.0, 36.0);
-            let skip = if self.show.station { fade(fg, 0.35) } else { fg };
-            self.small_button(cv, i, prev, Hit::Prev, IconButton::new("ui/skip-previous").color(skip));
-            self.small_button(cv, i, next, Hit::Next, IconButton::new("ui/skip-next").color(skip));
-            self.play_button(cv, pc, d, self.hover(i, Hit::Play));
-            hits.push((prev, Hit::Prev));
-            hits.push((next, Hit::Next));
-            hits.push(((pc.0 - d / 2.0, pc.1 - d / 2.0, d, d), Hit::Play));
-            let room = (prev.0 - 12.0 - card.0 - pad).max(0.0);
-            self.text.draw_fit(cv, &title, card.0 + pad, (bottom - 26.0).round(), 20.0, Weight::Medium, fg, room);
-            self.text.draw_fit(cv, &sub, card.0 + pad, (bottom - 4.0).round(), 14.0, Weight::Regular, dim, room);
-            let p = (card.0 + pad, bottom - d - 22.0, card.2 - 2.0 * pad, 4.0);
-            self.paint_progress_line(i, cv, p, fade(fg, 0.25), fg);
-        } else {
-            let d = 36.0;
-            let pc = (card.0 + card.2 - pad - d / 2.0, bottom - d / 2.0);
-            self.play_button(cv, pc, d, self.hover(i, Hit::Play));
-            hits.push(((pc.0 - d / 2.0, pc.1 - d / 2.0, d, d), Hit::Play));
-            let room = (pc.0 - d / 2.0 - 8.0 - card.0 - pad).max(0.0);
-            self.text.draw_fit(cv, &title, card.0 + pad, (bottom - 18.0).round(), 14.0, Weight::Medium, fg, room);
-            self.text.draw_fit(cv, &sub, card.0 + pad, (bottom - 2.0).round(), 12.0, Weight::Regular, dim, room);
-        }
+        self.titles(cv, card.0 + 14.0, title_y, card.2 - 28.0, 15.0, &t);
+        self.progress(i, cv, (card.0 + 14.0, line_y, card.2 - 28.0, 3.0), false, &t);
+        hits.extend(self.controls(cv, i, (card.0 + card.2 / 2.0, bottom - d / 2.0), d, 14.0, &t));
         self.surfs[i].hits = hits;
     }
 
-    /// A thin bar (or the live mark for a station); remembers the strip.
-    fn paint_progress_line(&mut self, i: usize, cv: &mut Canvas, r: R, track: Color, fill: Color) {
+    /// A slim progress line in `r`, with the times at its ends when `times` (or the
+    /// live mark of a station); remembers the strip to paint again.
+    fn progress(&mut self, i: usize, cv: &mut Canvas, r: R, times: bool, t: &Tones) {
         let ps = &self.show.ps;
-        if !self.show.active {
+        if self.show.station || (self.show.active && ps.live) {
+            if self.show.active {
+                let cy = r.1 + r.3 / 2.0;
+                fill_circle(cv, r.0 + 4.0, cy, 4.0, theme::current().color("palette.danger"));
+                self.text.draw(cv, i18n::t("plugin.music.status.live"), r.0 + 14.0, (cy + 4.0).round(), 11.5, Weight::Medium, t.text);
+            }
             return;
         }
-        if self.show.station || ps.live {
-            fill_circle(cv, r.0 + 4.0, r.1 + 2.0, 4.0, theme::current().color("palette.danger"));
-            self.text.draw(cv, i18n::t("plugin.music.status.live"), r.0 + 14.0, (r.1 + 6.0).round(), 11.0, Weight::Medium, fill);
-            return;
+        let known = self.show.active && ps.duration > 0.0;
+        let (pos, dur) = if known { (ps.position_now(), ps.duration) } else { (0.0, 0.0) };
+        let mut bar = r;
+        if times && known {
+            let base = (r.1 + r.3 / 2.0 + 4.0).round();
+            self.text.draw(cv, &clock(pos), r.0, base, 11.5, Weight::Regular, t.muted);
+            self.text.draw_right(cv, &clock(dur), r.0 + r.2, base, 11.5, Weight::Regular, t.muted);
+            bar = (r.0 + TIMES_W, r.1, r.2 - 2.0 * TIMES_W, r.3);
         }
-        let frac = if ps.duration > 0.0 { (ps.position_now() / ps.duration) as f32 } else { 0.0 };
-        fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, track);
-        if frac > 0.0 {
-            fill_rrect(cv, r.0, r.1, (r.2 * frac.clamp(0.0, 1.0)).max(r.3), r.3, r.3 / 2.0, fill);
+        let frac = if known { (pos / dur) as f32 } else { 0.0 };
+        wui::line(cv, bar, frac, t.accent, mix(t.ground, t.text, 0.24));
+        if known {
+            self.surfs[i].progress = Some((r.0 - 2.0, r.1 - 7.0, r.2 + 4.0, r.3 + 14.0));
         }
-        self.surfs[i].progress = Some((r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0));
     }
 
-    /// 4x2 and 4x4 with a queue: head, cover, titles, progress, controls.
-    fn paint_full(&mut self, i: usize, cv: &mut Canvas, card: R) {
-        let th = theme::current();
-        let (fg, muted, acc) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-        let b = wui::body(card);
-        let (key, ic): (&str, IconFn) = match self.show.label {
-            Label::Now => ("plugin.music.widget.nowPlaying", ic_music),
-            Label::Last => ("plugin.music.widget.lastPlayed", ic_music),
-            Label::Radio => ("plugin.music.widget.radio", ic_radio),
-        };
-        let label = wui::upper(i18n::t(key));
-        let y0 = wui::head(cv, &mut self.text, b, Some(ic), &label, "", false);
-        let side = 96.0_f32.min(b.1 + b.3 - y0).max(40.0);
-        let art = (b.0, y0, side, side);
-        self.art(cv, art, 10.0, None);
-        let mut hits = vec![(art, Hit::Open)];
-        let tx = art.0 + side + 14.0;
-        let room = (b.0 + b.2 - tx).max(0.0);
-        let star = !self.show.station && !self.show.track_id.is_empty();
-        let title_room = if star { room - 34.0 } else { room }.max(0.0);
-        let (title, sub) = (self.show.title.clone(), self.show.sub.clone());
-        self.text.draw_fit(cv, &title, tx, (y0 + 14.0).round(), 16.0, Weight::Medium, fg, title_room);
-        self.text.draw_fit(cv, &sub, tx, (y0 + 33.0).round(), 13.0, Weight::Regular, muted, title_room);
-        hits.push(((tx, y0, title_room, 40.0), Hit::Open));
-        if star {
-            let r = (b.0 + b.2 - 30.0, y0 - 6.0, 30.0, 30.0);
-            self.small_button(cv, i, r, Hit::Fav, IconButton::new("ui/star").color(muted).active(self.show.favorite));
+    /// The favourite star at the top right corner, for a track.
+    fn star(&self, cv: &mut Canvas, i: usize, card: R, t: &Tones, hits: &mut Vec<(R, Hit)>) -> f32 {
+        if self.show.station || self.show.track_id.is_empty() {
+            return 0.0;
+        }
+        let r = (card.0 + card.2 - 12.0 - 32.0, card.1 + 12.0, 32.0, 32.0);
+        let c = if self.show.favorite { t.accent } else { t.muted };
+        self.small_button(cv, i, r, Hit::Fav, IconButton::new("ui/star").color(c));
+        hits.push((r, Hit::Fav));
+        36.0
+    }
+
+    /// 4x2: the cover at the left fading into its color, the title beside it, the
+    /// controls and the progress at the bottom.
+    fn paint_wide(&mut self, i: usize, cv: &mut Canvas, card: R) {
+        let x = card.0 + (card.2 * 0.43).round();
+        let t = self.ground(i, cv, card, Fade::Right { picture: (card.2 * 0.6).round(), text: x - card.0 - 6.0 }, (card.2 * 0.2, card.3 / 2.0, 64.0));
+        if self.hover(i, Hit::Open) {
+            widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.05, 1.0);
+        }
+        let mut hits = vec![(card, Hit::Open)];
+        let right = card.0 + card.2 - PAD;
+        let star = self.star(cv, i, card, &t, &mut hits);
+        // A long title takes a second line rather than losing its end.
+        let (size, room) = (20.0, right - x - star);
+        let mut lines = Vec::new();
+        self.text.wrap(&self.show.title, size, Weight::Medium, room, &mut lines);
+        let mut y = card.1 + 34.0;
+        if lines.len() > 1 {
+            let (a, b) = lines[0];
+            self.text.draw_fit(cv, &self.show.title[a..b], x, y.round(), size, Weight::Medium, t.text, room);
+            y += 25.0;
+            let rest = self.show.title[b..].trim_start();
+            self.text.draw_fit(cv, rest, x, y.round(), size, Weight::Medium, t.text, right - x);
+        } else {
+            self.text.draw_fit(cv, &self.show.title, x, y.round(), size, Weight::Medium, t.text, room);
+        }
+        self.text.draw_fit(cv, &self.show.sub, x, (y + 22.0).round(), 14.0, Weight::Regular, t.muted, right - x);
+        let bottom = card.1 + card.3 - PAD;
+        self.progress(i, cv, (x, bottom - 5.0, right - x, 4.0), true, &t);
+        let d = 44.0;
+        hits.extend(self.controls(cv, i, ((x + right) / 2.0, bottom - 18.0 - d / 2.0), d, 20.0, &t));
+        self.surfs[i].hits = hits;
+    }
+
+    /// 4x4: the cover on top, the title on its fade, the controls, and the next
+    /// tracks (`list`), else a taller cover.
+    fn paint_tall(&mut self, i: usize, cv: &mut Canvas, card: R, list: bool) {
+        // Two songs at most: the cover is what the card is about.
+        let row_h = 32.0;
+        let rows = if list { ((card.3 - 330.0) / row_h).floor().clamp(1.0, 2.0) as usize } else { 0 }.min(self.show.upcoming.len());
+        let foot = if list { rows as f32 * row_h + 10.0 } else { 0.0 };
+        let bottom = card.1 + card.3 - foot - PAD;
+        let d = 52.0;
+        let line_y = bottom - d - 18.0;
+        let title_y = line_y - 45.0;
+        // The whole width of the cover where there is room, so it is cut little.
+        let picture = if list { title_y - card.1 + 60.0 } else { card.3 };
+        let t = self.ground(i, cv, card, Fade::Down { picture, text: title_y - 24.0 - card.1 }, (card.2 / 2.0, (title_y - card.1) * 0.42, 84.0));
+        if self.hover(i, Hit::Open) {
+            widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.05, 1.0);
+        }
+        let mut hits = vec![(card, Hit::Open)];
+        let (x, right) = (card.0 + 18.0, card.0 + card.2 - 18.0);
+        self.titles(cv, x, title_y, right - x, 23.0, &t);
+        self.progress(i, cv, (x, line_y, right - x, 4.0), true, &t);
+        let mid = card.0 + card.2 / 2.0;
+        hits.extend(self.controls(cv, i, (mid, bottom - d / 2.0), d, 26.0, &t));
+        if !self.show.station && !self.show.track_id.is_empty() {
+            let r = (right - 34.0, bottom - d / 2.0 - 17.0, 34.0, 34.0);
+            let c = if self.show.favorite { t.accent } else { t.muted };
+            self.small_button(cv, i, r, Hit::Fav, IconButton::new("ui/star").color(c));
             hits.push((r, Hit::Fav));
         }
-        // Progress and times.
-        let p = (tx, y0 + 44.0, room, 4.0);
-        self.paint_progress_line(i, cv, p, th.color("control.slider_track"), acc);
-        let ps = &self.show.ps;
-        if self.show.active && !self.show.station && !ps.live && ps.duration > 0.0 {
-            let (pos, dur) = (clock(ps.position_now()), clock(ps.duration));
-            self.text.draw(cv, &pos, tx, (y0 + 61.0).round(), 11.0, Weight::Regular, muted);
-            self.text.draw_right(cv, &dur, tx + room, (y0 + 61.0).round(), 11.0, Weight::Regular, muted);
-            self.surfs[i].progress = Some((tx - 2.0, y0 + 42.0, room + 4.0, 24.0));
-        }
-        // Previous, play, next centered under the titles.
-        let d = 34.0;
-        let cy = (y0 + side - d / 2.0).max(y0 + 66.0 + d / 2.0);
-        let mid = tx + room / 2.0;
-        let prev = (mid - d / 2.0 - 10.0 - 32.0, cy - 16.0, 32.0, 32.0);
-        let next = (mid + d / 2.0 + 10.0, cy - 16.0, 32.0, 32.0);
-        self.small_button(cv, i, prev, Hit::Prev, IconButton::new("ui/skip-previous").disabled(self.show.station));
-        self.small_button(cv, i, next, Hit::Next, IconButton::new("ui/skip-next").disabled(self.show.station));
-        self.play_button(cv, (mid, cy), d, self.hover(i, Hit::Play));
-        hits.push(((mid - d / 2.0, cy - d / 2.0, d, d), Hit::Play));
-        hits.push((prev, Hit::Prev));
-        hits.push((next, Hit::Next));
-        // 4x4: up next.
-        if self.surfs[i].item.h >= 4 && !self.show.upcoming.is_empty() {
-            let top = (art.1 + side).max(cy + d / 2.0) + 16.0;
-            let label = wui::upper(i18n::t("plugin.music.widget.upNext"));
-            let y = wui::head(cv, &mut self.text, (b.0, top, b.2, wui::HEAD_H), None, &label, "", false);
-            let n = wui::fit_rows(self.show.upcoming.iter().map(|_| wui::ROW_H), wui::ROW_GAP, b.1 + b.3 - y);
-            for k in 0..n.min(self.show.upcoming.len()) {
-                let r = (b.0, y + k as f32 * (wui::ROW_H + wui::ROW_GAP), b.2, wui::ROW_H);
-                if r.1 + r.3 > b.1 + b.3 + 1.0 {
-                    break;
-                }
-                let (t, s, _) = self.show.upcoming[k].clone();
-                let hv = if self.hover(i, Hit::Row(k)) { 1.0 } else { 0.0 };
-                wui::row(cv, &mut self.text, r, Some(Art::Icon(ic_music, None)), &t, &s, 0.0, hv);
-                hits.push((r, Hit::Row(k)));
-            }
+        let top = card.1 + card.3 - foot;
+        for k in 0..rows {
+            let r = (x, top + k as f32 * row_h, right - x, row_h);
+            let on = self.hover(i, Hit::Row(k));
+            widgets::highlight(cv, (r.0 - 8.0, r.1, r.2 + 16.0, r.3), 10.0, 0.08, if on { 1.0 } else { 0.0 });
+            let (title, artist, _) = &self.show.upcoming[k];
+            let base = (r.1 + r.3 / 2.0 + 5.0).round();
+            icon::draw(cv, "ui/play", x + 7.0, r.1 + r.3 / 2.0, 12.0, if on { t.text } else { t.muted });
+            let room = right - x - 26.0;
+            // The artist at the right, in at most two fifths of the row.
+            let aw = self.text.width(artist, 12.5, Weight::Regular).min(room * 0.4);
+            self.text.draw_fit(cv, title, x + 26.0, base, 14.0, Weight::Medium, t.text, room - aw - 12.0);
+            self.text.draw_fit(cv, artist, right - aw, base, 12.5, Weight::Regular, t.muted, aw + 1.0);
+            hits.push((r, Hit::Row(k)));
         }
         self.surfs[i].hits = hits;
     }
@@ -624,7 +600,6 @@ impl App for Widgets {
         }
         s.w = w as f32;
         s.h = h as f32;
-        s.bleed = None;
         self.layout(i);
         cx.mark(id);
     }
@@ -704,20 +679,17 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        self.covers.iter().map(|c| c.fd()).collect()
+        self.backs.iter().map(|b| b.fd()).collect()
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
-        let Some(c) = self.covers.as_mut() else { return };
-        if c.take() {
-            self.wanted.retain(|k| c.get(k).is_none() && !c.missing(k));
+        if self.backs.as_mut().is_some_and(|b| b.take()) {
             self.mark_all(cx);
         }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
         for i in 0..self.surfs.len() {
-            self.surfs[i].bleed = None;
             self.layout(i);
         }
         self.mark_all(cx);
@@ -730,7 +702,7 @@ pub fn run() {
         return;
     }
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), db: None, text: Text::new(), surfs: Vec::new(), show: Show::default(), queue_gen: None, covers: Covers::new(), wanted: Vec::new(), next_tick: None };
+        let mut w = Widgets { host: Host::default(), db: None, text: Text::new(), surfs: Vec::new(), show: Show::default(), queue_gen: None, backs: Backdrops::new().ok(), next_tick: None };
         w.sync(cx);
         w.load(None);
         w
@@ -742,25 +714,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_scrim_darkens_only_the_bottom() {
-        let mut pm = Pixmap::new(4, 10).unwrap();
-        pm.fill(Color::WHITE);
-        darken_bottom(&mut pm, 4.0);
-        assert_eq!(pm.pixel(0, 0).unwrap().red(), 255);
-        assert!(pm.pixel(0, 9).unwrap().red() < 120);
-    }
-
-    #[test]
     fn a_tall_card_lists_the_queue_only_after_a_track() {
         let item = |w, h| Item { id: "w".into(), app: APP.into(), widget: "now-playing".into(), x: 0, y: 0, w, h, config: Value::Null };
         let mut show = Show { upcoming: vec![("a".into(), "b".into(), 1)], ..Show::default() };
-        assert!(!bleed_size(&item(4, 4), &show));
-        assert!(!bleed_size(&item(4, 2), &show));
-        assert!(bleed_size(&item(2, 2), &show));
+        assert!(lists(&item(4, 4), &show));
+        assert!(!lists(&item(4, 2), &show));
+        assert!(!lists(&item(2, 2), &show));
         show.station = true;
-        assert!(bleed_size(&item(4, 4), &show));
+        assert!(!lists(&item(4, 4), &show));
         show.station = false;
         show.upcoming.clear();
-        assert!(bleed_size(&item(4, 4), &show));
+        assert!(!lists(&item(4, 4), &show));
     }
 }

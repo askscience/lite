@@ -8,5 +8,6 @@
   "ctx.layout": "Layout",
   "ctx.layoutTiling": "Fliselayout",
   "ctx.layoutWindows": "Vinduer",
-  "widgets.edit": "Rediger widgets"
+  "widgets.edit": "Rediger widgets",
+  "settings.appearance.background.heading": "Baggrund"
 }

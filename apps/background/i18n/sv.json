@@ -8,5 +8,6 @@
   "ctx.layout": "Layout",
   "ctx.layoutTiling": "Sida vid sida",
   "ctx.layoutWindows": "Fönster",
-  "widgets.edit": "Redigera widgetar"
+  "widgets.edit": "Redigera widgetar",
+  "settings.appearance.background.heading": "Bakgrund"
 }

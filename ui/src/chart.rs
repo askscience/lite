@@ -225,8 +225,9 @@ pub fn tip(cv: &mut Canvas, text: &mut Text, rect: R, label: &str) {
 // ---------- Meter and bars ----------
 
 /// How full a value reads: plain, getting high, or too high.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tone {
+    #[default]
     Normal,
     Warn,
     Hot,

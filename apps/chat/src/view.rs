@@ -1,6 +1,6 @@
 //! The conversation laid out for drawing: one block per row the user sees
-//! (questions, answers with their folded thinking, tool cards, approval and ask
-//! cards, errors), measured once and kept, so a repaint only draws. A new row or
+//! (questions, answers with their folded thinking, what the assistant did, approval
+//! and ask cards, errors), measured once and kept, so a repaint only draws. A new row or
 //! an answered card lays out again from that row on; the rows above keep their
 //! blocks.
 
@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use lite_core::theme::c;
 use lite_ui::button::{ButtonKind, IconButton};
 use lite_ui::canvas::{fill_rect, fill_rrect};
-use lite_ui::chat::{self, AskOption, AskSpec, AskView, ToolCardSpec, ToolCardView};
+use lite_ui::chat::{self, AskOption, AskSpec, AskView, ResultRow, StepDetails, StepRow, StepsHead};
 use lite_ui::field::TextField;
 use lite_ui::text::{self, Text, Weight};
 use lite_ui::{i18n, Canvas, R};
@@ -44,9 +44,12 @@ pub enum Hit {
     Copy(u32),
     /// Link `.1` of the answer of row `.0`.
     Link(u32, u16),
-    /// The thinking fold of row `.0` (`u32::MAX`: the live one).
+    /// The thinking fold of row `.0` (`u32::MAX`: the live one), or the line of
+    /// steps that starts there.
     Fold(u32),
-    /// The ↗ of the tool card of row `.0`.
+    /// The step of row `.0` in an opened list.
+    StepOf(u32),
+    /// The result of row `.0`: opens its app.
     Open(u32),
     /// Button `.1` of the ask card of row `.0`.
     AskButton(u32, u8),
@@ -58,6 +61,9 @@ pub enum Hit {
     HistoryBack,
     HistoryRow(u16),
     HistoryTrash(u16),
+    /// The same as `Fold` and `StepOf`, in the chat read from the history.
+    HistoryFold(u32),
+    HistoryStepOf(u32),
     HistoryNew,
     HistoryContinue,
     ConfirmOk,
@@ -170,14 +176,25 @@ pub fn human_key(key: &str) -> String {
     }
 }
 
-/// The status word of a tool by the verb its name ends with (LiteAura's
-/// document card verbs), else the verb itself, readable.
+/// Verbs that make, change or remove something: what they did is a result the
+/// user sees by itself.
+const CHANGES: &[&str] = &[
+    "create", "add", "new", "write", "append", "edit", "update", "set", "rename", "toggle", "complete", "delete", "remove", "trash", "save", "move", "restore", "insert", "replace", "import", "export", "send",
+    "generate", "merge", "rotate", "reorder", "annotate", "watermark", "install", "take", "render",
+];
+
 /// The verb of a tool's action (`notes_create` → `create`) and the rest after the app.
 fn tool_verb<'a>(action: &'a str, app: &str) -> (&'a str, &'a str) {
+    // Some name the verb first: `create_trip`.
+    if let Some((first, _)) = action.split_once('_').filter(|(f, _)| CHANGES.contains(f)) {
+        return (first, action);
+    }
     let rest = action.strip_prefix(app.trim_start_matches("lite-")).map(|r| r.trim_start_matches('_')).unwrap_or_else(|| action.split_once('_').map(|(_, r)| r).unwrap_or(action));
     (rest.rsplit('_').next().unwrap_or(rest), rest)
 }
 
+/// The status word of a tool by its verb (LiteAura's document card verbs), else
+/// its name, readable.
 fn tool_status(action: &str, app: &str) -> String {
     let (verb, rest) = tool_verb(action, app);
     let key = match verb {
@@ -196,23 +213,41 @@ fn tool_status(action: &str, app: &str) -> String {
     i18n::t(key).to_string()
 }
 
-/// A tool card's look, from its record.
+/// One thing the assistant did, from its record.
 #[derive(Debug, Default)]
 pub struct ToolLook {
     pub icon: String,
-    pub label: String,
     pub app: String,
+    pub app_label: String,
+    /// "Read"
+    pub what: String,
+    /// The same, or how many a search found.
+    pub status: String,
+    /// What it was about.
+    pub title: String,
     pub error: Option<String>,
     pub fields: Vec<(String, String)>,
+    /// It made, changed or removed something.
+    pub result: bool,
+    pub can_open: bool,
+}
+
+/// "PDF · Read"
+fn dotted(app: &str, what: &str) -> String {
+    if what.is_empty() {
+        app.to_string()
+    } else {
+        format!("{app} · {what}")
+    }
 }
 
 pub fn tool_look(d: &Value) -> ToolLook {
     let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let flag = |k: &str| d.get(k).and_then(Value::as_bool);
     let (action, app) = (s("action"), s("app"));
     let app_label = Some(s("app_label")).filter(|l| !l.is_empty()).unwrap_or_else(|| human_key(&app));
-    let ok = d.get("ok").and_then(Value::as_bool).unwrap_or(true);
-    let status = if ok { tool_status(&action, &app) } else { i18n::t("lite.chat.tool.failed").to_string() };
-    let label = if status.is_empty() { app_label.clone() } else { format!("{app_label} · {status}") };
+    let ok = flag("ok").unwrap_or(true);
+    let what = if ok { tool_status(&action, &app) } else { i18n::t("lite.chat.tool.failed").to_string() };
     let error = (!ok).then(|| Some(s("error")).filter(|e| !e.is_empty()).unwrap_or_else(|| i18n::t("lite.chat.tool.failed_body").to_string()));
     let yes_no = |v: &str| match v {
         "true" => i18n::t("lite.chat.tool.yes").to_string(),
@@ -224,22 +259,229 @@ pub fn tool_look(d: &Value) -> ToolLook {
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(|p| Some((p.get(0)?.as_str()?, p.get(1)?.as_str()?))).collect())
         .unwrap_or_default();
-    let mut label = label;
-    // A search says how many it found, in its title.
+    // A search says how many it found.
+    let mut status = what.clone();
     if ok && matches!(tool_verb(&action, &app).0, "search" | "find" | "list") {
         let count = raw.iter().position(|(k, v)| (*k == "count" || *k == "total" || raw.len() == 1) && v.parse::<u64>().is_ok());
         if let Some(i) = count {
             let (_, n) = raw.remove(i);
-            label = format!("{app_label} · {}", i18n::tp("lite.chat.tool.found", n.parse().unwrap_or(0), &[]));
+            status = i18n::tp("lite.chat.tool.found", n.parse().unwrap_or(0), &[]);
         }
     }
+    let title = step_title(&raw, &d["params"]);
+    // Records of before have no mark: the name of the tool says it.
+    let changes = flag("read_only") != Some(true) && action.split('_').any(|p| CHANGES.contains(&p));
+    let can_open = !app.is_empty() && flag("foreign") != Some(true);
     let fields = raw.into_iter().map(|(k, v)| (human_key(k), yes_no(v))).collect();
-    ToolLook { icon: s("icon"), label, app, error, fields }
+    ToolLook { icon: s("icon"), app, app_label, what, status, title, error, fields, result: ok && changes, can_open }
 }
 
-/// The identity of a tool card, for folding identical calls into one.
-fn tool_key(d: &Value) -> String {
-    format!("{}\u{1f}{}\u{1f}{}", d["action"], d["params"], d["ok"])
+/// What a step was about: a name in its result, else in what it was asked.
+fn step_title(fields: &[(&str, &str)], params: &Value) -> String {
+    const NAMES: &[&str] = &["title", "name", "subject", "summary"];
+    let named = NAMES.iter().find_map(|n| fields.iter().find(|(k, _)| k == n).map(|(_, v)| *v)).filter(|v| !v.trim().is_empty());
+    let asked = || NAMES.iter().chain(&["query", "q", "path", "file", "pdf_id", "url", "expression", "command"]).find_map(|n| params.get(*n).and_then(Value::as_str)).filter(|v| !v.trim().is_empty());
+    let line = named.or_else(asked).and_then(|v| v.trim().lines().next()).unwrap_or("");
+    // Of a file, its name.
+    let line = if line.starts_with('/') || line.starts_with("~/") { line.trim_end_matches('/').rsplit('/').next().unwrap_or(line) } else { line };
+    line.chars().take(120).collect()
+}
+
+/// One row of an opened list: equal steps together.
+pub struct Step {
+    /// The first of the equal rows.
+    pub row: usize,
+    icon: String,
+    label: String,
+    title: String,
+    pub repeat: u32,
+    pub failed: bool,
+    can_open: bool,
+    /// Laid out while the step is open.
+    details: Option<StepDetails>,
+}
+
+/// Something made, changed or removed: a compact row of its own.
+pub struct Made {
+    /// The last of the rows it stands for.
+    pub row: usize,
+    icon: String,
+    label: String,
+    pub title: String,
+    pub repeat: u32,
+    can_open: bool,
+}
+
+/// What the assistant did between two pieces of its text: one line for the
+/// steps, then a row for each kind of result.
+pub struct Steps {
+    /// The first app's icon and the line's text; none when every step has a result.
+    pub head: Option<(String, String)>,
+    pub failed: bool,
+    pub open: bool,
+    /// Only while open.
+    pub list: Vec<Step>,
+    pub made: Vec<Made>,
+}
+
+/// Space above each result's row.
+const MADE_GAP: f32 = 6.0;
+
+/// The line's text: "PDF · Read", "PDF · Read 12 times", "PDF, Files · 14 steps".
+fn steps_label(looks: &[(usize, ToolLook)]) -> String {
+    let Some((_, first)) = looks.first() else { return String::new() };
+    let mut apps: Vec<&str> = Vec::new();
+    for (_, l) in looks {
+        if !apps.contains(&l.app_label.as_str()) {
+            apps.push(&l.app_label);
+        }
+    }
+    let n = looks.len();
+    if n == 1 {
+        return dotted(&first.app_label, &first.status);
+    }
+    if apps.len() == 1 && !first.what.is_empty() && looks.iter().all(|(_, l)| l.what == first.what) {
+        return dotted(&first.app_label, &i18n::tp("lite.chat.steps.times", n as i64, &[("what", &first.what)]));
+    }
+    let more = if apps.len() > 3 { format!(" +{}", apps.len() - 3) } else { String::new() };
+    apps.truncate(3);
+    dotted(&format!("{}{more}", apps.join(", ")), &i18n::tp("lite.chat.steps.count", n as i64, &[]))
+}
+
+impl Steps {
+    fn new(text: &Text, rows: &[Row], at: usize, end: usize, w: f32, open: &Open) -> Steps {
+        let all = (at..end).filter(|&i| rows[i].kind == Kind::Tool).map(|i| (i, tool_look(&rows[i].data)));
+        let (made, looks): (Vec<_>, Vec<_>) = all.partition(|(_, l)| l.result);
+        let mut s = Steps { head: None, failed: looks.iter().any(|(_, l)| l.error.is_some()), open: open.folds.contains(&at), list: Vec::new(), made: Vec::new() };
+        for (row, l) in made {
+            let label = dotted(&l.app_label, &l.what);
+            // Twenty new events are one row, not twenty.
+            match s.made.iter_mut().find(|m| m.label == label && m.icon == l.icon) {
+                Some(m) => {
+                    m.row = row;
+                    m.repeat += 1;
+                    if !l.title.is_empty() && !m.title.split(", ").any(|t| t == l.title) && m.title.len() < 200 {
+                        m.title = if m.title.is_empty() { l.title } else { format!("{}, {}", m.title, l.title) };
+                    }
+                }
+                None => s.made.push(Made { row, icon: l.icon, label, title: l.title, repeat: 1, can_open: l.can_open }),
+            }
+        }
+        s.head = looks.first().map(|(_, l)| (l.icon.clone(), steps_label(&looks)));
+        if s.head.is_none() || !s.open {
+            return s;
+        }
+        let mut members: Vec<Vec<&ToolLook>> = Vec::new();
+        for (row, l) in &looks {
+            let label = dotted(&l.app_label, &l.status);
+            let same = s.list.iter().zip(&members).position(|(x, m)| x.label == label && x.title == l.title && m[0].error == l.error);
+            match same {
+                Some(i) => {
+                    s.list[i].repeat += 1;
+                    s.list[i].can_open |= !l.fields.is_empty();
+                    members[i].push(l);
+                }
+                None => {
+                    s.list.push(Step { row: *row, icon: l.icon.clone(), label, title: l.title.clone(), repeat: 1, failed: l.error.is_some(), can_open: l.error.is_some() || !l.fields.is_empty(), details: None });
+                    members.push(vec![l]);
+                }
+            }
+        }
+        for (x, m) in s.list.iter_mut().zip(&members) {
+            if !x.can_open || !open.steps.contains(&x.row) {
+                continue;
+            }
+            // Equal steps: what they have in common once, what differs one by one.
+            let mut fields: Vec<(&str, &str)> = Vec::new();
+            for (k, v) in m.iter().flat_map(|l| &l.fields) {
+                if !fields.contains(&(k.as_str(), v.as_str())) {
+                    fields.push((k.as_str(), v.as_str()));
+                }
+            }
+            x.details = Some(StepDetails::layout(text, m[0].error.as_deref(), fields, chat::steps_inset(w).1));
+        }
+        s
+    }
+
+    fn list_h(&self) -> f32 {
+        self.list.iter().map(|x| chat::STEP_H + x.details.as_ref().map_or(0.0, |d| d.height)).sum()
+    }
+
+    fn height(&self) -> f32 {
+        let head = if self.head.is_some() { chat::STEP_H + self.list_h() } else { -MADE_GAP };
+        head + self.made.len() as f32 * (chat::RESULT_H + MADE_GAP)
+    }
+
+    /// `live`: the current step and the spinner's angle while it still works.
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&self, cv: &mut Canvas, text: &mut Text, (x, y, w): (f32, f32, f32), row: u32, p: &PaintCx, live: Option<(&str, f32)>, hits: &mut Vec<(R, Hit)>) {
+        let failed = self.failed.then(|| i18n::t("lite.chat.tool.failed"));
+        let mut y = y;
+        if let Some((icon, label)) = &self.head {
+            let r = line_rect(x, y, w);
+            let spec = StepsHead { icon, label: live.map_or(label.as_str(), |l| l.0), failed, open: self.open, busy: live.map(|l| l.1) };
+            chat::steps_head(cv, text, r, &spec, (p.hover)(Hit::Fold(row)));
+            hits.push((r, Hit::Fold(row)));
+            y += chat::STEP_H;
+            if !self.list.is_empty() {
+                chat::steps_rule(cv, x + 2.0, y, self.list_h());
+                let (dx, lw) = chat::steps_inset(w);
+                for s in &self.list {
+                    let r = (x + dx, y, lw, chat::STEP_H);
+                    let hit = Hit::StepOf(s.row as u32);
+                    let spec = StepRow { icon: &s.icon, label: &s.label, title: &s.title, repeat: s.repeat, failed: failed.filter(|_| s.failed), can_open: s.can_open, open: s.details.is_some() };
+                    chat::step_row(cv, text, r, &spec, (p.hover)(hit));
+                    if s.can_open {
+                        hits.push((r, hit));
+                    }
+                    y += chat::STEP_H;
+                    if let Some(d) = &s.details {
+                        d.paint(cv, text, r.0, y, lw);
+                        y += d.height;
+                    }
+                }
+            }
+            y += MADE_GAP;
+        }
+        for m in &self.made {
+            let r = (x, y, w, chat::RESULT_H);
+            let hit = Hit::Open(m.row as u32);
+            let can_open = m.can_open && !p.inert;
+            chat::result_row(cv, text, r, &ResultRow { icon: &m.icon, label: &m.label, title: &m.title, repeat: m.repeat, can_open }, (p.hover)(hit));
+            if can_open {
+                hits.push((r, hit));
+            }
+            y += chat::RESULT_H + MADE_GAP;
+        }
+    }
+}
+
+/// Where the line of a block of steps is, for a block at (`x`, `y`), `w` wide.
+fn line_rect(x: f32, y: f32, w: f32) -> R {
+    (x + 2.0, y, w - 4.0, chat::STEP_H)
+}
+
+/// What the user opened, by row.
+#[derive(Debug, Default)]
+pub struct Open {
+    /// Thinking folds, and lines of steps by their first row.
+    pub folds: HashSet<usize>,
+    /// Steps of an opened list.
+    pub steps: HashSet<usize>,
+}
+
+impl Open {
+    pub fn clear(&mut self) {
+        self.folds.clear();
+        self.steps.clear();
+    }
+
+    pub fn toggle(&mut self, step: bool, row: usize) {
+        let set = if step { &mut self.steps } else { &mut self.folds };
+        if !set.remove(&row) {
+            set.insert(row);
+        }
+    }
 }
 
 /// An ask card's content, owned (the spec borrows from it).
@@ -258,6 +500,8 @@ pub struct AskLook {
     pub secret: bool,
     pub buttons: Vec<(String, ButtonKind)>,
     pub outcome: Option<(String, bool)>,
+    /// An approval for a server the user added.
+    pub foreign: bool,
 }
 
 pub fn ask_look(d: &Value) -> AskLook {
@@ -278,6 +522,7 @@ pub fn ask_look(d: &Value) -> AskLook {
             })
             .unwrap_or_default(),
         secret: d.get("secret").and_then(Value::as_bool).unwrap_or(false),
+        foreign: d.get("foreign").and_then(Value::as_bool).unwrap_or(false),
         outcome: d.get("outcome").filter(|o| o.is_object()).map(|o| (o["label"].as_str().unwrap_or("").to_string(), o["ok"].as_bool().unwrap_or(false))),
         ..Default::default()
     };
@@ -292,7 +537,7 @@ pub fn ask_look(d: &Value) -> AskLook {
             }
             a.buttons = vec![
                 (t("lite.chat.approval.deny"), ButtonKind::Ghost),
-                (t("lite.chat.approval.allow_chat"), ButtonKind::Secondary),
+                (t(if a.foreign { "lite.chat.approval.allow_tool" } else { "lite.chat.approval.allow_chat" }), ButtonKind::Secondary),
                 (t("lite.chat.approval.allow"), ButtonKind::Primary),
             ];
         }
@@ -350,7 +595,7 @@ pub enum Body {
     User { lines: Vec<(usize, usize)>, w: f32 },
     Answer { md: Md, stopped: bool },
     Error { lines: Vec<(usize, usize)> },
-    Tool { view: ToolCardView, look: ToolLook, repeat: u32 },
+    Steps(Steps),
     Ask { view: AskView, look: AskLook },
 }
 
@@ -361,7 +606,7 @@ pub struct Fold {
 }
 
 pub struct Block {
-    /// The row it shows (the first of folded identical tool cards).
+    /// The row it shows (the first of a group of steps).
     pub row: usize,
     /// The rows it stands for.
     pub rows: usize,
@@ -401,9 +646,12 @@ pub fn wrap(text: &Text, s: &str, size: f32, w: f32) -> Vec<(usize, usize)> {
 
 impl Thread {
     /// Lays the rows out `w` wide, keeping the blocks of the rows before `from`.
-    pub fn update(&mut self, text: &Text, rows: &[Row], w: f32, open_folds: &HashSet<usize>, from: usize) {
+    pub fn update(&mut self, text: &Text, rows: &[Row], w: f32, open: &Open, from: usize) {
         let from = if (w - self.w).abs() > 0.5 { 0 } else { from };
         self.w = w;
+        // A step belongs to the ones before it.
+        let grouped = |i: usize| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::Tool | Kind::Note));
+        let from = (0..=from).rev().find(|&i| i == 0 || !grouped(i) || !grouped(i - 1)).unwrap_or(0);
         let keep = self.blocks.iter().position(|b| b.row + b.rows > from).unwrap_or(self.blocks.len());
         self.blocks.truncate(keep);
         let mut i = self.blocks.last().map(|b| b.row + b.rows).unwrap_or(0);
@@ -425,16 +673,9 @@ impl Thread {
                 Kind::Assistant => Body::Answer { md: md_layout(text, &r.text, w - 2.0 * BPAD), stopped: r.stopped },
                 Kind::Error => Body::Error { lines: wrap(text, &r.text, SIZE, w - 2.0 * BPAD) },
                 Kind::Tool => {
-                    // Identical calls in a row fold into one card with ×N.
-                    let key = tool_key(&r.data);
-                    while i + n < rows.len() && rows[i + n].kind == Kind::Tool && tool_key(&rows[i + n].data) == key {
-                        n += 1;
-                    }
-                    let look = tool_look(&r.data);
-                    let mut view = ToolCardView::default();
-                    let spec = ToolCardSpec { icon: &look.icon, label: &look.label, repeat: n as u32, can_open: !look.app.is_empty() && look.error.is_none(), error: look.error.as_deref() };
-                    view.layout(text, &spec, look.fields.iter().map(|(k, v)| (k.as_str(), v.as_str())), w);
-                    Body::Tool { view, look, repeat: n as u32 }
+                    // Everything up to the next piece of text or card (a note is not shown).
+                    n = rows[i..].iter().take_while(|r| matches!(r.kind, Kind::Tool | Kind::Note)).count();
+                    Body::Steps(Steps::new(text, rows, i, i + n, w, open))
                 }
                 Kind::Approval | Kind::Ask => {
                     let look = ask_look(&r.data);
@@ -445,15 +686,15 @@ impl Thread {
                 }
             };
             let fold = (r.kind == Kind::Assistant && !r.thinking.trim().is_empty()).then(|| {
-                let open = open_folds.contains(&i);
-                let lines = if open { wrap(text, &r.thinking, chat::FOLD_TEXT, w - 10.0) } else { Vec::new() };
-                Fold { open, lines }
+                let opened = open.folds.contains(&i);
+                let lines = if opened { wrap(text, &r.thinking, chat::FOLD_TEXT, w - 10.0) } else { Vec::new() };
+                Fold { open: opened, lines }
             });
             let mut b = Block { row: i, rows: n, y, h: 0.0, fold, body };
             let body_h = match &b.body {
                 Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BPAD,
                 Body::Answer { md, stopped } => md.height + 2.0 * BPAD + if *stopped { 16.0 } else { 0.0 },
-                Body::Tool { view, .. } => view.height,
+                Body::Steps(s) => s.height(),
                 Body::Ask { view, .. } => view.height,
             };
             b.h = b.fold_h() + body_h;
@@ -462,6 +703,13 @@ impl Thread {
             i += n;
         }
         self.height = y;
+    }
+
+    /// The line of steps at the end: while the assistant works, the current step
+    /// shows in it. From the thread's top, `x` from its left edge.
+    pub fn last_line(&self) -> Option<R> {
+        let b = self.blocks.last()?;
+        matches!(&b.body, Body::Steps(s) if s.head.is_some()).then(|| line_rect(0.0, b.y, self.w))
     }
 
     /// The block that shows row `row`.
@@ -483,7 +731,9 @@ pub struct PaintCx<'a> {
     pub hover_row: Option<usize>,
     /// The ask card waiting for an answer, and its text field.
     pub field: Option<(usize, &'a TextField, bool)>,
-    /// Inert: a chat read from the history (no buttons, no copy).
+    /// The current step and the spinner's angle, for the line of steps at the end.
+    pub live: Option<(&'a str, f32)>,
+    /// Inert: a chat read from the history (nothing but its folds opens).
     pub inert: bool,
 }
 
@@ -551,12 +801,9 @@ impl Thread {
                         }
                     }
                 }
-                Body::Tool { view, look, repeat } => {
-                    let spec = ToolCardSpec { icon: &look.icon, label: &look.label, repeat: *repeat, can_open: view.open.is_some(), error: look.error.as_deref() };
-                    view.paint(cv, text, x, by, &spec, (p.hover)(Hit::Open(row)));
-                    if let Some(o) = view.open.filter(|_| !p.inert) {
-                        hits.push(((x + o.0, by + o.1, o.2, o.3), Hit::Open(row)));
-                    }
+                Body::Steps(s) => {
+                    let live = p.live.filter(|_| b.row + b.rows == self.blocks.last().map_or(0, |l| l.row + l.rows));
+                    s.paint(cv, text, (x, by, w), row, p, live, hits);
                 }
                 Body::Ask { view, look } => {
                     let (mut o, mut bt) = (Vec::new(), Vec::new());
@@ -603,7 +850,7 @@ mod tests {
     #[test]
     fn tool_cards_read_their_record() {
         let l = tool_look(&json!({"action": "notes_create", "app": "lite-notes", "app_label": "Notes", "icon": "apps/notes", "ok": true, "fields": [["title", "Milk"], ["pinned", "false"]]}));
-        assert!(l.label.starts_with("Notes · "));
+        assert!(l.app_label == "Notes" && l.result && l.can_open && l.title == "Milk");
         assert_eq!(l.fields[0], ("Title".to_string(), "Milk".to_string()));
         assert!(l.error.is_none());
         let e = tool_look(&json!({"action": "notes_delete", "app": "lite-notes", "ok": false, "error": "No such note"}));
@@ -612,10 +859,126 @@ mod tests {
         assert_eq!(tool_status("calendar_events_frobnicate", "lite-calendar"), "Events frobnicate");
     }
 
+    fn did(action: &str, app: &str, title: &str) -> Row {
+        let label = human_key(app.trim_start_matches("lite-"));
+        Row::with_data(Kind::Tool, json!({"action": action, "app": app, "app_label": label, "icon": format!("apps/{app}"), "ok": true, "fields": [["title", title], ["content", format!("text of {title}")]]}))
+    }
+
+    fn failed(action: &str, app: &str) -> Row {
+        let mut r = did(action, app, "x");
+        r.data["ok"] = json!(false);
+        r.data["error"] = json!("No such page");
+        r
+    }
+
+    fn thread(rows: &[Row], open: &Open) -> Thread {
+        i18n::load("lite-chat", include_str!("../i18n/en.json"));
+        let mut t = Thread::default();
+        t.update(&Text::rich(), rows, 336.0, open, 0);
+        t
+    }
+
+    fn steps(t: &Thread, i: usize) -> &Steps {
+        match &t.blocks[i].body {
+            Body::Steps(s) => s,
+            _ => panic!("block {i} is not steps"),
+        }
+    }
+
+    #[test]
+    fn everything_between_two_texts_is_one_line() {
+        let mut rows = vec![Row::new(Kind::User, "What is it about?")];
+        rows.extend((0..12).map(|_| did("pdf_read", "lite-pdf", "Report")));
+        rows.push(Row::new(Kind::Assistant, "Forecasts."));
+        rows.push(did("files_search", "lite-files", "a"));
+        rows.push(did("pdf_read", "lite-pdf", "b"));
+        let mut open = Open::default();
+        let t = thread(&rows, &open);
+        assert_eq!(t.blocks.len(), 4);
+        let s = steps(&t, 1);
+        assert_eq!((t.blocks[1].row, t.blocks[1].rows, t.blocks[1].h), (1, 12, chat::STEP_H));
+        let label = &s.head.as_ref().unwrap().1;
+        assert_eq!(label, "Pdf · Read 12 times");
+        assert!(s.list.is_empty() && s.made.is_empty() && !s.failed, "a closed line lays out nothing else");
+        let two = &steps(&t, 3).head.as_ref().unwrap().1;
+        assert_eq!(two, "Files, Pdf · 2 steps");
+        // Opened: equal steps together; one opened: its fields, the common ones once.
+        open.toggle(false, 1);
+        let t = thread(&rows, &open);
+        let s = steps(&t, 1);
+        assert_eq!((s.list.len(), s.list[0].repeat), (1, 12));
+        assert_eq!(t.blocks[1].h, 2.0 * chat::STEP_H);
+        open.toggle(true, 1);
+        assert!(thread(&rows, &open).blocks[1].h > 2.0 * chat::STEP_H);
+        // Closing puts it back.
+        open.toggle(false, 1);
+        assert_eq!(thread(&rows, &open).blocks[1].h, chat::STEP_H);
+    }
+
+    #[test]
+    fn live_and_reloaded_group_the_same() {
+        let rows = vec![
+            Row::new(Kind::User, "Go"),
+            did("pdf_list", "lite-pdf", "a"),
+            did("pdf_read", "lite-pdf", "a"),
+            did("notes_create", "lite-notes", "Milk"),
+            failed("pdf_read", "lite-pdf"),
+            Row::with_data(Kind::Ask, json!({"kind": "question", "text": "Which?", "options": [{"label": "A"}]})),
+            did("pdf_read", "lite-pdf", "b"),
+            Row::new(Kind::Assistant, "Done."),
+        ];
+        let open = Open::default();
+        // One row after the other, as they come in.
+        i18n::load("lite-chat", include_str!("../i18n/en.json"));
+        let (text, mut live) = (Text::rich(), Thread::default());
+        for n in 1..=rows.len() {
+            live.update(&text, &rows[..n], 336.0, &open, n - 1);
+            assert_eq!(live.last_line().is_some(), matches!(n, 2..=5 | 7), "{n}");
+        }
+        let saved: Vec<Row> = rows.iter().map(|r| Row::from_json(&serde_json::from_str(&r.to_json().to_string()).unwrap()).unwrap()).collect();
+        let again = thread(&saved, &open);
+        let shape = |t: &Thread| t.blocks.iter().map(|b| (b.row, b.rows, b.y, b.h)).collect::<Vec<_>>();
+        assert_eq!(shape(&live), shape(&again));
+        assert_eq!(live.height, again.height);
+        // The question parts the steps; the note is a row; the failure a mark.
+        assert_eq!(again.blocks.iter().map(|b| b.row).collect::<Vec<_>>(), [0, 1, 5, 6, 7]);
+        let s = steps(&again, 1);
+        assert!(s.failed && s.made.len() == 1 && s.made[0].title == "Milk" && s.made[0].row == 3);
+        assert!(s.head.as_ref().unwrap().1.contains('3'));
+        assert!(!steps(&again, 3).failed);
+    }
+
+    #[test]
+    fn results_are_rows_and_failures_only_a_mark() {
+        let rows: Vec<Row> = ["Dentist", "Lunch", "Lunch"].iter().map(|t| did("calendar_create", "lite-calendar", t)).collect();
+        let t = thread(&rows, &Open::default());
+        let s = steps(&t, 0);
+        assert!(s.head.is_none() && t.last_line().is_none());
+        assert_eq!((s.made.len(), s.made[0].repeat, s.made[0].title.as_str()), (1, 3, "Dentist, Lunch"));
+        assert_eq!(t.blocks[0].h, chat::RESULT_H);
+        // A change that failed made nothing.
+        let mut open = Open::default();
+        open.toggle(false, 0);
+        open.toggle(true, 0);
+        let t = thread(&[failed("notes_delete", "lite-notes")], &open);
+        let s = steps(&t, 0);
+        assert!(s.failed && s.made.is_empty() && s.list[0].failed && s.list[0].details.is_some());
+        // The app's own mark wins over the name; a foreign server opens no program.
+        let l = tool_look(&json!({"action": "notes_update_check", "app": "lite-notes", "read_only": true}));
+        assert!(!l.result);
+        assert!(!tool_look(&json!({"action": "write", "app": "files", "foreign": true})).can_open);
+        let l = tool_look(&json!({"action": "pdf_read", "app": "lite-pdf", "ok": false, "error": "x", "params": {"pdf_id": "/srv/docs/Report.pdf"}}));
+        assert_eq!(l.title, "Report.pdf");
+        assert!(tool_look(&json!({"action": "create_trip", "app": "lite-maps"})).result);
+    }
+
     #[test]
     fn ask_cards_have_their_buttons() {
         let a = ask_look(&json!({"kind": "approval", "id": 3, "code": "notes_delete {}", "app": "Notes"}));
         assert_eq!(a.buttons.len(), 3);
+        // A server the user added is never allowed for a whole chat.
+        let f = ask_look(&json!({"kind": "approval", "id": 3, "code": "files__write {}", "app": "Files", "foreign": true}));
+        assert!(f.foreign && f.buttons[1].0 != a.buttons[1].0);
         let q = ask_look(&json!({"kind": "question", "text": "Which?", "options": [{"label": "A"}, {"label": "B"}], "allow_text": false}));
         assert!(!q.field && q.buttons.is_empty() && q.options.len() == 2);
         let done = ask_look(&json!({"kind": "plan", "steps": ["a"], "outcome": {"label": "Approved", "ok": true}}));

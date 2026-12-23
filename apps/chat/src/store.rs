@@ -60,7 +60,7 @@ impl Kind {
 pub struct Row {
     pub kind: Kind,
     pub text: String,
-    /// A tool card's record, or a card's question and outcome.
+    /// A tool call's record, or a card's question and outcome.
     pub data: Value,
     /// The model's reasoning before an answer.
     pub thinking: String,
@@ -77,7 +77,7 @@ impl Row {
         Row { data, ..Row::new(kind, "") }
     }
 
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         let mut v = json!({ "role": self.kind.name() });
         if !self.text.is_empty() {
             v["text"] = json!(self.text);
@@ -94,7 +94,7 @@ impl Row {
         v
     }
 
-    fn from_json(v: &Value) -> Option<Row> {
+    pub(crate) fn from_json(v: &Value) -> Option<Row> {
         Some(Row {
             kind: Kind::from_name(v.get("role")?.as_str()?)?,
             text: v.get("text").and_then(Value::as_str).unwrap_or("").to_string(),

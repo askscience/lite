@@ -8,5 +8,6 @@
   "ctx.layout": "Disposición",
   "ctx.layoutTiling": "Mosaico",
   "ctx.layoutWindows": "Ventanas",
-  "widgets.edit": "Editar widgets"
+  "widgets.edit": "Editar widgets",
+  "settings.appearance.background.heading": "Fondo"
 }

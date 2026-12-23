@@ -533,6 +533,35 @@ Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and
 each buffer uploads only the areas it misses.
 
+## A moving background (lite-background)
+
+An animated GIF or WebP plays from a film made once ([apps.md](apps.md#lite-background)).
+Measured on the laptop in a headless sway with software rendering (pixman),
+`scripts/shell-test.py moving`, 2026-12-23; percent of one core, not yet on the netbook:
+
+| | lite-background | sway |
+|---|---|---|
+| 480 x 270, a square that wanders, 20 a second, 1024x600 | 0.5 % | 0.8 % |
+| 960 x 540, all of it new 25 times a second, 1024x600 | 6.0 % | 4.8 % |
+| the same, made for two cores or fewer (10 a second, the screen's size) | 4.0 % | 0.2 % |
+| the same, 1536x960 at scale 1.5 | 5.5 % | 9.0 % |
+| 1920 x 1080, all of it new 30 times a second, 1024x600 | 12.3 % | |
+| covered by a tile or a fullscreen window, screen off, locked, nobody there | 0.0 % | |
+| a still | 0 ticks in 5 s | |
+
+| | Resident | Of its own |
+|---|---|---|
+| a still, 1024x600 | 14.8 to 20 MB | 5.5 MB |
+| the 960 x 540 film, 1024x600 | 21.4 MB | 8.1 MB, and 8.9 MB of buffers |
+| the 1920 x 1080 film, 1024x600 | 43.6 MB | 15.7 MB, the rest buffers |
+
+Memory depends on the size of a frame, never on how many there are. Making a film: 1.0 s
+for a 2.8 MB GIF of 960 x 540, 12 s and 67 MB at most for one of 35 MB, 1920 x 1080, in a
+program of its own at low priority that ends with it, while the still is already shown.
+
+- **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
+  each: 38.8 % for what now takes 5 to 6 %.
+
 ## Top bar and status menus (lite-bar, lite-quick)
 
 Measured on the laptop in a headless sway at 1024x600, release builds, 2026-12-21
@@ -825,6 +854,33 @@ N2600 should spend 1 to 3 % of a core on an MP3 and less on a FLAC
 ([audio/README.md](../audio/README.md)). The test station sends a new title
 every second, so there the window and the widgets repaint every second; a
 real station changes it with the song.
+
+## Desktop widgets (lite-ui `widget` and `backdrop`)
+
+A picture ground is made once per picture, size and theme on a worker thread and then
+copied: 4 bytes per device pixel of the card (a 4x2 card 0.3 MB at scale 1, 0.7 MB at
+1.5; a 4x4 one 0.7 and 1.5 MB), shared pages of the surface not counted. One is kept per
+card, and the decoded picture is dropped once the ground is made. A plain ground is one
+fill and one blended row per pixel row; its color is worked out once per color and theme.
+
+Measured on the netbook (Atom N2600, pixman, 1024 x 600, scale 1, 2026-12-23), one widget
+per app on the desktop, GitHub's test build against the release before it. "Own" is
+RssAnon, "peak" VmHWM:
+
+| Widget | Own before / now (MB) | Peak before / now (MB) | CPU before / now |
+|---|---|---|---|
+| Music 4x2, playing | 1.2 / 1.9 | 8.9 / 16.2 | 0.2 to 0.4 % / 0.2 to 0.3 % |
+| Headlines 4x2 | 1.3 / 1.9 | 13.0 / 16.2 | 0 / 0 |
+| Alarms 2x2, a timer running | 1.9 / 2.0 | 8.3 / 8.4 | 0.2 % / 0.2 % |
+| System 2x1 | 0.7 / 0.7 | 4.4 / 4.5 | 0.2 to 0.4 % / 0.3 to 0.5 % |
+| Tasks, Today, Inbox | 1.0 to 1.2 / 1.0 to 1.3 | 7 to 9 / 7 to 10.2 | 0 / 0 |
+| Photo frame 2x2, 4x2 and 4x4 together | 2.2 / 2.3 | 20.4 / 21.3 | 0 between pictures |
+| Continue watching 2x2 and 4x2 | 1.6 / 1.8 | 11.0 / 13.1 | 0 / 0 |
+| Reading 2x2 and 4x2 | 1.5 / 2.1 | 11.1 / 12.0 | 0 / 0 |
+
+Paused or with nothing running every widget but System uses no CPU. A playing song
+repaints the progress strip once a second; a timer its digits once a second and its ring
+only when that has moved by half a pixel.
 
 ## Tailscale (lite-settings, lite-tailscale)
 

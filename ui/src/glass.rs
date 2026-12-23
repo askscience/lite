@@ -89,7 +89,7 @@ pub const ENTRIES: &[Entry] = &[
 
 /// The layer namespaces SwayFX blurs (`layer_effects` in sway-swayfx.conf).
 pub const LAYER_NAMESPACES: &[&str] =
-    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-keyboard", "lite-overview", "lite-clipboard"];
+    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-keyboard", "lite-overview", "lite-clipboard", "lite-widgets"];
 
 // ---------- mode ----------
 
