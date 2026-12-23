@@ -198,8 +198,10 @@ impl Moving {
             // A terminal's title changes all the time and moves nothing.
             any |= ty != sway::EVENT_WINDOW || !matches!(sway::window_event(body), Some((c, _)) if ["title", "focus", "mark", "urgent"].contains(&c.as_str()));
         });
-        if any && self.look_at.is_none() {
-            self.look_at = Some(Instant::now() + REST);
+        if any {
+            // Not later than a look that is due anyway.
+            let soon = Instant::now() + REST;
+            self.look_at = Some(self.look_at.map_or(soon, |t| t.min(soon)));
         }
         if !alive {
             (self.ipc, self.covered, self.floats, self.look_at) = (None, false, false, None);
