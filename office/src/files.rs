@@ -8,7 +8,7 @@
 //!   removed on save or on a clean close.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -91,6 +91,13 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     }
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     (2..).map(|n| dir.join(format!("{stem} {n}.{ext}"))).find(|p| !p.exists()).unwrap_or(p)
+}
+
+/// How long after a change the recovery copy is written, when the last one took
+/// `last`: 5 seconds, or more for a document that is slow to write, so that the
+/// copies take at most a twentieth of one processor. Never more than a minute.
+pub fn recovery_after(last: Duration) -> Duration {
+    (last * 20).clamp(Duration::from_secs(5), Duration::from_secs(60))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -416,5 +423,13 @@ mod tests {
         assert!(!f.exists() && t.is_file());
         assert!(st.recent().is_empty());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn slow_recovery_copies_come_less_often() {
+        let s = Duration::from_secs;
+        assert_eq!(recovery_after(Duration::ZERO), s(5));
+        assert_eq!(recovery_after(Duration::from_millis(500)), s(10));
+        assert_eq!(recovery_after(s(9)), s(60));
     }
 }

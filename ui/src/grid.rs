@@ -393,11 +393,11 @@ impl Grid {
         let mut moved = false;
         if c >= self.frozen.1 {
             let x = (self.cols.start(c) * f64::from(z)) as f32 - fx;
-            moved |= self.x.reveal(x, x + self.cols.size(c) * z);
+            moved |= self.x.reveal_page(x, x + self.cols.size(c) * z);
         }
         if r >= self.frozen.0 {
             let y = (self.rows.start(r) * f64::from(z)) as f32 - fy;
-            moved |= self.y.reveal(y, y + self.rows.size(r) * z);
+            moved |= self.y.reveal_page(y, y + self.rows.size(r) * z);
         }
         moved
     }

@@ -43,7 +43,6 @@ pub const APP: &str = "lite-calc";
 pub const STORE: Store = Store { app: "calc" };
 pub const COL_W: f32 = 100.0;
 pub const ROW_H: f32 = 24.0;
-const RECOVERY_AFTER: Duration = Duration::from_secs(5);
 
 pub fn t(key: &str) -> &str {
     i18n::t(key)
@@ -136,7 +135,8 @@ pub enum Answer {
     /// The file would have to be written anew and lose this: nothing was written.
     Asks { path: PathBuf, format: Format, lost: Vec<Lost> },
     Printed(Result<(), String>),
-    Recovered,
+    /// The recovery copy is written; how long it took.
+    Recovered(Duration),
 }
 
 /// The cell being edited: one text, shown in the cell and in the formula bar.
@@ -203,6 +203,8 @@ pub struct Calc {
     pub pending: Option<(PathBuf, Format)>,
     pub locked: Option<Locked>,
     pub recover_due: Option<Instant>,
+    /// How long the last recovery copy took to write.
+    recovery_took: Duration,
     pub status: (String, String),
     pub saved_at: Option<i64>,
     pub loading: bool,
@@ -259,6 +261,7 @@ impl Calc {
             pending: None,
             locked: None,
             recover_due: None,
+            recovery_took: Duration::ZERO,
             status: Default::default(),
             saved_at: None,
             loading: false,
@@ -465,7 +468,7 @@ impl Calc {
                 },
                 Answer::Printed(Ok(())) => {}
                 Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
-                Answer::Recovered => {}
+                Answer::Recovered(took) => self.recovery_took = took,
             }
         }
     }
@@ -478,10 +481,11 @@ impl Calc {
         let (snap, slot, path, title) = (self.d.snap(), self.d.slot(), self.d.path.clone(), self.title());
         let format = if self.d.format == Format::Xlsx { Format::Xlsx } else { Format::Ods };
         self.jobs.spawn(move || {
+            let start = Instant::now();
             if let Some(b) = snap.encode(format).ok().and_then(|w| snap.sealed(&w.bytes, format, true).ok()) {
                 STORE.write_recovery(&slot, path.as_deref(), &title, format.ext(), &b);
             }
-            Answer::Recovered
+            Answer::Recovered(start.elapsed())
         });
     }
 
@@ -529,7 +533,7 @@ impl Calc {
     /// After a change of cells: repaints the grid's rows that differ, or all of it.
     pub fn changed(&mut self, cx: &mut Cx<Self>, sizes: bool) {
         if self.d.dirty() && self.recover_due.is_none() {
-            self.recover_due = Some(Instant::now() + RECOVERY_AFTER);
+            self.recover_due = Some(Instant::now() + lite_office::files::recovery_after(self.recovery_took));
         }
         let grown = self.grid.rows.len() != self.d.sheet().rows as usize || self.grid.cols.len() != self.d.sheet().cols as usize;
         if sizes || grown || self.d.sheet().filter.is_some() {

@@ -1016,9 +1016,7 @@ fn fill_base(area: &mut [u8], color: resvg::tiny_skia::Color, a: f32) {
         area.fill(0);
         return;
     }
-    for d in area.chunks_exact_mut(4) {
-        d.copy_from_slice(&px);
-    }
+    crate::canvas::fill_px(area, px);
 }
 
 /// The message socket of app `name`: `$XDG_RUNTIME_DIR/lite/<name>.sock`.

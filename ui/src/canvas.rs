@@ -253,6 +253,24 @@ pub fn fill_device_rect(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: 
     blend_px(cv, x, y, w, h, color);
 }
 
+/// Writes `px` over every pixel of `area` (premultiplied RGBA). Sixteen bytes per
+/// store: a `copy_from_slice` of four bytes is a call of memcpy for every pixel,
+/// which was most of the time of a full repaint on the netbook.
+pub(crate) fn fill_px(area: &mut [u8], px: [u8; 4]) {
+    let mut four = [0u8; 16];
+    for (i, b) in four.iter_mut().enumerate() {
+        *b = px[i & 3];
+    }
+    let mut chunks = area.chunks_exact_mut(16);
+    for c in &mut chunks {
+        let c: &mut [u8; 16] = c.try_into().unwrap();
+        *c = four;
+    }
+    for (d, s) in chunks.into_remainder().iter_mut().zip(four) {
+        *d = s;
+    }
+}
+
 /// src-over of one premultiplied color on whole pixels, two channels per multiply
 /// (SWAR): several times faster than the general pipeline for translucent fills.
 fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
@@ -279,9 +297,7 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
     for row in y0..y1 {
         let line = &mut data[row as usize * stride + x0 as usize * 4..row as usize * stride + x1 as usize * 4];
         if inv == 0 {
-            for px in line.chunks_exact_mut(4) {
-                px.copy_from_slice(&src);
-            }
+            fill_px(line, src);
             continue;
         }
         let mut chunks = line.chunks_exact_mut(16);
@@ -350,7 +366,9 @@ fn blend_blocks(cv: &mut Canvas, src: PixmapRef, sx: u32, sy: u32, w: u32, h: u3
             let di = drow + (dx + i - ox) as usize * 4;
             let d = &mut data[di..di + 4];
             if a == 255 {
-                d.copy_from_slice(s);
+                // One 32-bit store; `copy_from_slice` calls memcpy for every pixel.
+                let d: &mut [u8; 4] = d.try_into().unwrap();
+                *d = [s[0], s[1], s[2], s[3]];
                 continue;
             }
             let inv = 255 - a as u16;
@@ -631,6 +649,15 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
 mod tests {
     use super::*;
     use resvg::tiny_skia::Pixmap;
+
+    #[test]
+    fn fill_px_writes_every_pixel() {
+        for n in [1usize, 3, 4, 7] {
+            let mut area = vec![0u8; n * 4];
+            fill_px(&mut area, [1, 2, 3, 4]);
+            assert!(area.chunks(4).all(|p| p == [1, 2, 3, 4]), "{n} pixels");
+        }
+    }
 
     /// The row blend gives the very bytes of the plain per-pixel loop, clipped
     /// at every side of the canvas.

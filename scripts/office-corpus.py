@@ -14,6 +14,7 @@ the save is a silent loss. The files are data: run this with python3 -I.
 import argparse
 import collections
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -47,14 +48,23 @@ def parts(path):
             if i.file_size > MAX_PART or left < i.file_size:
                 raise ValueError("too large")
             left -= i.file_size
-            out[i.filename] = z.read(i)
+            with z.open(i) as e:
+                e._expected_crc = None  # a wrong checksum does not keep the app from reading it
+                out[i.filename] = e.read()
     return out
 
 
 def xml(data):
-    if b"<!DOCTYPE" in data[:2000] or b"<!ENTITY" in data[:4000]:
+    if b"<!ENTITY" in data:
+        raise ValueError("entities")
+    data = re.sub(rb"<!DOCTYPE[^>\[]*>", b"", data, count=1)
+    if b"<!DOCTYPE" in data[:2000]:
         raise ValueError("doctype")
-    return ET.fromstring(data)
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError:
+        # Damaged in the original: it has to stay byte for byte.
+        return ET.Element("damaged", {"bytes": hashlib.sha256(data).hexdigest()})
 
 
 def walk(e, skip=()):

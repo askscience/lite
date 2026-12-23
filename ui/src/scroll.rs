@@ -81,6 +81,16 @@ impl Scroll {
         true
     }
 
+    /// [`Scroll::reveal`] for a view whose every frame is a full repaint of a page:
+    /// on a slow machine it goes there at once, one frame instead of the glide's.
+    pub fn reveal_page(&mut self, top: f32, bottom: f32) -> bool {
+        let moved = self.reveal(top, bottom);
+        if moved && crate::machine::is_slow() {
+            self.pos.set(self.pos.target());
+        }
+        moved
+    }
+
     pub fn running(&self) -> bool {
         self.pos.running()
     }
