@@ -174,6 +174,15 @@ pub fn around(solids: &[Solid], from: Vec2, to: Vec2) -> Vec<Vec2> {
     squares.reverse();
     if squares.last().is_none_or(|last| clear(solids, *last, to, RADIUS)) && clear(solids, to, to, RADIUS) {
         squares.push(to);
+    } else {
+        // Right up to what is in the way: a door is gone through from there.
+        let last = squares.last().copied().unwrap_or(from);
+        let steps = (last.distance(to) / 0.05) as usize;
+        let near = (1..=steps)
+            .map(|i| last.lerp(to, i as f32 / steps as f32))
+            .take_while(|p| !solids.iter().any(|s| s.touches(*p, RADIUS)))
+            .last();
+        squares.extend(near);
     }
     // Straight on past the squares that can be seen from each other.
     let mut points: Vec<Vec2> = Vec::new();
@@ -275,11 +284,11 @@ fn steer(time: Res<Time>, mut route: ResMut<Route>, mut players: Query<(&mut Pla
         return;
     }
     let at = Vec2::new(transform.translation.x, transform.translation.z);
-    // The last point, and one in the middle of a street, need not be met exactly;
+    // Where it goes, and a point in the middle of a street, need not be met exactly;
     // on a ride no point can be.
     let street_line = |p: Vec2| (p.x - street(p.x)).abs() < 0.01 || (p.y - street(p.y)).abs() < 0.01;
     while let Some(next) = route.points.front().copied() {
-        let loose = player.ride != Ride::Walk || route.points.len() == 1 || street_line(next);
+        let loose = player.ride != Ride::Walk || route.to == Some(next) || street_line(next);
         if next.distance(at) >= if loose { CLOSE } else { CLOSE_BEND } {
             break;
         }
@@ -416,7 +425,10 @@ mod tests {
             .add_message::<Bumped>()
             .insert_resource(Route { to: Some(to), points: VecDeque::from([to]), ..default() })
             .init_resource::<Time>()
-            .add_systems(Update, (steer, step, go_round).chain());
+            .add_systems(Update, (tick, steer, step, go_round).chain());
+        fn tick(mut time: ResMut<Time>) {
+            time.advance_by(std::time::Duration::from_millis(16));
+        }
         app.world_mut().spawn((Player::default(), Transform::default()));
         fn step(
             solids: Res<Solids>,

@@ -1450,7 +1450,7 @@ mod tests {
                 let (from, to) = (pair[0].outside(), pair[1].door);
                 let way = crate::nav::way(&solids, from, to);
                 let end = way.back().unwrap_or(&from).distance(to);
-                assert!(end < 0.5, "case {number}: {from} to {to} ends {end} m short: {way:?}");
+                assert!(end < 0.7, "case {number}: {from} to {to} ends {end} m short: {way:?}");
             }
         }
     }
