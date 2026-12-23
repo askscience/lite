@@ -494,7 +494,7 @@ stay inside `$HOME`; downloads go to `~/Podcasts/<podcast>/`, on the window's
 download thread when it runs, else on a thread of the server (an unfinished one
 resumes when the window starts). `feeds_read` with no id reads the article the
 window opened last (within six hours). Lite has no built-in player:
-`podcasts_play` opens the episode with `xdg-open` and `podcasts_control` keeps
+`podcasts_play` opens the episode in the default app and `podcasts_control` keeps
 only the speed (the other ops return an error saying so). A change refreshes
 the window and the widgets.
 

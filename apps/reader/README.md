@@ -51,7 +51,7 @@ FILE.pdf` and `FILE.txt` work: a PDF asks whether to convert it to text
   note, copy (Ctrl+C) and Ask the assistant (lite-chat). A click on a
   highlight opens its menu (colour, note, copy, delete).
 - **Links and footnotes**: links inside the book are followed, web links open
-  with `xdg-open`, footnotes (`epub:type="noteref"` or a link to a short note)
+  in the default browser, footnotes (`epub:type="noteref"` or a link to a short note)
   open in a card with "Go to note".
 - **Place saved**: 800 ms after the page stops moving, and on close; the
   Reading widget refreshes. A book reopens where it was left.

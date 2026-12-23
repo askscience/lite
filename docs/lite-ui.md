@@ -20,7 +20,7 @@ a new program can use it without lite-core.
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels; `section`: a section pill of a header; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
-| `menu` | `Select` (the closed control: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
+| `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
@@ -73,6 +73,10 @@ a new program can use it without lite-core.
 | `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon or picture, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
 | `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`): a `Row` (title, optional description, control size) is `place`d in a column, the control beside the text or under it when the column is narrow; `paint_row` draws it as part of a grouped card (`Pos::of(i, n)`: rounded top and bottom, hairlines between, one path so translucent fills never overlap) with hover and a found highlight; `heading` (a group's small title), `group_card` |
+| `preview` | the card that shows a file without opening it: `over` (over a window, or filling a narrow one), `place` (head with icon, name, line and buttons; body; foot), `paint` ([preview and transport](#preview-and-transport)) |
+| `transport` | the control bar of something that plays: play, time, seek bar, length, sound button, volume; `paint_wave`, the same as a waveform |
+| `markdown` | `parse`: Markdown as a `richtext` document |
+| `fontsample` | `FontFile`: a font file read by itself (family, style, glyphs) and lines set in it |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's); `language_file`, `chosen_language`, `system_language`, `code_of` (the language Settings chose, `~/.config/lite/language`) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `glass` | frosted glass behind the bar, dock, menus, panels and windows: `fill`, `card`, `fill_window` (a window body), `body`, `mode`; the compositor's blur (SwayFX commands, `ext-background-effect-v1` regions) or a blurred wallpaper copy cached on disk, with the windows' places followed through sway IPC ([theming.md](theming.md#glass)) |
@@ -636,6 +640,11 @@ off for a text over 4,000 lines or 250 KB, as in LiteAura. A reveal asked for
 before the view has a size waits for `set_rect`; a view that gets shorter
 keeps the cursor on screen.
 
+`code::syntax` (the languages: `detect` by name, `sniff` by content) and
+`code::highlight` (`Highlight`, a line's spans on demand; `Deco`, a ready
+`Decor`; `styles`) color a text with tints mixed from the theme's palette. A view that is
+only read (the preview of Files) never gets `key`.
+
 ### tabs
 
 ```rust
@@ -851,6 +860,23 @@ strip.paint(cv, &mut text, |i| fx.get(Hit::Thumb(i)), |cv, i, r| draw_thumbnail(
 `blit` copies a pixmap at whole pixels, `blit_scaled` stretches one
 (bilinear) and `fill_cut` fills a rectangle, each cut to a clip rectangle
 without allocating a layer, so a page repaints in the time of one copy.
+
+### preview and transport
+
+The card Files previews with, and the bar of what plays in it. Both only place
+and paint: the app keeps the state and the hits.
+
+```rust
+let (r, how) = preview::over((w, h), header);      // Over, or Full in a narrow window
+let p = preview::place(r, how, buttons, has_foot);
+preview::paint(cv, &mut text, &p, "ui/video", &name, "1920 × 1080 · 3:12");
+for (r, b) in p.actions.iter().zip(buttons) { IconButton::new(b.icon).paint(cv, *r, hover(b)) }
+let bar = transport::place(&text, p.foot, duration, has_sound);
+transport::paint(cv, &mut text, &bar, &Transport { playing, position, duration, muted, volume }, |part| fx.get(part));
+if inside(bar.seek, x, y) { seek(duration * transport::frac(bar.seek, x) as f64) }
+```
+
+In a narrow bar the volume slider goes first (under 420 px), then the length.
 
 ### imageview and dial
 

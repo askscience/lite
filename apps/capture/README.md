@@ -102,7 +102,7 @@ dropped frames. The choices are kept in
 **Editor**: see below.
 
 **Library**: the video projects, then the recordings, newest first: thumbnail, name,
-length, size, window, date; a click plays a recording (`xdg-open`) or opens a
+length, size, window, date; a click plays a recording in the default app or opens a
 project, a right click offers the rest (edit, the folder, delete).
 
 ### The preview, the meters and what they cost

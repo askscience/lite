@@ -6,6 +6,7 @@
 |---|---|---|
 | `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher, lite-clipboard | lite-dock, lite-background, lite-settings, lite-launcher, lite-lock, lite-clipboard |
 | `~/.local/state/lite/clipboard/` (0700, files 0600) | lite-clipboard, only with `clipboard_keep=1` | lite-clipboard: the history, one file per item, not encrypted |
+| `~/.config/mimeapps.list` | lite-settings (Default apps), lite-files (Always open with), other desktops and programs | every program that opens files ([default-apps.md](default-apps.md)) |
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |

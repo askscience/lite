@@ -80,7 +80,7 @@ Episodes have a played state, an Up next queue and downloads (to
 episode (the download, else its address) to Music's player
 (`lite-music --player`, see docs/messages.md), from where it was left; it
 keeps playing with the windows closed. A video, or any episode when Music is
-not installed, opens with `xdg-open`.
+not installed, opens in the default app.
 
 ## Widgets
 
