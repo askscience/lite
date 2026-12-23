@@ -111,7 +111,7 @@ def main() -> None:
         "own": " ".join(sorted(own)),
         "swayfx": flag(touched("packaging/swayfx/") or "swayfx" in asked),
         "browser": flag(touched("packaging/browser/", "apps/browser/") or "lite-browser" in asked),
-        "games": flag(touched("packaging/games/", "games/", "apps/oorbit/", "apps/happywalk/", "crates/oorbit-sim/") or "games" in asked),
+        "games": flag(touched("packaging/games/", "games/", "apps/oorbit/", "apps/happywalk/", "crates/oorbit-sim/", "scripts/games-test.py") or "games" in asked),
     }
     for k, v in out.items():
         print(f"{k}={v}")

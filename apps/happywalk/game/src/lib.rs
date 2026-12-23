@@ -140,15 +140,18 @@ fn threads() -> TaskPoolOptions {
         on_thread_spawn: None,
         on_thread_destroy: None,
     };
-    if let Ok(t) = std::env::var("HW_POOL") {
-        let n: Vec<usize> = t.split(',').map(|v| v.parse().unwrap()).collect();
-        if n.len() < 3 { return default(); }
-        return TaskPoolOptions { io: policy(n[0]), async_compute: policy(n[1]), compute: policy(n[2]), ..default() };
-    }
+    // Other counts, for measuring; 0: Bevy's own.
+    let asked = std::env::var("LITE_HAPPYWALK_THREADS").unwrap_or_default();
+    let counts: Vec<usize> = asked.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    let (io, sums, frame) = match counts[..] {
+        [0] => return default(),
+        [io, sums, frame] => (io.max(1), sums.max(1), frame.max(1)),
+        _ => (1, 2, 3),
+    };
     TaskPoolOptions {
-        io: policy(1),
-        async_compute: policy(2),
-        compute: policy(3),
+        io: policy(io),
+        async_compute: policy(sums),
+        compute: policy(frame),
         ..default()
     }
 }

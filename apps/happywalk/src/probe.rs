@@ -2,27 +2,47 @@
 //!
 //! - `LITE_HAPPYWALK_LOG=1`: the graphics card, then every three seconds the frame
 //!   rate, the slowest frame, how many panels were painted, what is drawn, where
-//!   the character is, and the model's times;
+//!   the character is, and the model's times; a line too whenever the case, the
+//!   room or who is spoken to changes, and where a painted panel's buttons are;
+//! - `LITE_HAPPYWALK_THREADS=1,2,3`: other thread counts (files, sounds and
+//!   meshes, a frame's work), `0` for Bevy's own;
 //! - `LITE_HAPPYWALK_TEST=daytime:0.8:0,place:20:-14:1.5,siren:car_fire,ride:bike,light2:500`:
 //!   the calls LiteAura's page offers its tests (`happywalkHost`), made once, four
 //!   seconds after the start;
 //! - `LITE_HAPPYWALK_SEED=2026`: the town of that seed.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
 
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use happywalk_game::bridge::exports as game;
 
+use crate::panels::{Panels, Part};
+
 /// Panels painted and uploaded since the last line.
-pub static PAINTED: AtomicU32 = AtomicU32::new(0);
+static PAINTED: AtomicU32 = AtomicU32::new(0);
+
+fn asked() -> bool {
+    static LOG: OnceLock<bool> = OnceLock::new();
+    *LOG.get_or_init(|| std::env::var_os("LITE_HAPPYWALK_LOG").is_some())
+}
+
+/// A panel was painted.
+pub fn painted(panels: &Panels, part: Part) {
+    PAINTED.fetch_add(1, Ordering::Relaxed);
+    if asked() && matches!(part, Part::Notebook | Part::Note) {
+        let buttons: Vec<String> = panels.buttons(part).map(|(act, (x, y))| format!("{act:?} {x:.0} {y:.0}")).collect();
+        eprintln!("buttons {part:?}: {}", buttons.join("; "));
+    }
+}
 
 pub struct ProbePlugin;
 
 impl Plugin for ProbePlugin {
     fn build(&self, app: &mut App) {
-        if std::env::var_os("LITE_HAPPYWALK_LOG").is_some() {
-            app.add_systems(PostStartup, card).add_systems(Last, frames);
+        if asked() {
+            app.add_systems(PostStartup, card).add_systems(Last, (frames, case));
         }
         if let Ok(calls) = std::env::var("LITE_HAPPYWALK_TEST") {
             app.insert_resource(Calls(calls)).add_systems(Update, call);
@@ -52,6 +72,15 @@ fn frames(time: Res<Time<Real>>, windows: Query<&Window>, mut count: Local<(u32,
             game::hw_state(),
         );
         *count = (0, 0.0, 0.0);
+    }
+}
+
+fn case(mut last: Local<String>) {
+    let now = crate::glue::parse(&game::hw_case());
+    let line = format!("case: {}, room {}, with {}, suspects {}", now["phase"], now["room"], now["talking"]["who"], now["suspects"].as_array().map_or(0, Vec::len));
+    if *last != line {
+        eprintln!("{line}");
+        *last = line;
     }
 }
 
