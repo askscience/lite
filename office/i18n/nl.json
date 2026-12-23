@@ -14,6 +14,7 @@
   "lite.office.saved": "Opgeslagen",
   "lite.office.saveFailed": "Opslaan mislukt",
   "lite.office.openFailed": "Kon het bestand niet openen",
+  "lite.office.damaged": "Het bestand is beschadigd. Dit kon worden gelezen; bij opslaan ontstaat een nieuw bestand.",
   "lite.office.changed.title": "Wijzigingen opslaan?",
   "lite.office.changed.body": "De wijzigingen in “{name}” gaan verloren als je ze niet opslaat.",
   "lite.office.lost.title": "Opslaan zou inhoud verwijderen",
@@ -55,5 +56,7 @@
   "lite.office.password": "Wachtwoord",
   "lite.office.protected": "Dit document is met een wachtwoord beveiligd.",
   "lite.office.unlock": "Openen",
-  "lite.office.wrongPassword": "Onjuist wachtwoord."
+  "lite.office.wrongPassword": "Onjuist wachtwoord.",
+  "lite.office.weekdays": "maandag,dinsdag,woensdag,donderdag,vrijdag,zaterdag,zondag",
+  "lite.office.months": "januari,februari,maart,april,mei,juni,juli,augustus,september,oktober,november,december"
 }

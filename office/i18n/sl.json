@@ -14,6 +14,7 @@
   "lite.office.saved": "Shranjeno",
   "lite.office.saveFailed": "Shranjevanje ni uspelo",
   "lite.office.openFailed": "Datoteke ni bilo mogoče odpreti",
+  "lite.office.damaged": "Datoteka je poškodovana. To je bilo mogoče prebrati; ob shranjevanju nastane nova datoteka.",
   "lite.office.changed.title": "Želite shraniti spremembe?",
   "lite.office.changed.body": "Spremembe v »{name}« bodo izgubljene, če jih ne shranite.",
   "lite.office.lost.title": "Shranjevanje bi odstranilo vsebino",
@@ -55,5 +56,7 @@
   "lite.office.password": "Geslo",
   "lite.office.protected": "Ta dokument je zaščiten z geslom.",
   "lite.office.unlock": "Odpri",
-  "lite.office.wrongPassword": "Napačno geslo."
+  "lite.office.wrongPassword": "Napačno geslo.",
+  "lite.office.weekdays": "ponedeljek,torek,sreda,četrtek,petek,sobota,nedelja",
+  "lite.office.months": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december"
 }

@@ -37,6 +37,7 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
             }
             let s = d.shown(r, c);
             let bold = if s.look.as_ref().is_some_and(|l| l.b) { Weight::Medium } else { Weight::Regular };
+            let _page = lite_ui::theme::unscaled();
             let tw = text.width(&s.text, 16.0, bold).min(cw - 14.0);
             let x = if s.align == 2 { (c as f32 + 1.0) * cw - 7.0 - tw } else { c as f32 * cw + 7.0 };
             text.draw_fit(&mut cv, &s.text, x, (r as f32 + 0.5) * h + 6.0, 16.0, bold, ink, cw - 14.0);

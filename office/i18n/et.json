@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvestatud",
   "lite.office.saveFailed": "Salvestamine ebaõnnestus",
   "lite.office.openFailed": "Faili ei saanud avada",
+  "lite.office.damaged": "Fail on kahjustatud. See on see, mida õnnestus lugeda; salvestamisel luuakse uus fail.",
   "lite.office.changed.title": "Kas salvestada muudatused?",
   "lite.office.changed.body": "Faili „{name}“ muudatused lähevad kaotsi, kui sa neid ei salvesta.",
   "lite.office.lost.title": "Salvestamine eemaldaks sisu",
@@ -55,5 +56,7 @@
   "lite.office.password": "Parool",
   "lite.office.protected": "See dokument on parooliga kaitstud.",
   "lite.office.unlock": "Ava",
-  "lite.office.wrongPassword": "Vale parool."
+  "lite.office.wrongPassword": "Vale parool.",
+  "lite.office.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
+  "lite.office.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember"
 }

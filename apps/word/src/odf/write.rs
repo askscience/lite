@@ -14,7 +14,7 @@ use wordcraft_doc::table::Table;
 use wordcraft_doc::{Block, Blocks, Document};
 
 use super::props::{self, cm, List};
-use super::read::style_name;
+use super::read::{style_name, OUTLINE};
 
 pub struct Gen<'a> {
     pub doc: &'a Document,
@@ -76,8 +76,12 @@ pub fn letters(s: &str, before: Option<char>, after: Option<char>) -> String {
 }
 
 impl<'a> Gen<'a> {
-    pub fn new(doc: &'a Document, prefix: &'static str) -> Gen<'a> {
-        Gen { doc, made: Vec::new(), lists: HashMap::new(), list_xml: Vec::new(), known_lists: Vec::new(), pictures: Vec::new(), comments: HashMap::new(), prefix, count: 0, known: Vec::new(), within: Vec::new() }
+    /// `file`: what is written already, whose names are not given again.
+    pub fn new(doc: &'a Document, prefix: &'static str, file: &[&str]) -> Gen<'a> {
+        let quoted = format!("\"{prefix}");
+        let number = |s: &str| s.trim_start_matches('L').split('"').next().and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < usize::MAX / 2);
+        let count = file.iter().flat_map(|f| f.match_indices(&quoted).filter_map(|(at, _)| number(&f[at + quoted.len()..]))).max().unwrap_or(0);
+        Gen { doc, made: Vec::new(), lists: HashMap::new(), list_xml: Vec::new(), known_lists: Vec::new(), pictures: Vec::new(), comments: HashMap::new(), prefix, count, known: Vec::new(), within: Vec::new() }
     }
 
     /// The automatic styles made, as they go in the file.
@@ -218,7 +222,7 @@ impl<'a> Gen<'a> {
     }
 
     pub fn comment_name(&mut self, id: u32) -> String {
-        self.comments.entry(id).or_insert_with(|| format!("__Lite__{id}_{}", std::process::id())).clone()
+        self.comments.entry(id).or_insert_with(|| format!("__Lite__{id}_{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64))).clone()
     }
 
     fn object(&mut self, o: &InlineObject) -> String {
@@ -363,6 +367,10 @@ impl<'a> Gen<'a> {
 
     /// A paragraph as an item of a list of its own.
     pub fn listed(&mut self, n: NumRef, xml: &str, goes_on: bool) -> String {
+        // The chapters' numbers are the headings' own, not a list.
+        if self.doc.numbering.abstract_of(n.num).is_some_and(|a| a.name.as_deref() == Some(OUTLINE)) {
+            return xml.to_string();
+        }
         let style = self.list_style(n.num);
         let deep = usize::from(n.level.min(8));
         let first = format!("<text:list text:style-name=\"{}\"{}><text:list-item>", escape(&style), if goes_on { " text:continue-numbering=\"true\"" } else { "" });
@@ -584,12 +592,14 @@ pub fn reaches(t: &Table) -> Vec<Vec<usize>> {
 }
 
 /// One level of a list style.
-fn level(l: &Level, n: u8) -> String {
+pub fn level(l: &Level, n: u8) -> String {
     let place = format!(
         "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" text:list-tab-stop-position=\"{0}\" fo:text-indent=\"{1}\" fo:margin-left=\"{0}\"/></style:list-level-properties>",
         cm(l.indent),
         cm(-l.hanging)
     );
+    let look = attrs(&props::text_attrs(&l.chr));
+    let place = if look.is_empty() { place } else { format!("{place}<style:text-properties{look}/>") };
     if l.format == NumFormat::Bullet {
         let c = l.text.chars().next().filter(|c| !('\u{F000}'..'\u{F900}').contains(c)).unwrap_or('•');
         return format!("<text:list-level-style-bullet text:level=\"{n}\" text:bullet-char=\"{}\">{place}</text:list-level-style-bullet>", escape(&c.to_string()));

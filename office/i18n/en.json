@@ -14,6 +14,7 @@
   "lite.office.saved": "Saved",
   "lite.office.saveFailed": "Could not save",
   "lite.office.openFailed": "Could not open the file",
+  "lite.office.damaged": "The file is damaged. This is what could be read; saving makes a new file.",
   "lite.office.changed.title": "Save the changes?",
   "lite.office.changed.body": "The changes to “{name}” are lost if you don't save them.",
   "lite.office.lost.title": "Saving would remove content",
@@ -55,5 +56,7 @@
   "lite.office.password": "Password",
   "lite.office.protected": "This document is protected with a password.",
   "lite.office.unlock": "Open",
-  "lite.office.wrongPassword": "Wrong password."
+  "lite.office.wrongPassword": "Wrong password.",
+  "lite.office.weekdays": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+  "lite.office.months": "January,February,March,April,May,June,July,August,September,October,November,December"
 }

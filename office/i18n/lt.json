@@ -14,6 +14,7 @@
   "lite.office.saved": "Išsaugota",
   "lite.office.saveFailed": "Nepavyko išsaugoti",
   "lite.office.openFailed": "Nepavyko atidaryti failo",
+  "lite.office.damaged": "Failas sugadintas. Štai ką pavyko perskaityti; įrašant sukuriamas naujas failas.",
   "lite.office.changed.title": "Įrašyti pakeitimus?",
   "lite.office.changed.body": "„{name}“ pakeitimai bus prarasti, jei jų neįrašysite.",
   "lite.office.lost.title": "Įrašant būtų pašalintas turinys",
@@ -55,5 +56,7 @@
   "lite.office.password": "Slaptažodis",
   "lite.office.protected": "Šis dokumentas apsaugotas slaptažodžiu.",
   "lite.office.unlock": "Atverti",
-  "lite.office.wrongPassword": "Neteisingas slaptažodis."
+  "lite.office.wrongPassword": "Neteisingas slaptažodis.",
+  "lite.office.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
+  "lite.office.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio"
 }

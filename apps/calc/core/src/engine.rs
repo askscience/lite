@@ -14,7 +14,7 @@
 //! `= <> < > <= >=`, a trailing `%`, cell refs (`A1`, `$A$1`), ranges
 //! (`A1:B3`, whole columns `A:B`), refs into other sheets (`Sheet2!A1`,
 //! `'My sheet'!A1:B3`), `"text"`, `TRUE` / `FALSE`, and functions (see
-//! `call`). Both `,` and `;` separate arguments, and the common Italian names
+//! [`crate::functions`]). Both `,` and `;` separate arguments, and the common Italian names
 //! (`SOMMA`, `SE`, `CERCA.VERT`, …) are read as their English ones.
 //!
 //! Errors are values, as in every spreadsheet: `#DIV/0!`, `#VALUE!`,
@@ -22,11 +22,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::numfmt;
+use crate::functions;
 
 /// The largest sheet: rows and columns.
-pub const MAX_ROWS: u32 = 10_000;
-pub const MAX_COLS: u32 = 200;
+pub const MAX_ROWS: u32 = 1_048_576;
+pub const MAX_COLS: u32 = 16_384;
 
 /* ── values ─────────────────────────────────────────────────── */
 
@@ -99,6 +99,9 @@ pub fn clean(n: f64) -> f64 {
     if n == 0.0 || !n.is_finite() {
         return if n == 0.0 { 0.0 } else { n };
     }
+    if n.trunc() == n && n.abs() < 1e15 {
+        return n;
+    }
     format!("{n:.14e}").parse().unwrap_or(n)
 }
 
@@ -124,6 +127,11 @@ pub fn parse_value(raw: &str) -> Value {
     let s = raw.trim();
     if s.is_empty() {
         return Value::Empty;
+    }
+    if s.starts_with('#') {
+        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse)) {
+            return Value::Error(k);
+        }
     }
     match s.to_ascii_uppercase().as_str() {
         "TRUE" | "VERO" => return Value::Bool(true),
@@ -247,41 +255,44 @@ pub struct Key {
 }
 
 impl Key {
-    fn at(sheet: u16, p: Pos) -> Key {
+    pub(crate) fn at(sheet: u16, p: Pos) -> Key {
         Key { sheet, row: p.row, col: p.col }
     }
 }
 
-/// `A1`, `$B$7`, `ab12` → a position (columns A–ZZ, rows 1–99999).
+/// `A1`, `$B$7`, `ab12`: a position, up to the last cell of a sheet.
 pub fn parse_ref(text: &str) -> Option<Pos> {
-    let s = text.replace('$', "");
-    let bytes = s.as_bytes();
-    let mut i = 0;
+    let b = text.as_bytes();
+    let mut i = usize::from(b.first() == Some(&b'$'));
+    let from = i;
     let mut col: u32 = 0;
-    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-        if i == 2 {
-            return None; // columns stop at ZZ
+    while i < b.len() && b[i].is_ascii_alphabetic() {
+        if i - from == 3 {
+            return None;
         }
-        col = col * 26 + (bytes[i].to_ascii_uppercase() - b'A' + 1) as u32;
+        col = col * 26 + (b[i].to_ascii_uppercase() - b'A' + 1) as u32;
         i += 1;
     }
-    if i == 0 || i >= bytes.len() {
+    if i == from || col > MAX_COLS {
         return None;
     }
-    let digits = &s[i..];
-    if digits.len() > 5 || !digits.chars().all(|c| c.is_ascii_digit()) || digits.starts_with('0') {
+    i += usize::from(b.get(i) == Some(&b'$'));
+    let digits = &b[i..];
+    if digits.is_empty() || digits.len() > 7 || digits[0] == b'0' || !digits.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    Some(Pos { row: digits.parse().ok()?, col: col - 1 })
+    let row = digits.iter().fold(0u32, |n, d| n * 10 + (d - b'0') as u32);
+    (row <= MAX_ROWS).then_some(Pos { row, col: col - 1 })
 }
 
-/// `A`, `$BC` → a 0-based column (A–ZZ).
+/// `A`, `$BC`: a column, from 0.
 pub fn parse_col(text: &str) -> Option<u32> {
-    let s = text.replace('$', "");
-    if s.is_empty() || s.len() > 2 || !s.chars().all(|c| c.is_ascii_alphabetic()) {
+    let s = text.strip_prefix('$').unwrap_or(text);
+    if s.is_empty() || s.len() > 3 || !s.bytes().all(|c| c.is_ascii_alphabetic()) {
         return None;
     }
-    Some(s.bytes().fold(0u32, |acc, b| acc * 26 + (b.to_ascii_uppercase() - b'A' + 1) as u32) - 1)
+    let col = s.bytes().fold(0u32, |acc, b| acc * 26 + (b.to_ascii_uppercase() - b'A' + 1) as u32);
+    (col <= MAX_COLS).then(|| col - 1)
 }
 
 pub fn col_name(col: u32) -> String {
@@ -336,6 +347,12 @@ enum Tok {
     Word(String),
     /// `Sheet2!` or `'My sheet'!`: the sheet the next reference reads.
     Sheet(String),
+    /// `[...]` after a table's name, or alone in a table: what is between.
+    Part(String),
+    /// `{1,2;3,4}`: rows of values.
+    List(Vec<Vec<Value>>),
+    /// `#REF!`
+    Error(ErrorKind),
     Op(&'static str),
 }
 
@@ -346,22 +363,65 @@ fn is_word_start(c: char) -> bool {
 }
 
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '.' | '$')
+    c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '\\')
+}
+
+/// The values of `{...}`; `None` when it holds anything else.
+fn list(text: &str) -> Option<Vec<Vec<Value>>> {
+    let (mut rows, mut row, mut cur, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
+    let one = |t: &str| {
+        let t = t.trim();
+        Some(match t.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+            Some(t) => Value::Text(t.replace("\"\"", "\"")),
+            None => match (ErrorKind::from_code(t), parse_value(t)) {
+                (Some(k), _) => Value::Error(k),
+                (_, v @ (Value::Number(_) | Value::Bool(_))) => v,
+                _ => return None,
+            },
+        })
+    };
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            ',' if !quoted => row.push(one(&std::mem::take(&mut cur))?),
+            ';' | '|' if !quoted => {
+                row.push(one(&std::mem::take(&mut cur))?);
+                rows.push(std::mem::take(&mut row));
+            }
+            c => cur.push(c),
+        }
+    }
+    row.push(one(&cur)?);
+    rows.push(row);
+    rows.iter().all(|r| r.len() == rows[0].len()).then_some(rows)
 }
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
+    placed(src).map(|t| t.0)
+}
+
+/// The pieces of a formula, and where each starts and ends, in characters.
+fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
     if src.len() > MAX_FORMULA_LEN {
         return Err(ErrorKind::Parse);
     }
     let chars: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
+    let (mut spans, mut start) = (Vec::new(), 0);
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    loop {
+        if out.len() > spans.len() {
+            spans.push((start, i));
+        }
+        let Some(&c) = chars.get(i) else { break };
         if c.is_whitespace() {
             i += 1;
             continue;
         }
+        start = i;
         if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
@@ -450,6 +510,37 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
             }
             continue;
         }
+        if c == '[' || c == '{' {
+            // To the end that belongs to it.
+            let (open, close) = if c == '[' { ('[', ']') } else { ('{', '}') };
+            let (start, mut deep, mut quoted) = (i + 1, 0, false);
+            loop {
+                match chars.get(i) {
+                    None => return Err(ErrorKind::Parse),
+                    // In a table's column name `'` says the next one is meant.
+                    Some('\'') if open == '[' => i += 1,
+                    Some('"') if open == '{' => quoted = !quoted,
+                    Some(ch) if *ch == open => deep += 1,
+                    Some(ch) if *ch == close && !quoted => deep -= 1,
+                    _ => {}
+                }
+                i += 1;
+                if deep == 0 {
+                    break;
+                }
+            }
+            let text: String = chars[start..i - 1].iter().collect();
+            out.push(if open == '[' { Tok::Part(text) } else { Tok::List(list(&text).ok_or(ErrorKind::Parse)?) });
+            continue;
+        }
+        if c == '#' {
+            let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
+            let found = ["#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
+            let Some((e, k)) = found.and_then(|e| Some((e, ErrorKind::from_code(e)?))) else { return Err(ErrorKind::Parse) };
+            i += e.len();
+            out.push(Tok::Error(k));
+            continue;
+        }
         let two: String = chars[i..(i + 2).min(chars.len())].iter().collect();
         let op: &'static str = match two.as_str() {
             "<=" => "<=",
@@ -470,19 +561,38 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
                 ',' | ';' => ",",
                 ':' => ":",
                 '%' => "%",
+                '@' => "@",
                 _ => return Err(ErrorKind::Parse),
             },
         };
         i += op.len();
         out.push(Tok::Op(op));
     }
-    Ok(out)
+    Ok((out, spans))
 }
 
 /* ── syntax tree ────────────────────────────────────────────── */
 
+/// What names in formulas mean.
+pub struct Scope<'a> {
+    /// Sheets by their name, lower case.
+    pub(crate) sheets: HashMap<String, u16>,
+    names: HashMap<(Option<u16>, String), &'a str>,
+    tables: HashMap<String, (u16, &'a Table)>,
+}
+
+impl<'a> Scope<'a> {
+    pub fn new<'b>(sheets: impl Iterator<Item = &'b str>, names: &'a [Name], tables: &'a [Table]) -> Scope<'a> {
+        let sheets: HashMap<String, u16> = sheets.enumerate().map(|(i, n)| (n.to_lowercase(), i as u16)).collect();
+        let at = |n: &str| sheets.get(&n.to_lowercase()).copied();
+        let names = names.iter().filter_map(|n| Some(((match &n.sheet { Some(s) => Some(at(s)?), None => None }, n.name.to_lowercase()), n.body.as_str()))).collect();
+        let tables = tables.iter().filter_map(|t| Some((t.name.to_lowercase(), (at(&t.sheet)?, t)))).collect();
+        Scope { names, tables, sheets }
+    }
+}
+
 #[derive(Debug, Clone)]
-enum Expr {
+pub(crate) enum Expr {
     Num(f64),
     Str(String),
     Bool(bool),
@@ -493,6 +603,14 @@ enum Expr {
     Bin(&'static str, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
     Error(ErrorKind),
+    /// `f(a,,b)`
+    Missing,
+    /// From one reference to another, where one is worked out: `A1:INDEX(B:B,3)`.
+    Span(Box<Expr>, Box<Expr>),
+    /// Rows, columns and the values of `{1,2;3,4}`.
+    List(usize, usize, Vec<Value>),
+    /// `@A1:A9`: of several cells the one in this row or column.
+    One(Box<Expr>),
 }
 
 const MAX_DEPTH: u32 = 96;
@@ -501,10 +619,31 @@ struct Parser<'a> {
     toks: Vec<Tok>,
     pos: usize,
     depth: u32,
-    /// The sheet the formula lives on (refs without a sheet read it).
-    sheet: u16,
-    /// Sheet names, lower-cased, to their index.
-    names: &'a HashMap<String, u16>,
+    /// The cell the formula is in (refs without a sheet read its sheet).
+    at: Key,
+    scope: &'a Scope<'a>,
+    /// How many names it came through.
+    names: u32,
+    within: Within,
+    /// OpenDocument and Excel tell apart which arguments may be lists.
+    ods: bool,
+    /// Pieces that start what stands for several values where one is asked.
+    several: Vec<usize>,
+    /// From where to where `@` goes, in pieces.
+    ones: Vec<(usize, usize)>,
+    /// Those of them that are the formula itself or an operand of it.
+    outer: Vec<usize>,
+}
+
+/// What an operand is part of.
+#[derive(Clone, Copy, PartialEq)]
+enum Within {
+    /// The formula itself: one value, whatever it is.
+    Formula,
+    /// A function: several values are a list there, unless the file means one of them.
+    Function,
+    /// A function that takes lists apart from the rest, like `SUMPRODUCT`.
+    List,
 }
 
 impl Parser<'_> {
@@ -519,6 +658,22 @@ impl Parser<'_> {
         self.pos += 1;
         t
     }
+    /// One value is asked of what starts at piece `at`.
+    fn asks(&mut self, at: usize, e: &Expr) {
+        if self.within == Within::Function && functions::several(e) {
+            self.several.push(at);
+        }
+    }
+
+    fn pair(&mut self, op: &'static str, at: usize, left: Expr, right: fn(&mut Self) -> Result<Expr, ErrorKind>) -> Result<Expr, ErrorKind> {
+        self.bump();
+        let next = self.pos;
+        let right = right(self)?;
+        self.asks(at, &left);
+        self.asks(next, &right);
+        Ok(Expr::Bin(op, Box::new(left), Box::new(right)))
+    }
+
     fn enter(&mut self) -> Result<(), ErrorKind> {
         self.depth += 1;
         if self.depth > MAX_DEPTH { Err(ErrorKind::Parse) } else { Ok(()) }
@@ -532,57 +687,52 @@ impl Parser<'_> {
     }
 
     fn comparison(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.concat()?;
         loop {
             let op = match self.peek() {
                 Some(Tok::Op(o)) if matches!(*o, "=" | "<>" | "<" | ">" | "<=" | ">=") => *o,
                 _ => break,
             };
-            self.bump();
-            let right = self.concat()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::concat)?;
         }
         Ok(left)
     }
 
     fn concat(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.additive()?;
         while self.peek_op("&") {
-            self.bump();
-            let right = self.additive()?;
-            left = Expr::Bin("&", Box::new(left), Box::new(right));
+            left = self.pair("&", at, left, Self::additive)?;
         }
         Ok(left)
     }
 
     fn additive(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.term()?;
         loop {
             let op = if self.peek_op("+") { "+" } else if self.peek_op("-") { "-" } else { break };
-            self.bump();
-            let right = self.term()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::term)?;
         }
         Ok(left)
     }
 
     fn term(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.power()?;
         loop {
             let op = if self.peek_op("*") { "*" } else if self.peek_op("/") { "/" } else { break };
-            self.bump();
-            let right = self.power()?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = self.pair(op, at, left, Self::power)?;
         }
         Ok(left)
     }
 
     fn power(&mut self) -> Result<Expr, ErrorKind> {
+        let at = self.pos;
         let mut left = self.unary()?;
         while self.peek_op("^") {
-            self.bump();
-            let right = self.unary()?;
-            left = Expr::Bin("^", Box::new(left), Box::new(right));
+            left = self.pair("^", at, left, Self::unary)?;
         }
         Ok(left)
     }
@@ -592,9 +742,12 @@ impl Parser<'_> {
         if self.peek_op("-") {
             self.bump();
             self.enter()?;
+            let at = self.pos;
             let inner = self.unary();
             self.depth -= 1;
-            return Ok(Expr::Neg(Box::new(inner?)));
+            let inner = inner?;
+            self.asks(at, &inner);
+            return Ok(Expr::Neg(Box::new(inner)));
         }
         if self.peek_op("+") {
             self.bump();
@@ -607,12 +760,41 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> Result<Expr, ErrorKind> {
-        let mut e = self.primary()?;
+        let at = self.pos;
+        let mut e = if self.peek_op("@") {
+            self.bump();
+            let e = self.primary()?;
+            self.ones.push((at, self.pos));
+            if self.within == Within::Formula {
+                self.outer.push(at);
+            }
+            Expr::One(Box::new(e))
+        } else {
+            self.primary()?
+        };
         while self.peek_op("%") {
             self.bump();
+            self.asks(at, &e);
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
+    }
+
+    /// What a name stands for: one of this sheet before one of the workbook.
+    fn named(&self, sheet: Option<u16>, name: &str) -> Result<Expr, ErrorKind> {
+        let name = name.to_lowercase();
+        let own = Some(sheet.unwrap_or(self.at.sheet));
+        if let Some(body) = self.scope.names.get(&(own, name.clone())).or_else(|| self.scope.names.get(&(None, name.clone()))) {
+            if self.names >= 16 {
+                return Ok(Expr::Error(ErrorKind::Name));
+            }
+            // What it says about no sheet is of the one it is on.
+            return parse_named(body, Key { sheet: own.unwrap_or(self.at.sheet), ..self.at }, self.scope, self.names + 1);
+        }
+        match self.scope.tables.get(&name) {
+            Some((s, t)) => Ok(part_of(t, *s, "", self.at)),
+            None => Ok(Expr::Error(ErrorKind::Name)),
+        }
     }
 
     /// A reference after its (optional) sheet: `A1`, `A1:B3`, `A:B`.
@@ -622,6 +804,12 @@ impl Parser<'_> {
         let a_col = parse_col(first);
         if self.peek_op(":") {
             self.bump();
+            // The other end is worked out.
+            if a_cell.is_some() && matches!((self.toks.get(self.pos), self.toks.get(self.pos + 1)), (Some(Tok::Word(_)), Some(Tok::Op("(")))) {
+                let (Some(a), Some(s)) = (a_cell, sheet) else { return Ok(Expr::Error(ErrorKind::Ref)) };
+                let b = self.primary()?;
+                return Ok(Expr::Span(Box::new(Expr::Ref(Key::at(s, a))), Box::new(b)));
+            }
             let second = match self.bump() {
                 Some(Tok::Word(w)) => w,
                 // `Sheet1!A1:Sheet1!B3`: the second sheet must be the first.
@@ -643,13 +831,43 @@ impl Parser<'_> {
         match (a_cell, sheet) {
             (Some(a), Some(s)) => Ok(Expr::Ref(Key::at(s, a))),
             (Some(_), None) => Ok(Expr::Error(ErrorKind::Ref)),
-            (None, _) => Ok(Expr::Error(ErrorKind::Name)),
+            (None, Some(s)) => self.named(Some(s), first),
+            (None, None) => Ok(Expr::Error(ErrorKind::Ref)),
         }
+    }
+
+    /// `3:7`, `$3:$7`: whole rows.
+    fn whole_rows(&mut self, sheet: Option<u16>, first: &str) -> Option<Expr> {
+        let row = |t: &str| t.strip_prefix('$').unwrap_or(t).parse::<u32>().ok().filter(|r| (1..=MAX_ROWS).contains(r));
+        let a = row(first)?;
+        if !self.peek_op(":") {
+            return None;
+        }
+        let b = match self.toks.get(self.pos + 1)? {
+            Tok::Num(n) if n.fract() == 0.0 => row(&format!("{n}"))?,
+            Tok::Word(w) => row(w)?,
+            _ => return None,
+        };
+        self.pos += 2;
+        Some(match sheet {
+            Some(s) => Expr::Range(Key { sheet: s, row: a, col: 0 }, Key { sheet: s, row: b, col: MAX_COLS - 1 }),
+            None => Expr::Error(ErrorKind::Ref),
+        })
     }
 
     fn primary(&mut self) -> Result<Expr, ErrorKind> {
         match self.bump() {
-            Some(Tok::Num(n)) => Ok(Expr::Num(n)),
+            Some(Tok::Num(n)) => {
+                let own = Some(self.at.sheet);
+                Ok(if n.fract() == 0.0 && self.peek_op(":") { self.whole_rows(own, &format!("{n}")) } else { None }.unwrap_or(Expr::Num(n)))
+            }
+            Some(Tok::Error(k)) => Ok(Expr::Error(k)),
+            Some(Tok::List(rows)) => Ok(Expr::List(rows.len(), rows[0].len(), rows.into_iter().flatten().collect())),
+            Some(Tok::Part(p)) => {
+                // In a table one may leave its name out.
+                let here = self.scope.tables.values().find(|(s, t)| *s == self.at.sheet && (t.area.0.row..=t.area.1.row).contains(&self.at.row) && (t.area.0.col..=t.area.1.col).contains(&self.at.col));
+                Ok(here.map_or(Expr::Error(ErrorKind::Name), |(s, t)| part_of(t, *s, &p, self.at)))
+            }
             Some(Tok::Str(s)) => Ok(Expr::Str(s)),
             Some(Tok::Op("(")) => {
                 let e = self.expr()?;
@@ -660,15 +878,22 @@ impl Parser<'_> {
                 Ok(e)
             }
             Some(Tok::Sheet(name)) => {
-                let idx = self.names.get(&name.to_lowercase()).copied();
+                let idx = self.scope.sheets.get(&name.to_lowercase()).copied();
                 match self.bump() {
-                    Some(Tok::Word(w)) => self.reference(idx, &w),
+                    Some(Tok::Word(w)) => match self.whole_rows(idx, &w) {
+                        Some(e) => Ok(e),
+                        None => self.reference(idx, &w),
+                    },
+                    Some(Tok::Num(n)) => self.whole_rows(idx, &format!("{n}")).ok_or(ErrorKind::Parse),
+                    Some(Tok::Error(k)) => Ok(Expr::Error(k)),
                     _ => Err(ErrorKind::Parse),
                 }
             }
             Some(Tok::Word(w)) => {
                 if self.peek_op("(") {
                     self.bump();
+                    let name = canonical_name(&w);
+                    let outer = self.within;
                     let mut args = Vec::new();
                     if self.peek_op(")") {
                         self.bump();
@@ -676,9 +901,16 @@ impl Parser<'_> {
                         loop {
                             // An empty argument (`IF(A1;;0)`) is an empty value.
                             if self.peek_op(",") || self.peek_op(")") {
-                                args.push(Expr::Str(String::new()));
+                                args.push(Expr::Missing);
                             } else {
-                                args.push(self.expr()?);
+                                let at = self.pos;
+                                self.within = if outer == Within::List || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
+                                let e = self.expr()?;
+                                if functions::takes_one(&name, args.len()) {
+                                    self.asks(at, &e);
+                                }
+                                self.within = outer;
+                                args.push(e);
                             }
                             match self.bump() {
                                 Some(Tok::Op(",")) => continue,
@@ -687,16 +919,34 @@ impl Parser<'_> {
                             }
                         }
                     }
-                    return Ok(Expr::Call(canonical_name(&w), args));
+                    let call = if name == "SINGLE" && args.len() == 1 { Expr::One(Box::new(args.remove(0))) } else { Expr::Call(name, args) };
+                    // `OFFSET(..):B3`
+                    if self.peek_op(":") {
+                        self.bump();
+                        let b = self.primary()?;
+                        return Ok(Expr::Span(Box::new(call), Box::new(b)));
+                    }
+                    return Ok(call);
+                }
+                if let Some(Tok::Part(p)) = self.peek() {
+                    let p = p.clone();
+                    self.bump();
+                    return Ok(match self.scope.tables.get(&w.to_lowercase()) {
+                        Some((s, t)) => part_of(t, *s, &p, self.at),
+                        None => Expr::Error(ErrorKind::Name),
+                    });
+                }
+                let own = Some(self.at.sheet);
+                if let Some(e) = self.whole_rows(own, &w) {
+                    return Ok(e);
                 }
                 if parse_ref(&w).is_some() || (parse_col(&w).is_some() && self.peek_op(":")) {
-                    let s = self.sheet;
-                    return self.reference(Some(s), &w);
+                    return self.reference(own, &w);
                 }
                 match w.to_uppercase().as_str() {
                     "TRUE" | "VERO" => Ok(Expr::Bool(true)),
                     "FALSE" | "FALSO" => Ok(Expr::Bool(false)),
-                    _ => Ok(Expr::Error(ErrorKind::Name)),
+                    _ => self.named(None, &w),
                 }
             }
             _ => Err(ErrorKind::Parse),
@@ -704,17 +954,183 @@ impl Parser<'_> {
     }
 }
 
-fn parse_formula(src: &str, sheet: u16, names: &HashMap<String, u16>) -> Result<Expr, ErrorKind> {
-    let toks = tokenize(src)?;
+pub(crate) fn parse_formula(src: &str, at: Key, scope: &Scope) -> Result<Expr, ErrorKind> {
+    parse_named(src, at, scope, 0)
+}
+
+fn parse_named(src: &str, at: Key, scope: &Scope, names: u32) -> Result<Expr, ErrorKind> {
+    parse_pieces(tokenize(src)?, at, scope, names, false).map(|p| p.0)
+}
+
+/// The formula, and the parser with what it saw on the way.
+fn parse_pieces<'a>(toks: Vec<Tok>, at: Key, scope: &'a Scope<'a>, names: u32, ods: bool) -> Result<(Expr, Parser<'a>), ErrorKind> {
     if toks.is_empty() {
         return Err(ErrorKind::Parse);
     }
-    let mut p = Parser { toks, pos: 0, depth: 0, sheet, names };
+    let mut p = Parser { toks, pos: 0, depth: 0, at, scope, names, within: Within::Formula, ods, several: Vec::new(), ones: Vec::new(), outer: Vec::new() };
     let e = p.expr()?;
     if p.pos != p.toks.len() {
         return Err(ErrorKind::Parse);
     }
-    Ok(e)
+    Ok((e, p))
+}
+
+/// Between the formulas here and those of files. Where a function asks one value and gets
+/// several cells, a plain formula of a file takes the one in its row or column, and only
+/// an array formula works on all of them. Here it is always all of them, and `@` before
+/// them says one.
+pub struct Forms<'a> {
+    scope: Scope<'a>,
+    named: bool,
+    ods: bool,
+}
+
+impl<'a> Forms<'a> {
+    pub fn new(wb: &'a crate::workbook::Workbook, ods: bool) -> Forms<'a> {
+        Forms { scope: Scope::new(wb.sheets.iter().map(|s| s.name.as_str()), &wb.names, &wb.tables), named: !wb.names.is_empty(), ods }
+    }
+
+    /// A plain formula of a file as it is written here, when that is another way.
+    pub fn read(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
+        let src = raw.trim_start().strip_prefix('=')?;
+        if !self.named && !src.contains([':', '[']) || !src.contains('(') {
+            return None;
+        }
+        let (toks, spans) = placed(src).ok()?;
+        let (e, p) = parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods).ok()?;
+        let mut several = p.several;
+        if several.is_empty() || !crate::eval::known(&e) {
+            return None;
+        }
+        several.sort_unstable();
+        several.dedup();
+        let mut starts = several.into_iter().filter_map(|t| spans.get(t)).map(|s| s.0).peekable();
+        let mut out = String::from("=");
+        for (i, c) in src.chars().enumerate() {
+            if starts.next_if_eq(&i).is_some() {
+                out.push('@');
+            }
+            out.push(c);
+        }
+        Some(out)
+    }
+
+    /// A formula as files have it, and whether it has to be an array formula there.
+    pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
+        let Some(src) = raw.trim_start().strip_prefix('=') else { return (raw.into(), false) };
+        if !src.contains('@') {
+            return (raw.into(), self.read(raw, sheet, at).is_some());
+        }
+        let Ok((toks, spans)) = placed(src) else { return (raw.into(), false) };
+        let Ok((_, p)) = parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods) else { return (raw.into(), false) };
+        let place = |t: usize| spans.get(t).copied().unwrap_or_default();
+        // A formula is one value: at the top of it `@` changes nothing.
+        let own = |outer: bool| p.ones.iter().filter(|o| p.outer.contains(&o.0) == outer).map(|(a, b)| (place(*a).0, place(b - 1).1)).collect::<Vec<_>>();
+        let (outer, inner) = (own(true), own(false));
+        let written = |ones: &[(usize, usize)], open: &str, close: &str| {
+            let mut out = String::from("=");
+            for (i, c) in src.chars().chain([' ']).enumerate() {
+                ones.iter().filter(|o| o.1 == i).for_each(|_| out.push_str(close));
+                if ones.iter().any(|o| o.0 == i) { out.push_str(open) } else { out.push(c) }
+            }
+            out.pop();
+            out
+        };
+        let all: Vec<(usize, usize)> = outer.iter().chain(&inner).copied().collect();
+        let (raw, bare) = (written(&outer, "", ""), written(&all, "", ""));
+        let asks = self.read(&bare, sheet, at);
+        if inner.is_empty() || asks.as_ref() == Some(&raw) { (bare, inner.is_empty() && asks.is_some()) } else { (written(&all, "SINGLE(", ")"), true) }
+    }
+}
+
+/// `SINGLE(x)`, as files write it, is `@x` here.
+pub fn with_ones(f: &str) -> String {
+    let word = |c: Option<char>| c.is_some_and(is_word_char);
+    let mut s = f.to_string();
+    let mut from = 0;
+    while let Some(i) = s[from..].find("SINGLE(").map(|i| i + from) {
+        from = i + 7;
+        if word(s[..i].chars().next_back()) {
+            continue;
+        }
+        let (mut deep, mut quote, mut end) = (1, None, None);
+        for (k, c) in s[from..].char_indices() {
+            match (c, quote) {
+                (c, Some(q)) => {
+                    if c == q {
+                        quote = None;
+                    }
+                }
+                ('"' | '\'', None) => quote = Some(c),
+                ('(', None) => deep += 1,
+                (')', None) => deep -= 1,
+                _ => {}
+            }
+            if deep == 0 {
+                end = Some(from + k);
+                break;
+            }
+        }
+        let Some(end) = end else { break };
+        s = format!("{}@{}{}", &s[..i], &s[from..end], &s[end + 1..]);
+        from = i;
+    }
+    s
+}
+
+/// The cells of a table that `Table[part]` stands for: `Price`, `[#All],[Price]`,
+/// `@Price`, `[#This Row],[Price]`, `[Price]:[Tax]`; nothing is all its rows.
+fn part_of(t: &Table, sheet: u16, part: &str, at: Key) -> Expr {
+    let (a, b) = t.area;
+    let (first, last) = (a.row + u32::from(t.head), b.row.saturating_sub(u32::from(t.total)));
+    let (mut rows, mut cols): (Option<(u32, u32)>, Option<(u32, u32)>) = (None, None);
+    let add = |r: &mut Option<(u32, u32)>, x: (u32, u32)| *r = Some(r.map_or(x, |r| (r.0.min(x.0), r.1.max(x.1))));
+    // The names in brackets, `'` before one that is meant; without brackets it is one name.
+    let mut items: Vec<String> = Vec::new();
+    let mut body = part.trim();
+    if let Some(rest) = body.strip_prefix('@') {
+        rows = Some((at.row, at.row));
+        body = rest.trim();
+    }
+    if body.starts_with('[') {
+        let (mut cur, mut deep, mut meant) = (String::new(), 0, false);
+        for c in body.chars() {
+            match c {
+                c if meant => {
+                    cur.push(c);
+                    meant = false;
+                }
+                '\'' => meant = true,
+                '[' => deep += 1,
+                ']' => {
+                    deep -= 1;
+                    items.push(std::mem::take(&mut cur));
+                }
+                c if deep > 0 => cur.push(c),
+                _ => {}
+            }
+        }
+    } else if !body.is_empty() {
+        let mut meant = false;
+        items.push(body.chars().filter(|c| { let skip = *c == '\'' && !meant; meant = skip; !skip }).collect());
+    }
+    for i in &items {
+        match i.to_lowercase().as_str() {
+            "#all" => add(&mut rows, (a.row, b.row)),
+            "#data" => add(&mut rows, (first, last)),
+            "#headers" if t.head => add(&mut rows, (a.row, a.row)),
+            "#totals" if t.total => add(&mut rows, (b.row, b.row)),
+            "#this row" => add(&mut rows, (at.row, at.row)),
+            "#headers" | "#totals" => return Expr::Error(ErrorKind::Ref),
+            n => match t.columns.iter().position(|c| c.to_lowercase() == n) {
+                Some(c) => add(&mut cols, (a.col + c as u32, a.col + c as u32)),
+                None => return Expr::Error(ErrorKind::Ref),
+            },
+        }
+    }
+    let (r, c) = (rows.unwrap_or((first, last)), cols.unwrap_or((a.col, b.col)));
+    let (x, y) = (Key { sheet, row: r.0, col: c.0 }, Key { sheet, row: r.1, col: c.1 });
+    if x == y { Expr::Ref(x) } else { Expr::Range(x, y) }
 }
 
 /// The English name of a function, for the Italian names people type.
@@ -778,21 +1194,56 @@ fn canonical_name(name: &str) -> String {
         "DESTRA" => "RIGHT",
         "STRINGA.ESTRAI" => "MID",
         "SOSTITUISCI" => "SUBSTITUTE",
+        "MATR.SOMMA.PRODOTTO" => "SUMPRODUCT",
+        "SUBTOTALE" => "SUBTOTAL",
+        "GRANDE" => "LARGE",
+        "PICCOLO" => "SMALL",
+        "RANGO" => "RANK",
+        "DEV.ST" => "STDEV",
+        "TRONCA" => "TRUNC",
+        "SEGNO" => "SIGN",
+        "ARROTONDA.ECCESSO" => "CEILING",
+        "ARROTONDA.DIFETTO" => "FLOOR",
+        "CASUALE" => "RAND",
+        "CASUALE.TRA" => "RANDBETWEEN",
+        "SCEGLI" => "CHOOSE",
+        "PIÙ.SE" | "PIU.SE" => "IFS",
+        "VAL.VUOTO" => "ISBLANK",
+        "VAL.NUMERO" => "ISNUMBER",
+        "VAL.TESTO" => "ISTEXT",
+        "VAL.ERRORE" => "ISERROR",
+        "VAL.NON.DISP" => "ISNA",
+        "RIF.RIGA" => "ROW",
+        "RIF.COLONNA" => "COLUMN",
+        "SCARTO" => "OFFSET",
+        "INDIRETTO" => "INDIRECT",
+        "CERCA" => "LOOKUP",
+        "TROVA" => "FIND",
+        "RICERCA" => "SEARCH",
+        "RIMPIAZZA" => "REPLACE",
+        "RIPETI" => "REPT",
+        "VALORE" => "VALUE",
+        "IDENTICO" => "EXACT",
+        "MAIUSC.INIZ" => "PROPER",
+        "GIORNI" => "DAYS",
+        "GIORNI.LAVORATIVI.TOT" => "NETWORKDAYS",
+        "GIORNO.LAVORATIVO" => "WORKDAY",
+        "FINE.MESE" => "EOMONTH",
+        "DATA.MESE" => "EDATE",
+        "ORARIO" => "TIME",
+        "NUM.SETTIMANA" => "WEEKNUM",
+        "RATA" => "PMT",
+        "VAL.FUT" => "FV",
+        "VA" => "PV",
+        "VAN" => "NPV",
+        "TIR.COST" => "IRR",
         other => other,
     };
     english.to_string()
 }
 
-/// The functions `call` knows, by English name.
-pub const FUNCTIONS: &[&str] = &[
-    "SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNTBLANK", "PRODUCT", "MEDIAN",
-    "ROUND", "ROUNDUP", "ROUNDDOWN", "INT", "ABS", "SQRT", "POWER", "MOD",
-    "IF", "IFERROR", "IFNA", "AND", "OR", "NOT", "SUMIF", "COUNTIF", "AVERAGEIF",
-    "SUMIFS", "COUNTIFS", "AVERAGEIFS", "MINIFS", "MAXIFS",
-    "VLOOKUP", "HLOOKUP", "XLOOKUP", "INDEX", "MATCH", "ROWS", "COLUMNS",
-    "TODAY", "NOW", "DATE", "DATEVALUE", "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY",
-    "TEXT", "TEXTJOIN", "CONCAT", "CONCATENATE", "LEN", "UPPER", "LOWER", "TRIM", "LEFT", "RIGHT", "MID", "SUBSTITUTE",
-];
+pub use crate::eval::{evaluate, Input, Kept, Name, Output, Table};
+pub use crate::functions::FUNCTIONS;
 
 /// A formula as LibreOffice and Excel read it: English function names, `,`
 /// between arguments, refs untouched. Used for the exports.
@@ -851,6 +1302,9 @@ pub enum Piece {
     /// `sheet` as written (unquoted), `word` a cell ref (`$A1`) or a column
     /// (`A`, in `A:B`).
     Ref { sheet: Option<String>, word: String },
+    /// A name that belongs to a sheet (`Data!Total`): it stays what it is wherever the
+    /// formula goes.
+    Name { sheet: String, word: String },
 }
 
 /// Split a formula (with or without `=`) into text and references.
@@ -888,6 +1342,36 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
                     break;
                 }
                 i += 1;
+            }
+            continue;
+        }
+        if c == '[' {
+            // A table's column (`Sales[Q1]`) or another file (`[2]Sheet1!A1`): not cells
+            // of this one.
+            let mut deep = 0;
+            while i < chars.len() {
+                text.push(chars[i]);
+                match chars[i] {
+                    '[' => deep += 1,
+                    ']' => deep -= 1,
+                    '\'' if i + 1 < chars.len() => {
+                        i += 1;
+                        text.push(chars[i]);
+                    }
+                    _ => {}
+                }
+                i += 1;
+                if deep == 0 {
+                    break;
+                }
+            }
+            let mut k = i;
+            read_word(&mut k);
+            if k > i && chars.get(k) == Some(&'!') {
+                k += 1;
+                read_word(&mut k);
+                text.extend(&chars[i..k]);
+                i = k;
             }
             continue;
         }
@@ -943,8 +1427,10 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
                 continue;
             }
             if let Some(s) = sheet {
-                // A sheet prefix before something that is not a reference.
-                text.push_str(&format!("{}!", quote_sheet(&s)));
+                flush(&mut text, &mut out);
+                out.push(Piece::Name { sheet: s, word });
+                i = k;
+                continue;
             }
             text.push_str(&word);
             i = k;
@@ -972,6 +1458,7 @@ pub fn join_pieces(pieces: &[Piece]) -> String {
                 }
                 out.push_str(word);
             }
+            Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
         }
     }
     out
@@ -1039,6 +1526,13 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
                     None => Piece::Text("#REF!".into()),
                 }
             }
+            Piece::Name { sheet, word } if sheet.eq_ignore_ascii_case(old) => {
+                changed = true;
+                match new {
+                    Some(n) => Piece::Name { sheet: n.to_string(), word },
+                    None => Piece::Text("#REF!".into()),
+                }
+            }
             other => other,
         })
         .collect();
@@ -1047,21 +1541,6 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
 
 /* ── evaluation ─────────────────────────────────────────────── */
 
-/// Every cell a formula reads: single refs, and the corners of ranges.
-fn collect_refs(e: &Expr, singles: &mut Vec<Key>, ranges: &mut Vec<(Key, Key)>) {
-    match e {
-        Expr::Ref(p) => singles.push(*p),
-        Expr::Range(a, b) => ranges.push((*a, *b)),
-        Expr::Neg(x) | Expr::Percent(x) => collect_refs(x, singles, ranges),
-        Expr::Bin(_, a, b) => {
-            collect_refs(a, singles, ranges);
-            collect_refs(b, singles, ranges);
-        }
-        Expr::Call(_, args) => args.iter().for_each(|a| collect_refs(a, singles, ranges)),
-        _ => {}
-    }
-}
-
 /// Compute every non-empty cell of a one-sheet workbook.
 pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Value> {
     evaluate_workbook(&[("Sheet1", cells)]).pop().unwrap_or_default()
@@ -1069,981 +1548,16 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let names: HashMap<String, u16> = sheets
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| (n.to_lowercase(), i as u16))
-        .collect();
-    let mut plain: HashMap<Key, Value> = HashMap::new();
-    let mut formulas: Vec<(Key, Result<Expr, ErrorKind>)> = Vec::new();
-    for (si, (_, cells)) in sheets.iter().enumerate() {
-        let si = si as u16;
-        for (name, raw) in cells.iter() {
-            let Some(pos) = parse_ref(name) else { continue };
-            let key = Key::at(si, pos);
-            let text = raw.trim();
-            if let Some(src) = text.strip_prefix('=') {
-                formulas.push((key, parse_formula(src, si, &names)));
-            } else {
-                plain.insert(key, parse_value(raw));
-            }
-        }
-    }
-
-    // Who each formula depends on (formula cells only: plain values are known).
-    let index: HashMap<Key, usize> = formulas.iter().enumerate().map(|(i, f)| (f.0, i)).collect();
-    let mut by_col: HashMap<(u16, u32), Vec<(u32, usize)>> = HashMap::new();
-    for (i, f) in formulas.iter().enumerate() {
-        by_col.entry((f.0.sheet, f.0.col)).or_default().push((f.0.row, i));
-    }
-    for v in by_col.values_mut() {
-        v.sort_unstable();
-    }
-    let mut deps: Vec<Vec<usize>> = vec![Vec::new(); formulas.len()];
-    for (i, (_, parsed)) in formulas.iter().enumerate() {
-        let Ok(expr) = parsed else { continue };
-        let (mut singles, mut ranges) = (Vec::new(), Vec::new());
-        collect_refs(expr, &mut singles, &mut ranges);
-        let mut d: Vec<usize> = singles.iter().filter_map(|p| index.get(p).copied()).collect();
-        for (a, b) in ranges {
-            let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
-            let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
-            for c in c1..=c2.min(c1 + MAX_COLS) {
-                if let Some(rows) = by_col.get(&(a.sheet, c)) {
-                    let start = rows.partition_point(|(r, _)| *r < r1);
-                    d.extend(rows[start..].iter().take_while(|(r, _)| *r <= r2).map(|(_, j)| *j));
-                }
-            }
-        }
-        d.sort_unstable();
-        d.dedup();
-        deps[i] = d;
-    }
-
-    // Kahn's order: a formula runs after every formula it reads.
-    let mut readers: Vec<Vec<usize>> = vec![Vec::new(); formulas.len()];
-    let mut waiting: Vec<usize> = vec![0; formulas.len()];
-    for (i, d) in deps.iter().enumerate() {
-        waiting[i] = d.len();
-        for &j in d {
-            readers[j].push(i);
-        }
-    }
-    let mut ready: Vec<usize> = (0..formulas.len()).filter(|&i| waiting[i] == 0).collect();
-    let mut order = Vec::with_capacity(formulas.len());
-    while let Some(i) = ready.pop() {
-        order.push(i);
-        for &r in &readers[i] {
-            waiting[r] -= 1;
-            if waiting[r] == 0 {
-                ready.push(r);
-            }
-        }
-    }
-
-    let mut values: HashMap<Key, Value> = plain;
-    // What is left over reads itself, directly or around a loop.
-    let ordered: std::collections::HashSet<usize> = order.iter().copied().collect();
-    for (i, f) in formulas.iter().enumerate() {
-        if !ordered.contains(&i) {
-            values.insert(f.0, Value::Error(ErrorKind::Circ));
-        }
-    }
-    let now = now_serial();
-    for i in order {
-        let (pos, parsed) = &formulas[i];
-        let v = match parsed {
-            Ok(expr) => {
-                let ev = Eval { values: &values, now };
-                match ev.eval(expr) {
-                    Arg::Scalar(v) => finish_value(v),
-                    // `=A1:A3` on its own: a range is not one value.
-                    Arg::Range(_) => Value::Error(ErrorKind::Value),
-                }
-            }
-            Err(e) => Value::Error(*e),
-        };
-        values.insert(*pos, v);
-    }
-
-    let mut out: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); sheets.len()];
-    for (si, (_, cells)) in sheets.iter().enumerate() {
-        for name in cells.keys() {
-            let Some(p) = parse_ref(name) else { continue };
-            let key = Key::at(si as u16, p);
-            out[si].insert(ref_name(p), values.get(&key).cloned().unwrap_or(Value::Empty));
-        }
-    }
-    out
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
+    evaluate(&input, &[], &[]).values
 }
 
-/// Now as a date serial, in local time.
-fn now_serial() -> f64 {
-    use chrono::{Datelike, Timelike};
-    let t = chrono::Local::now();
-    numfmt::serial_from_ymd(t.year() as i64, t.month() as i64, t.day() as i64)
-        + (t.num_seconds_from_midnight() as f64) / 86_400.0
-}
-
-/// A formula's result as stored: numbers cleaned, a reference to an empty
-/// cell is 0.
-fn finish_value(v: Value) -> Value {
-    match v {
-        Value::Number(n) if !n.is_finite() => Value::Error(ErrorKind::Num),
-        Value::Number(n) => Value::Number(clean(n)),
-        Value::Empty => Value::Number(0.0),
-        other => other,
-    }
-}
-
-/// The values of a range, row by row (empty cells included).
-#[derive(Debug, Clone)]
-struct Grid {
-    rows: usize,
-    cols: usize,
-    vals: Vec<Value>,
-}
-
-impl Grid {
-    fn get(&self, r: usize, c: usize) -> Option<&Value> {
-        if r < self.rows && c < self.cols { self.vals.get(r * self.cols + c) } else { None }
-    }
-    fn of(v: Value) -> Grid {
-        Grid { rows: 1, cols: 1, vals: vec![v] }
-    }
-}
-
-enum Arg {
-    Scalar(Value),
-    Range(Grid),
-}
-
-impl Arg {
-    fn grid(&self) -> Grid {
-        match self {
-            Arg::Range(g) => g.clone(),
-            Arg::Scalar(v) => Grid::of(v.clone()),
-        }
-    }
-    fn values(&self) -> Vec<Value> {
-        match self {
-            Arg::Range(g) => g.vals.clone(),
-            Arg::Scalar(v) => vec![v.clone()],
-        }
-    }
-}
-
-struct Eval<'a> {
-    values: &'a HashMap<Key, Value>,
-    now: f64,
-}
-
-/// Biggest range a formula may read, in cells (a whole sheet).
-const MAX_RANGE_CELLS: u64 = MAX_ROWS as u64 * MAX_COLS as u64;
-
-impl Eval<'_> {
-    fn cell(&self, p: Key) -> Value {
-        self.values.get(&p).cloned().unwrap_or(Value::Empty)
-    }
-
-    fn eval(&self, e: &Expr) -> Arg {
-        match e {
-            Expr::Range(a, b) => {
-                let (r1, r2) = (a.row.min(b.row), a.row.max(b.row));
-                let (c1, c2) = (a.col.min(b.col), a.col.max(b.col));
-                let count = (r2 - r1 + 1) as u64 * (c2 - c1 + 1) as u64;
-                if count > MAX_RANGE_CELLS {
-                    return Arg::Scalar(Value::Error(ErrorKind::Ref));
-                }
-                let mut out = Vec::with_capacity(count as usize);
-                for r in r1..=r2 {
-                    for c in c1..=c2 {
-                        out.push(self.cell(Key { sheet: a.sheet, row: r, col: c }));
-                    }
-                }
-                Arg::Range(Grid { rows: (r2 - r1 + 1) as usize, cols: (c2 - c1 + 1) as usize, vals: out })
-            }
-            other => Arg::Scalar(self.scalar(other)),
-        }
-    }
-
-    fn scalar(&self, e: &Expr) -> Value {
-        match e {
-            Expr::Num(n) => Value::Number(*n),
-            Expr::Str(s) => Value::Text(s.clone()),
-            Expr::Bool(b) => Value::Bool(*b),
-            Expr::Error(k) => Value::Error(*k),
-            Expr::Ref(p) => self.cell(*p),
-            Expr::Range(..) => Value::Error(ErrorKind::Value),
-            Expr::Neg(x) => match num(&self.scalar(x)) {
-                Ok(n) => Value::Number(-n),
-                Err(k) => Value::Error(k),
-            },
-            Expr::Percent(x) => match num(&self.scalar(x)) {
-                Ok(n) => Value::Number(n / 100.0),
-                Err(k) => Value::Error(k),
-            },
-            Expr::Bin(op, a, b) => self.binary(op, &self.scalar(a), &self.scalar(b)),
-            Expr::Call(name, args) => self.call(name, args),
-        }
-    }
-
-    fn binary(&self, op: &str, a: &Value, b: &Value) -> Value {
-        if let Value::Error(k) = a {
-            return Value::Error(*k);
-        }
-        if let Value::Error(k) = b {
-            return Value::Error(*k);
-        }
-        match op {
-            "&" => Value::Text(a.to_text() + &b.to_text()),
-            "=" | "<>" | "<" | ">" | "<=" | ">=" => {
-                let ord = compare(a, b);
-                Value::Bool(match op {
-                    "=" => ord == std::cmp::Ordering::Equal,
-                    "<>" => ord != std::cmp::Ordering::Equal,
-                    "<" => ord == std::cmp::Ordering::Less,
-                    ">" => ord == std::cmp::Ordering::Greater,
-                    "<=" => ord != std::cmp::Ordering::Greater,
-                    _ => ord != std::cmp::Ordering::Less,
-                })
-            }
-            _ => {
-                let (x, y) = match (num(a), num(b)) {
-                    (Ok(x), Ok(y)) => (x, y),
-                    (Err(k), _) | (_, Err(k)) => return Value::Error(k),
-                };
-                let r = match op {
-                    "+" => x + y,
-                    "-" => x - y,
-                    "*" => x * y,
-                    "/" => {
-                        if y == 0.0 {
-                            return Value::Error(ErrorKind::Div0);
-                        }
-                        x / y
-                    }
-                    _ => x.powf(y),
-                };
-                if r.is_finite() { Value::Number(r) } else { Value::Error(ErrorKind::Num) }
-            }
-        }
-    }
-
-    fn args(&self, args: &[Expr]) -> Vec<Arg> {
-        args.iter().map(|a| self.eval(a)).collect()
-    }
-
-    fn call(&self, name: &str, raw: &[Expr]) -> Value {
-        // IF, IFERROR and IFNA only look at the branch they take.
-        match name {
-            "IF" => {
-                if raw.len() < 2 || raw.len() > 3 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let cond = match truth(&self.scalar(&raw[0])) {
-                    Ok(b) => b,
-                    Err(k) => return Value::Error(k),
-                };
-                return if cond {
-                    self.scalar(&raw[1])
-                } else if raw.len() == 3 {
-                    self.scalar(&raw[2])
-                } else {
-                    Value::Bool(false)
-                };
-            }
-            "IFERROR" | "IFNA" => {
-                if raw.len() != 2 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                return match self.scalar(&raw[0]) {
-                    Value::Error(k) if name == "IFERROR" || k == ErrorKind::NA => self.scalar(&raw[1]),
-                    v => v,
-                };
-            }
-            "TODAY" | "NOW" => {
-                if !raw.is_empty() {
-                    return Value::Error(ErrorKind::Value);
-                }
-                return Value::Number(if name == "TODAY" { self.now.floor() } else { self.now });
-            }
-            _ => {}
-        }
-        let args = self.args(raw);
-        match name {
-            "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" | "PRODUCT" | "MEDIAN" => {
-                let nums = match numbers(&args) {
-                    Ok(n) => n,
-                    Err(k) => return Value::Error(k),
-                };
-                aggregate(name, &nums)
-            }
-            "COUNTA" => Value::Number(
-                args.iter().map(|a| a.values().iter().filter(|v| **v != Value::Empty).count()).sum::<usize>() as f64,
-            ),
-            "COUNTBLANK" => Value::Number(
-                args.iter()
-                    .map(|a| a.values().iter().filter(|v| matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty())).count())
-                    .sum::<usize>() as f64,
-            ),
-            "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
-                if args.is_empty() || args.len() > 2 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let (x, digits) = match (scalar_num(&args, 0), opt_num(&args, 1, 0.0)) {
-                    (Ok(x), Ok(d)) => (x, d.trunc()),
-                    (Err(k), _) | (_, Err(k)) => return Value::Error(k),
-                };
-                let f = 10f64.powf(digits);
-                let scaled = clean(x * f);
-                let r = match name {
-                    "ROUND" => scaled.abs().round().copysign(scaled),
-                    "ROUNDUP" => scaled.abs().ceil().copysign(scaled),
-                    _ => scaled.abs().floor().copysign(scaled),
-                };
-                Value::Number(r / f)
-            }
-            "INT" => one(&args, |x| Ok(x.floor())),
-            "ABS" => one(&args, |x| Ok(x.abs())),
-            "SQRT" => one(&args, |x| if x < 0.0 { Err(ErrorKind::Num) } else { Ok(x.sqrt()) }),
-            "POWER" => two(&args, |x, y| Ok(x.powf(y))),
-            "MOD" => two(&args, |x, y| {
-                if y == 0.0 {
-                    Err(ErrorKind::Div0)
-                } else {
-                    // The sign follows the divisor, as in spreadsheets.
-                    Ok(x - y * (x / y).floor())
-                }
-            }),
-            "AND" | "OR" => {
-                let mut seen = false;
-                let mut acc = name == "AND";
-                for a in &args {
-                    let vals: Vec<Value> = match a {
-                        Arg::Scalar(v) => vec![v.clone()],
-                        Arg::Range(g) => g.vals.iter().filter(|v| matches!(v, Value::Number(_) | Value::Bool(_) | Value::Error(_))).cloned().collect(),
-                    };
-                    for v in vals {
-                        match truth(&v) {
-                            Ok(b) => {
-                                seen = true;
-                                acc = if name == "AND" { acc && b } else { acc || b };
-                            }
-                            Err(k) => return Value::Error(k),
-                        }
-                    }
-                }
-                if seen { Value::Bool(acc) } else { Value::Error(ErrorKind::Value) }
-            }
-            "NOT" => match args.as_slice() {
-                [Arg::Scalar(v)] => match truth(v) {
-                    Ok(b) => Value::Bool(!b),
-                    Err(k) => Value::Error(k),
-                },
-                _ => Value::Error(ErrorKind::Value),
-            },
-            "SUMIF" | "COUNTIF" | "AVERAGEIF" => self.conditional(name, &args),
-            "SUMIFS" | "COUNTIFS" | "AVERAGEIFS" | "MINIFS" | "MAXIFS" => self.conditional_many(name, &args),
-            "VLOOKUP" | "HLOOKUP" => lookup_table(name == "VLOOKUP", &args),
-            "MATCH" => match_fn(&args),
-            "INDEX" => index_fn(&args),
-            "XLOOKUP" => xlookup(&args),
-            "ROWS" | "COLUMNS" => match args.as_slice() {
-                [a] => {
-                    let g = a.grid();
-                    Value::Number(if name == "ROWS" { g.rows } else { g.cols } as f64)
-                }
-                _ => Value::Error(ErrorKind::Value),
-            },
-            "DATE" => {
-                if args.len() != 3 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                match (scalar_num(&args, 0), scalar_num(&args, 1), scalar_num(&args, 2)) {
-                    (Ok(y), Ok(m), Ok(d)) => {
-                        // Two-digit years read as 1900 + y, as in Excel.
-                        let y = y.trunc() as i64;
-                        let y = if (0..1900).contains(&y) { y + 1900 } else { y };
-                        let s = numfmt::serial_from_ymd(y, m.trunc() as i64, d.trunc() as i64);
-                        if s < 0.0 { Value::Error(ErrorKind::Num) } else { Value::Number(s) }
-                    }
-                    (Err(k), _, _) | (_, Err(k), _) | (_, _, Err(k)) => Value::Error(k),
-                }
-            }
-            "DATEVALUE" => match args.as_slice() {
-                [Arg::Scalar(Value::Text(s))] => match numfmt::parse_date_text(s) {
-                    Some(n) => Value::Number(n.floor()),
-                    None => Value::Error(ErrorKind::Value),
-                },
-                [Arg::Scalar(Value::Error(k))] => Value::Error(*k),
-                _ => Value::Error(ErrorKind::Value),
-            },
-            "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" => {
-                if args.len() != 1 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let s = match date_num(&args[0]) {
-                    Ok(s) if s >= 0.0 => s,
-                    Ok(_) => return Value::Error(ErrorKind::Num),
-                    Err(k) => return Value::Error(k),
-                };
-                let (y, mo, d) = numfmt::ymd_from_serial(s);
-                let (h, mi, se) = numfmt::hms_from_serial(s);
-                Value::Number(match name {
-                    "YEAR" => y as f64,
-                    "MONTH" => mo as f64,
-                    "DAY" => d as f64,
-                    "HOUR" => h as f64,
-                    "MINUTE" => mi as f64,
-                    _ => se as f64,
-                })
-            }
-            "WEEKDAY" => {
-                if args.is_empty() || args.len() > 2 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let s = match date_num(&args[0]) {
-                    Ok(s) => s,
-                    Err(k) => return Value::Error(k),
-                };
-                let kind = match opt_num(&args, 1, 1.0) {
-                    Ok(k) => k as i64,
-                    Err(k) => return Value::Error(k),
-                };
-                // 0 = Sunday … 6 = Saturday.
-                let dow = (s.floor() as i64 + 6).rem_euclid(7);
-                Value::Number(match kind {
-                    1 => dow + 1,
-                    2 => (dow + 6) % 7 + 1,
-                    3 => (dow + 6) % 7,
-                    _ => return Value::Error(ErrorKind::Num),
-                } as f64)
-            }
-            "TEXT" => {
-                if args.len() != 2 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let code = match &args[1] {
-                    Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-                    Arg::Scalar(v) => v.to_text(),
-                    _ => return Value::Error(ErrorKind::Value),
-                };
-                match &args[0] {
-                    Arg::Scalar(Value::Error(k)) => Value::Error(*k),
-                    Arg::Scalar(v) => match num(v) {
-                        Ok(n) if code.trim() != "@" => Value::Text(numfmt::format_with_code(n, &code)),
-                        _ => Value::Text(v.to_text()),
-                    },
-                    _ => Value::Error(ErrorKind::Value),
-                }
-            }
-            "TEXTJOIN" => {
-                if args.len() < 3 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let delim = match &args[0] {
-                    Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-                    a => a.values().iter().map(Value::to_text).collect::<Vec<_>>().join(""),
-                };
-                let skip = match &args[1] {
-                    Arg::Scalar(v) => match truth(v) {
-                        Ok(b) => b,
-                        Err(k) => return Value::Error(k),
-                    },
-                    _ => return Value::Error(ErrorKind::Value),
-                };
-                let mut parts = Vec::new();
-                for a in &args[2..] {
-                    for v in a.values() {
-                        if let Value::Error(k) = v {
-                            return Value::Error(k);
-                        }
-                        let t = v.to_text();
-                        if !(skip && t.is_empty()) {
-                            parts.push(t);
-                        }
-                    }
-                }
-                Value::Text(parts.join(&delim))
-            }
-            "CONCAT" | "CONCATENATE" => {
-                let mut s = String::new();
-                for a in &args {
-                    for v in a.values() {
-                        if let Value::Error(k) = v {
-                            return Value::Error(k);
-                        }
-                        s.push_str(&v.to_text());
-                    }
-                }
-                Value::Text(s)
-            }
-            "LEN" => text_fn(&args, |s| Value::Number(s.chars().count() as f64)),
-            "UPPER" => text_fn(&args, |s| Value::Text(s.to_uppercase())),
-            "LOWER" => text_fn(&args, |s| Value::Text(s.to_lowercase())),
-            "TRIM" => text_fn(&args, |s| Value::Text(s.split_whitespace().collect::<Vec<_>>().join(" "))),
-            "LEFT" | "RIGHT" => {
-                let text = match args.first() {
-                    Some(Arg::Scalar(Value::Error(k))) => return Value::Error(*k),
-                    Some(Arg::Scalar(v)) => v.to_text(),
-                    _ => return Value::Error(ErrorKind::Value),
-                };
-                let n = match opt_num(&args, 1, 1.0) {
-                    Ok(n) if n >= 0.0 => n as usize,
-                    Ok(_) => return Value::Error(ErrorKind::Value),
-                    Err(k) => return Value::Error(k),
-                };
-                let chars: Vec<char> = text.chars().collect();
-                let n = n.min(chars.len());
-                let part: String = if name == "LEFT" {
-                    chars[..n].iter().collect()
-                } else {
-                    chars[chars.len() - n..].iter().collect()
-                };
-                Value::Text(part)
-            }
-            "MID" => {
-                if args.len() != 3 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let text = match &args[0] {
-                    Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-                    Arg::Scalar(v) => v.to_text(),
-                    _ => return Value::Error(ErrorKind::Value),
-                };
-                match (scalar_num(&args, 1), scalar_num(&args, 2)) {
-                    (Ok(start), Ok(len)) if start >= 1.0 && len >= 0.0 => {
-                        Value::Text(text.chars().skip(start as usize - 1).take(len as usize).collect())
-                    }
-                    (Err(k), _) | (_, Err(k)) => Value::Error(k),
-                    _ => Value::Error(ErrorKind::Value),
-                }
-            }
-            "SUBSTITUTE" => {
-                if args.len() < 3 || args.len() > 4 {
-                    return Value::Error(ErrorKind::Value);
-                }
-                let mut texts = Vec::new();
-                for a in &args[..3] {
-                    match a {
-                        Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-                        Arg::Scalar(v) => texts.push(v.to_text()),
-                        _ => return Value::Error(ErrorKind::Value),
-                    }
-                }
-                if texts[1].is_empty() {
-                    return Value::Text(texts[0].clone());
-                }
-                if args.len() == 4 {
-                    let nth = match scalar_num(&args, 3) {
-                        Ok(n) if n >= 1.0 => n as usize,
-                        Ok(_) => return Value::Error(ErrorKind::Value),
-                        Err(k) => return Value::Error(k),
-                    };
-                    match texts[0].match_indices(texts[1].as_str()).nth(nth - 1) {
-                        Some((at, _)) => {
-                            let mut s = texts[0].clone();
-                            s.replace_range(at..at + texts[1].len(), &texts[2]);
-                            Value::Text(s)
-                        }
-                        None => Value::Text(texts[0].clone()),
-                    }
-                } else {
-                    Value::Text(texts[0].replace(texts[1].as_str(), &texts[2]))
-                }
-            }
-            _ => Value::Error(ErrorKind::Name),
-        }
-    }
-
-    fn conditional(&self, name: &str, args: &[Arg]) -> Value {
-        if args.len() < 2 || args.len() > 3 || (name == "COUNTIF" && args.len() != 2) {
-            return Value::Error(ErrorKind::Value);
-        }
-        let range = args[0].values();
-        let criterion = match &args[1] {
-            Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-            Arg::Scalar(v) => Criterion::new(v),
-            Arg::Range(_) => return Value::Error(ErrorKind::Value),
-        };
-        let target = match args.get(2) {
-            Some(a) => a.values(),
-            None => range.clone(),
-        };
-        let mut sum = 0.0;
-        let mut count = 0usize;
-        for (i, v) in range.iter().enumerate() {
-            if !criterion.matches(v) {
-                continue;
-            }
-            if name == "COUNTIF" {
-                count += 1;
-                continue;
-            }
-            match target.get(i) {
-                Some(Value::Number(n)) => {
-                    sum += n;
-                    count += 1;
-                }
-                Some(Value::Error(k)) => return Value::Error(*k),
-                _ => {}
-            }
-        }
-        match name {
-            "COUNTIF" => Value::Number(count as f64),
-            "SUMIF" => Value::Number(sum),
-            _ if count == 0 => Value::Error(ErrorKind::Div0),
-            _ => Value::Number(sum / count as f64),
-        }
-    }
-
-    /// SUMIFS / AVERAGEIFS / MINIFS / MAXIFS (target range first) and
-    /// COUNTIFS: every (range, criterion) pair must match.
-    fn conditional_many(&self, name: &str, args: &[Arg]) -> Value {
-        let (target, pairs) = if name == "COUNTIFS" { (None, args) } else {
-            match args.split_first() {
-                Some((t, rest)) => (Some(t.values()), rest),
-                None => return Value::Error(ErrorKind::Value),
-            }
-        };
-        if pairs.is_empty() || pairs.len() % 2 != 0 {
-            return Value::Error(ErrorKind::Value);
-        }
-        let mut conds = Vec::new();
-        for pair in pairs.chunks(2) {
-            let crit = match &pair[1] {
-                Arg::Scalar(Value::Error(k)) => return Value::Error(*k),
-                Arg::Scalar(v) => Criterion::new(v),
-                Arg::Range(_) => return Value::Error(ErrorKind::Value),
-            };
-            conds.push((pair[0].values(), crit));
-        }
-        let len = target.as_ref().map(|t| t.len()).unwrap_or(conds[0].0.len());
-        if conds.iter().any(|(r, _)| r.len() != len) {
-            return Value::Error(ErrorKind::Value);
-        }
-        let mut hits: Vec<f64> = Vec::new();
-        let mut count = 0usize;
-        for i in 0..len {
-            if !conds.iter().all(|(r, c)| c.matches(&r[i])) {
-                continue;
-            }
-            match &target {
-                None => count += 1,
-                Some(t) => match &t[i] {
-                    Value::Number(n) => hits.push(*n),
-                    Value::Error(k) => return Value::Error(*k),
-                    _ => {}
-                },
-            }
-        }
-        match name {
-            "COUNTIFS" => Value::Number(count as f64),
-            "SUMIFS" => Value::Number(hits.iter().sum()),
-            "AVERAGEIFS" if hits.is_empty() => Value::Error(ErrorKind::Div0),
-            "AVERAGEIFS" => Value::Number(hits.iter().sum::<f64>() / hits.len() as f64),
-            "MINIFS" => Value::Number(if hits.is_empty() { 0.0 } else { hits.iter().copied().fold(f64::INFINITY, f64::min) }),
-            _ => Value::Number(if hits.is_empty() { 0.0 } else { hits.iter().copied().fold(f64::NEG_INFINITY, f64::max) }),
-        }
-    }
-}
-
-/* ── lookups ────────────────────────────────────────────────── */
-
-/// The lookup value of a lookup function (an error stops it).
-fn lookup_key(a: &Arg) -> Result<Value, ErrorKind> {
-    match a {
-        Arg::Scalar(Value::Error(k)) => Err(*k),
-        Arg::Scalar(v) => Ok(v.clone()),
-        Arg::Range(g) if g.vals.len() == 1 => Ok(g.vals[0].clone()),
-        _ => Err(ErrorKind::Value),
-    }
-}
-
-/// An exact match: same kind and equal, text ignoring case, with `*` / `?`
-/// wildcards when `wild`.
-fn equal_for_lookup(key: &Value, v: &Value, wild: bool) -> bool {
-    match (key, v) {
-        (Value::Text(k), Value::Text(s)) => {
-            if wild && (k.contains('*') || k.contains('?')) {
-                wildcard_match(&k.to_lowercase(), &s.to_lowercase())
-            } else {
-                k.to_lowercase() == s.to_lowercase()
-            }
-        }
-        (Value::Number(a), Value::Number(b)) => clean(*a) == clean(*b),
-        (Value::Bool(a), Value::Bool(b)) => a == b,
-        _ => false,
-    }
-}
-
-fn same_kind(a: &Value, b: &Value) -> bool {
-    matches!((a, b), (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_)))
-}
-
-/// Position of `key` in `vals`: exact (`mode` 0), or in a list sorted
-/// ascending the last value ≤ key (`mode` 1), sorted descending the last
-/// value ≥ key (`mode` -1).
-fn find_position(key: &Value, vals: &[Value], mode: i32) -> Option<usize> {
-    if mode == 0 {
-        return vals.iter().position(|v| equal_for_lookup(key, v, true));
-    }
-    let mut best = None;
-    for (i, v) in vals.iter().enumerate() {
-        if !same_kind(key, v) {
-            continue;
-        }
-        let ord = compare(v, key);
-        let ok = if mode > 0 { ord != std::cmp::Ordering::Greater } else { ord != std::cmp::Ordering::Less };
-        if ok {
-            best = Some(i);
-        } else {
-            break;
-        }
-    }
-    best
-}
-
-fn lookup_table(vertical: bool, args: &[Arg]) -> Value {
-    if args.len() < 3 || args.len() > 4 {
-        return Value::Error(ErrorKind::Value);
-    }
-    let key = match lookup_key(&args[0]) {
-        Ok(k) => k,
-        Err(e) => return Value::Error(e),
-    };
-    let table = args[1].grid();
-    let n = match scalar_num(args, 2) {
-        Ok(n) => n.trunc() as i64,
-        Err(k) => return Value::Error(k),
-    };
-    let approx = match args.get(3) {
-        None => true,
-        Some(Arg::Scalar(Value::Text(s))) if s.is_empty() => true,
-        Some(Arg::Scalar(v)) => match truth(v) {
-            Ok(b) => b,
-            Err(k) => return Value::Error(k),
-        },
-        Some(_) => return Value::Error(ErrorKind::Value),
-    };
-    let width = if vertical { table.cols } else { table.rows };
-    if n < 1 {
-        return Value::Error(ErrorKind::Value);
-    }
-    if n as usize > width {
-        return Value::Error(ErrorKind::Ref);
-    }
-    let keys: Vec<Value> = if vertical {
-        (0..table.rows).map(|r| table.get(r, 0).cloned().unwrap_or(Value::Empty)).collect()
+/// Two texts, ignoring case.
+fn compare_text(x: &str, y: &str) -> std::cmp::Ordering {
+    if x.is_ascii() && y.is_ascii() {
+        x.bytes().map(|b| b.to_ascii_lowercase()).cmp(y.bytes().map(|b| b.to_ascii_lowercase()))
     } else {
-        (0..table.cols).map(|c| table.get(0, c).cloned().unwrap_or(Value::Empty)).collect()
-    };
-    match find_position(&key, &keys, if approx { 1 } else { 0 }) {
-        Some(i) => {
-            let v = if vertical { table.get(i, n as usize - 1) } else { table.get(n as usize - 1, i) };
-            v.cloned().unwrap_or(Value::Empty)
-        }
-        None => Value::Error(ErrorKind::NA),
-    }
-}
-
-fn match_fn(args: &[Arg]) -> Value {
-    if args.len() < 2 || args.len() > 3 {
-        return Value::Error(ErrorKind::Value);
-    }
-    let key = match lookup_key(&args[0]) {
-        Ok(k) => k,
-        Err(e) => return Value::Error(e),
-    };
-    let g = args[1].grid();
-    if g.rows != 1 && g.cols != 1 {
-        return Value::Error(ErrorKind::NA);
-    }
-    let mode = match opt_num(args, 2, 1.0) {
-        Ok(m) => m.signum() as i32,
-        Err(k) => return Value::Error(k),
-    };
-    match find_position(&key, &g.vals, mode) {
-        Some(i) => Value::Number((i + 1) as f64),
-        None => Value::Error(ErrorKind::NA),
-    }
-}
-
-fn index_fn(args: &[Arg]) -> Value {
-    if args.len() < 2 || args.len() > 3 {
-        return Value::Error(ErrorKind::Value);
-    }
-    let g = args[0].grid();
-    let a = match scalar_num(args, 1) {
-        Ok(n) if n >= 0.0 => n as usize,
-        Ok(_) => return Value::Error(ErrorKind::Value),
-        Err(k) => return Value::Error(k),
-    };
-    let b = match opt_num(args, 2, 0.0) {
-        Ok(n) if n >= 0.0 => n as usize,
-        Ok(_) => return Value::Error(ErrorKind::Value),
-        Err(k) => return Value::Error(k),
-    };
-    // One index into a single row or column counts along it.
-    let (r, c) = if args.len() == 2 && g.rows == 1 { (1, a) } else { (a, b) };
-    let (r, c) = match (r, c) {
-        (0, 0) if g.vals.len() == 1 => (1, 1),
-        (0, c) if g.rows == 1 => (1, c),
-        (r, 0) if g.cols == 1 => (r, 1),
-        (0, _) | (_, 0) => return Value::Error(ErrorKind::Value),
-        rc => rc,
-    };
-    match g.get(r - 1, c - 1) {
-        Some(v) => v.clone(),
-        None => Value::Error(ErrorKind::Ref),
-    }
-}
-
-fn xlookup(args: &[Arg]) -> Value {
-    if args.len() < 3 || args.len() > 6 {
-        return Value::Error(ErrorKind::Value);
-    }
-    let key = match lookup_key(&args[0]) {
-        Ok(k) => k,
-        Err(e) => return Value::Error(e),
-    };
-    let look = args[1].grid();
-    let ret = args[2].grid();
-    if look.rows != 1 && look.cols != 1 {
-        return Value::Error(ErrorKind::Value);
-    }
-    let vertical = look.cols == 1 && look.rows > 1 || look.vals.len() == 1 && ret.rows >= ret.cols;
-    let n = look.vals.len();
-    if (vertical && ret.rows != n) || (!vertical && ret.cols != n) {
-        return Value::Error(ErrorKind::Value);
-    }
-    let match_mode = match opt_num(args, 4, 0.0) {
-        Ok(m) => m as i32,
-        Err(k) => return Value::Error(k),
-    };
-    let search_mode = match opt_num(args, 5, 1.0) {
-        Ok(m) => m as i32,
-        Err(k) => return Value::Error(k),
-    };
-    let order: Vec<usize> = if search_mode < 0 { (0..n).rev().collect() } else { (0..n).collect() };
-    let mut found: Option<usize>;
-    match match_mode {
-        0 | 2 => {
-            found = order.iter().copied().find(|&i| equal_for_lookup(&key, &look.vals[i], match_mode == 2));
-        }
-        -1 | 1 => {
-            found = order.iter().copied().find(|&i| equal_for_lookup(&key, &look.vals[i], false));
-            if found.is_none() {
-                // The nearest smaller (-1) or larger (1) value.
-                let mut best: Option<usize> = None;
-                for &i in &order {
-                    let v = &look.vals[i];
-                    if !same_kind(&key, v) {
-                        continue;
-                    }
-                    let ord = compare(v, &key);
-                    let side = if match_mode < 0 { ord == std::cmp::Ordering::Less } else { ord == std::cmp::Ordering::Greater };
-                    if !side {
-                        continue;
-                    }
-                    let better = match best {
-                        None => true,
-                        Some(b) => {
-                            let o = compare(v, &look.vals[b]);
-                            if match_mode < 0 { o == std::cmp::Ordering::Greater } else { o == std::cmp::Ordering::Less }
-                        }
-                    };
-                    if better {
-                        best = Some(i);
-                    }
-                }
-                found = best;
-            }
-        }
-        _ => return Value::Error(ErrorKind::Value),
-    }
-    match found {
-        Some(i) => {
-            let v = if vertical { ret.get(i, 0) } else { ret.get(0, i) };
-            v.cloned().unwrap_or(Value::Empty)
-        }
-        None => match args.get(3) {
-            Some(Arg::Scalar(Value::Text(s))) if s.is_empty() => Value::Error(ErrorKind::NA),
-            Some(Arg::Scalar(v)) => v.clone(),
-            _ => Value::Error(ErrorKind::NA),
-        },
-    }
-}
-
-/// `*` any run, `?` any one character (both already lower-cased).
-fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut pi, mut ti) = (0usize, 0usize);
-    let (mut star, mut mark) = (None, 0usize);
-    while ti < t.len() {
-        if pi < p.len() && p[pi] == '~' && pi + 1 < p.len() && p[pi + 1] == t[ti] {
-            pi += 2;
-            ti += 1;
-        } else if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            ti = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
-
-/* ── helpers ────────────────────────────────────────────────── */
-
-/// A value as a number for arithmetic: empty is 0, TRUE is 1, text that
-/// reads as a number counts, other text is `#VALUE!`.
-fn num(v: &Value) -> Result<f64, ErrorKind> {
-    match v {
-        Value::Empty => Ok(0.0),
-        Value::Number(n) => Ok(*n),
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Text(s) => match parse_value(s) {
-            Value::Number(n) => Ok(n),
-            _ => Err(ErrorKind::Value),
-        },
-        Value::Error(k) => Err(*k),
-    }
-}
-
-/// A date argument: a serial, or text that reads as a date or a time.
-fn date_num(a: &Arg) -> Result<f64, ErrorKind> {
-    match a {
-        Arg::Scalar(Value::Text(s)) => numfmt::parse_date_text(s).map(Ok).unwrap_or_else(|| num(&Value::Text(s.clone()))),
-        Arg::Scalar(v) => num(v),
-        Arg::Range(_) => Err(ErrorKind::Value),
-    }
-}
-
-fn truth(v: &Value) -> Result<bool, ErrorKind> {
-    match v {
-        Value::Bool(b) => Ok(*b),
-        Value::Empty => Ok(false),
-        Value::Number(n) => Ok(*n != 0.0),
-        Value::Text(s) => match s.to_uppercase().as_str() {
-            "TRUE" | "VERO" => Ok(true),
-            "FALSE" | "FALSO" => Ok(false),
-            _ => Err(ErrorKind::Value),
-        },
-        Value::Error(k) => Err(*k),
+        x.to_lowercase().cmp(&y.to_lowercase())
     }
 }
 
@@ -2059,103 +1573,21 @@ pub fn compare(a: &Value, b: &Value) -> std::cmp::Ordering {
     };
     match (a, b) {
         (Value::Empty, Value::Text(s)) | (Value::Text(s), Value::Empty) if s.is_empty() => Ordering::Equal,
+        (Value::Empty, Value::Bool(b)) => false.cmp(b),
+        (Value::Bool(a), Value::Empty) => a.cmp(&false),
         _ if rank(a) != rank(b) => rank(a).cmp(&rank(b)),
-        (Value::Text(x), Value::Text(y)) => x.to_lowercase().cmp(&y.to_lowercase()),
+        (Value::Text(x), Value::Text(y)) => compare_text(x, y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         _ => {
-            let x = num(a).unwrap_or(0.0);
-            let y = num(b).unwrap_or(0.0);
-            clean(x).partial_cmp(&clean(y)).unwrap_or(Ordering::Equal)
-        }
-    }
-}
-
-/// The numbers aggregate functions add up: from ranges, only numeric cells
-/// (text and empty cells are skipped, an error stops); a value written
-/// straight into the call must be a number.
-fn numbers(args: &[Arg]) -> Result<Vec<f64>, ErrorKind> {
-    let mut out = Vec::new();
-    for a in args {
-        match a {
-            Arg::Range(g) => {
-                for v in &g.vals {
-                    match v {
-                        Value::Number(n) => out.push(*n),
-                        Value::Error(k) => return Err(*k),
-                        _ => {}
-                    }
-                }
+            let of = |v: &Value| if let Value::Number(n) = v { *n } else { 0.0 };
+            let (x, y) = (of(a), of(b));
+            // Close ones are told apart by what is shown of them.
+            if x == y || (x - y).abs() > 1e-12 * x.abs().max(y.abs()) {
+                x.partial_cmp(&y).unwrap_or(Ordering::Equal)
+            } else {
+                clean(x).partial_cmp(&clean(y)).unwrap_or(Ordering::Equal)
             }
-            Arg::Scalar(Value::Empty) => {}
-            Arg::Scalar(v) => out.push(num(v)?),
         }
-    }
-    Ok(out)
-}
-
-fn aggregate(name: &str, nums: &[f64]) -> Value {
-    let n = nums.len();
-    match name {
-        "SUM" => Value::Number(nums.iter().sum()),
-        "COUNT" => Value::Number(n as f64),
-        "PRODUCT" => Value::Number(if n == 0 { 0.0 } else { nums.iter().product() }),
-        _ if n == 0 => match name {
-            "AVERAGE" => Value::Error(ErrorKind::Div0),
-            "MEDIAN" => Value::Error(ErrorKind::Num),
-            _ => Value::Number(0.0),
-        },
-        "AVERAGE" => Value::Number(nums.iter().sum::<f64>() / n as f64),
-        "MIN" => Value::Number(nums.iter().copied().fold(f64::INFINITY, f64::min)),
-        "MAX" => Value::Number(nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
-        _ => {
-            let mut v = nums.to_vec();
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            Value::Number(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
-        }
-    }
-}
-
-fn scalar_num(args: &[Arg], i: usize) -> Result<f64, ErrorKind> {
-    match args.get(i) {
-        Some(Arg::Scalar(v)) => num(v),
-        Some(Arg::Range(g)) if g.vals.len() == 1 => num(&g.vals[0]),
-        _ => Err(ErrorKind::Value),
-    }
-}
-
-fn opt_num(args: &[Arg], i: usize, default: f64) -> Result<f64, ErrorKind> {
-    match args.get(i) {
-        None => Ok(default),
-        Some(Arg::Scalar(Value::Text(s))) if s.is_empty() => Ok(default),
-        _ => scalar_num(args, i),
-    }
-}
-
-fn one(args: &[Arg], f: impl Fn(f64) -> Result<f64, ErrorKind>) -> Value {
-    if args.len() != 1 {
-        return Value::Error(ErrorKind::Value);
-    }
-    match scalar_num(args, 0).and_then(f) {
-        Ok(n) => Value::Number(n),
-        Err(k) => Value::Error(k),
-    }
-}
-
-fn two(args: &[Arg], f: impl Fn(f64, f64) -> Result<f64, ErrorKind>) -> Value {
-    if args.len() != 2 {
-        return Value::Error(ErrorKind::Value);
-    }
-    match scalar_num(args, 0).and_then(|x| scalar_num(args, 1).and_then(|y| f(x, y))) {
-        Ok(n) => Value::Number(n),
-        Err(k) => Value::Error(k),
-    }
-}
-
-fn text_fn(args: &[Arg], f: impl Fn(&str) -> Value) -> Value {
-    match args {
-        [Arg::Scalar(Value::Error(k))] => Value::Error(*k),
-        [Arg::Scalar(v)] => f(&v.to_text()),
-        _ => Value::Error(ErrorKind::Value),
     }
 }
 
@@ -2179,11 +1611,19 @@ impl Criterion {
         Criterion { op: "=", value: parse_value(s) }
     }
 
+    /// What it looks for, when only one value will do: an index can find it.
+    pub(crate) fn exact(&self) -> Option<crate::eval::Look> {
+        if self.op != "=" || matches!(&self.value, Value::Text(p) if p.contains(['*', '?', '~'])) {
+            return None;
+        }
+        crate::eval::Look::of(&self.value)
+    }
+
     pub fn matches(&self, v: &Value) -> bool {
         use std::cmp::Ordering::*;
         if let (Value::Text(p), Value::Text(t)) = (&self.value, v) {
-            if (self.op == "=" || self.op == "<>") && (p.contains('*') || p.contains('?')) {
-                let m = wildcard_match(&p.to_lowercase(), &t.to_lowercase());
+            if (self.op == "=" || self.op == "<>") && p.contains(['*', '?', '~']) {
+                let m = crate::functions::wildcard_match(&p.to_lowercase(), &t.to_lowercase());
                 return if self.op == "=" { m } else { !m };
             }
         }
@@ -2193,6 +1633,15 @@ impl Criterion {
             (v, &self.value),
             (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_))
         ) || matches!((v, &self.value), (Value::Empty, Value::Empty));
+        if let Value::Error(k) = &self.value {
+            // An error is only like itself.
+            let same = matches!(v, Value::Error(e) if e == k);
+            return match self.op {
+                "=" => same,
+                "<>" => !same,
+                _ => false,
+            };
+        }
         let ord = compare(v, &self.value);
         match self.op {
             "=" => comparable && ord == Equal,
@@ -2256,6 +1705,7 @@ pub fn formula_results_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::numfmt;
 
     fn sheet(pairs: &[(&str, &str)]) -> BTreeMap<String, Value> {
         let cells: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();

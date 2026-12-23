@@ -347,6 +347,38 @@ mod tests {
         assert_eq!(s, body.replace("</w:p><w:p>", ""));
     }
 
+    /// A field whose instruction has a letter of a special font keeps it.
+    #[test]
+    fn a_field_takes_formatting_run_by_run() {
+        let run = |font: &str, inner: &str| format!(r#"<w:r><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr>{inner}</w:r>"#);
+        let field = run("A", r#"<w:fldChar w:fldCharType="begin"/>"#) + &run("A", r"<w:instrText>eq \o(</w:instrText>") + &run("Odd", "<w:instrText>x</w:instrText>") + &run("A", "<w:instrText>)</w:instrText>") + &run("A", r#"<w:fldChar w:fldCharType="end"/>"#);
+        let body = format!(r#"<w:p><w:r><w:t xml:space="preserve">Before </w:t></w:r>{field}<w:r><w:t xml:space="preserve"> after</w:t></w:r></w:p>"#);
+        let (s, _) = after(&body, |d| {
+            let n = d.s.doc.body[0].as_para().unwrap().text.len();
+            select(d, 0, 0, n);
+            d.run("format.bold", json!({"on": true})).unwrap();
+        });
+        assert_eq!(s.matches("<w:instrText>").count(), 3, "{s}");
+        assert_eq!(s.matches(r#"w:ascii="Odd""#).count(), 1, "{s}");
+        // The seven runs and the paragraph's mark.
+        assert_eq!(s.matches("<w:b/>").count(), 8, "{s}");
+    }
+
+    /// What makes no text comes along too: without its mark a comment is gone.
+    #[test]
+    fn joined_paragraphs_keep_their_marks() {
+        for (l, r) in [("One", "Two"), ("A longer first one", "x"), ("x", "A longer second one")] {
+            let end = |n: u32| format!(r#"<w:moveToRangeEnd w:id="{n}"/><w:r><w:rPr><w:rStyle w:val="a3"/></w:rPr><x:ref w:id="{n}"/></w:r>"#);
+            let start = |n: u32| format!(r#"<w:moveFromRangeStart w:id="{n}" w:author="A" w:name="m{n}"/>"#);
+            let body = format!("<w:p>{}<w:r><w:t>{l}</w:t></w:r>{}</w:p><w:p>{}<w:r><w:t>{r}</w:t></w:r>{}</w:p>", start(1), end(1), start(2), end(2));
+            let (s, _) = after(&body, |d| {
+                select(d, 1, 0, 0);
+                d.run("text.backspace", json!({})).unwrap();
+            });
+            assert_eq!(s, body.replace("</w:p><w:p>", ""), "{l} {r}");
+        }
+    }
+
     /// A table put in the middle of a control: the letters around it stay out of it.
     #[test]
     fn a_split_control_ends_with_its_paragraph() {

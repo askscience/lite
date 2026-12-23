@@ -14,6 +14,7 @@
   "lite.office.saved": "Saglabāts",
   "lite.office.saveFailed": "Neizdevās saglabāt",
   "lite.office.openFailed": "Nevarēja atvērt failu",
+  "lite.office.damaged": "Fails ir bojāts. Šo izdevās nolasīt; saglabājot tiek izveidots jauns fails.",
   "lite.office.changed.title": "Vai saglabāt izmaiņas?",
   "lite.office.changed.body": "Faila “{name}” izmaiņas tiks zaudētas, ja tās nesaglabāsiet.",
   "lite.office.lost.title": "Saglabāšana noņemtu saturu",
@@ -55,5 +56,7 @@
   "lite.office.password": "Parole",
   "lite.office.protected": "Šis dokuments ir aizsargāts ar paroli.",
   "lite.office.unlock": "Atvērt",
-  "lite.office.wrongPassword": "Nepareiza parole."
+  "lite.office.wrongPassword": "Nepareiza parole.",
+  "lite.office.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
+  "lite.office.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris"
 }

@@ -14,6 +14,7 @@
   "lite.office.saved": "Guardado",
   "lite.office.saveFailed": "No se pudo guardar",
   "lite.office.openFailed": "No se ha podido abrir el archivo",
+  "lite.office.damaged": "El archivo está dañado. Esto es lo que se ha podido leer; al guardar se crea un archivo nuevo.",
   "lite.office.changed.title": "¿Guardar los cambios?",
   "lite.office.changed.body": "Los cambios de «{name}» se perderán si no los guardas.",
   "lite.office.lost.title": "Guardar eliminaría contenido",
@@ -55,5 +56,7 @@
   "lite.office.password": "Contraseña",
   "lite.office.protected": "Este documento está protegido con una contraseña.",
   "lite.office.unlock": "Abrir",
-  "lite.office.wrongPassword": "Contraseña incorrecta."
+  "lite.office.wrongPassword": "Contraseña incorrecta.",
+  "lite.office.weekdays": "lunes,martes,miércoles,jueves,viernes,sábado,domingo",
+  "lite.office.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre"
 }

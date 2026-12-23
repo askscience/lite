@@ -62,6 +62,9 @@ impl Work {
         let bytes = std::fs::read(path)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let l = doc::load(&name, bytes).map_err(|e| if e == doc::LOCKED { err(format!("{e}: only the user can open it, in Word")) } else { err(e) })?;
+        if l.damaged.is_some() {
+            return Err(err("the file is damaged: Word can open what is left of it and save that as a new file"));
+        }
         let (doc, extras) = extras::extract(l.doc);
         let base = extras::materialize(&doc, &extras);
         Ok(Work { base, path: path.to_path_buf(), format: l.format, doc, extras, design: l.design, file: l.file.to_vec(), lock: l.lock })
@@ -83,7 +86,7 @@ impl Work {
     fn save(&self, a: &Value) -> Result<(), ToolError> {
         let mut x = self.extras.clone();
         extras::prune_to(&self.doc, &mut x);
-        let l = doc::Loaded { doc: extras::materialize(&self.doc, &x), format: self.format, design: self.design.clone(), file: std::sync::Arc::new(self.file.clone()), base: Some(self.base.clone()), lock: self.lock.clone() };
+        let l = doc::Loaded { doc: extras::materialize(&self.doc, &x), format: self.format, design: self.design.clone(), file: std::sync::Arc::new(self.file.clone()), base: Some(self.base.clone()), lock: self.lock.clone(), damaged: None };
         let snap = Doc::opened(l, None, &self.title()).snap();
         let (bytes, lost) = snap.encode(self.format).map_err(err)?;
         if !lost.is_empty() && a.param_bool("allow_loss") != Some(true) {
@@ -276,7 +279,7 @@ fn export(a: &Value) -> Result<Value, ToolError> {
     let f = a.param_str("format").unwrap_or_else(|| "docx".into());
     let format = Format::parse(&f).ok_or_else(|| err(format!("Unknown format \"{f}\": use docx, pdf, odt, md or html")))?;
     let w = Work::open(a)?;
-    let l = doc::Loaded { doc: extras::materialize(&w.doc, &w.extras), format: w.format, design: w.design.clone(), file: std::sync::Arc::new(Vec::new()), base: None, lock: None };
+    let l = doc::Loaded { doc: extras::materialize(&w.doc, &w.extras), format: w.format, design: w.design.clone(), file: std::sync::Arc::new(Vec::new()), base: None, lock: None, damaged: None };
     let bytes = Doc::opened(l, None, &w.title()).snap().export(format).map_err(err)?;
     let path = files::free_path(&files::documents(), &files::file_name(&w.title(), format.ext()));
     lite_core::paths::write_atomic(&path, &bytes)?;

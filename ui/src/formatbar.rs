@@ -65,7 +65,7 @@ impl<'a, K> Item<'a, K> {
     }
     fn width(&self) -> f32 {
         match self.kind {
-            Kind::Select { w, .. } => w,
+            Kind::Select { w, .. } => crate::theme::line(w),
             _ => TOOL,
         }
     }

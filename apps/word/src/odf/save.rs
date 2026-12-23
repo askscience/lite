@@ -27,8 +27,9 @@ fn no<T>(why: &'static str) -> Done<T> {
 }
 
 /// Paragraphs with a page break in their text become two: that is how the format says it.
-pub fn flat(d: &Document) -> Document {
-    fn go(b: &Blocks) -> Blocks {
+/// Number 0 says "in no list": it stays with `zero`.
+pub fn flat(d: &Document, zero: bool) -> Document {
+    fn go(b: &Blocks, zero: bool) -> Blocks {
         let mut out = Vec::with_capacity(b.len());
         for x in b {
             match x.as_ref() {
@@ -51,16 +52,15 @@ pub fn flat(d: &Document) -> Document {
                     rest.props.page_break_before = Some(true);
                     out.push(std::sync::Arc::new(Block::Para(rest)));
                 }
-                // Number 0 says "in no list".
-                Block::Para(p) if p.props.numbering.is_some_and(|n| n.num == 0) => {
+                Block::Para(p) if !zero && p.props.numbering.is_some_and(|n| n.num == 0) => {
                     let mut p = p.clone();
                     p.props.numbering = None;
                     out.push(std::sync::Arc::new(Block::Para(p)));
                 }
-                Block::Table(t) if t.rows.iter().flat_map(|r| &r.cells).any(|c| has_break(&c.blocks)) => {
+                Block::Table(t) if t.rows.iter().flat_map(|r| &r.cells).any(|c| has_break(&c.blocks, zero)) => {
                     let mut t = t.clone();
                     for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
-                        c.blocks = go(&c.blocks);
+                        c.blocks = go(&c.blocks, zero);
                     }
                     out.push(std::sync::Arc::new(Block::Table(t)));
                 }
@@ -69,25 +69,47 @@ pub fn flat(d: &Document) -> Document {
         }
         out
     }
-    fn has_break(b: &Blocks) -> bool {
+    fn has_break(b: &Blocks, zero: bool) -> bool {
         b.iter().any(|b| match b.as_ref() {
-            Block::Para(p) => p.text.contains(PAGE_BREAK) || p.props.numbering.is_some_and(|n| n.num == 0),
-            Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| has_break(&c.blocks)),
+            Block::Para(p) => p.text.contains(PAGE_BREAK) || !zero && p.props.numbering.is_some_and(|n| n.num == 0),
+            Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| has_break(&c.blocks, zero)),
         })
     }
     let mut d = d.clone();
-    if has_break(&d.body) {
-        d.body = go(&d.body);
+    if has_break(&d.body, zero) {
+        d.body = go(&d.body, zero);
     }
     for (id, p) in &mut d.parts {
-        if has_break(&p.blocks) {
-            p.blocks = go(&p.blocks);
+        if has_break(&p.blocks, zero) {
+            p.blocks = go(&p.blocks, zero);
         }
         if let Some(q) = own_mark(*id, &p.blocks) {
             p.blocks[0] = std::sync::Arc::new(Block::Para(q));
         }
     }
     d
+}
+
+/// Puts `what` at the start of the first paragraph of `xml`.
+fn into_first(xml: &mut String, what: &str) {
+    let Some(at) = [xml.find("<text:p"), xml.find("<text:h")].into_iter().flatten().min() else { return };
+    let Some(end) = xml[at..].find('>').map(|e| at + e) else { return };
+    if xml[..end].ends_with('/') {
+        let name = &xml[at + 1..at + 7];
+        let close = format!(">{what}</{name}>");
+        xml.replace_range(end - 1..=end, &close);
+    } else {
+        xml.insert_str(end + 1, what);
+    }
+}
+
+/// Puts `what` in the first of the covered cells `xml`.
+fn covering(xml: String, what: &str) -> String {
+    const NONE: &str = "<table:covered-table-cell/>";
+    if what.is_empty() {
+        return xml;
+    }
+    xml.replacen(NONE, &format!("<table:covered-table-cell>{what}</table:covered-table-cell>"), 1)
 }
 
 /// The first paragraph of the note `id` without the note's own number, which the format
@@ -219,11 +241,9 @@ pub fn save(old: &Parts, base: &Document, now: &Document, read: &Read) -> Done<O
     let text = |n: &str| old.get(n).and_then(|b| std::str::from_utf8(b).ok()).ok_or(Lost("a part is missing"));
     let (c, s) = (text(CONTENT)?, text(STYLES)?);
     let (cx, sx) = (Xml::parse(c).ok_or(Lost("not well-formed"))?, Xml::parse(s).ok_or(Lost("not well-formed"))?);
-    // Names no style of the file has.
-    let free = |a: &'static str, b: &'static str| if c.contains(&format!("\"{a}")) || s.contains(&format!("\"{a}")) { b } else { a };
-    let mut content = Part { name: CONTENT, x: &cx, edits: Edits::default(), gen: Gen::new(now, free("Lw", if c.contains("\"LwB") { "LwC" } else { "LwB" })) };
-    let styles = Part { name: STYLES, x: &sx, edits: Edits::default(), gen: Gen::new(now, free("Mw", if s.contains("\"MwB") { "MwC" } else { "MwB" })) };
-    content.gen.known_lists = [&cx, &sx].iter().flat_map(|x| x.named("text:list-style").filter_map(|e| x.attr(e, "style:name")).map(|v| v.into_owned()).collect::<Vec<_>>()).collect();
+    let mut content = Part { name: CONTENT, x: &cx, edits: Edits::default(), gen: Gen::new(now, "Lw", &[c, s]) };
+    let styles = Part { name: STYLES, x: &sx, edits: Edits::default(), gen: Gen::new(now, "Mw", &[c, s]) };
+    content.gen.known_lists = known_lists(&cx, &sx);
     let mut touched = HashSet::new();
     for (id, a) in &base.comments {
         let b = now.comments.get(id);
@@ -317,7 +337,11 @@ fn sides(p: &ParaProps) -> ParaProps {
 impl<'a> Save<'a> {
     /// A file just written, for [`super::sections`] to go over.
     pub fn over(now: &'a Document, c: &'a Xml<'a>, s: &'a Xml<'a>) -> Save<'a> {
-        let part = |name, x, prefix| Part { name, x, edits: Edits::default(), gen: Gen::new(now, prefix) };
+        let part = |name, x, prefix| {
+            let mut gen = Gen::new(now, prefix, &[c.src, s.src]);
+            gen.known_lists = known_lists(c, s);
+            Part { name, x, edits: Edits::default(), gen }
+        };
         Save { base: now, now, places: Places { of: HashMap::new(), parts: HashMap::new() }, content: part(CONTENT, c, "Ls"), styles: part(STYLES, s, "Ms"), touched: HashSet::new(), masters: &[], none: HashSet::new(), laid: HashSet::new(), known: HashMap::new(), texts: HashMap::new(), there: HashSet::new(), inner: HashMap::new() }
     }
 }
@@ -372,12 +396,81 @@ impl<'a> Part<'a> {
     }
 }
 
+/// The list styles of the file, by name.
+fn known_lists(c: &Xml, s: &Xml) -> Vec<String> {
+    [c, s].iter().flat_map(|x| x.named("text:list-style").filter_map(|e| x.attr(e, "style:name")).map(|v| v.into_owned()).collect::<Vec<_>>()).collect()
+}
+
+/// A paragraph cut in pieces: from where to where each goes, and which piece this is.
+#[derive(Clone)]
+struct Cut {
+    pieces: std::rc::Rc<Vec<(usize, usize)>>,
+    k: usize,
+}
+
+impl Cut {
+    /// Whether what stands at `off` and shows nothing goes with this piece. What ends
+    /// something stays with the letters before it, what starts something goes with those after.
+    fn has(&self, off: usize, starts: bool) -> bool {
+        let k = if starts { self.pieces.iter().rposition(|p| p.0 <= off) } else { self.pieces.iter().position(|p| off <= p.1) };
+        k == Some(self.k)
+    }
+}
+
+/// New paragraphs that are pieces of an old one: by the number of the new block, the old
+/// one and the cut.
+fn cuts(a: &Blocks, b: &Blocks, ops: &[Op], moved: &HashMap<usize, usize>) -> HashMap<usize, (usize, Cut)> {
+    let mut out = HashMap::new();
+    for (k, o) in ops.iter().enumerate() {
+        let Op::Pair(i, j) = *o else { continue };
+        let Some(p) = a[i].as_para() else { continue };
+        let new = |o: &Op| match o {
+            Op::Ins(j) if !moved.contains_key(j) && b[*j].as_para().is_some() => Some(*j),
+            _ => None,
+        };
+        let mut all: Vec<usize> = ops[..k].iter().rev().map_while(new).collect();
+        all.reverse();
+        all.push(j);
+        all.extend(ops[k + 1..].iter().map_while(new));
+        let text = |j: usize| b[j].as_para().map_or("", |q| q.text.as_str());
+        // As it was, cut only.
+        let mut at = 0;
+        let mut pieces = Vec::new();
+        for j in &all {
+            if p.text[at..].starts_with(text(*j)) {
+                pieces.push((at, at + text(*j).len()));
+                at += text(*j).len();
+            }
+        }
+        if all.len() < 2 || pieces.len() != all.len() || at != p.text.len() {
+            // Cut in two, and edited where it was cut.
+            pieces.clear();
+            let pairs: Vec<Vec<usize>> = all.windows(2).filter(|w| w.contains(&j)).map(<[usize]>::to_vec).collect();
+            for two in pairs {
+                let (l, r) = (text(two[0]), text(two[1]));
+                let head: usize = p.text.chars().zip(l.chars()).take_while(|(a, b)| a == b).map(|c| c.0.len_utf8()).sum();
+                let tail: usize = p.text.chars().rev().zip(r.chars().rev()).take_while(|(a, b)| a == b).map(|c| c.0.len_utf8()).sum();
+                if head > 0 && tail > 0 && head + tail >= p.text.len() {
+                    pieces = vec![(0, head), (head, p.text.len())];
+                    all = two;
+                    break;
+                }
+            }
+        }
+        let pieces = std::rc::Rc::new(pieces);
+        for (k, j) in all.iter().enumerate().filter(|_| pieces.len() > 1) {
+            out.insert(*j, (i, Cut { pieces: pieces.clone(), k }));
+        }
+    }
+    out
+}
+
 fn is_list(n: &str) -> bool {
     matches!(n, "text:list" | "text:list-item" | "text:list-header")
 }
 
 /// The lists around an element, outermost first.
-fn lists(x: &Xml, e: usize) -> Vec<usize> {
+pub fn lists(x: &Xml, e: usize) -> Vec<usize> {
     let mut v = Vec::new();
     let mut p = x.els[e].parent;
     while p != NONE && is_list(x.name(p)) {
@@ -518,6 +611,8 @@ impl<'a> Save<'a> {
                 self.part(part).edits.put(r.0, r.1, "");
             }
         }
+        let unseen = self.unseen(x, a, &list, &moved);
+        let cuts = cuts(a, b, &list, &moved);
         // New blocks stand after the last old one, or before the first.
         let mut before: Option<(usize, Option<NumRef>)> = None;
         let mut run: Option<NumRef> = None;
@@ -549,8 +644,8 @@ impl<'a> Save<'a> {
                         (Block::Para(p), Block::Para(q)) => {
                             let near = |o: &Op| if let Op::Del(d) = o { a[*d].as_para() } else { None };
                             let beside: Vec<&Paragraph> = list[..k].iter().rev().map_while(near).chain(list[k + 1..].iter().map_while(near)).collect();
-                            if !self.join(part, p, q, &beside) {
-                                self.para(part, p, q)?;
+                            if cuts.contains_key(&j) || !self.join(part, p, q, &beside) {
+                                self.para(part, p, q, cuts.get(&j).map(|c| &c.1))?;
                             }
                         }
                         (Block::Table(p), Block::Table(q)) => {
@@ -570,7 +665,13 @@ impl<'a> Save<'a> {
                     run = None;
                 }
                 Op::Ins(j) => {
-                    let new = self.fresh(part, x, a, &list, k, &b[j], moved.get(&j).copied())?;
+                    let mut new = match (cuts.get(&j), b[j].as_para()) {
+                        (Some((i, cut)), Some(q)) if a[*i].as_para().is_some_and(|p| self.place(p).is_some_and(|pl| pl.part == part)) => self.copy(part, a[*i].as_para().expect("a paragraph"), q, true, Some(cut))?,
+                        _ => self.fresh(part, x, a, &list, k, &b[j], moved.get(&j).copied())?,
+                    };
+                    if let Some(u) = unseen.get(&k).filter(|u| !new.contains(u.as_str())) {
+                        into_first(&mut new, u);
+                    }
                     let num = b[j].as_para().and_then(|p| p.props.numbering);
                     if held.is_some() {
                         let text = self.listed(part, num, &new, run.is_some_and(|r| Some(r.num) == num.map(|n| n.num)));
@@ -618,6 +719,36 @@ impl<'a> Save<'a> {
         Ok(())
     }
 
+    /// Paragraphs that go and look empty, but hold what a page does not show (variables,
+    /// marks): merged cells drop them. The number of the new block that takes it, and what.
+    fn unseen(&self, x: &Xml, a: &Blocks, list: &[Op], moved: &HashMap<usize, usize>) -> HashMap<usize, String> {
+        let mut out: HashMap<usize, String> = HashMap::new();
+        for (k, o) in list.iter().enumerate() {
+            let Op::Del(i) = o else { continue };
+            let Some(p) = a[*i].as_para().filter(|p| p.text.is_empty() && p.objects.is_empty()) else { continue };
+            let Some(e) = self.place(p).map(|pl| pl.el).filter(|e| x.children(*e).next().is_some()) else { continue };
+            if moved.values().any(|m| m == i) {
+                continue;
+            }
+            let gap = |o: &&(usize, &Op)| !matches!(o.1, Op::Same(..) | Op::Pair(..));
+            let ops: Vec<(usize, &Op)> = list.iter().enumerate().collect();
+            let new = |o: &&(usize, &Op)| matches!(o.1, Op::Ins(_));
+            let to = ops[k..].iter().take_while(gap).find(new).or_else(|| ops[..k].iter().rev().take_while(gap).find(new));
+            if let Some((n, _)) = to {
+                let r = x.inner(e);
+                out.entry(*n).or_default().push_str(&x.src[r.0..r.1]);
+            }
+        }
+        out
+    }
+
+    /// The paragraphs of a cell that look empty but hold something, as the file has them.
+    fn unseen_in(&self, x: &Xml, c: &Cell) -> String {
+        let empty = c.blocks.iter().filter_map(|b| b.as_para()).filter(|p| p.text.is_empty() && p.objects.is_empty());
+        let own = empty.filter_map(|p| self.place(p)).map(|p| p.el).filter(|e| x.children(*e).next().is_some());
+        own.map(|e| &x.src[x.range(e).0..x.range(e).1]).collect()
+    }
+
     fn listed(&mut self, part: &str, n: Option<NumRef>, xml: &str, goes_on: bool) -> String {
         match n {
             Some(n) => self.part(part).gen.listed(n, xml, goes_on),
@@ -640,14 +771,14 @@ impl<'a> Save<'a> {
         // The one that was here, before another with the same letters.
         let own = from.and_then(|i| a[i].as_para()).filter(|p| self.place(p).is_some());
         if let (Some(p), Some(q)) = (own.filter(|p| new.as_para().is_some_and(|q| q.text == p.text)), new.as_para()) {
-            return self.copy(part, p, q, false);
+            return self.copy(part, p, q, false, None);
         }
         if let Some(s) = self.moved(part, new) {
             return s;
         }
         let Block::Para(q) = new.as_ref() else { return Ok(self.part(part).gen.block(new)) };
         if let Some(p) = own {
-            return self.copy(part, p, q, false);
+            return self.copy(part, p, q, false, None);
         }
         let near = |o: &Op| match o {
             Op::Pair(i, _) | Op::Del(i) => a[*i].as_para().map(|p| (diff::para_alike(p, q), *i)),
@@ -657,7 +788,7 @@ impl<'a> Save<'a> {
         let before = ops[..k].iter().rev().find_map(|o| if let Op::Same(i, _) | Op::Pair(i, _) | Op::Del(i) = o { Some(*i) } else { None });
         let src = found.or(before.filter(|i| a[*i].as_para().is_some_and(|p| p.props == q.props)));
         match src.and_then(|i| a[i].as_para()).filter(|p| self.place(p).is_some()) {
-            Some(p) => self.copy(part, p, q, true),
+            Some(p) => self.copy(part, p, q, true, None),
             None => Ok(self.part(part).gen.block(new)),
         }
     }
@@ -674,17 +805,17 @@ impl<'a> Save<'a> {
         // Cut and pasted it is another one with the same letters.
         let p = self.known.get(&q.rev).filter(|p| **p == q).or_else(|| self.texts.get(q.text.as_str()).filter(|_| q.text.chars().any(char::is_alphanumeric) || !q.objects.is_empty())).copied()?;
         self.place(p).filter(|pl| pl.part == part && pl.atoms.iter().all(|a| a.from >= self.part(part).x.range(pl.el).0))?;
-        Some(self.copy(part, p, q, self.there.contains(&p.rev)))
+        Some(self.copy(part, p, q, self.there.contains(&p.rev), None))
     }
 
     /// `q` as a changed copy of the file's `p`; `again`: `p` stays too.
-    fn copy(&mut self, part: &'static str, p: &Paragraph, q: &Paragraph, again: bool) -> Done<String> {
+    fn copy(&mut self, part: &'static str, p: &Paragraph, q: &Paragraph, again: bool, cut: Option<&Cut>) -> Done<String> {
         let pl = self.place(p).ok_or(Lost("a paragraph without a place"))?;
         if pl.part != part {
             return Ok(self.part(part).gen.paragraph(q));
         }
         let kept = std::mem::take(&mut self.part(part).edits);
-        let done = self.inline(pl, p, q, again);
+        let done = self.inline(pl, p, q, again, cut);
         let g = self.part(part);
         let mut mine = std::mem::replace(&mut g.edits, kept);
         done?;
@@ -715,8 +846,8 @@ impl<'a> Save<'a> {
             let mine = Paragraph { props: q.props.clone(), mark: q.mark.clone(), section: q.section.clone(), ..mine };
             (theirs.props, theirs.mark, theirs.section) = (g.props.clone(), g.mark.clone(), g.section.clone());
             let kept = self.part(part).edits.clone();
-            let mut go = |s: &mut Self| -> Done<()> {
-                let xml = s.copy(part, g, &theirs, false)?;
+            let go = |s: &mut Self| -> Done<()> {
+                let xml = s.copy(part, g, &theirs, false, None)?;
                 let y = Xml::parse(&xml).ok_or(Lost("a joined paragraph"))?;
                 let mut inner = y.text(y.inner(0)).to_string();
                 if mp != mg {
@@ -725,11 +856,11 @@ impl<'a> Save<'a> {
                     }
                 }
                 if behind {
-                    s.para(part, p, &mine)?;
+                    s.para(part, p, &mine, None)?;
                     s.part(part).edits.insert(x.els[el].close.0, inner);
                 } else {
                     s.part(part).edits.insert(x.els[el].open.1, inner);
-                    s.para(part, p, &mine)?;
+                    s.para(part, p, &mine, None)?;
                 }
                 Ok(())
             };
@@ -741,12 +872,12 @@ impl<'a> Save<'a> {
         false
     }
 
-    fn para(&mut self, part: &'static str, p: &Paragraph, q: &Paragraph) -> Done<()> {
+    fn para(&mut self, part: &'static str, p: &Paragraph, q: &Paragraph, cut: Option<&Cut>) -> Done<()> {
         let pl = self.place(p).ok_or(Lost("a paragraph without a place"))?;
         if pl.part != part {
             return no("a paragraph in another part");
         }
-        self.inline(pl, p, q, false)
+        self.inline(pl, p, q, false, cut)
     }
 
     /// The start tag the paragraph has now, when it is another.
@@ -779,7 +910,8 @@ impl<'a> Save<'a> {
     }
 
     /// The edits that turn the file's paragraph `p` into `q`. `again`: into a second one.
-    fn inline(&mut self, pl: &'a Place, p: &Paragraph, q: &Paragraph, again: bool) -> Done<()> {
+    /// `cut`: `q` is a piece of it.
+    fn inline(&mut self, pl: &'a Place, p: &Paragraph, q: &Paragraph, again: bool, cut: Option<&Cut>) -> Done<()> {
         let x = if pl.part == CONTENT { self.content.x } else { self.styles.x };
         let el = pl.el;
         if x.name(el) == "office:text" {
@@ -857,18 +989,18 @@ impl<'a> Save<'a> {
         let many = |s: &Atom| p.text[s.off..s.off + s.len].chars().count() > 1;
         let mut ops = diff::diff(a.len(), b.len(), |i, j| diff::same_letter(&a[i], &b[j]));
         // A piece that cannot be cut goes or stays as one.
-        let mut cut = vec![false; all.len()];
+        let mut whole = vec![false; all.len()];
         let mut last: Option<usize> = None;
         for o in &ops {
             match *o {
                 Op::Del(i) => {
-                    cut[at[i]] |= many(&all[at[i]]) && a[i].props.del.is_none();
+                    whole[at[i]] |= many(&all[at[i]]) && a[i].props.del.is_none();
                     last = Some(i);
                 }
                 Op::Same(i, _) => last = Some(i),
                 Op::Ins(_) => {
                     if let Some(i) = last.filter(|i| at.get(i + 1) == Some(&at[*i]) && a[*i].props.del.is_none()) {
-                        cut[at[i]] = true;
+                        whole[at[i]] = true;
                     }
                 }
                 Op::Pair(..) => {}
@@ -899,7 +1031,7 @@ impl<'a> Save<'a> {
         ops = ops
             .into_iter()
             .flat_map(|o| match o {
-                Op::Same(i, j) if cut[at[i]] || a[i].props.link != b[j].props.link => vec![Op::Del(i), Op::Ins(j)],
+                Op::Same(i, j) if whole[at[i]] || a[i].props.link != b[j].props.link => vec![Op::Del(i), Op::Ins(j)],
                 o => vec![o],
             })
             .collect();
@@ -1059,13 +1191,16 @@ impl<'a> Save<'a> {
                 silent.push(e);
             }
         }
-        if again {
-            gone.extend(silent.iter().map(|e| x.range(*e)));
-        }
+        // They stay with this paragraph, or with the piece they stood in.
+        let stays = |e: usize| match cut {
+            Some(c) => c.has(all.iter().find(|s| s.from >= x.range(e).0).map_or(p.text.len(), |s| s.off), x.name(e).ends_with("-start")),
+            None => !again,
+        };
+        gone.extend(silent.iter().filter(|e| !stays(**e)).map(|e| x.range(*e)));
         for e in x.inside(el).filter(|e| matches!(x.name(*e), "text:span" | "text:a")) {
             let r = x.range(e);
             let mut mine = all.iter().zip(&dead).filter(|(s, _)| r.0 <= s.from && s.to <= r.1).peekable();
-            let quiet = again || !silent.iter().any(|s| r.0 <= x.range(*s).0 && x.range(*s).1 <= r.1);
+            let quiet = !silent.iter().any(|s| stays(*s) && r.0 <= x.range(*s).0 && x.range(*s).1 <= r.1);
             let had = mine.peek().is_some();
             if mine.all(|(_, d)| *d) && (had || again) && quiet && !grown.iter().any(|g| *g == e || x.range(*g).0 >= r.0 && x.range(*g).1 <= r.1) {
                 gone.push(r);
@@ -1112,7 +1247,7 @@ impl<'a> Save<'a> {
     fn table(&mut self, part: &'static str, p: &Table, q: &Table, el: usize) -> Done<()> {
         let x = if part == CONTENT { self.content.x } else { self.styles.x };
         let own = rows(x, el);
-        let line: Vec<Vec<usize>> = own.iter().map(|r| cells(x, r.0)).collect();
+        let line: Vec<Vec<usize>> = cells(x, &own);
         if own.len() != p.rows.len() || !line.iter().zip(&p.rows).all(|(c, r)| c.len() == r.cells.len()) {
             return no("a table that does not line up");
         }
@@ -1174,10 +1309,13 @@ impl<'a> Save<'a> {
                     }
                     let cops = diff::pairs(diff::diff(a.cells.len(), b.cells.len(), |c, d| a.cells[c] == b.cells[d]), |c, d| crate::splice::docx::cell_alike(&a.cells[c], &b.cells[d]));
                     let mut spot = line[i].first().map_or(x.inner(e).1, |c| x.range(*c).0);
+                    // What the cells that go hold and a page does not show: it stays in the
+                    // cells the merged one covers.
+                    let mut loose: String = cops.iter().filter_map(|o| if let Op::Del(c) = o { Some(self.unseen_in(x, &a.cells[*c])) } else { None }).collect();
                     for (n, o) in cops.iter().enumerate() {
                         match *o {
                             Op::Del(c) => {
-                                let r = (x.range(line[i][c]).0, after_cell(x, line[i][c]));
+                                let r = (x.range(line[i][c]).0, after_cell(x, line[i][c], a.cells[c].span()));
                                 self.part(part).edits.put(r.0, r.1, "");
                                 spot = r.1;
                             }
@@ -1188,17 +1326,25 @@ impl<'a> Save<'a> {
                             }
                             Op::Same(c, d) | Op::Pair(c, d) => {
                                 let (old, new, e) = (&a.cells[c], &b.cells[d], line[i][c]);
-                                let end = after_cell(x, e);
+                                let end = after_cell(x, e, old.span());
                                 spot = end;
                                 let hidden = (x.name(e) == "table:covered-table-cell", reach[j][d] == 0);
                                 if hidden.0 != hidden.1 {
                                     // A cell another one reaches into now, or no more.
-                                    let xml = self.cell(part, x, new, reach[j][d], None)?;
+                                    let mut xml = self.cell(part, x, new, reach[j][d], None)?;
+                                    if hidden.1 {
+                                        xml = covering(xml, &(self.unseen_in(x, old) + &std::mem::take(&mut loose)));
+                                    }
                                     self.part(part).edits.put(x.range(e).0, end, xml);
                                     continue;
                                 }
                                 if old.span() != new.span() {
-                                    self.part(part).edits.put(x.range(e).1, end, "<table:covered-table-cell/>".repeat(new.span() - 1));
+                                    let had = x.range(e).1;
+                                    let xml = match new.span().checked_sub(old.span()) {
+                                        Some(more) => x.src[had..end].to_string() + &covering("<table:covered-table-cell/>".repeat(more), &std::mem::take(&mut loose)),
+                                        None => "<table:covered-table-cell/>".repeat(new.span() - 1),
+                                    };
+                                    self.part(part).edits.put(had, end, xml);
                                 }
                                 if hidden.1 {
                                     continue;
@@ -1266,7 +1412,7 @@ impl<'a> Save<'a> {
         let old = like.and_then(|(o, _)| o.blocks.first().and_then(|b| b.as_para()).cloned());
         for b in &c.blocks {
             body.push_str(&match (b.as_ref(), &old) {
-                (Block::Para(q), Some(p)) if self.place(p).is_some_and(|pl| pl.part == part) && p.props.numbering == q.props.numbering && q.props.numbering.is_none() => self.copy(part, p, q, true)?,
+                (Block::Para(q), Some(p)) if self.place(p).is_some_and(|pl| pl.part == part) && p.props.numbering == q.props.numbering && q.props.numbering.is_none() => self.copy(part, p, q, true, None)?,
                 (Block::Para(q), _) if q.props.numbering.is_some() => self.part(part).gen.blocks(&vec![b.clone()]),
                 _ => match self.moved(part, b) {
                     Some(s) => s?,
@@ -1719,10 +1865,10 @@ fn spanned(tag: &str, cols: usize, rows: usize) -> String {
     set_attr(&t, "table:number-rows-spanned", n(rows).as_deref())
 }
 
-fn after_cell(x: &Xml, c: usize) -> usize {
+fn after_cell(x: &Xml, c: usize, wide: usize) -> usize {
     // Past the cells it covers in its row.
     let mut end = x.range(c).1;
-    let mut left = x.attr(c, "table:number-columns-spanned").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
+    let mut left = wide.saturating_sub(1);
     let row = x.els[c].parent;
     for k in x.children(row).filter(|k| *k > c) {
         if left == 0 || x.name(k) != "table:covered-table-cell" {

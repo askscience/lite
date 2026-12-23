@@ -14,6 +14,7 @@
   "lite.office.saved": "Запазено",
   "lite.office.saveFailed": "Неуспешно запазване",
   "lite.office.openFailed": "Файлът не можа да се отвори",
+  "lite.office.damaged": "Файлът е повреден. Това е, което можа да се прочете; записването създава нов файл.",
   "lite.office.changed.title": "Да се запазят ли промените?",
   "lite.office.changed.body": "Промените в „{name}“ ще се загубят, ако не ги запазите.",
   "lite.office.lost.title": "Запазването би премахнало съдържание",
@@ -55,5 +56,7 @@
   "lite.office.password": "Парола",
   "lite.office.protected": "Този документ е защитен с парола.",
   "lite.office.unlock": "Отваряне",
-  "lite.office.wrongPassword": "Грешна парола."
+  "lite.office.wrongPassword": "Грешна парола.",
+  "lite.office.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
+  "lite.office.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември"
 }

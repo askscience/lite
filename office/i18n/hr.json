@@ -14,6 +14,7 @@
   "lite.office.saved": "Spremljeno",
   "lite.office.saveFailed": "Spremanje nije uspjelo",
   "lite.office.openFailed": "Nije moguće otvoriti datoteku",
+  "lite.office.damaged": "Datoteka je oštećena. Ovo se moglo pročitati; spremanjem nastaje nova datoteka.",
   "lite.office.changed.title": "Spremiti promjene?",
   "lite.office.changed.body": "Promjene u „{name}” bit će izgubljene ako ih ne spremite.",
   "lite.office.lost.title": "Spremanje bi uklonilo sadržaj",
@@ -55,5 +56,7 @@
   "lite.office.password": "Lozinka",
   "lite.office.protected": "Ovaj je dokument zaštićen lozinkom.",
   "lite.office.unlock": "Otvori",
-  "lite.office.wrongPassword": "Pogrešna lozinka."
+  "lite.office.wrongPassword": "Pogrešna lozinka.",
+  "lite.office.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
+  "lite.office.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca"
 }

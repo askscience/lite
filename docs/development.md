@@ -125,11 +125,14 @@ compares it with where it left master and picks:
 
 A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 `[build: lite-browser]`, `[build: games]` and `[build: swayfx]` those jobs,
-`[build: all]` the whole workspace. The last commit of a push counts.
+`[build: all]` the whole workspace. `[tests: lite-word lite-calc]` keeps the test
+programs of these crates, for tests on files that stay out of the repository
+(`scripts/office-corpus.py --exe`). The last commit of a push counts.
 
 | Artifact | Holds |
 |---|---|
 | `lite-bin` | the programs, and `COMMIT` with the commit they are from |
+| `lite-tests` | the test programs a message asked for, as `<crate>-test` |
 | `browser-deb` | `lite-browser` for Debian 13, as its archive |
 | `games-glibc` | the games for glibc, as their archives |
 | `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |

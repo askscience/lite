@@ -14,6 +14,7 @@
   "lite.office.saved": "Zapisano",
   "lite.office.saveFailed": "Nie udało się zapisać",
   "lite.office.openFailed": "Nie udało się otworzyć pliku",
+  "lite.office.damaged": "Plik jest uszkodzony. Tyle udało się odczytać; zapisanie utworzy nowy plik.",
   "lite.office.changed.title": "Zapisać zmiany?",
   "lite.office.changed.body": "Zmiany w „{name}” zostaną utracone, jeśli ich nie zapiszesz.",
   "lite.office.lost.title": "Zapis usunąłby część treści",
@@ -55,5 +56,7 @@
   "lite.office.password": "Hasło",
   "lite.office.protected": "Ten dokument jest chroniony hasłem.",
   "lite.office.unlock": "Otwórz",
-  "lite.office.wrongPassword": "Nieprawidłowe hasło."
+  "lite.office.wrongPassword": "Nieprawidłowe hasło.",
+  "lite.office.weekdays": "poniedziałek,wtorek,środa,czwartek,piątek,sobota,niedziela",
+  "lite.office.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia"
 }
