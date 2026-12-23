@@ -755,6 +755,46 @@ mod tests {
         }
     }
 
+    /// Shapes as other programs write them, each alone on a slide, through every change:
+    /// what is edited comes back, and nothing is told as lost.
+    #[test]
+    fn odd_objects_take_every_change() {
+        let file = foreign_sample(Format::Pptx);
+        let place = "<a:xfrm><a:off x=\"952500\" y=\"952500\"/><a:ext cx=\"2857500\" cy=\"952500\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>";
+        let head = |k: &str| format!("<p:nv{k}Pr><p:cNvPr id=\"9\" name=\"x\"/><p:cNv{k}Pr/><p:nvPr/></p:nv{k}Pr>");
+        let text = |more: &str, run: &str, end: &str| format!("<p:sp>{}<p:spPr>{place}</p:spPr>{more}<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r>{run}<a:t>go there</a:t></a:r>{end}</a:p><a:p><a:r><a:rPr lang=\"en\"/><a:t>two</a:t></a:r></a:p></p:txBody></p:sp>", head("Sp"));
+        let black = |n: &str| format!("<a:{n}><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:{n}>");
+        let style = "<p:style><a:lnRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:fillRef><a:effectRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"lt1\"/></a:fontRef></p:style>";
+        let link = |a: &str, k: &str| format!("<a:rPr lang=\"en\"{a}><a:solidFill><a:srgbClr val=\"102030\"/></a:solidFill><a:hlinkClick xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"lite\">{k}</a:hlinkClick></a:rPr>");
+        let own = "<a:extLst><a:ext uri=\"{A12FA001-AC4F-418D-AE19-62706E023703}\"><ahyp:hlinkClr xmlns:ahyp=\"http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor\" val=\"tx\"/></a:ext></a:extLst>";
+        let plain = text("", "<a:rPr/>", "");
+        let twice = format!("<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"p14\">{plain}</mc:Choice><mc:Fallback>{plain}</mc:Fallback></mc:AlternateContent>");
+        let picture = format!("<p:pic>{}<p:blipFill/><p:spPr>{place}<a:solidFill><a:srgbClr val=\"FF8800\"/></a:solidFill></p:spPr></p:pic>", head("Pic"));
+        for (name, odd) in [("styled", text(style, &black("rPr"), &black("endParaRPr"))), ("link", text("", &link("", ""), "")), ("own link", text("", &link(" u=\"none\"", own), "")), ("twice", twice), ("picture", picture)] {
+            let mut p = keep::parts(&file).unwrap();
+            let slide = String::from_utf8(p["ppt/slides/slide1.xml"].clone()).unwrap();
+            let (a, b) = (slide.find("<p:grpSpPr").unwrap(), slide.find("</p:spTree>").unwrap());
+            p.insert("ppt/slides/slide1.xml".into(), format!("{}<p:grpSpPr/>{odd}{}", &slide[..a], &slide[b..]).into_bytes());
+            let rels = String::from_utf8(p["ppt/slides/_rels/slide1.xml.rels"].clone()).unwrap();
+            let more = "<Relationship Id=\"lite\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"https://example.org/\" TargetMode=\"External\"/></Relationships>";
+            p.insert("ppt/slides/_rels/slide1.xml.rels".into(), rels.replace("</Relationships>", more).into_bytes());
+            let odd = keep::write_package(&p).unwrap();
+            let first = load(odd.clone()).unwrap();
+            assert_eq!(first.st.slides[0].elements.len(), 1, "{name}");
+            if name.ends_with("link") {
+                let look = &first.st.slides[0].elements[0].more.as_ref().unwrap().body.as_ref().unwrap().paras[0].runs[0].look;
+                assert_eq!((look.link, look.underline, look.color == [16, 32, 48, 255]), (true, name == "link", name != "link"), "{name}");
+            }
+            for (id, g) in changes() {
+                let mut d = Doc::opened(load(odd.clone()).unwrap(), None, "x");
+                if g(&mut d) {
+                    let (_, left) = d.snap().changed(d.origin.as_deref().unwrap()).unwrap();
+                    assert!(left.is_empty(), "{name}, {id}: {left:?}");
+                }
+            }
+        }
+    }
+
     /// One file of another program, opened and changed (scripts/office-corpus.py runs it
     /// file by file): LITE_CORPUS_FILE, results and saved copies in LITE_CORPUS_OUT.
     #[test]

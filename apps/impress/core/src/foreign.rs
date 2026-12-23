@@ -369,7 +369,8 @@ impl Body {
         let look = if a < b { self.paras[p].look_at((i + 1).min(self.paras[p].len())).clone() } else { self.paras[p].look_at(i).clone() };
         let src = {
             let mut n = 0;
-            let here = if a < b { i + 1 } else { i };
+            // What takes the place of the end of a paragraph goes on with its last run.
+            let here = if a < b { (i + 1).min(self.paras[p].len()) } else { i };
             self.paras[p].runs.iter().find(|r| { n += r.text.len(); here <= n && !r.text.is_empty() }).filter(|r| !r.field).map_or(NEW, |r| r.src)
         };
         let k = self.paras[q].cut(j);
@@ -839,8 +840,10 @@ pub fn adopt(e: Element, d: &Design) -> Element {
         return e;
     }
     let mut e = e;
+    // A deck may name no font.
+    let font = d.fonts.get(1).filter(|f| !f.is_empty()).cloned().unwrap_or_else(|| "Arial".into());
     let line = e.kind == "shape" && (e.shape == "line" || e.shape == "arrow");
-    let end = |size: f64, color: &str| Chars { size: if size > 0.0 { size as f32 } else { 18.0 }, bold: e.bold, italic: e.italic, color: color_in(d, color).unwrap_or(d.colors[0]), font: d.fonts[1].clone(), ..Chars::default() };
+    let end = |size: f64, color: &str| Chars { size: if size > 0.0 { size as f32 } else { 18.0 }, bold: e.bold, italic: e.italic, color: color_in(d, color).unwrap_or(d.colors[0]), font: font.clone(), ..Chars::default() };
     let point = d.point as f32;
     let place = |v: &str, all: [&str; 3]| all.iter().position(|a| *a == v).unwrap_or(0) as u8;
     let inset = [7.2 * point, 3.6 * point, 7.2 * point, 3.6 * point];

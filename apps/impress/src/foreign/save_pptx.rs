@@ -373,7 +373,7 @@ impl<'a> Save<'a> {
         if differs(&|b| b.italic != now.italic) {
             b.attr("i", flag(now.italic));
         }
-        if differs(&|b| b.underline != now.underline) && !linked {
+        if differs(&|b| b.underline != now.underline) {
             b.attr("u", Some(if now.underline { "sng" } else { "none" }));
         }
         if differs(&|b| b.strike != now.strike) {
@@ -388,7 +388,10 @@ impl<'a> Save<'a> {
         if differs(&|b| (b.raise - now.raise).abs() > 0.001) {
             b.attr("baseline", Some(&thousandths(now.raise)));
         }
-        if differs(&|b| b.color != now.color) && !linked {
+        if differs(&|b| b.color != now.color) {
+            if let Some(h) = b.child(&["a:hlinkClick"]).filter(|_| linked).map(colored) {
+                b.set(&["a:hlinkClick"], &AFTER_FILL[12..], &h);
+            }
             b.set(&FILLS, &AFTER_FILL, &if now.color[3] == 0 { "<a:noFill/>".into() } else { format!("<a:solidFill>{}</a:solidFill>", rgb(now.color)) });
         }
         if differs(&|b| b.back != now.back) && (now.back.is_some() || b.child(&["a:highlight"]).is_some()) {
@@ -834,7 +837,10 @@ impl<'a> Save<'a> {
         let apart = |a: f64, b: f64| (a - b).abs() > 0.02;
         let moved = apart(p.x, q.x) || apart(p.y, q.y) || apart(p.w, q.w) || apart(p.h, q.h) || !near(was.angle, m.angle) || (was.flip != m.flip && !DeckSlide::is_line(q));
         if p.alt != q.alt {
-            if let Some(c) = x.inside(e).find(|c| x.local(*c) == "cNvPr") {
+            // Of an object drawn in two ways, both.
+            let own = |e: usize| x.inside(e).find(|c| x.local(*c) == "cNvPr");
+            let all: Vec<usize> = if x.name(e) == "mc:AlternateContent" { x.children(e).filter_map(own).collect() } else { own(e).into_iter().collect() };
+            for c in all {
                 ed.put(x.els[c].open.0, x.els[c].open.1, set_attr(x.tag(c), "descr", Some(&q.alt)));
             }
         }
@@ -882,7 +888,7 @@ impl<'a> Save<'a> {
                 let s = self.geometry(&m, q.w.abs(), q.h.abs());
                 b.set(&GEO, &[&FILLS[..], &["a:ln"], &EFFECTS].concat(), &s);
             }
-            if x.name(e) != "p:pic" && (was.fill != m.fill || (o.full && !DeckSlide::is_line(q))) {
+            if was.fill != m.fill || (o.full && !DeckSlide::is_line(q) && x.name(e) != "p:pic") {
                 let s = self.fill(&m.fill, o.rels);
                 b.set(&FILLS, &[&["a:ln"][..], &EFFECTS].concat(), &s);
             }
@@ -1929,6 +1935,19 @@ fn same_looks(a: &Chars, b: &Chars) -> Option<&'static str> {
         _ if !near(a.spacing, b.spacing) => "letter spacing",
         _ => return None,
     })
+}
+
+/// `a:hlinkClick` as `raw` that leaves its text the color it has.
+fn colored(raw: &str) -> String {
+    const OWN: &str = "<a:ext uri=\"{A12FA001-AC4F-418D-AE19-62706E023703}\"><ahyp:hlinkClr xmlns:ahyp=\"http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor\" val=\"tx\"/></a:ext>";
+    if raw.contains(":hlinkClr ") {
+        return raw.replace("val=\"hlink\"", "val=\"tx\"");
+    }
+    let mut b = Bit::of(raw, "a:hlinkClick");
+    let mut l = Bit::of(b.child(&["a:extLst"]).unwrap_or_default(), "a:extLst");
+    l.put(usize::MAX, OWN);
+    b.set(&["a:extLst"], &[], &l.done());
+    b.done()
 }
 
 /// Runs that look the same, put together; what the program works out is marked.

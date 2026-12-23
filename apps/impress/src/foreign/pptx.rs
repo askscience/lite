@@ -270,7 +270,7 @@ impl<'a> Cx<'a> {
         }
         if let Some(w) = num(x, at.e, "w") {
             // No width at all is the thinnest line there is.
-            l.width = self.px(w).max(0.4);
+            l.width = if w > 0.0 { self.px(w) } else { 0.4 };
         } else if under.is_none() {
             l.width = self.px(9525.0);
         }
@@ -416,8 +416,11 @@ impl<'a> Cx<'a> {
                 "a:hlinkClick" => {
                     if x.attr(k, "r:id").is_some_and(|i| !i.is_empty()) {
                         c.link = true;
-                        c.underline = true;
-                        c.color = self.scheme("hlink");
+                        c.underline |= x.attr(e, "u").is_none();
+                        // Newer programs can give a link the color of its text.
+                        if !x.inside(k).any(|c| x.local(c) == "hlinkClr" && x.attr(c, "val").is_some_and(|v| v == "tx")) {
+                            c.color = self.scheme("hlink");
+                        }
                     }
                 }
                 _ => {}
@@ -953,11 +956,12 @@ impl<'a> Reader<'a, '_> {
         if listed {
             return b;
         }
-        let mut said = Vec::new();
+        let (mut said, mut ends) = (Vec::new(), Vec::new());
         for pe in x.children(at.e).filter(|c| x.name(*c) == "a:p") {
             for r in x.children(pe).filter(|r| matches!(x.name(*r), "a:r" | "a:br" | "a:fld") || x.name(*r).ends_with(":m") || x.name(*r) == "mc:AlternateContent") {
                 said.push(x.child(r, "a:rPr").is_some_and(own));
             }
+            ends.push(x.child(pe, "a:endParaRPr").is_some_and(own));
         }
         for p in &mut b.paras {
             for r in &mut p.runs {
@@ -965,7 +969,7 @@ impl<'a> Reader<'a, '_> {
                     r.look.color = base.color;
                 }
             }
-            if p.runs.is_empty() {
+            if p.runs.is_empty() && ends.get(p.src) != Some(&true) {
                 p.end.color = base.color;
             }
         }

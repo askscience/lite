@@ -1607,7 +1607,10 @@ impl<'a> Save<'a> {
             let tag = place(self, "draw:frame", &key);
             let tag = set_attr(&tag, "presentation:class", Some(class));
             if text.is_empty() {
-                return format!("{}<draw:text-box/>{framed_desc}</draw:frame>", set_attr(&tag, "presentation:placeholder", Some("true")));
+                // Its bullet is in the style it stands on, or in an empty paragraph.
+                let dotted = !known && now.paras.first().is_some_and(|p| p.bullet.is_some());
+                let inner = if dotted { format!("<draw:text-box>{}</draw:text-box>", self.new_text(now, was, chain, class == "outline")) } else { "<draw:text-box/>".into() };
+                return format!("{}{inner}{framed_desc}</draw:frame>", set_attr(&tag, "presentation:placeholder", Some("true")));
             }
             let inner = self.new_text(now, was, chain, class == "outline");
             return format!("{}<draw:text-box>{inner}</draw:text-box>{framed_desc}</draw:frame>", set_attr(&tag, "presentation:user-transformed", Some("true")));
