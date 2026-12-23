@@ -734,6 +734,7 @@ impl Reader<'_> {
                         self.resumed.insert(id, Some(n));
                     }
                     let level = if nested { at.level + 1 } else { 0 };
+                    let mut first = !nested && !goes_on && before.is_none();
                     for i in x.children(c).filter(|i| matches!(x.name(*i), "text:list-item" | "text:list-header")) {
                         let mut num = num;
                         if let (Some(v), Some(n)) = (x.attr(i, "text:start-value").and_then(|v| v.parse::<u32>().ok()), num) {
@@ -741,8 +742,13 @@ impl Reader<'_> {
                                 let m = self.another(a);
                                 self.doc.numbering.nums.last_mut().expect("a list").start_overrides = vec![(level.min(8), v)];
                                 num = Some(m);
+                                // The items after it count on from there.
+                                if let Some(m) = self.doc.numbering.nums.iter_mut().find(|m| m.id == n).filter(|_| first) {
+                                    m.start_overrides.clear();
+                                }
                             }
                         }
+                        first = false;
                         let mut inner = ListAt { style: style.clone().or(Some(String::new())), num, level: level.min(8), used: x.name(i) == "text:list-header" };
                         out.extend(self.blocks(x, i, &mut inner));
                     }

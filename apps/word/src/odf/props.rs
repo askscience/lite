@@ -120,7 +120,8 @@ pub fn border_attrs(b: Option<&Borders>, out: &mut List) {
     ] {
         out.push((k, border_text(side.as_ref())));
         if let Some(s) = side.as_ref().filter(|s| s.space > 0.0) {
-            out.push((pad, points(s.space)));
+            // All its digits, so that it reads back as the same space.
+            out.push((pad, format!("{}pt", s.space)));
         }
     }
 }

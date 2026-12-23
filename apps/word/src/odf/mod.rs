@@ -257,8 +257,8 @@ mod tests {
         assert_eq!(s, body.replace("</text:p><text:p>", ""));
     }
 
-    /// Three paragraphs with the same words: the one put in a list keeps its own marks; the
-    /// number a list starts at goes to the item that is first now.
+    /// Paragraphs with the same words: the one put in a list keeps its own marks. The number
+    /// an item starts at goes with the item, and those left count as the page shows.
     #[test]
     fn a_paragraph_is_not_mistaken_for_its_twin() {
         let twin = |id: &str| format!(r#"<text:p>same <text:alphabetical-index-mark-start text:id="{id}"/>words<text:alphabetical-index-mark-end text:id="{id}"/></text:p>"#);
@@ -273,7 +273,7 @@ mod tests {
             d.s.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 0), focus: wordcraft_doc::Pos::body(1, 0) };
             d.run("edit.cut", json!({})).unwrap();
         });
-        assert!(s.matches("text:start-value=\"12\"").count() == 1 && s.matches("<text:list-item").count() == 1, "{s}");
+        assert!(s.matches("text:start-value=\"12\"").count() == 0 && s.matches("<text:list-item").count() == 1, "{s}");
     }
 
     #[test]
@@ -424,6 +424,18 @@ mod tests {
             d.run("para.setNumberingValue", json!({"value": 7})).unwrap();
         });
         assert_eq!(l[..3], ["1.", "7.", "8."]);
+        // One whose automatic style names another list than the style applied to it has.
+        let mut p = keep::parts(&package(r#"<text:list text:style-name="L1"><text:list-item><text:p text:style-name="PL">a</text:p></text:list-item><text:list-item><text:p text:style-name="PL">b</text:p></text:list-item></text:list><text:p>end</text:p>"#)).unwrap();
+        let s = String::from_utf8(p[read::CONTENT].clone()).unwrap().replace("</office:automatic-styles>", r#"<style:style style:name="PL" style:family="paragraph" style:parent-style-name="Steps" style:list-style-name="L1"/></office:automatic-styles>"#);
+        p.insert(read::CONTENT.into(), s.into_bytes());
+        let s = String::from_utf8(p[read::STYLES].clone()).unwrap().replace("</office:styles>", r#"<style:style style:name="Steps" style:family="paragraph" style:parent-style-name="Standard" style:list-style-name="S1"/><text:list-style style:name="S1"><text:list-level-style-number text:level="1" style:num-format="a" style:num-suffix=")"/></text:list-style></office:styles>"#);
+        p.insert(read::STYLES.into(), s.into_bytes());
+        let (s, l) = stays(&keep::write_package(&p).unwrap(), |d| {
+            if let Block::Para(p) = std::sync::Arc::make_mut(&mut d.s.doc.body[0]) {
+                p.props.numbering = None;
+            }
+        });
+        assert_eq!(l, ["a)", "1.", ""], "{s}");
         // Another look for the whole list.
         let (s, _) = stays(&file, |d| {
             let num = d.s.doc.body[0].as_para().unwrap().props.numbering.unwrap().num;

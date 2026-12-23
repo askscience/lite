@@ -334,6 +334,23 @@ fn sides(p: &ParaProps) -> ParaProps {
     ParaProps { style: None, numbering: None, outline_level: None, ..p.clone() }
 }
 
+/// `new` without the lists that lost all their items.
+fn filled(old: &Xml, new: String) -> String {
+    let hollow = |x: &Xml| x.named("text:list").filter(|e| x.children(*e).next().is_none()).collect::<Vec<_>>();
+    if !hollow(old).is_empty() {
+        return new;
+    }
+    let Some(x) = Xml::parse(&new) else { return new };
+    let mut e = Edits::default();
+    for l in hollow(&x) {
+        e.put(x.range(l).0, x.range(l).1, "");
+    }
+    if e.is_empty() {
+        return new;
+    }
+    e.apply(&new).unwrap_or(new)
+}
+
 impl<'a> Save<'a> {
     /// A file just written, for [`super::sections`] to go over.
     pub fn over(now: &'a Document, c: &'a Xml<'a>, s: &'a Xml<'a>) -> Save<'a> {
@@ -1798,6 +1815,7 @@ impl<'a> Save<'a> {
                 continue;
             }
             let text = edits.outermost().apply(p.x.src).ok_or(Lost("overlapping changes"))?;
+            let text = filled(p.x, text);
             out.insert(p.name.to_string(), lite_office::xml::declare(&text).ok_or(Lost("not well-formed"))?.into_bytes());
         }
         let mut fresh = Vec::new();
