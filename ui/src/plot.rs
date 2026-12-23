@@ -9,8 +9,9 @@ use crate::color::fade;
 use crate::text::{Text, Weight};
 use crate::R;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Kind {
+    #[default]
     Column,
     Bar,
     Line,
@@ -39,11 +40,13 @@ pub struct Plot<'a> {
     pub stacked: bool,
     pub legend: bool,
     pub xs: &'a [Vec<f64>],
+    /// What each series is where a chart mixes them: lines over columns.
+    pub kinds: &'a [Kind],
 }
 
 impl Default for Plot<'_> {
     fn default() -> Self {
-        Plot { kind: Kind::Column, title: "", categories: &[], series: &[], colors: &[], stacked: false, legend: true, xs: &[] }
+        Plot { kind: Kind::Column, title: "", categories: &[], series: &[], colors: &[], stacked: false, legend: true, xs: &[], kinds: &[] }
     }
 }
 
@@ -52,13 +55,21 @@ impl Plot<'_> {
         self.colors.get(i).copied().flatten().unwrap_or_else(|| color(i, ground))
     }
 
+    /// How series `i` is drawn.
+    fn kind(&self, i: usize) -> Kind {
+        match (self.kind, self.kinds.get(i)) {
+            (Kind::Column | Kind::Line | Kind::Area, Some(k @ (Kind::Column | Kind::Line | Kind::Area))) => *k,
+            (k, _) => k,
+        }
+    }
+
     /// Where the bar or point of series `s` at `i` starts and ends.
     fn span(&self, s: usize, i: usize) -> Option<(f64, f64)> {
         let v = self.series.get(s)?.values.get(i).copied().flatten()?;
-        if !self.stacked {
+        if !self.stacked || self.kind(s) != self.kind {
             return Some((0.0, v));
         }
-        let under: f64 = self.series[..s].iter().filter_map(|r| r.values.get(i).copied().flatten()).filter(|u| (*u < 0.0) == (v < 0.0)).sum();
+        let under: f64 = self.series[..s].iter().enumerate().filter(|(n, _)| self.kind(*n) == self.kind).filter_map(|(_, r)| r.values.get(i).copied().flatten()).filter(|u| (*u < 0.0) == (v < 0.0)).sum();
         Some((under, under + v))
     }
 }
@@ -154,7 +165,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
     let lo = ends().fold(f64::INFINITY, f64::min);
     let hi = ends().fold(f64::NEG_INFINITY, f64::max);
     // Bars and areas stand on zero.
-    let (lo, hi) = if matches!(p.kind, Kind::Line | Kind::Scatter) { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
+    let (lo, hi) = if (0..p.series.len()).all(|s| matches!(p.kind(s), Kind::Line | Kind::Scatter)) { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
     let ticks = ((bottom - top) / (34.0 * scale)).clamp(2.0, 6.0) as usize;
     let (min, max, step) = nice(lo, hi, ticks);
     let count = (((max - min) / step).round() as usize).min(20);
@@ -200,23 +211,25 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
         }
     }
     let zero = frac(0.0f64.clamp(min, max));
-    match p.kind {
-        Kind::Column | Kind::Bar => {
+    let of = |wanted: &'static [Kind]| p.series.iter().enumerate().filter(move |(s, _)| wanted.contains(&p.kind(*s)));
+    // Areas at the back, lines in front.
+    const ORDER: [&[Kind]; 3] = [&[Kind::Area], &[Kind::Column, Kind::Bar], &[Kind::Line]];
+    for wanted in ORDER {
+        if wanted.contains(&Kind::Column) {
             let group = slot * 0.72;
-            let w = group / if p.stacked { 1 } else { p.series.len().max(1) } as f32;
-            for (s, se) in p.series.iter().enumerate() {
+            let w = group / if p.stacked { 1 } else { of(wanted).count().max(1) } as f32;
+            for (n, (s, se)) in of(wanted).enumerate() {
                 let c = p.color(s, ground);
                 for i in 0..se.values.len() {
                     let Some((from, to)) = p.span(s, i) else { continue };
                     let (f0, f1) = (frac(from.min(to).clamp(min, max)), frac(from.max(to).clamp(min, max)));
-                    let at = slot * i as f32 + (slot - group) / 2.0 + if p.stacked { 0.0 } else { w * s as f32 };
+                    let at = slot * i as f32 + (slot - group) / 2.0 + if p.stacked { 0.0 } else { w * n as f32 };
                     let q = if side { (a.0 + a.2 * f0, a.1 + at, a.2 * (f1 - f0), w - 1.0) } else { (a.0 + at, a.1 + a.3 * (1.0 - f1), w - 1.0, a.3 * (f1 - f0)) };
                     fill_rrect(cv, q.0, q.1, q.2.max(1.0), q.3.max(1.0), (2.0 * scale).min(w / 3.0), c);
                 }
             }
-        }
-        _ => {
-            for (s, se) in p.series.iter().enumerate() {
+        } else {
+            for (s, se) in of(wanted) {
                 let c = p.color(s, ground);
                 let pt = |i: usize, v: f64| (a.0 + slot * (i as f32 + 0.5), a.1 + a.3 * (1.0 - frac(v)));
                 // A gap where a number is missing.
@@ -232,7 +245,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
                     let mut b = PathBuilder::new();
                     b.move_to(run[0].0, run[0].1);
                     run[1..].iter().for_each(|q| b.line_to(q.0, q.1));
-                    if p.kind == Kind::Area {
+                    if p.kind(s) == Kind::Area {
                         let mut f = b.clone();
                         let y0 = a.1 + a.3 * (1.0 - zero);
                         f.line_to(run[run.len() - 1].0, y0);
@@ -246,7 +259,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
                         let st = Stroke { width: 2.0 * scale, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
                         cv.stroke_path(&path, &canvas::paint(c), &st, Transform::identity(), None);
                     }
-                    if p.kind == Kind::Line && slot > 9.0 {
+                    if p.kind(s) == Kind::Line && slot > 9.0 {
                         run.iter().for_each(|q| fill_circle(cv, q.0, q.1, 3.0 * scale, c));
                     }
                     run.clear();
@@ -327,6 +340,9 @@ mod tests {
         let p = Plot { series: &series, stacked: true, ..Plot::default() };
         assert_eq!((p.span(2, 0), p.span(1, 1), p.span(2, 1), p.span(2, 7)), (Some((4.0, 6.0)), Some((0.0, -1.0)), Some((2.0, 6.0)), None));
         assert_eq!(Plot { series: &series, ..Plot::default() }.span(2, 0), Some((0.0, 2.0)));
+        // A line over columns starts from nothing, and is not under them.
+        let p = Plot { series: &series, stacked: true, kinds: &[Kind::Column, Kind::Line, Kind::Column], ..Plot::default() };
+        assert_eq!((p.span(1, 0), p.span(2, 0)), (Some((0.0, 3.0)), Some((1.0, 3.0))));
     }
 
     #[test]

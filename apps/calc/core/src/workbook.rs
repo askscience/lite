@@ -116,6 +116,12 @@ pub struct CellFormat {
     /// Steps the text stands away from its side.
     #[serde(skip_serializing_if = "is_none")]
     pub indent: u8,
+    /// It may be typed in though its sheet is protected.
+    #[serde(skip_serializing_if = "is_false")]
+    pub unlocked: bool,
+    /// Its formula does not show while its sheet is protected.
+    #[serde(skip_serializing_if = "is_false")]
+    pub formula_hidden: bool,
 }
 
 pub const STACKED: i16 = 255;
@@ -298,6 +304,8 @@ pub const CHART_KINDS: &[&str] = &["bar", "column", "line", "area", "pie"];
 pub struct Drawn {
     pub names: Vec<String>,
     pub series: Vec<(String, Vec<Option<f64>>)>,
+    /// How that file draws it ([`crate::chart`]).
+    pub look: Option<std::sync::Arc<crate::chart::Look>>,
 }
 
 impl PartialEq for Drawn {
@@ -447,6 +455,12 @@ pub struct Sheet {
     /// Its notes, links and what may be typed in its cells.
     #[serde(skip)]
     pub extras: crate::extras::Extras,
+    /// Cells whose letters do not all look the same, with each text they have had.
+    #[serde(skip)]
+    pub rich: BTreeMap<String, Vec<crate::rich::Rich>>,
+    /// Its tab, groups, protection and paper.
+    #[serde(skip)]
+    pub setup: crate::setup::Setup,
     /// The looks of cells that are not in `formats`.
     #[serde(skip)]
     pub under: Under,
@@ -478,6 +492,8 @@ impl Default for Sheet {
             merged: Vec::new(),
             rules: Vec::new(),
             extras: Default::default(),
+            rich: BTreeMap::new(),
+            setup: Default::default(),
             under: Under::default(),
             origin: Origin::default(),
             kept: Cached::default(),
@@ -642,6 +658,9 @@ pub struct Workbook {
     /// The font cells have that name no other, and its size in points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<(String, f32)>,
+    /// Its sheets may not be added, moved, renamed or deleted.
+    #[serde(skip)]
+    pub guard: Option<crate::setup::Guard>,
 }
 
 /// What a workbook that names no font is written with.
@@ -649,7 +668,7 @@ pub const FONT: (&str, f32) = ("Calibri", 11.0);
 
 impl Default for Workbook {
     fn default() -> Self {
-        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false, plain: None, font: None }
+        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false, plain: None, font: None, guard: None }
     }
 }
 
@@ -957,12 +976,7 @@ impl Workbook {
 
     /// Charts reading the sheet `old` read it by its new name, or nothing any more.
     pub fn charts_follow(&mut self, old: &str, new: Option<&str>) {
-        for c in self.sheets.iter_mut().flat_map(|s| &mut s.charts).filter(|c| c.source.eq_ignore_ascii_case(old)) {
-            c.source = new.unwrap_or(NOWHERE).into();
-            if new.is_none() {
-                c.range.clear();
-            }
-        }
+        self.sheets.iter_mut().flat_map(|s| &mut s.charts).for_each(|c| c.lines_follow(old, new));
     }
 
     /// Delete a sheet (never the last one); refs to it become `#REF!`.
@@ -1121,7 +1135,9 @@ pub fn format_range(sheet: &mut Sheet, a: Pos, b: Pos, patch: &FormatPatch) -> u
     for row in a.row..=b.row {
         for col in a.col..=b.col {
             let key = ref_name(Pos { row, col });
-            let mut f = if patch.clear { CellFormat::default() } else { sheet.look(&key).cloned().unwrap_or_default() };
+            let had = sheet.look(&key).cloned().unwrap_or_default();
+            // Whether it is protected is not a look.
+            let mut f = if patch.clear { CellFormat { unlocked: had.unlocked, formula_hidden: had.formula_hidden, ..Default::default() } } else { had };
             if let Some(v) = patch.b { f.b = v; }
             if let Some(v) = patch.i { f.i = v; }
             if let Some(v) = patch.u { f.u = v; }

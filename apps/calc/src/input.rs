@@ -126,9 +126,9 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
         Act::Save => return me.save(cx),
         Act::Print => {
             if lite_core::print::available() {
-                let (wb, title, loc) = (me.d.wb.clone(), me.title(), me.d.loc);
+                let (wb, floats, title, path, loc) = (me.d.wb.clone(), me.d.floats.clone(), me.title(), me.d.path.clone(), me.d.loc);
                 me.busy(cx);
-                me.jobs.spawn(move || crate::Answer::Printed(lite_office::shell::print(&title, crate::print::pdf(wb, &title, loc))));
+                me.jobs.spawn(move || crate::Answer::Printed(lite_office::shell::print(&title, crate::print::pdf(wb, floats, &title, path.as_deref(), loc))));
             }
             return;
         }
@@ -359,7 +359,6 @@ fn filter_values(me: &Calc, c: usize) -> Vec<(String, bool)> {
 fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
     me.about = c;
     let col = me.d.sheet().filter.as_ref().and_then(|f| f.columns.get(&col_name(c as u32))).cloned().unwrap_or_default();
-    let room = ((me.sh.h - 330.0) / 32.0).clamp(3.0, 14.0) as usize;
     let mut rows = vec![
         item(0, t("plugin.calc.sort.asc"), "ui/arrow-up"),
         item(1, t("plugin.calc.sort.desc"), "ui/chevron-down"),
@@ -368,7 +367,7 @@ fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
         item(4, t("plugin.calc.filter.remove"), "ui/trash"),
         Entry::Separator,
     ];
-    for (i, (s, on)) in filter_values(me, c).into_iter().take(room).enumerate() {
+    for (i, (s, on)) in filter_values(me, c).into_iter().enumerate() {
         let label = if s.is_empty() { t("plugin.calc.filter.blank").to_string() } else { s };
         rows.push(Entry::Item(Item::new(100 + i as u32, label, "ui/check").checked(on)));
     }
@@ -1300,7 +1299,8 @@ fn drag(me: &mut Calc, cx: &mut Cx<Calc>, x: f32, y: f32) {
     let v = me.lay_grid;
     let scroll = |me: &mut Calc, cx: &mut Cx<Calc>| {
         let step = |p: f32, a: f32, b: f32| if p < a { -40.0 } else if p > b { 40.0 } else { 0.0 };
-        let (dx, dy) = (step(x, v.0 + 20.0, v.0 + v.2 - 12.0), step(y, v.1 + 10.0, v.1 + v.3 - 12.0));
+        let dx = step(x, v.0 + 20.0, v.0 + v.2 - 12.0) * if me.grid.leftward { -1.0 } else { 1.0 };
+        let dy = step(y, v.1 + 10.0, v.1 + v.3 - 12.0);
         if me.grid.scroll_by(dx, dy) {
             cx.mark_area(me.sh.id, v);
         }
@@ -1338,7 +1338,7 @@ fn drag(me: &mut Calc, cx: &mut Cx<Calc>, x: f32, y: f32) {
             me.select(cx, (r, last), (from, 0), false);
         }
         Some(Drag::ColSize(c, w, at)) => {
-            let w = (w + (x - at) / me.zoom).clamp(workbook::MIN_COL_WIDTH as f32, workbook::MAX_COL_WIDTH as f32);
+            let w = (w + (if me.grid.leftward { at - x } else { x - at }) / me.zoom).clamp(workbook::MIN_COL_WIDTH as f32, workbook::MAX_COL_WIDTH as f32);
             me.grid.cols = me.grid.cols.resized(c, w);
             me.grid.layout(v);
             cx.mark_area(me.sh.id, v);
@@ -1387,7 +1387,7 @@ fn release(me: &mut Calc, cx: &mut Cx<Calc>) {
         }
         Some(Drag::Chart(..)) => {
             if let Some(g) = me.ghost.take() {
-                let (r, c) = me.grid.nearest(g.0 + 4.0, g.1 + 4.0);
+                let (r, c) = me.grid.nearest(if me.grid.leftward { g.0 + g.2 - 4.0 } else { g.0 + 4.0 }, g.1 + 4.0);
                 chart_change(me, cx, |ch| ch.anchor = key_of(r, c));
             }
         }
@@ -1484,8 +1484,8 @@ pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: Key) {
                 let (r, c) = match k.code {
                     code::UP => (-1, 0),
                     code::DOWN => (1, 0),
-                    code::LEFT => (0, -1),
-                    _ => (0, 1),
+                    code::LEFT => (0, if me.grid.leftward { 1 } else { -1 }),
+                    _ => (0, if me.grid.leftward { -1 } else { 1 }),
                 };
                 return moved(me, cx, r, c, false, false);
             }
@@ -1550,8 +1550,8 @@ pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: Key) {
         }
         code::UP => moved(me, cx, -1, 0, k.shift, k.ctrl),
         code::DOWN => moved(me, cx, 1, 0, k.shift, k.ctrl),
-        code::LEFT => moved(me, cx, 0, -1, k.shift, k.ctrl),
-        code::RIGHT => moved(me, cx, 0, 1, k.shift, k.ctrl),
+        code::LEFT => moved(me, cx, 0, if me.grid.leftward { 1 } else { -1 }, k.shift, k.ctrl),
+        code::RIGHT => moved(me, cx, 0, if me.grid.leftward { -1 } else { 1 }, k.shift, k.ctrl),
         code::PAGE_DOWN if k.ctrl => me.show_sheet(cx, (me.d.wb.active + 1).min(me.d.wb.sheets.len() - 1)),
         code::PAGE_UP if k.ctrl => me.show_sheet(cx, me.d.wb.active.saturating_sub(1)),
         code::PAGE_DOWN => moved(me, cx, page, 0, k.shift, false),

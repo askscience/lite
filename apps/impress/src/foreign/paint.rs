@@ -15,7 +15,7 @@ use lite_ui::text::{Metrics, Text, Weight};
 use lite_ui::tiny_skia::{Color, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Path, PathBuilder, Pattern, Pixmap, PixmapPaint, Point, RadialGradient, SpreadMode, Stroke, StrokeDash, Transform};
 use lite_ui::R;
 
-use crate::doc::{Pictures, State};
+use crate::deck::{Pictures, State};
 use crate::stage::{Show, Stage};
 
 /// Where a slide is painted and what it stands on.
@@ -344,6 +344,17 @@ pub fn slide(stage: &mut Stage, cv: &mut Canvas, text: &mut Text, st: &State, i:
     p.number.1 = first + more.src as i64;
     for (n, e) in s.elements.iter().enumerate() {
         element(stage, cv, text, &p, e, n, 0);
+    }
+}
+
+/// Paints what is on slide `i` alone, with nothing under it.
+#[allow(clippy::too_many_arguments)]
+pub fn objects(stage: &mut Stage, cv: &mut Canvas, text: &mut Text, st: &State, i: usize, pictures: &Pictures, r: R, show: &Show) {
+    let (Some(design), Some(s)) = (st.design.as_deref(), st.slides.get(i)) else { return };
+    stage.point = design.point as f32;
+    let page = Page { design, pictures, r, z: r.2 / 640.0, number: (0, 0), show };
+    for (n, e) in s.elements.iter().enumerate() {
+        element(stage, cv, text, &page, e, n, 0);
     }
 }
 
@@ -719,7 +730,7 @@ fn chart(cv: &mut Canvas, text: &mut Text, page: &Page, c: &Chart, b: R) {
     let xs: Vec<Vec<f64>> = c.series.iter().map(|s| s.xs.clone()).collect();
     // The ground under it: its own fill, or the slide's.
     let (ink, ground) = (color(page.design.colors[0]), color(page.design.colors[1]));
-    plot::paint(cv, text, r, &Plot { kind, title: &c.title, categories: &names, series: &series, colors: &colors, stacked: c.stacked, legend: c.legend, xs: &xs }, ground, ink, z, &|n| format!("{n}"), "");
+    plot::paint(cv, text, r, &Plot { kind, title: &c.title, categories: &names, series: &series, colors: &colors, stacked: c.stacked, legend: c.legend, xs: &xs, ..Plot::default() }, ground, ink, z, &|n| format!("{n}"), "");
 }
 
 /// Strokes a path, with its ends.
