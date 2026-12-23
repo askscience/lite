@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Prikaži stupce",
   "lite.office.openLink": "Otvori poveznicu",
   "lite.office.linkFailed": "Ovu poveznicu nije moguće otvoriti",
-  "lite.office.notAllowed": "Ova ćelija ne prihvaća tu vrijednost"
+  "lite.office.notAllowed": "Ova ćelija ne prihvaća tu vrijednost",
+  "lite.office.chart.radar": "Radarski",
+  "lite.office.chart.scatter": "Raspršeni"
 }

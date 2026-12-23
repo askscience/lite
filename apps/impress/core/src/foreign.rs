@@ -560,18 +560,43 @@ pub struct Series {
     pub color: Option<Rgba>,
     /// `bar`, `line`, `area`, `pie`, `scatter` when a chart mixes them.
     pub kind: String,
+    /// It goes by the second axis of numbers.
+    pub second: bool,
+    /// No numbers stand by it, where others have some ([`Chart::says`]).
+    pub mute: bool,
+    /// The points of a scatter chart have a line through them.
+    pub joined: bool,
 }
 
 /// A chart by the values its file keeps for showing it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Chart {
-    /// `bar`, `column`, `line`, `area`, `pie`, `doughnut`, `scatter`.
+    /// `bar`, `column`, `line`, `area`, `pie`, `doughnut`, `scatter`, `radar`.
     pub kind: String,
     pub title: String,
     pub names: Vec<String>,
     pub series: Vec<Series>,
     pub stacked: bool,
+    /// Each as its part of the whole.
+    pub shares: bool,
     pub legend: bool,
+    /// The title of the axis of the names.
+    pub across: String,
+    /// The axis of the numbers, and the second one at the other side.
+    pub up: [Axis; 2],
+    /// Where the axis along a scatter chart begins and ends, when that is set.
+    pub along: (Option<f64>, Option<f64>),
+    /// The names run against their axis: from the right, or on bars from the top down.
+    pub reversed: bool,
+    /// What stands by the bars, points and slices: `value`, `percent` or nothing.
+    pub says: String,
+}
+
+/// An axis of numbers: its title, and where it begins and ends when that is set.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Axis {
+    pub title: String,
+    pub ends: (Option<f64>, Option<f64>),
 }
 
 /// What an object of another program's slide has beyond the plain fields.

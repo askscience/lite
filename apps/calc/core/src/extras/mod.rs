@@ -4,11 +4,12 @@
 pub(crate) mod ods;
 pub(crate) mod xlsx;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::engine::{self, parse_range, Key, Pos, Value};
 use crate::eval;
 use crate::functions;
+use crate::ods_chart::{self, Lines};
 use crate::rules::{compare, corner, Is};
 use crate::workbook::{split_sheet, Sheet, Workbook, MAX_CELL_VALUE_LEN};
 
@@ -77,11 +78,72 @@ pub struct Check {
     pub hint: (String, String),
 }
 
+/// A picture or a shape over the cells. What it is, only the app knows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Float {
+    pub id: usize,
+    /// The cell it is anchored to, and its box from the corner of that, in pixels.
+    pub at: Pos,
+    pub area: [f32; 4],
+    /// The cell its other corner is in and where in it, for one that grows with the cells.
+    pub to: Option<(Pos, (f32, f32))>,
+    /// What there was between the two when it had this size.
+    pub span: (f32, f32),
+    /// It is on the sheet, wherever the cells go.
+    pub fixed: bool,
+}
+
+impl Default for Float {
+    fn default() -> Float {
+        Float { id: 0, at: Pos { row: 1, col: 0 }, area: [0.0; 4], to: None, span: (0.0, 0.0), fixed: false }
+    }
+}
+
+impl Float {
+    /// From its corner to the other one, by the cells they are in.
+    pub fn reach(&self, s: &Sheet, hidden: &BTreeSet<u32>) -> (f32, f32) {
+        let Some((to, off)) = self.to else { return (0.0, 0.0) };
+        let (c, r) = (Lines::new(ods_chart::COL).with(&Lines::cols_of(s)), Lines::new(ods_chart::ROW).with(&Lines::rows_of(s, hidden)));
+        let (row, end) = (self.at.row.max(1) - 1, to.row.max(1) - 1);
+        // No further into a cell than it goes.
+        let along = |l: &Lines, a: u32, x: f32, b: u32, y: f32| l.start(b) + y.min(l.size(b)) - l.start(a) - x.min(l.size(a));
+        (along(&c, self.at.col, self.area[0], to.col, off.0).max(0.0), along(&r, row, self.area[1], end, off.1).max(0.0))
+    }
+
+    /// Notes how far apart its corners are in the file, where some rows may be hidden.
+    pub fn measure(&mut self, s: &Sheet) {
+        let (seen, all) = (self.reach(s, &s.hidden_rows), self.reach(s, &BTreeSet::new()));
+        let one = |seen: f32, all: f32| if seen > 0.5 { seen } else { all };
+        self.span = (one(seen.0, all.0), one(seen.1, all.1));
+    }
+
+    /// Its box as the cells are now; `None` when they are all hidden.
+    pub fn now(&self, s: &Sheet, hidden: &BTreeSet<u32>) -> Option<[f32; 4]> {
+        let mut b = self.area;
+        if self.to.is_some() {
+            let now = self.reach(s, hidden);
+            for (i, (was, now)) in [(self.span.0, now.0), (self.span.1, now.1)].into_iter().enumerate() {
+                if was > 0.5 {
+                    if now < 0.5 {
+                        return None;
+                    }
+                    b[i + 2] *= now / was;
+                }
+            }
+        }
+        Some(b)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Extras {
     pub notes: BTreeMap<String, Note>,
     pub links: Vec<Link>,
     pub checks: Vec<Check>,
+    pub floats: Vec<Float>,
+    /// Shapes as an .ods has them, for the cells to be written with them; those without a
+    /// cell are over the sheet.
+    pub drawn: BTreeMap<String, String>,
 }
 
 fn holds(r: &(Pos, Pos), p: Pos) -> bool {

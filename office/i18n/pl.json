@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Pokaż kolumny",
   "lite.office.openLink": "Otwórz łącze",
   "lite.office.linkFailed": "Nie można otworzyć tego łącza",
-  "lite.office.notAllowed": "Ta komórka nie przyjmuje tej wartości"
+  "lite.office.notAllowed": "Ta komórka nie przyjmuje tej wartości",
+  "lite.office.chart.radar": "Radarowy",
+  "lite.office.chart.scatter": "Punktowy"
 }

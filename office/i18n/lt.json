@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Rodyti stulpelius",
   "lite.office.openLink": "Atverti nuorodą",
   "lite.office.linkFailed": "Šios nuorodos atverti nepavyksta",
-  "lite.office.notAllowed": "Šis langelis nepriima tokios reikšmės"
+  "lite.office.notAllowed": "Šis langelis nepriima tokios reikšmės",
+  "lite.office.chart.radar": "Radaro",
+  "lite.office.chart.scatter": "Sklaidos"
 }
