@@ -533,6 +533,35 @@ Two changes in lite-ui made this possible and help every app: a frame now
 repaints up to eight separate damaged areas instead of their bounding box, and
 each buffer uploads only the areas it misses.
 
+## A moving background (lite-background)
+
+An animated GIF or WebP plays from a film made once ([apps.md](apps.md#lite-background)).
+Measured on the laptop in a headless sway with software rendering (pixman),
+`scripts/shell-test.py moving`, 2026-12-23; percent of one core, not yet on the netbook:
+
+| | lite-background | sway |
+|---|---|---|
+| 480 x 270, a square that wanders, 20 a second, 1024x600 | 0.5 % | 0.8 % |
+| 960 x 540, all of it new 25 times a second, 1024x600 | 6.0 % | 4.8 % |
+| the same, made for two cores or fewer (10 a second, the screen's size) | 4.0 % | 0.2 % |
+| the same, 1536x960 at scale 1.5 | 5.5 % | 9.0 % |
+| 1920 x 1080, all of it new 30 times a second, 1024x600 | 12.3 % | |
+| covered by a tile or a fullscreen window, screen off, locked, nobody there | 0.0 % | |
+| a still | 0 ticks in 5 s | |
+
+| | Resident | Of its own |
+|---|---|---|
+| a still, 1024x600 | 14.8 to 20 MB | 5.5 MB |
+| the 960 x 540 film, 1024x600 | 21.4 MB | 8.1 MB, and 8.9 MB of buffers |
+| the 1920 x 1080 film, 1024x600 | 43.6 MB | 15.7 MB, the rest buffers |
+
+Memory depends on the size of a frame, never on how many there are. Making a film: 1.0 s
+for a 2.8 MB GIF of 960 x 540, 12 s and 67 MB at most for one of 35 MB, 1920 x 1080, in a
+program of its own at low priority that ends with it, while the still is already shown.
+
+- **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
+  each: 38.8 % for what now takes 5 to 6 %.
+
 ## Top bar and status menus (lite-bar, lite-quick)
 
 Measured on the laptop in a headless sway at 1024x600, release builds, 2026-12-21

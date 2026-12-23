@@ -8,5 +8,6 @@
   "ctx.layout": "Asettelu",
   "ctx.layoutTiling": "Laatoitus",
   "ctx.layoutWindows": "Ikkunat",
-  "widgets.edit": "Muokkaa pienoisohjelmia"
+  "widgets.edit": "Muokkaa pienoisohjelmia",
+  "settings.appearance.background.heading": "Tausta"
 }

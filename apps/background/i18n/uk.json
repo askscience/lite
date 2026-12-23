@@ -8,5 +8,6 @@
   "ctx.layout": "Розкладка",
   "ctx.layoutTiling": "Мозаїка",
   "ctx.layoutWindows": "Вікна",
-  "widgets.edit": "Змінити віджети"
+  "widgets.edit": "Змінити віджети",
+  "settings.appearance.background.heading": "Фон"
 }

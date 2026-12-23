@@ -280,6 +280,8 @@
   "plugin.files.share.notEnabledLocal": "Zdieľanie odkazov je vypnuté. Zapnite ho v ⋯ → Zdieľanie súborov a skúste to znova.",
   "lite.files.share.tsSetup": "Tailscale ešte nie je pripravený: nastavte ho v Nastavenia › Vzdialený prístup › Tailscale a potom sa sem vráťte.",
   "lite.files.share.tsOpen": "Nastaviť Tailscale",
+  "lite.background.set": "Nastaviť ako pozadie",
+  "settings.appearance.background.updated": "Obrázok pozadia bol aktualizovaný",
   "lite.files.always_open_with": "Vždy otvárať v",
   "lite.files.automatic": "Automaticky",
   "lite.files.no_ffmpeg": "Na prehranie tohto videa je potrebný ffmpeg a ten nie je nainštalovaný"

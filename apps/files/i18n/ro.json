@@ -280,6 +280,8 @@
   "plugin.files.share.notEnabledLocal": "Partajarea prin link este dezactivată. Activeaz-o în ⋯ → Partajare fișiere, apoi încearcă din nou.",
   "lite.files.share.tsSetup": "Tailscale nu este încă pregătit: configurează-l în Setări › Acces la distanță › Tailscale, apoi revino aici.",
   "lite.files.share.tsOpen": "Configurează Tailscale",
+  "lite.background.set": "Setează ca fundal",
+  "settings.appearance.background.updated": "Imaginea de fundal a fost actualizată",
   "lite.files.always_open_with": "Deschide mereu cu",
   "lite.files.automatic": "Automat",
   "lite.files.no_ffmpeg": "Acest videoclip are nevoie de ffmpeg pentru redare, iar ffmpeg nu este instalat"

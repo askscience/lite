@@ -8,5 +8,6 @@
   "ctx.layout": "Layout",
   "ctx.layoutTiling": "Mosaico",
   "ctx.layoutWindows": "Janelas",
-  "widgets.edit": "Editar widgets"
+  "widgets.edit": "Editar widgets",
+  "settings.appearance.background.heading": "Plano de fundo"
 }

@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Tuotiin {count} kuvaa",
   "plugin.photos.toast.savedCopy": "Tallennettu: {path}",
   "plugin.photos.widget.yearsAgo.one": "Viime vuonna",
-  "plugin.photos.widget.yearsAgo.other": "{n} vuotta sitten"
+  "plugin.photos.widget.yearsAgo.other": "{n} vuotta sitten",
+  "lite.background.set": "Aseta taustakuvaksi",
+  "settings.appearance.background.updated": "Taustakuva päivitetty"
 }

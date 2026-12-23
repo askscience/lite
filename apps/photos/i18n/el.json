@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Εισήχθησαν {count} φωτογραφίες",
   "plugin.photos.toast.savedCopy": "Αποθηκεύτηκε: {path}",
   "plugin.photos.widget.yearsAgo.one": "Πέρυσι",
-  "plugin.photos.widget.yearsAgo.other": "Πριν από {n} χρόνια"
+  "plugin.photos.widget.yearsAgo.other": "Πριν από {n} χρόνια",
+  "lite.background.set": "Ορισμός ως φόντο",
+  "settings.appearance.background.updated": "Η εικόνα φόντου ενημερώθηκε"
 }

@@ -64,6 +64,7 @@ pub const SETTINGS: &[Key] = &[
 /// memory. And its lock: a stolen computer must not be able to weaken another's.
 pub const LOCAL: &[(&str, &str)] = &[
     (CONF, "dock_size"),
+    (CONF, "wallpaper_moves"),
     (CONF, "lock_after"),
     (CONF, "screen_off_after"),
     (CONF, "lock_on_suspend"),

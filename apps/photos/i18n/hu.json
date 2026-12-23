@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "{count} fotó importálva",
   "plugin.photos.toast.savedCopy": "Mentve: {path}",
   "plugin.photos.widget.yearsAgo.one": "Tavaly",
-  "plugin.photos.widget.yearsAgo.other": "{n} éve"
+  "plugin.photos.widget.yearsAgo.other": "{n} éve",
+  "lite.background.set": "Beállítás háttérként",
+  "settings.appearance.background.updated": "A háttérkép frissítve"
 }

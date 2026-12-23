@@ -1,6 +1,6 @@
 # lite-settings
 
-Lite's settings, as an ordinary window: a sidebar of categories with icons (Appearance, Desktop, Display, Sound, Network, Assistant, Voice, Language and region, Updates, About), a search field that finds any setting and jumps to it, settings as rows of grouped cards (title, description, control; `lite_ui::layout`), and under 700 px a pane stack (the list, then a page with back). Every change is saved at once and announced to the dock and the background.
+Lite's settings, as an ordinary window: a sidebar of categories with icons (Appearance, Desktop, Mouse and keyboard, Display, Sound, Network, Assistant, Voice, Language and region, Updates, About), a search field that finds any setting and jumps to it, settings as rows of grouped cards (title, description, control; `lite_ui::layout`), and under 700 px a pane stack (the list, then a page with back). Every change is saved at once and announced to the dock and the background.
 
 Settings > Tailscale is LiteAura's Tailscale setup assistant (system Tailscale or a private copy for this user, sign-in with a QR code, Funnel for an app's port), drawn natively on [lite-tailscale](../../tailscale/README.md); see [docs/apps.md](../../docs/apps.md#tailscale).
 

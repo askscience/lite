@@ -8,5 +8,6 @@
   "ctx.layout": "Layout",
   "ctx.layoutTiling": "Kachelung",
   "ctx.layoutWindows": "Fenster",
-  "widgets.edit": "Widgets bearbeiten"
+  "widgets.edit": "Widgets bearbeiten",
+  "settings.appearance.background.heading": "Hintergrund"
 }

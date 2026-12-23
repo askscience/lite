@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Importerade {count} foton",
   "plugin.photos.toast.savedCopy": "Sparad: {path}",
   "plugin.photos.widget.yearsAgo.one": "Förra året",
-  "plugin.photos.widget.yearsAgo.other": "För {n} år sedan"
+  "plugin.photos.widget.yearsAgo.other": "För {n} år sedan",
+  "lite.background.set": "Använd som bakgrund",
+  "settings.appearance.background.updated": "Bakgrundsbilden uppdaterad"
 }

@@ -46,7 +46,7 @@ test fails when a new setting of Lite is neither in `SETTINGS` nor, knowingly, i
 
 | Item | Travels | Stays |
 |---|---|---|
-| settings | the dock (shown, hiding, its apps), windows or tiling, the gap, the window menu, whether the clipboard keeps a history, Lite's own wallpapers, the pointer's taps, scroll direction and hand, the keyboard's repeat, the language | the dock's icon size, the pointers' speed, the keyboard's layout, everything about the lock and the screens, how much the clipboard keeps, a picture of one's own as wallpaper |
+| settings | the dock (shown, hiding, its apps), windows or tiling, the gap, the window menu, whether the clipboard keeps a history, Lite's own wallpapers, the pointer's taps, scroll direction and hand, the keyboard's repeat, the language | the dock's icon size, the pointers' speed, the keyboard's layout, everything about the lock and the screens, how much the clipboard keeps, a picture of one's own as wallpaper and whether it moves |
 | themes | saved themes, and the theme in use with its changes | the text's size and smoothing, the animations' speed, the blur: they belong to a screen and to a processor |
 
 Files that are never read: `ai.json`, `voice.json`, any `*.env`, passwords, tokens,
