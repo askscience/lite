@@ -329,6 +329,9 @@ def overview(s):
     s.drag(*mid, *at[-1])
     s.check("dragged to the plus it opens a new one", s.until(lambda: len({w for w, _ in s.windows().values()}) == 3))
     s.shot("overview-dragged-new")
+    # The row has one more now.
+    nums = desks(s)[0]
+    at, _ = minis(s, len(nums))
     s.click(*at[1])
     s.check("a click on a miniature goes there", s.until(lambda: desks(s)[1] == nums[1] and not layers(s)))
     s.tell("lite-overview", "open")
