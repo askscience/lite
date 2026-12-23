@@ -228,8 +228,8 @@ makes them on GitHub from pinned commits, with LiteAura's shader patch, and
 
 | Archive | For | Asks of the system |
 |---|---|---|
-| `lite-qwen-tts-1-x86_64-gnu.tar.gz` (@GNU@) | glibc 2.28 or later: Debian, Fedora, Ubuntu, Arch | glibc, `libstdc++.so.6`, `libgcc_s.so.1` |
-| `lite-qwen-tts-1-x86_64-musl.tar.gz` (@MUSL@) | any musl system: Alpine, Void | musl |
+| `lite-qwen-tts-1-x86_64-gnu.tar.gz` (21 MB) | glibc 2.28 or later: Debian, Fedora, Ubuntu, Arch | glibc, `libstdc++.so.6`, `libgcc_s.so.1` |
+| `lite-qwen-tts-1-x86_64-musl.tar.gz` (24 MB) | any musl system: Alpine, Void | musl |
 
 Both hold one library for each generation of x86 processors, from plain
 x86-64 to AMX, and pick the best at start, and one for Vulkan, which needs the

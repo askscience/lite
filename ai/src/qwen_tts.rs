@@ -47,8 +47,8 @@ pub struct Archive {
 
 /// Where the archives are served, beside Piper's helper (publish.yml).
 const SITE: &str = "https://askscience.github.io/lite-packages/voice";
-pub static GNU: Archive = Archive { file: "lite-qwen-tts-1-x86_64-gnu.tar.gz", size: 0, sha256: "" };
-pub static MUSL: Archive = Archive { file: "lite-qwen-tts-1-x86_64-musl.tar.gz", size: 0, sha256: "" };
+pub static GNU: Archive = Archive { file: "lite-qwen-tts-1-x86_64-gnu.tar.gz", size: 21_328_705, sha256: "ab1126436a188574fb4ca8f3cbc5d2a7ce4f2e4c90f64406de45fe3ade0311e6" };
+pub static MUSL: Archive = Archive { file: "lite-qwen-tts-1-x86_64-musl.tar.gz", size: 24_007_687, sha256: "77b6e75805bfa8ee8f06447f4d0b0afc088f70b643518adeac4891744b27f52f" };
 
 /// The one for this system; `None`: none is built for its processor.
 pub fn archive() -> Option<&'static Archive> {

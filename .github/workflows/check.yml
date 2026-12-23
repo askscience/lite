@@ -411,7 +411,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { libc: gnu, image: "debian:11" }
+          - { libc: gnu, image: "debian:12" }
           - { libc: gnu, image: "debian:13" }
           - { libc: gnu, image: "fedora:43" }
           - { libc: gnu, image: "fedora:latest" }
