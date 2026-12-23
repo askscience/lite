@@ -115,7 +115,7 @@ impl Pc {
         self.until("alone", |p| p.status().computers.is_empty()).await;
         let from = Instant::now();
         self.until("off the network", |p| !p.on_the_network()).await;
-        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(3), "{}: {:?}", self.name, from.elapsed());
+        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(2), "{}: {:?}", self.name, from.elapsed());
     }
 
     fn id_of(&self, name: &str) -> String {
@@ -252,7 +252,7 @@ fn a_third_one_joins_and_is_removed() {
     });
 }
 
-/// A setting changed on each reaches the other.
+/// A setting changed on each reaches the other. (`n` up to 39: a gap is 40 at most.)
 async fn in_step(a: &Pc, b: &Pc, n: u32) {
     for (x, y, n) in [(a, b, n), (b, a, n + 1)] {
         x.put("settings.conf", &format!("gap={n}\n"));
@@ -293,7 +293,7 @@ fn of_two_one_is_removed_and_paired_again() {
         a.say(&format!("remove {}", a.id_of("B")));
         a.until("removed", |a| a.status().computers.is_empty()).await;
         pair(&b, &a).await;
-        in_step(&a, &b, 40).await;
+        in_step(&a, &b, 5).await;
     });
 }
 
@@ -324,7 +324,7 @@ fn of_two_one_is_removed_while_it_is_off() {
         b.say("leave");
         b.alone().await;
         pair(&b, &a).await;
-        in_step(&a, &b, 40).await;
+        in_step(&a, &b, 5).await;
     });
 }
 
