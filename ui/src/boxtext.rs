@@ -187,6 +187,35 @@ impl Layout {
     }
 }
 
+/// Text laid out in lines, as the [`Editor`] needs it: a [`Layout`] in one style, or
+/// `richbox`'s with many.
+pub trait Lines {
+    /// Bytes where line `n` starts and ends, and a height inside of it.
+    fn line(&self, n: usize) -> Option<(usize, usize, f32)>;
+    fn line_of(&self, at: usize) -> usize;
+    /// The left edge of the character at byte `at`: x, top, height.
+    fn caret(&self, s: &str, at: usize) -> (f32, f32, f32);
+    /// The byte nearest a point of the box.
+    fn at(&self, s: &str, x: f32, y: f32) -> usize;
+}
+
+struct Plain<'a, M: Metrics>(&'a Layout, &'a Style, &'a M);
+
+impl<M: Metrics> Lines for Plain<'_, M> {
+    fn line(&self, n: usize) -> Option<(usize, usize, f32)> {
+        self.0.lines.get(n).map(|l| (l.start, l.end, l.y + 0.5))
+    }
+    fn line_of(&self, at: usize) -> usize {
+        self.0.line_of(at)
+    }
+    fn caret(&self, s: &str, at: usize) -> (f32, f32, f32) {
+        self.0.caret(s, self.1, at, self.2)
+    }
+    fn at(&self, s: &str, x: f32, y: f32) -> usize {
+        self.0.at(s, self.1, x, y, self.2)
+    }
+}
+
 /// What a key did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -211,6 +240,8 @@ pub struct Editor {
     /// Letters typed in a row are one step.
     typing: bool,
     pub single: bool,
+    /// Shift and Enter put this in: a line break inside the paragraph.
+    pub soft: Option<char>,
 }
 
 fn before(s: &str, at: usize) -> usize {
@@ -263,7 +294,7 @@ impl Editor {
 
     /// Puts `s` in place of the selection.
     pub fn insert(&mut self, s: &str) {
-        let s: String = s.chars().filter(|c| (*c == '\n' && !self.single) || !c.is_control()).collect();
+        let s: String = s.chars().filter(|c| (*c == '\n' && !self.single) || !c.is_control() || (self.soft.is_some() && (Some(*c) == self.soft || *c == '\t'))).collect();
         let one = s.chars().count() == 1 && s != "\n" && s != " ";
         if !(one && self.typing && self.cursor == self.anchor) {
             self.step();
@@ -299,6 +330,11 @@ impl Editor {
     }
 
     pub fn key(&mut self, k: Key, l: &Layout, st: &Style, m: &impl Metrics) -> Event {
+        self.press(k, &Plain(l, st, m))
+    }
+
+    /// The same for text laid out any way.
+    pub fn press(&mut self, k: Key, l: &impl Lines) -> Event {
         let _page = crate::theme::unscaled();
         let letter = k.letter.map(|c| c.to_ascii_lowercase());
         if k.ctrl && !k.alt {
@@ -331,9 +367,9 @@ impl Editor {
             if n < 0 {
                 return 0;
             }
-            let Some(t) = l.lines.get(n as usize) else { return e.text.len() };
-            let x = l.caret(&e.text, st, e.cursor, m).0;
-            l.at(&e.text, st, x, t.y + 0.5, m)
+            let Some(t) = l.line(n as usize) else { return e.text.len() };
+            let x = l.caret(&e.text, e.cursor).0;
+            l.at(&e.text, x, t.2)
         };
         let to = match (k.code, k.ctrl) {
             (code::LEFT, _) if !k.shift && self.selection().is_some() => self.selection().map_or(0, |s| s.0),
@@ -344,8 +380,8 @@ impl Editor {
             (code::RIGHT, true) => word_right(&self.text, self.cursor),
             (code::UP, _) => vertical(self, -1),
             (code::DOWN, _) => vertical(self, 1),
-            (code::HOME, false) => l.lines.get(l.line_of(self.cursor)).map_or(0, |l| l.start),
-            (code::END, false) => l.lines.get(l.line_of(self.cursor)).map_or(0, |l| l.end),
+            (code::HOME, false) => l.line(l.line_of(self.cursor)).map_or(0, |l| l.0),
+            (code::END, false) => l.line(l.line_of(self.cursor)).map_or(0, |l| l.1),
             (code::HOME, true) => 0,
             (code::END, true) => self.text.len(),
             (code::BACKSPACE, w) => {
@@ -359,7 +395,8 @@ impl Editor {
                 return Event::Changed;
             }
             (code::ENTER, false) if !self.single => {
-                self.insert("\n");
+                let c = self.soft.filter(|_| k.shift).unwrap_or('\n');
+                self.insert(c.encode_utf8(&mut [0; 4]));
                 return Event::Changed;
             }
             _ => {

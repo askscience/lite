@@ -3,6 +3,7 @@
 //! draws the rest.
 
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use lite_compat::odp_spec as spec;
 use lite_impress_core::model::{DeckSlide, Element};
@@ -168,13 +169,13 @@ pub fn place(me: &mut Impress) {
     let n = me.d.st.slides.len();
     me.strip.thumb = if compact { 46.0 } else { 116.0 };
     me.strip.set_view(me.lay_strip, compact);
-    me.strip.set_pages(vec![(160.0, 90.0); n], Vec::new());
+    let page = me.d.st.page();
+    me.strip.set_pages(vec![(160.0, (160.0 * page.1 / page.0) as f32); n], Vec::new());
     me.strip.active = me.at;
     let s = me.lay_stage;
     let pad = if compact { 8.0 } else { 20.0 };
-    let k = ((s.2 - 2.0 * pad) / 16.0).min((s.3 - 2.0 * pad) / 9.0).max(4.0);
-    let (w, h) = ((k * 16.0).floor(), (k * 9.0).floor());
-    me.page = ((s.0 + (s.2 - w) / 2.0).floor(), (s.1 + (s.3 - h) / 2.0).floor(), w, h);
+    let q = me.d.st.room((s.2 - 2.0 * pad).max(64.0), (s.3 - 2.0 * pad).max(36.0));
+    me.page = ((s.0 + (s.2 - q.2) / 2.0).floor(), (s.1 + (s.3 - q.3) / 2.0).floor(), q.2, q.3);
     if nh > 0.0 {
         let r = me.lay_notes;
         me.notes.set_rect((r.0 + 12.0, r.1 + 6.0, r.2 - 24.0, r.3 - 14.0), &me.sh.text);
@@ -269,16 +270,16 @@ fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
             Some(Place::Cell(i, r, c)) => Some((i, Some((r, c)))),
             _ => None,
         },
-        bullets: None,
+        ..Show::default()
     };
     // Objects may hang over the slide's edge: what is outside is cut.
     let slide = &me.d.st.slides[me.at];
-    let (stage, text, deck) = (&mut me.stage, &mut me.sh.text, &me.d);
-    let over = slide.elements.iter().any(|e| { let b = stage::rect(e); b.0 < 0.0 || b.1 < 0.0 || b.0 + b.2 > 640.0 || b.1 + b.3 > 360.0 });
+    let (stage, text, deck, at) = (&mut me.stage, &mut me.sh.text, &me.d, me.at);
+    let over = slide.elements.iter().any(|e| { let b = stage::rect(e); b.0 < 0.0 || b.1 < 0.0 || b.0 + b.2 > 640.0 || b.1 + b.3 > deck.st.page().1 as f32 || e.more.is_some() });
     if over {
-        lite_ui::canvas::clipped(cv, r, |cv| stage.paint(cv, text, slide, &deck.st.theme, &deck.pictures, r, &show));
+        lite_ui::canvas::clipped(cv, r, |cv| stage.paint(cv, text, &deck.st, at, &deck.pictures, r, &show));
     } else {
-        stage.paint(cv, text, slide, &deck.st.theme, &deck.pictures, r, &show);
+        stage.paint(cv, text, &deck.st, at, &deck.pictures, r, &show);
     }
     let z = zoom(me);
     if let Some((b, st, lay)) = typed(me) {
@@ -302,6 +303,9 @@ fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
 fn stamp(s: &DeckSlide, theme: &str, w: u32) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(s).unwrap_or_default().hash(&mut h);
+    // The rich parts are new ones when they change.
+    s.more.as_ref().map(Arc::as_ptr).hash(&mut h);
+    s.elements.iter().for_each(|e| e.more.as_ref().map(Arc::as_ptr).hash(&mut h));
     (theme, w).hash(&mut h);
     h.finish()
 }
@@ -326,7 +330,7 @@ fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
         }
         let Some(mut pm) = Pixmap::new(w, h) else { continue };
         let mut c = Canvas::new(pm.as_mut(), 0, 0, w, h);
-        me.stage.paint(&mut c, &mut me.sh.text, &me.d.st.slides[i], &me.d.st.theme, &me.d.pictures, (0.0, 0.0, w as f32, h as f32), &Show::default());
+        me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, i, &me.d.pictures, (0.0, 0.0, w as f32, h as f32), &Show::default());
         me.thumbs.insert(i, (k, pm));
     }
     if me.thumbs.len() > vis.len() + 24 {
