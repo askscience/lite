@@ -346,7 +346,7 @@ fn takes(name: &str) -> (usize, usize) {
     }
 }
 
-pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
+pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
     let has = |a: usize, b: usize| if (a..=b).contains(&raw.len()) { Ok(()) } else { Err(VALUE) };
     let one = |i: usize| ev.eval(&raw[i]);
     if single(name) {

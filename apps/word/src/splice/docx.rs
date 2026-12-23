@@ -757,7 +757,7 @@ impl<'a> Save<'a> {
             let mine = Paragraph { props: q.props.clone(), mark: q.mark.clone(), section: q.section.clone(), ..mine };
             (theirs.props, theirs.mark, theirs.section) = (g.props.clone(), g.mark.clone(), g.section.clone());
             let kept = (self.ask.asked.len(), self.ask.next, self.edits.clone(), self.boxes.len());
-            let mut go = |s: &mut Self| -> Done<()> {
+            let go = |s: &mut Self| -> Done<()> {
                 let xml = s.copy(x, g, *n, &theirs, true)?;
                 let y = Xml::parse(&xml).ok_or(Lost("a joined paragraph"))?;
                 let from = y.child(0, "w:pPr").map_or(y.inner(0).0, |e| y.range(e).1);

@@ -133,7 +133,7 @@ jobs:
           set -eu
           mkdir tests-bin
           for c in $(printf '%s' "$MESSAGE" | sed -n 's/.*\[tests:\([a-z0-9 -]*\)\].*/\1/p'); do
-            exe=$(cargo test --release --no-run -p "$c" --bin "$c" --message-format=json |
+            exe=$(cargo test --release --no-run -p "$c" --bin "$c" --message-format=json-render-diagnostics |
               jq -r 'select(.executable != null and .profile.test) | .executable' | tail -1)
             strip -o "tests-bin/$c-test" "$exe"
           done

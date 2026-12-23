@@ -473,7 +473,7 @@ impl<'s> Eval<'s> {
     }
 
     /// The cells an expression stands for.
-    pub fn place(&self, e: &Expr) -> Option<(Key, Key)> {
+    pub(crate) fn place(&self, e: &Expr) -> Option<(Key, Key)> {
         match e {
             Expr::Ref(k) => Some((*k, *k)),
             Expr::Range(a, b) => Some(square(*a, *b)),
@@ -491,7 +491,7 @@ impl<'s> Eval<'s> {
         }
     }
 
-    pub fn eval(&self, e: &Expr) -> Arg<'s> {
+    pub(crate) fn eval(&self, e: &Expr) -> Arg<'s> {
         match e {
             Expr::Missing => Arg::Missing,
             Expr::Num(n) => Value::Number(*n).into(),

@@ -287,7 +287,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         let (a, v) = from.map_or((&empty.0, &empty.1), |(i, _)| (&base.sheets[i], &was[i]));
         let ch = changes(a, s, v, &values[j]);
         formulas |= ch.content.iter().any(|c| [&a.cells, &s.cells].iter().any(|m| m.get(&name(*c)).is_some_and(|r| r.trim_start().starts_with('=')))) || !ch.value.is_empty();
-        let mut out = cells(&src, a, s, &ch, &values[j], (&forms, j), &mut looks)?;
+        let mut out = cells(&src, s, &ch, &values[j], (&forms, j), &mut looks)?;
         out = rows_of(&out, a, s, v, &values[j])?;
         if a.col_widths != s.col_widths {
             out = columns(&out, &a.col_widths, &s.col_widths)?;
@@ -659,7 +659,7 @@ fn result(pre: &str, value: Option<&Value>) -> (Option<&'static str>, String) {
     (k, format!("<{pre}v>{v}</{pre}v>"))
 }
 
-fn cells(src: &str, a: &Sheet, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, forms: (&engine::Forms, usize), looks: &mut Looks) -> Done<String> {
+fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, forms: (&engine::Forms, usize), looks: &mut Looks) -> Done<String> {
     let all = ch.all();
     if all.is_empty() {
         return Ok(src.to_string());
