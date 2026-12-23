@@ -277,6 +277,21 @@ pub fn format_patch(params: &Value) -> Result<FormatPatch, String> {
         fill: color_param(params, &["fill", "background", "fill_color", "bg"])?,
         ..Default::default()
     };
+    if let Some(n) = params.param_f64("font_size").or_else(|| params.param_f64("size")) {
+        p.size = Some(workbook::clean_size(n as f32).filter(|_| n > 0.0));
+    }
+    if let Some(f) = params.param_str("font") {
+        p.font = Some(workbook::clean_font(&f).filter(|f| !matches!(f.to_lowercase().as_str(), "none" | "default")));
+    }
+    if let Some(n) = params.param_f64("rotation") {
+        if !(-90.0..=90.0).contains(&n) {
+            return Err(format!("rotation {n}: use -90 to 90 degrees (90 reads upwards)"));
+        }
+        p.turn = Some(n.round() as i16);
+    }
+    if let Some(n) = params.param_u32("indent") {
+        p.indent = Some(n.min(15) as u8);
+    }
     if let Some(a) = params.param_str("align") {
         let a = a.to_lowercase();
         p.align = Some(match a.as_str() {

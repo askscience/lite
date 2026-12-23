@@ -93,7 +93,8 @@ fn format(me: &mut Calc, cx: &mut Cx<Calc>, p: &FormatPatch) {
         return me.sh.say(cx, t("plugin.calc.toast.rangeTooLarge"), true);
     }
     me.d.format(b, p);
-    me.changed(cx, false);
+    // Bigger letters need higher rows.
+    me.changed(cx, p.size.is_some() || p.clear);
 }
 
 /// Whole columns and rows end at the last cell that holds something.
@@ -144,6 +145,16 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
         Act::Center => patch.align = same("center"),
         Act::Right => patch.align = same("right"),
         Act::Wrap => patch.wrap = flag(l.wrap),
+        Act::Size => {
+            let own = me.d.wb.font_size();
+            let now = l.size.unwrap_or(own);
+            let mut sizes: Vec<f32> = [8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0, 48.0, 72.0].into_iter().chain([own, now]).collect();
+            sizes.sort_by(f32::total_cmp);
+            sizes.dedup();
+            // Quarter points: a whole number for the menu.
+            let rows = sizes.iter().map(|s| Entry::Item(Item::new((s * 100.0) as u32, format!("{s}"), "ui/type").checked(*s == now))).collect();
+            return me.sh.menu(cx, rows, at, tag::SIZE);
+        }
         Act::Clear => patch.clear = true,
         Act::Borders => {
             let rows = ["all", "outer", "inner", "top", "bottom", "left", "right", "thick", "none"].iter().enumerate().map(|(i, k)| item(i as u32, i18n::tn("plugin.calc.border", k), "ui/grid")).collect();
@@ -165,7 +176,10 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
             if !on && b.r0 == b.r1 {
                 return;
             }
-            me.d.change(sel, |s| s.filter = if on { None } else { Some(workbook::Filter { range: block_name(b), columns: Default::default() }) });
+            me.d.change(sel, |s| {
+                s.unhide_filtered();
+                s.filter = if on { None } else { Some(workbook::Filter { range: block_name(b), columns: Default::default() }) };
+            });
             return me.changed(cx, true);
         }
         Act::Freeze => {
@@ -266,6 +280,36 @@ fn context_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: (f32, f32)) {
     me.sh.menu_at(cx, rows, at, tag::CONTEXT);
 }
 
+/// The menu of whole rows or columns.
+fn head_menu(me: &mut Calc, cx: &mut Cx<Calc>, rows: bool, at: (f32, f32)) {
+    let b = me.sel();
+    let s = me.d.sheet();
+    let gone = if rows { (b.r0..=b.r1).any(|r| me.hidden.contains(&(r as u32 + 1))) } else { s.hidden_cols.range(b.c0 as u32..=b.c1 as u32).next().is_some() };
+    let (hide, show) = if rows { ("lite.office.hideRows", "lite.office.showRows") } else { ("lite.office.hideColumns", "lite.office.showColumns") };
+    let whole = if rows { b.r1 - b.r0 + 1 >= s.rows as usize } else { b.c1 - b.c0 + 1 >= s.cols as usize };
+    let list = vec![
+        item(1, t("lite.office.cut"), "ui/scissors"),
+        item(2, t("lite.office.copy"), "ui/copy"),
+        item(3, t("lite.office.paste"), "ui/clipboard"),
+        item(4, t("plugin.calc.cell.clear"), "ui/eraser"),
+        Entry::Separator,
+        Entry::Item(Item::new(if rows { 10 } else { 12 }, t(hide), "ui/close").disabled(whole)),
+        Entry::Item(Item::new(if rows { 11 } else { 13 }, t(show), "ui/eye").disabled(!gone)),
+    ];
+    me.sh.menu_at(cx, list, at, tag::CONTEXT);
+}
+
+/// Hides the rows or columns of the selection, or shows those hidden among them.
+fn conceal(me: &mut Calc, cx: &mut Cx<Calc>, rows: bool, hide: bool) {
+    let b = me.sel();
+    me.d.change(b, |s| {
+        let (list, range) = if rows { (&mut s.hidden_rows, b.r0 as u32 + 1..=b.r1 as u32 + 1) } else { (&mut s.hidden_cols, b.c0 as u32..=b.c1 as u32) };
+        if hide { list.extend(range) } else { list.retain(|i| !range.contains(i)) }
+    });
+    me.relayout(cx);
+    me.changed(cx, false);
+}
+
 fn chart_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: (f32, f32)) {
     let Some(ch) = me.chart.and_then(|i| me.d.sheet().charts.get(i)).cloned() else { return };
     let kinds = KINDS_OF_CHART.iter().enumerate().map(|(i, k)| Entry::Item(Item::new(40 + i as u32, i18n::tn("plugin.calc.chart.kind", k), "ui/curves").checked(ch.kind == *k))).collect();
@@ -329,6 +373,7 @@ fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
 fn filter_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut FilterCol)) {
     let (k, sel) = (col_name(me.about as u32), me.sel());
     me.d.change(sel, |s| {
+        s.unhide_filtered();
         if let Some(fl) = &mut s.filter {
             let mut c = fl.columns.remove(&k).unwrap_or_default();
             f(&mut c);
@@ -388,15 +433,17 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
         }
         tag::NUMBER => {
             let num = if id >= 20 {
-                let mut n = me.look.num.clone().unwrap_or(NumFormat { kind: "number".into(), ..Default::default() });
-                let now = n.decimals.unwrap_or(if n.kind == "percent" { 0 } else { 2 });
-                n.decimals = Some(if id == 20 { (now + 1).min(10) } else { now.saturating_sub(1) });
-                Some(n)
+                let n = me.look.num.clone().unwrap_or(NumFormat { kind: "number".into(), ..Default::default() });
+                Some(n.with_decimals(id == 20))
             } else {
                 let k = KINDS[id as usize % KINDS.len()];
                 (k != "general").then(|| NumFormat { kind: k.into(), thousands: matches!(k, "number" | "currency"), ..Default::default() })
             };
             format(me, cx, &FormatPatch { num: Some(num), ..Default::default() });
+        }
+        tag::SIZE => {
+            let size = id as f32 / 100.0;
+            format(me, cx, &FormatPatch { size: Some((size != me.d.wb.font_size()).then_some(size)), ..Default::default() });
         }
         tag::SORT => {
             if id == 2 {
@@ -442,7 +489,10 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
             3 => filter_change(me, cx, |c| *c = FilterCol::default()),
             4 => {
                 let sel = me.sel();
-                me.d.change(sel, |s| s.filter = None);
+                me.d.change(sel, |s| {
+                    s.unhide_filtered();
+                    s.filter = None;
+                });
                 me.changed(cx, true);
             }
             n => {
@@ -491,6 +541,7 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
                 sort(me, cx, c, id == 5, &[], h);
             }
             7 => add_chart(me, cx, "column"),
+            10..=13 => conceal(me, cx, id < 12, id % 2 == 0),
             30 | 31 => {
                 let Some(ch) = me.chart.and_then(|i| me.d.sheet().charts.get(i)) else { return };
                 let (label, now, tag) = if id == 30 { ("plugin.calc.chart.title", ch.title.clone(), tag::CHART_TITLE) } else { ("plugin.calc.chart.range", ch.cells(), tag::CHART_RANGE) };
@@ -1018,6 +1069,21 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
             }
             context_menu(me, cx, (x, y));
         }
+        // The row or column pressed, unless it is among those selected.
+        if let At::Row(r) | At::RowEdge(r) = at {
+            let b = me.sel();
+            if !(b.c0 == 0 && b.c1 == last.1 && (b.r0..=b.r1).contains(&r)) {
+                me.select(cx, (r, last.1), (r, 0), false);
+            }
+            head_menu(me, cx, true, (x, y));
+        }
+        if let At::Col(c) | At::ColEdge(c) = at {
+            let b = me.sel();
+            if !(b.r0 == 0 && b.r1 == last.0 && (b.c0..=b.c1).contains(&c)) {
+                me.select(cx, (last.0, c), (0, c), false);
+            }
+            head_menu(me, cx, false, (x, y));
+        }
         return;
     }
     match at {
@@ -1096,6 +1162,7 @@ fn size_cols(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, w: Option<f32>) {
     let range = if all { b.c0..=b.c1 } else { c..=c };
     me.d.change(b, |s| {
         for c in range {
+            s.hidden_cols.remove(&(c as u32));
             match w {
                 Some(w) => drop(s.col_widths.insert(c.to_string(), (w.round() as u32).clamp(workbook::MIN_COL_WIDTH, workbook::MAX_COL_WIDTH))),
                 None => drop(s.col_widths.remove(&c.to_string())),
@@ -1111,6 +1178,7 @@ fn size_rows(me: &mut Calc, cx: &mut Cx<Calc>, r: usize, h: Option<f32>) {
     let range = if all { b.r0..=b.r1 } else { r..=r };
     me.d.change(b, |s| {
         for r in range {
+            s.hidden_rows.remove(&(r as u32 + 1));
             match h {
                 Some(h) => drop(s.row_heights.insert((r + 1).to_string(), (h.round() as u32).clamp(workbook::MIN_ROW_HEIGHT, workbook::MAX_ROW_HEIGHT))),
                 None => drop(s.row_heights.remove(&(r + 1).to_string())),
@@ -1239,7 +1307,10 @@ fn moved(me: &mut Calc, cx: &mut Cx<Calc>, dr: i32, dc: i32, shift: bool, ctrl: 
         }
         to = me.grid.holder(to.0, to.1);
     }
-    // Over the rows a filter hides.
+    // Over the rows and columns that do not show.
+    while dc != 0 && me.d.sheet().hidden_cols.contains(&(to.1 as u32)) && (0..=last.1).contains(&(to.1 as i32 + dc.signum())) {
+        to.1 = (to.1 as i32 + dc.signum()) as usize;
+    }
     while dr != 0 && me.hidden.contains(&(to.0 as u32 + 1)) && (0..=last.0).contains(&(to.0 as i32 + dr.signum())) {
         to.0 = (to.0 as i32 + dr.signum()) as usize;
     }

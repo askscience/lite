@@ -58,5 +58,14 @@
   "lite.office.unlock": "Deschide",
   "lite.office.wrongPassword": "Parolă greșită.",
   "lite.office.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
-  "lite.office.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie"
+  "lite.office.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
+  "lite.office.monthsShort": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
+  "lite.office.weekdaysShort": "Lu,Ma,Mi,Jo,Vi,Sb,Du",
+  "lite.office.titleOnly": "Doar titlu",
+  "lite.office.centeredText": "Text centrat",
+  "lite.office.hideSlide": "Ascunde diapozitivul",
+  "lite.office.hideRows": "Ascunde rândurile",
+  "lite.office.showRows": "Afișează rândurile",
+  "lite.office.hideColumns": "Ascunde coloanele",
+  "lite.office.showColumns": "Afișează coloanele"
 }

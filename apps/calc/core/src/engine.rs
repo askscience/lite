@@ -1548,7 +1548,7 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None, concealed: None }).collect();
     evaluate(&input, &[], &[]).values
 }
 

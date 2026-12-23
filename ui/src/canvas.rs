@@ -788,6 +788,31 @@ mod tests {
     }
 }
 
+/// Runs `draw` on a canvas of `w`×`h` of its own and lays it with its middle at
+/// (`cx`, `cy`), turned `degrees` to the left. A quarter turn stays sharp.
+pub fn turned(cv: &mut Canvas, (w, h): (f32, f32), (cx, cy): (f32, f32), degrees: f32, draw: impl FnOnce(&mut Canvas)) {
+    let reach = (w * w + h * h).sqrt() / 2.0 + 1.0;
+    if !cv.visible(cx - reach, cy - reach, 2.0 * reach, 2.0 * reach) {
+        return;
+    }
+    let s = cv.scale();
+    let (pw, ph) = ((w * s).ceil().max(1.0), (h * s).ceil().max(1.0));
+    if pw > 8192.0 || ph > 8192.0 {
+        return;
+    }
+    let Some(mut layer) = Pixmap::new(pw as u32, ph as u32) else { return };
+    draw(&mut Canvas::scaled(layer.as_mut(), 0, 0, w.ceil() as u32, h.ceil() as u32, s));
+    let (mut x, mut y) = (cx * s - cv.ox, cy * s - cv.oy);
+    let quarter = degrees.rem_euclid(180.0) == 90.0;
+    if quarter {
+        // Its edges on whole pixels.
+        (x, y) = ((x - ph / 2.0).round() + ph / 2.0, (y - pw / 2.0).round() + pw / 2.0);
+    }
+    let t = Transform::from_translate(-pw / 2.0, -ph / 2.0).post_concat(Transform::from_rotate(-degrees)).post_translate(x, y);
+    let paint = PixmapPaint { quality: if quarter { FilterQuality::Nearest } else { FilterQuality::Bilinear }, ..PixmapPaint::default() };
+    cv.pm.draw_pixmap(0, 0, layer.as_ref(), &paint, t, None);
+}
+
 /// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
 /// the result on `cv`. For content that scrolls under a fixed frame: what `draw`
 /// paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.

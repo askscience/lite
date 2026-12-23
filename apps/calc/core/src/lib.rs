@@ -10,6 +10,7 @@ pub mod locale;
 pub mod numfmt;
 pub mod ods_chart;
 pub mod ods_io;
+pub mod rules;
 pub mod store;
 pub mod workbook;
 pub mod xlsx;

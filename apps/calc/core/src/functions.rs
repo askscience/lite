@@ -218,7 +218,7 @@ fn aggregate(name: &str, v: Vec<f64>) -> Out<f64> {
 }
 
 /// Of a sorted list, between two of it where none falls on the place.
-fn percentile(v: &[f64], k: f64) -> f64 {
+pub(crate) fn percentile(v: &[f64], k: f64) -> f64 {
     let at = k * (v.len() - 1) as f64;
     let (lo, hi) = (at.floor() as usize, at.ceil() as usize);
     v[lo] + (v[hi.min(v.len() - 1)] - v[lo]) * (at - lo as f64)
@@ -433,8 +433,14 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         }
         "ROWS" | "COLUMNS" => {
             has(1, 1)?;
-            let g = one(0).grid();
-            return Ok(Value::Number(if name == "ROWS" { g.rows } else { g.cols } as f64).into());
+            let (rows, cols) = match ev.place(&raw[0]) {
+                Some((a, b)) => ((b.row - a.row + 1) as usize, (b.col - a.col + 1) as usize),
+                None => {
+                    let g = one(0).grid();
+                    (g.rows, g.cols)
+                }
+            };
+            return Ok(Value::Number(if name == "ROWS" { rows } else { cols } as f64).into());
         }
         "OFFSET" => {
             has(3, 5)?;
@@ -835,11 +841,12 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
         }
         "TEXT" => {
             let code = s(1)?;
+            let words = |v: &Value| word(numfmt::show_text(&v.to_text(), &code).map_or_else(|| v.to_text(), |o| o.text));
             return match (v[0], num(v[0])) {
                 (Value::Error(k), _) => Err(*k),
-                (Value::Bool(_), _) => word(v[0].to_text()),
+                (Value::Bool(_), _) => words(v[0]),
                 (_, Ok(n)) if code.trim() != "@" => word(numfmt::format_with_code(n, &code)),
-                _ => word(v[0].to_text()),
+                _ => words(v[0]),
             };
         }
         "FIXED" => {
@@ -1351,6 +1358,8 @@ fn subtotal<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
         return Err(VALUE);
     }
     let kind = num(ev.eval(&raw[0]).one())? as i64;
+    // From 101 on, and `AGGREGATE`, also without the rows hidden by hand.
+    let by_hand = skip == 2 || kind > 100;
     let (kind, how) = if skip == 1 { (if kind > 100 { kind - 100 } else { kind }, 0) } else { (kind, num(ev.eval(&raw[1]).one())? as i64) };
     // 0 to 3 and 5, 7 leave out hidden rows; 2, 3, 6, 7 errors; 0 to 3 other totals.
     let (hidden, errors, totals) = if skip == 1 { (true, false, true) } else { (matches!(how, 1 | 3 | 5 | 7), matches!(how, 2 | 3 | 6 | 7), how < 4) };
@@ -1364,7 +1373,7 @@ fn subtotal<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
         for r in 0..g.used.0 {
             for c in 0..g.used.1 {
                 if let Some(at) = g.from.map(|f| Key { sheet: f.0.sheet, row: f.0.row + r as u32, col: f.0.col + c as u32 }) {
-                    if hidden && ev.is_hidden(at) {
+                    if hidden && (ev.is_hidden(at) || by_hand && ev.is_concealed(at)) {
                         continue;
                     }
                     if totals && ev.formula(at).is_some_and(|f| f.to_uppercase().contains("SUBTOTAL(") || f.to_uppercase().contains("AGGREGATE(")) {

@@ -285,7 +285,8 @@ fn format(a: &Value) -> Result<Value, ToolError> {
     list.extend(a.param_str("range"));
     let size = |k: &str| a.param_u32(k);
     let (cw, rh) = (size("col_width"), size("row_height"));
-    if list.is_empty() || (p.is_empty() && cw.is_none() && rh.is_none()) {
+    let (hide_r, hide_c) = (a.param_bool("hide_rows"), a.param_bool("hide_columns"));
+    if list.is_empty() || (p.is_empty() && cw.is_none() && rh.is_none() && hide_r.is_none() && hide_c.is_none()) {
         return Err(err("needs `range` and at least one property (bold, fill, number_format, ...)"));
     }
     let mut n = 0;
@@ -303,6 +304,20 @@ fn format(a: &Value) -> Result<Value, ToolError> {
         }
         if let Some(px) = rh {
             (lo.row..=hi.row).for_each(|r| { s.row_heights.insert(r.to_string(), px.clamp(workbook::MIN_ROW_HEIGHT, workbook::MAX_ROW_HEIGHT)); });
+        }
+        for r in lo.row..=hi.row {
+            match hide_r {
+                Some(true) => drop(s.hidden_rows.insert(r)),
+                Some(false) => drop(s.hidden_rows.remove(&r)),
+                None => break,
+            }
+        }
+        for c in lo.col..=hi.col {
+            match hide_c {
+                Some(true) => drop(s.hidden_cols.insert(c)),
+                Some(false) => drop(s.hidden_cols.remove(&c)),
+                None => break,
+            }
         }
         s.fit();
     }
@@ -351,6 +366,7 @@ fn filter(a: &Value) -> Result<Value, ToolError> {
     let i = w.tab(a)?;
     let r = range(a, &w.wb.sheets[i], "range")?;
     let s = &mut w.wb.sheets[i];
+    s.unhide_filtered();
     if opt_bool(a, &["off", "remove"]) == Some(true) {
         s.filter = None;
     } else {
@@ -509,7 +525,7 @@ fn schema(mut props: Value, need: &[&str], tab: bool, writes: bool) -> Value {
 
 pub fn tools() -> Vec<Tool> {
     let cells = json!({ "type": ["object", "array"], "description": "{\"A1\": \"value\", \"B2\": \"=SUM(B1)\"}, or rows of values" });
-    let num = json!({ "type": "string", "description": "number, percent, currency, date, time, datetime, text, general, or a code like 0.00%" });
+    let num = json!({ "type": "string", "description": "number, percent, currency, date, time, datetime, text, general, or a code like 0.00%, #,##0.0;[Red]-#,##0.0, d mmm yyyy, [h]:mm, # ?/?" });
     vec![
         Tool::new("calc_create", create)
             .description("Create a spreadsheet, filled in the same call: `cells` for the first tab, or `sheets` for several.")
@@ -532,7 +548,7 @@ pub fn tools() -> Vec<Tool> {
             .aliases(&["format_cells", "calc_style", "style_cells", "spreadsheet_format"])
             .idempotent()
             .schema(schema(
-                json!({ "range": "string", "ranges": { "type": "array", "items": { "type": "string" } }, "bold": "boolean", "italic": "boolean", "underline": "boolean", "strike": "boolean", "color": "string", "fill": "string", "align": "string", "valign": "string", "wrap": "boolean", "border": { "type": "string", "enum": ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] }, "border_style": "string", "number_format": num, "decimals": "integer", "thousands": "boolean", "currency_symbol": "string", "clear": "boolean", "col_width": "integer", "row_height": "integer" }),
+                json!({ "range": "string", "ranges": { "type": "array", "items": { "type": "string" } }, "bold": "boolean", "italic": "boolean", "underline": "boolean", "strike": "boolean", "color": "string", "fill": "string", "font": "string", "font_size": "number", "align": "string", "valign": "string", "indent": "integer", "rotation": { "type": "integer", "description": "Degrees, 90 reads upwards" }, "wrap": "boolean", "border": { "type": "string", "enum": ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] }, "border_style": "string", "number_format": num, "decimals": "integer", "thousands": "boolean", "currency_symbol": "string", "clear": "boolean", "col_width": "integer", "row_height": "integer", "hide_rows": "boolean", "hide_columns": "boolean" }),
                 &[], true, true,
             )),
         Tool::new("calc_sort", sort)

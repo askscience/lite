@@ -54,8 +54,9 @@ pub fn save(file: &[u8], base: &Workbook, now: &Workbook, format: Format) -> Res
         _ => ods::save(parts, &base, now, &was, &values)?,
     };
     let bytes = keep::rewrite(file, &out).ok_or(Why("no package"))?;
-    let back = read(&bytes, format).ok_or(Why("not readable"))?;
-    match differs(&back, now, format) {
+    let mut back = read(&bytes, format).ok_or(Why("not readable"))?;
+    unseen(&mut back, &base, now);
+    match differs(&back, now, &values, format) {
         Some(w) => {
             trace(&format!("read back: {w}"));
             if let Some(f) = std::env::var_os("LITE_SPLICE_DUMP") { let _ = std::fs::write(f, &bytes); }
@@ -159,13 +160,39 @@ fn settled(raw: &str, format: Format) -> String {
     }
 }
 
+/// Drops from `back` what the file has had all along and `now` never showed: a row that was
+/// one of a long run of empty ones has its own height and the looks of its columns once
+/// something is in it.
+fn unseen(back: &mut Workbook, base: &Workbook, now: &Workbook) {
+    for (s, n) in back.sheets.iter_mut().zip(&now.sheets) {
+        let old = source(base, n).map(|f| &base.sheets[f.0]);
+        // A column that comes or goes has a width there.
+        s.col_widths.retain(|k, _| {
+            let gone = |s: &Sheet| k.parse().is_ok_and(|c: u32| s.hidden_cols.contains(&c));
+            n.col_widths.contains_key(k) || !old.is_some_and(|o| !o.col_widths.contains_key(k) && gone(o) != gone(n))
+        });
+        s.row_heights.retain(|k, _| n.row_heights.contains_key(k) || old.is_some_and(|o| o.row_heights.contains_key(k)));
+        s.formats.retain(|k, _| n.formats.contains_key(k) || n.cells.contains_key(k) || old.is_some_and(|o| o.formats.contains_key(k) || o.cells.contains_key(k)));
+    }
+}
+
+/// Whether a sheet's looks of empty cells are more than are read.
+fn crowded(w: &Workbook) -> bool {
+    w.sheets.iter().map(|s| s.formats.keys().filter(|k| !s.cells.contains_key(*k)).count()).sum::<usize>() >= ods_io::MAX_EMPTY_FORMATS
+}
+
 /// What of `now` the file does not give back.
-fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
+fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], format: Format) -> Option<String> {
     let names = |w: &Workbook| w.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
     if names(back) != names(now) {
         return Some(format!("sheets {:?}", names(back)));
     }
-    for (a, b) in back.sheets.iter().zip(&now.sheets) {
+    let crowded = crowded(back) || crowded(now);
+    for ((a, b), values) in back.sheets.iter().zip(&now.sheets).zip(values) {
+        let rows = &a.hidden_rows - &lite_calc_core::workbook::unseen_rows(b, values);
+        if a.hidden_cols != b.hidden_cols || !b.hidden_rows.is_subset(&a.hidden_rows) || !rows.is_empty() {
+            return Some(format!("{}: hidden {:?} {:?} for {:?} {:?}", b.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
+        }
         let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
             // What an array formula fills has its value of now.
@@ -178,6 +205,9 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
             }
         }
         for k in a.formats.keys().chain(b.formats.keys()) {
+            if crowded && !a.cells.contains_key(k) && !b.cells.contains_key(k) {
+                continue;
+            }
             let (x, mut y) = (a.formats.get(k).cloned().unwrap_or_default(), b.formats.get(k).cloned().unwrap_or_default());
             if y.num.is_none() {
                 y.num = b.cells.get(k).and_then(|r| xl::implied_format(r));
@@ -185,6 +215,9 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
             if x != y && !same_look(&x, &y) {
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
             }
+        }
+        if a.rules.len() != b.rules.len() {
+            return Some(format!("{}: {} conditional formats for {}", b.name, a.rules.len(), b.rules.len()));
         }
         if a.freeze != b.freeze {
             return Some(format!("{}: {:?}", b.name, a.freeze));
@@ -227,7 +260,9 @@ fn format_free(s: &str) -> String {
 fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workbook::CellFormat) -> bool {
     let code = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| n.code());
     let rest = |f: &lite_calc_core::workbook::CellFormat| lite_calc_core::workbook::CellFormat { num: None, ..f.clone() };
-    rest(a) == rest(b) && code(a) == code(b)
+    // A code may be written another way: what it makes in the file tells.
+    let style = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| lite_calc_core::ods_io::OdsStyles::data_xml("n", n));
+    rest(a) == rest(b) && (code(a) == code(b) || style(a) == style(b))
 }
 
 fn same_filter(a: &Sheet, b: &Sheet) -> bool {

@@ -39,7 +39,8 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// Borders of a cell side by side: `thin`, `medium`, `thick` or `dashed`.
+/// Borders of a cell side by side: `thin`, `medium`, `thick` or `dashed`, and a color
+/// after it when it is not black: `thin #aabbcc`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Borders {
@@ -57,6 +58,16 @@ impl Borders {
     pub fn is_empty(&self) -> bool {
         self.top.is_none() && self.right.is_none() && self.bottom.is_none() && self.left.is_none()
     }
+}
+
+/// A side's style and its color.
+pub fn border_parts(side: &str) -> (&str, Option<&str>) {
+    side.split_once(' ').map_or((side, None), |(s, c)| (s, Some(c)))
+}
+
+/// A side as it is kept.
+pub fn border_side(style: &str, color: Option<String>) -> String {
+    color.filter(|c| c != "#000000").map_or(style.to_string(), |c| format!("{style} {c}"))
 }
 
 pub const BORDER_STYLES: &[&str] = &["thin", "medium", "thick", "dashed"];
@@ -92,6 +103,42 @@ pub struct CellFormat {
     pub border: Option<Borders>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub num: Option<NumFormat>,
+    /// In points; the workbook's own when `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+    /// A font by name; the workbook's own when `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// How far the text is turned, in degrees to the left (90: it goes up); [`STACKED`]:
+    /// its letters stand one under the other.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub turn: i16,
+    /// Steps the text stands away from its side.
+    #[serde(skip_serializing_if = "is_none")]
+    pub indent: u8,
+}
+
+pub const STACKED: i16 = 255;
+
+fn is_zero(n: &i16) -> bool {
+    *n == 0
+}
+fn is_none(n: &u8) -> bool {
+    *n == 0
+}
+
+pub const SIZES: (f32, f32) = (1.0, 409.0);
+
+/// A font size as files write it: tenths of a point at most.
+pub fn clean_size(s: f32) -> Option<f32> {
+    s.is_finite().then(|| (s.clamp(SIZES.0, SIZES.1) * 100.0).round() / 100.0)
+}
+
+/// A font's name without quotes; nothing when there is none.
+pub fn clean_font(s: &str) -> Option<String> {
+    let s: String = s.split(['"', '\'', ',']).find(|p| !p.trim().is_empty())?.chars().filter(|c| !c.is_control() && !"<>&;".contains(*c)).take(64).collect();
+    let s = s.trim();
+    (!s.is_empty()).then(|| s.to_string())
 }
 
 impl CellFormat {
@@ -104,17 +151,28 @@ impl CellFormat {
     pub fn sanitize(&mut self) {
         self.color = self.color.take().and_then(|c| clean_color(&c));
         self.fill = self.fill.take().and_then(|c| clean_color(&c));
+        self.size = self.size.and_then(clean_size);
+        self.font = self.font.take().and_then(|f| clean_font(&f));
+        if !(-90..=90).contains(&self.turn) && self.turn != STACKED {
+            self.turn = 0;
+        }
+        self.indent = self.indent.min(15);
         if !matches!(self.align.as_deref(), Some("left" | "center" | "right")) {
             self.align = None;
+        }
+        // A step away is away from a side.
+        if self.indent > 0 && self.align.is_none() {
+            self.align = Some("left".into());
         }
         if !matches!(self.valign.as_deref(), Some("top" | "middle" | "bottom")) {
             self.valign = None;
         }
         if let Some(b) = &mut self.border {
             for side in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
-                if !side.as_deref().is_some_and(|s| BORDER_STYLES.contains(&s)) {
-                    *side = None;
-                }
+                *side = side.take().and_then(|s| {
+                    let (style, color) = border_parts(&s);
+                    BORDER_STYLES.contains(&style).then(|| border_side(style, color.and_then(clean_color)))
+                });
             }
             if b.is_empty() {
                 self.border = None;
@@ -126,7 +184,7 @@ impl CellFormat {
             } else {
                 n.decimals = n.decimals.map(|d| d.min(10));
                 n.symbol = n.symbol.take().map(|s| s.chars().take(4).collect());
-                n.code = n.code.take().map(|c| c.chars().take(120).collect());
+                n.code = n.code.take().map(|c| c.chars().take(255).collect());
                 if n.kind == "general" && n.code.is_none() {
                     self.num = None;
                 }
@@ -364,9 +422,24 @@ pub struct Sheet {
     pub charts: Vec<Chart>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter: Option<Filter>,
+    /// Rows (from 1) that do not show, whatever the filter says.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_rows: BTreeSet<u32>,
+    /// Columns (from 0) that do not show.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_cols: BTreeSet<u32>,
+    /// The tab itself is hidden in the program the file comes from.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// The heights the file gives rows that follow what is in them, in pixels.
+    #[serde(skip)]
+    pub own_heights: BTreeMap<u32, u32>,
     /// Cells shown as one, by their corners: the first one holds what shows.
     #[serde(skip)]
     pub merged: Vec<(Pos, Pos)>,
+    /// The conditional formats of the file, first the one that counts first.
+    #[serde(skip)]
+    pub rules: Vec<crate::rules::Rule>,
     #[serde(skip)]
     pub origin: Origin,
     #[serde(skip)]
@@ -388,7 +461,12 @@ impl Default for Sheet {
             freeze: Freeze::default(),
             charts: Vec::new(),
             filter: None,
+            hidden_rows: BTreeSet::new(),
+            hidden_cols: BTreeSet::new(),
+            hidden: false,
+            own_heights: BTreeMap::new(),
             merged: Vec::new(),
+            rules: Vec::new(),
             origin: Origin::default(),
             kept: Cached::default(),
             arrays: Arrays::default(),
@@ -401,7 +479,6 @@ impl Sheet {
         Sheet { name: name.to_string(), ..Default::default() }
     }
 
-    /// The bottom-right corner any cell, format or chart reaches.
     /// Its formulas after the sheet `old` was renamed, or deleted.
     pub fn follow(&mut self, old: &str, new: Option<&str>) {
         let word = |v: &mut String| {
@@ -412,6 +489,7 @@ impl Sheet {
         self.cells.values_mut().for_each(word);
         self.kept.0.values_mut().for_each(|k| word(&mut k.raw));
         self.arrays.0.values_mut().for_each(|a| a.raw.iter_mut().for_each(word));
+        crate::rules::follow(self, old, new);
     }
 
     /// Notes the array formulas of a file, by their cells, with how many rows and columns
@@ -435,6 +513,13 @@ impl Sheet {
         self.arrays.0.get(key).filter(|a| self.cells.get(key).is_some_and(|r| a.raw.contains(r))).map(|a| (a.rows, a.cols))
     }
 
+    /// Before its filter changes: the rows it hid show again.
+    pub fn unhide_filtered(&mut self) {
+        let Some((a, b)) = self.filter.as_ref().filter(|f| !f.columns.is_empty()).and_then(|f| parse_range(&f.range, self.rows)) else { return };
+        self.hidden_rows.retain(|r| *r <= a.row || *r > b.row);
+    }
+
+    /// The bottom-right corner any cell, format or chart reaches.
     pub fn used_extent(&self) -> (u32, u32) {
         let mut rows = 0;
         let mut cols = 0;
@@ -474,11 +559,20 @@ pub struct Workbook {
     pub names: Vec<Name>,
     #[serde(skip)]
     pub tables: Vec<Table>,
+    /// Its dates count from 1904-01-01.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub date1904: bool,
+    /// The font cells have that name no other, and its size in points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<(String, f32)>,
 }
+
+/// What a workbook that names no font is written with.
+pub const FONT: (&str, f32) = ("Calibri", 11.0);
 
 impl Default for Workbook {
     fn default() -> Self {
-        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new() }
+        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false, font: None }
     }
 }
 
@@ -520,6 +614,11 @@ impl Workbook {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
+    }
+
+    /// The size of a cell that names none, in points.
+    pub fn font_size(&self) -> f32 {
+        self.font.as_ref().map_or(FONT.1, |f| f.1)
     }
 
     pub fn cell_count(&self) -> usize {
@@ -641,8 +740,9 @@ impl Workbook {
     }
 
     fn work(&self) -> Output {
+        crate::numfmt::since_1904(self.date1904);
         let run = |hidden: &[BTreeSet<u32>]| {
-            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()) }).collect();
+            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()), concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()) }).collect();
             eval::evaluate(&input, &self.names, &self.tables)
         };
         let out = run(&[]);
@@ -908,6 +1008,10 @@ pub struct FormatPatch {
     /// with a style.
     pub border: Option<(String, String)>,
     pub num: Option<Option<NumFormat>>,
+    pub size: Option<Option<f32>>,
+    pub turn: Option<i16>,
+    pub indent: Option<u8>,
+    pub font: Option<Option<String>>,
 }
 
 impl FormatPatch {
@@ -924,6 +1028,10 @@ impl FormatPatch {
             && self.wrap.is_none()
             && self.border.is_none()
             && self.num.is_none()
+            && self.size.is_none()
+            && self.turn.is_none()
+            && self.indent.is_none()
+            && self.font.is_none()
     }
 }
 
@@ -944,6 +1052,10 @@ pub fn format_range(sheet: &mut Sheet, a: Pos, b: Pos, patch: &FormatPatch) -> u
             if let Some(v) = &patch.valign { f.valign = v.clone(); }
             if let Some(v) = patch.wrap { f.wrap = v; }
             if let Some(v) = &patch.num { f.num = v.clone(); }
+            if let Some(v) = &patch.size { f.size = *v; }
+            if let Some(v) = patch.turn { f.turn = v; }
+            if let Some(v) = patch.indent { f.indent = v; }
+            if let Some(v) = &patch.font { f.font = v.clone(); }
             if let Some((mode, style)) = &patch.border {
                 let mut bd = f.border.clone().unwrap_or_default();
                 let st = Some(style.clone());
@@ -1129,6 +1241,11 @@ pub fn hidden_rows(sheet: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<
             Some((c, fc, crit))
         })
         .collect();
+    // What the file hides in a filtered list, its filter hides: it may be of a kind that is
+    // not known here.
+    if !conds.is_empty() {
+        hidden.extend(sheet.hidden_rows.range((a.row + 1).min(b.row)..=b.row));
+    }
     for row in a.row + 1..=b.row {
         for (col, fc, crit) in &conds {
             let v = values.get(&ref_name(Pos { row, col: *col }));
@@ -1144,6 +1261,13 @@ pub fn hidden_rows(sheet: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<
     hidden
 }
 
+/// The rows that do not show: those the filter hides and those hidden by hand.
+pub fn unseen_rows(sheet: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<u32> {
+    let mut h = hidden_rows(sheet, values);
+    h.extend(&sheet.hidden_rows);
+    h
+}
+
 /* ── JSON for the AI ────────────────────────────────────────── */
 
 /// A sheet's layout and look as the AI reads it (cells and values apart).
@@ -1154,6 +1278,12 @@ pub fn sheet_meta_json(sheet: &Sheet) -> Json {
     m.insert("cols".into(), json!(sheet.cols));
     if sheet.freeze.rows > 0 || sheet.freeze.cols > 0 {
         m.insert("freeze".into(), json!(sheet.freeze));
+    }
+    if !sheet.hidden_rows.is_empty() {
+        m.insert("hidden_rows".into(), json!(sheet.hidden_rows));
+    }
+    if !sheet.hidden_cols.is_empty() {
+        m.insert("hidden_cols".into(), json!(sheet.hidden_cols.iter().map(|c| col_name(*c)).collect::<Vec<_>>()));
     }
     if !sheet.formats.is_empty() {
         m.insert("formats".into(), json!(sheet.formats));
