@@ -496,6 +496,8 @@ def desktop(s):
         s.shot(f"desktop-menu-{name}-esc")
     # Layout, where the bar tiles (`lite-bar tiling`): its two rows change the setting.
     if b"lite-bar tiling on" in open(os.path.join(s.bin, "lite-bar"), "rb").read():
+        # On an empty workspace: a tile would cover the desktop.
+        s.sway.msg("workspace 3")
         s.tell("lite-bar", "tiling", "on")
         saved = lambda: next(l.split("=")[1].strip(' "\n') for l in open(os.path.join(s.home, ".config/lite/settings.conf")) if l.split("=")[0].strip() == "windows")
         for n, what in ((1, "windows"), (0, "tiling")):
@@ -506,6 +508,9 @@ def desktop(s):
             s.say(s.mouse, f"glide {s.w * 0.7 - 60} {row(100, 3, 1)} 8")
             s.click(s.w * 0.7 - 60, row(100, 3 + n, 1))
             s.check(f"Layout sets {what}", s.until(lambda: saved() == what))
+        s.tell("lite-bar", "tiling", "off")
+        s.sway.msg("workspace 2")
+        s.until(lambda: len(floats()) == 1)
     s.click(s.w * 0.7, 100, 273)
     s.click(s.w * 0.7 + 60, row(100, 1, 0))
     s.check("Remove workspace moves its window next door and goes there", s.until(lambda: names() == ["1"] and s.windows()["lite-calculator"][0] == "1"))
