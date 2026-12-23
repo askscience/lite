@@ -206,7 +206,7 @@ impl App for Widgets {
                         lw::open_app(APP, Some(&format!("open {}", d.path.display())));
                     }
                 }
-                None => {}
+                Some(Hit::New) | None => {}
             },
             _ => {}
         }
