@@ -3,5 +3,10 @@
   "lite.power.suspend": "Slaapstand",
   "lite.power.logout": "Afmelden",
   "lite.power.reboot": "Opnieuw opstarten",
-  "lite.power.poweroff": "Uitschakelen"
+  "lite.power.poweroff": "Uitschakelen",
+  "power.restartConfirmTitle": "Deze machine opnieuw opstarten?",
+  "power.restartConfirmBody": "De machine start nu opnieuw op. Sla eerst je openstaande werk op.",
+  "power.powerOffConfirmTitle": "Deze machine uitschakelen?",
+  "power.powerOffConfirmBody": "De machine wordt nu uitgeschakeld. Sla eerst je openstaande werk op.",
+  "common.cancel": "Annuleren"
 }

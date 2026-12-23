@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvat",
   "lite.office.saveFailed": "Nu s-a putut salva",
   "lite.office.openFailed": "Fișierul nu a putut fi deschis",
+  "lite.office.damaged": "Fișierul este deteriorat. Aceasta este partea care a putut fi citită; la salvare se creează un fișier nou.",
   "lite.office.changed.title": "Salvezi modificările?",
   "lite.office.changed.body": "Modificările din „{name}” se pierd dacă nu le salvezi.",
   "lite.office.lost.title": "Salvarea ar elimina conținut",
@@ -55,5 +56,7 @@
   "lite.office.password": "Parolă",
   "lite.office.protected": "Acest document este protejat cu o parolă.",
   "lite.office.unlock": "Deschide",
-  "lite.office.wrongPassword": "Parolă greșită."
+  "lite.office.wrongPassword": "Parolă greșită.",
+  "lite.office.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
+  "lite.office.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie"
 }

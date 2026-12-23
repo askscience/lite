@@ -1,0 +1,16 @@
+{
+  "hud.clipboard": "Gearrthaisce",
+  "clip.nothing": "Níor cóipeáladh aon rud fós",
+  "clip.unavailable": "Gearrthaisce gan fáil",
+  "clip.count.one": "{count} mír · {shortcut}",
+  "clip.count.two": "{count} mhír · {shortcut}",
+  "clip.count.few": "{count} mhír · {shortcut}",
+  "clip.count.many": "{count} mír · {shortcut}",
+  "clip.count.other": "{count} míreanna · {shortcut}",
+  "lite.clipboard.search": "Cuardaigh",
+  "lite.clipboard.image": "Íomhá",
+  "lite.clipboard.no_match": "Gan torthaí",
+  "lite.clipboard.off": "Tá stair na gearrthaisce múchta",
+  "lite.clipboard.off.body": "Cuir ar siúl í chun teacht arís ar an méid a chóipeáil tú.",
+  "lite.clipboard.nothing.body": "Tagann an méid a chóipeálann tú, téacs agus pictiúir, anseo."
+}

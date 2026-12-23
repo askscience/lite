@@ -1077,7 +1077,7 @@ impl Tasks {
         self.text.draw(cv, &self.lay.title, self.lay.title_x, cy + 5.0, 15.0, Weight::Medium, fg);
         if let Some(r) = self.lay.search {
             self.search.paint(cv, &mut self.text, r, 13.5, "");
-            if self.search.is_empty() && !self.search.focused {
+            if self.search.is_empty() && (!self.search.focused || lite_ui::access::elsewhere()) {
                 let faint = th.color("palette.faint");
                 icons::draw(cv, Icon::Search, r.0 + 17.0, r.1 + r.3 / 2.0, 15.0, faint);
                 self.text.draw(cv, i18n::t("plugin.tasks.search.placeholder"), r.0 + 32.0, baseline(r, 13.5), 13.5, Weight::Regular, faint);
@@ -1528,7 +1528,7 @@ impl Tasks {
 
     fn dialog_rect(&self) -> R {
         match &self.dialog {
-            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 140.0 + lines.len() as f32 * 20.0),
+            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 140.0 + lines.len() as f32 * lite_ui::theme::line(20.0)),
             _ => dialog::place((self.w, self.h), 400.0, 330.0),
         }
     }
@@ -1548,7 +1548,7 @@ impl Tasks {
             Some(Dialog::Confirm { lines, button, .. }) => {
                 let body = dialog::frame(cv, &mut self.text, win, r, i18n::t("plugin.tasks.app"));
                 for (i, line) in lines.iter().enumerate() {
-                    self.text.draw(cv, line, body.0, body.1 + 16.0 + i as f32 * 20.0, 14.0, Weight::Regular, fg);
+                    self.text.draw(cv, line, body.0, body.1 + 16.0 + i as f32 * lite_ui::theme::line(20.0), 14.0, Weight::Regular, fg);
                 }
                 [i18n::t("plugin.tasks.list.cancel"), i18n::t(button)]
             }
@@ -2665,6 +2665,10 @@ impl App for Tasks {
             self.press(cx, hit, 0.0, 0.0);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

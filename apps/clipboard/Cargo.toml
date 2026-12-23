@@ -1,0 +1,18 @@
+[package]
+name = "lite-clipboard"
+version = "0.1.0"
+edition = "2021"
+description = "Clipboard history: what was copied, text and pictures, to search, pin and copy again; kept in memory, never a password manager's secrets"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-clipboard"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+rustix = { version = "0.38", features = ["event", "fs"] }
+serde_json = "1"
+libc = "0.2"
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }

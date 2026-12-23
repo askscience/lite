@@ -6,6 +6,7 @@
 //! - [`jobs`]: work on threads;
 //! - [`files`]: recent documents, saving in one step with earlier versions,
 //!   recovery copies, the Trash;
+//! - [`repair`]: what can still be read of a damaged package;
 //! - [`xml`]: XML by position, edits that leave the rest as it was;
 //! - [`pdf`]: a PDF of drawn pages; [`shell::print`] hands one to Scan & Print.
 pub mod crypt;
@@ -13,6 +14,7 @@ pub mod files;
 pub mod jobs;
 pub mod keep;
 pub mod pdf;
+pub mod repair;
 pub mod shell;
 pub mod widget;
 pub mod xml;

@@ -126,6 +126,7 @@ mod sys {
         pub fn lbh_watch_fd(fd: c_int, index: c_int);
         pub fn lbh_timer(ms: c_int);
         pub fn lbh_set_title(title: *const c_char);
+        pub fn lbh_page_script(name: *const c_char, source: *const c_char);
         pub fn lbh_quit();
     }
 }
@@ -169,6 +170,7 @@ mod sys {
     pub unsafe fn lbh_timer(_: c_int) {}
     pub unsafe fn lbh_set_title(_: *const c_char) {}
     #[allow(dead_code)]
+    pub unsafe fn lbh_page_script(_: *const c_char, _: *const c_char) {}
     pub unsafe fn lbh_quit() {}
 }
 
@@ -253,6 +255,12 @@ pub fn view_state(id: u32, state: i32) {
 pub fn view_print(id: u32, path: &str) {
     let p = cs(path);
     unsafe { sys::lbh_view_print(id, p.as_ptr()) }
+}
+/// A script every page runs from its creation on (None takes it away).
+pub fn page_script(name: &str, source: Option<&str>) {
+    let n = cs(name);
+    let s = source.map(cs);
+    unsafe { sys::lbh_page_script(n.as_ptr(), s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) }
 }
 pub fn popup(kind: i32, r: Option<(f32, f32, f32, f32)>) {
     let r = r.unwrap_or((0.0, 0.0, 0.0, 0.0));

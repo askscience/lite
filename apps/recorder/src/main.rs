@@ -405,7 +405,7 @@ impl Recorder {
                 last = *seg;
                 v.push(((d.0 + 16.0, y, d.2 - 32.0, 20.0), Hit::Segment(*seg as u16)));
             }
-            y += 20.0;
+            y += lite_ui::theme::line(20.0);
         }
         v
     }
@@ -415,7 +415,7 @@ impl Recorder {
         if self.on_recorder {
             return 0.0;
         }
-        56.0 + 48.0 + WAVE_H + 44.0 + 64.0 + self.shown.lines.len() as f32 * 20.0 + self.shown.segs.len() as f32 * 6.0 + 30.0
+        56.0 + 48.0 + WAVE_H + 44.0 + 64.0 + self.shown.lines.len() as f32 * lite_ui::theme::line(20.0) + self.shown.segs.len() as f32 * 6.0 + 30.0
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -1318,7 +1318,7 @@ impl Recorder {
                 let c = if current == Some(*seg) && self.play_state == PlayState::Playing { fg } else { fade(fg, 0.82) };
                 self.text.draw(cv, line, d.0 + 76.0, y + 14.0, 13.5, Weight::Regular, c);
             }
-            y += 20.0;
+            y += lite_ui::theme::line(20.0);
         }
     }
 

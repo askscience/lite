@@ -3,5 +3,10 @@
   "lite.power.suspend": "Felfüggesztés",
   "lite.power.logout": "Kijelentkezés",
   "lite.power.reboot": "Újraindítás",
-  "lite.power.poweroff": "Leállítás"
+  "lite.power.poweroff": "Leállítás",
+  "power.restartConfirmTitle": "Újraindítja ezt a gépet?",
+  "power.restartConfirmBody": "A gép most újraindul. Előtte mentse el a nyitott munkáit.",
+  "power.powerOffConfirmTitle": "Kikapcsolja ezt a gépet?",
+  "power.powerOffConfirmBody": "A gép most kikapcsol. Előtte mentse el a nyitott munkáit.",
+  "common.cancel": "Mégse"
 }

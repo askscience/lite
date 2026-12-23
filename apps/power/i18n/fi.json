@@ -3,5 +3,10 @@
   "lite.power.suspend": "Valmiustila",
   "lite.power.logout": "Kirjaudu ulos",
   "lite.power.reboot": "Käynnistä uudelleen",
-  "lite.power.poweroff": "Sammuta"
+  "lite.power.poweroff": "Sammuta",
+  "power.restartConfirmTitle": "Käynnistetäänkö tämä laite uudelleen?",
+  "power.restartConfirmBody": "Laite käynnistyy uudelleen nyt. Tallenna avoinna olevat työt ensin.",
+  "power.powerOffConfirmTitle": "Sammutetaanko tämä laite?",
+  "power.powerOffConfirmBody": "Laite sammuu nyt. Tallenna avoinna olevat työt ensin.",
+  "common.cancel": "Peruuta"
 }

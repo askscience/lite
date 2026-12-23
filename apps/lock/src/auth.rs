@@ -10,9 +10,9 @@
 //!    whether that user's own password is right, nothing else. This is what
 //!    swaylock ends up running too.
 //! 2. `su <user> -c true`, when the account is not in the local files (LDAP, SSSD,
-//!    systemd-homed) or `unix_chkpwd` is missing: it goes through the
-//!    distribution's PAM stack, or through BusyBox's own check on a system
-//!    without PAM.
+//!    systemd-homed): it goes through the distribution's PAM stack. On a system with
+//!    BusyBox's `su` that one also stands in for a missing `unix_chkpwd`; PAM's cannot,
+//!    for its pam_unix runs the same helper.
 //!
 //! polkit's helper, which lite-polkit-agent talks to, is no choice here: it only
 //! answers for a request that polkit itself opened.
@@ -23,7 +23,7 @@
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -106,24 +106,149 @@ fn may_gain() -> bool {
     unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 }
 }
 
-/// Whether some program here can check a password: nothing locks without one.
-pub fn available() -> bool {
-    #[cfg(debug_assertions)]
+/// Whether `user`'s password can be checked on this machine, tried out before
+/// anything locks: a lock nobody can open is no protection. The reason when not.
+///
+/// Nothing here is a login attempt, so nothing counts against the user and nothing
+/// waits: `unix_chkpwd` is asked for the account's expiry, which it has to read the
+/// same shadow entry for, and `su`'s PAM files are read instead of tried.
+pub fn ready(user: &str) -> Result<(), String> {
+    #[cfg(any(debug_assertions, feature = "test-password"))]
     if test_password().is_some() {
-        return true;
+        return Ok(());
     }
-    may_gain() && (privileged(&CHKPWD).is_some() || privileged(&SU).is_some())
+    if !may_gain() {
+        return Err("this session may not run set-id programs (no_new_privs)".into());
+    }
+    if has_no_password(user) {
+        return Err(format!("the account {user} is locked or has no password"));
+    }
+    let first = match privileged(&CHKPWD) {
+        None => "unix_chkpwd is missing or not set-id".to_string(),
+        Some(p) => match run(p, &[user, "chkexpiry"], b"") {
+            Some(s) if READ_THE_ACCOUNT.contains(&s) => return Ok(()),
+            Some(s) => format!("{p} does not work for {user} (status {s})"),
+            None => format!("{p} does not run"),
+        },
+    };
+    su_ready(privileged(&SU), local(user)).map_err(|second| format!("{first}; {second}"))
+}
+
+/// What `unix_chkpwd user chkexpiry` ends with when it could read the account: all is
+/// well, the password has to be changed, the account or the password has expired. The
+/// password itself is still checked as before.
+const READ_THE_ACCOUNT: [i32; 4] = [PAM_SUCCESS, 12, 13, 27];
+
+/// `passwd -S` of one's own account, where there is such a thing: `L` or `LK` is one
+/// that no password opens (made for keys or an automatic login).
+fn has_no_password(user: &str) -> bool {
+    let out = Command::new("passwd").args(["-S", user]).env_clear().env("PATH", "/usr/bin:/bin").env("LANG", "C").stdin(Stdio::null()).stderr(Stdio::null()).output();
+    out.is_ok_and(|o| o.status.success() && locked_status(&String::from_utf8_lossy(&o.stdout), user))
+}
+
+fn locked_status(line: &str, user: &str) -> bool {
+    let mut w = line.split_whitespace();
+    w.next() == Some(user) && matches!(w.next(), Some("L" | "LK"))
+}
+
+/// Whether the account is in the machine's own files, not in a directory.
+fn local(user: &str) -> bool {
+    std::fs::read_to_string("/etc/passwd").is_ok_and(|t| t.lines().any(|l| l.split(':').next() == Some(user)))
+}
+
+fn su_ready(su: Option<&str>, local: bool) -> Result<(), String> {
+    let p = su.ok_or("su is missing or not set-id")?;
+    let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.into());
+    // BusyBox's own reads the shadow file itself and knows no PAM.
+    if real.file_name().is_some_and(|n| ["busybox", "bbsuid"].iter().any(|b| n.to_string_lossy().starts_with(b))) {
+        return Ok(());
+    }
+    // PAM's su asks pam_unix for a local account, and that asks the same unix_chkpwd that
+    // has just failed (Linux-PAM 1.6 on, seen on Debian 13): no right password passes.
+    if local {
+        return Err("su checks a local account through unix_chkpwd too".into());
+    }
+    // 126 and 127: a library or the loader is gone.
+    if !matches!(run(p, &["--version"], b""), Some(s) if s < 126) {
+        return Err(format!("{p} does not run"));
+    }
+    pam_ready("su", &PAM_FILES.map(Path::new), &module_folders())
+}
+
+const PAM_FILES: [&str; 3] = ["/etc/pam.d", "/usr/lib/pam.d", "/usr/share/pam.d"];
+/// Modules that never look at a password, and pam_unix, which does not know an account
+/// that is not local.
+const NO_PASSWORD: [&str; 8] = ["pam_unix", "pam_rootok", "pam_deny", "pam_warn", "pam_env", "pam_faildelay", "pam_wheel", "pam_nologin"];
+
+fn module_folders() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = ["/lib/security", "/lib64/security", "/usr/lib/security", "/usr/lib64/security"].map(PathBuf::from).into();
+    // Debian's have the machine's name between.
+    for top in ["/usr/lib", "/lib"] {
+        v.extend(std::fs::read_dir(top).into_iter().flatten().flatten().map(|e| e.path().join("security")).filter(|p| p.is_dir()));
+    }
+    v
+}
+
+/// Whether the PAM service `name` can ask for a password: its file is there, so are
+/// the files it includes and the modules they name, and one of them checks passwords.
+fn pam_ready(name: &str, files: &[&Path], modules: &[PathBuf]) -> Result<(), String> {
+    let mut checks = 0;
+    pam_walk(name, files, modules, 0, &mut checks)?;
+    if checks == 0 {
+        return Err(format!("PAM's {name} has nothing that checks a password"));
+    }
+    Ok(())
+}
+
+fn pam_walk(name: &str, files: &[&Path], modules: &[PathBuf], depth: u8, checks: &mut u32) -> Result<(), String> {
+    if depth > 8 {
+        return Err(format!("PAM's {name} includes itself"));
+    }
+    let text = files.iter().find_map(|d| std::fs::read_to_string(d.join(name)).ok()).ok_or_else(|| format!("PAM's {name} is missing"))?;
+    for line in text.replace("\\\n", " ").lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if let Some(other) = line.strip_prefix("@include") {
+            pam_walk(other.trim(), files, modules, depth + 1, checks)?;
+            continue;
+        }
+        let (kind, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        // A dash: the module may be missing.
+        let (kind, may_miss) = kind.strip_prefix('-').map_or((kind, false), |k| (k, true));
+        if !kind.eq_ignore_ascii_case("auth") {
+            continue;
+        }
+        let rest = rest.trim_start();
+        // The control is one word, or several in brackets.
+        let (control, rest) = match rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+            Some((_, r)) => ("", r),
+            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        let what = rest.split_whitespace().next().unwrap_or("");
+        if matches!(control, "include" | "substack") {
+            pam_walk(what, files, modules, depth + 1, checks)?;
+            continue;
+        }
+        let there = if what.starts_with('/') { Path::new(what).is_file() } else { modules.iter().any(|d| d.join(what).is_file()) };
+        if !there && !may_miss {
+            return Err(format!("PAM's {name} names {what}, which is missing"));
+        }
+        let base = what.rsplit('/').next().unwrap_or(what);
+        if there && !NO_PASSWORD.contains(&base.trim_end_matches(".so")) {
+            *checks += 1;
+        }
+    }
+    Ok(())
 }
 
 /// Debug builds only: the password the tests type, so that no real one is needed.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "test-password"))]
 fn test_password() -> Option<String> {
     std::env::var("LITE_LOCK_TEST_PASSWORD").ok()
 }
 
 /// Checks `pw` for `user` (this process's own). Blocks: call it on a thread.
 pub fn check(user: &str, mut pw: Secret) -> Verdict {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "test-password"))]
     if let Some(t) = test_password() {
         std::thread::sleep(Duration::from_millis(150));
         return if t.as_bytes() == pw.0 { Verdict::Right } else { Verdict::Wrong };
@@ -207,6 +332,42 @@ mod tests {
     #[test]
     fn only_set_id_programs_are_trusted() {
         assert_eq!(privileged(&["/bin/sh", "/etc/passwd", "/no/such"]), None);
+    }
+
+    #[test]
+    fn a_locked_account_is_known() {
+        assert!(locked_status("ada L 2026-01-01 0 99999 7 -1\n", "ada") && locked_status("ada LK 2026-01-01", "ada"));
+        assert!(!locked_status("ada P 2026-01-01 0 99999 7 -1", "ada") && !locked_status("ada NP", "ada") && !locked_status("bob L", "ada") && !locked_status("", "ada"));
+    }
+
+    /// Files like Debian's, Fedora's and broken ones, in a folder of the test's own.
+    #[test]
+    fn a_broken_pam_file_is_noticed() {
+        let d = std::env::temp_dir().join(format!("lite-lock-pam-{}", std::process::id()));
+        let (etc, lib) = (d.join("etc"), d.join("lib"));
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::create_dir_all(&lib).unwrap();
+        for m in ["pam_unix.so", "pam_sss.so", "pam_rootok.so", "pam_deny.so", "pam_env.so"] {
+            std::fs::write(lib.join(m), "").unwrap();
+        }
+        let put = |n: &str, t: &str| std::fs::write(etc.join(n), t).unwrap();
+        let ask = |n: &str| pam_ready(n, &[&etc], std::slice::from_ref(&lib));
+        put("common-auth", "# all\nauth\t[success=2 default=ignore]\tpam_unix.so nullok\nauth\t[success=1 default=ignore]\tpam_sss.so use_first_pass\nauth requisite pam_deny.so\n");
+        put("debian", "auth sufficient pam_rootok.so\n@include common-auth\nsession required pam_not_here.so\n");
+        put("system-auth", "auth required pam_env.so\n-auth sufficient pam_gone.so\nauth sufficient \\\n  pam_sss.so\n");
+        put("fedora", "auth sufficient pam_rootok.so\nauth substack system-auth\n");
+        assert_eq!((ask("debian"), ask("fedora")), (Ok(()), Ok(())));
+        put("gone", "auth include not-a-file\n");
+        put("module", "auth required pam_unix.so\nauth required pam_gone.so\n");
+        put("unix", "auth required pam_unix.so\n");
+        put("deny", "auth sufficient pam_rootok.so\nauth required pam_deny.so\n");
+        put("empty", "");
+        put("round", "@include round\n");
+        for (n, why) in [("nothing", "nothing is missing"), ("gone", "not-a-file is missing"), ("module", "pam_gone.so"), ("deny", "checks a password"), ("unix", "checks a password"), ("empty", "checks a password"), ("round", "includes itself")] {
+            let e = ask(n).unwrap_err();
+            assert!(e.contains(why), "{n}: {e}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

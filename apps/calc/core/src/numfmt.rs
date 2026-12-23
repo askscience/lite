@@ -214,10 +214,32 @@ pub fn hms_from_serial(serial: f64) -> (u32, u32, u32) {
     (secs / 3600, secs / 60 % 60, secs % 60)
 }
 
+/// What comes before `AM` or `PM`, and whether it is `PM`.
+fn half_of_day(s: &str) -> Option<(&str, bool)> {
+    let at = s.len().checked_sub(2).filter(|a| s.is_char_boundary(*a))?;
+    let late = match s[at..].to_ascii_uppercase().as_str() {
+        "AM" => false,
+        "PM" => true,
+        _ => return None,
+    };
+    let rest = s[..at].trim_end();
+    rest.ends_with(|c: char| c.is_ascii_digit()).then_some((rest, late))
+}
+
 /// `2026-03-15`, `2026-03-15 14:30`, `15/03/2026`, `14:30`, `14:30:05`
 /// as a serial; None for anything else.
 pub fn parse_date_text(s: &str) -> Option<f64> {
     let s = s.trim();
+    // `6:45 PM`, `4PM`
+    if let Some((rest, late)) = half_of_day(s) {
+        let (day, time) = match rest.rsplit_once(' ') {
+            Some((d, t)) if d.contains(['-', '/']) => (parse_date_text(d)?, t),
+            _ => (0.0, rest),
+        };
+        let (h, tail) = time.split_once(':').unwrap_or((time, "0"));
+        let h = h.trim().parse::<u32>().ok().filter(|h| (1..=12).contains(h))?;
+        return Some(day + parse_date_text(&format!("{}:{tail}", h % 12 + if late { 12 } else { 0 }))?);
+    }
     let (date_part, time_part) = match s.split_once(' ') {
         Some((d, t)) if d.contains(['-', '/']) => (Some(d), Some(t)),
         _ if s.contains(':') && !s.contains(['-', '/']) => (None, Some(s)),
@@ -325,6 +347,12 @@ fn pieces(section: &str, token_chars: &[char]) -> Vec<Piece> {
                 }
                 out.push(Piece::Tok(s));
             }
+            // The part of a second.
+            '.' if token_chars.contains(&'s') && chars.get(i + 1) == Some(&'0') && matches!(out.last(), Some(Piece::Tok(t)) if t.starts_with('s')) => {
+                let n = chars[i + 1..].iter().take_while(|c| **c == '0').count();
+                out.push(Piece::Tok(format!(".{}", "0".repeat(n))));
+                i += n + 1;
+            }
             _ => {
                 // AM/PM and A/P.
                 let rest: String = chars[i..].iter().take(5).collect::<String>().to_ascii_uppercase();
@@ -347,8 +375,21 @@ fn pieces(section: &str, token_chars: &[char]) -> Vec<Piece> {
 fn format_date(serial: f64, section: &str) -> String {
     let ps = pieces(section, &['y', 'm', 'd', 'h', 's']);
     let ampm = ps.iter().any(|p| matches!(p, Piece::Tok(t) if t == "ampm" || t == "ap"));
+    // `ss.000`: as many places as are asked are shown, and the rest is rounded.
+    let places = ps.iter().filter_map(|p| if let Piece::Tok(t) = p { t.strip_prefix('.').map(str::len) } else { None }).max().unwrap_or(0).min(9);
+    let unit = 86_400.0 * 10f64.powi(places as i32);
+    let serial = if places > 0 { (serial * unit).round() / unit } else { serial };
     let (y, mo, d) = ymd_from_serial(serial);
-    let (h, mi, s) = hms_from_serial(serial);
+    let (h, mi, s, part) = if places > 0 {
+        // In the units shown: a time is not rounded up to the next second.
+        let n = ((serial - serial.floor()) * unit).round() as u64;
+        let ten = 10u64.pow(places as u32);
+        let s = n / ten % 86_400;
+        ((s / 3600) as u32, (s / 60 % 60) as u32, (s % 60) as u32, format!("{:0places$}", n % ten))
+    } else {
+        let (h, mi, s) = hms_from_serial(serial);
+        (h, mi, s, String::new())
+    };
     let weekday = (serial.floor() as i64 + 6).rem_euclid(7) as usize; // serial 1 was a Sunday
     let mut out = String::new();
     for (idx, p) in ps.iter().enumerate() {
@@ -378,6 +419,7 @@ fn format_date(serial: f64, section: &str) -> String {
                         let hh = if ampm { (h + 11) % 12 + 1 } else { h };
                         if t == "hh" { format!("{hh:02}") } else { hh.to_string() }
                     }
+                    t2 if t2.starts_with('.') => format!(".{}", &part[..(t2.len() - 1).min(places)]),
                     "s" => s.to_string(),
                     "ss" => format!("{s:02}"),
                     "ampm" => if h < 12 { "AM".into() } else { "PM".into() },

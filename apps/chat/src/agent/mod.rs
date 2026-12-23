@@ -107,6 +107,10 @@ pub struct TurnEnd {
     pub log: Vec<Value>,
     pub apps: Vec<String>,
     pub allow_all: bool,
+    /// A call that waits for a spoken yes, exactly as it will run.
+    pub parked: Option<(String, Value)>,
+    /// The assistant asked something aloud: the user's next words answer it.
+    pub asked_aloud: bool,
     /// Estimated tokens of the last request.
     pub used: usize,
     pub stats: Vec<RequestStat>,
@@ -204,6 +208,11 @@ pub struct TurnInput {
     /// The user's words and the context lines.
     pub text: String,
     pub context: String,
+    /// The question was spoken and the answer will be read aloud: nothing is
+    /// asked with a card, the assistant asks aloud.
+    pub voice: bool,
+    /// The call the user just agreed to aloud ([`TurnEnd::parked`]): it runs first.
+    pub consent: Option<(String, Value)>,
     /// The conversation's id, for its title and summary.
     pub conversation: String,
     /// The apps with servers and their names in the UI language; `None`: found
@@ -243,6 +252,11 @@ struct Turn<'a> {
     stopped: bool,
     /// What the user saw of an answer that was stopped.
     partial: String,
+    /// A call parked for the user's spoken answer.
+    parked: Option<(String, Value)>,
+    asked_aloud: bool,
+    /// The call that runs now was agreed to aloud.
+    consented: bool,
 }
 
 /// Runs one turn to its end and sends [`Ev::Done`]. Afterwards, on the same
@@ -269,6 +283,9 @@ pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, 
         next_ask: 1,
         stopped: false,
         partial: String::new(),
+        parked: None,
+        asked_aloud: false,
+        consented: false,
     };
     let end = t.turn();
     let ep = t.inp.ep.clone();
@@ -363,7 +380,10 @@ impl Turn<'_> {
     fn turn(&mut self) -> TurnEnd {
         let mut log = std::mem::take(&mut self.inp.log);
         let turn_start = log.len();
-        log.push(msg("user", prompt::user_message(&self.inp.context, &self.inp.text)));
+        let mut question = prompt::user_message(&self.inp.context, &self.inp.text);
+        if self.inp.voice {
+            question = format!("{}\n\n{question}", prompt::VOICE_STYLE);
+        }
         self.step(Step::Thinking, None);
         let mut reply = String::new();
         let mut earlier: Vec<String> = Vec::new();
@@ -374,6 +394,23 @@ impl Turn<'_> {
         let mut nudged = false;
         let mut stuck = false;
         let mut iteration = 0;
+        // The call the user agreed to aloud runs as it was parked.
+        if let Some((name, args)) = self.inp.consent.take() {
+            self.consented = true;
+            let result = self.call(&name, &args);
+            self.consented = false;
+            question.push_str("\n\n");
+            match result {
+                Outcome::Result(r) => {
+                    question.push_str(&prompt::consented_note(&name, &args, &r));
+                    if !r.starts_with("Error") {
+                        last_ok = Some(repeat_key(&name, &args));
+                    }
+                }
+                Outcome::Stopped => self.stopped = true,
+            }
+        }
+        log.push(msg("user", question));
         // A server on this machine that Lite starts when asked (lite_ai::launch):
         // started now if it is down, and not stopped for idleness while the
         // turn runs. A remote service is none of this.
@@ -452,7 +489,7 @@ impl Turn<'_> {
                                     prompt::STOPPED.to_string()
                                 }
                                 Outcome::Result(r) => {
-                                    if r.starts_with("Error") || r.starts_with("Denied") {
+                                    if r.starts_with("Error") || r.starts_with("Denied") || r.starts_with("Not run") {
                                         last_ok = None;
                                     } else {
                                         last_ok = Some(key);
@@ -540,6 +577,8 @@ impl Turn<'_> {
             log,
             apps: self.inp.apps.clone(),
             allow_all: self.inp.allow_all,
+            parked: self.parked.take().filter(|_| !self.stopped),
+            asked_aloud: self.asked_aloud,
             used: self.used,
             stats: std::mem::take(&mut self.stats),
         }
@@ -759,6 +798,10 @@ impl Turn<'_> {
     fn builtin_question(&mut self, args: &Value) -> Outcome {
         let question = args.get("question").and_then(Value::as_str).unwrap_or("").to_string();
         let options: Vec<String> = args.get("options").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        // A password is never said aloud: that one keeps its card.
+        if self.inp.voice && !args.get("secret").and_then(Value::as_bool).unwrap_or(false) {
+            return self.aloud(prompt::QUESTION_ALOUD);
+        }
         let req = AskReq {
             id: 0,
             kind: AskKind::Question,
@@ -780,7 +823,17 @@ impl Turn<'_> {
         }
     }
 
+    /// A spoken turn has no card: the assistant asks aloud and the user's next
+    /// words are the answer.
+    fn aloud(&mut self, note: &str) -> Outcome {
+        self.asked_aloud = true;
+        Outcome::Result(json!({"asked_aloud": true, "note": note}).to_string())
+    }
+
     fn builtin_plan(&mut self, args: &Value) -> Outcome {
+        if self.inp.voice {
+            return self.aloud(prompt::PLAN_ALOUD);
+        }
         let steps: Vec<String> = args.get("steps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let req = AskReq {
             id: 0,
@@ -804,6 +857,9 @@ impl Turn<'_> {
     }
 
     fn builtin_choice(&mut self, args: &Value) -> Outcome {
+        if self.inp.voice {
+            return self.aloud(prompt::QUESTION_ALOUD);
+        }
         let options: Vec<AskOpt> = args
             .get("options")
             .and_then(Value::as_array)
@@ -864,7 +920,17 @@ impl Turn<'_> {
             self.inp.apps.push(app_id.clone());
             Some(self.tb.app_doc(app))
         };
-        if destructive && !self.inp.allow_all {
+        if destructive && !self.inp.allow_all && !self.consented {
+            if self.inp.voice {
+                // One at a time: a spoken yes answers one question.
+                let (first, params) = self.parked.get_or_insert_with(|| (name.to_string(), args.clone()));
+                self.asked_aloud = true;
+                let note = prompt::consent_aloud(first, params);
+                return Outcome::Result(match doc {
+                    Some(d) => format!("{note}\n\n{d}"),
+                    None => note,
+                });
+            }
             let code = format!("{name} {}", serde_json::to_string(args).unwrap_or_default());
             let req = AskReq {
                 id: 0,

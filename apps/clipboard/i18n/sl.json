@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Odložišče",
+  "clip.nothing": "Ni še nič kopiranega",
+  "clip.unavailable": "Odložišče ni na voljo",
+  "clip.count.one": "{count} element · {shortcut}",
+  "clip.count.two": "{count} elementa · {shortcut}",
+  "clip.count.few": "{count} elementi · {shortcut}",
+  "clip.count.other": "{count} elementov · {shortcut}",
+  "lite.clipboard.search": "Iskanje",
+  "lite.clipboard.image": "Slika",
+  "lite.clipboard.no_match": "Ni rezultatov",
+  "lite.clipboard.off": "Zgodovina odložišča je izklopljena",
+  "lite.clipboard.off.body": "Vklopite jo, da znova najdete, kar ste kopirali.",
+  "lite.clipboard.nothing.body": "Sem pride, kar kopirate: besedilo in slike."
+}

@@ -125,11 +125,14 @@ compares it with where it left master and picks:
 
 A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 `[build: lite-browser]`, `[build: games]` and `[build: swayfx]` those jobs,
-`[build: all]` the whole workspace. The last commit of a push counts.
+`[build: all]` the whole workspace. `[tests: lite-word lite-calc]` keeps the test
+programs of these crates, for tests on files that stay out of the repository
+(`scripts/office-corpus.py --exe`). The last commit of a push counts.
 
 | Artifact | Holds |
 |---|---|
 | `lite-bin` | the programs, and `COMMIT` with the commit they are from |
+| `lite-tests` | the test programs a message asked for, as `<crate>-test` |
 | `browser-deb` | `lite-browser` for Debian 13, as its archive |
 | `games-glibc` | the games for glibc, as their archives |
 | `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |
@@ -137,6 +140,10 @@ A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 The programs are uploaded before the tests run, so they are there when a test
 fails. They are optimized like a release but without link-time optimization:
 right for trying things, not for the figures in [performance.md](performance.md).
+`scripts/shell-test.py --bin DIR` and `scripts/lock-test.py --bin DIR` run a build's
+panels and lock screen in a private headless sway, with a home, buses, sound server and
+lights of their own, and leave a picture of each. The two helpers they need
+(`clickbot`, `typebot`) and the lock screen's test build are in `lite-test-bin`.
 Artifacts are kept three days. To fetch one:
 
 ```sh

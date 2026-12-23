@@ -496,7 +496,7 @@ pub struct Line {
 pub type Measure<'a> = dyn FnMut(&str, f32, Weight) -> f32 + 'a;
 
 fn line_metrics(size: f32) -> (f32, f32) {
-    let h = (size * 1.43).round().max(LH);
+    let h = (lite_ui::theme::text_size(size) * 1.43).round().max(lite_ui::theme::line(LH));
     (h, (h * 0.5 + size * 0.36).round())
 }
 
@@ -818,7 +818,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                 for (k, r) in rows.into_iter().enumerate() {
                     let first = k == 0;
                     let last = k + 1 == n;
-                    let h = LH - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
+                    let h = lite_ui::theme::line(LH) - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
                     let base = if first { 20.0 } else { 14.0 };
                     let w = m(&r, 13.0, Weight::Mono);
                     let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: ix + 10.0, w, text: r, style: st, dy: 0.0 }] };
@@ -911,7 +911,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                             }
                             let pad_top = if k == 0 { 5.0 } else { 0.0 };
                             let pad_bot = if k + 1 == n { 5.0 } else { 0.0 };
-                            let h = LH + pad_top + pad_bot;
+                            let h = lite_ui::theme::line(LH) + pad_top + pad_bot;
                             out.push(Line {
                                 y,
                                 h,

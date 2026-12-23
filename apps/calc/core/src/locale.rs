@@ -94,7 +94,7 @@ impl Locale {
         }
     }
 
-    fn date(&self, n: f64) -> String {
+    pub fn date(&self, n: f64) -> String {
         let (y, m, d) = numfmt::ymd_from_serial(n);
         let s = self.date;
         match self.order {

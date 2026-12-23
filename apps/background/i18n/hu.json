@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Asztal",
+  "ctx.exitFullscreenFor": "Kilépés a teljes képernyőből ({name})",
+  "ctx.newWorkspace": "Új munkaterület",
+  "ctx.removeWorkspace": "Munkaterület eltávolítása",
+  "ctx.switchToWorkspace": "Váltás munkaterületre",
+  "ctx.workspaceNumber": "{n}. munkaterület",
+  "ctx.layout": "Elrendezés",
+  "ctx.layoutTiling": "Csempézés",
+  "ctx.layoutWindows": "Ablakok",
+  "widgets.edit": "Widgetek szerkesztése"
+}

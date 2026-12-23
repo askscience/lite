@@ -29,7 +29,9 @@ use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
 use lite_office::shell::{Ev, Shell, HEADER};
+use lite_ui::autocomplete::Autocomplete;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
+use lite_ui::dnd::Dropped;
 use lite_ui::field::TextField;
 use lite_ui::filechooser::{Filter, Options};
 use lite_ui::grid::{Axis, Block, Grid};
@@ -159,6 +161,8 @@ pub enum Drag {
     Chart(usize, f32, f32),
     ChartSize(usize),
     Pick,
+    /// The corner of these cells, to go on with them.
+    Fill(Block),
 }
 
 pub struct Calc {
@@ -186,6 +190,12 @@ pub struct Calc {
     /// The filter column or the sheet a popup is about.
     pub about: usize,
     pub header_row: bool,
+    /// Further columns to sort by after the first, and whether down from the last.
+    pub then: Vec<(usize, bool)>,
+    /// Functions and names that begin with the word being typed in a formula, where that
+    /// word is in it, and whether the arrows went to one.
+    pub hints: Autocomplete,
+    pub hint: (usize, usize, bool),
     pub copied: Option<input::Copied>,
     pub jobs: Jobs<Answer>,
     pub recover: Vec<Recovery>,
@@ -210,15 +220,17 @@ pub fn filter() -> Filter {
 
 fn blank() -> Doc {
     let name = format!("{} 1", t("plugin.calc.tabs.base"));
-    Doc::new(Workbook { sheets: vec![Sheet::named(&name)], active: 0 }, "", locale())
+    Doc::new(Workbook { sheets: vec![Sheet::named(&name)], ..Default::default() }, "", locale())
 }
 
 impl Calc {
     fn new(id: Id, started: Instant) -> Calc {
+        let mut grid = Grid::new();
+        grid.handle = true;
         Calc {
             sh: Shell::new(id, "apps/calc"),
             d: blank(),
-            grid: Grid::new(),
+            grid,
             zoom: 1.0,
             anchor: (0, 0),
             active: (0, 0),
@@ -237,6 +249,9 @@ impl Calc {
             tabs_from: 0,
             about: 0,
             header_row: true,
+            then: Vec::new(),
+            hints: Autocomplete::new(""),
+            hint: (0, 0, false),
             copied: None,
             jobs: Jobs::new().expect("a socket pair"),
             recover: Vec::new(),
@@ -253,7 +268,8 @@ impl Calc {
     }
 
     pub fn sel(&self) -> Block {
-        Block::of(self.anchor, self.active)
+        let b = Block::of(self.anchor, self.active);
+        if b.is_cell() { b } else { self.grid.spread(b) }
     }
 
     // ---------- The document ----------
@@ -270,6 +286,8 @@ impl Calc {
         self.d = d;
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.edit = None;
+        self.hints.close();
+        self.then.clear();
         self.chart = None;
         self.copied = None;
         self.saved_at = None;
@@ -405,6 +423,11 @@ impl Calc {
                         }
                         (Ok(l), None) => {
                             let d = Doc::opened(*l, Some(path.clone()), &files::title_of(&path), locale());
+                            if d.path.is_none() {
+                                self.show(cx, d);
+                                self.sh.say(cx, t("lite.office.damaged"), true);
+                                continue;
+                            }
                             self.show(cx, d);
                             STORE.touch(&path);
                             notify_widgets();
@@ -469,27 +492,13 @@ impl Calc {
         let i = self.d.wb.active;
         self.hidden = lite_calc_core::workbook::hidden_rows(self.d.sheet(), &self.d.values[i]);
         let s = self.d.sheet();
-        let mut w = vec![COL_W; s.cols as usize];
-        for (k, v) in &s.col_widths {
-            if let Some(x) = k.parse::<usize>().ok().and_then(|k| w.get_mut(k)) {
-                *x = *v as f32;
-            }
-        }
-        let mut h = vec![ROW_H; s.rows as usize];
-        for (k, v) in &s.row_heights {
-            if let Some(x) = k.parse::<usize>().ok().and_then(|k| h.get_mut(k.wrapping_sub(1))) {
-                *x = *v as f32;
-            }
-        }
-        for r in &self.hidden {
-            if let Some(x) = h.get_mut(*r as usize - 1) {
-                *x = 0.0;
-            }
-        }
-        let freeze = (s.freeze.rows as usize, s.freeze.cols as usize);
-        self.grid.cols = Axis::new(w.len(), |i| w[i]);
-        self.grid.rows = Axis::new(h.len(), |i| h[i]);
-        self.grid.frozen = (freeze.0.min(h.len()), freeze.1.min(w.len()));
+        let own: std::collections::BTreeMap<usize, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
+        self.grid.cols = Axis::new(s.cols as usize, COL_W, own);
+        let mut own: std::collections::BTreeMap<usize, f32> = s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<usize>().ok()?.checked_sub(1)?, *v as f32))).collect();
+        own.extend(self.hidden.iter().map(|r| (*r as usize - 1, 0.0)));
+        self.grid.rows = Axis::new(s.rows as usize, ROW_H, own);
+        self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
+        self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
         self.grid.layout(self.lay_grid);
     }
@@ -564,7 +573,7 @@ impl Calc {
         let new = self.sel();
         if was != (anchor, active) {
             for b in [old, new] {
-                if let Some(r) = self.grid.shown(b) {
+                if let Some(r) = self.grid.shown(self.grid.spread(b)) {
                     cx.mark_area(self.sh.id, r);
                 }
             }
@@ -588,6 +597,7 @@ impl Calc {
 
     pub fn show_sheet(&mut self, cx: &mut Cx<Self>, i: usize) {
         input::commit(self, cx);
+        self.then.clear();
         self.d.show_sheet(i);
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.chart = None;
@@ -619,6 +629,11 @@ fn g_rect(me: &Calc) -> R {
 }
 
 impl App for Calc {
+    /// Tab goes to the next cell.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open()
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
         if !self.traced {
@@ -667,6 +682,22 @@ impl App for Calc {
         }
         if !on && self.recover_due.is_some() {
             self.write_recovery();
+        }
+    }
+
+    fn takes_drops(&self) -> bool {
+        true
+    }
+
+    fn drag_over(&mut self, _cx: &mut Cx<Self>, _id: Id, at: Option<(f32, f32)>, picture: bool) -> bool {
+        at.is_some() && !picture && self.sh.popup.is_none() && !self.loading
+    }
+
+    fn dropped(&mut self, cx: &mut Cx<Self>, _id: Id, _at: (f32, f32), what: Dropped) {
+        if let Dropped::Files(f) = what {
+            if let Some(p) = f.into_iter().find(|p| filter().matches(&p.to_string_lossy())) {
+                self.leave(cx, Next::Open(p));
+            }
         }
     }
 

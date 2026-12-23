@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Skrivebord",
+  "ctx.exitFullscreenFor": "Forlad fuldskærm ({name})",
+  "ctx.newWorkspace": "Nyt arbejdsområde",
+  "ctx.removeWorkspace": "Fjern arbejdsområde",
+  "ctx.switchToWorkspace": "Skift til arbejdsområde",
+  "ctx.workspaceNumber": "Arbejdsområde {n}",
+  "ctx.layout": "Layout",
+  "ctx.layoutTiling": "Fliselayout",
+  "ctx.layoutWindows": "Vinduer",
+  "widgets.edit": "Rediger widgets"
+}

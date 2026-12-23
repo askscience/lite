@@ -162,7 +162,7 @@ pub fn look(me: &Word) -> Look {
     let color = |k: &str| crate::input::hex(v[k].as_str()?);
     let id = text("style");
     let p = s.doc.para_at(&s.sel.focus);
-    let num = p.and_then(|p| p.props.numbering.clone());
+    let num = p.and_then(|p| p.props.numbering.or_else(|| s.doc.styles.resolve_para(&p.props).numbering)).filter(|n| n.num != 0);
     let bullet = num.as_ref().is_some_and(|n| s.doc.numbering.level(n.num, n.level).is_some_and(|l| matches!(l.format, wordcraft_doc::section::NumFormat::Bullet)));
     let size = v["size"].as_f64().map(|x| if x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x}") });
     Look {
@@ -485,6 +485,16 @@ fn head(me: &mut Word, cv: &mut Canvas, r: R, title: &str) {
     me.sh.text.draw_fit(cv, title, x, r.1 + PANE_HEAD / 2.0 + 5.0, 13.5, Weight::Medium, th.color("palette.text"), r.2 - 90.0);
 }
 
+/// What an empty pane says, over as many lines as it takes.
+fn hint(me: &mut Word, cv: &mut Canvas, list: R, s: &str) {
+    let muted = theme::current().color("palette.muted");
+    let mut spans = Vec::new();
+    me.sh.text.wrap(s, 12.5, Weight::Regular, list.2 - 28.0, &mut spans);
+    for (i, &(a, b)) in spans.iter().enumerate() {
+        me.sh.text.draw(cv, &s[a..b], list.0 + 14.0, list.1 + 16.0 + i as f32 * theme::line(18.0), 12.5, Weight::Regular, muted);
+    }
+}
+
 fn paint_outline(me: &mut Word, cv: &mut Canvas) {
     let r = me.lay_outline;
     if !cv.visible(r.0, r.1, r.2, r.3) {
@@ -498,13 +508,7 @@ fn paint_outline(me: &mut Word, cv: &mut Canvas) {
     head(me, cv, r, t("plugin.word.toolbar.outline"));
     let list = (r.0, r.1 + PANE_HEAD, r.2 - 1.0, r.3 - PANE_HEAD);
     if me.outline.is_empty() {
-        let mut spans = Vec::new();
-        let s = t("plugin.word.nav.empty");
-        me.sh.text.wrap(s, 12.5, Weight::Regular, r.2 - 28.0, &mut spans);
-        for (i, &(a, b)) in spans.iter().enumerate() {
-            me.sh.text.draw(cv, &s[a..b], r.0 + 14.0, list.1 + 16.0 + i as f32 * theme::line(18.0), 12.5, Weight::Regular, muted);
-        }
-        return;
+        return hint(me, cv, list, t("plugin.word.nav.empty"));
     }
     let (outline, text, hover, off) = (&me.outline, &mut me.sh.text, me.hover, me.outline_scroll.offset());
     clipped(cv, list, |cv| {
@@ -538,9 +542,7 @@ fn paint_comments(me: &mut Word, cv: &mut Canvas) {
     let list = (r.0 + 1.0, r.1 + PANE_HEAD, r.2 - 1.0, r.3 - PANE_HEAD);
     let cards = cards(me);
     if cards.is_empty() {
-        let s = t("plugin.word.comments.empty");
-        me.sh.text.draw_fit(cv, s, r.0 + 14.0, list.1 + 16.0, 12.5, Weight::Regular, muted, r.2 - 28.0);
-        return;
+        return hint(me, cv, list, t("plugin.word.comments.empty"));
     }
     let (text, hover, off, now) = (&mut me.sh.text, me.hover, me.comments_scroll.offset(), me.comment);
     clipped(cv, list, |cv| {

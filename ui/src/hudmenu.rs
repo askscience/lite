@@ -9,6 +9,7 @@
 //! returns the rectangles a click can land on. The heights are constants, so a
 //! menu lays itself out before painting.
 
+use crate::access::{self, Info, Role};
 use crate::button::IconButton;
 use crate::canvas::{fill_rect, fill_rrect};
 use crate::feedback;
@@ -28,6 +29,8 @@ pub const ROW_H: f32 = 40.0;
 pub const ROW_SUB_H: f32 = 46.0;
 pub const SLIDER_H: f32 = 46.0;
 pub const NOTE_H: f32 = 30.0;
+/// The room of a row's picture.
+pub const PICTURE: (f32, f32) = (56.0, 38.0);
 /// The gap between sections.
 pub const GAP: f32 = 6.0;
 /// A quiet icon button in a row or a label.
@@ -123,9 +126,9 @@ pub fn hero(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, h: &Hero) 
 pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str, value: Option<&str>) -> f32 {
     let base = y + 10.0 + 11.0;
     let s = label.to_uppercase();
-    let lw = text.draw_fit(cv, &s, x + 10.0, base, 10.0, Weight::Mono, muted(), w - 60.0);
+    let end = text.draw_fit(cv, &s, x + 10.0, base, 10.0, Weight::Mono, muted(), w - 60.0);
     if let Some(v) = value {
-        text.draw(cv, v, x + 10.0 + lw + 8.0, base, 10.5, Weight::Mono, muted());
+        text.draw(cv, v, end + 8.0, base, 10.5, Weight::Mono, muted());
     }
     x + w - 4.0
 }
@@ -144,6 +147,8 @@ pub fn label_button(right: f32, y: f32) -> R {
 #[derive(Default)]
 pub struct Row<'a> {
     pub icon: &'a str,
+    /// A small picture instead of the icon, drawn as it is ([`PICTURE`] at most).
+    pub picture: Option<&'a crate::tiny_skia::Pixmap>,
     pub title: &'a str,
     pub sub: Option<&'a str>,
     /// A small mono value at the end (a strength, a battery).
@@ -176,12 +181,18 @@ pub fn row_height(sub: bool) -> f32 {
 /// Paints a row in `r`; returns its buttons' rectangles, in `buttons` order.
 pub fn row(cv: &mut Canvas, text: &mut Text, r: R, row: &Row) -> Vec<R> {
     if row.action && !row.disabled {
+        access::add(cv, r, || Info::new(Role::Row, row.title).on(row.selected));
         widgets::highlight(cv, r, 10.0, 0.08, row.hover);
     }
     let cy = r.1 + r.3 / 2.0;
     let fade = |c: Color| if row.disabled { crate::color::fade(c, 0.5) } else { c };
     let mut x = r.0 + 10.0;
-    if !row.icon.is_empty() {
+    if let Some(p) = row.picture {
+        let s = cv.scale();
+        let (w, h) = (p.width() as f32 / s, p.height() as f32 / s);
+        cv.draw_device_pixmap((x + (PICTURE.0 - w) / 2.0 - 4.0).round(), (cy - h / 2.0).round(), p.as_ref(), &Default::default());
+        x += PICTURE.0 + 6.0;
+    } else if !row.icon.is_empty() {
         icon::draw(cv, row.icon, x + 8.5, cy, 17.0, fade(if row.selected { text_color() } else { col("palette.faint") }));
         x += 17.0 + 12.0;
     }
@@ -238,6 +249,8 @@ pub fn slider_row(cv: &mut Canvas, text: &mut Text, r: R, lead: &str, lead_hover
     let th = theme::current();
     fill_rrect(cv, x0, cy - 2.0, x1 - x0, 4.0, 2.0, th.color("control.slider_track"));
     let v = value.clamp(0.0, 1.0);
+    let pad = crate::nav::SLIDER_PAD;
+    access::add(cv, (x0 - pad, cy - 12.0, x1 - x0 + 2.0 * pad, 24.0), || Info::new(Role::Slider, "").value(v).disabled(disabled));
     let kx = x0 + (x1 - x0) * v;
     let fill = if disabled { th.color("control.slider_inactive") } else { text_color() };
     if kx > x0 {

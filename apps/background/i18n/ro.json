@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Desktop",
+  "ctx.exitFullscreenFor": "Ieși din ecranul complet ({name})",
+  "ctx.newWorkspace": "Spațiu de lucru nou",
+  "ctx.removeWorkspace": "Elimină spațiul de lucru",
+  "ctx.switchToWorkspace": "Treci la spațiul de lucru",
+  "ctx.workspaceNumber": "Spațiul de lucru {n}",
+  "ctx.layout": "Aspect",
+  "ctx.layoutTiling": "Plasare automată",
+  "ctx.layoutWindows": "Ferestre",
+  "widgets.edit": "Editează widgeturile"
+}

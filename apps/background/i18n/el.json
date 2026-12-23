@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Επιφάνεια εργασίας",
+  "ctx.exitFullscreenFor": "Έξοδος από πλήρη οθόνη ({name})",
+  "ctx.newWorkspace": "Νέος χώρος εργασίας",
+  "ctx.removeWorkspace": "Αφαίρεση χώρου εργασίας",
+  "ctx.switchToWorkspace": "Μετάβαση σε χώρο εργασίας",
+  "ctx.workspaceNumber": "Χώρος εργασίας {n}",
+  "ctx.layout": "Διάταξη",
+  "ctx.layoutTiling": "Πλακίδια",
+  "ctx.layoutWindows": "Παράθυρα",
+  "widgets.edit": "Επεξεργασία γραφικών στοιχείων"
+}

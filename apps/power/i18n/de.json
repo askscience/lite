@@ -3,5 +3,10 @@
   "lite.power.suspend": "Bereitschaft",
   "lite.power.logout": "Abmelden",
   "lite.power.reboot": "Neu starten",
-  "lite.power.poweroff": "Herunterfahren"
+  "lite.power.poweroff": "Herunterfahren",
+  "power.restartConfirmTitle": "Diesen Rechner neu starten?",
+  "power.restartConfirmBody": "Der Rechner wird jetzt neu gestartet. Speichern Sie zuerst Ihre geöffnete Arbeit.",
+  "power.powerOffConfirmTitle": "Diesen Rechner ausschalten?",
+  "power.powerOffConfirmBody": "Der Rechner wird jetzt heruntergefahren. Speichern Sie zuerst Ihre geöffnete Arbeit.",
+  "common.cancel": "Abbrechen"
 }

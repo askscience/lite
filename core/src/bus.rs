@@ -69,7 +69,7 @@ pub fn panel_closed(me: &str) {
 
 /// The settings file changed: the apps that show settings read it again.
 pub fn settings_changed() {
-    for app in [BAR, DOCK, BACKGROUND, SETTINGS, LOCK] {
+    for app in [BAR, DOCK, BACKGROUND, SETTINGS, LOCK, CLIPBOARD] {
         send(app, "reload");
     }
 }

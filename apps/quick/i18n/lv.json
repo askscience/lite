@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Se",
   "lite.quick.monthYear": "{year}. gada {month}",
   "lite.quick.calendarMissing": "Kalendārs nav instalēts",
-  "lite.quick.calendarMissingBody": "Instalējiet lite-calendar, lai šeit redzētu savus notikumus."
+  "lite.quick.calendarMissingBody": "Instalējiet lite-calendar, lai šeit redzētu savus notikumus.",
+  "settings.power.keyboardBacklight": "Klaviatūras apgaismojums",
+  "power.mode": "Barošanas režīms",
+  "power.saver": "Enerģijas taupīšana",
+  "power.balanced": "Līdzsvarots",
+  "power.performance": "Veiktspēja",
+  "clock.nextAlarm": "Nākamais modinātājs",
+  "clock.tomorrow": "Rīt",
+  "common.ok": "Labi",
+  "lite.quick.bt.confirm": "Vai {name} rāda {code}?",
+  "lite.quick.bt.show": "Ievadiet {code} ierīcē {name} un nospiediet Enter.",
+  "lite.quick.bt.pin": "Ierīces {name} PIN kods"
 }

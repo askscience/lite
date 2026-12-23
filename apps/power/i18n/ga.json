@@ -3,5 +3,10 @@
   "lite.power.suspend": "Cuir ar fionraí",
   "lite.power.logout": "Logáil amach",
   "lite.power.reboot": "Atosaigh",
-  "lite.power.poweroff": "Múch"
+  "lite.power.poweroff": "Múch",
+  "power.restartConfirmTitle": "Atosaigh an meaisín seo?",
+  "power.restartConfirmBody": "Atosóidh sé anois. Sábháil aon obair atá oscailte ar dtús.",
+  "power.powerOffConfirmTitle": "Múch an meaisín seo?",
+  "power.powerOffConfirmBody": "Múchfar é anois. Sábháil aon obair atá oscailte ar dtús.",
+  "common.cancel": "Cealaigh"
 }

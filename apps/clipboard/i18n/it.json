@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Appunti",
+  "clip.nothing": "Non hai ancora copiato nulla",
+  "clip.unavailable": "Appunti non disponibili",
+  "clip.count.one": "{count} elemento · {shortcut}",
+  "clip.count.many": "{count} elementi · {shortcut}",
+  "clip.count.other": "{count} elementi · {shortcut}",
+  "lite.clipboard.search": "Cerca",
+  "lite.clipboard.image": "Immagine",
+  "lite.clipboard.no_match": "Nessun risultato",
+  "lite.clipboard.off": "La cronologia degli appunti è disattivata",
+  "lite.clipboard.off.body": "Attivala per ritrovare ciò che hai copiato.",
+  "lite.clipboard.nothing.body": "Qui finisce ciò che copi, testo e immagini."
+}

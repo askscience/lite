@@ -1,0 +1,14 @@
+{
+  "hud.clipboard": "Starpliktuve",
+  "clip.nothing": "Vēl nekas nav nokopēts",
+  "clip.unavailable": "Starpliktuve nav pieejama",
+  "clip.count.zero": "{count} vienumu · {shortcut}",
+  "clip.count.one": "{count} vienums · {shortcut}",
+  "clip.count.other": "{count} vienumi · {shortcut}",
+  "lite.clipboard.search": "Meklēt",
+  "lite.clipboard.image": "Attēls",
+  "lite.clipboard.no_match": "Nav rezultātu",
+  "lite.clipboard.off": "Starpliktuves vēsture ir izslēgta",
+  "lite.clipboard.off.body": "Ieslēdziet to, lai atkal atrastu nokopēto.",
+  "lite.clipboard.nothing.body": "Šeit nonāk viss, ko kopējat: teksts un attēli."
+}

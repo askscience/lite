@@ -20,6 +20,7 @@
 //! ac.paint(cv, &mut text);
 //! ```
 
+use crate::access;
 use crate::canvas::fill_rect;
 use crate::geom::{inside, R};
 use crate::keys::{code, Key};
@@ -240,6 +241,8 @@ impl Autocomplete {
         let r = self.rect;
         let radius = th.num("style.control_radius") + 2.0;
         widgets::card(cv, r, radius, th.color("palette.panel"));
+        // Its keys come from the field it belongs to.
+        let _parts = access::quiet(cv);
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let two = self.row_h() == ROW_H;
         for (k, rr) in self.rows.iter().enumerate() {

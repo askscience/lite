@@ -3,5 +3,10 @@
   "lite.power.suspend": "Призупинити",
   "lite.power.logout": "Вийти",
   "lite.power.reboot": "Перезавантажити",
-  "lite.power.poweroff": "Вимкнути"
+  "lite.power.poweroff": "Вимкнути",
+  "power.restartConfirmTitle": "Перезавантажити цю машину?",
+  "power.restartConfirmBody": "Вона перезавантажиться негайно. Спершу збережіть відкриту роботу.",
+  "power.powerOffConfirmTitle": "Вимкнути цю машину?",
+  "power.powerOffConfirmBody": "Вона вимкнеться негайно. Спершу збережіть відкриту роботу.",
+  "common.cancel": "Скасувати"
 }

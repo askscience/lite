@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Sâm",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Calendarul nu este instalat",
-  "lite.quick.calendarMissingBody": "Instalați lite-calendar pentru a vedea aici evenimentele."
+  "lite.quick.calendarMissingBody": "Instalați lite-calendar pentru a vedea aici evenimentele.",
+  "settings.power.keyboardBacklight": "Iluminarea tastaturii",
+  "power.mode": "Mod de alimentare",
+  "power.saver": "Economisire energie",
+  "power.balanced": "Echilibrat",
+  "power.performance": "Performanță",
+  "clock.nextAlarm": "Următoarea alarmă",
+  "clock.tomorrow": "Mâine",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "{name} arată {code}?",
+  "lite.quick.bt.show": "Tastați {code} pe {name}, apoi apăsați Enter.",
+  "lite.quick.bt.pin": "PIN-ul pentru {name}"
 }

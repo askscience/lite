@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Clipboard",
+  "clip.nothing": "Nothing copied yet",
+  "clip.unavailable": "Clipboard unavailable",
+  "clip.count.one": "{count} item · {shortcut}",
+  "clip.count.other": "{count} items · {shortcut}",
+  "lite.clipboard.search": "Search",
+  "lite.clipboard.image": "Image",
+  "lite.clipboard.no_match": "No results",
+  "lite.clipboard.off": "Clipboard history is off",
+  "lite.clipboard.off.body": "Turn it on to find again what you copied.",
+  "lite.clipboard.nothing.body": "What you copy, text and pictures, lands here."
+}

@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Πρόχειρο",
+  "clip.nothing": "Δεν έχει αντιγραφεί τίποτε ακόμη",
+  "clip.unavailable": "Το πρόχειρο δεν είναι διαθέσιμο",
+  "clip.count.one": "{count} στοιχείο · {shortcut}",
+  "clip.count.other": "{count} στοιχεία · {shortcut}",
+  "lite.clipboard.search": "Αναζήτηση",
+  "lite.clipboard.image": "Εικόνα",
+  "lite.clipboard.no_match": "Κανένα αποτέλεσμα",
+  "lite.clipboard.off": "Το ιστορικό του προχείρου είναι ανενεργό",
+  "lite.clipboard.off.body": "Ενεργοποιήστε το για να βρείτε ξανά ό,τι αντιγράψατε.",
+  "lite.clipboard.nothing.body": "Ό,τι αντιγράφετε, κείμενο και εικόνες, έρχεται εδώ."
+}

@@ -18,6 +18,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::Canvas;
 use crate::color::fade;
 use crate::geom::{inside, R};
@@ -84,6 +85,7 @@ impl<'a> Select<'a> {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        access::add(cv, r, || Info::new(Role::Select, self.label).on(self.open).disabled(self.disabled));
         let th = theme::current();
         let radius = th.num("style.control_radius").min(r.3 / 2.0);
         crate::field::frame(cv, r, radius, self.open);
@@ -204,11 +206,13 @@ impl Menu {
         let th = theme::current();
         let r = self.rect;
         widgets::card(cv, r, th.num("style.control_radius") + 2.0, th.color("palette.panel"));
+        access::menu(cv, r, self.first, self.items.len().saturating_sub(self.rows()));
         for i in self.first..self.first + self.rows() {
             let Some(rr) = self.row_rect(i) else { continue };
             widgets::highlight(cv, rr, th.num("style.control_radius") - 2.0, 0.09, hover(i));
             let base = (rr.1 + rr.3 / 2.0 + 13.5 * 0.36).round();
             let fg = color(i);
+            access::add(cv, rr, || Info::new(Role::MenuItem, &self.items[i]).on(self.selected == Some(i)).disabled(fg == th.color("palette.faint")));
             text.draw(cv, &self.items[i], rr.0 + 10.0 + self.lead, base, 13.5, Weight::Regular, fg);
             extra(cv, text, i, rr, fg);
         }
@@ -589,6 +593,7 @@ impl ContextMenu {
         let r = self.rect;
         let radius = th.num("style.control_radius") + 2.0;
         crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("palette.panel"));
+        access::menu(cv, r, 0, 0);
         if self.max > 0.0 {
             let view = (r.0, r.1 + PAD, r.2, r.3 - 2.0 * PAD);
             crate::canvas::clipped(cv, view, |cv| self.paint_rows(cv, text));
@@ -626,6 +631,7 @@ impl ContextMenu {
                 }
                 Entry::Item(it) | Entry::Submenu(it, _) => {
                     let open = self.sub.as_ref().is_some_and(|(k, _)| *k == i);
+                    access::add(cv, rr, || Info::new(Role::MenuItem, &it.label).on(it.checked).disabled(it.disabled));
                     if self.hover == Some(i) || open {
                         widgets::highlight(cv, rr, (th.num("style.control_radius") - 2.0).max(0.0), 0.09, 1.0);
                     }

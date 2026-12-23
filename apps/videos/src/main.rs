@@ -1005,8 +1005,16 @@ impl App for Videos {
         cx.mark(self.id);
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
+    }
+
+    fn keeps_awake(&self) -> Option<Id> {
+        (self.player.active() && self.player.playing()).then_some(self.id)
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {

@@ -35,15 +35,23 @@ fn rank(order: &[&str], name: &str) -> usize {
     order.iter().position(|o| *o == name || (o.ends_with(':') && name.starts_with(o))).unwrap_or(order.len())
 }
 
+/// The newer names of the left and right sides, and the ones the writer uses.
+const SIDES: [(&str, &str); 4] = [("w:start", "w:left"), ("w:end", "w:right"), ("w:startChars", "w:leftChars"), ("w:endChars", "w:rightChars")];
+
+fn usual(name: &str) -> &str {
+    SIDES.iter().find(|s| s.0 == name).map_or(name, |s| s.1)
+}
+
 /// The element's name and children as written; a name seen before gets its number.
 fn kids(xml: &str) -> Vec<(String, String)> {
     let Some(x) = Xml::parse(xml).filter(|x| !x.els.is_empty()) else { return Vec::new() };
     let mut seen: HashMap<&str, usize> = HashMap::new();
     x.children(0)
         .map(|c| {
-            let n = seen.entry(x.name(c)).or_default();
+            let name = usual(x.name(c));
+            let n = seen.entry(name).or_default();
             *n += 1;
-            (if *n == 1 { x.name(c).to_string() } else { format!("{}#{n}", x.name(c)) }, x.whole(c).to_string())
+            (if *n == 1 { name.to_string() } else { format!("{name}#{n}") }, x.whole(c).to_string())
         })
         .collect()
 }
@@ -61,6 +69,13 @@ fn tag(own: &str, was: &str, now: &str) -> String {
     let get = |t: &str| -> Vec<(String, String)> { attrs(t).map(|(k, v, _)| (k.to_string(), unescape(v).into_owned())).collect() };
     let (w, n) = (get(was), get(now));
     let mut out = own.to_string();
+    // A side that changes goes by one name only.
+    for (alias, name) in SIDES {
+        let of = |l: &[(String, String)]| l.iter().find(|a| a.0 == name).map(|a| a.1.clone());
+        if of(&w) != of(&n) {
+            out = set_attr(&out, alias, None);
+        }
+    }
     for (k, v) in &n {
         if !w.contains(&(k.clone(), v.clone())) {
             out = set_attr(&out, k, Some(v));
@@ -163,6 +178,12 @@ mod tests {
         assert_eq!(patch(own, r#"<w:rPr><w:rFonts w:ascii="A"/><w:lang w:val="it"/></w:rPr>"#, ""), "<w:rPr><x:odd/></w:rPr>");
         assert_eq!(patch("", "", "<w:rPr><w:b/></w:rPr>"), "<w:rPr><w:b/></w:rPr>");
         assert_eq!(patch("<w:rPr><w:b/></w:rPr>", "<w:rPr><w:b/></w:rPr>", ""), "");
+        // The same side by its other name.
+        let own = r#"<w:pPr><w:ind w:hanging="1" w:start="2" w:end="3"/></w:pPr>"#;
+        let p = patch(own, r#"<w:pPr><w:ind w:left="2" w:right="3" w:hanging="1"/></w:pPr>"#, r#"<w:pPr><w:ind w:right="3" w:hanging="4" w:left="5"/></w:pPr>"#);
+        assert!(p.contains("w:left=\"5\"") && p.contains("w:end=\"3\"") && p.contains("w:hanging=\"4\"") && !p.contains("w:start"), "{p}");
+        let p = patch(own, r#"<w:pPr><w:ind w:left="2" w:right="3" w:hanging="1"/></w:pPr>"#, "<w:pPr><w:keepNext/></w:pPr>");
+        assert_eq!(p, "<w:pPr><w:keepNext/></w:pPr>");
         // Nested: a section's margins, its header kept.
         let own = r#"<w:pPr><w:sectPr><w:headerReference r:id="rId7"/><w:pgMar w:top="1" w:x="9"/></w:sectPr></w:pPr>"#;
         let p = patch(own, r#"<w:pPr><w:sectPr><w:pgMar w:top="1"/></w:sectPr></w:pPr>"#, r#"<w:pPr><w:sectPr><w:pgMar w:top="2"/><w:cols w:num="2"/></w:sectPr></w:pPr>"#);

@@ -43,6 +43,8 @@ pub mod code {
     pub const F11: u32 = 87;
     pub const F12: u32 = 88;
     pub const INSERT: u32 = 110;
+    /// The key that opens the context menu.
+    pub const MENU: u32 = 127;
 }
 
 /// One key press, decoded.
@@ -182,6 +184,7 @@ impl Keymap {
                     0xffc8 => code::F11,
                     0xffc9 => code::F12,
                     0xff63 | 0xff9e => code::INSERT,
+                    0xff67 => code::MENU,
                     0xfe20 => {
                         shift = true;
                         code::TAB // ISO_Left_Tab

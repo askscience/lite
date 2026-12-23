@@ -14,6 +14,7 @@
   "lite.office.saved": "Tallennettu",
   "lite.office.saveFailed": "Tallennus epäonnistui",
   "lite.office.openFailed": "Tiedostoa ei voitu avata",
+  "lite.office.damaged": "Tiedosto on vaurioitunut. Tämä voitiin lukea; tallennus luo uuden tiedoston.",
   "lite.office.changed.title": "Tallennetaanko muutokset?",
   "lite.office.changed.body": "Tiedoston ”{name}” muutokset menetetään, jos et tallenna niitä.",
   "lite.office.lost.title": "Tallennus poistaisi sisältöä",
@@ -55,5 +56,7 @@
   "lite.office.password": "Salasana",
   "lite.office.protected": "Tämä asiakirja on suojattu salasanalla.",
   "lite.office.unlock": "Avaa",
-  "lite.office.wrongPassword": "Väärä salasana."
+  "lite.office.wrongPassword": "Väärä salasana.",
+  "lite.office.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.office.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu"
 }

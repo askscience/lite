@@ -570,7 +570,7 @@ pub fn run(plain: bool) -> i32 {
         Screen {
             text: Text::new(),
             user,
-            field: TextField::password(256),
+            field: TextField::password(511),
             now: Local::now(),
             battery: power::battery(),
             layouts: Vec::new(),

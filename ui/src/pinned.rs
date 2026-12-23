@@ -986,7 +986,10 @@ impl Pinned {
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
         match &m.sheet {
             Some(s) => s.paint(cv, m.win),
-            None => widgets::card(cv, m.card, th.num("style.control_radius") + 2.0, th.color("palette.panel")),
+            None => {
+                widgets::card(cv, m.card, th.num("style.control_radius") + 2.0, th.color("palette.panel"));
+                crate::access::add(cv, m.card, || crate::access::Info::new(crate::access::Role::Dialog, ""));
+            }
         }
         if let Some(f) = &m.field {
             search_bar(cv, text, m.field_r, f, i18n::t(if m.own { "lite.pinned.find" } else { "lite.pinned.search" }), 0.0, self.fx.get(Part::Clear));

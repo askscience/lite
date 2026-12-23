@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Sib",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Il-Kalendarju mhuwiex installat",
-  "lite.quick.calendarMissingBody": "Installa lite-calendar biex tara l-avvenimenti tiegħek hawn."
+  "lite.quick.calendarMissingBody": "Installa lite-calendar biex tara l-avvenimenti tiegħek hawn.",
+  "settings.power.keyboardBacklight": "Dawl tat-tastiera",
+  "power.mode": "Modalità tal-enerġija",
+  "power.saver": "Iffrankar tal-Enerġija",
+  "power.balanced": "Bilanċjat",
+  "power.performance": "Prestazzjoni",
+  "clock.nextAlarm": "L-allarm li jmiss",
+  "clock.tomorrow": "Għada",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "{name} juri {code}?",
+  "lite.quick.bt.show": "Ittajpja {code} fuq {name}, imbagħad agħfas Enter.",
+  "lite.quick.bt.pin": "Il-PIN ta’ {name}"
 }

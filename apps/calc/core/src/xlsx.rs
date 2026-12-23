@@ -12,10 +12,11 @@ use std::io::{Cursor, Write};
 use roxmltree::{Document, Node};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
+use crate::eval::{Kept, Name, Table};
 use crate::numfmt::NumFormat;
 use crate::workbook::{
     clean_color, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
-    MAX_CELLS,
+    Room, cell_text,
 };
 
 pub const MIME_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -51,7 +52,17 @@ pub fn implied_format(raw: &str) -> Option<NumFormat> {
 }
 
 /// Functions newer Excel versions want written with their `_xlfn.` prefix.
-const XLFN: &[&str] = &["CONCAT", "TEXTJOIN", "XLOOKUP", "IFNA", "MINIFS", "MAXIFS", "IFS", "SWITCH"];
+const XLFN: &[&str] = &[
+    "ACOT", "ACOTH", "AGGREGATE", "ARABIC", "ARRAYTOTEXT", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW",
+    "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COT", "COTH",
+    "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE", "FILTERXML",
+    "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE",
+    "GAUSS", "HSTACK", "HYPGEOM.DIST", "IFNA", "IFS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV",
+    "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC", "PERCENTILE.INC",
+    "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "RRI", "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SINGLE",
+    "SKEW.P", "SORTBY", "STDEV.P", "STDEV.S", "SWITCH", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE", "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TOCOL", "TOROW", "UNICHAR",
+    "UNICODE", "UNIQUE", "VALUETOTEXT", "VAR.P", "VAR.S", "VSTACK", "WEBSERVICE", "WEIBULL.DIST", "WRAPCOLS", "WRAPROWS", "XLOOKUP", "XMATCH", "XOR", "Z.TEST",
+];
 
 /// A stored formula as an `.xlsx` `<f>` body: English names, `,`, the
 /// `_xlfn.` prefixes Excel expects, no leading `=`.
@@ -87,8 +98,13 @@ pub fn formula_out(raw: &str) -> String {
                 i += 1;
             }
             let word: String = chars[start..i].iter().collect();
-            if chars.get(i) == Some(&'(') && XLFN.contains(&word.to_uppercase().as_str()) {
-                out.push_str("_xlfn.");
+            if chars.get(i) == Some(&'(') {
+                let up = word.to_uppercase();
+                if XLFN.binary_search(&up.as_str()).is_ok() {
+                    out.push_str("_xlfn.");
+                } else if matches!(up.as_str(), "FILTER" | "SORT") {
+                    out.push_str("_xlfn._xlws.");
+                }
             }
             out.push_str(&word);
             continue;
@@ -102,7 +118,7 @@ pub fn formula_out(raw: &str) -> String {
 /// An `.xlsx` formula body back to the stored form.
 pub fn formula_in(f: &str) -> String {
     let body = f.trim().trim_start_matches('=');
-    format!("={}", body.replace("_xlfn._xlws.", "").replace("_xlfn.", "").replace("_xlws.", ""))
+    format!("={}", engine::with_ones(&body.replace("_xlfn._xlws.", "").replace("_xlfn.", "").replace("_xlws.", "")))
 }
 
 /// A cell's text as read from a file, kept as text when it would otherwise
@@ -112,6 +128,15 @@ pub fn text_cell(s: &str) -> String {
         format!("'{s}")
     } else {
         s.to_string()
+    }
+}
+
+/// What a cell holds when it holds this value.
+pub fn value_text(v: &Value) -> String {
+    match v {
+        Value::Number(n) => engine::format_number(*n),
+        Value::Text(s) => text_cell(s),
+        v => v.to_text(),
     }
 }
 
@@ -306,6 +331,7 @@ impl Styles {
 /// The whole workbook as `.xlsx` bytes.
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let values = wb.evaluate();
+    let forms = engine::Forms::new(wb, false);
     let mut styles = Styles::new();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -347,7 +373,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
             )?;
             drawing_rel = Some("rId1");
         }
-        let xml = sheet_xml(sheet, &values[si], &hidden, &mut styles, si == wb.active, drawing_rel);
+        let xml = sheet_xml(sheet, &values[si], &hidden, &mut styles, (&forms, si), si == wb.active, drawing_rel);
         put(&mut zip, &format!("xl/worksheets/sheet{n}.xml"), &xml)?;
         overrides.push_str(&format!(
             "<Override PartName=\"/xl/worksheets/sheet{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
@@ -403,11 +429,13 @@ fn sheet_xml(
     values: &BTreeMap<String, Value>,
     hidden: &std::collections::BTreeSet<u32>,
     styles: &mut Styles,
+    forms: (&engine::Forms, usize),
     selected: bool,
     drawing: Option<&str>,
 ) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
     s.push_str(&format!("<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">"));
+    let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let (max_r, max_c) = sheet.used_extent();
     if max_r > 0 {
         s.push_str(&format!("<dimension ref=\"A1:{}\"/>", ref_name(Pos { row: max_r, col: max_c.saturating_sub(1) })));
@@ -469,7 +497,9 @@ fn sheet_xml(
             }
             let style = if fmt.is_empty() { 0 } else { styles.xf(&fmt) };
             let sattr = if style == 0 { String::new() } else { format!(" s=\"{style}\"") };
-            s.push_str(&cell_xml(&key, raw, values.get(&key), &sattr));
+            let (raw, array) = written(sheet, forms.0, forms.1, &key, raw, values, &filled);
+            let area = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { parse_ref(&key).map_or(key.clone(), |p| format!("{key}:{}", ref_name(Pos { row: p.row + r - 1, col: p.col + c - 1 }))) });
+            s.push_str(&cell_xml(&key, &raw, values.get(&key), &sattr, area.as_deref()));
         }
         s.push_str("</row>");
     }
@@ -506,6 +536,13 @@ fn sheet_xml(
             }
         }
     }
+    if !sheet.merged.is_empty() {
+        s.push_str(&format!("<mergeCells count=\"{}\">", sheet.merged.len()));
+        for (a, b) in &sheet.merged {
+            s.push_str(&format!("<mergeCell ref=\"{}:{}\"/>", ref_name(*a), ref_name(*b)));
+        }
+        s.push_str("</mergeCells>");
+    }
     s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>");
     if let Some(id) = drawing {
         s.push_str(&format!("<drawing r:id=\"{id}\"/>"));
@@ -536,24 +573,43 @@ fn join_condition(op: &str, val: &str) -> String {
     format!("{sym}{val}")
 }
 
-fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str) -> String {
+/// A cell's text as files have it, and the rows and columns it fills when it is an array
+/// formula; one of the cells such a formula fills holds its value.
+#[allow(clippy::too_many_arguments)]
+pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, raw: &'r str, values: &BTreeMap<String, Value>, filled: &HashMap<&str, (Pos, usize, usize)>) -> (std::borrow::Cow<'r, str>, Option<(u32, u32)>) {
+    if filled.contains_key(key) {
+        return (values.get(key).map_or(raw.into(), |v| value_text(v).into()), None);
+    }
+    if !raw.trim_start().starts_with('=') {
+        return (raw.into(), None);
+    }
+    let (f, list) = parse_ref(key).map_or((raw.to_string(), false), |p| forms.write(raw, at, p));
+    // Without the cells that are their own by now.
+    let whole = || sheet.arrays.0.get(key).is_some_and(|a| a.held.iter().all(|h| filled.contains_key(h.0.as_str())));
+    let array = sheet.array_at(key).map(|a| if whole() { a } else { (1, 1) });
+    (f.into(), array.or(list.then_some((1, 1))))
+}
+
+/// `array`: the cells an array formula fills.
+fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str, array: Option<&str>) -> String {
     let t = raw.trim();
     if t.is_empty() {
         return format!("<c r=\"{key}\"{sattr}/>");
     }
     if t.starts_with('=') {
-        let f = xml_escape(&formula_out(t));
+        let f = format!("<f{}>{}</f>", array.map_or(String::new(), |a| format!(" t=\"array\" ref=\"{a}\"")), xml_escape(&formula_out(t)));
         return match value {
-            Some(Value::Number(n)) => format!("<c r=\"{key}\"{sattr}><f>{f}</f><v>{}</v></c>", engine::format_number(*n)),
-            Some(Value::Bool(b)) => format!("<c r=\"{key}\"{sattr} t=\"b\"><f>{f}</f><v>{}</v></c>", u8::from(*b)),
-            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\"><f>{f}</f><v>{}</v></c>", xml_escape(e.code())),
-            Some(Value::Text(s)) => format!("<c r=\"{key}\"{sattr} t=\"str\"><f>{f}</f><v>{}</v></c>", xml_escape(s)),
-            _ => format!("<c r=\"{key}\"{sattr}><f>{f}</f></c>"),
+            Some(Value::Number(n)) => format!("<c r=\"{key}\"{sattr}>{f}<v>{}</v></c>", engine::format_number(*n)),
+            Some(Value::Bool(b)) => format!("<c r=\"{key}\"{sattr} t=\"b\">{f}<v>{}</v></c>", u8::from(*b)),
+            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\">{f}<v>{}</v></c>", xml_escape(e.code())),
+            Some(Value::Text(s)) => format!("<c r=\"{key}\"{sattr} t=\"str\">{f}<v>{}</v></c>", xml_escape(s)),
+            _ => format!("<c r=\"{key}\"{sattr}>{f}</c>"),
         };
     }
     match engine::parse_value(raw) {
         Value::Number(n) => format!("<c r=\"{key}\"{sattr}><v>{}</v></c>", engine::format_number(n)),
         Value::Bool(b) => format!("<c r=\"{key}\"{sattr} t=\"b\"><v>{}</v></c>", u8::from(b)),
+        Value::Error(e) => format!("<c r=\"{key}\"{sattr} t=\"e\"><v>{}</v></c>", e.code()),
         Value::Text(s) => format!("<c r=\"{key}\"{sattr} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", xml_escape(&s)),
         _ => format!("<c r=\"{key}\"{sattr}/>"),
     }
@@ -836,7 +892,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         Some(t) => {
             let t = t?;
             let doc = Document::parse(&t).map_err(|e| format!("bad sharedStrings.xml: {e}"))?;
-            doc.root_element().children().filter(|n| n.has_tag_name((NS_MAIN, "si"))).map(|si| all_text(&si)).collect()
+            doc.root_element().children().filter(|n| n.has_tag_name((NS_MAIN, "si"))).map(|si| cell_text(&all_text(&si)).to_string()).collect()
         }
         None => Vec::new(),
     };
@@ -850,8 +906,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .and_then(|v| attr(&v, "activeTab"))
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0);
-    let mut out = Workbook { sheets: Vec::new(), active };
-    let mut total = 0usize;
+    let mut out = Workbook { sheets: Vec::new(), active, ..Default::default() };
+    let mut room = Room::default();
+    // Which of the file's sheets each one is, and the tables on it.
+    let mut from: Vec<usize> = Vec::new();
+    let mut tables: Vec<(usize, String)> = Vec::new();
     let sheet_nodes: Vec<(String, String)> = child(&root, NS_MAIN, "sheets")
         .map(|s| {
             children(&s, NS_MAIN, "sheet")
@@ -862,7 +921,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 .collect()
         })
         .unwrap_or_default();
-    for (name, path) in sheet_nodes.into_iter().take(crate::workbook::MAX_SHEETS) {
+    for (at, (name, path)) in sheet_nodes.into_iter().enumerate().take(crate::workbook::MAX_SHEETS) {
         let Some(text) = zip_text(&mut archive, &path) else { continue };
         let text = text?;
         if !has_cells(&text) {
@@ -870,26 +929,78 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         }
         let doc = Document::parse(&text).map_err(|e| format!("bad {path}: {e}"))?;
         let mut sheet = Sheet::named(&crate::workbook::clean_sheet_name(&unescaped(&name)).unwrap_or(name));
-        read_sheet(&doc, &shared, &styles, &mut sheet, &mut total);
+        read_sheet(&doc, &shared, &styles, &mut sheet, &mut room);
         // Charts, through the sheet's drawing.
         let rels = rels_of(&mut archive, &path)?;
         if let Some(drawing) = child(&doc.root_element(), NS_MAIN, "drawing").and_then(|d| d.attribute((NS_R, "id"))).and_then(|id| rels.get(id)).cloned() {
             read_charts(&mut archive, &drawing, &mut sheet)?;
         }
+        if let Some(parts) = child(&doc.root_element(), NS_MAIN, "tableParts") {
+            tables.extend(children(&parts, NS_MAIN, "tablePart").filter_map(|t| Some((out.sheets.len(), rels.get(t.attribute((NS_R, "id"))?)?.clone()))));
+        }
         sheet.fit();
+        from.push(at);
         out.sheets.push(sheet);
     }
     if out.sheets.is_empty() {
         return Err("the workbook has no sheets".into());
     }
     out.sanitize_lenient();
+    for (i, path) in tables {
+        let (Some(t), Some(s)) = (zip_text(&mut archive, &path).and_then(Result::ok), out.sheets.get(i)) else { continue };
+        out.tables.extend(read_table(&t, &s.name));
+    }
+    if let Some(names) = child(&root, NS_MAIN, "definedNames") {
+        for n in children(&names, NS_MAIN, "definedName") {
+            let (Some(name), Some(body)) = (attr(&n, "name"), n.text()) else { continue };
+            let sheet = match attr(&n, "localSheetId").and_then(|v| v.parse::<usize>().ok()) {
+                Some(id) => match from.iter().position(|f| *f == id) {
+                    Some(i) => out.sheets.get(i).map(|s| s.name.clone()),
+                    None => continue,
+                },
+                None => None,
+            };
+            if !name.starts_with("_xlnm.") && !body.trim().is_empty() {
+                out.names.push(Name { name: name.into(), sheet, body: formula_in(body)[1..].to_string() });
+            }
+        }
+    }
+    out.from_file(false);
     Ok(out)
 }
 
-fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &mut Sheet, total: &mut usize) {
+/// A table part: its name, its cells and what its columns are called.
+fn read_table(xml: &str, sheet: &str) -> Option<Table> {
+    let doc = Document::parse(xml).ok()?;
+    let t = doc.root_element();
+    let rows = |n: &str, or: u32| attr(&t, n).and_then(|v| v.parse::<u32>().ok()).unwrap_or(or) > 0;
+    Some(Table {
+        name: attr(&t, "displayName").or_else(|| attr(&t, "name"))?.into(),
+        sheet: sheet.into(),
+        area: parse_range(attr(&t, "ref")?, MAX_ROWS)?,
+        head: rows("headerRowCount", 1),
+        total: rows("totalsRowCount", 0),
+        columns: child(&t, NS_MAIN, "tableColumns").map(|c| children(&c, NS_MAIN, "tableColumn").map(|c| unescaped(attr(&c, "name").unwrap_or(""))).collect()).unwrap_or_default(),
+    })
+}
+
+/// What a file says a formula comes to.
+fn cached(t: &str, v: Option<&str>, shared: &[String]) -> Option<Value> {
+    let v = v?;
+    Some(match t {
+        "s" => Value::Text(shared.get(v.trim().parse::<usize>().ok()?)?.clone()),
+        "str" | "inlineStr" => Value::Text(cell_text(v).into()),
+        "b" => Value::Bool(v.trim() == "1"),
+        "e" => Value::Error(engine::ErrorKind::from_code(v)?),
+        _ => Value::Number(v.trim().parse().ok()?),
+    })
+}
+
+fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &mut Sheet, room: &mut Room) {
     let root = doc.root_element();
     // Shared formulas: si → (master position, master formula).
     let mut masters: HashMap<String, (Pos, String)> = HashMap::new();
+    let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
     if let Some(data) = child(&root, NS_MAIN, "sheetData") {
         let mut next_row = 1u32;
         for row in children(&data, NS_MAIN, "row") {
@@ -919,7 +1030,7 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                 if let Some(f) = styles.get(s).filter(|f| !f.is_empty()) {
                     sheet.formats.insert(key.clone(), f.clone());
                 }
-                if *total >= MAX_CELLS {
+                if room.is_full() {
                     continue;
                 }
                 let t = attr(&c, "t").unwrap_or("n");
@@ -937,28 +1048,37 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                             Some(shifted.trim_start_matches('=').to_string())
                         }
                     } else {
+                        if attr(&f, "t") == Some("array") {
+                            let (a, b) = attr(&f, "ref").and_then(|r| parse_range(r, MAX_ROWS)).filter(|r| r.0 == pos).unwrap_or((pos, pos));
+                            arrays.push((pos, b.row - a.row + 1, b.col - a.col + 1));
+                        }
                         (!text.trim().is_empty()).then_some(text)
                     }
                 });
+                let mut kept = None;
                 let value = if let Some(f) = formula {
+                    kept = cached(t, child(&c, NS_MAIN, "v").map(|n| n.text().unwrap_or("")), shared);
                     formula_in(&f)
                 } else {
                     match t {
                         "s" => v.parse::<usize>().ok().and_then(|i| shared.get(i)).map(|s| text_cell(s)).unwrap_or_default(),
-                        "inlineStr" => child(&c, NS_MAIN, "is").map(|is| text_cell(&all_text(&is))).unwrap_or_default(),
-                        "str" => text_cell(v),
+                        "inlineStr" => child(&c, NS_MAIN, "is").map(|is| text_cell(cell_text(&all_text(&is)))).unwrap_or_default(),
+                        "str" => text_cell(cell_text(v)),
                         "b" => if v == "1" { "TRUE".into() } else { "FALSE".into() },
-                        "e" => text_cell(v),
+                        "e" => if matches!(engine::parse_value(v), Value::Error(_)) { v.trim().to_string() } else { text_cell(v) },
                         _ => v.trim().parse::<f64>().map(engine::format_number).unwrap_or_default(),
                     }
                 };
-                if !value.trim().is_empty() && value != "'" {
+                if !value.trim().is_empty() && value != "'" && room.take(&value) {
+                    if let Some(value_of) = kept {
+                        sheet.kept.0.insert(key.clone(), Kept { raw: value.clone(), value: value_of, seen: None });
+                    }
                     sheet.cells.insert(key, value);
-                    *total += 1;
                 }
             }
         }
     }
+    sheet.arrayed(arrays);
     if let Some(cols) = child(&root, NS_MAIN, "cols") {
         for col in children(&cols, NS_MAIN, "col") {
             let (Some(min), Some(max), Some(w)) = (
@@ -981,6 +1101,11 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
         if matches!(attr(&pane, "state"), Some("frozen" | "frozenSplit")) {
             sheet.freeze.cols = attr(&pane, "xSplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
             sheet.freeze.rows = attr(&pane, "ySplit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u32;
+        }
+    }
+    if let Some(m) = child(&root, NS_MAIN, "mergeCells") {
+        for (a, b) in children(&m, NS_MAIN, "mergeCell").filter_map(|c| parse_range(attr(&c, "ref")?, MAX_ROWS)) {
+            sheet.merge(a, b);
         }
     }
     if let Some(af) = child(&root, NS_MAIN, "autoFilter") {
@@ -1175,7 +1300,7 @@ mod tests {
         let mut other = Sheet::named("My sheet");
         other.cells.insert("A1".into(), "=Data!B2+'My sheet'!B1".into());
         other.cells.insert("B1".into(), "1".into());
-        Workbook { sheets: vec![data, other], active: 1 }
+        Workbook { sheets: vec![data, other], active: 1, ..Default::default() }
     }
 
     #[test]
@@ -1240,8 +1365,7 @@ mod tests {
         );
         let doc = Document::parse(&xml).unwrap();
         let mut s = Sheet::named("S");
-        let mut total = 0;
-        read_sheet(&doc, &[], &[], &mut s, &mut total);
+        read_sheet(&doc, &[], &[], &mut s, &mut Room::default());
         assert_eq!(s.cells["B2"], "=A2*2");
         assert_eq!(s.cells["B3"], "=A3*2");
     }

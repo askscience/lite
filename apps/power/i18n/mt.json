@@ -3,5 +3,10 @@
   "lite.power.suspend": "Issospendi",
   "lite.power.logout": "Oħroġ",
   "lite.power.reboot": "Erġa' ibda",
-  "lite.power.poweroff": "Itfi"
+  "lite.power.poweroff": "Itfi",
+  "power.restartConfirmTitle": "Terġa' tibda dan il-kompjuter?",
+  "power.restartConfirmBody": "Se jerġa' jibda issa. Issejvja x-xogħol miftuħ qabel.",
+  "power.powerOffConfirmTitle": "Titfi dan il-kompjuter?",
+  "power.powerOffConfirmBody": "Se jintfi issa. Issejvja x-xogħol miftuħ qabel.",
+  "common.cancel": "Ikkanċella"
 }

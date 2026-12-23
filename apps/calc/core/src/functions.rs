@@ -140,11 +140,15 @@ fn numbers(args: &[Arg]) -> Out<Vec<f64>> {
     Ok(out)
 }
 
-/// As [`numbers`], with text as 0 and truths as 1 (`AVERAGEA`, `MAXA`).
+/// As [`numbers`], with text in cells as 0 and truths as 1 (`AVERAGEA`, `MAXA`).
 fn all_numbers(args: &[Arg]) -> Out<Vec<f64>> {
     let mut out = Vec::new();
     let mut bad = None;
     for a in args {
+        if let Arg::Val(v @ Value::Text(_)) = a {
+            out.push(num(v)?);
+            continue;
+        }
         a.each(&mut |v| match v {
             Value::Empty => {}
             Value::Text(_) => out.push(0.0),
@@ -279,6 +283,55 @@ fn single(name: &str) -> bool {
     )
 }
 
+/// Whether argument `i` of a function is one value, where a list says several.
+pub(crate) fn takes_one(name: &str, i: usize) -> bool {
+    match name {
+        "IF" | "CHOOSE" | "LOOKUP" | "NPV" | "FORECAST" | "FORECAST.LINEAR" | "SUBTOTAL" | "HYPERLINK" => i == 0,
+        "IFS" => i % 2 == 0,
+        "SWITCH" => i == 0 || i % 2 == 1,
+        "OFFSET" | "INDEX" => i > 0,
+        "COUNTIF" | "SUMIF" | "AVERAGEIF" | "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC" | "QUARTILE" | "QUARTILE.INC" | "IRR" => i == 1,
+        "COUNTIFS" => i % 2 == 1,
+        "SUMIFS" | "AVERAGEIFS" | "MINIFS" | "MAXIFS" => i > 0 && i % 2 == 0,
+        "VLOOKUP" | "HLOOKUP" | "XMATCH" => i != 1,
+        "MATCH" | "RANK" | "RANK.EQ" | "RANK.AVG" => i == 0 || i == 2,
+        "XLOOKUP" => i == 0 || i > 2,
+        "TEXTJOIN" | "NETWORKDAYS" | "WORKDAY" | "AGGREGATE" => i < 2,
+        "IFERROR" | "IFNA" | "INDIRECT" | "CONCATENATE" | "ADDRESS" | "RANDBETWEEN" | "PMT" | "IPMT" | "PPMT" | "FV" | "PV" | "NPER" | "RATE" | "SLN" => true,
+        n => single(n),
+    }
+}
+
+/// Whether argument `i` is worked out as a list, whatever kind of formula it is in.
+pub(crate) fn takes_list(name: &str, i: usize, ods: bool) -> bool {
+    match name {
+        "SUMPRODUCT" | "CORREL" | "SLOPE" | "INTERCEPT" | "RSQ" => true,
+        "LOOKUP" | "FORECAST" | "FORECAST.LINEAR" => i > 0,
+        "XLOOKUP" => i == 1 || i == 2,
+        "XMATCH" => i == 1,
+        "AGGREGATE" => i > 1,
+        "INDEX" => i == 0 && !ods,
+        "MATCH" | "VLOOKUP" | "HLOOKUP" => i == 1 && ods,
+        _ => false,
+    }
+}
+
+/// Whether it stands for several cells, or for as many as those in it.
+pub(crate) fn several(e: &Expr) -> bool {
+    let Expr::Call(name, args) = e else { return matches!(e, Expr::Range(..) | Expr::Span(..)) };
+    let small = |e: &Expr| matches!(e, Expr::Num(1.0) | Expr::Missing);
+    match name.as_str() {
+        "ROW" | "COLUMN" => args.first().is_some_and(several),
+        "IF" | "CHOOSE" => args.iter().skip(1).any(several),
+        "IFERROR" | "IFNA" => args.iter().any(several),
+        "INDEX" => args.iter().skip(1).any(|a| matches!(a, Expr::Num(0.0) | Expr::Missing)),
+        "OFFSET" if args.len() > 3 => !args[3..].iter().all(small),
+        "OFFSET" => args.first().is_some_and(several),
+        "INDIRECT" => matches!(args.first(), Some(Expr::Str(s)) if s.contains(':')),
+        _ => false,
+    }
+}
+
 /// How many arguments a function of single values takes.
 fn takes(name: &str) -> (usize, usize) {
     match name {
@@ -288,12 +341,12 @@ fn takes(name: &str) -> (usize, usize) {
         "ATAN2" | "COMBIN" | "DAYS" | "EDATE" | "EOMONTH" | "EXACT" | "MOD" | "MROUND" | "PERMUT" | "POWER" | "QUOTIENT" | "REPT" | "TEXT" => (2, 2),
         "DAYS360" | "FIND" | "SEARCH" | "YEARFRAC" => (2, 3),
         "FIXED" | "CEILING.MATH" | "FLOOR.MATH" => (1, 3),
-        "CEILING" | "FLOOR" | "LEFT" | "LOG" | "RIGHT" | "ROUND" | "ROUNDDOWN" | "ROUNDUP" | "TRUNC" | "WEEKDAY" | "WEEKNUM" => (1, 2),
+        "CEILING" | "FLOOR" | "ISOWEEKNUM" | "LEFT" | "LOG" | "RIGHT" | "ROUND" | "ROUNDDOWN" | "ROUNDUP" | "TRUNC" | "WEEKDAY" | "WEEKNUM" => (1, 2),
         _ => (1, 1),
     }
 }
 
-pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
+pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
     let has = |a: usize, b: usize| if (a..=b).contains(&raw.len()) { Ok(()) } else { Err(VALUE) };
     let one = |i: usize| ev.eval(&raw[i]);
     if single(name) {
@@ -305,8 +358,11 @@ pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
     // Those that look only at what they take, or at where it is.
     match name {
         "IF" => {
-            has(2, 3)?;
+            has(1, 3)?;
             let cond = one(0);
+            if raw.len() == 1 {
+                return Ok(ev.over(&[cond], |v| truth(v[0]).map(Value::Bool)));
+            }
             if cond.several().is_some() {
                 let args = [cond, one(1), if raw.len() > 2 { one(2) } else { Value::Bool(false).into() }];
                 return Ok(ev.over(&args, |v| Ok(if truth(v[0])? { v[1].clone() } else { v[2].clone() })));
@@ -402,10 +458,9 @@ pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
         }
         "INDIRECT" => {
             has(1, 2)?;
-            if raw.len() == 2 && !truth(one(1).one())? {
-                return Err(ErrorKind::Ref);
-            }
-            let (a, b) = ev.read(&text(one(0).one())?).ok_or(ErrorKind::Ref)?;
+            let to = text(one(0).one())?;
+            let by_number = raw.len() == 2 && !matches!(one(1), Arg::Missing) && !truth(one(1).one())?;
+            let (a, b) = if by_number { numbered_ref(ev, &to) } else { ev.read(&to) }.ok_or(ErrorKind::Ref)?;
             return Ok(cells(ev, a, b));
         }
         "INDEX" => return index(ev, raw),
@@ -424,6 +479,39 @@ pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
     }
     let args: Vec<Arg> = raw.iter().map(|a| ev.eval(a)).collect();
     of_lists(ev, name, &args).map(Arg::Val)
+}
+
+/// `R3C15`, `R[-1]C`, `Data!R1C1:R9C2`, `C[2]`.
+fn numbered_ref(ev: &Eval, text: &str) -> Option<(Key, Key)> {
+    let at = ev.at.get();
+    let (sheet, body) = match text.trim().rsplit_once('!') {
+        Some((s, b)) => (ev.sheet(&s.trim_matches('\'').replace("''", "'"))?, b),
+        None => (at.sheet, text.trim()),
+    };
+    // The number after `R` or `C`, from where the formula is when in brackets; the rest.
+    fn part(s: &str, letter: char, own: i64) -> Option<(i64, &str)> {
+        let s = s.strip_prefix([letter, letter.to_ascii_lowercase()])?;
+        if let Some((n, rest)) = s.strip_prefix('[').and_then(|s| s.split_once(']')) {
+            return Some((own + n.trim().parse::<i64>().ok()?, rest));
+        }
+        let n = s.bytes().take_while(u8::is_ascii_digit).count();
+        Some((if n == 0 { own } else { s[..n].parse().ok()? }, &s[n..]))
+    }
+    let one = |s: &str| -> Option<(Key, Key)> {
+        let row = part(s, 'R', at.row as i64);
+        let (rest, whole) = row.map_or((s, true), |r| (r.1, false));
+        let col = part(rest, 'C', at.col as i64 + 1);
+        if (whole && col.is_none()) || !col.map_or(rest, |c| c.1).is_empty() {
+            return None;
+        }
+        let key = |r: i64, c: i64| on_sheet(r, c - 1).then(|| Key { sheet, row: r as u32, col: (c - 1) as u32 });
+        let (r, c) = (row.map(|r| r.0), col.map(|c| c.0));
+        Some((key(r.unwrap_or(1), c.unwrap_or(1))?, key(r.unwrap_or(MAX_ROWS as i64), c.unwrap_or(MAX_COLS as i64))?))
+    };
+    match body.split_once(':') {
+        Some((a, b)) => Some((one(a)?.0, one(b)?.1)),
+        None => one(body),
+    }
 }
 
 fn cells<'s>(ev: &Eval<'s>, a: Key, b: Key) -> Arg<'s> {
@@ -622,7 +710,7 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
         }
         "WEEKNUM" => {
             let (s, kind) = (d(0)?.floor(), or(1, 1.0)? as i64);
-            if kind == 21 {
+            if matches!(kind, 21 | 150) {
                 return Ok(Value::Number(iso_week(s)));
             }
             // The day weeks start on, from Sunday 0.
@@ -635,7 +723,8 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             let start = numfmt::serial_from_ymd(numfmt::ymd_from_serial(s).0, 1, 1);
             (((s - start) as i64 + (weekday(start) - first).rem_euclid(7)) / 7 + 1) as f64
         }
-        "ISOWEEKNUM" => iso_week(d(0)?.floor()),
+        // 1: the same weeks, a day earlier.
+        "ISOWEEKNUM" => iso_week(d(0)?.floor() + f64::from(u8::from(or(1, 2.0)? == 1.0))),
         "EDATE" | "EOMONTH" => {
             let (y, m, day) = numfmt::ymd_from_serial(d(0)?);
             let m = m as i64 + n(1)?.trunc() as i64;
@@ -873,7 +962,7 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
         }
         "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" | "PRODUCT" | "MEDIAN" | "SUMSQ" | "STDEV" | "STDEV.S" | "STDEVP" | "STDEV.P" | "VAR" | "VAR.S" | "VARP" | "VAR.P" | "GEOMEAN" | "HARMEAN" | "AVEDEV"
         | "DEVSQ" | "MODE" | "MODE.SNGL" => {
-            if args.is_empty() {
+            if args.is_empty() && !matches!(name, "SUM" | "COUNT" | "PRODUCT" | "AVERAGE") {
                 return Err(VALUE);
             }
             if name == "COUNT" {
@@ -1518,16 +1607,27 @@ fn position(key: &Value, row: &Row, mode: i32) -> Option<usize> {
         return (0..row.len).find(|i| equal(key, row.at(*i), true));
     }
     let mut best = None;
-    for i in 0..row.len {
-        let v = row.at(i);
-        if !same_kind(key, v) {
-            continue;
+    if mode < 0 {
+        for i in (0..row.len).filter(|i| same_kind(key, row.at(*i))) {
+            if compare(row.at(i), key) == Ordering::Less {
+                break;
+            }
+            best = Some(i);
         }
-        let o = compare(v, key);
-        if o == if mode > 0 { Ordering::Greater } else { Ordering::Less } {
-            break;
+        return best;
+    }
+    // By halves, over what is of another kind: in a list out of order it finds what the
+    // other programs find.
+    let (mut lo, mut hi) = (0, row.len);
+    while lo < hi {
+        let mid = lo + (hi - lo - 1) / 2;
+        match (mid..hi).find(|i| same_kind(key, row.at(*i))) {
+            Some(i) if compare(row.at(i), key) != Ordering::Greater => {
+                best = Some(i);
+                lo = i + 1;
+            }
+            _ => hi = mid,
         }
-        best = Some(i);
     }
     best
 }

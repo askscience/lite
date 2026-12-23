@@ -3,5 +3,10 @@
   "lite.power.suspend": "Suspend",
   "lite.power.logout": "Log out",
   "lite.power.reboot": "Restart",
-  "lite.power.poweroff": "Shut down"
+  "lite.power.poweroff": "Shut down",
+  "power.restartConfirmTitle": "Restart this machine?",
+  "power.restartConfirmBody": "It will reboot now. Save any open work first.",
+  "power.powerOffConfirmTitle": "Power off this machine?",
+  "power.powerOffConfirmBody": "It will shut down now. Save any open work first.",
+  "common.cancel": "Cancel"
 }

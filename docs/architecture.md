@@ -23,6 +23,9 @@ lite/                    Cargo workspace
 │   ├── launcher/    lite-launcher     app search and grid
 │   ├── quick/       lite-quick        the top bar's menus: calendar, weather, Wi-Fi, Bluetooth, sound, battery
 │   ├── power/       lite-power        the power menu
+│   ├── lock/        lite-lock         lock screen, idle, sleep, screens off (lock.md)
+│   ├── overview/    lite-overview     the windows of every workspace
+│   ├── clipboard/   lite-clipboard    the clipboard's history
 │   ├── settings/    lite-settings     the settings window
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
 │   ├── theme/       lite-theme        the theme editor
@@ -147,7 +150,7 @@ All shell parts are wlr-layer-shell surfaces:
 | lite-background | background | whole output |
 | lite-bar | top | top edge, 30 px, keeps its height free of windows |
 | lite-dock | top | bottom center; slides by its margin when it hides |
-| lite-launcher, lite-quick, lite-power, lite-theme | overlay | whole output below the bar; unmapped when closed |
+| lite-launcher, lite-quick, lite-power, lite-theme, lite-overview, lite-clipboard | overlay | whole output below the bar; unmapped when closed |
 | lite-chat | top (docked) or xdg-shell window (detached) | left edge, keeps its width free; detached it floats (sway rule) |
 
 Windows of Lite apps draw their own rounded card and shadow

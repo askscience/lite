@@ -152,7 +152,7 @@ Italian.
 |---|---|---|---|
 | `style.radius` | number 0.0 to 28.0, step 1.0 | `16` | Panel corners |
 | `style.control_radius` | number 0.0 to 20.0, step 1.0 | `10` | Control corners |
-| `style.text_scale` | number 0.85 to 1.25, step 0.05 | `1` | Text size |
+| `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
 | `style.reduced_motion` | switch | `false` | Reduced motion: moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
 | `style.shadows` | switch | `true` | Shadows |
@@ -300,6 +300,25 @@ words).
 | `launcher.placeholder` | color | `@faint` | Placeholder |
 | `launcher.label` | color | `@text` | App names |
 | `launcher.selected` | number 0.0 to 0.4, step 0.02 | `0.14` | Selected app |
+
+### Overview (lite-overview)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `overview.backdrop` | color | `@background` | Backdrop |
+| `overview.desk` | color | `@veil/7%` | A workspace's area |
+| `overview.tile` | color | `@panel` | A window's tile |
+| `overview.faded` | color | `@background/72%` | Over the windows the search leaves out |
+
+### Lock screen (lite-lock)
+
+| Key | Kind | Default | What it is |
+|---|---|---|---|
+| `lock.shade` | color | `#080a10/42%` | Over the blurred wallpaper |
+| `lock.text` | color | `#ffffff` | Clock and name |
+| `lock.dim` | color | `#ffffff/72%` | Date, status |
+| `lock.card` | color | `#0c0e14/40%` | The field and the music card |
+| `lock.error` | color | `#ff9a90` | Wrong password |
 
 ### Panels (lite-quick, lite-power, lite-settings, lite-theme)
 

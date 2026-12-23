@@ -1237,6 +1237,11 @@ impl App for Editor {
         cx.mark(self.id);
     }
 
+    /// Tab indents in the text; F6 goes to the buttons.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.focus == Focus::Editor && !self.tabs.is_empty() && self.dialog.is_none() && self.chooser.is_none() && self.menu.is_none() && self.lang_menu.is_none() && !self.bar.menu_open()
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

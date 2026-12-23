@@ -14,6 +14,9 @@ Every part of the shell is its own program and its own package:
 | [lite-launcher](apps/launcher) | app search and grid |
 | [lite-quick](apps/quick) | Wi-Fi, volume, brightness |
 | [lite-power](apps/power) | lock, suspend, log out, restart, shut down |
+| [lite-lock](apps/lock) | lock screen, idle lock, screens off |
+| [lite-overview](apps/overview) | the windows of every workspace |
+| [lite-clipboard](apps/clipboard) | the clipboard's history |
 | [lite-settings](apps/settings) | dock, icon size, background, icon set, pinned apps |
 | [lite-chat](apps/chat) | the AI assistant: any OpenAI-compatible service, acting through the apps' MCP tools |
 | [lite-theme](apps/theme) | theme editor: themes, every color, size and switch |

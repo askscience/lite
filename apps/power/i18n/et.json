@@ -3,5 +3,10 @@
   "lite.power.suspend": "Uinuta",
   "lite.power.logout": "Logi välja",
   "lite.power.reboot": "Taaskäivita",
-  "lite.power.poweroff": "Lülita välja"
+  "lite.power.poweroff": "Lülita välja",
+  "power.restartConfirmTitle": "Taaskäivitada see arvuti?",
+  "power.restartConfirmBody": "See taaskäivitub kohe. Salvesta enne kõik pooleliolevad tööd.",
+  "power.powerOffConfirmTitle": "Lülitada see arvuti välja?",
+  "power.powerOffConfirmBody": "See lülitub kohe välja. Salvesta enne kõik pooleliolevad tööd.",
+  "common.cancel": "Loobu"
 }

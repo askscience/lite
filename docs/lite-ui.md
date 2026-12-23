@@ -43,6 +43,7 @@ a new program can use it without lite-core.
 | `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
+| `screenmap` | `ScreenMap`: the screens of a desk drawn small, to drag into the places they stand in (Settings > Display); `attach`, `tidy`, `resized`: screens touch and never overlap |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
@@ -51,6 +52,7 @@ a new program can use it without lite-core.
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `formatbar` | `FormatBar`: a formatting row (LiteAura's `.word-format`, `.calc-format`): tools, value boxes and color tools in groups on one line; whole groups fold into a panel under More when narrow |
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
+| `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
 | `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
 | `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
@@ -67,7 +69,8 @@ a new program can use it without lite-core.
 | `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
 | `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
-| `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
+| `lock` | the session lock (`ext-session-lock-v1`): an app whose `locks_session` is true locks as it starts, gets one surface per output (`Cx::lock_surfaces`, outputs plugged in later too) and hears `session_lock`; only `Cx::unlock_session` ends it ([lock.md](lock.md)) |
+| `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon or picture, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
 | `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`): a `Row` (title, optional description, control size) is `place`d in a column, the control beside the text or under it when the column is narrow; `paint_row` draws it as part of a grouped card (`Pos::of(i, n)`: rounded top and bottom, hairlines between, one path so translucent fills never overlap) with hover and a found highlight; `heading` (a group's small title), `group_card` |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's); `language_file`, `chosen_language`, `system_language`, `code_of` (the language Settings chose, `~/.config/lite/language`) |
@@ -76,6 +79,8 @@ a new program can use it without lite-core.
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
 | `keypad` | the parts of an on-screen keyboard (LiteAura's `keyboard.css`): `cap` (a key: letter, function, bare, ink), `Rows` (keys of a row by weight, on whole pixels), `slot` (the suggestion strip), `Variants` (the accents over a held key: `open`, `slide`, `chosen`) |
 | `typing` | typing into other programs on a second connection: `Typer` (`text`, `backspace`, `enter` through zwp_virtual_keyboard_v1, with a keymap made for the characters asked for), and `field()`: the focused text field as its program describes it (text around the caret, private or not) through zwp_input_method_v2 |
+| `access` | what is on a surface as a tree of roles and names ([The keyboard](#the-keyboard)): `add`, `Info`, `Role`, `Tree` |
+| `nav` | the keyboard going from control to control on that tree, `Targets` for the hit lists of apps |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop; `frame_tile` and `round_top_corners` give the host the window card and shadow ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
@@ -98,10 +103,13 @@ pub trait App {
     fn key(&mut self, cx: &mut Cx<Self>, key: Key) {}
     fn key_repeat(&self) -> bool { false }                           // true: held keys repeat (sway's rate)
     fn focus(&mut self, cx: &mut Cx<Self>, id: Id, on: bool) {}      // keyboard focus came or went
+    fn targets(&self, id: Id, out: &mut nav::Targets) {}             // the app's hit list, for the keyboard (see The keyboard)
+    fn own_key(&self, id: Id, k: &Key) -> bool { false }             // a key the app wants for its text while Tab moves around
     fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) { .. }  // a window's close key or button
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {}
     fn tick(&mut self, cx: &mut Cx<Self>) {}
     fn animating(&self, id: Id) -> bool { false }
+    fn keeps_awake(&self) -> Option<Id> { None }                     // a film plays in this window: no idle lock, screens on
     fn wake_in(&self) -> Option<Duration> { None }
     fn fds(&self) -> Vec<BorrowedFd<'_>> { Vec::new() }
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {}
@@ -173,6 +181,9 @@ review.
 | `keyboard_focus()` | which surface has the keyboard |
 | `set_keyboard(id, mode)` | how a layer surface takes the keyboard, changed at once (see below) |
 | `set_input_region(id, r)` | the part of a layer surface that takes the pointer (`None`: all of it); a docked card leaves its shadow to what is under it |
+| `create_kept(spec)`, `keep(id, spec)` | a layer surface that stays: when its output is turned off or unplugged it is made again on another, with the same id ([Outputs](#outputs)) |
+| `cover_outputs(spec)`, `covers()` | one surface on every output, also on one that comes later (the wallpaper) |
+| `screen_size()` | the screen in logical pixels, right at fractional scales |
 | `quit()` | leave the loop |
 
 ### LayerSpec
@@ -187,6 +198,18 @@ it maps (fixed in sway's main branch). A panel that should take the keyboard
 when it opens is exclusive, the way the full-screen panels are; a docked one that
 must let the keyboard go when the user clicks a window switches to on demand
 with `set_keyboard` (the docked chat does, on sway's focus events).
+
+### Outputs
+
+The user turns screens on and off, plugs them in and changes their scale while the
+apps run ([session.md](session.md#screens)). Windows follow by themselves. A layer
+surface goes with its output: `App::closed` tells it, also on sway 1.10 and 1.11,
+which say nothing (the runtime remembers which output each surface entered). What
+belongs to the desktop asks to be kept (`create_kept`): the runtime makes it again,
+at once or as soon as there is an output, and calls `App::reopened`, where the app
+sets again what it had changed on the surface since (margins, a blur region).
+`App::screen_changed` says that the screen has another size or scale, for an app that
+places things by the screen.
 
 ### Windows
 
@@ -320,6 +343,60 @@ fn dropped(&mut self, cx: &mut Cx<Self>, id: Id, at: (f32, f32), what: Dropped) 
 does once the pointer leaves its window). `ui/examples/drag.rs` is a window to
 drag a file out of, `typebot.rs` types a line with real key codes, both for tests
 in a headless sway.
+
+## The keyboard
+
+Tab and Shift+Tab (or F6 and Shift+F6) go from control to control, Enter and
+Space press, the arrows move inside a list, a grid, a menu, a strip of tabs and
+on a slider, Home and End go to the ends, the menu key (or Shift+F10) opens
+what the right button opens, Esc stays the app's. A ring shows the place, from
+the first Tab until the mouse is pressed.
+
+Apps get this without code. Once the keyboard is used, the runtime asks the
+canvas of each full paint what is on it (`access`), and turns the keys into the
+pointer events a press there makes (`nav`): Enter does what a click does. Until
+then nothing is gathered and nothing runs; a painted control costs one test of a
+flag.
+
+Rules for the place: reading order, a list, a grid or a strip is one stop (at
+its chosen entry) and the arrows move in it, the buttons in a row come after
+that row. An open dialog or menu holds the keyboard, and gives it back to where
+it was. What is reached is scrolled into view; a page scrolls on before the
+keyboard leaves it. A field takes the typing when it is reached.
+
+What an app has to do:
+
+- draw with lite-ui's controls, `widgets::highlight` and `data`'s grounds, also
+  while they are at rest (strength 0): what can be lit can be reached;
+- call `Scroll::paint_bar` for every part that scrolls, also when all fits;
+- `targets(&self, id, out)`: hand over the hit list the app keeps
+  (`out.hits(&self.hits)`, `out.hits_in(view, role, &hits)` for areas that
+  scroll in `view`, `out.one(r, role)`). What is known already, what is under a
+  dialog and whole pages are left out. `out.area(r, name)` is a part with keys
+  of its own (a map, a sheet's cells);
+- `own_key(&self, id, k)`: keep a key while the keyboard is in a text or a
+  canvas (Tab indents in the editor, a terminal takes every key). On a control
+  the keys always move, and F6 leads there.
+
+### The tree of roles and names
+
+`access::Tree` is the list of what is on a surface, in painting order: `Node
+{ role, info, rect, seen, parent }`. The roles are those of AT-SPI and ARIA:
+holders (`Dialog`, `Menu`, `Scroll`, `Group`) and controls (`Button`, `Switch`,
+`Choice`, `MenuItem`, `Row`, `Select`, `Slider`, `Field`, `Text`, `Spin`,
+`Item`, `Area`). `Info` holds the name, the icon's name, `on`, `disabled`, and
+`value` and `max` where there is one. A control that paints itself says so with
+`access::add(cv, r, || Info::button("Play"))`; one without a name gets the text
+painted inside it, then its icon. `Tree::order` is the reading order,
+`Tree::modal` the dialog or menu everything else waits for, `Tree::press_at`
+the point to press. A layer painted on a canvas of its own keeps telling with
+`Canvas::part_of`.
+
+The tree is meant for a screen reader too: it can be asked for at any time (the
+roles map one to one to AT-SPI's, the actions are the same presses), so the
+bridge needs no word from the apps.
+
+`LITE_UI_TRACE_INPUT=1` prints the tree with the keyboard's place marked `>`.
 
 ## Drawing
 
@@ -1342,6 +1419,34 @@ has the math signs, super- and subscripts and Greek letters. Glyphs are rasteriz
 | `cut(s, size, weight, max)` | where `fit` would cut (`None`: it fits) |
 | `wrap(s, size, weight, max, &mut lines)` | word wrap into byte ranges, reusing `lines` |
 | `advance(c, size, weight)` | one character |
+| `piece(s, size, weight)` | what the eye takes for one character (below) |
+
+### Characters as people see them
+
+One picture may be written with many characters: a family is five, a flag two, a
+hand with its skin tone two. `emoji::pieces(s)` splits a text into what the eye
+takes for one character, `emoji::next(s, at)` and `emoji::prev(s, at)` step over
+one. Everything in the library that moves a cursor, deletes, cuts, wraps or asks
+where a click fell works on pieces, and an app that measures a text bit by bit must
+too: `for (at, p) in emoji::pieces(s) { x += text.piece(p, size, weight); }`, never
+a sum over `chars()`. No font is needed for this.
+
+### Emoji and other scripts
+
+- A colour picture comes from the system's emoji font (Noto Color Emoji, bitmaps or
+  COLR), opened by the first emoji measured or drawn. The pictures are kept at the
+  size they are drawn, 2 MB at most. Older signs (`☀`, `❤`, `→`) stay in the text's
+  face and colour unless the text asks for a picture (U+FE0F). Without the font the
+  text faces draw what they have.
+- A character that neither its face nor DejaVu has is looked for in the system's
+  other fonts (`fonts.rs`): the font folders are listed once and the likeliest files
+  looked into until one has it. No fontconfig, no list of names to keep. In a font
+  shared by Chinese, Japanese and Korean, the locale picks the shapes.
+- A text without either pays one look at its bytes.
+- Chinese and Japanese wrap between any two ideographs, with commas and closing
+  brackets kept on their line.
+- Arabic, Hebrew and Indic scripts are drawn letter by letter, from left to right:
+  shaping and direction are still to come.
 
 `text::Metrics` (`adv`, `width`) is the measuring half of `Text`. Layout code
 that takes `&impl Metrics` (`text::wrap`, `TextArea`, `Menu::open`,
@@ -1380,8 +1485,32 @@ order. Subpixel glyphs take three bytes per pixel in the cache, only when on.
 (`cargo run --release --example textshot -p lite-ui -- out.png [scale]` draws
 samples).
 
+### Text size
+
+`style.text_scale` (0.8 to 1.6, Settings > Display) is the user's text size, live in
+every app. Callers pass the size of the design and `Text` applies the user's:
+
+- `theme::text_size(size)` is what gets drawn. Up to 15 px text grows by the whole
+  factor; above that it grows less (a third of it from 32 px up), as a title is
+  already easy to read and would push out what stands around it.
+- Larger text grows from the middle of its lowercase letters, not up from the
+  baseline: it stays centred in a button or a row laid out for the normal size.
+- `theme::line(h)` is the height of a line that is `h` tall at the normal size. Every
+  place that steps wrapped lines by hand uses it, in the layout and in the paint.
+  At 1 or less it returns `h`.
+- `theme::unscaled()` is a guard for what has sizes and a zoom of its own: a sheet's
+  cells, a slide, a printed page. `grid` and `boxtext` use it.
+- A new size calls `App::configured` again for every surface on screen: an app lays
+  out as after a resize. A worker thread that measures text sets the size for itself
+  with `theme::set_text_scale`.
+
+A box as wide as its text comes from `Text::width`, never from a number: that is all
+a layout needs to hold at every size.
+
 Fonts are looked up in `LITE_UI_FONT_DIR`, then the Roboto folders of Alpine,
-Debian and Arch; DejaVu is the fallback and the source of the monospace faces.
+Debian and Arch; DejaVu is the fallback and the source of the monospace faces, and
+the rest of the system's fonts come after it. The emoji font is the package
+`emoji-font` of `packaging/packages.toml`: recommended, never shipped.
 
 ## Animations
 

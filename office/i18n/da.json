@@ -14,6 +14,7 @@
   "lite.office.saved": "Gemt",
   "lite.office.saveFailed": "Kunne ikke gemme",
   "lite.office.openFailed": "Kunne ikke åbne filen",
+  "lite.office.damaged": "Filen er beskadiget. Dette kunne læses; når du gemmer, oprettes en ny fil.",
   "lite.office.changed.title": "Gem ændringerne?",
   "lite.office.changed.body": "Ændringerne i “{name}” går tabt, hvis du ikke gemmer dem.",
   "lite.office.lost.title": "Hvis du gemmer, fjernes indhold",
@@ -55,5 +56,7 @@
   "lite.office.password": "Adgangskode",
   "lite.office.protected": "Dokumentet er beskyttet med en adgangskode.",
   "lite.office.unlock": "Åbn",
-  "lite.office.wrongPassword": "Forkert adgangskode."
+  "lite.office.wrongPassword": "Forkert adgangskode.",
+  "lite.office.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.office.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december"
 }

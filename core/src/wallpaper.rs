@@ -1,11 +1,13 @@
-//! Background presets: three gradient stops and two soft lights each.
+//! Background presets: three gradient stops and two soft lights each. Or a picture of
+//! the user's: `lite-background picture FILE` keeps a copy no larger than the screens
+//! ([`picture_file`]), and the setting holds its number, which is no preset's.
 //!
 //! lite-background paints them full screen, lite-settings as thumbnails, and the
 //! login screen uses a PNG export (`lite-background png`).
 
 use lite_ui::canvas::paint as solid;
 use lite_ui::rgba;
-use lite_ui::tiny_skia::{Color, GradientStop, LinearGradient, Pixmap, Point, RadialGradient, Rect, SpreadMode, Transform};
+use lite_ui::tiny_skia::{Color, FilterQuality, GradientStop, LinearGradient, Pixmap, PixmapPaint, Point, RadialGradient, Rect, SpreadMode, Transform};
 
 type Rgb = (u8, u8, u8);
 
@@ -18,6 +20,34 @@ pub const PRESETS: [([Rgb; 3], (Rgb, f32), (Rgb, f32)); 3] = [
 
 /// The translation keys of the preset names, in [`PRESETS`] order.
 pub const NAMES: [&str; 3] = ["wp0", "wp1", "wp2"];
+
+/// The first number that is a picture's (they are times, in seconds).
+const PICTURE: usize = 1000;
+
+/// Whether wallpaper `which` is a picture of the user's.
+pub fn is_picture(which: usize) -> bool {
+    which >= PICTURE
+}
+
+/// Where picture `which` is kept.
+pub fn picture_file(which: usize) -> std::path::PathBuf {
+    lite_ui::theme::config_dir().join(format!("wallpaper-{which}.png"))
+}
+
+/// The part of a `pic`-sized picture that covers a `w` x `h` screen, as the scale and
+/// the place of its corner.
+fn cover(pic: (f32, f32), (w, h): (f32, f32)) -> (f32, f32, f32) {
+    let k = (w / pic.0).max(h / pic.1);
+    (k, (w - pic.0 * k) / 2.0, (h - pic.1 * k) / 2.0)
+}
+
+fn paint_picture(pm: &mut Pixmap, which: usize) -> bool {
+    let Ok(pic) = Pixmap::load_png(picture_file(which)) else { return false };
+    let (k, x, y) = cover((pic.width() as f32, pic.height() as f32), (pm.width() as f32, pm.height() as f32));
+    let how = PixmapPaint { quality: if k == 1.0 { FilterQuality::Nearest } else { FilterQuality::Bilinear }, ..Default::default() };
+    pm.draw_pixmap(0, 0, pic.as_ref(), &how, Transform::from_row(k, 0.0, 0.0, k, x, y), None);
+    true
+}
 
 /// Breaks the gradient's 8-bit bands with a fixed ±1 ordered noise.
 pub fn dither(pm: &mut Pixmap) {
@@ -32,8 +62,14 @@ pub fn dither(pm: &mut Pixmap) {
     }
 }
 
-/// Paints preset `which` over all of `pm`; `dither` for full-size pictures.
+/// Paints wallpaper `which` over all of `pm`; `dither` for full-size pictures. A picture
+/// that cannot be read gives the first preset.
 pub fn paint(pm: &mut Pixmap, which: usize, dither_it: bool) {
+    let which = match is_picture(which) {
+        true if paint_picture(pm, which) => return,
+        true => 0,
+        false => which,
+    };
     let (w, h) = (pm.width() as f32, pm.height() as f32);
     let full = Rect::from_xywh(0.0, 0.0, w, h).unwrap();
     let (stops, l1, l2) = PRESETS[which.min(PRESETS.len() - 1)];
@@ -71,5 +107,21 @@ pub fn paint(pm: &mut Pixmap, which: usize, dither_it: bool) {
     }
     if dither_it {
         dither(pm);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_covers_the_screen() {
+        assert_eq!(cover((200.0, 100.0), (100.0, 100.0)), (1.0, -50.0, 0.0));
+        assert_eq!(cover((100.0, 100.0), (200.0, 100.0)), (2.0, 0.0, -50.0));
+        assert!(!is_picture(PRESETS.len()) && is_picture(1_700_000_000));
+        // One that is not there: the first preset, never an empty desktop.
+        let mut pm = Pixmap::new(8, 8).unwrap();
+        paint(&mut pm, 1001, false);
+        assert_eq!(pm.pixel(4, 4).unwrap().alpha(), 255);
     }
 }

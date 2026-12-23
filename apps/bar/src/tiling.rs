@@ -22,6 +22,8 @@ use serde_json::Value;
 use crate::seams::{self, Seam};
 
 type Rect = (i32, i32, i32, i32);
+/// Every window with its place, and the focused one.
+type Places = (Vec<(i64, Rect)>, Option<i64>);
 
 /// The rule's windows: every Lite app but the password dialog.
 const APPS: &str = "^lite-(?!polkit-agent)";
@@ -45,7 +47,7 @@ pub struct Tiler {
     /// When to look at the seams again.
     due: Option<Instant>,
     /// Super went down: when, and where the windows were.
-    down: Option<(Instant, Vec<(i64, Rect)>)>,
+    down: Option<(Instant, Places)>,
 }
 
 /// A window in the tree.
@@ -324,7 +326,10 @@ impl Tiler {
     /// The config's Super bindings (`nop lite-super down`, `up`). True for a tap: it
     /// went down and up, and no window changed its place or size meanwhile.
     pub fn super_key(&mut self, ipc: &mut Ipc, command: &str) -> bool {
-        let places = |ipc: &mut Ipc| -> Vec<(i64, Rect)> { ipc.tree().map(|t| windows(&t)).unwrap_or_default().iter().map(|c| (c.id, c.rect)).collect() };
+        let places = |ipc: &mut Ipc| -> Places {
+            let all = ipc.tree().map(|t| windows(&t)).unwrap_or_default();
+            (all.iter().map(|c| (c.id, c.rect)).collect(), all.iter().find(|c| c.focused).map(|c| c.id))
+        };
         match command.strip_prefix("nop lite-super ").map(str::trim) {
             Some("down") => {
                 self.down = Some((Instant::now(), places(ipc)));
@@ -356,9 +361,12 @@ impl Tiler {
     }
 }
 
-/// Whether Super held for `held` was a tap, by the windows' places before and after.
-fn tapped(tiling: bool, held: Duration, before: &[(i64, Rect)], now: &[(i64, Rect)]) -> bool {
-    let moved = before.iter().any(|(id, r)| now.iter().any(|(i, n)| i == id && n != r));
+/// Whether Super held for `held` was a tap, by the windows before and after.
+fn tapped(tiling: bool, held: Duration, before: &Places, now: &Places) -> bool {
+    let has = |all: &Places, id: i64| all.0.iter().any(|(i, _)| *i == id);
+    let moved = before.0.iter().any(|(id, r)| now.0.iter().any(|(i, n)| i == id && n != r))
+        // Super and a click on another window: it has the focus now.
+        || matches!((before.1, now.1), (Some(a), Some(b)) if a != b && has(before, b) && has(now, a));
     !moved && !(tiling && held > TAP)
 }
 
@@ -433,11 +441,13 @@ mod tests {
     #[test]
     fn super_held_to_drag_a_window_is_no_tap() {
         let (quick, slow) = (Duration::from_millis(120), Duration::from_secs(2));
-        let was = [(1, (0, 0, 300, 200)), (2, (300, 0, 300, 200))];
+        let at = |all: &[(i64, Rect)], focused: i64| (all.to_vec(), Some(focused));
+        let was = at(&[(1, (0, 0, 300, 200)), (2, (300, 0, 300, 200))], 1);
         assert!(tapped(false, quick, &was, &was) && tapped(false, slow, &was, &was));
-        assert!(!tapped(false, quick, &was, &[(1, (9, 0, 300, 200)), (2, (300, 0, 300, 200))]));
+        assert!(!tapped(false, quick, &was, &at(&[(1, (9, 0, 300, 200)), (2, (300, 0, 300, 200))], 1)));
+        assert!(!tapped(false, quick, &was, &at(&was.0, 2)));
         // A window that came or went is nobody's drag.
-        assert!(tapped(false, quick, &was, &[(2, (300, 0, 300, 200)), (3, (0, 0, 9, 9))]));
+        assert!(tapped(false, quick, &was, &at(&[(2, (300, 0, 300, 200)), (3, (0, 0, 9, 9))], 3)));
         // A tile on its way shows no change yet.
         assert!(tapped(true, quick, &was, &was) && !tapped(true, slow, &was, &was));
     }

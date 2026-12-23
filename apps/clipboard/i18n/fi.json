@@ -1,0 +1,13 @@
+{
+  "hud.clipboard": "Leikepöytä",
+  "clip.nothing": "Ei vielä kopioitu mitään",
+  "clip.unavailable": "Leikepöytä ei ole käytettävissä",
+  "clip.count.one": "{count} kohde · {shortcut}",
+  "clip.count.other": "{count} kohdetta · {shortcut}",
+  "lite.clipboard.search": "Hae",
+  "lite.clipboard.image": "Kuva",
+  "lite.clipboard.no_match": "Ei tuloksia",
+  "lite.clipboard.off": "Leikepöydän historia on pois päältä",
+  "lite.clipboard.off.body": "Ota se käyttöön, niin löydät kopioimasi uudelleen.",
+  "lite.clipboard.nothing.body": "Kopioimasi teksti ja kuvat tulevat tähän."
+}

@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Iškarpinė",
+  "clip.nothing": "Dar nieko nenukopijuota",
+  "clip.unavailable": "Iškarpinė nepasiekiama",
+  "clip.count.one": "{count} įrašas · {shortcut}",
+  "clip.count.few": "{count} įrašai · {shortcut}",
+  "clip.count.many": "{count} įrašo · {shortcut}",
+  "clip.count.other": "{count} įrašų · {shortcut}",
+  "lite.clipboard.search": "Ieškoti",
+  "lite.clipboard.image": "Vaizdas",
+  "lite.clipboard.no_match": "Rezultatų nėra",
+  "lite.clipboard.off": "Iškarpinės istorija išjungta",
+  "lite.clipboard.off.body": "Įjunkite ją, kad vėl rastumėte, ką nukopijavote.",
+  "lite.clipboard.nothing.body": "Čia patenka tai, ką kopijuojate: tekstas ir paveikslėliai."
+}

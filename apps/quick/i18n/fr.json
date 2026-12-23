@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Sam",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Calendrier n’est pas installé",
-  "lite.quick.calendarMissingBody": "Installez lite-calendar pour voir vos événements ici."
+  "lite.quick.calendarMissingBody": "Installez lite-calendar pour voir vos événements ici.",
+  "settings.power.keyboardBacklight": "Rétroéclairage du clavier",
+  "power.mode": "Mode d'alimentation",
+  "power.saver": "Économie d'énergie",
+  "power.balanced": "Équilibré",
+  "power.performance": "Performance",
+  "clock.nextAlarm": "Prochaine alarme",
+  "clock.tomorrow": "Demain",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "{name} affiche-t-il {code} ?",
+  "lite.quick.bt.show": "Tapez {code} sur {name}, puis Entrée.",
+  "lite.quick.bt.pin": "Le code PIN de {name}"
 }

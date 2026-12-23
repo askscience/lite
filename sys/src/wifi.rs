@@ -37,6 +37,8 @@ pub struct Network {
     pub band: Option<&'static str>,
     /// The backend's handle: an access point or network object path, or empty.
     pub id: String,
+    /// It does not tell its name: joined by asking for it.
+    pub hidden: bool,
 }
 
 impl Network {
@@ -253,6 +255,7 @@ impl Manager for Nm {
                     security,
                     band: band(g("Frequency") as u32),
                     id: ap.clone(),
+                    hidden: false,
                 };
                 if n.active {
                     let ip4 = d
@@ -291,6 +294,13 @@ impl Manager for Nm {
                 groups.push(Value::Entry(
                     Box::new(Value::str("802-11-wireless-security")),
                     Box::new(Value::dict(vec![("key-mgmt", Value::str("wpa-psk")), ("psk", Value::str(pw))])),
+                ));
+            }
+            if net.hidden {
+                // With no access point to look at, NetworkManager needs the name.
+                groups.push(Value::Entry(
+                    Box::new(Value::str("802-11-wireless")),
+                    Box::new(Value::dict(vec![("ssid", Value::bytes(net.ssid.as_bytes())), ("hidden", Value::Bool(true))])),
                 ));
             }
             let settings = Value::Array(Ty::Entry(Box::new(Ty::Str), Box::new(inner)), groups);
@@ -438,6 +448,7 @@ impl Manager for Iwd {
                 },
                 band: None,
                 id: path.to_string(),
+                hidden: false,
             };
             if net.active {
                 s.connection = Some(Connection { ssid: net.ssid.clone(), strength: net.strength, security: net.security.clone(), band: None, ip4: None });
@@ -460,7 +471,12 @@ impl Manager for Iwd {
         }
         let old = self.bus.timeout;
         self.bus.timeout = Duration::from_secs(60);
-        let r = self.bus.call(IWD, &net.id, "net.connman.iwd.Network", "Connect", vec![]);
+        let r = if net.hidden {
+            let st = self.station().ok_or("no Wi-Fi device")?;
+            self.bus.call(IWD, &st, "net.connman.iwd.Station", "ConnectHiddenNetwork", vec![Value::str(&net.ssid)])
+        } else {
+            self.bus.call(IWD, &net.id, "net.connman.iwd.Network", "Connect", vec![])
+        };
         self.bus.timeout = old;
         if let Ok(mut g) = pass.lock() {
             *g = None;
@@ -617,6 +633,7 @@ pub fn parse_scan_results(text: &str) -> Vec<Network> {
                 security: if enterprise { format!("{security} 802.1X") } else { security.to_string() },
                 band: band(f[1].parse().unwrap_or(0)),
                 id: String::new(),
+                hidden: false,
             })
         })
         .collect()
@@ -760,6 +777,9 @@ impl Manager for Wpa {
                 let id = self.ctrl.ok("ADD_NETWORK")?.trim().to_string();
                 let hex: String = net.ssid.bytes().map(|b| format!("{b:02x}")).collect();
                 self.ctrl.ok(&format!("SET_NETWORK {id} ssid {hex}"))?;
+                if net.hidden {
+                    self.ctrl.ok(&format!("SET_NETWORK {id} scan_ssid 1"))?;
+                }
                 match password {
                     Some(pw) => {
                         if pw.contains('"') || pw.contains('\n') {

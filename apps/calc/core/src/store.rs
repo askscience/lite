@@ -89,7 +89,7 @@ pub fn import_csv(text: &str, name: &str) -> Workbook {
     }
     push(row, col, &mut field, &mut sheet);
     sheet.fit();
-    Workbook { sheets: vec![sheet], active: 0 }
+    Workbook { sheets: vec![sheet], ..Default::default() }
 }
 
 #[cfg(test)]

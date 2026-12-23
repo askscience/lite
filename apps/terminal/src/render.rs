@@ -9,6 +9,7 @@ use lite_terminal_core::term::select::{Match, Point, Selection};
 use lite_terminal_core::term::{flags, Cell, ColorKind, CursorShape, MarkKind, Style, Term};
 use lite_ui::canvas::fill_rect;
 use lite_ui::color::{fade, mix};
+use lite_ui::emoji;
 use lite_ui::text::Weight;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
@@ -251,6 +252,8 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, term: &Term, r: R, cells: &Cells,
         }
         // Text.
         let base = ry + cells.base;
+        // Cells already drawn by the picture before them.
+        let mut taken = 0;
         for (c, cell) in row.iter().enumerate().take(cols) {
             if cell.is_spacer() {
                 continue;
@@ -258,11 +261,19 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, term: &Term, r: R, cells: &Cells,
             let st = cell.style;
             let cx = x0 + c as f32 * cells.w;
             let (fg, _) = colors.cell(&st, term);
-            if cell.ch != ' ' && !st.has(flags::HIDDEN) {
+            if cell.ch != ' ' && c >= taken && !st.has(flags::HIDDEN) {
                 let cw = if cell.is_wide() { cells.w * 2.0 } else { cells.w };
                 if !draw_shape(cv, cell.ch, cx, ry, cw, cells.h, fg) {
                     let weight = if st.has(flags::BOLD) { Weight::MonoBold } else { Weight::Mono };
-                    text.draw(cv, cell.ch.encode_utf8(&mut glyph), cx, base, cells.size, weight, fg);
+                    // Two letters make a flag, a hand and a skin tone one hand.
+                    let after = c + if cell.is_wide() { 2 } else { 1 };
+                    let mate = row.get(after).map(|n| n.ch).filter(|n| (emoji::flag_letter(cell.ch) && emoji::flag_letter(*n)) || (cell.is_wide() && emoji::skin_tone(*n)));
+                    if let Some(m) = mate {
+                        taken = after + 1;
+                        text.draw(cv, &String::from_iter([cell.ch, m]), cx, base, cells.size, weight, fg);
+                    } else {
+                        text.draw(cv, cell.ch.encode_utf8(&mut glyph), cx, base, cells.size, weight, fg);
+                    }
                 }
             }
             let underline = st.flags & flags::ANY_UNDERLINE != 0 || (st.link != 0 && ov.link.is_some_and(|(a, b)| Selection::contains((a, b), line, c)));

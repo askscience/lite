@@ -79,6 +79,11 @@ OpenDocument's, LibreOffice's whole-package form included. Old weak schemes are
 written back as AES-256. The recovery copies are closed too; the open document
 is never on the disk. The assistant's tools cannot open such a file.
 
+**A damaged file** (`lite_office::repair`), such as a download that stopped
+halfway, opens with what is left of it as a new document; the file itself is
+not touched. When only its list of parts is gone everything is still there and
+the save keeps it all.
+
 ## Not here
 
 The picture generator in the insert menu. Setting a password on a document that

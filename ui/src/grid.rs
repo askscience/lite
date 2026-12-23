@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::color::{fade, over};
 use crate::scroll::Scroll;
@@ -21,43 +22,95 @@ pub const HEAD_W: f32 = 44.0;
 pub const HEAD_H: f32 = 24.0;
 /// How close to an edge between two headers the pointer grabs it.
 const GRAB: f32 = 4.0;
+/// How close to the selection's corner.
+const HANDLE: f32 = 7.0;
 
-/// Cells in line: where each starts.
+/// Cells of one size, side by side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Run {
+    first: usize,
+    at: f64,
+    size: f64,
+}
+
+/// Cells in line: where each starts. Kept as runs of one size, so a sheet of a million
+/// rows costs what is special in it; far down single precision would not do.
 #[derive(Clone, Default)]
 pub struct Axis {
-    pos: Vec<f32>,
+    len: usize,
+    end: f64,
+    runs: Vec<Run>,
 }
 
 impl Axis {
-    /// `n` cells of `size(i)`; a hidden one is 0.
-    pub fn new(n: usize, size: impl Fn(usize) -> f32) -> Axis {
-        let mut pos = Vec::with_capacity(n + 1);
-        let mut at = 0.0;
-        pos.push(at);
-        for i in 0..n {
-            at += size(i).max(0.0);
-            pos.push(at);
+    /// `n` cells of `size`, but for those in `other` (number and size, in order); a hidden
+    /// one is 0.
+    pub fn new(n: usize, size: f32, other: impl IntoIterator<Item = (usize, f32)>) -> Axis {
+        let mut a = Axis::default();
+        for (i, s) in other {
+            if i < a.len || i >= n {
+                continue;
+            }
+            a.add(i - a.len, size);
+            a.add(1, s);
         }
-        Axis { pos }
+        a.add(n - a.len, size);
+        a
     }
+
+    fn add(&mut self, n: usize, size: f32) {
+        let size = f64::from(size.max(0.0));
+        if n > 0 && self.runs.last().is_none_or(|r| r.size != size) {
+            self.runs.push(Run { first: self.len, at: self.end, size });
+        }
+        self.len += n;
+        self.end += size * n as f64;
+    }
+
+    /// The same with cell `i` of another size.
+    pub fn resized(&self, i: usize, size: f32) -> Axis {
+        let mut a = Axis::default();
+        for (k, r) in self.runs.iter().enumerate() {
+            let next = self.runs.get(k + 1).map_or(self.len, |n| n.first);
+            if (r.first..next).contains(&i) {
+                a.add(i - r.first, r.size as f32);
+                a.add(1, size);
+                a.add(next - i - 1, r.size as f32);
+            } else {
+                a.add(next - r.first, r.size as f32);
+            }
+        }
+        a
+    }
+
     pub fn len(&self) -> usize {
-        self.pos.len().saturating_sub(1)
+        self.len
     }
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.len == 0
     }
-    pub fn start(&self, i: usize) -> f32 {
-        self.pos.get(i.min(self.len())).copied().unwrap_or(0.0)
+    pub fn start(&self, i: usize) -> f64 {
+        if i >= self.len {
+            return self.end;
+        }
+        self.run(i).map_or(0.0, |r| r.at + r.size * (i - r.first) as f64)
+    }
+    fn run(&self, i: usize) -> Option<&Run> {
+        self.runs[..self.runs.partition_point(|r| r.first <= i)].last()
     }
     pub fn size(&self, i: usize) -> f32 {
-        self.start(i + 1) - self.start(i)
+        if i < self.len { self.run(i).map_or(0.0, |r| r.size as f32) } else { 0.0 }
     }
-    pub fn end(&self) -> f32 {
-        self.pos.last().copied().unwrap_or(0.0)
+    pub fn end(&self) -> f64 {
+        self.end
     }
     /// The cell at `x` (the last one that is not hidden when several start there).
-    pub fn at(&self, x: f32) -> usize {
-        self.pos.partition_point(|p| *p <= x).saturating_sub(1).min(self.len().saturating_sub(1))
+    pub fn at(&self, x: f64) -> usize {
+        let k = self.runs.partition_point(|r| r.at <= x).saturating_sub(1);
+        let Some(r) = self.runs.get(k) else { return 0 };
+        let next = self.runs.get(k + 1).map_or(self.len, |n| n.first);
+        let n = if r.size > 0.0 { ((x - r.at) / r.size).max(0.0) as usize } else { next - r.first - 1 };
+        (r.first + n).min(next - 1)
     }
 }
 
@@ -76,6 +129,10 @@ impl Block {
     }
     pub fn contains(&self, r: usize, c: usize) -> bool {
         (self.r0..=self.r1).contains(&r) && (self.c0..=self.c1).contains(&c)
+    }
+    /// Whether the two have a cell in common.
+    pub fn meets(&self, o: &Block) -> bool {
+        self.r0 <= o.r1 && o.r0 <= self.r1 && self.c0 <= o.c1 && o.c0 <= self.c1
     }
     pub fn is_cell(&self) -> bool {
         self.r0 == self.r1 && self.c0 == self.c1
@@ -100,6 +157,12 @@ pub struct Grid {
     /// Frozen rows and columns.
     pub frozen: (usize, usize),
     pub zoom: f32,
+    /// The selection has a corner to drag, to fill the cells next to it.
+    pub handle: bool,
+    /// The cells such a drag would fill, outlined.
+    pub target: Option<Block>,
+    /// Cells shown as one: the first of each holds what shows.
+    pub merged: Vec<Block>,
     view: R,
     x: Scroll,
     y: Scroll,
@@ -136,8 +199,8 @@ impl Grid {
         let z = self.zoom;
         let (fx, fy) = self.frozen_size();
         // Room after the last cell, so its edge can be dragged.
-        self.x.layout(self.cols.end() * z - fx + 60.0, (view.2 - HEAD_W * z - fx).max(1.0));
-        self.y.layout(self.rows.end() * z - fy + 60.0, (view.3 - HEAD_H * z - fy).max(1.0));
+        self.x.layout((self.cols.end() * f64::from(z)) as f32 - fx + 60.0, (view.2 - HEAD_W * z - fx).max(1.0));
+        self.y.layout((self.rows.end() * f64::from(z)) as f32 - fy + 60.0, (view.3 - HEAD_H * z - fy).max(1.0));
     }
 
     pub fn view(&self) -> R {
@@ -145,7 +208,7 @@ impl Grid {
     }
 
     fn frozen_size(&self) -> (f32, f32) {
-        (self.cols.start(self.frozen.1) * self.zoom, self.rows.start(self.frozen.0) * self.zoom)
+        ((self.cols.start(self.frozen.1) * f64::from(self.zoom)) as f32, (self.rows.start(self.frozen.0) * f64::from(self.zoom)) as f32)
     }
 
     /// Where the cells begin on screen.
@@ -154,13 +217,13 @@ impl Grid {
     }
 
     fn col_x(&self, c: usize) -> f32 {
-        let x = self.origin().0 + self.cols.start(c) * self.zoom;
-        if c < self.frozen.1 { x } else { x - self.x.offset() }
+        let x = self.cols.start(c) * f64::from(self.zoom);
+        self.origin().0 + if c < self.frozen.1 { x } else { x - f64::from(self.x.offset()) } as f32
     }
 
     fn row_y(&self, r: usize) -> f32 {
-        let y = self.origin().1 + self.rows.start(r) * self.zoom;
-        if r < self.frozen.0 { y } else { y - self.y.offset() }
+        let y = self.rows.start(r) * f64::from(self.zoom);
+        self.origin().1 + if r < self.frozen.0 { y } else { y - f64::from(self.y.offset()) } as f32
     }
 
     /// A cell on screen, scrolled or not.
@@ -174,6 +237,34 @@ impl Grid {
         (at + size * self.zoom).round()
     }
 
+    /// The merged cells (r, c) is one of.
+    pub fn merged_at(&self, r: usize, c: usize) -> Option<Block> {
+        self.merged.iter().find(|m| m.contains(r, c)).copied()
+    }
+
+    /// The cell that holds what shows at (r, c).
+    pub fn holder(&self, r: usize, c: usize) -> (usize, usize) {
+        self.merged_at(r, c).map_or((r, c), |m| (m.r0, m.c0))
+    }
+
+    /// A cell on screen, with those merged with it.
+    pub fn whole(&self, r: usize, c: usize) -> R {
+        self.merged_at(r, c).map_or_else(|| self.cell(r, c), |m| self.block(m))
+    }
+
+    /// `b` with the rest of the merged cells it cuts.
+    pub fn spread(&self, mut b: Block) -> Block {
+        loop {
+            let was = b;
+            for m in self.merged.iter().filter(|m| m.meets(&was)) {
+                b = Block { r0: b.r0.min(m.r0), c0: b.c0.min(m.c0), r1: b.r1.max(m.r1), c1: b.c1.max(m.c1) };
+            }
+            if b == was {
+                return b;
+            }
+        }
+    }
+
     pub fn block(&self, b: Block) -> R {
         let (p, q) = (self.cell(b.r0, b.c0), self.cell(b.r1, b.c1));
         (p.0, p.1, q.0 + q.2 - p.0, q.1 + q.3 - p.1)
@@ -182,7 +273,20 @@ impl Grid {
     /// The part of `b` on screen, headers and frozen cells aside, to repaint it.
     pub fn shown(&self, b: Block) -> Option<R> {
         let r = self.block(b);
-        crate::pages::cut((r.0 - 3.0, r.1 - 3.0, r.2 + 6.0, r.3 + 6.0), self.view)
+        crate::pages::cut((r.0 - 5.0, r.1 - 5.0, r.2 + 10.0, r.3 + 10.0), self.view)
+    }
+
+    /// Whether (x, y) is on the corner of `sel` that fills cells when dragged.
+    pub fn on_handle(&self, sel: Block, x: f32, y: f32) -> bool {
+        if !self.handle {
+            return false;
+        }
+        let ((ox, oy), (fx, fy)) = (self.origin(), self.frozen_size());
+        let r = if sel.is_cell() { self.whole(sel.r0, sel.c0) } else { self.block(sel) };
+        let (hx, hy) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
+        // Not when it is under the headers or the frozen cells.
+        let free = (sel.c1 < self.frozen.1 || hx >= ox + fx) && (sel.r1 < self.frozen.0 || hy >= oy + fy) && hx > ox && hy > oy;
+        free && (x - hx).abs() <= HANDLE && (y - hy).abs() <= HANDLE
     }
 
     /// A place on the sheet (unzoomed pixels) on screen, for what floats over it.
@@ -191,13 +295,18 @@ impl Grid {
         (x.round(), y.round(), (w * self.zoom).round(), (h * self.zoom).round())
     }
 
+    /// A place `at` from where the cells begin, scrolled by `off`, on the sheet.
+    fn sheet_at(&self, at: f32, off: f32) -> f64 {
+        (f64::from(at) + f64::from(off)) / f64::from(self.zoom)
+    }
+
     /// The scrolled cells in view.
     pub fn visible(&self) -> (Range<usize>, Range<usize>) {
         let (fx, fy) = self.frozen_size();
         let z = self.zoom;
-        let (x, y) = ((fx + self.x.offset()) / z, (fy + self.y.offset()) / z);
-        let w = (self.view.2 - HEAD_W * z - fx).max(0.0) / z;
-        let h = (self.view.3 - HEAD_H * z - fy).max(0.0) / z;
+        let (x, y) = (self.sheet_at(fx, self.x.offset()), self.sheet_at(fy, self.y.offset()));
+        let w = f64::from((self.view.2 - HEAD_W * z - fx).max(0.0) / z);
+        let h = f64::from((self.view.3 - HEAD_H * z - fy).max(0.0) / z);
         let c = self.cols.at(x).max(self.frozen.1)..(self.cols.at(x + w) + 1).min(self.cols.len());
         let r = self.rows.at(y).max(self.frozen.0)..(self.rows.at(y + h) + 1).min(self.rows.len());
         (r, c)
@@ -215,10 +324,10 @@ impl Grid {
         let (ox, oy) = self.origin();
         let (fx, fy) = self.frozen_size();
         let z = self.zoom;
-        let sx = if x - ox < fx { x - ox } else { x - ox + self.x.offset() } / z;
-        let sy = if y - oy < fy { y - oy } else { y - oy + self.y.offset() } / z;
+        let sx = self.sheet_at(x - ox, if x - ox < fx { 0.0 } else { self.x.offset() });
+        let sy = self.sheet_at(y - oy, if y - oy < fy { 0.0 } else { self.y.offset() });
         let (c, r) = (self.cols.at(sx), self.rows.at(sy));
-        let grab = GRAB / z;
+        let grab = f64::from(GRAB / z);
         match (x < ox, y < oy) {
             (true, true) => Some(Hit::Corner),
             (false, true) => {
@@ -245,7 +354,10 @@ impl Grid {
                 }
                 Some(Hit::Row(r))
             }
-            _ => (sx <= self.cols.end() && sy <= self.rows.end()).then_some(Hit::Cell(r, c)),
+            _ => (sx <= self.cols.end() && sy <= self.rows.end()).then(|| {
+                let (r, c) = self.holder(r, c);
+                Hit::Cell(r, c)
+            }),
         }
     }
 
@@ -255,8 +367,8 @@ impl Grid {
         let v = self.view;
         let (x, y) = (x.clamp(ox, v.0 + v.2 - 1.0), y.clamp(oy, v.1 + v.3 - 1.0));
         let (fx, fy) = self.frozen_size();
-        let sx = if x - ox < fx { x - ox } else { x - ox + self.x.offset() } / self.zoom;
-        let sy = if y - oy < fy { y - oy } else { y - oy + self.y.offset() } / self.zoom;
+        let sx = self.sheet_at(x - ox, if x - ox < fx { 0.0 } else { self.x.offset() });
+        let sy = self.sheet_at(y - oy, if y - oy < fy { 0.0 } else { self.y.offset() });
         (self.rows.at(sy), self.cols.at(sx))
     }
 
@@ -281,11 +393,11 @@ impl Grid {
         let z = self.zoom;
         let mut moved = false;
         if c >= self.frozen.1 {
-            let x = self.cols.start(c) * z - fx;
+            let x = (self.cols.start(c) * f64::from(z)) as f32 - fx;
             moved |= self.x.reveal(x, x + self.cols.size(c) * z);
         }
         if r >= self.frozen.0 {
-            let y = self.rows.start(r) * z - fy;
+            let y = (self.rows.start(r) * f64::from(z)) as f32 - fy;
             moved |= self.y.reveal(y, y + self.rows.size(r) * z);
         }
         moved
@@ -304,6 +416,7 @@ impl Grid {
         if !cv.visible(v.0, v.1, v.2, v.3) {
             return;
         }
+        access::add(cv, v, || Info::new(Role::Area, ""));
         // Cells have the sizes of the document and its zoom, not the interface's.
         let _page = theme::unscaled();
         let (rows, cols) = self.visible();
@@ -338,6 +451,8 @@ impl Grid {
                     fill_rect(cv, x.0 + x.2 - 1.0, area.1, 1.0, (y1 - area.1).max(0.0), k.line);
                 }
             }
+            let here = Block { r0: rs.start, c0: cs.start, r1: rs.end.max(1) - 1, c1: cs.end.max(1) - 1 };
+            let merged: Vec<Block> = self.merged.iter().filter(|m| m.meets(&here)).copied().collect();
             for r in rs.clone() {
                 let y = self.cell(r, cs.start);
                 if y.3 <= 0.0 || !cv.visible(v.0, y.1 - 1.0, v.2, y.3 + 2.0) {
@@ -345,9 +460,16 @@ impl Grid {
                 }
                 for c in cs.clone() {
                     let q = self.cell(r, c);
-                    if q.2 > 0.0 {
+                    if q.2 > 0.0 && !merged.iter().any(|m| m.contains(r, c)) {
                         cell(cv, text, r, c, q);
                     }
+                }
+            }
+            for m in merged {
+                let q = self.block(m);
+                if q.2 > 0.0 && q.3 > 0.0 && cv.visible(q.0, q.1, q.2, q.3) {
+                    fill_rect(cv, q.0, q.1, q.2 - 1.0, q.3 - 1.0, k.ground);
+                    cell(cv, text, m.r0, m.c0, q);
                 }
             }
             if i == 0 {
@@ -370,7 +492,8 @@ impl Grid {
     }
 
     fn selection(&self, cv: &mut Canvas, k: &Colors, sel: Block, active: (usize, usize)) {
-        let r = self.block(sel);
+        let r = if sel.is_cell() { self.whole(sel.r0, sel.c0) } else { self.block(sel) };
+        let whole = self.whole(active.0, active.1);
         let line = |cv: &mut Canvas, r: R, w: f32| {
             fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 1.0, w, k.accent);
             fill_rect(cv, r.0 - 1.0, r.1 + r.3 - w, r.2 + 1.0, w, k.accent);
@@ -379,7 +502,7 @@ impl Grid {
         };
         if !sel.is_cell() {
             // The tint, but not on the active cell.
-            let a = self.cell(active.0, active.1);
+            let a = whole;
             let c = fade(k.accent, 0.14);
             fill_rect(cv, r.0, r.1, r.2, a.1 - r.1, c);
             fill_rect(cv, r.0, a.1 + a.3, r.2, r.1 + r.3 - a.1 - a.3, c);
@@ -387,7 +510,14 @@ impl Grid {
             fill_rect(cv, a.0 + a.2, a.1, r.0 + r.2 - a.0 - a.2, a.3, c);
             line(cv, r, 1.0);
         }
-        line(cv, self.cell(active.0, active.1), 2.0);
+        line(cv, whole, 2.0);
+        if let Some(t) = self.target {
+            line(cv, self.block(t), 2.0);
+        } else if self.handle {
+            let (x, y) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
+            fill_rect(cv, x - 4.0, y - 4.0, 8.0, 8.0, k.ground);
+            fill_rect(cv, x - 3.0, y - 3.0, 6.0, 6.0, k.accent);
+        }
     }
 
     fn headers(&self, cv: &mut Canvas, text: &mut Text, k: &Colors, sel: Block, (rows, cols): (Range<usize>, Range<usize>), name: impl Fn(usize) -> String) {
@@ -438,7 +568,7 @@ impl Grid {
         self.y.paint_bar(cv, (v.0, self.origin().1, v.2, v.1 + v.3 - self.origin().1));
         let (ox, _) = self.origin();
         let room = v.0 + v.2 - ox;
-        let whole = self.cols.end() * self.zoom + 60.0;
+        let whole = (self.cols.end() * f64::from(self.zoom)) as f32 + 60.0;
         if whole > room && self.x.scrolls() {
             let w = (room * room / whole).max(28.0);
             let at = ox + (room - w) * (self.x.offset() / (whole - room).max(1.0)).clamp(0.0, 1.0);
@@ -466,8 +596,8 @@ mod tests {
 
     fn grid() -> Grid {
         let mut g = Grid::new();
-        g.cols = Axis::new(26, |c| if c == 1 { 200.0 } else { 100.0 });
-        g.rows = Axis::new(1000, |r| if r == 2 { 0.0 } else { 20.0 });
+        g.cols = Axis::new(26, 100.0, [(1, 200.0)]);
+        g.rows = Axis::new(1000, 20.0, [(2, 0.0)]);
         g.layout((0.0, 0.0, 544.0, 224.0));
         g
     }
@@ -486,6 +616,43 @@ mod tests {
         g.jump(0.0, 2000.0);
         assert_eq!(g.at(60.0, 30.0), Some(Hit::Cell(101, 0)));
         assert_eq!(g.cell(101, 0).1, 24.0);
+    }
+
+    #[test]
+    fn merged_cells_are_one() {
+        let mut g = grid();
+        g.merged = vec![Block::of((3, 1), (4, 2)), Block::of((4, 3), (6, 3))];
+        assert_eq!(g.at(400.0, 90.0), Some(Hit::Cell(3, 1)));
+        assert_eq!(g.whole(4, 2), g.block(Block::of((3, 1), (4, 2))));
+        assert_eq!(g.holder(5, 0), (5, 0));
+        assert_eq!(g.spread(Block::of((3, 0), (3, 1))), Block::of((3, 0), (4, 2)));
+        assert_eq!(g.spread(Block::of((4, 0), (4, 3))), Block::of((3, 0), (6, 3)));
+    }
+
+    #[test]
+    fn the_corner_of_a_selection() {
+        let mut g = grid();
+        let sel = Block::of((0, 0), (3, 1));
+        assert!(!g.on_handle(sel, 343.0, 83.0), "only where cells can be filled");
+        g.handle = true;
+        assert!(g.on_handle(sel, 343.0, 83.0) && !g.on_handle(sel, 330.0, 83.0));
+        g.frozen = (1, 0);
+        g.layout((0.0, 0.0, 544.0, 224.0));
+        g.jump(0.0, 40.0);
+        assert!(!g.on_handle(sel, 343.0, 43.0), "it went under the frozen row");
+    }
+
+    #[test]
+    fn a_million_rows_cost_what_is_special() {
+        let a = Axis::new(1_048_576, 30.0, [(3, 50.0), (4, 0.0), (5, 0.0), (900_000, 7.0)]);
+        assert_eq!((a.runs.len(), a.len()), (6, 1_048_576));
+        assert_eq!((a.start(3), a.start(4), a.start(6), a.size(5), a.size(6)), (90.0, 140.0, 140.0, 0.0, 30.0));
+        assert_eq!((a.at(0.0), a.at(89.9), a.at(90.0), a.at(140.0), a.at(171.0)), (0, 2, 3, 6, 7));
+        assert_eq!(a.at(a.start(1_048_575) + 29.0), 1_048_575);
+        assert_eq!(a.at(a.end() + 500.0), 1_048_575);
+        let b = a.resized(900_000, 30.0).resized(4, 30.0);
+        assert_eq!((b.size(4), b.size(5), b.start(7), b.runs.len()), (30.0, 0.0, 200.0, 5));
+        assert_eq!(Axis::new(0, 30.0, []).at(5.0), 0);
     }
 
     #[test]

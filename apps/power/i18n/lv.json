@@ -3,5 +3,10 @@
   "lite.power.suspend": "Miega režīms",
   "lite.power.logout": "Izrakstīties",
   "lite.power.reboot": "Pārstartēt",
-  "lite.power.poweroff": "Izslēgt"
+  "lite.power.poweroff": "Izslēgt",
+  "power.restartConfirmTitle": "Pārstartēt šo datoru?",
+  "power.restartConfirmBody": "Tas tūlīt pārstartēsies. Vispirms saglabājiet atvērto darbu.",
+  "power.powerOffConfirmTitle": "Izslēgt šo datoru?",
+  "power.powerOffConfirmBody": "Tas tūlīt izslēgsies. Vispirms saglabājiet atvērto darbu.",
+  "common.cancel": "Atcelt"
 }

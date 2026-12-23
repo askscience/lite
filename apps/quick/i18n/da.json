@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Lør",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Kalender er ikke installeret",
-  "lite.quick.calendarMissingBody": "Installer lite-calendar for at se dine begivenheder her."
+  "lite.quick.calendarMissingBody": "Installer lite-calendar for at se dine begivenheder her.",
+  "settings.power.keyboardBacklight": "Tastaturbaggrundsbelysning",
+  "power.mode": "Strømtilstand",
+  "power.saver": "Strømsparetilstand",
+  "power.balanced": "Balanceret",
+  "power.performance": "Ydeevne",
+  "clock.nextAlarm": "Næste alarm",
+  "clock.tomorrow": "I morgen",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Viser {name} {code}?",
+  "lite.quick.bt.show": "Skriv {code} på {name}, og tryk på Enter.",
+  "lite.quick.bt.pin": "PIN-koden til {name}"
 }

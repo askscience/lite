@@ -140,5 +140,16 @@
   "plugin.calendar.grid.sat": "Съб",
   "lite.quick.monthYear": "{month} {year}",
   "lite.quick.calendarMissing": "Календарът не е инсталиран",
-  "lite.quick.calendarMissingBody": "Инсталирайте lite-calendar, за да виждате събитията си тук."
+  "lite.quick.calendarMissingBody": "Инсталирайте lite-calendar, за да виждате събитията си тук.",
+  "settings.power.keyboardBacklight": "Подсветка на клавиатурата",
+  "power.mode": "Режим на захранване",
+  "power.saver": "Икономия на енергия",
+  "power.balanced": "Балансиран",
+  "power.performance": "Производителност",
+  "clock.nextAlarm": "Следваща аларма",
+  "clock.tomorrow": "Утре",
+  "common.ok": "OK",
+  "lite.quick.bt.confirm": "Показва ли {name} {code}?",
+  "lite.quick.bt.show": "Въведете {code} на {name} и натиснете Enter.",
+  "lite.quick.bt.pin": "ПИН кодът на {name}"
 }

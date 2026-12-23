@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Darbalaukis",
+  "ctx.exitFullscreenFor": "Išeiti iš viso ekrano ({name})",
+  "ctx.newWorkspace": "Nauja darbo sritis",
+  "ctx.removeWorkspace": "Šalinti darbo sritį",
+  "ctx.switchToWorkspace": "Perjungti į darbo sritį",
+  "ctx.workspaceNumber": "Darbo sritis {n}",
+  "ctx.layout": "Išdėstymas",
+  "ctx.layoutTiling": "Plytelės",
+  "ctx.layoutWindows": "Langai",
+  "widgets.edit": "Redaguoti valdiklius"
+}

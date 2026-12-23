@@ -187,5 +187,16 @@
   "lite.theme.key.glass.bar": "Opacitatea barei",
   "lite.theme.key.glass.dock": "Opacitatea dock-ului",
   "lite.theme.key.glass.panel": "Opacitatea panourilor",
-  "lite.theme.key.glass.menu": "Opacitatea meniurilor"
+  "lite.theme.key.glass.menu": "Opacitatea meniurilor",
+  "lite.theme.section.lock": "Ecran de blocare",
+  "lite.theme.section.overview": "Ferestre",
+  "lite.theme.key.lock.shade": "Umbră",
+  "lite.theme.key.lock.text": "Text",
+  "lite.theme.key.lock.dim": "Text secundar",
+  "lite.theme.key.lock.card": "Panou",
+  "lite.theme.key.lock.error": "Textul erorilor",
+  "lite.theme.key.overview.backdrop": "Fundal",
+  "lite.theme.key.overview.desk": "Panouri",
+  "lite.theme.key.overview.tile": "Plăci",
+  "lite.theme.key.overview.faded": "Umbră"
 }

@@ -1,0 +1,12 @@
+{
+  "ctx.desktop": "Escritorio",
+  "ctx.exitFullscreenFor": "Salir de pantalla completa ({name})",
+  "ctx.newWorkspace": "Nuevo espacio de trabajo",
+  "ctx.removeWorkspace": "Eliminar el espacio de trabajo",
+  "ctx.switchToWorkspace": "Cambiar de espacio de trabajo",
+  "ctx.workspaceNumber": "Espacio de trabajo {n}",
+  "ctx.layout": "Disposición",
+  "ctx.layoutTiling": "Mosaico",
+  "ctx.layoutWindows": "Ventanas",
+  "widgets.edit": "Editar widgets"
+}

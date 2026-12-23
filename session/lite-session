@@ -54,6 +54,31 @@ export LITE_COMPOSITOR="$COMPOSITOR"
 export XDG_CURRENT_DESKTOP=sway
 # Language and keyboard layout: the system's, English (US) when it names none.
 [ -r /usr/local/share/lite/session-env.sh ] && . /usr/local/share/lite/session-env.sh
+# The language chosen in Settings, for the programs that are not Lite's too:
+# messages only, dates and numbers keep the system's format. No file: the
+# system's language. LITE_SYSTEM_LANG tells Lite what "Automatic" means.
+lite_language() {
+    export LITE_SYSTEM_LANG="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+    code=
+    [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/lite/language" ] &&
+        read -r code < "${XDG_CONFIG_HOME:-$HOME/.config}/lite/language"
+    case "$code" in [a-z][a-z]) ;; *) return 0 ;; esac
+    # gettext programs take it from here, with no locale to install.
+    export LANGUAGE="$code"
+    # The others look at the locale. glibc falls back to plain C when it is not
+    # installed, so only an installed one; musl takes any name.
+    if ls /lib/ld-musl-* >/dev/null 2>&1; then
+        loc="$code.UTF-8"
+    else
+        # it_IT before it_CH, then any country's.
+        up=$(echo "$code" | tr a-z A-Z)
+        all=$(locale -a 2>/dev/null | grep -i "^${code}_.*utf-\{0,1\}8$")
+        loc=$(echo "$all" | grep "^${code}_${up}\." | head -n 1)
+        [ -n "$loc" ] || loc=$(echo "$all" | head -n 1)
+    fi
+    if [ -n "$loc" ]; then export LC_MESSAGES="$loc"; fi
+}
+lite_language
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
 export XDG_SESSION_TYPE=wayland
 # Height of lite-bar: windows that pick their own size keep clear of it.

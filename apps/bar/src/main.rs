@@ -145,6 +145,11 @@ fn sync_swayfx(sent: &mut String) {
 
 
 impl App for Bar {
+    /// The window menu's drop-downs go from title to title with the arrows themselves.
+    fn own_key(&self, _id: Id, _k: &lite_ui::Key) -> bool {
+        self.wmenu.is_open()
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if self.strips.has(id) {
             return; // See-through.

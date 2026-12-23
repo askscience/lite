@@ -3,5 +3,10 @@
   "lite.power.suspend": "Спящий режим",
   "lite.power.logout": "Выйти",
   "lite.power.reboot": "Перезагрузка",
-  "lite.power.poweroff": "Выключить"
+  "lite.power.poweroff": "Выключить",
+  "power.restartConfirmTitle": "Перезагрузить эту машину?",
+  "power.restartConfirmBody": "Она перезагрузится сейчас. Сначала сохраните открытую работу.",
+  "power.powerOffConfirmTitle": "Выключить эту машину?",
+  "power.powerOffConfirmBody": "Она выключится сейчас. Сначала сохраните открытую работу.",
+  "common.cancel": "Отмена"
 }

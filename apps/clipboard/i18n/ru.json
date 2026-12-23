@@ -1,0 +1,15 @@
+{
+  "hud.clipboard": "Буфер обмена",
+  "clip.nothing": "Пока ничего не скопировано",
+  "clip.unavailable": "Буфер обмена недоступен",
+  "clip.count.one": "{count} элемент · {shortcut}",
+  "clip.count.few": "{count} элемента · {shortcut}",
+  "clip.count.many": "{count} элементов · {shortcut}",
+  "clip.count.other": "{count} элементов · {shortcut}",
+  "lite.clipboard.search": "Поиск",
+  "lite.clipboard.image": "Изображение",
+  "lite.clipboard.no_match": "Ничего не найдено",
+  "lite.clipboard.off": "История буфера обмена выключена",
+  "lite.clipboard.off.body": "Включите её, чтобы снова найти скопированное.",
+  "lite.clipboard.nothing.body": "Сюда попадает всё, что вы копируете: текст и изображения."
+}

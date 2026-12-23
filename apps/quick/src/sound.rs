@@ -20,14 +20,24 @@ const SOURCE_MUTE: u32 = 3;
 const SOURCE_SLIDER: u32 = 4;
 const SINK_ROW: u32 = 100;
 const SOURCE_ROW: u32 = 200;
+const APP_MUTE: u32 = 300;
+const APP_SLIDER: u32 = 400;
+
+/// Whose volume a slider is.
+#[derive(Clone, Copy, PartialEq)]
+enum Track {
+    Device(Target),
+    /// By its place in [`Status::apps`].
+    App(usize),
+}
 
 pub struct Sound {
     mixer: Option<Mixer>,
     status: Option<Status>,
     watch: Option<Watch>,
     zones: Vec<(R, u32)>,
-    tracks: Vec<(Target, f32, f32)>,
-    drag: Option<Target>,
+    tracks: Vec<(Track, f32, f32)>,
+    drag: Option<Track>,
     last_set: Instant,
 }
 
@@ -50,16 +60,24 @@ impl Sound {
         self.status.as_ref().map(|s| if t == Target::Sink { s.sinks.len() } else { s.sources.len() }).unwrap_or(0)
     }
 
-    fn set_from_x(&mut self, t: Target, x: f32, commit: bool) -> Out {
+    fn set_from_x(&mut self, t: Track, x: f32, commit: bool) -> Out {
         let Some(&(_, x0, x1)) = self.tracks.iter().find(|(w, _, _)| *w == t) else { return Out::None };
-        let Some(node) = self.node(t) else { return Out::None };
+        let node = match t {
+            Track::Device(t) => self.node(t),
+            Track::App(i) => self.status.as_ref().and_then(|s| s.apps.get(i).cloned()),
+        };
+        let Some(node) = node else { return Out::None };
         let max = node.max.max(1) as f32;
         let pct = (((x - x0) / (x1 - x0)).clamp(0.0, 1.0) * max).round() as u32;
         // A sound server's volume is a process start: at most one every 80 ms.
         let pactl = matches!(self.mixer, Some(Mixer::Pactl));
         if commit || !pactl || self.last_set.elapsed() > Duration::from_millis(80) {
             if let Some(m) = &self.mixer {
-                if let Err(e) = m.set_volume(t, &node, pct) {
+                let r = match t {
+                    Track::Device(t) => m.set_volume(t, &node, pct),
+                    Track::App(_) => m.set_app_volume(&node, pct),
+                };
+                if let Err(e) = r {
                     return Out::Toast(e, true);
                 }
             }
@@ -67,10 +85,15 @@ impl Sound {
             bus::status_changed();
         }
         if let Some(s) = self.status.as_mut() {
-            let list = if t == Target::Sink { &mut s.sinks } else { &mut s.sources };
+            let list = match t {
+                Track::Device(Target::Sink) => &mut s.sinks,
+                Track::Device(Target::Source) => &mut s.sources,
+                Track::App(_) => &mut s.apps,
+            };
             if let Some(n) = list.iter_mut().find(|n| n.id == node.id) {
                 n.volume = pct;
-                n.muted = false;
+                // Moving a device's slider unmutes it; an app keeps its own mute.
+                n.muted &= matches!(t, Track::App(_));
             }
         }
         if commit {
@@ -100,6 +123,7 @@ impl Menu for Sound {
                     }
                     h += hudmenu::GAP + hudmenu::LABEL_H + hudmenu::SLIDER_H + n as f32 * hudmenu::ROW_H;
                 }
+                h += s.apps.len() as f32 * (hudmenu::LABEL_H + hudmenu::SLIDER_H);
             }
             _ => h += hudmenu::NOTE_H,
         }
@@ -164,7 +188,7 @@ impl Menu for Sound {
                 );
                 self.zones.push((lead, mute_id));
                 if !disabled {
-                    self.tracks.push((t, x0, x1));
+                    self.tracks.push((Track::Device(t), x0, x1));
                     self.zones.push(((x0 - 10.0, y + 6.0, x1 - x0 + 20.0, hudmenu::SLIDER_H - 12.0), slider_id));
                 }
             }
@@ -184,6 +208,22 @@ impl Menu for Sound {
                 y += hudmenu::ROW_H;
             }
         }
+        // The apps that play, each with its own volume.
+        for (i, n) in s.apps.iter().enumerate() {
+            if y + hudmenu::LABEL_H + hudmenu::SLIDER_H > bottom + 0.5 {
+                break;
+            }
+            hudmenu::label(cv, p.text, x, y, w, &n.label, None);
+            y += hudmenu::LABEL_H;
+            let (mute, slider) = (APP_MUTE + i as u32, APP_SLIDER + i as u32);
+            let readout = if n.muted { i18n::t("audio.muted").to_string() } else { n.volume.to_string() };
+            let r = (x, y, w, hudmenu::SLIDER_H);
+            let (lead, (x0, x1)) = hudmenu::slider_row(cv, p.text, r, n.icon(Target::Sink), (p.hover)(mute), n.muted, n.volume as f32 / n.max.max(1) as f32, &readout, false, false);
+            self.zones.push((lead, mute));
+            self.tracks.push((Track::App(i), x0, x1));
+            self.zones.push(((x0 - 10.0, y + 6.0, x1 - x0 + 20.0, hudmenu::SLIDER_H - 12.0), slider));
+            y += hudmenu::SLIDER_H;
+        }
     }
 
     fn zones(&self) -> &[(R, u32)] {
@@ -202,10 +242,19 @@ impl Menu for Sound {
                 }
             }
             SINK_SLIDER | SOURCE_SLIDER => {
-                let t = if id == SINK_SLIDER { Target::Sink } else { Target::Source };
+                let t = Track::Device(if id == SINK_SLIDER { Target::Sink } else { Target::Source });
                 self.drag = Some(t);
                 return self.set_from_x(t, x, false);
             }
+            id if id >= APP_SLIDER => {
+                let t = Track::App((id - APP_SLIDER) as usize);
+                self.drag = Some(t);
+                return self.set_from_x(t, x, false);
+            }
+            id if id >= APP_MUTE => match s.apps.get((id - APP_MUTE) as usize) {
+                Some(n) => m.set_app_mute(n, !n.muted),
+                None => Ok(()),
+            },
             id if id >= SOURCE_ROW => match s.sources.get((id - SOURCE_ROW) as usize) {
                 Some(n) => m.set_default(Target::Source, n).map(|_| ()),
                 None => Ok(()),
@@ -219,7 +268,7 @@ impl Menu for Sound {
         bus::status_changed();
         self.read();
         match r {
-            Ok(()) if id >= SINK_ROW => {
+            Ok(()) if (SINK_ROW..APP_MUTE).contains(&id) => {
                 let (target, list) = if id >= SOURCE_ROW { ("audio.input", &s.sources) } else { ("audio.output", &s.sinks) };
                 let name = list.get((id % 100) as usize).map(label).unwrap_or_default();
                 Out::Toast(i18n::tf("audio.switched", &[("target", i18n::t(target)), ("name", &name)]), false)

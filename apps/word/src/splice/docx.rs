@@ -100,6 +100,17 @@ fn edges(x: &Xml, e: usize, w: &mut Walk, out: &mut Vec<usize>) {
     }
 }
 
+/// Where the changed paragraph goes.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// In its own place.
+    Own,
+    /// Into a second one.
+    Copy,
+    /// Into another one, and its own place goes.
+    Moved,
+}
+
 pub fn sites(parts: &BTreeMap<String, Vec<u8>>) -> Option<Vec<Site>> {
     let mut out = Vec::new();
     for (name, data) in parts.iter().filter(|(n, _)| is_story(n)) {
@@ -668,7 +679,7 @@ impl<'a> Save<'a> {
             let (i, p) = *self.texts.get(q.text.as_str()).filter(|_| q.text.chars().any(char::is_alphanumeric) || !q.objects.is_empty())?;
             let a = self.map.anchors[i].as_ref().filter(|a| !a.offs.is_empty() && a.more.is_empty())?;
             self.src.get(&self.map.sites[a.site].part).filter(|s| s.as_ptr() == x.src.as_ptr())?;
-            return Some(self.copy(x, p, i, q));
+            return Some(self.copy(x, p, i, q, false));
         };
         let site = &self.map.sites[self.map.anchors[*i].as_ref().filter(|a| a.more.is_empty())?.site];
         self.src.get(&site.part).filter(|s| s.as_ptr() == x.src.as_ptr())?;
@@ -703,19 +714,20 @@ impl<'a> Save<'a> {
         let Some(i) = src else { return Ok(self.ask.ask(Ask::Whole(new.clone()))) };
         let p = a[i].as_para().expect("a paragraph");
         match self.map.anchors[starts[i]].as_ref().filter(|a| !a.offs.is_empty()) {
-            Some(_) => self.copy(x, p, starts[i], q),
+            Some(_) => self.copy(x, p, starts[i], q, false),
             None => Ok(self.ask.ask(Ask::Whole(new.clone()))),
         }
     }
 
-    /// Paragraph `q` as a changed copy of the file's paragraph `p`.
-    fn copy(&mut self, x: &Xml, p: &Paragraph, first: usize, q: &Paragraph) -> Done<String> {
+    /// Paragraph `q` as a changed copy of the file's paragraph `p`. `all`: `p` itself goes,
+    /// so what makes no text (a comment's mark, the ends of a move) comes along.
+    fn copy(&mut self, x: &Xml, p: &Paragraph, first: usize, q: &Paragraph, all: bool) -> Done<String> {
         let (site, offs) = {
             let a = self.map.anchors[first].as_ref().expect("a place");
             (&self.map.sites[a.site], a.offs.clone())
         };
         let mut e = Edits::default();
-        self.inline(x, site, &offs, p, q, &[], true, &mut e)?;
+        self.inline(x, site, &offs, p, q, &[], if all { Way::Moved } else { Way::Copy }, &mut e)?;
         let (from, to) = x.range(site.el);
         let mut tag = x.tag(site.el).to_string();
         for k in ["w14:paraId", "w14:textId"] {
@@ -745,8 +757,8 @@ impl<'a> Save<'a> {
             let mine = Paragraph { props: q.props.clone(), mark: q.mark.clone(), section: q.section.clone(), ..mine };
             (theirs.props, theirs.mark, theirs.section) = (g.props.clone(), g.mark.clone(), g.section.clone());
             let kept = (self.ask.asked.len(), self.ask.next, self.edits.clone(), self.boxes.len());
-            let mut go = |s: &mut Self| -> Done<()> {
-                let xml = s.copy(x, g, *n, &theirs)?;
+            let go = |s: &mut Self| -> Done<()> {
+                let xml = s.copy(x, g, *n, &theirs, true)?;
                 let y = Xml::parse(&xml).ok_or(Lost("a joined paragraph"))?;
                 let from = y.child(0, "w:pPr").map_or(y.inner(0).0, |e| y.range(e).1);
                 let inner = y.text((from, y.inner(0).1)).to_string();
@@ -754,6 +766,12 @@ impl<'a> Save<'a> {
                     s.para(x, part, p, first, &mine, &[])?;
                     s.edits(part).insert(x.els[site].close.0, inner);
                 } else {
+                    // It is the first of the two that goes on.
+                    let first_tag = x.tag(s.map.sites[own].el).to_string();
+                    let open = x.els[site].open;
+                    if first_tag != x.tag(site) {
+                        s.edits(part).put(open.0, open.1, first_tag);
+                    }
                     s.edits(part).insert(x.child(site, "w:pPr").map_or(x.els[site].open.1, |e| x.range(e).1), inner);
                     s.para(x, part, p, first, &mine, &[])?;
                 }
@@ -786,7 +804,7 @@ impl<'a> Save<'a> {
         }
         let offs = a.offs.clone();
         let mut e = Edits::default();
-        self.inline(x, site, &offs, p, q, gone, false, &mut e)?;
+        self.inline(x, site, &offs, p, q, gone, Way::Own, &mut e)?;
         self.edits(part).append(e);
         Ok(())
     }
@@ -794,8 +812,9 @@ impl<'a> Save<'a> {
     /// The edits that turn the file's paragraph `p` into `q`. `copy`: into a second
     /// paragraph, which takes only the text's own elements along.
     #[allow(clippy::too_many_arguments)]
-    fn inline(&mut self, x: &Xml, site: &super::align::Site, offs: &[usize], p: &Paragraph, q: &Paragraph, gone: &[(&Paragraph, usize)], copy: bool, out: &mut Edits) -> Done<()> {
+    fn inline(&mut self, x: &Xml, site: &super::align::Site, offs: &[usize], p: &Paragraph, q: &Paragraph, gone: &[(&Paragraph, usize)], way: Way, out: &mut Edits) -> Done<()> {
         let el = site.el;
+        let copy = way != Way::Own;
         if x.is_empty(el) {
             let shape = self.shape(x, el, p, q).unwrap_or_default();
             let text = if q.text.is_empty() { String::new() } else { self.ask.ask(Ask::Inline(slice(q, 0, q.text.len()))) };
@@ -858,10 +877,12 @@ impl<'a> Save<'a> {
             })
             .collect();
         // Letters whose link or tracked change differs are written anew: their wrapper is.
+        // A field is one letter made of several runs: each of them takes the change.
+        let of_runs = |u: &Unit, s: &Atom| u.ch == OBJ && s.len == OBJ.len_utf8() && s.from < s.to;
         ops = ops
             .into_iter()
             .flat_map(|o| match o {
-                Op::Same(i, j) if !same_wrap(a[i].props, b[j].props) || (a[i].props != b[j].props && all[at[i]].run.is_none()) => vec![Op::Del(i), Op::Ins(j)],
+                Op::Same(i, j) if !same_wrap(a[i].props, b[j].props) || (a[i].props != b[j].props && all[at[i]].run.is_none() && !of_runs(&a[i], &all[at[i]])) => vec![Op::Del(i), Op::Ins(j)],
                 o => vec![o],
             })
             .collect();
@@ -932,8 +953,6 @@ impl<'a> Save<'a> {
                 if a[i].props == b[j].props {
                     continue;
                 }
-                let run = all[at[i]].run.expect("a run");
-                let own = x.child(run, "w:rPr").map_or("", |r| x.whole(r));
                 let (was, now) = match asked.iter().find(|q| q.0 == a[i].props && q.1 == b[j].props) {
                     Some(q) => (q.2.clone(), q.3.clone()),
                     None => {
@@ -943,7 +962,20 @@ impl<'a> Save<'a> {
                         (was, now)
                     }
                 };
-                rpr.insert(at[i], patch(own, &was, &now));
+                let s = &all[at[i]];
+                let own = |run: usize| x.child(run, "w:rPr").map_or("", |r| x.whole(r));
+                if let Some(run) = s.run {
+                    rpr.insert(at[i], patch(own(run), &was, &now));
+                    continue;
+                }
+                let first = x.els.partition_point(|e| e.open.0 < s.from);
+                for run in (first..x.els.len()).take_while(|e| x.els[*e].open.0 < s.to).filter(|e| x.name(*e) == "w:r" && !x.is_empty(*e)) {
+                    let new = patch(own(run), &was, &now);
+                    match x.child(run, "w:rPr") {
+                        Some(e) => out.put(x.range(e).0, x.range(e).1, new),
+                        None => out.insert(x.els[run].open.1, new),
+                    }
+                }
             }
         }
 
@@ -1037,7 +1069,7 @@ impl<'a> Save<'a> {
         for s in all.iter().enumerate().filter(|(k, s)| dead[*k] && s.run.is_none()).map(|x| x.1) {
             out.put(s.from, s.to, "");
         }
-        if copy {
+        if way == Way::Copy {
             for e in silent {
                 out.put(x.range(e).0, x.range(e).1, "");
             }
@@ -1362,7 +1394,7 @@ impl<'a> Save<'a> {
                                 for b in &cell.blocks {
                                     let old = p.rows[i].cells[c].blocks.first().and_then(|b| b.as_para().cloned());
                                     body.push_str(&match (b.as_ref(), old) {
-                                        (Block::Para(q), Some(old)) if self.map.anchors[starts[i][c]].as_ref().is_some_and(|a| !a.offs.is_empty()) => self.copy(x, &old, starts[i][c], q)?,
+                                        (Block::Para(q), Some(old)) if self.map.anchors[starts[i][c]].as_ref().is_some_and(|a| !a.offs.is_empty()) => self.copy(x, &old, starts[i][c], q, false)?,
                                         _ => self.ask.ask(Ask::Whole(b.clone())),
                                     });
                                 }

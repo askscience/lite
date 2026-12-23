@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opens and saves files other programs made, and says what is missing afterwards.
 
-    scripts/office-corpus.py APP FILE_OR_DIR... [-o OUT] [-j N] [-t SECONDS] [-m MEMORY]
+    scripts/office-corpus.py APP FILE_OR_DIR... [-o OUT] [-j N] [-t SECONDS] [-m MEMORY] [--resume]
 
 APP is word, calc or impress. Each file goes through the app's ignored `corpus` test
 in a process of its own with a memory limit (systemd-run): opened, saved as it is, saved
@@ -279,11 +279,12 @@ def missing(old, new, edited):
 def one(exe, app, f, out, secs, mem):
     d = out / re.sub(r"[^\w.-]", "_", f.parent.name + "_" + f.name)
     d.mkdir(parents=True, exist_ok=True)
+    res = d / "result.json"
+    res.unlink(missing_ok=True)
     env = {**os.environ, "LITE_CORPUS_FILE": str(f), "LITE_CORPUS_OUT": str(d), "HOME": str(out / "home"), "LITE_AUDIO": "null", "RUST_BACKTRACE": "1", "RUST_MIN_STACK": "67108864"}
     r = {"file": f.parent.name + "/" + f.name}
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={mem}", "-p", "MemorySwapMax=0", "timeout", str(secs), exe, "--ignored", "--exact", "doc::tests::corpus", "--nocapture"]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace")
-    res = d / "result.json"
     if not res.exists():
         why = {124: "timeout", 137: "killed (memory)"}.get(p.returncode)
         log = p.stdout + p.stderr
@@ -293,7 +294,7 @@ def one(exe, app, f, out, secs, mem):
         return r
     r.update(json.loads(res.read_text()))
     r["notes"] = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith("splice:")]
-    if "refused" in r:
+    if "refused" in r or "damaged" in r:
         return r
     if "edits" in r:
         try:
@@ -317,6 +318,21 @@ def one(exe, app, f, out, secs, mem):
         r["gained"] = [k for k in r["lost"]]
     except Exception as e:  # a broken file the app could open
         r["check"] = f"{type(e).__name__}: {e}"
+    return r
+
+
+def kept(resume, exe, app, f, out, secs, mem):
+    """What `one` says, written down for each file, so that a run stopped half way goes on
+    with --resume."""
+    d = out / re.sub(r"[^\w.-]", "_", f.parent.name + "_" + f.name)
+    done = d / "report.json"
+    if resume and done.exists():
+        return json.loads(done.read_text())
+    done.unlink(missing_ok=True)
+    r = one(exe, app, f, out, secs, mem)
+    part = d / "report.part"
+    part.write_text(json.dumps(r))
+    part.replace(done)
     return r
 
 
@@ -374,12 +390,19 @@ def main():
     ap.add_argument("-t", "--seconds", type=int, default=60)
     ap.add_argument("-m", "--memory", default="1G")
     ap.add_argument("--exe", help="the app's test binary (default: the newest one built)")
+    ap.add_argument("--resume", action="store_true", help="keep what a stopped run into the same OUT has found")
     a = ap.parse_args()
     exe = a.exe or str(max((p for p in (TARGET / "debug/deps").glob(f"lite_{a.app}-*") if p.suffix == ""), key=lambda p: p.stat().st_mtime))
     files = sorted(f for x in a.files for f in (x.rglob("*") if x.is_dir() else [x]) if f.is_file())
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-        rs = list(ex.map(lambda f: one(exe, a.app, f, a.out.resolve(), a.seconds, a.memory), files))
+        rs = list(ex.map(lambda f: kept(a.resume, exe, a.app, f, a.out.resolve(), a.seconds, a.memory), files))
     a.out.joinpath("report.json").write_text(json.dumps(rs, indent=1))
+    for r in rs:
+        if "damaged" in r:
+            print("  DAMAGED", r["file"], {k: v for k, v in r.items() if k not in ("file", "notes")})
+        elif "refused" in r:
+            print("  REFUSED", r["file"], r["refused"][:160])
+    rs = [r for r in rs if "damaged" not in r]
     if any("edits" in r for r in rs):
         return edits(rs)
     ok = [r for r in rs if "crash" not in r and "refused" not in r]

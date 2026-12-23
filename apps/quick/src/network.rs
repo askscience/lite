@@ -19,6 +19,8 @@ use crate::menu::{self, Menu, Out, Paint, Shared};
 
 const SWITCH: u32 = 1;
 const SCAN: u32 = 2;
+/// A network that hides its name.
+const HIDDEN: u32 = 3;
 const NET: u32 = 100;
 const DISCONNECT: u32 = 300;
 const FORGET_ACTIVE: u32 = 301;
@@ -28,6 +30,8 @@ const FORGET: u32 = 500;
 enum Dialog {
     Password(Box<Form>, Network),
     Forget(Confirm, Saved),
+    /// The name and the password of a network that is in no list.
+    Hidden(Box<Form>),
 }
 
 pub struct NetworkMenu {
@@ -169,6 +173,13 @@ impl Menu for NetworkMenu {
         if can_scan {
             self.zones.push((sb, SCAN));
         }
+        if s.present && s.enabled {
+            let hb = (sb.0 - sb.2 - 4.0, sb.1, sb.2, sb.3);
+            hudmenu::icon_button(cv, hb, "ui/plus", (p.hover)(HIDDEN), busy);
+            if !busy {
+                self.zones.push((hb, HIDDEN));
+            }
+        }
         y += hudmenu::LABEL_H;
         if s.networks.is_empty() {
             hudmenu::note(cv, p.text, x, y, w, i18n::t("net.noneFound"));
@@ -258,7 +269,7 @@ impl Menu for NetworkMenu {
     fn paint_dialog(&mut self, cv: &mut Canvas, p: &mut Paint) {
         let win = (0.0, 0.0, p.win.0, p.win.1);
         match &mut self.dialog {
-            Some(Dialog::Password(f, _)) => {
+            Some(Dialog::Password(f, _) | Dialog::Hidden(f)) => {
                 f.layout(p.text, p.win.0, p.win.1);
                 f.paint(cv, p.text, win, |_| 0.0);
             }
@@ -300,6 +311,12 @@ impl Menu for NetworkMenu {
                     std::thread::sleep(Duration::from_millis(2500));
                     Ok(Some(m.status()))
                 });
+                Out::Repaint
+            }
+            HIDDEN => {
+                let title = i18n::t("net.hiddenNetwork");
+                let f = Form::new(title, i18n::t("net.connect"), i18n::t("common.cancel"));
+                self.dialog = Some(Dialog::Hidden(Box::new(f.text(i18n::t("net.wifi"), "", "").password(i18n::t("common.password"), ""))));
                 Out::Repaint
             }
             DISCONNECT => {
@@ -358,6 +375,10 @@ impl Menu for NetworkMenu {
                     Out::Repaint
                 }
             },
+            Some(Dialog::Hidden(mut f)) => {
+                let e = f.press(text, x, y);
+                self.hidden_event(f, e)
+            }
             Some(Dialog::Forget(c, p)) => {
                 if inside(c.ok_r, x, y) {
                     let ok = i18n::tf("net.forgot", &[("ssid", &p.ssid)]);
@@ -385,6 +406,10 @@ impl Menu for NetworkMenu {
                     Out::Repaint
                 }
             }),
+            Dialog::Hidden(mut f) => {
+                let e = f.key(k);
+                Some(self.hidden_event(f, e))
+            }
             Dialog::Forget(c, p) => {
                 if k.code != code::ESC {
                     self.dialog = Some(Dialog::Forget(c, p));
@@ -441,6 +466,20 @@ impl Menu for NetworkMenu {
 }
 
 impl NetworkMenu {
+    fn hidden_event(&mut self, f: Box<Form>, e: DialogEvent) -> Out {
+        let ssid = f.value(0).trim().to_string();
+        match e {
+            DialogEvent::Submit if !ssid.is_empty() => {
+                // No password: an open network.
+                let pw = Some(f.value(1).to_string()).filter(|p| !p.is_empty());
+                self.connect(Network { ssid, secured: pw.is_some(), hidden: true, ..Default::default() }, pw);
+            }
+            DialogEvent::Cancel => {}
+            _ => self.dialog = Some(Dialog::Hidden(f)),
+        }
+        Out::Repaint
+    }
+
     fn submit(&mut self, f: Box<Form>, n: Network) -> Out {
         let pw = f.value(0).to_string();
         if pw.is_empty() {

@@ -14,6 +14,7 @@
   "lite.office.saved": "Enregistré",
   "lite.office.saveFailed": "Impossible d'enregistrer",
   "lite.office.openFailed": "Impossible d'ouvrir le fichier",
+  "lite.office.damaged": "Le fichier est endommagé. Voici ce qui a pu être lu ; l’enregistrement crée un nouveau fichier.",
   "lite.office.changed.title": "Enregistrer les modifications ?",
   "lite.office.changed.body": "Les modifications de « {name} » seront perdues si vous ne les enregistrez pas.",
   "lite.office.lost.title": "L'enregistrement supprimerait du contenu",
@@ -55,5 +56,7 @@
   "lite.office.password": "Mot de passe",
   "lite.office.protected": "Ce document est protégé par un mot de passe.",
   "lite.office.unlock": "Ouvrir",
-  "lite.office.wrongPassword": "Mot de passe incorrect."
+  "lite.office.wrongPassword": "Mot de passe incorrect.",
+  "lite.office.weekdays": "lundi,mardi,mercredi,jeudi,vendredi,samedi,dimanche",
+  "lite.office.months": "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre"
 }

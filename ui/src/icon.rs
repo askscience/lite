@@ -711,6 +711,7 @@ pub fn draw(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color)
         // Off the damaged area: nothing to paint, and the name is not looked up.
         return true;
     }
+    crate::access::glyph(cv, name, cx, cy);
     // Rendered at the device resolution: sharp at any scale.
     let k = cv.scale();
     let (s, cx, cy) = (s * k, cx * k, cy * k);

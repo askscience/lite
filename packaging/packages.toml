@@ -21,11 +21,18 @@
 # command instead.
 [system]
 sway = { deb = ["sway"], rpm = ["sway"], apk = ["sway"] }
+# unix_chkpwd, PAM's own helper that tells a user whether that user's password is
+# right: lite-lock asks it (docs/lock.md).
+password-check = { deb = ["libpam-modules-bin"], rpm = ["pam"], apk = ["linux-pam"] }
 swaylock = { deb = ["swaylock"], rpm = ["swaylock"], apk = ["swaylock"] }
 fonts = { deb = ["fonts-roboto-unhinted", "fonts-dejavu-core"], rpm = ["google-roboto-fonts", "dejavu-sans-fonts", "dejavu-sans-mono-fonts"], apk = ["font-roboto", "font-dejavu"] }
 # A serif face for long texts; Debian's fonts-dejavu-core and Alpine's
 # font-dejavu already carry DejaVu Serif.
 serif-font = { rpm = ["dejavu-serif-fonts"] }
+# Colour emoji: drawn from the system's font when it is there, never ours.
+emoji-font = { deb = ["fonts-noto-color-emoji"], rpm = ["google-noto-color-emoji-fonts"], apk = ["font-noto-emoji"] }
+# Chinese, Japanese and Korean, found by lite-ui when a text needs them. Large.
+cjk-font = { deb = ["fonts-noto-cjk"], rpm = ["google-noto-sans-cjk-vf-fonts"], apk = ["font-noto-cjk"] }
 # dbus-run-session for the session bus.
 dbus = { deb = ["dbus"], rpm = ["dbus-daemon"], apk = ["dbus"] }
 # Seat access: systemd-logind on Debian and Fedora, seatd on Alpine.
@@ -73,8 +80,8 @@ summary = "Lite session: sway config, session start, login screen and system rul
 depends = ["sway", "dbus", "seat", "doas"]
 # lite-swayfx: blur behind the bar, dock, panels and windows on machines with
 # a GPU; the session starts plain sway without it (docs/session.md).
-recommends = ["swaylock", "terminal", "polkit", "lite-swayfx"]
-suggests = ["greeter"]
+recommends = ["lite-lock", "terminal", "polkit", "lite-swayfx", "emoji-font"]
+suggests = ["greeter", "swaylock", "cjk-font"]
 
 [package.lite-icons]
 summary = "Lite icon library: the base catalog and the icon sets every Lite app draws from"
@@ -128,7 +135,19 @@ depends = ["sway"]
 suggests = ["lite-calendar"]
 
 [package.lite-power]
-depends = ["sway", "swaylock", "lite-session"]
+depends = ["sway", "lite-lock", "lite-session"]
+
+# The lock screen, the idle lock and turning the screens off (docs/lock.md).
+[package.lite-lock]
+depends = ["sway", "password-check"]
+
+# Every window of every workspace (docs/apps.md#lite-overview).
+[package.lite-overview]
+depends = ["sway"]
+
+# The clipboard's history (docs/apps.md#lite-clipboard).
+[package.lite-clipboard]
+depends = ["sway"]
 
 [package.lite-settings]
 depends = ["sway"]

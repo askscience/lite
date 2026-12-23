@@ -70,8 +70,8 @@ fn wrap_anywhere(text: &Text, s: &str, size: f32, w: Weight, max: f32, out: &mut
     for (a, b) in lines {
         let mut start = a;
         let mut x = 0.0;
-        for (i, c) in s[a..b].char_indices() {
-            let adv = text.advance(c, size, w);
+        for (i, c) in lite_ui::emoji::pieces(&s[a..b]) {
+            let adv = text.piece(c, size, w);
             if x + adv > max && a + i > start {
                 out.push((start, a + i));
                 start = a + i;
@@ -179,7 +179,7 @@ impl Monitor {
             self.lay.cmd_lines.clear();
         } else {
             wrap_anywhere(&self.text, &p.cmd, CMD, Weight::Mono, inner, &mut self.lay.cmd_lines);
-            y += self.lay.cmd_lines.len() as f32 * CMD_LINE + 12.0;
+            y += self.lay.cmd_lines.len() as f32 * lite_ui::theme::line(CMD_LINE) + 12.0;
         }
         let mem = format!("{} ({})", model::bytes(p.mem as f64, l), model::percent(p.mem_pct, l));
         let mut rows: Vec<(&str, String)> = vec![
@@ -210,7 +210,7 @@ impl Monitor {
             self.lay.note = i18n::tf("plugin.monitor.cpuNote", &[("n", &n)]);
             self.text.wrap(&self.lay.note, NOTE, Weight::Regular, inner, &mut self.lay.note_lines);
             self.lay.note_y = y;
-            y += self.lay.note_lines.len() as f32 * NOTE_LINE + 12.0;
+            y += self.lay.note_lines.len() as f32 * lite_ui::theme::line(NOTE_LINE) + 12.0;
         }
         let end = Button::new(i18n::t("plugin.monitor.end"), ButtonKind::Ghost).icon(icons::stop);
         let force = Button::new(i18n::t("plugin.monitor.force"), ButtonKind::Danger).icon(icons::close);
@@ -229,7 +229,7 @@ impl Monitor {
         if let Some(code) = p.protected {
             self.text.wrap(model::protected_text(code), NOTE, Weight::Regular, inner, &mut self.lay.prot_lines);
             self.lay.prot_y = y;
-            y += self.lay.prot_lines.len() as f32 * NOTE_LINE + 12.0;
+            y += self.lay.prot_lines.len() as f32 * lite_ui::theme::line(NOTE_LINE) + 12.0;
         }
         self.lay.body_h = y + 6.0;
         self.detail_scroll.layout(self.lay.body_h, self.detail_body().3);
@@ -509,7 +509,7 @@ impl Monitor {
                 if let Some(s) = lay.cmd.get(a..b) {
                     text.draw(cv, s, x, y.round(), CMD, Weight::Mono, muted);
                 }
-                y += CMD_LINE;
+                y += lite_ui::theme::line(CMD_LINE);
             }
             kv.paint(cv, text, x, top + lay.kv_y, body.2 - 2.0 * D_PAD_X, |_| 0.0, |_| fg);
             let mut y = top + lay.note_y + NOTE;
@@ -517,7 +517,7 @@ impl Monitor {
                 if let Some(s) = lay.note.get(a..b) {
                     text.draw(cv, s, x, y.round(), NOTE, Weight::Regular, muted);
                 }
-                y += NOTE_LINE;
+                y += lite_ui::theme::line(NOTE_LINE);
             }
             let disabled = lay.protected.is_some();
             let at = |r: R| (body.0 + r.0, top + r.1, r.2, r.3);
@@ -530,7 +530,7 @@ impl Monitor {
                     if let Some(s) = msg.get(a..b) {
                         text.draw(cv, s, x, y.round(), NOTE, Weight::Regular, muted);
                     }
-                    y += NOTE_LINE;
+                    y += lite_ui::theme::line(NOTE_LINE);
                 }
             }
         });

@@ -12,6 +12,7 @@ use std::time::SystemTime;
 use lite_office::files;
 use lite_office::crypt::{self, Lock};
 use lite_office::keep::{self, Lost};
+use lite_office::repair;
 use lite_word_core::engine::{self, Design, Format};
 use lite_word_core::extras;
 use serde_json::{json, Value};
@@ -59,6 +60,16 @@ pub struct Loaded {
     /// The document as `file` has it, when `doc` was changed since.
     pub base: Option<Document>,
     pub lock: Option<Lock>,
+    /// The file could only be read in part ([`lite_office::repair`]).
+    pub damaged: Option<Damage>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Damage {
+    /// Only its list of parts was missing: the rest can still be edited in place.
+    List,
+    /// Parts are missing: it has to be written anew.
+    Parts,
 }
 
 /// A document to write on a thread: blocks are shared, so taking one is cheap.
@@ -191,9 +202,19 @@ fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, cryp
     Ok(l)
 }
 
-/// Reads `bytes`, named `name`.
+/// Reads `bytes`, named `name`; of a damaged package what is left of it.
 pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
-    let done = |doc: Document, format: Format, design: Design, bytes: Vec<u8>| Loaded { doc, format, design, file: Arc::new(bytes), base: None, lock: None };
+    let bytes = Arc::new(bytes);
+    load_whole(name, bytes.clone()).or_else(|e| {
+        let Some(r) = (e != LOCKED && keep::is_package(&bytes)).then(|| repair::package(&bytes)).flatten() else { return Err(e) };
+        let mut l = load_whole(name, Arc::new(r.file)).map_err(|_| e)?;
+        l.damaged = Some(if r.whole { Damage::List } else { Damage::Parts });
+        Ok(l)
+    })
+}
+
+fn load_whole(name: &str, bytes: Arc<Vec<u8>>) -> Result<Loaded, String> {
+    let done = |doc: Document, format: Format, design: Design, bytes: Arc<Vec<u8>>| Loaded { doc, format, design, file: bytes, base: None, lock: None, damaged: None };
     if crypt::protected(&bytes).is_some() {
         let known = crypt::open_known(&bytes).ok_or(LOCKED)?;
         return unlocked(name, known).map_err(|e| e.to_string());
@@ -316,8 +337,11 @@ impl Doc {
         let base = l.base.unwrap_or_else(|| l.doc.clone());
         let s = Doc::session(l.doc);
         let saved_rev = s.rev();
+        // A damaged file stays as it is: what was read of it is a new document.
+        let path = path.filter(|_| l.damaged.is_none());
         let mtime = path.as_deref().and_then(files::mtime);
-        Doc { s, title: title.to_string(), format: l.format, design: l.design, file: Some(l.file), base: Some(base), accepted: false, mtime, path, saved_rev, design_dirty: false, lock: l.lock }
+        let (file, base) = if l.damaged == Some(Damage::Parts) { (None, None) } else { (Some(l.file), Some(base)) };
+        Doc { s, title: title.to_string(), format: l.format, design: l.design, file, base, accepted: false, mtime, path, saved_rev, design_dirty: l.damaged.is_some(), lock: l.lock }
     }
 
     /// The document as its file has it.
@@ -914,6 +938,96 @@ mod tests {
         ]
     }
 
+    /// The document as the format says it.
+    fn told(d: &Document, format: Format) -> Document {
+        if format == Format::Odt { crate::odf::save::flat(d, true) } else { d.clone() }
+    }
+
+    /// The letters by their look, spaces aside: nobody sees which run one is in.
+    fn runs(d: &Document, format: Format) -> Vec<(String, CharProps)> {
+        let mut v: Vec<(String, CharProps)> = Vec::new();
+        extras::each_para(&told(d, format).body, &mut |p| {
+            for (r, c) in p.run_ranges() {
+                let s: String = p.text[r].chars().filter(|c| *c != OBJ && !c.is_whitespace()).collect();
+                if s.is_empty() {
+                    continue;
+                }
+                let mut c = c.clone();
+                (c.ins, c.del, c.fmt_change) = (c.ins.map(|_| 0), c.del.map(|_| 0), None);
+                if c.link.is_some() {
+                    (c.style, c.underline, c.color) = (None, None, None);
+                }
+                if format == Format::Odt {
+                    (c.size_cs, c.bold_cs, c.italic_cs) = (None, None, None);
+                }
+                match v.last_mut() {
+                    Some(l) if l.1 == c => l.0.push_str(&s),
+                    _ => v.push((s, c)),
+                }
+            }
+        });
+        v
+    }
+
+    /// The paragraphs with the numbers they show.
+    fn paras(d: &Document, format: Format) -> Vec<(wordcraft_doc::ParaProps, String)> {
+        let d = told(d, format);
+        let (mut v, mut labels) = (Vec::new(), Vec::new());
+        let mut count = wordcraft_doc::numbering::Counters::default();
+        extras::each_para(&d.body, &mut |p| {
+            let mut q = p.props.clone();
+            (q.fmt_change, q.num_change) = (None, None);
+            q.numbering = crate::odf::lists::shown(&d, p);
+            labels.push(q.numbering.and_then(|n| count.next_label(&d.numbering, n.num, n.level)).map(|l| l.0).unwrap_or_default());
+            v.push(q);
+        });
+        alike(v).into_iter().zip(labels).collect()
+    }
+
+    /// Paragraphs as they compare over a save: lists by their order in the document, not by
+    /// their number inside; lengths to a tenth of a point, which is finer than a file's own
+    /// units; nothing said where what is said is what holds anyway.
+    fn alike(mut v: Vec<wordcraft_doc::ParaProps>) -> Vec<wordcraft_doc::ParaProps> {
+        let mut lists: Vec<u32> = Vec::new();
+        let tenth = |x: &mut f32| *x = (*x * 10.0).round() / 10.0;
+        for q in &mut v {
+            if let Some(n) = &mut q.numbering {
+                let i = lists.iter().position(|l| *l == n.num).unwrap_or_else(|| { lists.push(n.num); lists.len() - 1 });
+                n.num = i as u32;
+            }
+            for x in [&mut q.indent_left, &mut q.indent_right, &mut q.indent_first, &mut q.space_before, &mut q.space_after].into_iter().flatten() {
+                tenth(x);
+            }
+            q.tabs.iter_mut().flatten().for_each(|t| tenth(&mut t.pos));
+            (q.indent_left_chars, q.indent_right_chars, q.indent_first_chars) = (None, None, None);
+            q.space_after = q.space_after.filter(|x| *x != 0.0);
+            q.line_spacing = q.line_spacing.filter(|x| *x != wordcraft_doc::props::LineSpacing::Multiple(1.0));
+        }
+        v
+    }
+
+    #[test]
+    fn a_damaged_file_opens_as_a_new_document() {
+        for f in [Format::Docx, Format::Odt] {
+            let mut d = Doc::new("Sample", Document::new(), Design::default());
+            d.run("text.insert", json!({ "text": "What is left of it" }));
+            let whole = d.snap().encode(f).unwrap().0;
+            let end = whole.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+            let name = format!("a.{}", f.ext());
+            // Its list of parts is gone, then a part too.
+            let l = load(&name, whole[..end].to_vec()).unwrap();
+            assert_eq!(l.damaged, Some(Damage::List));
+            let d = Doc::opened(l, Some("/nowhere/a.docx".into()), "a");
+            assert!(d.path.is_none() && d.dirty());
+            let back = load(&name, d.snap().encode(f).unwrap().0).unwrap();
+            assert_eq!((back.damaged, back.doc.body.len()), (None, d.s.doc.body.len()));
+            let l = load(&name, whole[..end - 8].to_vec()).unwrap();
+            assert_eq!(l.damaged, Some(Damage::Parts));
+            let d = Doc::opened(l, None, "a");
+            assert!(load(&name, d.snap().encode(f).unwrap().0).unwrap().damaged.is_none());
+        }
+    }
+
     /// One file of another program, opened and saved (scripts/office-corpus.py runs it
     /// file by file): LITE_CORPUS_FILE, results and saved copies in LITE_CORPUS_OUT.
     #[test]
@@ -928,6 +1042,14 @@ mod tests {
             Ok(l) => l,
             Err(e) => return say(json!({ "refused": e })),
         };
+        if let Some(x) = l.damaged {
+            // What is left of it, saved as a new file.
+            let (format, d) = (l.format, Doc::opened(l, None, "x"));
+            let b = d.snap().encode(format).unwrap().0;
+            std::fs::write(out.join(format!("same.{}", format.ext())), &b).unwrap();
+            let same = load(&name, b).is_ok_and(|r| r.damaged.is_none() && text(&Doc::opened(r, None, "x")) == text(&d));
+            return say(json!({ "damaged": format!("{x:?}"), "same": same, "letters": text(&d).chars().count() }));
+        }
         let (format, open_ms) = (l.format, t.elapsed().as_millis() as u64);
         if let Some(dir) = std::env::var_os("LITE_CORPUS_PNG") {
             let layout = wordcraft_layout::layout(&l.doc, &mut wordcraft_layout::LayoutCache::new(), &wordcraft_layout::LayoutOptions::default());
@@ -957,8 +1079,7 @@ mod tests {
                             Err(x) => json!({ "broken": x }),
                             Ok(l) => {
                                 let r = Doc::opened(l, None, "x");
-                                let runs = |d: &Doc| { let mut v: Vec<(String, CharProps)> = Vec::new(); extras::each_para(&d.s.doc.body, &mut |p| for (r, c) in p.run_ranges() { if !p.text[r.clone()].replace(OBJ, "").trim().is_empty() { let mut c = c.clone(); (c.ins, c.del, c.fmt_change) = (c.ins.map(|_| 0), c.del.map(|_| 0), None); if c.link.is_some() { (c.style, c.underline, c.color) = (None, None, None); } let s = p.text[r].replace(OBJ, ""); match v.last_mut() { Some(l) if l.1 == c => l.0.push_str(&s), _ => v.push((s, c)) } } }); v };
-                                let paras = |d: &Doc| { let mut v = Vec::new(); extras::each_para(&d.s.doc.body, &mut |p| { let mut q = p.props.clone(); (q.fmt_change, q.num_change) = (None, None); v.push(q) }); v };
+                                let (runs, paras) = (|d: &Doc| runs(&d.s.doc, format), |d: &Doc| paras(&d.s.doc, format));
                                 if std::env::var_os("LITE_WORD_TRACE").is_some() && text(&r) != text(&e) {
                                     let (a, b) = (text(&e), text(&r));
                                     let k = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len())).saturating_sub(60);
@@ -966,10 +1087,10 @@ mod tests {
                                     eprintln!("WANT {:?}\nGOT  {:?}", cut(&a), cut(&b));
                                 }
                                 if std::env::var_os("LITE_WORD_TRACE").is_some() {
-                                    for (a, b) in paras(&e).iter().zip(&paras(&r)).filter(|(a, b)| a != b).take(2) {
+                                    for (a, b) in paras(&e).iter().zip(&paras(&r)).filter(|(a, b)| a != b).take(9) {
                                         eprintln!("PARA {a:?}\n     {b:?}");
                                     }
-                                    for (a, b) in runs(&e).iter().zip(&runs(&r)).filter(|(a, b)| a != b).take(2) {
+                                    for (a, b) in runs(&e).iter().zip(&runs(&r)).filter(|(a, b)| a != b).take(9) {
                                         eprintln!("RUN {a:?}\n    {b:?}");
                                     }
                                 }

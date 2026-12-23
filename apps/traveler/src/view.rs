@@ -542,7 +542,7 @@ impl Traveler {
         self.text.wrap(&small, 14.0, Weight::Regular, w - 88.0, &mut lines);
         lines.truncate(2);
         let then = route.steps.get(at + 1).filter(|x| n.arrived.is_none() && !n.session.rerouting && x.kind != "arrive" && step.is_some_and(|s| s.distance_m < 250.0));
-        let h = 46.0 + lines.len() as f32 * 19.0 + if then.is_some() { 24.0 } else { 0.0 };
+        let h = 46.0 + lines.len() as f32 * lite_ui::theme::line(19.0) + if then.is_some() { 24.0 } else { 0.0 };
         let r = (m.0 + 10.0, m.1 + 10.0, w, h.max(64.0));
         plate(cv, r, 14.0);
         icon::draw(cv, icon_name, r.0 + 38.0, r.1 + 34.0, 38.0, ink);
@@ -551,7 +551,7 @@ impl Traveler {
         let mut y = r.1 + 51.0;
         for &(a, b) in &lines {
             self.text.draw(cv, small.get(a..b).unwrap_or(""), x, y, 14.0, Weight::Regular, fg);
-            y += 19.0;
+            y += lite_ui::theme::line(19.0);
         }
         if let Some(s) = then {
             let e = self.text.draw(cv, t("nav.then"), x, y + 4.0, 13.0, Weight::Medium, muted);

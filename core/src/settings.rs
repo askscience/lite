@@ -8,6 +8,7 @@ pub struct Settings {
     pub intellihide: bool,
     /// Dock icon size: 0 small, 1 medium, 2 large.
     pub dock_size: usize,
+    /// A preset, or a picture's number ([`crate::wallpaper`]).
     pub wallpaper: usize,
     /// Desktop entry ids (file names without .desktop), in dock order.
     pub pinned: Vec<String>,
@@ -21,6 +22,11 @@ pub struct Settings {
     /// notifications wait (never their text).
     pub lock_music: bool,
     pub lock_notifications: bool,
+    /// The clipboard's history (lite-clipboard), whether it outlives the session on
+    /// the disk, and the most memory it takes, in MB.
+    pub clipboard: bool,
+    pub clipboard_keep: bool,
+    pub clipboard_mb: u32,
     /// Lite's windows share the screen as tiles, instead of floating.
     pub tiling: bool,
     /// The space between tiles in pixels; `None`: as the sway config says.
@@ -28,6 +34,9 @@ pub struct Settings {
     /// How the top bar shows the focused window's menus.
     pub window_menu: WindowMenu,
 }
+
+/// The choices of [`Settings::clipboard_mb`].
+pub const CLIPBOARD_MB: [u32; 3] = [4, 16, 64];
 
 /// LiteAura's `window_menu`: a row of menus after the window's name, everything
 /// under the name, or nothing.
@@ -75,6 +84,9 @@ impl Default for Settings {
             lock_on_suspend: true,
             lock_music: true,
             lock_notifications: true,
+            clipboard: true,
+            clipboard_keep: false,
+            clipboard_mb: 16,
             tiling: false,
             gap: None,
             window_menu: WindowMenu::Menubar,
@@ -105,13 +117,16 @@ impl Settings {
                 "dock" => s.dock = v == "1",
                 "intellihide" => s.intellihide = v == "1",
                 "dock_size" => s.dock_size = v.parse().unwrap_or(1).min(2),
-                "wallpaper" => s.wallpaper = v.parse().unwrap_or(0).min(2),
+                "wallpaper" => s.wallpaper = v.parse().ok().filter(|w| crate::wallpaper::is_picture(*w) || *w < crate::wallpaper::PRESETS.len()).unwrap_or(0),
                 "pinned" => s.pinned = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
                 "lock_after" => s.lock_after = v.parse().unwrap_or(s.lock_after),
                 "screen_off_after" => s.screen_off_after = v.parse().unwrap_or(s.screen_off_after),
                 "lock_on_suspend" => s.lock_on_suspend = v == "1",
                 "lock_music" => s.lock_music = v == "1",
                 "lock_notifications" => s.lock_notifications = v == "1",
+                "clipboard" => s.clipboard = v == "1",
+                "clipboard_keep" => s.clipboard_keep = v == "1",
+                "clipboard_mb" => s.clipboard_mb = v.parse().unwrap_or(s.clipboard_mb).clamp(1, 256),
                 "windows" => s.tiling = v == "tiling",
                 "gap" => s.gap = v.parse().ok().map(|g: u32| g.min(GAP_MAX)),
                 "window_menu" => s.window_menu = WindowMenu::ALL.into_iter().find(|m| m.id() == v).unwrap_or_default(),
@@ -129,6 +144,7 @@ impl Settings {
         let text = format!(
             "dock={}\nintellihide={}\ndock_size={}\nwallpaper={}\npinned={}\n\
              lock_after={}\nscreen_off_after={}\nlock_on_suspend={}\nlock_music={}\nlock_notifications={}\n\
+             clipboard={}\nclipboard_keep={}\nclipboard_mb={}\n\
              windows={}\nwindow_menu={}\n{}",
             self.dock as u8,
             self.intellihide as u8,
@@ -140,6 +156,9 @@ impl Settings {
             self.lock_on_suspend as u8,
             self.lock_music as u8,
             self.lock_notifications as u8,
+            self.clipboard as u8,
+            self.clipboard_keep as u8,
+            self.clipboard_mb,
             if self.tiling { "tiling" } else { "windows" },
             self.window_menu.id(),
             self.gap.map(|g| format!("gap={g}\n")).unwrap_or_default(),
