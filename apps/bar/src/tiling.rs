@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use lite_core::sway::Ipc;
-use lite_core::{bus, Settings};
+use lite_core::{bus, sway, Settings};
 use serde_json::Value;
 
 use crate::seams::{self, Seam};
@@ -62,6 +62,8 @@ struct Con {
     /// The workspace it is on, and its free area.
     desk: i64,
     area: Rect,
+    /// The name of that workspace while another one is shown in its place.
+    hidden: Option<String>,
 }
 
 impl Con {
@@ -77,7 +79,7 @@ fn rect(v: &Value) -> Rect {
 
 /// The windows of every workspace (not the scratchpad's).
 fn windows(tree: &Value) -> Vec<Con> {
-    fn walk(n: &Value, desk: (i64, Rect), layout: &str, floating: bool, out: &mut Vec<Con>) {
+    fn walk(n: &Value, desk: (i64, Rect, Option<&str>), layout: &str, floating: bool, out: &mut Vec<Con>) {
         for (key, float) in [("nodes", floating), ("floating_nodes", true)] {
             for c in n[key].as_array().into_iter().flatten() {
                 if c["pid"].is_null() || c["nodes"].as_array().is_some_and(|k| !k.is_empty()) {
@@ -94,6 +96,7 @@ fn windows(tree: &Value) -> Vec<Con> {
                     layout: layout.to_string(),
                     desk: desk.0,
                     area: desk.1,
+                    hidden: desk.2.map(str::to_string),
                 });
             }
         }
@@ -101,7 +104,8 @@ fn windows(tree: &Value) -> Vec<Con> {
     let mut out = Vec::new();
     for o in tree["nodes"].as_array().into_iter().flatten().filter(|o| o["name"] != "__i3") {
         for w in o["nodes"].as_array().into_iter().flatten().filter(|w| w["type"] == "workspace") {
-            walk(w, (w["id"].as_i64().unwrap_or(0), rect(w)), w["layout"].as_str().unwrap_or(""), false, &mut out);
+            let hidden = w["name"].as_str().filter(|_| w["name"] != o["current_workspace"]);
+            walk(w, (w["id"].as_i64().unwrap_or(0), rect(w), hidden), w["layout"].as_str().unwrap_or(""), false, &mut out);
         }
     }
     out
@@ -163,6 +167,13 @@ fn tile(all: &[Con]) -> Vec<String> {
     out
 }
 
+/// Moves `c` to (`x`, `y`). sway puts a window that it moves on the workspace shown
+/// at that place: one of a hidden workspace goes back to it.
+fn put(c: &Con, x: i32, y: i32) -> String {
+    let back = c.hidden.as_ref().map(|n| format!(", move --no-auto-back-and-forth container to workspace {}", sway::quote(n)));
+    format!("move absolute position {x} {y}{}", back.unwrap_or_default())
+}
+
 /// Floats the tiles again, those with a place where they were.
 fn unfold(tiles: &[&Con], places: &HashMap<i64, Rect>) -> Vec<String> {
     tiles
@@ -172,7 +183,7 @@ fn unfold(tiles: &[&Con], places: &HashMap<i64, Rect>) -> Vec<String> {
             let Some(&r) = places.get(&c.id).filter(|_| !c.fullscreen) else { return float };
             let (w, h) = (r.2.min(c.area.2), r.3.min(c.area.3));
             let (x, y) = inside((r.0, r.1, w, h), c.area);
-            format!("{float}, resize set width {w} px height {h} px, move absolute position {x} {y}")
+            format!("{float}, resize set width {w} px height {h} px, {}", put(c, x, y))
         })
         .collect()
 }
@@ -189,7 +200,7 @@ fn cascade(floated: &[&Con]) -> Vec<String> {
             *k += 1;
             let (_, _, w, h) = c.rect;
             let (x, y) = inside((c.area.0 + (c.area.2 - w) / 2 + step, c.area.1 + (c.area.3 - h) / 2 + step, w, h), c.area);
-            format!("[con_id={}] move absolute position {x} {y}", c.id)
+            format!("[con_id={}] {}", c.id, put(c, x, y))
         })
         .collect()
 }
@@ -385,7 +396,7 @@ mod tests {
     use super::*;
 
     fn con(id: i64, rect: Rect, floating: bool) -> Con {
-        Con { id, app_id: "lite-notes".into(), rect, floating, focused: false, fullscreen: false, layout: "splith".into(), desk: 1, area: (0, 30, 1000, 600) }
+        Con { id, app_id: "lite-notes".into(), rect, floating, focused: false, fullscreen: false, layout: "splith".into(), desk: 1, area: (0, 30, 1000, 600), hidden: None }
     }
 
     #[test]
@@ -393,7 +404,7 @@ mod tests {
         let tree: Value = serde_json::from_str(
             r#"{"nodes":[
               {"name":"__i3","nodes":[{"type":"workspace","id":9,"nodes":[],"floating_nodes":[{"id":8,"pid":1,"app_id":"foot","nodes":[]}]}]},
-              {"name":"eDP-1","nodes":[{"type":"workspace","id":2,"layout":"splith","rect":{"x":0,"y":30,"width":1000,"height":600},
+              {"name":"eDP-1","current_workspace":"3","nodes":[{"type":"workspace","id":2,"name":"2","layout":"splith","rect":{"x":0,"y":30,"width":1000,"height":600},
                 "nodes":[{"id":3,"layout":"splitv","nodes":[{"id":4,"pid":5,"app_id":"lite-files","focused":true,"nodes":[],"rect":{"x":0,"y":30,"width":500,"height":600}}]}],
                 "floating_nodes":[{"id":6,"pid":7,"app_id":"lite-notes","nodes":[],"rect":{"x":50,"y":60,"width":300,"height":200}}]}]}]}"#,
         )
@@ -401,6 +412,7 @@ mod tests {
         let w = windows(&tree);
         assert_eq!(w.iter().map(|c| (c.id, c.floating, c.desk)).collect::<Vec<_>>(), [(4, false, 2), (6, true, 2)]);
         assert_eq!((w[0].layout.as_str(), w[0].area), ("splitv", (0, 30, 1000, 600)));
+        assert_eq!(w[0].hidden.as_deref(), Some("2"));
         // 500 x 600 is taller than wide and split that way already.
         assert_eq!(split(&w), None);
     }
@@ -452,6 +464,9 @@ mod tests {
         let new = [con(2, (0, 0, 300, 200), true), con(3, (0, 0, 2000, 200), true)];
         let c = cascade(&new.iter().collect::<Vec<_>>());
         assert_eq!(c[0], "[con_id=2] move absolute position 350 230");
+        // On a workspace that is not shown: it stays there.
+        let away = Con { hidden: Some("my 2".into()), ..con(1, (0, 0, 300, 200), false) };
+        assert!(unfold(&[&away], &places)[0].ends_with(r#" 20 30, move --no-auto-back-and-forth container to workspace "my 2""#));
         // Wider than the screen: from its edge.
         assert_eq!(c[1], "[con_id=3] move absolute position 0 258");
     }
