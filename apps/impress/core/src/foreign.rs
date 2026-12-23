@@ -565,7 +565,7 @@ pub struct Series {
 /// A chart by the values its file keeps for showing it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Chart {
-    /// `bar`, `column`, `line`, `area`, `pie`, `doughnut`, `scatter`.
+    /// `bar`, `column`, `line`, `area`, `pie`, `doughnut`, `scatter`, `radar`.
     pub kind: String,
     pub title: String,
     pub names: Vec<String>,

@@ -606,17 +606,17 @@ file without rewriting the rest. Loss, versions and messages as lite-word.
 
 | Tool | Arguments (`?` optional) | Hints | What it does |
 |---|---|---|---|
-| `calc_chart` | action?, allow_loss?, anchor?, chart_id?, header?, height?, labels?, range?, sheet?, sheet_id?, title?, type?, width? |  | Add, update, delete or list charts drawn from a range. |
+| `calc_chart` | action?, allow_loss?, anchor?, chart_id?, header?, height?, labels?, range?, sheet?, sheet_id?, title?, type?, width? |  | Add, update, delete or list charts drawn from a range, on the tab or another one (`Data!A1:C8`). |
 | `calc_clear` | allow_loss?, range?, sheet?, sheet_id? | D | Empty cells: a range, a tab, or every tab; formats and charts stay. |
 | `calc_create` | cells?, cols?, data?, rows?, sheets?, title? |  | Create a spreadsheet, filled in the same call: `cells` for the first tab, or `sheets` for several. |
 | `calc_delete` | confirm?, sheet_id | D | Move a whole spreadsheet to the Trash. |
 | `calc_export` | format?, sheet_id? |  | Save a copy in Documents as xlsx, ods or csv. |
 | `calc_filter` | allow_loss?, clear_column?, column?, condition?, off?, range?, sheet?, sheet_id?, values? |  | Show only the rows of a table whose `column` has one of `values` or meets `condition` (>100, <>x, ap*); `off` removes the filter. |
-| `calc_format` | align?, allow_loss?, bold?, border?, border_style?, clear?, col_width?, color?, currency_symbol?, decimals?, fill?, italic?, number_format?, range?, ranges?, row_height?, sheet?, sheet_id?, strike?, thousands?, underline?, valign?, wrap? | I | Format cells: only the properties given change; "none" clears a color, `clear` starts from plain. |
+| `calc_format` | align?, allow_loss?, bold?, border?, border_style?, clear?, col_width?, color?, currency_symbol?, decimals?, fill?, font?, font_size?, hide_columns?, hide_rows?, indent?, italic?, number_format?, range?, ranges?, rotation?, row_height?, sheet?, sheet_id?, strike?, thousands?, underline?, valign?, wrap? | I | Format cells: only the properties given change; "none" clears a color, `clear` starts from plain. |
 | `calc_freeze` | allow_loss?, cols?, rows?, sheet?, sheet_id? | I | Keep the first `rows` and `cols` in view while scrolling; 0 unfreezes. |
 | `calc_import` | path |  | Open a spreadsheet file from the user's home in Calc. |
 | `calc_list` |  | R | List the recent spreadsheets, latest first. |
-| `calc_read` | range?, sheet?, sheet_id? | R | Read a tab: its cells, what formulas compute to, formats, charts, filter. |
+| `calc_read` | range?, sheet?, sheet_id? | R | Read a tab: its cells, what formulas compute to, formats (`area_formats`: whole rows and columns), conditional formats, allowed values, notes, links, charts, filter. |
 | `calc_sheets` | action?, allow_loss?, confirm?, name?, position?, sheet?, sheet_id? |  | List, add, rename, delete, duplicate, move or activate the tabs of a spreadsheet; formulas follow a rename. |
 | `calc_sort` | allow_loss?, by?, desc?, header?, range, sheet?, sheet_id? |  | Sort the rows of a range by one or more columns; rows move whole, `header` keeps the first in place. |
 | `calc_write` | allow_loss?, cells?, sheet?, sheet_id? |  | Write cells (only the ones listed); an empty string clears one, a key like "Data!B2" names its tab. |

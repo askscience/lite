@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::{self, unescape, Xml};
 
 use super::{font, letters, media, symbol, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Hundredths of a millimeter in a point.
 pub const PT: f64 = 2540.0 / 72.0;
@@ -1496,7 +1496,8 @@ pub fn chart(s: &str) -> Option<Chart> {
     let kind = |k: &str| match k {
         "bar" if across => "bar",
         "bar" | "gantt" => "column",
-        "line" | "radar" | "filled-radar" | "stock" => "line",
+        "line" | "stock" => "line",
+        "radar" | "filled-radar" => "radar",
         "area" | "surface" => "area",
         "circle" => "pie",
         "ring" => "doughnut",
@@ -1542,7 +1543,7 @@ pub fn chart(s: &str) -> Option<Chart> {
         });
         let k = named.filter(|k| *k < head.len()).unwrap_or(at);
         at = k + 1;
-        let color = says(*s, "draw:fill-color").filter(|_| kind(&class(*s).unwrap_or(main.clone())) != "line").or_else(|| says(*s, "svg:stroke-color")).or_else(|| says(*s, "draw:fill-color")).and_then(|c| hex(&c));
+        let color = says(*s, "draw:fill-color").filter(|_| kind(&class(*s).unwrap_or(main.clone())) != "line" && kind(&class(*s).unwrap_or(main.clone())) != "radar").or_else(|| says(*s, "svg:stroke-color")).or_else(|| says(*s, "draw:fill-color")).and_then(|c| hex(&c));
         out.series.push(Series { name: head.get(k).map(|c| c.0.clone()).unwrap_or_default(), values: column(k), xs: xs.clone(), color: color.or(Some(COLORS[4 + i % 6])), kind: kind(&class(*s).unwrap_or(main.clone())) });
     }
     Some(out)

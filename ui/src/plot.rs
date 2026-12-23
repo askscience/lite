@@ -9,8 +9,9 @@ use crate::color::fade;
 use crate::text::{Text, Weight};
 use crate::R;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Kind {
+    #[default]
     Column,
     Bar,
     Line,
@@ -20,6 +21,8 @@ pub enum Kind {
     Ring,
     /// Points by two numbers each: [`Plot::xs`] and the series' values.
     Scatter,
+    /// The categories around a middle, a line for each series.
+    Radar,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -39,11 +42,13 @@ pub struct Plot<'a> {
     pub stacked: bool,
     pub legend: bool,
     pub xs: &'a [Vec<f64>],
+    /// What each series is where a chart mixes them: lines over columns.
+    pub kinds: &'a [Kind],
 }
 
 impl Default for Plot<'_> {
     fn default() -> Self {
-        Plot { kind: Kind::Column, title: "", categories: &[], series: &[], colors: &[], stacked: false, legend: true, xs: &[] }
+        Plot { kind: Kind::Column, title: "", categories: &[], series: &[], colors: &[], stacked: false, legend: true, xs: &[], kinds: &[] }
     }
 }
 
@@ -52,13 +57,21 @@ impl Plot<'_> {
         self.colors.get(i).copied().flatten().unwrap_or_else(|| color(i, ground))
     }
 
+    /// How series `i` is drawn.
+    fn kind(&self, i: usize) -> Kind {
+        match (self.kind, self.kinds.get(i)) {
+            (Kind::Column | Kind::Line | Kind::Area, Some(k @ (Kind::Column | Kind::Line | Kind::Area))) => *k,
+            (k, _) => k,
+        }
+    }
+
     /// Where the bar or point of series `s` at `i` starts and ends.
     fn span(&self, s: usize, i: usize) -> Option<(f64, f64)> {
         let v = self.series.get(s)?.values.get(i).copied().flatten()?;
-        if !self.stacked {
+        if !self.stacked || self.kind(s) != self.kind {
             return Some((0.0, v));
         }
-        let under: f64 = self.series[..s].iter().filter_map(|r| r.values.get(i).copied().flatten()).filter(|u| (*u < 0.0) == (v < 0.0)).sum();
+        let under: f64 = self.series[..s].iter().enumerate().filter(|(n, _)| self.kind(*n) == self.kind).filter_map(|(_, r)| r.values.get(i).copied().flatten()).filter(|u| (*u < 0.0) == (v < 0.0)).sum();
         Some((under, under + v))
     }
 }
@@ -154,7 +167,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
     let lo = ends().fold(f64::INFINITY, f64::min);
     let hi = ends().fold(f64::NEG_INFINITY, f64::max);
     // Bars and areas stand on zero.
-    let (lo, hi) = if matches!(p.kind, Kind::Line | Kind::Scatter) { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
+    let (lo, hi) = if (0..p.series.len()).all(|s| matches!(p.kind(s), Kind::Line | Kind::Scatter)) { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
     let ticks = ((bottom - top) / (34.0 * scale)).clamp(2.0, 6.0) as usize;
     let (min, max, step) = nice(lo, hi, ticks);
     let count = (((max - min) / step).round() as usize).min(20);
@@ -169,6 +182,9 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
         return;
     }
     let frac = |v: f64| ((v - min) / (max - min).max(1e-300)) as f32;
+    if p.kind == Kind::Radar {
+        return radar(cv, text, (r.0 + pad, top, r.2 - 2.0 * pad, bottom - top), p, ground, ink, scale, &labels, &frac);
+    }
     for (i, l) in labels.iter().enumerate() {
         let f = i as f32 / count.max(1) as f32;
         if side {
@@ -200,23 +216,25 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
         }
     }
     let zero = frac(0.0f64.clamp(min, max));
-    match p.kind {
-        Kind::Column | Kind::Bar => {
+    let of = |wanted: &'static [Kind]| p.series.iter().enumerate().filter(move |(s, _)| wanted.contains(&p.kind(*s)));
+    // Areas at the back, lines in front.
+    const ORDER: [&[Kind]; 3] = [&[Kind::Area], &[Kind::Column, Kind::Bar], &[Kind::Line]];
+    for wanted in ORDER {
+        if wanted.contains(&Kind::Column) {
             let group = slot * 0.72;
-            let w = group / if p.stacked { 1 } else { p.series.len().max(1) } as f32;
-            for (s, se) in p.series.iter().enumerate() {
+            let w = group / if p.stacked { 1 } else { of(wanted).count().max(1) } as f32;
+            for (n, (s, se)) in of(wanted).enumerate() {
                 let c = p.color(s, ground);
                 for i in 0..se.values.len() {
                     let Some((from, to)) = p.span(s, i) else { continue };
                     let (f0, f1) = (frac(from.min(to).clamp(min, max)), frac(from.max(to).clamp(min, max)));
-                    let at = slot * i as f32 + (slot - group) / 2.0 + if p.stacked { 0.0 } else { w * s as f32 };
+                    let at = slot * i as f32 + (slot - group) / 2.0 + if p.stacked { 0.0 } else { w * n as f32 };
                     let q = if side { (a.0 + a.2 * f0, a.1 + at, a.2 * (f1 - f0), w - 1.0) } else { (a.0 + at, a.1 + a.3 * (1.0 - f1), w - 1.0, a.3 * (f1 - f0)) };
                     fill_rrect(cv, q.0, q.1, q.2.max(1.0), q.3.max(1.0), (2.0 * scale).min(w / 3.0), c);
                 }
             }
-        }
-        _ => {
-            for (s, se) in p.series.iter().enumerate() {
+        } else {
+            for (s, se) in of(wanted) {
                 let c = p.color(s, ground);
                 let pt = |i: usize, v: f64| (a.0 + slot * (i as f32 + 0.5), a.1 + a.3 * (1.0 - frac(v)));
                 // A gap where a number is missing.
@@ -232,7 +250,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
                     let mut b = PathBuilder::new();
                     b.move_to(run[0].0, run[0].1);
                     run[1..].iter().for_each(|q| b.line_to(q.0, q.1));
-                    if p.kind == Kind::Area {
+                    if p.kind(s) == Kind::Area {
                         let mut f = b.clone();
                         let y0 = a.1 + a.3 * (1.0 - zero);
                         f.line_to(run[run.len() - 1].0, y0);
@@ -246,7 +264,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
                         let st = Stroke { width: 2.0 * scale, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
                         cv.stroke_path(&path, &canvas::paint(c), &st, Transform::identity(), None);
                     }
-                    if p.kind == Kind::Line && slot > 9.0 {
+                    if p.kind(s) == Kind::Line && slot > 9.0 {
                         run.iter().for_each(|q| fill_circle(cv, q.0, q.1, 3.0 * scale, c));
                     }
                     run.clear();
@@ -282,6 +300,61 @@ fn scatter(cv: &mut Canvas, text: &mut Text, a: R, p: &Plot, ground: Color, ink:
                 fill_circle(cv, along(x(s, i)), a.1 + a.3 * (1.0 - frac(*v)), 3.5 * scale, c);
             }
         }
+    }
+}
+
+/// Where value `f` (0 in the middle, 1 at the edge) of category `i` of `n` is.
+fn around(mid: (f32, f32), rad: f32, i: usize, n: usize, f: f32) -> (f32, f32) {
+    let a = i as f32 / n as f32 * std::f32::consts::TAU;
+    (mid.0 + rad * f * a.sin(), mid.1 - rad * f * a.cos())
+}
+
+/// A web with a line around for each step of the axis and one for each series.
+#[allow(clippy::too_many_arguments)]
+fn radar(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, ink: Color, scale: f32, labels: &[String], frac: &dyn Fn(f64) -> f32) {
+    let n = p.categories.len().max(p.series.iter().map(|s| s.values.len()).max().unwrap_or(0));
+    let (fs, muted) = (11.0 * scale, fade(ink, 0.65));
+    let mid = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+    let rad = (r.2.min(r.3) / 2.0 - 18.0 * scale).max(8.0);
+    if n < 3 {
+        return;
+    }
+    let mut web = |points: &mut dyn Iterator<Item = Option<(f32, f32)>>, color: Color, width: f32| {
+        // Around once more to the first, with a gap where a number is missing.
+        let v: Vec<Option<(f32, f32)>> = points.collect();
+        let (mut b, mut on) = (PathBuilder::new(), false);
+        for q in v.iter().chain(v.first()) {
+            match q {
+                Some(q) if on => b.line_to(q.0, q.1),
+                Some(q) => b.move_to(q.0, q.1),
+                None => {}
+            }
+            on = q.is_some();
+        }
+        if let Some(path) = b.finish() {
+            cv.stroke_path(&path, &canvas::paint(color), &Stroke { width, line_join: LineJoin::Round, ..Stroke::default() }, Transform::identity(), None);
+        }
+    };
+    let steps = labels.len().saturating_sub(1).max(1);
+    for k in 1..=steps {
+        web(&mut (0..n).map(|i| Some(around(mid, rad, i, n, k as f32 / steps as f32))), fade(ink, 0.12), scale.max(1.0));
+    }
+    for i in 0..n {
+        web(&mut [Some(mid), Some(around(mid, rad, i, n, 1.0))].into_iter(), fade(ink, 0.12), scale.max(1.0));
+    }
+    for (s, r) in p.series.iter().enumerate() {
+        web(&mut (0..n).map(|i| Some(around(mid, rad, i, n, frac((*r.values.get(i)?)?).clamp(0.0, 1.0)))), p.color(s, ground), 2.0 * scale);
+    }
+    for (k, l) in labels.iter().enumerate() {
+        text.draw_right(cv, l, mid.0 - 4.0 * scale, (mid.1 - rad * k as f32 / steps as f32 + 4.0 * scale).round(), fs, Weight::Regular, muted);
+    }
+    for (i, c) in p.categories.iter().enumerate() {
+        let (x, y) = around(mid, rad + 8.0 * scale, i, n, 1.0);
+        // Beside the web they begin or end at it.
+        let room = (if x < mid.0 - 1.0 { x - r.0 } else if x > mid.0 + 1.0 { r.0 + r.2 - x } else { r.2 }).max(1.0);
+        let w = text.width(c, fs, Weight::Regular).min(room);
+        let at = if x < mid.0 - 1.0 { x - w } else if x > mid.0 + 1.0 { x } else { x - w / 2.0 };
+        text.draw_fit(cv, c, at, (y + 4.0 * scale).round(), fs, Weight::Regular, muted, room);
     }
 }
 
@@ -327,6 +400,17 @@ mod tests {
         let p = Plot { series: &series, stacked: true, ..Plot::default() };
         assert_eq!((p.span(2, 0), p.span(1, 1), p.span(2, 1), p.span(2, 7)), (Some((4.0, 6.0)), Some((0.0, -1.0)), Some((2.0, 6.0)), None));
         assert_eq!(Plot { series: &series, ..Plot::default() }.span(2, 0), Some((0.0, 2.0)));
+        // A line over columns starts from nothing, and is not under them.
+        let p = Plot { series: &series, stacked: true, kinds: &[Kind::Column, Kind::Line, Kind::Column], ..Plot::default() };
+        assert_eq!((p.span(1, 0), p.span(2, 0)), (Some((0.0, 3.0)), Some((1.0, 3.0))));
+    }
+
+    #[test]
+    fn a_web_begins_at_the_top() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+        assert!(near(around((10.0, 10.0), 8.0, 0, 4, 1.0), (10.0, 2.0)));
+        assert!(near(around((10.0, 10.0), 8.0, 1, 4, 0.5), (14.0, 10.0)));
+        assert!(near(around((10.0, 10.0), 8.0, 2, 4, 1.0), (10.0, 18.0)));
     }
 
     #[test]

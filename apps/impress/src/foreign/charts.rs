@@ -125,7 +125,7 @@ pub fn drawing(c: &Chart) -> String {
         if let Some(q) = s.color.filter(|_| !matches!(k, "pie" | "doughnut")) {
             let fill = format!("<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>", hex(q));
             ser.push_str(&match k {
-                "line" => format!("<c:spPr><a:ln w=\"28575\" cap=\"rnd\">{fill}<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>"),
+                "line" | "radar" => format!("<c:spPr><a:ln w=\"28575\" cap=\"rnd\">{fill}<a:round/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>"),
                 "scatter" => format!("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"6\"/><c:spPr>{fill}</c:spPr></c:marker>"),
                 "bar" | "column" => format!("<c:spPr>{fill}</c:spPr><c:invertIfNegative val=\"0\"/>"),
                 _ => format!("<c:spPr>{fill}</c:spPr>"),
@@ -155,6 +155,7 @@ pub fn drawing(c: &Chart) -> String {
         "line" => format!("<c:lineChart><c:grouping val=\"{row}\"/><c:varyColors val=\"0\"/>{s}<c:marker val=\"1\"/>{ids}</c:lineChart>"),
         "area" => format!("<c:areaChart><c:grouping val=\"{row}\"/><c:varyColors val=\"0\"/>{s}{ids}</c:areaChart>"),
         "pie" => format!("<c:pieChart><c:varyColors val=\"1\"/>{s}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
+        "radar" => format!("<c:radarChart><c:radarStyle val=\"marker\"/><c:varyColors val=\"0\"/>{s}{ids}</c:radarChart>"),
         "doughnut" => format!("<c:doughnutChart><c:varyColors val=\"1\"/>{s}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"50\"/></c:doughnutChart>"),
         _ => format!("<c:scatterChart><c:scatterStyle val=\"lineMarker\"/><c:varyColors val=\"0\"/>{s}{ids}</c:scatterChart>"),
     }).collect();
@@ -191,6 +192,7 @@ pub fn object(c: &Chart, w: &str, h: &str) -> String {
         "area" => "chart:area",
         "pie" => "chart:circle",
         "doughnut" => "chart:ring",
+        "radar" => "chart:radar",
         _ => "chart:scatter",
     };
     let mut styles = format!(
@@ -207,7 +209,7 @@ pub fn object(c: &Chart, w: &str, h: &str) -> String {
         let k = kind(c, s);
         let (along, values) = at[i];
         let look = match s.color.map(hex) {
-            Some(q) if k == "line" => format!("<style:chart-properties chart:symbol-type=\"none\"/><style:graphic-properties draw:stroke=\"solid\" svg:stroke-width=\"0.08cm\" svg:stroke-color=\"#{q}\" draw:fill-color=\"#{q}\"/>"),
+            Some(q) if matches!(k, "line" | "radar") => format!("<style:chart-properties chart:symbol-type=\"none\"/><style:graphic-properties draw:stroke=\"solid\" svg:stroke-width=\"0.08cm\" svg:stroke-color=\"#{q}\" draw:fill-color=\"#{q}\"/>"),
             Some(q) if k == "scatter" => format!("<style:chart-properties chart:symbol-type=\"automatic\"/><style:graphic-properties draw:stroke=\"none\" svg:stroke-color=\"#{q}\" draw:fill-color=\"#{q}\"/>"),
             Some(q) if !matches!(k, "pie" | "doughnut") => format!("<style:graphic-properties draw:stroke=\"none\" draw:fill=\"solid\" draw:fill-color=\"#{q}\"/>"),
             _ => String::new(),
@@ -263,7 +265,7 @@ mod tests {
 
     #[test]
     fn an_opendocument_chart_reads_as_it_was() {
-        for k in ["column", "bar", "line", "area", "pie", "doughnut", "scatter"] {
+        for k in ["column", "bar", "line", "area", "pie", "doughnut", "scatter", "radar"] {
             let one = |name: &str, v: [f64; 2], color| Series { name: name.into(), values: vec![Some(v[0]), None, Some(v[1])], xs: if k == "scatter" { vec![1.0, 2.5, 4.0] } else { Vec::new() }, color: Some(color), kind: k.into() };
             let mut c = Chart { kind: k.into(), title: "A & B".into(), names: vec!["x".into(), "y".into(), "z".into()], series: vec![one("One", [1.0, 2.5], [1, 2, 3, 255])], stacked: k == "bar", legend: true };
             if !matches!(k, "pie" | "doughnut") {

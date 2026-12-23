@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use roxmltree::Node;
 
 use super::{corner, Bars, Dress, Icons, Is, Mark, Origin, Rule, Stop, Test, Then, Words};
-use crate::engine::{parse_range, quote_sheet, ref_name, Pos, MAX_ROWS};
-use crate::ods_io::{from_openformula, split_ref_part, to_openformula, NS_CALCEXT, NS_STYLE, NS_TABLE};
+use crate::engine::{parse_range, quote_sheet, ref_name, shift_formula, Pos, MAX_ROWS};
+use crate::ods_io::{from_openformula, split_ref_part, to_openformula, NS_CALCEXT, NS_STYLE};
 use crate::workbook::{clean_color, xml_escape, Sheet};
 
 pub(crate) const COMPARE: [(&str, Is); 6] = [("!=", Is::Other), ("<=", Is::AtMost), (">=", Is::AtLeast), ("=", Is::Equal), ("<", Is::Less), (">", Is::More)];
@@ -237,6 +237,95 @@ fn stop_xml(name: &str, s: &Stop, more: &str) -> String {
     format!("<calcext:{name} calcext:value=\"{value}\" calcext:type=\"{kind}\"{more}/>")
 }
 
+/// How many rules more are written for cells that several count for.
+const MAX_JOINED: usize = 64;
+
+/// The rules as an .ods needs them: of several that fit a cell only the first one counts
+/// there, so those that add to each other get a rule for all of them before them.
+fn together(rules: &[Rule]) -> Vec<Rule> {
+    let mut out = Vec::new();
+    let mut left = MAX_JOINED;
+    for (i, r) in rules.iter().enumerate() {
+        let mut found: Vec<(usize, Rule, String)> = Vec::new();
+        if let Some(t) = asked(r, r.base).filter(|_| r.then == Then::More) {
+            let mut from = vec![(1, r.clone(), t)];
+            for o in &rules[i + 1..] {
+                for (n, a, t) in from.clone() {
+                    let mut dress = a.dress.clone();
+                    dress.under(&o.dress);
+                    let ranges: Vec<(Pos, Pos)> = a.ranges.iter().flat_map(|a| o.ranges.iter().filter_map(|b| shared(a, b))).take(MAX_JOINED).collect();
+                    if a.then != Then::More || dress == a.dress || ranges.is_empty() || from.len() > 16 {
+                        continue;
+                    }
+                    let base = super::corner(&ranges);
+                    let Some(more) = asked(o, base) else { continue };
+                    let t = moved(&t, a.base, base);
+                    let both = format!("{t},{more}");
+                    from.push((n + 1, Rule { ranges, base, test: Test::Formula(format!("=AND({both})")), dress, then: o.then }, both));
+                }
+            }
+            found = from.split_off(1);
+        }
+        // Those with the most in them first.
+        found.sort_by_key(|f| std::cmp::Reverse(f.0));
+        found.truncate(left);
+        left -= found.len();
+        out.extend(found.into_iter().map(|f| f.1));
+        out.push(r.clone());
+    }
+    out
+}
+
+fn shared(a: &(Pos, Pos), b: &(Pos, Pos)) -> Option<(Pos, Pos)> {
+    let p = (Pos { row: a.0.row.max(b.0.row), col: a.0.col.max(b.0.col) }, Pos { row: a.1.row.min(b.1.row), col: a.1.col.min(b.1.col) });
+    (p.0.row <= p.1.row && p.0.col <= p.1.col).then_some(p)
+}
+
+/// Arguments of a formula written for the cell `from`, for the cell `to`.
+fn moved(f: &str, from: Pos, to: Pos) -> String {
+    let f = shift_formula(&format!("=AND({f})"), i64::from(to.row) - i64::from(from.row), i64::from(to.col) - i64::from(from.col));
+    f.trim_start_matches("=AND(").strip_suffix(')').unwrap_or("").to_string()
+}
+
+/// What a rule asks as a condition for the cell `at`, when it can be one.
+fn asked(r: &Rule, at: Pos) -> Option<String> {
+    let c = ref_name(r.base);
+    let arg = |f: &String| f.strip_prefix('=').map_or_else(|| f.clone(), |f| format!("({f})"));
+    let f = match &r.test {
+        Test::Formula(f) => arg(f),
+        Test::Cell(is, f) => {
+            let (a, b) = (f.first().map(arg)?, f.get(1).map(arg));
+            // Text is more than any number, but no rule means that.
+            let number = if a.parse::<f64>().is_ok() { format!("ISNUMBER({c}),") } else { String::new() };
+            match is {
+                Is::Equal => format!("{c}={a}"),
+                Is::Other => format!("{c}<>{a}"),
+                Is::Less => format!("AND({number}{c}<{a})"),
+                Is::More => format!("AND({number}{c}>{a})"),
+                Is::AtMost => format!("AND({number}{c}<={a})"),
+                Is::AtLeast => format!("AND({number}{c}>={a})"),
+                Is::Between => format!("AND({number}{c}>={a},{c}<={})", b?),
+                Is::Outside => format!("AND({number}OR({c}<{a},{c}>{}))", b?),
+            }
+        }
+        Test::Text(Words::Has, f) => format!("ISNUMBER(SEARCH({},{c}))", arg(f)),
+        Test::Text(Words::HasNot, f) => format!("ISERROR(SEARCH({},{c}))", arg(f)),
+        Test::Text(Words::Begins, f) => format!("LEFT({c},LEN({0}))={0}", arg(f)),
+        Test::Text(Words::Ends, f) => format!("RIGHT({c},LEN({0}))={0}", arg(f)),
+        Test::Blank(yes) => format!("LEN(TRIM({c})){}0", if *yes { "=" } else { ">" }),
+        Test::Wrong(yes) => if *yes { format!("ISERROR({c})") } else { format!("NOT(ISERROR({c}))") },
+        _ => return None,
+    };
+    Some(moved(&f, r.base, at))
+}
+
+/// Whether a rule keeps pictures or bars of later ones out of a cell: in an .ods they
+/// show in every cell they are for.
+pub fn stops_pictures(s: &Sheet) -> bool {
+    let picture = |r: &Rule| matches!(r.test, Test::Scale(_) | Test::Bars(_) | Test::Icons(_));
+    s.rules.iter().enumerate().any(|(i, r)| r.then == Then::Nothing && s.rules[i + 1..].iter().any(|o| picture(o) && r.ranges.iter().any(|a| o.ranges.iter().any(|b| shared(a, b).is_some()))))
+}
+
 /// The rules of a sheet as they stand at the end of its table; `style`: the name of the
 /// style with a look.
 pub fn write(s: &Sheet, style: &mut dyn FnMut(&Dress) -> String) -> String {
@@ -244,7 +333,8 @@ pub fn write(s: &Sheet, style: &mut dyn FnMut(&Dress) -> String) -> String {
     let sheet = quote_sheet(&s.name);
     // Rules of the same cells are one element: the first that fits is the only one.
     let mut last: Option<(&[(Pos, Pos)], Then)> = None;
-    for r in &s.rules {
+    let rules = together(&s.rules);
+    for r in &rules {
         if last != Some((r.ranges.as_slice(), r.then)) || r.then == Then::More {
             if last.is_some() {
                 out.push_str("</calcext:conditional-format>");
@@ -326,6 +416,33 @@ pub fn write(s: &Sheet, style: &mut dyn FnMut(&Dress) -> String) -> String {
 mod tests {
     use super::*;
     use crate::rules::tests::sample;
+
+    #[test]
+    fn rules_that_add_up_still_do() {
+        let r = |at: &str, test: Test, dress: Dress| {
+            let ranges = vec![crate::engine::parse_range(at, 100).unwrap()];
+            Rule { base: ranges[0].0, ranges, test, dress, then: Then::More }
+        };
+        let mut w = crate::workbook::Workbook::default();
+        for (k, v) in [("A1", "5"), ("A2", "-5"), ("A3", "text"), ("B2", "7")] {
+            w.sheets[0].cells.insert(k.into(), v.into());
+        }
+        w.sheets[0].rules = vec![
+            r("A1:A9", Test::Cell(Is::More, vec!["0".into()]), Dress { b: Some(true), ..Default::default() }),
+            r("A1:B9", Test::Formula("=$A1<>\"\"".into()), Dress { fill: Some("#ff0000".into()), ..Default::default() }),
+            r("A2:B4", Test::Formula("=A2<10".into()), Dress { i: Some(true), ..Default::default() }),
+        ];
+        let back = crate::ods_io::import(&crate::ods_io::export(&w).unwrap()).unwrap();
+        let area = (Pos { row: 1, col: 0 }, Pos { row: 9, col: 3 });
+        let of = |w: &crate::workbook::Workbook| {
+            let v = crate::rules::judge(w, &w.evaluate(), 0, area);
+            let mut v: Vec<_> = v.into_iter().map(|(k, v)| (k, v.dress)).filter(|v| v.1 != Dress::default()).collect();
+            v.sort_by_key(|v| v.0);
+            v
+        };
+        assert_eq!(of(&w), of(&back));
+        assert!(!stops_pictures(&w.sheets[0]));
+    }
 
     #[test]
     fn rules_stay_in_a_file() {

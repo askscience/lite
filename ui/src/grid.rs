@@ -163,6 +163,10 @@ pub struct Grid {
     pub target: Option<Block>,
     /// Cells shown as one: the first of each holds what shows.
     pub merged: Vec<Block>,
+    /// The first column is on the right, and the others follow to the left.
+    pub leftward: bool,
+    /// No lines between the cells.
+    pub plain: bool,
     view: R,
     x: Scroll,
     y: Scroll,
@@ -226,8 +230,18 @@ impl Grid {
         self.origin().1 + if r < self.frozen.0 { y } else { y - f64::from(self.y.offset()) } as f32
     }
 
+    /// Where a rectangle is on a sheet that runs to the left: everything here is reckoned to
+    /// the right, and turned as it goes to the screen or comes from it.
+    pub fn turned(&self, r: R) -> R {
+        if self.leftward { (2.0 * self.view.0 + self.view.2 - r.0 - r.2, r.1, r.2, r.3) } else { r }
+    }
+
     /// A cell on screen, scrolled or not.
     pub fn cell(&self, r: usize, c: usize) -> R {
+        self.turned(self.rightward(r, c))
+    }
+
+    fn rightward(&self, r: usize, c: usize) -> R {
         let (x, y) = (self.col_x(c).round(), self.row_y(r).round());
         let (x1, y1) = (self.edge(self.col_x(c), self.cols.size(c)), self.edge(self.row_y(r), self.rows.size(r)));
         (x, y, x1 - x, y1 - y)
@@ -266,7 +280,11 @@ impl Grid {
     }
 
     pub fn block(&self, b: Block) -> R {
-        let (p, q) = (self.cell(b.r0, b.c0), self.cell(b.r1, b.c1));
+        self.turned(self.block_rightward(b))
+    }
+
+    fn block_rightward(&self, b: Block) -> R {
+        let (p, q) = (self.rightward(b.r0, b.c0), self.rightward(b.r1, b.c1));
         (p.0, p.1, q.0 + q.2 - p.0, q.1 + q.3 - p.1)
     }
 
@@ -282,7 +300,8 @@ impl Grid {
             return false;
         }
         let ((ox, oy), (fx, fy)) = (self.origin(), self.frozen_size());
-        let r = if sel.is_cell() { self.whole(sel.r0, sel.c0) } else { self.block(sel) };
+        let x = self.turned((x, 0.0, 0.0, 0.0)).0;
+        let r = self.block_rightward(if sel.is_cell() { self.merged_at(sel.r0, sel.c0).unwrap_or(sel) } else { sel });
         let (hx, hy) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
         // Not when it is under the headers or the frozen cells.
         let free = (sel.c1 < self.frozen.1 || hx >= ox + fx) && (sel.r1 < self.frozen.0 || hy >= oy + fy) && hx > ox && hy > oy;
@@ -292,7 +311,7 @@ impl Grid {
     /// A place on the sheet (unzoomed pixels) on screen, for what floats over it.
     pub fn place(&self, r: usize, c: usize, w: f32, h: f32) -> R {
         let (x, y) = (self.col_x(c), self.row_y(r));
-        (x.round(), y.round(), (w * self.zoom).round(), (h * self.zoom).round())
+        self.turned((x.round(), y.round(), (w * self.zoom).round(), (h * self.zoom).round()))
     }
 
     /// A place `at` from where the cells begin, scrolled by `off`, on the sheet.
@@ -321,6 +340,7 @@ impl Grid {
         if !inside(self.view, x, y) || self.cols.is_empty() || self.rows.is_empty() {
             return None;
         }
+        let x = self.turned((x, 0.0, 0.0, 0.0)).0;
         let (ox, oy) = self.origin();
         let (fx, fy) = self.frozen_size();
         let z = self.zoom;
@@ -365,6 +385,7 @@ impl Grid {
     pub fn nearest(&self, x: f32, y: f32) -> (usize, usize) {
         let (ox, oy) = self.origin();
         let v = self.view;
+        let x = self.turned((x, 0.0, 0.0, 0.0)).0;
         let (x, y) = (x.clamp(ox, v.0 + v.2 - 1.0), y.clamp(oy, v.1 + v.3 - 1.0));
         let (fx, fy) = self.frozen_size();
         let sx = self.sheet_at(x - ox, if x - ox < fx { 0.0 } else { self.x.offset() });
@@ -435,20 +456,27 @@ impl Grid {
                 2 => (ox, oy, fx, v.1 + v.3 - oy),
                 _ => (ox, oy, fx, fy),
             };
-            fill_rect(cv, area.0, area.1, area.2, area.3, k.ground);
-            let end = self.cell(rs.end.max(1) - 1, cs.end.max(1) - 1);
+            let rule = |cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32| {
+                let r = self.turned((x, y, w, h));
+                if !self.plain {
+                    fill_rect(cv, r.0, r.1, r.2, r.3, k.line);
+                }
+            };
+            let ground = self.turned(area);
+            fill_rect(cv, ground.0, ground.1, ground.2, ground.3, k.ground);
+            let end = self.rightward(rs.end.max(1) - 1, cs.end.max(1) - 1);
             let (x1, y1) = (end.0 + end.2, end.1 + end.3);
             for r in rs.clone() {
                 let y = self.cell(r, cs.start);
                 if y.3 <= 0.0 {
                     continue;
                 }
-                fill_rect(cv, area.0, y.1 + y.3 - 1.0, (x1 - area.0).max(0.0), 1.0, k.line);
+                rule(cv, area.0, y.1 + y.3 - 1.0, (x1 - area.0).max(0.0), 1.0);
             }
             for c in cs.clone() {
-                let x = self.cell(rs.start, c);
+                let x = self.rightward(rs.start, c);
                 if x.2 > 0.0 {
-                    fill_rect(cv, x.0 + x.2 - 1.0, area.1, 1.0, (y1 - area.1).max(0.0), k.line);
+                    rule(cv, x.0 + x.2 - 1.0, area.1, 1.0, (y1 - area.1).max(0.0));
                 }
             }
             let here = Block { r0: rs.start, c0: cs.start, r1: rs.end.max(1) - 1, c1: cs.end.max(1) - 1 };
@@ -482,10 +510,12 @@ impl Grid {
             }
         }
         if fr > 0 {
-            fill_rect(cv, ox, oy + fy.round() - 1.0, v.0 + v.2 - ox, 1.0, fade(k.ink, 0.35));
+            let r = self.turned((ox, oy + fy.round() - 1.0, v.0 + v.2 - ox, 1.0));
+            fill_rect(cv, r.0, r.1, r.2, r.3, fade(k.ink, 0.35));
         }
         if fc > 0 {
-            fill_rect(cv, ox + fx.round() - 1.0, oy, 1.0, v.1 + v.3 - oy, fade(k.ink, 0.35));
+            let r = self.turned((ox + fx.round() - 1.0, oy, 1.0, v.1 + v.3 - oy));
+            fill_rect(cv, r.0, r.1, r.2, r.3, fade(k.ink, 0.35));
         }
         self.headers(cv, text, k, sel, (rows, cols), name);
         self.bars(cv);
@@ -514,7 +544,7 @@ impl Grid {
         if let Some(t) = self.target {
             line(cv, self.block(t), 2.0);
         } else if self.handle {
-            let (x, y) = (r.0 + r.2 - 1.0, r.1 + r.3 - 1.0);
+            let (x, y) = (if self.leftward { r.0 } else { r.0 + r.2 - 1.0 }, r.1 + r.3 - 1.0);
             fill_rect(cv, x - 4.0, y - 4.0, 8.0, 8.0, k.ground);
             fill_rect(cv, x - 3.0, y - 3.0, 6.0, 6.0, k.accent);
         }
@@ -524,43 +554,48 @@ impl Grid {
         let v = self.view;
         let (ox, oy) = self.origin();
         let size = (11.5 * self.zoom).clamp(9.0, 18.0);
+        let fill = |cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, c: Color| {
+            let r = self.turned((x, y, w, h));
+            fill_rect(cv, r.0, r.1, r.2, r.3, c);
+        };
         let on = over(k.head, fade(k.accent, 0.22));
         if cv.visible(v.0, v.1, v.2, oy - v.1) {
-            fill_rect(cv, v.0, v.1, v.2, oy - v.1, k.head);
+            fill(cv, v.0, v.1, v.2, oy - v.1, k.head);
             for part in [cols, 0..self.frozen.1] {
                 for c in part {
-                    let q = self.cell(0, c);
+                    let q = self.rightward(0, c);
                     if q.2 <= 0.0 || q.0 + q.2 < ox {
                         continue;
                     }
                     let picked = (sel.c0..=sel.c1).contains(&c);
-                    fill_rect(cv, q.0, v.1, q.2, oy - v.1, if picked { on } else { k.head });
-                    fill_rect(cv, q.0 + q.2 - 1.0, v.1, 1.0, oy - v.1, k.line);
-                    text.draw_center(cv, &name(c), q.0 + q.2 / 2.0, (v.1 + (oy - v.1) / 2.0 + size * 0.36).round(), size, Weight::Regular, if picked { k.ink } else { k.muted });
+                    fill(cv, q.0, v.1, q.2, oy - v.1, if picked { on } else { k.head });
+                    fill(cv, q.0 + q.2 - 1.0, v.1, 1.0, oy - v.1, k.line);
+                    text.draw_center(cv, &name(c), self.turned(q).0 + q.2 / 2.0, (v.1 + (oy - v.1) / 2.0 + size * 0.36).round(), size, Weight::Regular, if picked { k.ink } else { k.muted });
                 }
             }
-            fill_rect(cv, v.0, oy - 1.0, v.2, 1.0, k.line);
+            fill(cv, v.0, oy - 1.0, v.2, 1.0, k.line);
         }
-        if cv.visible(v.0, v.1, ox - v.0, v.3) {
-            fill_rect(cv, v.0, oy, ox - v.0, v.1 + v.3 - oy, k.head);
+        let side = self.turned((v.0, v.1, ox - v.0, v.3));
+        if cv.visible(side.0, side.1, side.2, side.3) {
+            fill(cv, v.0, oy, ox - v.0, v.1 + v.3 - oy, k.head);
             for part in [rows, 0..self.frozen.0] {
                 for r in part {
-                    let q = self.cell(r, 0);
+                    let q = self.rightward(r, 0);
                     if q.3 <= 0.0 || q.1 + q.3 < oy {
                         continue;
                     }
                     let picked = (sel.r0..=sel.r1).contains(&r);
-                    fill_rect(cv, v.0, q.1, ox - v.0, q.3, if picked { on } else { k.head });
-                    fill_rect(cv, v.0, q.1 + q.3 - 1.0, ox - v.0, 1.0, k.line);
+                    fill(cv, v.0, q.1, ox - v.0, q.3, if picked { on } else { k.head });
+                    fill(cv, v.0, q.1 + q.3 - 1.0, ox - v.0, 1.0, k.line);
                     let mut buf = [0u8; 8];
                     let s = digits(r + 1, &mut buf);
-                    text.draw_center(cv, s, v.0 + (ox - v.0) / 2.0, (q.1 + q.3 / 2.0 + size * 0.36).round(), size, Weight::Regular, if picked { k.ink } else { k.muted });
+                    text.draw_center(cv, s, side.0 + side.2 / 2.0, (q.1 + q.3 / 2.0 + size * 0.36).round(), size, Weight::Regular, if picked { k.ink } else { k.muted });
                 }
             }
-            fill_rect(cv, ox - 1.0, v.1, 1.0, v.3, k.line);
+            fill(cv, ox - 1.0, v.1, 1.0, v.3, k.line);
         }
         // The corner over both.
-        fill_rect(cv, v.0, v.1, ox - v.0 - 1.0, oy - v.1 - 1.0, k.head);
+        fill(cv, v.0, v.1, ox - v.0 - 1.0, oy - v.1 - 1.0, k.head);
     }
 
     fn bars(&self, cv: &mut Canvas) {
@@ -572,6 +607,7 @@ impl Grid {
         if whole > room && self.x.scrolls() {
             let w = (room * room / whole).max(28.0);
             let at = ox + (room - w) * (self.x.offset() / (whole - room).max(1.0)).clamp(0.0, 1.0);
+            let at = self.turned((at, 0.0, w, 0.0)).0;
             fill_rrect(cv, at, v.1 + v.3 - 5.0, w, 3.0, 1.5, fade(theme::current().color("palette.text"), 0.28));
         }
     }
@@ -616,6 +652,22 @@ mod tests {
         g.jump(0.0, 2000.0);
         assert_eq!(g.at(60.0, 30.0), Some(Hit::Cell(101, 0)));
         assert_eq!(g.cell(101, 0).1, 24.0);
+    }
+
+    #[test]
+    fn a_sheet_that_runs_to_the_left() {
+        let mut g = grid();
+        let q = g.cell(3, 1);
+        g.leftward = true;
+        assert_eq!(g.cell(3, 1), (544.0 - q.0 - q.2, q.1, q.2, q.3));
+        assert_eq!(g.at(544.0 - 60.0, 30.0), Some(Hit::Cell(0, 0)));
+        assert_eq!(g.at(544.0 - 10.0, 34.0), Some(Hit::Row(0)));
+        assert_eq!(g.at(544.0 - 145.0, 10.0), Some(Hit::ColEdge(0)));
+        assert_eq!(g.nearest(0.0, 30.0), (0, 4));
+        let b = g.block(Block::of((0, 0), (0, 1)));
+        assert_eq!((b.0, b.2), (544.0 - 344.0, 300.0));
+        g.handle = true;
+        assert!(g.on_handle(Block::of((0, 0), (0, 1)), 201.0, 43.0));
     }
 
     #[test]

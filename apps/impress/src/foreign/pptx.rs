@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::Xml;
 
 use super::{diagram, font, media, Affine, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Points and EMU: an EMU is 1/12700 point.
 pub const PT: f64 = 12_700.0;
@@ -1224,7 +1224,8 @@ impl<'a> Reader<'a, '_> {
         for g in x.children(area).filter(|e| x.name(*e).ends_with("Chart") || x.name(*e).ends_with("Chart3D")) {
             let kind = match x.local(g).trim_end_matches("3D").trim_end_matches("Chart") {
                 "bar" => if x.child(g, "c:barDir").and_then(|d| x.attr(d, "val")).is_some_and(|v| v == "bar") { "bar" } else { "column" },
-                "line" | "stock" | "radar" => "line",
+                "line" | "stock" => "line",
+                "radar" => "radar",
                 "area" | "surface" => "area",
                 "pie" | "ofPie" => "pie",
                 "doughnut" => "doughnut",
