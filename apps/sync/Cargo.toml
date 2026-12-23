@@ -2,7 +2,7 @@
 name = "lite-sync"
 version = "0.1.0"
 edition = "2021"
-description = "Sync: settings and themes between your own computers, encrypted end to end, with no account and no server in the middle"
+description = "Sync: settings and themes between your own computers, encrypted end to end, without an account"
 license = "GPL-3.0-only"
 
 [lib]

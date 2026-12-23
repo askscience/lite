@@ -4450,6 +4450,7 @@ dependencies = [
  "lite-ai",
  "lite-core",
  "lite-hw",
+ "lite-sync-core",
  "lite-tailscale",
  "lite-ui",
  "lite-voice",
@@ -4550,15 +4551,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "zeroize",
-]
-
-[[package]]
-name = "lite-sync-idle"
-version = "0.0.0"
-dependencies = [
- "iroh",
- "iroh-relay",
- "tokio",
 ]
 
 [[package]]

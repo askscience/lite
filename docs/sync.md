@@ -86,8 +86,8 @@ relay carries nothing of the exchange.
 
 Nothing is published: no DNS record, no pkarr, no DHT. iroh's servers that do this are
 not used in any of the three choices. A relay another computer names is used only when
-it is one chosen here. Everything here was read in the sources of iroh 1.7.0, not
-measured on the public relays.
+it is one chosen here. What a relay sees was read in the sources of iroh 1.7.0,
+not observed at one.
 
 ## Pairing
 
