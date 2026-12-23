@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 
 use crate::config::clean_name;
 use crate::crypto::{derive, encode, hash, random, verify, Identity, Refused};
+use crate::group::Op;
 use crate::id::{Id, Short};
 
 /// How long a code is good, and how long the two may take to say yes, in seconds.
@@ -129,12 +130,26 @@ pub struct Card {
     pub others: bool,
 }
 
+/// What comes next, or first something the other has not heard about its own group
+/// ([`crate::store::Store::news_for`]): it starts over from there, with a new card.
+#[derive(Serialize, Deserialize)]
+pub enum Say<T> {
+    It(T),
+    News(Vec<Op>),
+}
+
 /// First message, from the computer that was given the code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Knock {
     card: Card,
     sig: Vec<u8>,
     mac: Vec<u8>,
+}
+
+impl Knock {
+    pub fn card(&self) -> &Card {
+        &self.card
+    }
 }
 
 /// The answer of the one that shows it.

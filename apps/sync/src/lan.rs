@@ -1,5 +1,7 @@
 //! Finding each other on the local network, with nobody's help: a computer that starts,
 //! or has news, calls once by multicast, and the ones that know it connect to it.
+//! The same call goes out as a broadcast: many Wi-Fi routers do not pass multicast from
+//! one computer to another. Hearing it twice does no harm.
 //!
 //! A call is sealed with a key of the group (or of the pairing code): others on the
 //! network see that something of 75 random bytes was sent, not by whom or for what. It
@@ -41,9 +43,9 @@ pub struct Lan {
     loopback: bool,
 }
 
-/// The IPv4 addresses of the networks this computer is on; no tunnels (their other end
-/// is no local network).
-fn networks() -> Vec<Ipv4Addr> {
+/// This computer's IPv4 address on each network it is on, and the network's broadcast
+/// address; no tunnels (their other end is no local network).
+fn networks() -> Vec<(Ipv4Addr, Option<Ipv4Addr>)> {
     let mut out = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills a list that is walked and freed here; each entry is
@@ -59,7 +61,9 @@ fn networks() -> Vec<Ipv4Addr> {
             let on = f & libc::IFF_UP != 0 && f & libc::IFF_MULTICAST != 0 && f & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0;
             if on && !i.ifa_addr.is_null() && (*i.ifa_addr).sa_family as i32 == libc::AF_INET {
                 let a = &*(i.ifa_addr as *const libc::sockaddr_in);
-                out.push(Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)));
+                let to = i.ifa_ifu as *const libc::sockaddr_in;
+                let all = (f & libc::IFF_BROADCAST != 0 && !to.is_null() && (*to).sin_family as i32 == libc::AF_INET).then(|| Ipv4Addr::from(u32::from_be((*to).sin_addr.s_addr)));
+                out.push((Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)), all.filter(|b| !b.is_unspecified())));
             }
             p = i.ifa_next;
         }
@@ -89,6 +93,7 @@ impl Lan {
             return Err(std::io::Error::last_os_error());
         }
         let sock = UdpSocket::from_std(fd.into())?;
+        sock.set_broadcast(!loopback)?;
         sock.set_multicast_ttl_v4(1)?;
         sock.set_multicast_loop_v4(true)?;
         let l = Lan { sock, loopback };
@@ -98,14 +103,14 @@ impl Lan {
 
     /// Listens on every network the computer is on now.
     pub fn listen(&self) {
-        for a in self.networks() {
+        for (a, _) in self.networks() {
             // Refused when it listens there already.
             let _ = self.sock.join_multicast_v4(GROUP, a);
         }
     }
 
-    fn networks(&self) -> Vec<Ipv4Addr> {
-        if self.loopback { vec![Ipv4Addr::LOCALHOST] } else { networks() }
+    fn networks(&self) -> Vec<(Ipv4Addr, Option<Ipv4Addr>)> {
+        if self.loopback { vec![(Ipv4Addr::LOCALHOST, None)] } else { networks() }
     }
 
     /// Calls once on every network.
@@ -113,11 +118,14 @@ impl Lan {
         let (nonce, mut ct) = seal(&key(secret), b"", &encode(&call));
         let mut b = nonce.to_vec();
         b.append(&mut ct);
-        for a in self.networks() {
+        for (a, all) in self.networks() {
             let from = libc::in_addr { s_addr: u32::from(a).to_be() };
             // SAFETY: a valid descriptor and an in_addr that lives through the call.
             unsafe { libc::setsockopt(self.sock.as_raw_fd(), libc::IPPROTO_IP, libc::IP_MULTICAST_IF, (&raw const from).cast(), std::mem::size_of_val(&from) as _) };
             let _ = self.sock.send_to(&b, SocketAddrV4::new(GROUP, PORT)).await;
+            if let Some(all) = all {
+                let _ = self.sock.send_to(&b, SocketAddrV4::new(all, PORT)).await;
+            }
         }
     }
 
