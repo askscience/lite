@@ -73,7 +73,7 @@ use lite_ui::dnd::Dropped;
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::keys::{code, Key};
 use lite_ui::filechooser::FileChooser;
-use lite_ui::menu::{Click, ContextMenu};
+use lite_ui::menu::{Click, ContextMenu, Nav};
 use lite_ui::scroll::Scroll;
 use lite_ui::tabs::{self, Tab};
 use lite_ui::tiny_skia::Pixmap;
@@ -1774,7 +1774,24 @@ impl App for Capturer {
             let e = f.key(key);
             return self.form_event(cx, e);
         }
-        if self.menu.is_none() && self.dialog.is_none() && !self.bar.menu_open() {
+        if let Some((m, of)) = &mut self.menu {
+            let of = *of;
+            match m.key(&self.text, &key) {
+                Nav::Item(i) => {
+                    self.menu = None;
+                    self.relayout(cx);
+                    self.menu_click(cx, i, of);
+                }
+                Nav::Close => {
+                    self.menu = None;
+                    self.relayout(cx);
+                }
+                Nav::Moved => self.relayout(cx),
+                Nav::Before | Nav::After | Nav::None => {}
+            }
+            return;
+        }
+        if self.dialog.is_none() && !self.bar.menu_open() {
             if let Some(e) = self.editor.as_mut().filter(|_| self.view == View::Edit) {
                 if e.key(key, &self.text) {
                     return self.edited(cx);
@@ -1782,7 +1799,7 @@ impl App for Capturer {
             }
         }
         if key.code == code::ESC {
-            if self.menu.take().is_some() || self.dialog.take().is_some() || self.bar.close_menu().is_some() {
+            if self.dialog.take().is_some() || self.bar.close_menu().is_some() {
                 self.relayout(cx);
             }
         } else if key.code == code::ENTER && self.dialog.is_some() {

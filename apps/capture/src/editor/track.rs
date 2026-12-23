@@ -928,6 +928,7 @@ impl Editor {
                 ghost: i.ghost,
                 dim: tr.muted || tr.hidden || tr.locked || (solo && tr.kind == "audio" && !tr.solo),
                 hover: fx(Ed::Clip(n as u16)),
+                left: self.lay.lanes.0,
             };
             timeline::clip(cv, text, r, &look, |cv, inner| {
                 if let Kind::Clip(c) = i.kind {

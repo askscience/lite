@@ -450,7 +450,7 @@ def step_edit(c):
 
     c.click("Ed(Export)")
     c.shot("edit-export-menu")
-    c.keys(["down 108", "up 108", "down 28", "up 28"])
+    c.keys(["down 108", "up 108"] * 3 + ["down 28", "up 28"])
     out = os.path.join(c.videos, "Exports")
     done = lambda: [f for f in (os.listdir(out) if os.path.isdir(out) else []) if not f.startswith(".")]
     check("the film is exported", bool(c.until(done, 90)), str(done()))

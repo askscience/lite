@@ -248,7 +248,9 @@ pub fn strip(p: &Path, n: u32) -> Result<Vec<u8>> {
     let vf = if info.kind == "image" {
         format!("{tile},tile={n}x1,format=yuvj420p")
     } else {
-        format!("fps={}/{:.3},{tile},tile={n}x1,format=yuvj420p", n, dur)
+        // The last picture stands for the rest: keyframes end before the film does,
+        // and what `tile` does not get stays black.
+        format!("fps={}/{:.3},tpad=stop=-1:stop_mode=clone,{tile},tile={n}x1,format=yuvj420p", n, dur)
     };
     let run = |keyframes_only: bool| -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
@@ -276,9 +278,9 @@ pub fn strip(p: &Path, n: u32) -> Result<Vec<u8>> {
         }
         Ok(())
     };
-    // Keyframes only is fast; a short clip with a single keyframe gives the
-    // strip too few frames to fill, so decode every frame then.
-    if run(info.kind != "image").is_err() {
+    // Keyframes only is fast; a short clip has too few of them to show what
+    // happens in it, and decoding all of it takes no longer.
+    if run(info.kind != "image" && dur > 30.0).is_err() {
         run(false)?;
     }
     let b = std::fs::read(&tmp)?;

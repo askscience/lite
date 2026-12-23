@@ -326,6 +326,9 @@ pub struct ClipLook<'a> {
     pub dim: bool,
     /// 0 to 1.
     pub hover: f32,
+    /// Where the tracks start to show: the name of a clip that began before
+    /// stays there.
+    pub left: f32,
 }
 
 /// Room for the name of a clip.
@@ -360,7 +363,7 @@ pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl 
         }
     }
     // The name stays in sight while part of the clip is.
-    let from = r.0.max(cv.clip().0.floor());
+    let from = r.0.max(look.left);
     let room = r.0 + r.2 - from - 8.0;
     if room > 14.0 && !look.label.is_empty() {
         // Alone on a low track it stands in the middle.

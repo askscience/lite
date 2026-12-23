@@ -466,12 +466,12 @@ pub(crate) mod tests {
 
     #[test]
     fn long_sound_goes_in_blocks_and_keeps_one_clock() {
-        let (url, seen) = stub(|_, _| (200, br#"{"words":[{"word":"one","start":1.0,"end":1.4},{"word":"two","start":5.0,"end":5.5}]}"#.to_vec()));
+        let (url, seen) = stub(|_, _| (200, br#"{"words":[{"word":"one","start":3.5,"end":3.9},{"word":"two","start":5.0,"end":5.5}]}"#.to_vec()));
         let mut heard = Vec::new();
         let w = words(&at(SERVER, &url), &vec![0; RATE as usize * 2 * 130], None, &mut |p| heard.push(p)).unwrap();
         assert_eq!(seen.lock().unwrap().len(), 2);
         let times: Vec<f64> = w.iter().map(|w| w.1).collect();
-        assert_eq!(times, [1.0, 5.0, 121.0, 125.0]);
+        assert_eq!(times, [3.5, 5.0, 123.5, 125.0]);
         assert_eq!(heard.last(), Some(&1.0));
     }
 
