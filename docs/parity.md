@@ -71,7 +71,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Layout: windows or tiling (`settings.desktop.mode`) | done | Settings > Desktop, Super+T; lite-bar `tiling` | |
 | Autotiler (Hyprland-style dwindle) | done | lite-bar `tiling`: splits the focused tile along its longer side, on sway's events | |
 | Resize a window from its edges and corners | done | lite-ui `edges`, for every window | |
-| Drag the gap between two tiles to resize them | partial | sway resizes tiles with Super and the right button; tiles have no border to pull | M |
+| Drag the gap between two tiles to resize them | done | lite-bar `seams`; Super and the right button too | |
 | Gap setting | done | Settings > Desktop: `gaps inner` through lite-bar | |
 | Border setting | missing | `default_border`, for other programs' windows | S |
 | Cycle focus (`Alt+H`/`Alt+L`) | done | Alt+Tab, Alt+Shift+Tab: `lite-overview next\|prev` | |

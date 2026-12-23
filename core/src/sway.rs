@@ -18,6 +18,7 @@ const GET_INPUTS: u32 = 100;
 pub const EVENT_WORKSPACE: u32 = 0x8000_0000;
 pub const EVENT_OUTPUT: u32 = 0x8000_0001;
 pub const EVENT_WINDOW: u32 = 0x8000_0003;
+pub const EVENT_BINDING: u32 = 0x8000_0005;
 
 #[derive(Clone, Debug)]
 pub struct Win {
@@ -260,6 +261,12 @@ pub fn run_checked(c: &str) -> bool {
         eprintln!("sway: {}", e["error"].as_str().unwrap_or("a command was refused"));
     }
     list.iter().all(|r| r["success"].as_bool() == Some(true))
+}
+
+/// The command of the key binding that ran (a binding event).
+pub fn binding_command(body: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    Some(v.get("binding")?.get("command")?.as_str()?.to_string())
 }
 
 /// A workspace event's change (`focus`, `init`, `empty`...).

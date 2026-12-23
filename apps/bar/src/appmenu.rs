@@ -28,6 +28,7 @@ use lite_ui::i18n::{self, t};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item, Nav};
 use lite_ui::{geom, inside, widgets, Canvas, Key, Text, Weight, R};
 
+use crate::seams::{self, Seam};
 use crate::tiling::Tiler;
 
 /// Menu ids of the window rows; the app's entries are `APP + index`.
@@ -105,7 +106,7 @@ fn focus_of(w: sway::Win) -> Focus {
 impl WindowMenu {
     pub fn new() -> WindowMenu {
         let s = Settings::load();
-        let mut ipc = sway::Ipc::connect();
+        let mut ipc = sway::Ipc::connect_to(r#"["window","workspace","binding"]"#);
         let focus = ipc.as_mut().and_then(|i| i.windows().into_iter().find(|w| w.focused)).map(focus_of);
         let tiler = Tiler::new(ipc.as_mut(), &s);
         let mut m = WindowMenu {
@@ -145,6 +146,39 @@ impl WindowMenu {
         if let Some(ipc) = self.ipc.as_mut() {
             self.tiler.split(ipc);
         }
+    }
+
+    /// The screen changed: the tiles got other places.
+    pub fn screen_changed(&mut self) {
+        self.tiler.moved();
+    }
+
+    pub fn wake_in(&self) -> Option<std::time::Duration> {
+        self.tiler.wake_in()
+    }
+
+    /// The seams between the tiles, when they may have changed.
+    pub fn seams(&mut self) -> Option<Vec<Seam>> {
+        self.tiler.seams(self.ipc.as_mut()?)
+    }
+
+    /// Where a seam is now.
+    pub fn seam_edge(&mut self, s: &Seam) -> Option<i32> {
+        seams::edge(&self.ipc.as_mut()?.tree()?, s.con, s.across)
+    }
+
+    /// Brings a seam to `to`.
+    pub fn pull_seam(&mut self, s: &Seam, to: i32) {
+        let Some(ipc) = self.ipc.as_mut() else { return };
+        if let Some(c) = ipc.tree().and_then(|t| seams::pull(&t, s.con, s.across, to)) {
+            ipc.command(&c);
+        }
+    }
+
+    /// A seam was let go.
+    pub fn seam_dropped(&mut self) {
+        self.tiler.moved();
+        self.window_may_come();
     }
 
     /// Asks the focused window's app for its menus, and tells the one before that
@@ -211,7 +245,10 @@ impl WindowMenu {
                 }
                 // Another workspace: its focused window, or none (rare: read the tree).
                 sway::EVENT_WORKSPACE => match sway::workspace_change(&body).as_deref() {
-                    Some("focus") => reread = true,
+                    Some("focus") => {
+                        reread = true;
+                        self.tiler.moved();
+                    }
                     // sway read its config again, which has none of the bar's rules.
                     Some("reload") => {
                         if let Some(ipc) = self.ipc.as_mut() {
@@ -220,6 +257,12 @@ impl WindowMenu {
                     }
                     _ => {}
                 },
+                sway::EVENT_BINDING => {
+                    let (Some(c), Some(ipc)) = (sway::binding_command(&body), self.ipc.as_mut()) else { continue };
+                    if self.tiler.super_key(ipc, &c) {
+                        bus::send_or_start(bus::LAUNCHER, "toggle");
+                    }
+                }
                 _ => {}
             }
         }

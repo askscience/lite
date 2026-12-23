@@ -13,10 +13,13 @@
 //! polls, and in Windows mode an event costs nothing here.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use lite_core::sway::Ipc;
 use lite_core::{bus, Settings};
 use serde_json::Value;
+
+use crate::seams::{self, Seam};
 
 type Rect = (i32, i32, i32, i32);
 
@@ -25,6 +28,11 @@ const APPS: &str = "^lite-(?!polkit-agent)";
 const BROWSER: &str = "lite-browser";
 /// How far apart windows with no place of their own stand.
 const CASCADE: i32 = 28;
+/// How long after a change the seams are looked at: once for a burst of events.
+const SETTLE: Duration = Duration::from_millis(60);
+/// Super held longer than this over tiles is no tap: a tile that is being moved with
+/// the mouse stays in its place until it is dropped.
+const TAP: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 pub struct Tiler {
@@ -34,6 +42,10 @@ pub struct Tiler {
     places: HashMap<i64, Rect>,
     /// Rules added so far (sway keeps one of two equal ones).
     rules: u32,
+    /// When to look at the seams again.
+    due: Option<Instant>,
+    /// Super went down: when, and where the windows were.
+    down: Option<(Instant, Vec<(i64, Rect)>)>,
 }
 
 /// A window in the tree.
@@ -193,6 +205,9 @@ impl Tiler {
         let mut t = Tiler::default();
         if let Some(ipc) = ipc {
             (t.on, t.gap) = (s.tiling, s.gap);
+            if t.on {
+                t.stir();
+            }
             t.configure(ipc);
         }
         t
@@ -220,6 +235,7 @@ impl Tiler {
         if !switched && self.gap == s.gap {
             return;
         }
+        self.stir();
         (self.on, self.gap) = (s.tiling, s.gap);
         self.configure(ipc);
         if !switched {
@@ -264,6 +280,9 @@ impl Tiler {
         if !self.on {
             return;
         }
+        if matches!(change, "new" | "close" | "focus" | "move" | "floating" | "fullscreen_mode") {
+            self.stir();
+        }
         match change {
             "close" => {
                 self.places.remove(&con);
@@ -280,6 +299,52 @@ impl Tiler {
         }
     }
 
+    /// The tiles may stand elsewhere: their seams are looked at soon.
+    pub fn stir(&mut self) {
+        self.due = Some(Instant::now() + SETTLE);
+    }
+
+    /// Another workspace is shown, or the screen changed.
+    pub fn moved(&mut self) {
+        if self.on {
+            self.stir();
+        }
+    }
+
+    pub fn wake_in(&self) -> Option<Duration> {
+        self.due.map(|d| d.saturating_duration_since(Instant::now()))
+    }
+
+    /// The seams, when they are to be looked at.
+    pub fn seams(&mut self, ipc: &mut Ipc) -> Option<Vec<Seam>> {
+        self.due.take_if(|d| *d <= Instant::now())?;
+        Some(if self.on { ipc.tree().map(|t| seams::seams(&t)).unwrap_or_default() } else { Vec::new() })
+    }
+
+    /// The config's Super bindings (`nop lite-super down`, `up`). True for a tap: it
+    /// went down and up, and no window changed its place or size meanwhile.
+    pub fn super_key(&mut self, ipc: &mut Ipc, command: &str) -> bool {
+        let places = |ipc: &mut Ipc| -> Vec<(i64, Rect)> { ipc.tree().map(|t| windows(&t)).unwrap_or_default().iter().map(|c| (c.id, c.rect)).collect() };
+        match command.strip_prefix("nop lite-super ").map(str::trim) {
+            Some("down") => {
+                self.down = Some((Instant::now(), places(ipc)));
+                false
+            }
+            Some("up") => {
+                let Some((at, before)) = self.down.take() else { return true };
+                let now = places(ipc);
+                if tapped(self.on, at.elapsed(), &before, &now) {
+                    return true;
+                }
+                // sway tells nothing of a resize with the mouse.
+                self.moved();
+                self.split(ipc);
+                false
+            }
+            _ => false,
+        }
+    }
+
     /// Readies the focused tile for the next window.
     pub fn split(&mut self, ipc: &mut Ipc) {
         if !self.on {
@@ -289,6 +354,12 @@ impl Tiler {
             ipc.command(&c);
         }
     }
+}
+
+/// Whether Super held for `held` was a tap, by the windows' places before and after.
+fn tapped(tiling: bool, held: Duration, before: &[(i64, Rect)], now: &[(i64, Rect)]) -> bool {
+    let moved = before.iter().any(|(id, r)| now.iter().any(|(i, n)| i == id && n != r));
+    !moved && !(tiling && held > TAP)
 }
 
 /// `lite-bar tiling on|off|toggle`: the setting, for a key; the running bar
@@ -357,6 +428,18 @@ mod tests {
         assert!(c[2].starts_with("[con_id=1] floating disable") && c[2].ends_with("move container to mark _lite_tile"));
         assert_eq!(c[4], "[con_id=1] mark --add _lite_tile, splitv");
         assert!(!c.iter().any(|c| c.contains("con_id=7")));
+    }
+
+    #[test]
+    fn super_held_to_drag_a_window_is_no_tap() {
+        let (quick, slow) = (Duration::from_millis(120), Duration::from_secs(2));
+        let was = [(1, (0, 0, 300, 200)), (2, (300, 0, 300, 200))];
+        assert!(tapped(false, quick, &was, &was) && tapped(false, slow, &was, &was));
+        assert!(!tapped(false, quick, &was, &[(1, (9, 0, 300, 200)), (2, (300, 0, 300, 200))]));
+        // A window that came or went is nobody's drag.
+        assert!(tapped(false, quick, &was, &[(2, (300, 0, 300, 200)), (3, (0, 0, 9, 9))]));
+        // A tile on its way shows no change yet.
+        assert!(tapped(true, quick, &was, &was) && !tapped(true, slow, &was, &was));
     }
 
     #[test]

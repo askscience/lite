@@ -257,7 +257,9 @@ plain `w`×`h` area.
   some room to spare: they are made again when a window outgrows them, not at every
   pixel.
 - A tile (sway says so in the configure) has no shadow and no margin: its card fills
-  the place it was given, square like the tiles beside it.
+  the place it was given, square like the tiles beside it. The pointer passes through
+  the outer 4 px of each side (`edges::PASS`) to what drags the gap beside it.
+- `Cx::resize_cursor` shows the column or row resize cursor over a splitter.
 - The user can make a window as small as its `min_size`; `configured` gives every
   new size. A window at or under
   700 px wide follows LiteAura's narrow rules: compact toolbars

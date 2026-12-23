@@ -12,6 +12,10 @@ use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
 
 /// How far the band reaches out of the card, where there is a margin.
 pub const OUTSIDE: f32 = 7.0;
+/// How much of each side of a tile lets the pointer through to what is under it: the
+/// strip in the gap that resizes the tiles (lite-bar). With the usual gap of 4 px it is
+/// 12 px wide, as LiteAura's.
+pub const PASS: f32 = 4.0;
 /// How far along both sides a corner reaches.
 const CORNER: f32 = 16.0;
 

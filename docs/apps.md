@@ -196,7 +196,8 @@ folder in Files. The names are read when the first letter is typed, hidden and b
 folders left out, for six seconds or 60 000 names at most; nothing is written, and
 closing the launcher frees them.
 
-The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
+Super+D runs `lite-launcher toggle`; a tap of Super does the same through lite-bar
+([session.md](session.md#the-super-key)).
 
 ## lite-overview
 
