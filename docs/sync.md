@@ -68,7 +68,7 @@ How computers that are not on the same network find each other is chosen in Sett
 
 | Choice | Who is involved | What they see |
 |---|---|---|
-| **Local network only** (at first) | nobody else. Connections go only to addresses of the same network, or of one's own VPN (100.64.0.0/10, when this computer has such an address) | others on that network can notice 75 random bytes sent to 239.255.76.84:7684 when a computer starts or has news, and encrypted UDP between two of its machines |
+| **Local network only** (at first) | nobody else. Connections go only to addresses of the same network, or of one's own VPN (100.64.0.0/10, when this computer has such an address) | others on that network can notice 75 random bytes sent to 239.255.76.84:7684 and to the network's broadcast address when a computer starts or has news, and encrypted UDP between two of its machines |
 | **iroh's public relays** | the four relays run by n0, the company behind iroh | see below |
 | **Your own relay** | whoever runs it ([iroh-relay](https://crates.io/crates/iroh-relay)) | see below |
 
