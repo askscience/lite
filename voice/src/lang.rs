@@ -136,7 +136,7 @@ fn pick(env: impl Fn(&str) -> Option<String>, chosen: Option<String>) -> String 
     env("LITE_LANG")
         .and_then(code)
         .or_else(|| chosen.and_then(code))
-        .or_else(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| env(v).and_then(code)))
+        .or_else(|| ["LITE_SYSTEM_LANG", "LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| env(v).and_then(code)))
         .unwrap_or_else(|| "en".into())
 }
 

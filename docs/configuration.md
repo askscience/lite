@@ -130,6 +130,12 @@ Language and region; absent means Automatic), else `LC_ALL`, `LC_MESSAGES`,
 ([porting.md](porting.md#translations)). The bar's date uses the weekday and month
 names of the language (`lite.bar.weekdays`, `lite.bar.months`, `lite.bar.date`).
 
+The other programs of the session follow at the next login: lite-session reads
+the same file and sets `LANGUAGE`, and `LC_MESSAGES` where that locale exists
+(always on musl). Only messages change: dates, numbers and the rest of the
+system keep their locale, and nothing needs root. `LITE_SYSTEM_LANG` holds the
+system's own locale, so Automatic still means that one.
+
 ## Environment variables
 
 | Variable | Effect |
