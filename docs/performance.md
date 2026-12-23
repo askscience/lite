@@ -542,7 +542,8 @@ Measured on the laptop in a headless sway with software rendering (pixman),
 | | lite-background | sway |
 |---|---|---|
 | 480 x 270, a square that wanders, 20 a second, 1024x600 | 0.5 % | 0.8 % |
-| 960 x 540, all of it new 25 times a second, 1024x600 | 5.0 % | 2.2 % |
+| 960 x 540, all of it new 25 times a second, 1024x600 | 6.0 % | 4.8 % |
+| the same, made for two cores or fewer (10 a second, the screen's size) | 4.0 % | 0.2 % |
 | the same, 1536x960 at scale 1.5 | 5.5 % | 9.0 % |
 | 1920 x 1080, all of it new 30 times a second, 1024x600 | 12.3 % | |
 | covered by a tile or a fullscreen window, screen off, locked, nobody there | 0.0 % | |
@@ -559,7 +560,7 @@ for a 2.8 MB GIF of 960 x 540, 12 s and 67 MB at most for one of 35 MB, 1920 x 1
 program of its own at low priority that ends with it, while the still is already shown.
 
 - **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
-  each: 38.8 % for what now takes 5.0 %.
+  each: 38.8 % for what now takes 5 to 6 %.
 
 ## Top bar and status menus (lite-bar, lite-quick)
 
