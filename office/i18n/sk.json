@@ -58,5 +58,8 @@
   "lite.office.unlock": "Otvoriť",
   "lite.office.wrongPassword": "Nesprávne heslo.",
   "lite.office.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
-  "lite.office.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra"
+  "lite.office.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra",
+  "lite.office.titleOnly": "Len nadpis",
+  "lite.office.centeredText": "Text na stred",
+  "lite.office.hideSlide": "Skryť snímku"
 }
