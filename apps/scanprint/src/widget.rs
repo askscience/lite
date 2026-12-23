@@ -25,7 +25,7 @@ use lite_ui::color::fade;
 use lite_ui::{i18n, inside, theme, widget as wui, Text, Weight, R};
 
 use crate::panel::job_state;
-use crate::{icons, load_book, load_jobs, status, t, APP};
+use crate::{icons, load_book, load_jobs, status, APP};
 
 const BUSY: Duration = Duration::from_secs(5);
 const CALM: Duration = Duration::from_secs(600);
@@ -92,7 +92,7 @@ impl Widgets {
         let s = &mut self.surfs[i];
         s.empty = None;
         if s.w > 0.0 && self.known && self.printer.is_none() {
-            s.empty = Some(wui::empty_layout(&self.text, wui::body(card(s)), None));
+            s.empty = Some(wui::empty_layout(&self.text, wui::body(card(s)), (s.item.h > 1).then_some("")));
         }
     }
 
@@ -127,7 +127,8 @@ impl Widgets {
         let text = &mut self.text;
         let Some(d) = &self.printer else {
             if let Some(e) = &s.empty {
-                wui::empty(cv, text, e, icons::printer, i18n::t("print.noPrinters"), None, false);
+                let open = (s.item.h > 1).then(|| i18n::t("plugin.scanprint.widget.title"));
+                wui::empty(cv, text, e, icons::printer, i18n::t("print.noPrinters"), open, s.hover == Some(Hit::Open));
             }
             return;
         };

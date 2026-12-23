@@ -307,7 +307,6 @@ impl Widgets {
         let card = self.card(i);
         if let Some(e) = self.surfs[i].empty {
             lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
-            wui::watermark(cv, card, "ui/music", wui::tint());
             let b = wui::body(card);
             let small = self.surfs[i].item.w < 2;
             if small {

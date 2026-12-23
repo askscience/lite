@@ -61,10 +61,12 @@ pub const EMPTY_BUTTON: f32 = 36.0;
 
 const TITLE: f32 = 13.5;
 const SUB: f32 = 12.0;
-const EMPTY_PLATE: f32 = 40.0;
+const EMPTY_PLATE: (f32, f32) = (40.0, 104.0);
 const EMPTY_TEXT: f32 = 14.0;
 /// How much of the theme's panel covers a card's color at its foot.
 const FOOT: f32 = 0.6;
+/// The least a card covers of the wallpaper in a transparent theme.
+const OPACITY_MIN: f32 = 0.74;
 
 /// The color of an app's widgets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -166,12 +168,17 @@ fn ground_in(c: Color, th: &Theme) -> Color {
 }
 
 /// The ground of this program's cards at their top ([`character`]), as see-through as
-/// the theme's cards are.
+/// the theme's cards are, down to [`OPACITY_MIN`].
 pub fn ground() -> Color {
     let th = theme::current();
     let mut g = ground_in(tint(), &th);
-    g.set_alpha(th.color("widget.background").alpha());
+    g.set_alpha(opacity(&th));
     g
+}
+
+/// The theme's, but never so little that a light wallpaper takes the text away.
+fn opacity(th: &Theme) -> f32 {
+    th.color("widget.background").alpha().max(OPACITY_MIN)
 }
 
 /// Softens the ground of `card` towards the theme's panel, more the lower: a row of
@@ -182,7 +189,7 @@ pub fn settle(cv: &mut Canvas, card: R, radius: f32) {
     }
     let th = theme::current();
     let panel = th.color("palette.panel");
-    let most = FOOT * th.color("widget.background").alpha();
+    let most = FOOT * opacity(&th);
     let k = cv.scale();
     let (x, y) = (cv.dev(card.0), cv.dev(card.1));
     let (w, h) = (cv.dev(card.0 + card.2) - x, cv.dev(card.1 + card.3) - y);
@@ -334,7 +341,7 @@ pub struct EmptyBox {
 pub fn empty_layout(_text: &Text, area: R, action: Option<&str>) -> EmptyBox {
     let (x, y, w, h) = area;
     let line = theme::line(EMPTY_TEXT + 5.0);
-    let plate = EMPTY_PLATE.min(h).max(0.0);
+    let plate = (h * 0.38).clamp(EMPTY_PLATE.0, EMPTY_PLATE.1).round().min(h).max(0.0);
     let d = EMPTY_BUTTON.min(h.max(24.0));
     let button = action.map(|_| ((x + w - d).round(), (y + h - d).round(), d, d));
     let beside = h < plate + 8.0 + line;
@@ -355,7 +362,7 @@ pub fn empty(cv: &mut Canvas, text: &mut Text, e: &EmptyBox, icon: IconFn, msg: 
     let th = theme::current();
     let tint = tint();
     let p = e.plate;
-    fill_rrect(cv, p.0, p.1, p.2, p.3, p.2 * 0.3, fade(tint, 0.2));
+    fill_rrect(cv, p.0, p.1, p.2, p.3, p.2 * 0.28, fade(tint, 0.2));
     icon(cv, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, (p.2 * 0.52).round(), tint);
     let lh = theme::line(EMPTY_TEXT + 5.0);
     let n = count_lines(text, msg, e.text.2, EMPTY_TEXT, Weight::Medium, (e.text.3 / lh).floor().max(1.0) as usize);
@@ -364,7 +371,7 @@ pub fn empty(cv: &mut Canvas, text: &mut Text, e: &EmptyBox, icon: IconFn, msg: 
     if let (Some(b), Some(label)) = (e.button, action) {
         access::add(cv, b, || Info::button(label));
         let _quiet = access::quiet(cv);
-        disc(cv, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, b.2, "ui/forward", Tone::Accent, hover);
+        disc(cv, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, b.2, "ui/chevron-right", Tone::Accent, hover);
     }
 }
 

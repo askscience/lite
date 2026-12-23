@@ -349,7 +349,7 @@ pub fn cover(pm: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
     cover_at(pm, w, h, 0.5)
 }
 
-/// [`cover`], cut at the height `at`: 0 keeps the top (a page), 1 the bottom.
+/// [`cover`], cut at `at`: 0 keeps the top left (a page), 1 the bottom right.
 pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
     let mut out = Pixmap::new(w.max(1), h.max(1))?;
     let (w, h) = (out.width(), out.height());
@@ -357,7 +357,7 @@ pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
     let k = (fw / pm.width() as f32).max(fh / pm.height() as f32);
     let (dw, dh) = (pm.width() as f32 * k, pm.height() as f32 * k);
     let mut cv = Canvas::new(out.as_mut(), 0, 0, w, h);
-    imageview::paint_scaled(&mut cv, pm.as_ref(), ((fw - dw) / 2.0, (fh - dh) * at, dw, dh), (0.0, 0.0, fw, fh), Quality::Best);
+    imageview::paint_scaled(&mut cv, pm.as_ref(), ((fw - dw) * at, (fh - dh) * at, dw, dh), (0.0, 0.0, fw, fh), Quality::Best);
     Some(out)
 }
 

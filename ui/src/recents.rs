@@ -27,6 +27,7 @@ use crate::widget::{self, Art, EmptyBox};
 /// The corners of a sheet.
 pub const SHEET_R: f32 = 8.0;
 const PLUS: f32 = 30.0;
+const SLIDE: f32 = 9.0 / 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hit {
@@ -51,7 +52,8 @@ pub struct Recents {
 }
 
 impl Recents {
-    pub fn layout(text: &Text, card: R, (cw, ch): (i32, i32), n: usize, plus: bool) -> Recents {
+    /// `slide`: the pages are wide (16:9), so the sheet is too.
+    pub fn layout(text: &Text, card: R, (cw, ch): (i32, i32), n: usize, plus: bool, slide: bool) -> Recents {
         let b = widget::body(card);
         let mut out = Recents { plus: plus.then_some((b.0 + b.2 - PLUS + 4.0, b.1 - 4.0, PLUS, PLUS)), ..Recents::default() };
         if n == 0 {
@@ -62,8 +64,9 @@ impl Recents {
         out.size = if !wide { 16.0 } else if tall { 22.0 } else { 18.0 };
         let mut area = b;
         if wide && !tall {
-            let pw = (b.2 * 0.31).round();
-            out.page = Some((b.0, b.1, pw, card.1 + card.3 - b.1));
+            let pw = (b.2 * if slide { 0.44 } else { 0.31 }).round();
+            let ph = card.1 + card.3 - b.1;
+            out.page = Some((b.0, b.1, pw, if slide { (pw * SLIDE).round() } else { ph }));
             area = (b.0 + pw + 18.0, b.1, b.2 - pw - 18.0, b.3);
         }
         let lines = if tall { 1.0 } else { 2.0 };
@@ -74,12 +77,15 @@ impl Recents {
         let cols = if tall && wide { 2 } else { 1 };
         let left = n - 1;
         if tall && wide {
-            // Two lines of rows at most; the sheet has what they leave.
-            let rows = left.div_ceil(cols).min(2) as f32;
+            // Two lines of rows at most, three under a wide page; the sheet has what
+            // they leave.
+            let rows = left.div_ceil(cols).min(if slide { 3 } else { 2 }) as f32;
             let foot = if rows > 0.0 { rows * (widget::ROW_H + widget::ROW_GAP) + 6.0 } else { 0.0 };
             y += 2.0;
-            out.page = Some((area.0, y, area.2, (bottom - foot - y).max(0.0)));
-            y = bottom - foot + 6.0 + widget::ROW_GAP;
+            let ph = (bottom - foot - y).max(0.0);
+            let ph = if slide { ph.min((area.2 * SLIDE).round()) } else { ph };
+            out.page = Some((area.0, y, area.2, ph));
+            y += ph + 6.0 + widget::ROW_GAP;
         }
         let gap = 12.0;
         let w = ((area.2 - gap * (cols - 1) as f32) / cols as f32).floor();
@@ -152,8 +158,8 @@ mod tests {
         let t = Text::new();
         for (cells, w, h) in [((2, 2), 198.0, 198.0), ((4, 2), 410.0, 198.0), ((4, 4), 410.0, 410.0)] {
             let card = (12.0, 12.0, w, h);
-            for n in [1, 2, 3, 12] {
-                let r = Recents::layout(&t, card, cells, n, true);
+            for (n, slide) in [1, 2, 3, 12].into_iter().flat_map(|n| [(n, false), (n, true)]) {
+                let r = Recents::layout(&t, card, cells, n, true, slide);
                 let title = r.title.unwrap();
                 let mut all: Vec<R> = r.rows.iter().map(|x| x.1).chain(r.page).collect();
                 all.push(title);
@@ -162,10 +168,10 @@ mod tests {
                     assert!(all[i + 1..].iter().all(|b| a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1), "{cells:?} {n}: {a:?} under another");
                 }
                 assert_eq!(r.page.is_some(), cells.0 == 4);
-                assert_eq!(r.rows.len(), (n - 1).min(if cells == (4, 4) { 4 } else { 2 }), "{cells:?} {n}");
+                assert_eq!(r.rows.len(), (n - 1).min(if cells != (4, 4) { 2 } else if slide { 6 } else { 4 }), "{cells:?} {n}");
                 assert_eq!(r.hit(card, title.0 + 2.0, title.1 + 2.0), Some(Hit::File(0)));
             }
-            assert!(Recents::layout(&t, card, cells, 0, false).empty.is_some());
+            assert!(Recents::layout(&t, card, cells, 0, false, false).empty.is_some());
         }
     }
 }

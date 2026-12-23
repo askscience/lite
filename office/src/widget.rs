@@ -36,6 +36,8 @@ pub struct Kind {
     pub icon: IconFn,
     /// The color of its widgets.
     pub hue: wui::Hue,
+    /// Its pages are slides (16:9).
+    pub slide: bool,
     /// Translation key of the empty state.
     pub empty: &'static str,
     /// The first page of a document, about [`PREVIEW_W`] wide.
@@ -85,7 +87,7 @@ impl Widgets {
     fn layout(&mut self, i: usize) {
         let (card, n) = (self.card(i), self.docs.len());
         let s = &mut self.surfs[i];
-        s.rec = if s.w > 0.0 { Recents::layout(&self.text, card, (s.item.w, s.item.h), n, true) } else { Recents::default() };
+        s.rec = if s.w > 0.0 { Recents::layout(&self.text, card, (s.item.w, s.item.h), n, true, self.kind.slide) } else { Recents::default() };
     }
 
     fn hit_at(&self, i: usize, x: f32, y: f32) -> Option<Hit> {

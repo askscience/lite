@@ -192,12 +192,14 @@ fn sky(now: i64) -> wui::Hue {
     sky_at(chrono::Local.timestamp_millis_opt(now).single().map_or(12, |t| t.hour()))
 }
 
+const NIGHT: wui::Hue = wui::Hue::Of(96, 104, 220);
+
 fn sky_at(hour: u32) -> wui::Hue {
     match hour {
         5..=7 => wui::Hue::Orange,
         8..=16 => wui::Hue::Sky,
         17..=20 => wui::Hue::Of(214, 96, 140),
-        _ => wui::Hue::Of(96, 104, 220),
+        _ => NIGHT,
     }
 }
 
@@ -485,6 +487,10 @@ impl View {
         wui::character(d.sky);
         dw::paint_card(cv, self.w, self.h);
         let accent = wui::tint();
+        // The sun or the moon, where no timer lies on it.
+        if self.cells.1 > 1 && d.alarm.is_some() && !self.parts.iter().any(|p| matches!(p, Part::Row { .. })) {
+            wui::watermark(cv, self.card(), if d.sky == NIGHT { "ui/moon" } else { "ui/sun" }, accent);
+        }
         let alarm_on = d.alarm.as_ref().is_some_and(|a| a.a.enabled);
         for p in &self.parts {
             match *p {

@@ -305,8 +305,6 @@ impl App for Widgets {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        for s in &mut self.surfs {
-            }
         self.mark_all(cx);
     }
 }

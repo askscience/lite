@@ -28,7 +28,7 @@ use lite_notes_core::store::{self, ListQuery, Note, Patch};
 use lite_notes_core::text as ntext;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rect, fill_rrect};
-use lite_ui::color::fade;
+use lite_ui::color::{fade, mix};
 use lite_ui::tiny_skia::Color;
 use lite_ui::widget as wui;
 use lite_ui::{i18n, icons as uicons, inside, widgets, Canvas, Text, Weight, R};
@@ -47,10 +47,10 @@ const HEAD_H: f32 = 18.0;
 const TITLE: f32 = 17.0;
 const TITLE_H: f32 = 24.0;
 const BTN: f32 = 26.0;
-/// List rows: with a first line, and without.
-const ROW_H: f32 = 42.0;
-const ROW_H1: f32 = 26.0;
-const ROW_GAP: f32 = 2.0;
+/// A note's sheet: at least and at most as tall as this.
+const SHEET_H: f32 = 42.0;
+const SHEET_MAX: f32 = 120.0;
+const SHEET_GAP: f32 = 6.0;
 const CHOICE_H: f32 = 30.0;
 
 pub fn run(db: Db) {
@@ -327,7 +327,7 @@ impl Widgets {
         if card.item.widget == "note" {
             paint_note(&mut p, card, &self.list, r);
         } else {
-            paint_recent(&mut p, &self.list, card.item.w, card.item.h, r);
+            paint_recent(&mut p, &self.list, r);
         }
         self.cards[i].hits = hits;
     }
@@ -419,60 +419,55 @@ impl Painter<'_, '_> {
         }
     }
 
-    /// Note rows in `r`, in one or two columns (filled row by row, as a grid);
-    /// only whole rows show.
-    fn rows(&mut self, list: &[Entry], skip: Option<&str>, r: R, columns: bool, date: bool) {
-        let cols = if columns && r.2 > 400.0 - 2.0 * PAD_X { 2 } else { 1 };
-        let gap = 12.0;
-        let cw = ((r.2 - gap * (cols - 1) as f32) / cols as f32).floor();
+    /// Notes in `r` as small sheets in their own colors, in one or two columns (filled
+    /// row by row, as a grid), sharing the height; only whole ones show.
+    fn sheets(&mut self, list: &[Entry], skip: Option<&str>, r: R) {
+        let cols = if r.2 > 400.0 - 2.0 * PAD_X { 2 } else { 1 };
+        let cw = ((r.2 - SHEET_GAP * (cols - 1) as f32) / cols as f32).floor();
         let shown: Vec<usize> = (0..list.len()).filter(|&i| skip != Some(list[i].note.id.as_str())).collect();
-        let mut y = r.1;
-        for line in shown.chunks(cols) {
-            let rh = line.iter().map(|&i| if list[i].sub.is_empty() { ROW_H1 } else { ROW_H }).fold(0.0, f32::max);
-            if y + rh > r.1 + r.3 {
-                break;
-            }
-            for (col, &i) in line.iter().enumerate() {
-                self.row(&list[i], i, (r.0 + col as f32 * (cw + gap), y, cw, rh), date);
-            }
-            y += rh + ROW_GAP;
+        let fit = (((r.3 + SHEET_GAP) / (SHEET_H + SHEET_GAP)) as usize).clamp(1, shown.len().div_ceil(cols).max(1));
+        let h = ((r.3 + SHEET_GAP) / fit as f32 - SHEET_GAP).min(SHEET_MAX).floor();
+        for (n, &i) in shown.iter().take(fit * cols).enumerate() {
+            let at = (r.0 + (n % cols) as f32 * (cw + SHEET_GAP), r.1 + (n / cols) as f32 * (h + SHEET_GAP), cw, h);
+            self.sheet(&list[i], i, at);
         }
     }
 
-    /// One row: the color bar, the pin, the title (and date), the first line.
-    fn row(&mut self, e: &Entry, i: usize, (x, y, cw, rh): R, date: bool) {
-        let (fg, dim) = (c("palette.text"), c("palette.muted"));
-        self.hl((x - 6.0, y, cw + 6.0, rh), Hit::Row(i as u16), 8.0);
-        let bar = note_color(&e.note.color).unwrap_or_else(|| fade(fg, 0.18));
-        fill_rrect(self.cv, x - 6.0, y + 7.0, 3.0, rh - 14.0, 1.5, bar);
-        let mut tx = x + 3.0;
-        let ty = y + 4.0 + 13.5;
+    /// One note: the pin, the title and how it begins; its date at the foot of a tall one.
+    fn sheet(&mut self, e: &Entry, i: usize, r: R) {
+        let th = lite_ui::theme::current();
+        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+        let ground = note_color(&e.note.color).map_or_else(|| fade(fg, 0.07), |col| fade(wui::Hue::from(col).color(&th), 0.2));
+        fill_rrect(self.cv, r.0, r.1, r.2, r.3, 10.0, ground);
+        self.hl(r, Hit::Row(i as u16), 10.0);
+        let dim = mix(muted, fg, 0.45);
+        let (mut x, w) = (r.0 + 10.0, r.2 - 20.0);
+        let dated = r.3 >= SHEET_H + 32.0 && !e.date.is_empty();
+        let lines = if e.sub.is_empty() { 0 } else { (((r.3 - 32.0 - if dated { 20.0 } else { 0.0 }) / 16.0) as usize).max(1) };
+        // A low sheet has its two lines in the middle.
+        let top = if r.3 < SHEET_H + 16.0 { r.1 + (r.3 - 18.0 - 16.0 * lines.min(1) as f32) / 2.0 } else { r.1 + 8.0 };
+        let ty = (top + 13.5).round();
         if e.note.pinned {
-            icons::pin(self.cv, tx + 5.0, ty - 4.5, 11.0, dim);
-            tx += 15.0;
+            icons::pin(self.cv, x + 5.0, ty - 4.5, 11.0, dim);
+            x += 15.0;
         }
-        let mut room = x + cw - tx;
-        if date && !e.date.is_empty() {
-            let dw = self.text.width(&e.date, 11.5, Weight::Regular);
-            self.text.draw(self.cv, &e.date, x + cw - dw, ty, 11.5, Weight::Regular, dim);
-            room -= dw + 6.0;
+        self.text.draw_fit(self.cv, &e.title, x, ty, 13.5, Weight::Medium, fg, r.0 + 10.0 + w - x);
+        if lines > 0 {
+            wui::lines(self.cv, self.text, &e.sub, r.0 + 10.0, ty + 17.0, w, 12.0, 16.0, Weight::Regular, dim, lines);
         }
-        let t = self.text.fit(&e.title, 13.5, Weight::Medium, room.max(10.0));
-        self.text.draw(self.cv, &t, tx, ty, 13.5, Weight::Medium, fg);
-        if !e.sub.is_empty() {
-            let s = self.text.fit(&e.sub, 12.0, Weight::Regular, cw - 3.0);
-            self.text.draw(self.cv, &s, x + 3.0, ty + 17.0, 12.0, Weight::Regular, dim);
+        if dated {
+            self.text.draw_fit(self.cv, &e.date, r.0 + 10.0, r.1 + r.3 - 10.0, 11.5, Weight::Regular, dim, w);
         }
     }
 }
 
-fn paint_recent(p: &mut Painter, list: &[Entry], w: i32, h: i32, r: R) {
+fn paint_recent(p: &mut Painter, list: &[Entry], r: R) {
     p.head(r, icons::doc, wui::tint(), i18n::t("plugin.notes.widget.notes"), &[Hit::New]);
     let body = (r.0, r.1 + HEAD_H + GAP, r.2, r.3 - HEAD_H - GAP);
     if list.is_empty() {
         return p.empty(body, i18n::t("plugin.notes.widget.empty"), icons::doc);
     }
-    p.rows(list, None, body, w >= 4 && h < 4, h >= 4);
+    p.sheets(list, None, body);
 }
 
 fn paint_note(p: &mut Painter, card: &mut Card, list: &[Entry], r: R) {
@@ -518,8 +513,7 @@ fn paint_note(p: &mut Painter, card: &mut Card, list: &[Entry], r: R) {
         let dim = c("palette.muted");
         fill_rect(p.cv, lr.0, lr.1, lr.2, 1.0, fade(c("palette.text"), 0.12));
         p.text.draw_fit(p.cv, i18n::t("plugin.notes.widget.recent.name"), lr.0, lr.1 + 19.0, wui::HEAD_SIZE, Weight::Medium, dim, lr.2);
-        let rows = (lr.0 + 6.0, lr.1 + 26.0, lr.2 - 6.0, lr.3 - 26.0);
-        p.rows(list, Some(&note.id), rows, false, true);
+        p.sheets(list, Some(&note.id), (lr.0, lr.1 + 28.0, lr.2, lr.3 - 28.0));
     }
 }
 

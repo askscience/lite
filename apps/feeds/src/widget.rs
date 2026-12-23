@@ -160,7 +160,7 @@ impl Widgets {
         let b = wui::body(card);
         s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
-        let mut area = (b.0, top, b.2, b.1 + b.3 - top);
+        let area = (b.0, top, b.2, b.1 + b.3 - top);
         if self.failed || rows.is_empty() {
             let (msg, action) = if self.failed {
                 (i18n::t("plugin.feeds.widget.unavailable").to_string(), None)

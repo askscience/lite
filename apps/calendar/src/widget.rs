@@ -268,7 +268,7 @@ impl Widgets {
             }
             s.month = Some(m);
         }
-        let to = model::add_days(today, if h3 { AHEAD_DAYS - 1 } else { 0 });
+        let to = model::add_days(today, if h3 { AHEAD_DAYS - 1 } else { 1 });
         let groups = model::agenda_days(items, today, to);
         let today_n = groups.iter().find(|g| g.0 == today).map_or(0, |g| g.1.len());
         s.trailing = if today_n > 0 { today_n.to_string() } else { String::new() };
@@ -276,7 +276,7 @@ impl Widgets {
         s.head = (side.0, side.1, side.2, if w4 { 0.0 } else { DATE_H });
         let top = if w4 { side.1 } else { side.1 + DATE_H + widget::GAP };
         let area = (side.0, top, side.2, (side.1 + side.3 - top).max(0.0));
-        if !self.ok || groups.is_empty() || (!h3 && today_n == 0) {
+        if !self.ok || groups.is_empty() {
             let msg = if !self.ok {
                 "plugin.calendar.widget.unavailable"
             } else if h3 {
@@ -290,10 +290,9 @@ impl Widgets {
         // Every candidate row, then the ones that fit.
         let mut cand: Vec<(usize, NaiveDate, bool)> = Vec::new();
         for (day, list) in &groups {
-            if !h3 && *day != today {
-                continue;
-            }
-            for &k in list {
+            // A small card has tomorrow's first ones when today leaves them the room.
+            let most = if h3 || *day == today { usize::MAX } else { 2usize.saturating_sub(today_n) };
+            for &k in list.iter().take(most) {
                 cand.push((k, *day, is_over(&items[k], *day, today, now_min)));
             }
         }
@@ -302,7 +301,7 @@ impl Widgets {
             .iter()
             .enumerate()
             .map(|(n, (_, day, over))| {
-                let first = h3 && (n == 0 || cand[n - 1].1 != *day);
+                let first = (h3 || *day != today) && (n == 0 || cand[n - 1].1 != *day);
                 (ROW_H + if first { DAY_LABEL_H + GROUP_GAP + if n > 0 { 4.0 } else { 0.0 } } else { 0.0 }, *over)
             })
             .collect();
@@ -317,7 +316,7 @@ impl Widgets {
             if !keep[n] {
                 continue;
             }
-            if h3 && last_day != Some(*day) {
+            if (h3 || *day != today) && last_day != Some(*day) {
                 if !first {
                     y += 4.0;
                 }

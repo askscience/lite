@@ -73,13 +73,13 @@ struct Widgets {
 }
 
 /// Columns and lines of tiles for a widget of `w` x `h` cells.
-fn grid(w: i32, h: i32) -> (usize, usize) {
+/// Columns and lines of faces for `n` people: a wide card spreads a few of them.
+fn grid(w: i32, h: i32, n: usize) -> (usize, usize) {
     match (w, h) {
         (2, 2) => (3, 2),
-        (4, 2) => (6, 2),
         (4, 4) => (4, 4),
         _ if w >= 4 && h >= 4 => (4, 4),
-        _ if w >= 4 => (6, 2),
+        _ if w >= 4 => (n.div_ceil(2).clamp(4, 6), 2),
         _ => (3, 2),
     }
 }
@@ -138,7 +138,7 @@ impl Widgets {
             return;
         }
         let shown: Vec<usize> = if favs.is_empty() { (0..self.rows.len()).collect() } else { favs };
-        let (cols, lines) = grid(s.item.w, s.item.h);
+        let (cols, lines) = grid(s.item.w, s.item.h, shown.len());
         let large = cols == 4 && lines == 4;
         let mut face: f32 = if large { (s.w * 0.17).clamp(44.0, 68.0) } else { 48.0 };
         s.text_size = if large { 13.0 } else { 12.0 };
@@ -147,7 +147,7 @@ impl Widgets {
             face = 42.0;
         }
         let tile_h = face + 5.0 + 15.0;
-        let fit = (((area.3 + 6.0) / (tile_h + 6.0)).floor() as usize).clamp(1, lines);
+        let fit = (((area.3 + 6.0) / (tile_h + 6.0)).floor() as usize).clamp(1, lines).min(shown.len().div_ceil(cols));
         let gap_y = ((area.3 - fit as f32 * tile_h) / (fit as f32 + 1.0)).max(0.0);
         let gap_x = 6.0;
         let cw = (area.2 - gap_x * (cols - 1) as f32) / cols as f32;
@@ -336,8 +336,9 @@ mod tests {
 
     #[test]
     fn grids_match_liteaura() {
-        assert_eq!(grid(2, 2), (3, 2));
-        assert_eq!(grid(4, 2), (6, 2));
-        assert_eq!(grid(4, 4), (4, 4));
+        assert_eq!(grid(2, 2, 20), (3, 2));
+        assert_eq!(grid(4, 2, 20), (6, 2));
+        assert_eq!(grid(4, 2, 8), (4, 2));
+        assert_eq!(grid(4, 4, 20), (4, 4));
     }
 }

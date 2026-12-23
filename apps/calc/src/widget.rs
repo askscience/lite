@@ -47,5 +47,5 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
 }
 
 pub fn run() {
-    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Green, empty: "plugin.calc.widget.empty", first_page });
+    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Green, slide: false, empty: "plugin.calc.widget.empty", first_page });
 }

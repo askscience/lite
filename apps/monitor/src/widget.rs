@@ -29,7 +29,7 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::fill_rect;
 use lite_ui::chart::{self, Series, Tone};
 use lite_ui::color::fade;
-use lite_ui::{i18n, theme, widget, Canvas, Text, Weight, R};
+use lite_ui::{i18n, theme, widget, Canvas, Text, Weight};
 
 use crate::icons::{self, Icon};
 use crate::model::{self, Locale};
@@ -230,7 +230,7 @@ impl Widgets {
         for (k, (g, (pct, label))) in s.gauges.iter_mut().zip(figures).enumerate() {
             let r = (c.0 + k as f32 * (gw + gap), c.1, gw, bottom - c.1);
             let side = r.3.min(r.2);
-            let cx = r.0 + if small { r.2 / 2.0 } else { side / 2.0 };
+            let cx = r.0 + if small || tall { r.2 / 2.0 } else { side / 2.0 };
             g.ring = (cx, r.1 + r.3 / 2.0, side / 2.0);
             g.num_size = (side * 0.25).round().max(14.0);
             // Inside the ring, under the figure.
@@ -238,8 +238,8 @@ impl Widgets {
             g.num = format!("{}%", model::number(pct as f64, 0, l));
             g.frac = pct / 100.0;
             g.tone = chart::tone(pct, 75.0, 90.0);
-            g.beside = (!small).then(|| (r.0 + side + 16.0, (r.2 - side - 16.0).max(0.0)));
-            if !small {
+            g.beside = (!small && !tall).then(|| (r.0 + side + 16.0, (r.2 - side - 16.0).max(0.0)));
+            if g.beside.is_some() {
                 g.num_size = (side * 0.4).round().clamp(22.0, 40.0);
                 g.label = label.to_string();
             }
@@ -297,8 +297,10 @@ impl Widgets {
         let radius = th.num("widget.radius");
         let color = |k: usize| if k == 0 { widget::tint() } else { widget::Hue::Violet.color(&th) };
         // Under the figures, so they keep their contrast: memory first, it is steadier.
-        for (k, series, strength) in [(1, &self.mem, 0.1), (0, &self.cpu, 0.18)] {
-            let v: Vec<f32> = series.iter().map(|v| (v / 100.0).max(0.02)).collect();
+        // Both on one scale that a calm machine fills too: the rings have the figures.
+        let full = self.mem.iter().chain(self.cpu.iter()).fold(30.0f32, |a, v| a.max(v * 1.15));
+        for (k, series, strength) in [(1, &self.mem, 0.12), (0, &self.cpu, 0.24)] {
+            let v: Vec<f32> = series.iter().map(|v| (v / full).max(0.02)).collect();
             widget::hill(cv, card, radius, &v, card.3 * HILL, fade(color(k), strength));
         }
         for (k, g) in s.gauges.iter().enumerate() {

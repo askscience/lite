@@ -450,6 +450,12 @@ def main():
             os.makedirs(home.path)
             if not a.empty:
                 home.seed()
+        db = home.db("clock.db")
+        if db:
+            # A timer that ended since the home was made would open the app.
+            db.execute("UPDATE clock_timers SET state = 'running', ends_at = ?", (int(time.time() * 1000) + 26 * 60000,))
+            db.commit()
+            db.close()
         run = Run(a, home)
         if a.music:
             run.music(a.music)
