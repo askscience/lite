@@ -47,7 +47,7 @@ impl Pc {
             data: at.join("data"),
             status: at.join("run/sync.json"),
             loopback: true,
-            any_certificate: self.relay.is_some(),
+            certificates: self.relay.as_ref().map(|_| iroh::tls::CaTlsConfig::insecure_skip_verify()),
             relay_only: self.relay.is_some(),
             minute: Duration::from_millis(400),
             changed: Box::new(move |t| {

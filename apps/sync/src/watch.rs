@@ -29,7 +29,9 @@ impl Watch {
                 return Err(std::io::Error::last_os_error());
             }
         }
-        Ok(Watch { fd: AsyncFd::new(fd)? })
+        // SAFETY: the descriptor is owned by the `OwnedFd` that goes in, and stays open with it.
+        let fd = unsafe { AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }.map_err(|e| e.into_parts().1)?;
+        Ok(Watch { fd })
     }
 
     /// Waits for the next change of one of the files.

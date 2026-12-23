@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::endpoint::{presets, AfterHandshakeOutcome, BindOpts, Connection, ConnectionError, EndpointHooks, NetReportConfig, PortmapperConfig, RecvStream, SendStream};
+use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
 use lite_sync_core::config::Net;
 use lite_sync_core::crypto::{decode, encode, random, Refused};
@@ -44,14 +45,15 @@ mod code {
 }
 
 /// Which ways the endpoint may take.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Way {
     pub net: Net,
     pub relay: String,
     /// For tests: only 127.0.0.1, and no other computer is ever contacted.
     pub loopback: bool,
-    /// For tests with a relay of their own on this machine: its certificate is made up.
-    pub any_certificate: bool,
+    /// For tests with a relay of their own on this machine: how its made-up certificate
+    /// is checked. `None`: as always, against the known authorities.
+    pub certificates: Option<CaTlsConfig>,
     /// For tests: as if the two were on networks that do not reach each other.
     pub relay_only: bool,
 }
@@ -125,8 +127,8 @@ pub async fn bind(seed: &[u8; 32], port: u16, alpn: Option<&[u8]>, way: &Way, ga
         if let Some(g) = gate {
             b = b.hooks(g.clone());
         }
-        if way.any_certificate && way.loopback {
-            b = b.ca_tls_config(iroh::tls::CaTlsConfig::insecure_skip_verify());
+        if let Some(c) = &way.certificates {
+            b = b.ca_tls_config(c.clone());
         }
         b = b.clear_ip_transports();
         if way.relay_only {

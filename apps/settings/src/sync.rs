@@ -324,7 +324,7 @@ fn when(ms: u64) -> String {
         // SAFETY: localtime_r fills `tm`, plain numbers.
         unsafe {
             let mut tm: libc::tm = std::mem::zeroed();
-            libc::localtime_r(&(s as libc::time_t), &mut tm);
+            libc::localtime_r(&(s as _), &mut tm);
             tm
         }
     };

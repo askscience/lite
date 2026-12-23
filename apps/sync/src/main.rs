@@ -106,7 +106,7 @@ fn run() {
         status: status::path(),
         // Tests on one machine: nothing leaves it.
         loopback: std::env::var("LITE_SYNC_NET").is_ok_and(|v| v == "loopback"),
-        any_certificate: false,
+        certificates: None,
         // Or as if no two computers were on the same network.
         relay_only: std::env::var("LITE_SYNC_NET").is_ok_and(|v| v == "relay"),
         minute: std::env::var("LITE_SYNC_MINUTE_MS").ok().and_then(|v| v.parse().ok()).map_or(Duration::from_secs(60), |ms: u64| Duration::from_millis(ms.max(100))),

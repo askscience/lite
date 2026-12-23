@@ -39,7 +39,8 @@ pub struct Options {
     pub status: PathBuf,
     /// Only this machine, for tests.
     pub loopback: bool,
-    pub any_certificate: bool,
+    /// For tests with a relay of their own ([`Way::certificates`]).
+    pub certificates: Option<iroh::tls::CaTlsConfig>,
     pub relay_only: bool,
     /// How often it looks around; a computer that was away is tried again every tenth
     /// time. A minute, but for tests.
@@ -176,7 +177,7 @@ pub async fn run(o: Options, mut msgs: mpsc::UnboundedReceiver<String>) -> std::
 
 impl Service {
     fn way(&self) -> Way {
-        Way { net: self.cfg.net, relay: self.cfg.relay.clone(), loopback: self.o.loopback, any_certificate: self.o.any_certificate, relay_only: self.o.relay_only }
+        Way { net: self.cfg.net, relay: self.cfg.relay.clone(), loopback: self.o.loopback, certificates: self.o.certificates.clone(), relay_only: self.o.relay_only }
     }
 
     fn save_config(&self) {
@@ -566,13 +567,13 @@ impl Service {
                 if net == Net::Own && relay.is_none() && self.cfg.relay.is_empty() {
                     return None;
                 }
-                let was = self.way();
+                let was = (self.cfg.net, self.cfg.relay.clone());
                 self.cfg.net = net;
                 if let Some(r) = relay {
                     self.cfg.relay = r;
                 }
                 self.save_config();
-                if self.way() != was {
+                if (self.cfg.net, self.cfg.relay.clone()) != was {
                     self.stop_pairing();
                     self.close_all();
                     self.refresh().await;
