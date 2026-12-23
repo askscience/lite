@@ -245,8 +245,9 @@ end. Super+Tab, Ctrl+Alt+Up or three fingers up open it; each screen shows its o
 - **Movement:** every window flies from its place on the desktop to its place in the
   overview and back, and any motion turns around halfway. The compositor moves the
   pictures (`lite_ui::sprites`); the app paints nothing meanwhile. Without a GPU, on
-  the lowest machine class (lite-hw) or after two flights slower than 45 ms a frame it
-  only fades in; after two fades slower than 33 ms a frame it is there at once. The
+  the lowest machine class (lite-hw) or after three flights in a row slower than 45 ms
+  a frame it only fades in; after two fades slower than 33 ms a frame it is there at
+  once. Every twentieth opening tries again. The
   theme's animation speed is honoured (0: no motion).
 - **Background:** the wallpaper (the still of a moving one), darkened in every theme, a
   dark one less. Blurred only where the compositor blurs too (SwayFX, with the theme's

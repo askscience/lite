@@ -57,10 +57,12 @@ const FIRST: Duration = Duration::from_millis(200);
 const SLOW: Duration = Duration::from_millis(120);
 /// The desktop is still this long before its windows are kept.
 const STILL: Duration = Duration::from_millis(800);
-/// Two flights whose frames take longer than this on the average are the last ones.
+/// Three flights whose frames take longer than this on the average are the last ones.
 const SMOOTH: Duration = Duration::from_millis(45);
 /// The same for the fade that is left then.
 const FADE: Duration = Duration::from_millis(33);
+/// After this many openings without motion it is tried again.
+const AGAIN: u8 = 20;
 /// The scrolling that makes a step to the next workspace, and the rest after it.
 const WHEEL: f32 = 40.0;
 const NOTCH: f32 = 14.0;
@@ -114,6 +116,8 @@ struct Overview {
     /// Not even the fade is smooth: it opens and closes at once.
     still: bool,
     slow: u8,
+    /// Openings left before motion is tried again, where it was given up.
+    again: u8,
     painted: bool,
     /// When it was asked to open, and the frames of the flight.
     asked: Instant,
@@ -209,6 +213,12 @@ impl Overview {
             return bus::panel_opened(bus::OVERVIEW);
         }
         self.asked = Instant::now();
+        if self.again > 0 {
+            self.again -= 1;
+            if self.again == 0 {
+                (self.plain, self.still) = (plain_machine(), false);
+            }
+        }
         let Some(mut ipc) = self.ipc.take().or_else(Ipc::connect) else {
             eprintln!("lite-overview: sway does not answer");
             return;
@@ -1022,12 +1032,15 @@ impl Overview {
                 let mean = (now - t0) / n.max(1);
                 app::trace_input(format_args!("flight of {n} frames, {mean:?} each"));
                 if std::env::var_os("LITE_OVERVIEW").is_none() {
-                    // Twice in a row: one hiccup says nothing of the machine.
-                    let slow = mean > if self.plain { FADE } else { SMOOTH };
+                    // More than once in a row, and not a flight that a stall cut to a
+                    // frame or two: a laptop that is hot for a moment says nothing of
+                    // its compositor.
+                    let (slow, times) = if self.plain { (mean > FADE, 2) } else { (mean > SMOOTH && n >= 3, 3) };
                     self.slow = if slow { self.slow + 1 } else { 0 };
-                    if self.slow >= 2 {
+                    if self.slow >= times {
                         self.slow = 0;
                         (self.plain, self.still) = (true, self.plain);
+                        self.again = AGAIN;
                     }
                 }
                 self.frames = (u32::MAX, Some(t0));
@@ -1077,6 +1090,7 @@ fn main() {
             still: false,
             painted: false,
             slow: 0,
+            again: 0,
             asked: Instant::now(),
             frames: (0, None),
             wheel: (0.0, None),

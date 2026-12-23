@@ -1143,6 +1143,9 @@ commit, read from the protocol log, which costs some of the time itself.
 | Open and at rest | no CPU | no CPU |
 | Closed | no CPU, no wakeups; 6 MB resident (53 before) | no CPU, no wakeups; 7 MB resident (12 before) |
 
+- The laptop slows down to a fifth for seconds when it is hot (a fixed loop took 68 ms
+  instead of 13); an opening just then took 150 to 570 ms. 23 warm openings out of 24
+  took 31 to 38 ms.
 - A flight repaints nothing: the pictures are surfaces the compositor moves. A window
   that changes all the time cost the overview 30 ms of CPU in 3 s.
 - On the netbook the pictures of the last opening are shown at once and the windows
