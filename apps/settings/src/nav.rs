@@ -19,6 +19,8 @@ pub enum Cat {
     Network,
     Sync,
     Assistant,
+    /// The MCP servers: under Assistant, not in the sidebar.
+    Tools,
     Voice,
     Apps,
     Language,
@@ -40,6 +42,7 @@ impl Cat {
             Cat::Network => "network",
             Cat::Sync => "sync",
             Cat::Assistant => "assistant",
+            Cat::Tools => "tools",
             Cat::Voice => "voice",
             Cat::Apps => "apps",
             Cat::Language => "language",
@@ -49,7 +52,16 @@ impl Cat {
     }
 
     pub fn from_id(id: &str) -> Option<Cat> {
-        CATS.into_iter().find(|c| c.id() == id.trim())
+        CATS.into_iter().chain([Cat::Tools]).find(|c| c.id() == id.trim())
+    }
+
+    /// The sidebar's category this page belongs to.
+    pub fn shown_as(self) -> Cat {
+        if self == Cat::Tools {
+            Cat::Assistant
+        } else {
+            self
+        }
     }
 
     /// Its icon in the icon library.
@@ -63,6 +75,7 @@ impl Cat {
             Cat::Network => "hud/wifi-3",
             Cat::Sync => "ui/refresh",
             Cat::Assistant => "ui/message-circle",
+            Cat::Tools => "ui/plugins",
             Cat::Voice => "ui/mic",
             Cat::Apps => "ui/launcher",
             Cat::Language => "ui/globe",
@@ -82,6 +95,7 @@ impl Cat {
             Cat::Network => "hud.network",
             Cat::Sync => "lite.settings.section.sync",
             Cat::Assistant => "settings.section.assistant",
+            Cat::Tools => "lite.settings.section.tools",
             Cat::Voice => "settings.section.voice",
             Cat::Apps => "lite.settings.section.apps",
             Cat::Language => "lite.settings.section.language",
@@ -100,6 +114,7 @@ impl Cat {
             Cat::Network => "lite.settings.section.network.desc",
             Cat::Sync => "lite.settings.section.sync.desc",
             Cat::Assistant => "settings.section.assistant.desc",
+            Cat::Tools => "lite.settings.section.tools.desc",
             Cat::Voice => "settings.section.voice.desc",
             Cat::Apps => "lite.settings.section.apps.desc",
             Cat::Language => "lite.settings.section.language.desc",
@@ -207,6 +222,9 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "lite.settings.models.title"),
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
+    ea(Cat::Assistant, "lite.settings.section.tools", "lite.settings.tools.words"),
+    ea(Cat::Tools, "lite.settings.tools.add", "lite.settings.tools.words"),
+    ea(Cat::Tools, "lite.settings.tools.apps", "lite.settings.tools.words"),
     e(Cat::Voice, "settings.voice.language"),
     e(Cat::Apps, "lite.settings.apps.web"),
     e(Cat::Apps, "lite.settings.apps.mail"),
@@ -289,7 +307,7 @@ mod tests {
     fn every_key_has_a_message() {
         load();
         let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
-        for c in CATS {
+        for c in CATS.into_iter().chain([Cat::Tools]) {
             assert!(en.get(c.title_key()).is_some(), "{}", c.title_key());
             assert!(en.get(c.desc_key()).is_some(), "{}", c.desc_key());
             assert_eq!(Cat::from_id(c.id()), Some(c));
@@ -311,6 +329,7 @@ mod tests {
             include_str!("defaults.rs"),
             include_str!("pages.rs"),
             include_str!("sync.rs"),
+            include_str!("tools.rs"),
             include_str!("nav.rs"),
             include_str!("display.rs"),
             include_str!("lock.rs"),
@@ -343,6 +362,18 @@ mod tests {
             for part in src.split(call).skip(1) {
                 let key = format!("lite.settings.sync.{}", part.split('"').next().unwrap());
                 assert!(en.get(&key).is_some(), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_of_the_tools_page_is_in_the_catalog() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        let src = include_str!("tools.rs").split("#[cfg(test)]").next().unwrap();
+        for call in ["tr(\"", "named(\"", "\"lite.settings.tools."] {
+            for part in src.split(call).skip(1) {
+                let key = format!("lite.settings.tools.{}", part.split('"').next().unwrap());
+                assert!(key.contains('{') || en.get(&key).is_some() || en.get(format!("{key}.other")).is_some(), "{key}");
             }
         }
     }

@@ -37,11 +37,6 @@ pub fn extract_text(bytes: &[u8], page: usize) -> Result<String, AppError> {
     Ok(crate::craft::text(bytes, Some(&[page]))?.pop().map(|(_, t)| t).unwrap_or_default())
 }
 
-/// Plain text of every page, opening the document once.
-pub fn extract_all_text(bytes: &[u8]) -> Result<Vec<String>, AppError> {
-    Ok(crate::craft::text(bytes, None)?.into_iter().map(|(_, t)| t).collect())
-}
-
 /// Page size in points, as displayed (rotation applied).
 pub fn page_size_pt(bytes: &[u8], page: usize) -> Result<(f32, f32), AppError> {
     let d = doc::load(bytes)?;
