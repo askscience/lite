@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 
 use crate::{dir, live, live_path, now_ms, APP};
 
+mod editor;
+
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
 
 /// Serves until stdin closes; the process exit code.
@@ -49,7 +51,7 @@ pub fn elapsed_s(v: &Value) -> f64 {
 }
 
 pub fn tools() -> Vec<Tool> {
-    vec![
+    let mut all = vec![
         Tool::new("capture_status", status)
             .title("Recording status")
             .description("Is a screen recording running, for how long, any problem.")
@@ -96,7 +98,9 @@ pub fn tools() -> Vec<Tool> {
             .description("Recordings in the Videos folder, newest first (id = file name).")
             .read_only()
             .schema(json!({ "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 50 } } })),
-    ]
+    ];
+    all.extend(editor::tools());
+    all
 }
 
 fn status(_: &Value) -> Result<Value, ToolError> {

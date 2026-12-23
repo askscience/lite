@@ -44,6 +44,7 @@ const ROW_SUB_H: f32 = 52.0;
 const BTN_H: f32 = 34.0;
 const TOOL: f32 = 34.0;
 const SEG_H: f32 = 32.0;
+const SECTION_H: f32 = 32.0;
 const SLIDER_H: f32 = 44.0;
 /// Room at both ends of a slider's track, for its knob.
 const KNOB: f32 = 8.0;
@@ -72,6 +73,7 @@ impl Ink {
 
 enum Cell<K> {
     Heading(String),
+    Section(String, bool),
     Para(String, Vec<(usize, usize)>, Ink),
     Row { icon: &'static str, title: String, sub: String, active: bool, accent: bool, trail: f32 },
     Button { label: String, icon: Option<IconFn>, kind: ButtonKind, disabled: bool },
@@ -86,6 +88,7 @@ enum Cell<K> {
     Progress(f32),
     Spinner,
     Field,
+    Passage { time: String, text: String, lines: Vec<(usize, usize)>, chosen: bool },
     /// Only a place to press (a segment).
     Zone,
 }
@@ -167,6 +170,13 @@ impl<K: Copy + PartialEq> Column<K> {
         self.y += 6.0;
         self.put((PAD, self.y, self.width(), 18.0), Cell::Heading(title.into()), None);
         self.y += 18.0 + 6.0;
+    }
+
+    /// The title of a group that folds: a press on it opens or closes it (the
+    /// app keeps which are open, and lays out what an open one holds).
+    pub fn section(&mut self, title: &str, open: bool, key: K) {
+        self.put((PAD - 6.0, self.y, self.width() + 12.0, SECTION_H), Cell::Section(title.into(), open), Some(key));
+        self.y += SECTION_H + 4.0;
     }
 
     /// Wrapped text; line breaks are kept.
@@ -335,6 +345,34 @@ impl<K: Copy + PartialEq> Column<K> {
         r
     }
 
+    /// `n` places side by side, at least `min` wide and `gap` apart, that the app
+    /// paints itself (pictures, colours); `h` gives their height from their width.
+    pub fn tiles(&mut self, n: usize, min: f32, gap: f32, h: impl Fn(f32) -> f32, key: impl Fn(usize) -> K) {
+        if n == 0 {
+            return;
+        }
+        let (cols, w) = crate::media::grid(self.width(), min, gap);
+        let h = h(w);
+        for i in 0..n {
+            let r = (PAD + (i % cols) as f32 * (w + gap), self.y + (i / cols) as f32 * (h + gap), w, h);
+            self.put(r, Cell::Field, Some(key(i)));
+        }
+        self.y += n.div_ceil(cols) as f32 * (h + gap) - gap + GAP;
+    }
+
+    /// A passage of a transcript: when it is said, which is a key of its own, and
+    /// its wrapped words. A press on the words chooses it.
+    pub fn passage(&mut self, text: &Text, time: &str, words: &str, chosen: bool, at: K, key: K) {
+        let tw = text.width(time, 12.0, Weight::Medium).max(34.0) + 12.0;
+        let mut lines = Vec::new();
+        text.wrap(words, 13.5, Weight::Regular, (self.width() - tw - 6.0).max(60.0), &mut lines);
+        let h = lines.len().max(1) as f32 * 19.0 + 12.0;
+        let r = (PAD - 6.0, self.y, self.width() + 12.0, h);
+        self.put(r, Cell::Passage { time: time.into(), text: words.into(), lines, chosen }, Some(key));
+        self.put((r.0, r.1, tw, h), Cell::Zone, Some(at));
+        self.y += h + 2.0;
+    }
+
     /// A round tool at a place of its own, in the column's coordinates.
     pub fn tool_at(&mut self, cx: f32, cy: f32, icon: &'static str, active: bool, key: K) {
         self.put((cx - TOOL / 2.0, cy - TOOL / 2.0, TOOL, TOOL), Cell::Tool { icon, active }, Some(key));
@@ -400,6 +438,24 @@ impl<K: Copy + PartialEq> Column<K> {
             Cell::Zone => {}
             Cell::Heading(s) => {
                 text.draw_fit(cv, s, r.0, r.1 + 13.0, 12.5, Weight::Medium, muted, r.2);
+            }
+            Cell::Section(s, open) => {
+                widgets::highlight(cv, r, 8.0, 0.06, h);
+                let arrow = if *open { "ui/chevron-down" } else { "ui/chevron-right" };
+                icon::draw(cv, arrow, r.0 + 14.0, cy, 14.0, muted);
+                text.draw_fit(cv, s, r.0 + 28.0, (cy + 4.5).round(), 13.0, Weight::Medium, fg, r.2 - 36.0);
+            }
+            Cell::Passage { time, text: s, lines, chosen } => {
+                if *chosen {
+                    fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, data::selected_fill());
+                } else {
+                    data::row_hover(cv, r, h);
+                }
+                text.draw(cv, time, r.0 + 6.0, r.1 + 20.0, 12.0, Weight::Medium, accent);
+                let left = r.0 + text.width(time, 12.0, Weight::Medium).max(34.0) + 14.0;
+                for (i, &(a, b)) in lines.iter().enumerate() {
+                    text.draw(cv, s.get(a..b).unwrap_or(""), left, r.1 + 20.0 + i as f32 * 19.0, 13.5, Weight::Regular, fg);
+                }
             }
             Cell::Para(s, lines, ink) => {
                 let (size, line, weight, color) = ink.look();

@@ -16,7 +16,9 @@ what they do has to be done in the app, on local files instead of the server.
 Done since: `camera` and `v4l2` (`core/src/camera.rs`, one shared reader),
 `cursor` (its `Patch` is `core/src/patch.rs`; wlroots draws the pointer into the
 copy), `look` (`src/look.rs`, on damage instead of a JPEG per request), `meter`,
-`encoder`, `screen`, `session`. `x11` has no use here.
+`encoder`, `screen`, `session`; `editor` (`core/src/editor`: `routes` became `ops`,
+`http` and the Whisper, Supertonic and Qwen clients became `speech`, `level` is new);
+`crates/capture-render` (`lite-browser --render-graphic`). `x11` has no use here.
 
 - `camera`: `camera.rs`
 - `editor`: `editor/analyze.rs`, `editor/compose.rs`, `editor/edit.rs`, `editor/export.rs`, `editor/http.rs`, `editor/media.rs`, `editor/mod.rs`, `editor/preview.rs`, `editor/project.rs`, `editor/render.rs`, `editor/routes.rs`, `editor/summary.rs`, `editor/transcribe.rs`, `editor/voice.rs`
@@ -105,8 +107,8 @@ Ticked when `src/mcp.rs` registers the tool with a real handler.
 - [x] `capture_status`, `capture_record_start`, `capture_stop`, `capture_marker`, `capture_recordings`
   (LiteAura's recording tools, served by `src/mcp.rs`)
 - [x] `capture_live_start`
-- [ ] `capture_edit`, `capture_propose`: not ported. They edit projects on LiteAura's
-  timeline editor, which Lite does not have; recordings are finished MP4 files.
+- [x] The editor's tools (`src/mcp/editor.rs`); exports and transcriptions run in a
+  process of their own (`src/job.rs`).
 
 ## Translations
 

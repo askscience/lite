@@ -39,6 +39,9 @@ const PARTIAL_EVERY: Duration = Duration::from_millis(300);
 /// and an i-vector update, so 30 ms calls would cost several times more.
 const VOSK_CHUNK: usize = 4000;
 
+/// A word and when it is said, seconds from the start of the sound.
+pub type Word = (String, f64, f64);
+
 /// What a running job reports.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -571,6 +574,34 @@ impl Voice {
         let mut samples = Vec::new();
         while cap.read(RATE as usize, &mut samples).map_err(|e| Error::Microphone(e.to_string()))? > 0 {}
         self.recognize(&engines, &samples, stop, ev)
+    }
+
+    /// Every word of a sound file with its time, by the model of `language` on
+    /// this computer (downloaded the first time), told as it is heard. The
+    /// file is read as it goes: an hour costs no more memory than a minute.
+    pub fn time_words(&self, path: &std::path::Path, stop: &AtomicBool, ev: &dyn Fn(Event), word: &mut dyn FnMut(&Word)) -> Result<(), Error> {
+        let model = self.stt_plan().into_iter().find_map(|e| match e {
+            Stt::Vosk(m) => Some(m),
+            Stt::Remote => None,
+        });
+        let model = model.ok_or_else(|| Error::NoEngine(no_stt_reason(&self.cfg.language(), self.lang())))?;
+        let model = self.model(&model, true, stop, ev)?;
+        let mut r = Recognizer::new(&model, RATE).map_err(Error::Model)?;
+        r.time_words();
+        let mut cap = capture::open(&SourceSpec::File(path.to_path_buf(), true), RATE).map_err(Error::Microphone)?;
+        let mut samples = Vec::with_capacity(VOSK_CHUNK * 2);
+        while cap.read(VOSK_CHUNK, &mut samples).map_err(|e| Error::Microphone(e.to_string()))? > 0 {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            if r.accept(&samples) {
+                r.timed(false).iter().for_each(&mut *word);
+            }
+            samples.clear();
+        }
+        r.timed(true).iter().for_each(word);
+        self.touch();
+        Ok(())
     }
 
     /// Synthesizes `text` with the first engine that works, piece by piece:

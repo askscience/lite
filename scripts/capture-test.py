@@ -12,7 +12,7 @@ ffmpeg's pulse input first on the PATH, and nothing plays.
 
 Steps: window (preview, meters, sources), webcam, idle (CPU), record (file,
 events, the window meanwhile), region, live (a stream to an ffmpeg listening on
-127.0.0.1, never a platform).
+127.0.0.1, never a platform), edit (the video editor, from a file to its export).
 With --shots each step leaves pictures of the screen to look at.
 """
 
@@ -386,7 +386,90 @@ def step_live(c):
     check("no key in the log", key not in "\n".join(c.log.lines()))
 
 
-STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region, "live": step_live}
+def step_edit(c):
+    """The editor on a made-up film: preview, edits, undo, text, export, and its rest."""
+    film = os.path.join(c.home, "film.mp4")
+    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:r=30:d=12", "-f", "lavfi", "-i", "sine=f=330:d=12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", film], check=True)
+    if c.app is None or c.app.poll() is not None:
+        c.open("edit", "file", film)
+    else:
+        c.send("edit", "file", film)
+    c.until(c.window)
+
+    def state():
+        with open(c.log.path, "a") as f:
+            f.write("--\n")
+        c.send("debug", "editor")
+        said = lambda: [l for l in "\n".join(c.log.lines()).rsplit("\n--\n", 1)[-1].split("\n") if l.startswith("editor-state {")]
+        line = c.until(said, 5)
+        return json.loads(line[-1].split(" ", 1)[1]) if line else {}
+
+    def when(f, seconds=20):
+        return c.until(lambda: (lambda v: v if v and f(v) else None)(state()), seconds)
+
+    s = when(lambda v: v["clips"] == 2)
+    check("the film is a project: picture and sound", bool(s), str(state()))
+    check("the stage shows its picture", bool(when(lambda v: v["picture"])))
+    check("the preview is rendered in pieces", bool(when(lambda v: v["ready"] and v["ready"] == v["pieces"], 60)), str(state().get("size")))
+    c.shot("edit")
+    print("      controls: " + ", ".join(sorted(c.hits())))
+
+    # Plays: the clock moves, the picture with it.
+    c.click("Ed(Play)")
+    s = when(lambda v: v["playing"] and v["t"] > 0.5)
+    check("it plays", bool(s), str(state()))
+    c.shot("edit-playing")
+    c.keys(["down 57", "up 57"])
+    check("Space stops it", bool(when(lambda v: not v["playing"])))
+
+    # A split at the playhead, by its key, and back.
+    c.keys(["down 31", "up 31"])
+    check("S splits picture and sound", bool(when(lambda v: v["clips"] == 4)), str(state().get("clips")))
+    c.shot("edit-split")
+    c.keys(["down 29", "down 44", "up 44", "up 29"])
+    check("Ctrl+Z puts them together", bool(when(lambda v: v["clips"] == 2)), str(state().get("clips")))
+
+    # A clip dragged along the timeline.
+    s = state()
+    clip = next((k for k in c.hits() if k.startswith("Ed(Clip(")), None)
+    if clip:
+        c.click(clip)
+        check("a click selects a clip", bool(when(lambda v: v["selected"])))
+        c.shot("edit-clip")
+        x, y = c.hits()[clip]
+        for step in (f"move {x} {y}", "press", f"glide {x + 90} {y} 20", "release"):
+            c.bot.do(step)
+        moved = when(lambda v: any(i[2] > s["items"][0][2] + 0.3 for i in v["items"]))
+        check("a drag moves it", bool(moved), str(state()["items"]))
+        c.shot("edit-moved")
+    for side in ("Media", "Text", "Ai"):
+        key = f"Ed(Side({side}))"
+        if key in c.hits():
+            c.click(key)
+            c.shot("edit-" + side.lower())
+
+    c.click("Ed(Export)")
+    c.shot("edit-export-menu")
+    c.keys(["down 108", "up 108", "down 28", "up 28"])
+    out = os.path.join(c.videos, "Exports")
+    done = lambda: [f for f in (os.listdir(out) if os.path.isdir(out) else []) if not f.startswith(".")]
+    check("the film is exported", bool(c.until(done, 90)), str(done()))
+    if done():
+        info = probe(os.path.join(out, done()[0]), "stream=codec_type:format=duration")
+        check("with picture and sound", len(info.get("streams", [])) == 2, json.dumps(info))
+    c.shot("edit-exported")
+
+    # Nothing plays, nothing is prepared: the editor sleeps.
+    when(lambda v: v["ready"] == v["pieces"] and not v["exporting"], 60)
+    time.sleep(6)
+    a, t = cpu(c.app.pid), time.time()
+    time.sleep(8)
+    used = 100 * (cpu(c.app.pid) - a) / (time.time() - t)
+    check("the editor at rest uses no CPU", used < 0.5, f"{used:.2f}% of a core")
+    check("and runs no program", not [x for x in c.children() if x[1].startswith("ffmpeg")], str(c.children()))
+
+
+STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region, "live": step_live, "edit": step_edit}
 
 
 def main():

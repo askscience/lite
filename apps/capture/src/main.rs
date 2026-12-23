@@ -27,10 +27,15 @@
 //! | `ask <source> [mic=1] [desktop=1] [webcam=1] [window=<name>] [live=<id>,<id> record=1]` | the assistant's request: the window asks first |
 //! | `play <id>` | play a recording |
 //! | `refresh` | read the folder again |
+//! | `edit [<project>]`, `edit file <path>` | the editor, on a project or a new one with this file |
+//! | `project <id>` | the assistant changed this project |
 //!
 //! `--mcp` serves the agent tools (`mcp.rs`), `--widgets` the desktop widget.
 
 mod bubble;
+mod edit;
+mod editor;
+mod job;
 mod live;
 mod look;
 mod mcp;
@@ -38,6 +43,7 @@ mod meters;
 mod pick;
 mod prefs;
 mod record;
+mod shelf;
 mod wake;
 mod widget;
 
@@ -56,23 +62,26 @@ use lite_capture_core::rtmp::Address;
 use lite_capture_core::{devices, Rect};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::button::ButtonKind;
 use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::column::Column;
 use lite_ui::compact::{self, Action, Align, Toolbar};
 use lite_ui::dialog::{Confirm, Form, FormPart};
+use lite_ui::dnd::Dropped;
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::keys::{code, Key};
-use lite_ui::menu::{Click, ContextMenu, Entry, Item};
+use lite_ui::filechooser::FileChooser;
+use lite_ui::menu::{Click, ContextMenu};
 use lite_ui::scroll::Scroll;
 use lite_ui::tabs::{self, Tab};
 use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{i18n, icon, inside, theme, Canvas, Text, Weight, R};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use bubble::Bubble;
+use editor::{Ed, EdChoose, EdForm, EdMenu, Editor};
 use look::Look;
 use meters::Meters;
 use pick::{Pick, PickEvent, PickMode};
@@ -81,8 +90,9 @@ use wake::Wake;
 
 pub const APP: &str = "lite-capture";
 const BAR: f32 = 52.0;
-const ROW_H: f32 = 72.0;
-const THUMB_W: f32 = 104.0;
+/// The three views with their names.
+const TABS_W: f32 = 306.0;
+const VIEWS: [Hit; 3] = [Hit::ViewRecord, Hit::ViewLibrary, Hit::ViewEdit];
 /// Time for the compositor to take our window off the screen.
 const SETTLE: Duration = Duration::from_millis(250);
 /// How often a recorded window is looked up again (it may move).
@@ -169,6 +179,11 @@ pub enum Hit {
     More,
     MoreRow(u8),
     Row(u16),
+    /// A video project of the library.
+    Film(u16),
+    NewProject,
+    ViewEdit,
+    Ed(Ed),
     DlgOk,
     DlgCancel,
     HudMarker,
@@ -181,6 +196,7 @@ pub enum Hit {
 enum View {
     Record,
     Library,
+    Edit,
 }
 
 /// The window or the region chosen to record.
@@ -202,17 +218,29 @@ enum Ask {
     Live(Prefs, Option<String>, Vec<String>, bool),
     /// Remove this destination.
     Remove(String),
+    /// Delete this video project.
+    Film(String),
+}
+
+/// What the form over the window is for.
+enum FormFor {
+    /// A destination, new when `None`.
+    Dest(Option<String>),
+    Edit(EdForm),
 }
 
 const MENU_PLAY: u32 = 1;
 const MENU_FOLDER: u32 = 2;
 const MENU_DELETE: u32 = 3;
+const MENU_EDIT: u32 = 4;
 /// The first choice of a list of devices.
 const MENU_DEVICE: u32 = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum MenuFor {
     Row(usize),
+    Film(usize),
+    Ed(EdMenu),
     Mic,
     Desktop,
     Camera,
@@ -310,6 +338,20 @@ fn announce(title: &str, body: &str) {
     }
 }
 
+/// The same for a file made: a click shows its folder.
+fn announce_file(title: &str, body: &str, file: &Path) {
+    let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("notify-send").is_file()));
+    let Some(dir) = file.parent().map(Path::to_path_buf).filter(|_| on_path) else { return };
+    let mut c = std::process::Command::new("notify-send");
+    c.args(["-a", i18n::t("plugin.capture.title"), "-A", &format!("default={}", i18n::t("plugin.capture.library.recordings")), title, body]);
+    // It answers when the notification is pressed or gone.
+    std::thread::spawn(move || {
+        if c.stdin(std::process::Stdio::null()).output().is_ok_and(|o| o.stdout.starts_with(b"default")) {
+            open_path(&dir);
+        }
+    });
+}
+
 /// Opens a file or folder with the desktop's handler.
 pub fn open_path(p: &Path) {
     quiet(std::process::Command::new("xdg-open").arg(p));
@@ -376,6 +418,14 @@ struct Capturer {
     prefs: Prefs,
     view: View,
     recs: Vec<Recording>,
+    films: Vec<shelf::Film>,
+    /// The library's rows and where they begin.
+    rows: Vec<(f32, shelf::Row)>,
+    editor: Option<Editor>,
+    title_r: R,
+    chooser: Option<(FileChooser, EdChoose)>,
+    /// Where the pointer was last.
+    at: (f32, f32),
     thumbs: HashMap<String, (u64, Option<Pixmap>)>,
     tabs_r: R,
     tab_labels: bool,
@@ -432,8 +482,7 @@ struct Capturer {
     /// The stream about to start, until its session has it.
     going: Option<Going>,
     dests: Store,
-    /// The dialog of a destination, and which one it changes.
-    form: Option<(Form, Option<String>)>,
+    form: Option<(Form, FormFor)>,
     /// The recorded window, and when to look at the windows again.
     follow: Option<i64>,
     follow_due: Instant,
@@ -482,6 +531,20 @@ mod icons {
         crop = "ui/crop",
         plus = "ui/plus",
         broadcast = "ui/broadcast",
+        undo = "ui/undo",
+        text = "ui/type",
+        pointer = "ui/cursor",
+        scissors = "ui/scissors",
+        ripple = "ui/ripple",
+        roll = "ui/roll",
+        slip = "ui/slip",
+        slide = "ui/slide",
+        magnet = "ui/magnet",
+        wand = "ui/magic-wand",
+        close = "ui/close",
+        download = "ui/download",
+        properties = "ui/properties",
+        pencil = "ui/pencil",
     );
 }
 
@@ -512,6 +575,7 @@ impl Capturer {
         let recs = library::list(&dir());
         self.thumbs.retain(|id, _| recs.iter().any(|r| &r.id == id));
         self.recs = recs;
+        self.films = shelf::films();
     }
 
     fn thumb(&mut self, i: usize) -> Option<&Pixmap> {
@@ -554,6 +618,15 @@ impl Capturer {
             ]
             .concat();
         }
+        if let Some(v) = self.editor_actions() {
+            return v;
+        }
+        if self.view == View::Library {
+            return vec![
+                Action::icon(Hit::Folder, icons::folder, i18n::t("plugin.capture.library.recordings")).keep(),
+                Action::button(Hit::NewProject, i18n::t("plugin.capture.library.newProject"), ButtonKind::Primary).with_icon(icons::plus).keep(),
+            ];
+        }
         let off = !self.can_record() || self.busy();
         vec![
             Action::icon(Hit::Folder, icons::folder, i18n::t("plugin.capture.library.recordings")),
@@ -573,6 +646,11 @@ impl Capturer {
         let mut v = self.actions();
         v.push(Action::icon(Hit::ViewRecord, icons::record, i18n::t("plugin.capture.view.record")).active(self.view == View::Record));
         v.push(Action::icon(Hit::ViewLibrary, icons::library, i18n::t("plugin.capture.view.library")).active(self.view == View::Library));
+        v.push(Action::icon(Hit::ViewEdit, icons::scissors, i18n::t("plugin.capture.library.edit")).active(self.view == View::Edit));
+        if self.view == View::Edit && self.editor.is_some() {
+            v.push(Action::icon(Hit::Ed(Ed::Title), icons::pencil, i18n::t("plugin.capture.editor.title")));
+            return v;
+        }
         if self.session.is_none() {
             v.push(Action::icon(Hit::Screen, icons::monitor, i18n::t("plugin.capture.source.screen")).active(p.source == SourceKind::Screen));
             v.push(Action::icon(Hit::Window, icons::window, i18n::t("plugin.capture.source.window")).active(p.source == SourceKind::Window));
@@ -606,12 +684,16 @@ impl Capturer {
         (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 34.0, 18.0);
         let by = ((BAR - 32.0) / 2.0).round();
         let views = self.views();
-        self.tab_labels = tabs::labels_shown(&self.text, (0.0, 0.0, 240.0, 32.0), &views, compact);
-        self.tabs_r = (chrome::INSET, by, if self.tab_labels { 240.0 } else { 84.0 }, 32.0);
+        self.tab_labels = tabs::labels_shown(&self.text, (0.0, 0.0, TABS_W, 32.0), &views, self.w < 860.0);
+        self.tabs_r = (chrome::INSET, by, if self.tab_labels { TABS_W } else { 126.0 }, 32.0);
         let x = self.tabs_r.0 + self.tabs_r.2 + 12.0;
         self.time_r = if self.session.is_some() { (x, by, 92.0, 32.0) } else { (x, by, 0.0, 0.0) };
         let acts = self.actions();
-        let bx = x + self.time_r.2;
+        self.title_r = match self.editor.as_ref().filter(|_| self.view == View::Edit && self.session.is_none() && self.w >= 980.0) {
+            Some(e) => (x, by, (self.text.width(&e.title(), 14.0, Weight::Medium) + 18.0).min(180.0), 32.0),
+            None => (0.0, 0.0, 0.0, 0.0),
+        };
+        let bx = x + self.time_r.2 + self.title_r.2;
         self.bar.layout(&self.text, &acts, (bx, by, (self.w - 12.0 - bx).max(0.0), 32.0), compact);
         let mut top = BAR;
         self.note.clear();
@@ -625,8 +707,14 @@ impl Capturer {
         }
         let body = (0.0, top, self.w, (self.h - top).max(0.0));
         self.list = body;
-        self.scroll.layout(self.recs.len() as f32 * ROW_H + 8.0, self.list.3);
+        self.lay_out_shelf();
         self.lay_out_record(body);
+        if let (View::Edit, Some(e)) = (self.view, &mut self.editor) {
+            e.layout(&self.text, (0.0, BAR, self.w, (self.h - BAR).max(0.0)));
+        }
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.layout(&self.text, self.w, self.h);
+        }
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
@@ -635,21 +723,9 @@ impl Capturer {
         }
     }
 
-    fn views(&self) -> [Tab<'static>; 2] {
-        [Tab { label: i18n::t("plugin.capture.view.record"), icon: icons::record }, Tab { label: i18n::t("plugin.capture.view.library"), icon: icons::library }]
-    }
-
-    fn row_rect(&self, i: usize) -> R {
-        let l = self.list;
-        (l.0 + 8.0, l.1 + 4.0 + i as f32 * ROW_H - self.scroll.offset(), l.2 - 16.0, ROW_H - 4.0)
-    }
-
-    fn row_at(&self, x: f32, y: f32) -> Option<usize> {
-        if self.view != View::Library || !inside(self.list, x, y) {
-            return None;
-        }
-        let i = ((y - self.list.1 - 4.0 + self.scroll.offset()) / ROW_H).floor();
-        (i >= 0.0 && (i as usize) < self.recs.len()).then_some(i as usize).filter(|&i| inside(self.row_rect(i), x, y))
+    fn views(&self) -> [Tab<'static>; 3] {
+        let edit = Tab { label: i18n::t("plugin.capture.library.edit"), icon: icons::scissors };
+        [Tab { label: i18n::t("plugin.capture.view.record"), icon: icons::record }, Tab { label: i18n::t("plugin.capture.view.library"), icon: icons::library }, edit]
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -670,27 +746,31 @@ impl Capturer {
                 return Some(k.unwrap_or(Hit::More));
             }
         }
-        for (i, h) in [Hit::ViewRecord, Hit::ViewLibrary].into_iter().enumerate() {
-            if inside(tabs::rect(self.tabs_r, 2, i), x, y) {
+        for (i, h) in VIEWS.into_iter().enumerate() {
+            if inside(tabs::rect(self.tabs_r, VIEWS.len(), i), x, y) {
                 return Some(h);
             }
         }
-        if self.view == View::Record {
-            return self.side.hit(x, y);
+        match (self.view, &self.editor) {
+            (View::Record, _) => self.side.hit(x, y),
+            (View::Library, _) => self.shelf_at(x, y),
+            (View::Edit, Some(_)) if inside(self.title_r, x, y) => Some(Hit::Ed(Ed::Title)),
+            (View::Edit, Some(e)) => e.hit(x, y).map(Hit::Ed),
+            (View::Edit, None) => None,
         }
-        self.row_at(x, y).map(|i| Hit::Row(i as u16))
     }
 
     fn rect_of(&self, h: Hit) -> Option<R> {
         match h {
-            Hit::Row(i) => Some(self.row_rect(i as usize)),
+            Hit::Row(_) | Hit::Film(_) => self.shelf_rect_of(h),
+            Hit::Ed(Ed::Title) => Some(self.title_r),
+            Hit::Ed(k) => self.bar.rect_of(h).or_else(|| self.editor.as_ref().filter(|_| self.view == View::Edit)?.rect_of(k)),
             Hit::DlgOk => self.dialog.as_ref().map(|d| d.0.ok_r),
             Hit::DlgCancel => self.dialog.as_ref().map(|d| d.0.cancel_r),
             Hit::Form(p) => self.form.as_ref().and_then(|(f, _)| f.parts().into_iter().find(|(_, q)| *q == p)).map(|(r, _)| r),
             Hit::More => self.bar.area(),
             Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
-            Hit::ViewRecord => Some(tabs::rect(self.tabs_r, 2, 0)),
-            Hit::ViewLibrary => Some(tabs::rect(self.tabs_r, 2, 1)),
+            Hit::ViewRecord | Hit::ViewLibrary | Hit::ViewEdit => VIEWS.iter().position(|v| *v == h).map(|i| tabs::rect(self.tabs_r, VIEWS.len(), i)),
             k => self.bar.rect_of(k).or_else(|| self.side.rect_of(k)),
         }
     }
@@ -794,6 +874,7 @@ impl Capturer {
         }
         (self.look, self.pic, self.unseen) = (None, None, None);
         self.meters.stop();
+        self.leave_editor();
         if choose != PickFor::Choose && prefs.camera && self.bubble.is_none() {
             self.open_bubble(cx, &prefs);
         }
@@ -944,7 +1025,7 @@ impl Capturer {
         if self.reopen {
             self.open_window(cx);
             self.relayout(cx);
-        } else if self.win.is_none() {
+        } else if self.win.is_none() && self.idle() {
             self.quit(cx);
         }
     }
@@ -1126,6 +1207,16 @@ impl Capturer {
             }
             Ask::Record(prefs, window) => self.start(cx, prefs, window, PickFor::Record),
             Ask::Live(prefs, window, ids, keep) => self.start_live(cx, prefs, window, ids, keep),
+            Ask::Film(id) => {
+                if self.editor.as_ref().is_some_and(|e| e.id() == id) {
+                    self.editor = None;
+                }
+                if let Err(e) = lite_capture_core::editor::ops::delete(&home(), &id) {
+                    self.toast(cx, e, true);
+                }
+                self.load();
+                self.relayout(cx);
+            }
             Ask::Remove(id) => {
                 if let Err(e) = self.dests.remove(&id) {
                     self.toast(cx, e.to_string(), true);
@@ -1135,7 +1226,7 @@ impl Capturer {
         }
     }
 
-    fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32) {
+    fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32) {
         app::trace_input(format_args!("acted {h:?}"));
         match h {
             Hit::Record => {
@@ -1144,6 +1235,14 @@ impl Capturer {
             }
             Hit::ViewRecord => self.show(cx, View::Record),
             Hit::ViewLibrary => self.show(cx, View::Library),
+            Hit::ViewEdit => self.show(cx, View::Edit),
+            Hit::Ed(k) => self.press_editor(cx, k, x, y),
+            Hit::NewProject => self.new_project(cx, None, Vec::new()),
+            Hit::Film(i) => {
+                if let Some(id) = self.films.get(i as usize).map(|f| f.id.clone()) {
+                    self.open_project(cx, &id);
+                }
+            }
             Hit::Marker => self.mark_moment(cx),
             Hit::Pause => self.toggle_pause(cx),
             Hit::Stop => self.stop(),
@@ -1214,6 +1313,19 @@ impl Capturer {
             (MenuFor::Row(i), MENU_PLAY) => self.play(i),
             (MenuFor::Row(_), MENU_FOLDER) => open_path(&dir()),
             (MenuFor::Row(i), MENU_DELETE) => self.ask_delete(cx, i),
+            (MenuFor::Row(i), MENU_EDIT) => {
+                if let Some((title, path)) = self.recs.get(i).map(|r| (title_of(r), r.path.clone())) {
+                    self.new_project(cx, Some(&title), vec![path]);
+                }
+            }
+            (MenuFor::Film(i), MENU_EDIT) => self.press(cx, Hit::Film(i as u16), 0.0, 0.0),
+            (MenuFor::Film(i), MENU_DELETE) => self.ask_delete_film(cx, i),
+            (MenuFor::Ed(of), n) => {
+                if let Some(e) = &mut self.editor {
+                    e.menu(of, n);
+                }
+                self.edited(cx);
+            }
             (_, n) if n >= MENU_DEVICE => self.choose_device(cx, of, (n - MENU_DEVICE) as usize),
             _ => {}
         }
@@ -1314,6 +1426,28 @@ impl Capturer {
                     self.quit(cx);
                 }
             }
+            "edit" => {
+                if self.pick.is_some() || self.pending.is_some() {
+                    return;
+                }
+                self.open_window(cx);
+                match rest.split_once(' ') {
+                    Some(("file", f)) => {
+                        let f = PathBuf::from(f);
+                        let title = f.file_stem().map(|s| s.to_string_lossy().into_owned());
+                        self.new_project(cx, title.as_deref(), vec![f]);
+                    }
+                    _ if rest.is_empty() => self.show(cx, View::Edit),
+                    _ => self.open_project(cx, rest),
+                }
+                self.relayout(cx);
+            }
+            "project" => {
+                self.project_changed(cx, rest);
+                if self.win.is_none() && self.idle() {
+                    self.quit(cx);
+                }
+            }
             "refresh" => {
                 self.load();
                 self.relayout(cx);
@@ -1355,7 +1489,12 @@ impl Capturer {
         let acts = self.actions();
         let views = self.views();
         let fx = &self.fx;
-        tabs::paint(cv, &mut self.text, self.tabs_r, &views, (self.view == View::Library) as usize, self.tab_labels, |i| fx.get(if i == 0 { Hit::ViewRecord } else { Hit::ViewLibrary }));
+        let at = match self.view {
+            View::Record => 0,
+            View::Library => 1,
+            View::Edit => 2,
+        };
+        tabs::paint(cv, &mut self.text, self.tabs_r, &views, at, self.tab_labels, |i| fx.get(VIEWS[i]));
         self.bar.paint(cv, &mut self.text, &acts, |k| fx.get(k), fx.get(Hit::More));
         fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
         let n = self.note_r;
@@ -1374,7 +1513,8 @@ impl Capturer {
         }
         match self.view {
             View::Record => self.paint_record(cv),
-            View::Library => self.paint_list(cv),
+            View::Library => self.paint_shelf(cv),
+            View::Edit => self.paint_editor(cv),
         }
         if self.bar.menu_open() {
             let fx = &self.fx;
@@ -1391,67 +1531,14 @@ impl Capturer {
             let fx = &self.fx;
             f.paint(cv, &mut self.text, win, |p| fx.get(Hit::Form(p)));
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            fc.paint(cv, &mut self.text);
+        }
         let tr = self.toast.place(&self.text, self.w, self.h);
         if cv.visible(tr.0, tr.1, tr.2, tr.3) {
             self.toast.paint(cv, &mut self.text);
         }
     }
-
-    fn paint_list(&mut self, cv: &mut Canvas) {
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let l = self.list;
-        if self.recs.is_empty() {
-            self.empty.paint_in(cv, &mut self.text, l, "ui/video", i18n::t("plugin.capture.library.empty"), i18n::t("plugin.capture.library.emptyHint"));
-            return;
-        }
-        let off = self.scroll.offset();
-        let first = ((off - 4.0) / ROW_H).floor().max(0.0) as usize;
-        let last = (((off + l.3) / ROW_H).ceil() as usize + 1).min(self.recs.len());
-        let rows: Vec<(usize, R)> = (first..last).map(|i| (i, self.row_rect(i))).collect();
-        let thumbs: Vec<Option<Pixmap>> = rows.iter().map(|(i, r)| if cv.visible(r.0, r.1, r.2, r.3) { self.thumb(*i).cloned() } else { None }).collect();
-        let text = &mut self.text;
-        let recs = &self.recs;
-        let fx = &self.fx;
-        clipped(cv, l, |cv| {
-            for ((i, r), pm) in rows.iter().zip(thumbs) {
-                let (i, r) = (*i, *r);
-                if !cv.visible(r.0, r.1, r.2, r.3) {
-                    continue;
-                }
-                let rec = &recs[i];
-                lite_ui::widgets::highlight(cv, r, 10.0, 0.06, fx.get(Hit::Row(i as u16)));
-                let tr = (r.0 + 6.0, r.1 + 6.0, THUMB_W, r.3 - 12.0);
-                fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 6.0, th.color("control.button_secondary"));
-                match pm {
-                    Some(pm) => {
-                        let k = (tr.2 / pm.width() as f32).min(tr.3 / pm.height() as f32);
-                        let (dw, dh) = ((pm.width() as f32 * k).round(), (pm.height() as f32 * k).round());
-                        let dest = ((tr.0 + (tr.2 - dw) / 2.0).round(), (tr.1 + (tr.3 - dh) / 2.0).round(), dw, dh);
-                        lite_ui::imageview::paint_scaled(cv, pm.as_ref(), dest, dest, lite_ui::imageview::Quality::Best);
-                    }
-                    None => {
-                        icon::draw(cv, "ui/video", tr.0 + tr.2 / 2.0, tr.1 + tr.3 / 2.0, 20.0, muted);
-                    }
-                }
-                let tx = tr.0 + tr.2 + 12.0;
-                let tw = r.0 + r.2 - tx - 8.0;
-                text.draw_fit(cv, &title_of(rec), tx, r.1 + 24.0, 13.5, Weight::Medium, fg, tw);
-                let mut sub = Vec::new();
-                if let Some(d) = library::duration_s(rec) {
-                    sub.push(clock(d));
-                }
-                sub.push(size_label(rec.bytes));
-                if let Some(w) = rec.meta.get("window").and_then(Value::as_str) {
-                    sub.push(w.to_string());
-                }
-                text.draw_fit(cv, &sub.join(" \u{00b7} "), tx, r.1 + 42.0, 11.5, Weight::Regular, muted, tw);
-                text.draw_fit(cv, &when(rec.modified), tx, r.1 + 59.0, 11.5, Weight::Regular, muted, tw);
-            }
-        });
-        self.scroll.paint_bar(cv, l);
-    }
-
 }
 
 impl App for Capturer {
@@ -1494,7 +1581,8 @@ impl App for Capturer {
             (self.look, self.pic) = (None, None);
             self.meters.stop();
             self.form = None;
-            if !self.busy() {
+            self.leave_editor();
+            if self.idle() {
                 self.quit(cx);
             }
         }
@@ -1541,6 +1629,16 @@ impl App for Capturer {
             return self.bubble_pointer(cx, ev);
         }
         if Some(id) != self.win {
+            return;
+        }
+        if let Pointer::Enter { x, y } | Pointer::Motion { x, y } | Pointer::Press { x, y, .. } = ev {
+            self.at = (x, y);
+        }
+        if let Some((fc, _)) = &mut self.chooser {
+            let e = fc.pointer(&self.text, ev, cx.modifiers());
+            return self.chooser_event(cx, e);
+        }
+        if self.editor_drag(cx, &ev) {
             return;
         }
         if let Some(h) = self.drag {
@@ -1596,6 +1694,7 @@ impl App for Capturer {
                             self.mark(cx, self.side.view());
                         }
                     }
+                    View::Edit => self.editor_wheel(cx, dy),
                     View::Library => {
                         if self.scroll.by(dy) {
                             self.mark(cx, self.list);
@@ -1631,26 +1730,24 @@ impl App for Capturer {
                     self.bar.close_menu();
                     self.relayout(cx);
                     if let Some(k) = pick {
-                        self.press(cx, k, x);
+                        self.press(cx, k, x, y);
                     }
                     return;
                 }
                 match self.hit_at(x, y) {
-                    Some(h) => self.press(cx, h, x),
+                    Some(h) => self.press(cx, h, x, y),
                     None if y < BAR && self.dialog.is_none() => cx.begin_move(id),
                     None => {}
                 }
             }
             Pointer::Release { button: BTN_RIGHT, x, y } => {
-                if let Some(Hit::Row(i)) = self.hit_at(x, y) {
-                    let entries = vec![
-                        Entry::Item(Item::new(MENU_PLAY, i18n::t("plugin.capture.library.play"), "ui/play")),
-                        Entry::Item(Item::new(MENU_FOLDER, i18n::t("plugin.capture.library.recordings"), "ui/folder-open")),
-                        Entry::Separator,
-                        Entry::Item(Item { danger: true, ..Item::new(MENU_DELETE, i18n::t("plugin.capture.library.delete"), "ui/trash") }),
-                    ];
-                    self.menu = Some((ContextMenu::at(&self.text, entries, x, y, (self.w, self.h)), MenuFor::Row(i as usize)));
-                    self.relayout(cx);
+                if self.menu.is_some() || self.form.is_some() {
+                    return;
+                }
+                match self.hit_at(x, y) {
+                    Some(Hit::Ed(k)) => self.editor_context(cx, k, x, y),
+                    Some(h) => self.shelf_menu(cx, h, x, y),
+                    None => {}
                 }
             }
             _ => {}
@@ -1669,9 +1766,20 @@ impl App for Capturer {
             }
             return;
         }
+        if let Some((fc, _)) = &mut self.chooser {
+            let e = fc.key(key);
+            return self.chooser_event(cx, e);
+        }
         if let Some((f, _)) = &mut self.form {
             let e = f.key(key);
             return self.form_event(cx, e);
+        }
+        if self.menu.is_none() && self.dialog.is_none() && !self.bar.menu_open() {
+            if let Some(e) = self.editor.as_mut().filter(|_| self.view == View::Edit) {
+                if e.key(key, &self.text) {
+                    return self.edited(cx);
+                }
+            }
         }
         if key.code == code::ESC {
             if self.menu.take().is_some() || self.dialog.take().is_some() || self.bar.close_menu().is_some() {
@@ -1687,6 +1795,9 @@ impl App for Capturer {
         if msg == "debug hits" {
             lite_ui::hitmap::print(APP, self.w, self.h, |x, y| self.hit_at(x, y));
             return;
+        }
+        if msg == "debug editor" {
+            return self.debug_editor();
         }
         self.command(cx, msg);
     }
@@ -1724,16 +1835,58 @@ impl App for Capturer {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        vec![self.wake.fd()]
+        let mut v = vec![self.wake.fd()];
+        v.extend(self.editor.as_ref().and_then(|e| e.paste_fd()));
+        v
     }
 
-    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        if index > 0 {
+            if let Some(e) = &mut self.editor {
+                e.paste(&self.text);
+            }
+            return self.edited(cx);
+        }
         self.wake.clear();
         self.woken(cx);
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running
+        self.fx_running || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
+    }
+
+    fn repeats(&self, k: &Key) -> bool {
+        self.form.is_some() || self.chooser.is_some() || self.editor.as_ref().is_some_and(|e| self.view == View::Edit && e.repeats(k))
+    }
+
+    fn takes_drops(&self) -> bool {
+        true
+    }
+
+    fn drag_over(&mut self, cx: &mut Cx<Self>, id: Id, at: Option<(f32, f32)>, picture: bool) -> bool {
+        if Some(id) != self.win || picture || self.view == View::Record {
+            return false;
+        }
+        let takes = match self.editing() {
+            Some(e) => e.files_over(at),
+            None => true,
+        };
+        self.edited(cx);
+        takes
+    }
+
+    fn dropped(&mut self, cx: &mut Cx<Self>, id: Id, at: (f32, f32), what: Dropped) {
+        let Dropped::Files(files) = what else { return };
+        if Some(id) != self.win || self.view == View::Record {
+            return;
+        }
+        match self.editor.as_mut().filter(|_| self.view == View::Edit) {
+            Some(e) => {
+                e.files_dropped(files, at.0, at.1);
+                self.edited(cx);
+            }
+            None => self.new_project(cx, None, files),
+        }
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1752,20 +1905,28 @@ impl App for Capturer {
         if let Some(d) = self.record_wait(now) {
             take(d);
         }
+        if let Some(d) = self.editor.as_ref().and_then(Editor::wait) {
+            take(d);
+        }
+        if self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating()) {
+            take(Duration::from_millis(16));
+        }
         next
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
         chrome::numbered(chrome::arrange(chrome::from_actions(&self.menu_actions()), |h| match h {
-            Hit::ViewRecord | Hit::ViewLibrary | Hit::Screen | Hit::Window | Hit::Region => Spot::new(Title::View),
+            Hit::ViewRecord | Hit::ViewLibrary | Hit::ViewEdit | Hit::Screen | Hit::Window | Hit::Region => Spot::new(Title::View),
             Hit::Mic | Hit::Desktop | Hit::Cursor | Hit::Webcam => Spot::new(Title::Tools),
+            Hit::Ed(Ed::Undo | Ed::Caption) => Spot::new(Title::Edit),
+            Hit::Ed(Ed::Tool(_) | Ed::Snap | Ed::Ai) => Spot::new(Title::Tools),
             _ => Spot::new(Title::File),
         }))
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
         if let Some(h) = chrome::pick(chrome::from_actions(&self.menu_actions()), n) {
-            self.press(cx, h, 0.0);
+            self.press(cx, h, 0.0, 0.0);
         }
     }
 }
@@ -1774,13 +1935,20 @@ fn main() {
     let first = std::env::args().nth(1);
     // `lite-capture --mcp`: the MCP server on stdin/stdout, no window.
     if first.as_deref() == Some(lite_mcp::FLAG) {
+        lite_ai::http::enable_https();
         std::process::exit(mcp::run());
+    }
+    // `lite-capture --job …`: long work of the MCP tools, no window.
+    if first.as_deref() == Some(job::FLAG) {
+        lite_ai::http::enable_https();
+        std::process::exit(job::run());
     }
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     if first.as_deref() == Some("--widgets") {
         return widget::run();
     }
+    lite_ai::http::enable_https();
     let line = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
     let msg = if line.is_empty() { "show".to_string() } else { line };
     if app::send(APP, &msg) {
@@ -1799,6 +1967,12 @@ fn main() {
             prefs: Prefs::load(),
             view: View::Record,
             recs: Vec::new(),
+            films: Vec::new(),
+            rows: Vec::new(),
+            editor: None,
+            title_r: (0.0, 0.0, 0.0, 0.0),
+            chooser: None,
+            at: (0.0, 0.0),
             thumbs: HashMap::new(),
             tabs_r: (0.0, 0.0, 0.0, 0.0),
             tab_labels: true,
@@ -1859,7 +2033,7 @@ fn main() {
         c.load();
         c.command(cx, &msg);
         // Nothing to do (a stop or a marker with nothing recording): done.
-        if c.win.is_none() && !c.busy() {
+        if c.win.is_none() && c.idle() {
             c.quit(cx);
         }
         c

@@ -204,7 +204,9 @@ recommends = ["ffmpeg"]
 [package.lite-capture]
 depends = ["ffmpeg"]
 recommends = ["notify-send", "xdg-open"]
-suggests = ["pactl"]
+# HTML graphics are drawn by the browser's Qt WebEngine; the desktop's own
+# voice listens and speaks for the editor when chosen.
+suggests = ["pactl", "lite-browser", "lite-voice"]
 
 # Sound through ALSA or the sound server (lite-audio); the engine is in the
 # binary.

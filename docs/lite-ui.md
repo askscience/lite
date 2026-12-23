@@ -62,7 +62,7 @@ a new program can use it without lite-core.
 | `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `slider` (with `slider_at`), `select`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
-| `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead; rows of steps; notes on rows of any tuning |
+| `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
 | `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square, round or wide 16:9, with title and subtitle, the current one marked), `artwork`, `grid`, `card_height_for`/`art_rect_for` (by shape), `art_progress` (the watched line on a picture), `art_badge` (a length or label pill), shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots (`hero_parts_for` with a wide picture), `progress_line` |
 | `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape) |
@@ -885,7 +885,11 @@ state and does the edits.
 
 - `timeline`: `Scale` (beats to pixels and back, zoom around a point, snap),
   the ruler with bars, start marker and song end, grid lines behind a lane,
-  the playhead (a 1 px line: repaint its strip only).
+  the playhead (a 1 px line: repaint its strip only). Video editing
+  (lite-capture) uses the same module in seconds: `Seconds` (seconds to pixels
+  and back, zoom, fit), `timecode`, `snap_to`, `seconds_ruler`, `seconds_grid`,
+  `clip` with its `ClipLook` and `edge_at` for trimming, and what a clip shows:
+  `film` (a strip of thumbnails), `sound` (a waveform), `key_mark`.
 - `stepgrid`: `StepGrid`, rows of cells with a level each, accents every four
   steps, the column that sounds; `at` gives row and step.
 - `pianoroll`: `PianoRoll`, rows of notes for any tuning (the app says which
@@ -1389,8 +1393,9 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects` |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
-| `timeline.js`, `timeScale.js` | not yet |
-| `waveform.js` | not yet |
+| `timeline.js`, `timeScale.js` | `timeline`: `Scale` (beats), `Seconds` (seconds and timecodes), the rulers, grids, clips and playhead |
+| `waveform.js` | `waveform`; `timeline::sound` inside a clip |
+| `levelMeter.js` | `fader::Meter` on a strip; `waveform::meter` in a side column |
 | `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
 | `widgetRecent.js` | not yet |
 | plugin `editor/web/view.js` (no shared component) | `code`: `CodeView`, `Buffer`, `Decor` |

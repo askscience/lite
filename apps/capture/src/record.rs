@@ -140,7 +140,17 @@ impl Capturer {
     pub(crate) fn show(&mut self, cx: &mut Cx<Self>, v: View) {
         if self.view != v {
             self.view = v;
+            if v != View::Edit {
+                if let Some(e) = &mut self.editor {
+                    e.blur();
+                    e.rest();
+                }
+                self.edited(cx);
+            }
             if v == View::Library {
+                self.load();
+            }
+            if v != View::Record {
                 (self.look, self.pic) = (None, None);
                 self.meters.stop();
             }
@@ -363,6 +373,14 @@ impl Capturer {
         }
         self.meters_ring = true;
         self.recorded_picture(cx);
+        if let Some(e) = &mut self.editor {
+            e.woken();
+            self.edited(cx);
+            // An export outlived the window.
+            if self.win.is_none() && self.idle() {
+                self.quit(cx);
+            }
+        }
     }
 
     /// The recording's own picture, for the stage and the widget. Asked for only
@@ -395,10 +413,18 @@ impl Capturer {
             // Not drawn yet, or hidden: nothing new is worth making.
             if now.saturating_duration_since(*self.unseen.get_or_insert(now)) > HIDDEN {
                 self.meters.stop();
+                if let Some(e) = self.editing() {
+                    e.rest();
+                }
             }
             return;
         }
         self.unseen = None;
+        if let Some(e) = self.editing() {
+            e.tick(now);
+            e.show_at(scale);
+            return self.edited(cx);
+        }
         if self.view != View::Record || self.pick.is_some() || self.pending.is_some() {
             return;
         }

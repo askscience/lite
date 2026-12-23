@@ -13,6 +13,7 @@ pub mod camera;
 pub mod clock;
 pub mod destinations;
 pub mod devices;
+pub mod editor;
 pub mod encoder;
 pub mod flv;
 pub mod jpeg;

@@ -14,7 +14,13 @@ fn lists_liteauras_tools() {
     let tools = c.list_tools(TIMEOUT).unwrap();
     let mut names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["capture_live_start", "capture_marker", "capture_record_start", "capture_recordings", "capture_status", "capture_stop"]);
+    #[rustfmt::skip]
+    let liteaura = [
+        "capture_edit", "capture_export", "capture_graphic", "capture_import", "capture_live_start", "capture_marker", "capture_project_create", "capture_project_get", "capture_projects",
+        "capture_proposal", "capture_propose", "capture_record_start", "capture_recordings", "capture_status", "capture_stop", "capture_style", "capture_transcribe", "capture_undo",
+        "capture_voice", "capture_voices",
+    ];
+    assert_eq!(names, liteaura);
     assert!(tools.iter().find(|t| t.name == "capture_status").unwrap().read_only());
     assert!(tools.iter().find(|t| t.name == "capture_recordings").unwrap().read_only());
 }

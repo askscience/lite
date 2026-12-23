@@ -30,6 +30,10 @@ mod stand_in {
         pub fn new(_model: &Model, _rate: u32) -> Result<Recognizer, String> {
             Err(NOT_BUILT.into())
         }
+        pub fn time_words(&mut self) {}
+        pub fn timed(&mut self, _last: bool) -> Vec<crate::engine::Word> {
+            Vec::new()
+        }
         pub fn accept(&mut self, _samples: &[i16]) -> bool {
             false
         }

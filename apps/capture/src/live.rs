@@ -10,7 +10,7 @@ use lite_ui::column::{Column, Ink};
 use lite_ui::dialog::{Confirm, DialogEvent, Form, FormPart};
 use lite_ui::{i18n, Text};
 
-use crate::{icons, size_label, Ask, Capturer, Hit, PickFor};
+use crate::{icons, size_label, Ask, Capturer, FormFor, Hit, PickFor};
 
 /// The fields of the dialog.
 const PLATFORM: usize = 0;
@@ -110,14 +110,14 @@ impl Capturer {
             .password(t("plugin.capture.live.key"), hint);
         // With a destination there, only its key is likely to change.
         f.set_focus(Some(if d.is_some() { KEY } else { NAME }));
-        self.form = Some((f, d.map(|d| d.id.clone())));
+        self.form = Some((f, FormFor::Dest(d.map(|d| d.id.clone()))));
         self.form_help();
         self.relayout(cx);
     }
 
     /// The help under the server follows the platform.
     fn form_help(&mut self) {
-        let Some((f, _)) = &mut self.form else { return };
+        let Some((f, FormFor::Dest(_))) = &mut self.form else { return };
         let p = &PLATFORMS[f.chosen(PLATFORM).min(PLATFORMS.len() - 1)];
         f.fields[SERVER].hint = if p.server.is_empty() {
             i18n::t("plugin.capture.live.helpBoth").into()
@@ -128,6 +128,11 @@ impl Capturer {
 
     pub(crate) fn form_event(&mut self, cx: &mut Cx<Self>, e: DialogEvent) {
         match e {
+            e if matches!(self.form, Some((_, FormFor::Edit(_)))) => {
+                self.form_done(e);
+                self.relayout(cx);
+                return self.edited(cx);
+            }
             DialogEvent::None => {}
             DialogEvent::Changed => self.form_help(),
             DialogEvent::Cancel => self.form = None,
@@ -137,7 +142,7 @@ impl Capturer {
     }
 
     fn save_destination(&mut self) {
-        let Some((f, id)) = &mut self.form else { return };
+        let Some((f, FormFor::Dest(id))) = &mut self.form else { return };
         let p = &PLATFORMS[f.chosen(PLATFORM).min(PLATFORMS.len() - 1)];
         // A server left from another platform would send the key to the wrong one.
         let typed = f.value(SERVER).trim().to_string();

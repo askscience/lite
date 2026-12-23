@@ -941,6 +941,7 @@ only while listening and drops it after an idle time.
 ```sh
 lite-voice listen --once [--source SPEC]   # listen until a pause, print the text
 lite-voice transcribe FILE.wav [--stats]   # a file to text (load time, real-time factor, peak RSS)
+lite-voice transcribe FILE --words [--lang LANG]   # a ["word", start, end] a line, for Capture
 lite-voice say TEXT [--out SPEC]           # speak (to a WAV with --out file:PATH)
 lite-voice tier [--json]                   # the machine and the engines chosen for it
 lite-voice models                          # Vosk models: installed, size, RAM
@@ -1139,8 +1140,8 @@ lite-studio --song-job ID                            # writes one AI song (start
 
 ## lite-capture
 
-Screen recording, LiteAura's Capture plugin without its editor: a live preview of the screen, a window (followed when it moves) or a
-region, the microphone and the desktop sound with level meters and the webcam
+Screen recording, live streaming and video editing, LiteAura's Capture plugin: a
+live preview of the screen, a window (followed when it moves) or a region, the microphone and the desktop sound with level meters and the webcam
 in a bubble that is dragged over the screen, live streams to the user's own
 destinations (YouTube, Twitch, Kick, Facebook, any RTMP server), recordings into
 `~/Videos/Screen recordings` as MP4. wlr-screencopy damage, NV12 conversion
@@ -1148,11 +1149,15 @@ of what changed only, a variable frame rate stream piped to ffmpeg (VA-API,
 else libx264, else OpenH264): a still screen costs nothing. On a slow CPU
 it records at 15 fps and the window warns that recording is heavy. A pill at
 the top right shows the time, a marker, pause, stop and the window while recording. Widget
-"Recording" (2x2, 4x2). Why ffmpeg and the numbers:
+"Recording" (2x2, 4x2). The editor cuts recordings and any video, sound or picture
+on tracks, with effects, keyframes, transitions, captions, graphics drawn from HTML
+(by lite-browser), a transcript that edits the video, voices, proposals of the
+assistant and export, all rendered by ffmpeg. Why ffmpeg and the numbers:
 [apps/capture](../apps/capture/README.md).
 
 ```sh
 lite-capture [record [screen|window [NAME]|region]|live|toggle|stop|pause|marker LABEL|open|controls]
+lite-capture edit [ID|file PATH]                                 # the editor
 lite-capture --widgets | --mcp
 ```
 

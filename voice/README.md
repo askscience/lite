@@ -46,6 +46,7 @@ file.
 ```sh
 lite-voice listen --once [--source SPEC]   # listen once, print the words
 lite-voice transcribe FILE [--stats]       # the words in a sound file (time, peak RSS)
+lite-voice transcribe FILE --words [--lang LANG]   # a ["word", start, end] a line, for Capture
 lite-voice say TEXT [--out SPEC]           # speak
 lite-voice tier [--json]                   # this machine and the engines it gets
 lite-voice models                          # languages, models, what is downloaded

@@ -2773,6 +2773,8 @@ version = "0.2.9"
 dependencies = [
  "chrono",
  "image 0.24.9",
+ "lite-ai",
+ "lite-audio",
  "lite-capture-core",
  "lite-core",
  "lite-mcp",
@@ -2786,12 +2788,15 @@ version = "0.2.7"
 dependencies = [
  "jpeg-encoder",
  "libc",
+ "lite-ai",
  "rustls",
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "shiny-dsp",
  "shiny-vault",
  "shiny-wlcapture",
+ "uuid",
 ]
 
 [[package]]

@@ -33,6 +33,10 @@ PORTING.md for the module by module account).
 - MCP tools: `browser_open`, `browser_search`, `browser_read`, `browser_find`,
   `browser_zoom`, `browser_print` ([docs/mcp.md](../../docs/mcp.md#lite-browser)).
 
+- `lite-browser --render-graphic`: draws an HTML graphic of a Capture project
+  offscreen, frame by frame, to stdout (`src/graphic.rs`, `qt/graphic.cpp`); no window,
+  no network, a throw-away profile. three.js is in `vendor/`.
+
 ## How it is built
 
 ```
