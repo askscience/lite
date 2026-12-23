@@ -19,7 +19,7 @@ use lite_ui::text::{Metrics, Text, Weight};
 use lite_ui::tiny_skia::{Color, FillRule, GradientStop, LineCap, LinearGradient, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform};
 use lite_ui::R;
 
-use crate::doc::{field, Pictures, State};
+use crate::deck::{field, Pictures, State};
 use crate::foreign;
 
 /// Pictures and backgrounds kept, in bytes.

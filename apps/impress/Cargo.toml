@@ -5,6 +5,10 @@ edition = "2021"
 description = "Presentations: opens and saves .odp and .pptx, presents full screen, exports PDF"
 license = "GPL-3.0-only"
 
+[lib]
+name = "lite_impress"
+path = "src/lib.rs"
+
 [[bin]]
 name = "lite-impress"
 path = "src/main.rs"

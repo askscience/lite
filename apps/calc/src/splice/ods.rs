@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lite_calc_core::engine::{self, Pos, Value};
-use lite_calc_core::ods_chart;
+use lite_calc_core::ods_chart::{self, Lines};
 use lite_calc_core::ods_io::{self, OdsStyles};
 use lite_calc_core::workbook::{hidden_rows, unseen_rows, CellFormat, Chart, Filter, Freeze, Sheet, Workbook, MAX_SHEETS};
 use lite_office::xml::{attrs, declare, escape, escape_attr, set_attr, unescape, Edits, Xml, NONE};
+
+use crate::floats::{self, Geo};
 
 use super::{address, changes, charts, source, Cell, Changes, Parts, Why};
 
@@ -111,7 +113,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         }
         let ch = changes(a, s, v, &values[j]);
         t = body(&t, a, s, v, &values[j], &ch, (&forms, j), &mut looks)?;
-        t = draw(&mut p, &t, a, s, copy)?;
+        t = draw(&mut p, &t, a, s, copy, || from.map_or(Geo { cols: Lines::new(ods_chart::COL), rows: Lines::new(ods_chart::ROW) }, |(i, _)| Geo::of(&x, old[i], &floats::sizes(&x))))?;
         if a.name != s.name || from.is_none() {
             let e = tag_end(&t);
             t = format!("{}{}", set_attr(&t[..e], "table:name", Some(&s.name)), &t[e..]);
@@ -167,7 +169,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     Ok(p)
 }
 
-fn listed(p: &mut Parts, name: &str, mime: &str) -> Done<()> {
+pub fn listed(p: &mut Parts, name: &str, mime: &str) -> Done<()> {
     let m = text(p, MANIFEST)?;
     let at = m.rfind("</").ok_or(Why("no manifest"))?;
     let m = format!("{}<manifest:file-entry manifest:full-path=\"{}\" manifest:media-type=\"{mime}\"/>{}", &m[..at], escape(name), &m[at..]);
@@ -423,7 +425,11 @@ impl Ctx<'_> {
             tag = set_attr(&tag, "table:formula", Some(&f));
         }
         let kept: String = x.children(0).filter(|c| !matches!(x.name(*c), "text:p" | "text:h" | "text:list")).map(|c| x.whole(c)).collect();
-        let text = m.text(m.inner(0));
+        let lettered = self.b.letters(&key).map(|l| {
+            let own = looks.font.clone();
+            lite_calc_core::rich::ods(&l, &lite_calc_core::setup::Letters::of(&want), &own, &mut |css| looks.put(format!("<style:style style:name=\"{{}}\" style:family=\"text\"><style:text-properties{css}/></style:style>")))
+        });
+        let text = lettered.as_deref().unwrap_or(m.text(m.inner(0)));
         let link = engine::parse_ref(&key).and_then(|p| self.b.extras.link(p)).filter(|_| !text.is_empty());
         Ok(filled(&tag, &format!("{kept}{}", link.map_or(text.to_string(), |l| ods_io::linked(text, l)))))
     }
@@ -521,6 +527,9 @@ impl Looks {
         }
         if have.valign != want.valign {
             cell.push(("style:vertical-align", want.valign.clone().or(t("automatic"))));
+        }
+        if (have.unlocked, have.formula_hidden) != (want.unlocked, want.formula_hidden) {
+            cell.push(("style:cell-protect", t(ods_io::cell_protect(want).unwrap_or("protected"))));
         }
         let sided = |f: &CellFormat| f.align.is_some() || f.indent > 0;
         if sided(&have) != sided(want) {
@@ -965,11 +974,11 @@ fn own_objects(p: &mut Parts, t: &str) -> Done<String> {
     Ok(out)
 }
 
-fn inch(v: f32) -> String {
+pub fn inch(v: f32) -> String {
     format!("{:.4}in", v / 96.0)
 }
 
-fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String> {
+fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool, geo: impl FnOnce() -> Geo) -> Done<String> {
     let pairs = charts(&a.charts, &b.charts, copy);
     let plain = |c: &Chart| Chart { id: String::new(), ..c.clone() };
     let gone: Vec<usize> = (0..a.charts.len()).filter(|i| !pairs.values().any(|v| v == i)).collect();
@@ -979,13 +988,15 @@ fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String
         return Ok(t.to_string());
     }
     let x = xml(t)?;
-    let frames: Vec<usize> = x.inside(0).filter(|e| x.name(*e) == "draw:frame").collect();
+    let frames = floats::frames(&x, 0);
+    // By the sizes the file has, where none is set here.
+    let geo = geo().now(b);
     let frame = |i: usize| a.charts[i].origin.at.checked_sub(1).and_then(|n| frames.get(n).copied()).ok_or(Why("a chart without a place"));
     let mut e = Edits::default();
     let mut shapes = String::new();
     let place = |c: &Chart| {
         let at = address(&c.anchor).unwrap_or((2, 4));
-        ((0..at.1).map(|i| ods_chart::width(b, i)).sum::<f32>(), (1..at.0).map(|i| ods_chart::height(b, i)).sum::<f32>())
+        geo.corner(Pos { row: at.0, col: at.1 })
     };
     for i in gone {
         let f = frame(i)?;
@@ -1028,15 +1039,18 @@ fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String
     }
     for j in new {
         let c = &b.charts[j];
-        let Some((lo, hi)) = engine::parse_range(&c.range, b.rows) else { return Err(Why("a chart of nothing")) };
+        let block = engine::parse_range(&c.range, b.rows);
+        if block.is_none() && c.drawn.series.is_empty() {
+            return Err(Why("a chart of nothing"));
+        }
         let o = free(p);
-        p.insert(format!("{o}/content.xml"), ods_chart::chart_xml(c.on(&b.name), c, lo, hi).into_bytes());
+        p.insert(format!("{o}/content.xml"), ods_chart::chart_xml(&b.name, c, block, b.rows).into_bytes());
         listed(p, &format!("{o}/"), "application/vnd.oasis.opendocument.chart")?;
         listed(p, &format!("{o}/content.xml"), "text/xml")?;
         let (l, u) = place(c);
         shapes.push_str(&format!(
             "<draw:frame draw:name=\"{o}\" svg:x=\"{}\" svg:y=\"{}\" svg:width=\"{}\" svg:height=\"{}\"><draw:object draw:notify-on-update-of-ranges=\"{}\" xlink:href=\"./{o}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>",
-            inch(l), inch(u), inch(c.width as f32), inch(c.height as f32), escape(&format!("{}:{}", ods_chart::address(c.on(&b.name), lo), engine::ref_name(hi)))
+            inch(l), inch(u), inch(c.width as f32), inch(c.height as f32), block.map_or(String::new(), |(lo, hi)| escape(&format!("{}:{}", ods_chart::address(c.on(&b.name), lo), engine::ref_name(hi))).into_owned())
         ));
     }
     if !shapes.is_empty() {
@@ -1062,8 +1076,7 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
         return if was.name == now.name { Ok(src.to_string()) } else { follow(src, &[(was.name.clone(), Some(now.name.clone()))]) };
     }
     let cells = engine::parse_range(&new.range, now.rows);
-    let (lo, hi) = cells.unwrap_or((Pos { row: 1, col: 0 }, Pos { row: 1, col: 0 }));
-    let made = ods_chart::chart_xml(new.on(&now.name), new, lo, hi);
+    let made = ods_chart::chart_xml(&now.name, new, cells, now.rows);
     let (x, m) = (xml(src)?, xml(&made)?);
     let find = |x: &Xml, n: &str| (0..x.els.len()).find(|e| x.name(*e) == n);
     let mut e = Edits::default();

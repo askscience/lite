@@ -15,7 +15,7 @@ use lite_office::xml::Xml;
 
 use super::paint::{footed, frame, outline, rails, text_box};
 use super::{drawn, odp, pptx, save_odp, save_pptx, Parts};
-use crate::doc::{Format, Pictures, State};
+use crate::deck::{Format, Pictures, State};
 
 /// Longest side of a drawing that becomes a picture of dots.
 const SIDE: u32 = 2400;
@@ -67,7 +67,7 @@ pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Part
     lost.extend(beyond(from));
     lost.sort();
     lost.dedup();
-    if cfg!(test) && std::env::var_os("LITE_SPLICE_TRACE").is_some() {
+    if cfg!(test) {
         left.iter().for_each(|l| eprintln!("converted: {l:?}"));
     }
     Ok((bytes, lost))
