@@ -723,7 +723,7 @@ impl Turn {
                 ((fade * 256.0).round() as u16, b.dy * (1.0 - here), grow)
             })
             .collect();
-        let (mut line, mut spare) = (Vec::new(), Vec::new());
+        let (mut line, mut spare, mut rows) = (Vec::new(), Vec::new(), [Vec::new(), Vec::new()]);
         let stride = g.w as usize * 4;
         let row = a.w as usize * 4;
         for j in 0..a.h {
@@ -769,7 +769,7 @@ impl Turn {
                     }
                 } else {
                     let src = if b.m.opening { Source { px: g.back, stride, x: 0, y: 0, w: g.w as i32, h: g.h as i32, swap: !g.abgr } } else { Source { px: &self.before, stride: row, x: a.x as i32, y: a.y as i32, w: a.w as i32, h: a.h as i32, swap: false } };
-                    b.grown(y, (x0, x1), dy, grow, &src, &mut spare, |i, n, px| over(&mut dst[i..n], &page[i..n], px, self.veil, veil, fade));
+                    b.grown(y, (x0, x1), dy, grow, &src, &mut rows, |i, n, px| over(&mut dst[i..n], &page[i..n], px, self.veil, veil, fade));
                 }
             }
         }
@@ -823,7 +823,7 @@ impl Body {
     /// Row `y` of the body drawn smaller (`grow` under 1) around its middle and moved by
     /// `dy`: hands over the span it covers, from `cut.0`, and its pixels.
     #[allow(clippy::too_many_arguments)]
-    fn grown(&self, y: i32, cut: (i32, i32), dy: f32, grow: f32, src: &Source, px: &mut Vec<u8>, put: impl FnOnce(usize, usize, &[u8])) {
+    fn grown(&self, y: i32, cut: (i32, i32), dy: f32, grow: f32, src: &Source, px: &mut [Vec<u8>; 2], put: impl FnOnce(usize, usize, &[u8])) {
         let (l, t, r, b) = self.r;
         let (cx, cy) = ((l + r) as f32 / 2.0, (t + b) as f32 / 2.0);
         let sy = cy + (y as f32 + 0.5 - cy - dy) / grow - 0.5;
@@ -833,17 +833,30 @@ impl Body {
         if x1 <= x0 {
             return;
         }
-        px.clear();
+        // The two rows this one lies between make one, and each run of it lies between
+        // that row and the same moved by a pixel. The place between the two changes by
+        // a hundredth a pixel, so a run may share it, and runs are fast to blend.
         let step = (65536.0 / grow) as i64;
-        let mut fx = ((cx + (x0 as f32 + 0.5 - cx) / grow - 0.5) as f64 * 65536.0) as i64;
-        let fy = (sy as f64 * 65536.0) as i64;
-        for _ in x0..x1 {
-            px.extend_from_slice(&src.sample(fx, fy));
-            fx += step;
+        let fx = ((cx + (x0 as f32 + 0.5 - cx) / grow - 0.5) as f64 * 65536.0) as i64;
+        let n = (x1 - x0) as i64;
+        let first = (fx >> 16) as i32 - 1;
+        let count = ((fx + step * n) >> 16) as i32 - first + 2 * RUN as i32;
+        let [line, out] = px;
+        src.line(first, count as usize, sy, line, out);
+        out.resize(n as usize * 4, 0);
+        for (i, o) in out.chunks_mut(RUN * 4).enumerate() {
+            let mid = fx + step * (i * RUN + RUN / 2) as i64;
+            let from = ((mid >> 16) as i32 - first) as usize - RUN / 2;
+            let u = ((mid >> 8) & 255) as u16;
+            let m = o.len();
+            lerp(o, &line[from * 4..from * 4 + m], &line[from * 4 + 4..from * 4 + 4 + m], u);
         }
-        put((x0 - cut.0) as usize * 4, (x1 - cut.0) as usize * 4, px);
+        put((x0 - cut.0) as usize * 4, (x1 - cut.0) as usize * 4, out);
     }
 }
+
+/// Pixels of a grown row that share their place between two pixels.
+const RUN: usize = 8;
 
 /// Pixels to take a picture from.
 struct Source<'a> {
@@ -858,31 +871,30 @@ struct Source<'a> {
 }
 
 impl Source<'_> {
-    #[inline]
-    fn at(&self, x: i32, y: i32) -> u32 {
-        let (x, y) = ((x - self.x).clamp(0, self.w - 1) as usize, (y - self.y).clamp(0, self.h - 1) as usize);
-        let i = y * self.stride + x * 4;
-        u32::from_le_bytes([self.px[i], self.px[i + 1], self.px[i + 2], self.px[i + 3]])
-    }
-
-    /// The color at (`fx`, `fy`), 16 bits of fraction each, between its four pixels.
-    #[inline]
-    fn sample(&self, fx: i64, fy: i64) -> [u8; 4] {
-        let (x, y) = ((fx >> 16) as i32, (fy >> 16) as i32);
-        let (u, v) = (((fx >> 8) & 255) as u32, ((fy >> 8) & 255) as u32);
-        let mix = |a: u32, b: u32, t: u32| {
-            const M: u32 = 0x00ff_00ff;
-            let rb = ((a & M) * (256 - t) + (b & M) * t + 0x0080_0080) >> 8 & M;
-            let ga = (((a >> 8) & M) * (256 - t) + ((b >> 8) & M) * t + 0x0080_0080) & !M;
-            rb | ga
-        };
-        let top = mix(self.at(x, y), self.at(x + 1, y), u);
-        let c = mix(top, mix(self.at(x, y + 1), self.at(x + 1, y + 1), u), v).to_le_bytes();
+    /// `n` pixels from `x` at height `y`, between two rows; its edges go on outside.
+    fn line(&self, x: i32, n: usize, y: f32, out: &mut Vec<u8>, spare: &mut Vec<u8>) {
+        let row = |y: i32| (y - self.y).clamp(0, self.h - 1) as usize * self.stride;
+        let (top, v) = (y.floor(), ((y - y.floor()) * 256.0) as u16);
+        let (a, b) = (row(top as i32), row(top as i32 + 1));
+        let (l, r) = ((x - self.x).clamp(0, self.w - 1), (x + n as i32 - self.x).clamp(1, self.w));
+        let l = l.min(r - 1);
+        let (i, m) = (l as usize * 4, (r - l) as usize * 4);
+        // Where the picture's own pixels begin in the line.
+        let at = ((l - (x - self.x)).max(0) as usize).min(n - 1) * 4;
+        let m = m.min(n * 4 - at);
+        out.resize(n * 4, 0);
+        let blend = |to: &mut [u8]| lerp(to, &self.px[a + i..a + i + m], &self.px[b + i..b + i + m], v);
         if self.swap {
-            [c[2], c[1], c[0], c[3]]
+            spare.resize(m, 0);
+            blend(spare);
+            crate::surface::swizzle(spare, &mut out[at..at + m]);
         } else {
-            c
+            blend(&mut out[at..at + m]);
         }
+        let px = |o: &[u8], k: usize| [o[k], o[k + 1], o[k + 2], o[k + 3]];
+        let (first, last) = (px(out, at), px(out, at + m - 4));
+        out[..at].as_chunks_mut::<4>().0.fill(first);
+        out[at + m..].as_chunks_mut::<4>().0.fill(last);
     }
 }
 
@@ -1147,13 +1159,37 @@ mod tests {
         let mut pm = Pixmap::new(W, H).unwrap();
         menu(&mut Canvas::new(pm.as_mut(), 0, 0, W, H));
         let src = Source { px: pm.data(), stride: W as usize * 4, x: 0, y: 0, w: W as i32, h: H as i32, swap: false };
-        let (mut px, mut span) = (Vec::new(), (0, 0));
+        let (mut px, mut span) = ([Vec::new(), Vec::new()], (0, 0));
         b.grown(100, (0, W as i32), 0.0, 1.0, &src, &mut px, |i, n, _| span = (i / 4, n / 4));
         assert_eq!(span, (100, 220));
         // Whole pixels at full size: the picture itself.
-        assert_eq!(px, pm.data()[((100 * W + 100) * 4) as usize..((100 * W + 220) * 4) as usize]);
+        assert_eq!(px[1], pm.data()[((100 * W + 100) * 4) as usize..((100 * W + 220) * 4) as usize]);
         b.grown(100, (0, W as i32), 0.0, 0.985, &src, &mut px, |i, n, _| span = (i / 4, n / 4));
         assert!(span.0 > 100 && span.1 < 220);
+    }
+
+    #[test]
+    fn what_grows_is_sampled_where_it_belongs() {
+        // Red says the column, green the row.
+        let px: Vec<u8> = (0..200u32).flat_map(|y| (0..240u32).flat_map(move |x| [x as u8, y as u8, 0, 255])).collect();
+        let m = Mover { r: (0.0, 0.0, 240.0, 200.0), radius: 0.0, dy: 0.0, opening: true, solid: false, own: true, grow: true, delay: Duration::ZERO };
+        let b = Body::new(m, 1.0);
+        for swap in [false, true] {
+            let src = Source { px: &px, stride: 240 * 4, x: 0, y: 0, w: 240, h: 200, swap };
+            for (grow, y) in [(0.985, 3), (0.985, 100), (0.997, 150), (1.004, 199)] {
+                let mut rows = [Vec::new(), Vec::new()];
+                b.grown(y, (0, 240), 0.0, grow, &src, &mut rows, |i, n, got| {
+                    assert_eq!(got.len(), n - i);
+                    for (k, c) in got.as_chunks::<4>().0.iter().enumerate() {
+                        let x = (i / 4 + k) as f32;
+                        let want = |v: f32, mid: f32, most: f32| (mid + (v + 0.5 - mid) / grow - 0.5).clamp(0.0, most);
+                        let (red, green) = if swap { (c[2], c[1]) } else { (c[0], c[1]) };
+                        assert!((red as f32 - want(x, 120.0, 239.0)).abs() <= 1.1, "{grow} {x}: {red}");
+                        assert!((green as f32 - want(y as f32, 100.0, 199.0)).abs() <= 1.1, "{grow} {y}: {green}");
+                    }
+                });
+            }
+        }
     }
 
     #[test]
