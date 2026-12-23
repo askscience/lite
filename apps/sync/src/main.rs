@@ -4,6 +4,7 @@
 //! lite-sync --daemon       # started by the session; ends at once while sync is off
 //! lite-sync on             # switch sync on (and run)
 //! lite-sync pair           # any message of docs/messages.md, to the one that runs
+//! lite-sync join           # asks for the code the other computer shows
 //! lite-sync                # what it says of itself (JSON)
 //! ```
 
@@ -29,7 +30,7 @@ fn main() {
             Ok(s) => println!("{s}"),
             Err(_) => println!("{}", if Config::load(&config_file()).on { "{\"on\":true,\"running\":false}" } else { "{\"on\":false}" }),
         },
-        Some("--help" | "-h") => println!("usage: lite-sync [--daemon | on | off | pair | join CODE | yes | no | item settings|themes 0|1 | now | ...]"),
+        Some("--help" | "-h") => println!("usage: lite-sync [--daemon | on | off | pair | join | yes | no | item settings|themes 0|1 | now | ...]"),
         Some("--daemon") => {
             if Config::load(&config_file()).on {
                 run();
@@ -47,8 +48,19 @@ fn main() {
             }
             run();
         }
+        Some("join") if args.len() > 1 => {
+            eprintln!("{APP}: every user of this computer can read a command line: give the code to `{APP} join` when it asks");
+            std::process::exit(2);
+        }
         Some(_) => {
-            if !bus::send(APP, &args.join(" ")) {
+            let mut msg = args.join(" ");
+            if msg == "join" {
+                let mut code = String::new();
+                eprint!("the code: ");
+                let _ = std::io::stdin().read_line(&mut code);
+                msg = format!("join {}", code.trim());
+            }
+            if !bus::send(APP, &msg) {
                 eprintln!("{APP}: sync is off (`{APP} on`)");
                 std::process::exit(1);
             }
@@ -95,7 +107,8 @@ fn run() {
         // Tests on one machine: nothing leaves it.
         loopback: std::env::var("LITE_SYNC_NET").is_ok_and(|v| v == "loopback"),
         any_certificate: false,
-        relay_only: false,
+        // Or as if no two computers were on the same network.
+        relay_only: std::env::var("LITE_SYNC_NET").is_ok_and(|v| v == "relay"),
         minute: std::env::var("LITE_SYNC_MINUTE_MS").ok().and_then(|v| v.parse().ok()).map_or(Duration::from_secs(60), |ms: u64| Duration::from_millis(ms.max(100))),
         changed: Box::new(changed),
         told: Box::new(|| {

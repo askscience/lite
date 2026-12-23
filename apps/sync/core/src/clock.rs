@@ -19,8 +19,10 @@ pub struct Stamp {
 
 /// A clock before this (2026) was never set: a dead battery, no network yet.
 const PLAUSIBLE: u64 = 1_767_225_600_000;
-/// How far ahead a stamp may be of a clock that is set.
-const AHEAD: u64 = 2 * 24 * 3600 * 1000;
+/// How far ahead a stamp may be of a clock that is set: enough for a clock that took the
+/// time of day for another zone's. What is further ahead is refused, so a wrong clock
+/// cannot win for ever; within it, whoever sees the stamp goes on from there.
+const AHEAD: u64 = 24 * 3600 * 1000;
 /// And of one that is not (the year 2100).
 const END: u64 = 4_102_444_800_000;
 

@@ -714,6 +714,7 @@ mod tests {
             let at = bad.len() / 2;
             bad[at] ^= 1;
             assert!(b.s.take(&[bad], &b.on, NOW).is_err());
+            assert_eq!(b.text("theme.json"), "", "refused: nothing is written");
         }
         // The later first: the earlier one is refused, and so is a second time.
         assert!(b.s.take(&second, &b.on, NOW + 2).unwrap().touched.themes);
@@ -727,6 +728,33 @@ mod tests {
         // Its own document sent back to a, and one for a stranger.
         assert_eq!(a.s.unseal(&second[0]).map(|_| ()), Err(Refused::Stranger));
         assert_eq!(pc().s.unseal(&second[0]).map(|_| ()), Err(Refused::Group));
+    }
+
+    #[test]
+    fn a_clock_far_ahead_does_not_win_for_ever() {
+        let (mut a, mut b) = (pc(), pc());
+        pair(&mut a, &mut b);
+        a.put("settings.conf", "gap=1\n");
+        meet(&mut a, &mut b, NOW).unwrap();
+        // b thinks it is ten years later: refused, and a's settings stay.
+        b.put("settings.conf", "gap=30\n");
+        b.s.scan(&b.on, NOW + 315_360_000_000);
+        let ob = a.s.offer(&b.s.id(), &a.on);
+        let o = b.s.take_offer(&a.s.id(), &ob).unwrap();
+        let blobs = b.s.blobs(&o, &b.on);
+        assert_eq!(a.s.take(&blobs, &a.on, NOW + 1), Err(Refused::Clock));
+        assert_eq!(a.text("settings.conf"), "gap=1\n");
+        // Its clock is right again: the change comes, as one made now.
+        meet(&mut a, &mut b, NOW + 2).unwrap();
+        assert!(a.text("settings.conf").contains("gap=30"));
+        // Twenty hours ahead: it is taken, and what a changes after that still wins.
+        b.put("settings.conf", "gap=20\n");
+        b.s.scan(&b.on, NOW + 72_000_000);
+        meet(&mut a, &mut b, NOW + 3).unwrap();
+        assert!(a.text("settings.conf").contains("gap=20"));
+        a.put("settings.conf", "gap=2\n");
+        meet(&mut a, &mut b, NOW + 4).unwrap();
+        assert!(b.text("settings.conf").contains("gap=2\n"));
     }
 
     #[test]

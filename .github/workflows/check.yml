@@ -176,6 +176,35 @@ jobs:
           # shellcheck disable=SC2086
           cargo test --release --no-fail-fast $TEST
 
+  # Temporary: lite-sync as the Atom packages have it, to measure it.
+  sync-atom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+      RUSTFLAGS: -C target-cpu=bonnell
+      CFLAGS_x86_64_unknown_linux_musl: -march=bonnell
+      CC_x86_64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: |
+          cargo build --release -p lite-sync
+          cargo build --release -p lite-sync-core --example argon
+          cargo build --release -p lite-sync --example relay-probe
+          mkdir bin
+          cp target/x86_64-unknown-linux-musl/release/lite-sync target/x86_64-unknown-linux-musl/release/examples/argon target/x86_64-unknown-linux-musl/release/examples/relay-probe bin/
+          strip bin/argon bin/relay-probe
+          ls -l bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sync-atom
+          path: bin/
+          retention-days: 3
+
   # The lock screen with real passwords, those of accounts made up in throwaway
   # containers: the packages a user would install, on each distribution
   # (scripts/lock-password-test.py). Nothing is signed or published.

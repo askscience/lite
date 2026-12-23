@@ -7,7 +7,7 @@ Part of the Lite shell. It is off until you switch it on in Settings, Sync; whil
 ```sh
 lite-sync on              # switch it on and run
 lite-sync pair            # show a code (Settings does it with a QR code)
-lite-sync join CODE       # on the other computer; then compare the number on both
+lite-sync join            # on the other computer: asks for the code; then compare the number on both
 lite-sync yes             # it is the same number
 lite-sync item themes 1   # share the themes ("settings" for the settings)
 lite-sync                 # how things are, as JSON
