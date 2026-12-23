@@ -288,16 +288,20 @@ const LINE: f32 = 19.0;
 impl Empty {
     /// Lays out `body` for width `w`; returns the height the state takes.
     pub fn layout(&mut self, text: &Text, body: &str, w: f32) -> f32 {
-        let mut h = Fx::default();
-        h.write(body.as_bytes());
-        h.write_u32(theme::text_scale().to_bits());
-        let hash = h.finish();
+        let hash = Self::hash(body);
         if w != self.width || hash != self.body_hash {
             text.wrap(body, BODY, Weight::Regular, (w - 32.0).max(40.0), &mut self.lines);
             self.width = w;
             self.body_hash = hash;
         }
         DISC + 14.0 + 26.0 + self.lines.len() as f32 * theme::line(LINE)
+    }
+
+    fn hash(body: &str) -> u64 {
+        let mut h = Fx::default();
+        h.write(body.as_bytes());
+        h.write_u32(theme::text_scale().to_bits());
+        h.finish()
     }
 
     /// Lays the state out and paints it, `icon` by its catalog name, centered in a pane `area`, at most
@@ -332,7 +336,13 @@ impl Empty {
         text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), size, Weight::Medium, th.color("palette.text"), room);
         y += 24.0;
         let muted = th.color("palette.muted");
-        for &(a, b) in &self.lines {
+        // Two panes may share one of these: the breaks may be the other text's.
+        let mut own = Vec::new();
+        let same = Self::hash(body) == self.body_hash;
+        if !same {
+            text.wrap(body, BODY, Weight::Regular, (r.2 - 32.0).max(40.0), &mut own);
+        }
+        for &(a, b) in if same { &self.lines } else { &own } {
             if let Some(line) = body.get(a..b) {
                 text.draw_center(cv, line, cx, y.round(), BODY, Weight::Regular, muted);
             }
@@ -355,6 +365,23 @@ mod tests {
         assert!(t.expire(now + TOAST_TIME + Duration::from_millis(1)));
         assert!(!t.shown());
         assert!(!t.expire(now + TOAST_TIME * 2));
+    }
+
+    #[test]
+    fn two_panes_may_share_an_empty_state() {
+        let mut text = crate::Text::new();
+        let (a, b) = ("A long text that takes more than one line in a narrow pane", "Short");
+        let draw = |e: &Empty, text: &mut Text| {
+            let mut pm = resvg::tiny_skia::Pixmap::new(200, 200).unwrap();
+            let mut cv = Canvas::new(pm.as_mut(), 0, 0, 200, 200);
+            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), |_, _, _, _| (), "Title", a);
+            pm.data().to_vec()
+        };
+        let mut e = Empty::default();
+        e.layout(&text, a, 200.0);
+        let alone = draw(&e, &mut text);
+        e.layout(&text, b, 200.0);
+        assert!(draw(&e, &mut text) == alone, "the other text's line breaks");
     }
 
     #[test]
