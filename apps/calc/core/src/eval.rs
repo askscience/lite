@@ -361,7 +361,11 @@ pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
             collect(a, out);
             collect(b, out);
         }
-        Expr::Call(_, args) => args.iter().for_each(|a| collect(a, out)),
+        Expr::Call(name, args) => {
+            // These ask where cells are, not what is in them.
+            let place = matches!(name.as_str(), "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "OFFSET" | "ISFORMULA") && matches!(args.first(), Some(Expr::Ref(_) | Expr::Range(..)));
+            args.iter().skip(usize::from(place)).for_each(|a| collect(a, out));
+        }
         _ => {}
     }
 }
@@ -1007,5 +1011,14 @@ mod tests {
         let v = Workbook { sheets: vec![s], ..Default::default() }.evaluate().remove(0);
         assert_eq!((&v["D1"], &v["D20000"]), (&Value::Number(20_001.0), &Value::Number(2.0)));
         assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn where_cells_are_is_no_circle() {
+        let w = Workbook { sheets: vec![sheet("S", &[("A1", "=COLUMNS(A1:C5)"), ("B2", "=ROW(A1:B9)"), ("C3", "=SUM(OFFSET(C3,1,0,2,1))"), ("C4", "2"), ("C5", "3"), ("D1", "=ROWS(D1:D4)+COLUMN(D1)")])], ..Default::default() };
+        let v = w.evaluate().remove(0);
+        for (k, n) in [("A1", 3.0), ("B2", 1.0), ("C3", 5.0), ("D1", 8.0)] {
+            assert_eq!(v[k], Value::Number(n), "{k}");
+        }
     }
 }

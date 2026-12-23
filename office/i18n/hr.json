@@ -58,5 +58,10 @@
   "lite.office.unlock": "Otvori",
   "lite.office.wrongPassword": "Pogrešna lozinka.",
   "lite.office.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
-  "lite.office.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca"
+  "lite.office.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
+  "lite.office.monthsShort": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
+  "lite.office.weekdaysShort": "pon,uto,sri,čet,pet,sub,ned",
+  "lite.office.titleOnly": "Samo naslov",
+  "lite.office.centeredText": "Centrirani tekst",
+  "lite.office.hideSlide": "Sakrij slajd"
 }

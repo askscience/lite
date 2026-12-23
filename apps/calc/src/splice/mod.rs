@@ -227,7 +227,9 @@ fn format_free(s: &str) -> String {
 fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workbook::CellFormat) -> bool {
     let code = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| n.code());
     let rest = |f: &lite_calc_core::workbook::CellFormat| lite_calc_core::workbook::CellFormat { num: None, ..f.clone() };
-    rest(a) == rest(b) && code(a) == code(b)
+    // A code may be written another way: what it makes in the file tells.
+    let style = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| lite_calc_core::ods_io::OdsStyles::data_xml("n", n));
+    rest(a) == rest(b) && (code(a) == code(b) || style(a) == style(b))
 }
 
 fn same_filter(a: &Sheet, b: &Sheet) -> bool {

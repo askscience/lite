@@ -388,10 +388,8 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
         }
         tag::NUMBER => {
             let num = if id >= 20 {
-                let mut n = me.look.num.clone().unwrap_or(NumFormat { kind: "number".into(), ..Default::default() });
-                let now = n.decimals.unwrap_or(if n.kind == "percent" { 0 } else { 2 });
-                n.decimals = Some(if id == 20 { (now + 1).min(10) } else { now.saturating_sub(1) });
-                Some(n)
+                let n = me.look.num.clone().unwrap_or(NumFormat { kind: "number".into(), ..Default::default() });
+                Some(n.with_decimals(id == 20))
             } else {
                 let k = KINDS[id as usize % KINDS.len()];
                 (k != "general").then(|| NumFormat { kind: k.into(), thousands: matches!(k, "number" | "currency"), ..Default::default() })
