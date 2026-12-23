@@ -934,7 +934,7 @@ fn main() {
     // `lite-files [path]`: a running window opens the path; otherwise this one starts there.
     let cmd = match args.first() {
         // A widget starting the app passes its message (`open <rel>`, `look <rel>`).
-        Some(m) if m.starts_with("open ") || m.starts_with("look ") => m.clone(),
+        Some(m) if ["open ", "look ", "debug "].iter().any(|c| m.starts_with(c)) => m.clone(),
         // A folder opens; a file (an archive or a font this is the app of) shows
         // its preview in its folder.
         Some(p) if p != "show" => {

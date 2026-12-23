@@ -121,10 +121,10 @@ pub fn parse(src: &str) -> Doc {
             flush(&mut doc, &mut para);
             let mut rows = Vec::new();
             while i < lines.len() && lines[i].trim_start().starts_with('|') {
-                rows.push(lines[i].trim());
+                rows.push(lines[i]);
                 i += 1;
             }
-            doc.push(Block::Code { text: rows.join("\n"), quote: 0 });
+            doc.push(Block::Code { text: table(&rows), quote: 0 });
             continue;
         }
         para.push(trimmed);
@@ -132,6 +132,31 @@ pub fn parse(src: &str) -> Doc {
     }
     flush(&mut doc, &mut para);
     doc
+}
+
+/// A table's rows as text in columns, for a fixed width font.
+fn table(rows: &[&str]) -> String {
+    let cells = |r: &str| -> Vec<String> {
+        let r = r.trim().trim_start_matches('|');
+        let r = r.strip_suffix('|').unwrap_or(r).replace("\\|", "\u{1}");
+        r.split('|').map(|c| c.trim().replace('\u{1}', "|")).collect()
+    };
+    let rows: Vec<Vec<String>> = rows.iter().map(|r| cells(r)).collect();
+    let mut wide: Vec<usize> = Vec::new();
+    for (n, r) in rows.iter().enumerate() {
+        wide.resize(wide.len().max(r.len()), 0);
+        for (w, c) in wide.iter_mut().zip(r).filter(|_| n != 1) {
+            *w = (*w).max(c.chars().count());
+        }
+    }
+    let line = |(n, r): (usize, &Vec<String>)| {
+        if n == 1 {
+            return "\u{2500}".repeat(wide.iter().sum::<usize>() + 3 * wide.len().saturating_sub(1));
+        }
+        let s: String = r.iter().zip(&wide).map(|(c, w)| format!("{c:<w$}   ")).collect();
+        s.trim_end().to_string()
+    };
+    rows.iter().enumerate().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn is_list(t: &str) -> bool {
@@ -274,6 +299,13 @@ mod tests {
         assert!(matches!(d.blocks[5], Block::Rule));
         assert!(matches!(d.blocks[6], Block::Para { quote: 1, .. }));
         assert!(matches!(&d.blocks[7], Block::Para { marker: Some(m), .. } if m == "1."));
+    }
+
+    #[test]
+    fn tables_stand_in_columns() {
+        let d = parse("| Day | Miles |\n|---|:--|\n| Monday | 12 |\n| a \\| b |\n");
+        let Block::Code { text, .. } = &d.blocks[0] else { panic!() };
+        assert_eq!(*text, format!("Day      Miles\n{}\nMonday   12\na | b", "\u{2500}".repeat(14)));
     }
 
     #[test]

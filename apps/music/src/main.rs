@@ -942,13 +942,15 @@ fn main() {
     if app::send(APP, &cmd) {
         return;
     }
-    if let Some(p) = cmd.strip_prefix("open ") {
-        proto::send(&format!("open {p}"));
-    }
     let db = open_db().unwrap_or_else(|e| {
         eprintln!("{APP}: {e}");
         std::process::exit(1);
     });
+    // After the database is there: two processes making a new one at once lock
+    // each other out, and the player would play nothing.
+    if let Some(p) = cmd.strip_prefix("open ") {
+        proto::send(&format!("open {p}"));
+    }
     let home = home_dir();
     picture_friendly_malloc();
     app::run(APP, |cx: &mut Cx<Music>| {

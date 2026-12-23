@@ -547,13 +547,9 @@ impl Videos {
         self.player.active()
     }
 
-    /// The window's shadow margin (none in full screen), where subsurfaces start.
+    /// The window's shadow margin (none tiled or in full screen), where subsurfaces start.
     pub fn margin(&self, cx: &Cx<Self>) -> f32 {
-        if cx.is_fullscreen(self.id) {
-            0.0
-        } else {
-            app::window_frame() as f32
-        }
+        cx.window_margin(self.id)
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {

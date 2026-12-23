@@ -388,6 +388,7 @@ impl Preview {
                     l => l,
                 };
                 let mut view = CodeView::new(12.5);
+                view.viewer = true;
                 view.compact = true;
                 view.set_text(&s, text);
                 view.set_wrap(true, text);
@@ -880,7 +881,7 @@ impl Preview {
         let grown = match &mut self.play {
             Some(Play::Film { view, room, .. }) => {
                 // Its place counts from the surface's corner: the shadow is around the window.
-                let m = if cx.is_fullscreen(id) { 0.0 } else { lite_ui::app::window_frame() as f32 };
+                let m = cx.window_margin(id);
                 let r = want.map(|r| (r.0 + m, r.1 + m, r.2, r.3));
                 let before = view.rect();
                 view.place(r);
