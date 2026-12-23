@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Плочки",
   "settings.desktop.gap": "Отстояние",
   "hud.windowMenu": "Меню на прозореца",
-  "settings.appearance.windowMenu.menubar": "Лента с менюта, като на Mac",
+  "settings.appearance.windowMenu.menubar": "Менюта в горната лента",
   "settings.appearance.windowMenu.single": "Един елемент: името на прозореца",
   "settings.appearance.windowMenu.off": "Изключено",
   "lite.settings.background": "Фон",

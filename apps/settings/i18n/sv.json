@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Sida vid sida",
   "settings.desktop.gap": "Mellanrum",
   "hud.windowMenu": "Fönstermeny",
-  "settings.appearance.windowMenu.menubar": "Menyrad som på en Mac",
+  "settings.appearance.windowMenu.menubar": "Menyer i det övre fältet",
   "settings.appearance.windowMenu.single": "Ett objekt: fönstrets namn",
   "settings.appearance.windowMenu.off": "Av",
   "lite.settings.background": "Bakgrund",

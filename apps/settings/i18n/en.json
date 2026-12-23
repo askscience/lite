@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Tiling",
   "settings.desktop.gap": "Gap",
   "hud.windowMenu": "Window menu",
-  "settings.appearance.windowMenu.menubar": "Menu bar, as on a Mac",
+  "settings.appearance.windowMenu.menubar": "Menus in the top bar",
   "settings.appearance.windowMenu.single": "One item: the window's name",
   "settings.appearance.windowMenu.off": "Off",
   "lite.settings.background": "Background",

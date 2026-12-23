@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Мозаїка",
   "settings.desktop.gap": "Проміжок",
   "hud.windowMenu": "Меню вікна",
-  "settings.appearance.windowMenu.menubar": "Рядок меню, як на Mac",
+  "settings.appearance.windowMenu.menubar": "Меню на верхній панелі",
   "settings.appearance.windowMenu.single": "Один пункт: назва вікна",
   "settings.appearance.windowMenu.off": "Вимкнено",
   "lite.settings.background": "Фон",

@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Csempézés",
   "settings.desktop.gap": "Hézag",
   "hud.windowMenu": "Ablakmenü",
-  "settings.appearance.windowMenu.menubar": "Menüsor, mint a Macen",
+  "settings.appearance.windowMenu.menubar": "Menük a felső sávon",
   "settings.appearance.windowMenu.single": "Egy elem: az ablak neve",
   "settings.appearance.windowMenu.off": "Ki",
   "lite.settings.background": "Háttér",

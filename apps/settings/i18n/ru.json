@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Мозаика",
   "settings.desktop.gap": "Отступ",
   "hud.windowMenu": "Меню окна",
-  "settings.appearance.windowMenu.menubar": "Строка меню, как на Mac",
+  "settings.appearance.windowMenu.menubar": "Меню на верхней панели",
   "settings.appearance.windowMenu.single": "Один пункт: название окна",
   "settings.appearance.windowMenu.off": "Выключено",
   "lite.settings.background": "Фон",

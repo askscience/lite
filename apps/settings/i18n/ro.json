@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Plasare automată",
   "settings.desktop.gap": "Spațiu",
   "hud.windowMenu": "Meniul ferestrei",
-  "settings.appearance.windowMenu.menubar": "Bară de meniuri, ca pe Mac",
+  "settings.appearance.windowMenu.menubar": "Meniuri în bara de sus",
   "settings.appearance.windowMenu.single": "Un element: numele ferestrei",
   "settings.appearance.windowMenu.off": "Oprit",
   "lite.settings.background": "Fundal",

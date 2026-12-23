@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Mosaïque",
   "settings.desktop.gap": "Espacement",
   "hud.windowMenu": "Menu de la fenêtre",
-  "settings.appearance.windowMenu.menubar": "Barre de menus, comme sur Mac",
+  "settings.appearance.windowMenu.menubar": "Menus dans la barre du haut",
   "settings.appearance.windowMenu.single": "Un élément : le nom de la fenêtre",
   "settings.appearance.windowMenu.off": "Désactivé",
   "lite.settings.background": "Arrière-plan",

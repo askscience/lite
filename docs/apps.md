@@ -68,7 +68,7 @@ under it. The launcher and power buttons send `toggle` to their apps. The
 button of the open panel or menu stays lit.
 
 The window's menus (LiteAura's `window_menu`, Settings > Desktop): in the menu
-bar (the default), as on a Mac, the focused window's icon and name, then a title
+bar (the default), the focused window's icon and name, then a title
 for each of its menus: File, Edit, View, Go, and an app's own. The name's menu
 holds what belongs to the app (its settings) and to the window (full screen,
 close). A press opens a menu and a press on its title closes it; with one open the

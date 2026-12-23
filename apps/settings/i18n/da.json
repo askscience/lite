@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Fliselayout",
   "settings.desktop.gap": "Mellemrum",
   "hud.windowMenu": "Vinduesmenu",
-  "settings.appearance.windowMenu.menubar": "Menulinje som på en Mac",
+  "settings.appearance.windowMenu.menubar": "Menuer i topbjælken",
   "settings.appearance.windowMenu.single": "Ét punkt: vinduets navn",
   "settings.appearance.windowMenu.off": "Fra",
   "lite.settings.background": "Baggrund",

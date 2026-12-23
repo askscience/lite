@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Laatoitus",
   "settings.desktop.gap": "Väli",
   "hud.windowMenu": "Ikkunavalikko",
-  "settings.appearance.windowMenu.menubar": "Valikkorivi kuten Macissa",
+  "settings.appearance.windowMenu.menubar": "Valikot yläpalkissa",
   "settings.appearance.windowMenu.single": "Yksi kohde: ikkunan nimi",
   "settings.appearance.windowMenu.off": "Pois",
   "lite.settings.background": "Tausta",

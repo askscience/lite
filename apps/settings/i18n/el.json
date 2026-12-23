@@ -12,7 +12,7 @@
   "settings.desktop.mode.tiling": "Πλακίδια",
   "settings.desktop.gap": "Κενό",
   "hud.windowMenu": "Μενού παραθύρου",
-  "settings.appearance.windowMenu.menubar": "Γραμμή μενού, όπως στο Mac",
+  "settings.appearance.windowMenu.menubar": "Μενού στην επάνω γραμμή",
   "settings.appearance.windowMenu.single": "Ένα στοιχείο: το όνομα του παραθύρου",
   "settings.appearance.windowMenu.off": "Ανενεργό",
   "lite.settings.background": "Φόντο",
