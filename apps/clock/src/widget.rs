@@ -148,6 +148,8 @@ struct Data {
     pinned: String,
     /// The next alarm or timer, in ms.
     due: Option<i64>,
+    /// The color of the cards: the hour's.
+    sky: wui::Hue,
 }
 
 pub struct Widgets {
@@ -181,6 +183,21 @@ fn until_text(ms: i64) -> String {
         i18n::tf("plugin.clock.widget.until.hm", &[("h", &hs), ("m", &ms)])
     } else {
         i18n::tf("plugin.clock.widget.until.m", &[("m", &ms)])
+    }
+}
+
+/// The sky's color at `now`: dawn, day, dusk, night.
+fn sky(now: i64) -> wui::Hue {
+    use chrono::{TimeZone, Timelike};
+    sky_at(chrono::Local.timestamp_millis_opt(now).single().map_or(12, |t| t.hour()))
+}
+
+fn sky_at(hour: u32) -> wui::Hue {
+    match hour {
+        5..=7 => wui::Hue::Orange,
+        8..=16 => wui::Hue::Sky,
+        17..=20 => wui::Hue::Of(214, 96, 140),
+        _ => wui::Hue::Of(96, 104, 220),
     }
 }
 
@@ -237,6 +254,7 @@ impl Data {
             }
         };
         self.ok = true;
+        self.sky = sky(now);
         self.sw = crate::load_state().1;
         stopwatch_count(&mut self.sw_count, &self.sw, now);
 
@@ -273,10 +291,16 @@ impl Data {
         self.due = alarm_due.chain(timer_due).min();
     }
 
-    fn refresh_minute(&mut self, now: i64) {
+    /// Returns whether anything on the cards changes with this minute.
+    fn refresh_minute(&mut self, now: i64) -> bool {
+        let sky = sky(now);
+        let mut changed = std::mem::replace(&mut self.sky, sky) != sky;
         if let Some(a) = &mut self.alarm {
-            a.when = when_text(&a.a, now);
+            let when = when_text(&a.a, now);
+            changed |= when != a.when;
+            a.when = when;
         }
+        changed
     }
 
     fn running(&self) -> bool {
@@ -458,8 +482,9 @@ impl View {
         let th = lite_ui::theme::current();
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
-        let accent = wui::tint();
+        wui::character(d.sky);
         dw::paint_card(cv, self.w, self.h);
+        let accent = wui::tint();
         let alarm_on = d.alarm.as_ref().is_some_and(|a| a.a.enabled);
         for p in &self.parts {
             match *p {
@@ -720,8 +745,9 @@ impl App for Widgets {
             self.repaint_all(cx);
         } else if now / 60_000 != self.minute {
             self.minute = now / 60_000;
-            self.d.refresh_minute(now);
-            self.repaint_all(cx);
+            if self.d.refresh_minute(now) {
+                self.repaint_all(cx);
+            }
         }
         if self.d.running() {
             let mut changed = [false; 2];
@@ -773,7 +799,6 @@ impl App for Widgets {
 
 /// Runs the widget process until no clock widget is left on the desktop.
 pub fn run(db: Option<Db>) {
-    wui::character(wui::Hue::Amber);
     app::run(&dw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             db,
@@ -795,6 +820,11 @@ pub fn run(db: Option<Db>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sky_changes_four_times_a_day() {
+        assert_eq!((0..24).filter(|&h| sky_at(h) != sky_at((h + 1) % 24)).collect::<Vec<_>>(), [4, 7, 16, 20]);
+    }
 
     #[test]
     fn alarm_due_and_open_messages() {

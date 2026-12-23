@@ -308,7 +308,7 @@ impl Widgets {
             let (cx, cy) = match hero.fade {
                 Fade::Right { text, .. } => (text / 2.0, card.3 / 2.0),
                 Fade::Down { text, .. } => (card.2 / 2.0, text / 2.0),
-                Fade::None => (card.2 / 2.0, card.3 / 2.0),
+                Fade::Under { .. } | Fade::None => (card.2 / 2.0, card.3 / 2.0),
             };
             icons::broadcast(cv, card.0 + cx, card.1 + cy, 52.0, fade(lite_ui::tiny_skia::Color::WHITE, 0.92));
         }

@@ -12,6 +12,8 @@ pub enum Icon {
     Drive,
     Burn,
     Network,
+    Cpu,
+    Memory,
     /// A battery filled to 0..=4 quarters.
     Battery(u8),
     BatteryCharging,
@@ -26,6 +28,8 @@ impl Icon {
             Icon::Drive => "ui/drive",
             Icon::Burn => "ui/burn",
             Icon::Network => "ui/network",
+            Icon::Cpu => "ui/speed",
+            Icon::Memory => "ui/layers",
             Icon::Battery(0) => "hud/battery-0",
             Icon::Battery(1) => "hud/battery-1",
             Icon::Battery(2) => "hud/battery-2",

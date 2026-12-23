@@ -3,10 +3,10 @@
 //!
 //! * 1x1: one capture button (the whole screen; `config.mode` may pick
 //!   `region` or `window`);
-//! * 2x2: the last shot's thumbnail over three round capture buttons
-//!   (whole screen, region, window);
-//! * 4x2: the thumbnail on the left; on the right what was captured, when
-//!   and how big, and the three buttons.
+//! * 2x2: the last shot fills the card and fades into its own color, with three
+//!   round capture buttons on it (whole screen, region, window);
+//! * 4x2: the shot on the left fading towards the right; there what was captured,
+//!   when and how big, and the three buttons.
 //!
 //! A button runs the same quick shot as the Print keys (`lite-screenshot
 //! full`: saved, copied, announced); the thumbnail opens the shot in the
@@ -22,12 +22,13 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_screenshot_core::grab;
 use lite_screenshot_core::store::{self, Shot};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::button::IconButton;
-use lite_ui::canvas::{fill_rrect, Canvas};
+use lite_ui::backdrop::{self, Backdrops, Fade, Load};
+use lite_ui::canvas::Canvas;
+use lite_ui::color::{fade, mix};
 use lite_ui::icons::IconFn;
-use lite_ui::tiny_skia::{Color, Pixmap};
+use lite_ui::tiny_skia::Color;
 use lite_ui::widget as wui;
-use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
+use lite_ui::{i18n, icon, inside, theme, widgets, Text, Weight, R};
 
 use crate::{describe, load_thumb, open_db, when, APP, USER};
 
@@ -46,9 +47,6 @@ fn ic_window(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
 fn ic_crop(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
     icon::draw(cv, "ui/crop", x, y, s, c);
 }
-fn ic_image(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
-    icon::draw(cv, "ui/image", x, y, s, c);
-}
 
 const MODE_ICON: [IconFn; 3] = [ic_full, ic_region, ic_window];
 
@@ -65,8 +63,8 @@ struct Surf {
     w: f32,
     h: f32,
     head: Option<R>,
-    thumb: Option<R>,
     info: Option<R>,
+    empty: Option<wui::EmptyBox>,
     buttons: Vec<(usize, f32, f32, f32)>,
     hits: Vec<(R, Hit)>,
     hover: Option<Hit>,
@@ -78,7 +76,7 @@ struct Widgets {
     text: Text,
     db: Option<Db>,
     last: Option<Shot>,
-    pm: Option<Pixmap>,
+    backs: Option<Backdrops>,
     can_grab: bool,
     surfs: Vec<Surf>,
 }
@@ -92,12 +90,7 @@ impl Widgets {
         if self.db.is_none() {
             self.db = open_db();
         }
-        let last = self.db.as_ref().and_then(|db| store::list(db, USER, 1).ok()).and_then(|mut v| v.pop());
-        let same = matches!((&last, &self.last), (Some(a), Some(b)) if a.id == b.id && a.updated_at == b.updated_at);
-        if !same {
-            self.pm = last.as_ref().and_then(|s| load_thumb(&self.home, &s.id));
-        }
-        self.last = last;
+        self.last = self.db.as_ref().and_then(|db| store::list(db, USER, 1).ok()).and_then(|mut v| v.pop());
         self.can_grab = grab::available();
     }
 
@@ -112,12 +105,11 @@ impl Widgets {
         let s = &mut self.surfs[i];
         s.hits.clear();
         s.buttons.clear();
-        (s.head, s.thumb, s.info) = (None, None, None);
+        (s.head, s.info, s.empty) = (None, None, None);
         if s.w <= 0.0 {
             return;
         }
-        let f = lw::FRAME as f32;
-        let card = (f, f, s.w - 2.0 * f, s.h - 2.0 * f);
+        let card = lw::card_rect(s.w, s.h);
         if s.item.w <= 1 || s.item.h <= 1 {
             // One big button in the middle of the card.
             let (cx, cy) = (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0);
@@ -127,42 +119,30 @@ impl Widgets {
             return;
         }
         let b = wui::body(card);
-        let head = (b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0);
-        s.head = Some(head);
-        s.hits.push((head, Hit::Head));
-        let top = b.1 + wui::HEAD_H + wui::GAP;
-        let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
-        let row_h = BTN + 4.0;
-        if s.item.w >= 4 {
-            let tw = (area.2 * 0.48).round();
-            let thumb = (area.0, area.1, tw, area.3);
-            s.thumb = Some(thumb);
-            let rx = area.0 + tw + 14.0;
-            let rw = (area.0 + area.2 - rx).max(0.0);
-            s.info = Some((rx, area.1, rw, (area.3 - row_h).max(0.0)));
-            let gap = ((rw - 3.0 * BTN) / 2.0).clamp(6.0, 14.0);
-            let cy = area.1 + area.3 - BTN / 2.0;
-            for k in 0..3 {
-                s.buttons.push((k, rx + BTN / 2.0 + k as f32 * (BTN + gap), cy, BTN));
+        let wide = s.item.w >= 4;
+        let cy = b.1 + b.3 - BTN / 2.0;
+        let gap = 12.0;
+        let total = 3.0 * BTN + 2.0 * gap;
+        // At the right end of a wide card, in the middle of a small one.
+        let x0 = if wide { b.0 + b.2 - total } else { b.0 + (b.2 - total) / 2.0 } + BTN / 2.0;
+        for k in 0..3 {
+            s.buttons.push((k, x0 + k as f32 * (BTN + gap), cy, BTN));
+        }
+        if self.last.is_some() {
+            s.hits.push((card, Hit::Thumb));
+            let head = (b.0 - 2.0, b.1, 32.0, 32.0);
+            s.head = Some(head);
+            s.hits.push((head, Hit::Head));
+            if wide {
+                let x = card.0 + (card.2 * 0.5).round();
+                s.info = Some((x, b.1, b.0 + b.2 - x, b.3 - BTN - 8.0));
             }
         } else {
-            let thumb = (area.0, area.1, area.2, (area.3 - row_h - 4.0).max(0.0));
-            s.thumb = Some(thumb);
-            let gap = 12.0;
-            let total = 3.0 * BTN + 2.0 * gap;
-            let x0 = area.0 + (area.2 - total) / 2.0 + BTN / 2.0;
-            let cy = area.1 + area.3 - BTN / 2.0;
-            for k in 0..3 {
-                s.buttons.push((k, x0 + k as f32 * (BTN + gap), cy, BTN));
-            }
+            s.hits.push((card, Hit::Head));
+            s.empty = Some(wui::empty_layout(&self.text, (b.0, b.1, b.2, b.3 - BTN - 10.0), None));
         }
         for &(k, x, y, d) in &s.buttons {
             s.hits.push(((x - d / 2.0, y - d / 2.0, d, d), Hit::Capture(k)));
-        }
-        if self.last.is_some() {
-            if let Some(t) = s.thumb {
-                s.hits.push((t, Hit::Thumb));
-            }
         }
     }
 
@@ -189,11 +169,16 @@ impl Widgets {
             cx.quit();
             return;
         }
+        if let Some(b) = &mut self.backs {
+            for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+                b.forget(s.id as u64);
+            }
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, head: None, thumb: None, info: None, buttons: Vec::new(), hits: Vec::new(), hover: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, head: None, info: None, empty: None, buttons: Vec::new(), hits: Vec::new(), hover: None }),
             }
         }
         for id in fresh {
@@ -205,55 +190,60 @@ impl Widgets {
     }
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         cv.fill(Color::TRANSPARENT);
-        let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
         let s = &self.surfs[i];
         let hover = s.hover;
         let off = !self.can_grab;
-        if s.head.is_some() {
-            let b = wui::body(card);
-            let label = String::from(i18n::t("plugin.screenshot.meta.name"));
-            wui::head(cv, &mut self.text, b, Some(ic_crop as IconFn), &label, "", hover == Some(Hit::Head));
-        }
-        if let Some(t) = s.thumb {
-            fill_rrect(cv, t.0, t.1, t.2, t.3, 10.0, th.color("control.button_secondary"));
-            match &self.pm {
-                Some(pm) if self.last.is_some() => {
-                    let k = (t.2 / pm.width() as f32).min(t.3 / pm.height() as f32);
-                    let (dw, dh) = ((pm.width() as f32 * k).round(), (pm.height() as f32 * k).round());
-                    let dest = ((t.0 + (t.2 - dw) / 2.0).round(), (t.1 + (t.3 - dh) / 2.0).round(), dw, dh);
-                    lite_ui::imageview::paint_scaled(cv, pm.as_ref(), dest, dest, lite_ui::imageview::Quality::Best);
-                    if hover == Some(Hit::Thumb) {
-                        lite_ui::widgets::highlight(cv, t, 10.0, 0.08, 1.0);
-                    }
+        let card = lw::card_rect(s.w, s.h);
+        let mut t = wui::tones();
+        let mut first = (t.accent, t.on_accent);
+        match (&self.last, &mut self.backs) {
+            (Some(last), Some(backs)) if s.item.w >= 2 => {
+                let radius = lw::paint_shell(cv, card);
+                let (id, home) = (last.id.clone(), self.home.clone());
+                let key = format!("{} {}", last.id, last.updated_at);
+                let load = move || Box::new(move |w, h| load_thumb(&home, &id).and_then(|pm| backdrop::cover(&pm, w, h))) as Load;
+                let fade_to = match s.info {
+                    Some(r) => Fade::Right { picture: (card.2 * 0.62).round(), text: r.0 - card.0 - 6.0 },
+                    None => Fade::Down { picture: card.3, text: card.3 - BTN - 26.0 },
+                };
+                let has;
+                (t, has) = backs.paint(cv, s.id as u64, card, radius, fade_to, Some((key.as_str(), load)), wui::tint());
+                first = (t.text, t.ground);
+                if !has {
+                    icon::draw(cv, "ui/image", card.0 + card.2 * if s.info.is_some() { 0.25 } else { 0.5 }, card.1 + card.3 * 0.4, 40.0, fade(Color::WHITE, 0.9));
                 }
-                _ => {
-                    ic_image(cv, t.0 + t.2 / 2.0, t.1 + t.3 / 2.0 - 8.0, 22.0, muted);
-                    let msg = i18n::t(if off { "plugin.screenshot.error.unsupported" } else { "plugin.screenshot.empty.title" });
-                    let tw = self.text.width(msg, 11.5, Weight::Regular).min(t.2 - 12.0);
-                    self.text.draw_fit(cv, msg, (t.0 + (t.2 - tw) / 2.0).round(), (t.1 + t.3 / 2.0 + 20.0).round(), 11.5, Weight::Regular, muted, t.2 - 12.0);
+                if hover == Some(Hit::Thumb) {
+                    widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.06, 1.0);
                 }
             }
+            _ => {
+                lw::paint_card(cv, s.w, s.h);
+            }
+        }
+        if let Some(r) = s.head {
+            wui::badge(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2, "ui/crop", &t, hover == Some(Hit::Head));
+        }
+        if let Some(e) = &s.empty {
+            let msg = i18n::t(if off { "plugin.screenshot.error.unsupported" } else { "plugin.screenshot.empty.title" });
+            wui::empty(cv, &mut self.text, e, ic_crop, msg, None, false);
         }
         if let (Some(r), Some(last)) = (s.info, &self.last) {
             let (ow, oh) = last.output_size();
-            self.text.draw_fit(cv, &describe(last), r.0, (r.1 + 14.0).round(), 13.5, Weight::Medium, fg, r.2);
-            self.text.draw_fit(cv, &when(&last.created_at), r.0, (r.1 + 32.0).round(), 12.0, Weight::Regular, muted, r.2);
-            self.text.draw_fit(cv, &format!("{ow} \u{00d7} {oh}"), r.0, (r.1 + 49.0).round(), 12.0, Weight::Regular, muted, r.2);
+            let n = wui::lines(cv, &mut self.text, &describe(last), r.0, r.1 + 16.0, r.2, 18.0, 22.0, Weight::Medium, t.text, 2);
+            let y = r.1 + 14.0 + n as f32 * 22.0;
+            self.text.draw_fit(cv, &when(&last.created_at), r.0, (y + 6.0).round(), 12.5, Weight::Regular, t.muted, r.2);
+            self.text.draw_fit(cv, &format!("{ow} \u{00d7} {oh}"), r.0, (y + 24.0).round(), 12.5, Weight::Regular, t.muted, r.2);
         }
-        let buttons = s.buttons.clone();
-        for (k, x, y, d) in buttons {
+        for &(k, x, y, d) in &s.buttons {
             let on = hover == Some(Hit::Capture(k)) && !off;
             if d >= wui::ACTION {
                 wui::action(cv, x, y, MODE_ICON[k], wui::Tone::Accent, on);
                 continue;
             }
-            let b = IconButton::draw(MODE_ICON[k]).size(18.0).disabled(off);
-            let b = if k == 0 { b.accent() } else { b.fill(th.color("control.button_secondary")) };
-            b.paint(cv, (x - d / 2.0, y - d / 2.0, d, d), if on { 1.0 } else { 0.0 });
+            let (bg, fg) = if k == 0 { first } else { (mix(t.ground, t.text, 0.16), t.text) };
+            let see = |c: Color| if off { fade(c, 0.4) } else { c };
+            wui::round(cv, x, y, d, MODE_ICON[k], see(bg), see(fg), on);
         }
     }
 }
@@ -315,7 +305,15 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        Vec::new()
+        self.backs.iter().map(Backdrops::fd).collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            for s in &self.surfs {
+                cx.mark(s.id);
+            }
+        }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
@@ -328,8 +326,9 @@ pub fn run() {
         return;
     }
     let home = crate::home();
+    wui::character(wui::Hue::Violet);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), home, text: Text::new(), db: None, last: None, pm: None, can_grab: false, surfs: Vec::new() };
+        let mut w = Widgets { host: Host::default(), home, text: Text::new(), db: None, last: None, backs: Backdrops::new().ok(), can_grab: false, surfs: Vec::new() };
         w.load();
         w.sync(cx);
         w

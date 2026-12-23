@@ -29,7 +29,7 @@ use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item as Placed};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::{fill_circle, fill_rrect};
-use lite_ui::color::fade;
+use lite_ui::color::{fade, mix};
 use lite_ui::widget;
 use lite_ui::{i18n, inside, theme, Canvas, Text, Weight, R};
 
@@ -347,6 +347,9 @@ impl Widgets {
         if s.w <= 0.0 {
             return;
         }
+        // The card has the color of the calendar the next event is in.
+        let next = s.rows.iter().find(|r| !r.over).and_then(|r| self.items.get(r.item));
+        widget::character(next.map_or(widget::Hue::Red, |it| it.color.into()));
         lw::paint_card(cv, s.w, s.h);
         let th = theme::current();
         let fg = th.color("palette.text");
@@ -417,7 +420,7 @@ impl Widgets {
             let title = if it.title.is_empty() { i18n::t("plugin.calendar.widget.untitled") } else { it.title.as_str() };
             let mid = r.1 + r.3 / 2.0;
             text.draw_fit(cv, title, r.0 + 15.0, (mid - 2.5).round(), 13.5, Weight::Medium, fade(fg, k), r.2 - 21.0);
-            text.draw_fit(cv, &row.sub, r.0 + 15.0, (mid + 13.0).round(), 12.0, Weight::Regular, fade(muted, k), r.2 - 21.0);
+            text.draw_fit(cv, &row.sub, r.0 + 15.0, (mid + 13.0).round(), 12.0, Weight::Regular, fade(mix(muted, fg, 0.4), k), r.2 - 21.0);
         }
     }
 
@@ -520,7 +523,6 @@ pub fn run(db: Db) {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
-    widget::character(widget::Hue::Red);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             host: Host::default(),

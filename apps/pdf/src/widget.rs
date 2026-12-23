@@ -4,28 +4,28 @@
 //! One process draws every placed `recent` widget on its own bottom-layer
 //! surface (`lite_core::widgets::Host`). Sizes:
 //!
-//! * 2x2: the PDFs opened last, one row each (icon, name, pages);
-//! * 4x2: the same in two columns, with the folder (one on a narrow card);
-//! * 4x4: the latest PDF's first page big, the others under it.
+//! * 2x2: the latest PDF's name, and two more;
+//! * 4x2: its first page at the left, the others beside it;
+//! * 4x4: its first page big, the others under it.
 //!
-//! The PDFs are the window's recent list ([`store::recent`]); the 4x4 page is
-//! drawn once by PdfCraft's renderer (about 480 px wide) and kept until that
-//! file changes. A row opens its PDF in the window, the head or the empty
-//! state the window. Read again on `refresh` (the window and the MCP tools
+//! The PDFs are the window's recent list ([`store::recent`]); the page is drawn once
+//! by PdfCraft's renderer (about 480 px wide), off the UI thread, and kept at the
+//! card's size until that file changes. A name or the page opens its PDF in the
+//! window, the rest of the card the window ([`lite_ui::recents`]). Read again on `refresh` (the window and the MCP tools
 //! send it), on `reload` (the layout changed) and every minute.
 
 use std::os::fd::BorrowedFd;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use lite_core::widgets::{self as lw, Host, Item};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rrect, Canvas};
-use lite_ui::icons::IconFn;
+use lite_ui::backdrop::{self, Backdrops, Fade, Load, Look, Spec};
+use lite_ui::canvas::Canvas;
 use lite_ui::tiny_skia::Pixmap;
-use lite_ui::widget::{self as wui, Art, EmptyBox};
-use lite_ui::{i18n, icon, inside, pages, theme, Text, Weight, R};
+use lite_ui::recents::{self, Hit, Recents};
+use lite_ui::widget as wui;
+use lite_ui::{i18n, icon, Text, R};
 
 use crate::{render, store, APP};
 
@@ -34,22 +34,12 @@ const RECENT_MAX: usize = 12;
 /// LiteAura's `PREVIEW_WIDTH`.
 const PREVIEW_W: f32 = 480.0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Hit {
-    Head,
-    Empty,
-    File(usize),
-}
-
 struct Surf {
     id: Id,
     item: Item,
     w: f32,
     h: f32,
-    rows: Vec<(usize, R)>,
-    hero: Option<R>,
-    empty: Option<EmptyBox>,
-    hits: Vec<(R, Hit)>,
+    rec: Recents,
     hover: Option<Hit>,
 }
 
@@ -57,8 +47,9 @@ struct Widgets {
     host: Host,
     text: Text,
     docs: Vec<store::Recent>,
-    /// The latest PDF's first page: its path, when it changed, the picture.
-    preview: Option<(PathBuf, Option<SystemTime>, Option<Pixmap>)>,
+    /// The first page of the latest one, for each card that shows it: drawn off the
+    /// UI thread, once per file, change and size.
+    pages: Option<Backdrops>,
     surfs: Vec<Surf>,
     next_refresh: Instant,
 }
@@ -87,17 +78,6 @@ impl Widgets {
     fn load(&mut self) {
         self.docs = store::recent();
         self.docs.truncate(RECENT_MAX);
-        let wants_hero = self.surfs.iter().any(|s| s.item.w >= 4 && s.item.h >= 4);
-        self.preview = match self.docs.first() {
-            Some(d) if wants_hero => {
-                let mtime = crate::doc::mtime(&d.path);
-                match self.preview.take() {
-                    Some(p) if p.0 == d.path && p.1 == mtime => Some(p),
-                    _ => Some((d.path.clone(), mtime, first_page(&d.path))),
-                }
-            }
-            _ => None,
-        };
     }
 
     fn layout_all(&mut self, cx: &mut Cx<Self>) {
@@ -108,65 +88,25 @@ impl Widgets {
     }
 
     fn layout(&mut self, i: usize) {
-        let n_docs = self.docs.len();
+        let (card, n) = (self.card(i), self.docs.len());
         let s = &mut self.surfs[i];
-        s.rows.clear();
-        s.hits.clear();
-        s.empty = None;
-        s.hero = None;
-        if s.w <= 0.0 {
-            return;
-        }
-        let f = lw::FRAME as f32;
-        let b = wui::body((f, f, s.w - 2.0 * f, s.h - 2.0 * f));
-        s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
-        let top = b.1 + wui::HEAD_H + wui::GAP;
-        let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
-        if n_docs == 0 {
-            s.empty = Some(wui::empty_layout(&self.text, area, None));
-            s.hits.push((area, Hit::Empty));
-            return;
-        }
-        let (wide, tall) = (s.item.w >= 4, s.item.h >= 4);
-        let mut y = area.1;
-        let mut first = 0;
-        if wide && tall {
-            let hh = (area.3 * 0.6).round();
-            let r = (area.0, y, area.2, hh);
-            s.hero = Some(r);
-            s.hits.push((r, Hit::File(0)));
-            y += hh + wui::GAP;
-            first = 1;
-        }
-        let cols = if wide && area.2 >= 300.0 { 2 } else { 1 };
-        let gap = 10.0;
-        let cw = ((area.2 - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-        let room = area.1 + area.3 - y;
-        let left = n_docs.saturating_sub(first);
-        let rows = wui::fit_rows(std::iter::repeat_n(wui::ROW_H, left.div_ceil(cols)), wui::ROW_GAP, room);
-        for k in 0..(rows * cols).min(left) {
-            let (col, row) = (k % cols, k / cols);
-            let r = (area.0 + col as f32 * (cw + gap), y + row as f32 * (wui::ROW_H + wui::ROW_GAP), cw, wui::ROW_H);
-            s.hits.push((r, Hit::File(first + k)));
-            s.rows.push((first + k, r));
-        }
+        s.rec = if s.w > 0.0 { Recents::layout(&self.text, card, (s.item.w, s.item.h), n, false) } else { Recents::default() };
     }
 
     fn hit_at(&self, i: usize, x: f32, y: f32) -> Option<Hit> {
-        self.surfs[i].hits.iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+        self.surfs[i].rec.hit(self.card(i), x, y)
+    }
+
+    fn card(&self, i: usize) -> R {
+        lw::card_rect(self.surfs[i].w, self.surfs[i].h)
     }
 
     fn set_hover(&mut self, cx: &mut Cx<Self>, i: usize, h: Option<Hit>) {
         let s = &mut self.surfs[i];
-        if s.hover == h {
-            return;
+        if s.hover != h {
+            s.hover = h;
+            cx.mark(s.id);
         }
-        for old in [s.hover, h].into_iter().flatten() {
-            if let Some((r, _)) = s.hits.iter().find(|(_, x)| *x == old) {
-                cx.mark_area(s.id, (r.0 - 6.0, r.1 - 6.0, r.2 + 12.0, r.3 + 12.0));
-            }
-        }
-        s.hover = h;
     }
 
     fn sync(&mut self, cx: &mut Cx<Self>) {
@@ -175,11 +115,16 @@ impl Widgets {
             cx.quit();
             return;
         }
+        if let Some(b) = &mut self.pages {
+            for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+                b.forget(s.id as u64);
+            }
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, rows: Vec::new(), hero: None, empty: None, hits: Vec::new(), hover: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, rec: Recents::default(), hover: None }),
             }
         }
         for id in fresh {
@@ -202,55 +147,29 @@ impl Widgets {
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
         cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
-        let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
-        let b = wui::body(card);
-        let hover = self.surfs[i].hover;
-        let label = String::from(i18n::t("plugin.pdf.widget.label"));
-        wui::head(cv, &mut self.text, b, Some(app_icon as IconFn), &label, "", hover == Some(Hit::Head));
-        if let Some(e) = self.surfs[i].empty {
-            wui::empty(cv, &mut self.text, &e, app_icon, i18n::t("plugin.pdf.widget.empty"), None, false);
-            return;
-        }
-        let wide = self.surfs[i].item.w >= 4;
-        if let Some(r) = self.surfs[i].hero {
-            self.paint_hero(cv, r, hover == Some(Hit::File(0)));
-        }
-        let rows = self.surfs[i].rows.clone();
-        for (k, r) in rows {
-            let title = self.docs[k].title.clone();
-            let sub = self.subline(k, wide);
-            let on = if hover == Some(Hit::File(k)) { 1.0 } else { 0.0 };
-            wui::row(cv, &mut self.text, r, Some(Art::Icon(app_icon, None)), &title, &sub, 0.0, on);
+        lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
+        let mut text = std::mem::take(&mut self.text);
+        let s = &self.surfs[i];
+        let tall = s.item.w >= 4;
+        s.rec.paint(cv, &mut text, app_icon, i18n::t("plugin.pdf.widget.empty"), &|k| (self.docs[k].title.clone(), self.subline(k, tall && k == 0)), s.hover);
+        self.text = text;
+        if let Some(r) = s.rec.page {
+            let slot = s.id as u64;
+            self.paint_page(cv, slot, r);
         }
     }
 
-    /// The latest PDF big: its first page in a frame, its name and pages under it.
-    fn paint_hero(&mut self, cv: &mut Canvas, r: R, hover: bool) {
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let cap = 38.0;
-        let frame = (r.0, r.1, r.2, (r.3 - cap).max(0.0));
-        if hover {
-            lite_ui::widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 12.0, 0.06, 1.0);
+    /// The latest document's first page on its sheet, from the top.
+    fn paint_page(&mut self, cv: &mut Canvas, slot: u64, r: R) {
+        recents::sheet(cv, r);
+        let (Some(d), Some(pages)) = (self.docs.first(), &mut self.pages) else { return };
+        let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: recents::SHEET_R, fade: Fade::None, look: Look { dark: false, veil: 1.0 } };
+        let (path, draw) = (d.path.clone(), first_page as fn(&std::path::Path) -> Option<Pixmap>);
+        let id = format!("{} {:?}", path.display(), crate::doc::mtime(&path));
+        match pages.get(slot, &id, &spec, || Box::new(move |w, h| draw(&path).and_then(|pm| backdrop::cover_at(&pm, w, h, 0.0))) as Load) {
+            Some(page) => page.paint(cv, r),
+            None => (app_icon)(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 40.0, wui::tint()),
         }
-        fill_rrect(cv, frame.0, frame.1, frame.2, frame.3, 10.0, th.color("control.button_secondary"));
-        match self.preview.as_ref().and_then(|p| p.2.as_ref()) {
-            Some(pm) => {
-                // The top of the page, as wide as the frame allows.
-                let inner = (frame.0 + 10.0, frame.1 + 10.0, frame.2 - 20.0, frame.3 - 10.0);
-                let k = (inner.2 / pm.width() as f32).min(1.0);
-                let (pw, ph) = (pm.width() as f32 * k, pm.height() as f32 * k);
-                let dst = ((inner.0 + (inner.2 - pw) / 2.0).round(), inner.1, pw.round(), ph.round());
-                pages::blit_scaled(cv, pm.as_ref(), dst, inner);
-            }
-            None => app_icon(cv, frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0, 44.0, muted),
-        }
-        let title = self.docs[0].title.clone();
-        let sub = self.subline(0, true);
-        let cy = frame.1 + frame.3 + 8.0;
-        self.text.draw_fit(cv, &title, r.0 + 2.0, (cy + 13.0).round(), 13.5, Weight::Medium, fg, r.2 - 4.0);
-        self.text.draw_fit(cv, &sub, r.0 + 2.0, (cy + 29.0).round(), 11.5, Weight::Regular, muted, r.2 - 4.0);
     }
 }
 
@@ -269,9 +188,6 @@ impl App for Widgets {
         }
         s.w = w as f32;
         s.h = h as f32;
-        if s.item.w >= 4 && s.item.h >= 4 && self.preview.is_none() {
-            self.load();
-        }
         self.layout(i);
     }
 
@@ -284,7 +200,7 @@ impl App for Widgets {
             }
             Pointer::Leave => self.set_hover(cx, i, None),
             Pointer::Release { button: BTN_LEFT, x, y } => match self.hit_at(i, x, y) {
-                Some(Hit::Head) | Some(Hit::Empty) => lw::open_app(APP, None),
+                Some(Hit::Card) => lw::open_app(APP, None),
                 Some(Hit::File(k)) => {
                     if let Some(d) = self.docs.get(k) {
                         lw::open_app(APP, Some(&format!("open {}", d.path.display())));
@@ -325,7 +241,15 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        Vec::new()
+        self.pages.iter().map(Backdrops::fd).collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.pages.as_mut().is_some_and(Backdrops::take) {
+            for s in self.surfs.iter().filter(|s| s.rec.page.is_some()) {
+                cx.mark(s.id);
+            }
+        }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
@@ -337,8 +261,9 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Red);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), text: Text::new(), docs: Vec::new(), preview: None, surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
+        let mut w = Widgets { host: Host::default(), text: Text::new(), docs: Vec::new(), pages: Backdrops::new().ok(), surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
         w.sync(cx);
         w.load();
         w

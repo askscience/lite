@@ -14,10 +14,11 @@
 //! let n = widget::fit_rows(heights, widget::ROW_GAP, area.3); // rows that fit
 //! ```
 //!
-//! Every app's widgets have a color of their own ([`Hue`], chosen once with
-//! [`character`]): a wash of it on the card ([`wash`], painted by the host), the
-//! head's icon, the art of rows, the main action, the empty state. It is moved
-//! until it can be read on the theme's panel, so a theme never has to know it. One
+//! Every card has the color of what it shows ([`Hue`], chosen with [`character`]:
+//! the app's, a note's, a calendar's, the hour's): its ground is a deep (or in a light
+//! theme a pale) shade of it that softens downwards ([`ground`], painted by the host),
+//! and so are the head's icon, the art of rows, the main action. All of it is moved
+//! until it can be read, so a theme never has to know it. One
 //! thing is large on each card ([`stat`], a [`ring`], a picture of
 //! [`crate::backdrop`]); the rest is details. Texts are the caller's, already
 //! translated.
@@ -29,7 +30,7 @@ use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
 use crate::access::{self, Info};
 use crate::backdrop::Tones;
 use crate::canvas::{fill_circle, fill_device_rect, fill_rrect, Canvas};
-use crate::color::{contrast, fade, from_hsv, luminance, over, readable};
+use crate::color::{contrast, fade, from_hsv, luminance, mix, over, readable, rgba, to_hsv};
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Text, Weight};
@@ -62,8 +63,8 @@ const TITLE: f32 = 13.5;
 const SUB: f32 = 12.0;
 const EMPTY_PLATE: f32 = 40.0;
 const EMPTY_TEXT: f32 = 14.0;
-/// Opacity of the wash at the top of a card, in dark and in light themes.
-const WASH: (f32, f32) = (0.17, 0.13);
+/// How much of the theme's panel covers a card's color at its foot.
+const FOOT: f32 = 0.6;
 
 /// The color of an app's widgets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -81,6 +82,8 @@ pub enum Hue {
     Violet,
     Pink,
     Gray,
+    /// The color of what a card shows: a note's, a calendar's.
+    Of(u8, u8, u8),
 }
 
 impl Hue {
@@ -91,7 +94,10 @@ impl Hue {
         let panel = over(th.color("palette.background"), th.color("palette.panel"));
         let dark = is_dark(th);
         let (h, s) = match self {
-            Hue::Accent => return readable(th.color("palette.accent"), panel, 4.5),
+            Hue::Accent => {
+                let c = readable(th.color("palette.accent"), panel, 4.5);
+                return readable(c, ground_in(c, th), 4.5);
+            }
             Hue::Red => (2.0, 1.0),
             Hue::Orange => (24.0, 1.0),
             Hue::Amber => (42.0, 1.0),
@@ -102,9 +108,22 @@ impl Hue {
             Hue::Violet => (262.0, 0.85),
             Hue::Pink => (334.0, 0.9),
             Hue::Gray => (215.0, 0.22),
+            Hue::Of(r, g, b) => {
+                let (h, s, _) = to_hsv(rgba(r, g, b, 1.0));
+                (h, s.max(0.1) * 1.4)
+            }
         };
+        let s = s.min(1.0);
         let c = if dark { from_hsv(h, s * 0.6, 0.98, 1.0) } else { from_hsv(h, s * 0.85, 0.72, 1.0) };
-        readable(c, panel, 4.5)
+        let c = readable(c, panel, 4.5);
+        readable(c, ground_in(c, th), 4.5)
+    }
+}
+
+impl From<Color> for Hue {
+    fn from(c: Color) -> Hue {
+        let c = c.to_color_u8();
+        Hue::Of(c.red(), c.green(), c.blue())
     }
 }
 
@@ -112,7 +131,8 @@ thread_local! {
     static HUE: Cell<Hue> = const { Cell::new(Hue::Accent) };
 }
 
-/// Chooses the color of this program's widgets, once when they start.
+/// Chooses the color of this program's widgets: once when they start, or before
+/// each card that has one of its own is painted.
 pub fn character(hue: Hue) {
     HUE.with(|h| h.set(hue));
 }
@@ -133,24 +153,74 @@ pub fn on(c: Color) -> Color {
     readable(if contrast(ground, c) >= contrast(text, c) { ground } else { text }, c, 4.5)
 }
 
-/// Washes the card `card` with `color`, strongest at the top and gone three quarters
-/// down: a row of pixels at a time, as cheap as filling it once. The host paints it
-/// in [`tint`] on every card; an app may add its own (a note's color).
-pub fn wash(cv: &mut Canvas, card: R, radius: f32, color: Color) {
+/// The ground of a card in the color `c`, opaque: as much of its deep or pale shade as
+/// leaves the theme's faint text readable.
+fn ground_in(c: Color, th: &Theme) -> Color {
+    let panel = over(th.color("palette.background"), th.color("palette.panel"));
+    let shade = Tones::of(c, is_dark(th)).ground;
+    let (text, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    (0..=20)
+        .map(|i| mix(shade, panel, i as f32 / 20.0))
+        .find(|g| contrast(muted, *g) >= 4.6 && contrast(text, *g) >= 7.0)
+        .unwrap_or(panel)
+}
+
+/// The ground of this program's cards at their top ([`character`]), as see-through as
+/// the theme's cards are.
+pub fn ground() -> Color {
+    let th = theme::current();
+    let mut g = ground_in(tint(), &th);
+    g.set_alpha(th.color("widget.background").alpha());
+    g
+}
+
+/// Softens the ground of `card` towards the theme's panel, more the lower: a row of
+/// pixels at a time, as cheap as filling it once.
+pub fn settle(cv: &mut Canvas, card: R, radius: f32) {
     if !cv.visible(card.0, card.1, card.2, card.3) {
         return;
     }
-    let most = if is_dark(&theme::current()) { WASH.0 } else { WASH.1 };
+    let th = theme::current();
+    let panel = th.color("palette.panel");
+    let most = FOOT * th.color("widget.background").alpha();
     let k = cv.scale();
     let (x, y) = (cv.dev(card.0), cv.dev(card.1));
-    let (w, h, r) = (cv.dev(card.0 + card.2) - x, card.3 * k * 0.75, radius * k);
+    let (w, h) = (cv.dev(card.0 + card.2) - x, cv.dev(card.1 + card.3) - y);
     let (_, oy) = cv.origin();
-    for j in (oy - y).max(0)..(h as i32).min(oy - y + cv.raw_height() as i32) {
-        let t = 1.0 - (j as f32 + 0.5) / h;
-        // Inside the rounded corners.
-        let up = (r - j as f32 - 0.5).max(0.0);
-        let inset = (r - (r * r - up * up).max(0.0).sqrt()).ceil() as i32;
-        fill_device_rect(cv, x + inset, y + j, w - 2 * inset, 1, fade(color, most * t * t));
+    for j in (oy - y).max(0)..h.min(oy - y + cv.raw_height() as i32) {
+        let t = (j as f32 + 0.5) / h as f32;
+        let inset = corner(j, h, radius * k);
+        fill_device_rect(cv, x + inset, y + j, w - 2 * inset, 1, fade(panel, most * t * t * (3.0 - 2.0 * t)));
+    }
+}
+
+/// How far the round corners of radius `r` reach into row `j` of `h`.
+fn corner(j: i32, h: i32, r: f32) -> i32 {
+    let near = (j as f32 + 0.5).min(h as f32 - j as f32 - 0.5);
+    let up = (r - near).max(0.0);
+    (r - (r * r - up * up).max(0.0).sqrt()).ceil() as i32
+}
+
+/// A history as the ground of a card: `values` (0 to 1, the last at the right end)
+/// as a soft hill `height` tall standing on the card's foot, between its corners. One
+/// thin rectangle per pixel column.
+pub fn hill(cv: &mut Canvas, card: R, radius: f32, values: &[f32], height: f32, color: Color) {
+    if values.len() < 2 || !cv.visible(card.0, card.1 + card.3 - height, card.2, height) {
+        return;
+    }
+    let k = cv.scale();
+    let (x0, bottom) = (cv.dev(card.0), cv.dev(card.1 + card.3));
+    let w = cv.dev(card.0 + card.2) - x0;
+    for i in 0..w {
+        let at = (i as f32 + 0.5) / w as f32 * (values.len() - 1) as f32;
+        let n = (at as usize).min(values.len() - 2);
+        let t = at - n as f32;
+        let v = values[n] + (values[n + 1] - values[n]) * t * t * (3.0 - 2.0 * t);
+        let foot = corner(i, w, radius * k);
+        let h = (v.clamp(0.0, 1.0) * height * k).round() as i32;
+        if h > foot {
+            fill_device_rect(cv, x0 + i, bottom - h, 1, h - foot, color);
+        }
     }
 }
 
@@ -494,7 +564,7 @@ impl Tone {
     fn colors(self, th: &Theme) -> (Color, Color) {
         match self {
             Tone::Accent => (tint(), on(tint())),
-            Tone::Danger => (th.color("palette.danger"), th.color("palette.text")),
+            Tone::Danger => (th.color("palette.danger"), on(th.color("palette.danger"))),
             Tone::Neutral => (th.color("palette.text"), th.color("palette.background")),
         }
     }
@@ -507,6 +577,14 @@ pub fn disc(cv: &mut Canvas, cx: f32, cy: f32, d: f32, name: &str, tone: Tone, h
     let (bg, fg) = tone.colors(&theme::current());
     fill_circle(cv, cx, cy, d / 2.0 * if hover { 1.05 } else { 1.0 }, bg);
     crate::icon::draw(cv, name, cx, cy, (d * 0.42).round().max(11.0), fg);
+}
+
+/// A round button in the colors given, for one on a picture's ground: [`disc`] with
+/// an icon of the caller's.
+#[allow(clippy::too_many_arguments)]
+pub fn round(cv: &mut Canvas, cx: f32, cy: f32, d: f32, icon: IconFn, bg: Color, fg: Color, hover: bool) {
+    fill_circle(cv, cx, cy, d / 2.0 * if hover { 1.05 } else { 1.0 }, bg);
+    icon(cv, cx, cy, (d * 0.44).round().max(11.0), fg);
 }
 
 /// One big round action centered on (cx, cy), icon only (LiteAura
@@ -605,25 +683,29 @@ mod tests {
     }
 
     #[test]
-    fn every_hue_can_be_read_on_its_own_wash() {
+    fn every_color_can_be_read_on_its_own_ground() {
         let th = theme::current();
         let panel = th.color("palette.panel");
-        for hue in Hue::ALL {
+        let own = (0..24).map(|i| from_hsv(i as f32 * 15.0, 0.9, if i % 2 == 0 { 1.0 } else { 0.4 }, 1.0).into());
+        for hue in Hue::ALL.into_iter().chain(own).chain([Hue::Of(0, 0, 0), Hue::Of(255, 255, 255)]) {
             let c = hue.color(&th);
-            let washed = over(panel, fade(c, WASH.0));
-            assert!(contrast(c, panel) >= 4.5, "{hue:?}");
-            assert!(contrast(th.color("palette.muted"), washed) >= 4.5, "{hue:?} {}", contrast(th.color("palette.muted"), washed));
+            for t in [0.0, 0.3, FOOT] {
+                let g = mix(ground_in(c, &th), panel, t);
+                assert!(contrast(c, g) >= 4.4, "{hue:?} at {t}: {}", contrast(c, g));
+                assert!(contrast(th.color("palette.muted"), g) >= 4.5 && contrast(th.color("palette.text"), g) >= 7.0, "{hue:?} at {t}");
+            }
             assert!(contrast(on(c), c) >= 4.5, "{hue:?}");
         }
     }
 
     #[test]
-    fn the_wash_stays_inside_the_corners() {
+    fn grounds_stay_inside_the_corners() {
         let mut pm = Pixmap::new(60, 40).unwrap();
         let mut cv = Canvas::new(pm.as_mut(), 0, 0, 60, 40);
-        wash(&mut cv, (0.0, 0.0, 60.0, 40.0), 16.0, Color::WHITE);
+        settle(&mut cv, (0.0, 0.0, 60.0, 40.0), 16.0);
+        hill(&mut cv, (0.0, 0.0, 60.0, 40.0), 16.0, &[1.0, 0.0, 1.0], 40.0, Color::WHITE);
         let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
-        assert!(a(0, 0) == 0 && a(59, 0) == 0 && a(30, 0) > 30);
-        assert!(a(30, 0) > a(30, 10) && a(30, 10) > a(30, 25) && a(30, 38) == 0);
+        assert!([(0, 0), (59, 0), (0, 39), (59, 39)].iter().all(|&(x, y)| a(x, y) == 0));
+        assert!(a(30, 1) < a(30, 38) && a(1, 20) == 255);
     }
 }

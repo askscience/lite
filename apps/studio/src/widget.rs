@@ -1,10 +1,10 @@
 //! `lite-studio --widgets`: the "Studio" desktop widget (LiteAura's
 //! `widget.js`).
 //!
-//! * 2x2: the last projects, one line each; a small play button in the head
-//!   for the last render;
-//! * 4x2: the last render on the left (play or pause, its name, the time),
-//!   the projects on the right. Without a render the list takes the card.
+//! * 2x2: the last projects, one line each, over the last render: play or pause
+//!   in a ring that shows how far it is, its name and the time;
+//! * 4x2: the render on the left, larger, the projects on the right. Without a
+//!   render the list takes the card.
 //!
 //! A project opens in the window. The last render is the newest WAV under
 //! `Music/Studio/`; it plays here, the window stays closed. Read again on
@@ -19,8 +19,8 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_studio_core::files::{self, Entry};
 use lite_studio_core::store;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{Canvas};
-use lite_ui::icons::IconFn;
+use lite_ui::canvas::{fill_rrect, Canvas};
+use lite_ui::color::fade;
 use lite_ui::tiny_skia::Color;
 use lite_ui::widget::{self as wui, Art};
 use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
@@ -38,6 +38,9 @@ enum Hit {
     Project(usize),
 }
 
+/// The ring around the play button.
+const RING: f32 = 27.0;
+
 /// A project's line: its id, name, length and tempo.
 struct Project {
     id: String,
@@ -52,6 +55,9 @@ struct Surf {
     h: f32,
     hover: Option<Hit>,
     hits: Vec<(R, Hit)>,
+    /// The last render's place: what moves while it plays.
+    render: Option<R>,
+    empty: Option<wui::EmptyBox>,
 }
 
 struct Widgets {
@@ -143,7 +149,7 @@ impl Widgets {
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hover: None, hits: Vec::new() }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hover: None, hits: Vec::new(), render: None, empty: None }),
             }
         }
         for i in 0..self.surfs.len() {
@@ -156,24 +162,27 @@ impl Widgets {
     fn layout(&mut self, i: usize) {
         let (w, h, wide) = (self.surfs[i].w, self.surfs[i].h, self.surfs[i].item.w >= 4);
         let mut hits = Vec::new();
+        let (mut render, mut empty) = (None, None);
         if w > 0.0 {
-            let f = lw::FRAME as f32;
-            let b = wui::body((f, f, w - 2.0 * f, h - 2.0 * f));
-            hits.push(((b.0, b.1 - 4.0, b.2 - if wide { 0.0 } else { 28.0 }, wui::HEAD_H + 8.0), Hit::Open));
-            let top = b.1 + wui::HEAD_H + wui::GAP;
-            let mut area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
+            let card = lw::card_rect(w, h);
+            let b = wui::body(card);
+            hits.push((card, Hit::Open));
+            let mut area = b;
             if self.last.is_some() {
+                let d = 2.0 * RING + 4.0;
                 if wide {
-                    let half = (b.2 * 0.42).round();
-                    let d = wui::ACTION;
-                    hits.push(((b.0 + (half - d) / 2.0, area.1, d, d), Hit::Play));
-                    area = (b.0 + half + 14.0, area.1, b.2 - half - 14.0, area.3);
+                    let half = (card.2 * 0.42).round();
+                    render = Some((card.0, card.1, half, card.3));
+                    hits.push(((card.0 + half - 14.0 - d, b.1 + b.3 - d, d, d), Hit::Play));
+                    area = (card.0 + half + 16.0, b.1, b.0 + b.2 - card.0 - half - 16.0, b.3);
                 } else {
-                    hits.push(((b.0 + b.2 - 24.0, b.1 - 5.0, 26.0, 26.0), Hit::Play));
+                    render = Some((b.0, b.1 + b.3 - d, b.2, d));
+                    hits.push(((b.0, b.1 + b.3 - d, d, d), Hit::Play));
+                    area.3 -= d + 10.0;
                 }
             }
             if self.projects.is_empty() {
-                hits.push((area, Hit::Open));
+                empty = Some(wui::empty_layout(&self.text, area, Some(i18n::t("plugin.studio.widget.open"))));
             } else {
                 let n = wui::fit_rows(self.projects.iter().map(|_| wui::ROW_H), wui::ROW_GAP, area.3);
                 for k in 0..n {
@@ -181,7 +190,8 @@ impl Widgets {
                 }
             }
         }
-        self.surfs[i].hits = hits;
+        let s = &mut self.surfs[i];
+        (s.hits, s.render, s.empty) = (hits, render, empty);
     }
 
     fn hit_at(&self, i: usize, x: f32, y: f32) -> Option<Hit> {
@@ -191,42 +201,46 @@ impl Widgets {
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
         let th = theme::current();
         cv.fill(Color::TRANSPARENT);
-        let card = lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
-        let b = wui::body(card);
+        lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
         let (hover, wide) = (self.surfs[i].hover, self.surfs[i].item.w >= 4);
-        let label = String::from(i18n::t("plugin.studio.widget.title"));
-        wui::head(cv, &mut self.text, b, Some(ic_studio as IconFn), &label, "", hover == Some(Hit::Open));
-        let hits = self.surfs[i].hits.clone();
-        for (r, h) in &hits {
+        let (fg, muted, tint) = (th.color("palette.text"), th.color("palette.muted"), wui::tint());
+        if let Some(e) = &self.surfs[i].empty {
+            let open = i18n::t("plugin.studio.widget.open");
+            wui::empty(cv, &mut self.text, e, ic_studio, i18n::t("plugin.studio.widget.empty"), Some(open), hover == Some(Hit::Open));
+        }
+        if let (Some(r), Some(e)) = (self.surfs[i].render, &self.last) {
+            let name = e.name.trim_end_matches(".wav");
+            let moved = self.playing || self.position > 0.0;
+            let time = length(if moved { self.position } else { self.length });
+            if wide {
+                // A panel of its own, as round as the card on the outside.
+                fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("widget.radius"), fade(tint, 0.12));
+                let x = r.0 + 16.0;
+                wui::lines(cv, &mut self.text, name, x, r.1 + 30.0, r.2 - 32.0, 17.0, 21.0, Weight::Medium, fg, 3);
+                let base = r.1 + r.3 - 18.0;
+                self.text.draw_fit(cv, &time, x, base, 28.0, Weight::Medium, fg, r.2 - 34.0 - 2.0 * RING - 14.0);
+                if moved {
+                    self.text.draw(cv, &length(self.length), x, base - 30.0, 12.5, Weight::Regular, muted);
+                }
+            } else {
+                let x = r.0 + 2.0 * RING + 16.0;
+                let w = r.0 + r.2 - x;
+                self.text.draw_fit(cv, name, x, r.1 + 22.0, 13.5, Weight::Medium, fg, w);
+                self.text.draw_fit(cv, &time, x, r.1 + 44.0, 18.0, Weight::Medium, muted, w);
+            }
+        }
+        for (r, h) in &self.surfs[i].hits {
             let on = hover == Some(*h);
             match h {
                 Hit::Play => {
                     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                    let glyph = if self.playing { "ui/pause" } else { "ui/play" };
-                    if !wide {
-                        wui::disc(cv, cx, cy, 22.0, glyph, wui::Tone::Accent, on);
-                        continue;
-                    }
-                    wui::disc(cv, cx, cy, r.2, glyph, wui::Tone::Accent, on);
-                    let w = (b.2 * 0.42).round();
-                    let name = self.last.as_ref().map_or("", |e| e.name.trim_end_matches(".wav"));
-                    let y = r.1 + r.3 + 18.0;
-                    let tw = self.text.width(name, 13.0, Weight::Medium).min(w);
-                    self.text.draw_fit(cv, name, b.0 + (w - tw) / 2.0, y, 13.0, Weight::Medium, th.color("palette.text"), w);
-                    let time = if self.playing || self.position > 0.0 { format!("{} / {}", length(self.position), length(self.length)) } else { length(self.length) };
-                    self.text.draw_center(cv, &time, b.0 + w / 2.0, y + 16.0, 11.5, Weight::Regular, th.color("palette.muted"));
-                    if y + 24.0 < b.1 + b.3 {
-                        wui::meter(cv, (b.0 + 8.0, y + 24.0, w - 16.0, 4.0), (self.position / self.length.max(0.1)) as f32);
-                    }
+                    wui::ring(cv, cx, cy, RING, 3.0, (self.position / self.length.max(0.1)) as f32, tint, fade(fg, 0.16));
+                    wui::disc(cv, cx, cy, 44.0, if self.playing { "ui/pause" } else { "ui/play" }, wui::Tone::Accent, on);
                 }
                 Hit::Project(k) => {
                     if let Some(p) = self.projects.get(*k) {
                         wui::row(cv, &mut self.text, *r, Some(Art::Icon(ic_studio, None)), &p.name, &p.sub, 0.0, if on { 1.0 } else { 0.0 });
                     }
-                }
-                Hit::Open if r.1 > b.1 + 2.0 => {
-                    let e = wui::empty_layout(&self.text, *r, Some(i18n::t("plugin.studio.widget.open")));
-                    wui::empty(cv, &mut self.text, &e, ic_studio, i18n::t("plugin.studio.widget.empty"), Some(i18n::t("plugin.studio.widget.open")), on);
                 }
                 Hit::Open => {}
             }
@@ -306,9 +320,13 @@ impl App for Widgets {
             return self.mark_all(cx);
         }
         if self.playing && Instant::now() >= self.next {
-            self.next = Instant::now() + Duration::from_millis(500);
+            self.next = Instant::now() + Duration::from_secs(1);
             self.position = e.status().position;
-            self.mark_all(cx);
+            for s in &self.surfs {
+                if let Some(r) = s.render {
+                    cx.mark_area(s.id, r);
+                }
+            }
         }
     }
 
@@ -329,6 +347,7 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Violet);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             host: Host::default(),

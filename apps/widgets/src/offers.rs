@@ -35,7 +35,7 @@ impl Offer {
             name: name.to_string(),
             description: description.to_string(),
             sizes: def.sizes.iter().map(|s| format!("{}×{}", s.w, s.h)).collect::<Vec<_>>().join("  \u{00b7}  "),
-            icon: apps::library_icon(&man.app),
+            icon: glyph(&man.app),
             find: [
                 fold(&format!("{name}\n{}", def.name)),
                 fold(&format!("{}\n{}\n{}", app(lang), app("en"), man.app.trim_start_matches("lite-"))),
@@ -73,6 +73,17 @@ impl Offer {
 /// Whether a word of `text` starts with `q`.
 fn starts(text: &str, q: &str) -> bool {
     text.match_indices(q).any(|(i, _)| !text[..i].chars().next_back().is_some_and(char::is_alphanumeric))
+}
+
+/// The app's glyph; some apps come with a picture of their own instead, which has no
+/// place among the glyphs of the list.
+fn glyph(app: &str) -> String {
+    match app {
+        "lite-videos" => "ui/video".into(),
+        "lite-happywalk" => "ui/walk".into(),
+        "lite-oorbit" => "ui/rocket".into(),
+        _ => apps::library_icon(app),
+    }
 }
 
 pub fn words_key(app: &str, widget: &str) -> String {

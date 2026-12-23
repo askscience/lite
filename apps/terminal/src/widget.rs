@@ -30,7 +30,7 @@ enum Hit {
     Empty,
 }
 
-const BUTTON_H: f32 = 30.0;
+const BUTTON_H: f32 = 36.0;
 const MONO: f32 = 11.0;
 
 struct Surf {
@@ -184,10 +184,9 @@ impl Widgets {
         cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
         let card = lw::paint_card(cv, s.w, s.h);
         let b = wui::body(card);
-        let count = if s.list.is_empty() { String::new() } else { s.list.len().to_string() };
         let label = String::from(t("plugin.terminal.widget.title"));
         let add_w = if s.hits.iter().any(|(_, h)| *h == Hit::Add) { 30.0 } else { 0.0 };
-        wui::head(cv, &mut self.text, (b.0, b.1, b.2 - add_w, b.3), Some(keyboard), &label, &count, false);
+        wui::head(cv, &mut self.text, (b.0, b.1, b.2 - add_w, b.3), Some(prompt), &label, "", false);
         if let Some((r, _)) = s.hits.iter().find(|(_, h)| *h == Hit::Add) {
             if s.hover == Some(Hit::Add) {
                 lite_ui::widgets::highlight(cv, (r.0, r.1 + 2.0, r.2, r.3 - 4.0), 8.0, 0.08, 1.0);
@@ -195,7 +194,7 @@ impl Widgets {
             icons::plus(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 16.0, muted);
         }
         if let Some(e) = &s.empty {
-            wui::empty(cv, &mut self.text, e, keyboard, t("plugin.terminal.widget.empty"), Some(t("plugin.terminal.widget.add")), s.hover == Some(Hit::Empty));
+            wui::empty(cv, &mut self.text, e, prompt, t("plugin.terminal.widget.empty"), Some(t("plugin.terminal.widget.add")), s.hover == Some(Hit::Empty));
             return;
         }
         let wide = s.item.w >= 4;
@@ -205,10 +204,9 @@ impl Widgets {
             }
             let c = &s.list[n];
             let hover = s.hover == Some(Hit::Command(n));
-            let bg = th.color("control.chip_active");
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 9.0, if hover { fade(fg, 0.16) } else { bg });
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 11.0, fade(wui::tint(), if hover { 0.26 } else { 0.14 }));
             let glyph = if c.enter { "ui/play" } else { "ui/keyboard" };
-            icon::draw(cv, glyph, r.0 + 15.0, r.1 + r.3 / 2.0, 13.0, muted);
+            icon::draw(cv, glyph, r.0 + 15.0, r.1 + r.3 / 2.0, 13.0, wui::tint());
             let x = r.0 + 28.0;
             let room = r.2 - 34.0;
             let weight = if c.label.is_empty() { Weight::Mono } else { Weight::Medium };
@@ -226,14 +224,17 @@ impl Widgets {
             self.text.draw_fit(cv, t("plugin.terminal.widget.hint"), o.0, o.1 + 16.0, 12.0, Weight::Regular, muted, o.2);
             return;
         };
-        let cmd = format!("$ {}", last.command);
+        // The prompt in the widget's color, as a shell shows it.
+        let cmd = &last.command;
+        let sign = self.text.width("$ ", MONO, Weight::Mono);
         if s.item.h < 4 {
             // 4x2: the command and the final line.
             let tail = if last.running { t("plugin.terminal.widget.running") } else if last.tail().is_empty() { t("plugin.terminal.widget.noOutput") } else { last.tail() };
-            let cw = self.text.width(&cmd, MONO, Weight::Mono).min(o.2 * 0.45);
+            let cw = self.text.width(cmd, MONO, Weight::Mono).min(o.2 * 0.45);
             let base = o.1 + o.3 - 4.0;
-            self.text.draw_fit(cv, &cmd, o.0, base, MONO, Weight::Mono, fg, cw);
-            self.text.draw_fit(cv, tail, o.0 + cw + 8.0, base, MONO, Weight::Mono, muted, o.2 - cw - 8.0);
+            self.text.draw(cv, "$", o.0, base, MONO, Weight::Mono, wui::tint());
+            self.text.draw_fit(cv, cmd, o.0 + sign, base, MONO, Weight::Mono, fg, cw + 1.0);
+            self.text.draw_fit(cv, tail, o.0 + sign + cw + 8.0, base, MONO, Weight::Mono, muted, o.2 - sign - cw - 8.0);
             return;
         }
         // 4x4: a panel with the command, the time and the output's last lines.
@@ -241,7 +242,8 @@ impl Widgets {
         let time = if last.running { t("plugin.terminal.widget.running").to_string() } else { cmds::local_hhmm(last.at) };
         let tw = self.text.width(&time, 11.0, Weight::Regular);
         self.text.draw(cv, &time, o.0 + o.2 - 10.0 - tw, o.1 + 17.0, 11.0, Weight::Regular, muted);
-        self.text.draw_fit(cv, &cmd, o.0 + 10.0, o.1 + 17.0, MONO, Weight::Mono, fg, o.2 - tw - 28.0);
+        self.text.draw(cv, "$", o.0 + 10.0, o.1 + 17.0, MONO, Weight::Mono, wui::tint());
+        self.text.draw_fit(cv, cmd, o.0 + 10.0 + sign, o.1 + 17.0, MONO, Weight::Mono, fg, o.2 - tw - sign - 28.0);
         let line_h = 14.0;
         let fit = (((o.3 - 30.0) / line_h).floor() as usize).max(1);
         let lines: Vec<&str> = last.output.lines().collect();
@@ -255,8 +257,8 @@ impl Widgets {
     }
 }
 
-fn keyboard(cv: &mut Canvas, x: f32, y: f32, s: f32, c: lite_ui::tiny_skia::Color) {
-    icon::draw(cv, "ui/keyboard", x, y, s, c);
+fn prompt(cv: &mut Canvas, x: f32, y: f32, s: f32, c: lite_ui::tiny_skia::Color) {
+    icon::draw(cv, "apps/terminal", x, y, s, c);
 }
 
 impl App for Widgets {
@@ -325,6 +327,7 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Green);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), text: Text::new(), last: None, surfs: Vec::new() };
         w.load_last();

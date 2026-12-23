@@ -465,8 +465,8 @@ pub fn paint_card(cv: &mut lite_ui::Canvas, w: f32, h: f32) -> lite_ui::R {
     let f = FRAME as f32;
     let r = (f, f, w - 2.0 * f, h - 2.0 * f);
     let radius = t.num("widget.radius");
-    lite_ui::widgets::card(cv, r, radius, t.color("widget.background"));
-    lite_ui::widget::wash(cv, r, radius, lite_ui::widget::tint());
+    lite_ui::widgets::card(cv, r, radius, lite_ui::widget::ground());
+    lite_ui::widget::settle(cv, r, radius);
     r
 }
 

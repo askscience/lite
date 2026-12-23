@@ -383,6 +383,8 @@ impl Widgets {
     fn paint_tiny(&mut self, i: usize, cv: &mut Canvas, card: R) {
         let t = self.ground(i, cv, card, Fade::None, (card.2 - 20.0, 20.0, 18.0));
         let c = (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0);
+        // A rim, so the button is seen on a cover of its own color.
+        fill_circle(cv, c.0, c.1, 24.0, fade(t.ground, 0.7));
         self.play_button(cv, i, c, 40.0, &t);
         self.surfs[i].hits.push((card, Hit::Play));
     }
@@ -489,14 +491,16 @@ impl Widgets {
     /// 4x4: the cover on top, the title on its fade, the controls, and the next
     /// tracks (`list`), else a taller cover.
     fn paint_tall(&mut self, i: usize, cv: &mut Canvas, card: R, list: bool) {
-        let rows = if list { ((card.3 - 288.0) / wui::ROW_H).floor().clamp(1.0, 3.0) as usize } else { 0 }.min(self.show.upcoming.len());
-        let foot = if list { rows as f32 * (wui::ROW_H + 2.0) + 14.0 } else { 0.0 };
+        // Two songs at most: the cover is what the card is about.
+        let row_h = 32.0;
+        let rows = if list { ((card.3 - 330.0) / row_h).floor().clamp(1.0, 2.0) as usize } else { 0 }.min(self.show.upcoming.len());
+        let foot = if list { rows as f32 * row_h + 10.0 } else { 0.0 };
         let bottom = card.1 + card.3 - foot - PAD;
         let d = 52.0;
         let line_y = bottom - d - 18.0;
         let title_y = line_y - 45.0;
         // The whole width of the cover where there is room, so it is cut little.
-        let picture = if list { title_y - card.1 + 20.0 } else { card.3 };
+        let picture = if list { title_y - card.1 + 60.0 } else { card.3 };
         let t = self.ground(i, cv, card, Fade::Down { picture, text: title_y - 24.0 - card.1 }, (card.2 / 2.0, (title_y - card.1) * 0.42, 84.0));
         if self.hover(i, Hit::Open) {
             widgets::highlight(cv, card, theme::current().num("widget.radius"), 0.05, 1.0);
@@ -515,7 +519,7 @@ impl Widgets {
         }
         let top = card.1 + card.3 - foot;
         for k in 0..rows {
-            let r = (x, top + k as f32 * (wui::ROW_H + 2.0), right - x, wui::ROW_H);
+            let r = (x, top + k as f32 * row_h, right - x, row_h);
             let on = self.hover(i, Hit::Row(k));
             widgets::highlight(cv, (r.0 - 8.0, r.1, r.2 + 16.0, r.3), 10.0, 0.08, if on { 1.0 } else { 0.0 });
             let (title, artist, _) = &self.show.upcoming[k];

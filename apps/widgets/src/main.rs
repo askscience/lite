@@ -7,8 +7,11 @@
 //!   widget allows) or remove; a bar with *Add widgets* and *Done* (Esc too).
 //! - `lite-widgets add`: edit mode with the list of widgets open: a search, then
 //!   every widget; a click (or the arrows and Enter) places one in the first free
-//!   spot. The list is opaque, or glass over the grid where the compositor blurs; no
-//!   text or mark of the grid shows through it.
+//!   spot. The list is opaque, or glass where the compositor blurs.
+//!
+//! The desktop's own background stays behind the grid: blurred where the compositor
+//! can (SwayFX, `style.blur`), only dimmed elsewhere. Nothing of the grid is painted
+//! under the list, so nothing reads through it.
 //!
 //! Widgets never overlap; a drop that does not fit is refused. Every change is
 //! saved to `~/.config/lite/widgets.json` and the apps concerned are told to
@@ -16,16 +19,15 @@
 
 mod offers;
 
-use std::hash::{Hash, Hasher};
-
-use lite_core::theme::{accent, c, card, dim, fg, n};
+use lite_core::theme::{accent, c, dim, fg, n};
 use lite_core::widgets::{self, cell_rect, cells_in, fits, first_free, Item, Layout, Manifest, CELL, GAP};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{clipped, fill_circle, fill_rrect};
+use lite_ui::canvas::{clipped, fill_circle, fill_ring, fill_rrect};
 use lite_ui::color::fade;
 use lite_ui::field::{self, FieldEvent, TextField};
-use lite_ui::glass::{self, Frosted};
+use lite_ui::glass;
+use lite_ui::tiny_skia::Color;
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::line;
 use lite_ui::widgets::{button, card_shell, highlight, ButtonKind};
@@ -88,7 +90,6 @@ struct List {
     scroll: Scroll,
     /// The row the arrows chose.
     chosen: Option<usize>,
-    glass: Frosted,
 }
 
 struct Editor {
@@ -220,8 +221,6 @@ impl Editor {
             self.list.query.set("");
             self.list.query.focused = true;
             self.searched();
-        } else {
-            self.list.glass = Frosted::default();
         }
     }
 
@@ -389,7 +388,7 @@ impl App for Editor {
         // The bar.
         let b = self.bar_rect();
         if cv.visible(b.0 - 16.0, b.1 - 16.0, b.2 + 32.0, b.3 + 32.0) {
-            card(cv, b);
+            sheet(cv, b, n("style.radius").round());
             let add = i18n::t("lite.widgets.add");
             let done = i18n::t("lite.widgets.done");
             let hover = self.hover;
@@ -578,19 +577,38 @@ impl App for Editor {
     }
 }
 
+/// A card over the desktop: glass where there is any, else opaque, so that the real
+/// widgets under the editor are never read through it.
+fn sheet(cv: &mut Canvas, r: R, radius: f32) {
+    if !card_shell(cv, r, radius) {
+        return;
+    }
+    let mut color = c("panel.card");
+    if glass::mode() == glass::Mode::Off {
+        color.set_alpha(1.0);
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, color);
+    } else {
+        glass::fill(cv, glass::Kind::Panel, r, radius, color);
+    }
+}
+
 impl Editor {
     /// The grid, the drop spot and the widgets' cards, without their names and marks.
     fn paint_ground(&self, cv: &mut Canvas) {
         let t = lite_ui::theme::current();
-        cv.fill(t.color("palette.shade"));
+        // The desktop behind, blurred by the compositor or else a little darker.
+        cv.fill(Color::TRANSPARENT);
+        cv.fill(fade(t.color("palette.shade"), if glass::compositor_blur() { 0.3 } else { 0.5 }));
+        let edge = if self.list.open { self.list_rect().0 - 8.0 } else { f32::INFINITY };
         let (cols, rows) = self.grid();
-        // One faint cell per spot.
+        // The outline of each spot.
         let cell = t.color("widget.edit_grid");
         for y in 0..rows {
             for x in 0..cols {
                 let (px, py, pw, ph) = cell_rect(x, y, 1, 1);
-                if cv.visible(px as f32, py as f32, pw as f32, ph as f32) {
-                    fill_rrect(cv, px as f32, py as f32, pw as f32, ph as f32, 12.0, cell);
+                let r = (px as f32, py as f32, pw as f32, ph as f32);
+                if r.0 + r.2 <= edge && cv.visible(r.0, r.1, r.2, r.3) {
+                    fill_ring(cv, (r.0, r.1, r.2, r.3, 14.0), (r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, 13.0), cell);
                 }
             }
         }
@@ -603,21 +621,12 @@ impl Editor {
         }
         for i in 0..self.layout.items.len() {
             let r = self.item_rect(i);
-            if cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
-                card(cv, r);
+            // Beside the list only the part that is seen, if it is more than a sliver.
+            let w = self.shown_to(r) - r.0;
+            if w >= 24.0 && cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
+                sheet(cv, (r.0, r.1, w, r.3), radius.min(w / 2.0));
             }
         }
-    }
-
-    /// Changes when what is behind the list does.
-    fn ground_stamp(&self) -> u64 {
-        let mut h = std::hash::DefaultHasher::new();
-        for i in 0..self.layout.items.len() {
-            let r = self.item_rect(i);
-            [r.0 as i32, r.1 as i32, r.2 as i32, r.3 as i32].hash(&mut h);
-        }
-        self.drag.map(|d| (d.to, self.drop_fits(&d))).hash(&mut h);
-        h.finish()
     }
 
     fn paint_list(&mut self, cv: &mut Canvas) {
@@ -626,10 +635,7 @@ impl Editor {
             return;
         }
         let radius = n("style.radius").round();
-        card_shell(cv, l, radius);
-        let mut keep = std::mem::take(&mut self.list.glass);
-        glass::frosted(cv, &mut keep, self.ground_stamp(), l, radius, c("panel.card"), |cv| self.paint_ground(cv));
-        self.list.glass = keep;
+        sheet(cv, l, radius);
         let hot = |h: Hit| if self.hover == Some(h) { 1.0 } else { 0.0 };
         let (over, over_clear) = (hot(Hit::Search), hot(Hit::Clear));
         let search = self.search_rect();

@@ -73,6 +73,8 @@ struct Surf {
     /// Open ones that are late, and for today.
     late: usize,
     today: usize,
+    /// The color of its list, or of the only list its tasks are in.
+    hue: wui::Hue,
     rows: Vec<Row>,
     empty: Option<EmptyBox>,
     hits: Vec<(R, Hit)>,
@@ -154,6 +156,10 @@ impl Widgets {
         };
         let open: Vec<usize> = (0..self.tasks.len()).filter(|&k| list.as_ref().is_none_or(|id| self.tasks[k].list_id == *id)).collect();
         s.count = open.len().to_string();
+        let mut ids = open.iter().map(|&k| self.tasks[k].list_id.as_str());
+        let only = ids.next().filter(|first| ids.all(|id| id == *first));
+        let color = list.as_deref().or(only).and_then(|id| self.lists.iter().find(|l| l.id == id)).and_then(|l| model::list_rgb(&l.color));
+        s.hue = color.map_or(wui::Hue::Green, |c| wui::Hue::Of((c >> 16) as u8, (c >> 8) as u8, c as u8));
         let of = |tone: DueTone| open.iter().map(|&k| &self.tasks[k]).filter(|t| model::due_info(t, today, t.is_overdue(now)).1 == tone).count();
         (s.late, s.today) = (of(DueTone::Overdue), of(DueTone::Today));
         let wide = s.item.w >= 4;
@@ -273,6 +279,7 @@ impl Widgets {
                     late: 0,
                     today: 0,
                     rows: Vec::new(),
+                    hue: wui::Hue::Green,
                     empty: None,
                     hits: Vec::new(),
                     hover: None,
@@ -292,6 +299,7 @@ impl Widgets {
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let danger = th.color("palette.danger");
+        wui::character(self.surfs[i].hue);
         let tint = wui::tint();
         let ink = th.color("palette.background");
         let warn = th.color("tasks.warn");
@@ -456,7 +464,6 @@ pub fn run(db: Db) {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
-    wui::character(wui::Hue::Green);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             host: Host::default(),

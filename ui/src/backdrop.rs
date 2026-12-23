@@ -344,6 +344,23 @@ pub fn tinted(c: Color, w: u32, h: u32) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// `pm` scaled to cover `w` x `h` device pixels and cut in the middle.
+pub fn cover(pm: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
+    cover_at(pm, w, h, 0.5)
+}
+
+/// [`cover`], cut at the height `at`: 0 keeps the top (a page), 1 the bottom.
+pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
+    let mut out = Pixmap::new(w.max(1), h.max(1))?;
+    let (w, h) = (out.width(), out.height());
+    let (fw, fh) = (w as f32, h as f32);
+    let k = (fw / pm.width() as f32).max(fh / pm.height() as f32);
+    let (dw, dh) = (pm.width() as f32 * k, pm.height() as f32 * k);
+    let mut cv = Canvas::new(out.as_mut(), 0, 0, w, h);
+    imageview::paint_scaled(&mut cv, pm.as_ref(), ((fw - dw) / 2.0, (fh - dh) * at, dw, dh), (0.0, 0.0, fw, fh), Quality::Best);
+    Some(out)
+}
+
 /// Gives the picture cut and scaled to `w` x `h` device pixels; runs on the worker.
 pub type Load = Box<dyn FnOnce(u32, u32) -> Option<Pixmap> + Send>;
 
@@ -546,6 +563,15 @@ mod tests {
         let k = 1.0 - p.alpha() as f32 / 255.0;
         let l = |v: u8, b: f32| (v as f32 / 255.0 + b * k).min(1.0);
         Color::from_rgba(l(p.red(), behind.red()), l(p.green(), behind.green()), l(p.blue(), behind.blue()), 1.0).unwrap()
+    }
+
+    #[test]
+    fn a_cover_keeps_the_middle() {
+        let mut pm = flat(90, 30, Color::BLACK);
+        Canvas::new(pm.as_mut(), 0, 0, 90, 30).fill_rect(resvg::tiny_skia::Rect::from_xywh(30.0, 0.0, 30.0, 30.0).unwrap(), &crate::canvas::paint(Color::WHITE), Default::default(), None);
+        let c = cover(&pm, 60, 60).unwrap();
+        assert_eq!((c.width(), c.height()), (60, 60));
+        assert!([(3, 3), (30, 30), (56, 56)].iter().all(|&(x, y)| c.pixel(x, y).unwrap().red() > 240));
     }
 
     #[test]
