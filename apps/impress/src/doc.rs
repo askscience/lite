@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use lite_compat::odp::Slide;
 use lite_compat::odp_spec as spec;
+use lite_impress_core::foreign::{Design, NEW};
 use lite_impress_core::model::{self, DeckSlide, Element};
 use lite_impress_core::package::{self, Picture};
 use lite_impress_core::{odpx, pptx};
@@ -20,7 +21,7 @@ use lite_office::keep::{self, Lost};
 use lite_ui::text::Text;
 use serde_json::{json, Value};
 
-use crate::stage;
+use crate::{foreign, stage};
 
 /// Where an .odp keeps what the format has no simple place for: the theme, how lists
 /// build, exact transitions, text a layout does not show. It holds for the content it
@@ -58,10 +59,44 @@ impl Format {
 pub type Pictures = HashMap<String, Picture>;
 
 /// What undo keeps: the slides are text and references, pictures are shared.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct State {
     pub theme: String,
     pub slides: Vec<DeckSlide>,
+    /// What the slides of another program's deck stand on.
+    pub design: Option<Arc<Design>>,
+}
+
+impl PartialEq for State {
+    fn eq(&self, o: &State) -> bool {
+        // The design is what the file has: it does not change.
+        self.theme == o.theme && self.slides == o.slides && self.design.is_some() == o.design.is_some()
+    }
+}
+
+impl State {
+    /// An empty slide on a layout of another program's deck.
+    pub fn new_slide(&self, look: usize) -> DeckSlide {
+        let mut s = foreign::blank(NEW, look);
+        if let Some(l) = self.design.as_ref().and_then(|d| d.looks.get(look)) {
+            s.elements = l.holders.clone();
+            s.elements.iter_mut().for_each(|e| e.id = model::new_element_id());
+        }
+        s
+    }
+
+    /// The size of the page, in its own units.
+    pub fn page(&self) -> (f64, f64) {
+        (model::PAGE_W, self.design.as_ref().map_or(model::PAGE_H, |d| d.height))
+    }
+
+    /// The largest rectangle with the shape of the page in `w` by `h`, in the middle.
+    pub fn room(&self, w: f32, h: f32) -> (f32, f32, f32, f32) {
+        let page = self.page();
+        let k = f64::from(w / page.0 as f32).min(f64::from(h) / page.1).max(0.05);
+        let (sw, sh) = (((k * page.0) as f32).floor(), ((k * page.1) as f32).floor());
+        (((w - sw) / 2.0).floor(), ((h - sh) / 2.0).floor(), sw, sh)
+    }
 }
 
 pub struct Doc {
@@ -71,6 +106,7 @@ pub struct Doc {
     pub format: Format,
     pub title: String,
     file: Option<Arc<Vec<u8>>>,
+    origin: Option<Arc<Origin>>,
     pub lost: Vec<Lost>,
     pub accepted: bool,
     pub mtime: Option<SystemTime>,
@@ -83,11 +119,20 @@ pub struct Doc {
     saved_rev: u64,
 }
 
+/// The deck of another program as it was opened. Every save puts the changes since then
+/// into its file.
+pub struct Origin {
+    format: Format,
+    file: Arc<Vec<u8>>,
+    base: State,
+}
+
 pub struct Loaded {
     pub st: State,
     pub pictures: Pictures,
     pub format: Format,
     pub file: Arc<Vec<u8>>,
+    pub origin: Option<Arc<Origin>>,
     pub lost: Vec<Lost>,
 }
 
@@ -111,6 +156,17 @@ pub fn load(bytes: Vec<u8>) -> Result<Loaded, String> {
     let parts = keep::parts(&bytes).ok_or("not a presentation (.odp or .pptx)")?;
     let format = if parts.contains_key("ppt/presentation.xml") { Format::Pptx } else { Format::Odp };
     let mut pictures = Pictures::new();
+    if format == Format::Pptx && !ours(&parts, format) {
+        let r = foreign::pptx::read(&parts, &mut pictures).ok_or("not a presentation (.odp or .pptx)")?;
+        let mut st = State { theme: "aurora".into(), slides: r.slides, design: Some(Arc::new(r.design)) };
+        let base = st.clone();
+        if st.slides.is_empty() {
+            st.slides.push(st.new_slide(0));
+        }
+        let file = Arc::new(bytes);
+        let origin = Origin { format, file: file.clone(), base };
+        return Ok(Loaded { st, pictures, format, file, origin: Some(Arc::new(origin)), lost: Vec::new() });
+    }
     let mut store = |p: Picture| {
         // The same file always gives the same ids: the assistant names them between calls.
         let id = format!("p{}", pictures.len() + 1);
@@ -140,14 +196,10 @@ pub fn load(bytes: Vec<u8>) -> Result<Loaded, String> {
             *s = model::canonical_slide(s.clone());
         }
     }
-    let ours = match format {
-        Format::Pptx => parts.iter().any(|(n, d)| n.starts_with("ppt/slides/slide") && holds(d, "la:layout=")),
-        _ => parts.get("meta.xml").is_some_and(|m| holds(m, "LiteAura Impress")),
-    };
-    let st = State { theme, slides };
+    let st = State { theme, slides, design: None };
     let anew = write(&st, &pictures, "", format, Some(&bytes))?;
     let mut lost = keep::lost(&bytes, &anew, true);
-    if !ours {
+    if !ours(&parts, format) {
         lost.push(Lost::Formatting);
     }
     if too_many {
@@ -155,7 +207,15 @@ pub fn load(bytes: Vec<u8>) -> Result<Loaded, String> {
     }
     lost.sort();
     lost.dedup();
-    Ok(Loaded { st, pictures, format, file: Arc::new(bytes), lost })
+    Ok(Loaded { st, pictures, format, file: Arc::new(bytes), origin: None, lost })
+}
+
+/// Whether a deck was made here (or by the plugin this comes from).
+fn ours(parts: &std::collections::BTreeMap<String, Vec<u8>>, format: Format) -> bool {
+    match format {
+        Format::Pptx => parts.get("docProps/app.xml").is_some_and(|m| holds(m, "LiteAura Impress")),
+        _ => parts.get("meta.xml").is_some_and(|m| holds(m, "LiteAura Impress")),
+    }
 }
 
 /// A short print of a package's slides, to tell whether they were changed.
@@ -192,11 +252,26 @@ pub struct Snap {
     title: String,
     format: Format,
     file: Option<Arc<Vec<u8>>>,
+    origin: Option<Arc<Origin>>,
 }
 
 impl Snap {
     pub fn encode(&self, format: Format) -> Result<Vec<u8>, String> {
+        if let Some(o) = self.origin.as_deref().filter(|_| format != Format::Pdf) {
+            if o.format == format {
+                return self.changed(o).map(|r| r.0);
+            }
+        }
         write(&self.st, &self.pictures, &self.title, format, self.file.as_deref().map(|v| v.as_slice()).filter(|_| format == self.format))
+    }
+}
+
+impl Snap {
+    /// The file a deck of another program came from with what changed since, and what did
+    /// not come back from it as it is on the slides.
+    pub fn changed(&self, o: &Origin) -> Result<(Vec<u8>, Vec<(usize, usize, String)>), String> {
+        let parts = keep::parts(&o.file).ok_or("the file is gone")?;
+        foreign::save_pptx::save(&o.file, &parts, &o.base, &self.st, &self.pictures)
     }
 }
 
@@ -223,17 +298,20 @@ impl Doc {
     pub fn new(title: &str) -> Doc {
         let mut first = DeckSlide::blank();
         first.base.layout = "title".into();
-        Doc::of(State { theme: "aurora".into(), slides: vec![model::canonical_slide(first)] }, Pictures::new(), title)
+        Doc::of(State { theme: "aurora".into(), slides: vec![model::canonical_slide(first)], design: None }, Pictures::new(), title)
     }
 
     pub fn of(st: State, pictures: Pictures, title: &str) -> Doc {
-        Doc { st, pictures: Arc::new(pictures), path: None, format: Format::Odp, title: title.into(), file: None, lost: Vec::new(), accepted: false, mtime: None, undo: Vec::new(), redo: Vec::new(), last: None, rev: 0, next_rev: 0, saved_rev: 0 }
+        Doc { st, pictures: Arc::new(pictures), path: None, format: Format::Odp, title: title.into(), file: None, origin: None, lost: Vec::new(), accepted: false, mtime: None, undo: Vec::new(), redo: Vec::new(), last: None, rev: 0, next_rev: 0, saved_rev: 0 }
     }
 
     pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str) -> Doc {
         let mut d = Doc::of(l.st, l.pictures, title);
         d.mtime = path.as_deref().and_then(files::mtime);
-        (d.path, d.format, d.file, d.lost) = (path, l.format, Some(l.file), l.lost);
+        (d.path, d.format, d.file, d.origin, d.lost) = (path, l.format, Some(l.file), l.origin, l.lost);
+        if d.st.design.is_some() {
+            return d;
+        }
         // The file does not say how far its text shrank.
         let text = Text::new();
         for s in &mut d.st.slides {
@@ -282,7 +360,7 @@ impl Doc {
     }
 
     pub fn snap(&self) -> Snap {
-        Snap { st: self.st.clone(), pictures: self.pictures.clone(), title: self.title.clone(), format: self.format, file: self.file.clone() }
+        Snap { st: self.st.clone(), pictures: self.pictures.clone(), title: self.title.clone(), format: self.format, file: self.file.clone(), origin: self.origin.clone() }
     }
 
     pub fn saved(&mut self, path: &Path, format: Format, bytes: Vec<u8>, rev: u64) {
