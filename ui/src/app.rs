@@ -307,6 +307,9 @@ pub struct WindowRole {
     fixed: (bool, bool),
     /// The pointer is pulling an edge, as the compositor last configured it.
     resizing: bool,
+    /// It was, and the size it ended with is not taken yet: the word that it ended
+    /// may come with an older size.
+    pulled: bool,
     /// Asked the compositor whether the pointer went on ([`Settle`]).
     asking: bool,
     /// The full-screen (or tiled) state changed since the last surface configure: the
@@ -492,7 +495,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, asking: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
@@ -1489,7 +1492,7 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         let Some(w) = rt.cx.win(*id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
         let role = w.window.as_mut().expect("window");
         let m = 2 * role.margin();
-        if w.configured && role.resizing {
+        if w.configured && role.pulled {
             // sway goes on with the next step only once this one is committed.
             w.ui.wl.commit();
             if role.pending != (role.size.0 + m, role.size.1 + m) {
@@ -1560,6 +1563,7 @@ impl<A: App> Runtime<A> {
         // Full screen in the space the window already filled: the outer size stays, the
         // card grows over its margin.
         let grown = std::mem::replace(&mut role.size, size) != size;
+        let pulled = std::mem::replace(&mut role.pulled, role.resizing);
         let full_changed = std::mem::take(&mut role.full_changed);
         let changed = w.ui.resize(size.0 + 2 * m, size.1 + 2 * m) || grown;
         // Clicks on the shadow go to what is under it, but for a band along the card
@@ -1572,7 +1576,7 @@ impl<A: App> Runtime<A> {
         w.configured = true;
         // A window that follows the pointer paints once per frame, not once per size.
         w.ui.pace(changed && !first);
-        if changed && w.window.as_ref().is_some_and(|r| r.resizing) {
+        if changed && pulled {
             w.ui.stretch();
             // Now: painting comes next, and the longer the compositor waits, the more
             // of the pointer's way this size undoes.
@@ -1600,6 +1604,7 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
                 if let Some(r) = rt.cx.win(id).and_then(|w| w.window.as_mut()) {
                     r.pending = (width.max(0) as u32, height.max(0) as u32);
                     r.resizing = is(xdg_toplevel::State::Resizing);
+                    r.pulled |= r.resizing;
                     crate::glass::configured();
                     if (r.fullscreen, r.tiled) != (full, tiled) {
                         (r.fullscreen, r.tiled) = (full, tiled);
