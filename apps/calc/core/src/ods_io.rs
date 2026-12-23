@@ -753,8 +753,8 @@ fn check_name(sheet: usize, i: usize) -> String {
 }
 
 /// A cell with a note in it, and its text as a link.
-fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::Link>) -> String {
-    if note.is_none() && link.is_none() {
+fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::Link>, drawn: Option<&String>) -> String {
+    if note.is_none() && link.is_none() && drawn.is_none() {
         return xml;
     }
     let (tag, body) = match xml.strip_suffix("/>") {
@@ -762,7 +762,7 @@ fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::L
         None => xml.split_once('>').map_or((xml.as_str(), ""), |(t, b)| (t, b.trim_end_matches("</table:table-cell>"))),
     };
     let text = link.map_or(body.to_string(), |l| extras::ods::linked(body, l));
-    format!("{tag}>{}{text}</table:table-cell>", note.map(extras::ods::note_xml).unwrap_or_default())
+    format!("{tag}>{}{}{text}</table:table-cell>", note.map(extras::ods::note_xml).unwrap_or_default(), drawn.map_or("", String::as_str))
 }
 
 /// The names known on a sheet, or everywhere, as an element.
@@ -790,6 +790,10 @@ fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> Strin
 fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden): (&BTreeSet<u32>, &BTreeSet<u32>), forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"{}\">", xml_escape(&sheet.name), if sheet.hidden { "ta2" } else { "ta1" });
+    if let Some(d) = sheet.extras.drawn.get("") {
+        s.push_str(&format!("<table:shapes>{d}</table:shapes>"));
+    }
+    let drawn = || sheet.extras.drawn.keys().filter_map(|k| parse_ref(k));
     let (used_rows, used_cols) = sheet.used_extent();
     let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).chain(sheet.hidden_cols.iter().copied()).map(|c| c + 1).max().unwrap_or(0);
     let mut by_row: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -812,7 +816,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
     let under_cols = under.rows.values().flat_map(|r| &r.1).chain(&under.cols).map(|s| s.1 + 1).max().unwrap_or(0);
     let checks = &sheet.extras.checks;
     let checked = || checks.iter().flat_map(|c| &c.ranges);
-    let ncols = used_cols.max(width_cols).max(merged_cols).max(under_cols).max(checked().map(|r| r.1.col + 1).max().unwrap_or(0)).max(1);
+    let ncols = used_cols.max(width_cols).max(merged_cols).max(under_cols).max(checked().map(|r| r.1.col + 1).max().unwrap_or(0)).max(drawn().map(|p| p.col + 1).max().unwrap_or(0)).max(1);
     let check_at = |p: Pos| sheet.extras.checks.iter().position(|c| c.ranges.iter().any(|r| (r.0.row..=r.1.row).contains(&p.row) && (r.0.col..=r.1.col).contains(&p.col)));
     let mark = |p: Pos| check_at(p).map_or(String::new(), |i| format!(" table:content-validation-name=\"{}\"", check_name(forms.1, i)));
     // The looks columns give their cells, and what of a row (from, to) stands out from that.
@@ -858,14 +862,14 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
         c += run;
     }
     let height_rows = sheet.row_heights.keys().filter_map(|k| k.parse::<u32>().ok()).max().unwrap_or(0);
-    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().chain(filtered).copied().max().unwrap_or(0)).max(under.rows.values().map(|r| r.0).max().unwrap_or(0)).max(checked().map(|r| r.1.row).max().unwrap_or(0)).max(sheet.extras.notes.keys().chain(sheet.cells.keys()).filter_map(|k| Some(parse_ref(k)?.row)).max().unwrap_or(0)).max(1);
+    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().chain(filtered).copied().max().unwrap_or(0)).max(under.rows.values().map(|r| r.0).max().unwrap_or(0)).max(checked().map(|r| r.1.row).max().unwrap_or(0)).max(sheet.extras.notes.keys().chain(sheet.cells.keys()).chain(sheet.extras.drawn.keys()).filter_map(|k| Some(parse_ref(k)?.row)).max().unwrap_or(0)).max(1);
     // Rows where looks or checks begin or end.
     let mut cuts: BTreeSet<u32> = under.rows.iter().flat_map(|r| [*r.0, r.1 .0 + 1]).chain([under.after + 1]).collect();
     cuts.extend(checked().flat_map(|r| [r.0.row, r.1.row + 1]));
     // Rows with bigger letters are as high as those need.
     let big: BTreeSet<u32> = sheet.formats.iter().filter(|(_, f)| f.size.is_some() || f.wrap || f.turn != 0).filter_map(|(k, _)| Some(parse_ref(k)?.row)).collect();
     let links = sheet.extras.links.iter().filter(|l| l.from == l.to).map(|l| ref_name(l.from)).collect::<Vec<_>>();
-    for k in sheet.cells.keys().chain(sheet.formats.keys()).chain(sheet.extras.notes.keys()).chain(&links) {
+    for k in sheet.cells.keys().chain(sheet.formats.keys()).chain(sheet.extras.notes.keys()).chain(sheet.extras.drawn.keys()).chain(&links) {
         if let Some(p) = parse_ref(k) {
             by_row.entry(p.row).or_default().insert(p.col);
         }
@@ -923,7 +927,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                     if !check.is_empty() {
                         xml = xml.replacen("<table:table-cell", &format!("<table:table-cell{check}"), 1);
                     }
-                    xml = with_extras(xml, sheet.extras.notes.get(&key), sheet.extras.link(here).filter(|l| l.from == l.to || !raw.is_empty()));
+                    xml = with_extras(xml, sheet.extras.notes.get(&key), sheet.extras.link(here).filter(|l| l.from == l.to || !raw.is_empty()), sheet.extras.drawn.get(&key));
                     if let Some((a, b)) = merged.get(&row).and_then(|m| m.iter().find(|(a, b)| (a.col..=b.col).contains(&cc))) {
                         xml = if (a.row, a.col) == (row, cc) {
                             xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", b.col - a.col + 1, b.row - a.row + 1), 1)

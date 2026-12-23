@@ -259,6 +259,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     let sel = me.sel();
     let loc = me.d.loc;
     let (grid, d, text) = (&me.grid, &mut me.d, &mut me.sh.text);
+    let (floats, stage, drawn) = (&me.floats, &mut me.stage, d.floats.clone());
     grid.paint(
         cv,
         text,
@@ -286,6 +287,12 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
             cell(cv, text, &k, q, &s, size, z, room);
         },
         |cv, text| {
+            for (id, at, b) in floats {
+                let (x, y, ..) = grid.place(at.row as usize - 1, at.col as usize, 0.0, 0.0);
+                if let Some(all) = &drawn {
+                    all.paint(stage, cv, text, *id, *b, (x, y), z);
+                }
+            }
             for (r, ch, names, series, on) in &charts {
                 if *on {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);

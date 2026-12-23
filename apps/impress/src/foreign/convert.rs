@@ -15,7 +15,7 @@ use lite_office::xml::Xml;
 
 use super::paint::{footed, frame, outline, rails, text_box};
 use super::{drawn, odp, pptx, save_odp, save_pptx, Parts};
-use crate::doc::{Format, Pictures, State};
+use crate::deck::{Format, Pictures, State};
 
 /// Longest side of a drawing that becomes a picture of dots.
 const SIDE: u32 = 2400;

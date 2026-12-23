@@ -512,7 +512,7 @@ fn sheet_xml(
         s.push_str(&format!(" topLeftCell=\"{}\" activePane=\"{pane}\" state=\"frozen\"/>", ref_name(Pos { row: fr + 1, col: fc })));
     }
     s.push_str("</sheetView></sheetViews>");
-    s.push_str(&format!("<sheetFormatPr defaultRowHeight=\"{}\"/>", DEFAULT_ROW_PX as f64 * 0.75));
+    s.push_str(&format!("<sheetFormatPr defaultColWidth=\"{}\" defaultRowHeight=\"{}\"/>", px_to_width(DEFAULT_COL_PX), DEFAULT_ROW_PX as f64 * 0.75));
     let laid = Laid::of(sheet);
     if !sheet.col_widths.is_empty() || !sheet.hidden_cols.is_empty() || !laid.cols.is_empty() {
         s.push_str("<cols>");

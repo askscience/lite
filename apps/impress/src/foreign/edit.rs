@@ -12,7 +12,7 @@ use lite_ui::richbox::{self, Frame};
 use lite_ui::text::Metrics;
 
 use super::paint;
-use crate::doc::State;
+use crate::deck::State;
 
 /// A cell of a table: row, column.
 pub type At = Option<(usize, usize)>;

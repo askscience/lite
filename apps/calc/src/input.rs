@@ -126,9 +126,9 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
         Act::Save => return me.save(cx),
         Act::Print => {
             if lite_core::print::available() {
-                let (wb, title, loc) = (me.d.wb.clone(), me.title(), me.d.loc);
+                let (wb, floats, title, loc) = (me.d.wb.clone(), me.d.floats.clone(), me.title(), me.d.loc);
                 me.busy(cx);
-                me.jobs.spawn(move || crate::Answer::Printed(lite_office::shell::print(&title, crate::print::pdf(wb, &title, loc))));
+                me.jobs.spawn(move || crate::Answer::Printed(lite_office::shell::print(&title, crate::print::pdf(wb, floats, &title, loc))));
             }
             return;
         }
@@ -359,7 +359,6 @@ fn filter_values(me: &Calc, c: usize) -> Vec<(String, bool)> {
 fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
     me.about = c;
     let col = me.d.sheet().filter.as_ref().and_then(|f| f.columns.get(&col_name(c as u32))).cloned().unwrap_or_default();
-    let room = ((me.sh.h - 330.0) / 32.0).clamp(3.0, 14.0) as usize;
     let mut rows = vec![
         item(0, t("plugin.calc.sort.asc"), "ui/arrow-up"),
         item(1, t("plugin.calc.sort.desc"), "ui/chevron-down"),
@@ -368,7 +367,7 @@ fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
         item(4, t("plugin.calc.filter.remove"), "ui/trash"),
         Entry::Separator,
     ];
-    for (i, (s, on)) in filter_values(me, c).into_iter().take(room).enumerate() {
+    for (i, (s, on)) in filter_values(me, c).into_iter().enumerate() {
         let label = if s.is_empty() { t("plugin.calc.filter.blank").to_string() } else { s };
         rows.push(Entry::Item(Item::new(100 + i as u32, label, "ui/check").checked(on)));
     }

@@ -4,8 +4,8 @@
 //! formats, pivot tables, macros, themes, printer settings) stays as it was, byte for
 //! byte. The result is read back and compared before it is used.
 
-mod ods;
-mod xlsx;
+pub mod ods;
+pub mod xlsx;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

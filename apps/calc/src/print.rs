@@ -2,9 +2,13 @@
 //! chart in use. Hidden rows and columns are left out, frozen rows repeat on every page. A
 //! wide sheet turns the paper, then shrinks to 60 %, then goes on over more pages.
 
+use std::sync::Arc;
+
 use lite_calc_core::engine::{parse_ref, MAX_COLS};
 use lite_calc_core::locale::Locale;
 use lite_calc_core::workbook::Workbook;
+use lite_impress::floats::Floats;
+use lite_impress::stage::Stage;
 use lite_office::pdf::Pdf;
 use lite_ui::canvas::{fill_rect, Canvas};
 use lite_ui::grid::Colors;
@@ -64,28 +68,37 @@ fn plan(widths: &[f32], heights: &[f32], frozen: usize) -> Plan {
 }
 
 /// The active sheet of `wb` as a PDF.
-pub fn pdf(wb: Workbook, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
+pub fn pdf(wb: Workbook, floats: Option<Arc<Floats>>, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
     let _paper = lite_ui::theme::unscaled();
     let mut d = Doc::new(wb, title, loc);
     let s = d.sheet().clone();
-    let (own_w, (own_h, _)) = (d.widths(), d.heights());
+    let (own_w, (own_h, hidden)) = (d.widths(), d.heights());
     let width = |c: usize| own_w.get(&c).copied().unwrap_or(crate::COL_W);
     let height = |r: usize| own_h.get(&r).copied().unwrap_or(crate::ROW_H);
     let (rows, cols) = s.used_extent();
     let (mut rows, mut cols) = ((rows as usize).max(1), (cols as usize).max(1));
-    // Charts reach over cells of their own.
+    // Charts, pictures and shapes reach over cells of their own.
+    let reach = |from: usize, len: f32, size: &dyn Fn(usize) -> f32, max: usize| {
+        let (mut n, mut left) = (from, len);
+        while left > 0.0 && n < max {
+            left -= size(n);
+            n += 1;
+        }
+        n
+    };
+    let mut drawn = Vec::new();
+    for f in s.extras.floats.iter().filter(|_| floats.is_some()) {
+        let Some(b) = f.now(&s, &hidden) else { continue };
+        let (r0, c0) = (f.at.row as usize - 1, f.at.col as usize);
+        rows = rows.max(reach(r0, b[1] + b[3], &height, s.rows as usize));
+        cols = cols.max(reach(c0, b[0] + b[2], &width, MAX_COLS as usize));
+        drawn.push((r0, c0, f.id, b));
+    }
+    let mut stage = Stage::default();
     let mut charts = Vec::new();
     for ch in &s.charts {
         let Some(p) = parse_ref(&ch.anchor) else { continue };
         let (r0, c0) = (p.row as usize - 1, p.col as usize);
-        let reach = |from: usize, len: f32, size: &dyn Fn(usize) -> f32, max: usize| {
-            let (mut n, mut left) = (from, len);
-            while left > 0.0 && n < max {
-                left -= size(n);
-                n += 1;
-            }
-            n
-        };
         rows = rows.max(reach(r0, ch.height as f32, &height, s.rows as usize));
         cols = cols.max(reach(c0, ch.width as f32, &width, MAX_COLS as usize));
         charts.push((r0, c0, ch.clone()));
@@ -154,15 +167,21 @@ pub fn pdf(wb: Workbook, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
                     view::cell(&mut cv, &mut text, &k, (*x, *y, widths[*c], heights[*r]), &shown, CELL_TEXT, 1.0, room);
                 }
             }
+            // Where the corner of a cell would be, from the first row and column of the page.
+            let from = |i: usize, items: &[usize], at: &[f32], size: &[f32]| -> f32 {
+                let k = items.iter().rposition(|x| *x <= i).filter(|k| items[*k] == i || *k + 1 == items.len());
+                match k {
+                    Some(k) => at[k] + size[items[k]..i.max(items[k])].iter().sum::<f32>(),
+                    None => at[at.len() - 1] - size[i.min(items[items.len() - 1])..items[items.len() - 1]].iter().sum::<f32>(),
+                }
+            };
+            for (r0, c0, id, b) in &drawn {
+                let at = (from(*c0, page_cols, &xs, &widths), from(*r0, page_rows, &ys, &heights));
+                if let Some(all) = floats.as_ref().filter(|_| at.0 + b[0] < right && at.1 + b[1] < low && at.0 + b[0] + b[2] > edge && at.1 + b[1] + b[3] > edge) {
+                    all.paint(&mut stage, &mut cv, &mut text, *id, b.map(f64::from), at, 1.0);
+                }
+            }
             for (r0, c0, ch) in &charts {
-                // Where its corner would be, from the first row and column of the page.
-                let from = |i: usize, items: &[usize], at: &[f32], size: &[f32]| -> f32 {
-                    let k = items.iter().rposition(|x| *x <= i).filter(|k| items[*k] == i || *k + 1 == items.len());
-                    match k {
-                        Some(k) => at[k] + size[items[k]..i.max(items[k])].iter().sum::<f32>(),
-                        None => at[at.len() - 1] - size[i.min(items[items.len() - 1])..items[items.len() - 1]].iter().sum::<f32>(),
-                    }
-                };
                 let q = (from(*c0, page_cols, &xs, &widths), from(*r0, page_rows, &ys, &heights), ch.width as f32, ch.height as f32);
                 if q.0 < right && q.1 < low && q.0 + q.2 > edge && q.1 + q.3 > edge {
                     view::chart(&mut cv, &mut text, &mut d, ch, q, &k, 1.0);
@@ -203,7 +222,7 @@ mod tests {
             wb.sheets[0].cells.insert(format!("B{i}"), format!("{}", i * 3));
         }
         wb.sheets[0].charts.push(lite_calc_core::workbook::Chart { id: "c1".into(), kind: "column".into(), range: "A1:B6".into(), anchor: "D50".into(), width: 300, height: 200, ..Default::default() });
-        let b = pdf(wb, "Rows", Locale::of("en", "TRUE", "FALSE")).unwrap();
+        let b = pdf(wb, None, "Rows", Locale::of("en", "TRUE", "FALSE")).unwrap();
         if let Some(p) = std::env::var_os("LITE_CALC_PDF") {
             std::fs::write(p, &b).unwrap();
         }
