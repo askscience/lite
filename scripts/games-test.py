@@ -164,7 +164,7 @@ class Play:
         self.env.update(env)
         for k in [k for k, v in self.env.items() if v is None]:
             del self.env[k]
-        self.log = os.path.join(a.shots, f"{name}.log")
+        self.log = os.path.join(a.shots, f"{name}{'-large' if theme else ''}.log")
         self.p = self.keys = None
         self.bot = ct.Bot(self.env, self.sway.logical)
 
@@ -348,14 +348,13 @@ def solve(p, model):
         p.click(1087, row(s))
         check(f"through suspect {s}'s door", until(lambda: 'room "town"' not in p.case(), 420), f"{p.case()} {p.fresh()}")
         there = lambda: re.search(rf'with "{s}"', p.case())
-        for _ in range(8):
-            if there():
+        # A tap on who stands to the left of the counter, or in the middle at home.
+        time.sleep(1)
+        for at in ((262, 345), (440, 330)):
+            p.click(*at)
+            arrived = until(there, 25)
+            if arrived:
                 break
-            p.keys.do(f"down {W}")
-            time.sleep(1.5)
-            p.keys.do(f"up {W}")
-            time.sleep(1)
-        arrived = there()
         p.shot(f"hw-suspect-{s}")
         if not check(f"up to suspect {s}", arrived, p.case() + f" {p.fresh()}"):
             continue

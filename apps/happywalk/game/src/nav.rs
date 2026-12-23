@@ -26,6 +26,8 @@ pub struct Route {
     points: VecDeque<Vec2>,
     /// Bumps since it last reached a point: after a few it gives up.
     bumps: u32,
+    /// Seconds it still stands after a bump: people walk on by themselves.
+    wait: f32,
 }
 
 impl Route {
@@ -48,7 +50,9 @@ const ASIDE: f32 = 12.0;
 /// Kept free between the character and what it goes round.
 const SPARE: f32 = 0.08;
 /// Bumps in a row before a walk is given up.
-const TRIES: u32 = 6;
+const TRIES: u32 = 10;
+/// And how long it stands before each new try.
+const WAIT: f32 = 0.5;
 /// Moving things this near are gone round after a bump.
 const NEAR: f32 = 6.0;
 
@@ -198,6 +202,12 @@ fn bend(solids: &Solids, more: &[Solid], from: Vec2, points: impl IntoIterator<I
     out
 }
 
+/// The way from one point of the city to another: along the streets when it is far.
+pub fn way(solids: &Solids, from: Vec2, to: Vec2) -> VecDeque<Vec2> {
+    let points = if from.distance(to) < 12.0 { vec![to] } else { route(from, to) };
+    bend(solids, &[], from, points)
+}
+
 /// The length of a route from `from`.
 pub fn length(from: Vec2, points: &[Vec2]) -> f32 {
     let mut total = 0.0;
@@ -235,27 +245,35 @@ fn set_out(
     let Ok(player) = players.single() else { return };
     let at = Vec2::new(player.translation.x, player.translation.z);
     for TapTo(to) in taps.read() {
-        let points = if inside.0.is_some() || at.distance(*to) < 12.0 {
-            vec![*to]
-        } else {
-            self::route(at, *to)
-        };
         *route = Route {
             to: Some(*to),
-            points: bend(&solids, &[], at, points),
+            points: if inside.0.is_some() {
+                bend(&solids, &[], at, [*to])
+            } else {
+                way(&solids, at, *to)
+            },
             bumps: 0,
+            wait: 0.0,
         };
+        if route.points.is_empty() {
+            crate::bridge::host_log(&format!("no way from {at} to {to}"));
+        }
     }
 }
 
 /// Walk the route: face the next point, keep walking, tick points off.
-fn steer(mut route: ResMut<Route>, mut players: Query<(&mut Player, &Transform)>) {
+fn steer(time: Res<Time>, mut route: ResMut<Route>, mut players: Query<(&mut Player, &Transform)>) {
     if route.to.is_none() {
         return;
     }
     let Ok((mut player, transform)) = players.single_mut() else {
         return;
     };
+    if route.wait > 0.0 {
+        route.wait -= time.delta_secs();
+        player.walking = false;
+        return;
+    }
     let at = Vec2::new(transform.translation.x, transform.translation.z);
     // The last point, and one in the middle of a street, need not be met exactly;
     // on a ride no point can be.
@@ -302,7 +320,9 @@ fn go_round(
     // The next one is told again, even with no step in between.
     player.blocked = false;
     let at = Vec2::new(transform.translation.x, transform.translation.z);
+    route.wait = WAIT;
     if route.bumps > TRIES || player.ride != Ride::Walk {
+        crate::bridge::host_log(&format!("the walk to {to} ends at {at}: {} in the way", player.hit_model));
         *route = Route::default();
         player.walking = false;
         return;
@@ -312,8 +332,12 @@ fn go_round(
         .filter(|m| m.at.distance(at) < NEAR + m.half.max_element())
         .map(|m| Solid { min: m.at - m.half, max: m.at + m.half, kind: m.kind, model: m.model })
         .collect();
-    let rest = std::mem::take(&mut route.points);
-    route.points = bend(&solids, &near, at, if rest.is_empty() { vec![to] } else { rest.into() });
+    let rest = if route.points.is_empty() { vec![to] } else { route.points.iter().copied().collect() };
+    let round = bend(&solids, &near, at, rest);
+    // Shut in for now: the same way again, once they have moved.
+    if !round.is_empty() {
+        route.points = round;
+    }
 }
 
 #[cfg(test)]
@@ -390,7 +414,8 @@ mod tests {
         app.insert_resource(solids)
             .init_resource::<Movers>()
             .add_message::<Bumped>()
-            .insert_resource(Route { to: Some(to), points: VecDeque::from([to]), bumps: 0 })
+            .insert_resource(Route { to: Some(to), points: VecDeque::from([to]), ..default() })
+            .init_resource::<Time>()
             .add_systems(Update, (steer, step, go_round).chain());
         app.world_mut().spawn((Player::default(), Transform::default()));
         fn step(

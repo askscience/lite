@@ -264,13 +264,21 @@ impl Player {
         );
         let hit = |p: Vec2| {
             probes.iter().find_map(|probe| {
+                let from = at + right * probe.x + ahead * probe.y;
                 let q = p + right * probe.x + ahead * probe.y;
                 solids
                     .what(q, radius)
                     .map(|solid| (solid.kind, solid.model))
                     .or_else(|| {
+                        // Someone who walked up against the character does not
+                        // hold it: it may step away from them.
                         movers
-                            .what(q, radius)
+                            .all()
+                            .find(|m| {
+                                m.touches(q, radius)
+                                    && !(m.touches(from, radius)
+                                        && q.distance(m.at) > from.distance(m.at))
+                            })
                             .map(|mover| (mover.kind, mover.model))
                     })
             })
@@ -775,6 +783,28 @@ mod tests {
         assert_eq!(bumped, Some(SolidKind::Person));
         assert!(player.jolt > 0.0);
         assert!(at.y > start.y - 3.0);
+    }
+
+    #[test]
+    fn someone_too_close_can_be_walked_away_from() {
+        use crate::movers::Mover;
+        let solids = Solids::new(SEED);
+        let start = Vec2::new(START.x, START.z);
+        let mut movers = Movers::default();
+        movers.people.push(Mover {
+            at: start + Vec2::new(0.0, 0.4),
+            half: Vec2::splat(0.28),
+            kind: SolidKind::Person,
+            model: "person",
+        });
+        // Away from them, and not through them.
+        for (forward, free) in [(1.0, true), (-1.0, false)] {
+            let mut player = Player::default();
+            let (at, bumped) =
+                walk_held(&mut player, start, held(forward, 0.0, false), &solids, &movers, 60);
+            assert_eq!(bumped.is_none(), free, "{forward}");
+            assert_eq!(at.distance(start) > 1.0, free, "{at:?}");
+        }
     }
 
     #[test]
