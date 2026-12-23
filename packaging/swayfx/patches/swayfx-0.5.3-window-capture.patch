@@ -1,0 +1,510 @@
+Pictures of windows for ext-image-copy-capture-v1, also of covered windows and of
+those on other workspaces: sharp at the screen's scale, or drawn as small as the
+client's buffer is. See docs/packaging.md#swayfx.
+
+diff -ruN a/include/sway/desktop/window_capture.h b/include/sway/desktop/window_capture.h
+--- a/include/sway/desktop/window_capture.h
++++ b/include/sway/desktop/window_capture.h
+@@ -0,0 +1,17 @@
++#ifndef _SWAY_WINDOW_CAPTURE_H
++#define _SWAY_WINDOW_CAPTURE_H
++
++struct sway_view;
++struct wl_display;
++struct wlr_ext_image_capture_source_v1;
++
++/**
++ * The picture of a window, wherever it is (covered, on another workspace), as a
++ * source for ext-image-copy-capture-v1. Kept until the window closes.
++ */
++struct wlr_ext_image_capture_source_v1 *window_capture_source(struct sway_view *view);
++
++/** Offers it to clients, where wlroots has no manager for it (before 0.20). */
++void window_capture_init(struct wl_display *display);
++
++#endif
+diff -ruN a/sway/desktop/window_capture.c b/sway/desktop/window_capture.c
+--- a/sway/desktop/window_capture.c
++++ b/sway/desktop/window_capture.c
+@@ -0,0 +1,438 @@
++// Lite: pictures of windows for ext-image-copy-capture-v1.
++//
++// The surfaces of a window are drawn straight from their last buffers, so a covered
++// window or one on another workspace has a picture as good as any. The source is as
++// large as the window on the sharpest screen. Unlike the protocol's strict reading, a
++// client may attach a smaller buffer of the same shape: the window is then drawn at
++// that size on the GPU, halved step by step so that text stays readable, and a small
++// picture costs a small copy.
++#include <assert.h>
++#include <drm_fourcc.h>
++#include <math.h>
++#include <stdlib.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <wlr/interfaces/wlr_ext_image_capture_source_v1.h>
++#include <wlr/render/allocator.h>
++#include <wlr/render/interface.h>
++#include <wlr/render/wlr_renderer.h>
++#include <wlr/render/wlr_texture.h>
++#include <wlr/types/wlr_buffer.h>
++#include <wlr/types/wlr_compositor.h>
++#include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
++#include <wlr/types/wlr_ext_image_capture_source_v1.h>
++#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
++#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
++#include <wlr/util/transform.h>
++#include <wlr/version.h>
++#include "ext-image-capture-source-v1-protocol.h"
++#include "log.h"
++#include "sway/desktop/window_capture.h"
++#include "sway/output.h"
++#include "sway/server.h"
++#include "sway/tree/root.h"
++#include "sway/tree/view.h"
++
++// How often a window somebody looks at is looked at for news.
++#define PERIOD_MS 33
++// A picture is halved at most this often on its way down.
++#define STEPS 3
++
++struct window_capture {
++	struct wlr_ext_image_capture_source_v1 base;
++	struct sway_view *view;
++	struct wlr_ext_foreign_toplevel_handle_v1 *handle;
++	struct wl_listener handle_destroy;
++	struct wl_list link;
++
++	size_t started;
++	struct wl_event_source *timer;
++	uint64_t seen; // the commits of the window's surfaces so far
++
++	// Where it is drawn before it is halved or read back.
++	struct wlr_allocator *allocator;
++	struct wlr_buffer *work[STEPS + 1];
++};
++
++struct window_frame {
++	struct wlr_ext_image_capture_source_v1_frame_event base;
++};
++
++struct drawing {
++	struct wlr_render_pass *pass;
++	double x, y, kx, ky;
++};
++
++static struct wl_list captures;
++
++static void drop_work(struct window_capture *cap) {
++	for (size_t i = 0; i <= STEPS; ++i) {
++		wlr_buffer_drop(cap->work[i]);
++		cap->work[i] = NULL;
++	}
++}
++
++static struct wlr_buffer *work_buffer(struct window_capture *cap, size_t i, int width, int height) {
++	if (cap->allocator != server.allocator) {
++		drop_work(cap); // the renderer was made again
++		cap->allocator = server.allocator;
++	}
++	struct wlr_buffer *buffer = cap->work[i];
++	if (buffer && buffer->width == width && buffer->height == height) {
++		return buffer;
++	}
++	wlr_buffer_drop(buffer);
++	const struct wlr_drm_format_set *formats = server.renderer->impl->get_render_formats ?
++		server.renderer->impl->get_render_formats(server.renderer) : NULL;
++	const struct wlr_drm_format *format = formats ?
++		wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888) : NULL;
++	cap->work[i] = format ? wlr_allocator_create_buffer(server.allocator, width, height, format) : NULL;
++	return cap->work[i];
++}
++
++static void draw_surface(struct wlr_surface *surface, int sx, int sy, void *data) {
++	struct drawing *d = data;
++	struct wlr_texture *texture = wlr_surface_get_texture(surface);
++	if (!texture) {
++		return;
++	}
++	int x0 = round((sx - d->x) * d->kx), y0 = round((sy - d->y) * d->ky);
++	int x1 = round((sx - d->x + surface->current.width) * d->kx);
++	int y1 = round((sy - d->y + surface->current.height) * d->ky);
++	if (x1 <= x0 || y1 <= y0) {
++		return;
++	}
++	struct wlr_render_texture_options options = {
++		.texture = texture,
++		.dst_box = { x0, y0, x1 - x0, y1 - y0 },
++		.transform = wlr_output_transform_invert(surface->current.transform),
++	};
++	wlr_surface_get_buffer_source_box(surface, &options.src_box);
++	struct wlr_linux_drm_syncobj_surface_v1_state *sync = wlr_linux_drm_syncobj_v1_get_surface_state(surface);
++	if (sync && sync->acquire_timeline) {
++		options.wait_timeline = sync->acquire_timeline;
++		options.wait_point = sync->acquire_point;
++	}
++	wlr_render_pass_add_texture(d->pass, &options);
++}
++
++static struct wlr_render_pass *begin(struct wlr_buffer *dst) {
++	struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(server.renderer, dst, NULL);
++	if (pass) {
++		wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
++			.box = { 0, 0, dst->width, dst->height },
++			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
++		});
++	}
++	return pass;
++}
++
++static bool draw_view(struct sway_view *view, struct wlr_buffer *dst) {
++	const struct wlr_box *geo = &view->geometry;
++	struct drawing d = {
++		.pass = begin(dst),
++		.x = geo->x,
++		.y = geo->y,
++		.kx = dst->width / (double)geo->width,
++		.ky = dst->height / (double)geo->height,
++	};
++	if (!d.pass) {
++		return false;
++	}
++	wlr_surface_for_each_surface(view->surface, draw_surface, &d);
++	return wlr_render_pass_submit(d.pass);
++}
++
++static bool draw_halved(struct wlr_buffer *dst, struct wlr_buffer *src) {
++	struct wlr_texture *texture = wlr_texture_from_buffer(server.renderer, src);
++	if (!texture) {
++		return false;
++	}
++	bool ok = false;
++	struct wlr_render_pass *pass = begin(dst);
++	if (pass) {
++		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
++			.texture = texture,
++			.dst_box = { 0, 0, dst->width, dst->height },
++			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
++		});
++		ok = wlr_render_pass_submit(pass);
++	}
++	wlr_texture_destroy(texture);
++	return ok;
++}
++
++// Draws the window into `dst`, of any size up to the source's.
++static bool draw(struct window_capture *cap, struct wlr_buffer *dst) {
++	struct wlr_dmabuf_attributes dmabuf;
++	bool direct = wlr_buffer_get_dmabuf(dst, &dmabuf);
++	int steps = 0;
++	for (double k = cap->base.width / (double)dst->width; k > 1.5 && steps < STEPS; k /= 2) {
++		++steps;
++	}
++	struct wlr_buffer *from = NULL;
++	for (int i = steps; i >= 0; --i) {
++		struct wlr_buffer *to = i == 0 && direct ? dst : work_buffer(cap, i, dst->width << i, dst->height << i);
++		if (!to || !(from ? draw_halved(to, from) : draw_view(cap->view, to))) {
++			return false;
++		}
++		from = to;
++	}
++	if (direct) {
++		return true;
++	}
++	void *data;
++	uint32_t format;
++	size_t stride;
++	if (!wlr_buffer_begin_data_ptr_access(dst, WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
++		return false;
++	}
++	bool ok = false;
++	struct wlr_texture *texture = wlr_texture_from_buffer(server.renderer, from);
++	if (texture) {
++		ok = wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
++			.data = data,
++			.format = format,
++			.stride = stride,
++		});
++		wlr_texture_destroy(texture);
++	}
++	wlr_buffer_end_data_ptr_access(dst);
++	return ok;
++}
++
++static void capture_copy_frame(struct wlr_ext_image_capture_source_v1 *base,
++		struct wlr_ext_image_copy_capture_frame_v1 *frame,
++		struct wlr_ext_image_capture_source_v1_frame_event *event) {
++	struct window_capture *cap = wl_container_of(base, cap, base);
++	int width = frame->buffer->width, height = frame->buffer->height;
++	// The same shape, within a pixel, and no larger.
++	double off = fabs((double)height * base->width - (double)width * base->height);
++	if (width > (int)base->width || height > (int)base->height || off > base->width + base->height) {
++		wlr_ext_image_copy_capture_frame_v1_fail(frame,
++			EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS);
++		return;
++	}
++	if (!draw(cap, frame->buffer)) {
++		wlr_ext_image_copy_capture_frame_v1_fail(frame,
++			EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_UNKNOWN);
++		return;
++	}
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	wlr_ext_image_copy_capture_frame_v1_ready(frame, WL_OUTPUT_TRANSFORM_NORMAL, &now);
++}
++
++static void emit_frame(struct window_capture *cap) {
++	pixman_region32_t whole;
++	pixman_region32_init_rect(&whole, 0, 0, cap->base.width, cap->base.height);
++	struct window_frame event = { .base = { .damage = &whole } };
++	wl_signal_emit_mutable(&cap->base.events.frame, &event.base);
++	pixman_region32_fini(&whole);
++}
++
++// The size of the source: the window on the sharpest screen.
++static bool update_size(struct window_capture *cap) {
++	double scale = 1;
++	for (int i = 0; i < root->outputs->length; ++i) {
++		struct sway_output *output = root->outputs->items[i];
++		if (output->wlr_output->scale > scale) {
++			scale = output->wlr_output->scale;
++		}
++	}
++	uint32_t width = round(cap->view->geometry.width * scale);
++	uint32_t height = round(cap->view->geometry.height * scale);
++	if (width == 0 || height == 0 || (width == cap->base.width && height == cap->base.height)) {
++		return false;
++	}
++	cap->base.width = width;
++	cap->base.height = height;
++	return true;
++}
++
++static void add_commits(struct wlr_surface *surface, int sx, int sy, void *data) {
++	uint64_t *sum = data;
++	*sum += surface->current.seq + ((uint64_t)1 << 40);
++}
++
++static void send_done(struct wlr_surface *surface, int sx, int sy, void *data) {
++	wlr_surface_send_frame_done(surface, data);
++}
++
++static int handle_timer(void *data) {
++	struct window_capture *cap = data;
++	if (!cap->view->surface) {
++		return 0;
++	}
++	if (update_size(cap)) {
++		wl_signal_emit_mutable(&cap->base.events.constraints_update, NULL);
++	}
++	uint64_t seen = 0;
++	wlr_surface_for_each_surface(cap->view->surface, add_commits, &seen);
++	if (seen != cap->seen) {
++		cap->seen = seen;
++		emit_frame(cap);
++	}
++	// Windows nobody sees are not told when to draw: this one is seen here.
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	wlr_surface_for_each_surface(cap->view->surface, send_done, &now);
++	if (cap->timer) {
++		wl_event_source_timer_update(cap->timer, PERIOD_MS);
++	}
++	return 0;
++}
++
++static void capture_start(struct wlr_ext_image_capture_source_v1 *base, bool with_cursors) {
++	struct window_capture *cap = wl_container_of(base, cap, base);
++	update_size(cap);
++	if (cap->started++ > 0) {
++		return;
++	}
++	cap->seen = 0;
++	wlr_surface_for_each_surface(cap->view->surface, add_commits, &cap->seen);
++	cap->timer = wl_event_loop_add_timer(server.wl_event_loop, handle_timer, cap);
++	if (cap->timer) {
++		wl_event_source_timer_update(cap->timer, PERIOD_MS);
++	}
++}
++
++static void capture_stop(struct wlr_ext_image_capture_source_v1 *base) {
++	struct window_capture *cap = wl_container_of(base, cap, base);
++	if (--cap->started > 0) {
++		return;
++	}
++	if (cap->timer) {
++		wl_event_source_remove(cap->timer);
++		cap->timer = NULL;
++	}
++	drop_work(cap);
++}
++
++#if WLR_VERSION_MINOR >= 20
++static void capture_request_frame(struct wlr_ext_image_capture_source_v1 *base, bool schedule_frame) {
++	struct window_capture *cap = wl_container_of(base, cap, base);
++	if (schedule_frame) {
++		emit_frame(cap);
++	}
++}
++#else
++static void capture_schedule_frame(struct wlr_ext_image_capture_source_v1 *base) {
++	struct window_capture *cap = wl_container_of(base, cap, base);
++	emit_frame(cap);
++}
++#endif
++
++static const struct wlr_ext_image_capture_source_v1_interface capture_impl = {
++	.start = capture_start,
++	.stop = capture_stop,
++#if WLR_VERSION_MINOR >= 20
++	.request_frame = capture_request_frame,
++#else
++	.schedule_frame = capture_schedule_frame,
++#endif
++	.copy_frame = capture_copy_frame,
++};
++
++static void handle_handle_destroy(struct wl_listener *listener, void *data) {
++	struct window_capture *cap = wl_container_of(listener, cap, handle_destroy);
++	wl_list_remove(&cap->handle_destroy.link);
++	wl_list_remove(&cap->link);
++	// Ends the sessions, which stops it.
++	wlr_ext_image_capture_source_v1_finish(&cap->base);
++	drop_work(cap);
++	free(cap);
++}
++
++static void set_formats(struct window_capture *cap) {
++	// RGBA is what every GLES can read back, and what Lite's surfaces hold.
++	uint32_t *formats = calloc(2, sizeof(formats[0]));
++	if (formats) {
++		formats[0] = DRM_FORMAT_ABGR8888;
++		formats[1] = DRM_FORMAT_ARGB8888;
++		cap->base.shm_formats = formats;
++		cap->base.shm_formats_len = 2;
++	}
++	int fd = wlr_renderer_get_drm_fd(server.renderer);
++	struct stat st;
++	const struct wlr_drm_format_set *render = server.renderer->impl->get_render_formats ?
++		server.renderer->impl->get_render_formats(server.renderer) : NULL;
++	const struct wlr_drm_format *argb = render ? wlr_drm_format_set_get(render, DRM_FORMAT_ARGB8888) : NULL;
++	if (!argb || fd < 0 || fstat(fd, &st) != 0 || !(server.allocator->buffer_caps & WLR_BUFFER_CAP_DMABUF)) {
++		return;
++	}
++	cap->base.dmabuf_device = st.st_rdev;
++	for (size_t i = 0; i < argb->len; ++i) {
++		wlr_drm_format_set_add(&cap->base.dmabuf_formats, argb->format, argb->modifiers[i]);
++	}
++}
++
++struct wlr_ext_image_capture_source_v1 *window_capture_source(struct sway_view *view) {
++	if (!captures.next) {
++		wl_list_init(&captures);
++	}
++	if (!view || !view->ext_foreign_toplevel || !view->surface) {
++		return NULL;
++	}
++	struct window_capture *cap;
++	wl_list_for_each(cap, &captures, link) {
++		if (cap->handle == view->ext_foreign_toplevel) {
++			return &cap->base;
++		}
++	}
++	cap = calloc(1, sizeof(*cap));
++	if (!cap) {
++		return NULL;
++	}
++	wlr_ext_image_capture_source_v1_init(&cap->base, &capture_impl);
++	cap->view = view;
++	cap->handle = view->ext_foreign_toplevel;
++	cap->handle_destroy.notify = handle_handle_destroy;
++	wl_signal_add(&cap->handle->events.destroy, &cap->handle_destroy);
++	wl_list_insert(&captures, &cap->link);
++	set_formats(cap);
++	update_size(cap);
++	return &cap->base;
++}
++
++#if WLR_VERSION_MINOR < 20
++// The manager of wlroots 0.20 (types/ext_image_capture_source_v1/foreign_toplevel.c).
++static void manager_handle_create_source(struct wl_client *client, struct wl_resource *manager,
++		uint32_t id, struct wl_resource *toplevel) {
++	struct wlr_ext_foreign_toplevel_handle_v1 *handle =
++		wlr_ext_foreign_toplevel_handle_v1_from_resource(toplevel);
++	wlr_ext_image_capture_source_v1_create_resource(
++		handle ? window_capture_source(handle->data) : NULL, client, id);
++}
++
++static void manager_handle_destroy(struct wl_client *client, struct wl_resource *manager) {
++	wl_resource_destroy(manager);
++}
++
++static const struct ext_foreign_toplevel_image_capture_source_manager_v1_interface manager_impl = {
++	.create_source = manager_handle_create_source,
++	.destroy = manager_handle_destroy,
++};
++
++static void manager_bind(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
++	struct wl_resource *resource = wl_resource_create(client,
++		&ext_foreign_toplevel_image_capture_source_manager_v1_interface, version, id);
++	if (!resource) {
++		wl_client_post_no_memory(client);
++		return;
++	}
++	wl_resource_set_implementation(resource, &manager_impl, NULL, NULL);
++}
++
++void window_capture_init(struct wl_display *display) {
++	// Goes with the display.
++	if (!wl_global_create(display, &ext_foreign_toplevel_image_capture_source_manager_v1_interface,
++			1, NULL, manager_bind)) {
++		sway_log(SWAY_ERROR, "Failed to create the window capture manager");
++	}
++}
++#else
++void window_capture_init(struct wl_display *display) {
++	// wlroots has the manager.
++}
++#endif
+diff -ruN a/sway/meson.build b/sway/meson.build
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -21,6 +21,7 @@
+ 	'desktop/output.c',
+ 	'desktop/tearing.c',
+ 	'desktop/transaction.c',
++	'desktop/window_capture.c',
+ 	'desktop/xdg_shell.c',
+ 	'desktop/launcher.c',
+ 
+diff -ruN a/sway/server.c b/sway/server.c
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -53,6 +53,7 @@
+ #include "list.h"
+ #include "log.h"
+ #include "sway/config.h"
++#include "sway/desktop/window_capture.h"
+ #include "sway/desktop/idle_inhibit_v1.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/output.h"
+@@ -386,6 +387,7 @@
+ 	server->screencopy_manager_v1 = wlr_screencopy_manager_v1_create(server->wl_display);
+ 	server->ext_image_copy_capture_manager_v1 = wlr_ext_image_copy_capture_manager_v1_create(server->wl_display, 1);
+ 	wlr_ext_output_image_capture_source_manager_v1_create(server->wl_display, 1);
++	window_capture_init(server->wl_display);
+ 	server->wlr_data_control_manager_v1 = wlr_data_control_manager_v1_create(server->wl_display);
+ 	server->ext_data_control_manager_v1 = wlr_ext_data_control_manager_v1_create(server->wl_display, 1);
+ 	server->security_context_manager_v1 = wlr_security_context_manager_v1_create(server->wl_display);
+diff -ruN a/sway/tree/view.c b/sway/tree/view.c
+--- a/sway/tree/view.c
++++ b/sway/tree/view.c
+@@ -841,6 +841,9 @@
+ 	};
+ 	view->ext_foreign_toplevel =
+ 		wlr_ext_foreign_toplevel_handle_v1_create(server.foreign_toplevel_list, &foreign_toplevel_state);
++	if (view->ext_foreign_toplevel) {
++		view->ext_foreign_toplevel->data = view; // Lite: for window_capture.c
++	}
+ 
+ 	view->foreign_toplevel =
+ 		wlr_foreign_toplevel_handle_v1_create(server.foreign_toplevel_manager);
