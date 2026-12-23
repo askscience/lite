@@ -1,6 +1,6 @@
 # lite-background
 
-The desktop background: one of the gradient presets (Night, Dawn, Forest), or a picture of yours, painted once per output size and then only copied. A right click opens the desktop's menu: new workspace, wallpaper, widgets, light or dark, Settings.
+The desktop background: one of the gradient presets (Night, Dawn, Forest), or a picture of yours, painted once per output size and then only copied. A right click opens the desktop's menu: new, remove and switch workspace, the layout, edit widgets.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 

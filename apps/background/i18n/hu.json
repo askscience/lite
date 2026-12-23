@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Asztal",
+  "ctx.exitFullscreenFor": "Kilépés a teljes képernyőből ({name})",
   "ctx.newWorkspace": "Új munkaterület",
-  "hud.theme": "Téma váltása",
-  "wearable.wallpaper": "Háttérkép",
-  "lite.settings.widgets_edit": "Modulok elrendezése",
-  "lite.settings.settings": "Beállítások"
+  "ctx.removeWorkspace": "Munkaterület eltávolítása",
+  "ctx.switchToWorkspace": "Váltás munkaterületre",
+  "ctx.workspaceNumber": "{n}. munkaterület",
+  "ctx.layout": "Elrendezés",
+  "ctx.layoutTiling": "Csempézés",
+  "ctx.layoutWindows": "Ablakok",
+  "widgets.edit": "Widgetek szerkesztése"
 }

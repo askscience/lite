@@ -68,6 +68,7 @@ bindsym $mod+Shift+9 move container to workspace number 9
 bindsym $mod+period exec lite-bar workspace next
 bindsym $mod+comma exec lite-bar workspace prev
 bindsym $mod+n exec lite-bar workspace new
+bindsym $mod+Shift+n exec lite-bar workspace remove
 # The touchpad's three-finger swipes (LiteAura's gestures; discrete in sway):
 # left and right step through the workspaces, up shows every window
 # (lite-overview), down opens the launcher; each pulls the other one back.

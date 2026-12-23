@@ -42,8 +42,9 @@ which lite-lock answers when nobody else does.
 - Before it locks lite-lock makes sure that a password can be checked, and refuses with
   a notification and the reason when not: a lock nobody can open is no protection. It
   asks `unix_chkpwd` for the account's expiry, which takes the same shadow entry as a
-  password; where that does not work it looks whether `su` runs and whether its PAM
-  files and the modules they name are there; and `passwd -S` says when the account has
+  password; where that does not work it looks whether `su` could do it (BusyBox's, or for
+  an account of a directory PAM's, whose files and modules have to be there); there has
+  to be a font to draw with; and `passwd -S` says when the account has
   no password that could open it (BusyBox has no such thing). None of this is a login
   attempt: nothing is counted and nothing waits.
 - What shows of the session is what the user allows: the music's title and buttons,
@@ -68,8 +69,9 @@ So lite-lock runs a child with the password on its standard input:
    whether that user's own password is right and nothing more. swaylock's own check
    ends in the same program.
 2. **`su <user> -c true`** when the account is not in the local files (LDAP, SSSD,
-   systemd-homed) or the first is missing: it goes through the distribution's whole
-   PAM stack, or BusyBox's own check.
+   systemd-homed): it goes through the distribution's whole PAM stack. BusyBox's `su`
+   also stands in where `unix_chkpwd` is missing; PAM's cannot, for its `pam_unix`
+   runs that same helper, so without it lite-lock does not lock a local account.
 
 Only a program installed with its set-id bit is used. The password is never on a
 command line, in the environment, in a log or on disk; its memory is overwritten

@@ -237,6 +237,11 @@ fn fitted(r: (i32, i32, i32, i32), areas: &[(i32, i32, i32, i32)]) -> Option<(i3
     (to != r).then_some(to)
 }
 
+/// A name as sway's commands take it.
+pub fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 /// Runs a sway command without a subscribed connection.
 pub fn run_once(c: &str) -> bool {
     request_once(RUN_COMMAND, c).is_some()

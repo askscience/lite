@@ -435,10 +435,61 @@ def desktop(s):
         s.sway.msg(f'[app_id="{w}"] kill')
     p = s.start("lite-background")
     time.sleep(0.8)
-    s.click(300, 200, 273)
+    active = lambda: next(w["name"] for w in json.loads(s.sway.msg("-t", "get_workspaces", "-r")) if w["focused"])
+    names = lambda: [w["name"] for w in json.loads(s.sway.msg("-t", "get_workspaces", "-r"))]
+    # A window on workspace 2, so that there is one to switch to and to remove.
+    s.sway.msg("workspace 2")
+    s.start("lite-calculator")
+    s.until(lambda: "lite-calculator" in s.windows())
+    s.sway.msg("workspace 1")
+    time.sleep(0.4)
+    # Rows from the pointer down: 6 px, the title 24, rows of 32, lines of 9.
+    row = lambda y, n, lines: y + 6 + 24 + 32 * n + 16 + 9 * lines
+    s.click(300, 100, 273)
     s.shot("desktop-menu")
+    s.say(s.mouse, f"glide 380 {row(100, 2, 1)} 8")
+    time.sleep(0.4)
+    s.shot("desktop-menu-workspaces")
+    s.click(560, row(100, 2, 1) + 32)
+    s.check("Switch to workspace goes there", s.until(lambda: active() == "2"))
+    s.sway.msg('[app_id="lite-calculator"] move position 60 60')
+    # Edges: the menu stays whole, its submenu goes to the other side.
+    for name, x, y in (("right", s.w - 6, s.h / 2), ("bottom", s.w * 0.7, s.h - 6), ("corner", s.w - 4, s.h - 4)):
+        s.click(x, y, 273)
+        s.shot(f"desktop-menu-{name}")
+        if name == "right":
+            s.say(s.mouse, f"glide {s.w - 100} {min(row(s.h / 2, 2, 1), s.h - 8 - 6 - 32 - 9 - 16)} 8")
+            time.sleep(0.4)
+            s.shot("desktop-menu-right-workspaces")
+        s.key(1)
+        s.shot(f"desktop-menu-{name}-esc")
+    s.click(s.w * 0.7, 100, 273)
+    s.click(s.w * 0.7 + 60, row(100, 1, 0))
+    s.check("Remove workspace moves its window next door and goes there", s.until(lambda: names() == ["1"] and s.windows()["lite-calculator"][0] == "1"))
+    s.click(s.w * 0.7, 100, 273)
+    s.shot("desktop-menu-single")
+    s.click(s.w * 0.7 + 60, row(100, 0, 0))
+    s.check("New workspace makes one", s.until(lambda: active() == "2"))
+    s.click(300, 100, 273)
     s.click(900, 560)
     s.shot("desktop")
+    # A window that fills another screen: the way out is offered here.
+    s.sway.msg("workspace 1")
+    s.sway.msg("create_output")
+    time.sleep(0.6)
+    s.sway.msg('[app_id="lite-calculator"] move container to output HEADLESS-2, focus, fullscreen enable')
+    s.sway.msg("focus output HEADLESS-1")
+    time.sleep(0.5)
+    s.click(300, 100, 273)
+    s.shot("desktop-menu-fullscreen")
+    s.click(380, row(100, 0, 0))
+    time.sleep(0.4)
+    def full(n):
+        return n.get("app_id") == "lite-calculator" and n["fullscreen_mode"] or any(full(c) for c in n["nodes"] + n["floating_nodes"])
+
+    s.check("Exit full screen gives the window back", not full(json.loads(s.sway.msg("-t", "get_tree", "-r"))))
+    s.sway.msg("output HEADLESS-2 unplug")
+    time.sleep(0.5)
     # A picture as the wallpaper.
     pic = os.path.join(s.sway.dir, "picture.ppm")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=2400x1200", "-frames:v", "1", pic[:-3] + "png"], check=True)

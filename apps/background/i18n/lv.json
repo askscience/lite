@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Darbvirsma",
+  "ctx.exitFullscreenFor": "Iziet no pilnekrāna ({name})",
   "ctx.newWorkspace": "Jauna darbvieta",
-  "hud.theme": "Pārslēgt tēmu",
-  "wearable.wallpaper": "Fona attēls",
-  "lite.settings.widgets_edit": "Kārtot logrīkus",
-  "lite.settings.settings": "Iestatījumi"
+  "ctx.removeWorkspace": "Noņemt darbvietu",
+  "ctx.switchToWorkspace": "Pārslēgt uz darbvietu",
+  "ctx.workspaceNumber": "Darbvieta {n}",
+  "ctx.layout": "Izkārtojums",
+  "ctx.layoutTiling": "Mozaīka",
+  "ctx.layoutWindows": "Logi",
+  "widgets.edit": "Rediģēt logrīkus"
 }

@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Deasc",
+  "ctx.exitFullscreenFor": "Scoir de lánscáileán ({name})",
   "ctx.newWorkspace": "Spás oibre nua",
-  "hud.theme": "Athraigh an téama",
-  "wearable.wallpaper": "Cúlbhrat",
-  "lite.settings.widgets_edit": "Socraigh giuirléidí",
-  "lite.settings.settings": "Socruithe"
+  "ctx.removeWorkspace": "Bain spás oibre",
+  "ctx.switchToWorkspace": "Malartaigh go spás oibre",
+  "ctx.workspaceNumber": "Spás oibre {n}",
+  "ctx.layout": "Leagan amach",
+  "ctx.layoutTiling": "Leacáil",
+  "ctx.layoutWindows": "Fuinneoga",
+  "widgets.edit": "Cuir giuirléidí in eagar"
 }

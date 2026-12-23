@@ -215,7 +215,9 @@ def main():
         # Machine code only in the app packages; the rest is the same on any CPU.
         arch = "amd64" if name in apps or name in extras else "all"
         release = int(p.get("release", 1))
-        rel = {k: p.get(k, defaults.get(k, []) if name in apps else []) for k in ("depends", "recommends", "suggests")}
+        # What every app needs (fonts, icons), then what this one adds: an app that names
+        # its own dependencies still draws text.
+        rel = {k: (defaults.get(k, []) if name in apps else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
         overrides = {}
         for fmt in FORMATS:
             o = {k: resolve(v, fmt, system, everything) for k, v in rel.items()}

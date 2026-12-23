@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Робочий стіл",
+  "ctx.exitFullscreenFor": "Вийти з повноекранного режиму ({name})",
   "ctx.newWorkspace": "Нова робоча область",
-  "hud.theme": "Змінити тему",
-  "wearable.wallpaper": "Шпалери",
-  "lite.settings.widgets_edit": "Упорядкувати віджети",
-  "lite.settings.settings": "Налаштування"
+  "ctx.removeWorkspace": "Видалити робочу область",
+  "ctx.switchToWorkspace": "Перемкнути на робочу область",
+  "ctx.workspaceNumber": "Робоча область {n}",
+  "ctx.layout": "Розкладка",
+  "ctx.layoutTiling": "Мозаїка",
+  "ctx.layoutWindows": "Вікна",
+  "widgets.edit": "Змінити віджети"
 }

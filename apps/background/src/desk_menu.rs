@@ -1,59 +1,109 @@
-//! The desktop's right-click menu (LiteAura's `contextMenu.js` on the empty desktop):
-//! a new workspace, the wallpaper, the widgets, light or dark, Settings.
+//! The desktop's right-click menu, LiteAura's `desktopMenu()` (`contextMenu.js`): the
+//! same entries in the same order with the same words and icons.
 
-use lite_core::bus;
+use lite_core::sway::{self, Workspace};
+use lite_core::{apps, bus};
 use lite_ui::app::{Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::{i18n, theme, Canvas, Text};
 
-const WORKSPACE: u32 = 1;
-const WALLPAPER: u32 = 2;
+const NEW: u32 = 1;
+const REMOVE: u32 = 2;
 const WIDGETS: u32 = 3;
-const THEME: u32 = 4;
-const SETTINGS: u32 = 5;
+const EXIT_FULLSCREEN: u32 = 4;
+const TILES: u32 = 5;
+const WINDOWS: u32 = 6;
+const NOTHING: u32 = 7;
+/// The workspaces of the submenu, in their order.
+const SWITCH: u32 = 100;
+
+/// What the menu shows, read from sway as it opens.
+#[derive(Default)]
+struct Now {
+    workspaces: Vec<Workspace>,
+    /// A fullscreen window in sight and its name: on another screen, for it covers the
+    /// desktop of its own.
+    fullscreen: Option<(i64, String)>,
+    /// Whether windows are tiled; `None` where the bar has no tiling.
+    tiling: Option<bool>,
+}
+
+/// Settings, Desktop, Layout. TO ENABLE with the bar's tiling (work/menubar-tiling):
+/// `Some(lite_core::Settings::load().tiling)`. The submenu then shows, and its two
+/// rows run `lite-bar tiling on|off`; nothing else is needed.
+fn tiling() -> Option<bool> {
+    None
+}
+
+impl Now {
+    fn read() -> Now {
+        let wins = sway::Ipc::connect_to("[]").map(|mut i| i.windows()).unwrap_or_default();
+        let fullscreen = wins.into_iter().find(|w| w.fullscreen && w.visible).map(|w| {
+            let name = apps::find(&w.app_id, i18n::language()).map(|a| a.name).unwrap_or(w.title);
+            (w.id, name)
+        });
+        Now { workspaces: sway::workspaces_now(), fullscreen, tiling: tiling() }
+    }
+
+    fn entries(&self) -> Vec<Entry> {
+        let item = |id, key, icon| Item::new(id, i18n::t(key), icon);
+        let plain = |id, label: String, on| Entry::Item(Item { id, label, ..Item::default() }.checked(on));
+        let mut v = vec![Entry::Heading(i18n::t("ctx.desktop").into())];
+        if let Some((_, name)) = &self.fullscreen {
+            v.push(Entry::Item(Item::new(EXIT_FULLSCREEN, i18n::tf("ctx.exitFullscreenFor", &[("name", name)]), "ui/expand")));
+            v.push(Entry::Separator);
+        }
+        v.push(Entry::Item(item(NEW, "ctx.newWorkspace", "ui/plus")));
+        v.push(Entry::Item(item(REMOVE, "ctx.removeWorkspace", "ui/minus").disabled(self.workspaces.len() <= 1)));
+        v.push(Entry::Separator);
+        let label = |w: &Workspace| if w.num >= 0 { i18n::tf("ctx.workspaceNumber", &[("n", &w.num.to_string())]) } else { w.name.clone() };
+        let list = self.workspaces.iter().enumerate().map(|(i, w)| plain(SWITCH + i as u32, label(w), w.focused)).collect();
+        v.push(Entry::Submenu(item(NOTHING, "ctx.switchToWorkspace", "ui/grid"), list));
+        if let Some(tiles) = self.tiling {
+            let list = vec![plain(TILES, i18n::t("ctx.layoutTiling").into(), tiles), plain(WINDOWS, i18n::t("ctx.layoutWindows").into(), !tiles)];
+            v.push(Entry::Submenu(item(NOTHING, "ctx.layout", "ui/arranger"), list));
+        }
+        v.push(Entry::Separator);
+        v.push(Entry::Item(item(WIDGETS, "widgets.edit", "ui/grid")));
+        v
+    }
+
+    fn act(&self, id: u32) {
+        match id {
+            NEW => bar("workspace new"),
+            REMOVE => bar("workspace remove"),
+            WIDGETS => bus::send_or_start(bus::WIDGETS, "edit"),
+            EXIT_FULLSCREEN => {
+                if let Some((win, _)) = &self.fullscreen {
+                    sway::run_once(&format!("[con_id={win}] fullscreen disable"));
+                }
+            }
+            TILES => bar("tiling on"),
+            WINDOWS => bar("tiling off"),
+            i => {
+                if let Some(w) = i.checked_sub(SWITCH).and_then(|i| self.workspaces.get(i as usize)) {
+                    sway::run_once(&format!("workspace {}", sway::quote(&w.name)));
+                }
+            }
+        }
+    }
+}
+
+/// `lite-bar` knows how: the same as the keys. The shell ends at once, so nothing is
+/// left to wait for.
+fn bar(args: &str) {
+    let _ = std::process::Command::new("sh").arg("-c").arg(format!("lite-bar {args} >/dev/null 2>&1 &")).status();
+}
 
 /// The open menu, on a surface of its own above the windows: it closes with a click
 /// anywhere else.
 pub struct DeskMenu {
     pub id: Id,
     at: (f32, f32),
+    now: Now,
     menu: Option<ContextMenu>,
     /// The letters are loaded with the menu and let go with it: the background keeps none.
     text: Text,
-}
-
-fn entries() -> Vec<Entry> {
-    let item = |id, key, icon| Entry::Item(Item::new(id, i18n::t(key), icon));
-    vec![
-        item(WORKSPACE, "ctx.newWorkspace", "ui/plus"),
-        Entry::Separator,
-        item(WALLPAPER, "wearable.wallpaper", "ui/image"),
-        item(WIDGETS, "lite.settings.widgets_edit", "ui/pencil"),
-        item(THEME, "hud.theme", if is_light() { "ui/moon" } else { "ui/sun" }),
-        Entry::Separator,
-        item(SETTINGS, "lite.settings.settings", "ui/settings"),
-    ]
-}
-
-/// Whether the panels are light now.
-fn is_light() -> bool {
-    let c = theme::current().color("palette.panel");
-    0.3 * c.red() + 0.6 * c.green() + 0.1 * c.blue() > 0.5
-}
-
-/// Between the light theme and the last dark one, keeping the user's own colours.
-fn switch_theme() {
-    let t = theme::current();
-    let last = theme::config_dir().join("theme-dark");
-    let to = if is_light() {
-        std::fs::read_to_string(&last).ok().map(|s| s.trim().to_string()).filter(|s| theme::list().iter().any(|t| t.id == *s)).unwrap_or_else(|| "night".into())
-    } else {
-        let _ = std::fs::write(&last, &t.base);
-        "light".into()
-    };
-    if let Err(e) = theme::write_user(&to, t.user_values()) {
-        eprintln!("lite-background: {}: {e}", theme::user_file().display());
-    }
 }
 
 impl DeskMenu {
@@ -71,11 +121,11 @@ impl DeskMenu {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
-        DeskMenu { id, at: (x, y), menu: None, text: Text::new() }
+        DeskMenu { id, at: (x, y), now: Now::read(), menu: None, text: Text::new() }
     }
 
     pub fn configured(&mut self, w: u32, h: u32) {
-        self.menu = Some(ContextMenu::at(&self.text, entries(), self.at.0, self.at.1, (w as f32, h as f32)));
+        self.menu = Some(ContextMenu::at(&self.text, self.now.entries(), self.at.0, self.at.1, (w as f32, h as f32)));
     }
 
     pub fn paint(&mut self, cv: &mut Canvas) {
@@ -98,7 +148,7 @@ impl DeskMenu {
             }
             Pointer::Press { x, y, .. } => match m.click(&self.text, x, y) {
                 Click::Item(id) => {
-                    act(id);
+                    self.now.act(id);
                     return true;
                 }
                 Click::Inside => {}
@@ -110,16 +160,33 @@ impl DeskMenu {
     }
 }
 
-fn act(id: u32) {
-    match id {
-        // `sh` ends at once, so nothing is left to wait for.
-        WORKSPACE => {
-            let _ = std::process::Command::new("sh").args(["-c", "lite-bar workspace new >/dev/null 2>&1 &"]).status();
-        }
-        WALLPAPER => bus::send_or_start(bus::SETTINGS, "background"),
-        WIDGETS => bus::send_or_start(bus::WIDGETS, "edit"),
-        THEME => switch_theme(),
-        SETTINGS => bus::send_or_start(bus::SETTINGS, "open"),
-        _ => {}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(v: &[Entry]) -> Vec<String> {
+        v.iter()
+            .map(|e| match e {
+                Entry::Heading(s) => format!("# {s}"),
+                Entry::Separator => "-".into(),
+                Entry::Item(i) => format!("{}{}{}", if i.checked { "*" } else { "" }, i.label, if i.disabled { " (off)" } else { "" }),
+                Entry::Submenu(i, l) => format!("{} > {}", i.label, labels(l).join(", ")),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_entries_are_liteauras() {
+        i18n::load(bus::BACKGROUND, include_str!("../i18n/en.json"));
+        let ws = |num: i32, focused| Workspace { num, name: num.to_string(), focused, visible: focused, urgent: false, windows: true };
+        let mut n = Now { workspaces: vec![ws(1, true)], ..Now::default() };
+        assert_eq!(labels(&n.entries()), ["# Desktop", "New workspace", "Remove workspace (off)", "-", "Switch to workspace > *Workspace 1", "-", "Edit widgets"]);
+        n.workspaces = vec![ws(1, false), ws(3, true), Workspace { name: "mail".into(), ..ws(-1, false) }];
+        n.fullscreen = Some((7, "Videos".into()));
+        n.tiling = Some(true);
+        assert_eq!(
+            labels(&n.entries()),
+            ["# Desktop", "Exit full screen (Videos)", "-", "New workspace", "Remove workspace", "-", "Switch to workspace > Workspace 1, *Workspace 3, mail", "Layout > *Tiling, Windows", "-", "Edit widgets"]
+        );
     }
 }

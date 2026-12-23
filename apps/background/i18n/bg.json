@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Работен плот",
+  "ctx.exitFullscreenFor": "Излез от цял екран ({name})",
   "ctx.newWorkspace": "Ново работно пространство",
-  "hud.theme": "Смени темата",
-  "wearable.wallpaper": "Тапет",
-  "lite.settings.widgets_edit": "Подреждане на джаджи",
-  "lite.settings.settings": "Настройки"
+  "ctx.removeWorkspace": "Премахни работното пространство",
+  "ctx.switchToWorkspace": "Премини към работно пространство",
+  "ctx.workspaceNumber": "Работно пространство {n}",
+  "ctx.layout": "Оформление",
+  "ctx.layoutTiling": "Плочки",
+  "ctx.layoutWindows": "Прозорци",
+  "widgets.edit": "Редактиране на джаджите"
 }

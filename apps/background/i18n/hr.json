@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Radna površina",
+  "ctx.exitFullscreenFor": "Izađi iz cijelog zaslona ({name})",
   "ctx.newWorkspace": "Novi radni prostor",
-  "hud.theme": "Promijeni temu",
-  "wearable.wallpaper": "Pozadina",
-  "lite.settings.widgets_edit": "Rasporedi widgete",
-  "lite.settings.settings": "Postavke"
+  "ctx.removeWorkspace": "Ukloni radni prostor",
+  "ctx.switchToWorkspace": "Prebaci na radni prostor",
+  "ctx.workspaceNumber": "Radni prostor {n}",
+  "ctx.layout": "Raspored",
+  "ctx.layoutTiling": "Popločavanje",
+  "ctx.layoutWindows": "Prozori",
+  "widgets.edit": "Uredi widgete"
 }

@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Skrivbord",
+  "ctx.exitFullscreenFor": "Lämna fullskärm ({name})",
   "ctx.newWorkspace": "Ny arbetsyta",
-  "hud.theme": "Byt tema",
-  "wearable.wallpaper": "Bakgrund",
-  "lite.settings.widgets_edit": "Ordna widgetar",
-  "lite.settings.settings": "Inställningar"
+  "ctx.removeWorkspace": "Ta bort arbetsyta",
+  "ctx.switchToWorkspace": "Byt till arbetsyta",
+  "ctx.workspaceNumber": "Arbetsyta {n}",
+  "ctx.layout": "Layout",
+  "ctx.layoutTiling": "Sida vid sida",
+  "ctx.layoutWindows": "Fönster",
+  "widgets.edit": "Redigera widgetar"
 }

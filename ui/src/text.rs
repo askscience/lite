@@ -364,6 +364,12 @@ impl Text {
         Text { faces: Faces::default(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()), curves: OnceCell::new() }
     }
 
+    /// Whether there is a font to write with: drawing panics without one. For a program
+    /// that must not find out halfway (lite-lock).
+    pub fn usable() -> bool {
+        open_in(FONT_DIRS, &["Roboto-Regular.ttf"]).or_else(|| open_in(DEJAVU_DIRS, &["DejaVuSans.ttf"])).is_some()
+    }
+
     /// Same as [`Text::new`]: every weight loads on demand. Kept for callers that
     /// draw Markdown, to say so.
     pub fn rich() -> Text {

@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Pulpit",
+  "ctx.exitFullscreenFor": "Wyjdź z pełnego ekranu ({name})",
   "ctx.newWorkspace": "Nowy obszar roboczy",
-  "hud.theme": "Przełącz motyw",
-  "wearable.wallpaper": "Tapeta",
-  "lite.settings.widgets_edit": "Rozmieść widżety",
-  "lite.settings.settings": "Ustawienia"
+  "ctx.removeWorkspace": "Usuń obszar roboczy",
+  "ctx.switchToWorkspace": "Przełącz na obszar roboczy",
+  "ctx.workspaceNumber": "Obszar roboczy {n}",
+  "ctx.layout": "Układ",
+  "ctx.layoutTiling": "Kafelkowanie",
+  "ctx.layoutWindows": "Okna",
+  "widgets.edit": "Edytuj widżety"
 }

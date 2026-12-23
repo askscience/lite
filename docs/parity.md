@@ -49,7 +49,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Plugin tray: pinned app icons in the bar (`hudPlugins.js`) | n/a | see [Not ported](#not-ported) | |
 | Notifications chip and center (`notificationCenter.js`) | done | the bell in lite-bar, see [Notifications](#notifications) | |
 | Clipboard menu (`clipboardMenu.js`) | done | a panel by key (Super+V), see [Clipboard](#clipboard) | |
-| Theme switch (light/dark) | done | in the desktop's right-click menu | |
+| Theme switch (light/dark) | done | Settings, Appearance | |
 | Bar position (top, bottom, left, right, split) and styles (`hudDock.js`, `barStyles.css`) | missing | layer-shell anchors; a vertical layout of the same chips | M |
 | Bar autohide and intellihide, fullscreen bubble (`fullscreenBubble.js`) | missing | the dock's intellihide (window rects from sway) applied to the bar; a fullscreen window already covers it in sway | M |
 | Hairline dividers between groups (`hudDivider.js`) | missing | a thin separator between the workspaces and the chips | S |
@@ -64,7 +64,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Move a window to workspace 1 to 9 | done | `$mod+Shift+1..9` | |
 | Previous and next with the wrap and new-workspace rule (`Alt+,`/`Alt+.`) | done | `lite-bar workspace prev/next` (`$mod+comma`/`$mod+period`) | |
 | New workspace (`Alt+N`) | done | `lite-bar workspace new` (`$mod+n`): the lowest free number | |
-| Remove workspace (`Alt+Shift+N`) | n/a | sway removes an empty workspace by itself when it loses the focus; one with windows would need them moved first (a command could move them to the previous one) | S |
+| Remove workspace (`Alt+Shift+N`) | done | `lite-bar workspace remove` (`$mod+Shift+n`): its windows go to the one before, else after | |
 | Workspace slide animation (`workspaceSlide.js`) | n/a | sway switches at once and has no hook to animate surfaces; a compositor feature | |
 | Save and restore workspaces across sessions | missing | sway's `get_tree` at logout into a file; at login start the apps and `for_window` rules to place them | M |
 | Tiling with gaps, floating, fullscreen | done | sway itself; Lite apps float at their own size | |
@@ -73,7 +73,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Cycle focus (`Alt+H`/`Alt+L`) | done | Alt+Tab, Alt+Shift+Tab: `lite-overview next\|prev` | |
 | Real fullscreen (`Alt+Enter`, the window button) | done | `$mod+f`; the window button in lite-ui's chrome | |
 | Dedicated fullscreen workspace for an app | missing | move the window to a new workspace and fullscreen it; back on exit | M |
-| Desktop right-click menu (`contextMenu.js`) | done | lite-background: new workspace, wallpaper, widgets, light or dark, Settings | |
+| Desktop right-click menu (`contextMenu.js`) | done | lite-background, the same entries: new and remove workspace, switch to workspace, layout (with the bar's tiling), edit widgets, and the way out of a fullscreen window on another screen | |
 | Window context menu on the title bar | partial | the bar's window menu covers it; sway draws no title bars | |
 
 ## Overview and launcher
@@ -166,8 +166,6 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 - **GeoClue**: most of its installations have no location source any more (Mozilla
   closed the service it asked). The time zone gives the city without telling anybody
   where the machine is, and Settings takes another.
-- **Remove workspace**: sway removes an empty one by itself; one with windows would
-  only move them, which the overview does by dragging.
 - **Workspace slide**: sway switches at once and has no way to move two workspaces
   together.
 - **Phone shell, Touch Bar, startup splash, plugin windows**: other machines, or

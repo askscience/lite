@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Desktop",
+  "ctx.exitFullscreenFor": "Exit full screen ({name})",
   "ctx.newWorkspace": "New workspace",
-  "hud.theme": "Switch theme",
-  "wearable.wallpaper": "Wallpaper",
-  "lite.settings.widgets_edit": "Arrange widgets",
-  "lite.settings.settings": "Settings"
+  "ctx.removeWorkspace": "Remove workspace",
+  "ctx.switchToWorkspace": "Switch to workspace",
+  "ctx.workspaceNumber": "Workspace {n}",
+  "ctx.layout": "Layout",
+  "ctx.layoutTiling": "Tiling",
+  "ctx.layoutWindows": "Windows",
+  "widgets.edit": "Edit widgets"
 }

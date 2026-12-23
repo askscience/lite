@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Área de trabalho",
+  "ctx.exitFullscreenFor": "Sair da tela cheia ({name})",
   "ctx.newWorkspace": "Nova área de trabalho",
-  "hud.theme": "Alternar tema",
-  "wearable.wallpaper": "Fundo",
-  "lite.settings.widgets_edit": "Organizar widgets",
-  "lite.settings.settings": "Configurações"
+  "ctx.removeWorkspace": "Remover área de trabalho",
+  "ctx.switchToWorkspace": "Mudar para a área de trabalho",
+  "ctx.workspaceNumber": "Área de trabalho {n}",
+  "ctx.layout": "Layout",
+  "ctx.layoutTiling": "Mosaico",
+  "ctx.layoutWindows": "Janelas",
+  "widgets.edit": "Editar widgets"
 }

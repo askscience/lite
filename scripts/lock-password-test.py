@@ -37,8 +37,8 @@ INSTALL = {
 # For the test alone, after the packages have shown that they need nothing more.
 TOOLS = {
     "deb": "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq strace grim",
-    "rpm": "dnf install -y -q strace grim authselect findutils",
-    "apk": "apk add -q strace grim",
+    "rpm": "dnf install -y -q strace grim authselect findutils util-linux",
+    "apk": "apk add -q strace grim busybox-suid",
 }
 USER = "locktest"
 RUN = "/run/locktest"
@@ -142,7 +142,7 @@ class Box:
     def screen(self, name):
         """Locks, tries what must not open, waits, and opens."""
         ok, r = self.lock()
-        self.check(f"{name}: the screen locks", ok, r.err.strip()[-200:])
+        self.check(f"{name}: the screen locks and says nothing went wrong", ok and not r.err.strip(), r.err.strip()[-200:])
         if not ok:
             return
         self.shot(f"{name}-locked")
@@ -219,25 +219,20 @@ def run(b):
     b.refuses("neither set-id", f"chmod u-s,g-s {chk} {su}", fix)
     b.refuses("unix_chkpwd damaged, su missing", f"{junk(chk)}; rm -f {su}", fix)
     b.refuses("unix_chkpwd without its libraries (status 127), su missing", f"{fails(chk)}; rm -f {su}", fix)
-    if b.fmt == "apk":
-        b.say("NOTE  BusyBox's su reads no PAM files: nothing to break there")
-    else:
-        common = "common-auth" if b.fmt == "deb" else "system-auth"
-        b.refuses("unix_chkpwd missing, su damaged", f"rm -f {chk}; {fails(su)}", fix)
-        b.refuses("unix_chkpwd missing, su's PAM file missing", f"rm -f {chk} /etc/pam.d/su", fix)
-        b.refuses("unix_chkpwd missing, PAM names a module that is not there", f"rm -f {chk}; f=$(readlink -f /etc/pam.d/{common}); sed -i 's/pam_unix.so/pam_gone.so/' $f", fix + f"; f=$(readlink -f /etc/pam.d/{common}); sed -i 's/pam_gone.so/pam_unix.so/' $f")
+    if b.fmt != "apk":
+        # PAM's su runs unix_chkpwd as well, so it is no way out for a local account.
+        b.refuses("unix_chkpwd missing, su there", f"rm -f {chk}", fix)
         b.refuses("the account is locked (passwd -l)", f"passwd -l {USER}", f"passwd -u {USER}")
+    fonts = b.root("find /usr/share/fonts -name 'Roboto-Regular.ttf' -o -name DejaVuSans.ttf").split()
+    b.check("the package brought a font", len(fonts) > 0, " ".join(fonts))
+    b.refuses("no font", "mv /usr/share/fonts /usr/share/fonts-away", "mv /usr/share/fonts-away /usr/share/fonts")
     b.answers("with everything back in place")
-
-    # Without unix_chkpwd su does it, alone. pam_faillock then counts, as at a login.
-    b.root(f"rm -f {chk}")
-    if b.fmt == "rpm":
-        r = [b.ask(b.pw), b.ask("wrong"), b.ask("wrong"), b.ask("wrong"), b.ask(b.pw)]
-        b.say(f"NOTE  through su with pam_faillock: right, 3 wrong, right: {r}; faillock's own lockout {'applies' if r[-1] else 'does not apply'} then")
-        b.root(f"faillock --user {USER} --reset; authselect select local --force")
-    b.answers("unix_chkpwd missing, su checks")
-    b.screen("su-only")
-    b.root(fix)
+    if b.fmt == "apk":
+        # BusyBox's su reads the shadow file itself: it stands in.
+        b.root(f"rm -f {chk}")
+        b.answers("unix_chkpwd missing, su checks")
+        b.screen("su-only")
+        b.root(fix)
 
     # Where the password has been.
     b.check("in no argument and no environment while it was typed", b.root("test -e /tmp/looked && cat /tmp/seen | wc -l").strip() == "0")

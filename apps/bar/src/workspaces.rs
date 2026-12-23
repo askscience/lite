@@ -8,7 +8,7 @@
 
 use std::os::fd::{AsFd, BorrowedFd};
 
-use lite_core::sway::{self, Ipc, Workspace};
+use lite_core::sway::{self, quote, Ipc, Workspace};
 use lite_core::theme::c;
 use lite_ui::canvas::{fill_ring, fill_rrect};
 use lite_ui::{color, widgets, Canvas, Text, Weight, R};
@@ -118,10 +118,6 @@ fn pill_w(text: &Text, label: &str) -> f32 {
     (text.width(label, 12.0, Weight::Medium) + 14.0).max(MIN_W).round()
 }
 
-fn quote(name: &str) -> String {
-    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
 /// Where a step goes from the focused workspace, as LiteAura's `stepWorkspace`:
 /// the next one; past the last a new one when this one holds windows (up to
 /// [`MAX`]), else the first; before the first, the last. `None`: stay.
@@ -151,7 +147,25 @@ pub fn free(list: &[Workspace]) -> Option<String> {
     (1..=MAX).find(|n| !list.iter().any(|w| w.num == *n)).map(|n| n.to_string())
 }
 
-/// `lite-bar workspace next|prev|new`: one step, straight through sway (the
+/// Where the windows of the focused workspace go when it is removed, as LiteAura's
+/// `removeWorkspace`: the one before, else the one after. `None`: it is the last one.
+pub fn neighbour(list: &[Workspace]) -> Option<String> {
+    let i = list.iter().position(|w| w.focused)?;
+    let to = if i > 0 { list.get(i - 1) } else { list.get(i + 1) };
+    to.map(|w| w.name.clone())
+}
+
+/// Moves the focused workspace's windows next door and goes there: sway drops a
+/// workspace that is empty and out of sight.
+fn remove(list: &[Workspace]) -> i32 {
+    let (Some(to), Some(mut ipc)) = (neighbour(list), Ipc::connect_to("[]")) else { return 1 };
+    let to = quote(&to);
+    let mut all: Vec<String> = ipc.desks().iter().filter(|d| d.focused).flat_map(|d| &d.windows).map(|w| format!("[con_id={}] move container to workspace {to}", w.id)).collect();
+    all.push(format!("workspace {to}"));
+    i32::from(!sway::run_once(&all.join("; ")))
+}
+
+/// `lite-bar workspace next|prev|new|remove`: one step, straight through sway (the
 /// bar need not run). Returns the exit status.
 pub fn command(dir: &str) -> i32 {
     let list = sway::workspaces_now();
@@ -159,8 +173,9 @@ pub fn command(dir: &str) -> i32 {
         "next" => step(&list, true),
         "prev" => step(&list, false),
         "new" => free(&list),
+        "remove" => return remove(&list),
         _ => {
-            eprintln!("usage: lite-bar workspace next|prev|new");
+            eprintln!("usage: lite-bar workspace next|prev|new|remove");
             return 2;
         }
     };
@@ -202,6 +217,13 @@ mod tests {
         assert_eq!(step(&ws(&[(1, true, false)]), false), None);
         // At the cap: wrap.
         assert_eq!(step(&ws(&[(1, false, true), (9, true, true)]), true).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn a_removed_workspace_joins_its_neighbour() {
+        assert_eq!(neighbour(&ws(&[(1, false, true), (2, true, true), (3, false, true)])).as_deref(), Some("1"));
+        assert_eq!(neighbour(&ws(&[(2, true, true), (5, false, true)])).as_deref(), Some("5"));
+        assert_eq!(neighbour(&ws(&[(1, true, true)])), None);
     }
 
     #[test]

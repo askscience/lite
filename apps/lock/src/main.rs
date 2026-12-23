@@ -170,11 +170,13 @@ fn supervise() -> i32 {
     // A session that is locked already gets its screen back whatever is broken.
     let ready = match auth::me() {
         _ if is_locked() => Ok(()),
+        // The screen would lock and then end at its first word.
+        _ if !lite_ui::Text::usable() => Err("there is no font to draw the lock screen with".into()),
         Some(me) => auth::ready(&me.name),
         None => Err("this user has no account".into()),
     };
     if let Err(why) = ready {
-        eprintln!("{APP}: not locking, for the password could not be checked: {why}");
+        eprintln!("{APP}: not locking, for it could not be opened again: {why}");
         i18n::load(APP, include_str!("../i18n/en.json"));
         let n = serde_json::json!({ "app": APP, "title": i18n::t("lite.lock.cannot"), "body": i18n::t("lite.lock.cannot.body"), "icon": "ui/lock", "urgency": "critical", "key": "cannot-lock" });
         bus::send(bus::NOTIFICATIONS, &format!("notify {n}"));

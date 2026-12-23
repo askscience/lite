@@ -27,8 +27,9 @@ Appearance, Background): it is turned upright, made no larger than the largest s
 needs and kept as `~/.config/lite/wallpaper-<number>.png`, so the lock screen and the
 glass show it too and the original may go.
 
-A right click on the empty desktop opens a menu: a new workspace, the wallpaper, the
-widgets, light or dark, Settings.
+A right click on the empty desktop opens LiteAura's menu: the way out of a fullscreen
+window on another screen, a new workspace, remove this one, switch to another, the
+layout (windows or tiling), edit the widgets. A click elsewhere or Esc closes it.
 
 ```sh
 lite-background [reload]                 # run, or tell the running one to reload

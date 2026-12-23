@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Darbalaukis",
+  "ctx.exitFullscreenFor": "Išeiti iš viso ekrano ({name})",
   "ctx.newWorkspace": "Nauja darbo sritis",
-  "hud.theme": "Perjungti temą",
-  "wearable.wallpaper": "Fonas",
-  "lite.settings.widgets_edit": "Išdėstyti valdiklius",
-  "lite.settings.settings": "Nustatymai"
+  "ctx.removeWorkspace": "Šalinti darbo sritį",
+  "ctx.switchToWorkspace": "Perjungti į darbo sritį",
+  "ctx.workspaceNumber": "Darbo sritis {n}",
+  "ctx.layout": "Išdėstymas",
+  "ctx.layoutTiling": "Plytelės",
+  "ctx.layoutWindows": "Langai",
+  "widgets.edit": "Redaguoti valdiklius"
 }

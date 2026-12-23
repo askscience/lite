@@ -93,6 +93,7 @@ draws the background).
 | Super+1..9, Super+Shift+1..9 | go to a workspace, move the window there |
 | Super+. and Super+, (or Ctrl+Alt+Left and Ctrl+Alt+Right) | next and previous workspace (`lite-bar workspace next\|prev`) |
 | Super+N | a new workspace (`lite-bar workspace new`) |
+| Super+Shift+N | remove this workspace: its windows go to the one before, else after (`lite-bar workspace remove`) |
 | Super+Tab | every window of every workspace (`lite-overview toggle`) |
 | Alt+Tab, Alt+Shift+Tab | the next and the previous window of the workspace (`lite-overview next\|prev`) |
 | Super+V | the clipboard's history (`lite-clipboard toggle`) |

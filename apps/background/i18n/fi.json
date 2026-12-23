@@ -1,7 +1,12 @@
 {
+  "ctx.desktop": "Työpöytä",
+  "ctx.exitFullscreenFor": "Poistu koko näytöstä ({name})",
   "ctx.newWorkspace": "Uusi työtila",
-  "hud.theme": "Vaihda teemaa",
-  "wearable.wallpaper": "Taustakuva",
-  "lite.settings.widgets_edit": "Järjestä pienoisohjelmat",
-  "lite.settings.settings": "Asetukset"
+  "ctx.removeWorkspace": "Poista työtila",
+  "ctx.switchToWorkspace": "Vaihda työtilaan",
+  "ctx.workspaceNumber": "Työtila {n}",
+  "ctx.layout": "Asettelu",
+  "ctx.layoutTiling": "Laatoitus",
+  "ctx.layoutWindows": "Ikkunat",
+  "widgets.edit": "Muokkaa pienoisohjelmia"
 }
