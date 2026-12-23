@@ -18,6 +18,24 @@ from pathlib import Path
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 
 
+def texts_of(crate):
+    """The licence files of a crate's folder. A crate from a git workspace often has
+    its texts at the top of the checkout only, with those of the fonts it embeds."""
+    def pick(folder):
+        return [f for f in sorted(folder.iterdir())
+                if f.is_file() and f.name.lower().startswith(NAMES) and f.suffix.lower() not in (".rs", ".toml", ".html")]
+    folder = Path(crate["manifest_path"]).parent
+    found = pick(folder)
+    if found or not crate["source"].startswith("git+"):
+        return found
+    # ~/.cargo/git/checkouts/<repository>/<revision>/...
+    for up in folder.parents:
+        found = pick(up)
+        if found or up.parent.parent.name == "checkouts":
+            return found + sorted(up.glob("assets/fonts/OFL*"))
+    return []
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("manifest", type=Path)
@@ -47,12 +65,10 @@ def main():
     for p in crates:
         name = f"{p['name']} {p['version']}"
         print(f"{name}: {p['license'] or 'see its licence file'}" + (f" ({p['repository']})" if p["repository"] else ""))
-        folder = Path(p["manifest_path"]).parent
-        for f in sorted(folder.iterdir()):
-            if f.is_file() and f.name.lower().startswith(NAMES) and f.suffix.lower() not in (".rs", ".toml", ".html"):
-                text = f.read_text(errors="replace").strip()
-                if text:
-                    texts.setdefault(" ".join(text.split()), [text, []])[1].append(name)
+        for f in texts_of(p):
+            text = f.read_text(errors="replace").strip()
+            if text:
+                texts.setdefault(" ".join(text.split()), [text, []])[1].append(name)
     for text, users in texts.values():
         print("\n" + "-" * 78 + "\n" + ", ".join(users) + "\n\n" + text)
 

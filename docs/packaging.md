@@ -160,7 +160,11 @@ reads in `data/keys/` (`share/lite/<app>/keys/`). In `packages.toml`, `tier`
 (minimal, mid, strong, gpu) and `memory` (MiB) of a package go into its
 metainfo for lite-store's hardware check ([store.md](store.md#lites-apps)).
 
-Each package also installs its README and the GPL-3.0 license. Files under
+Each package also installs its README and the GPL-3.0 license. Beside it,
+`LICENSES.crates.txt.gz` holds the licences of every Rust crate linked into the
+program, with the fonts they embed (`scripts/release/crate-licenses.py`, run by
+`scripts/package.sh`), and lite-voice adds those of its native libraries
+(`voice/native/licenses/`). Files under
 `/etc` are configuration files (kept when changed: `dpkg` conffiles, rpm
 `%config(noreplace)`; apk keeps a changed file and writes the new one as
 `.apk-new`). No package runs a script on install or removal.
@@ -410,8 +414,8 @@ packaging/games/build.sh musl OUT [happywalk] [oorbit]    # as root in alpine:3.
   `build.sh` pins its SHA-256. To raise it: `GODOT_VERSION` or `GODOT_REV` in the
   script, build, upload the archive to a release of that name, put its sum in
   `GODOT_MUSL_SHA256`.
-- `/usr/share/licenses/lite-<game>/` holds, besides the GPL, `LICENSES.crates.txt`
-  (every Rust crate in the program, `scripts/release/crate-licenses.py`), and
+- `/usr/share/licenses/lite-<game>/` holds, besides the GPL, `LICENSES.crates.txt.gz`
+  as every app, and
   `LICENSES.godot.txt` (Godot and everything in it, as the engine lists it) or
   `LICENSE.DejaVu.txt` (Happy Walk's typeface).
 - `packages.toml` marks both with `tier = "gpu"`. A package with `formats` exists

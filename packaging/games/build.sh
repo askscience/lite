@@ -88,7 +88,6 @@ for game in $GAMES; do
     mkdir -p "$D"
     tar -xzf "$archive" -C "$D"
     L="$D/usr/share/licenses/$name"
-    python3 "$ROOT/scripts/release/crate-licenses.py" "$ROOT/apps/$game/Cargo.toml" --target "$TARGET" > "$L/LICENSES.crates.txt"
     missing=$(ldd "$D/usr/bin/$name" 2>&1 | grep -i 'not found\|error loading' || true)
     [ -z "$missing" ] || die "$name: $missing"
     case $game in

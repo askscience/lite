@@ -136,6 +136,15 @@ put_text() {
     [ "$PREFIX" = /usr/local ] || sed -i "s#/usr/local#$PREFIX#g" "$STAGE$3"
 }
 
+# The licences of the crates inside a program, which are linked statically.
+crate_licenses() { # crate_licenses <Cargo.toml>
+    L="$STAGE$PREFIX/share/licenses/$PKG"
+    mkdir -p "$L"
+    python3 "$ROOT/scripts/release/crate-licenses.py" "$1" --target "$TARGET" > "$L/LICENSES.crates.txt"
+    gzip -9nf "$L/LICENSES.crates.txt"
+    chmod 644 "$L/LICENSES.crates.txt.gz"
+}
+
 finish() {
     put 644 "$ROOT/LICENSE" "$PREFIX/share/licenses/$PKG/LICENSE"
     (cd "$STAGE" && find . -type f -o -type l | sed 's#^\.##' | sort > "$OUT/$PKG-$VER-$ARCH.MANIFEST")
@@ -193,6 +202,10 @@ for p in $PACKAGES; do
                 put 644 "$LITE_VOICE_NATIVE/VERSION" "$PREFIX/share/doc/lite-voice/NATIVE-VERSION"
             fi
             put 644 "$ROOT/voice/README.md" "$PREFIX/share/doc/lite-voice/README.md"
+            for f in "$ROOT"/voice/native/licenses/*.txt; do
+                put 644 "$f" "$PREFIX/share/licenses/lite-voice/LICENSE.$(basename "$f")"
+            done
+            crate_licenses "$ROOT/voice/Cargo.toml"
             finish
             ;;
         lite-*)
@@ -200,6 +213,7 @@ for p in $PACKAGES; do
             [ -d "$dir" ] || { echo "unknown package: $p" >&2; exit 2; }
             stage "$p" "$(version_of "$dir/Cargo.toml")"
             put 755 "$BIN/$p" "$PREFIX/bin/$p"
+            crate_licenses "$dir/Cargo.toml"
             # Helper programs of the app (other [[bin]] targets, as lite-bar-weather).
             for b in $(sed -n 's/^name = "\(lite-[a-z0-9-]*\)"$/\1/p' "$dir/Cargo.toml" | sort -u); do
                 [ "$b" != "$p" ] && [ -e "$BIN/$b" ] && put 755 "$BIN/$b" "$PREFIX/bin/$b"
