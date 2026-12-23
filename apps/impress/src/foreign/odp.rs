@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::{self, unescape, Xml};
 
 use super::{font, letters, media, symbol, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Hundredths of a millimeter in a point.
 pub const PT: f64 = 2540.0 / 72.0;
@@ -1496,7 +1496,8 @@ pub fn chart(s: &str) -> Option<Chart> {
     let kind = |k: &str| match k {
         "bar" if across => "bar",
         "bar" | "gantt" => "column",
-        "line" | "radar" | "filled-radar" | "stock" => "line",
+        "line" | "stock" => "line",
+        "radar" | "filled-radar" => "radar",
         "area" | "surface" => "area",
         "circle" => "pie",
         "ring" => "doughnut",
@@ -1505,6 +1506,25 @@ pub fn chart(s: &str) -> Option<Chart> {
     .to_string();
     let main = class(c).unwrap_or_default();
     let mut out = Chart { kind: kind(&main), title: x.child(c, "chart:title").map(|t| letters(&x, t)).unwrap_or_default(), legend: x.child(c, "chart:legend").is_some(), ..Chart::default() };
+    let mark = |e: usize| match says(e, "chart:data-label-number").as_deref() {
+        Some("percentage" | "value-and-percentage") => Some("percent"),
+        Some("value") => Some("value"),
+        _ => None,
+    };
+    out.shares = says(area, "chart:percentage").as_deref() == Some("true");
+    out.says = mark(area).unwrap_or_default().into();
+    for a in x.children(area).filter(|e| x.name(*e) == "chart:axis") {
+        let title = x.child(a, "chart:title").map(|t| letters(&x, t)).unwrap_or_default();
+        let second = x.attr(a, "chart:name").is_some_and(|n| n.starts_with("secondary"));
+        match x.attr(a, "chart:dimension").as_deref() {
+            Some("x") if !second => out.across = title,
+            Some("y") => {
+                let end = |k: &str| says(a, k).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+                out.up[usize::from(second)] = Axis { title, ends: (end("chart:minimum"), end("chart:maximum")) };
+            }
+            _ => {}
+        }
+    }
     out.stacked = says(area, "chart:stacked").as_deref() == Some("true") || says(area, "chart:percentage").as_deref() == Some("true");
     // The table beside it: the first row names the series, the first column the places.
     let mut rows = Vec::new();
@@ -1542,8 +1562,12 @@ pub fn chart(s: &str) -> Option<Chart> {
         });
         let k = named.filter(|k| *k < head.len()).unwrap_or(at);
         at = k + 1;
-        let color = says(*s, "draw:fill-color").filter(|_| kind(&class(*s).unwrap_or(main.clone())) != "line").or_else(|| says(*s, "svg:stroke-color")).or_else(|| says(*s, "draw:fill-color")).and_then(|c| hex(&c));
-        out.series.push(Series { name: head.get(k).map(|c| c.0.clone()).unwrap_or_default(), values: column(k), xs: xs.clone(), color: color.or(Some(COLORS[4 + i % 6])), kind: kind(&class(*s).unwrap_or(main.clone())) });
+        let color = says(*s, "draw:fill-color").filter(|_| kind(&class(*s).unwrap_or(main.clone())) != "line" && kind(&class(*s).unwrap_or(main.clone())) != "radar").or_else(|| says(*s, "svg:stroke-color")).or_else(|| says(*s, "draw:fill-color")).and_then(|c| hex(&c));
+        if let (true, Some(w)) = (out.says.is_empty(), mark(*s)) {
+            out.says = w.into();
+        }
+        let second = x.attr(*s, "chart:attached-axis").is_some_and(|a| a.starts_with("secondary"));
+        out.series.push(Series { second, name: head.get(k).map(|c| c.0.clone()).unwrap_or_default(), values: column(k), xs: xs.clone(), color: color.or(Some(COLORS[4 + i % 6])), kind: kind(&class(*s).unwrap_or(main.clone())) });
     }
     Some(out)
 }

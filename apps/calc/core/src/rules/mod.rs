@@ -2,7 +2,7 @@
 //! its rules, first the one that counts first; [`judge`] works out the cells of a part of
 //! a sheet, once its values are known.
 
-pub(crate) mod ods;
+pub mod ods;
 pub(crate) mod xlsx;
 
 use std::collections::{BTreeMap, HashMap};
@@ -464,6 +464,7 @@ pub fn judge(wb: &Workbook, values: &[BTreeMap<String, Value>], si: usize, (a, b
                         let number = if let Value::Number(n) = v { Some(*n) } else { None };
                         let with: Vec<Value> = formulas.iter_mut().map(|f| f.at(ev, r.base, k).clone()).collect();
                         let hit = match &r.test {
+                            Test::Cell(is, _) if wb.apart && matches!((v, with.first()), (Value::Text(_), Some(Value::Number(_))) | (Value::Number(_), Some(Value::Text(_)))) => *is == Is::Other,
                             Test::Cell(is, _) => compare(*is, v, &with),
                             Test::Formula(_) => with.first().is_some_and(|v| functions::truth(v).unwrap_or(false)),
                             Test::Top { count, percent, low } => {
