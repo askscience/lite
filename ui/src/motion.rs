@@ -186,7 +186,7 @@ pub(crate) fn layer(cv: &Canvas, r: R, radius: f32) {
 
 /// The entry of a navigation list that is chosen: another one means another page.
 #[inline]
-pub(crate) fn chosen(cv: &Canvas, r: R) {
+pub fn chosen(cv: &Canvas, r: R) {
     if live() {
         let r = cv.on_surface(r).0;
         STAGE.with(|s| {
