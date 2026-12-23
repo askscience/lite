@@ -15,7 +15,7 @@ use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Metrics, Text, Weight};
 use crate::theme;
-use crate::widgets::{self, segment_cell};
+use crate::widgets::{self, segment_cell, segment_ground};
 
 /// One tab: its label and icon.
 #[derive(Clone, Copy, Debug)]
@@ -52,11 +52,11 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usi
         return;
     }
     let th = theme::current();
-    fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, th.color("control.segment"));
+    let at = segment_ground(cv, &th, r, tabs.len(), selected, |i| rect(r, tabs.len(), i));
     for (i, tab) in tabs.iter().enumerate() {
         let sr = rect(r, tabs.len(), i);
         access::add(cv, sr, || Info::new(Role::Choice, tab.label).on(i == selected));
-        let fg = segment_cell(cv, &th, sr, i == selected, hover(i));
+        let fg = segment_cell(cv, &th, sr, i, i == selected, at, hover(i));
         let cy = sr.1 + sr.3 / 2.0;
         if labels {
             let lw = text.width(tab.label, SIZE, Weight::Medium);
@@ -77,6 +77,7 @@ pub fn section(cv: &mut Canvas, text: &mut Text, r: R, icon: &str, label: &str, 
     let th = theme::current();
     let radius = r.3 / 2.0;
     if selected {
+        crate::motion::chosen(cv, r);
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, crate::data::selected_fill());
     } else {
         widgets::highlight(cv, r, radius, 0.07, hover);
@@ -264,6 +265,7 @@ impl Strip {
             }
             let h = hover(StripHit::Tab(i)).max(hover(StripHit::Close(i)));
             if on {
+                crate::motion::chosen(cv, tr);
                 fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, tr.3 / 2.0, th.color("control.button_secondary"));
             }
             let color = if on { fg } else { crate::color::mix(muted, fg, h) };

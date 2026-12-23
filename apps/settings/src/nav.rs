@@ -134,6 +134,7 @@ pub const INDEX: &[Entry] = &[
     ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
     e(Cat::Appearance, "lite.settings.icon_set"),
     e(Cat::Appearance, "lite.settings.tinted_icons"),
+    e(Cat::Appearance, "lite.settings.reduced_motion"),
     e(Cat::Appearance, "lite.settings.orb_style"),
     e(Cat::Appearance, "lite.settings.orb_effect"),
     e(Cat::Appearance, "lite.settings.orb_react"),

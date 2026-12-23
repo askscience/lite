@@ -334,6 +334,8 @@ pub struct Win {
     /// The lock surface of one output ([`crate::lock`]).
     pub lock: Option<ExtSessionLockSurfaceV1>,
     pub configured: bool,
+    /// A window that just opened fades in: how far it is.
+    pub(crate) enter: Option<crate::anim::Anim>,
     /// The compositor's preferred (fractional) scale for this surface.
     pub(crate) frac: Option<WpFractionalScaleV1>,
 }
@@ -485,7 +487,7 @@ impl<A: App> Cx<A> {
         ls.set_margin(t, r, b, l);
         ls.set_keyboard_interactivity(spec.keyboard);
         wl.commit();
-        self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, frac })
+        self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, enter: None, frac })
     }
 
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
@@ -503,7 +505,7 @@ impl<A: App> Cx<A> {
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
         let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, asked: 0, again: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
-        self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
+        self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, enter: None, frac })
     }
 
     /// A new wl_surface with its drawing state, at the output's scale until the
@@ -687,6 +689,30 @@ impl<A: App> Cx<A> {
     /// `LITE_UI_CPU_FADE` is set or the compositor lacks it).
     pub fn alpha_manager(&self) -> Option<&AlphaManager> {
         self.alpha_mgr.as_ref()
+    }
+
+    /// What the pointer does, for the motion that may follow ([`crate::motion`]).
+    pub(crate) fn stage_pointer(&mut self, id: Id, ev: Pointer) {
+        let Some(w) = self.win(id) else { return };
+        let m = w.window.as_ref().map_or(0, WindowRole::margin) as f32;
+        let stage = &mut w.ui.stage;
+        let area = match ev {
+            Pointer::Press { x, y, .. } => stage.press((x + m, y + m)),
+            Pointer::Release { x, y, .. } => stage.release((x + m, y + m)),
+            Pointer::Motion { x, y } => {
+                stage.moved((x + m, y + m));
+                None
+            }
+            Pointer::Scroll { .. } => {
+                stage.scrolled();
+                None
+            }
+            Pointer::Leave => stage.let_go(),
+            Pointer::Enter { .. } => None,
+        };
+        if let Some(r) = area {
+            w.ui.invalidate(r);
+        }
     }
 
     /// The surface under the pointer and the pointer position on it.
@@ -1103,8 +1129,24 @@ impl<A: App> Runtime<A> {
         let (shm, qh) = (self.cx.shm.clone(), self.cx.qh.clone());
         for (id, slot) in self.cx.wins.iter_mut().enumerate() {
             let Some(w) = slot.as_mut() else { continue };
+            if let Some(a) = w.enter.as_mut().filter(|_| w.ui.shown() && !w.ui.frame_pending()) {
+                // From when its first picture is there.
+                a.to(1.0, crate::anim::NORMAL, crate::anim::Ease::Glide);
+                let (v, ended) = (a.value(), !a.running());
+                let changed = w.ui.set_opacity(v);
+                if ended {
+                    w.enter = None;
+                }
+                if changed && !w.ui.dirty() {
+                    if ended {
+                        w.ui.wl.commit();
+                    } else {
+                        w.ui.commit_frame(&qh);
+                    }
+                }
+            }
             if w.configured && w.ui.ready() && !w.window.as_ref().is_some_and(|r| r.asking) {
-                let animate = app.animating(id) || w.ui.paced();
+                let animate = app.animating(id) || w.ui.paced() || w.enter.is_some();
                 let nav = &mut self.cx.nav;
                 let controls = w.window.as_ref().and_then(|r| r.controls);
                 let mut paint = |cv: &mut Canvas| {
@@ -1187,11 +1229,8 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
         fill_base(area, t.color("palette.panel"), t.window_opacity());
     }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
-        let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s);
-        if cv.asks() {
-            // A card an app paints by itself, off the surface's corner.
-            inner = inner.part_of(cv, m, m);
-        }
+        // The card is off the surface's corner: its controls say where they are.
+        let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s).part_of(cv, m, m);
         paint(&mut inner);
         if let Some(cy) = look.controls {
             chrome::paint(&mut inner, cy, look.full, look.hover);
@@ -1433,6 +1472,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 // On screen: read now, and repaint only when the look changed.
                 let text = crate::theme::text_scale();
                 if crate::theme::reload() {
+                    for w in rt.cx.wins.iter_mut().flatten() {
+                        w.ui.stage.theme_changed();
+                    }
                     rt.with(|app, cx| app.theme_changed(cx));
                     if crate::theme::text_scale() != text {
                         rt.text_resized();
@@ -1694,6 +1736,7 @@ impl<A: App> Runtime<A> {
         let rt = self;
         let compositor = rt.cx.compositor.clone();
         let screen = rt.cx.screen_size();
+        let alpha = rt.cx.alpha_mgr.clone();
         let Some(w) = rt.cx.win(id) else { return };
         let Some(role) = w.window.as_mut() else { return };
         let (pw, ph) = role.pending;
@@ -1731,6 +1774,11 @@ impl<A: App> Runtime<A> {
         w.ui.wl.set_input_region(Some(&region));
         region.destroy();
         w.configured = true;
+        // It fades in where the compositor does that by itself: no frame is painted for it.
+        if first && crate::motion::level() != crate::motion::Level::Off && w.ui.enable_opacity(alpha.as_ref(), qh) {
+            w.ui.set_opacity(0.0);
+            w.enter = Some(crate::anim::Anim::new(0.0));
+        }
         // A window that follows the pointer paints once per frame, not once per size.
         w.ui.pace(changed && !first);
         if changed && pulled {
@@ -1917,6 +1965,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             _ => return,
         };
+        rt.cx.stage_pointer(id, ev);
         if rt.window_edges(id, ev) {
             // The compositor pulls from where the pointer is when it hears of it: at
             // once, not after the next paint.
@@ -1975,6 +2024,9 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             wl_keyboard::Event::RepeatInfo { rate, delay } => rt.cx.repeat = (rate, delay),
             wl_keyboard::Event::Key { serial, key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 rt.cx.serial = serial;
+                if let Some(w) = rt.cx.keyboard_on.and_then(|id| rt.cx.win(id)) {
+                    w.ui.stage.key();
+                }
                 let k = rt.cx.keymap.press(key);
                 let repeat = rt.app.as_ref().is_some_and(|a| a.repeats(&k) || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));

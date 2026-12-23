@@ -32,6 +32,7 @@ pub use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
 use crate::canvas::Canvas;
 use crate::geom::{IRect, R};
+use crate::motion;
 
 /// Receives the events lite-ui handles; see [`crate::delegate_ui!`].
 pub struct Ui;
@@ -178,11 +179,18 @@ pub struct Surface {
     pace: bool,
     /// When the last frame was drawn (traces only: the gap between frames).
     last: Option<std::time::Instant>,
+    /// What the controls painted here say of themselves ([`crate::motion`]).
+    pub(crate) stage: motion::Stage,
+    /// The picture going over to a new one, its last frames still to come.
+    turn: Option<motion::Turn>,
+    budget: motion::Budget,
+    /// The buffer on screen, as its place in `bufs`.
+    front: Option<usize>,
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -258,7 +266,15 @@ impl Surface {
         }
         self.damage.clear();
         self.invalidate_all();
+        self.rest();
         true
+    }
+
+    /// Ends every motion: the next picture is there at once.
+    fn rest(&mut self) {
+        self.turn = None;
+        self.front = None;
+        self.stage.reset();
     }
 
     /// Marks `r` (logical surface pixels) for repainting.
@@ -317,7 +333,7 @@ impl Surface {
 
     /// Whether something waits to be painted.
     pub fn dirty(&self) -> bool {
-        !self.damage.is_empty()
+        !self.damage.is_empty() || self.turn.is_some()
     }
 
     /// Whether a picture has been attached (the surface is on screen).
@@ -335,6 +351,7 @@ impl Surface {
         // A frame callback still pending will not come for an unmapped surface.
         self.frame = FrameFlag::default();
         self.invalidate_all();
+        self.rest();
     }
 
     /// Whether the last frame callback has not come back yet.
@@ -344,7 +361,7 @@ impl Surface {
 
     /// Whether `draw` would paint now.
     pub fn ready(&self) -> bool {
-        !self.damage.is_empty() && self.w > 0 && !self.frame_pending()
+        self.dirty() && self.w > 0 && !self.frame_pending()
     }
 
     /// Lets the compositor fade this surface (see [`Surface::set_opacity`]). Without
@@ -425,8 +442,22 @@ impl Surface {
         for d in areas.drain(..) {
             add_area(&mut merged, d);
         }
-        for d in &merged {
-            self.paint_area(*d, &mut paint);
+        if !merged.is_empty() {
+            self.stage.begin();
+            motion::enter(&mut self.stage);
+            for d in &merged {
+                self.paint_area(*d, &mut paint);
+            }
+            motion::leave(&mut self.stage);
+            if let Some(plan) = self.stage.end(&merged, self.s, (self.w as f32, self.h as f32)) {
+                self.begin_turn(plan, &merged);
+            }
+        }
+        let now = crate::anim::now();
+        // A frame of a motion changes its area whole; its last one is the picture itself.
+        let blend = self.turn.as_ref().map(|t| (t.area, t.done(now)));
+        if let Some((area, _)) = blend {
+            add_area(&mut merged, area);
         }
         let size = (self.dw, self.dh);
         // One of another size is filled whole when it is used.
@@ -439,9 +470,25 @@ impl Surface {
         let abgr = self.abgr;
         let b = &mut self.bufs[idx];
         let mut copied = 0;
+        let moving = blend.filter(|b| !b.1).map(|b| b.0);
         for s in b.stale.drain(..) {
+            // What the motion writes next needs no copy.
+            if moving.is_some_and(|a| a.x <= s.x && a.y <= s.y && a.x + a.w >= s.x + s.w && a.y + a.h >= s.y + s.h) {
+                continue;
+            }
             upload(&self.back, &mut b.map, w, s, abgr);
             copied += s.area();
+        }
+        if let (Some(a), Some(turn)) = (moving, self.turn.as_mut()) {
+            turn.frame(now, &motion::Ground { back: &self.back, w, h: size.1, abgr }, &mut b.map);
+            copied += a.area();
+        }
+        self.front = Some(idx);
+        if let Some(turn) = self.turn.take_if(|_| blend.is_some_and(|b| b.1)) {
+            self.budget.learn(turn.area.area(), turn.frames, turn.took());
+            if t0.is_some() {
+                eprintln!("lite-ui: motion {}x{} ended after {} frames, {:.0} ms", turn.area.w, turn.area.h, turn.frames, turn.took().as_secs_f64() * 1e3);
+            }
         }
         if let (Some(t0), Some(t1)) = (t0, t1) {
             let c = copied;
@@ -467,12 +514,62 @@ impl Surface {
         }
         self.damage = areas;
         self.pace = false;
-        if animate {
+        // Parts of controls on their way are painted again with the next frame.
+        let parts = self.stage.moving();
+        for r in &parts {
+            self.invalidate(*r);
+        }
+        if animate || self.turn.is_some() || !parts.is_empty() {
             self.request_frame(qh);
         }
         self.wl.commit();
         self.mapped = true;
         true
+    }
+
+    /// Starts the motion `plan` asks for: keeps the pixels on screen, where the last
+    /// buffer still has them (also those of a motion that runs now), before the new
+    /// picture is copied over them.
+    fn begin_turn(&mut self, plan: motion::Plan, damage: &[IRect]) {
+        let Some(front) = self.front.filter(|&i| self.bufs.get(i).is_some_and(|b| b.size == (self.dw, self.dh))) else { return };
+        let mut plan = plan;
+        let (s, dw, dh) = (self.s, self.dw, self.dh);
+        let find = |plan: &motion::Plan| motion::Turn::area(plan, damage, s, dw, dh);
+        let Some(mut area) = find(&plan) else { return };
+        if !self.budget.allows(area.area()) {
+            if plan.movers.is_empty() || !plan.veil {
+                return;
+            }
+            plan.still = true;
+            area = match find(&plan) {
+                Some(a) if self.budget.allows(a.area()) => a,
+                _ => return,
+            };
+        }
+        if let Some(t) = &self.turn {
+            // One that runs goes over to the new picture from where it is.
+            area = area.union(t.area);
+        }
+        let ground = motion::Ground { back: &self.back, w: self.dw, h: self.dh, abgr: self.abgr };
+        let map = &self.bufs[front].map;
+        let keep = |area: IRect| {
+            let row = area.w as usize * 4;
+            let mut px = Vec::with_capacity(row * area.h as usize);
+            for y in area.y..area.y + area.h {
+                let o = (y as usize * dw as usize + area.x as usize) * 4;
+                px.extend_from_slice(&map[o..o + row]);
+            }
+            px
+        };
+        let mut before = keep(area);
+        if plan.page {
+            // Most of a page often stays as it was.
+            let Some(small) = motion::Turn::trim(area, &before, &ground) else { return };
+            if small.area() * 10 < area.area() * 9 {
+                (area, before) = (small, keep(small));
+            }
+        }
+        self.turn = Some(motion::Turn::new(plan, area, before, &ground, self.s, crate::anim::now()));
     }
 
     fn paint_area(&mut self, d: IRect, paint: &mut impl FnMut(&mut Canvas)) {
@@ -521,6 +618,7 @@ impl Surface {
                 return Some(i);
             }
             self.bufs.swap_remove(i).destroy();
+            self.front = None;
         }
         if self.bufs.len() >= MAX_BUFS {
             return None;

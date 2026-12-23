@@ -242,7 +242,7 @@ fn layout_blocks(p: &mut Music, tags: bool) {
             Block::Folders(f) => f.len() as f32 * FOLDER_H + 8.0,
             Block::Status { busy, .. } => {
                 if *busy {
-                    110.0
+                    240.0
                 } else {
                     200.0
                 }
@@ -704,9 +704,8 @@ fn paint_blocks(p: &mut Music, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hit
                 let _ = acts;
             }
             Block::Status { icon: ic_name, title, body: text, busy } => {
-                let cx = x0 + cw / 2.0;
                 if *busy {
-                    feedback::spinner(cv, cx, br.1 + 50.0, 22.0, 0.0, muted);
+                    feedback::loading_cards(cv, (x0, br.1, cw, br.3), 150.0);
                 } else {
                     p.empty.paint_in(cv, &mut p.text, (x0, br.1, cw, br.3), ic_name, title, text);
                 }

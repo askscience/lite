@@ -9,6 +9,7 @@ use crate::access::{self, Info, Role};
 use crate::canvas::{blend_device, fill_circle, fill_device_rect, fill_rect, fill_ring, fill_rrect, shadow, Canvas};
 use crate::text::FxMap;
 use crate::color::{fade, mix, rgba};
+use crate::motion::{self, Follow};
 use crate::theme;
 use crate::geom::R;
 use crate::text::{Text, Weight};
@@ -139,6 +140,7 @@ fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
 /// A panel card: soft shadow, 1 px light edge, opaque body.
 pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
     access::card(cv, r);
+    motion::layer(cv, r, radius);
     if card_shell(cv, r, radius) {
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
     }
@@ -220,11 +222,21 @@ pub const SWITCH_H: f32 = 22.0;
 pub fn switch(cv: &mut Canvas, x: f32, y: f32, t: f32) {
     let t = t.clamp(0.0, 1.0);
     access::add(cv, (x, y, SWITCH_W, SWITCH_H), || Info::new(Role::Switch, "").on(t > 0.5));
+    let t = motion::follow(cv, (x, y, SWITCH_W, SWITCH_H), 2, t, Follow::Flip);
     let th = theme::current();
-    let track = mix(th.color("control.switch_off"), th.color("control.switch_on"), t);
+    let track = mix(th.color("control.switch_off"), th.color("control.switch_on"), t.clamp(0.0, 1.0));
     fill_rrect(cv, x, y, SWITCH_W, SWITCH_H, SWITCH_H / 2.0, track);
-    let kx = x + 11.0 + 18.0 * t;
-    fill_circle(cv, kx, y + 11.0, 8.0, th.color("control.knob"));
+    knob(cv, &th, x + 11.0 + 18.0 * t, y + 11.0, 8.0);
+}
+
+/// The knob of a switch or a slider, on a soft shadow (`control.knob_shadow`).
+fn knob(cv: &mut Canvas, th: &theme::Theme, cx: f32, cy: f32, r: f32) {
+    let shade = th.color("control.knob_shadow");
+    if shade.alpha() > 0.0 {
+        fill_circle(cv, cx, cy + 1.0, r + 1.0, fade(shade, 0.5));
+        fill_circle(cv, cx, cy + 0.5, r + 0.5, fade(shade, 0.5));
+    }
+    fill_circle(cv, cx, cy, r, th.color("control.knob"));
 }
 
 /// A horizontal slider from `x0` to `x1` around `cy`, at `value` (0..=1).
@@ -232,13 +244,13 @@ pub fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, value: f32, active: bo
     let pad = crate::nav::SLIDER_PAD;
     access::add(cv, (x0 - pad, cy - 12.0, x1 - x0 + 2.0 * pad, 24.0), || Info::new(Role::Slider, "").value(value.clamp(0.0, 1.0)));
     let th = theme::current();
-    fill_rrect(cv, x0, cy - 3.0, x1 - x0, 6.0, 3.0, th.color("control.slider_track"));
+    fill_rrect(cv, x0, cy - 2.0, x1 - x0, 4.0, 2.0, th.color("control.slider_track"));
     let kx = x0 + (x1 - x0) * value.clamp(0.0, 1.0);
     let col = th.color(if active { "control.slider_fill" } else { "control.slider_inactive" });
     if kx > x0 {
-        fill_rrect(cv, x0, cy - 3.0, kx - x0, 6.0, 3.0, col);
+        fill_rrect(cv, x0, cy - 2.0, kx - x0, 4.0, 2.0, col);
     }
-    fill_circle(cv, kx, cy, 8.0, th.color("control.knob"));
+    knob(cv, &th, kx, cy, 8.0);
 }
 
 /// A thin vertical separator.
@@ -281,17 +293,30 @@ pub fn icon_tile(cv: &mut Canvas, text: &mut Text, icon: Option<&Pixmap>, name: 
 
 pub use crate::button::{button, icon_button, Button, ButtonKind};
 
-/// One cell of a segmented control (`sr`, inset 2 px): filled with the accent
-/// when selected, else a hover layer. Returns the color for its label.
-pub(crate) fn segment_cell(cv: &mut Canvas, th: &theme::Theme, sr: R, selected: bool, hover: f32) -> Color {
-    let inner = (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0);
-    if selected {
-        fill_rrect(cv, inner.0, inner.1, inner.2, inner.3, inner.3 / 2.0, th.color("control.segment_selected"));
-        th.color("control.button_text")
-    } else {
-        highlight(cv, inner, inner.3 / 2.0, 0.08, hover);
-        th.color("palette.text")
+/// The ground of a segmented control `r` of `n` cells and the pill under the selected
+/// one, which slides there from the one selected before. `cell(i)` is where cell `i` is.
+/// Returns where the pill is, in cells.
+pub(crate) fn segment_ground(cv: &mut Canvas, th: &theme::Theme, r: R, n: usize, selected: usize, cell: impl Fn(usize) -> R) -> f32 {
+    fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, th.color("control.segment"));
+    if selected >= n {
+        return -1.0;
     }
+    let at = motion::follow(cv, r, 0x100 + n as u32, selected as f32, Follow::Place).clamp(0.0, (n - 1) as f32);
+    let (a, b, t) = (cell(at.floor() as usize), cell(at.ceil() as usize), at.fract());
+    let pill = (a.0 + (b.0 - a.0) * t + 2.0, a.1 + 2.0, a.2 + (b.2 - a.2) * t - 4.0, a.3 - 4.0);
+    fill_rrect(cv, pill.0, pill.1, pill.2, pill.3, pill.3 / 2.0, th.color("control.segment_selected"));
+    at
+}
+
+/// Cell `i` of a segmented control (`sr`, inset 2 px) with the pill at `at`: a hover
+/// layer when it is not the selected one. Returns the color for its label.
+pub(crate) fn segment_cell(cv: &mut Canvas, th: &theme::Theme, sr: R, i: usize, selected: bool, at: f32, hover: f32) -> Color {
+    if !selected {
+        let inner = (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0);
+        highlight(cv, inner, inner.3 / 2.0, 0.08, hover);
+    }
+    let on = (1.0 - (at - i as f32).abs()).clamp(0.0, 1.0);
+    mix(th.color("palette.text"), th.color("control.button_text"), on)
 }
 
 /// A row of mutually exclusive choices filling `r`; returns the rectangle of each.
@@ -300,12 +325,12 @@ pub fn segmented(cv: &mut Canvas, text: &mut Text, r: R, labels: &[&str], select
     let th = theme::current();
     let n = labels.len().max(1) as f32;
     let seg_w = r.2 / n;
-    fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, th.color("control.segment"));
+    let at = segment_ground(cv, &th, r, labels.len(), selected, |i| (r.0 + i as f32 * seg_w, r.1, seg_w, r.3));
     let mut out = Vec::with_capacity(labels.len());
     for (i, label) in labels.iter().enumerate() {
         let sr = (r.0 + i as f32 * seg_w, r.1, seg_w, r.3);
         access::add(cv, sr, || Info::new(Role::Choice, label).on(i == selected));
-        let fg = segment_cell(cv, &th, sr, i == selected, hover(i));
+        let fg = segment_cell(cv, &th, sr, i, i == selected, at, hover(i));
         let size = 13.0;
         let label = text.fit(label, size, Weight::Regular, sr.2 - 10.0);
         let lw = text.width(&label, size, Weight::Regular);

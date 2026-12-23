@@ -109,7 +109,14 @@ pub const BASE: &[Entry] = &[
     Entry::flag("style.shadows", "true"),
     Entry::number("style.shadow_strength", "1", 0.0, 3.0, 0.25),
     Entry::color("style.edge", "@veil/10%"),
-    // Reduced motion (CSS `prefers-reduced-motion`): what loops stands still.
+    // Motion ([`crate::motion`]): how long what lights up or leaves takes, what comes or
+    // moves, a pane that slides (milliseconds); how far a menu travels; its curve.
+    Entry::number("style.motion_fast", "110", 0.0, 400.0, 10.0),
+    Entry::number("style.motion_normal", "180", 0.0, 600.0, 10.0),
+    Entry::number("style.motion_slow", "260", 0.0, 800.0, 10.0),
+    Entry::number("style.motion_distance", "8", 0.0, 32.0, 1.0),
+    Entry::choice("style.motion_curve", "smooth", MOTION_CURVE),
+    // Reduced motion (CSS `prefers-reduced-motion`): everything is just there.
     Entry::flag("style.reduced_motion", "false"),
     // Window bodies: their opacity where the compositor blurs what is behind
     // them (`style.blur`, [`crate::glass`]); without blur they are opaque.
@@ -122,6 +129,7 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.switch_off", "@veil/16%"),
     Entry::color("control.switch_on", "@accent"),
     Entry::color("control.knob", "@text"),
+    Entry::color("control.knob_shadow", "@shade/24%"),
     Entry::color("control.slider_track", "@veil/12%"),
     Entry::color("control.slider_fill", "@accent"),
     Entry::color("control.slider_inactive", "@faint"),
@@ -203,6 +211,8 @@ pub const BASE: &[Entry] = &[
 ];
 
 /// The words of `style.text_antialias`.
+/// The words of `style.motion_curve`.
+pub const MOTION_CURVE: &[&str] = &["smooth", "spring"];
 pub const TEXT_ANTIALIAS: &[&str] = &["grayscale", "rgb", "bgr"];
 
 /// A resolved value.
@@ -323,6 +333,7 @@ thread_local! {
     /// `style.text_antialias` as its index in [`TEXT_ANTIALIAS`].
     static TEXT_AA: Cell<u8> = const { Cell::new(0) };
     static ANIM_FACTOR: Cell<f32> = const { Cell::new(1.0) };
+    static MOTION: Cell<Motion> = const { Cell::new(Motion { fast: 0.11, normal: 0.18, slow: 0.26, distance: 8.0, spring: false }) };
 }
 
 /// Adds keys to the schema (an application's own). Keys already there are kept.
@@ -382,9 +393,31 @@ fn set_current(t: Rc<Theme>) {
     let aa = TEXT_ANTIALIAS.iter().position(|w| *w == t.choice("style.text_antialias")).unwrap_or(0);
     TEXT_AA.with(|a| a.set(aa as u8));
     let speed = t.num("style.animation_speed");
-    ANIM_FACTOR.with(|a| a.set(if speed <= 0.0 { 0.0 } else { 1.0 / speed }));
+    ANIM_FACTOR.with(|a| a.set(if speed <= 0.0 || t.flag("style.reduced_motion") { 0.0 } else { 1.0 / speed }));
+    MOTION.with(|m| {
+        m.set(Motion {
+            fast: t.num("style.motion_fast") / 1000.0,
+            normal: t.num("style.motion_normal") / 1000.0,
+            slow: t.num("style.motion_slow") / 1000.0,
+            distance: t.num("style.motion_distance"),
+            spring: t.choice("style.motion_curve") == "spring",
+        })
+    });
     GENERATION.with(|g| g.set(g.get() + 1));
     CURRENT.with(|c| *c.borrow_mut() = Some(t));
+}
+
+/// A theme of `json` alone, for a test on this thread ([`test_put`] puts one back).
+#[cfg(test)]
+pub(crate) fn test_set(json: &str) {
+    let mut user = FxMap::default();
+    flatten(&parse(json).expect("json"), "", &mut user);
+    test_put(Rc::new(resolve(String::new(), String::new(), FxMap::default(), user)));
+}
+
+#[cfg(test)]
+pub(crate) fn test_put(t: Rc<Theme>) {
+    set_current(t);
 }
 
 /// Has the theme read on its first use on this thread, also when that is a measure of
@@ -510,7 +543,51 @@ pub(crate) fn text_antialias() -> u8 {
     TEXT_AA.with(|a| a.get())
 }
 
-/// How much longer animations last: 1 / `style.animation_speed`, 0 when off.
+/// The theme's motion values (`style.motion_*`), seconds and pixels.
+#[derive(Clone, Copy)]
+struct Motion {
+    fast: f32,
+    normal: f32,
+    slow: f32,
+    distance: f32,
+    spring: bool,
+}
+
+fn motion() -> Motion {
+    if STALE.with(|s| s.get()) {
+        current();
+    }
+    MOTION.with(|m| m.get())
+}
+
+/// How long a motion of `dur` takes with this theme: the standard durations of
+/// [`crate::anim`] are the theme's own, all of them follow its speed.
+pub(crate) fn anim_dur(dur: std::time::Duration) -> std::time::Duration {
+    let (m, f) = (motion(), anim_factor());
+    let own = if dur == crate::anim::FAST {
+        m.fast
+    } else if dur == crate::anim::NORMAL {
+        m.normal
+    } else if dur == crate::anim::SLOW {
+        m.slow
+    } else {
+        dur.as_secs_f32()
+    };
+    std::time::Duration::from_secs_f32((own * f).max(0.0))
+}
+
+/// How far a menu travels as it opens (`style.motion_distance`).
+pub(crate) fn motion_distance() -> f32 {
+    motion().distance
+}
+
+/// Whether what moves swings a little (`style.motion_curve`).
+pub(crate) fn motion_spring() -> bool {
+    motion().spring
+}
+
+/// How much longer animations last: 1 / `style.animation_speed`; 0 when off or with
+/// `style.reduced_motion`.
 #[inline]
 pub(crate) fn anim_factor() -> f32 {
     if STALE.with(|s| s.get()) {

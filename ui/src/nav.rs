@@ -770,6 +770,7 @@ impl<A: App> Runtime<A> {
         let was = self.cx.pointer();
         self.cx.put_pointer(Some((id, x, y)));
         for ev in std::iter::once(&Pointer::Motion { x, y }).chain(events) {
+            self.cx.stage_pointer(id, *ev);
             if !self.cx.exists(id) {
                 break;
             }
