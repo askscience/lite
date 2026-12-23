@@ -219,15 +219,27 @@ netbook class a line says that it is too heavy.
 
 **The engine** is `tts-server` of
 [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) (MIT, GGML with
-Vulkan). It publishes no binaries, so Lite adopts the one that is there, as it
-does with Strata: `LITE_QWEN_TTS`, LiteAura's build
-(`build/qwentts.cpp/build/tts-server` in its folder), or a compiled
-`tts-server` on `PATH`. Without one the page says so and offers no download of
-the models. A portable build would take a CI job on an old glibc baseline
-(manylinux_2_28) with GGML's backends as loadable modules, all the processor
-variants and Vulkan, plus LiteAura's shader patch, published and pinned like
-`lite-voice-piper` with the licences beside it. On musl it could not load the
-card's driver: there a static build would run on the processor alone.
+Vulkan). One that is there comes first: `LITE_QWEN_TTS`, LiteAura's build
+(`build/qwentts.cpp/build/tts-server` in its folder), a compiled `tts-server`
+on `PATH`. Where there is none, Lite's own build comes with the model, under
+one button: qwentts.cpp publishes no binaries, so `voice/native/qwen-tts.sh`
+makes them on GitHub from pinned commits, with LiteAura's shader patch, and
+`lite_ai::qwen_tts` pins their size and SHA-256.
+
+| Archive | For | Asks of the system |
+|---|---|---|
+| `lite-qwen-tts-1-x86_64-gnu.tar.gz` (21 MB) | glibc 2.28 or later: Debian, Fedora, Ubuntu, Arch | glibc, `libstdc++.so.6`, `libgcc_s.so.1` |
+| `lite-qwen-tts-1-x86_64-musl.tar.gz` (24 MB) | any musl system: Alpine, Void | musl |
+
+Both hold one library for each generation of x86 processors, from plain
+x86-64 to AMX, and pick the best at start, and one for Vulkan, which needs the
+system's `libvulkan.so.1` and driver: without them, or without a card, the
+processor does the work. The musl one is not a static program, which could
+open neither those libraries nor the card's driver; so the card works on
+Alpine too. The archive is unpacked into `~/.local/share/lite/qwen-tts/engine/`,
+tried with `--help` before it takes its place, and goes with the last model.
+On another processor than x86-64 the page says that the engine has to be
+built.
 
 **The models** are Qwen's CustomVoice ones (Apache 2.0) as GGUF, from
 `Serveurperso/Qwen3-TTS-GGUF` at a pinned revision, 0.6B (605 MB) and 1.7B
@@ -303,8 +315,8 @@ installed binary can do. From top to bottom:
   (with the engine the first time) and RAM, the "slow on this machine"
   note on the netbook, download (progress, cancel) and delete icon
   buttons, a tap on a downloaded voice to speak with it (a check marks the
-  one in use); with Qwen3-TTS chosen its model with download (progress, pause,
-  cancel) or delete, whether it is ready, running or not there, and its
+  one in use); with Qwen3-TTS chosen its model with download (the engine too when there is
+  none; progress, pause, cancel) or delete, whether it is ready, running or not there, and its
   speaker; the service with its model and voice, the speed, and when
   the chat reads its replies.
 
@@ -366,7 +378,7 @@ machine cannot run.
   about 1.6 GB of VRAM; streaming with LiteAura's LocalAgreement-2
   policy), and for speech Supertonic or Kokoro through ONNX Runtime's
   CUDA, ROCm or WebGPU provider, as LiteAura runs them; `tts-server` could
-  come the same way ([Qwen3-TTS](#qwen3-tts)).
+  comes that way already ([Qwen3-TTS](#qwen3-tts)).
 - **Same protocol.** OpenAI-compatible endpoints on loopback, supervised
   by lite-voice (started on the first request, stopped after 15 idle
   minutes, VRAM freed). A GPU machine keeps Vosk and eSpeak NG as the
@@ -390,7 +402,7 @@ Done:
   with SHA-256, phonemes from the linked eSpeak NG, the helper started on
   the first sentence and stopped when idle; Settings › Voice's voices.
 
-- Qwen3-TTS through an installed `tts-server`, its models on demand.
+- Qwen3-TTS, its engine and models on demand.
 - Settings › Voice; voice input and spoken replies in the chat; the dock's
   gestures and dots on the daemon's levels (through the chat).
 - lite-ai's machine probe is lite-hw (`lite_ai::machine::slow`, `tier`,

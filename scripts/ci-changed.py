@@ -16,6 +16,9 @@ Compares HEAD with where the branch left REF (default origin/master) and prints
             with --before COMMIT (the branch's head before this push) only when
             it changed since then, for they are slow and rarely touched
 
+  qwen      true when asked with [build: qwen-tts], never by itself: the engine
+            of Qwen3-TTS is built once and pinned (voice/native/qwen-tts.sh)
+
 A commit message can ask for more: `[build: lite-files lite-pdf]` adds crates
 (lite-browser and `games` too), `[build: all]` takes the whole workspace.
 Crates new in the branch need nothing: they are in the workspace's Cargo.toml.
@@ -112,6 +115,7 @@ def main() -> None:
         "swayfx": flag(touched("packaging/swayfx/") or "swayfx" in asked),
         "browser": flag(touched("packaging/browser/", "apps/browser/") or "lite-browser" in asked),
         "games": flag(touched("packaging/games/", "games/", "apps/oorbit/", "apps/happywalk/", "crates/oorbit-sim/", "scripts/games-test.py") or "games" in asked),
+        "qwen": flag("qwen-tts" in asked),
     }
     for k, v in out.items():
         print(f"{k}={v}")

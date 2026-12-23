@@ -103,6 +103,9 @@ fn tr(key: &str) -> &'static str {
 /// Qwen3-TTS as it is on this computer.
 #[derive(Default)]
 struct Qwen {
+    /// What is missing before each model speaks can be had; `None`: nothing
+    /// is missing, or there is no engine for this system.
+    lacks: [Option<Lack>; 2],
     engine: bool,
     /// Each model: whole, and Lite's own to delete.
     ready: [bool; 2],
@@ -112,11 +115,28 @@ struct Qwen {
     job: Option<Job>,
 }
 
+/// What a download would bring: bytes, and from where.
+#[derive(Clone)]
+struct Lack {
+    bytes: u64,
+    hosts: String,
+}
+
+impl Lack {
+    fn of(j: &Job) -> Lack {
+        let hosts = j.items.iter().map(|i| if i.want.url.starts_with(lite_ai::downloads::HUB) { download::HUB } else { i.want.url.split('/').nth(2).unwrap_or("") });
+        let mut all: Vec<&str> = hosts.collect();
+        all.dedup();
+        Lack { bytes: j.total(), hosts: all.join(", ") }
+    }
+}
+
 impl Qwen {
     fn read() -> Qwen {
         let c = qwen_tts::Ctx::here();
         let ready = [0, 1].map(|i| c.folder(&qwen_tts::MODELS[i]).is_some());
         Qwen {
+            lacks: [0, 1].map(|i| c.job(&qwen_tts::MODELS[i]).map(|j| Lack::of(&j))),
             engine: c.engine().is_some(),
             ready,
             own: [0, 1].map(|i| c.downloaded(&qwen_tts::MODELS[i])),
@@ -717,18 +737,17 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn qwen_part(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, st: &Status, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
         let i = self.qwen.chosen(&self.cfg.qwen_model);
-        let (engine, ready, own) = (self.qwen.engine, self.qwen.ready[i], self.qwen.own[i]);
+        let (engine, ready, own, lacks) = (self.qwen.engine, self.qwen.ready[i], self.qwen.own[i], self.qwen.lacks[i].clone());
         let narrow = w.min(360.0);
         y = label(cv, text, x, y, w, i18n::t("settings.voice.qwenModel"));
         let (_, labels, chosen) = self.options(Sel::QwenModel);
         self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::QwenModel, &labels[chosen.unwrap_or(0)], hover, hits);
         let button: Option<(VHit, lite_ui::icons::IconFn)> = if self.qwen.job.is_some() {
             None
-        } else if own && ready {
-            Some((VHit::QwenDelete, icons::trash))
+        } else if lacks.is_some() {
+            Some((VHit::QwenGet, icons::download))
         } else {
-            // Of no use without the engine.
-            (engine && !ready).then_some((VHit::QwenGet, icons::download))
+            own.then_some((VHit::QwenDelete, icons::trash))
         };
         if let Some((hit, glyph)) = button {
             let (bx, cy) = ((x + narrow + 6.0 + ICON_BTN / 2.0).min(x + w - ICON_BTN / 2.0), y + CONTROL_H / 2.0);
@@ -742,18 +761,18 @@ impl Page {
 
         let name = i18n::t(["settings.voice.qwen.model.06b", "settings.voice.qwen.model.17b"][i]);
         let mut lines = Vec::new();
-        if !engine {
+        if !engine && lacks.is_none() {
             lines.push(i18n::tf("lite.settings.download.noEngine", &[("name", "qwentts.cpp")]));
         }
         if qwen_tts::language(&self.cfg.language()).is_none() {
             lines.push(tr("qwenLanguage").to_string());
         }
-        if engine && !ready {
+        if let Some(l) = &lacks {
             // Its row says the rest while it comes.
-            if self.qwen.job.is_none() {
+            if self.qwen.job.is_none() && !ready {
                 lines.push(i18n::tf("settings.voice.qwen.notDownloaded", &[("model", name)]));
             }
-            lines.push(format!("{} · {}", download::size(qwen_tts::MODELS[i].size + qwen_tts::CODEC.size), download::from(download::HUB)));
+            lines.push(format!("{} · {}", download::size(l.bytes), download::from(&l.hosts)));
         } else if engine {
             lines.push(if st.qwen_loaded { format!("{} {}.", i18n::tf("settings.voice.qwen.ready", &[("model", name), ("note", "")]), i18n::t("settings.remote.ts.running")) } else { i18n::t("settings.assistant.local.stopped").to_string() });
         }
@@ -1051,6 +1070,10 @@ mod tests {
         assert_eq!((labels[1].as_str(), labels[2].as_str()), ("Vivian (default)", "Uncle Fu"));
         p.apply(Sel::QwenVoice, "ryan".into());
         assert_eq!(p.options(Sel::QwenVoice).2, Some(3));
+        let item = |url: String, size| jobs::Item { want: jobs::Want { url, size, ..Default::default() }, ..Default::default() };
+        let hub = lite_ai::downloads::HUB;
+        let l = Lack::of(&Job { items: vec![item("https://example.org/a.tar.gz".into(), 1), item(format!("{hub}/b"), 2), item(format!("{hub}/c"), 3)], ..Job::default() });
+        assert_eq!((l.bytes, l.hosts.as_str()), (6, "example.org, huggingface.co, hf.co"));
         let said = engines(&["qwen 1.7b".into(), "espeak".into()], &Status::default(), "");
         assert_eq!(said, "Qwen3-TTS (1.7B) → eSpeak NG");
         let _ = std::fs::remove_dir_all(dir);
