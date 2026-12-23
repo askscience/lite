@@ -601,7 +601,7 @@ def moving(s):
         t = used(3)
         s.check(f"{what}: it rests ({t[0]:.1f}% of a core)", t[0] <= 0.4)
 
-    a = gif("small.gif", "color=c=0x203040:s=480x270:r=20,drawbox=x='mod(t*90\\,400)':y=100:w=60:h=60:color=orange:t=fill", 4)
+    a = gif("small.gif", "color=c=0x203040:s=480x270:r=20[a];color=c=orange:s=60x60:r=20[b];[a][b]overlay=x='mod(t*90,400)':y=100", 4)
     s.check("a GIF becomes the background", choose(a) and len(films()) == 1)
     time.sleep(0.5)
     s.check("it moves", moves())
@@ -657,7 +657,8 @@ def moving(s):
     wake()
     s.check("a second screen shows it", moves())
     s.shot("moving-two-screens")
-    s.sway.msg("output HEADLESS-2 unplug")
+    second = [o["name"] for o in json.loads(s.sway.msg("-t", "get_outputs", "-r"))][-1]
+    s.sway.msg(f"output {second} unplug")
     time.sleep(0.6)
     wake()
     s.check("and may go", p.poll() is None and moves())

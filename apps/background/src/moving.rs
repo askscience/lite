@@ -44,7 +44,7 @@ struct Screen {
 pub struct Moving {
     pub which: usize,
     film: Film,
-    canvas: Vec<u8>,
+    canvas: Vec<u32>,
     screens: Vec<Screen>,
     /// When the next frame comes; none after the last round.
     due: Option<Instant>,
@@ -101,11 +101,13 @@ impl Screen {
     }
 
     /// Shows what is new, if the compositor asked and a buffer is free.
-    fn show(&mut self, canvas: &[u8], width: u32) {
+    fn show(&mut self, canvas: &[u32], width: u32) {
         if self.fresh.is_empty() || !self.target.asked() {
             return;
         }
         let Some(i) = (0..2).find(|&i| !self.target.busy(i)) else { return };
+        // SAFETY: any four bytes of a u32 are bytes; the slice covers the same memory.
+        let canvas = unsafe { std::slice::from_raw_parts(canvas.as_ptr().cast::<u8>(), canvas.len() * 4) };
         let row = width as usize * 4;
         let to = self.target.pixels(i);
         for a in self.stale[i].drain(..) {

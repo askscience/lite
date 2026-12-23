@@ -186,9 +186,10 @@ impl Writer {
             self.raw.clear();
             for (x0, y, row) in areas.iter().flat_map(rows) {
                 for (i, p) in row.chunks_exact(3).enumerate() {
-                    let d = BAYER[y & 3][(x0 + i) & 3] / 2;
-                    let [r, g, b] = [p[0].saturating_add(d) >> 3, p[1].saturating_add(d / 2) >> 2, p[2].saturating_add(d) >> 3];
-                    self.raw.extend_from_slice(&((r as u16) << 11 | (g as u16) << 5 | b as u16).to_le_bytes());
+                    let d = BAYER[y & 3][(x0 + i) & 3] as u32 * 2 + 1;
+                    let level = |v: u8, top: u32| (v as u32 * top * 32 + d * 255) / (255 * 32);
+                    let [r, g, b] = [level(p[0], 31), level(p[1], 63), level(p[2], 31)];
+                    self.raw.extend_from_slice(&((r << 11 | g << 5 | b) as u16).to_le_bytes());
                 }
             }
         }
@@ -272,15 +273,15 @@ impl Film {
         Ok(Film { file, size, rounds: n(2), frames: n(3), next: 0, at: HEADER, second: HEADER, round: 0, rec: Vec::new(), raw: Vec::new(), areas: Vec::new() })
     }
 
-    /// Bytes of a picture for [`Film::step`].
+    /// Pixels of a picture for [`Film::step`].
     pub fn canvas_len(&self) -> usize {
-        self.size.0 as usize * self.size.1 as usize * 4
+        self.size.0 as usize * self.size.1 as usize
     }
 
-    /// Lays the next frame over `canvas` (B, G, R, unused) and says how many
+    /// Lays the next frame over `canvas` (XRGB8888) and says how many
     /// milliseconds it stays; [`Film::areas`] are what changed. `None`: the last round
     /// is over, and its last frame stays.
-    pub fn step(&mut self, canvas: &mut [u8]) -> io::Result<Option<u32>> {
+    pub fn step(&mut self, canvas: &mut [u32]) -> io::Result<Option<u32>> {
         let back = self.next == self.frames;
         if back {
             self.round += 1;
@@ -293,7 +294,7 @@ impl Film {
         self.file.read_exact_at(&mut len, self.at)?;
         let len = u32::from_le_bytes(len) as usize;
         // No record is larger than its pixels at two bytes each and some room.
-        if !(9..=self.canvas_len() + (1 << 20)).contains(&len) {
+        if !(9..=self.canvas_len() * 3 + (1 << 20)).contains(&len) {
             return Err(bad());
         }
         self.rec.resize(len, 0);
@@ -310,7 +311,7 @@ impl Film {
         self.lay(canvas).map(Some)
     }
 
-    fn lay(&mut self, canvas: &mut [u8]) -> io::Result<u32> {
+    fn lay(&mut self, canvas: &mut [u32]) -> io::Result<u32> {
         let r = &self.rec;
         let ms = u32::from_le_bytes(r[..4].try_into().unwrap());
         let (kind, colors, areas) = (r[4], short(r, 5), short(r, 7));
@@ -339,26 +340,26 @@ impl Film {
         if lz4_flex::block::decompress_into(&r[body..], &mut self.raw).ok() != Some(self.raw.len()) {
             return Err(bad());
         }
-        let mut list = [[0u8; 4]; 256];
+        let mut list = [0u32; 256];
         for (l, c) in list.iter_mut().zip(r[from..body].chunks_exact(3)) {
-            *l = [c[2], c[1], c[0], 255];
+            *l = u32::from_be_bytes([255, c[0], c[1], c[2]]);
         }
         let mut rest = &self.raw[..];
         for a in &self.areas {
             let (x, aw) = (a.0 as usize, a.2 as usize);
             for y in a.1 as usize..(a.1 + a.3) as usize {
-                let to = canvas[(y * w + x) * 4..(y * w + x + aw) * 4].chunks_exact_mut(4);
+                let to = &mut canvas[y * w + x..y * w + x + aw];
                 let (row, more) = rest.split_at(aw << kind);
                 rest = more;
                 if kind == 0 {
-                    for (t, n) in to.zip(row) {
-                        t.copy_from_slice(&list[*n as usize]);
+                    for (t, n) in to.iter_mut().zip(row) {
+                        *t = list[*n as usize];
                     }
                 } else {
-                    for (t, p) in to.zip(row.chunks_exact(2)) {
-                        let v = u16::from_le_bytes([p[0], p[1]]);
-                        let (r, g, b) = ((v >> 11) as u8, (v >> 5 & 63) as u8, (v & 31) as u8);
-                        t.copy_from_slice(&[b << 3 | b >> 2, g << 2 | g >> 4, r << 3 | r >> 2, 255]);
+                    for (t, p) in to.iter_mut().zip(row.chunks_exact(2)) {
+                        let v = u16::from_le_bytes([p[0], p[1]]) as u32;
+                        let (r, g, b) = (v >> 11, v >> 5 & 63, v & 31);
+                        *t = 0xff00_0000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | b << 3 | b >> 2;
                     }
                 }
             }
@@ -380,8 +381,8 @@ mod tests {
         (0..w * h).flat_map(|i| if (x..x + 10).contains(&(i % w)) && (40..50).contains(&(i / w)) { [250, 20, 10] } else { [1, 2, 3] }).collect()
     }
 
-    fn rgb(canvas: &[u8]) -> Vec<u8> {
-        canvas.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect()
+    fn rgb(canvas: &[u32]) -> Vec<u8> {
+        canvas.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect()
     }
 
     #[test]
@@ -445,7 +446,7 @@ mod tests {
         let mut c = vec![0; f.canvas_len()];
         for k in [0, 3, 0] {
             f.step(&mut c).unwrap();
-            assert!(rgb(&c).iter().zip(ramp(k)).all(|(a, b)| a.abs_diff(b) <= 8), "frame {k}");
+            assert!(rgb(&c).iter().zip(ramp(k)).all(|(a, b)| a.abs_diff(b) <= 9), "frame {k}");
         }
         std::fs::remove_file(&path).unwrap();
     }

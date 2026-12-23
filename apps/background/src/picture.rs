@@ -334,7 +334,7 @@ mod tests {
         let mut c = vec![0; f.canvas_len()];
         let w = f.size.0 as usize;
         // Each frame's time and the column of its first white pixel.
-        (f.size, (0..n).filter_map(|_| Some((f.step(&mut c).unwrap()?, c.chunks_exact(4).position(|p| p[0] > 200).unwrap() % w))).collect())
+        (f.size, (0..n).filter_map(|_| Some((f.step(&mut c).unwrap()?, c.iter().position(|p| p & 255 > 200).unwrap() % w))).collect())
     }
 
     #[test]
