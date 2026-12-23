@@ -10,7 +10,7 @@ use lite_impress_core::geometry::{self, Form, FormPath};
 use lite_impress_core::model::Element;
 use lite_office::xml::Xml;
 
-use super::{diagram, font, media, Affine, Parts, Read, Rel};
+use super::{diagram, font, media, timing, Affine, Parts, Read, Rel};
 use crate::deck::Pictures;
 
 /// Points and EMU: an EMU is 1/12700 point.
@@ -1416,7 +1416,7 @@ pub fn transition(x: &Xml) -> String {
 }
 
 /// What each click brings in, by the ids the objects have on the slide.
-fn builds(x: &Xml, ids: &HashMap<String, usize>) -> Vec<Vec<(usize, Option<usize>)>> {
+fn builds(x: &Xml, ids: &timing::Ids, all: &[Element]) -> Vec<Vec<(usize, Option<usize>)>> {
     let Some(main) = (0..x.els.len()).find(|e| x.name(*e) == "p:cTn" && x.attr(*e, "nodeType").is_some_and(|n| n == "mainSeq")) else { return Vec::new() };
     let Some(list) = x.child(main, "p:childTnLst") else { return Vec::new() };
     let mut out = Vec::new();
@@ -1424,11 +1424,10 @@ fn builds(x: &Xml, ids: &HashMap<String, usize>) -> Vec<Vec<(usize, Option<usize
         let mut step: Vec<(usize, Option<usize>)> = Vec::new();
         for c in x.inside(click).filter(|e| x.name(*e) == "p:cTn" && x.attr(*e, "presetClass").is_some_and(|c| c == "entr")) {
             for t in x.inside(c).filter(|e| x.name(*e) == "p:spTgt") {
-                let Some(e) = x.attr(t, "spid").and_then(|i| ids.get(&*i).copied()) else { continue };
+                let Some(hits) = x.attr(t, "spid").and_then(|i| ids.get(&*i)) else { continue };
                 let para = x.inside(t).find(|r| x.name(*r) == "p:pRg").and_then(|r| num(x, r, "st")).map(|n| n as usize);
-                if !step.contains(&(e, para)) {
-                    step.push((e, para));
-                }
+                let hits: Vec<Aim> = hits.iter().map(|h| Aim { para, ..*h }).collect();
+                timing::step(&hits, all, &mut step);
             }
         }
         if !step.is_empty() {
@@ -1528,15 +1527,25 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
         {
             // The part lives only for this slide.
             let (p, l): (&Part, &Part) = (&p, l);
-            let mut r = Reader { cx: shorter(Cx { parts, unit, master: m, map, number: first + n as i64, slide: n }), pics, bare: false, unseen: Vec::new(), hidden: false };
+            let mut r = Reader { cx: shorter(Cx { parts, unit, master: m, map: map.clone(), number: first + n as i64, slide: n }), pics, bare: false, unseen: Vec::new(), hidden: false };
             more.ground = ground(&mut r, p);
             if let Some(t) = down(&p.x, 0, &["p:cSld", "p:spTree"]) {
                 r.tree(p, Some(l), t, &base, true, &mut els, 0);
             }
             more.unseen = std::mem::take(&mut r.unseen);
         }
-        let ids: HashMap<String, usize> = els.iter().filter_map(|e| e.more.as_ref()).filter_map(|m| Some((super::shape_id(&p.x, m.src)?, m.src))).collect();
-        more.builds = builds(&p.x, &ids);
+        let mut ids: timing::Ids = els.iter().filter_map(|e| e.more.as_ref()).filter_map(|m| Some((super::shape_id(&p.x, m.src)?, vec![Aim { what: m.src, para: None, group: false }]))).collect();
+        for g in p.x.named("p:grpSp") {
+            let within: Vec<&More> = els.iter().filter_map(|e| e.more.as_deref()).filter(|m| p.x.inside(g).contains(&m.src)).collect();
+            let whole = within.iter().any(|m| m.unit == g);
+            if let Some(id) = super::shape_id(&p.x, g) {
+                ids.insert(id, if whole { vec![Aim { what: g, para: None, group: true }] } else { within.iter().map(|m| Aim { what: m.src, para: None, group: false }).collect() });
+            }
+        }
+        more.builds = builds(&p.x, &ids, &els);
+        let cx = Cx { parts, unit, master: m, map, number: 0, slide: n };
+        let sound = |id: &str| p.rels.get(id).map(Rel::place);
+        more.timing = timing::read_pptx(&p.x, &ids, &|e| cx.color(&p.x, e, None), &sound).map(Arc::new);
         more.comments = comments(parts, &p, &pres, unit);
         s.base.transition = transition(&p.x);
         s.base.notes = p.of_type("notesSlide").and_then(|r| part(parts, &r.path)).and_then(|q| notes_of(&q.x)).map(|n| n.1.replace(BREAK, "\n")).unwrap_or_default();

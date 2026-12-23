@@ -13,7 +13,7 @@ use lite_office::xml::{attrs, escape, escape_attr, set_attr, unescape, Edits, Xm
 
 use super::bit::Bit;
 use super::pptx::{self, down, num, PT};
-use super::{linked, rels, rels_path, shape_id, Affine, Parts, Rel};
+use super::{linked, rels, rels_path, shape_id, timing, Affine, Parts, Rel};
 use crate::deck::{Pictures, State};
 
 const REL_EXT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
@@ -990,6 +990,23 @@ impl<'a> Save<'a> {
         Some(format!("<{} r:link=\"{link}\"/><p:extLst><p:ext uri=\"{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}\"><p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"{own}\"/></p:ext></p:extLst>", tag.0))
     }
 
+    /// The sound of an effect: the id that leads to it, and its name.
+    fn sound(&mut self, from: &str, rels: &mut Rels) -> Option<(String, String)> {
+        let name = from.rsplit(['/', '\\']).next()?.to_string();
+        let Some(data) = self.films.and_then(|p| p.get(from)).cloned() else {
+            return super::beyond(from).then(|| (rels.to("audio", from.strip_prefix("../").unwrap_or(from), true), name));
+        };
+        let known = self.parts.iter().find(|(n, d)| n.starts_with("ppt/media/") && **d == data).map(|p| p.0.clone());
+        let part = known.unwrap_or_else(|| {
+            let ext = name.rsplit_once('.').map_or("wav", |p| p.1).to_ascii_lowercase();
+            let part = self.free("ppt/media/media", &ext);
+            self.parts.insert(part.clone(), data);
+            self.of_type(&part, film_type(&ext).0, Some(&ext));
+            part
+        });
+        Some((rels.to("audio", &part, false), name))
+    }
+
     /// What an object of another program holds, as a part of this file: the element that
     /// leads there, open for its picture.
     fn held(&mut self, from: &str, rels: &mut Rels) -> Option<String> {
@@ -1235,6 +1252,7 @@ impl<'a> Save<'a> {
         let mut shapes = String::new();
         // The ids the objects get, for the steps that bring them in.
         let mut ids: Vec<Option<(u32, bool)>> = Vec::new();
+        let mut groups: HashMap<usize, u32> = HashMap::new();
         let mut group = NEW;
         for (k, e) in s.elements.iter().enumerate() {
             let new = e.more.as_ref().is_none_or(|m| m.src == NEW);
@@ -1245,6 +1263,7 @@ impl<'a> Save<'a> {
                 }
                 if unit != NEW {
                     next += 1;
+                    groups.insert(unit, next);
                     shapes.push_str(&self.grouped(next, s.elements[k..].iter().take_while(|e| e.more.as_ref().is_some_and(|m| m.unit == unit))));
                 }
                 group = unit;
@@ -1266,7 +1285,14 @@ impl<'a> Save<'a> {
             shapes.push_str(&self.made(e, next, &[], rels).replacen("<p:cNvPr ", "<p:cNvPr hidden=\"1\" ", 1));
         }
         self.remarks(&more.comments, rels);
-        let steps = steps(&more.builds, &ids);
+        let steps = match &more.timing {
+            Some(t) => {
+                let id = |a: &Aim| if a.group { groups.get(&a.what).map(|g| (*g, false)) } else { ids.get(a.what).copied().flatten() };
+                let mut sound = |from: &str| self.sound(from, rels);
+                timing::ToPptx::new(&id, &mut sound).whole(&t.root)
+            }
+            None => steps(&more.builds, &ids),
+        };
         let ground = more.ground.as_ref().map(|g| format!("<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>", self.fill(g, rels))).unwrap_or_default();
         Some(format!("{DECL}<p:sld {NS}{}><p:cSld>{ground}<p:spTree>{GROUP}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{}{steps}</p:sld>", format!("{}{}", if more.shapes { "" } else { " showMasterSp=\"0\"" }, if more.hidden { " show=\"0\"" } else { "" }), transition_xml(&s.base.transition)))
     }
