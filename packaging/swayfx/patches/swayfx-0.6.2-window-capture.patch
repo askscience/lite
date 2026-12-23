@@ -26,7 +26,7 @@ diff -ruN a/include/sway/desktop/window_capture.h b/include/sway/desktop/window_
 diff -ruN a/sway/desktop/window_capture.c b/sway/desktop/window_capture.c
 --- a/sway/desktop/window_capture.c
 +++ b/sway/desktop/window_capture.c
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,440 @@
 +// Lite: pictures of windows for ext-image-copy-capture-v1.
 +//
 +// The surfaces of a window are drawn straight from their last buffers, so a covered
@@ -54,7 +54,9 @@ diff -ruN a/sway/desktop/window_capture.c b/sway/desktop/window_capture.c
 +#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 +#include <wlr/util/transform.h>
 +#include <wlr/version.h>
++#if WLR_VERSION_MINOR < 20
 +#include "ext-image-capture-source-v1-protocol.h"
++#endif
 +#include "log.h"
 +#include "sway/desktop/window_capture.h"
 +#include "sway/output.h"
@@ -111,8 +113,8 @@ diff -ruN a/sway/desktop/window_capture.c b/sway/desktop/window_capture.c
 +		return buffer;
 +	}
 +	wlr_buffer_drop(buffer);
-+	const struct wlr_drm_format_set *formats = server.renderer->impl->get_render_formats ?
-+		server.renderer->impl->get_render_formats(server.renderer) : NULL;
++	const struct wlr_drm_format_set *formats = server.renderer->WLR_PRIVATE.impl->get_render_formats ?
++		server.renderer->WLR_PRIVATE.impl->get_render_formats(server.renderer) : NULL;
 +	const struct wlr_drm_format *format = formats ?
 +		wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888) : NULL;
 +	cap->work[i] = format ? wlr_allocator_create_buffer(server.allocator, width, height, format) : NULL;
@@ -384,8 +386,8 @@ diff -ruN a/sway/desktop/window_capture.c b/sway/desktop/window_capture.c
 +	}
 +	int fd = wlr_renderer_get_drm_fd(server.renderer);
 +	struct stat st;
-+	const struct wlr_drm_format_set *render = server.renderer->impl->get_render_formats ?
-+		server.renderer->impl->get_render_formats(server.renderer) : NULL;
++	const struct wlr_drm_format_set *render = server.renderer->WLR_PRIVATE.impl->get_render_formats ?
++		server.renderer->WLR_PRIVATE.impl->get_render_formats(server.renderer) : NULL;
 +	const struct wlr_drm_format *argb = render ? wlr_drm_format_set_get(render, DRM_FORMAT_ARGB8888) : NULL;
 +	if (!argb || fd < 0 || fstat(fd, &st) != 0 || !(server.allocator->buffer_caps & WLR_BUFFER_CAP_DMABUF)) {
 +		return;

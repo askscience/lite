@@ -235,6 +235,9 @@ impl Screen {
 
 impl<A: App> Dispatch<WlOutput, ()> for Runtime<A> {
     fn event(rt: &mut Self, o: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_output::Event::Name { name } = event {
+            return rt.cx.outputs.named(o, name);
+        }
         if !rt.cx.outputs.is_first(o) {
             return;
         }

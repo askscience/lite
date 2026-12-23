@@ -1,10 +1,10 @@
-//! Pictures of windows, from one copy of each output (wlr-screencopy) taken just
-//! before the overview covers them. sway up to 1.11 can only copy what an output
-//! shows, so a window behind another or on a hidden workspace has no new picture:
-//! the overview keeps the last one it saw, else shows the app's icon.
+//! Pictures of windows where the compositor cannot take a single one ([`crate::live`]
+//! is the better way): from one copy of each output (wlr-screencopy), so only of
+//! windows that are whole on the screen. The copy is made small at once, window by
+//! window, straight from the compositor's buffer; the full-size picture is never kept.
 //!
-//! The copy is made small at once, window by window, straight from the
-//! compositor's buffer; the full-size picture is never kept.
+//! [`Kept`] holds the last picture of each window, taken when it was last on the
+//! screen: small, few, in memory only.
 
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
@@ -154,7 +154,7 @@ fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
         let k = w as f32 / ow.max(1) as f32;
         for want in here {
             let at = ((want.rect.0 - ox) as f32 * k, (want.rect.1 - oy) as f32 * k, want.rect.2 as f32 * k, want.rect.3 as f32 * k);
-            if let Some(p) = shrink(&map, (w, h, stride), st.flipped, swap, at, want.size) {
+            if let Some(p) = shrink(&map, (w, h, stride), st.flipped, swap, true, at, want.size) {
                 out.push((want.id, p));
             }
         }
@@ -163,41 +163,94 @@ fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
 }
 
 /// The part `at` of a picture, made `size` small: each pixel the mean of up to 3x3
-/// samples spread over what it stands for.
-fn shrink(src: &[u8], (w, h, stride): (u32, u32, u32), flipped: bool, swap: bool, at: (f32, f32, f32, f32), size: (u32, u32)) -> Option<Pixmap> {
+/// samples spread over what it stands for. `swap`: red and blue stand the other way
+/// round; `solid`: the fourth byte says nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn shrink(src: &[u8], (w, h, stride): (u32, u32, u32), flipped: bool, swap: bool, solid: bool, at: (f32, f32, f32, f32), size: (u32, u32)) -> Option<Pixmap> {
     let mut pm = Pixmap::new(size.0.max(1), size.1.max(1))?;
     let (kx, ky) = (at.2 / size.0.max(1) as f32, at.3 / size.1.max(1) as f32);
     let n = (kx.max(ky).round() as u32).clamp(1, 3);
     let row = pm.width() as usize * 4;
     let cols: Vec<usize> = (0..pm.width() * n).map(|i| ((at.0 + (i as f32 + 0.5) * kx / n as f32) as u32).min(w - 1) as usize * 4).collect();
     let total = n * n;
-    let mut sum = vec![[0u32; 3]; pm.width() as usize];
+    let mut sum = vec![[0u32; 4]; pm.width() as usize];
     for (y, line) in pm.data_mut().chunks_exact_mut(row).enumerate() {
-        sum.fill([0; 3]);
+        sum.fill([0; 4]);
         for j in 0..n {
             let sy = ((at.1 + ((y as u32 * n + j) as f32 + 0.5) * ky / n as f32) as u32).min(h - 1);
             let sy = if flipped { h - 1 - sy } else { sy };
             let from = &src[sy as usize * stride as usize..][..w as usize * 4];
             for (s, c) in sum.iter_mut().zip(cols.chunks_exact(n as usize)) {
                 for &x in c {
-                    let p = &from[x..x + 3];
+                    let p = &from[x..x + 4];
                     s[0] += p[0] as u32;
                     s[1] += p[1] as u32;
                     s[2] += p[2] as u32;
+                    s[3] += p[3] as u32;
                 }
             }
         }
         for (d, s) in line.chunks_exact_mut(4).zip(&sum) {
             let v = s.map(|v| (v / total) as u8);
-            d.copy_from_slice(&if swap { [v[2], v[1], v[0], 255] } else { [v[0], v[1], v[2], 255] });
+            let a = if solid { 255 } else { v[3] };
+            d.copy_from_slice(&if swap { [v[2], v[1], v[0], a] } else { [v[0], v[1], v[2], a] });
         }
     }
     Some(pm)
 }
 
+/// The last pictures of windows, the oldest first.
+pub struct Kept {
+    list: Vec<(i64, Pixmap)>,
+    /// Bytes they may take together.
+    pub limit: usize,
+}
+
+impl Kept {
+    pub fn new(limit: usize) -> Kept {
+        Kept { list: Vec::new(), limit }
+    }
+
+    pub fn get(&self, id: i64) -> Option<&Pixmap> {
+        self.list.iter().find(|p| p.0 == id).map(|p| &p.1)
+    }
+
+    pub fn put(&mut self, id: i64, p: Pixmap) {
+        self.list.retain(|x| x.0 != id);
+        self.list.push((id, p));
+        let mut bytes: usize = self.list.iter().map(|p| p.1.data().len()).sum();
+        while bytes > self.limit && self.list.len() > 1 {
+            bytes -= self.list.remove(0).1.data().len();
+        }
+    }
+
+    /// Forgets the windows that are gone.
+    pub fn retain(&mut self, there: impl Fn(i64) -> bool) {
+        self.list.retain(|p| there(p.0));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_oldest_pictures_go_first() {
+        let p = || Pixmap::new(10, 10).unwrap();
+        let mut k = Kept::new(1000);
+        for id in 1..=3 {
+            k.put(id, p());
+        }
+        assert!(k.get(1).is_none() && k.get(2).is_some() && k.get(3).is_some());
+        k.put(2, p());
+        k.put(4, p());
+        assert!(k.get(3).is_none() && k.get(2).is_some());
+        k.retain(|id| id != 2);
+        assert!(k.get(2).is_none() && k.get(4).is_some());
+        // One larger than all the room is kept alone: the window on the screen.
+        k.put(5, Pixmap::new(100, 100).unwrap());
+        assert!(k.get(5).is_some() && k.get(4).is_none());
+    }
 
     #[test]
     fn shrinks_the_part_asked_for() {
@@ -207,9 +260,9 @@ mod tests {
         for (i, p) in src.chunks_exact_mut(4).enumerate() {
             p[if i % 8 < 4 { 0 } else { 2 }] = 200;
         }
-        let p = shrink(&src, (w, h, w * 4), false, true, (0.0, 0.0, 8.0, 4.0), (2, 1)).unwrap();
+        let p = shrink(&src, (w, h, w * 4), false, true, true, (0.0, 0.0, 8.0, 4.0), (2, 1)).unwrap();
         assert_eq!(p.data(), [0, 0, 200, 255, 200, 0, 0, 255]);
-        let right = shrink(&src, (w, h, w * 4), true, true, (4.0, 0.0, 4.0, 4.0), (2, 2)).unwrap();
+        let right = shrink(&src, (w, h, w * 4), true, true, true, (4.0, 0.0, 4.0, 4.0), (2, 2)).unwrap();
         assert!(right.data().chunks_exact(4).all(|c| c == [200, 0, 0, 255]));
     }
 }

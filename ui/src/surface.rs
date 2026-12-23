@@ -38,7 +38,7 @@ pub struct Ui;
 
 /// Set while the compositor holds a buffer.
 #[derive(Clone, Default)]
-pub struct BufFlag(Arc<AtomicBool>);
+pub struct BufFlag(pub(crate) Arc<AtomicBool>);
 
 /// Set while a frame callback is pending.
 #[derive(Clone, Default)]

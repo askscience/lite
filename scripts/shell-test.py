@@ -259,6 +259,25 @@ def apps(s):
     time.sleep(0.3)
 
 
+def desks(s):
+    """The workspaces' numbers, and the one shown."""
+    ws = json.loads(s.sway.msg("-t", "get_workspaces", "-r"))
+    return [w["num"] for w in ws], next(w["num"] for w in ws if w["focused"])
+
+
+def minis(s, n, more=True):
+    """The middles of the workspaces' miniatures and of the "+" (apps/overview/src/plan.rs)."""
+    w, h = s.w, s.h - 30
+    small, pad = h < 700, min(28, w * 0.03)
+    count, gap = n + more, 12 if small else 18
+    mh = min(max(h * (0.125 if n > 1 else 0.08), 40), 170)
+    mw = min(mh * s.w / s.h, (w - 2 * pad - (count - 1) * gap) / count)
+    mh = mw * s.h / s.w
+    y = 30 + h - (6 if small else 14) - 24 - mh / 2
+    x0 = (w - count * mw - (count - 1) * gap) / 2
+    return [(x0 + i * (mw + gap) + mw / 2, y) for i in range(count)], mw / 2 + gap / 2
+
+
 def overview(s):
     apps(s)
     p = s.start("lite-overview")
@@ -270,37 +289,62 @@ def overview(s):
     s.shot("overview-search")
     s.key(28)
     s.check("typing and Enter go to the window found", s.until(lambda: s.windows()["lite-calendar"] == ("2", True)))
-    s.tell("lite-overview", "open")
-    time.sleep(0.8)
-    s.key(106)
-    s.shot("overview-second-workspace")
-    s.key(29, 4)
-    s.check("Ctrl+3 sends the chosen window to workspace 3", s.until(lambda: "3" in [w for w, _ in s.windows().values()]))
-    time.sleep(0.5)
-    s.shot("overview-moved")
-    s.key(1)
-    time.sleep(0.5)
-    s.shot("overview-closed")
-    # With the mouse: from the second column back to the first, then to the "+".
     s.sway.msg("workspace 1")
     s.tell("lite-overview", "open")
     time.sleep(0.8)
-    column, mid = 452 * s.w / 1024, s.h * 0.6
-    s.drag(column * 1.53, mid, column * 0.53, mid, "overview-drag")
+    s.key(109)
+    s.check("Page Down goes to the next workspace", s.until(lambda: desks(s)[1] == 2))
+    s.shot("overview-second-workspace")
+    s.key(106)
+    s.key(29, 4)
+    s.check("Ctrl+3 sends the chosen window to workspace 3", s.until(lambda: s.windows()["lite-calendar"][0] == "3"))
+    time.sleep(0.5)
+    s.shot("overview-moved")
+    s.key(1)
+    s.check("Esc closes it", s.until(lambda: not layers(s)))
+    s.shot("overview-closed")
+    # With the mouse: a window onto a miniature, between two, onto the "+".
+    s.sway.msg("workspace 3")
+    s.tell("lite-overview", "open")
+    time.sleep(0.8)
+    nums = desks(s)[0]
+    at, half = minis(s, len(nums))
+    mid = (s.w / 2, s.h * 0.45)
+    s.drag(*mid, *at[nums.index(1)], "overview-drag")
     s.check("a window dragged to another workspace goes there", s.until(lambda: {w for w, _ in s.windows().values()} == {"1"}))
     s.shot("overview-dragged")
-    # Three in one wide column now: the one at its top right.
-    s.drag(s.w * 0.617, s.h * 0.39, s.w - 60, mid)
-    s.check("dragged to the plus it opens a new one", s.until(lambda: len({w for w, _ in s.windows().values()}) == 2))
-    s.shot("overview-dragged-new")
     s.key(1)
+    s.sway.msg("[app_id=lite-calendar] move container to workspace 2, workspace 2")
+    s.tell("lite-overview", "open")
+    time.sleep(0.8)
+    at, half = minis(s, 2)
+    s.drag(*mid, at[0][0] + half, at[0][1], "overview-drag-between")
+    s.check(f"dragged between two it gets a workspace there {s.windows()}", s.until(lambda: s.windows()["lite-calendar"][0] == "2"))
+    s.key(1)
+    s.sway.msg("workspace 1")
+    s.tell("lite-overview", "open")
+    time.sleep(0.8)
+    nums = desks(s)[0]
+    at, _ = minis(s, len(nums))
+    s.drag(s.w * 0.3, s.h * 0.45, *at[-1])
+    s.check("dragged to the plus it opens a new one", s.until(lambda: len({w for w, _ in s.windows().values()}) == 3))
+    s.shot("overview-dragged-new")
+    s.click(*at[1])
+    s.check("a click on a miniature goes there", s.until(lambda: desks(s)[1] == nums[1] and not layers(s)))
     s.tell("lite-overview", "open")
     time.sleep(0.8)
     n = len(s.windows())
     s.key(111)
     s.check("Delete closes the chosen window", s.until(lambda: len(s.windows()) == n - 1))
+    s.shot("overview-empty")
     s.key(1)
+    s.until(lambda: not layers(s))
     s.cost("the overview, closed", p)
+
+
+def layers(s):
+    """Whether the overview has a surface on the screen."""
+    return any(l["namespace"] == "lite-overview" for o in json.loads(s.sway.msg("-t", "get_outputs", "-r")) for l in o.get("layer_shell_surfaces", []))
 
 
 def clipboard(s):

@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Caută ferestre",
   "lite.overview.workspace": "Spațiul {number}",
+  "lite.overview.new": "Spațiu nou",
   "lite.overview.empty": "Nicio fereastră",
   "lite.overview.nothing": "Nimic găsit"
 }

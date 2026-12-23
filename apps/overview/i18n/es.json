@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Buscar ventanas",
   "lite.overview.workspace": "Espacio {number}",
+  "lite.overview.new": "Nuevo espacio",
   "lite.overview.empty": "Ninguna ventana",
   "lite.overview.nothing": "Sin resultados"
 }
