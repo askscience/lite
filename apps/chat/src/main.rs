@@ -2127,7 +2127,7 @@ impl App for Chat {
                             self.damage_all(cx);
                         }
                         Some(Hit::Block) => {}
-                        Some(h @ (Hit::HistoryClose | Hit::HistoryBack | Hit::HistoryRow(_) | Hit::HistoryTrash(_) | Hit::HistoryNew | Hit::HistoryContinue)) => self.press(cx, h),
+                        Some(h @ (Hit::HistoryClose | Hit::HistoryBack | Hit::HistoryRow(_) | Hit::HistoryTrash(_) | Hit::HistoryNew | Hit::HistoryContinue | Hit::HistoryFold(_) | Hit::HistoryStepOf(_))) => self.press(cx, h),
                         _ => self.close_history(cx),
                     }
                     return;

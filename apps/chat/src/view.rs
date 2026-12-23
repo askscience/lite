@@ -280,8 +280,11 @@ pub fn tool_look(d: &Value) -> ToolLook {
 fn step_title(fields: &[(&str, &str)], params: &Value) -> String {
     const NAMES: &[&str] = &["title", "name", "subject", "summary"];
     let named = NAMES.iter().find_map(|n| fields.iter().find(|(k, _)| k == n).map(|(_, v)| *v)).filter(|v| !v.trim().is_empty());
-    let asked = || NAMES.iter().chain(&["query", "q", "path", "url", "expression", "command"]).find_map(|n| params.get(*n).and_then(Value::as_str)).filter(|v| !v.trim().is_empty());
-    named.or_else(asked).and_then(|v| v.trim().lines().next()).map(|l| l.chars().take(120).collect()).unwrap_or_default()
+    let asked = || NAMES.iter().chain(&["query", "q", "path", "file", "pdf_id", "url", "expression", "command"]).find_map(|n| params.get(*n).and_then(Value::as_str)).filter(|v| !v.trim().is_empty());
+    let line = named.or_else(asked).and_then(|v| v.trim().lines().next()).unwrap_or("");
+    // Of a file, its name.
+    let line = if line.starts_with('/') || line.starts_with("~/") { line.trim_end_matches('/').rsplit('/').next().unwrap_or(line) } else { line };
+    line.chars().take(120).collect()
 }
 
 /// One row of an opened list: equal steps together.
@@ -869,6 +872,7 @@ mod tests {
     }
 
     fn thread(rows: &[Row], open: &Open) -> Thread {
+        i18n::load("lite-chat", include_str!("../i18n/en.json"));
         let mut t = Thread::default();
         t.update(&Text::rich(), rows, 336.0, open, 0);
         t
@@ -894,10 +898,10 @@ mod tests {
         let s = steps(&t, 1);
         assert_eq!((t.blocks[1].row, t.blocks[1].rows, t.blocks[1].h), (1, 12, chat::STEP_H));
         let label = &s.head.as_ref().unwrap().1;
-        assert!(label.starts_with("Pdf · ") && label.contains("12"), "{label}");
+        assert_eq!(label, "Pdf · Read 12 times");
         assert!(s.list.is_empty() && s.made.is_empty() && !s.failed, "a closed line lays out nothing else");
         let two = &steps(&t, 3).head.as_ref().unwrap().1;
-        assert!(two.starts_with("Files, Pdf · ") && two.contains('2'), "{two}");
+        assert_eq!(two, "Files, Pdf · 2 steps");
         // Opened: equal steps together; one opened: its fields, the common ones once.
         open.toggle(false, 1);
         let t = thread(&rows, &open);
@@ -925,6 +929,7 @@ mod tests {
         ];
         let open = Open::default();
         // One row after the other, as they come in.
+        i18n::load("lite-chat", include_str!("../i18n/en.json"));
         let (text, mut live) = (Text::rich(), Thread::default());
         for n in 1..=rows.len() {
             live.update(&text, &rows[..n], 336.0, &open, n - 1);
@@ -962,6 +967,8 @@ mod tests {
         let l = tool_look(&json!({"action": "notes_update_check", "app": "lite-notes", "read_only": true}));
         assert!(!l.result);
         assert!(!tool_look(&json!({"action": "write", "app": "files", "foreign": true})).can_open);
+        let l = tool_look(&json!({"action": "pdf_read", "app": "lite-pdf", "ok": false, "error": "x", "params": {"pdf_id": "/srv/docs/Report.pdf"}}));
+        assert_eq!(l.title, "Report.pdf");
         assert!(tool_look(&json!({"action": "create_trip", "app": "lite-maps"})).result);
     }
 
