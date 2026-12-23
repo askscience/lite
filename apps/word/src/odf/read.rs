@@ -439,6 +439,14 @@ struct Region {
     text: String,
 }
 
+/// The list a paragraph is in by its style.
+pub fn of_style(d: &Document, p: &ParaProps) -> Option<NumRef> {
+    d.styles.chain(p.style.as_deref().unwrap_or("Normal")).iter().rev().find_map(|s| s.para.numbering)
+}
+
+/// The name of the chapters' numbering among the document's lists.
+pub const OUTLINE: &str = "Outline numbers";
+
 struct Reader<'a> {
     parts: &'a Parts,
     st: Styles,
@@ -456,6 +464,8 @@ struct Reader<'a> {
     ends: HashMap<u64, String>,
     break_next: bool,
     last_num: HashMap<String, u32>,
+    /// Lists another one goes on with later (`text:continue-list`): their number, once read.
+    resumed: HashMap<String, Option<u32>>,
     boxes: usize,
     /// Drawings on the page, for the next paragraph to hold.
     loose: Vec<(InlineObject, Atom)>,
@@ -497,13 +507,14 @@ pub fn read(parts: &Parts) -> Option<Read> {
     doc.body.clear();
     st.sheet(&mut doc.styles);
     doc.settings.default_tab = st.defaults.get("paragraph").and_then(|_| tab_distance(&sx)).unwrap_or(35.45);
-    let mut r = Reader { parts, st, doc, places: HashMap::new(), part: CONTENT, nums: HashMap::new(), regions: HashMap::new(), inserting: Vec::new(), comments: HashMap::new(), ends: HashMap::new(), master: None, break_next: false, last_num: HashMap::new(), boxes: 0, loose: Vec::new() };
+    let mut r = Reader { parts, st, doc, places: HashMap::new(), part: CONTENT, nums: HashMap::new(), regions: HashMap::new(), inserting: Vec::new(), comments: HashMap::new(), ends: HashMap::new(), master: None, break_next: false, last_num: HashMap::new(), resumed: x.named("text:list").filter_map(|l| x.attr(l, "text:continue-list")).map(|n| (n.into_owned(), None)).collect(), boxes: 0, loose: Vec::new() };
     meta(parts, &mut r.doc);
     let text = body_of(&x)?;
     if let Some(t) = x.child(text, "text:tracked-changes") {
         r.changes(&x, t);
     }
     r.outline();
+    r.numbered_styles();
     let mut body = r.blocks(&x, text, &mut ListAt::default());
     // Drawings with no paragraph after them.
     if !r.loose.is_empty() {
@@ -603,10 +614,25 @@ impl Reader<'_> {
         if !levels.iter().any(|l| l.format != NumFormat::None) {
             return;
         }
-        let num = self.list(levels, None);
+        let num = self.list(levels, Some(OUTLINE));
         for n in 1..=9u8 {
             if let Some(s) = self.doc.styles.get_mut(&format!("Heading{n}")) {
                 s.para.numbering = Some(NumRef { num, level: n - 1 });
+            }
+        }
+    }
+
+    /// Styles whose paragraphs are in a list.
+    fn numbered_styles(&mut self) {
+        let of: Vec<(String, String)> = self.st.order.iter().filter(|k| k.0 == "paragraph").filter_map(|k| Some((k.1.clone(), self.st.kinds.get(k).filter(|s| !s.auto)?.list.clone()?))).collect();
+        for (name, list) in of {
+            let id = style_id(&name);
+            if self.doc.styles.get(&id).is_none_or(|s| s.para.numbering.is_some()) {
+                continue;
+            }
+            let num = if list.is_empty() { Some(0) } else { self.start_list(&list, true) };
+            if let (Some(num), Some(s)) = (num, self.doc.styles.get_mut(&id)) {
+                s.para.numbering = Some(NumRef { num, level: 0 });
             }
         }
     }
@@ -685,11 +711,28 @@ impl Reader<'_> {
                     let style = x.attr(c, "text:style-name").map(|v| v.into_owned()).or_else(|| at.style.clone());
                     let nested = at.style.is_some();
                     let goes_on = x.attr(c, "text:continue-numbering").as_deref() == Some("true") || x.attr(c, "text:continue-list").is_some();
+                    let known = |k: &str| x.attr(c, k).filter(|n| self.resumed.contains_key(n.as_ref())).map(|n| n.into_owned());
+                    let (before, own) = (known("text:continue-list").and_then(|n| self.resumed[&n]), known("xml:id"));
                     let num = match &style {
+                        _ if before.is_some() => {
+                            if let (Some(s), Some(n)) = (&style, before) {
+                                self.last_num.insert(s.clone(), n);
+                            }
+                            before
+                        }
+                        // One that goes on after others have started counts on its own.
+                        Some(s) if own.is_some() && !goes_on && !nested => self.st.lists.get(s).cloned().map(|l| {
+                            let n = self.list(l, Some(s));
+                            self.last_num.insert(s.clone(), n);
+                            n
+                        }),
                         _ if nested && x.attr(c, "text:style-name").is_none_or(|s| Some(s.as_ref()) == at.style.as_deref()) => at.num,
                         Some(s) => self.start_list(s, goes_on),
                         None => None,
                     };
+                    if let (Some(id), Some(n)) = (own, num) {
+                        self.resumed.insert(id, Some(n));
+                    }
                     let level = if nested { at.level + 1 } else { 0 };
                     for i in x.children(c).filter(|i| matches!(x.name(*i), "text:list-item" | "text:list-header")) {
                         let mut num = num;
@@ -812,11 +855,28 @@ impl Reader<'_> {
             if !auto {
                 props.indent_left = props.indent_left.filter(|_| props.numbering.is_none());
             }
-        } else if let Some(l) = list.filter(|l| !l.is_empty()) {
-            if x.name(e) != "text:h" {
-                if let Some(n) = self.start_list(&l, true) {
-                    props.numbering = Some(NumRef { num: n, level: 0 });
+        } else {
+            let head = x.name(e) == "text:h";
+            let of = if head || list.is_some() { of_style(&self.doc, &props).filter(|n| n.num != 0) } else { None };
+            match (list, of) {
+                (Some(l), of) if !l.is_empty() && !head => {
+                    if let Some(n) = self.start_list(&l, true).filter(|n| of.map(|o| o.num) != Some(*n)) {
+                        props.numbering = Some(NumRef { num: n, level: 0 });
+                    }
                 }
+                // Out of the list its style is in, or a chapter without a number.
+                (Some(l), Some(_)) if l.is_empty() => props.numbering = Some(NumRef { num: 0, level: 0 }),
+                (_, Some(_)) if head && x.attr(e, "text:is-list-header").as_deref() == Some("true") => props.numbering = Some(NumRef { num: 0, level: 0 }),
+                // A chapter that starts at a number.
+                (_, Some(o)) if head && (x.attr(e, "text:restart-numbering").as_deref() == Some("true") || x.attr(e, "text:start-value").is_some()) => {
+                    let v = x.attr(e, "text:start-value").and_then(|v| v.parse::<u32>().ok()).or_else(|| self.doc.numbering.level(o.num, o.level).map(|l| l.start)).unwrap_or(1);
+                    if let Some(a) = self.doc.numbering.nums.iter().find(|m| m.id == o.num).map(|m| m.abstract_id) {
+                        let m = self.another(a);
+                        self.doc.numbering.nums.last_mut().expect("a list").start_overrides = vec![(o.level, v)];
+                        props.numbering = Some(NumRef { num: m, level: o.level });
+                    }
+                }
+                _ => {}
             }
         }
         if std::mem::take(&mut self.break_next) {
@@ -1186,14 +1246,16 @@ impl Reader<'_> {
             _ => None,
         };
         out.props.indent = look.len("fo:margin-left").filter(|v| *v != 0.0 && out.props.align.is_none());
-        for (r, _) in super::rows(x, t) {
+        let rows = super::rows(x, t);
+        let cells = super::cells(x, &rows);
+        for ((r, _), cells) in rows.into_iter().zip(cells) {
             let k = x.attr(r, "table:style-name").and_then(|s| self.st.get("table-row", &s).cloned()).unwrap_or_default();
             let mut row = Row::default();
             row.props = RowProps { height: k.len("style:row-height").or(k.len("style:min-row-height")), cant_split: k.get("fo:keep-together") == Some("always"), header: x.name(x.els[r].parent) == "table:table-header-rows", ..Default::default() };
             if row.props.height.is_some() {
                 row.props.height_rule = if k.get("style:row-height").is_some() { wordcraft_doc::props::HeightRule::Exact } else { wordcraft_doc::props::HeightRule::AtLeast };
             }
-            for c in super::cells(x, r) {
+            for c in cells {
                 let col: usize = row.cells.iter().map(|c| c.span()).sum();
                 let mut cell = Cell::empty();
                 let covered = x.name(c) == "table:covered-table-cell";

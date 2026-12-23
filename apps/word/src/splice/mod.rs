@@ -360,7 +360,8 @@ mod tests {
         });
         assert_eq!(s.matches("<w:instrText>").count(), 3, "{s}");
         assert_eq!(s.matches(r#"w:ascii="Odd""#).count(), 1, "{s}");
-        assert_eq!(s.matches("<w:b/>").count(), 7, "{s}");
+        // The seven runs and the paragraph's mark.
+        assert_eq!(s.matches("<w:b/>").count(), 8, "{s}");
     }
 
     /// What makes no text comes along too: without its mark a comment is gone.

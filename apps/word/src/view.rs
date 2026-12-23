@@ -162,7 +162,7 @@ pub fn look(me: &Word) -> Look {
     let color = |k: &str| crate::input::hex(v[k].as_str()?);
     let id = text("style");
     let p = s.doc.para_at(&s.sel.focus);
-    let num = p.and_then(|p| p.props.numbering.clone());
+    let num = p.and_then(|p| p.props.numbering.or_else(|| s.doc.styles.resolve_para(&p.props).numbering)).filter(|n| n.num != 0);
     let bullet = num.as_ref().is_some_and(|n| s.doc.numbering.level(n.num, n.level).is_some_and(|l| matches!(l.format, wordcraft_doc::section::NumFormat::Bullet)));
     let size = v["size"].as_f64().map(|x| if x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x}") });
     Look {

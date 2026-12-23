@@ -2,6 +2,7 @@
 //! the plain part of it (no named styles, tab stops, frames, headers), so Lite has its
 //! own: [`read`] fills the document and notes where in the file every letter is.
 
+pub mod lists;
 pub mod new;
 pub mod props;
 pub mod read;
@@ -45,31 +46,39 @@ pub fn numbered(d: &mut Document) {
 pub fn write(now: &Document, file: &[u8], base: &Document) -> Result<Vec<u8>, Lost> {
     let joined = crate::splice::rejoined(base, now);
     let now = joined.as_ref().unwrap_or(now);
-    let now = save::flat(now);
+    let (kept, now) = (save::flat(now, true), save::flat(now, false));
     let old = keep::parts(file).ok_or(Lost("no package"))?;
     let r = read::read(&old).ok_or(Lost("not readable"))?;
-    let base = save::flat(base);
+    let was = save::flat(base, true);
+    let base = save::flat(base, false);
     match save::save(&old, &base, &now, &r)? {
         // Pages that only the look over the sections can change.
-        None if base.sections() != now.sections() => checked(Some(file), old, &now),
+        None if base.sections() != now.sections() || was.body != kept.body => checked(Some(file), old, &now, &kept),
         None => Ok(file.to_vec()),
-        Some(p) => checked(Some(file), p, &now),
+        Some(p) => checked(Some(file), p, &now, &kept),
     }
 }
 
 /// `now` as a new .odt.
 pub fn write_new(now: &Document) -> Result<Vec<u8>, Lost> {
-    let now = save::flat(now);
+    let (kept, now) = (save::flat(now, true), save::flat(now, false));
     let blank = new::blank(&now);
     let r = read::read(&blank).ok_or(Lost("not readable"))?;
     let parts = save::save(&blank, &r.doc, &now, &r)?.unwrap_or(blank);
-    checked(None, parts, &now)
+    checked(None, parts, &now, &kept)
 }
 
-/// The package, once it reads back with all the text.
-fn checked(file: Option<&[u8]>, mut p: read::Parts, now: &Document) -> Result<Vec<u8>, Lost> {
+/// The package, once it reads back with all the text. `kept` is `now` with the paragraphs
+/// that are in no list although their style is.
+fn checked(file: Option<&[u8]>, mut p: read::Parts, now: &Document, kept: &Document) -> Result<Vec<u8>, Lost> {
     let mut back = read::read(&p).ok_or(Lost("not readable"))?;
     if let Some(q) = sections::settle(&p, &back, now)? {
+        back = read::read(&q).ok_or(Lost("not readable"))?;
+        p = q;
+    }
+    // One change can show the next: a list that goes on takes those after it along.
+    for _ in 0..4 {
+        let Some(q) = lists::settle(&p, &back, kept)? else { break };
         back = read::read(&q).ok_or(Lost("not readable"))?;
         p = q;
     }
@@ -104,20 +113,35 @@ pub fn rows(x: &Xml, t: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// The cells of a row that are cells of the document: one for a merged stretch, and one
-/// for each cell a cell above reaches into.
-pub fn cells(x: &Xml, r: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut skip = 0u32;
-    for c in x.children(r).filter(|c| matches!(x.name(*c), "table:table-cell" | "table:covered-table-cell")) {
-        if x.name(c) == "table:covered-table-cell" && skip > 0 {
-            skip -= 1;
-            continue;
+/// The cells of every row that are cells of the document: one for a merged stretch, and one
+/// for each cell a cell above reaches into, as wide as that one.
+pub fn cells(x: &Xml, rows: &[(usize, usize)]) -> Vec<Vec<usize>> {
+    let n = |c: usize, k: &str| x.attr(c, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 4096);
+    // Cells over several rows: the column, the width, the rows still to come.
+    let mut over: Vec<(usize, usize, usize)> = Vec::new();
+    let mut all = Vec::with_capacity(rows.len());
+    for (r, _) in rows {
+        let (mut out, mut skip, mut col) = (Vec::new(), 0, 0);
+        let mut next: Vec<(usize, usize, usize)> = over.iter().filter(|o| o.2 > 1).map(|o| (o.0, o.1, o.2 - 1)).collect();
+        for c in x.children(*r).filter(|c| matches!(x.name(*c), "table:table-cell" | "table:covered-table-cell")) {
+            let covered = x.name(c) == "table:covered-table-cell";
+            if covered && skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            let wide = over.iter().find(|o| covered && o.0 == col).map_or_else(|| n(c, "table:number-columns-spanned"), |o| o.1).min(63);
+            let deep = n(c, "table:number-rows-spanned");
+            if !covered && deep > 1 {
+                next.push((col, wide, deep - 1));
+            }
+            out.push(c);
+            skip = wide - 1;
+            col += wide;
         }
-        skip = x.attr(c, "table:number-columns-spanned").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).saturating_sub(1);
-        out.push(c);
+        over = next;
+        all.push(out);
     }
-    out
+    all
 }
 
 #[cfg(test)]
@@ -323,6 +347,133 @@ mod tests {
         });
         all(&s);
         assert_eq!(shape(&s), (2, 7, 1));
+    }
+
+    #[test]
+    fn a_wide_cell_goes_over_two_rows() {
+        let cell = |t: &str, more: &str| format!("<table:table-cell{more}><text:p>{t}</text:p></table:table-cell>");
+        let body = format!(
+            r#"<table:table table:name="T"><table:table-column table:number-columns-repeated="3"/><table:table-row>{}<table:covered-table-cell/>{}</table:table-row><table:table-row>{}{}{}</table:table-row></table:table><text:p>after</text:p>"#,
+            cell("wide", r#" table:number-columns-spanned="2""#), cell("b", ""), cell("c", ""), cell("d", ""), cell("e", "")
+        );
+        let at = |r: u32| Pos::new(StoryRef::Body, wordcraft_doc::Path(vec![0, r, 0, 0]), 0);
+        let (s, _) = after(&body, |d| {
+            d.s.sel = wordcraft_engine::Selection { anchor: at(0), focus: at(1) };
+            d.run("table.merge", json!({})).unwrap();
+        });
+        assert!(s.contains("table:number-rows-spanned=\"2\"") && s.matches("<table:covered-table-cell").count() == 3, "{s}");
+        let d = open(&s);
+        let t = d.s.doc.body[0].as_table().unwrap();
+        assert_eq!(t.rows.iter().map(|r| r.cells.iter().map(|c| c.span()).collect::<Vec<_>>()).collect::<Vec<_>>(), [[2, 1], [2, 1]]);
+    }
+
+    /// The numbers and bullets the paragraphs show.
+    fn labels(d: &Document) -> Vec<(String, String)> {
+        let mut count = wordcraft_doc::numbering::Counters::default();
+        let mut out = Vec::new();
+        crate::splice::align::each(&d.body, &mut |p| {
+            let l = lists::shown(d, p).and_then(|n| count.next_label(&d.numbering, n.num, n.level)).map(|l| l.0);
+            out.push((p.text.clone(), l.unwrap_or_default()));
+        });
+        out
+    }
+
+    /// `f` on the document, which shows the same numbers once saved and opened again.
+    fn stays(file: &[u8], f: impl FnOnce(&mut Doc)) -> (String, Vec<String>) {
+        let mut d = Doc::opened(load("a.odt", file.to_vec()).unwrap(), None, "a");
+        f(&mut d);
+        d.s.touch();
+        let (out, lost) = d.snap().encode(Format::Odt).unwrap();
+        assert_eq!(lost, vec![]);
+        let s = String::from_utf8(keep::parts(&out).unwrap()[read::CONTENT].clone()).unwrap();
+        let back = load("a.odt", out).unwrap().doc;
+        assert_eq!(labels(&d.s.doc), labels(&back), "{s}");
+        (s, labels(&back).into_iter().map(|l| l.1).collect())
+    }
+
+    #[test]
+    fn lists_stay_the_lists_they_are() {
+        let item = |t: &str| format!("<text:list-item><text:p>{t}</text:p></text:list-item>");
+        let body = format!(
+            r#"<text:list xml:id="one" text:style-name="L1">{}{}{}</text:list><text:p>between</text:p><text:list text:style-name="L1">{}{}</text:list><text:p>end</text:p>"#,
+            item("a"), item("b"), item("c"), item("d"), item("e")
+        );
+        let file = package(&body);
+        assert_eq!(stays(&file, |_| {}).1, ["1.", "2.", "3.", "", "1.", "2.", ""]);
+        // The second item to the end, past another list: it still belongs to the first.
+        let to_end = |d: &mut Doc| {
+            let b = d.s.doc.body.remove(1);
+            d.s.doc.body.push(b);
+        };
+        let (s, l) = stays(&file, to_end);
+        assert!(s.contains("text:continue-list=\"one\""), "{s}");
+        assert_eq!(l[..2], ["1.", "2."]);
+        // One of the later list before everything.
+        stays(&file, |d| {
+            let b = d.s.doc.body.remove(5);
+            d.s.doc.body.insert(0, b);
+        });
+        // Out of the list, and in between.
+        stays(&file, |d| {
+            let b = d.s.doc.body.remove(0);
+            d.s.doc.body.insert(3, b);
+        });
+        // A number of one's own.
+        let (_, l) = stays(&file, |d| {
+            select(d, 1, 0, 0);
+            d.run("para.setNumberingValue", json!({"value": 7})).unwrap();
+        });
+        assert_eq!(l[..3], ["1.", "7.", "8."]);
+        // Another look for the whole list.
+        let (s, _) = stays(&file, |d| {
+            let num = d.s.doc.body[0].as_para().unwrap().props.numbering.unwrap().num;
+            let id = d.s.doc.numbering.abstract_of(num).unwrap().id;
+            let a = d.s.doc.numbering.abstracts.iter_mut().find(|a| a.id == id).unwrap();
+            a.levels[0].text = "%1)".into();
+        });
+        assert!(s.contains("style:num-suffix=\")\""), "{s}");
+    }
+
+    #[test]
+    fn chapters_and_styles_with_numbers() {
+        let mut p = keep::parts(&package(r#"<text:h text:style-name="Heading_20_1" text:outline-level="1">One</text:h><text:h text:style-name="Heading_20_1" text:outline-level="1">Two</text:h><text:h text:style-name="Heading_20_1" text:outline-level="1" text:is-list-header="true">None</text:h><text:h text:style-name="Heading_20_1" text:outline-level="1" text:restart-numbering="true" text:start-value="9">Nine</text:h><text:p text:style-name="Steps">step</text:p><text:p text:style-name="Steps">step two</text:p><text:p text:style-name="Letter">end</text:p>"#)).unwrap();
+        let s = String::from_utf8(p[read::STYLES].clone()).unwrap().replace("</office:styles>", r#"<style:style style:name="Heading_20_1" style:family="paragraph" style:parent-style-name="Standard" style:default-outline-level="1"/><style:style style:name="Steps" style:family="paragraph" style:parent-style-name="Standard" style:list-style-name="S1"/><text:list-style style:name="S1"><text:list-level-style-number text:level="1" style:num-format="a" style:num-suffix=")"/></text:list-style><text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-format="1"/></text:outline-style></office:styles>"#);
+        p.insert(read::STYLES.into(), s.into_bytes());
+        let file = keep::write_package(&p).unwrap();
+        assert_eq!(stays(&file, |_| {}).1, ["1", "2", "", "9", "a)", "b)", ""]);
+        let zero = |d: &mut Doc, i: usize| {
+            if let Block::Para(p) = std::sync::Arc::make_mut(&mut d.s.doc.body[i]) {
+                p.props.numbering = Some(wordcraft_doc::props::NumRef { num: 0, level: 0 });
+                p.touch();
+            }
+        };
+        let (s, l) = stays(&file, |d| zero(d, 0));
+        assert_eq!(l, ["", "1", "", "9", "a)", "b)", ""], "{s}");
+        let (_, l) = stays(&file, |d| zero(d, 4));
+        assert_eq!(l, ["1", "2", "", "9", "", "a)", ""]);
+        // The number is back.
+        let (s, l) = stays(&file, |d| {
+            if let Block::Para(p) = std::sync::Arc::make_mut(&mut d.s.doc.body[2]) {
+                p.props.numbering = None;
+                p.touch();
+            }
+        });
+        assert_eq!((l[2].as_str(), s.contains("is-list-header")), ("3", false));
+    }
+
+    #[test]
+    fn a_split_keeps_both_ends_of_a_change() {
+        let changes = r#"<text:tracked-changes><text:changed-region xml:id="c1" text:id="c1"><text:insertion><office:change-info><dc:creator>Ann</dc:creator><dc:date>2020-01-01T00:00:00</dc:date></office:change-info></text:insertion></text:changed-region></text:tracked-changes>"#;
+        let body = format!(r#"{changes}<text:p>old <text:change-start text:change-id="c1"/>new words<text:change-end text:change-id="c1"/> old</text:p>"#);
+        let (s, _) = after(&body, |d| {
+            select(d, 0, 8, 8);
+            d.run("text.newParagraph", json!({})).unwrap();
+        });
+        let (l, r) = s.split_once("</text:p>").unwrap();
+        assert!(l.contains("change-start") && !l.contains("change-end") && r.contains("change-end") && !r.contains("change-start"), "{s}");
+        let d = open(&s);
+        let own: Vec<String> = d.s.doc.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.run_ranges().filter(|r| r.1.ins.is_some()).map(|r| p.text[r.0].to_string()).collect::<Vec<_>>()).collect();
+        assert_eq!(own, ["new ", "words"]);
     }
 
     /// A paragraph that looks empty may set variables: merged cells keep them.

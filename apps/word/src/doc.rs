@@ -938,6 +938,52 @@ mod tests {
         ]
     }
 
+    /// The document as the format says it.
+    fn told(d: &Document, format: Format) -> Document {
+        if format == Format::Odt { crate::odf::save::flat(d, true) } else { d.clone() }
+    }
+
+    /// The letters by their look, spaces aside: nobody sees which run one is in.
+    fn runs(d: &Document, format: Format) -> Vec<(String, CharProps)> {
+        let mut v: Vec<(String, CharProps)> = Vec::new();
+        extras::each_para(&told(d, format).body, &mut |p| {
+            for (r, c) in p.run_ranges() {
+                let s: String = p.text[r].chars().filter(|c| *c != OBJ && !c.is_whitespace()).collect();
+                if s.is_empty() {
+                    continue;
+                }
+                let mut c = c.clone();
+                (c.ins, c.del, c.fmt_change) = (c.ins.map(|_| 0), c.del.map(|_| 0), None);
+                if c.link.is_some() {
+                    (c.style, c.underline, c.color) = (None, None, None);
+                }
+                if format == Format::Odt {
+                    (c.size_cs, c.bold_cs, c.italic_cs) = (None, None, None);
+                }
+                match v.last_mut() {
+                    Some(l) if l.1 == c => l.0.push_str(&s),
+                    _ => v.push((s, c)),
+                }
+            }
+        });
+        v
+    }
+
+    /// The paragraphs with the numbers they show.
+    fn paras(d: &Document, format: Format) -> Vec<(wordcraft_doc::ParaProps, String)> {
+        let d = told(d, format);
+        let (mut v, mut labels) = (Vec::new(), Vec::new());
+        let mut count = wordcraft_doc::numbering::Counters::default();
+        extras::each_para(&d.body, &mut |p| {
+            let mut q = p.props.clone();
+            (q.fmt_change, q.num_change) = (None, None);
+            q.numbering = crate::odf::lists::shown(&d, p);
+            labels.push(q.numbering.and_then(|n| count.next_label(&d.numbering, n.num, n.level)).map(|l| l.0).unwrap_or_default());
+            v.push(q);
+        });
+        alike(v).into_iter().zip(labels).collect()
+    }
+
     /// Paragraphs as they compare over a save: lists by their order in the document, not by
     /// their number inside; lengths to a tenth of a point, which is finer than a file's own
     /// units; nothing said where what is said is what holds anyway.
@@ -1033,8 +1079,7 @@ mod tests {
                             Err(x) => json!({ "broken": x }),
                             Ok(l) => {
                                 let r = Doc::opened(l, None, "x");
-                                let runs = |d: &Doc| { let mut v: Vec<(String, CharProps)> = Vec::new(); extras::each_para(&d.s.doc.body, &mut |p| for (r, c) in p.run_ranges() { if !p.text[r.clone()].replace(OBJ, "").trim().is_empty() { let mut c = c.clone(); (c.ins, c.del, c.fmt_change) = (c.ins.map(|_| 0), c.del.map(|_| 0), None); if c.link.is_some() { (c.style, c.underline, c.color) = (None, None, None); } if format == Format::Odt { (c.size_cs, c.bold_cs, c.italic_cs) = (None, None, None); } let s = p.text[r].replace(OBJ, ""); match v.last_mut() { Some(l) if l.1 == c => l.0.push_str(&s), _ => v.push((s, c)) } } }); v };
-                                let paras = |d: &Doc| { let mut v = Vec::new(); extras::each_para(&d.s.doc.body, &mut |p| { let mut q = p.props.clone(); (q.fmt_change, q.num_change) = (None, None); v.push(q) }); alike(v) };
+                                let (runs, paras) = (|d: &Doc| runs(&d.s.doc, format), |d: &Doc| paras(&d.s.doc, format));
                                 if std::env::var_os("LITE_WORD_TRACE").is_some() && text(&r) != text(&e) {
                                     let (a, b) = (text(&e), text(&r));
                                     let k = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len())).saturating_sub(60);
