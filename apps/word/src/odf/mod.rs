@@ -52,8 +52,8 @@ pub fn write(now: &Document, file: &[u8], base: &Document) -> Result<Vec<u8>, Lo
     let was = save::flat(base, true);
     let base = save::flat(base, false);
     match save::save(&old, &base, &now, &r)? {
-        // Pages that only the look over the sections can change.
-        None if base.sections() != now.sections() || was.body != kept.body => checked(Some(file), old, &now, &kept),
+        // Pages and list levels, which only the look over the whole can change.
+        None if base.sections() != now.sections() || was.body != kept.body || base.numbering != now.numbering => checked(Some(file), old, &now, &kept),
         None => Ok(file.to_vec()),
         Some(p) => checked(Some(file), p, &now, &kept),
     }
