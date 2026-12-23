@@ -13,6 +13,7 @@ pub mod locale;
 pub mod numfmt;
 pub mod ods_chart;
 pub mod ods_io;
+pub mod outside;
 pub mod rich;
 pub mod rules;
 pub mod setup;

@@ -17,7 +17,7 @@ use super::bit::Bit;
 use super::odp::{self, chain_of, density, inner_list, is_shape, level_of, notes_of, pages, prop, room, At, Sheets, PT};
 use super::paint::outline;
 use super::save_pptx::{near, space_near, told, Save as Pptx};
-use super::Parts;
+use super::{linked, Parts};
 use crate::deck::{Pictures, State};
 
 const GRAPHIC: &str = "style:graphic-properties";
@@ -448,6 +448,9 @@ impl<'a> Save<'a> {
             return Some(p.clone());
         }
         let pic = self.pics.get(id)?;
+        if let Some(to) = linked(pic) {
+            return Some(if to.starts_with('/') || to.contains(":/") { to.into() } else { format!("../{to}") });
+        }
         let known = self.parts.iter().find(|(n, d)| (n.starts_with("Pictures/") || n.starts_with("media/")) && **d == pic.bytes).map(|p| p.0.clone());
         let part = known.unwrap_or_else(|| {
             let ext = ext_for_mime(&pic.mime);

@@ -205,13 +205,13 @@ fn aggregate(name: &str, v: Vec<f64>) -> Out<f64> {
         "HARMEAN" => n as f64 / v.iter().map(|x| 1.0 / x).sum::<f64>(),
         "MODE" | "MODE.SNGL" => {
             // The first of those that come most often.
-            let s = sorted(v.iter().map(|x| clean(*x)).collect());
+            let s = sorted(v.clone());
             let count = |x: f64| s.partition_point(|y| *y <= x) - s.partition_point(|y| *y < x);
-            let most = v.iter().map(|x| count(clean(*x))).max().unwrap_or(0);
+            let most = v.iter().map(|x| count(*x)).max().unwrap_or(0);
             if most < 2 {
                 return Err(ErrorKind::NA);
             }
-            v.iter().copied().find(|x| count(clean(*x)) == most).unwrap_or(0.0)
+            v.iter().copied().find(|x| count(*x) == most).unwrap_or(0.0)
         }
         _ => return Err(ErrorKind::Name),
     })
@@ -346,6 +346,91 @@ fn takes(name: &str) -> (usize, usize) {
     }
 }
 
+/// Whether argument `i` of a function that is no function of single values may be a list,
+/// and the function then has one answer for each of it.
+fn spread_over(name: &str, i: usize) -> bool {
+    match name {
+        "IF" | "IFERROR" | "IFNA" | "COUNTIF" | "SUMIF" | "AVERAGEIF" | "SUBTOTAL" | "AGGREGATE" | "HYPERLINK" | "OFFSET" | "LOOKUP" => name == "LOOKUP" && i == 0,
+        "IFS" | "SWITCH" | "CHOOSE" => true,
+        "NPV" => false,
+        n => !single(n) && takes_one(n, i),
+    }
+}
+
+/// Whether what it comes to may be several values.
+fn listed(e: &Expr) -> bool {
+    match e {
+        Expr::Range(a, b) => a != b,
+        Expr::Span(..) => true,
+        Expr::List(rows, cols, _) => rows * cols > 1,
+        Expr::Neg(x) | Expr::Percent(x) => listed(x),
+        Expr::Bin(_, a, b) => listed(a) || listed(b),
+        Expr::Call(name, args) => match name.as_str() {
+            "ROW" | "COLUMN" | "OFFSET" | "TRANSPOSE" | "FREQUENCY" | "MMULT" => args.first().is_some_and(listed),
+            "INDEX" => several(e) || args.iter().skip(1).any(listed),
+            "IF" | "IFERROR" | "IFNA" | "IFS" | "SWITCH" | "CHOOSE" => args.iter().any(listed),
+            "INDIRECT" => several(e) || args.iter().any(listed),
+            "COUNTIF" | "SUMIF" | "AVERAGEIF" => args.get(1).is_some_and(listed),
+            n if single(n) => args.iter().any(listed),
+            n => args.iter().enumerate().any(|(i, a)| spread_over(n, i) && listed(a)),
+        },
+        _ => false,
+    }
+}
+
+/// The answers for each of the lists among the arguments that are asked one value; `None`
+/// when there is no list after all.
+fn each_of<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Arg<'s>>> {
+    let lists: Vec<Option<Arg>> = raw.iter().enumerate().map(|(i, e)| (spread_over(name, i) && listed(e)).then(|| ev.eval(e))).collect();
+    if !lists.iter().enumerate().any(|(i, a)| takes_one(name, i) && a.as_ref().is_some_and(|a| a.several().is_some())) {
+        return Ok(None);
+    }
+    // What does not change is worked out once.
+    let fixed = |e: &Expr| match e {
+        Expr::Call(..) | Expr::Bin(..) | Expr::Neg(_) | Expr::Percent(_) if !matches!(name, "IFS" | "SWITCH" | "CHOOSE") => match ev.eval(e) {
+            Arg::Missing => Expr::Missing,
+            Arg::Cell(_, k) => Expr::Ref(k),
+            Arg::Val(v) => Expr::List(1, 1, vec![v]),
+            Arg::Range(g) => match g.from {
+                Some((a, b)) => Expr::Range(a, b),
+                None => Expr::List(g.used.0, g.used.1, g.iter().cloned().collect()),
+            },
+        },
+        e => e.clone(),
+    };
+    let args: Vec<Expr> = raw.iter().zip(&lists).map(|(e, l)| if l.is_some() { Expr::Missing } else { fixed(e) }).collect();
+    placed_each(&args, lists, |a| call(ev, name, a).unwrap_or_else(|k| Value::Error(k).into()).one().clone())
+}
+
+/// `f` of the arguments with each place of the lists in turn.
+fn placed_each<'s>(args: &[Expr], lists: Vec<Option<Arg<'s>>>, f: impl Fn(&[Expr]) -> Value) -> Out<Option<Arg<'s>>> {
+    let several: Vec<&Rc<Grid>> = lists.iter().flatten().filter_map(Arg::several).collect();
+    if several.is_empty() {
+        return Ok(None);
+    }
+    let rows = several.iter().map(|g| if g.rows == 1 { 1 } else { g.used.0.max(1) }).max().unwrap_or(1);
+    let cols = several.iter().map(|g| if g.cols == 1 { 1 } else { g.used.1.max(1) }).max().unwrap_or(1);
+    if rows * cols > 200_000 {
+        return Err(ErrorKind::Num);
+    }
+    let mut args = args.to_vec();
+    let mut out = Vec::with_capacity(rows * cols);
+    for r in 0..rows {
+        for c in 0..cols {
+            for (a, l) in args.iter_mut().zip(&lists) {
+                let Some(l) = l else { continue };
+                let v = match l.several() {
+                    Some(g) => g.get(if g.rows == 1 { 0 } else { r }, if g.cols == 1 { 0 } else { c }).cloned().unwrap_or(Value::Error(ErrorKind::NA)),
+                    None => l.one().clone(),
+                };
+                *a = Expr::List(1, 1, vec![v]);
+            }
+            out.push(f(&args));
+        }
+    }
+    Ok(Some(Arg::Range(Rc::new(Grid::own(rows, cols, out)))))
+}
+
 pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
     let has = |a: usize, b: usize| if (a..=b).contains(&raw.len()) { Ok(()) } else { Err(VALUE) };
     let one = |i: usize| ev.eval(&raw[i]);
@@ -354,6 +439,22 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         has(a, b)?;
         let args: Vec<Arg> = raw.iter().map(|a| ev.eval(a)).collect();
         return Ok(ev.over(&args, |v| of_one(name, v)));
+    }
+    if raw.iter().enumerate().any(|(i, e)| spread_over(name, i) && takes_one(name, i) && listed(e)) {
+        if let Some(out) = each_of(ev, name, raw)? {
+            return Ok(out);
+        }
+    }
+    if name == "SUBTOTAL" && raw.len() == 2 {
+        // `SUBTOTAL(3,OFFSET(A1,ROW(1:9),0))`: one for each of the places.
+        if let Expr::Call(inner, args) = &raw[1] {
+            if matches!(inner.as_str(), "OFFSET" | "INDIRECT") && args.iter().enumerate().any(|(i, e)| takes_one(inner, i) && listed(e)) {
+                let lists: Vec<Option<Arg>> = args.iter().enumerate().map(|(i, e)| (takes_one(inner, i) && listed(e)).then(|| ev.eval(e))).collect();
+                if let Some(out) = placed_each(args, lists, |a| ev.eval(&Expr::Call(name.into(), vec![raw[0].clone(), Expr::Call(inner.clone(), a.to_vec())])).one().clone())? {
+                    return Ok(out);
+                }
+            }
+        }
     }
     // Those that look only at what they take, or at where it is.
     match name {
@@ -466,7 +567,7 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
             has(1, 2)?;
             let to = text(one(0).one())?;
             let by_number = raw.len() == 2 && !matches!(one(1), Arg::Missing) && !truth(one(1).one())?;
-            let (a, b) = if by_number { numbered_ref(ev, &to) } else { ev.read(&to) }.ok_or(ErrorKind::Ref)?;
+            let (a, b) = if by_number { numbered_ref(ev, &to) } else { ev.read(&to).or_else(|| ev.read(&dotted(&to)?)) }.ok_or(ErrorKind::Ref)?;
             return Ok(cells(ev, a, b));
         }
         "INDEX" => return index(ev, raw),
@@ -485,6 +586,16 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
     }
     let args: Vec<Arg> = raw.iter().map(|a| ev.eval(a)).collect();
     of_lists(ev, name, &args).map(Arg::Val)
+}
+
+/// `Sheet.A1:B2` and `$'My sheet'.A1`, as LibreOffice writes them: with `!` for the point.
+fn dotted(text: &str) -> Option<String> {
+    let t = text.trim().trim_start_matches('$');
+    let first = t.split_once(':').map_or(t, |p| p.0);
+    let at = first.rfind('.').filter(|i| *i > 0)?;
+    let second = t[at + 1..].split_once(':').map_or(String::new(), |(_, b)| format!(":{}", b.rsplit_once('.').map_or(b, |p| p.1)));
+    let sheet = t[..at].trim_matches('\'').replace("''", "'");
+    Some(format!("{}!{}{second}", crate::engine::quote_sheet(&sheet), &first[at + 1..]))
 }
 
 /// `R3C15`, `R[-1]C`, `Data!R1C1:R9C2`, `C[2]`.
@@ -526,7 +637,7 @@ fn cells<'s>(ev: &Eval<'s>, a: Key, b: Key) -> Arg<'s> {
 
 /* ── of single values ───────────────────────────────────────── */
 
-fn round(x: f64, digits: f64, how: &str) -> f64 {
+pub(crate) fn round(x: f64, digits: f64, how: &str) -> f64 {
     let f = 10f64.powf(digits.abs());
     let scaled = clean(if digits < 0.0 { x / f } else { x * f });
     let r = match how {

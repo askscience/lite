@@ -58,7 +58,8 @@ fn noted(wb: &mut Workbook, found: Vec<(usize, Float)>, all: &Floats) {
             let s = &mut wb.sheets[i];
             // The sheet goes on until it shows it.
             let end = f.to.map_or(f.at, |t| t.0);
-            (s.rows, s.cols) = (s.rows.max((end.row + 2).min(MAX_ROWS)), s.cols.max((end.col + 2).min(MAX_COLS)));
+            s.lengthen(end.row + 2);
+            s.cols = s.cols.max((end.col + 2).min(MAX_COLS));
             s.extras.floats.push(f);
         }
     }
@@ -321,11 +322,13 @@ pub fn write(wb: &Workbook, all: &Floats, format: Format) -> Result<(Vec<u8>, Ve
                 let geo = Geo { cols: Lines::new(ods_chart::COL).with(&Lines::cols_of(s)), rows: Lines::new(ods_chart::ROW).with(&Lines::rows_of(s, &hidden[i])) };
                 let mut anchors = Vec::new();
                 for (f, objects) in list.iter().zip(&made.objects).filter(|f| f.0 .0 == i) {
+                    // One that begins in a hidden cell stays with it.
+                    let below = !f.1.fixed && (hidden[i].contains(&f.1.at.row) || s.hidden_cols.contains(&f.1.at.col));
                     let gone = f.1.now(s, &hidden[i]).is_none();
                     let (x, y) = geo.corner(f.1.at);
                     for m in objects {
                         let b = m.place.map(|v| v as f32);
-                        let from = if gone { (f.1.at, (b[0], b[1])) } else { geo.cell(x + b[0], y + b[1]) };
+                        let from = if gone || below && b[0] >= 0.0 && b[1] >= 0.0 { (f.1.at, (b[0], b[1])) } else { geo.cell(x + b[0], y + b[1]) };
                         let to = f.1.to.filter(|_| gone).unwrap_or_else(|| geo.cell(x + b[0] + b[2], y + b[1] + b[3]));
                         anchors.push((anchor(f.1, from, to, (b[2], b[3])), m));
                     }
@@ -399,11 +402,16 @@ fn anchor(f: &Float, from: (Pos, (f32, f32)), to: (Pos, (f32, f32)), size: (f32,
 
 /// What of a picture or shape is not the same in another workbook: for tests.
 #[cfg(test)]
-pub fn same(a: &Float, all: &Floats, b: &Float, other: &Floats) -> Option<String> {
+pub fn same((a, s, all): (&Float, &Sheet, &Floats), (b, t, other): (&Float, &Sheet, &Floats)) -> Option<String> {
     if a.fixed != b.fixed || a.to.is_some() != b.to.is_some() {
         return Some(format!("how it is anchored: {a:?} now {b:?}"));
     }
-    if a.at != b.at || a.area.iter().zip(&b.area).any(|(x, y)| (x - y).abs() > 1.5) {
+    // The same place can be told from more than one cell.
+    let place = |f: &Float, s: &Sheet| {
+        let (c, r) = (Lines::new(ods_chart::COL).with(&Lines::cols_of(s)), Lines::new(ods_chart::ROW).with(&Lines::rows_of(s, &s.hidden_rows)));
+        [c.start(f.at.col) + f.area[0], r.start(f.at.row.max(1) - 1) + f.area[1], f.area[2], f.area[3]]
+    };
+    if place(a, s).iter().zip(place(b, t)).any(|(x, y)| (x - y).abs() > 1.5 + x.abs() / 1000.0) {
         return Some(format!("where it is: {a:?} now {b:?}"));
     }
     floats::told((all, a.id), (other, b.id))
@@ -452,7 +460,7 @@ mod tests {
             let again = l.floats.unwrap();
             assert_eq!(l.wb.sheets[0].charts[0].anchor, "F9");
             for (a, b) in from.0.sheets[0].extras.floats.iter().zip(&l.wb.sheets[0].extras.floats) {
-                assert_eq!(same(a, &from.1, b, &again), None, "{format:?}");
+                assert_eq!(same((a, &from.0.sheets[0], &from.1), (b, &l.wb.sheets[0], &again)), None, "{format:?}");
             }
             from = (l.wb, again);
         }

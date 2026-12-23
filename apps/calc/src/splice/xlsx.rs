@@ -319,7 +319,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
             out = freeze(&out, s.freeze)?;
         }
         if a.filter != s.filter {
-            out = filter(&out, a.filter.as_ref(), s.filter.as_ref(), s.rows)?;
+            out = filter(&out, a.filter.as_ref(), s, &values[j])?;
         }
         p.insert(path.clone(), out.into_bytes());
         draw(&mut p, &path, a, s, from.is_some_and(|f| f.1))?;
@@ -988,7 +988,7 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         }
     }
     want.remove(&0);
-    if want.is_empty() {
+    if want.is_empty() && b.hidden_rest.is_none() {
         return Ok(src.to_string());
     }
     let src = &numbered(src)?;
@@ -1001,6 +1001,16 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         let n = num(&x, r, "r").unwrap_or(next);
         next = n + 1;
         at.entry(n).or_insert(r);
+    }
+    // Where all rows that are not named are hidden, one that is there now says so itself.
+    if b.hidden_rest.is_some() {
+        let hidden = unseen_rows(b, values);
+        for (n, r) in &at {
+            let says = x.attr(*r, "hidden").is_some_and(|h| matches!(&*h, "1" | "true"));
+            if !says && hidden.contains(n) {
+                want.entry(*n).or_default().1 = Some(true);
+            }
+        }
     }
     let mut e = Edits::default();
     let mut all = String::new();
@@ -1125,7 +1135,8 @@ fn freeze(src: &str, f: Freeze) -> Done<String> {
     with_child(src, "sheetViews", Some(&s), SHEET)
 }
 
-fn filter(src: &str, a: Option<&Filter>, b: Option<&Filter>, max: u32) -> Done<String> {
+fn filter(src: &str, a: Option<&Filter>, s_now: &Sheet, values: &BTreeMap<String, Value>) -> Done<String> {
+    let (b, max) = (s_now.filter.as_ref(), s_now.rows);
     let x = xml(src)?;
     let pre = prefix(&x);
     let Some((f, (lo, hi))) = b.and_then(|f| Some((f, engine::parse_range(&f.range, max)?))) else { return with_child(src, "autoFilter", None, SHEET) };
@@ -1143,12 +1154,9 @@ fn filter(src: &str, a: Option<&Filter>, b: Option<&Filter>, max: u32) -> Done<S
         }
         let Some(n) = new else { continue };
         let body = if let Some(v) = &n.values {
-            let blank = if v.iter().any(String::is_empty) { " blank=\"1\"" } else { "" };
-            let list: String = v.iter().filter(|v| !v.is_empty()).map(|v| format!("<{pre}filter val=\"{}\"/>", escape_attr(v))).collect();
-            format!("<{pre}filters{blank}>{list}</{pre}filters>")
+            xl::filter_list(&pre, s_now, values, c, v)
         } else if let Some(c) = &n.condition {
-            let (op, v) = xl::split_condition(c);
-            format!("<{pre}customFilters><{pre}customFilter operator=\"{op}\" val=\"{}\"/></{pre}customFilters>", escape(&v))
+            xl::filter_asked(&pre, c, n.second.as_ref())
         } else {
             continue;
         };
@@ -1232,7 +1240,11 @@ impl<'a> Looks<'a> {
             0 => format!("<{0}font><{0}sz val=\"11\"/><{0}name val=\"Calibri\"/></{0}font>", self.pre),
             1 => format!("<{0}fill><{0}patternFill patternType=\"none\"/></{0}fill>", self.pre),
             2 => format!("<{}border/>", self.pre),
-            4 => format!("<{}xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre),
+            // The font of cells without a look need not be the first one.
+            4 => {
+                let font = kid(&self.x, 0, "cellStyleXfs").and_then(|l| self.x.children(l).next()).and_then(|e| num(&self.x, e, "fontId")).unwrap_or(0);
+                format!("<{}xf numFmtId=\"0\" fontId=\"{font}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre)
+            }
             _ => return,
         };
         while all.len() < self.ends[k] {

@@ -48,7 +48,7 @@ pub fn to_openformula(raw: &str) -> String {
     let pieces = engine::formula_pieces(&canon);
     let mut out = String::new();
     let sheet_part = |s: &Option<String>| match s {
-        Some(name) => match name.split_once('[').and_then(|(dir, rest)| Some((dir, rest.split_once(']')?))).filter(|n| n.0.contains('/')) {
+        Some(name) => match name.split_once('[').and_then(|(dir, rest)| Some((dir, rest.split_once(']')?))) {
             Some((dir, (file, sheet))) => format!("'{}'#${}", format!("{dir}{file}").replace('\'', "''"), quote_sheet(sheet)),
             None => format!("${}", quote_sheet(name)),
         },
@@ -667,11 +667,50 @@ pub(crate) fn range_address(sheet: &str, a: Pos, b: Pos) -> String {
     format!("{q}.{}:{q}.{}", ref_name(a), ref_name(b))
 }
 
+/// What a sheet's filter lets through, as an element, for the columns from `cols.0` to
+/// `cols.1`.
+pub fn filter_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, cols: (u32, u32)) -> String {
+    use crate::workbook::FilterWord;
+    let mut all = String::new();
+    for (letter, c) in sheet.filter.iter().flat_map(|f| &f.columns) {
+        let Some(col) = crate::workbook::col_index(letter).filter(|n| (cols.0..=cols.1).contains(n)) else { continue };
+        let n = col - cols.0;
+        if let Some(list) = &c.values {
+            let words: Vec<String> = crate::workbook::filter_words(sheet, values, col, list)
+                .into_iter()
+                .map(|w| match w {
+                    FilterWord::Text(t) => xml_escape(&t),
+                    FilterWord::Day(y, m, d) => format!("{y:04}-{m:02}-{d:02}"),
+                })
+                .collect();
+            let first = words.first().map_or("", String::as_str);
+            let items: String = words.iter().map(|w| format!("<table:filter-set-item table:value=\"{w}\"/>")).collect();
+            all.push_str(&format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{first}\" table:operator=\"=\">{items}</table:filter-condition>"));
+        } else if let Some(first) = &c.condition {
+            let one = |c: &str| {
+                let c = c.trim();
+                let (op, v) = ["<=", ">=", "<>", "<", ">", "="].iter().find_map(|o| c.strip_prefix(o).map(|r| (*o, r.trim()))).unwrap_or(("=", c));
+                let kind = if v.parse::<f64>().is_ok() { " table:data-type=\"number\"" } else { "" };
+                format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{}\" table:operator=\"{}\"{kind}/>", xml_escape(v), xml_escape(if op == "<>" { "!=" } else { op }))
+            };
+            let second = c.second.as_ref().map(|s| (s.0, one(&s.1)));
+            all.push_str(&match second {
+                Some((true, s)) => one(first) + &s,
+                Some((false, s)) => format!("<table:filter-or>{}{s}</table:filter-or>", one(first)),
+                None => one(first),
+            });
+        }
+    }
+    if all.is_empty() { all } else { format!("<table:filter><table:filter-and>{all}</table:filter-and></table:filter>") }
+}
+
 /// The whole workbook as `.ods` bytes.
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     // The styles of tables are written into their cells.
     let baked = wb.has_banding().then(|| { let mut b = wb.clone(); b.bake(); b });
     let wb = baked.as_ref().unwrap_or(wb);
+    let far = crate::outside::spoken(wb, true);
+    let wb = far.as_ref().unwrap_or(wb);
     let spoken = rules::spoken(wb, true);
     let wb = spoken.as_ref().unwrap_or(wb);
     let values = wb.evaluate();
@@ -707,57 +746,29 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
                     "<table:database-range table:name=\"__Anonymous_Sheet_DB__{si}\" table:target-range-address=\"{}\" table:display-filter-buttons=\"true\">",
                     xml_escape(&range_address(&sheet.name, a, b))
                 ));
-                let mut conds = String::new();
-                for (letter, fc) in &f.columns {
-                    let Some(c) = crate::workbook::col_index(letter) else { continue };
-                    if c < a.col || c > b.col {
-                        continue;
-                    }
-                    let field = c - a.col;
-                    if let Some(vals) = &fc.values {
-                        let first = vals.first().cloned().unwrap_or_default();
-                        conds.push_str(&format!(
-                            "<table:filter-condition table:field-number=\"{field}\" table:value=\"{}\" table:operator=\"=\">",
-                            xml_escape(&first)
-                        ));
-                        for v in vals {
-                            conds.push_str(&format!("<table:filter-set-item table:value=\"{}\"/>", xml_escape(v)));
-                        }
-                        conds.push_str("</table:filter-condition>");
-                    } else if let Some(cond) = &fc.condition {
-                        let c = cond.trim();
-                        let (op, val) = ["<=", ">=", "<>", "<", ">", "="]
-                            .iter()
-                            .find_map(|op| c.strip_prefix(op).map(|rest| (*op, rest.trim().to_string())))
-                            .unwrap_or(("=", c.to_string()));
-                        let op = if op == "<>" { "!=" } else { op };
-                        let numeric = val.parse::<f64>().is_ok();
-                        conds.push_str(&format!(
-                            "<table:filter-condition table:field-number=\"{field}\" table:value=\"{}\" table:operator=\"{}\"{}/>",
-                            xml_escape(&val),
-                            xml_escape(op),
-                            if numeric { " table:data-type=\"number\"" } else { "" }
-                        ));
-                    }
-                }
-                if !conds.is_empty() {
-                    db_ranges.push_str(&format!("<table:filter><table:filter-and>{conds}</table:filter-and></table:filter>"));
-                }
+                db_ranges.push_str(&filter_xml(sheet, &values[si], (a.col, b.col)));
                 db_ranges.push_str("</table:database-range>");
             }
         }
     }
+    let outside = crate::outside::write_ods(&wb.outside);
     let content = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:text=\"{NS_TEXT}\" xmlns:table=\"{NS_TABLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:calcext=\"{NS_CALCEXT}\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" office:version=\"1.2\">\
          <office:automatic-styles>{}{}{}{}{}</office:automatic-styles>\
-         <office:body><office:spreadsheet{}>{}{}{tables}{}{}</office:spreadsheet></office:body></office:document-content>",
+         <office:body><office:spreadsheet{}>{}{}{tables}{outside}{}{}</office:spreadsheet></office:body></office:document-content>",
         styles.data.concat(),
         styles.cols.concat(),
         styles.rows.concat(),
         styles.cells.concat(),
         styles.pages.tables.clone() + &styles.letters.iter().enumerate().map(|(i, a)| format!("<style:style style:name=\"T{}\" style:family=\"text\"><style:text-properties{a}/></style:style>", i + 1)).collect::<String>(),
         wb.guard.as_ref().map(|g| setup::ods::key(g, "structure-protected")).unwrap_or_default(),
-        if wb.date1904 { "<table:calculation-settings><table:null-date table:date-value=\"1904-01-01\"/></table:calculation-settings>" } else { "" },
+        if wb.date1904 || wb.round.is_some() || wb.as_shown {
+            let first = if wb.date1904 { "<table:null-date table:date-value=\"1904-01-01\"/>" } else { "" };
+            let round = wb.round.as_ref().map_or(String::new(), |r| format!("<table:iteration table:status=\"enable\" table:steps=\"{}\" table:maximum-difference=\"{}\"/>", r.times, r.change));
+            format!("<table:calculation-settings{}>{first}{round}</table:calculation-settings>", if wb.as_shown { " table:precision-as-shown=\"true\"" } else { "" })
+        } else {
+            String::new()
+        },
         if checks.is_empty() { String::new() } else { format!("<table:content-validations>{checks}</table:content-validations>") },
         names_xml(wb, None, &forms),
         if db_ranges.is_empty() { String::new() } else { format!("<table:database-ranges>{db_ranges}</table:database-ranges>") }
@@ -809,7 +820,7 @@ fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::L
 /// The names known on a sheet, or everywhere, as an element.
 fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> String {
     let at = wb.sheets.iter().position(|s| Some(s.name.as_str()) == sheet).unwrap_or(0);
-    let base = format!("${}.$A$1", quote_sheet(wb.sheets.get(at).map_or("", |s| &s.name)));
+    let base = |n: &Name| format!("${}.${}${}", quote_sheet(wb.sheets.get(at).map_or("", |s| &s.name)), col_name(n.base.col), n.base.row);
     let list: String = wb
         .names
         .iter()
@@ -817,7 +828,7 @@ fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> Strin
         .map(|n| {
             let body = format!("={}", n.body);
             let f = to_openformula(&forms.flat(&body, at, Pos { row: 1, col: 0 }).unwrap_or(body));
-            let head = format!("table:name=\"{}\" table:base-cell-address=\"{}\"", xml_escape(&n.name), xml_escape(&base));
+            let head = format!("table:name=\"{}\" table:base-cell-address=\"{}\"", xml_escape(&n.name), xml_escape(&base(n)));
             // Only cells, of a sheet it names, are a range.
             match f.strip_prefix("of:=[").and_then(|f| f.strip_suffix(']')).filter(|f| f.starts_with('$') && !f.contains(['[', '#'])) {
                 Some(r) => format!("<table:named-range {head} table:cell-range-address=\"{}\"/>", xml_escape(r)),
@@ -925,7 +936,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
         }
     }
     cuts.extend(row_cuts.iter().map(|r| r + 1));
-    let nrows = nrows.max(row_cuts.last().copied().unwrap_or(0).min(MAX_ROWS));
+    let nrows = nrows.max(row_cuts.last().copied().unwrap_or(0).min(MAX_ROWS)).max(sheet.hidden_rest.map_or(0, |from| sheet.rows.max(from - 1)));
     let mut around = Around::new(&up.rows, up.each_rows, "row");
     let mut row = 1;
     while row <= nrows {
@@ -962,6 +973,8 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
             Some(cols) => {
                 s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{vis}>"));
                 let mut col = 0;
+                // The empty cell before, where it ends and begins, and how many it stands for.
+                let mut last: Option<(String, usize, usize, u32)> = None;
                 for &cc in cols {
                     s.push_str(&gap(row, col, cc, styles));
                     let key = ref_name(Pos { row, col: cc });
@@ -1001,7 +1014,19 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                             xml.replacen("<table:table-cell", "<table:covered-table-cell", 1).replace("</table:table-cell>", "</table:covered-table-cell>")
                         };
                     }
-                    s.push_str(&xml);
+                    // Empty cells that look the same are told once.
+                    let bare = xml.starts_with("<table:table-cell") && xml.ends_with("/>") && !xml.contains("-spanned=");
+                    if bare && last.as_ref().is_some_and(|l| l.0 == xml && l.1 == s.len()) {
+                        let n = last.as_ref().map_or(1, |l| l.3) + 1;
+                        let from = last.as_ref().map_or(0, |l| l.2);
+                        s.truncate(from);
+                        s.push_str(&xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-repeated=\"{n}\""), 1));
+                        last = Some((xml, s.len(), from, n));
+                    } else {
+                        let from = s.len();
+                        s.push_str(&xml);
+                        last = bare.then(|| (xml, s.len(), from, 1));
+                    }
                     col = cc + 1;
                 }
                 s.push_str(&gap(row, col, ncols, styles));
@@ -1009,6 +1034,9 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                 row += 1;
             }
         }
+    }
+    if sheet.hidden_rest.is_some() && nrows < MAX_ROWS {
+        s.push_str(&format!("<table:table-row table:style-name=\"{}\" table:number-rows-repeated=\"{}\" table:visibility=\"collapse\">{}</table:table-row>", styles.row_style(DEFAULT_ROW_PX, true, false), MAX_ROWS - nrows, gap(nrows + 1, 0, ncols, styles)));
     }
     s.push_str(&around.at(None));
     s.push_str(&rules::ods::write(sheet, &mut |d| styles.dress(d)));
@@ -1754,12 +1782,7 @@ fn plain(cell: &Node) -> Option<String> {
         }
         Some("date") => {
             let v = cell.attribute((NS_OFFICE, "date-value"))?;
-            let (d, t) = v.split_once('T').unwrap_or((v, ""));
-            let mut serial = numfmt::parse_date_text(d)?;
-            if !t.is_empty() {
-                serial += numfmt::parse_date_text(t.trim_end_matches('Z')).unwrap_or(0.0);
-            }
-            Some(engine::format_number(serial))
+            Some(engine::format_number(numfmt::from_iso(v)?))
         }
         Some("time") => {
             let v = cell.attribute((NS_OFFICE, "time-value"))?;
@@ -1885,9 +1908,15 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .find(|n| n.has_tag_name((NS_OFFICE, "spreadsheet")))
         .ok_or("the document holds no spreadsheet")?;
     let null = spreadsheet.children().find(|n| n.has_tag_name((NS_TABLE, "calculation-settings"))).and_then(|c| c.children().find(|n| n.has_tag_name((NS_TABLE, "null-date"))));
+    let counts = spreadsheet.children().find(|n| n.has_tag_name((NS_TABLE, "calculation-settings")));
+    let round = counts.and_then(|c| c.children().find(|n| n.has_tag_name((NS_TABLE, "iteration")) && n.attribute((NS_TABLE, "status")) == Some("enable"))).map(|n| {
+        let number = |k: &str, or: f64| n.attribute((NS_TABLE, k)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(or);
+        crate::eval::Round { times: number("steps", 100.0).clamp(1.0, 32_767.0) as u32, change: number("maximum-difference", 0.001), ..Default::default() }
+    });
+    let as_shown = counts.and_then(|c| c.attribute((NS_TABLE, "precision-as-shown"))) == Some("true");
     let date1904 = null.and_then(|n| n.attribute((NS_TABLE, "date-value"))) == Some("1904-01-01");
     numfmt::since_1904(date1904);
-    let mut wb = Workbook { sheets: Vec::new(), date1904, apart: true, font, plain: cell_styles.get("Default").filter(|f| !f.is_empty()).cloned(), guard: setup::ods::guard(&spreadsheet, "structure-protected"), ..Default::default() };
+    let mut wb = Workbook { sheets: Vec::new(), date1904, round, as_shown, apart: true, font, plain: cell_styles.get("Default").filter(|f| !f.is_empty()).cloned(), guard: setup::ods::guard(&spreadsheet, "structure-protected"), ..Default::default() };
     let checks = extras::ods::read_checks(&spreadsheet);
     let mut room = Room::default();
     let mut empty_formats = 0usize;
@@ -1933,12 +1962,21 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             }
         }
         let mut row = 1u32;
+        // Where the rows that are hidden to the end begin.
+        let mut rest = None;
         for r in table.descendants().filter(|n| n.has_tag_name((NS_TABLE, "table-row"))) {
             let reps = repeat(&r, "number-rows-repeated");
             let height = r.attribute((NS_TABLE, "style-name")).and_then(|s| row_styles.get(s)).copied();
             let gone = matches!(r.attribute((NS_TABLE, "visibility")), Some("collapse" | "filter"));
-            if gone && row <= MAX_ROWS {
-                sheet.hidden_rows.extend(row..=row.saturating_add(reps.min(MAX_RUN) - 1).min(MAX_ROWS));
+            if !gone {
+                rest = None;
+            } else if row <= MAX_ROWS {
+                rest = rest.or(Some(row));
+                // A run to the end is not told row by row.
+                let end = row.saturating_add(reps - 1);
+                if end < MAX_ROWS {
+                    sheet.hidden_rows.extend(row..=end);
+                }
             }
             if row <= MAX_ROWS {
                 held_rows.add(&r, row - 1, (row - 1).saturating_add(reps - 1).min(MAX_ROWS - 1));
@@ -2056,6 +2094,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         (sheet.setup.rows, sheet.setup.each_rows) = held_rows.done();
         // Rows that are not in the file look as the columns say.
         sheet.under.after = row - 1;
+        if let Some(from) = rest.filter(|_| row > MAX_ROWS) {
+            sheet.hide_rest(from);
+        }
         if row <= MAX_ROWS {
             sheet.under.cols = Under::spans(col_defaults.iter().enumerate().filter_map(|(c, s)| Some((c as u32, cell_styles.get(s.as_deref()?)?))));
         }
@@ -2071,6 +2112,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     if wb.sheets.is_empty() {
         wb.sheets.push(Sheet::default());
     }
+    for t in spreadsheet.children().filter(|n| n.has_tag_name((NS_TABLE, "table")) && n.attribute((NS_TABLE, "name")).is_some_and(outside)) {
+        wb.outside.read_ods(&t, self::plain);
+    }
     // Names, of the whole workbook and of one sheet.
     for list in spreadsheet.descendants().filter(|n| n.has_tag_name((NS_TABLE, "named-expressions"))) {
         let sheet = list.parent().filter(|p| p.has_tag_name((NS_TABLE, "table"))).and_then(|p| p.attribute((NS_TABLE, "name"))).map(str::to_string);
@@ -2081,7 +2125,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 _ => None,
             };
             if let (Some(name), Some(b)) = (n.attribute((NS_TABLE, "name")), body) {
-                wb.names.push(Name { name: name.into(), sheet: sheet.clone(), body: b[1..].to_string() });
+                // Where its references are written from.
+                let base = n.attribute((NS_TABLE, "base-cell-address")).and_then(|a| parse_ref(&split_ref_part(a).1));
+                wb.names.push(Name { base: base.unwrap_or(Pos { row: 1, col: 0 }), ..Name::new(name, sheet.clone(), b[1..].to_string()) });
             }
         }
     }
@@ -2090,7 +2136,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let Some(addr) = dr.attribute((NS_TABLE, "target-range-address")) else { continue };
         // One with a name is known by it in formulas.
         if let Some(name) = dr.attribute((NS_TABLE, "name")).filter(|n| !n.starts_with("__") && !wb.names.iter().any(|w| w.name.eq_ignore_ascii_case(n))) {
-            wb.names.push(Name { name: name.into(), sheet: None, body: from_openformula(&format!("[{addr}]"))[1..].to_string() });
+            wb.names.push(Name::new(name, None, from_openformula(&format!("[{addr}]"))[1..].to_string()));
         }
         if dr.attribute((NS_TABLE, "display-filter-buttons")) != Some("true") {
             continue;
@@ -2116,16 +2162,39 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 // The rows it hides are in the file.
                 FilterCol::default()
             } else if !items.is_empty() {
-                FilterCol { values: Some(items), condition: None }
+                FilterCol { values: Some(items), ..Default::default() }
             } else if op == "=" {
-                FilterCol { values: Some(vec![val]), condition: None }
+                FilterCol { values: Some(vec![val]), ..Default::default() }
+            } else if let Some(sym) = match op {
+                "!=" => Some("<>"),
+                "<" | ">" | "<=" | ">=" => Some(op),
+                _ => None,
+            } {
+                FilterCol { condition: Some(format!("{sym}{val}")), ..Default::default() }
             } else {
-                let sym = if op == "!=" { "<>" } else { op };
-                FilterCol { values: None, condition: Some(format!("{sym}{val}")) }
+                FilterCol::default()
+            };
+            // Of two conditions one is enough, or both have to be met.
+            let any = fc.parent().is_some_and(|p| p.has_tag_name((NS_TABLE, "filter-or")));
+            let same = fc.parent().is_some_and(|p| p.children().filter(|c| c.is_element()).all(|c| c.attribute((NS_TABLE, "field-number")) == fc.attribute((NS_TABLE, "field-number"))));
+            let had = filter.columns.get(&letter).cloned();
+            let equals = |c: &FilterCol| c.condition.clone().or_else(|| c.values.as_ref().filter(|v| v.len() == 1).map(|v| format!("={}", v[0])));
+            let entry = match had {
+                _ if any && !same => FilterCol::default(),
+                None => entry,
+                Some(h) => match (h.values.as_ref(), entry.values.as_ref()) {
+                    (Some(a), Some(b)) if any => FilterCol { values: Some(a.iter().chain(b).cloned().collect()), ..Default::default() },
+                    _ => match (equals(&h), equals(&entry)) {
+                        (first @ Some(_), Some(s)) if h.second.is_none() => FilterCol { values: None, condition: first, second: Some((!any, s)) },
+                        // More than is known here: the rows it hides are in the file.
+                        _ => FilterCol::default(),
+                    },
+                },
             };
             filter.columns.insert(letter, entry);
         }
         wb.sheets[si].filter = Some(filter);
+        crate::workbook::read_filter(&mut wb.sheets[si]);
     }
     // Frozen panes and the active sheet, from settings.xml.
     if let Some(sd) = &settings_doc {
@@ -2175,7 +2244,7 @@ mod tests {
         for (k, v) in [("A1", "n"), ("A2", "2"), ("A3", "3"), ("B1", "=Rate*A2"), ("B2", "=SUM(Sales[n])"), ("B3", "=SUM(Sales)+Low")] {
             s.cells.insert(k.into(), v.into());
         }
-        wb.names = vec![Name { name: "Rate".into(), sheet: None, body: "10".into() }, Name { name: "Low".into(), sheet: Some("It's".into()), body: "MIN('It''s'!$A$2:$A$3)".into() }, Name { name: "Cells".into(), sheet: None, body: "'It''s'!$A$2:$A$3".into() }];
+        wb.names = vec![Name::new("Rate", None, "10".into()), Name::new("Low", Some("It's".into()), "MIN('It''s'!$A$2:$A$3)".into()), Name::new("Cells", None, "'It''s'!$A$2:$A$3".into())];
         let at = |row, col| Pos { row, col };
         wb.tables = vec![crate::eval::Table { name: "Sales".into(), sheet: "It's".into(), area: (at(1, 0), at(3, 0)), head: true, total: false, columns: vec!["n".into()], style: None }];
         let values = wb.evaluate();

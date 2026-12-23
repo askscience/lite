@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use crate::engine::{formula_pieces, parse_ref, parse_value, ref_name, ErrorKind, Expr, Key, Piece, Scope, Value, MAX_COLS, MAX_ROWS};
+use crate::engine::{formula_pieces, parse_ref, parse_value, ref_name, ErrorKind, Expr, Key, Piece, Pos, Scope, Value, MAX_COLS, MAX_ROWS};
 use crate::functions;
 
 /// A name the workbook gives to cells, a value or a formula.
@@ -23,6 +23,33 @@ pub struct Name {
     pub sheet: Option<String>,
     /// What it stands for, without `=`.
     pub body: String,
+    /// The cell its references without `$` are written from: used elsewhere they are as far
+    /// from there.
+    pub base: Pos,
+}
+
+impl Name {
+    /// A name whose references are written from A1.
+    pub fn new(name: &str, sheet: Option<String>, body: String) -> Name {
+        Name { name: name.into(), sheet, body, base: Pos { row: 1, col: 0 } }
+    }
+}
+
+/// Formulas that read themselves are worked out again and again from what they were, when
+/// the file asks for it.
+#[derive(Debug, Clone, Default)]
+pub struct Round {
+    pub times: u32,
+    /// It ends when no number changes by more.
+    pub change: f64,
+    /// What the formulas last came to, by sheet and cell.
+    pub last: HashMap<(usize, String), Value>,
+}
+
+impl PartialEq for Round {
+    fn eq(&self, o: &Round) -> bool {
+        self.times == o.times && self.change == o.change
+    }
 }
 
 /// A table of a sheet, for formulas like `SUM(Sales[Price])`.
@@ -70,12 +97,23 @@ pub struct Input<'a> {
     pub hidden: Option<&'a BTreeSet<u32>>,
     /// Rows hidden by hand.
     pub concealed: Option<&'a BTreeSet<u32>>,
+    /// The digits after the point that numbers of a cell are cut to, when the workbook
+    /// counts with what it shows.
+    pub digits: Option<&'a dyn Fn(&str) -> Option<i32>>,
+}
+
+impl<'a> Input<'a> {
+    pub fn new(name: &'a str, cells: &'a BTreeMap<String, String>) -> Input<'a> {
+        Input { name, cells, arrays: None, kept: None, hidden: None, concealed: None, digits: None }
+    }
 }
 
 pub struct Output {
     pub values: Vec<BTreeMap<String, Value>>,
     /// What the formulas with a kept value read: sheet, cell, number.
     pub seen: Vec<(usize, String, u64)>,
+    /// Formulas read themselves, and were worked out again and again.
+    pub rounds: bool,
 }
 
 pub(crate) static EMPTY: Value = Value::Empty;
@@ -96,6 +134,7 @@ struct Fx<'a> {
     array: Option<bool>,
     /// One of the cells an array formula fills: which formula, which row and column of it.
     part: Option<(Key, usize, usize)>,
+    digits: Option<i32>,
 }
 
 /// The cells array formulas fill, of those still as the file has them: their formula's
@@ -120,11 +159,13 @@ pub struct Cells<'a> {
     slots: Vec<OnceCell<Value>>,
     of: Vec<u32>,
     fx: Vec<Fx<'a>>,
+    /// By place, what the cells were, when formulas may read themselves.
+    was: Option<Vec<Value>>,
 }
 
 impl<'a> Cells<'a> {
     fn new(input: &[Input<'a>]) -> Cells<'a> {
-        let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new() };
+        let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new(), was: None };
         for (si, s) in input.iter().enumerate() {
             let mut cols: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
             let filled = filled(s.cells, s.arrays);
@@ -134,13 +175,14 @@ impl<'a> Cells<'a> {
                 let text = raw.trim();
                 if let Some((first, r, k)) = filled.get(name.as_str()) {
                     c.of.push(c.fx.len() as u32);
-                    c.fx.push(Fx { key: Key::at(si as u16, p), src: raw, slot, busy: Cell::new(false), kept: None, array: None, part: Some((Key::at(si as u16, *first), *r, *k)) });
+                    c.fx.push(Fx { key: Key::at(si as u16, p), src: raw, slot, busy: Cell::new(false), kept: None, array: None, part: Some((Key::at(si as u16, *first), *r, *k)), digits: None });
                     c.slots.push(OnceCell::new());
                 } else if let Some(src) = text.strip_prefix('=') {
                     c.of.push(c.fx.len() as u32);
                     let kept = s.kept.and_then(|k| k.get(name)).filter(|k| k.raw == *raw);
                     let array = s.arrays.and_then(|a| a.get(name)).filter(|a| a.raw.contains(raw)).map(|a| !a.held.is_empty());
-                    c.fx.push(Fx { key: Key::at(si as u16, p), src, slot, busy: Cell::new(false), kept, array, part: None });
+                    let digits = s.digits.and_then(|d| d(name));
+                    c.fx.push(Fx { key: Key::at(si as u16, p), src, slot, busy: Cell::new(false), kept, array, part: None, digits });
                     c.slots.push(OnceCell::new());
                 } else {
                     c.of.push(NONE);
@@ -158,6 +200,11 @@ impl<'a> Cells<'a> {
             );
         }
         c
+    }
+
+    /// What a place holds; while it is worked out, what it held before.
+    fn held(&self, slot: u32) -> &Value {
+        self.slots[slot as usize].get().or_else(|| self.was.as_ref()?.get(slot as usize)).unwrap_or(&EMPTY)
     }
 
     fn slot(&self, k: Key) -> Option<u32> {
@@ -354,6 +401,8 @@ pub struct Eval<'s> {
     seen: RefCell<Vec<(usize, String, u64)>>,
     /// What array formulas that fill several cells came to.
     lists: RefCell<HashMap<Key, Rc<Grid<'s>>>>,
+    /// A formula came back to itself.
+    round: Cell<bool>,
 }
 
 /// Every cell a formula reads: single ones and ranges.
@@ -383,7 +432,7 @@ pub(crate) fn square(a: Key, b: Key) -> (Key, Key) {
 /// Whether this engine knows all that is in a formula.
 pub(crate) fn known(e: &Expr) -> bool {
     match e {
-        Expr::Error(ErrorKind::Name) => false,
+        Expr::Error(ErrorKind::Name) | Expr::Gone => false,
         Expr::Neg(x) | Expr::Percent(x) | Expr::One(x) => known(x),
         Expr::Bin(_, a, b) | Expr::Span(a, b) => known(a) && known(b),
         Expr::Call(n, args) => functions::knows(n) && args.iter().all(known),
@@ -466,7 +515,7 @@ impl<'s> Eval<'s> {
                 self.work(f);
             }
         }
-        self.c.slots[s as usize].get().unwrap_or(&EMPTY)
+        self.c.held(s)
     }
 
     pub fn range(&self, a: Key, b: Key) -> Arg<'s> {
@@ -493,9 +542,7 @@ impl<'s> Eval<'s> {
                 if i != NONE && self.c.slots[*s as usize].get().is_none() {
                     self.work(i);
                 }
-                if let Some(v) = self.c.slots[*s as usize].get() {
-                    vals[(r - a.row) as usize * used.1 + (c - a.col) as usize] = v;
-                }
+                vals[(r - a.row) as usize * used.1 + (c - a.col) as usize] = self.c.held(*s);
             }
         }
         let g = Rc::new(Grid {
@@ -543,6 +590,7 @@ impl<'s> Eval<'s> {
             Expr::Str(s) => Value::Text(s.clone()).into(),
             Expr::Bool(b) => Value::Bool(*b).into(),
             Expr::Error(k) => Value::Error(*k).into(),
+            Expr::Gone => Value::Error(ErrorKind::Ref).into(),
             Expr::Ref(k) => Arg::Cell(self.cell(*k), *k),
             Expr::Range(a, b) => self.range(*a, *b),
             Expr::Span(..) => match self.place(e) {
@@ -637,6 +685,7 @@ impl<'s> Eval<'s> {
                         continue;
                     }
                     match self.c.slots[*s as usize].get() {
+                        None if self.c.was.is_some() && self.c.fx[i as usize].busy.get() => self.round.set(true),
                         None => {
                             f.at = (f.at.0, n, m);
                             return Some(i);
@@ -668,6 +717,9 @@ impl<'s> Eval<'s> {
         }
         if fx.kept.is_some() && !expr.as_ref().is_ok_and(|e| known(e)) {
             self.words(fx, &mut refs);
+            // The cell itself is asked where it is or how it looks, not what it holds.
+            let own = |(a, b): &(Key, Key)| a.sheet == fx.key.sheet && (a.row..=b.row).contains(&fx.key.row) && (a.col..=b.col).contains(&fx.key.col);
+            refs.retain(|r| !own(r));
         }
         Frame { fx: i, expr, refs, at: (0, 0, 0), round: false }
     }
@@ -725,7 +777,10 @@ impl<'s> Eval<'s> {
                     let _ = slot.set(Value::Error(ErrorKind::Circ));
                 }
                 None => {
-                    let v = self.result(fx, &top.expr, &top.refs);
+                    let v = match (self.result(fx, &top.expr, &top.refs), fx.digits) {
+                        (Value::Number(n), Some(d)) => Value::Number(functions::round(n, f64::from(d), "ROUND")),
+                        (v, _) => v,
+                    };
                     let _ = slot.set(v);
                 }
             }
@@ -749,7 +804,7 @@ impl<'s> Eval<'s> {
                 for (c, rows) in self.c.within(*a, *b) {
                     for (r, s) in rows {
                         (c, r).hash(&mut h);
-                        match self.c.slots[*s as usize].get().unwrap_or(&EMPTY) {
+                        match self.c.held(*s) {
                             Value::Number(n) => n.to_bits().hash(&mut h),
                             v => v.to_text().hash(&mut h),
                         }
@@ -816,6 +871,7 @@ fn new_eval<'s>(cells: &'s Cells<'s>, scope: &'s Scope<'s>, input: &[Input<'s>])
         dice: Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1),
         seen: Default::default(),
         lists: Default::default(),
+        round: Cell::new(false),
     }
 }
 
@@ -823,7 +879,7 @@ fn new_eval<'s>(cells: &'s Cells<'s>, scope: &'s Scope<'s>, input: &[Input<'s>])
 /// `only`: the one sheet they read.
 pub(crate) fn with_values<T>(wb: &crate::workbook::Workbook, values: &[BTreeMap<String, Value>], only: Option<usize>, f: impl FnOnce(&Eval) -> T) -> T {
     let none = BTreeMap::new();
-    let input: Vec<Input> = wb.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: if only.is_none_or(|o| o == i) { &s.cells } else { &none }, arrays: None, kept: None, hidden: None, concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()) }).collect();
+    let input: Vec<Input> = wb.sheets.iter().enumerate().map(|(i, s)| Input { concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()), ..Input::new(&s.name, if only.is_none_or(|o| o == i) { &s.cells } else { &none }) }).collect();
     let cells = Cells::new(&input);
     let mut slot = 0;
     for (i, s) in input.iter().enumerate() {
@@ -838,25 +894,55 @@ pub(crate) fn with_values<T>(wb: &crate::workbook::Workbook, values: &[BTreeMap<
     f(&new_eval(&cells, &scope, &input))
 }
 
-/// What every cell of every sheet comes to, one map a sheet.
-pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
+/// What every cell of every sheet comes to, one map a sheet. `round`: what formulas that
+/// read themselves start from.
+pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table], round: Option<&Round>) -> Output {
     let scope = Scope::new(input.iter().map(|s| s.name), names, tables);
-    let cells = Cells::new(input);
-    let ev = new_eval(&cells, &scope, input);
-    for i in 0..cells.fx.len() {
-        if cells.slots[cells.fx[i].slot as usize].get().is_none() {
-            ev.work(i as u32);
-        }
+    let mut cells = Cells::new(input);
+    let own = |k: &str| k.to_uppercase().replace('$', "");
+    if let Some(r) = round {
+        let places = input.iter().enumerate().flat_map(|(i, s)| s.cells.keys().filter(|k| parse_ref(k).is_some()).map(move |k| (i, k)));
+        cells.was = Some(places.map(|(i, k)| r.last.get(&(i, own(k))).cloned().unwrap_or(Value::Empty)).collect());
     }
-    let seen = ev.seen.take();
-    drop(ev);
+    let (start, mut left) = (std::time::Instant::now(), round.map_or(0, |r| r.times));
+    let (seen, rounds) = loop {
+        let ev = new_eval(&cells, &scope, input);
+        for i in 0..cells.fx.len() {
+            if cells.slots[cells.fx[i].slot as usize].get().is_none() {
+                ev.work(i as u32);
+            }
+        }
+        let (seen, again) = (ev.seen.take(), ev.round.get());
+        drop(ev);
+        left = left.saturating_sub(1);
+        // Never so long that the window waits for it.
+        let (Some(r), true) = (round, again && left > 0 && start.elapsed().as_millis() < 1500) else { break (seen, again) };
+        let Some(was) = &mut cells.was else { break (seen, again) };
+        let mut moved = false;
+        for f in &cells.fx {
+            let now = cells.slots[f.slot as usize].take().unwrap_or(Value::Empty);
+            let old = &mut was[f.slot as usize];
+            moved |= match (&*old, &now) {
+                (Value::Number(a), Value::Number(b)) => (a - b).abs() > r.change,
+                (a, b) => a != b,
+            };
+            *old = now;
+        }
+        if !moved {
+            // As they are.
+            for f in &cells.fx {
+                let _ = cells.slots[f.slot as usize].set(was[f.slot as usize].clone());
+            }
+            break (seen, again);
+        }
+    };
     let mut out: Vec<BTreeMap<String, Value>> = Vec::with_capacity(input.len());
     let mut slots = cells.slots.into_iter();
     for s in input {
         // In the order they were read in.
-        out.push(s.cells.keys().filter(|k| parse_ref(k).is_some()).map(|k| (k.to_uppercase().replace('$', ""), slots.next().and_then(OnceCell::into_inner).unwrap_or(Value::Error(ErrorKind::Circ)))).collect());
+        out.push(s.cells.keys().filter(|k| parse_ref(k).is_some()).map(|k| (own(k), slots.next().and_then(OnceCell::into_inner).unwrap_or(Value::Error(ErrorKind::Circ)))).collect());
     }
-    Output { values: out, seen }
+    Output { values: out, seen, rounds }
 }
 
 /// Whether `k` can be a cell.
@@ -874,7 +960,7 @@ mod tests {
     }
 
     fn name(name: &str, sheet: Option<&str>, body: &str) -> Name {
-        Name { name: name.into(), sheet: sheet.map(String::from), body: body.into() }
+        Name::new(name, sheet.map(String::from), body.into())
     }
 
     fn all(w: &Workbook, sheet: usize) -> Vec<String> {

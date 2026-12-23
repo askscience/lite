@@ -20,7 +20,7 @@ use lite_impress::floats::Floats;
 use lite_office::crypt::{self, Lock};
 use lite_office::files;
 use lite_office::keep::{self, Lost};
-use lite_office::repair;
+use lite_office::{repair, strict};
 use lite_ui::grid::Block;
 use lite_ui::text::Weight;
 
@@ -187,7 +187,7 @@ pub enum Damage {
 
 /// Reads a file; of a damaged package what is left of it.
 pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
-    let bytes = Arc::new(bytes);
+    let bytes = Arc::new(strict::loosened(bytes));
     load_whole(name, bytes.clone()).or_else(|e| {
         let Some(r) = (e != LOCKED && keep::is_package(&bytes)).then(|| repair::package(&bytes)).flatten() else { return Err(e) };
         let mut l = load_whole(name, Arc::new(r.file)).map_err(|_| e)?;
@@ -1417,7 +1417,7 @@ mod tests {
                 if d.sheet().filter.is_some() || b.r1 == b.r0 { return false }
                 let (letter, shown) = (engine::col_name(b.c0 as u32), d.shown(b.r1, b.c0).text.clone());
                 let range = block_name(b);
-                d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), condition: None })].into() }));
+                d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), ..Default::default() })].into() }));
                 true
             }),
             ("unfilter", |d| { let had = d.sheet().filter.is_some(); d.change(at(0, 0), |s| { s.unhide_filtered(); s.filter = None }); had }),
@@ -1601,7 +1601,7 @@ mod tests {
             Some(Loaded { wb, floats: drawn, .. }) => {
                 for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
                     let (x, y) = (&a.extras.floats, &b.extras.floats);
-                    let told = x.iter().zip(y).find_map(|(p, q)| Some(floats::same(p, d.floats.as_deref()?, q, drawn.as_ref()?)).flatten());
+                    let told = x.iter().zip(y).find_map(|(p, q)| Some(floats::same((p, a, d.floats.as_deref()?), (q, b, drawn.as_ref()?))).flatten());
                     if let Some(w) = told.or_else(|| (x.len() + a.charts.len() != y.len() + b.charts.len()).then(|| format!("{} for {}", y.len(), x.len()))) {
                         converted.push(format!("{}: pictures and shapes: {w}", a.name));
                     }
@@ -1612,7 +1612,7 @@ mod tests {
                 }
                 for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
                     let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>, own: u32| x.keys().chain(y.keys()).all(|k| x.get(k).copied().unwrap_or(own).abs_diff(y.get(k).copied().unwrap_or(own)) <= 1);
-                    if a.hidden_cols != b.hidden_cols || !a.hidden_rows.is_subset(&b.hidden_rows) || a.hidden != b.hidden && !b.hidden && d.wb.sheets[d.wb.active].name != a.name {
+                    if a.hidden_cols != b.hidden_cols || !a.hidden_to(b.rows).is_subset(&b.hidden_to(a.rows)) || a.hidden != b.hidden && !b.hidden && d.wb.sheets[d.wb.active].name != a.name {
                         converted.push(format!("{}: hidden {:?} {:?} now {:?} {:?}", a.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
                     }
                     if !near(&a.col_widths, &b.col_widths, 110) || !near(&a.row_heights, &b.row_heights, 30) {

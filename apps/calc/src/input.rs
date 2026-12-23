@@ -354,15 +354,26 @@ fn tab_menu(me: &mut Calc, cx: &mut Cx<Calc>, i: usize, at: (f32, f32)) {
     me.sh.menu_at(cx, rows, at, tag::TAB);
 }
 
-/// The values of a filtered column, sorted, with whether each shows.
-fn filter_values(me: &Calc, c: usize) -> Vec<(String, bool)> {
+/// The values of a filtered column, sorted: each with the text it shows and whether its rows
+/// do.
+fn filter_values(me: &Calc, c: usize) -> Vec<(String, String, bool)> {
     let Some(f) = me.d.sheet().filter.as_ref() else { return Vec::new() };
     let Some((a, b)) = parse_range(&f.range, me.d.sheet().rows) else { return Vec::new() };
     let chosen = f.columns.get(&col_name(c as u32)).and_then(|x| x.values.clone());
-    let mut v: Vec<String> = (a.row as usize..b.row as usize).map(|r| workbook::filter_text(me.d.value(r, c))).collect();
-    v.sort_by_key(|s| s.to_lowercase());
-    v.dedup();
-    v.into_iter().map(|s| { let on = chosen.as_ref().is_none_or(|x| x.contains(&s)); (s, on) }).collect()
+    let mut v: Vec<(Option<f64>, String, String)> = (a.row as usize..b.row as usize)
+        .map(|r| {
+            let v = me.d.value(r, c);
+            let number = if let Some(Value::Number(n)) = v { Some(*n) } else { None };
+            (number, me.d.text(me.d.wb.active, &key_of(r, c)), workbook::filter_text(v))
+        })
+        .collect();
+    // Numbers and dates by what they are, then the texts.
+    v.sort_by(|x, y| match (x.0, y.0) {
+        (Some(a), Some(b)) => a.total_cmp(&b),
+        (a, b) => b.is_some().cmp(&a.is_some()).then_with(|| x.1.to_lowercase().cmp(&y.1.to_lowercase())),
+    });
+    v.dedup_by(|x, y| x.2 == y.2);
+    v.into_iter().map(|(_, text, s)| { let on = chosen.as_ref().is_none_or(|x| x.contains(&s)); (s, text, on) }).collect()
 }
 
 fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
@@ -376,7 +387,7 @@ fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
         item(4, t("plugin.calc.filter.remove"), "ui/trash"),
         Entry::Separator,
     ];
-    for (i, (s, on)) in filter_values(me, c).into_iter().enumerate() {
+    for (i, (_, s, on)) in filter_values(me, c).into_iter().enumerate() {
         let label = if s.is_empty() { t("plugin.calc.filter.blank").to_string() } else { s };
         rows.push(Entry::Item(Item::new(100 + i as u32, label, "ui/check").checked(on)));
     }
@@ -512,10 +523,10 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
             n => {
                 let mut v = filter_values(me, me.about);
                 if let Some(x) = v.get_mut(n as usize - 100) {
-                    x.1 = !x.1;
+                    x.2 = !x.2;
                 }
-                let all = v.iter().all(|x| x.1);
-                filter_change(me, cx, |c| c.values = if all { None } else { Some(v.into_iter().filter(|x| x.1).map(|x| x.0).collect()) });
+                let all = v.iter().all(|x| x.2);
+                filter_change(me, cx, |c| c.values = if all { None } else { Some(v.into_iter().filter(|x| x.2).map(|x| x.0).collect()) });
                 let c = me.about;
                 filter_menu(me, cx, c);
             }
@@ -621,7 +632,7 @@ fn text(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, s: &str) {
             }
             me.relayout(cx);
         }
-        tag::CONDITION => filter_change(me, cx, |c| c.condition = (!s.is_empty()).then(|| s.to_string())),
+        tag::CONDITION => filter_change(me, cx, |c| (c.condition, c.second) = ((!s.is_empty()).then(|| s.to_string()), None)),
         tag::CHART_TITLE => chart_change(me, cx, |c| c.title = s.into()),
         tag::CHART_RANGE => {
             let own = me.d.sheet().name.clone();

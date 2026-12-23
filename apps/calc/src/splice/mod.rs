@@ -142,7 +142,7 @@ pub fn changes(a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, now: &BTreeM
         }
     }
     // A look for the whole cell wins over that of its letters.
-    for k in b.rich.keys() {
+    for k in a.rich.keys().chain(b.rich.keys()) {
         if a.letters(k) != b.letters(k) {
             c.content.extend(address(k));
         }
@@ -193,14 +193,16 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         return Some(format!("sheets {:?}", names(back)));
     }
     for ((a, b), values) in back.sheets.iter().zip(&now.sheets).zip(values) {
-        let rows = &a.hidden_rows - &lite_calc_core::workbook::unseen_rows(b, values);
-        if a.hidden_cols != b.hidden_cols || !b.hidden_rows.is_subset(&a.hidden_rows) || !rows.is_empty() {
+        let (has, mut want) = (a.hidden_to(b.rows), b.hidden_to(a.rows));
+        let missing = !want.is_subset(&has);
+        want.extend(lite_calc_core::workbook::hidden_rows(b, values));
+        if a.hidden_cols != b.hidden_cols || missing || !has.is_subset(&want) || a.hidden_rest.is_some() != b.hidden_rest.is_some() {
             return Some(format!("{}: hidden {:?} {:?} for {:?} {:?}", b.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
         }
         let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
             // What an array formula fills has its value of now.
-            if filled.contains_key(k.as_str()) && a.cells.get(k).is_some_and(|v| !v.starts_with('=')) {
+            if filled.contains_key(k.as_str()) && a.cells.get(k).is_some_and(|v| !v.starts_with('=') || v.starts_with("=#")) {
                 continue;
             }
             let (x, y) = (a.cells.get(k).map_or("", String::as_str), b.cells.get(k).map_or("", String::as_str));
@@ -283,6 +285,16 @@ fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workb
 fn same_filter(a: &Sheet, b: &Sheet) -> bool {
     let (Some(x), Some(y)) = (&a.filter, &b.filter) else { return false };
     let range = |r: &str, s: &Sheet| engine::parse_range(r, s.rows);
-    let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.values.clone().map(|v| v.into_iter().collect::<BTreeSet<_>>()), c.1.condition.clone())).collect::<Vec<_>>();
-    range(&x.range, a) == range(&y.range, b) && live(x) == live(y)
+    let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.clone())).collect::<Vec<_>>();
+    // Values that show the same are one in the file.
+    let alike = |(p, q): (&(String, _), &(String, _))| {
+        let (c, d): (&lite_calc_core::workbook::FilterCol, &lite_calc_core::workbook::FilterCol) = (&p.1, &q.1);
+        let held = match (&c.values, &d.values) {
+            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v)),
+            (c, d) => c.is_none() && d.is_none(),
+        };
+        p.0 == q.0 && held && c.condition == d.condition && c.second == d.second
+    };
+    let (p, q) = (live(x), live(y));
+    range(&x.range, a) == range(&y.range, b) && p.len() == q.len() && p.iter().zip(&q).all(alike)
 }

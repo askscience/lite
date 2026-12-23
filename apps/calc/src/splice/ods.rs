@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use lite_calc_core::engine::{self, Pos, Value};
 use lite_calc_core::ods_chart::{self, Lines};
 use lite_calc_core::ods_io::{self, OdsStyles};
-use lite_calc_core::workbook::{hidden_rows, unseen_rows, CellFormat, Chart, Filter, Freeze, Sheet, Workbook, MAX_SHEETS};
+use lite_calc_core::workbook::{hidden_rows, unseen_rows, CellFormat, Chart, Freeze, Sheet, Workbook, MAX_SHEETS};
 use lite_office::xml::{attrs, declare, escape, escape_attr, set_attr, unescape, Edits, Xml, NONE};
 
 use crate::floats::{self, Geo};
@@ -155,7 +155,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         }
         settings = settings.map(|s| entries(&s, &renamed)).transpose()?;
     }
-    new = filters(&new, base, now)?;
+    new = filters(&new, base, now, values)?;
     if base.active != now.active || !renamed.is_empty() || out.len() != old.len() {
         settings = settings.map(|s| shown(&s, &now.sheets[now.active.min(now.sheets.len() - 1)].name)).transpose()?;
     }
@@ -830,9 +830,9 @@ fn shown(src: &str, name: &str) -> Done<String> {
 
 // ---------- Filters ----------
 
-fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
+fn filters(src: &str, base: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>]) -> Done<String> {
     let mut out = src.to_string();
-    for s in &now.sheets {
+    for (s, values) in now.sheets.iter().zip(values) {
         let from = source(base, s);
         let was = from.and_then(|f| base.sheets[f.0].filter.as_ref());
         let copy = from.is_some_and(|f| f.1);
@@ -855,7 +855,7 @@ fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
             of(now.sheets.iter().find(|n| n.origin.id == old.origin.id).map_or(&old.name, |n| &n.name))
         });
         let mut e = Edits::default();
-        let range = s.filter.as_ref().and_then(|f| Some((f, engine::parse_range(&f.range, s.rows)?)));
+        let range = s.filter.as_ref().and_then(|f| engine::parse_range(&f.range, s.rows));
         match (own, range) {
             (Some(o), None) => {
                 if x.attr(o, "table:name").is_some_and(|n| n.starts_with("__Anonymous_Sheet_DB__")) {
@@ -869,10 +869,10 @@ fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
                     }
                 }
             }
-            (own, Some((f, (a, b)))) => {
+            (own, Some((a, b))) => {
                 let q = engine::quote_sheet(&s.name);
                 let to = format!("{q}.{}:{q}.{}", engine::ref_name(a), engine::ref_name(b));
-                let body = like.map_or_else(|| conditions(f, a.col, b.col), |l| kid(&x, l, "table:filter").map_or(String::new(), |f| x.whole(f).to_string()));
+                let body = like.map_or_else(|| ods_io::filter_xml(s, values, (a.col, b.col)), |l| kid(&x, l, "table:filter").map_or(String::new(), |f| x.whole(f).to_string()));
                 match own {
                     Some(o) => {
                         let rest: String = x.children(o).filter(|c| x.name(*c) != "table:filter").map(|c| x.whole(c)).collect();
@@ -904,23 +904,6 @@ fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
     Ok(out)
 }
 
-fn conditions(f: &Filter, lo: u32, hi: u32) -> String {
-    let mut s = String::new();
-    for (letter, c) in &f.columns {
-        let Some(n) = engine::parse_col(letter).filter(|n| (lo..=hi).contains(n)).map(|n| n - lo) else { continue };
-        if let Some(v) = &c.values {
-            let items: String = v.iter().map(|v| format!("<table:filter-set-item table:value=\"{}\"/>", escape_attr(v))).collect();
-            s.push_str(&filled(&format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{}\" table:operator=\"=\">", escape_attr(v.first().map_or("", String::as_str))), &items));
-        } else if let Some(c) = &c.condition {
-            let c = c.trim();
-            let (op, v) = ["<=", ">=", "<>", "<", ">", "="].iter().find_map(|o| c.strip_prefix(o).map(|r| (*o, r.trim()))).unwrap_or(("=", c));
-            let kind = if v.parse::<f64>().is_ok() { " table:data-type=\"number\"" } else { "" };
-            s.push_str(&format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{}\" table:operator=\"{}\"{kind}/>", escape(v), escape(if op == "<>" { "!=" } else { op })));
-        }
-    }
-    if s.is_empty() { s } else { format!("<table:filter><table:filter-and>{s}</table:filter-and></table:filter>") }
-}
-
 // ---------- Charts ----------
 
 /// The objects a piece of XML shows (`Object 1`).
@@ -947,8 +930,12 @@ fn drop_object(p: &mut Parts, name: &str) -> Done<()> {
     Ok(())
 }
 
+/// The name for a new object: no part has it, and nothing in the sheets asks for it (what
+/// it asks for may be missing).
 fn free(p: &Parts) -> String {
-    (1..).map(|n| format!("Object {n}")).find(|n| !p.keys().any(|k| k == n || k.starts_with(&format!("{n}/")))).unwrap_or_default()
+    let sheets = p.get(CONTENT).map(|c| String::from_utf8_lossy(c).into_owned()).unwrap_or_default();
+    let named = |n: &str| sheets.contains(&format!("{n}\""));
+    (1..).map(|n| format!("Object {n}")).find(|n| !p.keys().any(|k| k == n || k.starts_with(&format!("{n}/"))) && !named(n)).unwrap_or_default()
 }
 
 /// A copied sheet gets objects of its own.

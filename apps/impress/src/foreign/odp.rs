@@ -484,8 +484,11 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn picture(&mut self, href: &str) -> Option<String> {
-        let path = href.trim_start_matches("./").to_string();
-        media(self.parts, &Rel { kind: "image".into(), path, outside: false }, self.pics)
+        let path = href.trim_start_matches("./");
+        // One next to the file is told from inside of it.
+        let near = path.strip_prefix("../");
+        let outside = near.is_some() || path.starts_with('/') || path.contains(":/");
+        media(self.parts, &Rel { kind: "image".into(), path: near.unwrap_or(path).to_string(), outside }, self.pics)
     }
 
     fn line(&self, chain: &[At<'a>], by_default: bool) -> Option<Line> {
