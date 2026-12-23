@@ -1248,10 +1248,15 @@ impl Pdf {
         // One press of Fit goes from the page's width to the whole page and back.
         let fit = if self.zoom == Zoom::Width { "plugin.pdf.zoom.fitPage" } else { "plugin.pdf.zoom.fitWidth" };
         v.push((Act::Fit, MenuEntry::action(0, t(fit), Some("ui/expand")).disabled(self.doc.is_none())));
-        // Open comes first in its menu, the zoom before the panels.
+        // The tools' tips are "Name: what to do (key)"; the menu shows the name, and
+        // the key beside it.
+        for (_, e) in v.iter_mut().filter(|(a, _)| tool_key(*a).is_some()) {
+            e.label = tool_name(&e.label).to_string();
+        }
+        // Open comes first in its menu, the zoom before the panels, undo before find.
         v.sort_by_key(|(a, _)| match a {
-            Act::Open | Act::ZoomIn => 0,
-            Act::Save | Act::ZoomOut => 1,
+            Act::Open | Act::ZoomIn | Act::Undo => 0,
+            Act::Save | Act::ZoomOut | Act::Redo => 1,
             Act::SaveAs | Act::Fit => 2,
             _ => 3,
         });
@@ -1262,8 +1267,8 @@ impl Pdf {
             Act::Print => Spot::new(Title::File).keys("Ctrl+P").line(),
             Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
             Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Shift+Z"),
-            Act::Find => Spot::new(Title::Edit).keys("Ctrl+F"),
-            Act::Note | Act::TextBox | Act::Draw | Act::Shape | Act::Link => Spot::new(Title::Insert),
+            Act::Find => Spot::new(Title::Edit).keys("Ctrl+F").line(),
+            Act::Note | Act::TextBox | Act::Draw | Act::Shape | Act::Link => Spot::new(Title::Insert).keys(tool_key(*a).unwrap_or("")),
             Act::Prev => Spot::new(Title::Go).keys("←"),
             Act::Next => Spot::new(Title::Go).keys("→"),
             Act::ZoomIn => Spot::new(Title::View).keys("Ctrl++"),
@@ -1272,6 +1277,24 @@ impl Pdf {
             Act::PageBox | Act::ZoomBox | Act::Fit | Act::Comments | Act::Outline => Spot::new(Title::View),
         })
     }
+}
+
+/// The key of a tool of the Insert menu.
+fn tool_key(a: Act) -> Option<&'static str> {
+    Some(match a {
+        Act::Note => "C",
+        Act::TextBox => "T",
+        Act::Draw => "D",
+        Act::Shape => "R",
+        Act::Link => "L",
+        _ => return None,
+    })
+}
+
+/// The name in a tool's tip.
+fn tool_name(tip: &str) -> &str {
+    let end = tip.find(':').or_else(|| tip.rfind(" (")).unwrap_or(tip.len());
+    tip[..end].trim_end()
 }
 
 impl App for Pdf {

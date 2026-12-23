@@ -1178,8 +1178,12 @@ impl Editor {
         let text = lite_ui::chrome::from_menu(&input::context_entries(self));
         v.extend(text.into_iter().filter(|e| input::context_only(e.id)).map(|e| (MenuKey::Text(e.id), e)));
         v.extend(self.tabs.iter().enumerate().map(|(i, tab)| (MenuKey::Tab(i), MenuEntry::section(0, tab.title(), None, i == self.active))));
-        // New file first, though the bar has it last.
-        v.sort_by_key(|(k, _)| *k != MenuKey::Act(Act::New));
+        // New file first, though the bar has it last, and undo before find.
+        v.sort_by_key(|(k, _)| match k {
+            MenuKey::Act(Act::New) => 0,
+            MenuKey::Text(id) if input::context_spot(*id).menu == Title::Edit => 1,
+            _ => 2,
+        });
         lite_ui::chrome::arrange(v, |k| match k {
             MenuKey::Recent(_) => Spot::new(Title::File).sub(t("plugin.editor.action.recent")),
             MenuKey::Tab(0) => Spot::new(Title::Go).line(),
@@ -1191,7 +1195,7 @@ impl Editor {
                 Act::Save => Spot::new(Title::File).keys("Ctrl+S").line(),
                 Act::SaveAs => Spot::new(Title::File).keys("Ctrl+Shift+S"),
                 Act::SaveAll | Act::Reveal | Act::Recent => Spot::new(Title::File),
-                Act::Find => Spot::new(Title::Edit).keys("Ctrl+F"),
+                Act::Find => Spot::new(Title::Edit).keys("Ctrl+F").line(),
                 Act::Replace => Spot::new(Title::Edit).keys("Ctrl+H"),
                 Act::GoTo => Spot::new(Title::Go).keys("Ctrl+G"),
                 Act::Wrap => Spot::new(Title::View).keys("Alt+Z"),

@@ -135,7 +135,8 @@ impl Files {
         v.push(row(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list").on(self.view == ViewMode::List).at(Spot::new(View).keys("Ctrl+1")));
         let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
         for (i, (f, key)) in TypeFilter::ALL.iter().zip(keys).enumerate() {
-            v.push(MenuEntry::action(cmd::FILTER + i as u32, t(key), None).on(*f == self.filter).at(Spot::new(View).sub(t("plugin.files.filter.label")).line()));
+            let spot = Spot::new(View).sub(t("plugin.files.filter.label"));
+            v.push(MenuEntry::action(cmd::FILTER + i as u32, t(key), None).on(*f == self.filter).at(if i == 0 { spot.line() } else { spot }));
         }
         if self.view == ViewMode::List {
             let sort = |id, key: &'static str, on| MenuEntry::action(id, t(key), None).on(on).at(Spot::new(View).sub(t("plugin.files.menu.sortBy")));
@@ -149,8 +150,14 @@ impl Files {
 
         v.push(row(GO_BACK, "plugin.files.toolbar.back", "ui/chevron-left").disabled(self.history.back.is_empty()).at(Spot::new(Go).keys("Alt+←")));
         v.push(row(GO_FORWARD, "plugin.files.toolbar.forward", "ui/chevron-right").disabled(self.history.forward.is_empty()).at(Spot::new(Go).keys("Alt+→")));
+        // The rail's gaps are lines here.
+        let mut gap = true;
         for (i, p) in self.places.iter().enumerate() {
-            let spot = if i == 0 { Spot::new(Go).line() } else { Spot::new(Go) };
+            if p.kind == PlaceKind::Sep {
+                gap = true;
+                continue;
+            }
+            let spot = if std::mem::take(&mut gap) { Spot::new(Go).line() } else { Spot::new(Go) };
             v.push(MenuEntry::section(PLACE_BASE + i as u32, p.label.as_str(), Some(p.icon), p.path == self.cwd).at(spot));
         }
         v

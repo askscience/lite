@@ -1388,12 +1388,15 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         let Some(w) = rt.cx.win(*id).filter(|w| w.window.as_ref().is_some_and(|r| &r.xdg == xs)) else { return };
         let role = w.window.as_mut().expect("window");
         let m = 2 * role.margin();
-        if w.configured && role.resizing && role.pending != (role.size.0 + m, role.size.1 + m) {
-            if !std::mem::replace(&mut role.asking, true) {
-                w.ui.wl.commit();
-                conn.display().sync(qh, Settle(*id));
+        if w.configured && role.resizing {
+            // sway goes on with the next step only once this one is committed.
+            w.ui.wl.commit();
+            if role.pending != (role.size.0 + m, role.size.1 + m) {
+                if !std::mem::replace(&mut role.asking, true) {
+                    conn.display().sync(qh, Settle { id: *id, sent: false });
+                }
+                return;
             }
-            return;
         }
         rt.resized(*id, qh);
     }
@@ -1405,13 +1408,22 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
 /// sway takes the size a floating window commits for the one it wants, over a newer
 /// one the pointer asked for in the meantime (while the app was painting): the pulled
 /// edge trails and the opposite one shakes. An answer without a new size has it send
-/// the newest first, and only that one is taken.
-struct Settle(Id);
+/// the newest first, and only that one is taken. It asks twice: wlroots sends a new
+/// size after it is done with what the client sent, so after the first answer.
+struct Settle {
+    id: Id,
+    /// The newest size was sent before this answer.
+    sent: bool,
+}
 
 impl<A: App> Dispatch<wayland_client::protocol::wl_callback::WlCallback, Settle> for Runtime<A> {
-    fn event(rt: &mut Self, _: &wayland_client::protocol::wl_callback::WlCallback, _: wayland_client::protocol::wl_callback::Event, id: &Settle, _: &Connection, qh: &QueueHandle<Self>) {
-        if rt.cx.win(id.0).and_then(|w| w.window.as_mut()).is_some_and(|r| std::mem::take(&mut r.asking)) {
-            rt.resized(id.0, qh);
+    fn event(rt: &mut Self, _: &wayland_client::protocol::wl_callback::WlCallback, _: wayland_client::protocol::wl_callback::Event, ask: &Settle, conn: &Connection, qh: &QueueHandle<Self>) {
+        let Some(role) = rt.cx.win(ask.id).and_then(|w| w.window.as_mut()).filter(|r| r.asking) else { return };
+        if ask.sent {
+            role.asking = false;
+            rt.resized(ask.id, qh);
+        } else {
+            conn.display().sync(qh, Settle { id: ask.id, sent: true });
         }
     }
 }
