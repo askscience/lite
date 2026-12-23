@@ -110,15 +110,9 @@ fn on(me: &mut Impress, cx: &mut Cx<Impress>, forward: bool) {
     cx.mark(me.sh.id);
 }
 
-fn room(w: f32, h: f32) -> R {
-    let k = (w / 16.0).min(h / 9.0);
-    let (sw, sh) = ((k * 16.0).floor(), (k * 9.0).floor());
-    (((w - sw) / 2.0).floor(), ((h - sh) / 2.0).floor(), sw, sh)
-}
-
 pub fn paint(me: &mut Impress, cv: &mut Canvas) {
     let (w, h) = (me.sh.w, me.sh.h);
-    let r = room(w, h);
+    let r: R = me.d.st.room(w, h);
     let Some(mut p) = me.show.take() else { return };
     if p.now.is_none() {
         let s = cv.scale();
@@ -126,7 +120,7 @@ pub fn paint(me: &mut Impress, cv: &mut Canvas) {
             let mut c = Canvas::scaled(pm.as_mut(), 0, 0, r.2.ceil() as u32, r.3.ceil() as u32, s);
             let slide = &me.d.st.slides[p.slide];
             let show = Show { bullets: (slide.base.reveal == "bullets").then_some(p.step), ..Default::default() };
-            me.stage.paint(&mut c, &mut me.sh.text, slide, &me.d.st.theme, &me.d.pictures, (0.0, 0.0, r.2, r.3), &show);
+            me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, p.slide, &me.d.pictures, (0.0, 0.0, r.2, r.3), &show);
             p.now = Some(pm);
         }
     }
