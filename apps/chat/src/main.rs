@@ -59,6 +59,8 @@ use view::{Hit, Md, PaintCx, Thread, BPAD, GAP};
 
 const APP: &str = "lite-chat";
 const PANEL_W: u32 = 360;
+/// A question asked aloud waits this long for its yes (LiteAura's `VOICE_ASK_TTL`).
+const CONSENT_TTL: Duration = Duration::from_secs(120);
 const FRAME: u32 = app::FRAME;
 /// Width of the docked surface: the card and the room for its shadow.
 const DOCK_W: u32 = PANEL_W + 2 * FRAME;
@@ -200,6 +202,8 @@ struct Chat {
     failed: bool,
     /// The voice daemon's side: listening, speaking, the spoken question.
     voice: voice::Voice,
+    /// A call that waits for a spoken yes: its conversation and when it was asked.
+    parked: Option<(String, Instant, (String, serde_json::Value))>,
     /// Services that refused the optional fields (thinking, usage), by base and model.
     no_extras: HashSet<String>,
     used: usize,
@@ -602,6 +606,13 @@ impl Chat {
     fn start_turn(&mut self, text: String) {
         let (ctl_tx, ctl_rx) = mpsc::channel();
         let cancel = Cancel::new();
+        let voice = self.voice.by_voice();
+        // Only speech answers a question asked aloud, and only a plain yes runs
+        // the call; any other spoken answer drops it.
+        let consent = if voice { self.parked.take() } else { None }
+            .filter(|(chat, at, _)| *chat == self.conv.id && at.elapsed() < CONSENT_TTL)
+            .filter(|_| agent::prompt::spoken_answer(&text) == agent::prompt::SpokenAnswer::Yes)
+            .map(|(_, _, call)| call);
         let inp = TurnInput {
             ep: self.conf.endpoint(),
             think: self.conf.think_mode(),
@@ -615,6 +626,8 @@ impl Chat {
             allow_all: self.conv.allow_all,
             text,
             context: context_block(),
+            voice,
+            consent,
             conversation: self.conv.id.clone(),
             catalog: None,
         };
@@ -681,10 +694,13 @@ impl Chat {
         self.failed = end.error.is_some();
         // A spoken question gets a spoken answer (voice.json's `speak_replies`).
         let spoken = self.voice.take_spoken();
-        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.reply.trim()) {
+        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.asked_aloud, end.reply.trim()) {
             // Heard, not read: the panel stays as it was.
         } else if spoken && !self.shown() {
             self.show(cx);
+        }
+        if let Some(call) = end.parked {
+            self.parked = Some((self.conv.id.clone(), Instant::now(), call));
         }
         self.conv.log = end.log;
         self.conv.apps = end.apps;
@@ -1122,6 +1138,11 @@ impl Chat {
         self.update_link();
         match out {
             voice::Outcome::None => {}
+            voice::Outcome::Listen => {
+                if self.live.is_none() && self.voice.listen() {
+                    self.update_link();
+                }
+            }
             voice::Outcome::Level(l) => {
                 lite_ui::app::send("lite-dock", &format!("ai level {l:.2}"));
             }
@@ -2510,6 +2531,7 @@ fn main() {
             link: ai::Link::default(),
             failed: false,
             voice: voice::Voice::default(),
+            parked: None,
             no_extras: HashSet::new(),
             used,
             tx,

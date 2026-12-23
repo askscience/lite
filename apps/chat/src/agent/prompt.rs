@@ -2,6 +2,8 @@
 //! cache it), the per-turn `## Context` block, and the notes of the loop
 //! (LiteAura's `agent.rs`, `agent_runner.rs`, `chat_summary.rs`).
 
+use serde_json::Value;
+
 /// How the summary of a chat's earlier part opens.
 pub const SUMMARY_NOTE: &str = "Notes on the earlier part of this chat (summarized):";
 
@@ -40,6 +42,74 @@ Calling one of its tools directly also loads it.\n\
 /// The `## Context` block that opens a turn's user message, then the message.
 pub fn user_message(context: &str, text: &str) -> String {
     format!("## Context\n{}\n\n## The user's message\n{}", context.trim(), text.trim())
+}
+
+/// How to answer a spoken question (LiteAura's `voice_style_block`). It goes
+/// with the message, not in the system prompt, which stays the same.
+pub const VOICE_STYLE: &str = "## Reply style (voice)\n\
+This message was spoken and your reply is read aloud, so answer the way you would say it:\n\
+- Plain conversational prose. No Markdown at all: no lists, headings, bold, tables, code blocks, emoji or asterisks.\n\
+- Short, natural sentences. Write numbers, dates and units the way they are spoken.\n\
+- Instead of a list, name two or three things inside a sentence.\n\
+- If you need something from the user, ask it in one short sentence, as in a conversation. Nothing is shown to choose from: they answer by voice.\n\
+- Give the whole answer, then stop: no padding, no recap.";
+
+pub const QUESTION_ALOUD: &str = "There is no card in a spoken turn. Ask the user this now, aloud, in one short sentence in their language, \
+naming the options inside the sentence, then stop: do not call a tool and do not choose for them. Their next message is the answer.";
+
+pub const PLAN_ALOUD: &str = "There is no card in a spoken turn. Tell the user the plan now, aloud, in two or three short sentences in their language, \
+and ask whether to go ahead. Then stop: do not call a tool. Carry the plan out only if their next message agrees.";
+
+/// A tool that needs approval, in a spoken turn: parked until the user's yes.
+pub fn consent_aloud(tool: &str, args: &Value) -> String {
+    format!(
+        "Not run yet: {tool} needs the user's spoken consent. Ask them now, in one short spoken sentence in their language, \
+whether to go ahead with exactly this, saying it in plain words: {tool} {args}. Then stop: do not call the tool again. \
+They answer yes or no by voice, and it runs when they say yes."
+    )
+}
+
+/// The parked call ran after the user's spoken yes.
+pub fn consented_note(tool: &str, args: &Value, result: &str) -> String {
+    format!("[Done] The user agreed aloud, so {tool} {args} just ran. Do not call it again. Its result: {result}\n\nTell the user how it went.")
+}
+
+/// What a short spoken answer to a yes/no question means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpokenAnswer {
+    Yes,
+    No,
+    /// Neither: a remark, a new request, anything longer than a few words.
+    Other,
+}
+
+/// Reads a spoken yes or no (LiteAura's `approval::spoken_answer`): strict, as
+/// a yes runs something that cannot be undone.
+pub fn spoken_answer(message: &str) -> SpokenAnswer {
+    const YES: &[&str] = &[
+        "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "confirmed", "go ahead", "do it", "please do", "si", "sì", "certo", "va bene", "procedi",
+        "conferma", "confermo", "fallo", "d'accordo", "oui", "d'accord", "vas-y", "ja", "klar", "mach das", "sí", "claro", "vale", "adelante", "hazlo", "sim",
+        "pode", "da", "tak", "да", "давай",
+    ];
+    const NO: &[&str] = &[
+        "no", "nope", "don't", "do not", "cancel", "stop", "annulla", "non", "lascia stare", "annule", "nein", "abbrechen", "nao", "não", "cancela", "nie",
+        "нет",
+    ];
+    let cleaned: String = message.trim().to_lowercase().chars().map(|c| if matches!(c, '.' | ',' | '!' | '?' | ';' | ':') { ' ' } else { c }).collect();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    if words.is_empty() || words.len() > 4 {
+        return SpokenAnswer::Other;
+    }
+    let text = words.join(" ");
+    let starts = |list: &[&str]| list.iter().any(|w| text.strip_prefix(w).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')));
+    // "no" first: "no, don't" is never read through a later "ok".
+    if starts(NO) {
+        SpokenAnswer::No
+    } else if starts(YES) {
+        SpokenAnswer::Yes
+    } else {
+        SpokenAnswer::Other
+    }
 }
 
 /// The context lines: now, the open windows, the language.
@@ -169,6 +239,19 @@ pub fn language_name(code: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spoken_answers_are_read_strictly() {
+        for yes in ["Yes.", "sì", "Si, procedi", "ok", "Va bene!", "go ahead", "oui"] {
+            assert_eq!(spoken_answer(yes), SpokenAnswer::Yes, "{yes}");
+        }
+        for no in ["No", "no, don't", "annulla", "No ok", "nein", "non farlo"] {
+            assert_eq!(spoken_answer(no), SpokenAnswer::No, "{no}");
+        }
+        for other in ["", "yes but send it to Anna instead please", "what time is it", "note", "sicuro?"] {
+            assert_eq!(spoken_answer(other), SpokenAnswer::Other, "{other}");
+        }
+    }
 
     #[test]
     fn system_prompt_is_stable_and_carries_the_index() {

@@ -21,16 +21,20 @@ use lite_voice::client::{Reply, DAEMON};
 use lite_voice::engine::{Error, Event};
 use lite_voice::{lang, models, paths, piper, Voice};
 
-/// The worker tells the main loop it finished (sent to our own socket).
-const DONE: &str = "\u{1}done";
+/// The worker tells the main loop it finished (sent to our own socket), with
+/// its job's number: one that gave way to a newer job must not end that one.
+const DONE: &str = "\u{1}done ";
 
 struct Job {
+    number: u64,
     kind: &'static str,
     stop: Arc<AtomicBool>,
     handle: std::thread::JoinHandle<()>,
 }
 
 struct Daemon {
+    /// Jobs started so far.
+    jobs: u64,
     sock: UnixDatagram,
     voice: Arc<Voice>,
     job: Option<Job>,
@@ -64,7 +68,7 @@ pub fn run(first: Option<String>) -> i32 {
     let _ = sock.set_nonblocking(true);
     let voice = Voice::new();
     let exit_after = Duration::from_secs(if voice.tier == Tier::Minimal { 180 } else { 600 });
-    let mut d = Daemon { sock, voice: Arc::new(voice), job: None, last_request: Instant::now(), exit_after, reload: false, quit: false };
+    let mut d = Daemon { jobs: 0, sock, voice: Arc::new(voice), job: None, last_request: Instant::now(), exit_after, reload: false, quit: false };
     if let Some(m) = first {
         d.command(&m);
     }
@@ -134,10 +138,9 @@ impl Daemon {
     }
 
     fn command(&mut self, msg: &str) {
-        if msg == DONE {
-            if let Some(j) = self.job.take() {
-                let _ = j.handle.join();
-            }
+        if let Some(number) = msg.strip_prefix(DONE) {
+            let Some(j) = self.job.take_if(|j| number.parse() == Ok(j.number)) else { return };
+            let _ = j.handle.join();
             if self.reload {
                 self.reload = false;
                 self.reload_voice();
@@ -352,12 +355,14 @@ impl Daemon {
         let voice = self.voice.clone();
         let app = app.to_string();
         let s = stop.clone();
+        self.jobs += 1;
+        let number = self.jobs;
         let handle = std::thread::spawn(move || {
             work(&voice, &s, &app);
             reply(&app, &Reply::State("idle".into()));
-            lite_voice::client::send(DONE);
+            lite_voice::client::send(&format!("{DONE}{number}"));
         });
-        self.job = Some(Job { kind, stop, handle });
+        self.job = Some(Job { number, kind, stop, handle });
         self.write_state();
     }
 
