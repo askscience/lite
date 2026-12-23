@@ -58,5 +58,17 @@
   "lite.office.unlock": "Avaa",
   "lite.office.wrongPassword": "Väärä salasana.",
   "lite.office.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
-  "lite.office.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu"
+  "lite.office.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
+  "lite.office.monthsShort": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
+  "lite.office.weekdaysShort": "ma,ti,ke,to,pe,la,su",
+  "lite.office.titleOnly": "Vain otsikko",
+  "lite.office.centeredText": "Keskitetty teksti",
+  "lite.office.hideSlide": "Piilota dia",
+  "lite.office.hideRows": "Piilota rivit",
+  "lite.office.showRows": "Näytä rivit",
+  "lite.office.hideColumns": "Piilota sarakkeet",
+  "lite.office.showColumns": "Näytä sarakkeet",
+  "lite.office.openLink": "Avaa linkki",
+  "lite.office.linkFailed": "Linkkiä ei voi avata",
+  "lite.office.notAllowed": "Solu ei hyväksy tätä arvoa"
 }

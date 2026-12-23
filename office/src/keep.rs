@@ -505,7 +505,8 @@ pub fn write_package(parts: &BTreeMap<String, Vec<u8>>) -> Option<Vec<u8>> {
     Some(zip.finish().ok()?.into_inner())
 }
 
-fn manifest_add(manifest: &[u8], entries: &[(String, String)]) -> Option<Vec<u8>> {
+/// The list of an OpenDocument package's files with more of them: name and type.
+pub fn manifest_add(manifest: &[u8], entries: &[(String, String)]) -> Option<Vec<u8>> {
     let s = std::str::from_utf8(manifest).ok()?;
     let at = s.rfind("</manifest:manifest>")?;
     let mut out = s[..at].to_string();

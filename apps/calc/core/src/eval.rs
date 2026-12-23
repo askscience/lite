@@ -66,6 +66,8 @@ pub struct Input<'a> {
     pub kept: Option<&'a BTreeMap<String, Kept>>,
     /// Rows a filter hides, for `SUBTOTAL`.
     pub hidden: Option<&'a BTreeSet<u32>>,
+    /// Rows hidden by hand.
+    pub concealed: Option<&'a BTreeSet<u32>>,
 }
 
 pub struct Output {
@@ -336,6 +338,7 @@ pub struct Eval<'s> {
     c: &'s Cells<'s>,
     scope: &'s Scope<'s>,
     hidden: Vec<Option<&'s BTreeSet<u32>>>,
+    concealed: Vec<Option<&'s BTreeSet<u32>>>,
     grids: RefCell<HashMap<(Key, Key), Rc<Grid<'s>>>>,
     held: Cell<usize>,
     /// Ranges whose formulas are all worked out, and whether one of them goes round.
@@ -361,7 +364,11 @@ pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
             collect(a, out);
             collect(b, out);
         }
-        Expr::Call(_, args) => args.iter().for_each(|a| collect(a, out)),
+        Expr::Call(name, args) => {
+            // These ask where cells are, not what is in them.
+            let place = matches!(name.as_str(), "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "OFFSET" | "ISFORMULA") && matches!(args.first(), Some(Expr::Ref(_) | Expr::Range(..)));
+            args.iter().skip(usize::from(place)).for_each(|a| collect(a, out));
+        }
         _ => {}
     }
 }
@@ -395,6 +402,42 @@ impl<'s> Eval<'s> {
 
     pub fn is_hidden(&self, k: Key) -> bool {
         self.hidden.get(k.sheet as usize).copied().flatten().is_some_and(|h| h.contains(&k.row))
+    }
+
+    pub fn is_concealed(&self, k: Key) -> bool {
+        self.concealed.get(k.sheet as usize).copied().flatten().is_some_and(|h| h.contains(&k.row))
+    }
+
+    /// What a formula without its `=` comes to at a cell that does not hold it; it reads
+    /// lists as array formulas do.
+    pub(crate) fn work_out(&self, src: &str, at: Key) -> Value {
+        let e = match crate::engine::parse_formula(src, at, self.scope) {
+            Ok(e) => e,
+            Err(k) => return Value::Error(k),
+        };
+        let was = (self.at.replace(at), self.deep.replace(1));
+        let v = match self.eval(&e) {
+            Arg::Range(g) => g.get(0, 0).unwrap_or(&EMPTY).clone(),
+            a => a.one().clone(),
+        };
+        self.at.set(was.0);
+        self.deep.set(was.1);
+        v
+    }
+
+    /// All a formula comes to, when it is several cells or values.
+    pub(crate) fn work_out_all(&self, src: &str, at: Key, most: usize) -> Vec<Value> {
+        let Ok(e) = crate::engine::parse_formula(src, at, self.scope) else { return Vec::new() };
+        let was = (self.at.replace(at), self.deep.replace(1));
+        let mut out = Vec::new();
+        self.eval(&e).each(&mut |v| {
+            if out.len() < most {
+                out.push(v.clone());
+            }
+        });
+        self.at.set(was.0);
+        self.deep.set(was.1);
+        out
     }
 
     /// The formula in a cell, without `=`.
@@ -755,14 +798,12 @@ fn now_serial() -> f64 {
     crate::numfmt::serial_from_ymd(t.year() as i64, t.month() as i64, t.day() as i64) + (t.num_seconds_from_midnight() as f64) / 86_400.0
 }
 
-/// What every cell of every sheet comes to, one map a sheet.
-pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
-    let scope = Scope::new(input.iter().map(|s| s.name), names, tables);
-    let cells = Cells::new(input);
-    let ev = Eval {
-        c: &cells,
-        scope: &scope,
+fn new_eval<'s>(cells: &'s Cells<'s>, scope: &'s Scope<'s>, input: &[Input<'s>]) -> Eval<'s> {
+    Eval {
+        c: cells,
+        scope,
         hidden: input.iter().map(|s| s.hidden).collect(),
+        concealed: input.iter().map(|s| s.concealed).collect(),
         grids: Default::default(),
         held: Cell::new(0),
         done: Default::default(),
@@ -773,7 +814,33 @@ pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
         dice: Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) | 1),
         seen: Default::default(),
         lists: Default::default(),
-    };
+    }
+}
+
+/// Runs `f` with a workbook whose values are known, to work out more formulas with them.
+/// `only`: the one sheet they read.
+pub(crate) fn with_values<T>(wb: &crate::workbook::Workbook, values: &[BTreeMap<String, Value>], only: Option<usize>, f: impl FnOnce(&Eval) -> T) -> T {
+    let none = BTreeMap::new();
+    let input: Vec<Input> = wb.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: if only.is_none_or(|o| o == i) { &s.cells } else { &none }, arrays: None, kept: None, hidden: None, concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()) }).collect();
+    let cells = Cells::new(&input);
+    let mut slot = 0;
+    for (i, s) in input.iter().enumerate() {
+        for k in s.cells.keys().filter(|k| parse_ref(k).is_some()) {
+            if cells.of[slot] != NONE {
+                let _ = cells.slots[slot].set(values.get(i).and_then(|v| v.get(k)).cloned().unwrap_or(Value::Empty));
+            }
+            slot += 1;
+        }
+    }
+    let scope = Scope::new(input.iter().map(|s| s.name), &wb.names, &wb.tables);
+    f(&new_eval(&cells, &scope, &input))
+}
+
+/// What every cell of every sheet comes to, one map a sheet.
+pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
+    let scope = Scope::new(input.iter().map(|s| s.name), names, tables);
+    let cells = Cells::new(input);
+    let ev = new_eval(&cells, &scope, input);
     for i in 0..cells.fx.len() {
         if cells.slots[cells.fx[i].slot as usize].get().is_none() {
             ev.work(i as u32);
@@ -1007,5 +1074,14 @@ mod tests {
         let v = Workbook { sheets: vec![s], ..Default::default() }.evaluate().remove(0);
         assert_eq!((&v["D1"], &v["D20000"]), (&Value::Number(20_001.0), &Value::Number(2.0)));
         assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn where_cells_are_is_no_circle() {
+        let w = Workbook { sheets: vec![sheet("S", &[("A1", "=COLUMNS(A1:C5)"), ("B2", "=ROW(A1:B9)"), ("C3", "=SUM(OFFSET(C3,1,0,2,1))"), ("C4", "2"), ("C5", "3"), ("D1", "=ROWS(D1:D4)+COLUMN(D1)")])], ..Default::default() };
+        let v = w.evaluate().remove(0);
+        for (k, n) in [("A1", 3.0), ("B2", 1.0), ("C3", 5.0), ("D1", 8.0)] {
+            assert_eq!(v[k], Value::Number(n), "{k}");
+        }
     }
 }

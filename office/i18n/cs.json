@@ -58,5 +58,17 @@
   "lite.office.unlock": "Otevřít",
   "lite.office.wrongPassword": "Nesprávné heslo.",
   "lite.office.weekdays": "pondělí,úterý,středa,čtvrtek,pátek,sobota,neděle",
-  "lite.office.months": "ledna,února,března,dubna,května,června,července,srpna,září,října,listopadu,prosince"
+  "lite.office.months": "ledna,února,března,dubna,května,června,července,srpna,září,října,listopadu,prosince",
+  "lite.office.monthsShort": "led,úno,bře,dub,kvě,čen,čec,srp,zář,říj,lis,pro",
+  "lite.office.weekdaysShort": "po,út,st,čt,pá,so,ne",
+  "lite.office.titleOnly": "Jen nadpis",
+  "lite.office.centeredText": "Text na středu",
+  "lite.office.hideSlide": "Skrýt snímek",
+  "lite.office.hideRows": "Skrýt řádky",
+  "lite.office.showRows": "Zobrazit řádky",
+  "lite.office.hideColumns": "Skrýt sloupce",
+  "lite.office.showColumns": "Zobrazit sloupce",
+  "lite.office.openLink": "Otevřít odkaz",
+  "lite.office.linkFailed": "Tento odkaz nelze otevřít",
+  "lite.office.notAllowed": "Tato buňka tuto hodnotu nepřijímá"
 }

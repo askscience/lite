@@ -14,6 +14,7 @@ mod args;
 mod doc;
 mod icons;
 mod input;
+mod marks;
 mod mcp;
 mod print;
 mod splice;
@@ -35,6 +36,7 @@ use lite_ui::dnd::Dropped;
 use lite_ui::field::TextField;
 use lite_ui::filechooser::{Filter, Options};
 use lite_ui::grid::{Axis, Block, Grid};
+use lite_ui::tip::Tip;
 use lite_ui::{i18n, Canvas, Key, R};
 
 use doc::{Doc, Format, Loaded};
@@ -51,6 +53,7 @@ pub fn t(key: &str) -> &str {
 /// The user's way of writing numbers and dates.
 pub fn locale() -> Locale {
     Locale::of(i18n::language(), i18n::tn("plugin.calc.value", "true"), i18n::tn("plugin.calc.value", "false"))
+        .names(["months", "monthsShort"].map(|k| i18n::tn("lite.office", k)), ["weekdays", "weekdaysShort"].map(|k| i18n::tn("lite.office", k)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -71,6 +74,7 @@ pub enum Act {
     Center,
     Right,
     Wrap,
+    Size,
     Borders,
     Number,
     Clear,
@@ -95,6 +99,7 @@ pub mod tag {
     pub const TAB: u32 = 11;
     pub const ZOOM: u32 = 12;
     pub const CHART: u32 = 13;
+    pub const SIZE: u32 = 14;
     pub const OPEN: u32 = 20;
     pub const SAVE_AS: u32 = 21;
     pub const INK_CODE: u32 = 30;
@@ -111,6 +116,7 @@ pub mod tag {
     pub const DELETE: u32 = 54;
     pub const DELETE_SHEET: u32 = 55;
     pub const PASSWORD: u32 = 56;
+    pub const CHECK: u32 = 57;
 }
 
 /// A protected file waiting for its password.
@@ -196,6 +202,14 @@ pub struct Calc {
     /// word is in it, and whether the arrows went to one.
     pub hints: Autocomplete,
     pub hint: (usize, usize, bool),
+    /// What each of `hints` puts in the cell, when they are what the cell takes.
+    pub picks: Option<Vec<String>>,
+    /// Notes, links and what a cell takes, beside the cells they are of.
+    pub tips: Vec<Tip>,
+    /// The button that opens the list of the active cell.
+    pub arrow: Option<R>,
+    /// The pointer is on the window.
+    pub over: bool,
     pub copied: Option<input::Copied>,
     pub jobs: Jobs<Answer>,
     pub recover: Vec<Recovery>,
@@ -254,6 +268,10 @@ impl Calc {
             then: Vec::new(),
             hints: Autocomplete::new(""),
             hint: (0, 0, false),
+            picks: None,
+            tips: Vec::new(),
+            arrow: None,
+            over: false,
             copied: None,
             jobs: Jobs::new().expect("a socket pair"),
             recover: Vec::new(),
@@ -290,6 +308,7 @@ impl Calc {
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.edit = None;
         self.hints.close();
+        self.picks = None;
         self.then.clear();
         self.chart = None;
         self.copied = None;
@@ -493,14 +512,12 @@ impl Calc {
 
     /// The sheet's sizes changed (or another sheet shows): the grid's axes anew.
     pub fn axes(&mut self) {
-        let i = self.d.wb.active;
-        self.hidden = lite_calc_core::workbook::hidden_rows(self.d.sheet(), &self.d.values[i]);
+        let (rows, hidden) = self.d.heights();
+        self.hidden = hidden;
+        let cols = self.d.widths();
         let s = self.d.sheet();
-        let own: std::collections::BTreeMap<usize, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
-        self.grid.cols = Axis::new(s.cols as usize, COL_W, own);
-        let mut own: std::collections::BTreeMap<usize, f32> = s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<usize>().ok()?.checked_sub(1)?, *v as f32))).collect();
-        own.extend(self.hidden.iter().map(|r| (*r as usize - 1, 0.0)));
-        self.grid.rows = Axis::new(s.rows as usize, ROW_H, own);
+        self.grid.cols = Axis::new(s.cols as usize, COL_W, cols);
+        self.grid.rows = Axis::new(s.rows as usize, ROW_H, rows);
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
@@ -589,7 +606,32 @@ impl Calc {
         if reveal && self.grid.reveal(active.0, active.1) {
             cx.mark_area(self.sh.id, g_rect(self));
         }
+        self.retip(cx);
         self.sync(cx);
+    }
+
+    /// Whether the cell is in view: not scrolled away, nor under the frozen ones.
+    pub fn on_view(&self, r: usize, c: usize) -> bool {
+        let b = self.grid.merged_at(r, c).unwrap_or(Block { r0: r, c0: c, r1: r, c1: c });
+        let (rows, cols) = self.grid.visible();
+        let (fr, fc) = self.grid.frozen;
+        (b.r0 < fr || (b.r0 < rows.end && b.r1 >= rows.start)) && (b.c0 < fc || (b.c0 < cols.end && b.c1 >= cols.start)) && self.grid.rows.size(b.r0) > 0.0 && self.grid.cols.size(b.c0) > 0.0
+    }
+
+    /// The cards beside the cells after the pointer or the selection moved.
+    pub fn retip(&mut self, cx: &mut Cx<Self>) {
+        let (tips, arrow) = (std::mem::take(&mut self.tips), self.arrow);
+        view::place_tips(self);
+        let old = tips.iter().filter(|t| !self.tips.contains(t));
+        let new = self.tips.iter().filter(|t| !tips.contains(t));
+        for t in old.chain(new) {
+            cx.mark_area(self.sh.id, t.area());
+        }
+        if arrow != self.arrow {
+            for r in [arrow, self.arrow].into_iter().flatten() {
+                cx.mark_area(self.sh.id, r);
+            }
+        }
     }
 
     pub fn set_zoom(&mut self, cx: &mut Cx<Self>, z: f32) {

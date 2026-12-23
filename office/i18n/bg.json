@@ -58,5 +58,17 @@
   "lite.office.unlock": "Отваряне",
   "lite.office.wrongPassword": "Грешна парола.",
   "lite.office.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
-  "lite.office.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември"
+  "lite.office.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
+  "lite.office.monthsShort": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
+  "lite.office.weekdaysShort": "пн,вт,ср,чт,пт,сб,нд",
+  "lite.office.titleOnly": "Само заглавие",
+  "lite.office.centeredText": "Центриран текст",
+  "lite.office.hideSlide": "Скриване на слайда",
+  "lite.office.hideRows": "Скриване на редовете",
+  "lite.office.showRows": "Показване на редовете",
+  "lite.office.hideColumns": "Скриване на колоните",
+  "lite.office.showColumns": "Показване на колоните",
+  "lite.office.openLink": "Отваряне на връзката",
+  "lite.office.linkFailed": "Тази връзка не може да се отвори",
+  "lite.office.notAllowed": "Тази клетка не приема тази стойност"
 }

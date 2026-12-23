@@ -31,6 +31,12 @@ lite-calc --mcp           # the MCP server
 - A spreadsheet file dropped on the window opens.
 - **Numbers and dates** in the user's language, both shown and typed
   (`1.234,5`, `12/3/2026`, `15%`, a currency), stored without it.
+- **Format codes** of files (`core/src/numfmt.rs`), in cells, `TEXT` and MCP: sections,
+  conditions and colors (`[Red]`, `[<100]`), places (`000-00-0000`, `??.??`), thousands
+  (`0.0,,"M"`), exponents, fractions (`# ??/16`), time that goes on (`[h]:mm`), parts of
+  a second, names of months and days in the user's language, signs at the left edge
+  (`_($* #,##0.00_)`), text sections. They go from `.xlsx` to `.ods` and back.
+- Dates that count **from 1904**, as in the workbooks of old Macs.
 - **Formatting row**: bold, italic, underline, strike, colors, fill, borders,
   alignment both ways, wrap, number formats, decimals. It folds when narrow.
 - **Data**: sort a range or the table around the cell, filter by values or a

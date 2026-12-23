@@ -32,11 +32,22 @@ pub struct Style {
     pub gap: f32,
     /// The smallest scale the text may shrink to (1: it never does).
     pub shrink: f32,
+    /// Added after every letter, times the size.
+    pub spacing: f32,
+}
+
+/// Letters set apart, or closer, by a part of their size.
+struct Spaced<'a, M>(&'a M, f32);
+
+impl<M: Metrics> Metrics for Spaced<'_, M> {
+    fn adv(&self, c: char, size: f32, w: Weight) -> f32 {
+        self.0.adv(c, size, w) + self.1 * size
+    }
 }
 
 impl Style {
     pub fn new(size: f32, color: Color) -> Style {
-        Style { size, weight: Weight::Regular, line: 1.35, color, align: 0, valign: 0, bullets: None, gap: 0.0, shrink: 1.0 }
+        Style { size, weight: Weight::Regular, line: 1.35, color, align: 0, valign: 0, bullets: None, gap: 0.0, shrink: 1.0, spacing: 0.0 }
     }
 }
 
@@ -77,6 +88,7 @@ pub fn layout(text: &str, st: &Style, w: f32, h: f32, m: &impl Metrics) -> Layou
 /// The same at a scale worked out before (a file that stores it).
 pub fn at_scale(text: &str, st: &Style, w: f32, h: f32, scale: f32, m: &impl Metrics) -> Layout {
     let _page = crate::theme::unscaled();
+    let m = &Spaced(m, st.spacing);
     let size = st.size * scale;
     let lh = size * st.line;
     let indent = st.bullets.map_or(0.0, |b| b.0 * scale);
@@ -133,7 +145,16 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, s: &str, l: &Layout, st: &Style, 
             let r = size * 0.13 * z;
             fill_circle(cv, x + (line.x - indent * l.scale) * z + r, top + lh * 0.52 * z, r.max(1.0), c);
         }
-        text.draw(cv, &s[line.start..line.end], x + line.x * z, base, size * z, st.weight, st.color);
+        if st.spacing == 0.0 {
+            text.draw(cv, &s[line.start..line.end], x + line.x * z, base, size * z, st.weight, st.color);
+            continue;
+        }
+        let mut at = x + line.x * z;
+        for (i, c) in s[line.start..line.end].char_indices() {
+            let i = line.start + i;
+            text.draw(cv, &s[i..i + c.len_utf8()], at, base, size * z, st.weight, st.color);
+            at += Spaced(&*text, st.spacing).adv(c, size, st.weight) * z;
+        }
     }
 }
 
@@ -145,6 +166,7 @@ impl Layout {
     /// The left edge of the character at byte `at`: x, top, height.
     pub fn caret(&self, s: &str, st: &Style, at: usize, m: &impl Metrics) -> (f32, f32, f32) {
         let _page = crate::theme::unscaled();
+        let m = &Spaced(m, st.spacing);
         let size = st.size * self.scale;
         let Some(l) = self.lines.get(self.line_of(at)) else { return (0.0, 0.0, size) };
         let upto = at.clamp(l.start, l.next.min(s.len()).max(l.start));
@@ -154,6 +176,7 @@ impl Layout {
     /// The byte nearest a point of the box.
     pub fn at(&self, s: &str, st: &Style, x: f32, y: f32, m: &impl Metrics) -> usize {
         let _page = crate::theme::unscaled();
+        let m = &Spaced(m, st.spacing);
         let size = st.size * self.scale;
         let lh = size * st.line;
         let Some(l) = self.lines.iter().find(|l| y < l.y + lh).or(self.lines.last()) else { return 0 };
@@ -171,6 +194,7 @@ impl Layout {
     /// The boxes covering `a..b`, in the box's units.
     pub fn range(&self, s: &str, st: &Style, a: usize, b: usize, m: &impl Metrics) -> Vec<R> {
         let _page = crate::theme::unscaled();
+        let m = &Spaced(m, st.spacing);
         let size = st.size * self.scale;
         let lh = size * st.line;
         let w = |from: usize, to: usize| m.width(&s[from..to], size, st.weight);
@@ -184,6 +208,35 @@ impl Layout {
                 (l.x + w(l.start, p), l.y, w(p, q) + more, lh)
             })
             .collect()
+    }
+}
+
+/// Text laid out in lines, as the [`Editor`] needs it: a [`Layout`] in one style, or
+/// `richbox`'s with many.
+pub trait Lines {
+    /// Bytes where line `n` starts and ends, and a height inside of it.
+    fn line(&self, n: usize) -> Option<(usize, usize, f32)>;
+    fn line_of(&self, at: usize) -> usize;
+    /// The left edge of the character at byte `at`: x, top, height.
+    fn caret(&self, s: &str, at: usize) -> (f32, f32, f32);
+    /// The byte nearest a point of the box.
+    fn at(&self, s: &str, x: f32, y: f32) -> usize;
+}
+
+struct Plain<'a, M: Metrics>(&'a Layout, &'a Style, &'a M);
+
+impl<M: Metrics> Lines for Plain<'_, M> {
+    fn line(&self, n: usize) -> Option<(usize, usize, f32)> {
+        self.0.lines.get(n).map(|l| (l.start, l.end, l.y + 0.5))
+    }
+    fn line_of(&self, at: usize) -> usize {
+        self.0.line_of(at)
+    }
+    fn caret(&self, s: &str, at: usize) -> (f32, f32, f32) {
+        self.0.caret(s, self.1, at, self.2)
+    }
+    fn at(&self, s: &str, x: f32, y: f32) -> usize {
+        self.0.at(s, self.1, x, y, self.2)
     }
 }
 
@@ -211,6 +264,8 @@ pub struct Editor {
     /// Letters typed in a row are one step.
     typing: bool,
     pub single: bool,
+    /// Shift and Enter put this in: a line break inside the paragraph.
+    pub soft: Option<char>,
 }
 
 fn before(s: &str, at: usize) -> usize {
@@ -263,7 +318,7 @@ impl Editor {
 
     /// Puts `s` in place of the selection.
     pub fn insert(&mut self, s: &str) {
-        let s: String = s.chars().filter(|c| (*c == '\n' && !self.single) || !c.is_control()).collect();
+        let s: String = s.chars().filter(|c| (*c == '\n' && !self.single) || !c.is_control() || (self.soft.is_some() && (Some(*c) == self.soft || *c == '\t'))).collect();
         let one = s.chars().count() == 1 && s != "\n" && s != " ";
         if !(one && self.typing && self.cursor == self.anchor) {
             self.step();
@@ -299,6 +354,11 @@ impl Editor {
     }
 
     pub fn key(&mut self, k: Key, l: &Layout, st: &Style, m: &impl Metrics) -> Event {
+        self.press(k, &Plain(l, st, m))
+    }
+
+    /// The same for text laid out any way.
+    pub fn press(&mut self, k: Key, l: &impl Lines) -> Event {
         let _page = crate::theme::unscaled();
         let letter = k.letter.map(|c| c.to_ascii_lowercase());
         if k.ctrl && !k.alt {
@@ -331,9 +391,9 @@ impl Editor {
             if n < 0 {
                 return 0;
             }
-            let Some(t) = l.lines.get(n as usize) else { return e.text.len() };
-            let x = l.caret(&e.text, st, e.cursor, m).0;
-            l.at(&e.text, st, x, t.y + 0.5, m)
+            let Some(t) = l.line(n as usize) else { return e.text.len() };
+            let x = l.caret(&e.text, e.cursor).0;
+            l.at(&e.text, x, t.2)
         };
         let to = match (k.code, k.ctrl) {
             (code::LEFT, _) if !k.shift && self.selection().is_some() => self.selection().map_or(0, |s| s.0),
@@ -344,8 +404,8 @@ impl Editor {
             (code::RIGHT, true) => word_right(&self.text, self.cursor),
             (code::UP, _) => vertical(self, -1),
             (code::DOWN, _) => vertical(self, 1),
-            (code::HOME, false) => l.lines.get(l.line_of(self.cursor)).map_or(0, |l| l.start),
-            (code::END, false) => l.lines.get(l.line_of(self.cursor)).map_or(0, |l| l.end),
+            (code::HOME, false) => l.line(l.line_of(self.cursor)).map_or(0, |l| l.0),
+            (code::END, false) => l.line(l.line_of(self.cursor)).map_or(0, |l| l.1),
             (code::HOME, true) => 0,
             (code::END, true) => self.text.len(),
             (code::BACKSPACE, w) => {
@@ -359,7 +419,8 @@ impl Editor {
                 return Event::Changed;
             }
             (code::ENTER, false) if !self.single => {
-                self.insert("\n");
+                let c = self.soft.filter(|_| k.shift).unwrap_or('\n');
+                self.insert(c.encode_utf8(&mut [0; 4]));
                 return Event::Changed;
             }
             _ => {
@@ -404,6 +465,15 @@ mod tests {
 
     fn press(code: u32) -> Key {
         Key { code, ch: None, letter: None, ctrl: false, shift: false, alt: false }
+    }
+
+    #[test]
+    fn letters_closer_together() {
+        let st = Style { spacing: -0.2, align: 2, ..st() };
+        let l = layout("abcd ef", &st, 40.0, 100.0, &Ten);
+        assert_eq!(l.lines.iter().map(|l| (l.start, l.end, l.x)).collect::<Vec<_>>(), [(0, 4, 8.0), (5, 7, 24.0)]);
+        assert_eq!(l.caret("abcd ef", &st, 2, &Ten).0, 24.0);
+        assert_eq!(l.at("abcd ef", &st, 25.0, 5.0, &Ten), 2);
     }
 
     #[test]

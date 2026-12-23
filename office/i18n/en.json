@@ -58,5 +58,17 @@
   "lite.office.unlock": "Open",
   "lite.office.wrongPassword": "Wrong password.",
   "lite.office.weekdays": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
-  "lite.office.months": "January,February,March,April,May,June,July,August,September,October,November,December"
+  "lite.office.months": "January,February,March,April,May,June,July,August,September,October,November,December",
+  "lite.office.monthsShort": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
+  "lite.office.weekdaysShort": "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+  "lite.office.titleOnly": "Title only",
+  "lite.office.centeredText": "Centered text",
+  "lite.office.hideSlide": "Hide slide",
+  "lite.office.hideRows": "Hide rows",
+  "lite.office.showRows": "Show rows",
+  "lite.office.hideColumns": "Hide columns",
+  "lite.office.showColumns": "Show columns",
+  "lite.office.openLink": "Open link",
+  "lite.office.linkFailed": "This link cannot be opened",
+  "lite.office.notAllowed": "This cell does not take that value"
 }

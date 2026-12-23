@@ -58,5 +58,17 @@
   "lite.office.unlock": "Otvoriť",
   "lite.office.wrongPassword": "Nesprávne heslo.",
   "lite.office.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
-  "lite.office.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra"
+  "lite.office.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra",
+  "lite.office.monthsShort": "jan,feb,mar,apr,máj,jún,júl,aug,sep,okt,nov,dec",
+  "lite.office.weekdaysShort": "Po,Ut,St,Št,Pi,So,Ne",
+  "lite.office.titleOnly": "Len nadpis",
+  "lite.office.centeredText": "Text na stred",
+  "lite.office.hideSlide": "Skryť snímku",
+  "lite.office.hideRows": "Skryť riadky",
+  "lite.office.showRows": "Zobraziť riadky",
+  "lite.office.hideColumns": "Skryť stĺpce",
+  "lite.office.showColumns": "Zobraziť stĺpce",
+  "lite.office.openLink": "Otvoriť odkaz",
+  "lite.office.linkFailed": "Tento odkaz sa nedá otvoriť",
+  "lite.office.notAllowed": "Táto bunka túto hodnotu neprijíma"
 }

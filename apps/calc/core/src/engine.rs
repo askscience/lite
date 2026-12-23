@@ -981,13 +981,14 @@ fn parse_pieces<'a>(toks: Vec<Tok>, at: Key, scope: &'a Scope<'a>, names: u32, o
 /// them says one.
 pub struct Forms<'a> {
     scope: Scope<'a>,
+    sheets: Vec<&'a str>,
     named: bool,
     ods: bool,
 }
 
 impl<'a> Forms<'a> {
     pub fn new(wb: &'a crate::workbook::Workbook, ods: bool) -> Forms<'a> {
-        Forms { scope: Scope::new(wb.sheets.iter().map(|s| s.name.as_str()), &wb.names, &wb.tables), named: !wb.names.is_empty(), ods }
+        Forms { sheets: wb.sheets.iter().map(|s| s.name.as_str()).collect(), scope: Scope::new(wb.sheets.iter().map(|s| s.name.as_str()), &wb.names, &wb.tables), named: !wb.names.is_empty(), ods }
     }
 
     /// A plain formula of a file as it is written here, when that is another way.
@@ -1015,8 +1016,53 @@ impl<'a> Forms<'a> {
         Some(out)
     }
 
+    /// A formula with the cells where it names a table or parts of one: `.ods` files have
+    /// no tables.
+    pub fn flat(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
+        let src = raw.trim_start().strip_prefix('=').filter(|_| !self.scope.tables.is_empty())?;
+        let (toks, spans) = placed(src).ok()?;
+        let at = Key::at(sheet as u16, at);
+        let mut cuts: Vec<(usize, usize, String)> = Vec::new();
+        for (i, t) in toks.iter().enumerate() {
+            let next = toks.get(i + 1);
+            let cells = match t {
+                Tok::Word(w) if !matches!(next, Some(Tok::Op("("))) => self.scope.tables.get(&w.to_lowercase()).map(|(s, t)| match next {
+                    Some(Tok::Part(p)) => (part_of(t, *s, p, at), i + 1),
+                    _ => (part_of(t, *s, "", at), i),
+                }),
+                Tok::Part(p) if i == 0 || !matches!(toks[i - 1], Tok::Word(_)) => {
+                    self.scope.tables.values().find(|(s, t)| *s == at.sheet && (t.area.0.row..=t.area.1.row).contains(&at.row) && (t.area.0.col..=t.area.1.col).contains(&at.col)).map(|(s, t)| (part_of(t, *s, p, at), i))
+                }
+                _ => None,
+            };
+            let Some((e, last)) = cells else { continue };
+            let name = |k: Key| format!("${}${}", col_name(k.col), k.row);
+            let of = |k: Key| if k.sheet == at.sheet { String::new() } else { format!("{}!", quote_sheet(self.sheets.get(k.sheet as usize).unwrap_or(&""))) };
+            let text = match e {
+                Expr::Ref(k) => format!("{}{}", of(k), name(k)),
+                Expr::Range(a, b) => format!("{}{}:{}", of(a), name(a), name(b)),
+                _ => "#REF!".into(),
+            };
+            cuts.push((spans.get(i)?.0, spans.get(last)?.1, text));
+        }
+        if cuts.is_empty() {
+            return None;
+        }
+        let chars: Vec<char> = src.chars().collect();
+        let (mut out, mut from) = (String::from("="), 0);
+        for (a, b, t) in cuts {
+            out.extend(chars.get(from..a)?);
+            out.push_str(&t);
+            from = b;
+        }
+        out.extend(chars.get(from..)?);
+        Some(out)
+    }
+
     /// A formula as files have it, and whether it has to be an array formula there.
     pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
+        let flat = if self.ods { self.flat(raw, sheet, at) } else { None };
+        let raw = flat.as_deref().unwrap_or(raw);
         let Some(src) = raw.trim_start().strip_prefix('=') else { return (raw.into(), false) };
         if !src.contains('@') {
             return (raw.into(), self.read(raw, sheet, at).is_some());
@@ -1516,7 +1562,19 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
         return formula.to_string();
     }
     let mut changed = false;
-    let pieces: Vec<Piece> = formula_pieces(formula)
+    let mut own = formula_pieces(formula);
+    if new.is_none() {
+        // The other corner of an area goes with the first.
+        let gone = |p: Option<&Piece>| matches!(p, Some(Piece::Ref { sheet: Some(s), .. }) if s.eq_ignore_ascii_case(old));
+        let mut i = 0;
+        while i + 2 < own.len() {
+            if gone(own.get(i)) && matches!(&own[i + 1], Piece::Text(t) if t == ":") && matches!(own[i + 2], Piece::Ref { sheet: None, .. }) {
+                own.drain(i + 1..i + 3);
+            }
+            i += 1;
+        }
+    }
+    let pieces: Vec<Piece> = own
         .into_iter()
         .map(|p| match p {
             Piece::Ref { sheet: Some(s), word } if s.eq_ignore_ascii_case(old) => {
@@ -1548,7 +1606,7 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None, concealed: None }).collect();
     evaluate(&input, &[], &[]).values
 }
 
