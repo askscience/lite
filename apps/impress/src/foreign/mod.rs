@@ -23,7 +23,7 @@ use lite_impress_core::model::DeckSlide;
 use lite_impress_core::package::{self, Picture};
 use lite_office::xml::{unescape, Xml};
 
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 pub type Parts = BTreeMap<String, Vec<u8>>;
 

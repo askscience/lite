@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Rādīt kolonnas",
   "lite.office.openLink": "Atvērt saiti",
   "lite.office.linkFailed": "Šo saiti nevar atvērt",
-  "lite.office.notAllowed": "Šī šūna nepieņem šādu vērtību"
+  "lite.office.notAllowed": "Šī šūna nepieņem šādu vērtību",
+  "lite.office.chart.radar": "Radara",
+  "lite.office.chart.scatter": "Izkliedes"
 }

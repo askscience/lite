@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Afficher les colonnes",
   "lite.office.openLink": "Ouvrir le lien",
   "lite.office.linkFailed": "Impossible d’ouvrir ce lien",
-  "lite.office.notAllowed": "Cette cellule n’accepte pas cette valeur"
+  "lite.office.notAllowed": "Cette cellule n’accepte pas cette valeur",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Nuage de points"
 }

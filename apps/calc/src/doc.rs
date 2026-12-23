@@ -7,18 +7,24 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use lite_calc_core::extras::sparks::{self, Spark};
+use lite_calc_core::chart::along;
 use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::locale::Locale;
 use lite_calc_core::numfmt::Out;
 use lite_calc_core::rules::{self, Bar, Verdict};
+use lite_calc_core::setup::Letters;
 use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
 use lite_calc_core::{ods_chart, ods_io, store, xlsx};
+use lite_impress::floats::Floats;
 use lite_office::crypt::{self, Lock};
 use lite_office::files;
 use lite_office::keep::{self, Lost};
 use lite_office::repair;
 use lite_ui::grid::Block;
 use lite_ui::text::Weight;
+
+use crate::floats;
 
 const UNDO_MAX: usize = 200;
 
@@ -100,13 +106,26 @@ pub struct Shown {
     /// The bar and the picture (a set, which one) of a conditional format.
     pub bar: Option<Bar>,
     pub icon: Option<(String, u8)>,
+    pub spark: Option<Spark>,
     /// It leads somewhere.
     pub link: bool,
+    /// Its letters, when they do not all look the same.
+    pub runs: Option<Vec<Piece>>,
+}
+
+/// Letters that look the same.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub text: String,
+    pub look: Letters,
+    /// Against letters of the workbook's own size.
+    pub size: f32,
+    pub weight: Weight,
 }
 
 impl Shown {
     pub fn is_bare(&self) -> bool {
-        self.text.is_empty() && self.look.is_none() && self.bar.is_none() && self.icon.is_none()
+        self.text.is_empty() && self.look.is_none() && self.bar.is_none() && self.icon.is_none() && self.spark.is_none()
     }
 }
 
@@ -130,6 +149,8 @@ pub struct Doc {
     base: Option<Workbook>,
     /// The password the file is closed with.
     pub lock: Option<Lock>,
+    /// The pictures and shapes its sheets have.
+    pub floats: Option<Arc<Floats>>,
     /// The user agreed to drop what a save could not place.
     pub accepted: bool,
     pub mtime: Option<SystemTime>,
@@ -150,6 +171,8 @@ pub struct Loaded {
     /// The workbook as `file` has it, when `wb` was changed since.
     pub base: Option<Workbook>,
     pub lock: Option<Lock>,
+    /// Its pictures and shapes.
+    pub floats: Option<Floats>,
     /// The file could only be read in part ([`lite_office::repair`]).
     pub damaged: Option<Damage>,
 }
@@ -179,9 +202,14 @@ fn load_whole(name: &str, bytes: Arc<Vec<u8>>) -> Result<Loaded, String> {
         return unlocked(name, known).map_err(|e| e.to_string());
     }
     let kind = store::sniff(&bytes);
+    let mut parts = None;
     let (wb, format) = match kind {
         Some("xlsx") => (xlsx::import(&bytes)?, Format::Xlsx),
-        Some(_) => (read_ods(&bytes)?, Format::Ods),
+        Some(_) => {
+            let (wb, p) = read_ods(&bytes)?;
+            parts = p;
+            (wb, Format::Ods)
+        }
         None => {
             if bytes.contains(&0) {
                 return Err("not a spreadsheet".into());
@@ -195,21 +223,24 @@ fn load_whole(name: &str, bytes: Arc<Vec<u8>>) -> Result<Loaded, String> {
     for s in &mut wb.sheets {
         s.charts.iter_mut().enumerate().for_each(|(i, c)| c.id = format!("c{}", i + 1));
     }
+    let floats = if format == Format::Xlsx { floats::from_xlsx(&bytes, &mut wb) } else { parts.and_then(|p| floats::from_ods(&p, &mut wb)) };
     wb.mark();
-    Ok(Loaded { wb, format, file: bytes, base: None, lock: None, damaged: None })
+    Ok(Loaded { wb, format, file: bytes, base: None, lock: None, floats, damaged: None })
 }
 
-fn read_ods(bytes: &[u8]) -> Result<Workbook, String> {
+fn read_ods(bytes: &[u8]) -> Result<(Workbook, Option<BTreeMap<String, Vec<u8>>>), String> {
     let mut wb = ods_io::import(bytes)?;
-    if let Some(p) = keep::parts(bytes) {
-        ods_chart::read(&p, &mut wb);
+    let p = keep::parts(bytes);
+    if let Some(p) = &p {
+        ods_chart::read(p, &mut wb);
+        floats::charts(p, &mut wb);
     }
-    Ok(wb)
+    Ok((wb, p))
 }
 
 /// The workbook in a file of `format`, as this app reads it.
 pub fn read(bytes: &[u8], format: Format) -> Option<Workbook> {
-    let mut wb = if format == Format::Xlsx { xlsx::import(bytes).ok()? } else { read_ods(bytes).ok()? };
+    let mut wb = if format == Format::Xlsx { xlsx::import(bytes).ok()? } else { read_ods(bytes).ok()?.0 };
     // Charts get new names each time they are read.
     wb.sheets.iter_mut().flat_map(|s| &mut s.charts).for_each(|c| c.id.clear());
     Some(wb)
@@ -236,14 +267,46 @@ fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
     if cells > wb.cell_count() {
         out.push(Lost::Text);
     }
+    if parts.iter().any(|(n, d)| n.starts_with("xl/worksheets/sheet") && contains(d, "legacyDrawingHF ")) {
+        out.push(Lost::Headers);
+    }
+    // One picture behind all the cells.
+    if parts.iter().any(|(n, d)| n.starts_with("xl/worksheets/sheet") && contains(d, "<picture ")) {
+        out.push(Lost::Pictures);
+    }
     out
+}
+
+/// How many conditional formats and checks of cells a file has.
+fn ruled(bytes: &[u8]) -> usize {
+    const EACH: [&str; 9] = ["<cfRule ", "<x14:cfRule ", "<dataValidation ", "<x14:dataValidation ", "<calcext:condition ", "<calcext:color-scale", "<calcext:data-bar", "<calcext:icon-set", "<table:content-validation "];
+    let parts = keep::parts(bytes).unwrap_or_default();
+    parts.iter().filter(|(n, _)| *n == "content.xml" || n.starts_with("xl/worksheets/sheet")).map(|(_, d)| EACH.iter().map(|e| String::from_utf8_lossy(d).matches(e).count()).sum::<usize>()).sum()
+}
+
+/// An .ods without its styles: the pages of the sheets are read, those no sheet uses are not
+/// missed.
+fn unpaged(bytes: &[u8]) -> Vec<u8> {
+    let Some(mut p) = keep::parts(bytes) else { return bytes.to_vec() };
+    p.remove("styles.xml");
+    // The pictures it keeps of its charts are drawn again by who opens it.
+    p.retain(|n, _| !n.starts_with("ObjectReplacements/"));
+    if let Some(c) = p.get_mut("content.xml") {
+        *c = String::from_utf8_lossy(c).replace("<draw:image xlink:href=\"./ObjectReplacements/", "<draw:shown xlink:href=\"./ObjectReplacements/").into_bytes();
+    }
+    keep::write_package(&p).unwrap_or_else(|| bytes.to_vec())
 }
 
 fn contains(data: &[u8], what: &str) -> bool {
     data.windows(what.len()).any(|w| w == what.as_bytes())
 }
 
-fn full(wb: &Workbook, format: Format) -> Result<Vec<u8>, String> {
+/// The workbook as a new file of the format, with its pictures and shapes.
+pub fn full(wb: &Workbook, all: Option<&Floats>, format: Format) -> Result<Vec<u8>, String> {
+    all.map_or_else(|| plain(wb, format), |a| floats::write(wb, a, format).map(|w| w.0))
+}
+
+pub fn plain(wb: &Workbook, format: Format) -> Result<Vec<u8>, String> {
     match format {
         Format::Ods => {
             let out = ods_io::export(wb)?;
@@ -281,6 +344,7 @@ pub struct Snap {
     /// The workbook as the file has it.
     base: Option<Workbook>,
     lock: Option<Lock>,
+    floats: Option<Arc<Floats>>,
 }
 
 /// A written file, still open.
@@ -301,7 +365,7 @@ impl Snap {
                 Ok((bytes, back)) => return Ok(Written { bytes, lost, base: self.settled(back.as_ref()) }),
                 Err(w) => {
                     crate::splice::trace(&format!("written anew: {}", w.0));
-                    let out = full(&self.wb, format)?;
+                    let out = full(&self.wb, self.floats.as_deref(), format)?;
                     let out = if format == Format::Ods { keep::carry(f, out) } else { out };
                     lost = keep::lost(f, &out, false);
                     lost.extend(unmodelled(f, base));
@@ -311,13 +375,25 @@ impl Snap {
                         lost.push(Lost::Other);
                     }
                     let back = read(&out, format);
-                    return Ok(Written { bytes: out, lost, base: self.settled(back.as_ref()) });
+                    return Ok(Written { bytes: out, lost, base: self.baked(back.as_ref(), format) });
                 }
             }
         }
-        let out = full(&self.wb, format)?;
+        let out = full(&self.wb, self.floats.as_deref(), format)?;
         let back = if format == Format::Csv { None } else { read(&out, format) };
-        Ok(Written { bytes: out, lost, base: self.settled(back.as_ref()) })
+        Ok(Written { bytes: out, lost, base: self.baked(back.as_ref(), format) })
+    }
+
+    /// The same after all was written anew: the styles of tables are in their cells.
+    fn baked(&self, back: Option<&Workbook>, format: Format) -> Workbook {
+        let mut w = self.settled(back);
+        if w.has_banding() {
+            w.bake();
+        }
+        if format != Format::Csv {
+            w.speak(format == Format::Ods);
+        }
+        w
     }
 
     /// The file with what changed written into it, and the workbook it reads as.
@@ -398,6 +474,7 @@ impl Doc {
             file: None,
             base: None,
             lock: None,
+            floats: None,
             accepted: false,
             mtime: None,
             undo: Vec::new(),
@@ -421,6 +498,7 @@ impl Doc {
         let path = path.filter(|_| l.damaged.is_none());
         d.mtime = path.as_deref().and_then(files::mtime);
         (d.path, d.format, d.file, d.base, d.lock) = (path, l.format, Some(l.file), base, l.lock);
+        d.floats = l.floats.map(Arc::new);
         if l.damaged == Some(Damage::Parts) {
             (d.file, d.base) = (None, None);
         }
@@ -460,10 +538,19 @@ impl Doc {
     }
 
     pub fn snap(&self) -> Snap {
-        Snap { wb: self.wb.clone(), format: self.format, file: self.file.clone(), base: self.base.clone(), lock: self.lock.clone() }
+        Snap { wb: self.wb.clone(), format: self.format, file: self.file.clone(), base: self.base.clone(), lock: self.lock.clone(), floats: self.floats.clone() }
     }
 
     pub fn saved(&mut self, path: &Path, format: Format, w: Written, rev: u64) {
+        if self.wb.has_banding() && !w.base.has_banding() {
+            // Written into the cells of a new file.
+            self.wb.bake();
+            self.forget();
+        }
+        if format != Format::Csv && self.wb.apart != (format == Format::Ods) {
+            self.wb.speak(format == Format::Ods);
+            self.forget();
+        }
         self.title = files::title_of(path);
         self.path = Some(path.to_path_buf());
         self.format = format;
@@ -483,8 +570,25 @@ impl Doc {
                 return Vec::new();
             }
             // What its own format written anew would drop.
-            let mut v = full(b, self.format).map(|n| keep::lost(f, &if self.format == Format::Ods { keep::carry(f, n) } else { n }, false)).unwrap_or_default();
+            let mut v = full(b, self.floats.as_deref(), self.format).map(|n| if self.format == Format::Ods { keep::lost(&unpaged(f), &unpaged(&keep::carry(f, n)), false) } else { keep::lost(f, &n, false) }).unwrap_or_default();
+            // Of the pages all is known but the pictures in what is above and below them.
+            v.retain(|l| *l != Lost::Headers);
+            // Filters, protection and tables are carried; of the rules and checks, all that are read.
+            if v.contains(&Lost::Rules) && full(b, self.floats.as_deref(), self.format).is_ok_and(|n| ruled(&n) >= ruled(f)) {
+                v.retain(|l| *l != Lost::Rules);
+            }
             v.extend(unmodelled(f, b));
+            // A password is known by what it comes to, which differs from format to format.
+            let guards = self.wb.guard.iter().chain(self.wb.sheets.iter().filter_map(|s| s.setup.guard.as_ref()));
+            for (key, rest) in guards.map(|g| g.loses(format == Format::Ods)) {
+                v.extend(key.then_some(Lost::Password));
+                v.extend(rest.then_some(Lost::Other));
+            }
+            // And what of the pictures and shapes the other does not take.
+            if format == Format::Ods && self.wb.sheets.iter().any(rules::ods::stops_pictures) {
+                v.push(Lost::Rules);
+            }
+            v.extend(self.floats.as_deref().and_then(|a| floats::write(&self.wb, a, format).ok()).into_iter().flat_map(|w| w.1));
             v.sort();
             v.dedup();
             return v;
@@ -501,6 +605,9 @@ impl Doc {
         }
         if self.wb.sheets.iter().any(|s| !s.charts.is_empty()) {
             v.push(Lost::Charts);
+        }
+        if self.wb.sheets.iter().any(|s| !s.extras.floats.is_empty()) {
+            v.push(Lost::Drawings);
         }
         if self.wb.sheets.iter().any(|s| !s.formats.is_empty() || !s.under.is_empty()) {
             v.push(Lost::Formatting);
@@ -545,7 +652,7 @@ impl Doc {
         if self.formulas {
             return self.compute();
         }
-        if !self.wb.sheets[s].rules.is_empty() {
+        if !self.wb.sheets[s].rules.is_empty() || !self.sheet().extras.sparks.is_empty() {
             self.forget();
         }
         for k in keys {
@@ -593,6 +700,9 @@ impl Doc {
         let k = key(r, c);
         let verdict = self.verdict(r, c).cloned().unwrap_or_default();
         let mut look = self.sheet().look(&k).cloned();
+        if let Some(b) = self.wb.banded(self.wb.active, Pos { row: r as u32 + 1, col: c as u32 }, look.as_ref()) {
+            look = Some(b);
+        }
         if verdict.dress != rules::Dress::default() {
             verdict.dress.on(look.get_or_insert_default());
         }
@@ -610,7 +720,13 @@ impl Doc {
             (_, Some(Value::Error(_) | Value::Bool(_))) => 1,
             _ => 0,
         };
-        let out = Rc::new(Shown { text: seen.text, color: seen.color, fill: seen.fill, number: matches!(value, Some(Value::Number(_))), align, error: matches!(value, Some(Value::Error(_))), look: look.cloned(), size: self.wb_size(look), weight: self.weight(look), bar: verdict.bar, icon: verdict.icon, link: self.sheet().extras.link(Pos { row: r as u32 + 1, col: c as u32 }).is_some() });
+        let own = self.wb.font.as_ref().map_or("", |f| f.0.as_str());
+        let runs = self.sheet().letters(&k).filter(|l| l.iter().map(|r| r.0.as_str()).collect::<String>() == seen.text).map(|l| {
+            l.into_iter().map(|(text, look)| Piece { size: look.size.map_or(1.0, |s| s / self.wb.font_size()), weight: Weight::of(look.font.as_deref().unwrap_or(own), look.b, look.i), text, look }).collect()
+        });
+        let p = Pos { row: r as u32 + 1, col: c as u32 };
+        let spark = if self.sheet().extras.spark(p) { sparks::drawn(&self.wb, &self.values, self.wb.active, p) } else { None };
+        let out = Rc::new(Shown { runs, text: seen.text, color: seen.color, fill: seen.fill, number: matches!(value, Some(Value::Number(_))), align, error: matches!(value, Some(Value::Error(_))), look: look.cloned(), size: self.wb_size(look), weight: self.weight(look), bar: verdict.bar, icon: verdict.icon, spark, link: self.sheet().extras.link(Pos { row: r as u32 + 1, col: c as u32 }).is_some() });
         if self.shown.len() > 20_000 {
             self.shown.clear();
         }
@@ -715,6 +831,9 @@ impl Doc {
             let k = key(r, c);
             let v = v.filter(|v| !v.is_empty()).map(|v| v.chars().take(workbook::MAX_CELL_VALUE_LEN).collect::<String>());
             let sheet = &mut self.wb.sheets[i];
+            if let Some(v) = &v {
+                sheet.retype(&k, v);
+            }
             let old = match &v {
                 Some(v) => sheet.cells.insert(k.clone(), v.clone()),
                 None => sheet.cells.remove(&k),
@@ -954,28 +1073,98 @@ impl Doc {
         (sum, n, all)
     }
 
-    /// The numbers and names a chart draws.
-    pub fn chart_data(&mut self, ch: &Chart) -> (Vec<String>, Vec<lite_ui::plot::Series>) {
+    /// The numbers, names and looks a chart draws.
+    pub fn chart_data(&mut self, ch: &Chart) -> Drawing {
         let home = self.wb.active;
-        let at = if ch.source.is_empty() { Some(home) } else { self.wb.sheets.iter().position(|s| s.name.eq_ignore_ascii_case(&ch.source)) };
-        let (Some(at), Some((a, b))) = (at, engine::parse_range(&ch.range, engine::MAX_ROWS)) else {
-            // Cells of another file, or none: what the file keeps of them.
-            let series = ch.drawn.series.iter().map(|(name, values)| lite_ui::plot::Series { name: name.clone(), values: values.clone() }).collect();
-            return (ch.drawn.names.clone(), series);
+        let look = ch.laid(self.wb.sheets[home].rows);
+        let read = ch.look().is_some();
+        // The sheet of some cells; those another file has, or none, are as this one keeps them.
+        let sheet = |d: &Doc, on: &str| {
+            let on = if on.is_empty() && !read { ch.source.as_str() } else { on };
+            if on.is_empty() { Some(home) } else { d.wb.sheets.iter().position(|s| s.name.eq_ignore_ascii_case(on)) }
         };
-        let used = self.wb.sheets[at].used_extent().0;
-        let (r0, r1, c0, c1) = (a.row as usize - 1, (b.row.min(used.max(a.row)) as usize).saturating_sub(1), a.col as usize, b.col as usize);
-        let labels = ch.labels && c1 > c0;
-        let first = if ch.header { r0 + 1 } else { r0 };
-        let rows: Vec<usize> = (first..=r1.max(first)).take(500).collect();
-        let names = rows.iter().enumerate().map(|(i, r)| if labels { self.text(at, &key(*r, c0)) } else { (i + 1).to_string() }).collect();
-        let mut series = Vec::new();
-        for (i, c) in ((if labels { c0 + 1 } else { c0 })..=c1).take(24).enumerate() {
-            let name = if ch.header { self.text(at, &key(r0, c)) } else { (i + 1).to_string() };
-            let values = rows.iter().map(|r| if let Some(Value::Number(n)) = self.values.get(at).and_then(|v| v.get(&key(*r, c))) { Some(*n) } else { None }).collect();
-            series.push(lite_ui::plot::Series { name, values });
+        let mut out = Drawing { stacked: look.stacked, shares: look.shares, legend: look.legend, ..Drawing::default() };
+        let round = ch.kind == "pie";
+        for (i, l) in look.lines.iter().enumerate() {
+            let kept = ch.drawn.series.get(i);
+            let values = match l.numbers.as_ref().and_then(|c| Some((sheet(self, &c.0)?, c.1))) {
+                Some((at, (a, b))) => {
+                    let used = self.wb.sheets[at].used_extent().0.max(a.row);
+                    along((a, Pos { row: b.row.min(used), ..b }), false).into_iter().map(|p| if let Some(Value::Number(n)) = self.values.get(at).and_then(|v| v.get(&ref_name(p))) { Some(*n) } else { None }).collect()
+                }
+                None => kept.map(|k| k.1.clone()).unwrap_or_default(),
+            };
+            let name = match l.name.as_ref().and_then(|c| Some((sheet(self, &c.0)?, c.1))) {
+                Some((at, c)) => along(c, false).into_iter().map(|p| self.text(at, &ref_name(p))).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" "),
+                None => kept.map(|k| k.0.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| (i + 1).to_string()),
+            };
+            out.series.push(lite_ui::plot::Series { name, values });
+            out.kinds.push(crate::view::kind_of(&l.kind, look.hole));
+            out.second.push(l.second);
+            out.mute.push(l.mute);
+            out.joined.push(l.joined);
+            if l.kind == "scatter" {
+                // Where there are words the points stand one after the other.
+                let there: Vec<Option<f64>> = match l.places.as_ref().and_then(|c| Some((sheet(self, &c.0)?, c.1))) {
+                    Some((at, c)) => along(c, false).into_iter().map(|p| if let Some(Value::Number(n)) = self.values.get(at).and_then(|v| v.get(&ref_name(p))) { Some(*n) } else { None }).collect(),
+                    None => ch.drawn.names.iter().map(|n| n.trim().parse().ok()).collect(),
+                };
+                out.xs.push(there.into_iter().enumerate().map(|(i, v)| v.unwrap_or(i as f64 + 1.0)).collect());
+            }
+            if !round {
+                out.colors.push(crate::view::hex(&l.color));
+            }
         }
-        (names, series)
+        let n = out.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+        if look.shares {
+            lite_ui::plot::shares(&mut out.series);
+        }
+        if let Some(l) = look.lines.first().filter(|_| round) {
+            out.colors = (0..n).map(|i| crate::view::hex(&l.points.get(&(i as u32)).cloned())).collect();
+        }
+        let places = look.lines.iter().find_map(|l| l.places.as_ref()).and_then(|c| Some((sheet(self, &c.0)?, c.1)));
+        out.names = places.map(|(at, c)| along(c, true).into_iter().take(n).map(|p| self.text(at, &ref_name(p))).collect()).unwrap_or_else(|| ch.drawn.names.iter().take(n).cloned().collect());
+        out.names.extend((out.names.len()..n).map(|i| (i + 1).to_string()));
+        out.kind = crate::view::kind_of(&ch.kind, look.hole);
+        out.across = look.across;
+        out.along = look.along;
+        // A page is read from the top down, bars go from the bottom up.
+        out.flip = (ch.kind == "bar") != look.reversed;
+        out.up = look.up.into_iter().map(|a| lite_ui::plot::Axis { title: a.title, ends: a.ends }).collect();
+        out.says = match look.says.as_str() {
+            "value" => lite_ui::plot::Says::Value,
+            "percent" => lite_ui::plot::Says::Percent,
+            _ => lite_ui::plot::Says::Nothing,
+        };
+        out
+    }
+}
+
+/// A chart ready to be drawn.
+#[derive(Default)]
+pub struct Drawing {
+    pub kind: lite_ui::plot::Kind,
+    pub kinds: Vec<lite_ui::plot::Kind>,
+    pub names: Vec<String>,
+    pub series: Vec<lite_ui::plot::Series>,
+    pub colors: Vec<Option<lite_ui::tiny_skia::Color>>,
+    pub stacked: bool,
+    pub shares: bool,
+    pub legend: bool,
+    pub across: String,
+    pub up: Vec<lite_ui::plot::Axis>,
+    pub second: Vec<bool>,
+    pub says: lite_ui::plot::Says,
+    pub mute: Vec<bool>,
+    pub joined: Vec<bool>,
+    pub xs: Vec<Vec<f64>>,
+    pub along: (Option<f64>, Option<f64>),
+    pub flip: bool,
+}
+
+impl Drawing {
+    pub fn plot<'a>(&'a self, title: &'a str) -> lite_ui::plot::Plot<'a> {
+        lite_ui::plot::Plot { kind: self.kind, title, categories: &self.names, series: &self.series, colors: &self.colors, stacked: self.stacked, legend: self.legend, kinds: &self.kinds, across: &self.across, up: &self.up, second: &self.second, says: self.says, mute: &self.mute, joined: &self.joined, xs: &self.xs, along: self.along, flip: self.flip }
     }
 }
 
@@ -1109,6 +1298,41 @@ mod tests {
             e.set_cells(vec![(1, 1, Some("9".into()))], at(1, 1));
             assert_eq!(e.snap().encode(f).unwrap().lost, vec![], "{f:?}");
         }
+    }
+
+    #[test]
+    fn a_sheet_that_is_all_chart_stays_one() {
+        let mut d = doc();
+        let mut s = workbook::Sheet::named("Chart");
+        s.charts.push(Chart { id: "c".into(), range: "A1:B3".into(), source: d.wb.sheets[0].name.clone(), title: "T".into(), anchor: "A1".into(), ..Default::default() });
+        d.wb.sheets.push(s);
+        let mut p = keep::parts(&full(&d.wb, None, Format::Xlsx).unwrap()).unwrap();
+        let path = crate::splice::xlsx::sheets(&p)[1].1.clone();
+        let own = String::from_utf8(p[&path].clone()).unwrap();
+        let a = own.find("<drawing ").unwrap();
+        let drawing = &own[a..a + own[a..].find("/>").unwrap() + 2];
+        p.insert(path.clone(), format!("<chartsheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>{drawing}</chartsheet>").into_bytes());
+        let name = p.keys().find(|k| k.starts_with("xl/drawings/drawing")).unwrap().clone();
+        let s = String::from_utf8(p[&name].clone()).unwrap().replace("oneCellAnchor", "absoluteAnchor");
+        let (b, e) = (s.find("<xdr:from>").unwrap(), s.find("</xdr:from>").unwrap() + "</xdr:from>".len());
+        p.insert(name, format!("{}<xdr:pos x=\"0\" y=\"0\"/>{}", &s[..b], &s[e..]).into_bytes());
+        let mut e = Doc::opened(load("a.xlsx", keep::write_package(&p).unwrap()).unwrap(), None, "a", d.loc);
+        assert_eq!((e.wb.sheets.len(), e.wb.sheets[1].charts.len()), (2, 1));
+        // A change elsewhere, and of the chart itself, leave it what it is.
+        e.wb.active = 0;
+        e.set_cells(vec![(1, 1, Some("9".into()))], at(1, 1));
+        e.wb.active = 1;
+        e.change(at(0, 0), |s| s.charts[0].title = "New".into());
+        let w = e.snap().encode(Format::Xlsx).unwrap();
+        let q = keep::parts(&w.bytes).unwrap();
+        assert!(w.lost.is_empty() && String::from_utf8_lossy(&q[&path]).contains("<chartsheet"), "{:?}", w.lost);
+        assert_eq!(load("a.xlsx", w.bytes).unwrap().wb.sheets[1].charts[0].title, "New");
+        // With something in a cell it is a sheet like the others.
+        e.set_cells(vec![(8, 1, Some("7".into()))], at(8, 1));
+        let w = e.snap().encode(Format::Xlsx).unwrap();
+        assert!(w.lost.is_empty() && !keep::parts(&w.bytes).unwrap().contains_key(&path), "{:?}", w.lost);
+        let l = load("a.xlsx", w.bytes).unwrap();
+        assert_eq!((l.wb.sheets[1].cells["B9"].as_str(), l.wb.sheets[1].charts[0].title.as_str(), l.wb.sheets[1].name.as_str()), ("7", "New", "Chart"));
     }
 
     #[test]
@@ -1248,7 +1472,7 @@ mod tests {
         s.hidden_rows.extend([3, 5]);
         s.hidden_cols.insert(2);
         for format in [Format::Ods, Format::Xlsx] {
-            let bytes = full(&wb, format).unwrap();
+            let bytes = full(&wb, None, format).unwrap();
             let back = read(&bytes, format).unwrap();
             assert_eq!(back.font, wb.font, "{format:?}");
             let b = &back.sheets[0];
@@ -1299,7 +1523,7 @@ mod tests {
         }
         let ms = t.elapsed().as_millis() as u64;
         let format = l.format;
-        let d = Doc::opened(l, None, "x", loc);
+        let mut d = Doc::opened(l, None, "x", loc);
         let same = d.snap().encode(format).unwrap();
         assert!(same.bytes == bytes || d.lock.is_some(), "an untouched file changed");
         let ext = path.extension().unwrap().to_string_lossy().into_owned();
@@ -1345,9 +1569,22 @@ mod tests {
         // The same cells in the other format: what they show and how they look.
         let mut converted = Vec::new();
         let to = if format == Format::Ods { Format::Xlsx } else { Format::Ods };
-        match full(&d.wb, to).ok().and_then(|b| read(&b, to)) {
+        let made = full(&d.wb, d.floats.as_deref(), to).ok();
+        if let Some(b) = &made {
+            std::fs::write(out.join(format!("c.{}", to.ext())), b).unwrap();
+        }
+        // The looks of tables are those of their cells there.
+        d.wb.bake();
+        match made.and_then(|b| load(&format!("x.{}", to.ext()), b).ok()) {
             None => converted.push("not readable".to_string()),
-            Some(wb) => {
+            Some(Loaded { wb, floats: drawn, .. }) => {
+                for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
+                    let (x, y) = (&a.extras.floats, &b.extras.floats);
+                    let told = x.iter().zip(y).find_map(|(p, q)| Some(floats::same(p, d.floats.as_deref()?, q, drawn.as_ref()?)).flatten());
+                    if let Some(w) = told.or_else(|| (x.len() + a.charts.len() != y.len() + b.charts.len()).then(|| format!("{} for {}", y.len(), x.len()))) {
+                        converted.push(format!("{}: pictures and shapes: {w}", a.name));
+                    }
+                }
                 let plain = |w: &Workbook| w.font.clone().unwrap_or((workbook::FONT.0.into(), workbook::FONT.1));
                 if plain(&wb) != plain(&d.wb) && !plain(&d.wb).0.is_empty() {
                     converted.push(format!("{:?} now {:?}", d.wb.font, wb.font));
@@ -1361,6 +1598,18 @@ mod tests {
                         converted.push(format!("{}: sizes", a.name));
                     }
                     let joined = |s: &workbook::Sheet| s.merged.iter().map(|(a, b)| (ref_name(*a), ref_name(*b))).collect::<BTreeSet<_>>();
+                    if let Some(w) = a.setup.told(&b.setup) {
+                        converted.push(format!("{}: {w}", a.name));
+                    }
+                    if let Some(k) = a.rich.keys().chain(b.rich.keys()).find(|k| a.letters(k) != b.letters(k)) {
+                        converted.push(format!("{}!{k}: letters {:?} now {:?}", a.name, a.letters(k), b.letters(k)));
+                    }
+                    if a.charts.len() > b.charts.len() {
+                        converted.push(format!("{}: {} charts for {}", a.name, b.charts.len(), a.charts.len()));
+                    }
+                    if let Some(w) = a.charts.iter().zip(&b.charts).find_map(|(x, y)| x.laid(a.rows).told(&y.laid(b.rows))) {
+                        converted.push(format!("{}: chart {w}", a.name));
+                    }
                     if a.freeze != b.freeze || joined(a) != joined(b) || a.filter.is_some() != b.filter.is_some() {
                         converted.push(format!("{}: freeze {:?} {:?} merged {} {}", a.name, a.freeze, b.freeze, a.merged.len(), b.merged.len()));
                     }
@@ -1383,6 +1632,9 @@ mod tests {
                     let (x, y) = (&s.extras, &e.wb.sheets[n].extras);
                     let full = |x: &lite_calc_core::extras::Extras| x.links.iter().filter(|l| l.from != l.to || s.cells.contains_key(&ref_name(l.from))).map(|l| (l.from.row, l.from.col, l.target.to_lowercase())).collect::<BTreeSet<_>>();
                     let words = |x: &lite_calc_core::extras::Extras| x.notes.iter().map(|(k, n)| (k.clone(), n.text.replace('\r', "").trim().to_string(), n.author.clone())).collect::<Vec<_>>();
+                    if x.sparks != y.sparks {
+                        converted.push(format!("{}: sparklines {:?} now {:?}", s.name, x.sparks, y.sparks));
+                    }
                     if words(x) != words(y) {
                         converted.push(format!("{}: notes {:?} now {:?}", s.name, words(x), words(y)));
                     }
@@ -1407,7 +1659,7 @@ mod tests {
                         if s.formats.contains_key(&k) || s.cells.contains_key(&k) {
                             continue;
                         }
-                        let bare = |w: &Workbook| w.sheets[n].look(&k).map(|f| CellFormat { num: None, ..f.clone() }).filter(|f| !f.is_empty());
+                        let bare = |w: &Workbook| w.sheets[n].look(&k).map(|f| CellFormat { num: None, size: f.size.filter(|s| *s != w.font_size()), ..f.clone() }).filter(|f| !f.is_empty());
                         if bare(&d.wb) != bare(&e.wb) {
                             converted.push(format!("{}!{k}: empty {:?} now {:?}", s.name, bare(&d.wb), bare(&e.wb)));
                             break;
@@ -1440,8 +1692,9 @@ mod tests {
                 }
             }
         }
+        let loses = format!("{:?}", d.format_loses(to));
         let many = converted.len();
         converted.truncate(12);
-        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other, "converted": many, "conversions": converted }));
+        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other, "converted": many, "loses": loses, "conversions": converted }));
     }
 }
