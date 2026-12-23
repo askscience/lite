@@ -50,7 +50,7 @@ fn tools_end_to_end() {
 
     // Going live needs a destination of the user's; its key stays out of every answer.
     assert!(sb.err(&mut c, "capture_live_start", json!({})).to_string().contains("no live destinations"));
-    let data = sb.home().join(".local/share/lite/capture");
+    let data = sb.data_dir("capture");
     std::fs::create_dir_all(&data).unwrap();
     let one = |id: &str, platform: &str, name: &str, on: bool| json!({ "id": id, "platform": platform, "name": name, "server": "rtmp://127.0.0.1:1/live", "on": on, "key": "sealed-key", "hint": "" });
     std::fs::write(data.join("destinations.json"), json!([one("a1", "twitch", "My channel", true), one("b2", "custom", "Club", false)]).to_string()).unwrap();

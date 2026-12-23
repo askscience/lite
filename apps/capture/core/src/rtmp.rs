@@ -499,7 +499,7 @@ impl Publisher {
             }
             (20 | 17, d) => {
                 let v = Amf::read_all(if m.kind == 17 { d.get(1..).unwrap_or(&[]) } else { d });
-                let said = v.iter().find_map(|a| Some((a.get("level").unwrap_or(""), a.get("code").unwrap_or(""), a.get("description").unwrap_or(""))));
+                let said = v.iter().find(|a| matches!(a, Amf::Object(_))).map(|a| (a.get("level").unwrap_or(""), a.get("code").unwrap_or(""), a.get("description").unwrap_or("")));
                 let refused = match (v.first(), v.get(1)) {
                     (Some(Amf::Text(s)), Some(Amf::Number(n))) if s == "_error" => !(*n == 2.0 || *n == 3.0),
                     (Some(Amf::Text(s)), _) if s == "close" => true,
