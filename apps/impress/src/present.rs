@@ -43,8 +43,13 @@ impl Present {
     }
 }
 
+/// How many steps a slide has.
 fn builds(me: &Impress, i: usize) -> usize {
-    let b = &me.d.st.slides[i].base;
+    let s = &me.d.st.slides[i];
+    if let Some(m) = &s.more {
+        return m.builds.len();
+    }
+    let b = &s.base;
     if b.reveal != "bullets" {
         return 0;
     }
@@ -55,10 +60,24 @@ fn builds(me: &Impress, i: usize) -> usize {
     }
 }
 
+/// The step a slide begins with: a list made here shows its first line at once, another
+/// program's slide only what no click brings in.
+fn first(me: &Impress, i: usize) -> usize {
+    usize::from(me.d.st.slides[i].more.is_none() && builds(me, i) > 0)
+}
+
+/// The next slide that is not hidden, from `i` on.
+fn next(me: &Impress, i: usize, forward: bool) -> Option<usize> {
+    let shown = |i: &usize| me.d.st.slides[*i].more.as_ref().is_none_or(|m| !m.hidden);
+    if forward { (i..me.d.st.slides.len()).find(shown) } else { (0..i).rev().find(shown) }
+}
+
 pub fn start(me: &mut Impress, cx: &mut Cx<Impress>, slide: usize) {
     crate::input::commit(me, cx);
     let full = cx.is_fullscreen(me.sh.id);
-    let step = usize::from(builds(me, slide) > 0);
+    // From the start: the first that shows. The one on the stage always does.
+    let slide = if slide == 0 { next(me, 0, true).unwrap_or(0) } else { slide };
+    let step = first(me, slide);
     me.show = Some(Present { slide, step, now: None, was: None, go: Anim::new(1.0), kind: String::new(), full });
     cx.set_window_controls(me.sh.id, None);
     if !full {
@@ -78,20 +97,21 @@ pub fn stop(me: &mut Impress, cx: &mut Cx<Impress>) {
 }
 
 fn on(me: &mut Impress, cx: &mut Cx<Impress>, forward: bool) {
-    let n = me.d.st.slides.len();
     let Some(p) = &me.show else { return };
     let (slide, step) = (p.slide, p.step);
     let all = builds(me, slide);
     let (to, step) = if forward {
         if step < all {
             (slide, step + 1)
-        } else if slide + 1 < n {
-            (slide + 1, usize::from(builds(me, slide + 1) > 0))
+        } else if let Some(to) = next(me, slide + 1, true) {
+            (to, first(me, to))
         } else {
             return stop(me, cx);
         }
-    } else if slide > 0 {
-        (slide - 1, builds(me, slide - 1))
+    } else if step > first(me, slide) && me.d.st.slides[slide].more.is_some() {
+        (slide, step - 1)
+    } else if let Some(to) = next(me, slide, false) {
+        (to, builds(me, to))
     } else {
         return;
     };
@@ -110,23 +130,19 @@ fn on(me: &mut Impress, cx: &mut Cx<Impress>, forward: bool) {
     cx.mark(me.sh.id);
 }
 
-fn room(w: f32, h: f32) -> R {
-    let k = (w / 16.0).min(h / 9.0);
-    let (sw, sh) = ((k * 16.0).floor(), (k * 9.0).floor());
-    (((w - sw) / 2.0).floor(), ((h - sh) / 2.0).floor(), sw, sh)
-}
-
 pub fn paint(me: &mut Impress, cv: &mut Canvas) {
     let (w, h) = (me.sh.w, me.sh.h);
-    let r = room(w, h);
+    let r: R = me.d.st.room(w, h);
     let Some(mut p) = me.show.take() else { return };
     if p.now.is_none() {
         let s = cv.scale();
         if let Some(mut pm) = Pixmap::new((r.2 * s).round().max(1.0) as u32, (r.3 * s).round().max(1.0) as u32) {
             let mut c = Canvas::scaled(pm.as_mut(), 0, 0, r.2.ceil() as u32, r.3.ceil() as u32, s);
             let slide = &me.d.st.slides[p.slide];
-            let show = Show { bullets: (slide.base.reveal == "bullets").then_some(p.step), ..Default::default() };
-            me.stage.paint(&mut c, &mut me.sh.text, slide, &me.d.st.theme, &me.d.pictures, (0.0, 0.0, r.2, r.3), &show);
+            // What later clicks bring in.
+            let waits: Option<Vec<_>> = slide.more.as_ref().map(|m| m.builds.iter().skip(p.step).flatten().copied().collect());
+            let show = Show { bullets: (slide.more.is_none() && slide.base.reveal == "bullets").then_some(p.step), builds: waits.as_deref(), ..Default::default() };
+            me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, p.slide, &me.d.pictures, (0.0, 0.0, r.2, r.3), &show);
             p.now = Some(pm);
         }
     }
@@ -169,8 +185,10 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: Key) {
         code::RIGHT | code::DOWN | code::PAGE_DOWN | code::ENTER => on(me, cx, true),
         code::LEFT | code::UP | code::PAGE_UP | code::BACKSPACE => on(me, cx, false),
         code::HOME => {
+            let to = next(me, 0, true).unwrap_or(0);
+            let step = first(me, to);
             if let Some(p) = &mut me.show {
-                (p.slide, p.step) = (0, 1);
+                (p.slide, p.step) = (to, step);
                 p.resized();
             }
             cx.mark(me.sh.id);

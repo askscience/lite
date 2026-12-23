@@ -16,6 +16,10 @@ pub enum Kind {
     Line,
     Area,
     Pie,
+    /// A pie with a hole.
+    Ring,
+    /// Points by two numbers each: [`Plot::xs`] and the series' values.
+    Scatter,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -29,6 +33,34 @@ pub struct Plot<'a> {
     pub title: &'a str,
     pub categories: &'a [String],
     pub series: &'a [Series],
+    /// Colors of the series (a pie's slices), over the usual ones.
+    pub colors: &'a [Option<Color>],
+    /// The numbers of a category on top of each other.
+    pub stacked: bool,
+    pub legend: bool,
+    pub xs: &'a [Vec<f64>],
+}
+
+impl Default for Plot<'_> {
+    fn default() -> Self {
+        Plot { kind: Kind::Column, title: "", categories: &[], series: &[], colors: &[], stacked: false, legend: true, xs: &[] }
+    }
+}
+
+impl Plot<'_> {
+    fn color(&self, i: usize, ground: Color) -> Color {
+        self.colors.get(i).copied().flatten().unwrap_or_else(|| color(i, ground))
+    }
+
+    /// Where the bar or point of series `s` at `i` starts and ends.
+    fn span(&self, s: usize, i: usize) -> Option<(f64, f64)> {
+        let v = self.series.get(s)?.values.get(i).copied().flatten()?;
+        if !self.stacked {
+            return Some((0.0, v));
+        }
+        let under: f64 = self.series[..s].iter().filter_map(|r| r.values.get(i).copied().flatten()).filter(|u| (*u < 0.0) == (v < 0.0)).sum();
+        Some((under, under + v))
+    }
 }
 
 /// Colors in a fixed order, for a light ground and a dark one.
@@ -98,8 +130,9 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
         return;
     }
     // The legend: the series, or a pie's slices.
-    let names: Vec<&str> = if p.kind == Kind::Pie { p.categories.iter().map(String::as_str).collect() } else { p.series.iter().map(|s| s.name.as_str()).collect() };
-    if names.len() > 1 {
+    let round = matches!(p.kind, Kind::Pie | Kind::Ring);
+    let names: Vec<&str> = if round { p.categories.iter().map(String::as_str).collect() } else { p.series.iter().map(|s| s.name.as_str()).collect() };
+    if names.len() > 1 && p.legend {
         let mut x = r.0 + pad;
         let y = bottom - 4.0 * scale;
         for (i, n) in names.iter().enumerate() {
@@ -108,19 +141,20 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
                 text.draw(cv, "…", x, y.round(), fs, Weight::Regular, muted);
                 break;
             }
-            fill_rrect(cv, x, y - 8.0 * scale, 8.0 * scale, 8.0 * scale, 2.0, color(i, ground));
+            fill_rrect(cv, x, y - 8.0 * scale, 8.0 * scale, 8.0 * scale, 2.0, p.color(i, ground));
             text.draw_fit(cv, n, x + 12.0 * scale, y.round(), fs, Weight::Regular, muted, 110.0 * scale);
             x += w;
         }
         bottom -= 20.0 * scale;
     }
-    if p.kind == Kind::Pie {
+    if round {
         return pie(cv, (r.0 + pad, top, r.2 - 2.0 * pad, bottom - top), p, ground);
     }
-    let lo = numbers().fold(f64::INFINITY, f64::min);
-    let hi = numbers().fold(f64::NEG_INFINITY, f64::max);
+    let ends = || (0..p.series.len()).flat_map(|s| (0..p.series[s].values.len()).filter_map(move |i| p.span(s, i))).map(|e| e.1);
+    let lo = ends().fold(f64::INFINITY, f64::min);
+    let hi = ends().fold(f64::NEG_INFINITY, f64::max);
     // Bars and areas stand on zero.
-    let (lo, hi) = if p.kind == Kind::Line { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
+    let (lo, hi) = if matches!(p.kind, Kind::Line | Kind::Scatter) { (lo, hi) } else { (lo.min(0.0), hi.max(0.0)) };
     let ticks = ((bottom - top) / (34.0 * scale)).clamp(2.0, 6.0) as usize;
     let (min, max, step) = nice(lo, hi, ticks);
     let count = (((max - min) / step).round() as usize).min(20);
@@ -147,6 +181,9 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
             text.draw_right(cv, l, a.0 - 6.0 * scale, y + 4.0, fs, Weight::Regular, muted);
         }
     }
+    if p.kind == Kind::Scatter {
+        return scatter(cv, text, a, p, ground, ink, scale, number, &frac);
+    }
     let slot = if side { a.3 } else { a.2 } / n as f32;
     // As many category names as have room.
     let every = if side { (15.0 * scale / slot).ceil().max(1.0) } else { ((widest(text, &mut p.categories.iter().map(String::as_str), 80.0 * scale) + 8.0) / slot).ceil().max(1.0) } as usize;
@@ -166,13 +203,13 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
     match p.kind {
         Kind::Column | Kind::Bar => {
             let group = slot * 0.72;
-            let w = group / p.series.len().max(1) as f32;
+            let w = group / if p.stacked { 1 } else { p.series.len().max(1) } as f32;
             for (s, se) in p.series.iter().enumerate() {
-                let c = color(s, ground);
-                for (i, v) in se.values.iter().enumerate() {
-                    let Some(v) = v else { continue };
-                    let (f0, f1) = (zero.min(frac(*v)), zero.max(frac(*v)));
-                    let at = slot * i as f32 + (slot - group) / 2.0 + w * s as f32;
+                let c = p.color(s, ground);
+                for i in 0..se.values.len() {
+                    let Some((from, to)) = p.span(s, i) else { continue };
+                    let (f0, f1) = (frac(from.min(to).clamp(min, max)), frac(from.max(to).clamp(min, max)));
+                    let at = slot * i as f32 + (slot - group) / 2.0 + if p.stacked { 0.0 } else { w * s as f32 };
                     let q = if side { (a.0 + a.2 * f0, a.1 + at, a.2 * (f1 - f0), w - 1.0) } else { (a.0 + at, a.1 + a.3 * (1.0 - f1), w - 1.0, a.3 * (f1 - f0)) };
                     fill_rrect(cv, q.0, q.1, q.2.max(1.0), q.3.max(1.0), (2.0 * scale).min(w / 3.0), c);
                 }
@@ -180,13 +217,13 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
         }
         _ => {
             for (s, se) in p.series.iter().enumerate() {
-                let c = color(s, ground);
+                let c = p.color(s, ground);
                 let pt = |i: usize, v: f64| (a.0 + slot * (i as f32 + 0.5), a.1 + a.3 * (1.0 - frac(v)));
                 // A gap where a number is missing.
                 let mut run: Vec<(f32, f32)> = Vec::new();
                 for i in 0..=se.values.len() {
-                    if let Some(Some(v)) = se.values.get(i) {
-                        run.push(pt(i, *v));
+                    if let Some((_, v)) = p.span(s, i) {
+                        run.push(pt(i, v));
                         continue;
                     }
                     if run.is_empty() {
@@ -226,6 +263,28 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, in
     }
 }
 
+/// The points of a scatter chart, with an axis of numbers along.
+#[allow(clippy::too_many_arguments)]
+fn scatter(cv: &mut Canvas, text: &mut Text, a: R, p: &Plot, ground: Color, ink: Color, scale: f32, number: &dyn Fn(f64) -> String, frac: &dyn Fn(f64) -> f32) {
+    let x = |s: usize, i: usize| p.xs.get(s).and_then(|v| v.get(i)).copied().unwrap_or(i as f64 + 1.0);
+    let all = || p.series.iter().enumerate().flat_map(|(s, r)| (0..r.values.len()).map(move |i| (s, i))).map(|(s, i)| x(s, i));
+    let (min, max, step) = nice(all().fold(f64::INFINITY, f64::min), all().fold(f64::NEG_INFINITY, f64::max), (a.2 / (60.0 * scale)).clamp(2.0, 8.0) as usize);
+    let along = |v: f64| a.0 + a.2 * ((v - min) / (max - min).max(1e-300)) as f32;
+    let count = (((max - min) / step).round() as usize).min(20);
+    for i in 0..=count {
+        let v = min + step * i as f64;
+        text.draw_center(cv, &short(v, number), along(v).round(), (a.1 + a.3 + 14.0 * scale).round(), 11.0 * scale, Weight::Regular, fade(ink, 0.65));
+    }
+    for (s, r) in p.series.iter().enumerate() {
+        let c = p.color(s, ground);
+        for (i, v) in r.values.iter().enumerate() {
+            if let Some(v) = v {
+                fill_circle(cv, along(x(s, i)), a.1 + a.3 * (1.0 - frac(*v)), 3.5 * scale, c);
+            }
+        }
+    }
+}
+
 fn pie(cv: &mut Canvas, r: R, p: &Plot, ground: Color) {
     let v: Vec<f64> = p.series.first().map(|s| s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).collect()).unwrap_or_default();
     let sum: f64 = v.iter().sum();
@@ -245,18 +304,30 @@ fn pie(cv: &mut Canvas, r: R, p: &Plot, ground: Color) {
         }
         b.close();
         if let Some(path) = b.finish() {
-            cv.fill_path(&path, &canvas::paint(color(i, ground)), FillRule::Winding, Transform::identity(), None);
+            cv.fill_path(&path, &canvas::paint(p.color(i, ground)), FillRule::Winding, Transform::identity(), None);
             if v.len() > 1 {
                 cv.stroke_path(&path, &canvas::paint(ground), &Stroke { width: 1.5, ..Stroke::default() }, Transform::identity(), None);
             }
         }
         at = to;
     }
+    if p.kind == Kind::Ring {
+        fill_circle(cv, cx, cy, rad * 0.5, ground);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_stand_on_each_other() {
+        let s = |v: &[f64]| Series { name: String::new(), values: v.iter().map(|v| Some(*v)).collect() };
+        let series = [s(&[1.0, 2.0]), s(&[3.0, -1.0]), s(&[2.0, 4.0])];
+        let p = Plot { series: &series, stacked: true, ..Plot::default() };
+        assert_eq!((p.span(2, 0), p.span(1, 1), p.span(2, 1), p.span(2, 7)), (Some((4.0, 6.0)), Some((0.0, -1.0)), Some((2.0, 6.0)), None));
+        assert_eq!(Plot { series: &series, ..Plot::default() }.span(2, 0), Some((0.0, 2.0)));
+    }
 
     #[test]
     fn tidy_axes() {

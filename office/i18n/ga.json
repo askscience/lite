@@ -58,5 +58,10 @@
   "lite.office.unlock": "Oscail",
   "lite.office.wrongPassword": "Pasfhocal mícheart.",
   "lite.office.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
-  "lite.office.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig"
+  "lite.office.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
+  "lite.office.monthsShort": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
+  "lite.office.weekdaysShort": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh",
+  "lite.office.titleOnly": "Teideal amháin",
+  "lite.office.centeredText": "Téacs láraithe",
+  "lite.office.hideSlide": "Folaigh an sleamhnán"
 }
