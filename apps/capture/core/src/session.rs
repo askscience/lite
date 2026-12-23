@@ -7,21 +7,26 @@
 //!    reference with `vmsplice`);
 //! 2. ask the compositor what changed (screencopy damage) and convert only
 //!    that;
-//! 3. send the frame if anything changed, with its wall-clock timestamp.
+//! 3. draw the webcam bubble over a saved patch;
+//! 4. send the frame if anything changed, with its wall-clock timestamp.
 //!
 //! An unchanged screen sends nothing, so a recording costs almost nothing
 //! while the user reads or talks. Pause closes the current file segment and
 //! resume opens the next; stop joins them and writes the final MP4 with a
 //! mixed audio track first and every source on its own track after it.
 
+use crate::bubble::{Bubble, Style};
+use crate::camera;
 use crate::clock::Ticker;
 use crate::encoder::{AudioIn, Backend, Encoder, Health, Settings};
 use crate::nv12::{bgrx_into, Convert, Nv12};
+use crate::patch::Patch;
 use crate::scale::Scaler;
 use crate::screen::{Changes, Screen};
 use crate::{Rect, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -52,6 +57,15 @@ impl SourceKind {
     }
 }
 
+/// The webcam bubble in the recording.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraPlan {
+    pub device: Option<PathBuf>,
+    pub style: Style,
+    /// Where the bubble sits, in layout pixels.
+    pub rect: Rect,
+}
+
 /// Everything a recording needs to start.
 #[derive(Clone, Debug)]
 pub struct Plan {
@@ -67,6 +81,7 @@ pub struct Plan {
     pub audio: Vec<AudioIn>,
     /// Track names, in the order of `audio` ("mic", "desktop").
     pub audio_names: Vec<&'static str>,
+    pub camera: Option<CameraPlan>,
     pub record_dir: PathBuf,
     /// Quality (QP for VA-API, CRF for x264); lower is better.
     pub quality: u32,
@@ -82,6 +97,15 @@ pub struct Marker {
     pub label: String,
 }
 
+/// What happened on the screen, for whoever edits the recording later.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub t_us: u64,
+    /// `window`: another window came to the front.
+    pub kind: String,
+    pub detail: String,
+}
+
 /// What the app can change while the recording runs.
 #[derive(Default)]
 pub struct Control {
@@ -90,6 +114,9 @@ pub struct Control {
     pub paused: bool,
     pub stop: bool,
     pub markers: Vec<Marker>,
+    pub events: Vec<Event>,
+    /// New place and look of the bubble; `Some(None)` hides it.
+    pub camera: Option<Option<CameraPlan>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -133,9 +160,19 @@ pub struct Status {
     pub markers: usize,
 }
 
+/// A preview nobody asked for lately is not made.
+const WATCHED: u64 = 3_000_000;
+/// The wait between two previews, and the largest share of the time they take.
+const PREVIEW_EVERY: Duration = Duration::from_millis(500);
+const PREVIEW_SHARE: u32 = 25;
+
 pub struct Shared {
     pub ctl: Mutex<Control>,
     pub status: Mutex<Status>,
+    /// The last small picture of the frame, until it is taken.
+    picture: Mutex<Option<Nv12>>,
+    /// When a preview was last asked for ([`now_us`]).
+    wanted: AtomicU64,
 }
 
 /// A running (or finished) recording.
@@ -145,13 +182,18 @@ pub struct Session {
 }
 
 impl Session {
-    /// Start recording on a thread of its own; `on_done` runs on it at the
-    /// end (the app wakes its loop from there).
-    pub fn start(plan: Plan, on_done: impl FnOnce(&Status) + Send + 'static) -> Result<Session> {
-        let shared = Arc::new(Shared { ctl: Mutex::new(Control::default()), status: Mutex::new(Status { started_at: now_us() / 1000, ..Status::default() }) });
+    /// Start recording on a thread of its own; there `on_picture` runs when a
+    /// preview is ready and `on_done` at the end (the app wakes its loop).
+    pub fn start(plan: Plan, on_picture: impl Fn() + Send + 'static, on_done: impl FnOnce(&Status) + Send + 'static) -> Result<Session> {
+        let shared = Arc::new(Shared {
+            ctl: Mutex::new(Control::default()),
+            status: Mutex::new(Status { started_at: now_us() / 1000, ..Status::default() }),
+            picture: Mutex::new(None),
+            wanted: AtomicU64::new(0),
+        });
         let s2 = shared.clone();
         let thread = std::thread::Builder::new().name("capture-session".into()).spawn(move || {
-            let r = run(&plan, &s2);
+            let r = run(&plan, &s2, &on_picture);
             let mut st = s2.status.lock().unwrap();
             match r {
                 Ok(out) => {
@@ -188,6 +230,20 @@ impl Session {
 
     pub fn marker(&self, label: String) {
         self.shared.ctl.lock().unwrap().markers.push(Marker { t_us: 0, label });
+    }
+
+    pub fn event(&self, kind: &str, detail: String) {
+        self.shared.ctl.lock().unwrap().events.push(Event { t_us: 0, kind: kind.into(), detail });
+    }
+
+    pub fn set_camera(&self, c: Option<CameraPlan>) {
+        self.shared.ctl.lock().unwrap().camera = Some(c);
+    }
+
+    /// Asks for previews for the next few seconds; the newest one, if it came.
+    pub fn picture(&self) -> Option<Nv12> {
+        self.shared.wanted.store(now_us(), Ordering::Release);
+        self.shared.picture.lock().unwrap().take()
     }
 
     /// Waits for the thread (after it ended or was asked to stop).
@@ -284,7 +340,97 @@ impl Segments {
 /// where it lands `(x, y, w, h)`.
 type Stage = (Nv12, Scaler, (usize, usize, usize, usize));
 
-fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
+/// The bubble as the frame sees it.
+struct Cam {
+    plan: CameraPlan,
+    bubble: Bubble,
+    latest: Option<Arc<camera::Latest>>,
+    seen: u64,
+    patch: Patch,
+    /// Its corner, in frame pixels.
+    at: (i32, i32),
+    /// It has to be drawn again.
+    moved: bool,
+}
+
+/// How the bubble of `plan` looks and where it goes in the frame. In a recorded
+/// window it stays inside, at the edge nearest to where it is on the screen.
+fn place_camera(plan: &CameraPlan, src: Rect, scale: u32, (fw, fh): (usize, usize), window: bool) -> (Style, (i32, i32)) {
+    let s = scale as i32;
+    let w = ((plan.rect.w / scale) & !1).max(32);
+    let h = ((plan.rect.h / scale) & !1).max(32);
+    let mut x = (plan.rect.x - src.x) / s;
+    let mut y = (plan.rect.y - src.y) / s;
+    if window {
+        x = x.clamp(0, (fw as i32 - w as i32).max(0));
+        y = y.clamp(0, (fh as i32 - h as i32).max(0));
+    }
+    (Style { w, h, border: plan.style.border / scale, ..plan.style.clone() }, (x, y))
+}
+
+impl Cam {
+    fn new(plan: CameraPlan, (style, at): (Style, (i32, i32))) -> Cam {
+        let latest = match camera::acquire(plan.device.as_deref(), (style.w, style.h)) {
+            Ok(l) => Some(l),
+            Err(e) => {
+                eprintln!("lite-capture: no webcam in the recording: {e}");
+                None
+            }
+        };
+        let mut c = Cam { plan, bubble: Bubble::new(style), latest, seen: 0, patch: Patch::default(), at, moved: true };
+        // The camera takes a moment to wake up: its shape shows at once, dark.
+        c.bubble.ready = c.latest.is_some();
+        c
+    }
+
+    fn place(&mut self, (style, at): (Style, (i32, i32))) {
+        self.moved |= at != self.at;
+        self.at = at;
+        if style != self.bubble.style {
+            self.bubble = Bubble::new(style);
+            self.bubble.ready = self.latest.is_some();
+            self.seen = 0;
+            self.moved = true;
+        }
+    }
+
+    /// Keeps the camera open and follows it when it was opened again; whether
+    /// the bubble has something new to show.
+    fn fresh(&mut self) -> bool {
+        if self.latest.is_none() {
+            return self.moved;
+        }
+        // Closed for want of readers while ffmpeg held the frame: open it again.
+        let idle = |l: &Arc<camera::Latest>| l.is_closed() && l.error.lock().unwrap().is_none();
+        let now = camera::current().or_else(|| {
+            let st = &self.bubble.style;
+            self.latest.as_ref().filter(|l| idle(l)).and_then(|_| camera::acquire(self.plan.device.as_deref(), (st.w, st.h)).ok())
+        });
+        if let Some(now) = now {
+            if !self.latest.as_ref().is_some_and(|l| Arc::ptr_eq(l, &now)) {
+                self.latest = Some(now);
+                self.seen = 0;
+            }
+        }
+        camera::touch();
+        self.moved || self.latest.as_ref().is_some_and(|l| l.seq.load(Ordering::Acquire) != self.seen)
+    }
+
+    /// Draws it into a frame that holds none (its patch was put back).
+    fn draw(&mut self, frame: &mut Nv12) {
+        if let Some(l) = &self.latest {
+            let seq = l.seq.load(Ordering::Acquire);
+            if seq != self.seen {
+                self.seen = seq;
+                self.bubble.update(&l.frame.lock().unwrap());
+            }
+        }
+        self.bubble.draw(frame, self.at.0, self.at.1, &mut self.patch);
+        self.moved = false;
+    }
+}
+
+fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<PathBuf> {
     let fps = plan.fps.clamp(5, 60);
     let mut screen = Screen::open(plan.cursor)?;
     let bounds = screen.bounds();
@@ -371,6 +517,14 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
         let px = screen.grab(src)?;
         bgrx_into(&mut frame, px, src.w as usize * 4, conv(local(&src)));
     }
+    let window = plan.source == SourceKind::Window;
+    let mut cam = plan.camera.clone().map(|p| {
+        let place = place_camera(&p, src, scale, (fw, fh), window);
+        Cam::new(p, place)
+    });
+    if let Some(c) = &mut cam {
+        c.draw(&mut frame);
+    }
     let mut base = now_us();
     let first_base = base;
     let mut seg_start = Instant::now();
@@ -389,6 +543,9 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
     let mut dirty: Vec<Rect> = Vec::new();
     let mut cpu_mark = (Instant::now(), thread_cpu(), Duration::ZERO);
     let mut markers: Vec<Marker> = Vec::new();
+    let mut events: Vec<Event> = plan.window_title.iter().map(|t| Event { t_us: 0, kind: "window".into(), detail: t.clone() }).collect();
+    let mut preview = crate::jpeg::Preview::new(640);
+    let (mut next_preview, mut unseen) = (Instant::now(), true);
 
     loop {
         let missed = ticker.wait();
@@ -397,13 +554,17 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
         let rec_now = elapsed_before + if paused { 0 } else { seg_start.elapsed().as_micros() as u64 };
 
         // Commands.
-        let (stop, want_pause, new_rect) = {
+        let (stop, want_pause, new_rect, new_cam) = {
             let mut c = sh.ctl.lock().unwrap();
             for mut m in c.markers.drain(..) {
                 m.t_us = rec_now;
                 markers.push(m);
             }
-            (c.stop, c.paused, c.rect.take())
+            for mut e in c.events.drain(..) {
+                e.t_us = rec_now;
+                events.push(e);
+            }
+            (c.stop, c.paused, c.rect.take(), c.camera.take())
         };
         if stop {
             break;
@@ -421,12 +582,19 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
                 sh.status.lock().unwrap().state = State::Paused;
             } else {
                 // The screen as it is now opens the new segment at pts 0.
+                if let Some(c) = &mut cam {
+                    c.patch.restore(&mut frame);
+                }
                 if (src.w / scale) as usize == fw && (src.h / scale) as usize == fh {
                     let px = screen.grab(src)?;
                     bgrx_into(&mut frame, px, src.w as usize * 4, conv(local(&src)));
                     force = false;
                 } else {
                     force = true;
+                }
+                if let Some(c) = &mut cam {
+                    c.fresh();
+                    c.draw(&mut frame);
                 }
                 let _ = screen.changes()?;
                 dirty.clear();
@@ -445,12 +613,41 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
             if !r.is_empty() && r != src {
                 src = r;
                 force = true;
+                if let Some(c) = &mut cam {
+                    c.place(place_camera(&c.plan, src, scale, (fw, fh), window));
+                }
+            }
+        }
+        match new_cam {
+            None => {}
+            // The frame still holds the last one: what is under it comes back
+            // with the next change (`force`), once ffmpeg has read the frame.
+            Some(None) => {
+                if cam.take().is_some() {
+                    (stage, force) = (None, true);
+                }
+            }
+            Some(Some(p)) => {
+                let place = place_camera(&p, src, scale, (fw, fh), window);
+                match &mut cam {
+                    Some(c) if c.plan.device == p.device => {
+                        c.plan = p;
+                        c.place(place);
+                    }
+                    other => {
+                        *other = Some(Cam::new(p, place));
+                        (stage, force) = (None, true);
+                    }
+                }
             }
         }
         if paused {
             // Nothing to grab; drop the damage that piles up meanwhile.
             let _ = screen.changes()?;
             dirty.clear();
+            if cam.is_some() {
+                camera::touch();
+            }
             continue;
         }
         let Some(e) = enc.as_mut() else { continue };
@@ -480,14 +677,20 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
                 .filter(|r| !r.is_empty())
                 .collect()
         };
-        let changed = !rects.is_empty();
+        let fresh = ready && cam.as_mut().is_some_and(Cam::fresh);
+        let changed = !rects.is_empty() || fresh;
+        if changed {
+            if let Some(c) = &mut cam {
+                c.patch.restore(&mut frame);
+            }
+        }
         if same_size {
             stage = None;
             for r in &rects {
                 let px = screen.grab(Rect::new(r.x + src.x, r.y + src.y, r.w, r.h))?;
                 bgrx_into(&mut frame, px, r.w as usize * 4, conv(*r));
             }
-        } else if changed {
+        } else if !rects.is_empty() {
             // The window changed size: convert at its own size, then fit
             // it into the fixed output with black bars.
             let (sw, shh) = ((src.w / scale) as usize, (src.h / scale) as usize);
@@ -509,6 +712,10 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
         }
 
         if changed {
+            if let Some(c) = &mut cam {
+                c.draw(&mut frame);
+            }
+            unseen = true;
             let pts = now_us().saturating_sub(base);
             e.write(pts, &frame.data)?;
             frames += 1;
@@ -516,6 +723,16 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
         if !e.alive() {
             let err = e.health.lock().unwrap().errors.join("\n");
             return Err(format!("the encoder stopped: {err}").into());
+        }
+
+        // A small picture for the window and the widget, while one is shown.
+        if unseen && Instant::now() >= next_preview && now_us().saturating_sub(sh.wanted.load(Ordering::Acquire)) < WATCHED {
+            let t = Instant::now();
+            let small = preview.small(&frame).clone();
+            *sh.picture.lock().unwrap() = Some(small);
+            next_preview = Instant::now() + PREVIEW_EVERY.max(t.elapsed() * PREVIEW_SHARE);
+            unseen = false;
+            on_picture();
         }
 
         // Status, once a second.
@@ -562,6 +779,8 @@ fn run(plan: &Plan, sh: &Shared) -> Result<PathBuf> {
         "audio": audio_names,
         "encoder": plan.backend.label(),
         "markers": markers,
+        "camera": plan.camera.is_some(),
+        "events": events,
     });
     std::fs::write(crate::library::sidecar(&out), serde_json::to_vec_pretty(&meta)?)?;
     if let Some(j) = crate::jpeg::Preview::new(320).jpeg(&frame, 75) {
@@ -781,6 +1000,18 @@ mod tests {
         let r = aligned(Rect::new(-11, 1001, 501, 300), &b, 4);
         assert_eq!(r, Rect::new(0, 1000, 488, 80));
         assert_eq!(r.x % 2, 0);
+    }
+
+    #[test]
+    fn the_bubble_stays_inside_a_window() {
+        let p = CameraPlan { device: None, style: Style { border: 8, ..Style::default() }, rect: Rect::new(1500, 900, 200, 200) };
+        let src = Rect::new(100, 100, 800, 600);
+        let (st, at) = place_camera(&p, src, 1, (800, 600), true);
+        assert_eq!((st.w, st.h, st.border, at), (200, 200, 8, (600, 400)));
+        assert_eq!(place_camera(&p, src, 1, (800, 600), false).1, (1400, 800));
+        // Half size: everything is half.
+        let (st, at) = place_camera(&p, Rect::new(0, 0, 3000, 1800), 2, (1500, 900), false);
+        assert_eq!((st.w, st.border, at), (100, 4, (750, 450)));
     }
 
     #[test]

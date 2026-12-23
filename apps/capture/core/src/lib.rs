@@ -8,16 +8,23 @@
 //! NV12 straight from a pipe. An unchanged screen sends no frame at all.
 //! See docs/apps.md (Capture) for the pipeline and the choice of encoder.
 
+pub mod bubble;
+pub mod camera;
 pub mod clock;
 pub mod devices;
 pub mod encoder;
 pub mod jpeg;
 pub mod library;
+pub mod mask;
+pub mod meter;
 pub mod mkv;
 pub mod nv12;
+pub mod patch;
+pub mod picture;
 pub mod scale;
 pub mod screen;
 pub mod session;
+pub mod v4l2;
 
 /// Boxed error for the engine; routes map it to `AppError` at the edge.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

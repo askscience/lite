@@ -4,9 +4,11 @@
 //! * 2x2 idle: the last video's thumbnail (a tap plays it) with its length,
 //!   and the red record button. Recording: the state, the big time, pause
 //!   and stop.
+//!   A press on the head opens the window, also then.
 //! * 4x2 idle: the thumbnail on the left; on the right its name, length,
-//!   size and date, and record. Recording: the state and the time on the
-//!   left, pause and stop on the right.
+//!   size and date, and record. Recording: a small picture of it on the left
+//!   (the app makes one only while asked), the state, the time, pause and stop
+//!   on the right.
 //!
 //! Record sends `record` to the app (started if needed: it records with the
 //! window's saved choices); pause and stop go to the running copy. The live
@@ -26,7 +28,7 @@ use lite_ui::widget::{self as wui, Tone};
 use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
 use serde_json::Value;
 
-use crate::{clock, dir, load_thumb, mcp, size_label, title_of, when, APP};
+use crate::{clock, dir, frame_path, load_thumb, mcp, size_label, title_of, when, APP};
 
 macro_rules! named {
     ($($f:ident = $n:literal),* $(,)?) => {
@@ -44,6 +46,9 @@ enum Hit {
     Last,
 }
 
+/// How often the app hears that its pictures are still shown.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
+
 struct Surf {
     id: Id,
     item: Item,
@@ -59,6 +64,10 @@ struct Widgets {
     last: Option<Recording>,
     thumb: Option<Pixmap>,
     live: Option<Value>,
+    /// The recording as it is now, for the 4x2.
+    frame: Option<Pixmap>,
+    /// When to ask for another.
+    watch: Instant,
     surfs: Vec<Surf>,
     next: Instant,
 }
@@ -68,6 +77,20 @@ impl Widgets {
         self.last = library::list(&dir()).into_iter().next();
         self.thumb = self.last.as_ref().and_then(|r| load_thumb(&r.path));
         self.live = mcp::live();
+        if self.live.is_none() {
+            self.frame = None;
+        }
+    }
+
+    /// Asks the app for pictures while a 4x2 shows them.
+    fn watches(&self) -> bool {
+        self.recording() && !self.paused() && self.surfs.iter().any(|s| s.item.w >= 4)
+    }
+
+    /// `pm` whole in `t`, centered.
+    fn picture(cv: &mut Canvas, pm: &Pixmap, t: R) {
+        let r = lite_ui::video::fit(t, pm.width(), pm.height());
+        lite_ui::imageview::paint_scaled(cv, pm.as_ref(), r, r, lite_ui::imageview::Quality::Best);
     }
 
     fn recording(&self) -> bool {
@@ -99,7 +122,7 @@ impl Widgets {
         let wide = s.item.w >= 4;
         if rec {
             // Pause and stop: side by side under the time (2x2), on the right (4x2).
-            let (cy, x0) = if wide { (area.1 + area.3 / 2.0, area.0 + area.2 - 2.0 * a - 12.0) } else { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 - a - 6.0) };
+            let (cy, x0) = if wide { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 + 6.0) } else { (area.1 + area.3 - a / 2.0, area.0 + area.2 / 2.0 - a - 6.0) };
             s.hits.push(((x0, cy - a / 2.0, a, a), Hit::Pause));
             s.hits.push(((x0 + a + 12.0, cy - a / 2.0, a, a), Hit::Stop));
         } else {
@@ -158,7 +181,10 @@ impl Widgets {
         let wide = self.surfs[i].item.w >= 4;
         let b = wui::body(card);
         let label = wui::upper(i18n::t("plugin.capture.widget.rec.name"));
-        wui::head(cv, &mut self.text, b, Some(ic_video as IconFn), &label, "", hover == Some(Hit::Head));
+        // The 2x2 has no room for the date elsewhere.
+        let date = self.last.as_ref().filter(|_| !wide && self.live.is_none()).map(|r| when(r.modified)).unwrap_or_default();
+        let date = date.split(' ').next().unwrap_or("");
+        wui::head(cv, &mut self.text, b, Some(ic_video as IconFn), &label, date, hover == Some(Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
         let button = |me: &Self, cv: &mut Canvas, h: Hit, icon: IconFn, tone: Tone| {
@@ -171,9 +197,18 @@ impl Widgets {
             let state = if paused { i18n::t("plugin.capture.widget.paused") } else { i18n::t("plugin.capture.widget.recording") };
             let time = clock(mcp::elapsed_s(v));
             if wide {
-                let half = area.2 / 2.0;
-                self.text.draw_fit(cv, state, area.0, area.1 + 18.0, 12.0, Weight::Medium, if paused { muted } else { danger }, half);
-                self.text.draw_fit(cv, &time, area.0, area.1 + 54.0, 30.0, Weight::Medium, fg, half);
+                let half = (area.2 / 2.0 - 6.0).round();
+                let t = (area.0, area.1, half, area.3);
+                fill_rrect(cv, t.0, t.1, t.2, t.3, 10.0, th.color("control.button_secondary"));
+                match &self.frame {
+                    Some(pm) => Self::picture(cv, pm, t),
+                    None => {
+                        icon::draw(cv, "ui/video", t.0 + t.2 / 2.0, t.1 + t.3 / 2.0, 22.0, muted);
+                    }
+                }
+                let x = t.0 + half + 12.0;
+                self.text.draw_fit(cv, state, x, area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger }, half);
+                self.text.draw_fit(cv, &time, x, area.1 + 44.0, 26.0, Weight::Medium, fg, half);
             } else {
                 let cxm = area.0 + area.2 / 2.0;
                 self.text.draw_center(cv, state, cxm, area.1 + 14.0, 12.0, Weight::Medium, if paused { muted } else { danger });
@@ -196,12 +231,7 @@ impl Widgets {
         if let Some(t) = self.rect(i, Hit::Last) {
             fill_rrect(cv, t.0, t.1, t.2, t.3, 10.0, th.color("control.button_secondary"));
             match &self.thumb {
-                Some(pm) => {
-                    let k = (t.2 / pm.width() as f32).min(t.3 / pm.height() as f32);
-                    let (dw, dh) = ((pm.width() as f32 * k).round(), (pm.height() as f32 * k).round());
-                    let dest = ((t.0 + (t.2 - dw) / 2.0).round(), (t.1 + (t.3 - dh) / 2.0).round(), dw, dh);
-                    lite_ui::imageview::paint_scaled(cv, pm.as_ref(), dest, dest, lite_ui::imageview::Quality::Best);
-                }
+                Some(pm) => Self::picture(cv, pm, t),
                 None => {
                     icon::draw(cv, "ui/video", t.0 + t.2 / 2.0, t.1 + t.3 / 2.0, 22.0, muted);
                 }
@@ -264,7 +294,8 @@ impl App for Widgets {
                 cx.mark(id);
             }
             Pointer::Release { button: BTN_LEFT, x, y } => match self.hit_at(i, x, y) {
-                Some(Hit::Head) => lw::open_app(APP, None),
+                // Launching it while it records would stop it.
+                Some(Hit::Head) => lw::open_app(APP, self.recording().then_some("open")),
                 Some(Hit::Record) => lw::open_app(APP, Some("record")),
                 Some(Hit::Pause) => {
                     lite_core::bus::send(APP, "pause");
@@ -295,11 +326,25 @@ impl App for Widgets {
                 self.next = Instant::now() + Duration::from_secs(1);
                 self.layout_all(cx);
             }
+            "frame" => {
+                self.frame = frame_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| image::load_from_memory(&b).ok()).and_then(|i| {
+                    let i = i.to_rgba8();
+                    let size = lite_ui::tiny_skia::IntSize::from_wh(i.width(), i.height())?;
+                    Pixmap::from_vec(i.into_raw(), size)
+                });
+                for s in self.surfs.iter().filter(|s| s.item.w >= 4) {
+                    cx.mark(s.id);
+                }
+            }
             _ => {}
         }
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
+        if self.watches() && Instant::now() >= self.watch {
+            self.watch = Instant::now() + WATCH_EVERY;
+            lite_core::bus::send(APP, "watch");
+        }
         if self.recording() && !self.paused() && Instant::now() >= self.next {
             self.next = Instant::now() + Duration::from_secs(1);
             for s in &self.surfs {
@@ -323,7 +368,7 @@ pub fn run() {
         return;
     }
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), text: Text::new(), last: None, thumb: None, live: None, surfs: Vec::new(), next: Instant::now() };
+        let mut w = Widgets { host: Host::default(), text: Text::new(), last: None, thumb: None, live: None, frame: None, watch: Instant::now(), surfs: Vec::new(), next: Instant::now() };
         w.load();
         w.sync(cx);
         w

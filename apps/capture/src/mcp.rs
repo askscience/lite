@@ -63,7 +63,8 @@ pub fn tools() -> Vec<Tool> {
                     "source": { "type": "string", "enum": ["screen", "window", "region"] },
                     "window": { "type": "string", "description": "The window to record: its title or app name." },
                     "mic": { "type": "boolean", "description": "Record the microphone too." },
-                    "desktop_audio": { "type": "boolean", "description": "Record the desktop's sound too." }
+                    "desktop_audio": { "type": "boolean", "description": "Record the desktop's sound too." },
+                    "webcam": { "type": "boolean", "description": "Show the webcam in a bubble over the picture." }
                 }
             })),
         Tool::new("capture_stop", stop)
@@ -114,6 +115,9 @@ fn record_start(a: &Value) -> Result<Value, ToolError> {
     if let Some(d) = a.param_bool("desktop_audio") {
         cmd.push_str(if d { " desktop=1" } else { " desktop=0" });
     }
+    if let Some(c) = a.param_bool("webcam") {
+        cmd.push_str(if c { " webcam=1" } else { " webcam=0" });
+    }
     let window = a.param_str("window").filter(|w| !w.trim().is_empty());
     if let Some(w) = &window {
         cmd.push_str(&format!(" window={}", w.split_whitespace().collect::<Vec<_>>().join("\u{1f}")));
@@ -121,7 +125,7 @@ fn record_start(a: &Value) -> Result<Value, ToolError> {
     lite_core::bus::send_or_start(APP, &cmd);
     Ok(json!({
         "pending": true,
-        "request": { "source": source, "window": window, "mic": a.param_bool("mic"), "desktop": a.param_bool("desktop_audio"), "record": true },
+        "request": { "source": source, "window": window, "mic": a.param_bool("mic"), "desktop": a.param_bool("desktop_audio"), "webcam": a.param_bool("webcam"), "record": true },
         "note": "The user must confirm in the Capture window before anything is recorded. Tell them so in one short sentence.",
     }))
 }

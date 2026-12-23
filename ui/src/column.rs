@@ -29,6 +29,7 @@ use crate::field::ToggleRow;
 use crate::geom::R;
 use crate::icon;
 use crate::icons::IconFn;
+use crate::menu::Select;
 use crate::scroll::Scroll;
 use crate::tabs;
 use crate::text::{Text, Weight};
@@ -43,6 +44,9 @@ const ROW_SUB_H: f32 = 52.0;
 const BTN_H: f32 = 34.0;
 const TOOL: f32 = 34.0;
 const SEG_H: f32 = 32.0;
+const SLIDER_H: f32 = 44.0;
+/// Room at both ends of a slider's track, for its knob.
+const KNOB: f32 = 8.0;
 /// Height of a [`Column::field`].
 pub const FIELD_H: f32 = 36.0;
 
@@ -74,6 +78,8 @@ enum Cell<K> {
     Tool { icon: &'static str, active: bool },
     Segment { labels: Vec<String>, icons: Vec<IconFn>, chosen: usize, keys: Vec<K>, show: bool },
     Toggle(ToggleRow, bool),
+    Slider { label: String, value: String, at: f32 },
+    Select { value: String, open: bool, disabled: bool },
     Card { title: String, side: String, badge: String, sub: String, chosen: bool },
     Stat(String, String),
     Empty { state: Empty, icon: IconFn, title: String, body: String },
@@ -259,6 +265,27 @@ impl<K: Copy + PartialEq> Column<K> {
         self.y += h + 4.0;
     }
 
+    /// A labelled slider with its value written at the right; `at` goes from 0 to
+    /// 1. A press or a drag on it reads [`Column::slider_at`].
+    pub fn slider(&mut self, label: &str, value: &str, at: f32, key: K) {
+        self.put((PAD, self.y, self.width(), SLIDER_H), Cell::Slider { label: label.into(), value: value.into(), at }, Some(key));
+        self.y += SLIDER_H + 4.0;
+    }
+
+    /// Where on the slider of `key` the pointer at `x` is, 0 to 1.
+    pub fn slider_at(&self, key: K, x: f32) -> Option<f32> {
+        let p = self.items.iter().find(|p| p.key == Some(key) && matches!(p.cell, Cell::Slider { .. }))?;
+        let r = self.on_screen(p.r);
+        Some(((x - r.0 - KNOB) / (r.2 - 2.0 * KNOB).max(1.0)).clamp(0.0, 1.0))
+    }
+
+    /// A closed select with the chosen value; the app opens its [`crate::menu::Menu`]
+    /// at [`Column::rect_of`].
+    pub fn select(&mut self, value: &str, open: bool, disabled: bool, key: K) {
+        self.put((PAD, self.y, self.width(), FIELD_H), Cell::Select { value: value.into(), open, disabled }, (!disabled).then_some(key));
+        self.y += FIELD_H + 8.0;
+    }
+
     /// A choice card: a big title, a muted text at the right, a badge and a
     /// second line (a route: its time, its distance, "Fastest", its roads).
     pub fn card(&mut self, title: &str, side: &str, badge: &str, sub: &str, chosen: bool, key: K) {
@@ -413,6 +440,12 @@ impl<K: Copy + PartialEq> Column<K> {
                 }
             }
             Cell::Toggle(t, on) => t.paint(cv, text, r, if *on { 1.0 } else { 0.0 }, h),
+            Cell::Slider { label, value, at } => {
+                let vx = text.draw_right(cv, value, r.0 + r.2, r.1 + 16.0, 12.5, Weight::Regular, muted);
+                text.draw_fit(cv, label, r.0, r.1 + 16.0, 13.5, Weight::Regular, fg, vx - r.0 - 8.0);
+                widgets::slider(cv, r.0 + KNOB, r.0 + r.2 - KNOB, r.1 + 32.0, *at, true);
+            }
+            Cell::Select { value, open, disabled } => Select::new(value).open(*open).disabled(*disabled).paint(cv, text, r, h),
             Cell::Card { title, side, badge, sub, chosen } => {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, if *chosen { data::selected_fill() } else { th.color("control.button_secondary") });
                 widgets::highlight(cv, r, 10.0, 0.06, h);
@@ -464,5 +497,19 @@ mod tests {
         assert_eq!(c.hit(150.0, 50.0 + PAD + 10.0), Some(1));
         assert!(c.rect_of(9).unwrap().1 > 150.0);
         assert!(c.reveal(9));
+    }
+
+    #[test]
+    fn a_slider_reads_the_pointer_along_its_track() {
+        let mut c: Column<u8> = Column::default();
+        c.begin((100.0, 0.0, 228.0, 300.0));
+        c.slider("Size", "240", 0.5, 1);
+        c.select("Default", false, false, 2);
+        c.select("None", false, true, 3);
+        c.end();
+        // The track runs from the padding and the knob on: 122 to 306.
+        assert_eq!([c.slider_at(1, 122.0), c.slider_at(1, 214.0), c.slider_at(1, 900.0)], [Some(0.0), Some(0.5), Some(1.0)]);
+        assert_eq!((c.slider_at(2, 200.0), c.rect_of(3)), (None, None));
+        assert_eq!(c.hit(200.0, PAD + SLIDER_H + 14.0), Some(2));
     }
 }
