@@ -11,14 +11,14 @@ use lite_ui::color::fade;
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
 use lite_ui::grid::Colors;
-use lite_ui::plot::{self, Plot};
+use lite_ui::plot;
 use lite_ui::text::Weight;
 use lite_ui::tip::Tip;
 use lite_ui::tiny_skia::Color;
 use lite_ui::{i18n, icons as ui_icons, inside, theme, widgets, Text, R};
 use lite_office::files;
 
-use crate::doc::{block_name, Shown};
+use crate::doc::{block_name, Piece, Shown};
 use crate::{icons, marks, t, Act, Calc};
 
 fn bar_h() -> f32 {
@@ -57,7 +57,7 @@ pub fn actions(me: &Calc) -> Vec<Action<'static, Act>> {
     v
 }
 
-fn hex(s: &Option<String>) -> Option<Color> {
+pub fn hex(s: &Option<String>) -> Option<Color> {
     let n = u32::from_str_radix(s.as_deref()?.trim_start_matches('#'), 16).ok()?;
     Some(Color::from_rgba8((n >> 16) as u8, (n >> 8) as u8, n as u8, 255))
 }
@@ -243,15 +243,15 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     let size = CELL_TEXT * z;
     let head = filter_head(me);
     let filtered: Vec<usize> = me.d.sheet().filter.as_ref().map(|f| f.columns.keys().filter_map(|c| lite_calc_core::engine::parse_col(c)).map(|c| c as usize).collect()).unwrap_or_default();
-    let charts: Vec<(R, lite_calc_core::workbook::Chart, Vec<String>, Vec<plot::Series>, bool)> = (0..me.d.sheet().charts.len())
+    let charts: Vec<(R, lite_calc_core::workbook::Chart, crate::doc::Drawing, bool)> = (0..me.d.sheet().charts.len())
         .filter_map(|i| {
             let r = chart_rect(me, i)?;
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 return None;
             }
             let ch = me.d.sheet().charts[i].clone();
-            let (names, series) = me.d.chart_data(&ch);
-            Some((r, ch, names, series, me.chart == Some(i)))
+            let data = me.d.chart_data(&ch);
+            Some((r, ch, data, me.chart == Some(i)))
         })
         .collect();
     let first = me.grid.visible().1.start;
@@ -259,6 +259,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     let sel = me.sel();
     let loc = me.d.loc;
     let (grid, d, text) = (&me.grid, &mut me.d, &mut me.sh.text);
+    let (floats, stage, drawn) = (&me.floats, &mut me.stage, d.floats.clone());
     grid.paint(
         cv,
         text,
@@ -267,7 +268,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
         me.active,
         |cv, text, r, c, q| {
             // Text of a cell left of the view that runs on into it.
-            if c == first && c > grid.frozen.1 && d.shown(r, c).text.is_empty() {
+            if c == first && c > grid.frozen.1 && !grid.leftward && d.shown(r, c).text.is_empty() {
                 for b in (c.saturating_sub(12)..c).rev() {
                     let s = d.shown(r, b);
                     if !s.text.is_empty() {
@@ -286,12 +287,20 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
             cell(cv, text, &k, q, &s, size, z, room);
         },
         |cv, text| {
-            for (r, ch, names, series, on) in &charts {
+            for (id, at, b) in floats {
+                let (x, y, ..) = grid.place(at.row as usize - 1, at.col as usize, 0.0, 0.0);
+                // From the right on a sheet that runs to the left.
+                let x = if grid.leftward { x - (2.0 * b[0] + b[2]) as f32 * z } else { x };
+                if let Some(all) = &drawn {
+                    all.paint(stage, cv, text, *id, *b, (x, y), z);
+                }
+            }
+            for (r, ch, data, on) in &charts {
                 if *on {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
                 }
                 widgets::card(cv, *r, 10.0, k.ground);
-                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
+                plot::paint(cv, text, *r, &data.plot(&ch.title), k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
                 if *on {
                     fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);
                 }
@@ -310,7 +319,8 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
         let n = (5.0 * z).round().min(q.2 / 2.0).min(q.3 / 2.0) as usize;
         for i in 0..n {
             let (w, y) = ((n - i) as f32, q.1 + i as f32);
-            if y >= top && q.0 + q.2 - w > left {
+            let shows = if me.grid.leftward { q.0 + q.2 <= v.0 + v.2 - (left - v.0) } else { q.0 + q.2 - w > left };
+            if y >= top && shows {
                 fill_rect(cv, q.0 + q.2 - 1.0 - w, y, w, 1.0, theme::current().color("palette.danger"));
             }
         }
@@ -324,7 +334,8 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
         for c in a..=b.min(cols - 1) {
             let q = me.grid.cell(r, c);
             let f = filter_button(q);
-            if f.0 < v.0 + lite_ui::grid::HEAD_W * z || f.1 < v.1 + lite_ui::grid::HEAD_H * z || f.1 + f.3 > v.1 + v.3 {
+            let head = lite_ui::grid::HEAD_W * z;
+            if (if me.grid.leftward { f.0 + f.2 > v.0 + v.2 - head } else { f.0 < v.0 + head }) || f.1 < v.1 + lite_ui::grid::HEAD_H * z || f.1 + f.3 > v.1 + v.3 {
                 continue;
             }
             let on = filtered.contains(&c);
@@ -389,7 +400,7 @@ pub fn place_tips(me: &mut Calc) {
 #[allow(clippy::too_many_arguments)]
 fn run_room(grid: &lite_ui::grid::Grid, d: &mut crate::doc::Doc, r: usize, c: usize, cols: usize, s: &Rc<Shown>, text: &Text, size: f32) -> f32 {
     let q = grid.cell(r, c);
-    if s.align != 0 || s.look.as_ref().is_some_and(|l| l.wrap || l.turn != 0) || text.width(&s.text, size * s.size, s.weight) + 8.0 <= q.2 {
+    if grid.leftward || s.align != 0 || s.look.as_ref().is_some_and(|l| l.wrap || l.turn != 0) || text.width(&s.text, size * s.size, s.weight) + 8.0 <= q.2 {
         return q.2;
     }
     let mut w = q.2;
@@ -400,6 +411,84 @@ fn run_room(grid: &lite_ui::grid::Grid, d: &mut crate::doc::Doc, r: usize, c: us
         w += grid.cell(r, n).2;
     }
     w
+}
+
+/// A cell whose letters do not all look the same. `base`: the size of the workbook's
+/// letters, the ink of those without a color, and the room a picture takes.
+#[allow(clippy::too_many_arguments)]
+fn rich_text(cv: &mut Canvas, text: &mut Text, q: R, s: &Shown, runs: &[Piece], (base, ink, aside): (f32, Color, f32), z: f32, room: f32) {
+    let look = s.look.as_ref();
+    let pad = 4.0 * z;
+    let indent = look.map_or(0.0, |l| f32::from(l.indent)) * 9.0 * z + if s.align == 0 { aside } else { 0.0 };
+    let max = (room - 2.0 * pad - indent).max(1.0);
+    let wraps = look.is_some_and(|l| l.wrap);
+    let small = |p: &Piece| base * p.size * if p.look.raised == 0 { 1.0 } else { 0.62 };
+    // Words, each of one piece or several, laid into lines.
+    type Part<'a> = (&'a Piece, &'a str, f32);
+    let mut lines: Vec<(Vec<Part>, f32)> = vec![(Vec::new(), 0.0)];
+    let mut word: Vec<Part> = Vec::new();
+    fn end_word<'a>(word: &mut Vec<Part<'a>>, lines: &mut Vec<(Vec<Part<'a>>, f32)>, wraps: bool, max: f32) {
+        let wide: f32 = word.iter().map(|w| w.2).sum();
+        let line = lines.last_mut().expect("a line");
+        if wraps && !line.0.is_empty() && line.1 + wide > max {
+            lines.push((Vec::new(), 0.0));
+        }
+        let line = lines.last_mut().expect("a line");
+        line.1 += wide;
+        line.0.append(word);
+    }
+    for p in runs {
+        for t in p.text.split_inclusive([' ', '\n']) {
+            let shown = t.trim_end_matches('\n');
+            word.push((p, shown, text.width(shown, small(p), p.weight)));
+            if t.ends_with([' ', '\n']) {
+                end_word(&mut word, &mut lines, wraps, max);
+            }
+            if t.ends_with('\n') {
+                lines.push((Vec::new(), 0.0));
+            }
+        }
+    }
+    end_word(&mut word, &mut lines, wraps, max);
+    let high = |l: &[Part]| l.iter().map(|p| base * p.0.size).fold(0.0, f32::max).max(if l.is_empty() { base } else { 0.0 }) * 1.3;
+    let mut whole: f32 = lines.iter().map(|l| high(&l.0)).sum();
+    while lines.len() > 1 && whole > q.3 {
+        whole -= lines.pop().map_or(0.0, |l| high(&l.0));
+    }
+    let mut top = match look.and_then(|l| l.valign.as_deref()) {
+        Some("top") => q.1 + 2.0,
+        Some("bottom") => q.1 + q.3 - whole - 2.0,
+        None if q.3 > whole + 14.0 * z => q.1 + q.3 - whole - 3.0 * z,
+        _ => q.1 + (q.3 - whole) / 2.0,
+    };
+    for (line, wide) in &lines {
+        let line_h = high(line);
+        let base_y = (top + line_h * 0.5 + line_h / 1.3 * 0.36).round();
+        let wide = wide.min(max);
+        let mut x = match s.align {
+            1 => q.0 + (q.2 - wide) / 2.0,
+            2 => q.0 + q.2 - pad - indent - wide - 1.0,
+            _ => q.0 + pad + indent,
+        }
+        .max(q.0 + 1.0);
+        let stop = x + max;
+        for (p, t, _) in line {
+            if x >= stop {
+                break;
+            }
+            let size = base * p.size;
+            let color = hex(&p.look.color).unwrap_or(ink);
+            let y = base_y - f32::from(p.look.raised) * size * if p.look.raised > 0 { 0.35 } else { 0.12 };
+            let end = text.draw_fit(cv, t, x, y, small(p), p.weight, color, stop - x);
+            for (on, y) in [(p.look.u, y + 2.0), (p.look.s, y - small(p) * 0.3)] {
+                if on {
+                    fill_rect(cv, x, y.round(), end - x, z.max(1.0).round(), color);
+                }
+            }
+            x = end;
+        }
+        top += line_h;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -433,6 +522,13 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
         let w = s.weight;
         if let Some(turn) = look.map(|l| l.turn).filter(|t| *t != 0) {
             turned_text(cv, text, q, s, (size, w, ink), turn, z);
+            if let Some(b) = look.and_then(|l| l.border.as_ref()) {
+                borders(cv, k, q, b);
+            }
+            return;
+        }
+        if let Some(runs) = &s.runs {
+            rich_text(cv, text, q, s, runs, (size / s.size, ink, aside), z, room);
             if let Some(b) = look.and_then(|l| l.border.as_ref()) {
                 borders(cv, k, q, b);
             }
@@ -561,11 +657,12 @@ fn turned_text(cv: &mut Canvas, text: &mut Text, q: R, s: &Shown, (size, w, ink)
     });
 }
 
-fn kind_of(k: &str) -> plot::Kind {
+pub fn kind_of(k: &str, hole: bool) -> plot::Kind {
     match k {
         "bar" => plot::Kind::Bar,
         "line" => plot::Kind::Line,
         "area" => plot::Kind::Area,
+        "pie" if hole => plot::Kind::Ring,
         "pie" => plot::Kind::Pie,
         _ => plot::Kind::Column,
     }
@@ -573,11 +670,11 @@ fn kind_of(k: &str) -> plot::Kind {
 
 /// A chart on paper: its card is a plain frame.
 pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lite_calc_core::workbook::Chart, r: R, k: &Colors, z: f32) {
-    let (names, series) = d.chart_data(ch);
+    let data = d.chart_data(ch);
     let loc = d.loc;
     fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, k.line);
     fill_rect(cv, r.0, r.1, r.2, r.3, k.ground);
-    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), "");
+    plot::paint(cv, text, r, &data.plot(&ch.title), k.ground, k.ink, z, &|n| loc.number(n), "");
 }
 
 fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
@@ -686,6 +783,9 @@ fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
                 let on = *i == me.d.wb.active;
                 if on || hv > 0.0 {
                     fill_rrect(cv, b.0, b.1, b.2, b.3, 7.0, if on { fade(accent, 0.18) } else { fade(fg, 0.07) });
+                }
+                if let Some(c) = hex(&me.d.wb.sheets[*i].setup.tab) {
+                    fill_rrect(cv, b.0 + 10.0, b.1 + b.3 - 3.0, b.2 - 20.0, 2.0, 1.0, c);
                 }
                 let muted = if me.d.wb.sheets[*i].hidden { fade(muted, 0.55) } else { muted };
                 let name = &me.d.wb.sheets[*i].name;

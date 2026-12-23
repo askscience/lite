@@ -133,6 +133,14 @@ pub struct Shell<A: Copy + Eq + Hash> {
     /// Presses on one spot in a row (1, 2, 3).
     pub clicks: u8,
     later: VecDeque<Ev<A>>,
+    /// The menu an item was just chosen in and how far it was scrolled: one that opens
+    /// again at once (checks set one after the other) stays where it was.
+    chosen: Option<(Instant, u32, f32)>,
+}
+
+/// How far a menu is scrolled, from where its first row is.
+fn scrolled(m: &ContextMenu) -> f32 {
+    m.row_rect(0).map_or(0.0, |r| m.rect.1 - r.1)
 }
 
 impl<A: Copy + Eq + Hash> Shell<A> {
@@ -161,6 +169,7 @@ impl<A: Copy + Eq + Hash> Shell<A> {
             last_press: None,
             clicks: 1,
             later: VecDeque::new(),
+            chosen: None,
         }
     }
 
@@ -243,7 +252,11 @@ impl<A: Copy + Eq + Hash> Shell<A> {
     }
 
     pub fn menu<T: App>(&mut self, cx: &mut Cx<T>, entries: Vec<Entry>, anchor: R, tag: u32) {
-        let m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
+        let mut m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
+        if let Some((_, _, by)) = self.chosen.take().filter(|c| c.1 == tag && c.0.elapsed() < Duration::from_millis(500)) {
+            let by = by - scrolled(&m);
+            m.scroll(m.rect.0 + 1.0, m.rect.1 + 1.0, by);
+        }
         self.open(cx, Popup::Menu(m, tag));
     }
 
@@ -510,8 +523,16 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                         }
                         Ev::Done
                     }
+                    Pointer::Scroll { dy } => {
+                        if m.scroll(self.pointer.0, self.pointer.1, dy) {
+                            m.pointer(&self.text, self.pointer.0, self.pointer.1);
+                            cx.mark(id);
+                        }
+                        Ev::Done
+                    }
                     Pointer::Press { x, y, .. } => match m.click(&self.text, x, y) {
                         Click::Item(i) => {
+                            self.chosen = Some((Instant::now(), tag, scrolled(m)));
                             self.close_popup(cx);
                             Ev::Menu(tag, i)
                         }
