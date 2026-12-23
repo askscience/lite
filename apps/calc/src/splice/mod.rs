@@ -234,7 +234,7 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         if a.freeze != b.freeze {
             return Some(format!("{}: {:?}", b.name, a.freeze));
         }
-        if a.filter != b.filter && !same_filter(a, b) {
+        if a.filter != b.filter && !same_filter(a, b, values) {
             return Some(format!("{}: {:?} for {:?}", b.name, a.filter, b.filter));
         }
         let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>| x.keys().chain(y.keys()).all(|k| x.get(k).zip(y.get(k)).is_some_and(|(x, y)| x.abs_diff(*y) <= 1));
@@ -282,15 +282,20 @@ fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workb
     rest(a) == rest(b) && (code(a) == code(b) || style(a) == style(b))
 }
 
-fn same_filter(a: &Sheet, b: &Sheet) -> bool {
+fn same_filter(a: &Sheet, b: &Sheet, values: &BTreeMap<String, Value>) -> bool {
     let (Some(x), Some(y)) = (&a.filter, &b.filter) else { return false };
     let range = |r: &str, s: &Sheet| engine::parse_range(r, s.rows);
     let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.clone())).collect::<Vec<_>>();
+    // A value no row has any more is not looked for.
+    let some = |col: &str, v: &String| {
+        let (Some((lo, hi)), Some(col)) = (range(&y.range, b), lite_calc_core::workbook::col_index(col)) else { return false };
+        (lo.row + 1..=hi.row).any(|row| lite_calc_core::workbook::filter_text(values.get(&engine::ref_name(engine::Pos { row, col }))) == *v)
+    };
     // Values that show the same are one in the file.
     let alike = |(p, q): (&(String, _), &(String, _))| {
         let (c, d): (&lite_calc_core::workbook::FilterCol, &lite_calc_core::workbook::FilterCol) = (&p.1, &q.1);
         let held = match (&c.values, &d.values) {
-            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v)),
+            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v) || !some(&q.0, v)),
             (c, d) => c.is_none() && d.is_none(),
         };
         p.0 == q.0 && held && c.condition == d.condition && c.second == d.second

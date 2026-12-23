@@ -2059,7 +2059,8 @@ fn same_paint(a: &Paint, b: &Paint, pa: &Pictures, pb: &Pictures) -> bool {
 pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Option<String> {
     let (Some(m), Some(n)) = (a.more.as_deref(), b.more.as_deref()) else { return Some("what it is".into()) };
     let apart = |a: f64, b: f64| (a - b).abs() > 0.05;
-    if m.fixed != n.fixed || a.kind != b.kind {
+    // What was one whole there may be a plain shape here, if it looks the same.
+    if m.fixed != n.fixed && (m.fixed != "object" || !n.fixed.is_empty()) || a.kind != b.kind {
         return Some(format!("what it is: {} {}, now {} {}", a.kind, m.fixed, b.kind, n.fixed));
     }
     // A turned line is the same as one between the turned ends.

@@ -760,8 +760,15 @@ impl<'s> Eval<'s> {
             let k = match (parse_ref(word), col, s) {
                 (Some(p), _, Some(sheet)) => Key { sheet, row: p.row, col: p.col },
                 (None, Some(col), Some(sheet)) => Key { sheet, row: if joined { MAX_ROWS } else { 1 }, col },
-                _ => continue,
+                _ => {
+                    last = None;
+                    continue;
+                }
             };
+            // The other end is of a sheet that is not there.
+            if joined && last.is_none() {
+                continue;
+            }
             match last.filter(|_| joined) {
                 Some(a) => {
                     out.pop();
@@ -1179,10 +1186,10 @@ mod tests {
         }
         // And in files, where some have other names.
         for f in ["=NORMSDIST(1)", "=FDIST(1,2,3)", "=T.DIST(1,2,TRUE)", "=FORMULATEXT(A1)", "=ROT13(\"a\")", "=BINOM.DIST.RANGE(9,0.5,2)", "=SORT(A1:A9)", "=ERFC.PRECISE(1)"] {
-            assert_eq!(from_openformula(&crate::ods_io::to_openformula(f)), f);
+            assert_eq!(crate::ods_io::from_openformula(&crate::ods_io::to_openformula(f)), f);
             assert_eq!(crate::xlsx::formula_in(&crate::xlsx::formula_out(f)), f);
         }
-        assert_eq!(from_openformula("of:=FDIST([.A1];8;12;0)+LEGACY.FDIST(1;2;3)"), "=F.DIST(A1,8,12,0)+FDIST(1,2,3)");
+        assert_eq!(crate::ods_io::from_openformula("of:=FDIST([.A1];8;12;0)+LEGACY.FDIST(1;2;3)"), "=F.DIST(A1,8,12,0)+FDIST(1,2,3)");
     }
 
     #[test]

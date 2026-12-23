@@ -412,6 +412,9 @@ pub struct FilterCol {
     pub second: Option<(bool, String)>,
 }
 
+/// A cell that holds a text of no letters.
+pub const NOTHING: &str = "'";
+
 /// How a file names a value of a filter.
 pub enum FilterWord {
     Text(String),
@@ -546,6 +549,12 @@ impl Sheet {
             let key = ref_name(p);
             let Some(raw) = self.cells.get(&key).filter(|r| r.starts_with('=')).cloned() else { continue };
             let (rows, cols) = (rows.min(MAX_ROWS - p.row + 1), cols.min(MAX_COLS - p.col));
+            // The cells it leaves empty now are its own too.
+            if rows as usize * cols as usize <= 20_000 {
+                for (r, c) in (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).skip(1) {
+                    self.cells.entry(ref_name(Pos { row: p.row + r, col: p.col + c })).or_insert_with(|| NOTHING.into());
+                }
+            }
             let held = if rows as usize * cols as usize <= MAX_CELLS {
                 (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).skip(1).map(|(r, c)| ref_name(Pos { row: p.row + r, col: p.col + c })).filter_map(|k| Some((k.clone(), self.cells.get(&k).filter(|r| !r.starts_with('='))?.clone()))).collect()
             } else {
@@ -1475,6 +1484,10 @@ pub fn filter_words(sheet: &Sheet, values: &BTreeMap<String, Value>, col: u32, c
     out
 }
 
+/// Before the year, month or day of a filter that lets all days of it through, while a
+/// file is read.
+pub(crate) const DAYS: char = '\u{1}';
+
 /// After reading: the values a filter lets through are known by what cells hold, not by what
 /// they show. What the file shows its filter lets through, however it says so.
 pub fn read_filter(sheet: &mut Sheet) {
@@ -1497,7 +1510,8 @@ pub fn read_filter(sheet: &mut Sheet) {
                 FilterWord::Text(t) => t,
                 FilterWord::Day(y, m, d) => format!("{y:04}-{m:02}-{d:02}"),
             };
-            let said = list.iter().find(|l| **l == word).or_else(|| list.iter().find(|l| **l == plain));
+            let day = |l: &&String| l.strip_prefix(DAYS).is_some_and(|l| matches!(filter_word(sheet.look(&k), &v), FilterWord::Day(..)) && word.starts_with(l));
+            let said = list.iter().find(|l| **l == word || day(l)).or_else(|| list.iter().find(|l| **l == plain));
             if let Some(l) = said {
                 used.insert(l.clone());
             }
@@ -1505,7 +1519,7 @@ pub fn read_filter(sheet: &mut Sheet) {
                 found.insert(plain);
             }
         }
-        let mut now: Vec<String> = list.iter().filter(|l| !used.contains(*l)).cloned().collect();
+        let mut now: Vec<String> = list.iter().filter(|l| !used.contains(*l) && !l.starts_with(DAYS)).cloned().collect();
         now.extend(found.into_iter().filter(|p| !list.contains(p) || used.contains(p)));
         new.push((letter.clone(), now));
     }
@@ -1748,6 +1762,23 @@ mod tests {
         assert_eq!(s.cells["D2"], "=C2*2");
         assert!(s.formats["A2"].b);
         assert!(!s.formats.contains_key("A3"));
+    }
+
+    #[test]
+    fn a_filter_lets_whole_years_and_months_through() {
+        let mut s = Sheet::named("One");
+        for (k, v) in [("A1", "Day"), ("A2", "42796.25"), ("A3", "42536.5"), ("A4", "41913.5"), ("A5", "41883")] {
+            s.cells.insert(k.into(), v.into());
+            s.formats.insert(k.into(), CellFormat { num: Some(NumFormat { kind: "date".into(), ..Default::default() }), ..Default::default() });
+        }
+        // Row 2 is hidden by hand, rows 3 and 5 by the filter.
+        s.hidden_rows.extend([2, 3, 5]);
+        let list = ["2017", "2014-10"].map(|d| format!("{DAYS}{d}"));
+        s.filter = Some(Filter { range: "A1:A5".into(), columns: [("A".to_string(), FilterCol { values: Some(list.to_vec()), ..Default::default() })].into() });
+        read_filter(&mut s);
+        let mut got = s.filter.unwrap().columns["A"].values.clone().unwrap();
+        got.sort();
+        assert_eq!(got, ["41913.5", "42796.25"]);
     }
 
     #[test]
