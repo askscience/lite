@@ -775,6 +775,7 @@ impl Capturer {
 
     fn plan(&mut self, prefs: &Prefs, rect: Option<Rect>, title: Option<String>) -> Plan {
         let preset = if self.slow { "ultrafast" } else { "superfast" };
+        let fps = self.fps();
         // Probed once (each VA-API probe starts ffmpeg).
         let backend = self.backend.get_or_insert_with(|| match std::env::var("LITE_CAPTURE_ENCODER").ok().as_deref() {
             Some("x264") => Backend::X264 { preset: preset.into() },
@@ -798,7 +799,7 @@ impl Capturer {
             source: prefs.source,
             rect,
             window_title: title,
-            fps: self.fps(),
+            fps,
             half: None,
             cursor: prefs.cursor,
             audio,

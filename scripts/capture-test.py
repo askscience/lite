@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Drives lite-capture's window in a private headless sway and looks at what comes out.
+
+    CARGO_TARGET_DIR=... scripts/capture-test.py [--scale S] [--size WxH] [--shots DIR]
+                                                 [--only STEP,...] [--keep]
+
+Needs the release binaries of lite-capture and lite-notifications, the examples
+clickbot and typebot, sway, grim and ffmpeg. Nothing of the user's is touched:
+its own compositor, home and runtime folder; the webcam is a drawn picture
+(LITE_CAPTURE_CAMERA=test); the sound comes from stubs of pactl, parec and
+ffmpeg's pulse input first on the PATH, and nothing plays.
+
+Steps: window (preview, meters, sources), webcam, idle (CPU), record (file,
+events, the window meanwhile), region.
+With --shots each step leaves pictures of the screen to look at.
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("click_test", os.path.join(ROOT, "scripts/click-test.py"))
+ct = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ct)
+
+APP = "lite-capture"
+PACTL = """#!/bin/sh
+case "$*" in
+  get-default-source) echo test.mic ;;
+  get-default-sink) echo test.out ;;
+  *) echo '[{"name":"test.mic","description":"Test microphone"},{"name":"test.usb","description":"USB headset"},{"name":"test.out.monitor","description":"Monitor of speakers"}]' ;;
+esac
+"""
+# A tone that comes and goes, at the pace of a real device.
+PAREC = """#!/usr/bin/python3 -I
+import math, struct, sys, time
+n = 0
+while True:
+    amp = 9000 * (1 + math.sin(n / 9)) if "mic" in " ".join(sys.argv) else 5000
+    block = b"".join(struct.pack("<h", int(amp * math.sin(i * 0.35))) for i in range(320))
+    sys.stdout.buffer.write(block)
+    sys.stdout.buffer.flush()
+    n += 1
+    time.sleep(0.04)
+"""
+# A pulse input becomes a generated tone.
+FFMPEG = """#!/usr/bin/python3 -I
+import os, sys
+a, out = sys.argv[1:], []
+i = 0
+while i < len(a):
+    if a[i] == "-f" and i + 1 < len(a) and a[i + 1] == "pulse":
+        j = a.index("-i", i)
+        out += ["-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
+        i = j + 2
+    else:
+        out.append(a[i])
+        i += 1
+os.execv("%s", ["ffmpeg"] + out)
+"""
+
+failures = []
+
+
+def check(what, ok, more=""):
+    print(("ok    " if ok else "FAIL  ") + what + (f": {more}" if more else ""), flush=True)
+    if not ok:
+        failures.append(what)
+
+
+def cpu(pid):
+    """Seconds of CPU a process used so far."""
+    with open(f"/proc/{pid}/stat") as f:
+        v = f.read().rsplit(")", 1)[1].split()
+    return (int(v[11]) + int(v[12])) / os.sysconf("SC_CLK_TCK")
+
+
+class Capture:
+    def __init__(self, a):
+        self.a = a
+        self.sway = ct.Sway(False, a.scale, a.size, extra="output * bg #28445c solid_color")
+        d = self.sway.dir
+        self.home, stub = os.path.join(d, "home"), os.path.join(d, "stub")
+        for p in (self.home, stub, os.path.join(d, "pulse")):
+            os.makedirs(p)
+        open(os.path.join(d, "pulse/native"), "w").close()
+        for name, text in (("lite-voice", "#!/bin/sh\nexit 0\n"), ("notify-send", "#!/bin/sh\nexit 0\n"), ("xdg-open", "#!/bin/sh\nexit 0\n"), ("pactl", PACTL), ("parec", PAREC), ("ffmpeg", FFMPEG % shutil.which("ffmpeg"))):
+            with open(os.path.join(stub, name), "w") as f:
+                f.write(text)
+            os.chmod(os.path.join(stub, name), 0o755)
+        self.videos = os.path.join(self.home, "rec")
+        self.env = dict(self.sway.env, HOME=self.home, PATH=stub + ":" + os.environ.get("PATH", ""), LITE_AUDIO="null", LITE_AUDIO_IN="null", LITE_CAPTURE_CAMERA="test", LITE_CAPTURE_DIR=self.videos, LITE_CAPTURE_ENCODER="x264", LITE_UI_TRACE_INPUT="1")
+        for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER"):
+            self.env.pop(k, None)
+        self.procs = []
+        self.log = ct.AppLog(os.path.join(d, "capture.log"))
+        self.app = None
+        self.bot = ct.Bot(self.sway.env, self.sway.logical)
+        self.shots = 0
+
+    def run(self, name, *args, log=None):
+        out = open(log, "a") if log else subprocess.DEVNULL
+        p = subprocess.Popen([os.path.join(ct.BIN, name), *args], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=out)
+        self.procs.append(p)
+        return p
+
+    def open(self, *args):
+        self.app = self.run(APP, *args, log=self.log.path)
+
+    def send(self, *args):
+        subprocess.run([os.path.join(ct.BIN, APP), *args], env=self.env, stdin=subprocess.DEVNULL, timeout=20)
+
+    def until(self, f, seconds=10):
+        end = time.time() + seconds
+        while time.time() < end:
+            v = f()
+            if v:
+                return v
+            time.sleep(0.1)
+        return None
+
+    def window(self):
+        return self.sway.window(APP)
+
+    def hits(self):
+        """Where each control is, in screen points."""
+        with open(self.log.path, "a") as f:
+            f.write("--\n")
+        found = ct.app_hits(self.sway, self.log, self.env, APP)
+        # Only what this answer says, not the ones before.
+        last = "\n".join(self.log.lines()).rsplit("\n--\n", 1)[-1]
+        return {k: v for k, v in found.items() if f" hit {k} " in last}
+
+    def click(self, key):
+        h = self.hits()
+        if key not in h:
+            raise SystemExit(f"no {key} in {sorted(h)}")
+        self.bot.do("click %.1f %.1f 60" % h[key])
+        time.sleep(0.5)
+
+    def shot(self, name):
+        if not self.a.shots:
+            return
+        os.makedirs(self.a.shots, exist_ok=True)
+        self.shots += 1
+        subprocess.run(["grim", os.path.join(self.a.shots, f"{self.shots:02}-{name}.png")], env=self.sway.env, check=True)
+
+    def live(self):
+        try:
+            with open(os.path.join(self.sway.dir, "lite/capture.live")) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def files(self):
+        return sorted(f for f in os.listdir(self.videos) if f.endswith(".mp4")) if os.path.isdir(self.videos) else []
+
+    def children(self):
+        out = subprocess.run(["ps", "-o", "pid=,comm=", "--ppid", str(self.app.pid)], capture_output=True, text=True).stdout
+        return [l.split(None, 1) for l in out.splitlines()]
+
+    def stop(self):
+        self.bot.stop()
+        for p in self.procs:
+            if p.poll() is None:
+                p.terminate()
+        for p in self.procs:
+            try:
+                p.wait(3)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        if self.a.keep:
+            print("kept", self.sway.dir)
+            self.sway.proc.terminate()
+        else:
+            self.sway.stop()
+
+
+def probe(path, what):
+    o = subprocess.run(["ffprobe", "-v", "error", "-show_entries", what, "-of", "json", path], capture_output=True, text=True).stdout
+    return json.loads(o or "{}")
+
+
+def step_window(c):
+    c.open()
+    check("the window opens", bool(c.until(lambda: c.window() and c.log.margin())))
+    time.sleep(2.5)
+    c.shot("window")
+    h = c.hits()
+    check("the choices are there", all(k in h for k in ("Screen", "Window", "Region", "Cursor", "Webcam", "Record")), ", ".join(sorted(h)))
+
+
+def step_meters(c):
+    for k in ("Mic", "Desktop"):
+        c.click(k)
+    time.sleep(1.5)
+    c.shot("meters")
+    check("each sound input has a meter", len(c.children()) == 2, str(c.children()))
+    if "MicDevice" in c.hits():
+        c.click("MicDevice")
+        c.shot("devices")
+        c.bot.do("click 5 5 60")
+    c.click("ViewLibrary")
+    time.sleep(0.6)
+    c.shot("library")
+    check("the library listens to nothing", not c.children(), str(c.children()))
+    c.click("ViewRecord")
+
+
+def step_webcam(c):
+    c.click("Webcam")
+    time.sleep(2.5)
+    c.shot("webcam")
+    with open(os.path.join(c.home, ".local/share/lite/capture/settings.json")) as f:
+        s = json.load(f)
+    check("the webcam is on", s["camera"] is True, json.dumps(s["bubble"]))
+
+
+def step_idle(c):
+    for k in ("Mic", "Desktop"):
+        c.click(k)
+    c.bot.do("move 2 2")
+    time.sleep(3)
+    a = cpu(c.app.pid)
+    time.sleep(10)
+    print(f"      with the webcam: {(cpu(c.app.pid) - a) * 10:.1f}% of a core")
+    c.click("Webcam")
+    c.bot.do("move 2 2")
+    time.sleep(4)
+    a = cpu(c.app.pid)
+    time.sleep(10)
+    used = (cpu(c.app.pid) - a) * 10
+    check("a still screen costs nothing", used < 0.5, f"{used:.2f}% of a core")
+    c.sway.msg("workspace", "2")
+    time.sleep(4)
+    a = cpu(c.app.pid)
+    time.sleep(10)
+    used = (cpu(c.app.pid) - a) * 10
+    check("nor does a hidden window", used < 0.3, f"{used:.2f}% of a core")
+    c.sway.msg("workspace", "1")
+    time.sleep(1)
+
+
+def step_record(c):
+    before = len(c.files())
+    for k in ("Mic", "Desktop", "Webcam"):
+        c.click(k)
+    time.sleep(1)
+    c.click("Record")
+    v = c.until(lambda: (c.live() or {}).get("state") == "recording" and c.live())
+    check("it records", bool(v), json.dumps(v))
+    time.sleep(1.5)
+    c.send("open")
+    time.sleep(2)
+    c.shot("recording")
+    c.send("marker", "here")
+    c.send("controls")
+    time.sleep(0.5)
+    c.shot("controls")
+    c.send("pause")
+    check("it pauses", bool(c.until(lambda: (c.live() or {}).get("state") == "paused")))
+    c.shot("paused")
+    c.send("pause")
+    time.sleep(1.5)
+    c.send("stop")
+    check("it saves", bool(c.until(lambda: len(c.files()) == before + 1 and not c.live(), 30)))
+    time.sleep(1)
+    c.shot("saved")
+    if not c.files():
+        return
+    path = os.path.join(c.videos, c.files()[-1])
+    kinds = [s["codec_type"] for s in probe(path, "stream=codec_type")["streams"]]
+    check("a picture, a mix and both sounds", kinds == ["video", "audio", "audio", "audio"], str(kinds))
+    with open(os.path.join(c.videos, "." + c.files()[-1] + ".json")) as f:
+        meta = json.load(f)
+    check("the sidecar has the marker and the webcam", [m["label"] for m in meta["markers"]] == ["here"] and meta["camera"] is True)
+    if c.a.shots:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2", "-i", path, "-frames:v", "1", os.path.join(c.a.shots, "frame.png")], check=True)
+
+
+def step_region(c):
+    c.click("ViewRecord")
+    c.click("Region")
+    time.sleep(0.8)
+    w, h = c.sway.logical
+    c.bot.do("move %d %d" % (w * 0.2, h * 0.2))
+    c.bot.do("press")
+    c.bot.do("glide %d %d 10" % (w * 0.7, h * 0.6))
+    c.bot.do("release")
+    time.sleep(0.5)
+    c.shot("region")
+    # The bar is at the bottom, "Use this area" at its right end: Enter does the same.
+    subprocess.run([os.path.join(ct.BIN, "examples", "typebot"), "", "enter"], env=c.sway.env, timeout=10)
+    check("the region is taken", bool(c.until(c.window)))
+    time.sleep(1.5)
+    c.shot("region-chosen")
+
+
+STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--size", default="1280x800")
+    ap.add_argument("--shots")
+    ap.add_argument("--only", default=",".join(STEPS))
+    ap.add_argument("--keep", action="store_true")
+    a = ap.parse_args()
+    a.size = tuple(int(n) for n in a.size.split("x"))
+    c = Capture(a)
+    try:
+        for s in a.only.split(","):
+            print(f"-- {s}", flush=True)
+            STEPS[s](c)
+        errors = [l for l in c.log.lines() if "panicked" in l or l.startswith(APP + ":")]
+        check("no complaint in the log", not errors, "; ".join(errors[:5]))
+    finally:
+        c.stop()
+    if failures:
+        sys.exit(f"{len(failures)} failed: " + ", ".join(failures))
+
+
+if __name__ == "__main__":
+    main()

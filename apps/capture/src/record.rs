@@ -218,7 +218,7 @@ impl Capturer {
     pub(crate) fn open_devices(&mut self, cx: &mut Cx<Self>, h: Hit, of: MenuFor) {
         let Some(r) = self.side.rect_of(h) else { return };
         let (list, at) = self.device_list(of);
-        let entries = list.into_iter().enumerate().map(|(i, (name, _))| Entry::Item(Item::new(MENU_DEVICE + i as u32, name, if i == at { "ui/check" } else { "" }))).collect();
+        let entries = list.into_iter().enumerate().map(|(i, (name, _))| Entry::Item(Item { id: MENU_DEVICE + i as u32, label: name, checked: i == at, ..Item::default() })).collect();
         self.menu = Some((ContextMenu::open(&self.text, entries, r, (self.w, self.h)), of));
         self.relayout(cx);
     }

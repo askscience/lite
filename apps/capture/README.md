@@ -1,11 +1,9 @@
 # lite-capture
 
-Capture: record the screen, one window or a region, with the microphone and
-the desktop sound if wanted.
+Capture: record the screen, one window or a region, with the microphone, the
+desktop sound and the webcam in a bubble if wanted, under a live preview.
 
-Ported from LiteAura's `capture` plugin, its recording part: see PORTING.md.
-LiteAura's live streaming, webcam bubble and AI video editor are not part of
-this app.
+Ported from LiteAura's `capture` plugin: see PORTING.md.
 
 ```sh
 lite-capture                          # the window
@@ -14,6 +12,8 @@ lite-capture record window NAME       # one window, by its app id or title, no p
 lite-capture toggle                   # record, or stop when recording
 lite-capture stop | pause             # stop and save, pause or resume
 lite-capture marker [LABEL]           # mark this moment
+lite-capture open                     # the window, also while recording
+lite-capture controls                 # the pill, for three seconds over a full screen
 lite-capture --widgets                # the desktop widget process
 lite-capture --mcp                    # the MCP server
 ```
@@ -24,8 +24,7 @@ once the file is saved.
 
 ## How it records
 
-The engine is LiteAura's (`lite-capture-core`), without its X11 and webcam
-parts:
+The engine is LiteAura's (`lite-capture-core`), without its X11 part:
 
 1. **wlr-screencopy** (`crates/shiny-wlcapture`) copies the layout into
    shared memory; one request stays in flight per output and the compositor
@@ -84,36 +83,75 @@ most frames far smaller.
 
 ## The window
 
-Window controls on the left; in the top bar Record, the source (whole
-screen, window, region), microphone, desktop sound (only with a sound
-server), the pointer, quality (High, Balanced, Small files: x264 CRF or
-VA-API QP 18, 22, 27) and the folder, folding into a menu when compact.
-Below, the recordings, newest first: thumbnail, name, length, size, window,
-date; a click plays it (`xdg-open`), a right click offers play, the folder
-and delete. The choices are kept in
+Two views, chosen in the top bar, with Record and the folder at its right.
+
+**Record** shows a live picture of the source and, beside it (under it in a
+window narrower than 700 px), the choices: the source (screen, window, region;
+a window or a region is asked at once, *Choose again* asks anew) and the
+pointer; the webcam; microphone and desktop sound, each with its device and a
+level meter; frames a second, quality (High, Balanced, Small files: x264 CRF
+or VA-API QP 18, 22, 27) and the encoder found. The line under the picture says
+what will be recorded, and while recording its size, rate, encoder, CPU and
+dropped frames. The choices are kept in
 `~/.local/share/lite/capture/settings.json`.
 
-Record: the window leaves the screen; for a window or a region a
-see-through overlay on the focused output asks for it (click a window, from
-sway's tree; drag an area, Enter takes it, Esc or a right click cancels). The
+**Library**: the recordings, newest first: thumbnail, name, length, size,
+window, date; a click plays it (`xdg-open`), a right click offers play, the
+folder and delete.
+
+### The preview, the meters and what they cost
+
+One picture is asked for at a time, and only after the window's last one was
+shown: a hidden window asks for nothing. The thread that makes it
+(`src/look.rs`) sleeps in the compositor until something changes in the source
+and shrinks only that. How often it does so (12 times a second at most) and how
+many pixels it reads follow the time the last pictures took, so a slow CPU
+spends about a twentieth of its time on it. Differences of two levels or less
+are ignored, so that the preview seen in the preview comes to rest.
+
+A meter (`core/src/meter.rs`) is one `parec` (ffmpeg without a sound server)
+per input at 8 kHz. They stop two seconds after the window is hidden, when a
+recording starts, and in the library.
+
+### The webcam bubble
+
+`src/bubble.rs` shows it on an overlay layer, where it is dragged, and resized
+by its corner; `core/src/bubble.rs` draws the same picture into the recording,
+which leaves the overlay itself out of a region or a window. Square, rounded or
+round, 96 to 560 px, mirrored, with a border in the theme's accent. The camera is
+read with V4L2 (`core/src/v4l2.rs`, MJPEG or YUYV) by one thread both share and
+closed when neither needs it. `LITE_CAPTURE_CAMERA=test` takes a drawn picture
+instead of a device, `none` finds no camera.
+
+### Recording
+
+Record: the window leaves the screen; for a window or a region not
+chosen yet a see-through overlay on the focused output asks for it (click a
+window, from sway's tree; drag an area, free or in the shape 16:9, 9:16 or 1:1,
+and take it with Enter, a double click or the button; Esc or a right click
+cancels). The
 whole screen is every output side by side (their places come from
 xdg-output). While recording, a pill
-shows the time with pause and stop, always where the recording does not see
+shows the time with a marker, pause, stop and the window, always where the recording does not see
 it: in a screen corner (or beside the area) outside a region or a window, and
 moved when the recorded window moves. It goes on the focused output, in the
 room the bars leave (never over the bar). A full-screen recording has no such
 place: the pill shows only while paused (without a bar, for the first three
-seconds too). The bar shows a red dot all along (a click stops), and
+seconds too). The bar shows a red dot all along (a click stops, a right click
+shows the pill), notifications wait in the center (`hold`, docs/messages.md), and
 Ctrl+Print, launching lite-capture again (launcher, dock) or the widget stop
 too. A recorded window is followed when it moves (sway's tree once a second; a new size is fitted into
-the first one with bars). When the file is saved the window comes back with
+the first one with bars). The sidecar keeps the markers and what happened (other
+windows in front, the webcam moved), for the editor. When the file is saved the window comes back with
 a toast, or `notify-send` announces it.
 
 ## Widget
 
 "Recording" (`data/widgets.json`, 2x2 and 4x2): idle, the last video's
 thumbnail (a tap plays it) with its length and the red record button;
-recording, the state and the time with pause and stop. It reads the live
+recording, the state and the time with pause and stop, the 4x2 with a small
+picture of it: the widget asks the app for it (`watch`) every two seconds, and
+the app writes `$XDG_RUNTIME_DIR/lite/capture.jpg` only that long. It reads the live
 file (`$XDG_RUNTIME_DIR/lite/capture.live`, JSON written by the app on state
 changes) and moves its time once a second only while recording.
 

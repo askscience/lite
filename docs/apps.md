@@ -1139,19 +1139,20 @@ lite-studio --song-job ID                            # writes one AI song (start
 
 ## lite-capture
 
-Screen recording, LiteAura's Capture plugin without its live streaming,
-webcam and editor: the screen, a window (followed when it moves) or a
-region, with the microphone and the desktop sound if wanted, into
+Screen recording, LiteAura's Capture plugin without its live streaming and
+editor: a live preview of the screen, a window (followed when it moves) or a
+region, the microphone and the desktop sound with level meters and the webcam
+in a bubble that is dragged over the screen, into
 `~/Videos/Screen recordings` as MP4. wlr-screencopy damage, NV12 conversion
 of what changed only, a variable frame rate stream piped to ffmpeg (VA-API,
 else libx264, else OpenH264): a still screen costs nothing. On a slow CPU
 it records at 15 fps and the window warns that recording is heavy. A pill at
-the top right shows the time, pause and stop while recording. Widget
+the top right shows the time, a marker, pause, stop and the window while recording. Widget
 "Recording" (2x2, 4x2). Why ffmpeg and the numbers:
 [apps/capture](../apps/capture/README.md).
 
 ```sh
-lite-capture [record [screen|window [NAME]|region]|toggle|stop|pause|marker LABEL]
+lite-capture [record [screen|window [NAME]|region]|toggle|stop|pause|marker LABEL|open|controls]
 lite-capture --widgets | --mcp
 ```
 

@@ -13,6 +13,11 @@ Dependencies: `jpeg-encoder`, `libc`, `serde`, `serde_json`.
 These modules use the LiteAura host (HTTP routes, database, agent) and were not copied;
 what they do has to be done in the app, on local files instead of the server.
 
+Done since: `camera` and `v4l2` (`core/src/camera.rs`, one shared reader),
+`cursor` (its `Patch` is `core/src/patch.rs`; wlroots draws the pointer into the
+copy), `look` (`src/look.rs`, on damage instead of a JPEG per request), `meter`,
+`encoder`, `screen`, `session`. `x11` has no use here.
+
 - `camera`: `camera.rs`
 - `editor`: `editor/analyze.rs`, `editor/compose.rs`, `editor/edit.rs`, `editor/export.rs`, `editor/http.rs`, `editor/media.rs`, `editor/mod.rs`, `editor/preview.rs`, `editor/project.rs`, `editor/render.rs`, `editor/routes.rs`, `editor/summary.rs`, `editor/transcribe.rs`, `editor/voice.rs`
 - `encoder`: `encoder.rs`
