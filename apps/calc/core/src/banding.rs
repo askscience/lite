@@ -271,7 +271,7 @@ mod tests {
     use std::sync::Arc;
 
     fn table(style: Style, total: bool) -> Table {
-        Table { name: "T".into(), sheet: "S".into(), area: (parse_ref("B2").unwrap(), parse_ref("D6").unwrap()), head: true, total, columns: Vec::new(), style: Some(Arc::new(style)) }
+        Table { name: "T".into(), sheet: "S".into(), area: (parse_ref("B2").unwrap(), parse_ref("D6").unwrap()), head: true, total, filtered: false, columns: Vec::new(), style: Some(Arc::new(style)) }
     }
 
     fn style(name: &str) -> Style {

@@ -47,6 +47,18 @@ impl Setup {
         };
         let near = |a: f32, b: f32| (a - b).abs() < 0.1;
         let paper = |a: &Paper, b: &Paper| {
+            // Pages that are as the others say nothing.
+            let tidy = |p: &Paper| {
+                let mut p = p.clone();
+                for side in [&mut p.above, &mut p.below] {
+                    let [all, rest @ ..] = side;
+                    for b in rest.iter_mut().filter(|b| **b == *all || all.is_none() && b.as_ref().is_some_and(is_blank)) {
+                        *b = None;
+                    }
+                }
+                p
+            };
+            let (a, b) = (&tidy(a), &tidy(b));
             // Without words their place says nothing.
             let words = |p: &Paper, above: bool| if above { p.above.iter().any(Option::is_some) } else { p.below.iter().any(Option::is_some) };
             let same = near(a.size.0, b.size.0) && near(a.size.1, b.size.1) && a.margins.iter().zip(&b.margins).all(|m| near(*m.0, *m.1)) && (near(a.head, b.head) || !words(a, true) || a.head > a.margins[0]) && (near(a.foot, b.foot) || !words(a, false) || a.foot > a.margins[1]);

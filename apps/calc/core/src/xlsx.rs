@@ -58,7 +58,7 @@ pub fn implied_format(raw: &str) -> Option<NumFormat> {
 const XLFN: &[&str] = &[
     "ACOT", "ACOTH", "AGGREGATE", "ARABIC", "ARRAYTOTEXT", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW",
     "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COT", "COTH",
-    "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE", "FILTERXML",
+    "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ENCODEURL", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE", "FILTERXML",
     "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE",
     "GAUSS", "HSTACK", "HYPGEOM.DIST", "IFNA", "IFS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV",
     "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC", "PERCENTILE.INC",
@@ -103,6 +103,11 @@ pub fn formula_out(raw: &str) -> String {
             let word: String = chars[start..i].iter().collect();
             if chars.get(i) == Some(&'(') {
                 let up = word.to_uppercase();
+                // As Excel calls them.
+                if let Some(n) = match up.as_str() { "B" => Some("_xlfn.BINOM.DIST.RANGE"), "JIS" => Some("DBCS"), _ => None } {
+                    out.push_str(n);
+                    continue;
+                }
                 if XLFN.binary_search(&up.as_str()).is_ok() {
                     out.push_str("_xlfn.");
                 } else if matches!(up.as_str(), "FILTER" | "SORT") {
@@ -387,11 +392,40 @@ impl Styles {
     }
 }
 
+/// The values a filter lets through, as an element; `pre` goes before its names.
+pub fn filter_list(pre: &str, sheet: &Sheet, values: &BTreeMap<String, Value>, col: u32, chosen: &[String]) -> String {
+    use crate::workbook::FilterWord;
+    let (mut texts, mut days) = (String::new(), String::new());
+    for w in crate::workbook::filter_words(sheet, values, col, chosen) {
+        match w {
+            FilterWord::Text(t) if t.is_empty() => {}
+            FilterWord::Text(t) => texts.push_str(&format!("<{pre}filter val=\"{}\"/>", xml_escape(&t))),
+            FilterWord::Day(y, m, d) => days.push_str(&format!("<{pre}dateGroupItem year=\"{y}\" month=\"{m}\" day=\"{d}\" dateTimeGrouping=\"day\"/>")),
+        }
+    }
+    let blank = if chosen.iter().any(String::is_empty) { " blank=\"1\"" } else { "" };
+    format!("<{pre}filters{blank}>{texts}{days}</{pre}filters>")
+}
+
+/// What a filter asks of the values it lets through, as an element.
+pub fn filter_asked(pre: &str, first: &str, second: Option<&(bool, String)>) -> String {
+    let one = |c: &str| {
+        let (op, val) = split_condition(c);
+        format!("<{pre}customFilter operator=\"{op}\" val=\"{}\"/>", xml_escape(&val))
+    };
+    let both = if second.is_some_and(|s| s.0) { " and=\"1\"" } else { "" };
+    format!("<{pre}customFilters{both}>{}{}</{pre}customFilters>", one(first), second.map_or(String::new(), |s| one(&s.1)))
+}
+
 /// The whole workbook as `.xlsx` bytes.
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     // The styles of tables are written into their cells.
     let baked = wb.has_banding().then(|| { let mut b = wb.clone(); b.bake(); b });
     let wb = baked.as_ref().unwrap_or(wb);
+    let long = wb.sheets.iter().any(|s| s.name.chars().count() > crate::workbook::MAX_NAME_LEN).then(|| { let mut b = wb.clone(); b.shorten_names(); b });
+    let wb = long.as_ref().unwrap_or(wb);
+    let far = crate::outside::spoken(wb, false);
+    let wb = far.as_ref().unwrap_or(wb);
     let spoken = rules::spoken(wb, false);
     let wb = spoken.as_ref().unwrap_or(wb);
     let values = wb.evaluate();
@@ -460,20 +494,36 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
             ));
         }
     }
-    for n in &wb.names {
+    // The ones programs keep for themselves are written where they belong.
+    for n in wb.names.iter().filter(|n| !n.name.starts_with("_xlnm.")) {
         let id = n.sheet.as_deref().and_then(|s| wb.sheets.iter().position(|w| w.name == s));
         if n.sheet.is_some() && id.is_none() {
             continue;
         }
-        defined.push_str(&format!("<definedName name=\"{}\"{}>{}</definedName>", xml_escape(&n.name), id.map_or(String::new(), |i| format!(" localSheetId=\"{i}\"")), xml_escape(&formula_out(&format!("={}", n.body)))));
+        defined.push_str(&format!("<definedName name=\"{}\"{}>{}</definedName>", xml_escape(&n.name), id.map_or(String::new(), |i| format!(" localSheetId=\"{i}\"")), xml_escape(&formula_out(&format!("={}", engine::rebase(&n.body, n.base, Pos { row: 1, col: 0 }))))));
     }
     let count = wb.sheets.len();
     wb_rels.push_str(&format!(
         "<Relationship Id=\"rId{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>",
         count + 1
     ));
+    let mut far = String::new();
+    for (i, (part, file)) in crate::outside::write_xlsx(&wb.outside).into_iter().enumerate() {
+        const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let (n, id) = (i + 1, count + 2 + i);
+        put(&mut zip, &format!("xl/externalLinks/externalLink{n}.xml"), &part)?;
+        put(&mut zip, &format!("xl/externalLinks/_rels/externalLink{n}.xml.rels"), &format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"{NS_PKG_R}\"><Relationship Id=\"rId1\" Type=\"{REL}/externalLinkPath\" Target=\"{}\" TargetMode=\"External\"/></Relationships>", xml_escape(&file)))?;
+        overrides.push_str(&format!("<Override PartName=\"/xl/externalLinks/externalLink{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml\"/>"));
+        wb_rels.push_str(&format!("<Relationship Id=\"rId{id}\" Type=\"{REL}/externalLink\" Target=\"externalLinks/externalLink{n}.xml\"/>"));
+        far.push_str(&format!("<externalReference r:id=\"rId{id}\"/>"));
+    }
+    if !far.is_empty() {
+        far = format!("<externalReferences>{far}</externalReferences>");
+    }
+    let round = wb.round.as_ref().map_or(String::new(), |r| format!(" iterate=\"1\" iterateCount=\"{}\" iterateDelta=\"{}\"", r.times, r.change));
+    let shown = if wb.as_shown { " fullPrecision=\"0\"" } else { "" };
     let workbook = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{far}{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"{round}{shown}/></workbook>",
         if wb.date1904 { "<workbookPr date1904=\"1\"/>" } else { "" },
         wb.guard.as_ref().map(setup::xlsx::book).unwrap_or_default(),
         wb.active.min(count.saturating_sub(1)),
@@ -536,7 +586,7 @@ fn sheet_xml(
         s.push_str(&format!(" topLeftCell=\"{}\" activePane=\"{pane}\" state=\"frozen\"/>", ref_name(Pos { row: fr + 1, col: fc })));
     }
     s.push_str("</sheetView></sheetViews>");
-    s.push_str(&format!("<sheetFormatPr defaultColWidth=\"{}\" defaultRowHeight=\"{}\"{}/>", px_to_width(DEFAULT_COL_PX), DEFAULT_ROW_PX as f64 * 0.75, setup::xlsx::depths(up)));
+    s.push_str(&format!("<sheetFormatPr defaultColWidth=\"{}\" defaultRowHeight=\"{}\"{}{}/>", px_to_width(DEFAULT_COL_PX), DEFAULT_ROW_PX as f64 * 0.75, if sheet.hidden_rest.is_some() { " zeroHeight=\"1\"" } else { "" }, setup::xlsx::depths(up)));
     let laid = Laid::of(sheet);
     if !sheet.col_widths.is_empty() || !sheet.hidden_cols.is_empty() || !laid.cols.is_empty() || !up.cols.is_empty() {
         s.push_str("<cols>");
@@ -576,6 +626,12 @@ fn sheet_xml(
     }
     for r in hidden.iter().chain(laid.rows.keys()) {
         by_row.entry(*r).or_default();
+    }
+    // Where the others are hidden, those that show are all named.
+    if let Some(from) = sheet.hidden_rest {
+        for r in (1..=sheet.rows.max(from - 1)).filter(|r| !hidden.contains(r)) {
+            by_row.entry(r).or_default();
+        }
     }
     for r in setup::xlsx::lines(&up.rows).into_iter().filter(|r| *r < MAX_ROWS) {
         by_row.entry(r + 1).or_default();
@@ -632,17 +688,9 @@ fn sheet_xml(
                     }
                     s.push_str(&format!("<filterColumn colId=\"{}\">", c - a.col));
                     if let Some(vals) = &fc.values {
-                        s.push_str("<filters>");
-                        for v in vals {
-                            if v.is_empty() {
-                                continue;
-                            }
-                            s.push_str(&format!("<filter val=\"{}\"/>", xml_escape(v)));
-                        }
-                        s.push_str("</filters>");
+                        s.push_str(&filter_list("", sheet, values, c, vals));
                     } else if let Some(cond) = &fc.condition {
-                        let (op, val) = split_condition(cond);
-                        s.push_str(&format!("<customFilters><customFilter operator=\"{op}\" val=\"{}\"/></customFilters>", xml_escape(&val)));
+                        s.push_str(&filter_asked("", cond, fc.second.as_ref()));
                     }
                     s.push_str("</filterColumn>");
                 }
@@ -1315,9 +1363,27 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
             }
             if !name.starts_with("_xlnm.") && !body.trim().is_empty() {
-                out.names.push(Name { name: name.into(), sheet, body: formula_in(body)[1..].to_string() });
+                out.names.push(Name::new(name, sheet, formula_in(body)[1..].to_string()));
             }
         }
+    }
+    if let Some(list) = child(&root, NS_MAIN, "externalReferences") {
+        for r in children(&list, NS_MAIN, "externalReference") {
+            let part = r.attribute((NS_R, "id")).and_then(|id| wb_rels.get(id)).cloned().unwrap_or_default();
+            // Where the file is, as it is written.
+            let target = zip_text(&mut archive, &rels_part(&part)).and_then(Result::ok).and_then(|t| {
+                let doc = Document::parse(&t).ok()?;
+                let first = doc.descendants().find(|n| n.has_tag_name((NS_PKG_R, "Relationship")))?;
+                Some(attr(&first, "Target")?.to_string())
+            });
+            let xml = zip_text(&mut archive, &part).and_then(Result::ok);
+            out.outside.read_xlsx(xml.as_deref(), &target.unwrap_or_default());
+        }
+    }
+    if let Some(p) = child(&root, NS_MAIN, "calcPr") {
+        out.as_shown = matches!(attr(&p, "fullPrecision"), Some("0" | "false"));
+        let number = |k: &str, or: f64| attr(&p, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(or);
+        out.round = matches!(attr(&p, "iterate"), Some("1" | "true")).then(|| crate::eval::Round { times: number("iterateCount", 100.0).clamp(1.0, 32_767.0) as u32, change: number("iterateDelta", 0.001), ..Default::default() });
     }
     out.name_charts();
     out.from_file(false);
@@ -1337,6 +1403,7 @@ fn read_table(xml: &str, sheet: &str, theme: &Theme, styles: &Banding) -> Option
         area: parse_range(attr(&t, "ref")?, MAX_ROWS)?,
         head: rows("headerRowCount", 1),
         total: rows("totalsRowCount", 0),
+        filtered: child(&t, NS_MAIN, "autoFilter").is_some_and(|f| child(&f, NS_MAIN, "filterColumn").is_some()),
         columns: child(&t, NS_MAIN, "tableColumns").map(|c| children(&c, NS_MAIN, "tableColumn").map(|c| unescaped(attr(&c, "name").unwrap_or(""))).collect()).unwrap_or_default(),
         style: crate::banding::of(&t, styles, theme).map(std::sync::Arc::new),
     })
@@ -1350,6 +1417,7 @@ fn cached(t: &str, v: Option<&str>, shared: &[String]) -> Option<Value> {
         "str" | "inlineStr" => Value::Text(cell_text(v).into()),
         "b" => Value::Bool(v.trim() == "1"),
         "e" => Value::Error(engine::ErrorKind::from_code(v)?),
+        "d" => Value::Number(crate::numfmt::from_iso(v.trim())?),
         _ => Value::Number(v.trim().parse().ok()?),
     })
 }
@@ -1397,6 +1465,9 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
             from = from.max(b);
         }
     }
+    // Rows that are not in the file do not show either.
+    let bare = child(&root, NS_MAIN, "sheetFormatPr").is_some_and(|f| matches!(attr(&f, "zeroHeight"), Some("1" | "true")));
+    let mut told: std::collections::BTreeSet<u32> = Default::default();
     if let Some(data) = child(&root, NS_MAIN, "sheetData") {
         let mut next_row = 1u32;
         for row in children(&data, NS_MAIN, "row") {
@@ -1404,6 +1475,9 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
             next_row = r + 1;
             if r > MAX_ROWS {
                 break;
+            }
+            if bare {
+                told.insert(r);
             }
             if let Some(ht) = attr(&row, "ht").and_then(|v| v.parse::<f64>().ok()) {
                 if matches!(attr(&row, "customHeight"), Some("1" | "true")) {
@@ -1470,6 +1544,7 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                         "inlineStr" => child(&c, NS_MAIN, "is").map(|is| text_cell(cell_text(&all_text(&is)))).unwrap_or_default(),
                         "str" => text_cell(cell_text(v)),
                         "b" => if v == "1" { "TRUE".into() } else { "FALSE".into() },
+                        "d" => crate::numfmt::from_iso(v.trim()).map_or_else(|| text_cell(v), engine::format_number),
                         "e" => if matches!(engine::parse_value(v), Value::Error(_)) { v.trim().to_string() } else { text_cell(v) },
                         _ => v.trim().parse::<f64>().map(engine::format_number).unwrap_or_default(),
                     }
@@ -1490,6 +1565,13 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
         }
     }
     sheet.arrayed(arrays);
+    if bare {
+        let last = told.iter().rev().find(|r| !sheet.hidden_rows.contains(r)).copied().unwrap_or(0);
+        sheet.hidden_rows.extend((1..last).filter(|r| !told.contains(r)));
+        if last < MAX_ROWS {
+            sheet.hide_rest(last + 1);
+        }
+    }
     if let Some(pane) = child(&root, NS_MAIN, "sheetViews")
         .and_then(|v| child(&v, NS_MAIN, "sheetView"))
         .and_then(|v| child(&v, NS_MAIN, "pane"))
@@ -1516,13 +1598,18 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                     if matches!(attr(&filters, "blank"), Some("1" | "true")) {
                         vals.push(String::new());
                     }
-                    f.columns.insert(letter, FilterCol { values: Some(vals), condition: None });
-                } else if let Some(cf) = child(&fc, NS_MAIN, "customFilters").and_then(|c| child(&c, NS_MAIN, "customFilter")) {
-                    let cond = join_condition(attr(&cf, "operator").unwrap_or("equal"), attr(&cf, "val").unwrap_or(""));
-                    f.columns.insert(letter, FilterCol { values: None, condition: Some(cond) });
+                    f.columns.insert(letter, FilterCol { values: Some(vals), ..Default::default() });
+                } else if let Some(cf) = child(&fc, NS_MAIN, "customFilters") {
+                    let both = matches!(attr(&cf, "and"), Some("1" | "true"));
+                    let mut asked = children(&cf, NS_MAIN, "customFilter").map(|c| join_condition(attr(&c, "operator").unwrap_or("equal"), attr(&c, "val").unwrap_or("")));
+                    f.columns.insert(letter, FilterCol { values: None, condition: asked.next(), second: asked.next().map(|c| (both, c)) });
+                } else if fc.children().any(|c| c.is_element()) {
+                    // By color, the first ten: the rows it hides are in the file.
+                    f.columns.insert(letter, FilterCol::default());
                 }
             }
             sheet.filter = Some(f);
+            crate::workbook::read_filter(sheet);
         }
     }
 }
@@ -1687,7 +1774,7 @@ mod tests {
         data.col_widths.insert("0".into(), 180);
         data.row_heights.insert("1".into(), 40);
         data.freeze = Freeze { rows: 1, cols: 1 };
-        data.filter = Some(Filter { range: "A1:B3".into(), columns: [("A".to_string(), FilterCol { values: Some(vec!["apple".into()]), condition: None })].into_iter().collect() });
+        data.filter = Some(Filter { range: "A1:B3".into(), columns: [("A".to_string(), FilterCol { values: Some(vec!["apple".into()]), ..Default::default() })].into_iter().collect() });
         data.charts.push(Chart { id: "c1".into(), kind: "column".into(), range: "A1:B3".into(), title: "Kilos".into(), anchor: "F2".into(), ..Default::default() });
         let mut other = Sheet::named("My sheet");
         other.cells.insert("A1".into(), "=Data!B2+'My sheet'!B1".into());

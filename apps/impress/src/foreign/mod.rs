@@ -81,12 +81,22 @@ pub fn resolve(dir: &str, target: &str) -> String {
 /// Takes a picture of the file into the deck: its id. The same part is taken once.
 pub fn media(parts: &Parts, rel: &Rel, pics: &mut Pictures) -> Option<String> {
     let id = format!("m{:016x}", rel.path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)));
-    if !pics.contains_key(&id) {
+    if rel.outside {
+        if rel.path.is_empty() || rel.path.len() > 4096 || rel.path.starts_with("data:") {
+            return None;
+        }
+        pics.entry(id.clone()).or_insert_with(|| Picture { bytes: rel.path.clone().into_bytes(), mime: package::LINKED.into(), width: 0, height: 0 });
+    } else if !pics.contains_key(&id) {
         let bytes = parts.get(&rel.path)?.clone();
         let p = package::picture_from_bytes(bytes.clone()).ok().or_else(|| drawing(&bytes)).unwrap_or(Picture { mime: package::sniff_mime(&bytes).unwrap_or("application/octet-stream").into(), bytes, width: 0, height: 0 });
         pics.insert(id.clone(), p);
     }
     Some(id)
+}
+
+/// Where a picture is that a file only leads to.
+pub fn linked(p: &Picture) -> Option<&str> {
+    std::str::from_utf8(&p.bytes).ok().filter(|_| p.mime == package::LINKED)
 }
 
 /// A picture made of commands (SVG, WMF, EMF, SVM), with its size at 96 dots an inch.

@@ -1,6 +1,7 @@
 //! Changes written into an .xlsx.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use lite_calc_core::engine::{self, Value};
 use lite_calc_core::numfmt::NumFormat;
@@ -310,6 +311,9 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         let src = if from.is_some_and(|f| f.1) { own_sparks(&src, a, s)? } else { src };
         let ch = changes(a, s, v, &values[j]);
         formulas |= ch.content.iter().any(|c| [&a.cells, &s.cells].iter().any(|m| m.get(&name(*c)).is_some_and(|r| r.trim_start().starts_with('=')))) || !ch.value.is_empty();
+        if !ch.look.is_empty() && looks.lettered.is_empty() {
+            looks.lettered = Rc::new(lettered(&p));
+        }
         let mut out = cells(&src, s, &ch, &values[j], (&forms, j), &mut looks)?;
         out = rows_of(&out, a, s, v, &values[j])?;
         if a.col_widths != s.col_widths || a.hidden_cols != s.hidden_cols {
@@ -319,7 +323,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
             out = freeze(&out, s.freeze)?;
         }
         if a.filter != s.filter {
-            out = filter(&out, a.filter.as_ref(), s.filter.as_ref(), s.rows)?;
+            out = filter(&out, a.filter.as_ref(), s, &values[j])?;
         }
         p.insert(path.clone(), out.into_bytes());
         draw(&mut p, &path, a, s, from.is_some_and(|f| f.1))?;
@@ -758,6 +762,12 @@ fn result(pre: &str, value: Option<&Value>) -> (Option<&'static str>, String) {
     (k, format!("<{pre}v>{v}</{pre}v>"))
 }
 
+/// The shared texts made of pieces that look a way of their own.
+fn lettered(p: &Parts) -> HashSet<u32> {
+    let Some(x) = p.iter().find(|(n, _)| n.starts_with("xl/") && n.ends_with("sharedStrings.xml")).and_then(|(_, b)| std::str::from_utf8(b).ok()).and_then(Xml::parse) else { return HashSet::new() };
+    x.children(0).filter(|e| x.local(*e) == "si").enumerate().filter(|(_, e)| kid(&x, *e, "r").is_some()).map(|(i, _)| i as u32).collect()
+}
+
 fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, forms: (&engine::Forms, usize), looks: &mut Looks) -> Done<String> {
     let all = ch.all();
     if all.is_empty() {
@@ -807,6 +817,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
             plain.insert(*p);
         }
     }
+    let own = looks.lettered.clone();
     let mut edits = Edits::default();
     let mut fresh: BTreeMap<u32, BTreeMap<u32, String>> = BTreeMap::new();
     let cols = kid(&x, 0, "cols").map(|c| x.children(c).filter_map(|c| Some((num(&x, c, "min")?, num(&x, c, "max")?, num(&x, c, "style").unwrap_or(0)))).collect::<Vec<_>>()).unwrap_or_default();
@@ -816,7 +827,13 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let (out, array) = xl::written(b, forms.0, forms.1, &key, raw, values, &filled);
         let array = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { format!("{key}:{}", name((p.0 + r - 1, p.1 + c - 1))) });
         let old = at.get(&p).copied();
-        let changed = ch.content.contains(&p);
+        // Letters that looked as the whole cell does go on doing so.
+        let pieces = |e: usize| match x.attr(e, "t").as_deref() {
+            Some("s") => kid(&x, e, "v").and_then(|v| x.text(x.inner(v)).trim().parse().ok()).is_some_and(|i| own.contains(&i)),
+            Some("inlineStr") => kid(&x, e, "is").is_some_and(|i| kid(&x, i, "r").is_some()),
+            _ => false,
+        };
+        let changed = ch.content.contains(&p) || ch.look.contains(&p) && b.letters(&key).is_none() && old.is_some_and(pieces);
         // The look: the cell's own, else what its row or column gives.
         let was = old.map(|e| num(&x, e, "s").unwrap_or(0));
         let given = {
@@ -988,7 +1005,7 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         }
     }
     want.remove(&0);
-    if want.is_empty() {
+    if want.is_empty() && b.hidden_rest.is_none() {
         return Ok(src.to_string());
     }
     let src = &numbered(src)?;
@@ -1001,6 +1018,16 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         let n = num(&x, r, "r").unwrap_or(next);
         next = n + 1;
         at.entry(n).or_insert(r);
+    }
+    // Where all rows that are not named are hidden, one that is there now says so itself.
+    if b.hidden_rest.is_some() {
+        let hidden = unseen_rows(b, values);
+        for (n, r) in &at {
+            let says = x.attr(*r, "hidden").is_some_and(|h| matches!(&*h, "1" | "true"));
+            if !says && hidden.contains(n) {
+                want.entry(*n).or_default().1 = Some(true);
+            }
+        }
     }
     let mut e = Edits::default();
     let mut all = String::new();
@@ -1125,7 +1152,8 @@ fn freeze(src: &str, f: Freeze) -> Done<String> {
     with_child(src, "sheetViews", Some(&s), SHEET)
 }
 
-fn filter(src: &str, a: Option<&Filter>, b: Option<&Filter>, max: u32) -> Done<String> {
+fn filter(src: &str, a: Option<&Filter>, s_now: &Sheet, values: &BTreeMap<String, Value>) -> Done<String> {
+    let (b, max) = (s_now.filter.as_ref(), s_now.rows);
     let x = xml(src)?;
     let pre = prefix(&x);
     let Some((f, (lo, hi))) = b.and_then(|f| Some((f, engine::parse_range(&f.range, max)?))) else { return with_child(src, "autoFilter", None, SHEET) };
@@ -1143,12 +1171,9 @@ fn filter(src: &str, a: Option<&Filter>, b: Option<&Filter>, max: u32) -> Done<S
         }
         let Some(n) = new else { continue };
         let body = if let Some(v) = &n.values {
-            let blank = if v.iter().any(String::is_empty) { " blank=\"1\"" } else { "" };
-            let list: String = v.iter().filter(|v| !v.is_empty()).map(|v| format!("<{pre}filter val=\"{}\"/>", escape_attr(v))).collect();
-            format!("<{pre}filters{blank}>{list}</{pre}filters>")
+            xl::filter_list(&pre, s_now, values, c, v)
         } else if let Some(c) = &n.condition {
-            let (op, v) = xl::split_condition(c);
-            format!("<{pre}customFilters><{pre}customFilter operator=\"{op}\" val=\"{}\"/></{pre}customFilters>", escape(&v))
+            xl::filter_asked(&pre, c, n.second.as_ref())
         } else {
             continue;
         };
@@ -1173,6 +1198,8 @@ struct Looks<'a> {
     made: HashMap<(u32, String), u32>,
     /// How long the lists would have to be for all that is asked of them.
     ends: [usize; 5],
+    /// The texts of the file whose letters have looks of their own.
+    lettered: Rc<HashSet<u32>>,
 }
 
 /// One more than the biggest cell format a sheet names.
@@ -1205,7 +1232,7 @@ impl<'a> Looks<'a> {
         let ends = [most("fontId"), most("fillId"), most("borderId"), 0, sheets.iter().map(|s| last_look(s)).max().unwrap_or(0)];
         // The first ones are what a cell without a look has; two fills are set.
         let ends = [ends[0].max(1), ends[1].max(2), ends[2].max(1), 0, ends[4].max(1)].map(|n| n.min(65_000));
-        Ok(Looks { ends, src, have: xl::read_styles(src, &theme), font: xl::default_font(src).unwrap_or((FONT_OWN.0.into(), FONT_OWN.1)), pre, x, new: Default::default(), made: HashMap::new() })
+        Ok(Looks { ends, src, have: xl::read_styles(src, &theme), font: xl::default_font(src).unwrap_or((FONT_OWN.0.into(), FONT_OWN.1)), pre, x, new: Default::default(), made: HashMap::new(), lettered: Default::default() })
     }
 
     fn have(&self, xf: u32) -> CellFormat {
@@ -1232,7 +1259,11 @@ impl<'a> Looks<'a> {
             0 => format!("<{0}font><{0}sz val=\"11\"/><{0}name val=\"Calibri\"/></{0}font>", self.pre),
             1 => format!("<{0}fill><{0}patternFill patternType=\"none\"/></{0}fill>", self.pre),
             2 => format!("<{}border/>", self.pre),
-            4 => format!("<{}xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre),
+            // The font of cells without a look need not be the first one.
+            4 => {
+                let font = kid(&self.x, 0, "cellStyleXfs").and_then(|l| self.x.children(l).next()).and_then(|e| num(&self.x, e, "fontId")).unwrap_or(0);
+                format!("<{}xf numFmtId=\"0\" fontId=\"{font}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>", self.pre)
+            }
             _ => return,
         };
         while all.len() < self.ends[k] {

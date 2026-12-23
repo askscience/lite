@@ -26,8 +26,15 @@ lite-calc --mcp           # the MCP server
   and months, `Item 1`, formulas moved along. A double click fills down as far as the
   cells beside it; with Ctrl one number counts and a series repeats.
 - **Merged cells** show as one.
-- **Formulas** (`core/src/eval.rs`, `core/src/functions.rs`): 194 functions, names, tables
-  (`Sales[Q1]`), whole columns, lists (`{1;2}`), references into other sheets.
+- **Formulas** (`core/src/eval.rs`, `core/src/functions.rs`, `core/src/more.rs`): 436
+  functions, names (also relative ones), tables (`Sales[Q1]`), whole columns, lists
+  (`{1;2}`), references into other sheets. A formula that comes to several values (`SORT`,
+  `FILTER`, `UNIQUE`, `SEQUENCE`, `TRANSPOSE`, `LINEST`) fills the cells it needs when they
+  are empty. It keeps that number of cells until it is typed again, as in LibreOffice.
+- **Other files**: a formula that reads another workbook uses the values the file has of it
+  (`core/src/outside.rs`); the other file is not opened.
+- **Formulas that read themselves** are worked out again and again, and **numbers count as
+  they show**, when the workbook asks for it.
 - A spreadsheet file dropped on the window opens.
 - **Numbers and dates** in the user's language, both shown and typed
   (`1.234,5`, `12/3/2026`, `15%`, a currency), stored without it.
@@ -40,7 +47,8 @@ lite-calc --mcp           # the MCP server
 - **Formatting row**: bold, italic, underline, strike, colors, fill, borders,
   alignment both ways, wrap, number formats, decimals. It folds when narrow.
 - **Data**: sort a range or the table around the cell, filter by values or a
-  condition (`>100`, `ap*`); a sort can go on by further columns.
+  condition (`>100`, `ap*`); a sort can go on by further columns. Filters of files may have
+  two conditions; what a filter of an unknown kind hides (by color, by icon) stays hidden.
 - **Charts** (`lite_ui::plot`): columns, bars, lines, areas, pie, points by two numbers
   (scatter) and radar, placed on the sheet, moved and sized by hand. Those of files keep
   stacked series, lines over columns, a second axis, titles and ends of the axes, numbers
@@ -91,6 +99,8 @@ in `.ods`. What the other format has no place for is named in a question first:
   one-way hashes; the older kind goes both ways). The sheet stays locked, without a key;
 - a conditional format that stops icons or bars after it, `.xlsx` to `.ods`.
 
+Strict Open XML files open as the usual kind.
+
 CSV keeps values only and says so. Protected files are opened with their password and stay protected. Saves are
 atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
@@ -98,6 +108,8 @@ atomic, with versions and recovery copies as in
 A damaged file opens with what is left of it as a new workbook, as in lite-word; the file
 itself is not touched.
 
+Not among the functions: complex numbers (`IM...`), Bessel functions, `FORECAST.ETS`,
+`LET`, `LAMBDA`, `GETPIVOTDATA`, prices of bonds (`PRICE`, `YIELD`, `COUP...`), and those that ask the network.
 A formula with a function Calc does not know keeps showing the value the file has for it,
 as long as the cells it reads stay the same.
 

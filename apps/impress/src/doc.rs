@@ -16,7 +16,7 @@ use lite_impress_core::{odpx, pptx};
 use lite_office::files;
 use lite_office::crypt::{self, Lock};
 use lite_office::keep::{self, Lost};
-use lite_office::repair;
+use lite_office::{repair, strict};
 use lite_office::xml::{escape, unescape, Xml};
 use lite_ui::text::Text;
 use serde_json::{json, Value};
@@ -107,7 +107,7 @@ pub fn load(bytes: Vec<u8>) -> Result<Loaded, String> {
         let known = crypt::open_known(&bytes).ok_or(LOCKED)?;
         return unlocked(known).map_err(|e| e.to_string());
     }
-    let bytes = Arc::new(bytes);
+    let bytes = Arc::new(strict::loosened(bytes));
     load_whole(bytes.clone()).or_else(|e| {
         let r = keep::is_package(&bytes).then(|| repair::package(&bytes)).flatten().ok_or_else(|| e.clone())?;
         let mut l = load_whole(Arc::new(r.file)).map_err(|_| e)?;

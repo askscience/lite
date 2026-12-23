@@ -33,6 +33,31 @@ impl NumFormat {
         matches!(self.kind.as_str(), "date" | "time" | "datetime")
     }
 
+    /// The digits after the point of the numbers it shows; `None` when it shows all of them.
+    pub fn digits(&self) -> Option<i32> {
+        let code = match self.kind.as_str() {
+            "number" | "percent" | "currency" => self.code(),
+            _ => return None,
+        };
+        let first = code.split(';').next().unwrap_or("");
+        let mut bare = String::new();
+        let (mut quoted, mut meant) = (false, false);
+        for c in first.chars() {
+            match c {
+                _ if std::mem::take(&mut meant) => {}
+                '"' => quoted = !quoted,
+                '\\' | '_' | '*' if !quoted => meant = true,
+                c if !quoted => bare.push(c),
+                _ => {}
+            }
+        }
+        if bare.contains(['E', 'e', '/', '@']) || !bare.contains(['0', '#', '?']) || bare.to_lowercase().contains("general") {
+            return None;
+        }
+        let after = bare.split_once('.').map_or(0, |p| p.1.chars().take_while(|c| matches!(c, '0' | '#' | '?')).count() as i32);
+        Some(after + 2 * bare.matches('%').count() as i32)
+    }
+
     /// The format code for `.xlsx` (and the `.ods` style builder).
     pub fn code(&self) -> String {
         if let Some(c) = &self.code {
@@ -1002,6 +1027,13 @@ pub fn since_1904(on: bool) {
 /// Day 0 of the serial (1899-12-30) counted from 1970-01-01.
 pub fn epoch() -> i64 {
     if SINCE_1904.get() { -24_107 } else { -25_569 }
+}
+
+/// `2026-12-24T10:30:00` as the number of a date.
+pub fn from_iso(v: &str) -> Option<f64> {
+    let (d, t) = v.split_once('T').unwrap_or((v, ""));
+    let day = parse_date_text(d)?;
+    Some(day + if t.is_empty() { 0.0 } else { parse_date_text(t.trim_end_matches('Z')).unwrap_or(0.0) })
 }
 
 /// A date as a serial; months and days out of range roll over (`DATE(2026,

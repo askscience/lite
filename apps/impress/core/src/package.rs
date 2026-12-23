@@ -110,6 +110,10 @@ pub struct Picture {
 /// WMF, EMF or SVM.
 pub const DRAWING: &str = "image/x-drawing";
 
+/// The kind of a picture that is not in the file: its bytes are the address it is at, as an
+/// Office file tells it. It is never fetched.
+pub const LINKED: &str = "text/uri-list";
+
 impl Picture {
     pub fn is_drawing(&self) -> bool {
         self.mime == DRAWING || self.mime == "image/svg+xml"

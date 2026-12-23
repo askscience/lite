@@ -391,7 +391,7 @@ fn filter(a: &Value) -> Result<Value, ToolError> {
                     e.values = Some(v.iter().map(args::value_to_string).collect());
                 }
                 if let Some(c) = a.param_str("condition") {
-                    e.condition = Some(c).filter(|c| !c.trim().is_empty());
+                    (e.condition, e.second) = (Some(c).filter(|c| !c.trim().is_empty()), None);
                 }
             }
         }

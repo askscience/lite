@@ -211,16 +211,19 @@ fn done(r: foreign::Read, pics: Pictures, n: usize) -> Option<Floats> {
 
 /// The objects of a slide in one box: those on their side by the box they cover.
 pub fn bounds(s: &DeckSlide) -> Option<[f64; 4]> {
-    let b = s.elements.iter().map(|e| {
-        let b = [e.x.min(e.x + e.w), e.y.min(e.y + e.h), e.x.max(e.x + e.w), e.y.max(e.y + e.h)];
-        if !sideways(e) {
-            return b;
-        }
-        let (cx, cy, w, h) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, b[2] - b[0], b[3] - b[1]);
-        [cx - h / 2.0, cy - w / 2.0, cx + h / 2.0, cy + w / 2.0]
-    });
+    let b = s.elements.iter().map(covered);
     let b = b.reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])?;
     Some([b[0], b[1], b[2] - b[0], b[3] - b[1]])
+}
+
+/// The box of one, from corner to corner.
+pub fn covered(e: &Element) -> [f64; 4] {
+    let b = [e.x.min(e.x + e.w), e.y.min(e.y + e.h), e.x.max(e.x + e.w), e.y.max(e.y + e.h)];
+    if !sideways(e) {
+        return b;
+    }
+    let (cx, cy, w, h) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, b[2] - b[0], b[3] - b[1]);
+    [cx - h / 2.0, cy - w / 2.0, cx + h / 2.0, cy + w / 2.0]
 }
 
 fn sideways(e: &Element) -> bool {
@@ -500,6 +503,28 @@ mod tests {
         let parts: Parts = [("content.xml", content), ("styles.xml", styles)].into_iter().map(|(n, s)| (n.to_string(), s.into_bytes())).collect();
         let back = from_ods(&parts, &made.objects).unwrap();
         assert_eq!(told((&f, 0), (&back, 0)), None);
+    }
+
+    #[test]
+    fn a_picture_the_file_only_leads_to_goes_over_as_that() {
+        let frame = r#"<draw:frame svg:width="3cm" svg:height="2cm" svg:x="1cm" svg:y="1cm"><draw:image xlink:href="../near/leaf.jpg" xlink:type="simple"/></draw:frame>"#;
+        let parts: Parts = [("content.xml", "<office:document-content><office:automatic-styles/></office:document-content>"), ("styles.xml", "<office:document-styles/>")].into_iter().map(|(n, s)| (n.to_string(), s.as_bytes().to_vec())).collect();
+        let f = from_ods(&parts, &[frame.into()]).unwrap();
+        let b = bounds(&f.st.slides[0]).unwrap();
+        let made = f.for_xlsx(&[(0, b)]).unwrap();
+        assert!(made.lost.is_empty(), "{:?}", made.lost);
+        let o = &made.objects[0][0];
+        assert!(o.xml.contains(" r:link=\""), "{}", o.xml);
+        assert!(o.rels.iter().any(|r| r.1.outside && r.1.path == "near/leaf.jpg"), "{:?}", o.rels);
+        let made = f.for_ods(&[(0, b)]).unwrap();
+        assert!(made.objects[0].contains("xlink:href=\"../near/leaf.jpg\""), "{}", made.objects[0]);
+    }
+
+    #[test]
+    fn groups_are_as_big_as_what_shows_of_them() {
+        let one = |x: f64, y: f64, angle: f32| Element { x, y, w: 40.0, h: 10.0, more: Some(std::sync::Arc::new(More { angle, ..Default::default() })), ..Default::default() };
+        assert_eq!(covered(&one(0.0, 0.0, 30.0)), [0.0, 0.0, 40.0, 10.0]);
+        assert_eq!(covered(&one(0.0, 0.0, 75.0)), [15.0, -15.0, 25.0, 25.0]);
     }
 
     #[test]

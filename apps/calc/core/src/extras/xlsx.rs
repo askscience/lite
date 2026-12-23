@@ -140,7 +140,7 @@ fn read_check(v: &Node, ranges: Vec<(Pos, Pos)>, one: Option<&str>, two: Option<
             What::Number(kind, is, list)
         }
     };
-    let say = |a: &str, b: &str, on: &str| if yes(v, on, false) { (unescaped(attr(v, a).unwrap_or("")), unescaped(attr(v, b).unwrap_or(""))) } else { Default::default() };
+    let say = |a: &str, b: &str, on: bool| if on { (unescaped(attr(v, a).unwrap_or("")), unescaped(attr(v, b).unwrap_or(""))) } else { Default::default() };
     Some(Check {
         base: corner(&ranges),
         ranges,
@@ -153,8 +153,9 @@ fn read_check(v: &Node, ranges: Vec<(Pos, Pos)>, one: Option<&str>, two: Option<
             Some("information") => Alert::Info,
             _ => Alert::Stop,
         }),
-        error: say("errorTitle", "error", "showErrorMessage"),
-        hint: say("promptTitle", "prompt", "showInputMessage"),
+        // Kept when nothing shows them, as `alert` says.
+        error: say("errorTitle", "error", true),
+        hint: say("promptTitle", "prompt", yes(v, "showInputMessage", false)),
     })
 }
 
@@ -280,8 +281,8 @@ fn check_xml(c: &Check) -> String {
         Some(Alert::Info) => a.push_str(" errorStyle=\"information\""),
         _ => {}
     }
-    let mut say = |on: &str, names: (&str, &str), t: &(String, String), always: bool| {
-        if always || !t.0.is_empty() || !t.1.is_empty() {
+    let mut say = |on: &str, names: (&str, &str), t: &(String, String), shows: bool| {
+        if shows {
             a.push_str(&format!(" {on}=\"1\""));
         }
         for (n, v, most) in [(names.0, &t.0, 32), (names.1, &t.1, 255)] {
@@ -290,10 +291,8 @@ fn check_xml(c: &Check) -> String {
             }
         }
     };
-    say("showInputMessage", ("promptTitle", "prompt"), &c.hint, false);
-    if c.alert.is_some() {
-        say("showErrorMessage", ("errorTitle", "error"), &c.error, true);
-    }
+    say("showInputMessage", ("promptTitle", "prompt"), &c.hint, c.hint != Default::default());
+    say("showErrorMessage", ("errorTitle", "error"), &c.error, c.alert.is_some());
     let at: Vec<String> = c.ranges.iter().map(|(a, b)| if a == b { ref_name(*a) } else { format!("{}:{}", ref_name(*a), ref_name(*b)) }).collect();
     let part = |n: &str, f: &str| if f.is_empty() { String::new() } else { format!("<{n}>{f}</{n}>") };
     format!("<dataValidation{a} sqref=\"{}\">{}{}</dataValidation>", at.join(" "), part("formula1", &one), part("formula2", &two))

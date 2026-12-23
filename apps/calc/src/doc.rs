@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use lite_calc_core::extras::sparks::{self, Spark};
 use lite_calc_core::chart::along;
 use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
+use lite_calc_core::eval::Area;
 use lite_calc_core::locale::Locale;
 use lite_calc_core::numfmt::Out;
 use lite_calc_core::rules::{self, Bar, Verdict};
@@ -20,7 +21,7 @@ use lite_impress::floats::Floats;
 use lite_office::crypt::{self, Lock};
 use lite_office::files;
 use lite_office::keep::{self, Lost};
-use lite_office::repair;
+use lite_office::{repair, strict};
 use lite_ui::grid::Block;
 use lite_ui::text::Weight;
 
@@ -77,6 +78,8 @@ struct Meta {
 enum Part {
     Cell(usize, String, Option<String>),
     Look(usize, String, Option<CellFormat>),
+    /// What a formula that fills several cells fills.
+    Area(usize, String, Option<Area>),
     Meta(usize, Box<Meta>),
     Book(Box<Workbook>),
 }
@@ -187,7 +190,7 @@ pub enum Damage {
 
 /// Reads a file; of a damaged package what is left of it.
 pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
-    let bytes = Arc::new(bytes);
+    let bytes = Arc::new(strict::loosened(bytes));
     load_whole(name, bytes.clone()).or_else(|e| {
         let Some(r) = (e != LOCKED && keep::is_package(&bytes)).then(|| repair::package(&bytes)).flatten() else { return Err(e) };
         let mut l = load_whole(name, Arc::new(r.file)).map_err(|_| e)?;
@@ -821,12 +824,46 @@ impl Doc {
         cells
     }
 
+    /// The cells a formula typed alone fills besides its own, when it comes to a list and
+    /// nothing stands in its way; the ones it filled before are emptied.
+    fn spread(&self, cells: &[(usize, usize, Option<String>)]) -> Option<(Vec<(usize, usize, Option<String>)>, String, Area)> {
+        let [(r, c, Some(v))] = cells else { return None };
+        let i = self.wb.active;
+        let (rows, cols, vals) = lite_calc_core::more::spread(&self.wb, &self.values, i, Pos { row: *r as u32 + 1, col: *c as u32 }, v)?;
+        let (k, sheet) = (key(*r, *c), &self.wb.sheets[i]);
+        let was: Vec<&String> = sheet.arrays.0.get(&k).filter(|_| sheet.array_at(&k).is_some()).map_or(Vec::new(), |a| a.held.iter().filter(|h| sheet.cells.get(&h.0) == Some(&h.1)).map(|h| &h.0).collect());
+        let mut held = Vec::new();
+        let mut out = Vec::new();
+        for (n, x) in vals.iter().enumerate().skip(1) {
+            let (r, c) = (r + n / cols as usize, c + n % cols as usize);
+            let k = key(r, c);
+            if sheet.cells.contains_key(&k) && !was.contains(&&k) {
+                return None;
+            }
+            let x = lite_calc_core::xlsx::value_text(x);
+            if !x.is_empty() {
+                held.push((k, x.clone()));
+            }
+            out.push((r, c, Some(x)));
+        }
+        for p in was.iter().filter(|w| !held.iter().any(|h| h.0 == ***w)).filter_map(|w| parse_ref(w)) {
+            out.push((p.row as usize - 1, p.col as usize, None));
+        }
+        Some((out, k, Area { raw: vec![v.clone()], rows, cols, held }))
+    }
+
     /// Texts and formats together (a paste).
     pub fn set_all(&mut self, cells: Vec<(usize, usize, Option<String>)>, looks: Vec<(usize, usize, Option<CellFormat>)>, at: Block) -> bool {
         let i = self.wb.active;
         let mut parts = Vec::new();
         let mut keys = Vec::new();
-        let cells = self.with_arrays(cells);
+        let spread = self.spread(&cells);
+        let mut cells = self.with_arrays(cells);
+        let area = spread.map(|(more, k, area)| {
+            cells.retain(|c| !more.iter().any(|m| (m.0, m.1) == (c.0, c.1)));
+            cells.extend(more);
+            (k, area)
+        });
         for (r, c, v) in cells {
             let k = key(r, c);
             let v = v.filter(|v| !v.is_empty()).map(|v| v.chars().take(workbook::MAX_CELL_VALUE_LEN).collect::<String>());
@@ -855,6 +892,10 @@ impl Doc {
         }
         if parts.is_empty() {
             return false;
+        }
+        if let Some((k, a)) = area {
+            let old = self.wb.sheets[i].arrays.0.insert(k.clone(), a);
+            parts.push(Part::Area(i, k, old));
         }
         self.wb.sheets[i].fit();
         self.push(parts, at);
@@ -988,6 +1029,14 @@ impl Doc {
                         None => c.remove(&k),
                     };
                     Part::Look(i, k, old)
+                }
+                Part::Area(i, k, v) => {
+                    let c = &mut self.wb.sheets[i].arrays.0;
+                    let old = match v {
+                        Some(v) => c.insert(k.clone(), v),
+                        None => c.remove(&k),
+                    };
+                    Part::Area(i, k, old)
                 }
                 Part::Meta(i, m) => Part::Meta(i, Box::new(self.set_meta(i, *m))),
                 Part::Book(b) => Part::Book(Box::new(std::mem::replace(&mut self.wb, *b))),
@@ -1287,6 +1336,53 @@ mod tests {
     }
 
     #[test]
+    fn a_formula_of_several_values_fills_their_cells() {
+        for f in [Format::Ods, Format::Xlsx] {
+            let mut d = Doc::opened(load("a", doc().snap().encode(f).unwrap().bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            let shown = |d: &Doc| (0..4).map(|r| d.shown(r, 4).text).collect::<Vec<_>>();
+            d.set_cells(vec![(0, 4, Some("=SORT(A1:A3)".into()))], at(0, 4));
+            assert_eq!(shown(&d), ["Item", "Rice", "Tea", ""]);
+            d.set_cells(vec![(1, 0, Some("Zest".into()))], at(1, 0));
+            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            // Again with fewer, and back.
+            d.set_cells(vec![(0, 4, Some("=SORT(A2:A3)".into()))], at(0, 4));
+            assert_eq!(shown(&d), ["Rice", "Zest", "", ""]);
+            d.step(true);
+            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            let w = d.snap().encode(f).unwrap();
+            assert_eq!(w.lost, vec![], "{f:?}");
+            let mut back = Doc::opened(load("a", w.bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            assert_eq!(shown(&back), ["Item", "Rice", "Zest", ""]);
+            back.set_cells(vec![(1, 0, Some("Basil".into()))], at(1, 0));
+            assert_eq!(shown(&back), ["Basil", "Item", "Rice", ""], "{f:?}");
+            // Nothing is written over.
+            d.set_cells(vec![(1, 5, Some("mine".into()))], at(1, 5));
+            d.set_cells(vec![(0, 5, Some("=SORT(A1:A3)".into()))], at(0, 5));
+            assert_eq!((d.shown(1, 5).text.as_str(), d.raw(2, 5)), ("mine", ""));
+        }
+    }
+
+    #[test]
+    fn letters_that_look_as_their_cell_go_on_doing_so() {
+        let mut d = doc();
+        d.format(at(1, 0), &FormatPatch { i: Some(true), ..Default::default() });
+        let mut p = keep::parts(&full(&d.wb, None, Format::Xlsx).unwrap()).unwrap();
+        let part = p.iter().find(|(_, b)| String::from_utf8_lossy(b).contains("Tea</t>")).unwrap().0.clone();
+        let s = String::from_utf8(p[&part].clone()).unwrap();
+        let t = s.replacen("Tea</t>", "Tea</t></r>", 1);
+        let a = t[..t.find("Tea</t>").unwrap()].rfind("<t").unwrap();
+        let look = lite_calc_core::xlsx::default_font(std::str::from_utf8(&p["xl/styles.xml"]).unwrap()).unwrap();
+        let t = format!("{}<r><rPr><i/><sz val=\"{}\"/><rFont val=\"{}\"/></rPr>{}", &t[..a], look.1, look.0, &t[a..]);
+        p.insert(part, t.into_bytes());
+        let mut e = Doc::opened(load("a.xlsx", keep::write_package(&p).unwrap()).unwrap(), None, "a", d.loc);
+        e.format(at(1, 0), &FormatPatch { b: Some(true), ..Default::default() });
+        let w = e.snap().encode(Format::Xlsx).unwrap();
+        assert!(w.lost.is_empty());
+        let back = load("a.xlsx", w.bytes).unwrap().wb;
+        assert!(back.sheets[0].letters("A2").is_none() && back.sheets[0].look("A2").is_some_and(|f| f.b && f.i));
+    }
+
+    #[test]
     fn charts_stay_in_both_formats() {
         for f in [Format::Ods, Format::Xlsx] {
             let mut d = doc();
@@ -1359,7 +1455,7 @@ mod tests {
                 "col_widths": { "0": 173, "1": 91 }, "row_heights": { "2": 47 },
                 "freeze": { "rows": 1, "cols": 2 },
                 "charts": [{ "id": "c1", "kind": "line", "range": "A1:B4", "title": "L & R", "anchor": "E5", "width": 333, "height": 222, "header": true, "labels": false }],
-                "filter": { "range": "A1:C4", "columns": { "B": { "condition": ">1" }, "A": { "values": ["TRUE", "Name"] } } }
+                "filter": { "range": "A1:C4", "columns": { "B": { "condition": ">1" }, "A": { "values": ["Name", "TRUE"] } } }
             })).unwrap()
         };
         let mut wb = Workbook { sheets: vec![sheet("One"), sheet("It's 2")], ..Default::default() };
@@ -1417,7 +1513,7 @@ mod tests {
                 if d.sheet().filter.is_some() || b.r1 == b.r0 { return false }
                 let (letter, shown) = (engine::col_name(b.c0 as u32), d.shown(b.r1, b.c0).text.clone());
                 let range = block_name(b);
-                d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), condition: None })].into() }));
+                d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), ..Default::default() })].into() }));
                 true
             }),
             ("unfilter", |d| { let had = d.sheet().filter.is_some(); d.change(at(0, 0), |s| { s.unhide_filtered(); s.filter = None }); had }),
@@ -1601,7 +1697,7 @@ mod tests {
             Some(Loaded { wb, floats: drawn, .. }) => {
                 for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
                     let (x, y) = (&a.extras.floats, &b.extras.floats);
-                    let told = x.iter().zip(y).find_map(|(p, q)| Some(floats::same(p, d.floats.as_deref()?, q, drawn.as_ref()?)).flatten());
+                    let told = x.iter().zip(y).find_map(|(p, q)| Some(floats::same((p, a, d.floats.as_deref()?), (q, b, drawn.as_ref()?))).flatten());
                     if let Some(w) = told.or_else(|| (x.len() + a.charts.len() != y.len() + b.charts.len()).then(|| format!("{} for {}", y.len(), x.len()))) {
                         converted.push(format!("{}: pictures and shapes: {w}", a.name));
                     }
@@ -1612,7 +1708,7 @@ mod tests {
                 }
                 for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
                     let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>, own: u32| x.keys().chain(y.keys()).all(|k| x.get(k).copied().unwrap_or(own).abs_diff(y.get(k).copied().unwrap_or(own)) <= 1);
-                    if a.hidden_cols != b.hidden_cols || !a.hidden_rows.is_subset(&b.hidden_rows) || a.hidden != b.hidden && !b.hidden && d.wb.sheets[d.wb.active].name != a.name {
+                    if a.hidden_cols != b.hidden_cols || !a.hidden_to(b.rows).is_subset(&b.hidden_to(a.rows)) || a.hidden != b.hidden && !b.hidden && d.wb.sheets[d.wb.active].name != a.name {
                         converted.push(format!("{}: hidden {:?} {:?} now {:?} {:?}", a.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
                     }
                     if !near(&a.col_widths, &b.col_widths, 110) || !near(&a.row_heights, &b.row_heights, 30) {

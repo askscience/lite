@@ -13,7 +13,7 @@ use lite_office::xml::{attrs, escape, escape_attr, set_attr, unescape, Edits, Xm
 
 use super::bit::Bit;
 use super::pptx::{self, down, num, PT};
-use super::{rels, rels_path, shape_id, Affine, Parts, Rel};
+use super::{linked, rels, rels_path, shape_id, Affine, Parts, Rel};
 use crate::deck::{Pictures, State};
 
 const REL_EXT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
@@ -200,7 +200,7 @@ impl<'a> Save<'a> {
         if let Some(p) = self.media.get(id) {
             return Some(p.clone());
         }
-        let pic = self.pics.get(id)?;
+        let pic = self.pics.get(id).filter(|p| linked(p).is_none())?;
         let part = self.parts.iter().find(|(n, d)| n.starts_with("ppt/media/") && **d == pic.bytes).map(|p| p.0.clone());
         let part = part.unwrap_or_else(|| {
             let ext = ext_for_mime(&pic.mime);
@@ -277,12 +277,14 @@ impl<'a> Save<'a> {
     }
 
     fn blip(&mut self, name: &str, id: &str, tile: Option<(f32, f32)>, alpha: f32, crop: [f32; 4], rels: &mut Rels) -> Option<String> {
-        let part = self.picture(id)?;
-        let r = rels.to("image", &part, false);
+        let (how_it_is, r) = match self.pics.get(id).and_then(linked) {
+            Some(to) => ("link", rels.to("image", to, true)),
+            None => ("embed", rels.to("image", &self.picture(id)?, false)),
+        };
         let faint = if alpha < 0.999 { format!("<a:alphaModFix amt=\"{}\"/>", thousandths(alpha)) } else { String::new() };
         let cut = if crop == [0.0; 4] { String::new() } else { format!("<a:srcRect l=\"{}\" t=\"{}\" r=\"{}\" b=\"{}\"/>", thousandths(crop[0]), thousandths(crop[1]), thousandths(crop[2]), thousandths(crop[3])) };
         let how = tile.map_or("<a:stretch><a:fillRect/></a:stretch>".to_string(), |t| format!("<a:tile tx=\"0\" ty=\"0\" sx=\"{}\" sy=\"{}\" flip=\"none\" algn=\"tl\"/>", thousandths(t.0), thousandths(t.1)));
-        Some(format!("<{name}><a:blip r:embed=\"{r}\">{faint}</a:blip>{cut}{how}</{name}>"))
+        Some(format!("<{name}><a:blip r:{how_it_is}=\"{r}\">{faint}</a:blip>{cut}{how}</{name}>"))
     }
 
     fn line(&self, name: &str, raw: &str, base: Option<&Line>, now: Option<&Line>) -> String {
@@ -1240,8 +1242,8 @@ impl<'a> Save<'a> {
     /// The head of a group around `all`, in the page's own coordinates.
     fn grouped<'e>(&self, id: u32, all: impl Iterator<Item = &'e Element>) -> String {
         let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for e in all {
-            b = [b[0].min(e.x.min(e.x + e.w)), b[1].min(e.y.min(e.y + e.h)), b[2].max(e.x.max(e.x + e.w)), b[3].max(e.y.max(e.y + e.h))];
+        for c in all.map(crate::floats::covered) {
+            b = [b[0].min(c[0]), b[1].min(c[1]), b[2].max(c[2]), b[3].max(c[3])];
         }
         let v = [b[0], b[1], b[2] - b[0], b[3] - b[1]].map(|v| self.emu(v));
         format!("<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"{id}\" name=\"Group {id}\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"{0}\" y=\"{1}\"/><a:ext cx=\"{2}\" cy=\"{3}\"/><a:chOff x=\"{0}\" y=\"{1}\"/><a:chExt cx=\"{2}\" cy=\"{3}\"/></a:xfrm></p:grpSpPr>", v[0], v[1], v[2], v[3])

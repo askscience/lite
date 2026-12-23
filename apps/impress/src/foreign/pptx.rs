@@ -250,7 +250,7 @@ impl<'a> Cx<'a> {
     fn blip(&self, at: At<'a>, pics: &mut Pictures) -> Option<Paint> {
         let x = at.x;
         let b = x.child(at.e, "a:blip")?;
-        let id = media(self.parts, at.rels.get(&*x.attr(b, "r:embed")?)?, pics)?;
+        let id = media(self.parts, ["r:embed", "r:link"].iter().find_map(|a| at.rels.get(&*x.attr(b, a)?))?, pics)?;
         let alpha = x.child(b, "a:alphaModFix").and_then(|a| num(x, a, "amt")).map_or(1.0, |v| (v / 100_000.0) as f32);
         let tile = x.child(at.e, "a:tile").map(|t| ((num(x, t, "sx").unwrap_or(100_000.0) / 100_000.0) as f32, (num(x, t, "sy").unwrap_or(100_000.0) / 100_000.0) as f32));
         let cut = |r: usize| ["l", "t", "r", "b"].map(|a| (num(x, r, a).unwrap_or(0.0) / 100_000.0) as f32);

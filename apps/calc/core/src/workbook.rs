@@ -28,6 +28,8 @@ pub const MAX_CELL_VALUE_LEN: usize = 32_767;
 const MAX_TEXT: usize = 64 << 20;
 pub const MAX_CHARTS: usize = 256;
 pub const MAX_NAME_LEN: usize = 31;
+/// Names of sheets in files of programs that allow more.
+const MAX_FILE_NAME_LEN: usize = 255;
 pub const DEFAULT_ROWS: u32 = 100;
 pub const DEFAULT_COLS: u32 = 26;
 // In pixels. Files have columns a hair wide, as spaces between others, and as wide as 255
@@ -405,6 +407,15 @@ pub struct FilterCol {
     pub values: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
+    /// A second one, and whether both have to be met.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second: Option<(bool, String)>,
+}
+
+/// How a file names a value of a filter.
+pub enum FilterWord {
+    Text(String),
+    Day(i64, u32, u32),
 }
 
 /// An autofilter: the range (its first row is the header with the buttons)
@@ -439,6 +450,10 @@ pub struct Sheet {
     /// Rows (from 1) that do not show, whatever the filter says.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_rows: BTreeSet<u32>,
+    /// Every row from this one to the end of the sheet is hidden: `hidden_rows` has those
+    /// of them that are in the grid, others are put there as the grid grows.
+    #[serde(skip)]
+    pub hidden_rest: Option<u32>,
     /// Columns (from 0) that do not show.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_cols: BTreeSet<u32>,
@@ -488,6 +503,7 @@ impl Default for Sheet {
             charts: Vec::new(),
             filter: None,
             hidden_rows: BTreeSet::new(),
+            hidden_rest: None,
             hidden_cols: BTreeSet::new(),
             hidden: false,
             own_heights: BTreeMap::new(),
@@ -591,8 +607,33 @@ impl Sheet {
     pub fn fit(&mut self) {
         let (r, c) = self.merged.iter().fold(self.used_extent(), |(r, c), m| (r.max(m.1.row), c.max(m.1.col + 1)));
         let (r, c) = self.extras.notes.keys().filter_map(|k| parse_ref(k)).fold((r, c), |(r, c), p| (r.max(p.row), c.max(p.col + 1)));
-        self.rows = self.rows.max(r).clamp(1, MAX_ROWS);
+        self.lengthen(r);
         self.cols = self.cols.max(c).clamp(1, MAX_COLS);
+    }
+
+    /// Makes the grid at least `rows` long.
+    pub fn lengthen(&mut self, rows: u32) {
+        let rows = self.rows.max(rows).clamp(1, MAX_ROWS);
+        if let Some(from) = self.hidden_rest {
+            self.hidden_rows.extend(from.max(self.rows + 1)..=rows);
+        }
+        self.rows = rows;
+    }
+
+    /// The rows from `from` to the end do not show.
+    pub fn hide_rest(&mut self, from: u32) {
+        self.hidden_rest = Some(from);
+        self.hidden_rows.retain(|r| *r < from);
+        self.hidden_rows.extend(from..=self.rows);
+    }
+
+    /// The hidden rows as they would be in a grid of `rows`.
+    pub fn hidden_to(&self, rows: u32) -> BTreeSet<u32> {
+        let mut h = self.hidden_rows.clone();
+        if let Some(from) = self.hidden_rest {
+            h.extend(from.max(self.rows + 1)..=rows);
+        }
+        h
     }
 }
 
@@ -667,6 +708,15 @@ pub struct Workbook {
     /// Its sheets may not be added, moved, renamed or deleted.
     #[serde(skip)]
     pub guard: Option<crate::setup::Guard>,
+    /// What its formulas read in other files.
+    #[serde(skip)]
+    pub outside: crate::outside::Outside,
+    /// Formulas may read themselves.
+    #[serde(skip)]
+    pub round: Option<eval::Round>,
+    /// It counts with the numbers its cells show, not with all their digits.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub as_shown: bool,
 }
 
 /// What a workbook that names no font is written with.
@@ -674,7 +724,7 @@ pub const FONT: (&str, f32) = ("Calibri", 11.0);
 
 impl Default for Workbook {
     fn default() -> Self {
-        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false, apart: false, plain: None, font: None, guard: None }
+        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false, apart: false, plain: None, font: None, guard: None, outside: Default::default(), round: None, as_shown: false }
     }
 }
 
@@ -844,19 +894,50 @@ impl Workbook {
 
     fn work(&self) -> Output {
         crate::numfmt::since_1904(self.date1904);
+        let digits: Vec<_> = self.sheets.iter().map(|s| |k: &str| s.look(k)?.num.as_ref()?.digits()).collect();
+        // From what they last were, or are in the file.
+        let round = self.round.as_ref().map(|r| {
+            let mut r = r.clone();
+            for (i, s) in self.sheets.iter().enumerate() {
+                for (k, v) in s.kept.0.iter().filter(|(k, v)| s.cells.get(*k) == Some(&v.raw)) {
+                    r.last.entry((i, k.clone())).or_insert_with(|| v.value.clone());
+                }
+            }
+            r
+        });
         let run = |hidden: &[BTreeSet<u32>]| {
-            let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()), concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()) }).collect();
-            eval::evaluate(&input, &self.names, &self.tables)
+            let mut input: Vec<Input> = (self.sheets.iter().zip(&digits).enumerate())
+                .map(|(i, (s, d))| Input {
+                    arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()),
+                    kept: Some(&s.kept.0).filter(|k| !k.is_empty()),
+                    hidden: hidden.get(i).filter(|h| !h.is_empty()),
+                    concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()),
+                    digits: self.as_shown.then_some(d as &dyn Fn(&str) -> Option<i32>),
+                    ..Input::new(&s.name, &s.cells)
+                })
+                .collect();
+            input.extend(self.outside.sheets.iter().map(|s| Input::new(&s.name, &s.cells)));
+            let mut out = eval::evaluate(&input, &self.names, &self.tables, round.as_ref());
+            out.values.truncate(self.sheets.len());
+            out
         };
         let out = run(&[]);
         // Some functions leave out the rows a filter hides, and what is hidden follows from
         // the values.
-        let filtered = self.sheets.iter().any(|s| s.filter.as_ref().is_some_and(|f| !f.columns.is_empty()));
+        let filtered = self.sheets.iter().any(|s| s.filter.as_ref().is_some_and(|f| !f.columns.is_empty())) || self.tables.iter().any(|t| t.filtered);
         let asks = |v: &String| v.starts_with('=') && ["SUBTOT", "AGGREGA"].iter().any(|w| v.as_bytes().windows(w.len()).any(|x| x.eq_ignore_ascii_case(w.as_bytes())));
         if !filtered || !self.sheets.iter().flat_map(|s| s.cells.values()).any(asks) {
             return out;
         }
-        let hidden: Vec<BTreeSet<u32>> = self.sheets.iter().zip(&out.values).map(|(s, v)| hidden_rows(s, v)).collect();
+        let hidden: Vec<BTreeSet<u32>> = (self.sheets.iter().zip(&out.values))
+            .map(|(s, v)| {
+                let mut h = hidden_rows(s, v);
+                for t in self.tables.iter().filter(|t| t.filtered && t.sheet == s.name) {
+                    h.extend(s.hidden_rows.range(t.area.0.row..=t.area.1.row.max(t.area.0.row)));
+                }
+                h
+            })
+            .collect();
         run(&hidden)
     }
 
@@ -864,6 +945,10 @@ impl Workbook {
     /// engine cannot read only while the cells it reads are what they are now.
     pub fn settle(&mut self) -> Vec<BTreeMap<String, Value>> {
         let out = self.work();
+        if let Some(r) = self.round.as_mut().filter(|_| out.rounds) {
+            let sheets = &self.sheets;
+            r.last = out.values.iter().enumerate().flat_map(|(i, v)| v.iter().filter(move |(k, _)| sheets[i].cells.get(*k).is_some_and(|c| c.starts_with('='))).map(move |(k, v)| ((i, k.clone()), v.clone()))).collect();
+        }
         if self.sheets.iter().any(|s| s.kept.0.values().any(|k| k.seen.is_none())) {
             let mut left: Vec<BTreeMap<String, Kept>> = self.sheets.iter_mut().map(|s| std::mem::take(&mut s.kept.0)).collect();
             for (i, cell, n) in out.seen {
@@ -920,7 +1005,7 @@ impl Workbook {
     /* ── sheet operations ───────────────────────────────────── */
 
     fn unique_name(&self, wanted: &str, skip: Option<usize>) -> String {
-        let base = clean_sheet_name(wanted).unwrap_or_else(|| "Sheet".into());
+        let base = clean_sheet_name(&short(wanted)).unwrap_or_else(|| "Sheet".into());
         let taken = |n: &str| self.sheets.iter().enumerate().any(|(i, s)| Some(i) != skip && s.name.eq_ignore_ascii_case(n));
         if !taken(&base) {
             return base;
@@ -968,7 +1053,7 @@ impl Workbook {
 
     /// Rename a sheet; formulas that read it follow.
     pub fn rename_sheet(&mut self, idx: usize, new_name: &str) -> Result<String, String> {
-        let clean = clean_sheet_name(new_name).ok_or_else(|| "A sheet name cannot be empty or use : \\ / ? * [ ]".to_string())?;
+        let clean = clean_sheet_name(&short(new_name)).ok_or_else(|| "A sheet name cannot be empty or use : \\ / ? * [ ]".to_string())?;
         if self.sheets.iter().enumerate().any(|(i, s)| i != idx && s.name.eq_ignore_ascii_case(&clean)) {
             return Err(format!("There is already a sheet called \"{clean}\""));
         }
@@ -978,6 +1063,16 @@ impl Workbook {
         self.charts_follow(&old, Some(&clean));
         self.names_follow(&old, Some(&clean));
         Ok(clean)
+    }
+
+    /// Shortens the names of sheets that not every program takes.
+    pub fn shorten_names(&mut self) {
+        for i in 0..self.sheets.len() {
+            if self.sheets[i].name.chars().count() > MAX_NAME_LEN {
+                let name = self.unique_name(&self.sheets[i].name.clone(), Some(i));
+                let _ = self.rename_sheet(i, &name);
+            }
+        }
     }
 
     /// Charts reading the sheet `old` read it by its new name, or nothing any more.
@@ -1039,15 +1134,20 @@ impl Workbook {
     }
 }
 
-/// A valid sheet name (trimmed, at most 31 characters, none of `: \ / ? * [ ]`,
+/// A valid sheet name (trimmed, not longer than files have them, none of `: \ / ? * [ ]`,
 /// not starting or ending with `'`), or None.
 pub fn clean_sheet_name(name: &str) -> Option<String> {
-    let n: String = name.trim().chars().filter(|c| !c.is_control()).take(MAX_NAME_LEN).collect();
+    let n: String = name.trim().chars().filter(|c| !c.is_control()).take(MAX_FILE_NAME_LEN).collect();
     let n = n.trim().trim_matches('\'').trim().to_string();
     if n.is_empty() || n.contains([':', '\\', '/', '?', '*', '[', ']']) {
         return None;
     }
     Some(n)
+}
+
+/// As much of a name as every program takes.
+fn short(name: &str) -> String {
+    name.trim().chars().take(MAX_NAME_LEN).collect()
 }
 
 pub fn new_chart_id() -> String {
@@ -1334,17 +1434,103 @@ pub fn filter_text(v: Option<&Value>) -> String {
     v.map(Value::to_text).unwrap_or_default()
 }
 
+/// A value as files name it in a filter: a day, or the text its cell shows.
+fn filter_word(look: Option<&CellFormat>, v: &Value) -> FilterWord {
+    let num = look.and_then(|l| l.num.as_ref()).filter(|n| n.kind != "general");
+    match (v, num) {
+        (Value::Number(n), Some(f)) if matches!(f.kind.as_str(), "date" | "datetime") => {
+            let (y, m, d) = crate::numfmt::ymd_from_serial(*n);
+            FilterWord::Day(y, m, d)
+        }
+        (Value::Number(n), Some(f)) => FilterWord::Text(crate::numfmt::format_with_code(*n, &f.code())),
+        _ => FilterWord::Text(v.to_text()),
+    }
+}
+
+/// The values chosen in column `col` of a sheet's filter as files name them.
+pub fn filter_words(sheet: &Sheet, values: &BTreeMap<String, Value>, col: u32, chosen: &[String]) -> Vec<FilterWord> {
+    let mut left: BTreeSet<&String> = chosen.iter().collect();
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    let rows = sheet.filter.as_ref().and_then(|f| parse_range(&f.range, sheet.rows)).map_or(1..1, |(a, b)| a.row + 1..b.row + 1);
+    for row in rows {
+        let k = ref_name(Pos { row, col });
+        let Some(v) = values.get(&k) else { continue };
+        let plain = filter_text(Some(v));
+        if !chosen.contains(&plain) {
+            continue;
+        }
+        left.remove(&plain);
+        let word = filter_word(sheet.look(&k), v);
+        let id = match &word {
+            FilterWord::Text(t) => t.clone(),
+            FilterWord::Day(y, m, d) => format!("{y}-{m}-{d}"),
+        };
+        if seen.insert(id) {
+            out.push(word);
+        }
+    }
+    // What no cell holds now, and the empty ones.
+    out.extend(chosen.iter().filter(|c| left.contains(c)).map(|c| FilterWord::Text(c.clone())));
+    out
+}
+
+/// After reading: the values a filter lets through are known by what cells hold, not by what
+/// they show. What the file shows its filter lets through, however it says so.
+pub fn read_filter(sheet: &mut Sheet) {
+    let Some(f) = &sheet.filter else { return };
+    let Some((a, b)) = parse_range(&f.range, sheet.rows) else { return };
+    let mut new: Vec<(String, Vec<String>)> = Vec::new();
+    for (letter, c) in &f.columns {
+        let (Some(col), Some(list)) = (col_index(letter), &c.values) else { continue };
+        let mut found = BTreeSet::new();
+        let mut used = BTreeSet::new();
+        for row in a.row + 1..=b.row {
+            let k = ref_name(Pos { row, col });
+            let v = match sheet.cells.get(&k) {
+                Some(raw) if raw.starts_with('=') => sheet.kept.0.get(&k).map_or(Value::Empty, |k| k.value.clone()),
+                Some(raw) => engine::parse_value(raw),
+                None => Value::Empty,
+            };
+            let plain = filter_text(Some(&v));
+            let word = match filter_word(sheet.look(&k), &v) {
+                FilterWord::Text(t) => t,
+                FilterWord::Day(y, m, d) => format!("{y:04}-{m:02}-{d:02}"),
+            };
+            let said = list.iter().find(|l| **l == word).or_else(|| list.iter().find(|l| **l == plain));
+            if let Some(l) = said {
+                used.insert(l.clone());
+            }
+            if said.is_some() || !sheet.hidden_rows.contains(&row) {
+                found.insert(plain);
+            }
+        }
+        let mut now: Vec<String> = list.iter().filter(|l| !used.contains(*l)).cloned().collect();
+        now.extend(found.into_iter().filter(|p| !list.contains(p) || used.contains(p)));
+        new.push((letter.clone(), now));
+    }
+    if let Some(f) = &mut sheet.filter {
+        for (letter, list) in new {
+            if let Some(c) = f.columns.get_mut(&letter) {
+                c.values = Some(list);
+            }
+        }
+    }
+}
+
 /// The rows a sheet's filter hides.
 pub fn hidden_rows(sheet: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<u32> {
     let mut hidden = BTreeSet::new();
     let Some(f) = &sheet.filter else { return hidden };
     let Some((a, b)) = parse_range(&f.range, sheet.rows) else { return hidden };
-    let conds: Vec<(u32, &FilterCol, Option<engine::Criterion>)> = f
+    type Asked = (engine::Criterion, Option<(bool, engine::Criterion)>);
+    let conds: Vec<(u32, &FilterCol, Option<Asked>)> = f
         .columns
         .iter()
         .filter_map(|(k, fc)| {
             let c = col_index(k)?;
-            let crit = fc.condition.as_deref().filter(|s| !s.trim().is_empty()).map(|s| engine::Criterion::new(&Value::Text(s.to_string())));
+            let of = |s: &str| engine::Criterion::new(&Value::Text(s.to_string()));
+            let crit = fc.condition.as_deref().filter(|s| !s.trim().is_empty()).map(|s| (of(s), fc.second.as_ref().map(|(both, s)| (*both, of(s)))));
             Some((c, fc, crit))
         })
         .collect();
@@ -1358,7 +1544,11 @@ pub fn hidden_rows(sheet: &Sheet, values: &BTreeMap<String, Value>) -> BTreeSet<
             let v = values.get(&ref_name(Pos { row, col: *col }));
             let text = filter_text(v);
             let by_values = fc.values.as_ref().is_some_and(|vals| !vals.contains(&text));
-            let by_cond = crit.as_ref().is_some_and(|c| !c.matches(v.unwrap_or(&Value::Empty)));
+            let v = v.unwrap_or(&Value::Empty);
+            let by_cond = crit.as_ref().is_some_and(|(c, second)| {
+                let first = c.matches(v);
+                !second.as_ref().map_or(first, |(both, c)| if *both { first && c.matches(v) } else { first || c.matches(v) })
+            });
             if by_values || by_cond {
                 hidden.insert(row);
                 break;
@@ -1388,6 +1578,9 @@ pub fn sheet_meta_json(sheet: &Sheet) -> Json {
     }
     if !sheet.hidden_rows.is_empty() {
         m.insert("hidden_rows".into(), json!(sheet.hidden_rows));
+        if let Some(from) = sheet.hidden_rest {
+            m.insert("hidden_from".into(), json!(from));
+        }
     }
     if !sheet.hidden_cols.is_empty() {
         m.insert("hidden_cols".into(), json!(sheet.hidden_cols.iter().map(|c| col_name(*c)).collect::<Vec<_>>()));
@@ -1562,11 +1755,11 @@ mod tests {
         let mut w = wb(&[("S", &[("A1", "Fruit"), ("B1", "Kg"), ("A2", "apple"), ("B2", "5"), ("A3", "pear"), ("B3", "50"), ("A4", "apple"), ("B4", "80")])]);
         w.sheets[0].filter = Some(Filter {
             range: "A1:B4".into(),
-            columns: [("A".to_string(), FilterCol { values: Some(vec!["apple".into()]), condition: None })].into_iter().collect(),
+            columns: [("A".to_string(), FilterCol { values: Some(vec!["apple".into()]), ..Default::default() })].into_iter().collect(),
         });
         let values = w.evaluate().remove(0);
         assert_eq!(hidden_rows(&w.sheets[0], &values), [3].into_iter().collect());
-        w.sheets[0].filter.as_mut().unwrap().columns.insert("B".into(), FilterCol { values: None, condition: Some(">10".into()) });
+        w.sheets[0].filter.as_mut().unwrap().columns.insert("B".into(), FilterCol { condition: Some(">10".into()), ..Default::default() });
         assert_eq!(hidden_rows(&w.sheets[0], &values), [2, 3].into_iter().collect());
     }
 
@@ -1607,5 +1800,26 @@ mod tests {
         assert_eq!((nf.kind.as_str(), nf.decimals, nf.symbol.as_deref()), ("currency", Some(2), Some("€")));
         assert_eq!(num_format_from("general", None, None, None), Some(None));
         assert_eq!(num_format_from("0.000", None, None, None).unwrap().unwrap().decimals, Some(3));
+    }
+
+    #[test]
+    fn a_sheet_hidden_to_its_end_stays_so() {
+        let mut w = Workbook::default();
+        let s = &mut w.sheets[0];
+        s.cells.insert("A1".into(), "1".into());
+        s.hidden_rows.insert(3);
+        s.hide_rest(11);
+        assert!(s.hidden_rows.contains(&11) && s.hidden_rows.contains(&s.rows) && !s.hidden_rows.contains(&10));
+        // One of them shown again, and something in a row further down.
+        s.hidden_rows.remove(&12);
+        s.cells.insert("B5000".into(), "2".into());
+        s.fit();
+        assert!(s.hidden_rows.contains(&5000) && !s.hidden_rows.contains(&12));
+        let want = s.hidden_to(9000);
+        for ods in [false, true] {
+            let bytes = if ods { crate::ods_io::export(&w) } else { crate::xlsx::export(&w) }.unwrap();
+            let back = if ods { crate::ods_io::import(&bytes) } else { crate::xlsx::import(&bytes) }.unwrap();
+            assert_eq!(back.sheets[0].hidden_to(9000), want, "{ods}");
+        }
     }
 }
