@@ -87,6 +87,10 @@ struct Overview {
     kept: grab::Kept,
     /// The screen is copied for pictures ([`SLOW`]).
     copies: bool,
+    /// The screen waits to be copied until the pointer is out of the picture
+    /// ([`painted_pointer`]); whether it is over the overview's surface yet.
+    to_copy: Option<Vec<Desk>>,
+    entered: bool,
     /// When to keep the desktop's windows, while closed.
     keep_at: Option<Instant>,
     /// The backgrounds on their way, by the surface they are for.
@@ -148,6 +152,14 @@ fn locked() -> bool {
     std::os::unix::net::UnixDatagram::unbound().is_ok_and(|s| s.connect(app::socket_path(bus::LOCK_SCREEN)).is_ok())
 }
 
+/// The compositor paints the pointer into the picture of the screen: no copy is
+/// without it unless it is hidden first. Everywhere else the pointer is a plane of its
+/// own, which a copy leaves out.
+fn painted_pointer() -> bool {
+    let is = |k: &str, words: &[&str]| std::env::var(k).is_ok_and(|v| words.iter().any(|w| v.contains(w)));
+    is("WLR_NO_HARDWARE_CURSORS", &["1"]) || is("WLR_BACKENDS", &["headless", "wayland", "x11"])
+}
+
 /// Whether this machine is better off without flights, before one was tried.
 fn plain_machine() -> bool {
     match std::env::var("LITE_OVERVIEW").as_deref() {
@@ -163,7 +175,7 @@ impl Overview {
     }
 
     fn open(&mut self, cx: &mut Cx<Self>) {
-        if self.is_open() {
+        if self.is_open() || locked() {
             return;
         }
         if self.phase == Phase::Closing {
@@ -231,7 +243,11 @@ impl Overview {
             return;
         }
         if self.live.is_none() {
-            self.copy_screen(&desks, true);
+            if painted_pointer() {
+                (self.to_copy, self.entered) = (Some(desks), false);
+            } else {
+                self.copy_screen(&desks, true);
+            }
         }
         self.ipc = Some(ipc);
         self.open.set(0.0);
@@ -334,7 +350,7 @@ impl Overview {
 
     /// Takes everything off the screens and frees it.
     fn shut(&mut self, cx: &mut Cx<Self>) {
-        self.live = None;
+        (self.live, self.to_copy) = (None, None);
         self.grounds.clear();
         for s in self.screens.drain(..) {
             let root = s.root;
@@ -348,8 +364,9 @@ impl Overview {
         if let Some(t0) = first.filter(|_| n > 0) {
             app::trace_input(format_args!("closed after {:?}", t0.elapsed()));
         }
-        // Where no single window can be taken, the desktop's are kept as they change.
-        if self.can_take == Some(true) || !self.copies {
+        // Where no single window can be taken, the desktop's are kept as they change
+        // (not where each would have the pointer in it).
+        if self.can_take == Some(true) || !self.copies || painted_pointer() {
             self.ipc = None;
         }
     }
@@ -472,7 +489,7 @@ impl Overview {
     /// Whether everything an opening shows first is there.
     fn ready(&self, cx: &mut Cx<Self>) -> bool {
         let pictures = self.live.as_ref().is_none_or(|l| self.screens.iter().all(|s| s.listed().iter().all(|&i| !l.waits_for(s.tiles[i].win.id))));
-        pictures && self.grounds.is_empty() && self.shown(cx)
+        pictures && self.to_copy.is_none() && self.grounds.is_empty() && self.shown(cx)
     }
 
     /// Whether the compositor has sized every surface.
@@ -521,6 +538,7 @@ impl App for Overview {
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
         let Some(n) = self.screens.iter().position(|s| s.root == id).filter(|_| self.is_open()) else { return };
+        self.entered |= matches!(ev, Pointer::Enter { .. });
         let s = &mut self.screens[n];
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
@@ -753,6 +771,17 @@ impl App for Overview {
             }
             return;
         }
+        if self.is_open() && locked() {
+            // Nothing is taken or shown any more; it comes back closed.
+            bus::panel_closed(bus::OVERVIEW);
+            return self.shut(cx);
+        }
+        if self.to_copy.is_some() && self.shown(cx) && (self.entered || self.asked.elapsed() > PATIENCE / 2) {
+            let desks = self.to_copy.take().unwrap_or_default();
+            cx.show_pointer(!self.entered);
+            self.copy_screen(&desks, true);
+            cx.show_pointer(true);
+        }
         self.receive(cx);
         if let Phase::Waiting(until) = self.phase {
             let now = Instant::now();
@@ -827,7 +856,11 @@ impl App for Overview {
         let left = |t: Instant| t.saturating_duration_since(now);
         match self.phase {
             Phase::Shut => self.keep_at.map(left),
-            Phase::Waiting(until) => Some(if self.grounds.is_empty() { left(until).max(Duration::from_millis(2)) } else { Duration::from_millis(4) }),
+            Phase::Waiting(until) => {
+                let soon = if self.grounds.is_empty() && self.to_copy.is_none() { left(until) } else { Duration::from_millis(4) };
+                let next = self.live.as_ref().and_then(|l| l.next()).unwrap_or(soon);
+                Some(soon.min(next).max(Duration::from_millis(2)))
+            }
             _ => {
                 let ground = (!self.grounds.is_empty()).then_some(Duration::from_millis(16));
                 let next = self.live.as_ref().and_then(|l| l.next());
@@ -921,6 +954,8 @@ fn main() {
             can_take: None,
             kept: grab::Kept::new(if plain { 6 << 20 } else { 24 << 20 }),
             copies: true,
+            to_copy: None,
+            entered: false,
             keep_at: None,
             grounds: Vec::new(),
             plain,

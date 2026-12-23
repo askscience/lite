@@ -5,6 +5,7 @@
 //!
 //! Nothing of this exists while the overview is closed.
 
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use lite_ui::sprites::{Picture, Stage};
@@ -53,6 +54,9 @@ struct Cap {
     full: bool,
     frame: Option<(ExtImageCopyCaptureFrameV1, Picture, Instant)>,
     done: Option<Result<(), bool>>,
+    /// The picture is being made small, on a thread: the full one and the small one.
+    making: Option<Receiver<(Picture, Picture)>>,
+    began: Instant,
     /// A picture that was shown and can be written again.
     spare: Option<Picture>,
     due: Option<Instant>,
@@ -203,7 +207,7 @@ impl Live {
         let Some((h, _)) = self.st.handles.iter().find(|h| !name.is_empty() && h.1 == name) else { return };
         let source = self.sources.create_source(h, &self.qh, ());
         let session = self.captures.create_session(&source, Options::empty(), &self.qh, id);
-        self.st.caps.push(Cap { id, session, source, want: width, crop, follow, size: (0, 0), format: None, told: false, full: crop != (0.0, 0.0), frame: None, done: None, spare: None, due: Some(Instant::now()), pace: PACE, tries: 0, over: false });
+        self.st.caps.push(Cap { id, session, source, want: width, crop, follow, size: (0, 0), format: None, told: false, full: crop != (0.0, 0.0), frame: None, done: None, making: None, began: Instant::now(), spare: None, due: Some(Instant::now()), pace: PACE, tries: 0, over: false });
     }
 
     /// Only these windows are taken from now on.
@@ -230,25 +234,24 @@ impl Live {
         let mut out = Vec::new();
         let now = Instant::now();
         for c in &mut self.st.caps {
+            if let Some((full, small)) = c.making.as_ref().and_then(|m| m.try_recv().ok()) {
+                (c.making, c.spare) = (None, Some(full));
+                c.paced(now);
+                out.push((c.id, small));
+            }
             if let Some(done) = c.done.take() {
                 let Some((f, pic, t0)) = c.frame.take() else { continue };
                 f.destroy();
                 match done {
                     Ok(()) => {
-                        let made = if !c.full && !swapped(c.format) {
-                            Some(pic)
-                        } else {
-                            let small = c.small(stage, &pic);
-                            c.spare = Some(pic);
-                            small
-                        };
-                        // The first one says what a picture of this window costs.
-                        if c.pace == PACE {
-                            c.pace = (now - t0).mul_f32(8.0).clamp(PACE + Duration::from_millis(1), PACE_MAX);
-                        }
                         c.tries = 0;
-                        c.due = c.follow.then(|| t0 + c.pace);
-                        out.extend(made.map(|p| (c.id, p)));
+                        c.began = t0;
+                        if !c.full && !swapped(c.format) {
+                            c.paced(now);
+                            out.push((c.id, pic));
+                        } else {
+                            c.make(stage, pic);
+                        }
                     }
                     Err(wrong_size) => {
                         c.tries += 1;
@@ -257,10 +260,10 @@ impl Live {
                     }
                 }
             }
-            if c.follow && c.due.is_none() && c.tries < TRIES && c.pace != PACE {
+            if c.follow && c.due.is_none() && c.making.is_none() && c.tries < TRIES && c.pace != PACE {
                 c.due = Some(now);
             }
-            if c.over || !c.told || c.frame.is_some() || c.due.is_none_or(|d| d > now) || c.size.0 == 0 {
+            if c.over || !c.told || c.frame.is_some() || c.making.is_some() || c.due.is_none_or(|d| d > now) || c.size.0 == 0 {
                 continue;
             }
             let Some(format) = c.format else { continue };
@@ -280,6 +283,9 @@ impl Live {
     /// When the next picture is due.
     pub fn next(&self) -> Option<Duration> {
         let now = Instant::now();
+        if self.st.caps.iter().any(|c| c.making.is_some()) {
+            return Some(Duration::from_millis(3));
+        }
         self.st.caps.iter().filter(|c| !c.over && c.told && c.frame.is_none()).filter_map(|c| c.due).map(|d| d.saturating_duration_since(now)).min()
     }
 }
@@ -306,13 +312,28 @@ impl Cap {
         (p.3 as f64 * self.width() as f64 / p.2 as f64).round().max(1.0) as u32
     }
 
-    /// The picture wanted from one as large as the window.
-    fn small(&self, stage: &Stage, full: &Picture) -> Option<Picture> {
-        let mut p = stage.picture(self.width(), self.height())?;
+    /// The picture that began at `began` is done: when the next one is due.
+    fn paced(&mut self, now: Instant) {
+        // The first one says what a picture of this window costs.
+        if self.pace == PACE {
+            self.pace = (now - self.began).mul_f32(8.0).clamp(PACE + Duration::from_millis(1), PACE_MAX);
+        }
+        self.due = self.follow.then(|| self.began + self.pace);
+    }
+
+    /// Makes the picture wanted from one as large as the window, beside the drawing.
+    fn make(&mut self, stage: &Stage, full: Picture) {
+        let Some(mut p) = stage.picture(self.width(), self.height()) else { return self.due = None };
         let (w, h) = full.size();
         let solid = matches!(self.format, Some(wl_shm::Format::Xrgb8888 | wl_shm::Format::Xbgr8888));
-        let small = grab::shrink(full.data(), (w, h, w * 4), false, swapped(self.format), solid, self.part(), p.size())?;
-        p.copy(&small);
-        Some(p)
+        let (swap, part) = (swapped(self.format), self.part());
+        let (tx, rx) = channel();
+        self.making = Some(rx);
+        std::thread::spawn(move || {
+            if let Some(small) = grab::shrink(full.data(), (w, h, w * 4), false, swap, solid, part, p.size()) {
+                p.copy(&small);
+            }
+            let _ = tx.send((full, p));
+        });
     }
 }

@@ -784,6 +784,22 @@ impl<A: App> Cx<A> {
         }
     }
 
+    /// Shows or hides the pointer while it is over the app's surfaces (until it enters
+    /// another one). Sent at once: whoever copies the screen next sees it done.
+    pub fn show_pointer(&self, on: bool) {
+        let serial = self.edges.serial();
+        if on {
+            if let Some(d) = &self.cursor_dev {
+                d.set_shape(serial, wp_cursor_shape_device_v1::Shape::Default);
+            }
+        } else if let Some(p) = &self.pointer {
+            p.set_cursor(serial, None, 0, 0);
+        }
+        if let Some(b) = self.pointer.as_ref().and_then(|p| wayland_client::Proxy::backend(p).upgrade()) {
+            let _ = b.flush();
+        }
+    }
+
     /// Something happened that may change the window's menu: looked at soon, once
     /// for a burst, and only while somebody shows it. The runtime calls it after
     /// input and messages; an app does when its menus change by themselves.
