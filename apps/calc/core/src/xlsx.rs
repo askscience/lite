@@ -1595,6 +1595,13 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                 if let Some(filters) = child(&fc, NS_MAIN, "filters") {
                     let vals: Vec<String> = children(&filters, NS_MAIN, "filter").filter_map(|n| attr(&n, "val").map(str::to_string)).collect();
                     let mut vals = vals;
+                    for d in children(&filters, NS_MAIN, "dateGroupItem").filter(|d| attr(d, "hour").is_none()) {
+                        let part = |k: &str| attr(d, k).and_then(|v| v.parse::<u32>().ok()).map(|n| format!("{n:02}"));
+                        let day: Vec<String> = ["year", "month", "day"].into_iter().map_while(part).collect();
+                        if !day.is_empty() {
+                            vals.push(format!("{}{}", crate::workbook::DAYS, day.join("-")));
+                        }
+                    }
                     if matches!(attr(&filters, "blank"), Some("1" | "true")) {
                         vals.push(String::new());
                     }
