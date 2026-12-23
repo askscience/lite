@@ -12,7 +12,7 @@ a new program can use it without lite-core.
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
-| `image` | SVG and PNG icon files (other programs' icons) at a given size |
+| `image` | SVG and PNG icon files (other programs' icons) at a given size; `svg` and `svg_size` for a picture of a document |
 | `widgets` | card, `card_shell` (shadow and edge only), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
@@ -53,8 +53,9 @@ a new program can use it without lite-core.
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
 | `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
 | `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
-| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box; `Editor`, the text being typed in it |
-| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides |
+| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box, letters set apart; `Editor`, the text being typed in it |
+| `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |
+| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides; `turned` and `paint_turned` for an object at an angle |
 | `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
 | `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
@@ -1282,7 +1283,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `photos/web` viewer stage (no shared component) | `imageview`: `ImageView` |
 | plugin `word/web`, `calc/web` format rows and swatches (no shared component) | `formatbar`: `FormatBar`; `swatches`: `Swatches` |
 | plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
-| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects` |
+| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects`; `richbox` for other programs' decks |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | not yet |

@@ -14,6 +14,7 @@ mod args;
 mod doc;
 mod icons;
 mod input;
+mod marks;
 mod mcp;
 mod print;
 mod splice;
@@ -51,6 +52,7 @@ pub fn t(key: &str) -> &str {
 /// The user's way of writing numbers and dates.
 pub fn locale() -> Locale {
     Locale::of(i18n::language(), i18n::tn("plugin.calc.value", "true"), i18n::tn("plugin.calc.value", "false"))
+        .names(["months", "monthsShort"].map(|k| i18n::tn("lite.office", k)), ["weekdays", "weekdaysShort"].map(|k| i18n::tn("lite.office", k)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -71,6 +73,7 @@ pub enum Act {
     Center,
     Right,
     Wrap,
+    Size,
     Borders,
     Number,
     Clear,
@@ -95,6 +98,7 @@ pub mod tag {
     pub const TAB: u32 = 11;
     pub const ZOOM: u32 = 12;
     pub const CHART: u32 = 13;
+    pub const SIZE: u32 = 14;
     pub const OPEN: u32 = 20;
     pub const SAVE_AS: u32 = 21;
     pub const INK_CODE: u32 = 30;
@@ -493,14 +497,12 @@ impl Calc {
 
     /// The sheet's sizes changed (or another sheet shows): the grid's axes anew.
     pub fn axes(&mut self) {
-        let i = self.d.wb.active;
-        self.hidden = lite_calc_core::workbook::hidden_rows(self.d.sheet(), &self.d.values[i]);
+        let (rows, hidden) = self.d.heights();
+        self.hidden = hidden;
+        let cols = self.d.widths();
         let s = self.d.sheet();
-        let own: std::collections::BTreeMap<usize, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
-        self.grid.cols = Axis::new(s.cols as usize, COL_W, own);
-        let mut own: std::collections::BTreeMap<usize, f32> = s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<usize>().ok()?.checked_sub(1)?, *v as f32))).collect();
-        own.extend(self.hidden.iter().map(|r| (*r as usize - 1, 0.0)));
-        self.grid.rows = Axis::new(s.rows as usize, ROW_H, own);
+        self.grid.cols = Axis::new(s.cols as usize, COL_W, cols);
+        self.grid.rows = Axis::new(s.rows as usize, ROW_H, rows);
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;

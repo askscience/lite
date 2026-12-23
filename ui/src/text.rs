@@ -31,6 +31,29 @@ pub enum Weight {
     SerifBoldItalic,
 }
 
+impl Weight {
+    /// The face that stands for a document's font: one with serifs, one for code, or the
+    /// plain one.
+    pub fn of(font: &str, bold: bool, italic: bool) -> Weight {
+        let n = font.to_ascii_lowercase();
+        let has = |v: &[&str]| v.iter().any(|w| n.contains(w));
+        if has(&["courier", "consolas", "mono", "menlo", "lucida console", "source code"]) {
+            return if bold { Weight::MonoBold } else { Weight::Mono };
+        }
+        let serif = !n.contains("sans") && has(&["times", "georgia", "garamond", "cambria", "serif", "palatino", "bookman", "century school", "baskerville", "constantia", "rockwell", "bodoni", "roman"]);
+        match (serif, bold, italic) {
+            (true, true, true) => Weight::SerifBoldItalic,
+            (true, true, _) => Weight::SerifBold,
+            (true, _, true) => Weight::SerifItalic,
+            (true, ..) => Weight::Serif,
+            (_, true, true) => Weight::MediumItalic,
+            (_, true, _) => Weight::Medium,
+            (_, _, true) => Weight::Italic,
+            _ => Weight::Regular,
+        }
+    }
+}
+
 /// A fast hasher for small keys (FxHash): glyph lookups happen for every character
 /// of every frame, where SipHash costs more than the lookup itself.
 #[derive(Default)]
