@@ -27,8 +27,6 @@ pub enum Job {
     EmptyTrash,
     Compress { paths: Vec<String>, name: String, format: String, to: String },
     Extract(String),
-    /// The contents of an archive for the quick look (`gen` of the look).
-    Archive { rel: String, gen: u64 },
     Search { query: String, gen: u64 },
     Recent { gen: u64 },
     Volumes,
@@ -57,7 +55,6 @@ pub enum Out {
     /// A change was made: how many items it touched, the first error, and
     /// what to select after (an archive made, a folder extracted, the copies).
     Done { kind: Kind, ok: usize, err: Option<String>, reveal: Vec<String>, id: String },
-    Archive { gen: u64, data: Result<Value, String> },
     Search { gen: u64, found: Vec<Value> },
     Recent { gen: u64, found: Vec<Value> },
     Volumes(volumes::VolumeList),
@@ -187,7 +184,6 @@ pub fn run(home: &Path, job: Job) -> Out {
             Ok(v) => done(Kind::Extract, 1, None, v["path"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default()),
             Err(e) => done(Kind::Extract, 0, Some(err_text(e)), Vec::new()),
         },
-        Job::Archive { rel, gen } => Out::Archive { gen, data: block_on(actions::list_archive(home, &rel)).map_err(err_text) },
         Job::Search { query, gen } => Out::Search { gen, found: block_on(fs_util::search(home, home, &query, 200)).unwrap_or_default() },
         Job::Recent { gen } => Out::Recent { gen, found: block_on(fs_util::recent(home, 60)).unwrap_or_default() },
         Job::Volumes => Out::Volumes(block_on(volumes::list())),
@@ -289,8 +285,6 @@ mod tests {
         let out = run(&home, Job::Compress { paths: vec!["Documents/Sub".into()], name: "Pack".into(), format: "zip".into(), to: "Documents".into() });
         let Out::Done { kind: Kind::Compress, ok: 1, reveal, .. } = out else { panic!("{out:?}") };
         assert_eq!(reveal, ["Documents/Pack.zip"]);
-        let Out::Archive { data: Ok(v), .. } = run(&home, Job::Archive { rel: "Documents/Pack.zip".into(), gen: 3 }) else { panic!() };
-        assert_eq!(v["format"], "zip");
         let Out::Done { kind: Kind::Extract, ok: 1, reveal, .. } = run(&home, Job::Extract("Documents/Pack.zip".into())) else { panic!() };
         assert_eq!(reveal.len(), 1);
         assert!(home.join(&reveal[0]).join("Sub/b.txt").exists() || home.join(&reveal[0]).join("b.txt").exists());

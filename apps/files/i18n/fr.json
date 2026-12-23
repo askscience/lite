@@ -279,5 +279,8 @@
   "plugin.files.share.offLocal": "Le partage de liens est désactivé. Activez-le dans ⋯ → Partage de fichiers.",
   "plugin.files.share.notEnabledLocal": "Le partage de liens est désactivé. Activez-le dans ⋯ → Partage de fichiers, puis réessayez.",
   "lite.files.share.tsSetup": "Tailscale n’est pas encore prêt : configurez-le dans Réglages › Accès à distance › Tailscale, puis revenez ici.",
-  "lite.files.share.tsOpen": "Configurer Tailscale"
+  "lite.files.share.tsOpen": "Configurer Tailscale",
+  "lite.files.always_open_with": "Toujours ouvrir avec",
+  "lite.files.automatic": "Automatique",
+  "lite.files.no_ffmpeg": "Cette vidéo a besoin de ffmpeg pour être lue, et ffmpeg n’est pas installé"
 }

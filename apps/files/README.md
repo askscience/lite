@@ -33,8 +33,8 @@ lite-files --share-daemon   # keeps share links reachable (the session starts it
   of mostly documents shows each one under its page (PDF first pages) or glyph.
 - **Selection**: click, Ctrl+click, Shift+click, a rubber band from empty
   space (Ctrl adds to the selection), Select mode for touch, Ctrl+A.
-- **Commands** (context menu, keyboard, menus): open, open with (the desktop
-  entries for the file's type, defaults from `mimeapps.list` first), preview,
+- **Commands** (context menu, keyboard, menus): open, open with and always
+  open with (the apps for the file's type, [default apps](../../docs/default-apps.md)), preview,
   show in folder (search and Recent), copy, cut, paste (never overwrites:
   "name (copy)", "name (copy 2)"), new folder, rename, move to the Trash
   (deleted for good in the Trash and on drives), restore, empty the Trash,
@@ -44,9 +44,19 @@ lite-files --share-daemon   # keeps share links reachable (the session starts it
   opens it, free space).
 - **Drag** inside the window: drop on a folder or a place to move, hold Ctrl
   to copy, drop on the Trash to delete.
-- **Quick look** (Space, Preview): pictures fitted to the window, PDF first
-  pages, video frames, text (the first 64 KB), archives browsed folder by
-  folder with Extract; Left and Right step through the files.
+- **Preview**, one card in two places: over the window (Space, Preview: the
+  quick look; the arrows step through the folder) and in a column at the side
+  (the eye button, from 760 px), following the selection. The head has the icon,
+  the name, a line of facts and buttons; what the file is decides the rest:
+  - *video*: plays by itself, without sound until the sound button is pressed;
+    play, seek bar, volume (P and M). Without ffmpeg it says so and offers Open.
+  - *sound*: cover, title, artist, waveform to seek in; plays when asked.
+  - *picture*: fitted; the wheel or + and - zoom, a double click toggles, a drag
+    moves; GIFs move.
+  - *PDF*: pages with the wheel, Page Up and Page Down; Ctrl and the wheel zoom.
+  - *text and code* highlighted, *Markdown*, *DOCX* and *ODT* as text.
+  - *archive*: browsed folder by folder, with Extract; *folder*: what is in it and
+    its size; *font*: samples; anything else: its icon and Open.
 - **Search** in the folder and below it (from two letters, 250 ms after the
   last key), up to 200 results.
 - **Keyboard**: arrows (the grid moves by rows on screen), Home, End, Page Up,
@@ -164,3 +174,21 @@ destructive. After a change the window and the widgets get `refresh`.
   key, public URL, mode), `gokapi.log`.
 - `~/.Trash`: the Trash (LiteAura's); Restore puts an item back in the home.
 - `~/.cache/lite/thumbnails`: thumbnails.
+
+## How the preview works
+
+`src/look/`: `mod.rs` is the state, `load.rs` reads, `paint.rs` draws with
+lite-ui's `preview`, `transport`, `imageview`, `code`, `richtext`, `waveform` and
+`fontsample`.
+
+- One reader thread with one slot: a newer request replaces the one waiting and
+  the one running gives up at its next step (a helper program is stopped). While
+  an arrow is held nothing is read; the file stayed on for 90 ms is (180 ms for
+  a video or a sound). The thumbnail, at any size, or the icon shows meanwhile.
+- Videos play with lite-video, sounds with lite-audio; both are freed when the
+  selection moves, the preview closes, or the window is not seen for two seconds
+  (no frame callback came), and go on where they were when it is seen again.
+- A PDF page is drawn by `lite-pdf --page`, or poppler's `pdftoppm`: the
+  renderer's code and memory stay out of the file manager.
+- Zoomed pictures are decoded again, finer, 200 ms after the last step.
+- `lite-files "debug preview state"` prints what it does on stderr (tests).

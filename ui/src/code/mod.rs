@@ -34,6 +34,8 @@
 
 pub mod buffer;
 pub mod edit;
+pub mod highlight;
+pub mod syntax;
 
 use std::time::{Duration, Instant};
 
@@ -208,6 +210,8 @@ pub struct CodeView {
     pub comment: Option<Comment>,
     pub indent_rules: IndentRules,
     pub focused: bool,
+    /// Only shown, never typed in: the cursor's line does not stand out.
+    pub viewer: bool,
     /// The narrow gutter of LiteAura's phone layout.
     pub compact: bool,
     wrap_pref: bool,
@@ -256,6 +260,7 @@ impl CodeView {
             comment: None,
             indent_rules: IndentRules::default(),
             focused: false,
+            viewer: false,
             compact: false,
             wrap_pref: false,
             wrap: false,
@@ -1608,7 +1613,7 @@ impl CodeView {
         let base_dy = (lh / 2.0 + self.size * 0.36).round();
         let text_x = r.0 + gw + self.pad - self.hscroll;
         let body = (r.0 + gw, r.1, r.2 - gw, r.3);
-        let (cline, ccol) = (self.cur.line, self.cur.col);
+        let (cline, ccol) = (if self.viewer { usize::MAX } else { self.cur.line }, self.cur.col);
         let bracket = self.bracket;
         let num_size = self.size * 0.9;
         let tab = self.cw * self.tab_width as f32;

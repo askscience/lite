@@ -2,7 +2,6 @@
 //! dialogs, and the answers of the worker threads.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::time::Instant;
 
 use lite_files_core::bookmarks;
@@ -14,12 +13,14 @@ use lite_ui::i18n;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry as MEntry, Item};
 use lite_ui::chrome::{MenuEntry, Spot, Title};
+use lite_ui::transport::{self, Part};
 use lite_ui::{inside, Key, R};
 
 use crate::jobs::{Job, Kind, Out};
 use crate::model::{self, ClipOp, Entry, SortKey, TypeFilter, RECENT};
 use crate::ops::{self, OpError};
-use crate::{t, view, ConfirmFor, DHit, Dialog, Drag, Files, Hit, Look, LookBody, MenuFor, Pane, PlaceKind, PromptFor, Props, ViewMode, DOUBLE_CLICK, HEADER, ROW, SEARCH_DELAY, USER};
+use crate::look::{self, PDrag, PHit};
+use crate::{t, view, ConfirmFor, DHit, Dialog, Drag, Files, Hit, MenuFor, Pane, PlaceKind, PromptFor, Props, ViewMode, DOUBLE_CLICK, HEADER, ROW, SEARCH_DELAY, USER};
 
 /// Menu item ids.
 pub mod cmd {
@@ -61,6 +62,8 @@ pub mod cmd {
     pub const SHARE_LINK: u32 = 36;
     pub const SHARED_LINKS: u32 = 37;
     pub const SHARING: u32 = 38;
+    /// The preview at the side.
+    pub const PANEL: u32 = 39;
     /// + crumb index.
     pub const PARENT: u32 = 2000;
     /// + format index (zip, tar.gz, tar).
@@ -69,6 +72,9 @@ pub mod cmd {
     pub const FILTER: u32 = 4000;
     /// + app index.
     pub const OPEN_WITH: u32 = 1000;
+    /// + app index: the type opens with it from now on.
+    pub const ALWAYS: u32 = 5000;
+    pub const ALWAYS_AUTO: u32 = 5999;
 }
 
 pub const FORMATS: [(&str, &str); 3] = [("zip", ".zip"), ("tar.gz", ".tar.gz"), ("tar", ".tar")];
@@ -133,6 +139,9 @@ impl Files {
 
         v.push(row(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid").on(self.view == ViewMode::Grid).at(Spot::new(View).keys("Ctrl+2")));
         v.push(row(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list").on(self.view == ViewMode::List).at(Spot::new(View).keys("Ctrl+1")));
+        if self.lay.panel_toggle.2 > 0.0 {
+            v.push(row(cmd::PANEL, "plugin.files.ctx.preview", "ui/eye").on(self.panel).at(Spot::new(View)));
+        }
         let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
         for (i, (f, key)) in TypeFilter::ALL.iter().zip(keys).enumerate() {
             let spot = Spot::new(View).sub(t("plugin.files.filter.label"));
@@ -275,10 +284,11 @@ impl Files {
                 if self.menu.is_some() {
                     return;
                 }
-                if let Some(Dialog::Look(l)) = self.dialogs.last_mut() {
-                    if let LookBody::Archive { scroll, .. } = &mut l.body {
-                        *scroll += dy;
-                        cx.mark(self.id);
+                let at_panel = self.dialogs.is_empty() && inside(self.lay.panel, x, y);
+                if at_panel || matches!(self.dialogs.last(), Some(Dialog::Look(_))) {
+                    let ctrl = cx.modifiers().0;
+                    if self.preview.wheel(dy, x, y, ctrl) {
+                        self.mark_preview(cx);
                     }
                     return;
                 }
@@ -359,9 +369,10 @@ impl Files {
                 cx.mark_area(self.id, self.lay.status);
                 return;
             }
+            Drag::Preview(d) => return self.preview_drag(cx, d, x, y),
             Drag::None => {}
         }
-        let h = self.hit_at(x, y).filter(|h| *h != Hit::Modal && *h != Hit::Content);
+        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::Content | Hit::Look(PHit::Body)));
         for c in self.fx.hover(h) {
             self.mark_hit(cx, c);
         }
@@ -433,6 +444,10 @@ impl Files {
                 cx.mark(self.id);
             }
             Drag::Move { .. } | Drag::Band { .. } => cx.mark(self.id),
+            Drag::Preview(PDrag::Seek(_)) => {
+                self.preview.drag_seek(cx, self.id, None);
+                self.mark_preview(cx);
+            }
             _ => {}
         }
     }
@@ -536,7 +551,11 @@ impl Files {
             }
             Hit::Dlg(d) => self.press_dialog(cx, d, x, y),
             Hit::Share(sh) => self.share_press(cx, sh, x),
-            Hit::Modal => {}
+            Hit::PanelToggle => self.toggle_panel(cx),
+            Hit::Look(p) if !right => self.press_preview(cx, p, x, y),
+            // Beside the quick look: it closes.
+            Hit::Modal if matches!(self.dialogs.last(), Some(Dialog::Look(_))) => self.pop_dialog(cx),
+            Hit::Look(_) | Hit::Modal => {}
         }
     }
 
@@ -643,6 +662,9 @@ impl Files {
             MEntry::Separator,
             check(cmd::HIDDEN, "plugin.files.menu.showHidden", "ui/eye", self.hidden),
         ];
+        if self.lay.panel_toggle.2 > 0.0 {
+            v.insert(3, check(cmd::PANEL, "plugin.files.ctx.preview", "ui/eye", self.panel));
+        }
         if self.view == ViewMode::List {
             v.push(self.sort_entries());
         }
@@ -722,14 +744,23 @@ impl Files {
             v.push(item(cmd::OPEN, "plugin.files.ctx.open", "ui/expand"));
             if !e.dir && !trashed {
                 let path = model::abs(&self.home, &e.rel).unwrap_or_default();
-                let apps = self.apps.for_mime(&crate::open::mime_of(&path));
+                let mime = crate::open::mime_of(&path);
+                let mut apps = self.apps.for_mime(&mime);
+                apps.truncate(12);
                 if !apps.is_empty() {
-                    let items = apps.iter().enumerate().take(12).map(|(i, a)| plain(cmd::OPEN_WITH + i as u32, a.name.clone(), false)).collect();
-                    v.push(MEntry::Submenu(Item::new(0, t("plugin.files.ctx.openWith"), "ui/launcher"), items));
+                    let rows = |first: u32, on: Option<&str>| -> Vec<MEntry> { apps.iter().enumerate().map(|(i, a)| plain(first + i as u32, a.name.clone(), on == Some(a.id.as_str()))).collect() };
+                    v.push(MEntry::Submenu(Item::new(0, t("plugin.files.ctx.openWith"), "ui/launcher"), rows(cmd::OPEN_WITH, None)));
+                    // Any app may have a file of no known type; none is its default.
+                    if mime != lite_core::mime::UNKNOWN {
+                        let chosen = self.apps.chosen(&mime).map(|a| a.id);
+                        let mut always = vec![plain(cmd::ALWAYS_AUTO, t("lite.files.automatic").to_string(), chosen.is_none()), MEntry::Separator];
+                        always.extend(rows(cmd::ALWAYS, chosen.as_deref()));
+                        v.push(MEntry::Submenu(Item::new(0, t("lite.files.always_open_with"), "ui/check"), always));
+                    }
                     self.menu_apps = apps;
                 }
             }
-            if !e.dir {
+            if !trashed || !e.dir {
                 v.push(item(cmd::PREVIEW, "plugin.files.ctx.preview", "ui/eye"));
             }
             if self.searching || self.cwd == RECENT {
@@ -828,6 +859,7 @@ impl Files {
                     self.open_look(cx, i);
                 }
             }
+            cmd::PANEL => self.toggle_panel(cx),
             cmd::SHOW_IN_FOLDER => {
                 if let Some(r) = targets.first().cloned() {
                     let dir = model::parent_of(&r);
@@ -975,11 +1007,20 @@ impl Files {
             _ if (cmd::OPEN_WITH..cmd::OPEN_WITH + 1000).contains(&id) => {
                 let app = self.menu_apps.get((id - cmd::OPEN_WITH) as usize).cloned();
                 if let (Some(app), Some(r)) = (app, targets.first()) {
-                    if let Some(p) = model::abs(&self.home, r) {
-                        if !crate::open::open(&mut self.apps, &p, Some(&app)) {
-                            self.error(t("plugin.files.toast.noApp").to_string());
+                    self.open_in(cx, r, &app);
+                }
+            }
+            _ if (cmd::ALWAYS..=cmd::ALWAYS_AUTO).contains(&id) => {
+                let app = self.menu_apps.get((id - cmd::ALWAYS) as usize).cloned();
+                let Some(path) = targets.first().and_then(|r| model::abs(&self.home, r)) else { return };
+                let names = lite_core::open::all_names([crate::open::mime_of(&path)]);
+                match crate::open::choose(&names, app.as_ref().map(|a| a.id.as_str())) {
+                    Ok(()) => {
+                        if let Some(app) = app {
+                            self.open_in(cx, &targets[0], &app);
                         }
                     }
+                    Err(e) => self.error(e.to_string()),
                 }
             }
             _ => {}
@@ -1036,6 +1077,21 @@ impl Files {
         }
     }
 
+    /// Opens a file with `app`; with Files itself, in the preview.
+    fn open_in(&mut self, cx: &mut Cx<Self>, rel: &str, app: &crate::open::DesktopApp) {
+        if app.id == crate::open::FILES {
+            if let Some(i) = self.entries.iter().position(|e| e.rel == rel) {
+                self.open_look(cx, i);
+            }
+            return;
+        }
+        if let Some(p) = model::abs(&self.home, rel) {
+            if !crate::open::open(&mut self.apps, &p, Some(app)) {
+                self.error(t("plugin.files.toast.noApp").to_string());
+            }
+        }
+    }
+
     /// Opens an entry: a folder in place, a file in its app (or the quick look).
     pub fn open_entry(&mut self, cx: &mut Cx<Self>, idx: usize) {
         let Some(e) = self.entries.get(idx).cloned() else { return };
@@ -1047,7 +1103,8 @@ impl Files {
             return self.open_look(cx, idx);
         }
         let Some(path) = model::abs(&self.home, &e.rel) else { return };
-        if !crate::open::open(&mut self.apps, &path, None) {
+        let mine = self.apps.for_mime(&crate::open::mime_of(&path)).first().is_some_and(|a| a.id == crate::open::FILES);
+        if mine || !crate::open::open(&mut self.apps, &path, None) {
             self.open_look(cx, idx);
         }
     }
@@ -1153,14 +1210,18 @@ impl Files {
                 Dialog::Confirm(c, _) => c.layout(&self.text, w, h),
                 Dialog::Prompt(p, _) => p.layout(&self.text, w, h),
                 Dialog::Props(p) => view::place_props(&self.text, (w, h), p),
-                Dialog::Look(l) => l.want = look_box(&self.home, &self.entries[l.idx.min(self.entries.len().saturating_sub(1))], w, h),
+                // Placed with the preview, on the next turn.
+                Dialog::Look(_) => {}
                 Dialog::Share(d) => d.sheet_mut().layout(&self.text, (w, h)),
             }
         }
     }
 
     fn pop_dialog(&mut self, cx: &mut Cx<Self>) {
-        self.dialogs.pop();
+        if let Some(Dialog::Look(rel)) = self.dialogs.pop() {
+            // The arrows moved the selection under it.
+            self.reveal_rel(&rel);
+        }
         self.fx.reset();
         cx.mark(self.id);
     }
@@ -1201,56 +1262,239 @@ impl Files {
         cx.mark(self.id);
     }
 
+    // ---------- the preview ----------
+
+    /// The quick look on an entry.
     pub fn open_look(&mut self, cx: &mut Cx<Self>, idx: usize) {
-        let Some(e) = self.entries.get(idx).cloned() else { return };
-        self.look_gen += 1;
-        let gen = self.look_gen;
-        let body = self.look_body(&e, gen);
-        let want = look_box(&self.home, &e, self.w, self.h);
-        let look = Look { idx, body, gen, want };
-        self.sel.only(&e.rel);
-        self.reveal_rel(&e.rel);
+        let Some(rel) = self.entries.get(idx).map(|e| e.rel.clone()) else { return };
+        self.sel.only(&rel);
         self.close_menu();
-        match self.dialogs.last_mut() {
-            Some(Dialog::Look(l)) => **l = look,
-            _ => self.dialogs.push(Dialog::Look(Box::new(look))),
+        if matches!(self.dialogs.last(), Some(Dialog::Look(_))) {
+            self.dialogs.pop();
+        } else {
+            self.reveal_rel(&rel);
         }
+        self.dialogs.push(Dialog::Look(rel));
         self.fx.reset();
         cx.mark(self.id);
     }
 
-    fn look_body(&mut self, e: &Entry, gen: u64) -> LookBody {
-        use crate::model::Class;
-        let Some(path) = model::abs(&self.home, &e.rel) else { return LookBody::None };
-        match e.class {
-            Class::Image | Class::Video | Class::Pdf => LookBody::Loading,
-            Class::Text => match read_head(&path, 64 * 1024) {
-                Some(s) => LookBody::Text(s.lines().take(400).map(|l| l.replace('\t', "    ")).collect()),
-                None => LookBody::None,
-            },
-            _ if e.is_archive() => {
-                self.send(Job::Archive { rel: e.rel.clone(), gen });
-                LookBody::Archive { data: None, dir: String::new(), rows: Vec::new(), scroll: 0.0 }
-            }
-            _ => LookBody::None,
+    pub fn mark_preview(&self, cx: &mut Cx<Self>) {
+        if let Some(f) = self.preview.frame {
+            cx.mark_area(self.id, f.card);
         }
     }
 
-    /// Previous or next file in the quick look.
-    fn step_look(&mut self, cx: &mut Cx<Self>, delta: isize) {
-        let Some(Dialog::Look(l)) = self.dialogs.last() else { return };
-        let files: Vec<usize> = self.order.iter().copied().filter(|&i| !self.entries[i].dir).collect();
-        if files.len() < 2 {
+    fn toggle_panel(&mut self, cx: &mut Cx<Self>) {
+        self.panel = !self.panel;
+        self.save_settings();
+        self.relayout(cx);
+    }
+
+    /// Every turn: the preview shows the quick look's entry, or the one
+    /// selected when it is at the side, and goes on with what it does.
+    pub fn preview_turn(&mut self, cx: &mut Cx<Self>) {
+        let look = self.dialogs.iter().rev().find_map(|d| if let Dialog::Look(r) = d { Some(r.as_str()) } else { None });
+        let (rel, frame) = match look {
+            Some(r) => (Some(r), Some(look::over(self.w, self.h))),
+            None if self.lay.panel.2 > 0.0 => {
+                let one = if self.sel.len() == 1 { self.sel.set.iter().next().map(String::as_str) } else { None };
+                (one, Some(look::Frame { card: self.lay.panel, how: lite_ui::preview::Place::Side, over: false }))
+            }
+            None => (None, None),
+        };
+        let p = &mut self.preview;
+        if frame.is_none() && p.frame.is_none() {
             return;
         }
-        let k = files.iter().position(|&i| i == l.idx).unwrap_or(0) as isize;
-        let next = files[((k + delta).rem_euclid(files.len() as isize)) as usize];
-        self.open_look(cx, next);
+        let entry = rel.and_then(|r| self.entries.iter().find(|e| e.rel == r));
+        if look.is_some() && entry.is_none() && self.loaded {
+            // It went away.
+            self.dialogs.retain(|d| !matches!(d, Dialog::Look(_)));
+            cx.mark(self.id);
+            return;
+        }
+        let scale = cx.win(self.id).map_or(1.0, |w| w.ui.scale());
+        let was = p.frame;
+        let mut dirty = p.set_frame(frame, &self.text);
+        if frame.is_some() {
+            dirty |= p.show(entry);
+        }
+        if p.scale != scale {
+            p.scale = scale;
+            dirty = true;
+        }
+        if dirty {
+            p.layout(&self.text);
+            for f in [was, frame].into_iter().flatten() {
+                cx.mark_area(self.id, f.card);
+            }
+        }
+        // The moving picture is over the window: what lies over it needs it away.
+        let pic = p.picture_rect();
+        let covered = self.menu.is_some()
+            || matches!(self.drag, Drag::Move { .. })
+            || !self.dialogs.is_empty() && !matches!(self.dialogs.last(), Some(Dialog::Look(_)))
+            || self.toast.rect.is_some_and(|r| lite_ui::geom::overlaps(r, pic));
+        if let Some(r) = p.tick(cx, self.id, covered) {
+            cx.mark_area(self.id, r);
+        }
+    }
+
+    /// The entry the preview shows.
+    fn previewed(&self) -> Option<usize> {
+        let rel = &self.preview.file.as_ref()?.rel;
+        self.entries.iter().position(|e| e.rel == *rel)
+    }
+
+    /// The previous or next entry in the quick look.
+    fn step_look(&mut self, _cx: &mut Cx<Self>, delta: isize) {
+        let Some(Dialog::Look(rel)) = self.dialogs.last() else { return };
+        let n = self.order.len();
+        if n < 2 {
+            return;
+        }
+        let k = self.order.iter().position(|&i| self.entries[i].rel == *rel).unwrap_or(0) as isize;
+        let next = self.order[(k + delta).rem_euclid(n as isize) as usize];
+        let rel = self.entries[next].rel.clone();
+        // Only the card is painted again: the list is under the veil.
+        self.sel.only(&rel);
+        if let Some(Dialog::Look(r)) = self.dialogs.last_mut() {
+            *r = rel;
+        }
+    }
+
+    fn key_look(&mut self, cx: &mut Cx<Self>, k: Key) {
+        let b = self.preview.parts.body;
+        let (mx, my) = (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
+        let changed = match k.code {
+            code::LEFT | code::UP => return self.step_look(cx, -1),
+            code::RIGHT | code::DOWN => return self.step_look(cx, 1),
+            code::ESC => return self.pop_dialog(cx),
+            code::ENTER => return self.press_preview(cx, PHit::Open, 0.0, 0.0),
+            code::PAGE_UP | code::PAGE_DOWN => {
+                let dir = if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 };
+                if self.preview.pages().is_some() {
+                    self.preview.page(dir as isize)
+                } else {
+                    self.preview.wheel(dir * b.3 * 0.85, mx, my, false)
+                }
+            }
+            _ => match k.ch {
+                Some(' ') => return self.pop_dialog(cx),
+                Some('p' | 'P') => return self.press_preview(cx, PHit::Bar(Part::Play), 0.0, 0.0),
+                Some('m' | 'M') => return self.press_preview(cx, PHit::Bar(Part::Mute), 0.0, 0.0),
+                Some('+' | '=') => self.preview.zoom(-1.0, mx, my),
+                Some('-') => self.preview.zoom(1.0, mx, my),
+                Some('0') => self.preview.zoom_toggle(mx, my),
+                _ => false,
+            },
+        };
+        if changed {
+            self.mark_preview(cx);
+        }
+    }
+
+    pub fn press_preview(&mut self, cx: &mut Cx<Self>, h: PHit, x: f32, y: f32) {
+        let id = self.id;
+        match h {
+            PHit::Prev => self.step_look(cx, -1),
+            PHit::Next => self.step_look(cx, 1),
+            PHit::Close => self.pop_dialog(cx),
+            PHit::Expand => {
+                if let Some(i) = self.previewed() {
+                    self.open_look(cx, i);
+                }
+            }
+            PHit::Open | PHit::OpenBig => {
+                let Some(i) = self.previewed() else { return };
+                let look = matches!(self.dialogs.last(), Some(Dialog::Look(_)));
+                if look {
+                    self.pop_dialog(cx);
+                }
+                // The app plays it now.
+                self.preview.rest();
+                self.open_entry(cx, i);
+                if look && matches!(self.dialogs.last(), Some(Dialog::Look(_))) {
+                    // It came back here: no app opens this.
+                    self.error(t("plugin.files.toast.noApp").to_string());
+                }
+            }
+            PHit::Extract => {
+                let Some(i) = self.previewed() else { return };
+                let rel = self.entries[i].rel.clone();
+                if matches!(self.dialogs.last(), Some(Dialog::Look(_))) {
+                    self.pop_dialog(cx);
+                }
+                self.info(t("plugin.files.archive.extracting").to_string());
+                self.send(Job::Extract(rel));
+            }
+            PHit::PageUp | PHit::PageDown => _ = self.preview.page(if h == PHit::PageUp { -1 } else { 1 }),
+            PHit::Up => _ = self.preview.enter(None, &self.text),
+            PHit::Row(k) => _ = self.preview.enter(Some(k), &self.text),
+            PHit::Bar(Part::Play) => self.preview.toggle(cx, id),
+            PHit::Bar(Part::Mute) => {
+                let (m, v) = (self.preview.muted, self.preview.volume);
+                // A slider left at nothing comes back audible.
+                self.preview.set_volume(cx, id, !m, if m && v <= 0.0 { 0.5 } else { v });
+            }
+            PHit::Bar(Part::Seek) | PHit::Wave => {
+                let r = if h == PHit::Wave { self.preview.wave } else { self.preview.bar.seek };
+                self.drag = Drag::Preview(PDrag::Seek(r));
+                return self.preview_drag(cx, PDrag::Seek(r), x, y);
+            }
+            PHit::Bar(Part::Volume) => {
+                self.drag = Drag::Preview(PDrag::Volume);
+                return self.preview_drag(cx, PDrag::Volume, x, y);
+            }
+            PHit::Body => {
+                let double = self.last_click.is_some_and(|(at, i)| i == usize::MAX && at.elapsed() < DOUBLE_CLICK);
+                self.last_click = if double { None } else { Some((Instant::now(), usize::MAX)) };
+                if !inside(self.preview.parts.body, x, y) {
+                    return;
+                }
+                if let Some(url) = self.preview.link_at(x, y) {
+                    lite_core::open::later(&url);
+                } else if self.preview.kind == look::load::Kind::Video {
+                    self.preview.toggle(cx, id);
+                } else if double {
+                    self.preview.zoom_toggle(x, y);
+                } else if self.preview.can_pan() {
+                    self.drag = Drag::Preview(PDrag::Pan(x, y));
+                    return;
+                } else {
+                    return;
+                }
+            }
+        }
+        self.mark_preview(cx);
+    }
+
+    fn preview_drag(&mut self, cx: &mut Cx<Self>, d: PDrag, x: f32, y: f32) {
+        let id = self.id;
+        match d {
+            PDrag::Seek(r) => {
+                self.preview.drag_seek(cx, id, Some(transport::frac(r, x)));
+                cx.mark_area(id, self.preview.parts.foot);
+                cx.mark_area(id, self.preview.wave);
+            }
+            PDrag::Volume => {
+                let v = self.preview.bar.volume;
+                self.preview.set_volume(cx, id, false, transport::frac((v.0 + 8.0, v.1, v.2 - 16.0, v.3), x));
+                cx.mark_area(id, self.preview.parts.foot);
+            }
+            PDrag::Pan(ox, oy) => {
+                self.drag = Drag::Preview(PDrag::Pan(x, y));
+                if self.preview.pan(x - ox, y - oy) {
+                    cx.mark_area(id, self.preview.parts.body);
+                }
+            }
+        }
     }
 
     fn press_dialog(&mut self, cx: &mut Cx<Self>, d: DHit, x: f32, y: f32) {
         match d {
-            DHit::ConfirmCancel | DHit::PropsClose | DHit::LookClose => self.pop_dialog(cx),
+            DHit::ConfirmCancel | DHit::PropsClose => self.pop_dialog(cx),
             DHit::ConfirmOk => self.confirmed(cx),
             DHit::PromptField | DHit::PromptCancel | DHit::PromptOk => {
                 let ev = match self.dialogs.last_mut() {
@@ -1258,33 +1502,6 @@ impl Files {
                     _ => DialogEvent::None,
                 };
                 self.prompt_event(cx, ev);
-            }
-            DHit::LookPrev => self.step_look(cx, -1),
-            DHit::LookNext => self.step_look(cx, 1),
-            DHit::ArchUp | DHit::ArchRow(_) => {
-                if let Some(Dialog::Look(l)) = self.dialogs.last_mut() {
-                    if let LookBody::Archive { data: Some(v), dir, rows, scroll } = &mut l.body {
-                        let next = match d {
-                            DHit::ArchRow(k) => rows.get(k as usize).filter(|r| r.1).map(|r| model::join(dir, &r.0)),
-                            _ => Some(model::parent_of(dir)),
-                        };
-                        if let Some(nd) = next {
-                            *rows = archive_rows(v, &nd);
-                            *dir = nd;
-                            *scroll = 0.0;
-                        }
-                    }
-                }
-                cx.mark(self.id);
-            }
-            DHit::ArchExtract => {
-                if let Some(Dialog::Look(l)) = self.dialogs.last() {
-                    let rel = self.entries[l.idx].rel.clone();
-                    self.dialogs.pop();
-                    self.info(t("plugin.files.archive.extracting").to_string());
-                    self.send(Job::Extract(rel));
-                }
-                cx.mark(self.id);
             }
         }
     }
@@ -1433,20 +1650,6 @@ impl Files {
                 }
                 self.relayout(cx);
             }
-            Out::Archive { gen, data } => {
-                if let Some(Dialog::Look(l)) = self.dialogs.last_mut() {
-                    if l.gen == gen {
-                        match data {
-                            Ok(v) => {
-                                let rows = archive_rows(&v, "");
-                                l.body = LookBody::Archive { data: Some(v), dir: String::new(), rows, scroll: 0.0 };
-                            }
-                            Err(_) => l.body = LookBody::None,
-                        }
-                        cx.mark(self.id);
-                    }
-                }
-            }
             Out::Search { gen, found } => {
                 if gen == self.search_gen && self.searching {
                     self.entries = found.iter().filter_map(|v| Entry::from_json(&self.home, v)).collect();
@@ -1498,8 +1701,8 @@ impl Files {
         }
         if thumbs {
             cx.mark_area(self.id, self.lay.body);
-            if matches!(self.dialogs.last(), Some(Dialog::Look(_))) {
-                cx.mark(self.id);
+            if !self.preview.film_shows() {
+                self.mark_preview(cx);
             }
         }
     }
@@ -1558,21 +1761,7 @@ impl Files {
                     }
                 }
                 Dialog::Share(_) => self.share_key(cx, k),
-                Dialog::Look(l) => {
-                    let idx = l.idx;
-                    match k.code {
-                        code::LEFT | code::UP => self.step_look(cx, -1),
-                        code::RIGHT | code::DOWN => self.step_look(cx, 1),
-                        code::ESC => self.pop_dialog(cx),
-                        code::ENTER => {
-                            self.dialogs.pop();
-                            self.open_entry(cx, idx);
-                            cx.mark(self.id);
-                        }
-                        _ if k.ch == Some(' ') => self.pop_dialog(cx),
-                        _ => {}
-                    }
-                }
+                Dialog::Look(_) => self.key_look(cx, k),
             }
             return;
         }
@@ -1673,9 +1862,7 @@ impl Files {
             }
             _ if k.ch == Some(' ') => {
                 if let Some(i) = self.targets().first().and_then(|r| self.entries.iter().position(|e| e.rel == *r)) {
-                    if !self.entries[i].dir {
-                        self.open_look(cx, i);
-                    }
+                    self.open_look(cx, i);
                 }
             }
             _ => {
@@ -1821,7 +2008,8 @@ impl Files {
     /// list|grid`, `select <name>[,<name>…]`, `menu [app|path|view]`,
     /// `props`, `look`, `rename`, `delete`, `newfolder`, `filter <i>`,
     /// `places open|rail`, `pane places|folder`, `search <text>`, `cut`,
-    /// `hover <name>`, `scroll <dy>`, `paste`, `type <text>` (into the prompt,
+    /// `panel on|off`, `preview play|mute|page|zoom|state` (the last on
+    /// stderr), `hover <name>`, `scroll <dy>`, `paste`, `type <text>` (into the prompt,
     /// submitted), `confirm`, `close`.
     pub fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
         let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
@@ -1868,6 +2056,22 @@ impl Files {
                 if let Some(i) = self.targets().first().and_then(|r| self.entries.iter().position(|e| e.rel == *r)) {
                     self.open_look(cx, i);
                 }
+            }
+            "panel" => {
+                if self.panel != (arg == "on") {
+                    self.toggle_panel(cx);
+                }
+            }
+            "preview" => {
+                let b = self.preview.parts.body;
+                match arg {
+                    "play" => self.press_preview(cx, PHit::Bar(Part::Play), 0.0, 0.0),
+                    "mute" => self.press_preview(cx, PHit::Bar(Part::Mute), 0.0, 0.0),
+                    "page" => self.press_preview(cx, PHit::PageDown, 0.0, 0.0),
+                    "zoom" => _ = self.preview.zoom_toggle(b.0 + b.2 / 2.0, b.1 + b.3 / 2.0),
+                    _ => eprintln!("{}: preview {}", crate::APP, self.preview.state()),
+                }
+                self.mark_preview(cx);
             }
             "rename" => {
                 if let Some(r) = self.targets().first().cloned() {
@@ -1996,33 +2200,6 @@ impl Files {
     }
 }
 
-/// The box the quick look asks a picture for: its shape fitted to the window
-/// (at most 1024 px on a side, the size cached for it).
-pub fn look_box(home: &Path, e: &Entry, w: f32, h: f32) -> (u32, u32) {
-    let area = view::look_area(w, h);
-    let dims = e.dims.or_else(|| model::abs(home, &e.rel).and_then(|p| crate::thumbs::media_dims(&p)));
-    let ar = match (e.class, dims) {
-        (_, Some((dw, dh))) if dw > 0 && dh > 0 => dw as f32 / dh as f32,
-        (model::Class::Video, _) => 16.0 / 9.0,
-        (model::Class::Pdf, _) => 210.0 / 297.0,
-        _ => 4.0 / 3.0,
-    };
-    let (mut bw, mut bh) = (area.2, area.2 / ar);
-    if bh > area.3 {
-        bh = area.3;
-        bw = bh * ar;
-    }
-    // Never bigger than the picture itself.
-    if let Some((dw, dh)) = dims {
-        if bw > dw as f32 {
-            bw = dw as f32;
-            bh = dh as f32;
-        }
-    }
-    let k = (1024.0 / bw.max(bh)).min(1.0);
-    ((bw * k).round().max(1.0) as u32, (bh * k).round().max(1.0) as u32)
-}
-
 /// An archive's entries directly inside `dir`, folders first (LiteAura's
 /// `archiveChildren`): (name, folder, size).
 pub fn archive_rows(v: &serde_json::Value, dir: &str) -> Vec<(String, bool, u64)> {
@@ -2053,19 +2230,6 @@ pub fn archive_rows(v: &serde_json::Value, dir: &str) -> Vec<(String, bool, u64)
     out
 }
 
-/// The first `max` bytes of a text file, when they read as text.
-fn read_head(path: &Path, max: usize) -> Option<String> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut buf = vec![0u8; max];
-    let n = f.read(&mut buf).ok()?;
-    buf.truncate(n);
-    if buf.contains(&0) {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&buf).into_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2082,19 +2246,5 @@ mod tests {
         assert_eq!(top, vec![("Deep".into(), true, 0), ("Sub".into(), true, 0), ("b.txt".into(), false, 3)]);
         assert_eq!(archive_rows(&v, "Sub"), vec![("c.txt".into(), false, 5)]);
         assert_eq!(archive_rows(&v, "Deep"), vec![("x".into(), true, 0)]);
-    }
-
-    #[test]
-    fn look_boxes_keep_the_shape() {
-        let p = std::path::Path::new("a.jpg");
-        let mut e = Entry::read(std::path::Path::new("/"), "x".into()).unwrap();
-        e.class = model::Class::Image;
-        e.dims = Some((4000, 2000));
-        let _ = p;
-        let (w, h) = look_box(std::path::Path::new("/"), &e, 1024.0, 700.0);
-        assert!((w as f32 / h as f32 - 2.0).abs() < 0.02);
-        assert!(w <= 1024 && h <= 700);
-        e.dims = Some((100, 50));
-        assert_eq!(look_box(std::path::Path::new("/"), &e, 1024.0, 700.0), (100, 50));
     }
 }

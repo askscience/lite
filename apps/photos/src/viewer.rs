@@ -9,7 +9,12 @@
 //! The photo is decoded for the box it fills (`thumbs::Thumbs::want_full`),
 //! a finer one once a zoom settles; the neighbours are decoded ahead. The
 //! grid's thumbnail stands in while the decode runs.
+//!
+//! A picture opened by its path (Files, another program) that the library does
+//! not have is shown "loose": its folder is what the arrows walk, and the
+//! actions that need the library are not there.
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
@@ -57,6 +62,9 @@ pub struct Viewer {
     pub item: Option<Item>,
     pub src: Option<Source>,
     pub albums: Vec<String>,
+    /// The pictures of the folder a file outside the library is in; empty for
+    /// the library's own.
+    pub loose: Vec<PathBuf>,
     pub iv: ImageView,
     pub info: bool,
     pub slideshow: bool,
@@ -86,6 +94,7 @@ impl Viewer {
             item: None,
             src: None,
             albums: Vec::new(),
+            loose: Vec::new(),
             iv: ImageView::default(),
             info: false,
             slideshow: false,
@@ -103,15 +112,25 @@ impl Viewer {
 
     /// Shows the photo at `index` of `rows`.
     pub fn show(&mut self, db: &Db, home: &std::path::Path, rows: &[Row], index: usize) {
-        let Some(r) = rows.get(index) else { return };
+        if let Some(p) = self.loose.get(index) {
+            let it = store::loose(p);
+            self.id = it.as_ref().map_or(-1, |i| i.id);
+            self.total = self.loose.len();
+            self.ts = it.as_ref().and_then(|i| lite_photos_core::meta::wall_ts(&i.taken_at)).unwrap_or(0);
+            self.video = it.as_ref().is_some_and(Item::is_video);
+            self.src = it.as_ref().map(|i| store::loose_source(home, i));
+            self.item = it;
+        } else {
+            let Some(r) = rows.get(index) else { return };
+            self.total = rows.len();
+            self.id = r.id;
+            self.ts = r.taken_ts;
+            self.video = r.video;
+            self.item = store::item(db, USER, r.id).ok().flatten();
+            self.src = store::source(db, USER, home, r.id);
+            self.albums = store::item_albums(db, USER, r.id).unwrap_or_default().iter().filter_map(|a| a["name"].as_str().map(str::to_string)).collect();
+        }
         self.index = index;
-        self.total = rows.len();
-        self.id = r.id;
-        self.ts = r.taken_ts;
-        self.video = r.video;
-        self.item = store::item(db, USER, r.id).ok().flatten();
-        self.src = store::source(db, USER, home, r.id);
-        self.albums = store::item_albums(db, USER, r.id).unwrap_or_default().iter().filter_map(|a| a["name"].as_str().map(str::to_string)).collect();
         let (w, h) = self.item.as_ref().map(|i| i.shown_size()).unwrap_or((1, 1));
         self.iv.set_source(w.max(1) as u32, h.max(1) as u32);
         self.iv.reset();
@@ -160,6 +179,9 @@ impl Viewer {
         let loaded = self.item.is_some();
         if self.trashed() {
             return vec![ic(Act::Restore), ic(Act::DeleteForever).kind(lite_ui::button::ButtonKind::Danger)];
+        }
+        if !self.loose.is_empty() {
+            return vec![ic(Act::Info).active(self.info), ic(if self.slideshow { Act::StopSlideshow } else { Act::Slideshow }).active(self.slideshow)];
         }
         let fav = self.item.as_ref().is_some_and(|i| i.favorite);
         let mut v = vec![
@@ -264,6 +286,36 @@ impl Photos {
         cx.mark(self.id);
     }
 
+    /// Opens the picture at `path` (a double click in Files): the library's
+    /// own when it has it, else the file as it is.
+    pub fn open_file(&mut self, cx: &mut Cx<Self>, path: &Path) {
+        if let Some(id) = store::id_at(&self.db, USER, path) {
+            self.open_id(cx, id);
+            if self.viewer.as_ref().is_some_and(|v| v.id == id) {
+                return;
+            }
+        }
+        if self.editor.is_some() {
+            self.close_editor(cx);
+        }
+        if lite_photos_core::media::kind_of(path).is_none() || !path.is_file() {
+            return self.fail("plugin.photos.toast.loadFailed", path.display());
+        }
+        let loose = beside(path);
+        let idx = loose.iter().position(|p| p == path).unwrap_or(0);
+        self.selecting = false;
+        self.sel.clear();
+        self.menu = None;
+        let mut v = Viewer::new(idx);
+        v.loose = loose;
+        v.show(&self.db, &self.home, &self.rows, idx);
+        self.viewer = Some(v);
+        self.fx.reset();
+        self.layout_viewer();
+        self.want_viewer();
+        cx.mark(self.id);
+    }
+
     pub fn layout_viewer(&mut self) {
         let (w, h) = (self.w, self.h);
         if let Some(v) = &mut self.viewer {
@@ -306,8 +358,15 @@ impl Photos {
         }
         // The neighbours at the stage size.
         let st = v.lay.stage;
-        let near: Vec<i64> = [v.index + 1, v.index.wrapping_sub(1)].iter().filter_map(|i| self.rows.get(*i)).map(|r| r.id).collect();
-        if let Ok(list) = store::sources(&self.db, USER, &self.home, &near) {
+        let beside = [v.index + 1, v.index.wrapping_sub(1)];
+        let list = if v.loose.is_empty() {
+            let near: Vec<i64> = beside.iter().filter_map(|i| self.rows.get(*i)).map(|r| r.id).collect();
+            store::sources(&self.db, USER, &self.home, &near)
+        } else {
+            let items = beside.iter().filter_map(|i| store::loose(v.loose.get(*i)?));
+            Ok(items.map(|it| (it.id, store::loose_source(&self.home, &it))).collect())
+        };
+        if let Ok(list) = list {
             for (id, s) in list {
                 let item_size = lite_photos_core::thumbs::dimensions(&s.path).map(|(w, h)| if lite_photos_core::meta::swaps_axes(s.orientation) ^ (s.rotation.rem_euclid(180) == 90) { (h, w) } else { (w, h) });
                 let (w, h) = item_size.unwrap_or((st.2 as u32, st.3 as u32));
@@ -321,7 +380,7 @@ impl Photos {
 
     pub fn viewer_step(&mut self, cx: &mut Cx<Self>, dir: i32) {
         let Some(v) = &mut self.viewer else { return };
-        let n = self.rows.len();
+        let n = if v.loose.is_empty() { self.rows.len() } else { v.loose.len() };
         if n == 0 {
             return;
         }
@@ -344,7 +403,8 @@ impl Photos {
     /// After a change (favourite, rotate, trash): the item again, or the next
     /// one when it left the listing.
     pub fn viewer_after_change(&mut self, cx: &mut Cx<Self>) {
-        let Some(v) = &mut self.viewer else { return };
+        // A file of its own does not follow the library.
+        let Some(v) = self.viewer.as_mut().filter(|v| v.loose.is_empty()) else { return };
         if self.rows.is_empty() {
             return self.close_viewer(cx);
         }
@@ -379,6 +439,10 @@ impl Photos {
     pub fn viewer_act(&mut self, cx: &mut Cx<Self>, a: Act) {
         let Some(v) = &mut self.viewer else { return };
         let id = v.id;
+        // The keys ask for what the bar of a loose file does not have.
+        if !v.loose.is_empty() && !matches!(a, Act::Info | Act::Slideshow | Act::StopSlideshow | Act::Play) {
+            return;
+        }
         match a {
             Act::Favorite | Act::Unfavorite => self.set_favorite(cx, vec![id], a == Act::Favorite),
             Act::Info => {
@@ -543,7 +607,7 @@ impl Photos {
                 }
             }
             (code::DELETE, _) => {
-                if !v.trashed() {
+                if !v.trashed() && v.loose.is_empty() {
                     let id = v.id;
                     self.trash(cx, vec![id]);
                 }
@@ -568,7 +632,7 @@ impl Photos {
             }
             (_, Some('i')) => self.viewer_act(cx, Act::Info),
             (_, Some('f')) => {
-                if let Some(fav) = v.item.as_ref().filter(|i| i.trashed_at.is_none()).map(|i| i.favorite) {
+                if let Some(fav) = v.item.as_ref().filter(|i| i.trashed_at.is_none() && v.loose.is_empty()).map(|i| i.favorite) {
                     let id = v.id;
                     self.set_favorite(cx, vec![id], !fav);
                 }
@@ -584,11 +648,23 @@ impl Photos {
     }
 }
 
-/// A video plays in the system's player (Lite has no video playback yet).
+/// A video plays in the app that opens videos.
 fn play(item: Option<&Item>) {
     if let Some(it) = item {
-        let _ = std::process::Command::new("xdg-open").arg(it.file_path()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        lite_core::open::later(it.file_path());
     }
+}
+
+/// The pictures of the folder of `path`, by name: what the arrows walk.
+fn beside(path: &Path) -> Vec<PathBuf> {
+    let is_photo = |p: &PathBuf| lite_photos_core::media::kind_of(p) == Some(lite_photos_core::media::Kind::Photo);
+    let dir = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+    let mut v: Vec<PathBuf> = dir.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_photo(p)).take(5000).collect();
+    if !v.iter().any(|p| p == path) {
+        v.push(path.to_path_buf());
+    }
+    v.sort_by_cached_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    v
 }
 
 // ---------- painting ----------

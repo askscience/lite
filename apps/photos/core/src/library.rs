@@ -197,6 +197,13 @@ pub struct FileInfo {
     pub mtime: i64,
 }
 
+/// The file at `path` as it is now.
+pub fn file_info(path: &Path) -> Option<FileInfo> {
+    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let mtime = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+    Some(FileInfo { path: path.to_path_buf(), size: meta.len() as i64, mtime })
+}
+
 const MAX_FILES: usize = 400_000;
 const MAX_DEPTH: usize = 32;
 
@@ -545,9 +552,7 @@ pub fn reread(db: &Db, uid: &str, id: i64) -> Result<(), AppError> {
         &[Value::text(uid), Value::Int(id)],
     )?;
     let path = PathBuf::from(as_text(&rows.first().ok_or_else(|| AppError::NotFound("photo not found".into()))?[0]));
-    let meta = std::fs::metadata(&path).map_err(|_| AppError::NotFound("file not found".into()))?;
-    let mtime = meta.modified().ok().and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let file = FileInfo { path, size: meta.len() as i64, mtime };
+    let file = file_info(&path).ok_or_else(|| AppError::NotFound("file not found".into()))?;
     let r = read_file(Some(id), file).ok_or_else(|| AppError::Internal("unreadable file".into()))?;
     upsert(db, uid, &r)?;
     Ok(())

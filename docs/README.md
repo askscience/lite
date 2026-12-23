@@ -9,6 +9,7 @@ package each part, and how to install the whole session.
 | [architecture.md](architecture.md) | how the workspace is split: libraries, apps, session |
 | [apps.md](apps.md) | every app: what it does, command line, messages, files |
 | [messages.md](messages.md) | the message protocol between the apps |
+| [default-apps.md](default-apps.md) | which program opens a file or a link, the standard files behind it, Settings › Default apps |
 | [store.md](store.md) | the app store: package backends, AppStream catalogues, Lite's repository, the polkit agent, what each distribution needs |
 | [mcp.md](mcp.md) | every app's MCP server: tools for AI clients, the catalog cache, the lazy pool |
 | [chat.md](chat.md) | the assistant: its agent loop, tools, approvals, thinking, files |

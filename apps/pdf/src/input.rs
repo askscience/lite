@@ -607,7 +607,7 @@ fn follow(me: &mut Pdf, cx: &mut Cx<Pdf>, target: LinkTarget) {
             me.go_page(cx, p, y.unwrap_or(0.0));
         }
         LinkTarget::Uri(u) if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:") => {
-            let _ = std::process::Command::new("xdg-open").arg(&u).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            lite_core::open::later(u);
         }
         _ => {}
     }

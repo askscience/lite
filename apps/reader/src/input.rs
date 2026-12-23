@@ -499,7 +499,7 @@ fn release(me: &mut Reader, cx: &mut Cx<Reader>, x: f32, y: f32) {
 fn follow(me: &mut Reader, cx: &mut Cx<Reader>, link: Link, at: (f32, f32)) {
     match link {
         Link::External(url) => {
-            let _ = std::process::Command::new("sh").arg("-c").arg(r#"setsid xdg-open "$0" >/dev/null 2>&1 &"#).arg(&url).status();
+            lite_core::open::later(url);
         }
         Link::Internal { chapter, anchor, note } => match (note, anchor) {
             (true, Some(a)) => {

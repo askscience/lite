@@ -123,6 +123,14 @@ impl Thumbs {
         })
     }
 
+    /// The pixmap of `rel` nearest to `w` x `h`, made for another size: it
+    /// stands in, stretched, until the one asked for is ready, so a resize
+    /// never falls back to the icon.
+    pub fn near(&self, rel: &str, w: u32, h: u32) -> Option<Rc<Pixmap>> {
+        let area = w as i64 * h as i64;
+        self.cache.iter().filter(|(k, _)| k.0 == rel).min_by_key(|(k, _)| (k.1 as i64 * k.2 as i64 - area).abs()).map(|(_, (pm, _))| pm.clone())
+    }
+
     /// Whether `rel` gave no picture before.
     pub fn failed(&self, rel: &str, mtime: i64) -> bool {
         self.failed.contains(&(rel.to_string(), mtime))
@@ -335,12 +343,13 @@ pub fn media_dims(path: &Path) -> Option<(u32, u32)> {
     }
 }
 
-/// The cached size for a box: 256 px, 384 for boxes bigger than 256, 1024
-/// for the quick look.
+/// The cached size for a box: 256 px, 384 and 640 for bigger ones (a HiDPI
+/// screen's gallery), 1024 for the preview.
 pub fn bucket(w: u32, h: u32) -> u32 {
     match w.max(h) {
         0..=256 => 256,
         257..=384 => 384,
+        385..=640 => 640,
         _ => 1024,
     }
 }
@@ -396,9 +405,20 @@ pub fn decode_scaled(path: &Path, max: u32) -> Option<DynamicImage> {
     Some(img)
 }
 
-/// The first page of a PDF through poppler's `pdftoppm`, when installed. It
-/// writes to a file (an output root of `-` is a file named `-.png`, not stdout).
+/// The first page of a PDF, through Lite's PDF app or else poppler's
+/// `pdftoppm`, when one is installed.
 fn pdf_page(path: &Path, max: u32) -> Option<DynamicImage> {
+    if lite_core::open::which("lite-pdf").is_some() {
+        let out = std::process::Command::new("lite-pdf").args(["--page", "0", &max.to_string()]).arg(path).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
+        if let Some((pm, (w, h), _)) = out.ok().filter(|o| o.status.success()).and_then(|o| crate::look::load::page_image(o.stdout)) {
+            return image::RgbaImage::from_raw(w, h, pm.take()).map(DynamicImage::ImageRgba8);
+        }
+    }
+    poppler_page(path, max)
+}
+
+/// Poppler writes to a file (an output root of `-` is a file named `-.png`, not stdout).
+fn poppler_page(path: &Path, max: u32) -> Option<DynamicImage> {
     static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!("lite-files-pdf-{}-{n}", std::process::id()));
@@ -543,7 +563,20 @@ mod tests {
     fn buckets() {
         assert_eq!(bucket(178, 120), 256);
         assert_eq!(bucket(300, 178), 384);
+        assert_eq!(bucket(450, 300), 640);
         assert_eq!(bucket(900, 600), 1024);
+    }
+
+    #[test]
+    fn a_resize_shows_the_nearest_size_until_its_own_comes() {
+        let mut t = Thumbs::start().unwrap();
+        for w in [100u32, 200, 400] {
+            t.cache.insert(("a.jpg".into(), w, w / 2), (Rc::new(Pixmap::new(w, w / 2).unwrap()), 0));
+        }
+        assert!(t.get("a.jpg", 210, 105).is_none());
+        assert_eq!(t.near("a.jpg", 210, 105).unwrap().width(), 200);
+        assert_eq!(t.near("a.jpg", 900, 450).unwrap().width(), 400);
+        assert!(t.near("b.jpg", 210, 105).is_none());
     }
 
     #[test]

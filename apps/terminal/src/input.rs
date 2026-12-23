@@ -181,12 +181,12 @@ pub fn menu_action(me: &mut Main, cx: &mut Cx<Main>, wi: usize, action: u32, lin
     }
 }
 
-/// Opens a link with the desktop's handler.
+/// Opens a link with its app.
 pub fn open_link(url: &str) {
     // Only what a browser or a file manager can show.
     let ok = ["http://", "https://", "file://", "mailto:", "ftp://"].iter().any(|s| url.starts_with(s));
     if ok {
-        let _ = std::process::Command::new("sh").args(["-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", url]).status();
+        lite_core::open::later(url);
     }
 }
 

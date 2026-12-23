@@ -305,6 +305,63 @@ pub fn sources(db: &Db, uid: &str, home: &Path, ids: &[i64]) -> Result<Vec<(i64,
         .collect())
 }
 
+/// The id of the picture at `path`, when the library has it.
+pub fn id_at(db: &Db, uid: &str, path: &Path) -> Option<i64> {
+    let args = [Value::text(uid), Value::text(path.to_string_lossy())];
+    let rows = db.query("SELECT id FROM photos_items WHERE user_id = ?1 AND path = ?2 AND trashed_at IS NULL", &args).ok()?;
+    rows.first().map(|r| as_int(&r[0]))
+}
+
+/// A file opened from outside the library, as the viewer shows one: read now,
+/// stored nowhere. Its id comes from its path and is negative, never one of the
+/// library's.
+pub fn loose(path: &Path) -> Option<Item> {
+    let r = crate::library::read_file(None, crate::library::file_info(path)?)?;
+    let m = r.meta;
+    Some(Item {
+        id: -1 - (crate::thumbs::fnv1a(path.as_os_str().as_encoded_bytes()) >> 2) as i64,
+        path: path.to_string_lossy().into_owned(),
+        name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        ext: media::ext_of(path),
+        kind: r.kind.as_str().into(),
+        size: r.file.size,
+        mtime: r.file.mtime,
+        taken_at: r.taken,
+        date_source: r.date_source.into(),
+        width: m.width,
+        height: m.height,
+        orientation: m.orientation.clamp(1, 8),
+        duration_ms: r.duration_ms,
+        make: m.make,
+        model: m.model,
+        lens: m.lens,
+        focal_mm: m.focal_mm,
+        f_number: m.f_number,
+        exposure: m.exposure,
+        iso: m.iso,
+        lat: m.lat,
+        lon: m.lon,
+        alt: m.alt,
+        ..Item::default()
+    })
+}
+
+/// What a [`loose`] picture is drawn from.
+pub fn loose_source(home: &Path, it: &Item) -> crate::thumbs::Source {
+    let path = std::path::PathBuf::from(&it.path);
+    crate::thumbs::Source {
+        rel: crate::thumbs::cache_rel(home, &path),
+        ext: it.ext.clone(),
+        kind: if it.is_video() { media::Kind::Video } else { media::Kind::Photo },
+        len: it.size.max(0) as u64,
+        mtime: it.mtime,
+        orientation: it.orientation,
+        rotation: 0,
+        duration_ms: it.duration_ms,
+        path,
+    }
+}
+
 /// The source of one item (the viewer, the editor).
 pub fn source(db: &Db, uid: &str, home: &Path, id: i64) -> Option<crate::thumbs::Source> {
     sources(db, uid, home, &[id]).ok()?.into_iter().next().map(|(_, s)| s)
@@ -343,7 +400,7 @@ fn real(v: &Value) -> Option<f64> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Item {
     pub id: i64,
     pub path: String,

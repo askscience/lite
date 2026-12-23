@@ -11,13 +11,13 @@
 
 use std::collections::HashMap;
 
-use lite_ui::code::{Buffer, Decor, Mark, Span, SpanStyle};
-use lite_ui::color::{fade, mix};
-use lite_ui::theme;
-use lite_ui::tiny_skia::Color;
-use lite_ui::Weight;
+use super::{Buffer, Decor, Mark, Span, SpanStyle};
+use crate::color::{fade, mix};
+use crate::theme;
+use crate::tiny_skia::Color;
+use crate::Weight;
 
-use crate::syntax::{self, Tk, Token, CLASSES};
+use super::syntax::{self, Tk, Token, CLASSES};
 
 /// Lines between two kept states.
 pub const CHECK: usize = 32;
@@ -170,7 +170,7 @@ impl Decor for Deco<'_> {
         if m.ranges.is_empty() {
             return;
         }
-        let start = buf.offset(lite_ui::code::Pos::new(line, 0));
+        let start = buf.offset(crate::code::Pos::new(line, 0));
         let end = start + buf.line_len(line);
         let th = theme::current();
         let (c, cur) = (th.color("code.match"), th.color("code.match_current"));
@@ -265,7 +265,7 @@ mod tests {
         assert!(hl.cp.len() > 3);
         // Closing the comment on line 0 changes everything below.
         let mut buf2 = Buffer::new(&text);
-        buf2.replace(lite_ui::code::Pos::new(0, 0), lite_ui::code::Pos::new(0, 2), "//");
+        buf2.replace(crate::code::Pos::new(0, 0), crate::code::Pos::new(0, 2), "//");
         hl.invalidate(0);
         hl.spans(&buf2, 0, &mut Vec::new());
         let mut hl3 = Highlight::new("js");
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn marks_cover_matches_on_a_line() {
-        lite_ui::theme::register(lite_ui::code::THEME);
+        crate::theme::register(crate::code::THEME);
         let buf = Buffer::new("ab ab\nab\n");
         let m = Matches { ranges: vec![(0, 2), (3, 5), (6, 8)], current: Some(1) };
         let mut hl = Highlight::new("plain");

@@ -391,7 +391,7 @@ works the same on every distribution: no package manager, no init system.
   operator: Allow through pkexec, doas or sudo, Copy command, Use a private copy
   instead), Account (Sign in or Connect, Cancel, Rename, Disconnect, Sign out;
   on the machine's Tailscale the last two ask first). The sign-in link and the
-  tailnet admin's approval link show as a QR code with Open link (xdg-open; the
+  tailnet admin's approval link show as a QR code with Open link (in the default browser; the
   panel closes to make room for the browser) and Copy link.
 - **Funnel.** With an app's port (`lite-settings tailscale 4242:8443`, or
   `lite_tailscale::open_settings`) the page has the Public URL switch for it,
@@ -530,8 +530,11 @@ bookmarks), gallery and translations.
   filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
   context menu; copy, cut and paste, rename, new folder, Trash, compress and
   extract, properties, quick look; drag onto a folder or a place to move.
-- Files open in the app their type belongs to (desktop entries and
-  `mimeapps.list`, then `xdg-open`), else in the quick look.
+- Files open in the app their type belongs to ([default-apps.md](default-apps.md)),
+  else in the preview. "Always open with" in the context menu chooses it.
+- The preview (Space over the window, or at the side with the eye button) plays
+  videos and sounds and shows pictures, PDF pages, text and code, Markdown,
+  DOCX and ODT, archives, folders and fonts.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
 - At 700 px and under the places and the folder are a pane stack.

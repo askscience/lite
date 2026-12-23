@@ -37,7 +37,7 @@ file / URL ──▶ ffmpeg ──stdout: bgr0 frames──▶ engine thread ─
 window (lite-ui) ──▶ controls, subtitles, menus ──▶ overlay subsurface (painted only when they change)
 ```
 
-- **ffmpeg** (`apps/videos/src/engine.rs`) decodes to `bgr0` (XRGB8888,
+- **ffmpeg** (`video/src/lib.rs`, the lite-video crate) decodes to `bgr0` (XRGB8888,
   what `wl_shm` shows with no conversion) at a size that fits the window in
   device pixels (never larger than the source, even sides), at a constant
   frame rate (above 30 fps on the minimal tier, 60 elsewhere, the rate is
@@ -149,7 +149,10 @@ that cost.
 
 ## Files
 
-- `apps/videos/src/engine.rs`: the ffmpeg child, the A/V clock, frame pacing.
+- `video/src/lib.rs` (lite-video): the ffmpeg child, the A/V clock, frame
+  pacing. Videos and the preview of Files (`apps/files/src/look`) play with it.
+  Two seconds after the last playback its thread sleeps until it is told
+  something: no wake-ups.
 - `apps/videos/src/player.rs`: the player page, its controls and menus.
 - `ui/src/video.rs`: `VideoView` (the picture and overlay subsurfaces),
   `FrameTarget`, `fit`.

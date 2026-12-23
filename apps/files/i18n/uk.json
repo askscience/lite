@@ -279,5 +279,8 @@
   "plugin.files.share.offLocal": "Спільний доступ за посиланням вимкнено. Увімкніть його в ⋯ → Спільний доступ до файлів.",
   "plugin.files.share.notEnabledLocal": "Спільний доступ за посиланням вимкнено. Увімкніть його в ⋯ → Спільний доступ до файлів і спробуйте ще раз.",
   "lite.files.share.tsSetup": "Tailscale ще не готовий: налаштуйте його в Налаштування › Віддалений доступ › Tailscale і поверніться сюди.",
-  "lite.files.share.tsOpen": "Налаштувати Tailscale"
+  "lite.files.share.tsOpen": "Налаштувати Tailscale",
+  "lite.files.always_open_with": "Завжди відкривати у",
+  "lite.files.automatic": "Автоматично",
+  "lite.files.no_ffmpeg": "Для відтворення цього відео потрібен ffmpeg, а його не встановлено"
 }

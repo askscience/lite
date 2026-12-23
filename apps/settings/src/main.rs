@@ -26,6 +26,7 @@
 //! session starts it so) it waits for a message with no window.
 
 mod assistant;
+mod defaults;
 mod display;
 mod input;
 mod lock;
@@ -140,6 +141,8 @@ pub enum MenuKind {
     Number(Number),
     /// The keyboard's layout, or the second one.
     KeyLayout(bool),
+    /// The app of a kind of file (`lite_core::open::KINDS`).
+    DefaultApp(usize),
 }
 
 /// What a point of the window does when clicked.
@@ -158,6 +161,7 @@ pub enum Hit {
     Screen(ScreenHit),
     Number(Number),
     KeyLayout(bool),
+    DefaultApp(usize),
     /// A picture of the user's as the wallpaper.
     Picture,
     /// Where the weather is asked for.
@@ -303,6 +307,7 @@ pub struct View {
     pub disp: display::Page,
     pub input: input::Page,
     pub sync: sync::Page,
+    pub defaults: defaults::Page,
     /// Choosing a picture for the wallpaper.
     pub chooser: Option<FileChooser>,
     /// The chosen picture's thumbnail, and which picture it is of.
@@ -510,6 +515,7 @@ impl View {
             Cat::Sound => self.paint_sound(cv, x, w, top),
             Cat::Network => self.paint_network(cv, x, w, top),
             Cat::Sync => self.paint_sync(cv, x, w, top),
+            Cat::Apps => self.paint_defaults(cv, x, w, top),
             Cat::Language => self.paint_language(cv, x, w, top),
             Cat::Updates => self.paint_updates(cv, x, w, top),
             Cat::About => self.paint_about(cv, x, w, top),
@@ -552,11 +558,18 @@ impl View {
             Cat::Voice => toast_of(&mut self.vc.toast, &mut self.text, cv),
             Cat::Display => toast_of(&mut self.disp.toast, &mut self.text, cv),
             Cat::Sync => toast_of(&mut self.sync.toast, &mut self.text, cv),
+            Cat::Apps => toast_of(&mut self.defaults.toast, &mut self.text, cv),
             _ => {}
+        }
+        if let Some((m, kind, ids)) = self.menu.take() {
+            match kind {
+                MenuKind::DefaultApp(k) => self.paint_default_menu(cv, &m, &ids, k),
+                _ => m.paint(cv, &mut self.text, |i| self.fx.get(Hit::Item(i))),
+            }
+            self.menu = Some((m, kind, ids));
         }
         let fx = &self.fx;
         if let Some((m, _, _)) = &self.menu {
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::Item(i)));
             let rows: Vec<(R, Hit)> = (0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, Hit::Item(i)))).collect();
             self.hits.splice(0..0, rows);
         }
@@ -731,6 +744,7 @@ impl SettingsApp {
             Cat::Assistant => v.ai.show(),
             Cat::Voice => v.vc.show(),
             Cat::Sync => v.sync.show(),
+            Cat::Apps => v.defaults.show(),
             Cat::Sound => v.rd.volume = lite_core::system::volume(),
             Cat::Display => {
                 v.rd.backlight = lite_core::system::Backlight::find();
@@ -922,6 +936,7 @@ impl SettingsApp {
             MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
             MenuKind::KeyLayout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::KeyLayout(i)).map(|b| b.0),
+            MenuKind::DefaultApp(k) => self.v.body_hits.iter().find(|b| b.1 == Hit::DefaultApp(k)).map(|b| b.0),
             MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
         };
         let Some(anchor) = anchor else { return };
@@ -955,11 +970,16 @@ impl SettingsApp {
             }
             MenuKind::KeyLayout(second) => self.v.input.choices(second),
             MenuKind::Number(i) => i.choices(&self.v.settings),
+            MenuKind::DefaultApp(k) => self.v.defaults.choices(k),
         };
         if values.is_empty() {
             return;
         }
-        self.v.menu = Some((Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win), kind, values));
+        let menu = match kind {
+            MenuKind::DefaultApp(_) => Menu::open_choices(&self.v.text, &labels, chosen, anchor, self.v.win),
+            _ => Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win),
+        };
+        self.v.menu = Some((menu, kind, values));
     }
 
     fn pick(&mut self, cx: &mut Cx<Self>, i: usize) {
@@ -973,6 +993,7 @@ impl SettingsApp {
                 bus::settings_changed();
             }
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
+            MenuKind::DefaultApp(k) => self.v.defaults.choose(k, v),
             MenuKind::KeyLayout(second) => self.v.input.choose(second, v),
             MenuKind::Number(i) => {
                 if let Ok(m) = v.parse() {
@@ -1145,6 +1166,10 @@ impl SettingsApp {
             Some(Hit::Place) => {
                 let msg = format!("{}\n{}", i18n::t("lite.settings.weather_place"), i18n::t("lite.settings.weather_place.desc"));
                 self.v.place = Some(Prompt::new(msg, &self.v.rd.place, i18n::t("common.ok"), i18n::t("common.cancel")));
+                return self.mark(cx);
+            }
+            Some(Hit::DefaultApp(k)) => {
+                self.open_menu(MenuKind::DefaultApp(k));
                 return self.mark(cx);
             }
             Some(Hit::Number(i)) => {
@@ -1586,7 +1611,7 @@ impl App for SettingsApp {
             // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
             self.v.orb.set_paused(true);
-            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
+            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast, &mut self.v.defaults.toast] {
                 toast.expire(now);
             }
             return;
@@ -1598,7 +1623,7 @@ impl App for SettingsApp {
         if self.v.disp.tick(now) {
             cx.mark(id);
         }
-        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast, &mut self.v.defaults.toast] {
             if toast.expire(now) {
                 if let Some(r) = toast.rect {
                     // With its shadow.
@@ -1674,7 +1699,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.defaults.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
@@ -1795,6 +1820,7 @@ fn main() {
                 disp: display::Page::default(),
                 input: input::Page::default(),
                 sync: sync::Page::default(),
+                defaults: defaults::Page::default(),
                 chooser: None,
                 picture: None,
                 place: None,
