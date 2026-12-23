@@ -229,6 +229,67 @@ pub fn card(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
     }
 }
 
+/// What [`frosted`] made last, kept by the caller.
+#[derive(Default)]
+pub struct Frosted {
+    key: Option<(u64, u64, [u32; 6])>,
+    pm: Option<Pixmap>,
+}
+
+/// How much smaller the picture that [`frosted`] blurs is.
+const FROST_SHRINK: f32 = 4.0;
+
+/// A glass panel over the surface's own drawing, which no compositor can blur:
+/// `under` paints again what lies behind `r` (the whole surface's coordinates;
+/// leave its texts out), this blurs it and lays `color` on top at the panel's
+/// opacity. The result is opaque, so nothing painted before reads through. It is
+/// made once per `stamp` (change it when what is behind changes), place, scale and
+/// theme, from a drawing a quarter of the size; a repaint is one copy. With
+/// `style.blur` off the panel is plain and opaque.
+pub fn frosted(cv: &mut Canvas, keep: &mut Frosted, stamp: u64, r: R, radius: f32, color: Color, under: impl FnOnce(&mut Canvas)) {
+    let mut solid = color;
+    solid.set_alpha(1.0);
+    let t = theme::current();
+    if t.choice("style.blur") == "off" || r.2 < FROST_SHRINK || r.3 < FROST_SHRINK {
+        *keep = Frosted::default();
+        return fill_rrect(cv, r.0, r.1, r.2, r.3, radius, solid);
+    }
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let s = cv.scale();
+    let (x, y) = (cv.dev(r.0), cv.dev(r.1));
+    let (w, h) = ((cv.dev(r.0 + r.2) - x).max(1) as u32, (cv.dev(r.1 + r.3) - y).max(1) as u32);
+    let key = (stamp, theme::generation(), [x as u32, y as u32, w, h, s.to_bits(), radius.to_bits()]);
+    if keep.key != Some(key) {
+        keep.key = Some(key);
+        keep.pm = (|| {
+            let k = 1.0 / FROST_SHRINK;
+            let mut small = Pixmap::new((r.2 * k).ceil() as u32, (r.3 * k).ceil() as u32)?;
+            let mut c = Canvas::scaled(small.as_mut(), (r.0 * k).round().max(0.0) as u32, (r.1 * k).round().max(0.0) as u32, cv.width(), cv.height(), k);
+            under(&mut c);
+            blur(&mut small, (t.num("style.blur_radius") * t.num("style.blur_passes") * k).max(2.0));
+            let mut big = Pixmap::new(w, h)?;
+            big.fill(solid);
+            {
+                let mut c = Canvas::new(big.as_mut(), 0, 0, w, h);
+                let all = (0.0, 0.0, w as f32, h as f32);
+                crate::imageview::paint_scaled(&mut c, small.as_ref(), all, all, crate::imageview::Quality::Best);
+                let mut body = color;
+                body.set_alpha(t.num(Kind::Panel.opacity_key()).clamp(0.0, 1.0));
+                c.fill(t.color("glass.tint"));
+                c.fill(body);
+            }
+            round_corners(&mut big, radius * s);
+            Some(big)
+        })();
+    }
+    match &keep.pm {
+        Some(pm) => cv.draw_device_pixmap(r.0, r.1, pm.as_ref(), &PixmapPaint::default()),
+        None => fill_rrect(cv, r.0, r.1, r.2, r.3, radius, solid),
+    }
+}
+
 // ---------- windows over the wallpaper copy ----------
 
 thread_local! {
@@ -1013,6 +1074,27 @@ mod tests {
         let top = v[1];
         assert!(top.0 > 0 && top.2 < 100 && top.1 == 0);
         assert!(staircase((0.0, 0.0, 10.0, 10.0), 0.0) == vec![(0, 0, 10, 10)]);
+    }
+
+    #[test]
+    fn frosted_hides_what_was_painted_and_shows_the_blur() {
+        let mut pm = Pixmap::new(80, 80).unwrap();
+        let mut keep = Frosted::default();
+        let made = Cell::new(0);
+        for scale in [1.0, 1.0, 1.5] {
+            pm.fill(Color::WHITE);
+            let mut cv = Canvas::scaled(pm.as_mut(), 0, 0, 80, 80, scale);
+            frosted(&mut cv, &mut keep, 7, (8.0, 8.0, 40.0, 40.0), 0.0, Color::BLACK, |c| {
+                made.set(made.get() + 1);
+                c.fill(Color::from_rgba8(200, 0, 0, 255));
+            });
+            let px = pm.pixel(30, 30).unwrap();
+            // The red behind shows through the black panel; the white painted before does not.
+            assert!(px.alpha() == 255 && px.red() > 20 && px.green() < 3, "{px:?}");
+            assert_eq!(pm.pixel(2, 2).unwrap().green(), 255);
+        }
+        // One picture for the first two paints, another for the other scale.
+        assert_eq!(made.get(), 2);
     }
 
     #[test]

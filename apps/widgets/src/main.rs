@@ -5,26 +5,41 @@
 //! - `lite-widgets edit`: edit mode, over everything: the grid, each widget as a
 //!   card to drag (move), resize from its corner handle (snapping to the sizes the
 //!   widget allows) or remove; a bar with *Add widgets* and *Done* (Esc too).
-//! - `lite-widgets add`: edit mode with the list of widgets open; a click places
-//!   one in the first free spot.
+//! - `lite-widgets add`: edit mode with the list of widgets open: a search, then
+//!   every widget; a click (or the arrows and Enter) places one in the first free
+//!   spot. The list is glass over the grid, which has no text or marks under it.
 //!
 //! Widgets never overlap; a drop that does not fit is refused. Every change is
 //! saved to `~/.config/lite/widgets.json` and the apps concerned are told to
 //! `reload` (see `lite_core::widgets`).
 
+mod offers;
+
+use std::hash::{Hash, Hasher};
+
 use lite_core::theme::{accent, c, card, dim, fg, n};
 use lite_core::widgets::{self, cell_rect, cells_in, fits, first_free, Item, Layout, Manifest, CELL, GAP};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{fill_circle, fill_rrect};
-use lite_ui::widgets::{button, ButtonKind};
+use lite_ui::canvas::{clipped, fill_circle, fill_rrect};
+use lite_ui::color::fade;
+use lite_ui::field::{self, FieldEvent, TextField};
+use lite_ui::glass::{self, Frosted};
+use lite_ui::scroll::Scroll;
+use lite_ui::theme::line;
+use lite_ui::widgets::{button, card_shell, highlight, ButtonKind};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
+
+use offers::Offer;
 
 const NAME: &str = "lite-widgets";
 const BAR_W: f32 = 340.0;
 const BAR_H: f32 = 56.0;
-const LIST_W: f32 = 320.0;
-const ROW_H: f32 = 64.0;
+/// Space around the list's content, and the side of an app's icon plate.
+const LIST_PAD: f32 = 12.0;
+const PLATE: f32 = 40.0;
+/// Lines a description may take.
+const DESC_LINES: usize = 3;
 const HANDLE: f32 = 11.0;
 
 /// What a point of the edit screen does.
@@ -35,8 +50,10 @@ enum Hit {
     Resize(usize),
     Add,
     Done,
-    /// A widget of the list: manifest, widget.
-    Offer(usize, usize),
+    /// A row of the list.
+    Offer(usize),
+    Search,
+    Clear,
     List,
 }
 
@@ -52,15 +69,33 @@ struct Drag {
     to: (i32, i32, i32, i32),
 }
 
+/// A row of the list, laid out.
+struct Row {
+    offer: usize,
+    y: f32,
+    h: f32,
+    description: Vec<String>,
+}
+
+/// The list of widgets to add.
+#[derive(Default)]
+struct List {
+    open: bool,
+    query: TextField,
+    offers: Vec<Offer>,
+    rows: Vec<Row>,
+    scroll: Scroll,
+    /// The row the arrows chose.
+    chosen: Option<usize>,
+    glass: Frosted,
+}
+
 struct Editor {
     surface: Option<Id>,
     size: (f32, f32),
     layout: Layout,
     manifests: Vec<Manifest>,
-    /// Each app's icon library name, read from its desktop entry once.
-    app_icons: std::collections::HashMap<String, String>,
-    list_open: bool,
-    list_scroll: f32,
+    list: List,
     hover: Option<Hit>,
     drag: Option<Drag>,
     pointer: (f32, f32),
@@ -93,12 +128,47 @@ impl Editor {
     }
 
     fn bar_rect(&self) -> R {
-        let x = if self.list_open { (self.size.0 - LIST_W - BAR_W) / 2.0 } else { (self.size.0 - BAR_W) / 2.0 };
+        let x = if self.list.open { (self.list_rect().0 - BAR_W) / 2.0 } else { (self.size.0 - BAR_W) / 2.0 };
         (x.max(12.0), self.size.1 - BAR_H - 18.0, BAR_W, BAR_H)
     }
 
     fn list_rect(&self) -> R {
-        (self.size.0 - LIST_W - 12.0, 12.0, LIST_W, self.size.1 - 24.0)
+        let w = (self.size.0 * 0.42).clamp(270.0, 360.0).round();
+        (self.size.0 - w - 12.0, 12.0, w, self.size.1 - 24.0)
+    }
+
+    fn search_rect(&self) -> R {
+        let l = self.list_rect();
+        (l.0 + LIST_PAD, l.1 + LIST_PAD, l.2 - 2.0 * LIST_PAD, 36.0)
+    }
+
+    /// Where the rows scroll.
+    fn rows_view(&self) -> R {
+        let (l, s) = (self.list_rect(), self.search_rect());
+        let top = s.1 + s.3 + 10.0;
+        (l.0 + 1.0, top, l.2 - 2.0, (l.1 + l.3 - top - 8.0).max(0.0))
+    }
+
+    /// How far to the right widget `r` shows: a list over it hides the rest, and its
+    /// name and marks stay on this side.
+    fn shown_to(&self, r: R) -> f32 {
+        let l = self.list_rect();
+        if self.list.open && r.0 + r.2 > l.0 - 8.0 {
+            l.0 - 8.0
+        } else {
+            r.0 + r.2
+        }
+    }
+
+    /// The remove mark of widget `r`, unless the list leaves no room for it.
+    fn remove_rect(&self, r: R) -> Option<R> {
+        let to = self.shown_to(r);
+        (to - r.0 >= 32.0).then_some((to - 28.0, r.1 + 4.0, 24.0, 24.0))
+    }
+
+    /// The center of the resize handle of widget `r`, unless the list covers it.
+    fn handle_at(&self, r: R) -> Option<(f32, f32)> {
+        (self.shown_to(r) >= r.0 + r.2).then_some((r.0 + r.2 - 4.0, r.1 + r.3 - 4.0))
     }
 
     fn add_rect(&self) -> R {
@@ -111,13 +181,57 @@ impl Editor {
         (b.0 + b.2 - 120.0, b.1 + 10.0, 110.0, b.3 - 20.0)
     }
 
-    fn offers(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.manifests.iter().enumerate().flat_map(|(m, man)| (0..man.widgets.len()).map(move |w| (m, w)))
+    /// Finds the widgets that fit the search and lays their rows out.
+    fn lay_list(&mut self) {
+        let text_w = self.list_rect().2 - 2.0 * LIST_PAD - PLATE - 34.0;
+        let mut y = 0.0;
+        let mut spans = Vec::new();
+        self.list.rows = offers::found(&self.list.offers, self.list.query.text())
+            .into_iter()
+            .map(|offer| {
+                let d = &self.list.offers[offer].description;
+                spans.clear();
+                self.text.wrap(d, 12.0, Weight::Regular, text_w, &mut spans);
+                let mut description: Vec<String> = spans.iter().take(DESC_LINES).map(|&(a, b)| d[a..b].trim().to_string()).collect();
+                if let (Some(last), Some(&(from, _))) = (description.last_mut(), spans.get(DESC_LINES - 1)) {
+                    if spans.len() > DESC_LINES {
+                        *last = self.text.fit(d[from..].trim(), 12.0, Weight::Regular, text_w);
+                    }
+                }
+                let h = (line(18.0) + line(16.0) * (description.len() + 1) as f32 + 26.0).round();
+                let row = Row { offer, y, h, description };
+                y += h + 2.0;
+                row
+            })
+            .collect();
+        let view = self.rows_view().3;
+        self.list.scroll.layout(y, view);
+        self.list.chosen = self.list.chosen.filter(|&k| k < self.list.rows.len());
     }
 
-    fn offer_rect(&self, k: usize) -> R {
-        let l = self.list_rect();
-        (l.0 + 10.0, l.1 + 52.0 + k as f32 * ROW_H - self.list_scroll, l.2 - 20.0, ROW_H - 6.0)
+    fn open_list(&mut self, open: bool) {
+        self.list.open = open;
+        if open {
+            if self.list.offers.is_empty() {
+                self.list.offers = offers::all(&self.manifests, ENGLISH);
+            }
+            self.list.query.set("");
+            self.list.query.focused = true;
+            self.searched();
+        } else {
+            self.list.glass = Frosted::default();
+        }
+    }
+
+    fn searched(&mut self) {
+        self.list.chosen = None;
+        self.list.scroll.reset();
+        self.lay_list();
+    }
+
+    fn row_rect(&self, k: usize) -> R {
+        let (v, row) = (self.rows_view(), &self.list.rows[k]);
+        (v.0 + LIST_PAD - 5.0, v.1 + row.y - self.list.scroll.offset(), v.2 - 2.0 * LIST_PAD + 6.0, row.h)
     }
 
     fn hit(&self, x: f32, y: f32) -> Option<Hit> {
@@ -127,26 +241,25 @@ impl Editor {
         if inside(self.done_rect(), x, y) {
             return Some(Hit::Done);
         }
-        if self.list_open {
-            let l = self.list_rect();
-            if inside(l, x, y) {
-                for (k, (m, w)) in self.offers().enumerate() {
-                    let r = self.offer_rect(k);
-                    if r.1 + r.3 > l.1 + 48.0 && r.1 < l.1 + l.3 && inside(r, x, y) {
-                        return Some(Hit::Offer(m, w));
-                    }
-                }
-                return Some(Hit::List);
+        if self.list.open && inside(self.list_rect(), x, y) {
+            let search = self.search_rect();
+            if inside(search, x, y) {
+                let clear = field::search_parts(search, !self.list.query.is_empty()).clear;
+                return Some(if clear.is_some_and(|r| inside(r, x, y)) { Hit::Clear } else { Hit::Search });
             }
+            if inside(self.rows_view(), x, y) {
+                if let Some(k) = (0..self.list.rows.len()).find(|&k| inside(self.row_rect(k), x, y)) {
+                    return Some(Hit::Offer(k));
+                }
+            }
+            return Some(Hit::List);
         }
         for i in (0..self.layout.items.len()).rev() {
             let r = self.item_rect(i);
-            let (rx, ry) = (r.0 + r.2 - 16.0, r.1 + 16.0);
-            if (x - rx).powi(2) + (y - ry).powi(2) <= 13.0f32.powi(2) {
+            if self.remove_rect(r).is_some_and(|m| (x - m.0 - 12.0).powi(2) + (y - m.1 - 12.0).powi(2) <= 13.0f32.powi(2)) {
                 return Some(Hit::Remove(i));
             }
-            let (hx, hy) = (r.0 + r.2 - 4.0, r.1 + r.3 - 4.0);
-            if (x - hx).powi(2) + (y - hy).powi(2) <= (HANDLE + 5.0).powi(2) {
+            if self.handle_at(r).is_some_and(|(hx, hy)| (x - hx).powi(2) + (y - hy).powi(2) <= (HANDLE + 5.0).powi(2)) {
                 return Some(Hit::Resize(i));
             }
             if inside(r, x, y) {
@@ -162,6 +275,13 @@ impl Editor {
             eprintln!("{NAME}: {}: {e}", widgets::layout_path().display());
         }
         widgets::apply(&self.layout, &previous);
+    }
+
+    /// Places the widget of row `k`.
+    fn add_row(&mut self, k: usize) {
+        if let Some((m, w)) = self.list.rows.get(k).map(|r| self.list.offers[r.offer].at) {
+            self.add(m, w);
+        }
     }
 
     fn add(&mut self, m: usize, w: usize) {
@@ -219,6 +339,9 @@ impl App for Editor {
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
         if Some(id) == self.surface {
             self.size = (w as f32, h as f32);
+            if self.list.open {
+                self.lay_list();
+            }
             cx.mark(id);
         }
     }
@@ -228,47 +351,35 @@ impl App for Editor {
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        let t = lite_ui::theme::current();
-        cv.fill(t.color("palette.shade"));
-        let (cols, rows) = self.grid();
-        // The grid: one faint cell per spot.
-        let cell = t.color("widget.edit_grid");
-        for y in 0..rows {
-            for x in 0..cols {
-                let (px, py, pw, ph) = cell_rect(x, y, 1, 1);
-                if cv.visible(px as f32, py as f32, pw as f32, ph as f32) {
-                    fill_rrect(cv, px as f32, py as f32, pw as f32, ph as f32, 12.0, cell);
-                }
-            }
-        }
-        let radius = n("widget.radius");
-        // The drop spot of a drag.
-        if let Some(d) = self.drag {
-            let (px, py, pw, ph) = cell_rect(d.to.0, d.to.1, d.to.2, d.to.3);
-            let color = if self.drop_fits(&d) { c("widget.edit_drop") } else { c("widget.edit_refused") };
-            fill_rrect(cv, px as f32 - 4.0, py as f32 - 4.0, pw as f32 + 8.0, ph as f32 + 8.0, radius + 4.0, color);
-        }
+        self.paint_ground(cv);
+        // What the list covers needs no painting: it is opaque.
+        let edge = if self.list.open { self.list_rect().0 } else { f32::INFINITY };
         for i in 0..self.layout.items.len() {
             let r = self.item_rect(i);
-            if !cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
+            if r.0 >= edge || !cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
                 continue;
             }
             let it = &self.layout.items[i];
-            card(cv, r);
+            let w = self.shown_to(r) - r.0;
             let name = self.name(it);
-            let label = self.text.fit(&name, 14.0, Weight::Medium, r.2 - 24.0);
+            let label = self.text.fit(&name, 14.0, Weight::Medium, w - 24.0);
             let lw = self.text.width(&label, 14.0, Weight::Medium);
-            self.text.draw(cv, &label, r.0 + (r.2 - lw) / 2.0, r.1 + r.3 / 2.0 - 2.0, 14.0, Weight::Medium, fg());
+            self.text.draw(cv, &label, r.0 + (w - lw) / 2.0, r.1 + r.3 / 2.0 - 2.0, 14.0, Weight::Medium, fg());
             let size = format!("{}×{}", it.w, it.h);
             let sw = self.text.width(&size, 12.0, Weight::Regular);
-            self.text.draw(cv, &size, r.0 + (r.2 - sw) / 2.0, r.1 + r.3 / 2.0 + 16.0, 12.0, Weight::Regular, dim());
+            if sw < w {
+                self.text.draw(cv, &size, r.0 + (w - sw) / 2.0, r.1 + r.3 / 2.0 + 16.0, 12.0, Weight::Regular, dim());
+            }
             // Remove, top right; resize handle, bottom right.
             let hot = |h: Hit| self.hover == Some(h);
-            let ground = if hot(Hit::Remove(i)) { c("palette.danger") } else { c("palette.field") };
-            IconButton::new("ui/close").fill(ground).size(14.0).paint(cv, (r.0 + r.2 - 28.0, r.1 + 4.0, 24.0, 24.0), 0.0);
-            let (hx, hy) = (r.0 + r.2 - 4.0, r.1 + r.3 - 4.0);
-            fill_circle(cv, hx, hy, HANDLE, if hot(Hit::Resize(i)) { accent() } else { c("palette.field") });
-            fill_circle(cv, hx, hy, 4.0, fg());
+            if let Some(m) = self.remove_rect(r) {
+                let ground = if hot(Hit::Remove(i)) { c("palette.danger") } else { c("palette.field") };
+                IconButton::new("ui/close").fill(ground).size(14.0).paint(cv, m, 0.0);
+            }
+            if let Some((hx, hy)) = self.handle_at(r) {
+                fill_circle(cv, hx, hy, HANDLE, if hot(Hit::Resize(i)) { accent() } else { c("palette.field") });
+                fill_circle(cv, hx, hy, 4.0, fg());
+            }
         }
         // The bar.
         let b = self.bar_rect();
@@ -289,7 +400,7 @@ impl App for Editor {
             fill_rrect(cv, r.0, r.1, r.2, r.3, 17.0, c("palette.panel"));
             self.text.draw(cv, msg, r.0 + 14.0, r.1 + 22.0, 13.0, Weight::Regular, fg());
         }
-        if self.list_open {
+        if self.list.open {
             self.paint_list(cv);
         }
     }
@@ -321,12 +432,22 @@ impl App for Editor {
             Pointer::Press { button: BTN_LEFT, x, y } => match self.hit(x, y) {
                 Some(Hit::Done) => cx.quit(),
                 Some(Hit::Add) => {
-                    self.list_open = !self.list_open;
+                    self.open_list(!self.list.open);
                     cx.mark(id);
                 }
-                Some(Hit::Offer(m, w)) => {
-                    self.add(m, w);
+                Some(Hit::Offer(k)) => {
+                    self.add_row(k);
                     cx.mark(id);
+                }
+                Some(Hit::Clear) => {
+                    self.list.query.set("");
+                    self.searched();
+                    cx.mark(id);
+                }
+                Some(Hit::Search) => {
+                    let f = field::search_parts(self.search_rect(), !self.list.query.is_empty()).field;
+                    self.list.query.click(&self.text, f, x, 13.5);
+                    cx.mark_area(id, self.search_rect());
                 }
                 Some(Hit::Remove(i)) => {
                     self.remove(i);
@@ -343,8 +464,8 @@ impl App for Editor {
                 }
                 Some(Hit::List) => {}
                 None => {
-                    if self.list_open {
-                        self.list_open = false;
+                    if self.list.open {
+                        self.open_list(false);
                         cx.mark(id);
                     }
                 }
@@ -361,12 +482,8 @@ impl App for Editor {
                 }
             }
             Pointer::Scroll { dy } => {
-                if self.list_open && inside(self.list_rect(), self.pointer.0, self.pointer.1) {
-                    let total = self.offers().count() as f32 * ROW_H;
-                    let room = self.list_rect().3 - 60.0;
-                    self.list_scroll = (self.list_scroll + dy).clamp(0.0, (total - room).max(0.0));
-                    let l = self.list_rect();
-                    cx.mark_area(id, l);
+                if self.list.open && inside(self.list_rect(), self.pointer.0, self.pointer.1) && self.list.scroll.by(dy) {
+                    cx.mark_area(id, self.rows_view());
                 }
             }
             _ => {}
@@ -374,15 +491,71 @@ impl App for Editor {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, key: Key) {
+        let Some(id) = self.surface else { return };
         if key.code == keys::code::ESC {
-            if self.drag.take().is_some() || self.list_open {
-                self.list_open = false;
-                if let Some(id) = self.surface {
+            // A drag, then the search, then the list, then the editor.
+            if self.drag.take().is_some() {
+            } else if self.list.open && !self.list.query.is_empty() {
+                self.list.query.set("");
+                self.searched();
+            } else if self.list.open {
+                self.open_list(false);
+            } else {
+                return cx.quit();
+            }
+            return cx.mark(id);
+        }
+        if !self.list.open {
+            return;
+        }
+        let n = self.list.rows.len();
+        match key.code {
+            keys::code::DOWN | keys::code::UP if n > 0 => {
+                let k = match (self.list.chosen, key.code == keys::code::DOWN) {
+                    (None, _) => 0,
+                    (Some(k), true) => (k + 1).min(n - 1),
+                    (Some(k), false) => k.saturating_sub(1),
+                };
+                self.list.chosen = Some(k);
+                let (top, h) = (self.list.rows[k].y, self.list.rows[k].h);
+                self.list.scroll.reveal(top, top + h);
+                cx.mark_area(id, self.list_rect());
+            }
+            keys::code::ENTER => {
+                // The chosen one, or the best of what was searched for.
+                let first = (!self.list.query.is_empty() && n > 0).then_some(0);
+                if let Some(k) = self.list.chosen.or(first) {
+                    self.add_row(k);
                     cx.mark(id);
                 }
-            } else {
-                cx.quit();
             }
+            _ => match self.list.query.key(key) {
+                FieldEvent::Changed => {
+                    self.searched();
+                    cx.mark_area(id, self.list_rect());
+                }
+                FieldEvent::Moved => cx.mark_area(id, self.search_rect()),
+                _ => {}
+            },
+        }
+    }
+
+    fn animating(&self, _id: Id) -> bool {
+        self.list.open && self.list.scroll.running()
+    }
+
+    fn tick(&mut self, cx: &mut Cx<Self>) {
+        if let (Some(id), true) = (self.surface, self.list.open && self.list.scroll.running()) {
+            cx.mark_area(id, self.rows_view());
+        }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        if self.list.open {
+            self.lay_list();
+        }
+        if let Some(id) = self.surface {
+            cx.mark(id);
         }
     }
 
@@ -390,7 +563,7 @@ impl App for Editor {
         match msg {
             "done" => cx.quit(),
             "add" => {
-                self.list_open = true;
+                self.open_list(true);
                 if let Some(id) = self.surface {
                     cx.mark(id);
                 }
@@ -401,44 +574,106 @@ impl App for Editor {
 }
 
 impl Editor {
+    /// The grid, the drop spot and the widgets' cards, without their names and marks.
+    fn paint_ground(&self, cv: &mut Canvas) {
+        let t = lite_ui::theme::current();
+        cv.fill(t.color("palette.shade"));
+        let (cols, rows) = self.grid();
+        // One faint cell per spot.
+        let cell = t.color("widget.edit_grid");
+        for y in 0..rows {
+            for x in 0..cols {
+                let (px, py, pw, ph) = cell_rect(x, y, 1, 1);
+                if cv.visible(px as f32, py as f32, pw as f32, ph as f32) {
+                    fill_rrect(cv, px as f32, py as f32, pw as f32, ph as f32, 12.0, cell);
+                }
+            }
+        }
+        let radius = n("widget.radius");
+        // The drop spot of a drag.
+        if let Some(d) = self.drag {
+            let (px, py, pw, ph) = cell_rect(d.to.0, d.to.1, d.to.2, d.to.3);
+            let color = if self.drop_fits(&d) { c("widget.edit_drop") } else { c("widget.edit_refused") };
+            fill_rrect(cv, px as f32 - 4.0, py as f32 - 4.0, pw as f32 + 8.0, ph as f32 + 8.0, radius + 4.0, color);
+        }
+        for i in 0..self.layout.items.len() {
+            let r = self.item_rect(i);
+            if cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
+                card(cv, r);
+            }
+        }
+    }
+
+    /// Changes when what is behind the list does.
+    fn ground_stamp(&self) -> u64 {
+        let mut h = std::hash::DefaultHasher::new();
+        for i in 0..self.layout.items.len() {
+            let r = self.item_rect(i);
+            [r.0 as i32, r.1 as i32, r.2 as i32, r.3 as i32].hash(&mut h);
+        }
+        self.drag.map(|d| (d.to, self.drop_fits(&d))).hash(&mut h);
+        h.finish()
+    }
+
     fn paint_list(&mut self, cv: &mut Canvas) {
         let l = self.list_rect();
-        card(cv, l);
-        self.text.draw(cv, i18n::t("lite.widgets.title"), l.0 + 18.0, l.1 + 32.0, 16.0, Weight::Medium, fg());
-        let offers: Vec<(usize, usize)> = self.offers().collect();
-        if offers.is_empty() {
-            self.text.draw(cv, i18n::t("lite.widgets.none"), l.0 + 18.0, l.1 + 70.0, 13.0, Weight::Regular, dim());
+        if !cv.visible(l.0 - 16.0, l.1 - 16.0, l.2 + 32.0, l.3 + 32.0) {
             return;
         }
-        let lang = i18n::language();
-        for (k, (m, w)) in offers.into_iter().enumerate() {
-            let r = self.offer_rect(k);
-            if r.1 + r.3 < l.1 + 48.0 || r.1 > l.1 + l.3 - 6.0 || !cv.visible(r.0, r.1, r.2, r.3) {
-                continue;
-            }
-            let def = &self.manifests[m].widgets[w];
-            if self.hover == Some(Hit::Offer(m, w)) {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 12.0, c("palette.field"));
-            }
-            let (name, desc) = def.text_in(lang);
-            // The app's identity glyph (LiteAura's widget gallery shows the plugin's).
-            let glyph = self.app_icons.entry(self.manifests[m].app.clone()).or_insert_with_key(|a| lite_core::apps::library_icon(a));
-            icon::draw(cv, glyph, r.0 + 26.0, r.1 + r.3 / 2.0, 28.0, fg());
-            let tx = r.0 + 52.0;
-            let sizes = def.sizes.iter().map(|s| format!("{}×{}", s.w, s.h)).collect::<Vec<_>>().join(" ");
-            let title = self.text.fit(name, 14.0, Weight::Medium, r.0 + r.2 - 24.0 - tx - self.text.width(&sizes, 11.0, Weight::Regular));
-            self.text.draw(cv, &title, tx, r.1 + 22.0, 14.0, Weight::Medium, fg());
-            let sw = self.text.width(&sizes, 11.0, Weight::Regular);
-            self.text.draw(cv, &sizes, r.0 + r.2 - 12.0 - sw, r.1 + 22.0, 11.0, Weight::Regular, dim());
-            let desc = self.text.fit(desc, 12.0, Weight::Regular, r.0 + r.2 - 12.0 - tx);
-            self.text.draw(cv, &desc, tx, r.1 + 43.0, 12.0, Weight::Regular, dim());
+        let radius = n("style.radius").round();
+        card_shell(cv, l, radius);
+        let mut keep = std::mem::take(&mut self.list.glass);
+        glass::frosted(cv, &mut keep, self.ground_stamp(), l, radius, c("panel.card"), |cv| self.paint_ground(cv));
+        self.list.glass = keep;
+        let hot = |h: Hit| if self.hover == Some(h) { 1.0 } else { 0.0 };
+        let (over, over_clear) = (hot(Hit::Search), hot(Hit::Clear));
+        let search = self.search_rect();
+        field::search_bar(cv, &mut self.text, search, &self.list.query, i18n::t("lite.widgets.search"), over, over_clear);
+        let v = self.rows_view();
+        if self.list.rows.is_empty() {
+            let msg = i18n::t(if self.list.offers.is_empty() { "lite.widgets.none" } else { "lite.widgets.nothing" });
+            let (cx, cy) = (v.0 + v.2 / 2.0, v.1 + (v.3 * 0.4).min(130.0));
+            fill_circle(cv, cx, cy, 30.0, fade(fg(), 0.08));
+            icon::draw(cv, if self.list.offers.is_empty() { "ui/grid" } else { "ui/search" }, cx, cy, 26.0, dim());
+            let msg = self.text.fit(msg, 14.0, Weight::Medium, v.2 - 32.0);
+            self.text.draw_center(cv, &msg, cx, cy + 54.0, 14.0, Weight::Medium, fg());
+            return;
         }
+        let rects: Vec<R> = (0..self.list.rows.len()).map(|k| self.row_rect(k)).collect();
+        let Editor { text, list, hover, .. } = self;
+        clipped(cv, v, |cv| {
+            for (k, (row, r)) in list.rows.iter().zip(rects).enumerate() {
+                if r.1 + r.3 < v.1 || r.1 > v.1 + v.3 || !cv.visible(r.0, r.1, r.2, r.3) {
+                    continue;
+                }
+                let o = &list.offers[row.offer];
+                let lit = if list.chosen == Some(k) || *hover == Some(Hit::Offer(k)) { 1.0 } else { 0.0 };
+                highlight(cv, r, 14.0, 0.09, lit);
+                // The app's identity glyph (LiteAura's widget gallery shows the plugin's).
+                let (px, py) = (r.0 + 9.0, r.1 + 12.0);
+                fill_rrect(cv, px, py, PLATE, PLATE, 12.0, fade(accent(), 0.2));
+                icon::draw(cv, &o.icon, px + PLATE / 2.0, py + PLATE / 2.0, 22.0, fg());
+                let (tx, right) = (px + PLATE + 12.0, r.0 + r.2 - 10.0);
+                let mut y = r.1 + 12.0 + line(14.0);
+                text.draw_fit(cv, &o.name, tx, y.round(), 14.0, Weight::Medium, fg(), right - tx);
+                y += 2.0;
+                for l in &row.description {
+                    y += line(16.0);
+                    text.draw(cv, l, tx, y.round(), 12.0, Weight::Regular, dim());
+                }
+                y += line(16.0) + 2.0;
+                text.draw_fit(cv, &o.sizes, tx, y.round(), 11.5, Weight::Medium, fade(dim(), 0.85), right - tx);
+            }
+        });
+        list.scroll.paint_bar(cv, v);
     }
 }
 
+const ENGLISH: &str = include_str!("../i18n/en.json");
+
 fn main() {
     lite_core::theme::init();
-    i18n::load(NAME, include_str!("../i18n/en.json"));
+    i18n::load(NAME, ENGLISH);
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "start".into());
     match cmd.as_str() {
         "start" => {
@@ -471,20 +706,22 @@ fn main() {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
-        Editor {
+        let mut e = Editor {
             surface: Some(surface),
             size: (1024.0, 570.0),
             layout: Layout::load(),
             manifests: widgets::manifests(),
-            app_icons: Default::default(),
-            list_open,
-            list_scroll: 0.0,
+            list: List::default(),
             hover: None,
             drag: None,
             pointer: (0.0, 0.0),
             text: Text::new(),
             notice: None,
+        };
+        if list_open {
+            e.open_list(true);
         }
+        e
     });
 }
 
