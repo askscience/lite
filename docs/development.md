@@ -137,6 +137,10 @@ A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 The programs are uploaded before the tests run, so they are there when a test
 fails. They are optimized like a release but without link-time optimization:
 right for trying things, not for the figures in [performance.md](performance.md).
+`scripts/shell-test.py --bin DIR` and `scripts/lock-test.py --bin DIR` run a build's
+panels and lock screen in a private headless sway, with a home, buses, sound server and
+lights of their own, and leave a picture of each. The two helpers they need
+(`clickbot`, `typebot`) and the lock screen's test build are in `lite-test-bin`.
 Artifacts are kept three days. To fetch one:
 
 ```sh

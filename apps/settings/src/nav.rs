@@ -5,6 +5,7 @@
 //! where each title is drawn (`View::marks`), Settings scrolls there and
 //! marks the row for a moment (LiteAura's `revealSetting`).
 
+use lite_core::text::fold;
 use lite_ui::i18n;
 
 /// A sidebar category.
@@ -191,35 +192,25 @@ pub const INDEX: &[Entry] = &[
     e(Cat::About, "lite.settings.about.system"),
 ];
 
+/// The settings as lines for another program's search (the launcher's): category, key,
+/// title, the category's name and more words, with tabs between.
+pub fn index() -> String {
+    let mut out = String::new();
+    for c in CATS {
+        out += &format!("{}\t\t{}\t{}\t\n", c.id(), c.title(), c.desc());
+    }
+    for en in INDEX {
+        let also = if en.also.is_empty() { "" } else { i18n::t(en.also) };
+        out += &format!("{}\t{}\t{}\t{}\t{also}\n", en.cat.id(), en.key, i18n::t(en.key), en.cat.title());
+    }
+    out
+}
+
 /// A search result: a whole category, or one setting of [`INDEX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
     Cat(Cat),
     Setting(usize),
-}
-
-/// Folds case and the accents of Latin letters, so "lumino" finds "Luminosità".
-pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ą' => 'a',
-            'ç' | 'č' | 'ć' => 'c',
-            'ď' => 'd',
-            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => 'e',
-            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => 'i',
-            'ľ' | 'ĺ' | 'ł' | 'ļ' => 'l',
-            'ñ' | 'ń' | 'ň' | 'ņ' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ő' | 'ō' => 'o',
-            'ř' | 'ŕ' => 'r',
-            'š' | 'ś' | 'ș' | 'ş' => 's',
-            'ť' | 'ț' | 'ţ' => 't',
-            'ù' | 'ú' | 'û' | 'ü' | 'ů' | 'ű' | 'ū' | 'ų' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ž' | 'ź' | 'ż' => 'z',
-            c => c,
-        })
-        .collect()
 }
 
 /// Everything matching `query` (every word in the name, or in the
@@ -282,6 +273,7 @@ mod tests {
             include_str!("nav.rs"),
             include_str!("display.rs"),
             include_str!("lock.rs"),
+            include_str!("input.rs"),
             include_str!("assistant.rs"),
             include_str!("voice.rs"),
             include_str!("tailscale.rs"),
@@ -300,6 +292,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_index_has_a_line_for_every_setting() {
+        load();
+        let text = index();
+        assert_eq!(text.lines().count(), CATS.len() + INDEX.len());
+        assert!(text.lines().all(|l| l.split('\t').count() == 5), "{text}");
+        assert!(text.contains("desktop\tlite.settings.show_dock\t"));
     }
 
     #[test]

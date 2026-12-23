@@ -37,6 +37,11 @@ impl Backlight {
         (max > 0).then_some(Backlight { path: dir, max, min })
     }
 
+    /// The smallest change this light can make: a keyboard's often has three steps.
+    pub fn finest(&self) -> f32 {
+        1.0 / self.max as f32
+    }
+
     pub fn get(&self) -> f32 {
         let v: u32 = std::fs::read_to_string(self.path.join("brightness"))
             .ok()

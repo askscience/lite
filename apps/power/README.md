@@ -1,6 +1,6 @@
 # lite-power
 
-The power menu under the bar's power button: lock, suspend, log out, restart, shut down. Suspend locks the screen first.
+The power menu under the bar's power button: lock, suspend, log out, restart, shut down. Suspend locks the screen first; restart and shut down ask first. What the machine cannot do is not offered.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 

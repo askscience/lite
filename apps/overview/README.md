@@ -6,6 +6,7 @@ Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-overview [open|close|toggle|down]
+lite-overview next|prev               # the next or previous window (Alt+Tab)
 ```
 
 - **Pictures:** windows on screen show a picture, taken once as the overview opens; a window that sway does not draw (another workspace, or behind others) keeps the last picture seen, or its app's icon. A machine too slow to copy its screen in 120 ms shows icons only.

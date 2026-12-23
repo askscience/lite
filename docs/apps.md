@@ -167,7 +167,7 @@ entries, Flatpak exports included). A dot marks the ones that are running.
 
 | Input | Action |
 |---|---|
-| typing | filters by name |
+| typing | filters by name; under the apps, the settings and the files and folders of the home whose name matches |
 | arrows | move the selection |
 | Enter, click | opens the selected app, or goes to its window when it is running |
 | Shift+Enter, middle click | opens another copy |
@@ -178,6 +178,11 @@ entries, Flatpak exports included). A dot marks the ones that are running.
 ```sh
 lite-launcher [open|close|toggle]
 ```
+
+Settings come from `lite-settings index`; a file opens with the app of its type, a
+folder in Files. The names are read when the first letter is typed, hidden and build
+folders left out, for six seconds or 60 000 names at most; nothing is written, and
+closing the launcher frees them.
 
 The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
 

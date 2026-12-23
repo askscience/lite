@@ -125,9 +125,9 @@ pub fn hero(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, h: &Hero) 
 pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str, value: Option<&str>) -> f32 {
     let base = y + 10.0 + 11.0;
     let s = label.to_uppercase();
-    let lw = text.draw_fit(cv, &s, x + 10.0, base, 10.0, Weight::Mono, muted(), w - 60.0);
+    let end = text.draw_fit(cv, &s, x + 10.0, base, 10.0, Weight::Mono, muted(), w - 60.0);
     if let Some(v) = value {
-        text.draw(cv, v, x + 10.0 + lw + 8.0, base, 10.5, Weight::Mono, muted());
+        text.draw(cv, v, end + 8.0, base, 10.5, Weight::Mono, muted());
     }
     x + w - 4.0
 }

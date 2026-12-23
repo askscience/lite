@@ -14,8 +14,11 @@ import argparse
 import importlib.util
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,10 +35,74 @@ case "$1 $2" in
 "list sources") printf 'Source #1\n\tState: IDLE\n\tName: in\n\tDescription: Microphone\n\tMute: no\n\tVolume: mono: 0 / 40%% / 0 dB\n' ;;
 "set-sink-volume "*) echo "${3%\%}" > @/vol ;;
 "set-sink-mute "*) [ "$3" = 1 ] && echo yes > @/mute || echo no > @/mute ;;
+"list sink-inputs") printf 'Sink Input #7\n\tMute: no\n\tVolume: mono: 0 / %s%% / 0 dB\n\tProperties:\n\t\tapplication.name = "Player"\n' "$(cat @/app)" ;;
+"set-sink-input-volume "*) echo "${3%\%}" > @/app ;;
 "subscribe "*) exec sleep 1000 ;;
 *) exit 1 ;;
 esac
 """
+
+
+class Manager:
+    """A password manager: it offers one text in several types, one of which says that
+    it is secret. wl-copy cannot offer two types, so this speaks the protocol
+    (zwlr_data_control_manager_v1) itself."""
+
+    def __init__(self, path, text, *types):
+        self.text, self.asked = text, []
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(path)
+        self.send(1, 1, struct.pack("<I", 2))  # wl_display.get_registry -> 2
+        self.send(1, 0, struct.pack("<I", 3))  # wl_display.sync -> 3
+        self.names, self.fds, self.data, self.synced = {}, [], b"", False
+        while not self.synced:
+            self.read()
+        for name, new in (("wl_seat", 4), ("zwlr_data_control_manager_v1", 5)):
+            self.send(2, 0, struct.pack("<I", self.names[name]) + self.string(name) + struct.pack("<II", 1, new))
+        self.send(5, 0, struct.pack("<I", 6))  # create_data_source -> 6
+        for t in types:
+            self.send(6, 0, self.string(t))
+        self.send(5, 1, struct.pack("<II", 7, 4))  # get_data_device -> 7
+        self.send(7, 0, struct.pack("<I", 6))  # set_selection
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def string(self, s):
+        b = s.encode() + b"\0"
+        return struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+
+    def send(self, obj, op, args):
+        self.s.sendall(struct.pack("<II", obj, (8 + len(args)) << 16 | op) + args)
+
+    def read(self):
+        data, fds, _, _ = socket.recv_fds(self.s, 65536, 16)
+        if not data:
+            raise EOFError
+        self.data += data
+        self.fds += fds
+        while len(self.data) >= 8:
+            obj, word = struct.unpack("<II", self.data[:8])
+            size, op = word >> 16, word & 0xFFFF
+            if len(self.data) < size:
+                break
+            args, self.data = self.data[8:size], self.data[size:]
+            if obj == 2 and op == 0:  # wl_registry.global
+                name, n = struct.unpack("<II", args[:8])
+                self.names[args[8 : 7 + n].decode()] = name
+            elif obj == 3:
+                self.synced = True
+            elif obj == 6 and op == 0:  # send(type, fd)
+                n = struct.unpack("<I", args[:4])[0]
+                self.asked.append(args[4 : 3 + n].decode())
+                fd = self.fds.pop(0)
+                os.write(fd, self.text)
+                os.close(fd)
+
+    def serve(self):
+        try:
+            while True:
+                self.read()
+        except (EOFError, OSError):
+            pass
 
 
 class Shell:
@@ -59,7 +126,7 @@ class Shell:
         with open(os.path.join(stub, "pactl"), "w") as f:
             f.write(PACTL.replace("@", run))
         os.chmod(os.path.join(stub, "pactl"), 0o755)
-        for f, v in {"vol": "60", "mute": "no", "class/backlight/panel/brightness": "50", "class/backlight/panel/max_brightness": "100", "class/leds/x::kbd_backlight/brightness": "1", "class/leds/x::kbd_backlight/max_brightness": "3"}.items():
+        for f, v in {"vol": "60", "app": "80", "mute": "no", "class/backlight/panel/brightness": "50", "class/backlight/panel/max_brightness": "100", "class/leds/x::kbd_backlight/brightness": "1", "class/leds/x::kbd_backlight/max_brightness": "3"}.items():
             os.makedirs(os.path.dirname(os.path.join(run, f)), exist_ok=True)
             with open(os.path.join(run, f), "w") as o:
                 o.write(v)
@@ -102,6 +169,17 @@ class Shell:
         self.say(self.mouse, "sleep 50")
         self.say(self.mouse, f"release {button}")
         time.sleep(0.35)
+
+    def drag(self, x, y, to_x, to_y, shot=None):
+        self.say(self.mouse, f"glide {x} {y} 5")
+        self.say(self.mouse, "press 272")
+        self.say(self.mouse, f"glide {(x + to_x) / 2} {(y + to_y) / 2} 12")
+        self.say(self.mouse, f"glide {to_x} {to_y} 12")
+        time.sleep(0.2)
+        if shot:
+            self.shot(shot)
+        self.say(self.mouse, "release 272")
+        time.sleep(0.6)
 
     def key(self, *codes):
         for c in codes:
@@ -149,11 +227,12 @@ class Shell:
                 s = f.read().rsplit(")", 1)[1].split()
             return int(s[11]) + int(s[12])
 
-        with open(f"/proc/{p.pid}/smaps_rollup") as f:
-            mem = {l.split(":")[0]: int(l.split()[1]) for l in f if l.startswith(("Pss:", "Rss:", "Anonymous:"))}
+        # Not smaps_rollup: the clipboard's memory is closed to other programs.
+        with open(f"/proc/{p.pid}/status") as f:
+            mem = {l.split(":")[0]: int(l.split()[1]) for l in f if l.startswith(("VmRSS:", "RssAnon:"))}
         t = ticks()
         time.sleep(seconds)
-        self.check(f"{name}: nothing to do, no CPU ({ticks() - t} ticks in {seconds} s; {mem['Pss']} kB PSS, {mem['Anonymous']} kB of its own)", ticks() - t <= 1)
+        self.check(f"{name}: nothing to do, no CPU ({ticks() - t} ticks in {seconds} s; {mem['VmRSS']} kB resident, {mem['RssAnon']} kB of its own)", ticks() - t <= 1)
 
     def end(self):
         for p in reversed(self.procs):
@@ -202,6 +281,19 @@ def overview(s):
     s.key(1)
     time.sleep(0.5)
     s.shot("overview-closed")
+    # With the mouse: from the second column back to the first, then to the "+".
+    s.sway.msg("workspace 1")
+    s.tell("lite-overview", "open")
+    time.sleep(0.8)
+    column, mid = 452 * s.w / 1024, s.h * 0.6
+    s.drag(column * 1.53, mid, column * 0.53, mid, "overview-drag")
+    s.check("a window dragged to another workspace goes there", s.until(lambda: {w for w, _ in s.windows().values()} == {"1"}))
+    s.shot("overview-dragged")
+    # Three in one wide column now: the one at its top right.
+    s.drag(s.w * 0.617, s.h * 0.39, s.w - 60, mid)
+    s.check("dragged to the plus it opens a new one", s.until(lambda: len({w for w, _ in s.windows().values()}) == 2))
+    s.shot("overview-dragged-new")
+    s.key(1)
     s.tell("lite-overview", "open")
     time.sleep(0.8)
     n = len(s.windows())
@@ -228,7 +320,10 @@ def clipboard(s):
 
     first = copy(data=b"the first words copied")
     copy(data=b"https://example.org/a/long/address")
-    copy("--type", "x-kde-passwordManagerHint", data=b"secret")
+    secret = Manager(os.path.join(s.env["XDG_RUNTIME_DIR"], s.env["WAYLAND_DISPLAY"]), b"hunter2", "text/plain;charset=utf-8", "text/plain", "x-kde-passwordManagerHint")
+    time.sleep(0.5)
+    s.check(f"what a password manager marks as secret is not even read {secret.asked}", not secret.asked)
+    s.check("but it can be pasted", paste() == b"hunter2")
     picture = os.path.join(s.out, "copied.png")
     subprocess.run(["grim", "-g", "0,0 400x240", picture], env=s.env, check=True)
     with open(picture, "rb") as f:
@@ -237,6 +332,10 @@ def clipboard(s):
     s.tell("lite-clipboard", "toggle")
     time.sleep(1)
     s.shot("clipboard")
+    s.type("hunter")
+    s.shot("clipboard-no-secret")
+    for _ in "hunter":
+        s.key(14)
     s.type("first")
     s.shot("clipboard-search")
     s.key(28)
@@ -281,6 +380,26 @@ def launcher(s):
     s.key(28)
     s.check("a running app's window comes forward", s.until(lambda: s.windows()["lite-calendar"][1]))
     s.check("without a second copy", sum(n == "lite-calendar" for n in s.windows()) == 1)
+    # Settings and files, under the apps.
+    os.makedirs(os.path.join(s.home, "Documents/Trips"), exist_ok=True)
+    for f in ("Documents/Trips/calendar-of-the-trip.txt", "scaled-drawing.txt"):
+        open(os.path.join(s.home, f), "w").close()
+    s.tell("lite-launcher", "open")
+    time.sleep(0.5)
+    s.type("calendar")
+    time.sleep(0.6)
+    s.shot("launcher-file")
+    for _ in "calendar":
+        s.key(14)
+    s.type("scale")
+    time.sleep(0.6)
+    s.shot("launcher-setting")
+    s.key(28)
+    s.check("Enter on a setting opens Settings", s.until(lambda: "lite-settings" in s.windows()))
+    time.sleep(0.8)
+    s.shot("launcher-setting-opened")
+    s.sway.msg('[app_id="lite-settings"] kill')
+    time.sleep(0.3)
     before = s.windows()
     s.sway.msg("workspace 1")
     s.tell("lite-overview", "next")
@@ -341,7 +460,7 @@ def keys(s):
     s.check(f"the keys change the sound and the lights ({read('vol')} {read('mute')} {read('class/backlight/panel/brightness')} {read('class/leds/x::kbd_backlight/brightness')})", read("vol") == "65" and read("mute") == "yes" and int(read("class/backlight/panel/brightness")) < 50 and int(read("class/leds/x::kbd_backlight/brightness")) > 1)
     time.sleep(2.5)
     s.shot("keys-gone")
-    for menu in ("battery", "calendar", "network", "bluetooth"):
+    for menu in ("sound", "battery", "calendar", "network", "bluetooth"):
         s.tell("lite-quick", "open", menu)
         time.sleep(1)
         s.shot("menu-" + menu)

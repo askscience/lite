@@ -14,8 +14,7 @@
 #   1. a wrong key and an unsigned repository are both refused;
 #   2. every system package Lite names exists in the distribution;
 #   3. lite-desktop installs with the published key;
-#   4. two MCP servers answer `initialize`, and lite-lock tells a test account's
-#      right password from a wrong one;
+#   4. two MCP servers answer `initialize`;
 #   5. lite-swayfx and lite-browser (built for this distribution) install,
 #      their programs find every library and lite-browser --mcp answers;
 #   6. lite-happywalk and lite-oorbit (built per C library) install, start as far
@@ -51,22 +50,6 @@ mcp_check() {
         echo "$out" | grep -q '"tools"' || fail "$app --mcp: no tools/list answer"
         ok "$app --mcp answers initialize and tools/list"
     done
-}
-
-# lite-lock asks the distribution's own programs for the password: with an account
-# made for this, whose password is made up here.
-lock_check() {
-    if command -v useradd >/dev/null; then useradd -m locktest; else adduser -D locktest; fi
-    pw="Smoke-$$-Test"
-    echo "locktest:$pw" | chpasswd 2>/dev/null
-    as_user() {
-        if command -v runuser >/dev/null; then runuser -u locktest -- "$@"; else su locktest -s /bin/sh -c "$*"; fi
-    }
-    printf '%s\n' "$pw" | as_user lite-lock --check || fail "lite-lock --check refuses the right password"
-    if printf 'not-it\n' | as_user lite-lock --check; then fail "lite-lock --check takes a wrong password"; fi
-    if printf '\n' | as_user lite-lock --check; then fail "lite-lock --check takes an empty password"; fi
-    userdel -r locktest 2>/dev/null || deluser locktest 2>/dev/null || true
-    ok "lite-lock --check tells the passwords apart"
 }
 
 swayfx_check() {
@@ -154,7 +137,6 @@ deb)
     ok "lite-desktop installed ($(dpkg-query -W -f '${Version}' lite-desktop))"
     files_check
     mcp_check
-    lock_check
     apt-get install -y -qq lite-swayfx >/dev/null
     swayfx_check
     apt-get install -y -qq lite-browser >/dev/null
@@ -205,7 +187,6 @@ rpm)
     rpm -q --qf '%{NAME}: %{RSAHEADER:pgpsig}\n' lite-calculator
     files_check
     mcp_check
-    lock_check
     dnf install -y -q lite-swayfx </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-swayfx"; }
     swayfx_check
     dnf install -y -q lite-browser </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-browser"; }
@@ -244,7 +225,6 @@ apk)
     ok "lite-desktop installed ($(apk info -e -v lite-desktop))"
     files_check
     mcp_check
-    lock_check
     apk add -q lite-swayfx
     swayfx_check
     apk add -q lite-browser

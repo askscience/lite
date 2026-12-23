@@ -406,11 +406,13 @@ impl Clip {
         let base = (p.switch.1 + p.switch.3 / 2.0 + 5.0).round();
         let x = p.card.0 + PAD + 6.0;
         let room = p.bin.0 - 8.0 - x;
-        let w = self.text.draw_fit(cv, t("hud.clipboard"), x, base, 15.0, Weight::Medium, fg(), room);
-        if !self.store.items.is_empty() {
+        let end = self.text.draw_fit(cv, t("hud.clipboard"), x, base, 15.0, Weight::Medium, fg(), room);
+        // How many, where there is room to say it.
+        let left = p.bin.0 - 8.0 - (end + 10.0);
+        if !self.store.items.is_empty() && left > 60.0 {
             let n = self.store.items.len();
             let count = i18n::tp("clip.count", n as i64, &[("count", &n.to_string()), ("shortcut", "Super+V")]);
-            self.text.draw_fit(cv, &count, x + w + 10.0, base, 11.5, Weight::Regular, c("palette.muted"), room - w - 10.0);
+            self.text.draw_fit(cv, &count, end + 10.0, base, 11.5, Weight::Regular, c("palette.muted"), left);
         }
         hudmenu::icon_button(cv, p.bin, "ui/trash", self.fx.get(Hit::Bin), !self.can_clear());
         widgets::switch(cv, p.switch.0, p.switch.1, self.on.value());

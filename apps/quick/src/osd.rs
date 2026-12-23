@@ -84,13 +84,19 @@ fn microphone(what: &str) -> Option<Shown> {
     Some(Shown { icon: n.icon(Target::Source), percent: n.volume, off: n.muted })
 }
 
+/// A round step, or the light's own smallest one when that is bigger: every press of
+/// a key changes something.
+fn light_step(now: f32, finest: f32, up: bool) -> f32 {
+    let to = step((now * 100.0).round() as u32, up) as f32 / 100.0;
+    if up { to.max(now + finest) } else { to.min(now - finest) }.clamp(0.0, 1.0)
+}
+
 fn light(b: Option<Backlight>, icon: &'static str, what: &str) -> Option<Shown> {
     let b = b?;
-    let to = match what {
-        "up" | "down" => step((b.get() * 100.0).round() as u32, what == "up").min(100),
-        _ => return None,
-    };
-    b.set(to as f32 / 100.0);
+    if !matches!(what, "up" | "down") {
+        return None;
+    }
+    b.set(light_step(b.get(), b.finest(), what == "up"));
     // As it is now: a coarse light has fewer steps than we asked for.
     Some(Shown { icon, percent: (b.get() * 100.0).round() as u32, off: false })
 }
@@ -183,5 +189,15 @@ mod tests {
         assert_eq!([step(0, false), step(3, false), step(42, false), step(45, false), step(100, false)], [0, 0, 40, 40, 95]);
         // A volume already past 100 is not pulled down by "up".
         assert_eq!((step(130, true), step(130, false)), (130, 125));
+    }
+
+    #[test]
+    fn a_coarse_light_moves_by_its_own_steps() {
+        let third = 1.0 / 3.0;
+        assert_eq!((light_step(third, third, true) * 3.0).round(), 2.0);
+        assert_eq!((light_step(third, third, false) * 3.0).round(), 0.0);
+        assert_eq!((light_step(0.0, third, false), light_step(1.0, third, true)), (0.0, 1.0));
+        // A fine one keeps to round numbers.
+        assert_eq!((light_step(0.42, 0.001, true), light_step(0.42, 0.001, false)), (0.45, 0.40));
     }
 }

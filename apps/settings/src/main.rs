@@ -1440,6 +1440,11 @@ impl App for SettingsApp {
                 if let Some(c) = cat {
                     self.select(cx, c);
                 }
+                // One setting of it, by its key: what the launcher found.
+                if let Some(e) = words.next().and_then(|k| INDEX.iter().find(|e| e.key == k)) {
+                    self.v.reveal = Some(e.key);
+                    self.mark(cx);
+                }
             }
             "close" => self.close(cx),
             "toggle" if self.id.is_some() => self.close(cx),
@@ -1609,18 +1614,25 @@ impl App for SettingsApp {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let arg = args.first().map(String::as_str);
+    // A program that starts this one passes the whole message as one word.
+    let arg = args.first().and_then(|a| a.split(' ').next());
     if arg == Some(lite_tailscale::daemon::FLAG) {
         std::process::exit(lite_tailscale::daemon::run());
     }
     if arg == Some(lite_ai::ollama::daemon::FLAG) {
         std::process::exit(lite_ai::ollama::daemon::run());
     }
+    // The settings by name, for the launcher's search.
+    if arg == Some("index") {
+        i18n::load(APP, include_str!("../i18n/en.json"));
+        print!("{}", nav::index());
+        return;
+    }
     // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
     let msg = args.join(" ").trim().to_string();
     let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "background" | "tailscale" | "debug"));
     if !known {
-        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | background | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
         std::process::exit(2);
     }
     if !msg.is_empty() && bus::send(APP, &msg) {

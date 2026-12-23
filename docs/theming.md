@@ -305,7 +305,7 @@ words).
 
 | Key | Kind | Default | What it is |
 |---|---|---|---|
-| `overview.backdrop` | color | `@background/93%` | Backdrop |
+| `overview.backdrop` | color | `@background` | Backdrop |
 | `overview.desk` | color | `@veil/7%` | A workspace's area |
 | `overview.tile` | color | `@panel` | A window's tile |
 | `overview.faded` | color | `@background/72%` | Over the windows the search leaves out |

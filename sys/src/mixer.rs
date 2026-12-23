@@ -91,6 +91,9 @@ pub struct Status {
     pub server: String,
     pub sinks: Vec<Node>,
     pub sources: Vec<Node>,
+    /// The apps that play now, one each (a sound server knows them, ALSA does not);
+    /// the id holds the numbers of an app's streams.
+    pub apps: Vec<Node>,
 }
 
 impl Status {
@@ -145,6 +148,23 @@ impl Mixer {
         match self {
             Mixer::Pactl => pactl(&[if t == Target::Sink { "set-sink-volume" } else { "set-source-volume" }, &node.id, &format!("{percent}%")]),
             Mixer::Alsa => alsa_card_ctl(&node.id).and_then(|c| c.set_volume(t, percent).map_err(|e| e.to_string())),
+        }
+    }
+
+    /// The volume of one app ([`Status::apps`]).
+    pub fn set_app_volume(&self, app: &Node, percent: u32) -> Result<(), String> {
+        self.each_stream(app, "set-sink-input-volume", &format!("{}%", percent.min(app.max)))
+    }
+
+    pub fn set_app_mute(&self, app: &Node, muted: bool) -> Result<(), String> {
+        self.each_stream(app, "set-sink-input-mute", if muted { "1" } else { "0" })
+    }
+
+    fn each_stream(&self, app: &Node, what: &str, to: &str) -> Result<(), String> {
+        match self {
+            // One that ended a moment ago is no failure while another goes on.
+            Mixer::Pactl => app.id.split(' ').map(|id| pactl(&[what, id, to])).reduce(Result::or).unwrap_or(Ok(())),
+            Mixer::Alsa => Err("ALSA has no volume for each app".into()),
         }
     }
 
@@ -287,6 +307,7 @@ fn pactl_status() -> Status {
         .into_iter()
         .filter(|n| !n.id.ends_with(".monitor"))
         .collect();
+    s.apps = parse_streams(&pactl_out(&["list", "sink-inputs"]).unwrap_or_default());
     s
 }
 
@@ -345,6 +366,32 @@ pub fn parse_pactl_list(text: &str, head: &str, default: &str) -> Vec<Node> {
         }
     }
     finish(cur.take(), &mut props, &mut out);
+    out
+}
+
+/// `pactl list sink-inputs` as one node for each app: a browser has a stream for
+/// every tab.
+pub fn parse_streams(text: &str) -> Vec<Node> {
+    let mut out: Vec<Node> = Vec::new();
+    for block in text.split("Sink Input #").skip(1) {
+        let id: String = block.chars().take_while(char::is_ascii_digit).collect();
+        let prop = |k: &str| {
+            let v = block.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix(" = "))?;
+            Some(v.trim_matches('"').to_string()).filter(|v| !v.is_empty())
+        };
+        let Some(name) = prop("application.name").or_else(|| prop("application.process.binary")).or_else(|| prop("media.name")) else { continue };
+        let line = |k: &str| block.lines().find_map(|l| l.trim().strip_prefix(k)).unwrap_or("");
+        let volume: u32 = line("Volume: ").split('/').filter_map(|p| p.trim().strip_suffix('%')?.trim().parse().ok()).max().unwrap_or(0);
+        let muted = line("Mute: ") == "yes";
+        match out.iter_mut().find(|n| n.label == name) {
+            Some(n) => {
+                n.id += &format!(" {id}");
+                n.volume = n.volume.max(volume);
+                n.muted &= muted;
+            }
+            None => out.push(Node { id, label: name, volume, max: volume.max(100), muted, has_volume: true, running: true, ..Default::default() }),
+        }
+    }
     out
 }
 
@@ -699,6 +746,14 @@ mod tests {
         assert_eq!(volume_icon(33), "hud/volume-1");
         assert_eq!(volume_icon(34), "hud/volume-2");
         assert_eq!(volume_icon(67), "hud/volume-3");
+    }
+
+    #[test]
+    fn an_app_with_two_streams_is_one_row() {
+        let text = "Sink Input #42\n\tDriver: PipeWire\n\tMute: no\n\tVolume: front-left: 32768 /  50% / -18.06 dB,   front-right: 32768 /  50% / -18.06 dB\n\t        balance 0.00\n\tProperties:\n\t\tmedia.name = \"A song\"\n\t\tapplication.name = \"Firefox\"\n\nSink Input #57\n\tMute: yes\n\tVolume: mono: 45875 /  70% / -9.29 dB\n\tProperties:\n\t\tapplication.name = \"Firefox\"\n\nSink Input #60\n\tMute: yes\n\tVolume: mono: 0 /   0% / -inf dB\n\tProperties:\n\t\tapplication.name = \"\"\n\t\tapplication.process.binary = \"mpv\"\n";
+        let a = parse_streams(text);
+        assert_eq!(a.iter().map(|n| (n.label.as_str(), n.id.as_str(), n.volume, n.muted)).collect::<Vec<_>>(), [("Firefox", "42 57", 70, false), ("mpv", "60", 0, true)]);
+        assert!(parse_streams("").is_empty());
     }
 
     #[test]

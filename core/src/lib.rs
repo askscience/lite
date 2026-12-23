@@ -25,6 +25,7 @@ pub mod settings;
 pub mod status;
 pub mod sway;
 pub mod system;
+pub mod text;
 pub mod theme;
 pub mod wallpaper;
 pub mod widgets;

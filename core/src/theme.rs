@@ -64,7 +64,7 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.check", "#ffffff"),
     Entry::color("power.poweroff", "#ff8076"),
     // Workspace overview.
-    Entry::color("overview.backdrop", "@background/93%"),
+    Entry::color("overview.backdrop", "@background"),
     Entry::color("overview.desk", "@veil/7%"),
     Entry::color("overview.tile", "@panel"),
     Entry::color("overview.faded", "@background/72%"),

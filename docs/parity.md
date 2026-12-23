@@ -33,7 +33,8 @@ nothing built until it is shown, and a cost measured on the netbook
 | Weather chip and menu: now and five days, Open-Meteo (`weatherMenu.js`, `weatherShared.js`) | done | lite-bar starts the short-lived `lite-bar-weather` every 30 min while online; `~/.cache/lite/weather.json`; place from `weather.conf` or the time zone | |
 | Weather place | done | Settings, Language and region: a city; empty, the time zone's. GeoClue: see [Not ported](#not-ported) | |
 | Sound chip and menu: big percentage, slider, mute, outputs, inputs (`hudAudio.js`, `audioMenu.js`) | done | lite-sys `mixer`: a sound server through `pactl` when one runs, else ALSA's kernel controls (no libasound) | |
-| Sound: test chime, per-app volumes | missing | a chime through lite-audio once it has a player; per-app volume only with a sound server (`pactl` sink-inputs) | S / M |
+| Sound: a volume for each app | done | in the Sound menu, with a sound server (`pactl` sink-inputs); ALSA alone has no such thing | |
+| Sound: test chime | missing | through lite-audio | S |
 | Network chip and menu: Wi-Fi on/off, networks, password, saved networks, forget, wired (`hudNetwork.js`, `networkMenu.js`) | done | lite-sys `wifi`: NetworkManager, else iwd, else wpa_supplicant's control socket; chip from the kernel (rtnetlink, rfkill) | |
 | Network: hidden network | done | the plus in the Network menu, with each of the three managers. LiteAura joins no enterprise networks and has no VPN or hotspot in its menu either | |
 | Bluetooth chip and menu: on/off, connected, paired, nearby, connect, forget (`hudBluetooth.js`, `bluetoothMenu.js`) | done | lite-sys `bt`: BlueZ over D-Bus, only when the kernel has an adapter | |
@@ -80,7 +81,8 @@ nothing built until it is shown, and a cost measured on the netbook
 | Feature (LiteAura) | Lite | How on sway | Size |
 |---|---|---|---|
 | Launcher: grid, search, open (`launcher.js`) | done | lite-launcher | |
-| Launcher: settings search, files and app content search | missing | Settings exposes its pages as data; lite-files has a search MCP tool to ask | M |
+| Launcher: settings and files in the search | done | `lite-settings index`, and the names in the home, read while the launcher is open | |
+| Launcher: the contents of apps in the search | missing | each app's MCP search, or its store read directly | M |
 | Launcher: running dot, focus the running app instead of a second copy | done | sway's window list when it opens; a middle click opens a copy | |
 | Launcher: badges and recent files | missing | from each app's state files | S |
 | Window overview: every window of every workspace as cards (`overview.js`, `overviewGrid.js`) | done | lite-overview: pictures of the visible windows, copied once before it opens; the app's icon elsewhere and on slow machines. Drag to move, close, search | |
@@ -173,11 +175,11 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 
 ## What remains
 
-1. **Launcher**: Settings pages, files and apps' contents in the search; badges.
+1. **Launcher**: apps' contents in the search; badges and recent files.
 2. **Workspace save and restore** across sessions.
 3. **Continuous gestures** and **pinch zoom**: L, after measuring what they cost on
    the netbook. Text input (text-input-v3) in lite-ui, for the on-screen keyboard.
-4. **Sound**: a test chime, a volume for each app. Notification tones.
+4. **Sound**: a test chime, notification tones.
 5. **Dock**: badges, magnify. **AI desktop snapshot**.
 6. The bar's own rows above (position, autohide, dividers, page arrows), tiling and
    gaps belong with the work on the menu bar and tiling.
