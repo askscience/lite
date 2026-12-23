@@ -40,7 +40,13 @@ browsers).
 
 It moves only while somebody can see it. It rests when windows fill the screens (tiles, a
 maximized or fullscreen one), when a screen is off or locked (the compositor asks for no
-frames then) and after two minutes without input, and goes on from the same frame.
+frames then) and after two minutes without input, and goes on from the same frame. sway does
+not tell when a floating window is moved or resized, so with one on screen the windows are
+looked at every two seconds, only while the film plays or such a window covers it.
+
+The session has sway enlarge smoothly (`scale_filter linear` in
+[the sway config](session.md#the-sway-config)): by itself it shows hard blocks where a film
+smaller than the screen meets a whole scale.
 
 | | Two cores or fewer | Others |
 |---|---|---|

@@ -26,6 +26,9 @@ use crate::film::{Area, Film};
 const IDLE: Duration = Duration::from_secs(120);
 /// Windows come and go in groups: the screen is looked at once they rest.
 const REST: Duration = Duration::from_millis(150);
+/// sway does not say when a floating window is moved or resized: with one on screen the
+/// look is repeated this often.
+const AGAIN: Duration = Duration::from_secs(2);
 /// How far around a window it counts as covered: the gaps between tiles, the borders.
 const AROUND: i32 = 24;
 
@@ -53,6 +56,8 @@ pub struct Moving {
     /// sway's window and workspace events, to know whether windows cover the screens.
     ipc: Option<Ipc>,
     covered: bool,
+    /// Whether a floating window is on screen.
+    floats: bool,
     look_at: Option<Instant>,
 }
 
@@ -149,7 +154,7 @@ impl Moving {
         let ms = film.step(&mut canvas).map_err(|e| eprintln!("lite-background: the moving wallpaper: {e}")).ok()??;
         let due = Instant::now() + Duration::from_millis(ms as u64);
         let ipc = Ipc::connect_to(r#"["window","workspace"]"#);
-        let mut m = Moving { which, film, canvas, screens: Vec::new(), due: Some(due), idle: None, away: false, look_at: ipc.is_some().then(Instant::now), ipc, covered: false };
+        let mut m = Moving { which, film, canvas, screens: Vec::new(), due: Some(due), idle: None, away: false, look_at: ipc.is_some().then(Instant::now), ipc, covered: false, floats: false };
         m.outputs(cx);
         Some(m)
     }
@@ -197,15 +202,22 @@ impl Moving {
             self.look_at = Some(Instant::now() + REST);
         }
         if !alive {
-            (self.ipc, self.covered, self.look_at) = (None, false, None);
+            (self.ipc, self.covered, self.floats, self.look_at) = (None, false, false, None);
         }
     }
 
     fn look(&mut self) {
         let Some(ipc) = self.ipc.as_mut() else { return };
         let areas = ipc.free_areas();
-        let windows: Vec<_> = ipc.windows().into_iter().filter(|w| w.visible).map(|w| w.rect).collect();
+        let mut windows = ipc.windows();
+        windows.retain(|w| w.visible);
+        self.floats = windows.iter().any(|w| w.floating && !w.fullscreen);
+        let windows: Vec<_> = windows.iter().map(|w| w.rect).collect();
         self.covered = !areas.is_empty() && areas.iter().all(|a| covers(a.1, &windows));
+        // While it plays, the next frame asks for the next look.
+        if self.covered && self.floats && !self.away {
+            self.look_at = Some(Instant::now() + AGAIN);
+        }
     }
 
     fn paused(&self) -> bool {
@@ -220,11 +232,15 @@ impl Moving {
     /// Shows the next frame when it is time. An error: the film cannot be played on.
     pub fn tick(&mut self) -> io::Result<()> {
         let now = Instant::now();
+        let away = self.idle.as_mut().is_some_and(Idle::now);
+        if self.away && !away && self.ipc.is_some() {
+            self.look_at = Some(now);
+        }
+        self.away = away;
         if self.look_at.is_some_and(|t| now >= t) {
             self.look_at = None;
             self.look();
         }
-        self.away = self.idle.as_mut().is_some_and(Idle::now);
         for s in &self.screens {
             s.target.pump(None);
         }
@@ -234,6 +250,9 @@ impl Moving {
                 // After a pause it goes on from here, with nothing to catch up.
                 if now - due > ms { now + ms } else { due + ms }
             });
+            if self.floats && self.look_at.is_none() {
+                self.look_at = Some(now + AGAIN);
+            }
             let size = self.film.size;
             for s in &mut self.screens {
                 for list in s.stale.iter_mut().chain([&mut s.fresh]) {

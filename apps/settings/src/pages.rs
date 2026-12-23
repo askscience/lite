@@ -123,7 +123,8 @@ impl View {
     pub fn slider_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, value: f32, s: Slider, readout: &str, pos: Pos) -> f32 {
         let cw = 260.0f32.min(w - 2.0 * PAD_X);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, 28.0), pos, None);
-        let rw = if readout.is_empty() { 0.0 } else { 44.0 };
+        // The longest value there is: the track must not change while it is dragged.
+        let rw = if readout.is_empty() { 0.0 } else { (self.text.width("000 ms", 12.5, Weight::Regular) + 6.0).max(44.0) };
         let (x0, x1) = (p.control.0 + 8.0, p.control.0 + p.control.2 - 8.0 - rw);
         let v = match self.drag {
             Some((d, v)) if d == s => v,

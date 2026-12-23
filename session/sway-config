@@ -6,6 +6,9 @@ set $term sh -c 'command -v lite-terminal >/dev/null && exec lite-terminal || ex
 # No swaybg: lite-background draws it. No Xwayland: Wayland apps only.
 xwayland disable
 swaybg_command -
+# A film smaller than the screen (a moving background) is enlarged smoothly: sway's own
+# choice is hard blocks on a screen with a whole scale.
+output * scale_filter linear
 font pango:Roboto 10
 
 # The keyboard layout is the system's: lite-session sets XKB_DEFAULT_LAYOUT
@@ -16,7 +19,7 @@ input type:touchpad {
     natural_scroll disabled
     dwt enabled
 }
-# What the user chose in Settings > Desktop, again after every reload.
+# What the user chose in Settings > Mouse, touchpad, keyboard, again after every reload.
 exec_always lite-background input
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.

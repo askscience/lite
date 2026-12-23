@@ -110,8 +110,9 @@ class Shell:
         self.bin, self.out = os.path.abspath(a.bin), a.out
         os.makedirs(self.out, exist_ok=True)
         size = tuple(int(v) for v in a.size.split("x"))
-        self.sway = ct.Sway(False, a.scale, size, extra="seat seat0 fallback true\nfocus_follows_mouse no")
+        self.sway = ct.Sway(False, a.scale, size, extra="seat seat0 fallback true\nfocus_follows_mouse no\noutput * scale_filter linear")
         self.w, self.h = self.sway.logical
+        self.scale = a.scale
         run = self.sway.dir
         self.home = os.path.join(run, "home")
         os.makedirs(os.path.join(self.home, ".config/lite"))
@@ -634,6 +635,16 @@ def moving(s):
     time.sleep(0.6)
     wake()
     s.check("the tile floats again: it goes on", moves())
+    s.sway.msg(f'[app_id="lite-calculator"] resize set {round(s.w)} {round(s.h)}, move absolute position 0 0')
+    time.sleep(2.5)
+    wake()
+    s.check("a floating window grows over the screen: it rests", not moves())
+    t = used()
+    s.check(f"and looks again now and then: {t[0]:.1f}% of a core", t[0] <= 0.6)
+    s.sway.msg('[app_id="lite-calculator"] resize set 300 400')
+    time.sleep(2.5)
+    wake()
+    s.check("it shrinks: it goes on", moves())
     s.sway.msg('[app_id="lite-calculator"] fullscreen enable')
     wake()
     rests("a fullscreen window")
@@ -693,6 +704,24 @@ def theme(s):
     s.key(1)
     time.sleep(0.5)
     s.cost("the theme editor, closed", p)
+    # Narrow: one pane at a time, and all of it by keyboard.
+    s.sway.msg(f"output HEADLESS-1 mode --custom {round(640 * s.scale)}x{round(600 * s.scale)}")
+    time.sleep(0.6)
+    s.tell("lite-theme", "open")
+    time.sleep(0.8)
+    s.shot("theme-narrow")
+    s.key(15)
+    s.key(15)
+    for _ in range(11):
+        s.key(108)
+    s.shot("theme-narrow-down")
+    s.key(28)
+    time.sleep(0.6)
+    s.shot("theme-narrow-section")
+    s.key(1)
+    time.sleep(0.6)
+    s.shot("theme-narrow-back")
+    s.key(1)
 
 
 def keys(s):
