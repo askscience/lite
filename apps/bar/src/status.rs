@@ -249,42 +249,35 @@ impl Status {
 
     /// The chips right to left from `right`; returns their rectangles and the x
     /// where they end on the left.
-    pub fn paint_right(&self, cv: &mut Canvas, text: &mut Text, right: f32, bg: &mut dyn FnMut(&mut Canvas, R, Chip)) -> (Vec<(R, Chip)>, f32) {
+    pub fn paint_right(&self, cv: &mut Canvas, right: f32, bg: &mut dyn FnMut(&mut Canvas, R, Chip)) -> (Vec<(R, Chip)>, f32) {
         let ink = lite_core::theme::c("bar.icon");
         let off = lite_core::theme::c("bar.icon_off");
-        let dim = lite_core::theme::c("bar.date");
         let mut out = Vec::new();
         let mut x = right;
-        let mut chip = |cv: &mut Canvas, text: &mut Text, glyph: &str, label: Option<(&str, lite_ui::tiny_skia::Color)>, color: lite_ui::tiny_skia::Color, kind: Chip| {
-            let lw = label.map(|(l, _)| text.width(l, 12.5, Weight::Regular) + 4.0).unwrap_or(0.0);
-            let w = 30.0 + lw;
-            let r = (x - w, 3.0, w, 24.0);
+        let mut chip = |cv: &mut Canvas, glyph: &str, color: lite_ui::tiny_skia::Color, kind: Chip| {
+            let r = (x - 30.0, 3.0, 30.0, 24.0);
             bg(cv, r, kind);
             icon::draw(cv, glyph, r.0 + 15.0, 15.0, 18.0, color);
-            if let Some((l, c)) = label {
-                text.draw(cv, l, (r.0 + 26.0).round(), 20.0, 12.5, Weight::Regular, c);
-            }
             out.push((r, kind));
             x = r.0 - 2.0;
         };
-        let low = lite_core::theme::c("bar.battery_low");
+        // The icon says the level; the percentage is in the menu it opens.
         if let Some(b) = &self.battery {
-            let pct = format!("{}%", b.percent);
-            chip(cv, text, b.icon(), Some((&pct, if b.low() { low } else { dim })), if b.low() { low } else { ink }, Chip::Battery);
+            chip(cv, b.icon(), if b.low() { lite_core::theme::c("bar.battery_low") } else { ink }, Chip::Battery);
         } else if self.backlight {
-            chip(cv, text, "ui/brightness", None, ink, Chip::Battery);
+            chip(cv, "ui/brightness", ink, Chip::Battery);
         }
         if let Some(g) = self.bt_icon {
-            chip(cv, text, g, None, if g == "hud/bluetooth-off" { off } else { ink }, Chip::Bluetooth);
+            chip(cv, g, if g == "hud/bluetooth-off" { off } else { ink }, Chip::Bluetooth);
         }
         if let Some(g) = self.link.icon() {
-            chip(cv, text, g, None, if self.link.dim() { off } else { ink }, Chip::Network);
+            chip(cv, g, if self.link.dim() { off } else { ink }, Chip::Network);
         }
         let (glyph, muted) = match self.volume {
             Some((v, m)) => (if m { "hud/volume-muted" } else { mixer::volume_icon(v) }, m),
             None => ("hud/volume-muted", true),
         };
-        chip(cv, text, glyph, None, if muted { off } else { ink }, Chip::Sound);
+        chip(cv, glyph, if muted { off } else { ink }, Chip::Sound);
         (out, x)
     }
 

@@ -244,7 +244,7 @@ impl App for Bar {
             right = kb.0 - 2.0;
         }
         // The status chips (LiteAura's glyphs), then the workspaces.
-        let (chips, x) = self.st.paint_right(cv, &mut self.text, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
+        let (chips, x) = self.st.paint_right(cv, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
         self.buttons.extend(chips.into_iter().map(|(r, k)| (r, Button::Chip(k))));
         let ww = self.ws.width(&self.text);
         self.ws_zones = if ww > 0.0 { self.ws.paint(cv, &mut self.text, (x - 10.0 - ww).round(), &|i| fx.get(Button::Workspace(i))) } else { Vec::new() };
