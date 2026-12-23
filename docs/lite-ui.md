@@ -33,7 +33,9 @@ a new program can use it without lite-core.
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
-| `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
+| `backdrop` | a picture as the ground of a card, fading into a color taken from it: `Backdrops`, `Fade`, `Tones`, `dominant`, `cover` |
+| `recents` | the content of the Recent widgets: the first file's page large, the others as rows |
+| `widget` | the content of a desktop widget card: its color (`Hue`, `character`, `tint`, `ground`), `body`, `head`, `count`, `ring`, `line`, `hill`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
 | `edges` | the sides and corners of a window that resize it: `at` (which one is at a point), run by the runtime for every window ([Windows](#windows)) |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password, switch and choice fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
@@ -1285,21 +1287,62 @@ The content of a desktop widget, inside the card lite-core's `widgets::paint_car
 draws. Lay out once (data or size changed), paint on every frame.
 
 ```rust
+widget::character(Hue::Teal);                                 // once, or before each card
 let card = lw::paint_card(cv, w, h);
 let b = widget::body(card);                                   // 14 px x 16 px padding
-let top = widget::head(cv, &mut text, b, Some(my::calendar), &label_upper, "3", hover_head);
+let top = widget::head(cv, &mut text, b, Some(my::calendar), &label, "3", hover_head);
 let e = widget::empty_layout(&text, (b.0, top, b.2, b.1 + b.3 - top), Some(open_label)); // keep it
 widget::empty(cv, &mut text, &e, my::calendar, msg, Some(open_label), hover_button);
 widget::row(cv, &mut text, r, Some(Art::Dot(color)), title, "Tomorrow 10:00", 0.0, hover);
 let n = widget::fit_rows(rows.iter().map(|_| widget::ROW_H), widget::ROW_GAP, room);
-widget::meter(cv, (b.0, y, b.2, 4.0), 0.4);
-widget::tiles_layout(area, people.len(), 0, true, &mut rects); // then widget::tile(...) each
-widget::action(cv, cx, cy, my::record, widget::Tone::Danger, hover);
+widget::ring(cv, cx, cy, 30.0, 6.0, 0.4, widget::tint(), track);
+widget::line(cv, (b.0, y, b.2, 4.0), 0.4, widget::tint(), track);
 ```
 
-The head is drawn in `widget.title` when the app registered it (lite-core does),
-else `palette.muted`; its label is shown in capitals: pass `widget::upper(label)`
-made once at layout.
+**Color.** A card has the color of what it shows: `Hue::Teal` and its sisters for an
+app, `Hue::Of(r, g, b)` (or `Color::into`) for a note's, a list's or a calendar's.
+The ground is a deep shade of it in a dark theme and a pale one in a light theme, mixed
+with the theme's panel until `palette.muted` reaches 4.5:1 on it, and it softens
+towards the panel downwards. `tint()` is the same color as text, readable on that
+ground; `on(color)` is what to draw on a plate of a color. A test measures every hue.
+
+**One large thing.** `count` (a number and what it counts), `stat`, a `ring` with its
+number, a title over a picture. The rest is `row`s and small text. Main actions are
+`action` (56 px) and `disc`/`round`, never a button with words. `hill` draws a history
+as the card's ground. An empty state says what to do at the bottom left with the icon on
+a plate above it, and has a round button when there is something to open.
+
+### backdrop
+
+A picture as the ground of a card, as in the Music, Photos, Videos, Feeds, Reader and
+Screenshot widgets. `Backdrops` belongs to the process: it makes each picture on a
+worker once per picture, size and theme, and keeps the finished one for each card.
+Painting only copies it.
+
+```rust
+let fade = Fade::Right { picture: 250.0, text: 170.0 };       // logical px in the card
+let load = || Box::new(move |w, h| decode_cover(&path, w, h)) as Load; // on the worker
+let (tones, there) = self.backdrops.paint(cv, id as u64, card, radius, fade, Some((&key, load)), plain);
+text.draw(cv, title, x, y, 18.0, Weight::Medium, tones.text);
+```
+
+- `Fade::Right` and `Fade::Down` go over to the picture's dominant color, made deep (or
+  pale) by `Tones::of`; `Fade::Under { text }` keeps the picture whole with a veil only
+  under the text; `Fade::None` has no text on it.
+- Under the text the veil is as strong as the picture needs: every pixel there reaches
+  4.5:1 against `tones.muted`. Write in `tones`, not in the theme's colors.
+- Without a picture the ground is a gradient in `plain`.
+- Poll `fd()` and call `take()`: true means that cards have to be painted. While another
+  size is being made the old one is shown, stretched. `forget(slot)` when a card goes,
+  `bytes()` for what is kept (4 bytes per device pixel of each card).
+- There is no blur here, on any machine.
+- `cover(pm, w, h)` cuts a picture to a size, `cover_at` with the part to keep.
+
+### recents
+
+What the Recent widgets of Word, Calc, Impress, PDF and the editor share:
+`Recents::layout` once, `paint`, `hit` (`Hit::Card`, `New`, `File(n)`). The app draws the
+first file's page in `recents.page` (`sheet` is the paper).
 
 ### richtext
 
@@ -1430,7 +1473,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `waveform.js` | `waveform`; `timeline::sound` inside a clip |
 | `levelMeter.js` | `fader::Meter` on a strip; `waveform::meter` in a side column |
 | `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
-| `widgetRecent.js` | not yet |
+| `widgetRecent.js` | `recents::Recents` |
 | plugin `editor/web/view.js` (no shared component) | `code`: `CodeView`, `Buffer`, `Decor` |
 | `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
 | `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |

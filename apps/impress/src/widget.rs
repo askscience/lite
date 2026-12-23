@@ -22,5 +22,5 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
 }
 
 pub fn run() {
-    widget::run(Kind { app: APP, store: STORE, icon: app_icon, label: "plugin.impress.widget.label", empty: "plugin.impress.widget.empty", first_page });
+    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Orange, slide: true, empty: "plugin.impress.widget.empty", first_page });
 }

@@ -245,6 +245,18 @@ fn worker(shared: &Shared, tx: &Sender<Drawn>, tell: &UnixStream) {
     }
 }
 
+/// Draws one picture from the tiles kept on disk alone, for the widgets: `None` when
+/// there is none of the place and no line to show either.
+pub fn offline(a: &Ask) -> Option<Picture> {
+    crate::nice();
+    let mut mem = Memory { lang: a.lang.clone(), ..Memory::new(12 << 20) };
+    let (pieces, _) = gather(&render::keys(&a.want), &Source::new(tiles::cache_dir()), &mut mem);
+    if pieces.is_empty() && a.lines.is_empty() {
+        return None;
+    }
+    render::draw(&a.want, a.scale, a.look, &pieces, &a.lines, &mut Text::new())
+}
+
 /// Draws one picture from the tiles in `dir` alone, for the tests.
 #[cfg(test)]
 pub fn draw_from(dir: &std::path::Path, a: &Ask) -> Option<Picture> {

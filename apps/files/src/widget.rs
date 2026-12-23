@@ -4,12 +4,11 @@
 //! surface (see `lite_core::widgets::Host`). Sizes:
 //!
 //! * 2x2: the latest files, one row each (thumbnail or icon, name, folder);
-//! * 4x2: a strip of square thumbnails with the names;
-//! * 4x4: the folders those files are in as chips, then the files with their
-//!   folder and time.
+//! * 4x2: a strip of tall thumbnails with the names, and the disk as a ring;
+//! * 4x4: the folders those files are in, then the files with their folder and time.
 //!
-//! Every size ends with the free space on the home's disk and a meter (red
-//! under 10 %). The files are the window's Recent place (`fs_util::recent`,
+//! What is not a picture has a plate in the color of its kind. The free space on the
+//! home's disk is a line at the bottom (a ring on the 4x2 card), red under 10 %. The files are the window's Recent place (`fs_util::recent`,
 //! the classic folders' newest files), read again on `refresh` (the window
 //! sends it after every change), every two minutes, and on `reload` (the
 //! layout changed). Thumbnails come from the window's worker and disk cache, so
@@ -26,9 +25,9 @@ use lite_files_core::fs_util;
 use std::os::fd::BorrowedFd;
 
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{blend_pixmap_px, fill_rrect, Canvas};
+use lite_ui::canvas::{fill_rrect, Canvas};
 use lite_ui::color::fade;
-use lite_ui::tiny_skia::Pixmap;
+use lite_ui::tiny_skia::{Pixmap, PixmapPaint};
 use lite_ui::widget::{self as wui, EmptyBox};
 use lite_ui::{i18n, icons, inside, theme, widgets, Text, Weight, R};
 
@@ -41,8 +40,11 @@ const LIMIT: usize = 24;
 /// Free space under this share of the disk shows as low.
 const LOW_FREE: f64 = 0.1;
 const DISK_H: f32 = 30.0;
-const CHIP_H: f32 = 28.0;
-const TILE_NAME: f32 = 18.0;
+/// A folder's plate and its name under it.
+const FOLDER: (f32, f32) = (42.0, 18.0);
+const TILE_NAME: f32 = 20.0;
+/// The disk's part of the 4x2 card.
+const RING_W: f32 = 96.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -68,8 +70,8 @@ struct Surf {
     shape: Shape,
     /// Entry index and its rectangle.
     files: Vec<(usize, R)>,
-    /// Folder (home-relative), its label fitted, its rectangle.
-    chips: Vec<(String, String, R)>,
+    /// Folder (home-relative), its label, its rectangle.
+    folders: Vec<(String, String, R)>,
     disk: Option<R>,
     empty: Option<(EmptyBox, String, Option<String>)>,
     hits: Vec<(R, Hit)>,
@@ -151,6 +153,26 @@ fn bytes(n: u64) -> String {
     model::format_size(n)
 }
 
+/// The color of a kind of file.
+fn hue(c: Class) -> wui::Hue {
+    use wui::Hue;
+    match c {
+        Class::Image => Hue::Teal,
+        Class::Video => Hue::Red,
+        Class::Audio => Hue::Violet,
+        Class::Archive => Hue::Amber,
+        Class::Pdf => Hue::Orange,
+        _ => Hue::Blue,
+    }
+}
+
+/// The plate of a file with no picture.
+fn plate(cv: &mut Canvas, e: &Entry, r: R, radius: f32, on: bool) {
+    let c = hue(e.class).color(&theme::current());
+    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(c, if on { 0.3 } else { 0.18 }));
+    view::draw_icon(cv, view::entry_icon(e), r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, (r.2.min(r.3) * 0.44).clamp(16.0, 34.0).round(), c);
+}
+
 impl Widgets {
     fn load(&mut self) {
         match lite_files_core::actions::block_on(fs_util::recent(&self.home, LIMIT)) {
@@ -177,7 +199,7 @@ impl Widgets {
     fn layout(&mut self, i: usize) {
         let s = &mut self.surfs[i];
         s.files.clear();
-        s.chips.clear();
+        s.folders.clear();
         s.hits.clear();
         s.empty = None;
         s.disk = None;
@@ -187,15 +209,21 @@ impl Widgets {
         s.shape = shape_of(s.item.w, s.item.h);
         let f = lw::FRAME as f32;
         let b = wui::body((f, f, s.w - 2.0 * f, s.h - 2.0 * f));
-        s.label = wui::upper(i18n::t("plugin.files.widget.recent.name"));
+        s.label = String::from(i18n::t("plugin.files.widget.recent.name"));
         s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let mut bottom = b.1 + b.3;
+        let mut width = b.2;
         if self.space.is_some() && !self.failed {
-            s.disk = Some((b.0, bottom - DISK_H + 6.0, b.2, DISK_H - 6.0));
-            bottom -= DISK_H + 4.0;
+            if s.shape == Shape::Strip {
+                s.disk = Some((b.0 + b.2 - RING_W, b.1, RING_W, b.3));
+                width -= RING_W + 18.0;
+            } else {
+                s.disk = Some((b.0, bottom - DISK_H + 6.0, b.2, DISK_H - 6.0));
+                bottom -= DISK_H + 4.0;
+            }
         }
-        let area = (b.0, top, b.2, (bottom - top).max(0.0));
+        let area = (b.0, top, width, (bottom - top).max(0.0));
         if self.failed || self.entries.is_empty() {
             let (msg, action) = if self.failed {
                 (i18n::t("plugin.files.widget.unavailable").to_string(), None)
@@ -211,14 +239,12 @@ impl Widgets {
         }
         match s.shape {
             Shape::Strip => {
-                // Square tiles, as many as fit across (LiteAura shows up to 8).
-                // At least four across a 4x2 card, LiteAura's strip.
-                let side = (area.3 - TILE_NAME).min((area.2 - 30.0) / 4.0).clamp(40.0, 96.0);
+                // Tall tiles, as many as fit across at 76 px or more.
                 let gap = 10.0;
-                let n = (((area.2 + gap) / (side + gap)).floor() as usize).clamp(1, 8).min(self.entries.len());
-                let gap = if n > 1 { ((area.2 - n as f32 * side) / (n as f32 - 1.0)).min(16.0) } else { 0.0 };
-                for k in 0..n {
-                    let r = (area.0 + k as f32 * (side + gap), area.1 + ((area.3 - side - TILE_NAME) / 2.0).max(0.0), side, side + TILE_NAME);
+                let n = (((area.2 + gap) / (76.0 + gap)).floor() as usize).clamp(1, 8);
+                let side = ((area.2 + gap) / n as f32 - gap).floor();
+                for k in 0..n.min(self.entries.len()) {
+                    let r = (area.0 + k as f32 * (side + gap), area.1, side, area.3);
                     s.hits.push((r, Hit::File(s.files.len())));
                     s.files.push((k, r));
                 }
@@ -226,21 +252,15 @@ impl Widgets {
             Shape::Rows | Shape::Tall => {
                 let mut y = area.1;
                 if s.shape == Shape::Tall {
-                    let mut x = area.0;
-                    for dir in recent_folders(&self.entries, 4) {
-                        let label = folder_label(&dir);
-                        let label = self.text.fit(&label, 12.5, Weight::Medium, 120.0);
-                        let w = 10.0 + 15.0 + 6.0 + self.text.width(&label, 12.5, Weight::Medium) + 12.0;
-                        if x + w > area.0 + area.2 {
-                            break;
-                        }
-                        let r = (x, y, w, CHIP_H);
-                        s.hits.push((r, Hit::Folder(s.chips.len())));
-                        s.chips.push((dir, label, r));
-                        x += w + 6.0;
+                    let gap = 10.0;
+                    let w = (area.2 - 3.0 * gap) / 4.0;
+                    for (n, dir) in recent_folders(&self.entries, 4).into_iter().enumerate() {
+                        let r = (area.0 + n as f32 * (w + gap), y, w, FOLDER.0 + FOLDER.1);
+                        s.hits.push((r, Hit::Folder(n)));
+                        s.folders.push((folder_label(&dir), dir, r));
                     }
-                    if !s.chips.is_empty() {
-                        y += CHIP_H + 10.0;
+                    if !s.folders.is_empty() {
+                        y += FOLDER.0 + FOLDER.1 + 12.0;
                     }
                 }
                 let row_h = if s.shape == Shape::Rows { 34.0 } else { wui::ROW_H };
@@ -293,7 +313,7 @@ impl Widgets {
                     label: String::new(),
                     shape: Shape::Rows,
                     files: Vec::new(),
-                    chips: Vec::new(),
+                    folders: Vec::new(),
                     disk: None,
                     empty: None,
                     hits: Vec::new(),
@@ -309,8 +329,9 @@ impl Widgets {
         }
     }
 
-    /// The thumbnail of a picture or video at `side`, asking for it when missing.
-    fn thumb(&mut self, k: usize, side: u32, round: f32, want: &mut Vec<Req>) -> Option<Rc<Pixmap>> {
+    /// The thumbnail of a picture or video at `w` by `h` device pixels, asking for it
+    /// when missing.
+    fn thumb(&mut self, k: usize, (w, h): (u32, u32), round: f32, want: &mut Vec<Req>) -> Option<Rc<Pixmap>> {
         let e = &self.entries[k];
         let src = match e.class {
             Class::Image => Source::Image,
@@ -318,12 +339,12 @@ impl Widgets {
             _ => return None,
         };
         let th = self.thumbs.as_mut()?;
-        if let Some(pm) = th.get(&e.rel, side, side) {
+        if let Some(pm) = th.get(&e.rel, w, h) {
             return Some(pm);
         }
         if !th.failed(&e.rel, e.modified) {
             if let Some(path) = model::abs(&self.home, &e.rel) {
-                want.push(Req { rel: e.rel.clone(), path, len: e.size, mtime: e.modified, w: side, h: side, src, round });
+                want.push(Req { rel: e.rel.clone(), path, len: e.size, mtime: e.modified, w, h, src, round });
             }
         }
         None
@@ -340,7 +361,11 @@ impl Widgets {
         let hover = self.surfs[i].hover;
         wui::head(cv, &mut self.text, b, Some(icons::history), &label, "", hover == Some(Hit::Head));
         if let Some(d) = self.surfs[i].disk {
-            self.paint_disk(cv, d, self.surfs[i].item.w >= 4);
+            if self.surfs[i].shape == Shape::Strip {
+                self.paint_ring(cv, d);
+            } else {
+                self.paint_disk(cv, d, self.surfs[i].item.w >= 4);
+            }
         }
         if let Some((e, msg, action)) = &self.surfs[i].empty {
             let icon: icons::IconFn = if self.failed { icons::info } else { icons::history };
@@ -349,17 +374,18 @@ impl Widgets {
         }
         let shape = self.surfs[i].shape;
         let mut want = Vec::new();
-        let chips = self.surfs[i].chips.clone();
-        for (n, (_, label, r)) in chips.iter().enumerate() {
+        for (n, (label, dir, r)) in self.surfs[i].folders.iter().enumerate() {
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 continue;
             }
             let on = hover == Some(Hit::Folder(n));
-            fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, if on { th.color("control.chip_active") } else { th.color("control.button_secondary") });
-            let dir = &chips[n].0;
-            view::draw_icon(cv, folder_icon(dir), r.0 + 10.0 + 7.5, r.1 + r.3 / 2.0, 15.0, muted);
-            self.text.draw(cv, label, r.0 + 31.0, (r.1 + r.3 / 2.0 + 12.5 * 0.36).round(), 12.5, Weight::Medium, fg);
+            fill_rrect(cv, r.0, r.1, r.2, FOLDER.0, 12.0, fade(wui::tint(), if on { 0.3 } else { 0.18 }));
+            view::draw_icon(cv, folder_icon(dir), r.0 + r.2 / 2.0, r.1 + FOLDER.0 / 2.0, 20.0, wui::tint());
+            let label = self.text.fit(label, 12.0, Weight::Regular, r.2);
+            self.text.draw_center(cv, &label, r.0 + r.2 / 2.0, (r.1 + FOLDER.0 + 15.0).round(), 12.0, Weight::Regular, muted);
         }
+        let k_dev = cv.scale();
+        let dev = move |v: f32| (v * k_dev).round() as u32;
         let files = self.surfs[i].files.clone();
         let today = crate::gallery::today();
         for (n, &(k, r)) in files.iter().enumerate() {
@@ -369,45 +395,34 @@ impl Widgets {
             let on = hover == Some(Hit::File(n));
             match shape {
                 Shape::Strip => {
-                    let side = r.2;
-                    let pm = self.thumb(k, side as u32, 10.0, &mut want);
+                    let (side, tall) = (r.2, r.3 - TILE_NAME);
+                    let pm = self.thumb(k, (dev(side), dev(tall)), 12.0 * k_dev, &mut want);
                     let e = &self.entries[k];
                     match pm {
                         Some(pm) => {
-                            blend_pixmap_px(cv, (*pm).as_ref(), 0, 0, pm.width(), pm.height(), r.0.round() as i32, r.1.round() as i32);
+                            cv.draw_device_pixmap(r.0, r.1, (*pm).as_ref(), &PixmapPaint::default());
                             if on {
-                                widgets::highlight(cv, (r.0, r.1, side, side), 10.0, 0.12, 1.0);
+                                widgets::highlight(cv, (r.0, r.1, side, tall), 12.0, 0.12, 1.0);
                             }
                             if e.class == Class::Video {
-                                let (bx, by) = (r.0 + side - 13.0, r.1 + side - 13.0);
+                                let (bx, by) = (r.0 + side - 15.0, r.1 + tall - 15.0);
                                 lite_ui::canvas::fill_circle(cv, bx, by, 8.0, fade(lite_ui::tiny_skia::Color::BLACK, 0.55));
                                 icons::play(cv, bx + 0.5, by, 9.0, lite_ui::tiny_skia::Color::WHITE);
                             }
                         }
-                        None => {
-                            let bg = if on { th.color("control.chip_active") } else { th.color("control.button_secondary") };
-                            fill_rrect(cv, r.0, r.1, side, side, 10.0, bg);
-                            view::draw_icon(cv, view::entry_icon(e), r.0 + side / 2.0, r.1 + side / 2.0, 22.0, muted);
-                        }
+                        None => plate(cv, e, (r.0, r.1, side, tall), 12.0, on),
                     }
-                    let name = &self.entries[k].name;
-                    let fit = self.text.fit(name, 11.5, Weight::Regular, side);
-                    let tw = self.text.width(&fit, 11.5, Weight::Regular);
-                    self.text.draw(cv, &fit, (r.0 + (side - tw) / 2.0).round(), (r.1 + side + 14.0).round(), 11.5, Weight::Regular, fade(fg, 0.85));
+                    self.text.draw_fit(cv, &self.entries[k].name, r.0 + 1.0, (r.1 + r.3 - 4.0).round(), 12.0, Weight::Regular, fg, side - 1.0);
                 }
                 Shape::Rows | Shape::Tall => {
                     if on {
                         widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 10.0, 0.06, 1.0);
                     }
-                    let art = if shape == Shape::Rows { 30.0 } else { wui::ART };
+                    let art = wui::ART.min(r.3);
                     let ar = (r.0, r.1 + (r.3 - art) / 2.0, art, art);
-                    let radius = if shape == Shape::Rows { 7.0 } else { 8.0 };
-                    match self.thumb(k, art as u32, radius, &mut want) {
-                        Some(pm) => blend_pixmap_px(cv, (*pm).as_ref(), 0, 0, pm.width(), pm.height(), ar.0.round() as i32, ar.1.round() as i32),
-                        None => {
-                            fill_rrect(cv, ar.0, ar.1, art, art, radius, th.color("control.button_secondary"));
-                            view::draw_icon(cv, view::entry_icon(&self.entries[k]), ar.0 + art / 2.0, ar.1 + art / 2.0, 16.0, muted);
-                        }
+                    match self.thumb(k, (dev(art), dev(art)), wui::ART_RADIUS * k_dev, &mut want) {
+                        Some(pm) => cv.draw_device_pixmap(ar.0, ar.1, (*pm).as_ref(), &PixmapPaint::default()),
+                        None => plate(cv, &self.entries[k], ar, wui::ART_RADIUS, on),
                     }
                     let e = &self.entries[k];
                     let dir = folder_label(&model::parent_of(&e.rel));
@@ -423,6 +438,24 @@ impl Widgets {
                 th.add(want);
             }
         }
+    }
+
+    /// The disk as a ring, with what is free under it.
+    fn paint_ring(&mut self, cv: &mut Canvas, r: R) {
+        let Some((free, total)) = self.space else { return };
+        let th = theme::current();
+        let low = (free as f64) < total as f64 * LOW_FREE;
+        let col = if low { th.color("palette.danger") } else { wui::tint() };
+        let cx = r.0 + r.2 / 2.0;
+        let line = 9.0;
+        let rad = 42.0;
+        let cy = r.1 + (r.3 - 2.0 * rad - 44.0) / 2.0 + rad;
+        wui::ring(cv, cx, cy, rad - line / 2.0, line, 1.0 - free as f32 / total as f32, col, fade(col, 0.2));
+        lite_ui::icon::draw(cv, "ui/drive", cx, cy, 26.0, col);
+        let s = self.text.fit(&i18n::tf("plugin.files.widget.free", &[("size", &bytes(free))]), 13.0, Weight::Medium, r.2 + 12.0);
+        self.text.draw_center(cv, &s, cx, (cy + rad + 22.0).round(), 13.0, Weight::Medium, if low { col } else { th.color("palette.text") });
+        let t = self.text.fit(&i18n::tf("plugin.files.widget.ofTotal", &[("size", &bytes(total))]), 12.0, Weight::Regular, r.2 + 12.0);
+        self.text.draw_center(cv, &t, cx, (cy + rad + 39.0).round(), 12.0, Weight::Regular, th.color("palette.muted"));
     }
 
     fn paint_disk(&mut self, cv: &mut Canvas, r: R, wide: bool) {
@@ -491,7 +524,7 @@ impl App for Widgets {
                     self.open_file(k);
                 }
                 Some(Hit::Folder(n)) => {
-                    let dir = self.surfs[i].chips[n].0.clone();
+                    let dir = self.surfs[i].folders[n].1.clone();
                     lw::open_app(APP, Some(&format!("open {dir}")));
                 }
                 None => {}
@@ -553,6 +586,7 @@ pub fn run() {
         return;
     }
     let home = crate::home_dir();
+    wui::character(wui::Hue::Blue);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), home, text: Text::new(), entries: Vec::new(), space: None, failed: false, thumbs: Thumbs::start(), surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
         w.load();

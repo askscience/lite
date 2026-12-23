@@ -1,9 +1,10 @@
 //! `lite-videos --widgets`: the "Continue watching" desktop widget
 //! (LiteAura's `widget.js`).
 //!
-//! * 2x2: the first video stopped halfway, its picture full-bleed with its
-//!   title, what is left, a progress line and play;
-//! * 4x2: the same on the left, the next two as small rows on the right.
+//! * 2x2: the first video stopped halfway: its picture going over to its own color
+//!   at the bottom, with the title, what is left, a progress line and play;
+//! * 4x2: the picture at the left, with play and the progress on it, fading towards
+//!   the title; the next two under that.
 //!
 //! Play (or a row) opens the window with `play {"video_ids": […]}`, which
 //! plays from where it stopped. With nothing to continue: an empty state
@@ -17,20 +18,18 @@ use std::rc::Rc;
 use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item as WItem};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rrect, Canvas};
-use lite_ui::color::fade;
+use lite_ui::backdrop::{Backdrops, Fade, Load};
+use lite_ui::canvas::{fill_circle, fill_rrect, Canvas};
+use lite_ui::color::{fade, mix};
 use lite_ui::media::{self, Shape};
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::widget as wui;
-use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
+use lite_ui::{i18n, icon, inside, Text, Weight, R};
 use lite_videos_core::library::{self, Filter, Item};
 
 use crate::art::{self, Covers, Key};
 use crate::{model, open_db, APP, USER};
 
-fn ic_history(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
-    icon::draw(cv, "ui/history", x, y, s, c);
-}
 fn ic_video(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
     icon::draw(cv, "ui/video", x, y, s, c);
 }
@@ -48,8 +47,6 @@ struct Surf {
     h: f32,
     hits: Vec<(R, Hit)>,
     hover: Option<Hit>,
-    /// The darkened copy of the big picture, by its key.
-    bleed: Option<(Key, Pixmap)>,
 }
 
 struct Widgets {
@@ -58,6 +55,8 @@ struct Widgets {
     db: Option<Db>,
     items: Vec<Item>,
     surfs: Vec<Surf>,
+    /// The first video's picture, by surface.
+    backs: Backdrops,
     covers: Option<Covers>,
     wanted: Vec<Key>,
 }
@@ -91,22 +90,6 @@ fn fraction(v: &Item) -> f32 {
     if v.duration_ms > 0 && v.resume_ms() > 0 { (v.resume_ms() as f32 / v.duration_ms as f32).min(1.0) } else { 0.0 }
 }
 
-/// Darkens the bottom of a picture (premultiplied: transparent corners stay so).
-fn darken_bottom(pm: &mut Pixmap, band: f32) {
-    let (w, h) = (pm.width() as usize, pm.height() as usize);
-    let band = (band as usize).clamp(1, h.max(1));
-    let data = pm.data_mut();
-    for row in h - band..h {
-        let t = (row + band + 1 - h) as f32 / band as f32;
-        let k = ((1.0 - 0.7 * t * t) * 256.0) as u32;
-        for px in data[row * w * 4..(row + 1) * w * 4].chunks_exact_mut(4) {
-            for c in &mut px[..3] {
-                *c = ((*c as u32 * k) >> 8) as u8;
-            }
-        }
-    }
-}
-
 impl Widgets {
     fn load(&mut self) {
         if self.db.is_none() {
@@ -115,20 +98,19 @@ impl Widgets {
         self.items = self.db.as_ref().and_then(|db| library::list(db, USER, &Filter { view: Some("continue".into()), limit: Some(3), ..Default::default() }).ok()).unwrap_or_default();
     }
 
-    fn picture(&mut self, v: &Item, a: R, radius: f32, scale: f32) -> Option<(Key, Rc<Pixmap>)> {
+    /// A row's picture; while the exact size is made, the closest one there is.
+    fn picture(&mut self, v: &Item, a: R, radius: f32, scale: f32) -> Option<Rc<Pixmap>> {
         let src = art::source_of(&model::item_art(v))?;
         let key: Key = (src, (a.2 * scale).round().max(1.0) as u32, (a.3 * scale).round().max(1.0) as u32, (radius * scale).round() as u32);
         let c = self.covers.as_mut()?;
-        match c.get(&key) {
-            Some(pm) => Some((key, pm)),
-            None => {
-                if !c.missing(&key) && !self.wanted.contains(&key) {
-                    self.wanted.push(key);
-                    c.want(self.wanted.clone());
-                }
-                None
-            }
+        if let Some(pm) = c.get(&key) {
+            return Some(pm);
         }
+        if !c.missing(&key) && !self.wanted.contains(&key) {
+            self.wanted.push(key.clone());
+            c.want(self.wanted.clone());
+        }
+        c.near(&key)
     }
 
     fn sync(&mut self, cx: &mut Cx<Self>) {
@@ -137,11 +119,14 @@ impl Widgets {
             cx.quit();
             return;
         }
+        for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+            self.backs.forget(s.id as u64);
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hits: Vec::new(), hover: None, bleed: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, hits: Vec::new(), hover: None }),
             }
         }
         for id in fresh {
@@ -156,15 +141,14 @@ impl Widgets {
     }
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
-        let th = theme::current();
         cv.fill(Color::TRANSPARENT);
         let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
         let hover = self.surfs[i].hover;
         let mut hits = Vec::new();
         if self.items.is_empty() {
+            let card = lw::paint_card(cv, w, h);
             let b = wui::body(card);
-            let top = wui::head(cv, &mut self.text, b, Some(ic_history), &wui::upper(i18n::t("plugin.videos.widget.continue.name")), "", false);
+            let top = wui::head(cv, &mut self.text, b, None, i18n::t("plugin.videos.widget.continue.name"), "", false);
             let area = (b.0, top, b.2, b.1 + b.3 - top);
             let open = i18n::t("plugin.videos.widget.open");
             let e = wui::empty_layout(&self.text, area, Some(open));
@@ -173,68 +157,63 @@ impl Widgets {
             self.surfs[i].hits = hits;
             return;
         }
-        let wide = self.surfs[i].item.w >= 4 && self.items.len() > 1;
-        let radius = th.num("widget.radius");
-        let hero_r = if wide { (card.0, card.1, (card.2 * 0.56).round(), card.3) } else { card };
+        let card = lw::card_rect(w, h);
+        let radius = lw::paint_shell(cv, card);
+        let wide = self.surfs[i].item.w >= 4;
         let first = self.items[0].clone();
-        // The picture, darkened at the bottom under the text.
-        let scale = cv.scale();
-        match self.picture(&first, hero_r, radius, scale) {
-            Some((key, pm)) => {
-                let s = &mut self.surfs[i];
-                if s.bleed.as_ref().map(|(k, _)| k) != Some(&key) {
-                    let mut p = (*pm).clone();
-                    let ph = p.height() as f32;
-                    darken_bottom(&mut p, ph * 0.62);
-                    s.bleed = Some((key, p));
-                }
-                if let Some((_, p)) = &s.bleed {
-                    media::artwork(cv, hero_r, Some(p), "ui/video", Shape::Wide);
-                }
-            }
-            None => {
-                fill_rrect(cv, hero_r.0, hero_r.1, hero_r.2, hero_r.3, radius, fade(th.color("palette.accent"), 0.16));
-                icon::draw(cv, "ui/video", hero_r.0 + hero_r.2 / 2.0, hero_r.1 + hero_r.3 * 0.36, 32.0, th.color("palette.accent"));
-            }
+        let (title, sub, frac) = (title_of(&first), sub_of(&first), fraction(&first));
+        let (right, bottom) = (card.0 + card.2, card.1 + card.3);
+        let x = card.0 + if wide { (card.2 * 0.46).round() } else { 14.0 };
+        let play_d = if wide { 50.0 } else { 38.0 };
+        let w = right - 16.0 - x - if wide { 0.0 } else { play_d + 8.0 };
+        // Beside others the title takes two lines, alone it may be larger.
+        let more = wide && self.items.len() > 1;
+        let (size, lh, most) = if !wide { (14.5, 19.0, 2) } else if more { (16.0, 21.0, 2) } else { (20.0, 26.0, 3) };
+        let n = wui::count_lines(&self.text, &title, w, size, Weight::Medium, most) as f32;
+        let y = if wide { card.1 + 32.0 } else { bottom - 45.0 - (n - 1.0) * lh };
+        let fade_to = if wide { Fade::Right { picture: (card.2 * 0.68).round(), text: x - card.0 - 6.0 } } else { Fade::Down { picture: card.3, text: y - size - 4.0 - card.1 } };
+        let src = art::source_of(&model::item_art(&first));
+        let picture = src.as_ref().map(|s| (s.as_str(), move || Box::new({ let s = s.clone(); move |w, h| art::picture(&s, w, h) }) as Load));
+        let slot = self.surfs[i].id as u64;
+        let (t, has) = self.backs.paint(cv, slot, card, radius, fade_to, picture, wui::tint());
+        if !has {
+            let c = if wide { (card.2 * 0.2, card.3 * 0.28) } else { (card.2 / 2.0, card.3 * 0.3) };
+            icon::draw(cv, "ui/video", card.0 + c.0, card.1 + c.1, 44.0, fade(Color::WHITE, 0.92));
         }
-        let white = lite_ui::rgba(245, 246, 250, 1.0);
-        let b = wui::body(hero_r);
-        let label = wui::upper(i18n::t("plugin.videos.view.continue"));
-        wui::head(cv, &mut self.text, b, Some(ic_history), &label, "", hover == Some(Hit::Open));
-        hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Open));
+        if hover == Some(Hit::Play(0)) {
+            lite_ui::widgets::highlight(cv, card, radius, 0.05, 1.0);
+        }
+        let badge = (card.0 + 10.0, card.1 + 10.0, 28.0, 28.0);
+        wui::badge(cv, badge.0 + 14.0, badge.1 + 14.0, 28.0, "ui/video", &t, hover == Some(Hit::Open));
+        hits.push((badge, Hit::Open));
         // Title, what is left, play, progress.
-        let play_d = 40.0;
-        let pc = (b.0 + b.2 - play_d / 2.0, b.1 + b.3 - 12.0 - play_d / 2.0);
-        let room = (b.2 - play_d - 10.0).max(10.0);
-        self.text.draw_fit(cv, &title_of(&first), b.0, (b.1 + b.3 - 30.0).round(), 14.0, Weight::Medium, white, room);
-        self.text.draw_fit(cv, &sub_of(&first), b.0, (b.1 + b.3 - 13.0).round(), 11.5, Weight::Regular, fade(white, 0.8), room);
+        wui::lines(cv, &mut self.text, &title, x, y, w, size, lh, Weight::Medium, t.text, most);
+        let sub_y = y + n * lh - 1.0;
+        self.text.draw_fit(cv, &sub, x, sub_y.round(), 12.0, Weight::Regular, t.muted, w);
+        let pc = if wide { (card.0 + card.2 * 0.2, card.1 + card.3 * 0.54) } else { (right - 14.0 - play_d / 2.0, bottom - 26.0 - play_d / 2.0) };
         let on = hover == Some(Hit::Play(0));
-        wui::disc(cv, pc.0, pc.1, play_d, "ui/play", wui::Tone::Accent, on);
-        hits.push(((pc.0 - play_d / 2.0, pc.1 - play_d / 2.0, play_d, play_d), Hit::Play(0)));
-        let meter = (b.0, b.1 + b.3 - 3.0, b.2, 3.0);
-        wui::meter(cv, meter, fraction(&first));
-        hits.push((hero_r, Hit::Play(0)));
-        if wide {
-            let side = (hero_r.0 + hero_r.2 + 12.0, card.1 + wui::PAD_Y, card.0 + card.2 - hero_r.0 - hero_r.2 - 12.0 - wui::PAD_X, card.3 - 2.0 * wui::PAD_Y);
-            let rh = (side.3 - 10.0) / 2.0;
+        fill_circle(cv, pc.0, pc.1, play_d / 2.0 * if on { 1.05 } else { 1.0 }, t.text);
+        icon::draw(cv, "ui/play", pc.0, pc.1, (play_d * 0.44).round(), t.ground);
+        let line = if wide { (card.0 + 16.0, bottom - 18.0, card.2 * 0.4 - 16.0, 4.0) } else { (card.0 + 14.0, bottom - 15.0, card.2 - 28.0, 3.0) };
+        wui::line(cv, line, frac, t.accent, mix(t.ground, t.text, 0.24));
+        hits.push((card, Hit::Play(0)));
+        if more {
             let items: Vec<Item> = self.items.iter().skip(1).take(2).cloned().collect();
+            let (rh, gap) = (36.0, 10.0);
+            let top = bottom - 16.0 - items.len() as f32 * (rh + gap) + gap;
             for (k, v) in items.iter().enumerate() {
-                let r = (side.0, side.1 + k as f32 * (rh + 10.0), side.2, rh);
-                let tw = (rh * 16.0 / 9.0).min(side.2 * 0.5).round();
-                let a = (r.0, r.1, tw, (tw * 9.0 / 16.0).round().min(rh));
-                let a = (a.0, r.1 + (rh - a.3) / 2.0, a.2, a.3);
-                let pm = self.picture(v, a, 8.0, scale).map(|(_, p)| p);
+                let r = (x, top + k as f32 * (rh + gap), right - 16.0 - x, rh);
+                let a = (r.0, r.1, 64.0, 36.0);
+                let pm = self.picture(v, a, 8.0, cv.scale());
+                if hover == Some(Hit::Play(k + 1)) {
+                    fill_rrect(cv, r.0 - 6.0, r.1 - 4.0, r.2 + 12.0, r.3 + 8.0, 12.0, fade(t.text, 0.08));
+                }
                 media::artwork(cv, a, pm.as_deref(), "ui/video", Shape::Wide);
                 media::art_progress(cv, a, fraction(v));
-                let hv = hover == Some(Hit::Play(k + 1));
-                if hv {
-                    lite_ui::widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 10.0, 0.06, 1.0);
-                }
                 let tx = a.0 + a.2 + 10.0;
-                let fg = th.color("palette.text");
                 let cy = r.1 + r.3 / 2.0;
-                self.text.draw_fit(cv, &title_of(v), tx, (cy - 2.0).round(), 13.0, Weight::Medium, fg, (r.0 + r.2 - tx).max(0.0));
-                self.text.draw_fit(cv, &sub_of(v), tx, (cy + 14.0).round(), 11.5, Weight::Regular, th.color("palette.muted"), (r.0 + r.2 - tx).max(0.0));
+                self.text.draw_fit(cv, &title_of(v), tx, (cy - 2.0).round(), 13.5, Weight::Medium, t.text, (r.0 + r.2 - tx).max(0.0));
+                self.text.draw_fit(cv, &sub_of(v), tx, (cy + 14.0).round(), 12.0, Weight::Regular, t.muted, (r.0 + r.2 - tx).max(0.0));
                 hits.push((r, Hit::Play(k + 1)));
             }
         }
@@ -263,7 +242,6 @@ impl App for Widgets {
         let s = &mut self.surfs[i];
         s.w = w as f32;
         s.h = h as f32;
-        s.bleed = None;
         cx.mark(id);
     }
 
@@ -312,20 +290,21 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        self.covers.as_ref().map(|c| vec![c.fd()]).unwrap_or_default()
+        [self.backs.fd()].into_iter().chain(self.covers.as_ref().map(|c| c.fd())).collect()
     }
 
-    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
-        if self.covers.as_mut().is_some_and(|c| c.take()) {
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        if index == 0 {
+            if self.backs.take() {
+                self.mark_all(cx);
+            }
+        } else if self.covers.as_mut().is_some_and(|c| c.take()) {
             self.wanted.clear();
             self.mark_all(cx);
         }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        for s in &mut self.surfs {
-            s.bleed = None;
-        }
         self.mark_all(cx);
     }
 }
@@ -334,24 +313,12 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    let Ok(backs) = Backdrops::new() else { return };
+    wui::character(wui::Hue::Red);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), text: Text::new(), db: None, items: Vec::new(), surfs: Vec::new(), covers: Covers::new(), wanted: Vec::new() };
+        let mut w = Widgets { host: Host::default(), text: Text::new(), db: None, items: Vec::new(), surfs: Vec::new(), backs, covers: Covers::new(), wanted: Vec::new() };
         w.load();
         w.sync(cx);
         w
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_scrim_darkens_only_the_bottom() {
-        let mut pm = Pixmap::new(4, 10).unwrap();
-        pm.fill(Color::WHITE);
-        darken_bottom(&mut pm, 5.0);
-        assert_eq!(pm.data()[0], 255);
-        assert!(pm.data()[(9 * 4) * 4] < 120);
-    }
 }
