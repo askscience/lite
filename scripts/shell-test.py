@@ -437,7 +437,11 @@ def desktop(s):
     time.sleep(0.8)
     active = lambda: next(w["name"] for w in json.loads(s.sway.msg("-t", "get_workspaces", "-r")) if w["focused"])
     names = lambda: [w["name"] for w in json.loads(s.sway.msg("-t", "get_workspaces", "-r"))]
-    # A window on workspace 2, so that there is one to switch to and to remove.
+    # A window on each of two workspaces: an empty one is gone as soon as it is left.
+    s.sway.msg("workspace 1")
+    s.start("lite-clock")
+    s.until(lambda: "lite-clock" in s.windows())
+    s.sway.msg('[app_id="lite-clock"] floating enable, resize set 240 200, move position 20 330')
     s.sway.msg("workspace 2")
     s.start("lite-calculator")
     s.until(lambda: "lite-calculator" in s.windows())
@@ -450,6 +454,8 @@ def desktop(s):
     s.say(s.mouse, f"glide 380 {row(100, 2, 1)} 8")
     time.sleep(0.4)
     s.shot("desktop-menu-workspaces")
+    # Across the row first: on the way down another row would close the submenu.
+    s.say(s.mouse, f"glide 560 {row(100, 2, 1)} 8")
     s.click(560, row(100, 2, 1) + 32)
     s.check("Switch to workspace goes there", s.until(lambda: active() == "2"))
     s.sway.msg('[app_id="lite-calculator"] move position 60 60')
@@ -488,6 +494,18 @@ def desktop(s):
             s.shot("desktop-menu-right-workspaces")
         s.key(1)
         s.shot(f"desktop-menu-{name}-esc")
+    # Layout, where the bar tiles (`lite-bar tiling`): its two rows change the setting.
+    if b"lite-bar tiling on" in open(os.path.join(s.bin, "lite-bar"), "rb").read():
+        s.tell("lite-bar", "tiling", "on")
+        saved = lambda: next(l.split("=")[1].strip(' "\n') for l in open(os.path.join(s.home, ".config/lite/settings.conf")) if l.split("=")[0].strip() == "windows")
+        for n, what in ((1, "windows"), (0, "tiling")):
+            s.click(s.w * 0.7, 100, 273)
+            s.say(s.mouse, f"glide {s.w * 0.7 + 60} {row(100, 3, 1)} 8")
+            time.sleep(0.4)
+            s.shot(f"desktop-menu-layout-{what}")
+            s.say(s.mouse, f"glide {s.w * 0.7 - 60} {row(100, 3, 1)} 8")
+            s.click(s.w * 0.7 - 60, row(100, 3 + n, 1))
+            s.check(f"Layout sets {what}", s.until(lambda: saved() == what))
     s.click(s.w * 0.7, 100, 273)
     s.click(s.w * 0.7 + 60, row(100, 1, 0))
     s.check("Remove workspace moves its window next door and goes there", s.until(lambda: names() == ["1"] and s.windows()["lite-calculator"][0] == "1"))
