@@ -292,9 +292,9 @@ mod tests {
     #[test]
     fn glide_is_the_css_curve() {
         // cubic-bezier(.2, .8, .2, 1) as a browser gives it.
-        for (t, v) in [(0.1, 0.365), (0.25, 0.708), (0.5, 0.923), (0.75, 0.985)] {
+        for (t, v) in [(0.1, 0.396), (0.25, 0.767), (0.5, 0.946), (0.75, 0.991)] {
             let g = Ease::Glide.apply(t);
-            assert!((g - v).abs() < 0.03, "{t}: {g}");
+            assert!((g - v).abs() < 0.01, "{t}: {g}");
         }
         let mut last = 0.0;
         for i in 0..=100 {

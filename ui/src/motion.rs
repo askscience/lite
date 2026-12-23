@@ -637,7 +637,8 @@ impl Turn {
     }
 
     pub(crate) fn new(plan: Plan, area: IRect, before: Vec<u8>, g: &Ground, s: f32, now: Instant) -> Turn {
-        let factor = if plan.slow { 1.3 } else { 1.0 };
+        // A page that only fades has nothing left to do once it is there.
+        let factor = if plan.slow { 1.3 } else if plan.page && plan.movers.is_empty() { 0.8 } else { 1.0 };
         let enter = theme::anim_dur(anim::NORMAL).mul_f32(factor);
         let leave = if plan.page { enter } else { theme::anim_dur(anim::FAST) };
         // The first frame shows something already: a click is answered at once.
@@ -663,13 +664,15 @@ impl Turn {
         now >= self.end
     }
 
-    /// The narrowest area that holds every pixel that differs: the rest stands still.
+    /// The narrowest part of `area` that holds every pixel in which `before`, a buffer
+    /// of the whole surface, differs from the new picture: the rest stands still.
     pub(crate) fn trim(area: IRect, before: &[u8], g: &Ground) -> Option<IRect> {
         let row = area.w as usize * 4;
         let mut line = Vec::new();
         let (mut top, mut bottom, mut left, mut right) = (None, 0, area.w, 0);
         for j in 0..area.h {
-            let old = &before[j as usize * row..(j as usize + 1) * row];
+            let o = ((area.y + j) as usize * g.w as usize + area.x as usize) * 4;
+            let old = &before[o..o + row];
             let new = g.row(area.x, area.y + j, area.w, &mut line);
             if old == new {
                 continue;
@@ -694,7 +697,11 @@ impl Turn {
         let t = now.saturating_duration_since(self.start);
         let part = |delay: Duration, dur: Duration| (t.saturating_sub(delay).as_secs_f32() / dur.as_secs_f32().max(1e-6)).min(1.0);
         let leaves = !self.bodies.is_empty() && self.bodies.iter().all(|b| !b.m.opening);
-        let k = Ease::Glide.apply(part(Duration::ZERO, if leaves { self.leave } else { self.enter }));
+        // The old picture is gone before the new one is at its place, or two texts
+        // would be read through each other.
+        let short = if self.bodies.is_empty() { 1.0 } else { FADE };
+        let faded = |p: f32| Ease::OutCubic.apply((p / short).min(1.0));
+        let k = faded(part(Duration::ZERO, if leaves { self.leave } else { self.enter }));
         // A veil too large to fade is there at once: only the layer moves.
         let k8 = if self.still { 256 } else { (k * 256.0).round() as u16 };
         let a = self.area;
@@ -706,10 +713,10 @@ impl Turn {
                 let p = part(b.m.delay, if b.m.opening { self.enter } else { self.leave });
                 // 1 when it is at its place.
                 let (here, fade) = if b.m.opening {
-                    (curve_at(b.m.solid, p), Ease::Glide.apply(p))
+                    (curve_at(b.m.solid, p), faded(p))
                 } else {
                     let v = 1.0 - Ease::InCubic.apply(p);
-                    (v, if b.m.solid { 1.0 } else { 1.0 - Ease::Glide.apply(p) })
+                    (v, if b.m.solid { 1.0 } else { 1.0 - faded(p) })
                 };
                 let fade = if b.m.solid { 1.0 } else { fade };
                 let grow = if b.m.grow { GROW + (1.0 - GROW) * here } else { 1.0 };
@@ -777,6 +784,9 @@ impl Turn {
         }
     }
 }
+
+/// The part of a layer's time in which it fades: the rest only moves.
+const FADE: f32 = 0.65;
 
 /// Where a layer that comes is at part `p` of its time.
 fn curve_at(solid: bool, p: f32) -> f32 {
@@ -1155,7 +1165,8 @@ mod tests {
         s.press((30.0, 30.0));
         let (_, first) = paint(&mut s, &[WHOLE], sw(1.0));
         assert_eq!(s.moving().len(), 1);
-        assert_eq!(first, off, "it starts where it was");
+        let moved = first.iter().zip(&off).filter(|(a, b)| a.abs_diff(**b) > 40).count();
+        assert!(moved < 80, "it starts where it was: {moved} bytes differ");
         std::thread::sleep(Duration::from_millis(220));
         let (_, done) = paint(&mut s, &[WHOLE], sw(1.0));
         assert!(s.moving().is_empty());

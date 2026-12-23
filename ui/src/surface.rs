@@ -561,14 +561,14 @@ impl Surface {
             }
             px
         };
-        let mut before = keep(area);
         if plan.page {
             // Most of a page often stays as it was.
-            let Some(small) = motion::Turn::trim(area, &before, &ground) else { return };
-            if small.area() * 10 < area.area() * 9 {
-                (area, before) = (small, keep(small));
+            match motion::Turn::trim(area, map, &ground) {
+                Some(small) => area = small,
+                None => return,
             }
         }
+        let before = keep(area);
         self.turn = Some(motion::Turn::new(plan, area, before, &ground, self.s, crate::anim::now()));
     }
 

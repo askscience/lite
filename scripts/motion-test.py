@@ -9,10 +9,11 @@
 Steps, in the app's window (logical pixels from the card's corner):
 
     NAME=X,Y        clicks there; the motion is the step called NAME
-    NAME=key:K      types with wtype -k K (Escape, Return, ...)
+    NAME=key:CODE   presses a key by its evdev code (1 is Escape, 28 Enter, 15 Tab)
     move:X,Y        only moves the pointer
     text:WORDS      types with wtype
     wait:MS
+    NAME=shot       a picture of the screen, OUT/NAME.png
 
 For each named step it prints what the app traced (LITE_UI_TRACE=1): frames of the
 motion, its time, paint and upload times and the gaps between frames (p50, p95), and
@@ -27,19 +28,25 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("click_test", os.path.join(HERE, "click-test.py"))
 ct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ct)
-TICK = os.sysconf("SC_CLK_TCK")
 
 
 def cpu(pid):
-    with open(f"/proc/{pid}/stat") as f:
-        v = f.read().rsplit(")", 1)[1].split()
-    return (int(v[11]) + int(v[12])) * 1000 / TICK
+    """CPU time of all its threads so far, in ms."""
+    total = 0
+    for t in os.listdir(f"/proc/{pid}/task"):
+        try:
+            with open(f"/proc/{pid}/task/{t}/schedstat") as f:
+                total += int(f.read().split()[0])
+        except OSError:
+            pass
+    return total / 1e6
 
 
 def pct(v, p):
@@ -58,6 +65,7 @@ def main():
     ap.add_argument("--level", default="")
     ap.add_argument("--app", default="lite-settings")
     ap.add_argument("--args", default="")
+    ap.add_argument("--tell", default="", help="a message sent to the app once it runs (open appearance)")
     ap.add_argument("--home", default="", help="files copied into the private home")
     ap.add_argument("--out", default="/var/tmp/lite-motion")
     ap.add_argument("--strip", action="store_true")
@@ -74,7 +82,7 @@ def main():
     if a.level:
         os.environ["LITE_UI_MOTION"] = a.level
     sway = ct.Sway(fx, scale, size, "output * bg #31465f solid_color")
-    proc = bot = None
+    proc = bot = keys = None
     try:
         conf = os.path.join(sway.dir, "home/.config/lite")
         os.makedirs(conf)
@@ -87,15 +95,24 @@ def main():
             theme.setdefault("style", {})["animation_speed"] = 0.125
         with open(os.path.join(conf, "theme.json"), "w") as f:
             json.dump(theme, f)
+        if a.tell:
+            # A program that waits for a message to show its window.
+            def ask():
+                time.sleep(1)
+                subprocess.run([os.path.join(os.path.abspath(a.bin), a.app), *a.tell.split()], env=sway.env)
+
+            threading.Thread(target=ask, daemon=True).start()
         proc, log, env = ct.start_app(sway, a.app, fx, a.args.split())
         if a.clickbot:
             ct.BIN = os.path.dirname(os.path.dirname(os.path.abspath(a.clickbot)))
         bot = ct.Bot(sway.env, sway.logical)
+        keys = ct.Bot.__new__(ct.Bot)
+        keys.p = subprocess.Popen([os.path.join(ct.BIN, "examples", "typebot"), "--lines", "a"], env=sway.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         time.sleep(1.5 if not a.strip else 3)
         shot = lambda n: subprocess.run(["grim", "-t", "ppm", n], env=sway.env, check=True)
         c0 = cpu(proc.pid)
         time.sleep(2)
-        print(f"idle: {cpu(proc.pid) - c0:.0f} ms of CPU in 2 s")
+        print(f"idle: {cpu(proc.pid) - c0:.2f} ms of CPU in 2 s")
         for step in a.steps:
             ox, oy = ct.card_origin(sway, a.app, log)
             if step.startswith("wait:"):
@@ -112,6 +129,9 @@ def main():
                 continue
             name, what = step.split("=", 1)
             key = what.startswith("key:")
+            if what == "shot":
+                subprocess.run(["grim", os.path.join(a.out, name + ".png")], env=sway.env, check=True)
+                continue
             if not key:
                 x, y = (ox + float(what.split(",")[0]), oy + float(what.split(",")[1]))
                 bot.do(f"move {x} {y}")
@@ -121,9 +141,9 @@ def main():
             if a.strip:
                 shot(f"{sway.dir}/f0.ppm")
                 frames.append(f"{sway.dir}/f0.ppm")
-            act = ["wtype", "-k", what[4:]] if key else None
-            if act:
-                subprocess.run(act, env=sway.env, check=True)
+            if key:
+                keys.do(f"down {what[4:]}")
+                keys.do(f"up {what[4:]}")
             else:
                 bot.do("press")
                 bot.do("release")
@@ -150,13 +170,14 @@ def main():
                         gap.append(w)
             motion = "; ".join(re.sub(r"^lite-ui: motion ", "", l) for l in lines if "lite-ui: motion" in l) or "-"
             print(f"{name}: {len(paint)} frames, work p50 {pct(paint, .5):.1f} p95 {pct(paint, .95):.1f} ms, gap p50 {pct(gap, .5):.1f} p95 {pct(gap, .95):.1f} ms, "
-                  f"CPU app {cpu(proc.pid) - c0:.0f} sway {cpu(sway.proc.pid) - s0:.0f} ms, motion {motion}")
+                  f"CPU app {cpu(proc.pid) - c0:.1f} sway {cpu(sway.proc.pid) - s0:.1f} ms, motion {motion}")
         for l in log.lines():
             if "panicked" in l:
                 raise SystemExit(l)
     finally:
         if bot:
             bot.stop()
+            keys.stop()
         if proc:
             proc.terminate()
             proc.wait(3)
