@@ -501,10 +501,10 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
         let mut x = 0.0;
         let mut space = None;
         let mut end = s.len();
-        for (i, ch) in s[start..].char_indices() {
+        for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
             let i = start + i;
-            let cw = text.advance(ch, size, w);
-            if ch == ' ' {
+            let cw = text.piece(ch, size, w);
+            if ch == " " {
                 space = Some(i);
             } else if x + cw > max && i > start {
                 end = match space {
@@ -518,13 +518,13 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
         if out.len() + 1 == max_lines && end < s.len() {
             let ell = text.advance('…', size, w);
             let (mut x, mut e) = (0.0, start);
-            for (i, ch) in s[start..].char_indices() {
-                let cw = text.advance(ch, size, w);
+            for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
+                let cw = text.piece(ch, size, w);
                 if x + cw + ell > max {
                     break;
                 }
                 x += cw;
-                e = start + i + ch.len_utf8();
+                e = start + i + ch.len();
             }
             out.push((start, e, true));
             break;

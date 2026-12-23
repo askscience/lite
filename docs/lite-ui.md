@@ -51,6 +51,7 @@ a new program can use it without lite-core.
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `formatbar` | `FormatBar`: a formatting row (LiteAura's `.word-format`, `.calc-format`): tools, value boxes and color tools in groups on one line; whole groups fold into a panel under More when narrow |
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
+| `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
 | `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
 | `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
@@ -1389,6 +1390,34 @@ has the math signs, super- and subscripts and Greek letters. Glyphs are rasteriz
 | `cut(s, size, weight, max)` | where `fit` would cut (`None`: it fits) |
 | `wrap(s, size, weight, max, &mut lines)` | word wrap into byte ranges, reusing `lines` |
 | `advance(c, size, weight)` | one character |
+| `piece(s, size, weight)` | what the eye takes for one character (below) |
+
+### Characters as people see them
+
+One picture may be written with many characters: a family is five, a flag two, a
+hand with its skin tone two. `emoji::pieces(s)` splits a text into what the eye
+takes for one character, `emoji::next(s, at)` and `emoji::prev(s, at)` step over
+one. Everything in the library that moves a cursor, deletes, cuts, wraps or asks
+where a click fell works on pieces, and an app that measures a text bit by bit must
+too: `for (at, p) in emoji::pieces(s) { x += text.piece(p, size, weight); }`, never
+a sum over `chars()`. No font is needed for this.
+
+### Emoji and other scripts
+
+- A colour picture comes from the system's emoji font (Noto Color Emoji, bitmaps or
+  COLR), opened by the first emoji measured or drawn. The pictures are kept at the
+  size they are drawn, 2 MB at most. Older signs (`☀`, `❤`, `→`) stay in the text's
+  face and colour unless the text asks for a picture (U+FE0F). Without the font the
+  text faces draw what they have.
+- A character that neither its face nor DejaVu has is looked for in the system's
+  other fonts (`fonts.rs`): the font folders are listed once and the likeliest files
+  looked into until one has it. No fontconfig, no list of names to keep. In a font
+  shared by Chinese, Japanese and Korean, the locale picks the shapes.
+- A text without either pays one look at its bytes.
+- Chinese and Japanese wrap between any two ideographs, with commas and closing
+  brackets kept on their line.
+- Arabic, Hebrew and Indic scripts are drawn letter by letter, from left to right:
+  shaping and direction are still to come.
 
 `text::Metrics` (`adv`, `width`) is the measuring half of `Text`. Layout code
 that takes `&impl Metrics` (`text::wrap`, `TextArea`, `Menu::open`,
@@ -1450,7 +1479,9 @@ A box as wide as its text comes from `Text::width`, never from a number: that is
 a layout needs to hold at every size.
 
 Fonts are looked up in `LITE_UI_FONT_DIR`, then the Roboto folders of Alpine,
-Debian and Arch; DejaVu is the fallback and the source of the monospace faces.
+Debian and Arch; DejaVu is the fallback and the source of the monospace faces, and
+the rest of the system's fonts come after it. The emoji font is the package
+`emoji-font` of `packaging/packages.toml`: recommended, never shipped.
 
 ## Animations
 

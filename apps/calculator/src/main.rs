@@ -599,16 +599,17 @@ fn fit_left(text: &Text, s: &str, size: f32, w: Weight, max: f32) -> String {
     if text.width(s, size, w) <= max {
         return s.to_string();
     }
-    let mut out: Vec<char> = Vec::new();
+    let mut from = s.len();
     let mut used = text.width("…", size, w);
-    for c in s.chars().rev() {
-        used += text.advance(c, size, w);
+    while from > 0 {
+        let at = lite_ui::emoji::prev(s, from);
+        used += text.piece(&s[at..from], size, w);
         if used > max {
             break;
         }
-        out.push(c);
+        from = at;
     }
-    std::iter::once('…').chain(out.into_iter().rev()).collect()
+    format!("…{}", &s[from..])
 }
 
 fn digit(c: char) -> &'static str {

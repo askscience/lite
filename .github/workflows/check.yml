@@ -75,7 +75,7 @@ jobs:
           set -eu
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends musl-tools ffmpeg espeak-ng pkg-config >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends musl-tools fonts-noto-color-emoji ffmpeg espeak-ng pkg-config >/dev/null
 
       - uses: dtolnay/rust-toolchain@stable
         with:

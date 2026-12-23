@@ -330,8 +330,8 @@ fn break_wide(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32, lines: 
     let mut out = Vec::with_capacity(lines.len() + 4);
     for &(a, b) in lines.iter() {
         let (mut start, mut lw) = (a, 0.0);
-        for (i, ch) in s[a..b].char_indices() {
-            let cw = m.adv(ch, size, w);
+        for (i, ch) in crate::emoji::pieces(&s[a..b]) {
+            let cw = m.piece(ch, size, w);
             if lw + cw > max && a + i > start {
                 out.push((start, a + i));
                 (start, lw) = (a + i, 0.0);

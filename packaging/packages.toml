@@ -26,6 +26,10 @@ fonts = { deb = ["fonts-roboto-unhinted", "fonts-dejavu-core"], rpm = ["google-r
 # A serif face for long texts; Debian's fonts-dejavu-core and Alpine's
 # font-dejavu already carry DejaVu Serif.
 serif-font = { rpm = ["dejavu-serif-fonts"] }
+# Colour emoji: drawn from the system's font when it is there, never ours.
+emoji-font = { deb = ["fonts-noto-color-emoji"], rpm = ["google-noto-color-emoji-fonts"], apk = ["font-noto-emoji"] }
+# Chinese, Japanese and Korean, found by lite-ui when a text needs them. Large.
+cjk-font = { deb = ["fonts-noto-cjk"], rpm = ["google-noto-sans-cjk-vf-fonts"], apk = ["font-noto-cjk"] }
 # dbus-run-session for the session bus.
 dbus = { deb = ["dbus"], rpm = ["dbus-daemon"], apk = ["dbus"] }
 # Seat access: systemd-logind on Debian and Fedora, seatd on Alpine.
@@ -73,8 +77,8 @@ summary = "Lite session: sway config, session start, login screen and system rul
 depends = ["sway", "dbus", "seat", "doas"]
 # lite-swayfx: blur behind the bar, dock, panels and windows on machines with
 # a GPU; the session starts plain sway without it (docs/session.md).
-recommends = ["swaylock", "terminal", "polkit", "lite-swayfx"]
-suggests = ["greeter"]
+recommends = ["swaylock", "terminal", "polkit", "lite-swayfx", "emoji-font"]
+suggests = ["greeter", "cjk-font"]
 
 [package.lite-icons]
 summary = "Lite icon library: the base catalog and the icon sets every Lite app draws from"

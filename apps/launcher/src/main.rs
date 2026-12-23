@@ -192,9 +192,11 @@ impl App for Launcher {
         match k.code {
             keys::code::ENTER => return self.launch_selected(cx),
             keys::code::BACKSPACE => {
-                if v.query.pop().is_none() {
+                if v.query.is_empty() {
                     return;
                 }
+                let cut = lite_ui::emoji::prev(&v.query, v.query.len());
+                v.query.truncate(cut);
                 v.selected = 0;
             }
             keys::code::LEFT => v.selected = v.selected.saturating_sub(1),

@@ -22,6 +22,7 @@
 
 use crate::canvas::{clipped, fill_rect, fill_rrect};
 use crate::color::fade;
+use crate::emoji;
 use crate::text::Metrics;
 use crate::tiny_skia::Color;
 use crate::{theme, Canvas, Text, Weight, R};
@@ -435,12 +436,14 @@ impl Layout {
         }
         let (size, w) = (f.size(self.base), self.family.weight(&f.style));
         let mut px = f.x;
-        for (k, c) in f.text.chars().enumerate() {
-            let a = m.adv(c, size, w) + if c == ' ' { f.gap } else { 0.0 };
+        let mut k = 0;
+        for (_, c) in emoji::pieces(&f.text) {
+            let a = m.piece(c, size, w) + if c == " " { f.gap } else { 0.0 };
             if x < px + a / 2.0 {
-                return Some(f.off + k as u32);
+                return Some(f.off + k);
             }
             px += a;
+            k += c.chars().count() as u32;
         }
         Some(f.off + f.chars())
     }
@@ -449,8 +452,9 @@ impl Layout {
     pub fn char_x(&self, f: &Frag, k: u32, m: &impl Metrics) -> f32 {
         let (size, w) = (f.size(self.base), self.family.weight(&f.style));
         let mut x = f.x;
-        for c in f.text.chars().take(k as usize) {
-            x += m.adv(c, size, w) + if c == ' ' { f.gap } else { 0.0 };
+        let end = f.text.char_indices().nth(k as usize).map_or(f.text.len(), |c| c.0);
+        for (_, c) in emoji::pieces(&f.text[..end]) {
+            x += m.piece(c, size, w) + if c == " " { f.gap } else { 0.0 };
         }
         x
     }
@@ -620,9 +624,9 @@ fn flow(items: &[Item<'_>], x0: f32, first: f32, maxw: f32, base: f32, fam: Fami
                 let mut piece = String::new();
                 let mut pw = 0.0;
                 let mut piece_off = tok_off;
-                for (n, c) in tok.chars().enumerate() {
-                    let n = n as u32;
-                    let cw = m.adv(c, size, w);
+                let mut n = 0;
+                for (_, c) in emoji::pieces(tok) {
+                    let cw = m.piece(c, size, w);
                     if x + pw + cw > maxw && !piece.is_empty() {
                         cur.push(Frag { x: x0 + x, w: pw, text: std::mem::take(&mut piece), style: item.style, look: item.look, off: piece_off, gap: 0.0 });
                         size_max = size_max.max(size);
@@ -631,8 +635,9 @@ fn flow(items: &[Item<'_>], x0: f32, first: f32, maxw: f32, base: f32, fam: Fami
                         pw = 0.0;
                         piece_off = if tok_off == NO_OFF { NO_OFF } else { tok_off + n };
                     }
-                    piece.push(c);
+                    piece.push_str(c);
                     pw += cw;
+                    n += c.chars().count() as u32;
                 }
                 if !piece.is_empty() {
                     cur.push(Frag { x: x0 + x, w: pw, text: piece, style: item.style, look: item.look, off: piece_off, gap: 0.0 });
@@ -782,14 +787,14 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                 for l in text.trim_end_matches('\n').split('\n') {
                     let mut cur = String::new();
                     let mut w = 0.0;
-                    for c in l.chars() {
-                        let c = if c == '\t' { ' ' } else { c };
-                        let cw = m.adv(c, size, Weight::Mono);
+                    for (_, c) in emoji::pieces(l) {
+                        let c = if c == "\t" { " " } else { c };
+                        let cw = m.piece(c, size, Weight::Mono);
                         if w + cw > inner && !cur.is_empty() {
                             rows.push(std::mem::take(&mut cur));
                             w = 0.0;
                         }
-                        cur.push(c);
+                        cur.push_str(c);
                         w += cw;
                     }
                     rows.push(cur);

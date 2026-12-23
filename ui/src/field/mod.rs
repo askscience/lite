@@ -39,6 +39,7 @@ pub use toggle::{ToggleRow, TOGGLE_ROW_H};
 
 use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
+use crate::emoji;
 use crate::geom::R;
 use crate::keys::{code, Key};
 use crate::text::{Text, Weight};
@@ -152,6 +153,20 @@ impl TextField {
         self.text.char_indices().nth(ch).map(|(i, _)| i).unwrap_or(self.text.len())
     }
 
+    /// The char where the piece before (`-1`) or after the cursor ends: a whole
+    /// emoji, however many chars it is written with.
+    fn step(&self, dir: i32) -> usize {
+        let at = self.byte(self.cursor);
+        if self.secret {
+            return if dir < 0 { self.cursor - 1 } else { self.cursor + 1 };
+        }
+        if dir < 0 {
+            self.cursor - self.text[emoji::prev(&self.text, at)..at].chars().count()
+        } else {
+            self.cursor + self.text[at..emoji::next(&self.text, at)].chars().count()
+        }
+    }
+
     /// Inserts `s` at the cursor (paste, say), keeping only the allowed chars.
     pub fn insert(&mut self, s: &str) -> bool {
         let mut changed = false;
@@ -173,22 +188,23 @@ impl TextField {
         match k.code {
             code::ENTER => return FieldEvent::Submit,
             code::BACKSPACE if self.cursor > 0 => {
-                let (a, b) = (self.byte(self.cursor - 1), self.byte(self.cursor));
+                let to = self.step(-1);
+                let (a, b) = (self.byte(to), self.byte(self.cursor));
                 self.text.replace_range(a..b, "");
-                self.cursor -= 1;
+                self.cursor = to;
                 return FieldEvent::Changed;
             }
             code::DELETE if self.cursor < len => {
-                let (a, b) = (self.byte(self.cursor), self.byte(self.cursor + 1));
+                let (a, b) = (self.byte(self.cursor), self.byte(self.step(1)));
                 self.text.replace_range(a..b, "");
                 return FieldEvent::Changed;
             }
             code::LEFT if self.cursor > 0 => {
-                self.cursor -= 1;
+                self.cursor = self.step(-1);
                 return FieldEvent::Moved;
             }
             code::RIGHT if self.cursor < len => {
-                self.cursor += 1;
+                self.cursor = self.step(1);
                 return FieldEvent::Moved;
             }
             code::HOME => {
@@ -223,13 +239,13 @@ impl TextField {
     pub fn click(&mut self, text: &Text, r: R, x: f32, size: f32) {
         let mut pos = r.0 + 10.0 - self.shift(text, r, size);
         let mut best = 0;
-        for (i, c) in self.shown().chars().enumerate() {
-            let w = text.advance(c, size, Weight::Regular);
+        for (_, c) in emoji::pieces(&self.shown()) {
+            let w = text.piece(c, size, Weight::Regular);
             if x < pos + w / 2.0 {
                 break;
             }
             pos += w;
-            best = i + 1;
+            best += c.chars().count();
         }
         self.cursor = best;
     }
@@ -324,6 +340,23 @@ mod tests {
         assert_eq!(f.text(), "ac");
         assert_eq!(f.key(key(code::ENTER, None)), FieldEvent::Submit);
         assert_eq!(f.key(key(code::ESC, None)), FieldEvent::Ignored);
+    }
+
+    #[test]
+    fn a_joined_emoji_is_one_character() {
+        let family = "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let mut f = TextField::new(&format!("a{family}b"));
+        f.key(key(code::LEFT, None));
+        f.key(key(code::LEFT, None));
+        assert_eq!(f.cursor(), 1);
+        f.key(key(code::RIGHT, None));
+        assert_eq!(f.cursor(), 6);
+        f.key(key(code::BACKSPACE, None));
+        assert_eq!((f.text(), f.cursor()), ("ab", 1));
+        f.insert(family);
+        f.set_cursor(1);
+        f.key(key(code::DELETE, None));
+        assert_eq!((f.text(), f.cursor()), ("ab", 1));
     }
 
     #[test]

@@ -38,7 +38,7 @@ Alpine 3.24:
 doas wget -O /etc/apk/keys/lite-packages.rsa.pub https://askscience.github.io/lite-packages/lite-packages.rsa.pub
 echo https://askscience.github.io/lite-packages/apk | doas tee -a /etc/apk/repositories
 doas apk update
-doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils wl-clipboard libnotify
+doas apk add lite-desktop swaylock foot alsa-utils iw xdg-utils wl-clipboard libnotify font-noto-emoji
 doas apk add lite-swayfx      # machines with a GPU: blur behind the shell (docs/session.md)
 ```
 
@@ -118,6 +118,8 @@ Alpine 3.24:
 | compositor, lock | sway, swaylock | sway, swaylock | sway, swaylock |
 | fonts | fonts-roboto-unhinted, fonts-dejavu-core | google-roboto-fonts, dejavu-sans-fonts, dejavu-sans-mono-fonts | font-roboto, font-dejavu |
 | serif font (Reader) | in fonts-dejavu-core | dejavu-serif-fonts | in font-dejavu |
+| colour emoji (Recommends) | fonts-noto-color-emoji | google-noto-color-emoji-fonts | font-noto-emoji |
+| Chinese, Japanese, Korean (Suggests) | fonts-noto-cjk | google-noto-sans-cjk-vf-fonts | font-noto-cjk |
 | session bus | dbus | dbus-daemon | dbus |
 | seat | systemd-logind (nothing to add) | systemd-logind | seatd |
 | power actions | polkitd (Recommends) | polkit (Recommends) | doas |
@@ -172,7 +174,7 @@ what the system has:
 | Wi-Fi and Bluetooth radio on/off | NetworkManager or BlueZ over D-Bus, else `/dev/rfkill` | `/dev/rfkill` when writable, else `doas -n lite-powerctl rfkill` (or `sudo -n`) | `sys/src/rfkill.rs`, `sys/src/helper.rs` |
 | brightness | sysfs when writable (video group, udev rule), else logind's `SetBrightness` | sysfs: the user must be in `video` | `core/src/system.rs` |
 | language, keyboard layout | `/etc/default/locale`, `/etc/default/keyboard` (Debian); `/etc/locale.conf`, `/etc/vconsole.conf` (Fedora) | `/etc/conf.d/loadkmap`, `/etc/locale.conf`; English (US) otherwise | `session/session-env.sh` |
-| fonts | Roboto and DejaVu folders of each distribution | | `ui/src/text.rs` |
+| fonts | Roboto, DejaVu and Noto Color Emoji folders of each distribution; every other font by looking into the files | | `ui/src/text.rs`, `emoji.rs`, `fonts.rs` |
 
 What is left, and only documented:
 

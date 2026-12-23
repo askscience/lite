@@ -147,7 +147,7 @@ pub struct Strip {
 }
 
 fn spaced_width(text: &impl Metrics, s: &str) -> f32 {
-    s.chars().map(|c| text.adv(c, TAB_SIZE, Weight::Mono) + TAB_SPACING).sum::<f32>() - if s.is_empty() { 0.0 } else { TAB_SPACING }
+    crate::emoji::pieces(s).map(|c| text.piece(c.1, TAB_SIZE, Weight::Mono) + TAB_SPACING).sum::<f32>() - if s.is_empty() { 0.0 } else { TAB_SPACING }
 }
 
 impl Strip {
@@ -281,13 +281,13 @@ impl Strip {
             let mut pen = x;
             let limit = if full > max + 1.0 { max - text.advance(ell, TAB_SIZE, Weight::Mono) } else { f32::MAX };
             let mut buf = [0u8; 4];
-            for c in t.label.chars() {
-                let a = text.advance(c, TAB_SIZE, Weight::Mono);
+            for (_, c) in crate::emoji::pieces(&t.label) {
+                let a = text.piece(c, TAB_SIZE, Weight::Mono);
                 if pen + a - x > limit {
                     text.draw(cv, ell.encode_utf8(&mut buf), pen, base, TAB_SIZE, Weight::Mono, color);
                     break;
                 }
-                text.draw(cv, c.encode_utf8(&mut buf), pen, base, TAB_SIZE, Weight::Mono, color);
+                text.draw(cv, c, pen, base, TAB_SIZE, Weight::Mono, color);
                 pen += a + TAB_SPACING;
             }
             // The close button: on the active tab and on hover.

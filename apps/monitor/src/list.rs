@@ -70,8 +70,8 @@ fn wrap_anywhere(text: &Text, s: &str, size: f32, w: Weight, max: f32, out: &mut
     for (a, b) in lines {
         let mut start = a;
         let mut x = 0.0;
-        for (i, c) in s[a..b].char_indices() {
-            let adv = text.advance(c, size, w);
+        for (i, c) in lite_ui::emoji::pieces(&s[a..b]) {
+            let adv = text.piece(c, size, w);
             if x + adv > max && a + i > start {
                 out.push((start, a + i));
                 start = a + i;

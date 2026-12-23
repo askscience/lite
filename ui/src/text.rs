@@ -8,10 +8,11 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use ab_glyph::{point, Font as _, FontRef, PxScale, ScaleFont as _};
+use ab_glyph::{point, Font as _, FontRef, PxScale, ScaleFont as _, VariableFont as _};
 use resvg::tiny_skia::Color;
 
 use crate::canvas::Canvas;
+use crate::emoji::{self, Font as Emoji, Pic};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Weight {
@@ -122,8 +123,15 @@ struct Glyph {
     bmp: Vec<u8>,
 }
 
+impl Glyph {
+    /// A character that only steers its neighbours.
+    fn nothing() -> Glyph {
+        Glyph { left: 0, top: 0, width: 0, height: 0, advance: 0.0, bmp: Vec::new() }
+    }
+}
+
 /// One font file, mapped read-only and parsed on demand.
-struct Face {
+pub(crate) struct Face {
     font: FontRef<'static>,
     /// From an em size in pixels to ab_glyph's scale (ascent minus descent).
     k: f32,
@@ -133,13 +141,14 @@ struct Face {
 
 impl Face {
     fn open(path: &str) -> Option<Face> {
-        let file = std::fs::File::open(path).ok()?;
-        // SAFETY: font files are replaced by renaming (package updates), never
-        // rewritten in place, so the mapping stays valid. It lives as long as the
-        // process: a handful of faces, loaded once.
-        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        let map: &'static memmap2::Mmap = Box::leak(Box::new(map));
-        let font = FontRef::try_from_slice(&map[..]).ok()?;
+        Face::from_data(crate::fonts::map(path.as_ref())?, 0)
+    }
+
+    /// The face `index` of a font file.
+    pub(crate) fn from_data(data: &'static [u8], index: u32) -> Option<Face> {
+        let mut font = FontRef::try_from_slice_and_index(data, index).ok()?;
+        // One file for every weight: the thinnest is what it opens with.
+        font.set_variation(b"wght", 400.0);
         let k = font.height_unscaled() / font.units_per_em()?;
         let xh = font.outline(font.glyph_id('x')).map_or(0.0, |o| o.bounds.max.y.max(0.0));
         Some(Face { font, k, xh })
@@ -149,7 +158,16 @@ impl Face {
         PxScale::from(size * self.k)
     }
 
-    fn has(&self, c: char) -> bool {
+    /// Whether the font file `data` has a glyph for `c`.
+    pub(crate) fn holds(data: &[u8], index: u32, c: char) -> bool {
+        FontRef::try_from_slice_and_index(data, index).is_ok_and(|f| {
+            let g = f.glyph_id(c);
+            // Some files list characters they have only an empty shape for.
+            g.0 != 0 && f.outline(g).is_some()
+        })
+    }
+
+    pub(crate) fn has(&self, c: char) -> bool {
         self.font.glyph_id(c).0 != 0
     }
 
@@ -330,6 +348,8 @@ struct Faces {
     medium_italic: OnceCell<Option<Face>>,
     mono: OnceCell<Option<Face>>,
     mono_bold: OnceCell<Option<Face>>,
+    /// The system's other fonts, for scripts none of these has.
+    chain: crate::fonts::Chain,
     /// For characters the chosen face lacks (arrows, boxes, math signs).
     fallback: OnceCell<Option<Face>>,
     serif: OnceCell<Option<Face>>,
@@ -340,6 +360,8 @@ struct Faces {
 
 pub struct Text {
     faces: Faces,
+    /// The colour pictures, looked for when the first emoji shows up.
+    emoji: OnceCell<Option<Box<Emoji>>>,
     cache: FxMap<Key, Glyph>,
     advances: RefCell<FxMap<(Weight, char, u32), f32>>,
     curves: OnceCell<Curves>,
@@ -361,7 +383,7 @@ fn mul255(x: u32, y: u32) -> u32 {
 impl Text {
     /// Text drawing. Nothing is read from disk until the first character is measured.
     pub fn new() -> Text {
-        Text { faces: Faces::default(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()), curves: OnceCell::new() }
+        Text { faces: Faces::default(), emoji: OnceCell::new(), cache: FxMap::default(), advances: RefCell::new(FxMap::default()), curves: OnceCell::new() }
     }
 
     /// Same as [`Text::new`]: every weight loads on demand. Kept for callers that
@@ -418,8 +440,35 @@ impl Text {
             if let Some(fb) = fb.as_ref().filter(|fb| fb.has(c)) {
                 return fb;
             }
+            if let Some(other) = self.faces.chain.find(c) {
+                return other;
+            }
         }
         f
+    }
+
+    fn emoji(&self) -> Option<&Emoji> {
+        self.emoji.get_or_init(|| Emoji::system().map(Box::new)).as_deref()
+    }
+
+    /// Whether the piece `s` is drawn as a colour picture: it asks for one, or no
+    /// text font has it.
+    fn pictured(&self, s: &str, w: Weight) -> bool {
+        emoji::coloured(s) || (emoji::plain(s) && s.chars().next().is_some_and(|c| !self.face_for(w, c).has(c)))
+    }
+
+    /// The width of one piece of text (see [`crate::emoji`]): a letter with its
+    /// accents, or a whole emoji however many characters it is written with.
+    pub fn piece(&self, s: &str, size: f32, w: Weight) -> f32 {
+        if s.len() == 1 {
+            return self.advance(s.as_bytes()[0] as char, size, w);
+        }
+        if self.pictured(s, w) {
+            if let Some(a) = self.emoji().and_then(|e| e.width(s, crate::theme::text_size(size))) {
+                return a;
+            }
+        }
+        s.chars().map(|c| self.advance(c, size, w)).sum()
     }
 
     /// Advance width of one character.
@@ -431,12 +480,15 @@ impl Text {
         if let Some(a) = self.advances.borrow().get(&key) {
             return *a;
         }
-        let a = self.face_for(w, c).advance(c, size);
+        let a = if emoji::silent(c) { 0.0 } else { self.face_for(w, c).advance(c, size) };
         self.advances.borrow_mut().insert(key, a);
         a
     }
 
     pub fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        if emoji::any(s) {
+            return emoji::pieces(s).map(|p| self.piece(p.1, size, w)).sum();
+        }
         s.chars().map(|c| self.advance(c, size, w)).sum()
     }
 
@@ -523,15 +575,24 @@ impl Text {
         let (cr, cg, cb, ca) = (c.red() as u32, c.green() as u32, c.blue() as u32, c.alpha() as u32);
         let curve = *self.curves.get_or_init(Curves::new).pick(color, dsize);
         let base_y = (y * k).round() as i32;
-        let mut pen = x * k;
+        let ink = Ink { size: dsize, sk, aa, w, y: base_y, origin: (ox, oy), area: (pw, ph), clip_right, rgba: (cr, cg, cb, ca), curve };
+        let pen = x * k;
+        let pen = if emoji::any(s) { self.pieces(cv, s, pen, &ink) } else { self.glyphs(cv, s, pen, &ink) };
+        pen / k
+    }
+
+    /// Lays the characters of `s` one after the other; returns where the pen ends,
+    /// in device pixels.
+    fn glyphs(&mut self, cv: &mut Canvas, s: &str, mut pen: f32, ink: &Ink) -> f32 {
+        let ((ox, oy), (pw, ph)) = (ink.origin, ink.area);
         for ch in s.chars() {
-            if pen > clip_right {
+            if pen > ink.clip_right {
                 // Past the right edge of the clip: nothing more to draw.
                 break;
             }
-            let key = (w, ch, sk, aa);
+            let key = (ink.w, ch, ink.sk, ink.aa);
             if !self.cache.contains_key(&key) {
-                let g = self.face_for(w, ch).raster(ch, dsize, aa);
+                let g = if emoji::silent(ch) { Glyph::nothing() } else { self.face_for(ink.w, ch).raster(ch, ink.size, ink.aa) };
                 self.cache.insert(key, g);
             }
             let g = &self.cache[&key];
@@ -541,23 +602,81 @@ impl Text {
                 continue;
             }
             let gx = pen.round() as i32 + g.left - ox;
-            let gy = base_y + g.top - oy;
-            let gw = g.width;
+            let gy = ink.y + g.top - oy;
             let c0 = (-gx).max(0);
-            let c1 = (pw - gx).min(gw);
+            let c1 = (pw - gx).min(g.width);
             let r0 = (-gy).max(0);
             let r1 = (ph - gy).min(g.height);
             if c0 < c1 && r0 < r1 {
                 let data = cv.data_mut();
-                if aa == Aa::Gray {
-                    blend_gray(data, g, (gx, gy, pw), (c0, c1, r0, r1), (cr, cg, cb, ca), &curve);
+                if ink.aa == Aa::Gray {
+                    blend_gray(data, g, (gx, gy, pw), (c0, c1, r0, r1), ink.rgba, &ink.curve);
                 } else {
-                    blend_lcd(data, g, (gx, gy, pw), (c0, c1, r0, r1), (cr, cg, cb, ca), &curve);
+                    blend_lcd(data, g, (gx, gy, pw), (c0, c1, r0, r1), ink.rgba, &ink.curve);
                 }
             }
             pen += advance;
         }
-        pen / k
+        pen
+    }
+
+    /// The same for a text with emoji in it: piece by piece.
+    fn pieces(&mut self, cv: &mut Canvas, s: &str, mut pen: f32, ink: &Ink) -> f32 {
+        for (_, p) in emoji::pieces(s) {
+            if pen > ink.clip_right {
+                break;
+            }
+            let drawn = if self.pictured(p, ink.w) {
+                self.emoji().and_then(|e| e.draw(p, ink.size, |x, pic| blend_pic(cv, pic, (pen + x).round() as i32, ink)))
+            } else {
+                None
+            };
+            pen = match drawn {
+                Some(advance) => pen + advance,
+                None => self.glyphs(cv, p, pen, ink),
+            };
+        }
+        pen
+    }
+}
+
+/// What every glyph of one line of text shares, in device pixels.
+struct Ink {
+    size: f32,
+    sk: u32,
+    aa: Aa,
+    w: Weight,
+    /// The baseline.
+    y: i32,
+    origin: (i32, i32),
+    area: (i32, i32),
+    clip_right: f32,
+    /// The color, premultiplied.
+    rgba: (u32, u32, u32, u32),
+    curve: [u8; 256],
+}
+
+/// Lays a colour picture, as faint as the text's color is transparent.
+fn blend_pic(cv: &mut Canvas, p: &Pic, x: i32, ink: &Ink) {
+    let (gx, gy) = (x + p.left - ink.origin.0, ink.y + p.top - ink.origin.1);
+    let (pw, ph) = ink.area;
+    let (c0, c1) = ((-gx).max(0), (pw - gx).min(p.width));
+    let (r0, r1) = ((-gy).max(0), (ph - gy).min(p.height));
+    if c0 >= c1 {
+        return;
+    }
+    let a = ink.rgba.3;
+    let data = cv.data_mut();
+    for row in r0..r1 {
+        let src = &p.px[((row * p.width + c0) * 4) as usize..((row * p.width + c1) * 4) as usize];
+        let at = (((gy + row) * pw + gx + c0) * 4) as usize;
+        let dst = &mut data[at..at + src.len()];
+        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            let inv = 255 - mul255(s[3] as u32, a);
+            for i in 0..4 {
+                d[i] = (mul255(s[i] as u32, a) + mul255(d[i] as u32, inv)).min(255) as u8;
+            }
+        }
     }
 }
 
@@ -632,6 +751,11 @@ pub trait Metrics {
     /// The advance width of `c`.
     fn adv(&self, c: char, size: f32, w: Weight) -> f32;
 
+    /// The width of one piece of text (see [`crate::emoji::pieces`]).
+    fn piece(&self, s: &str, size: f32, w: Weight) -> f32 {
+        s.chars().map(|c| self.adv(c, size, w)).sum()
+    }
+
     /// The width of `s`.
     fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
         s.chars().map(|c| self.adv(c, size, w)).sum()
@@ -642,6 +766,10 @@ impl Metrics for Text {
     #[inline]
     fn adv(&self, c: char, size: f32, w: Weight) -> f32 {
         self.advance(c, size, w)
+    }
+
+    fn piece(&self, s: &str, size: f32, w: Weight) -> f32 {
+        Text::piece(self, s, size, w)
     }
 
     fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
@@ -659,8 +787,8 @@ pub fn cut_with(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32) -> Op
     }
     let ell = m.adv('…', size, w);
     let mut acc = 0.0;
-    for (i, c) in s.char_indices() {
-        let a = m.adv(c, size, w);
+    for (i, c) in emoji::pieces(s) {
+        let a = m.piece(c, size, w);
         if acc + a + ell > max {
             return Some(i);
         }
@@ -669,9 +797,31 @@ pub fn cut_with(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32) -> Op
     Some(s.len())
 }
 
+/// A character of a script that breaks its lines anywhere: ideographs and kana.
+fn breaks_anywhere(c: char) -> bool {
+    matches!(c as u32, 0x3000..=0x30ff | 0x31f0..=0x31ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0xff01..=0xff60 | 0x20000..=0x3ffff)
+}
+
+/// How far into `s` a line must not be broken: to the next place between two
+/// ideographs, with a comma or a closing bracket kept on the line before.
+fn unbroken(s: &str) -> usize {
+    const NOT_FIRST: &str = "、。，．・：；？！）］｝」』】〉》〕ーぁぃぅぇぉっゃゅょァィゥェォッャュョ々…ゝゞ\u{ff61}";
+    const NOT_LAST: &str = "（［｛「『【〈《〔";
+    let mut last = '\0';
+    for (i, p) in emoji::pieces(s) {
+        let c = p.chars().next().unwrap_or(' ');
+        if i > 0 && (breaks_anywhere(last) || breaks_anywhere(c)) && !NOT_FIRST.contains(c) && !NOT_LAST.contains(last) {
+            return i;
+        }
+        last = c;
+    }
+    s.len()
+}
+
 /// Splits `s` into lines no wider than `max`, as byte ranges into `s`, written to
 /// `out` (cleared first, its buffer kept, so a layout done again allocates
-/// nothing). Lines break at spaces; a word longer than a line stays whole. A
+/// nothing). Lines break at spaces, and between
+/// ideographs; a word longer than a line stays whole. A
 /// newline ends a line, and an empty line between two newlines is kept as an
 /// empty range.
 ///
@@ -704,15 +854,23 @@ pub fn wrap(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32, out: &mut
             if word.is_empty() {
                 continue;
             }
-            let ww = m.width(word, size, w);
-            line = match line {
-                Some((a, _, lw)) if lw + space + ww <= max => Some((a, end, lw + space + ww)),
-                Some((a, b, _)) => {
-                    out.push((a, b));
-                    Some((start, end, ww))
-                }
-                None => Some((start, end, ww)),
-            };
+            // Chinese and Japanese are written without spaces: such a word comes in parts.
+            let parts = word.bytes().any(|b| b >= 0xe3);
+            let mut at = start;
+            while at < end {
+                let to = if parts { at + unbroken(&s[at..end]) } else { end };
+                let gap = if at == start { space } else { 0.0 };
+                let ww = m.width(&s[at..to], size, w);
+                line = match line {
+                    Some((a, _, lw)) if lw + gap + ww <= max => Some((a, to, lw + gap + ww)),
+                    Some((a, b, _)) => {
+                        out.push((a, b));
+                        Some((at, to, ww))
+                    }
+                    None => Some((at, to, ww)),
+                };
+                at = to;
+            }
         }
         match line {
             Some((a, b, _)) => out.push((a, b)),
@@ -749,6 +907,21 @@ mod tests {
         assert_eq!(lines("a verylongword b", 50.0), ["a", "verylongword", "b"]);
         assert!(lines("", 50.0).is_empty());
         assert!(lines("   ", 50.0).is_empty());
+    }
+
+    #[test]
+    fn wraps_between_ideographs() {
+        assert_eq!(lines("日本語のテキスト。", 40.0), ["日本語の", "テキス", "ト。"]);
+        assert_eq!(lines("one 「日本」 two", 50.0), ["one", "「日本」", "two"]);
+        assert_eq!(lines("한국어 텍스트", 40.0), ["한국어", "텍스트"]);
+    }
+
+    #[test]
+    fn an_emoji_is_never_cut() {
+        let s = "ab👩‍👩‍👧cd";
+        let at = cut_with(&Fixed, s, 10.0, Weight::Regular, 45.0).unwrap();
+        assert_eq!(&s[..at], "ab");
+        assert_eq!(emoji::pieces("👩‍👩‍👧").count(), 1);
     }
 
     #[test]
