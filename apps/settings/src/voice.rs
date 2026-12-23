@@ -4,8 +4,8 @@
 //! The language, then speech recognition (the engine, the offline model of
 //! the language with its download, the remote service and model, how long to
 //! wait for speech) and speech output (the engine, Piper's voices of the
-//! language with their download and the one in use, the service, model and
-//! voice, the speed, when the chat reads its replies aloud).
+//! language with their download and the one in use, Qwen3-TTS's model with its
+//! download and its voice, the service, model and voice, the speed, when the chat reads its replies aloud).
 //!
 //! The settings are `voice.json`, written here at each change and announced
 //! to the daemon (`reload`). What the machine and the daemon have (the tier,
@@ -13,8 +13,11 @@
 //! the daemon's status: asked with `status lite-settings` when the page shows
 //! and after each change, read from its file when `voice status` arrives on
 //! the panel's socket. Downloads run in the daemon, their progress arrives
-//! as `voice download <percent>`. The page asks nothing while it is hidden.
+//! as `voice download <percent>`; Qwen3-TTS's in the process of
+//! [`lite_ai::downloads`], which says `downloads`. The page asks nothing while it is hidden.
 
+use lite_ai::downloads::jobs::{self, Ask, Job};
+use lite_ai::qwen_tts;
 use lite_core::theme::{accent, c, dim, fg};
 use lite_ui::button::tool_button;
 use lite_ui::canvas::fill_rrect;
@@ -28,6 +31,8 @@ use lite_voice::client::{self, Reply};
 use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
 use lite_voice::lang;
 use lite_voice::status::{ModelRow, Status, VoiceRow};
+
+use crate::download::{self, Ctl};
 
 /// The panel's name on the bus: the daemon answers here.
 const ME: &str = "lite-settings";
@@ -53,9 +58,11 @@ pub enum Sel {
     TtsSetup,
     Speed,
     Replies,
+    QwenModel,
+    QwenVoice,
 }
 
-const SELECTS: usize = 8;
+const SELECTS: usize = 10;
 
 /// A point of the page that does something.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -74,6 +81,10 @@ pub enum VHit {
     RemoveVoice(usize),
     /// Speak with it (a downloaded voice's row).
     UseVoice(usize),
+    /// Qwen3-TTS: download the chosen model, delete it, its download.
+    QwenGet,
+    QwenDelete,
+    Qwen(Ctl),
     /// A row of the open menu.
     Item(usize),
 }
@@ -89,6 +100,37 @@ fn tr(key: &str) -> &'static str {
     i18n::tn("lite.settings.voice", key)
 }
 
+/// Qwen3-TTS as it is on this computer.
+#[derive(Default)]
+struct Qwen {
+    engine: bool,
+    /// Each model: whole, and Lite's own to delete.
+    ready: [bool; 2],
+    own: [bool; 2],
+    /// The model of the empty setting: the first one there is.
+    first: usize,
+    job: Option<Job>,
+}
+
+impl Qwen {
+    fn read() -> Qwen {
+        let c = qwen_tts::Ctx::here();
+        let ready = [0, 1].map(|i| c.folder(&qwen_tts::MODELS[i]).is_some());
+        Qwen {
+            engine: c.engine().is_some(),
+            ready,
+            own: [0, 1].map(|i| c.downloaded(&qwen_tts::MODELS[i])),
+            first: ready.iter().position(|r| *r).unwrap_or(0),
+            job: jobs::of(&jobs::list(), qwen_tts::FAMILY).cloned(),
+        }
+    }
+
+    /// The model the settings ask for.
+    fn chosen(&self, id: &str) -> usize {
+        qwen_tts::MODELS.iter().position(|m| m.id == id).unwrap_or(self.first)
+    }
+}
+
 /// The page.
 pub struct Page {
     pub cfg: Config,
@@ -97,6 +139,7 @@ pub struct Page {
     installed: bool,
     /// A download: the model's name and how far.
     download: Option<(String, u8)>,
+    qwen: Qwen,
     fields: Vec<TextField>,
     focus: Option<F>,
     field_rects: [Option<R>; 3],
@@ -104,7 +147,7 @@ pub struct Page {
     menu: Option<(Menu, Sel, Vec<String>)>,
     lines: Vec<(usize, usize)>,
     /// Deleting a model: the confirmation, the language and the size (for a
-    /// Piper voice: `piper` and its key).
+    /// Piper voice: `piper` and its key; for Qwen3-TTS: `qwen` and the model).
     pub dialog: Option<(Confirm, String, String)>,
     pub toast: Toast,
 }
@@ -120,6 +163,7 @@ impl Default for Page {
             status: None,
             installed: false,
             download: None,
+            qwen: Qwen::default(),
             fields,
             focus: None,
             field_rects: [None; 3],
@@ -145,7 +189,30 @@ impl Page {
         self.installed = client::installed();
         if self.installed {
             client::status(ME);
+            self.qwen = Qwen::read();
         }
+    }
+
+    /// A download moved, began or ended.
+    pub fn downloads(&mut self) {
+        let was = self.qwen.job.is_some();
+        self.qwen = Qwen::read();
+        if was && self.qwen.job.is_none() {
+            // It is there: the daemon says who speaks now.
+            client::status(ME);
+        }
+    }
+
+    /// Asks the process that downloads, away from the page's thread; what goes
+    /// wrong comes back as a message.
+    fn ask(&self, a: Ask) {
+        std::thread::spawn(move || {
+            let msg = match download::ask(&a) {
+                Ok(()) => jobs::CHANGED.to_string(),
+                Err(message) => Reply::Error { code: "model".into(), message }.to_message(),
+            };
+            lite_core::bus::send(ME, &msg);
+        });
     }
 
     /// The page went off screen.
@@ -325,6 +392,24 @@ impl Page {
                 }
             }
             VHit::Cancel => client::stop(),
+            VHit::QwenGet => {
+                let m = &qwen_tts::MODELS[self.qwen.chosen(&self.cfg.qwen_model)];
+                if let Some(j) = qwen_tts::Ctx::here().job(m) {
+                    self.ask(Ask::Add(Box::new(j)));
+                }
+            }
+            VHit::QwenDelete => {
+                let m = &qwen_tts::MODELS[self.qwen.chosen(&self.cfg.qwen_model)];
+                let name = format!("Qwen3-TTS {}", m.id.to_uppercase());
+                let mut c = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", &name)]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                c.layout(text, win.0, win.1);
+                self.dialog = Some((c, "qwen".into(), m.id.into()));
+            }
+            VHit::Qwen(ctl) => {
+                if let Some(j) = &self.qwen.job {
+                    self.ask(ctl.ask(j));
+                }
+            }
             VHit::Field(_) | VHit::Item(_) => {}
         }
         true
@@ -395,6 +480,16 @@ impl Page {
             Sel::Silence => (SILENCE.iter().map(|s| s.to_string()).collect(), SILENCE.iter().map(|s| seconds(*s)).collect(), cfg.silence_seconds.to_string()),
             Sel::Speed => (SPEEDS.iter().map(|s| s.to_string()).collect(), SPEEDS.iter().map(|s| speed(*s)).collect(), cfg.rate.to_string()),
             Sel::Replies => (SPEAK_REPLIES.iter().map(|s| s.to_string()).collect(), SPEAK_REPLIES.iter().map(|s| replies_label(s).to_string()).collect(), cfg.speak_replies.clone()),
+            Sel::QwenModel => (
+                qwen_tts::MODELS.iter().map(|m| m.id.to_string()).collect(),
+                ["settings.voice.qwen.option.06b", "settings.voice.qwen.option.17b"].map(|k| i18n::t(k).to_string()).into(),
+                qwen_tts::MODELS[self.qwen.chosen(&cfg.qwen_model)].id.to_string(),
+            ),
+            Sel::QwenVoice => (
+                qwen_tts::SPEAKERS.map(String::from).into(),
+                qwen_tts::SPEAKERS.map(speaker).into(),
+                if cfg.qwen_voice.is_empty() { qwen_tts::SPEAKER.to_string() } else { cfg.qwen_voice.clone() },
+            ),
         };
         let chosen = values.iter().position(|v| *v == current);
         (values, labels, chosen)
@@ -429,6 +524,8 @@ impl Page {
             Sel::Silence => cfg.silence_seconds = v.parse().unwrap_or(8),
             Sel::Speed => cfg.rate = v.parse().unwrap_or(1.0),
             Sel::Replies => cfg.speak_replies = v,
+            Sel::QwenModel => cfg.qwen_model = v,
+            Sel::QwenVoice => cfg.qwen_voice = v,
         }
         self.save();
     }
@@ -475,6 +572,15 @@ impl Page {
                 if let Some((_, code, size)) = self.dialog.take() {
                     if code == "piper" {
                         client::remove_voice(ME, &size);
+                    } else if code == "qwen" {
+                        match qwen_tts::Ctx::here().delete(qwen_tts::model(&size)) {
+                            Ok(n) => self.toast.show(download::freed(n), false),
+                            Err(e) => self.toast.show(e.to_string(), true),
+                        }
+                        // An engine that has it loaded ends.
+                        client::reload();
+                        client::status(ME);
+                        self.qwen = Qwen::read();
                     } else {
                         client::remove(ME, &code, &size);
                     }
@@ -575,7 +681,10 @@ impl Page {
         if self.shows_voices(&st) {
             y = self.voices_card(cv, text, x, w, y + 6.0, &st, hover, hits);
         }
-        if cfg.tts != "off" && cfg.tts != "espeak" && cfg.tts != "piper" {
+        if cfg.tts == "qwen" {
+            y = self.qwen_part(cv, text, x, w, y + GAP - 4.0, &st, hover, hits);
+        }
+        if cfg.tts == "auto" || cfg.tts == "remote" {
             y += GAP - 4.0;
             y = label(cv, text, x, y, w, i18n::t("settings.remote.ts.service"));
             let (_, labels, chosen) = self.options(Sel::TtsSetup);
@@ -591,14 +700,76 @@ impl Page {
         }
         if cfg.tts != "off" {
             y += GAP - 4.0;
-            y = label(cv, text, x, y, w, i18n::t("settings.voice.speechSpeed"));
-            self.select(cv, text, (x, y, narrow.min(220.0), CONTROL_H), Sel::Speed, &speed(cfg.rate), hover, hits);
-            y += CONTROL_H + GAP - 4.0;
+            // Qwen3-TTS has one speed.
+            if cfg.tts != "qwen" {
+                y = label(cv, text, x, y, w, i18n::t("settings.voice.speechSpeed"));
+                self.select(cv, text, (x, y, narrow.min(220.0), CONTROL_H), Sel::Speed, &speed(cfg.rate), hover, hits);
+                y += CONTROL_H + GAP - 4.0;
+            }
             y = label(cv, text, x, y, w, tr("replies"));
             self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Replies, replies_label(&cfg.speak_replies), hover, hits);
             y += CONTROL_H;
         }
         y + 8.0
+    }
+
+    /// Qwen3-TTS: the model with its download, what state it is in, who speaks.
+    #[allow(clippy::too_many_arguments)]
+    fn qwen_part(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, st: &Status, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+        let i = self.qwen.chosen(&self.cfg.qwen_model);
+        let (engine, ready, own) = (self.qwen.engine, self.qwen.ready[i], self.qwen.own[i]);
+        let narrow = w.min(360.0);
+        y = label(cv, text, x, y, w, i18n::t("settings.voice.qwenModel"));
+        let (_, labels, chosen) = self.options(Sel::QwenModel);
+        self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::QwenModel, &labels[chosen.unwrap_or(0)], hover, hits);
+        let button: Option<(VHit, lite_ui::icons::IconFn)> = if self.qwen.job.is_some() {
+            None
+        } else if own && ready {
+            Some((VHit::QwenDelete, icons::trash))
+        } else {
+            // Of no use without the engine.
+            (engine && !ready).then_some((VHit::QwenGet, icons::download))
+        };
+        if let Some((hit, glyph)) = button {
+            let (bx, cy) = ((x + narrow + 6.0 + ICON_BTN / 2.0).min(x + w - ICON_BTN / 2.0), y + CONTROL_H / 2.0);
+            tool_button(cv, bx, cy, ICON_BTN, glyph, fg(), hover(hit));
+            hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), hit));
+        }
+        y += CONTROL_H;
+        if let Some(j) = &self.qwen.job {
+            y = download::row(cv, text, x, y + 8.0, w, j, VHit::Qwen, hover, hits);
+        }
+
+        let name = i18n::t(["settings.voice.qwen.model.06b", "settings.voice.qwen.model.17b"][i]);
+        let mut lines = Vec::new();
+        if !engine {
+            lines.push(i18n::tf("lite.settings.download.noEngine", &[("name", "qwentts.cpp")]));
+        }
+        if qwen_tts::language(&self.cfg.language()).is_none() {
+            lines.push(tr("qwenLanguage").to_string());
+        }
+        if engine && !ready {
+            // Its row says the rest while it comes.
+            if self.qwen.job.is_none() {
+                lines.push(i18n::tf("settings.voice.qwen.notDownloaded", &[("model", name)]));
+            }
+            lines.push(format!("{} · {}", download::size(qwen_tts::MODELS[i].size + qwen_tts::CODEC.size), download::from(download::HUB)));
+        } else if engine {
+            lines.push(if st.qwen_loaded { format!("{} {}.", i18n::tf("settings.voice.qwen.ready", &[("model", name), ("note", "")]), i18n::t("settings.remote.ts.running")) } else { i18n::t("settings.assistant.local.stopped").to_string() });
+        }
+        if st.tier == "minimal" {
+            // Said, not decided: it stays on offer.
+            lines.push(i18n::t("lite.settings.download.heavy").to_string());
+        }
+        for l in &lines {
+            y += hint(cv, text, x, y, w, l, false, &mut self.lines);
+        }
+
+        y += GAP - 4.0;
+        y = label(cv, text, x, y, w, i18n::t("settings.voice.voice"));
+        let (_, labels, chosen) = self.options(Sel::QwenVoice);
+        self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::QwenVoice, chosen.and_then(|i| labels.get(i)).map_or("", String::as_str), hover, hits);
+        y + CONTROL_H
     }
 
     /// The offline models of the voice language: download, progress, delete.
@@ -755,6 +926,7 @@ fn engine_label(v: &str) -> &'static str {
         "vosk" => "Vosk",
         "espeak" => "eSpeak NG",
         "piper" => "Piper",
+        "qwen" => i18n::t("settings.voice.ttsEngine.qwen"),
         _ => i18n::t("settings.assistant.providerOpenai"),
     }
 }
@@ -771,6 +943,8 @@ fn engines(plan: &[String], st: &Status, profile: &str) -> String {
                 "eSpeak NG".to_string()
             } else if let Some(voice) = e.strip_prefix("piper ") {
                 format!("Piper ({voice})")
+            } else if let Some(model) = e.strip_prefix("qwen ") {
+                format!("Qwen3-TTS ({})", model.to_uppercase())
             } else {
                 st.setups.iter().find(|s| s.id == profile).map(|s| s.name.clone()).unwrap_or_else(|| i18n::t("settings.assistant.providerOpenai").to_string())
             }
@@ -792,6 +966,16 @@ fn quality_label(q: &str) -> &'static str {
 fn capitalized(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// A speaker of Qwen3-TTS: `Uncle Fu`.
+fn speaker(id: &str) -> String {
+    let name = id.split('_').map(capitalized).collect::<Vec<_>>().join(" ");
+    if id == qwen_tts::SPEAKER {
+        name + i18n::t("settings.voice.defaultNote")
+    } else {
+        name
+    }
 }
 
 fn replies_label(v: &str) -> &'static str {
@@ -825,7 +1009,9 @@ mod tests {
             "settings.voice.sttHeading", "settings.voice.ttsHeading", "settings.voice.sttEngine", "settings.voice.ttsEngine", "settings.voice.speechSpeed",
             "settings.voice.stopListening", "settings.voice.stopListeningHint", "settings.voice.seconds", "settings.voice.voice", "settings.remote.ts.service",
             "settings.assistant.model", "settings.assistant.providerOpenai", "settings.assistant.thinkOff", "common.downloadingModel", "common.downloadFailed",
-            "settings.models.delete", "settings.models.deleteAsk",
+            "settings.models.delete", "settings.models.deleteAsk", "settings.voice.ttsEngine.qwen", "settings.voice.qwenModel", "settings.voice.qwen.option.06b",
+            "settings.voice.qwen.option.17b", "settings.voice.qwen.model.06b", "settings.voice.qwen.model.17b", "settings.voice.qwen.notDownloaded", "settings.voice.qwen.ready",
+            "settings.voice.defaultNote", "lite.settings.voice.qwenLanguage", "lite.settings.download.noEngine", "lite.settings.download.heavy", "settings.assistant.local.stopped", "settings.remote.ts.running",
         ] {
             assert!(en.get(k).is_some(), "{k}");
         }
@@ -853,6 +1039,20 @@ mod tests {
         p.status = Some(Status { piper: true, ..Status::default() });
         let (values, labels, _) = p.options(Sel::Tts);
         assert_eq!(labels[values.iter().position(|v| v == "piper").unwrap()], "Piper");
+        // Qwen3-TTS is offered everywhere; what it lacks is said under it.
+        i18n::load(crate::APP, include_str!("../i18n/en.json"));
+        assert!(values.iter().any(|v| v == "qwen"));
+        p.qwen = Qwen { ready: [false, true], first: 1, ..Qwen::default() };
+        assert_eq!(p.options(Sel::QwenModel).2, Some(1), "the one that is there");
+        p.apply(Sel::QwenModel, "0.6b".into());
+        assert_eq!((p.options(Sel::QwenModel).2, Config::load().qwen_model.as_str()), (Some(0), "0.6b"));
+        let (values, labels, chosen) = p.options(Sel::QwenVoice);
+        assert_eq!((values.len(), chosen), (9, Some(1)));
+        assert_eq!((labels[1].as_str(), labels[2].as_str()), ("Vivian (default)", "Uncle Fu"));
+        p.apply(Sel::QwenVoice, "ryan".into());
+        assert_eq!(p.options(Sel::QwenVoice).2, Some(3));
+        let said = engines(&["qwen 1.7b".into(), "espeak".into()], &Status::default(), "");
+        assert_eq!(said, "Qwen3-TTS (1.7B) → eSpeak NG");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

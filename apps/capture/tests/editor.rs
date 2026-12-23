@@ -138,7 +138,10 @@ fn a_film_from_a_recording_to_the_exported_file() {
     let p = sb.ok(&mut c, "capture_project_get", json!({ "project": id }));
     assert_eq!((p["overlays"].as_array().unwrap().len(), &p["style"]["guide"]), (2, &json!("")));
 
-    // Nobody listens or speaks until the user chose who.
+    // The user's choice of nobody is respected (with no file the desktop's voice serves).
+    let speech = sb.data_dir("capture").join("speech.json");
+    std::fs::create_dir_all(speech.parent().unwrap()).unwrap();
+    std::fs::write(&speech, "{}").unwrap();
     assert!(sb.err(&mut c, "capture_transcribe", json!({ "project": id })).contains("chosen"));
     assert!(sb.err(&mut c, "capture_voice", json!({ "project": id, "lines": ["one"] })).contains("chosen"));
     let one = json!({ "id": "server", "url": service() });

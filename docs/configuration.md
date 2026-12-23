@@ -10,7 +10,7 @@
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |
-| `~/.local/share/lite/models/`, `llama/`, `runtime/`, `yue2/` | lite-settings (downloaded models and engines, [ai.md](ai.md#local-models)) | `lite-settings --models-daemon`, `--llama-daemon`, lite-studio |
+| `~/.local/share/lite/yue2/`, `qwen-tts/`, `downloads.json` | lite-settings (YuE2, Qwen3-TTS's models, the downloads under way, [ai.md](ai.md#downloads)) | `lite-settings --models-daemon`, lite-studio, lite-voice |
 | `~/.config/lite/theme.json` | lite-theme, the user | every Lite app (watched) |
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
 | `~/.local/share/lite/chat/` | lite-chat (mode 0600) | lite-chat |
@@ -170,6 +170,7 @@ system's own locale, so Automatic still means that one.
 | `LITE_I18N_DIR` | folder of catalogs (`<app>/<code>.json`) used instead of the installed ones |
 | `LITE_AI_CONFIG` | the assistant's settings file instead of `~/.config/lite/ai.json` |
 | `LITE_OLLAMA_DIR` | the folder of the Ollama Lite downloads instead of `~/.local/share/lite/ollama` |
+| `LITE_QWEN_TTS` | the `tts-server` Qwen3-TTS speaks with, besides LiteAura's ([voice.md](voice.md#qwen3-tts)) |
 | `LITE_STRATA_DIR`, `LITE_STRATA_MODEL` | an engine and a model of the local model (Strata) to adopt, besides LiteAura's places |
 | `LITE_AUDIO`, `LITE_AUDIO_IN` | lite-audio's output and input instead of `audio.conf` (`null`, `file:<path>` for tests; [audio/README.md](../audio/README.md)) |
 | `GPSD_HOST`, `GPSD_PORT` | lite-traveler: where gpsd is (default 127.0.0.1:2947) |

@@ -40,7 +40,7 @@ What runs where. **Done** is in this release; *next* is designed below.
 | minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG**; **Piper** x_low or low only when chosen ("slow on this machine") | about 3 MB; Piper about 220 MB |
 | mid | **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **Piper** x_low to medium once a voice is downloaded, else **eSpeak NG** | 3 MB; Piper 200-300 MB, freed after 5 min |
 | strong | **Vosk large** once downloaded (an `lgraph` model, or the full one), else small; *next*: Whisper base or small (whisper.cpp, CPU) | 100 MB-2 GB; Whisper 150-490 MB | 1-6 GB; Whisper 0.4-1 GB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
-| gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; *next*: Supertonic, Kokoro or Qwen3-TTS on the card | 1-4 GB of VRAM |
+| gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; **Qwen3-TTS** on the card when chosen; *next*: Supertonic, Kokoro | 1-4 GB of VRAM |
 
 Remote engines (any tier) are OpenAI-compatible endpoints chosen among
 the saved setups of Settings › Assistant: OpenAI, Groq, or a server on the
@@ -211,6 +211,45 @@ language, means the best downloaded one the tier runs well.
 Before speech starts nothing is decoded: waiting costs only the RMS of each
 frame.
 
+### Qwen3-TTS
+
+The more natural voice of LiteAura, on the same engine and models. It is
+experimental, never chosen by `auto`, and offered on every machine: on the
+netbook class a line says that it is too heavy.
+
+**The engine** is `tts-server` of
+[qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp) (MIT, GGML with
+Vulkan). It publishes no binaries, so Lite adopts the one that is there, as it
+does with Strata: `LITE_QWEN_TTS`, LiteAura's build
+(`build/qwentts.cpp/build/tts-server` in its folder), or a compiled
+`tts-server` on `PATH`. Without one the page says so and offers no download of
+the models. A portable build would take a CI job on an old glibc baseline
+(manylinux_2_28) with GGML's backends as loadable modules, all the processor
+variants and Vulkan, plus LiteAura's shader patch, published and pinned like
+`lite-voice-piper` with the licences beside it. On musl it could not load the
+card's driver: there a static build would run on the processor alone.
+
+**The models** are Qwen's CustomVoice ones (Apache 2.0) as GGUF, from
+`Serveurperso/Qwen3-TTS-GGUF` at a pinned revision, 0.6B (605 MB) and 1.7B
+(1.2 GB), each with the same codec (255 MB). Settings › Voice downloads them
+into `~/.local/share/lite/qwen-tts/` ([ai.md](ai.md#downloads)); LiteAura's
+(`data/qwen-tts-models`, `QWEN_TTS_MODELS_DIR`) are used where they are, and
+only Lite's own can be deleted.
+
+**The process.** The first sentence starts it on a free loopback port (up to
+two minutes to load), it stays while it is used and ends after 15 idle minutes
+(or `unload_seconds`), with the daemon, or when the settings stop asking for
+it: its RAM and VRAM are free then. Its last words are in
+`$XDG_RUNTIME_DIR/lite/qwen-tts.log`.
+
+**The words.** Seven of Lite's languages: en, de, fr, ru, pt, es, it. For the
+others, without the engine or the model, or when it fails, the text is spoken
+by Piper (above the netbook) or eSpeak NG, and it is not tried again for that
+text. The model can miss its end of speech and go on, so every request has a
+limit of frames made from its length, a sentence group that reaches it is made
+again a sentence at a time, and three seconds of silence or more at the end
+are cut. It has one speed.
+
 ## Speaking
 
 The text is made speakable (Markdown marks, code blocks and addresses
@@ -229,8 +268,9 @@ of `ai.json`):
 | Key | Values |
 |---|---|
 | `stt` | `auto` (by tier), `vosk`, `remote`, `off` |
-| `tts` | `auto`, `espeak`, `piper`, `remote`, `off` |
+| `tts` | `auto`, `espeak`, `piper`, `qwen`, `remote`, `off` |
 | `piper_voice` | a Piper voice (`it_IT-paola-medium`); empty: the best downloaded for the language |
+| `qwen_model`, `qwen_voice` | `0.6b`, `1.7b` (empty: the first one downloaded); a speaker (empty: `vivian`) |
 | `language` | empty: the interface language; else a code (`it`) |
 | `vosk_size` | `auto`, `small`, `large` |
 | `remote_stt_profile`, `remote_stt_model` | a saved setup's id or `chat` (the chat's own endpoint); `whisper-1` |
@@ -256,14 +296,16 @@ installed binary can do. From top to bottom:
   tiers) with download (progress, cancel) and delete icon buttons, the
   service (a saved setup of Settings › Assistant, or none) and its model,
   how long to wait for speech;
-- speech output: the engine (Automatic, eSpeak NG, Piper where it can run,
+- speech output: the engine (Automatic, eSpeak NG, Piper where it can run, Qwen3-TTS,
   OpenAI-compatible, Off) with what is in use (`Piper (it_IT-paola-medium) → eSpeak NG`);
   with Piper chosen (or Automatic above the netbook) the language's Piper
   voices this machine runs: speaker and region, quality, download size
   (with the engine the first time) and RAM, the "slow on this machine"
   note on the netbook, download (progress, cancel) and delete icon
   buttons, a tap on a downloaded voice to speak with it (a check marks the
-  one in use); the service with its model and voice, the speed, and when
+  one in use); with Qwen3-TTS chosen its model with download (progress, pause,
+  cancel) or delete, whether it is ready, running or not there, and its
+  speaker; the service with its model and voice, the speed, and when
   the chat reads its replies.
 
 Downloads and deletions run in the daemon (`download lite-settings it
@@ -323,8 +365,8 @@ machine cannot run.
 - **Engines.** Whisper large-v3 turbo (whisper.cpp, q5_0 about 550 MB,
   about 1.6 GB of VRAM; streaming with LiteAura's LocalAgreement-2
   policy), and for speech Supertonic or Kokoro through ONNX Runtime's
-  CUDA, ROCm or WebGPU provider, Qwen3-TTS through qwentts.cpp (GGML),
-  as LiteAura runs them.
+  CUDA, ROCm or WebGPU provider, as LiteAura runs them; `tts-server` could
+  come the same way ([Qwen3-TTS](#qwen3-tts)).
 - **Same protocol.** OpenAI-compatible endpoints on loopback, supervised
   by lite-voice (started on the first request, stopped after 15 idle
   minutes, VRAM freed). A GPU machine keeps Vosk and eSpeak NG as the
@@ -348,6 +390,7 @@ Done:
   with SHA-256, phonemes from the linked eSpeak NG, the helper started on
   the first sentence and stopped when idle; Settings › Voice's voices.
 
+- Qwen3-TTS through an installed `tts-server`, its models on demand.
 - Settings › Voice; voice input and spoken replies in the chat; the dock's
   gestures and dots on the daemon's levels (through the chat).
 - lite-ai's machine probe is lite-hw (`lite_ai::machine::slow`, `tier`,

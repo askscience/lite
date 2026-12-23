@@ -12,7 +12,9 @@
 //! model listens remotely only, and says so when no remote engine is set up.
 //! eSpeak NG speaks every language of Lite and is always the last resort.
 //! Piper is never chosen automatically on the netbook (about real time
-//! there): only when the setting says `piper`.
+//! there): only when the setting says `piper`. Qwen3-TTS is never chosen
+//! automatically: only when the setting says `qwen`, its engine is there and
+//! it speaks the language; what `auto` would choose takes over otherwise.
 
 use lite_hw::Tier;
 
@@ -30,6 +32,8 @@ pub enum Stt {
 pub enum Tts {
     Espeak,
     Piper(&'static PiperVoice),
+    /// With this size of the model.
+    Qwen(&'static str),
     Remote,
 }
 
@@ -47,6 +51,7 @@ impl Tts {
         match self {
             Tts::Espeak => "espeak".into(),
             Tts::Piper(v) => format!("piper {}", v.key),
+            Tts::Qwen(m) => format!("qwen {m}"),
             Tts::Remote => "remote".into(),
         }
     }
@@ -65,6 +70,8 @@ pub struct Facts {
     pub offline: bool,
     /// The Piper voice for the language, downloaded, with its helper there.
     pub piper: Option<&'static PiperVoice>,
+    /// The size of Qwen3-TTS that would speak the language.
+    pub qwen: Option<&'static str>,
 }
 
 /// The Vosk model to use for `lang`, if any.
@@ -112,6 +119,7 @@ pub fn tts(cfg: &Config, f: &Facts) -> Vec<Tts> {
         "off" => [None, None, None],
         "espeak" => [espeak, remote, None],
         "piper" => [piper, espeak, remote],
+        "qwen" => [f.qwen.map(Tts::Qwen), piper.filter(|_| f.tier != Tier::Minimal), espeak.or(remote)],
         "remote" => [remote, espeak, None],
         _ if f.tier == Tier::Minimal => [remote, espeak, None],
         // Remote speech is optional above the netbook: only when nothing local speaks.
@@ -126,7 +134,7 @@ mod tests {
     use crate::lang::find;
 
     fn facts(tier: Tier, remote: bool) -> Facts {
-        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true, piper: None }
+        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true, piper: None, qwen: None }
     }
 
     #[test]
@@ -198,6 +206,19 @@ mod tests {
         let e = Config { tts: "espeak".into(), ..Config::default() };
         assert_eq!(tts(&e, &Facts { piper: Some(v), ..facts(Tier::Strong, false) }), vec![Tts::Espeak]);
         assert_eq!(Tts::Piper(v).name(), "piper it_IT-riccardo-x_low");
+    }
+
+    #[test]
+    fn qwen_speaks_only_when_asked_and_ready() {
+        let v = crate::piper::find("it_IT-riccardo-x_low").unwrap();
+        let f = Facts { qwen: Some("0.6b"), piper: Some(v), ..facts(Tier::Gpu, false) };
+        assert_eq!(tts(&Config::default(), &f), vec![Tts::Piper(v), Tts::Espeak]);
+        let q = Config { tts: "qwen".into(), ..Config::default() };
+        assert_eq!(tts(&q, &f), vec![Tts::Qwen("0.6b"), Tts::Piper(v), Tts::Espeak]);
+        assert_eq!(tts(&q, &Facts { tier: Tier::Minimal, ..f }), vec![Tts::Qwen("0.6b"), Tts::Espeak]);
+        // No engine, no model, or a language it does not speak.
+        assert_eq!(tts(&q, &Facts { qwen: None, ..f }), vec![Tts::Piper(v), Tts::Espeak]);
+        assert_eq!(Tts::Qwen("1.7b").name(), "qwen 1.7b");
     }
 
     #[test]

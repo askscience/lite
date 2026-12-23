@@ -219,7 +219,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "settings.assistant.apiKey"),
     e(Cat::Assistant, "settings.assistant.model"),
     e(Cat::Assistant, "settings.assistant.aiModel"),
-    e(Cat::Assistant, "lite.settings.models.title"),
+    e(Cat::Assistant, "settings.assistant.local.title"),
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
     ea(Cat::Assistant, "lite.settings.section.tools", "lite.settings.tools.words"),

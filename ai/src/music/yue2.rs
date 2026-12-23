@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::local::jobs::{After, Item, Job, Kind as JobKind, Program, Want};
-use crate::local::{engine, hub};
+use crate::downloads::jobs::{self, After, Item, Job, Program, Want};
+use crate::downloads::HUB;
 use crate::paths;
 
 /// The language model by its name in the protocol, and its size in bytes.
@@ -55,11 +55,8 @@ const VAE_TILED: &str = "d831f7a7c3e8a5a148b3988ea4e325f5a3fca0f95d8a5f46fbe8069
 const WEIGHTS: &str = "scragnog/YuE2-GGUF/resolve/a4a9c91edb1531334b8ff88f07d56509629621ce/";
 const LORA: &str = "Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/";
 /// HOT-Step-CPP v1.3.6 (MIT), for x86-64 only.
-const ENGINE: engine::Pin = engine::Pin {
-    url: "https://github.com/scragnog/HOT-Step-CPP/releases/download/v1.3.6/HOT-Step-CPP-v1.3.6-linux-x64-vulkan.tar.gz",
-    sha256: "f57e882266a9b3e95cb5ae4405101a6dffb3f09368643eb8b90d6047dc1555c4",
-    size: ENGINE_BYTES,
-};
+const ENGINE: &str = "https://github.com/scragnog/HOT-Step-CPP/releases/download/v1.3.6/HOT-Step-CPP-v1.3.6-linux-x64-vulkan.tar.gz";
+const ENGINE_SHA: &str = "f57e882266a9b3e95cb5ae4405101a6dffb3f09368643eb8b90d6047dc1555c4";
 /// The engine's own archive, bytes.
 pub const ENGINE_BYTES: u64 = 409_688_167;
 
@@ -76,13 +73,17 @@ fn models_dir() -> PathBuf {
     root().join("models")
 }
 
-/// The engine can be downloaded for this processor.
+/// The engine can be downloaded here: it is published for x86-64 with the GNU
+/// C library only.
 pub fn portable() -> bool {
-    std::env::consts::ARCH == "x86_64"
+    std::env::consts::ARCH == "x86_64" && crate::ollama::has_glibc()
 }
 
+/// The id of a size's download: one at a time.
+pub const FAMILY: &str = "yue2";
+
 /// The download of what is missing for the language model called `model`.
-/// `None` when nothing is, or there is no engine for this processor.
+/// `None` when nothing is, or there is no engine for this system.
 pub fn job(p: &MusicProfile, model: &str) -> Option<Job> {
     let here = Here::with(p, model);
     let mut items = Vec::new();
@@ -90,27 +91,30 @@ pub fn job(p: &MusicProfile, model: &str) -> Option<Job> {
         if !portable() {
             return None;
         }
-        let program = engine::with_runtime(Program {
+        let program = Program {
             to: engine_dir(),
             inside: "engine".into(),
             // For NVIDIA's own toolkits: 330 MB nothing here uses.
             leave: ["libonnxruntime_providers_cuda", "libonnxruntime_providers_tensorrt"].map(String::from).into(),
             exe: "ace-server".into(),
-            probe: "--help".into(),
-            ..Program::default()
+        };
+        items.push(Item {
+            want: Want { url: ENGINE.into(), sha256: ENGINE_SHA.into(), size: ENGINE_BYTES, to: root().join("engine.tar.gz") },
+            after: After::Unpack(program),
+            ..Item::default()
         });
-        items.push(Item { want: engine::want(&ENGINE, &root()), after: After::Unpack(Box::new(program)), ..Item::default() });
     }
     if !here.missing.is_empty() {
         let own = models_dir().join("yue2");
         let i = LANGUAGE_MODELS.iter().position(|m| m.0 == lm(model).0).unwrap_or(0);
         let file = format!("yue2-lm-{}.gguf", LANGUAGE_MODELS[i].0);
         let all = SHARED.iter().zip(SHARED_SHA).map(|(f, sha)| (f.0.to_string(), f.1, sha)).chain([(file, LANGUAGE_MODELS[i].1, LM_SHA[i])]);
-        for (name, size, sha256) in all {
+        // What the other size brought is not this download's to give up.
+        for (name, size, sha256) in all.filter(|f| !own.join(&f.0).is_file()) {
             let repo = if name.starts_with("nar_") { LORA } else { WEIGHTS };
             let vae = name.starts_with("yue2-vae");
             items.push(Item {
-                want: Want { url: format!("{}/{repo}{name}", hub::base()), sha256: sha256.into(), size, to: own.join(&name) },
+                want: Want { url: format!("{HUB}/{repo}{name}"), sha256: sha256.into(), size, to: own.join(&name) },
                 copies: here.models.iter().map(|d| d.join("yue2").join(&name)).filter(|c| c.is_file()).collect(),
                 also: if vae { VAE_TILED.into() } else { String::new() },
                 after: if vae { After::VaeTile } else { After::Keep },
@@ -118,7 +122,7 @@ pub fn job(p: &MusicProfile, model: &str) -> Option<Job> {
             });
         }
     }
-    (!items.is_empty()).then(|| Job { id: format!("yue2/{}", lm(model).0), kind: JobKind::Song, title: "YuE2".into(), items, ..Job::default() })
+    (!items.is_empty()).then(|| Job { id: format!("{FAMILY}/{}", lm(model).0), title: "YuE2".into(), items, ..Job::default() })
 }
 
 /// The sizes of the language model Lite has downloaded.
@@ -129,26 +133,15 @@ pub fn downloaded() -> Vec<&'static str> {
 /// Deletes a size Lite downloaded; with the last one goes all the rest. The
 /// bytes that were freed.
 pub fn delete(model: &str) -> std::io::Result<u64> {
-    let before = used(&root());
+    let before = jobs::used(&root());
     if downloaded().iter().any(|m| *m != model) {
         std::fs::remove_file(models_dir().join(format!("yue2/yue2-lm-{}.gguf", lm(model).0)))?;
     } else if root().exists() {
         std::fs::remove_dir_all(root())?;
     }
-    Ok(before.saturating_sub(used(&root())))
+    Ok(before.saturating_sub(jobs::used(&root())))
 }
 
-/// Bytes a folder alone holds: a file with a second name elsewhere is not counted.
-fn used(dir: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?)))
-        .map(|(p, m)| if m.is_dir() { used(&p) } else if m.nlink() == 1 { m.len() } else { 0 })
-        .sum()
-}
 /// Memory a song wants available, bytes.
 pub const RAM_WANTED: u64 = 4 << 30;
 /// Memory of the graphics card it wants free, bytes.
@@ -325,10 +318,10 @@ impl Local {
 
     fn start(&mut self) -> Result<(), Fail> {
         let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Fail::Other(e.to_string()))?.port();
-        let mut cmd = engine::command(&self.engine);
+        let mut cmd = std::process::Command::new(&self.engine);
         cmd.arg("--models").arg(&self.models).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        engine::kind_to_amd(&mut cmd);
+        crate::machine::kind_to_amd(&mut cmd);
         // SAFETY: both are async-signal-safe system calls. The engine goes
         // when its owner does, and lets the desktop go first.
         unsafe {

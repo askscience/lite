@@ -24,8 +24,8 @@
 //! - [`music`]: who writes songs for Studio (this computer, a server of the
 //!   user's own, a service, one described in a file), with its own saved
 //!   profiles;
-//! - [`local`]: the models of this computer: search, quantizations, whether
-//!   one fits, download, the engine, delete;
+//! - [`qwen_tts`]: Qwen3-TTS, a voice for lite-voice: its models and engine;
+//! - [`downloads`]: what Settings downloads, in a process of its own;
 //! - [`daemon`]: the small processes behind Settings and the chat;
 //! - [`launch`]: local servers started on demand and stopped when idle;
 //! - [`ollama`]: the machine's Ollama or a private copy (download with a
@@ -41,9 +41,10 @@ pub mod ask;
 pub mod config;
 pub mod context;
 pub mod daemon;
+pub mod downloads;
+mod gguf;
 pub mod http;
 pub mod launch;
-pub mod local;
 pub mod machine;
 pub mod models;
 pub mod music;
@@ -51,6 +52,7 @@ pub mod ollama;
 pub mod paths;
 pub mod presets;
 pub mod profiles;
+pub mod qwen_tts;
 pub mod strata;
 pub mod url;
 

@@ -14,9 +14,10 @@
 //! read); a request that carries a key never follows a redirect, which could
 //! take the key to another host.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::url::Url;
 
@@ -43,11 +44,13 @@ pub struct Call<'a> {
     pub timeout: Duration,
     /// The largest answer accepted, bytes.
     pub max: usize,
+    /// Set by another thread to give up (plain HTTP only).
+    pub stop: Option<&'a AtomicBool>,
 }
 
 impl<'a> Call<'a> {
     pub fn new(method: &'a str, url: &'a str) -> Call<'a> {
-        Call { method, url, headers: vec![("Accept", "application/json".into())], body: None, timeout: Duration::from_secs(30), max: MAX_BODY }
+        Call { method, url, headers: vec![("Accept", "application/json".into())], body: None, timeout: Duration::from_secs(30), max: MAX_BODY, stop: None }
     }
 
     /// Adds a header, or replaces `Accept`.
@@ -148,7 +151,8 @@ fn plain(u: &Url, c: &Call) -> Result<Response, String> {
         }
     }
     let mut s = stream.ok_or_else(|| format!("{}: {last}", u.authority()))?;
-    s.set_read_timeout(Some(timeout)).ok();
+    // Whoever may give up looks five times a second.
+    s.set_read_timeout(Some(if c.stop.is_some() { timeout.min(Duration::from_millis(200)) } else { timeout })).ok();
     s.set_write_timeout(Some(timeout)).ok();
     let host = if u.port.is_some() { u.authority() } else { u.host.clone() };
     let mut head = format!("{} {} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: lite-ai\r\n", c.method, u.path);
@@ -167,11 +171,16 @@ fn plain(u: &Url, c: &Call) -> Result<Response, String> {
     }
     let mut raw = Vec::new();
     let mut buf = [0u8; 16 * 1024];
+    let mut heard = Instant::now();
     loop {
+        if c.stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+            return Err("cancelled".into());
+        }
         match s.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);
+                heard = Instant::now();
                 if raw.len() > c.max {
                     return Err("answer too long".into());
                 }
@@ -179,7 +188,7 @@ fn plain(u: &Url, c: &Call) -> Result<Response, String> {
                     break;
                 }
             }
-            Err(e) if raw.is_empty() => return Err(e.to_string()),
+            Err(e) if c.stop.is_some() && matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) && heard.elapsed() < timeout => {}
             Err(e) => return Err(e.to_string()),
         }
     }
@@ -313,6 +322,26 @@ mod tests {
         assert!(!e.contains("X: 1"));
         assert!(parse(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc").is_none());
         assert_eq!(parse(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 3\r\n\r\nabc").unwrap().mime, "audio/wav");
+    }
+
+    #[test]
+    fn a_slow_answer_can_be_given_up() {
+        // Takes the connection and says nothing.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        let stop = AtomicBool::new(false);
+        let t = Instant::now();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                stop.store(true, Ordering::Relaxed);
+            });
+            assert_eq!(call(&Call { stop: Some(&stop), ..Call::new("GET", &url) }).unwrap_err(), "cancelled");
+        });
+        assert!(t.elapsed() < Duration::from_secs(5));
+        // Nobody gives up: the time runs out.
+        let never = AtomicBool::new(false);
+        assert_ne!(call(&Call { stop: Some(&never), timeout: Duration::from_millis(300), ..Call::new("GET", &url) }).unwrap_err(), "cancelled");
     }
 
     #[test]

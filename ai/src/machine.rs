@@ -54,6 +54,15 @@ pub fn has_rdna1() -> bool {
     lite_hw::machine().gpus.iter().any(|g| g.rdna1)
 }
 
+/// RADV miscomputes integer dot products on some AMD cards: GGML's Vulkan
+/// engines are told not to use them.
+pub fn kind_to_amd(cmd: &mut std::process::Command) {
+    const VAR: &str = "GGML_VK_DISABLE_INTEGER_DOT_PRODUCT";
+    if std::env::var_os(VAR).is_none() && lite_hw::machine().gpus.iter().any(|g| g.vendor == lite_hw::Vendor::Amd) {
+        cmd.env(VAR, "1");
+    }
+}
+
 /// `None` when local models can run here, else why not.
 pub fn unfit(slow: bool, ram: u64) -> Option<Unfit> {
     if slow {
