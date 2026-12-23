@@ -273,7 +273,7 @@ recommends = ["polkit-agent"]
 # /usr/bin/lite-swayfx, beside the distribution's sway. MIT.
 [package.lite-swayfx]
 summary = "SwayFX for Lite: sway with background blur, used by the Lite session on machines with a GPU"
-release = 2
+release = 3
 
 # The web browser: Qt WebEngine pages in a Lite window. Built per
 # distribution by packaging/browser/build.sh because Qt WebEngine (Chromium)

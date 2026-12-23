@@ -1,0 +1,48 @@
+A layer surface that is unmapped but kept (a closed Lite panel) kept its blur
+over its whole size: disable the blur and the shadow with the surface.
+
+diff -ru a/sway/desktop/layer_shell.c b/sway/desktop/layer_shell.c
+--- a/sway/desktop/layer_shell.c	2026-12-23 09:15:16.762775810 -0500
++++ b/sway/desktop/layer_shell.c	2026-12-23 09:15:16.789011522 -0500
+@@ -98,11 +98,13 @@
+ 			continue;
+ 		}
+ 
+-		wlr_scene_node_set_enabled(&surface->blur_node->node, surface->blur_enabled);
++		// Lite: a surface off screen has no effects
++		bool mapped = surface->layer_surface->surface->mapped;
++		wlr_scene_node_set_enabled(&surface->blur_node->node, surface->blur_enabled && mapped);
+ 		wlr_scene_blur_set_size(surface->blur_node, surface->layer_surface->surface->current.width,
+ 			surface->layer_surface->surface->current.height);
+ 
+-		wlr_scene_node_set_enabled(&surface->shadow_node->node, surface->shadow_enabled);
++		wlr_scene_node_set_enabled(&surface->shadow_node->node, surface->shadow_enabled && mapped);
+ 
+ 		if (surface->shadow_enabled) {
+ 			// Adjust the size and position of the shadow node
+@@ -396,6 +398,12 @@
+ static void handle_unmap(struct wl_listener *listener, void *data) {
+ 	struct sway_layer_surface *surface = wl_container_of(
+ 			listener, surface, unmap);
++
++	// Lite: the client may keep the surface for later. Without a buffer there
++	// is no transparency mask either, and the blur would cover all its size.
++	wlr_scene_node_set_enabled(&surface->blur_node->node, false);
++	wlr_scene_node_set_enabled(&surface->shadow_node->node, false);
++
+ 	struct sway_seat *seat;
+ 	wl_list_for_each(seat, &server.input->seats, link) {
+ 		if (seat->focused_layer == surface->layer_surface) {
+diff -ru a/sway/desktop/output.c b/sway/desktop/output.c
+--- a/sway/desktop/output.c	2026-12-23 09:15:16.762812737 -0500
++++ b/sway/desktop/output.c	2026-12-23 09:15:16.789121025 -0500
+@@ -220,7 +220,8 @@
+ 	wlr_scene_shadow_set_blur_sigma(layer_surface->shadow_node, config->shadow_blur_sigma);
+ 	wlr_scene_shadow_set_corner_radius(layer_surface->shadow_node, corner_radius);
+ 
+-	wlr_scene_node_set_enabled(&layer_surface->blur_node->node, layer_surface->blur_enabled);
++	wlr_scene_node_set_enabled(&layer_surface->blur_node->node,
++		layer_surface->blur_enabled && layer_surface->layer_surface->surface->mapped);
+ 	if (layer_surface->blur_ignore_transparent) {
+ 		wlr_scene_blur_set_transparency_mask_source(layer_surface->blur_node, buffer);
+ 	} else {
