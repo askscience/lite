@@ -312,7 +312,9 @@ The pins (sources checked by SHA-256, in the script):
   distribution's sway is never touched; both can be installed.
 - The Fedora package is built in the oldest Fedora still supported
   (`fedora:43`; raise it in `publish.yml` and `check.yml` when that one ends):
-  what it links there is in the newer ones too, not the other way round. The
+  what it links there is in the newer ones too, not the other way round. One
+  library breaks that rule, libdisplay-info (`.so.2` in 43, `.so.3` in 45): it
+  is built in. The
   install test runs on that release and on `fedora:latest`. lite-browser's
   package follows the same rule.
 - scenefx is in no distribution and is always linked in statically. wlroots is

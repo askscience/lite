@@ -59,6 +59,10 @@ esac
 SWAYFX_URL=https://github.com/WillPower3309/swayfx/archive/refs/tags/$SWAYFX.tar.gz
 SCENEFX_URL=https://github.com/wlrfx/scenefx/archive/refs/tags/$SCENEFX.tar.gz
 WLR_SERIES=${WLROOTS%.*}
+# Fedora only, built in: each Fedora has another series of it (43: .so.2,
+# 45: .so.3), and the package is one for all.
+LDI=0.2.0 LDI_SHA=5a2f002a16f42dd3540c8846f80a90b8f4bdcd067a94b9d2087bc2feae974176
+LDI_URL=https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/$LDI/downloads/libdisplay-info-$LDI.tar.xz
 
 # Build tools and the -dev packages of every library SwayFX, scenefx and
 # wlroots link (with the options below: DRM and libinput backends, GLES2,
@@ -75,7 +79,7 @@ deb)
 rpm)
     dnf install -y -q --setopt=install_weak_deps=False curl patch gcc meson ninja-build pkgconf-pkg-config \
         wayland-devel wayland-protocols-devel libdrm-devel libxkbcommon-devel libinput-devel libevdev-devel \
-        libseat-devel pixman-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGLES-devel libdisplay-info-devel \
+        libseat-devel pixman-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGLES-devel xz \
         hwdata-devel systemd-devel json-c-devel pcre2-devel cairo-devel pango-devel file >/dev/null
     ;;
 apk)
@@ -95,7 +99,7 @@ fetch "$SCENEFX_URL" "$SCENEFX_SHA" "scenefx-$SCENEFX.tar.gz"
 fetch "$WLROOTS_URL" "$WLROOTS_SHA" "wlroots-$WLROOTS.tar.gz"
 
 SRC="$WORK/src"
-rm -rf "$SRC" "$WORK/build" "$WORK/dest"
+rm -rf "$SRC" "$WORK/build" "$WORK/build-ldi" "$WORK/ldi" "$WORK/dest"
 mkdir -p "$SRC"
 tar -xzf "$WORK/swayfx-$SWAYFX.tar.gz" -C "$SRC"
 S="$SRC/swayfx-$SWAYFX"
@@ -135,6 +139,17 @@ echo "SwayFX $SWAYFX, scenefx $SCENEFX, wlroots $WLR_FROM"
 if [ "$FMT" = apk ]; then
     printf '#ifndef __always_inline\n#define __always_inline __inline __attribute__((__always_inline__))\n#endif\n' > "$WORK/musl-compat.h"
     export CFLAGS="${CFLAGS:-} -include $WORK/musl-compat.h"
+fi
+
+if [ "$FMT" = rpm ]; then
+    fetch "$LDI_URL" "$LDI_SHA" "libdisplay-info-$LDI.tar.xz"
+    tar -xJf "$WORK/libdisplay-info-$LDI.tar.xz" -C "$SRC"
+    {
+        meson setup "$WORK/build-ldi" "$SRC/libdisplay-info-$LDI" --prefix="$WORK/ldi" --libdir=lib \
+            --buildtype=release --default-library=static && meson install -C "$WORK/build-ldi"
+    } >"$WORK/ldi.log" 2>&1 || { tail -40 "$WORK/ldi.log" >&2; die "libdisplay-info: build failed"; }
+    LDI_LINE="libdisplay-info $LDI  $LDI_URL  (MIT, LICENSE.libdisplay-info; built in)"
+    export PKG_CONFIG_PATH="$WORK/ldi/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 fi
 
 # Static subprojects (wlroots, scenefx) linked into sway; no downloads: a
@@ -182,6 +197,7 @@ mkdir -p "$L"
 cp "$S/LICENSE" "$L/LICENSE.swayfx"
 cp "$S/subprojects/scenefx/LICENSE" "$L/LICENSE.scenefx"
 cp "$WLR_LICENSE" "$L/LICENSE.wlroots"
+[ "$FMT" != rpm ] || cp "$SRC/libdisplay-info-$LDI/LICENSE" "$L/LICENSE.libdisplay-info"
 cat > "$L/README" <<EOF
 lite-swayfx: SwayFX $SWAYFX for the Lite desktop.
 
@@ -189,7 +205,9 @@ SwayFX  $SWAYFX  $SWAYFX_URL  (MIT, LICENSE.swayfx; based on sway by Drew DeVaul
 scenefx $SCENEFX  $SCENEFX_URL  (MIT, LICENSE.scenefx)
 wlroots $WLROOTS  $WLROOTS_URL  (MIT, LICENSE.wlroots; $WLR_FROM)
 
-SwayFX and scenefx carry the changes in packaging/swayfx/patches (a cheaper blur).
+${LDI_LINE:+$LDI_LINE
+
+}SwayFX and scenefx carry the changes in packaging/swayfx/patches (a cheaper blur).
 
 Built by packaging/swayfx/build.sh of the Lite source repository, installed in
 $PREFIX so that it never replaces the distribution's sway.
