@@ -58,5 +58,14 @@
   "lite.office.unlock": "Öppna",
   "lite.office.wrongPassword": "Fel lösenord.",
   "lite.office.weekdays": "måndag,tisdag,onsdag,torsdag,fredag,lördag,söndag",
-  "lite.office.months": "januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december"
+  "lite.office.months": "januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december",
+  "lite.office.monthsShort": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
+  "lite.office.weekdaysShort": "mån,tis,ons,tor,fre,lör,sön",
+  "lite.office.titleOnly": "Endast rubrik",
+  "lite.office.centeredText": "Centrerad text",
+  "lite.office.hideSlide": "Dölj bild",
+  "lite.office.hideRows": "Dölj rader",
+  "lite.office.showRows": "Visa rader",
+  "lite.office.hideColumns": "Dölj kolumner",
+  "lite.office.showColumns": "Visa kolumner"
 }

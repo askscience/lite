@@ -1516,7 +1516,19 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
         return formula.to_string();
     }
     let mut changed = false;
-    let pieces: Vec<Piece> = formula_pieces(formula)
+    let mut own = formula_pieces(formula);
+    if new.is_none() {
+        // The other corner of an area goes with the first.
+        let gone = |p: Option<&Piece>| matches!(p, Some(Piece::Ref { sheet: Some(s), .. }) if s.eq_ignore_ascii_case(old));
+        let mut i = 0;
+        while i + 2 < own.len() {
+            if gone(own.get(i)) && matches!(&own[i + 1], Piece::Text(t) if t == ":") && matches!(own[i + 2], Piece::Ref { sheet: None, .. }) {
+                own.drain(i + 1..i + 3);
+            }
+            i += 1;
+        }
+    }
+    let pieces: Vec<Piece> = own
         .into_iter()
         .map(|p| match p {
             Piece::Ref { sheet: Some(s), word } if s.eq_ignore_ascii_case(old) => {
@@ -1548,7 +1560,7 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None, concealed: None }).collect();
     evaluate(&input, &[], &[]).values
 }
 

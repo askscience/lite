@@ -58,5 +58,14 @@
   "lite.office.unlock": "Abrir",
   "lite.office.wrongPassword": "Contraseña incorrecta.",
   "lite.office.weekdays": "lunes,martes,miércoles,jueves,viernes,sábado,domingo",
-  "lite.office.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre"
+  "lite.office.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
+  "lite.office.monthsShort": "ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic",
+  "lite.office.weekdaysShort": "lun,mar,mié,jue,vie,sáb,dom",
+  "lite.office.titleOnly": "Solo título",
+  "lite.office.centeredText": "Texto centrado",
+  "lite.office.hideSlide": "Ocultar diapositiva",
+  "lite.office.hideRows": "Ocultar filas",
+  "lite.office.showRows": "Mostrar filas",
+  "lite.office.hideColumns": "Ocultar columnas",
+  "lite.office.showColumns": "Mostrar columnas"
 }

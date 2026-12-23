@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use lite_calc_core::engine::{col_name, parse_ref, Value};
-use lite_calc_core::workbook::Borders;
+use lite_calc_core::workbook::{border_parts, Borders, STACKED};
 use lite_ui::button::{tool_button, IconButton};
-use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect, Canvas};
+use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, turned, Canvas};
 use lite_ui::color::fade;
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
@@ -18,7 +18,7 @@ use lite_ui::{i18n, icons as ui_icons, inside, theme, widgets, Text, R};
 use lite_office::files;
 
 use crate::doc::{block_name, Shown};
-use crate::{icons, t, Act, Calc};
+use crate::{icons, marks, t, Act, Calc};
 
 fn bar_h() -> f32 {
     theme::line(34.0)
@@ -61,6 +61,19 @@ fn hex(s: &Option<String>) -> Option<Color> {
     Some(Color::from_rgba8((n >> 16) as u8, (n >> 8) as u8, n as u8, 255))
 }
 
+/// A size as the toolbar shows it. There are few, so each is kept.
+fn size_name(size: f32) -> &'static str {
+    thread_local!(static KEPT: std::cell::RefCell<Vec<(u32, &'static str)>> = const { std::cell::RefCell::new(Vec::new()) });
+    KEPT.with_borrow_mut(|v| {
+        if let Some(k) = v.iter().find(|k| k.0 == size.to_bits()) {
+            return k.1;
+        }
+        let s: &'static str = Box::leak(format!("{size}").into_boxed_str());
+        v.push((size.to_bits(), s));
+        s
+    })
+}
+
 pub fn tools(me: &Calc) -> Vec<Item<'static, Act>> {
     let l = &me.look;
     let align = |a: &str| l.align.as_deref() == Some(a);
@@ -69,6 +82,7 @@ pub fn tools(me: &Calc) -> Vec<Item<'static, Act>> {
         Item::tool(Act::Italic, icons::italic).active(l.i),
         Item::tool(Act::Underline, icons::underline).active(l.u),
         Item::tool(Act::Strike, icons::strike).active(l.s),
+        Item::select(Act::Size, size_name(l.size.unwrap_or(me.d.wb.font_size())), 52.0),
         Item::swatch(Act::Ink, icons::ink, hex(&l.color)),
         Item::swatch(Act::Fill, icons::fill, Some(hex(&l.fill).unwrap_or(Color::TRANSPARENT))),
         Item::tool(Act::Left, icons::left).active(align("left")).group(),
@@ -260,7 +274,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                 }
             }
             let s = d.shown(r, c);
-            if s.text.is_empty() && s.look.is_none() {
+            if s.is_bare() {
                 return;
             }
             let room = if q.2 > grid.cell(r, c).2 { q.2 } else { run_room(grid, d, r, c, cols, &s, text, size) };
@@ -272,7 +286,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
                 }
                 widgets::card(cv, *r, 10.0, k.ground);
-                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
+                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
                 if *on {
                     fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);
                 }
@@ -301,7 +315,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
 #[allow(clippy::too_many_arguments)]
 fn run_room(grid: &lite_ui::grid::Grid, d: &mut crate::doc::Doc, r: usize, c: usize, cols: usize, s: &Rc<Shown>, text: &Text, size: f32) -> f32 {
     let q = grid.cell(r, c);
-    if s.align != 0 || s.look.as_ref().is_some_and(|l| l.wrap) || text.width(&s.text, size, Weight::Regular) + 8.0 <= q.2 {
+    if s.align != 0 || s.look.as_ref().is_some_and(|l| l.wrap || l.turn != 0) || text.width(&s.text, size * s.size, s.weight) + 8.0 <= q.2 {
         return q.2;
     }
     let mut w = q.2;
@@ -321,23 +335,37 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
     if let Some(f) = fill {
         fill_rect(cv, q.0, q.1, q.2 - 1.0, q.3 - 1.0, f);
     }
+    if let Some(b) = &s.bar {
+        marks::bar(cv, q, b, z);
+    }
+    let mut aside = 0.0;
+    if let Some((set, i)) = &s.icon {
+        let side = (size * 1.05).min(q.3 - 4.0).max(4.0);
+        // At the foot of a high cell, beside its text.
+        let y = if q.3 > size * 1.3 + 14.0 * z { q.1 + q.3 - size * 0.65 - 3.0 * z } else { q.1 + q.3 / 2.0 };
+        marks::picture(cv, set, *i, (q.0 + 4.0 * z + side / 2.0, y), side);
+        aside = side + 4.0 * z;
+    }
     if !s.text.is_empty() {
+        let size = size * s.size;
         // Ink that reads on the fill when none was chosen.
-        let ink = look.and_then(|l| hex(&l.color)).unwrap_or(match fill {
+        let ink = hex(&s.color).or_else(|| look.and_then(|l| hex(&l.color))).unwrap_or(match fill {
             Some(f) if f.red() * 0.3 + f.green() * 0.59 + f.blue() * 0.11 > 0.55 => Color::from_rgba8(20, 22, 28, 255),
             Some(_) => Color::WHITE,
             None if s.error => theme::current().color("palette.danger"),
             None => k.ink,
         });
-        let (b, i) = look.map_or((false, false), |l| (l.b, l.i));
-        let w = match (b, i) {
-            (true, true) => Weight::MediumItalic,
-            (true, false) => Weight::Medium,
-            (false, true) => Weight::Italic,
-            _ => Weight::Regular,
-        };
+        let w = s.weight;
+        if let Some(turn) = look.map(|l| l.turn).filter(|t| *t != 0) {
+            turned_text(cv, text, q, s, (size, w, ink), turn, z);
+            if let Some(b) = look.and_then(|l| l.border.as_ref()) {
+                borders(cv, k, q, b);
+            }
+            return;
+        }
         let pad = 4.0 * z;
-        let max = room - 2.0 * pad;
+        let indent = look.map_or(0.0, |l| f32::from(l.indent)) * 9.0 * z + if s.align == 0 { aside } else { 0.0 };
+        let max = (room - 2.0 * pad - indent).max(1.0);
         let line = size * 1.3;
         let mut spans = Vec::new();
         if look.is_some_and(|l| l.wrap) || s.text.contains('\n') {
@@ -350,24 +378,44 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
         let top = match look.and_then(|l| l.valign.as_deref()) {
             Some("top") => q.1 + 2.0,
             Some("bottom") => q.1 + q.3 - high - 2.0,
-            _ => q.1 + (q.3 - high) / 2.0,
+            Some(_) => q.1 + (q.3 - high) / 2.0,
+            // By itself a text stands at the foot of a high cell.
+            None if q.3 > high + 14.0 * z => q.1 + q.3 - high - 3.0 * z,
+            None => q.1 + (q.3 - high) / 2.0,
         };
         for (n, (a, e)) in spans.iter().enumerate() {
-            let part = s.text[*a..*e].trim_end();
+            // The spaces after a number keep it in line with those above and below.
+            let part = if s.number { &s.text[*a..*e] } else { s.text[*a..*e].trim_end() };
             let base = (top + line * n as f32 + line * 0.5 + size * 0.36).round();
             let tw = text.width(part, size, w);
             // A number cut short would read as another number.
             let hashes;
-            let (part, tw) = if tw > max && s.align == 2 && part.ends_with(|c: char| c.is_ascii_digit() || c == '%' || c == '€') {
+            let (part, tw) = if tw > max && (s.number || s.align == 2 && part.ends_with(|c: char| c.is_ascii_digit() || c == '%' || c == '€')) {
                 hashes = "#".repeat((max / text.width("#", size, w)).max(1.0) as usize);
                 (hashes.as_str(), text.width(&hashes, size, w))
             } else {
-                (part, tw.min(max))
+                // What the format fills up stands at the left, the rest at the right.
+                let filled = s.fill.filter(|f| spans.len() == 1 && tw < max && part.is_char_boundary(f.0));
+                if let Some((at, with)) = filled {
+                    let (left, right) = part.split_at(at);
+                    let wide = text.width(right, size, w);
+                    let from = text.draw_fit(cv, left, q.0 + pad, base, size, w, ink, max);
+                    if with != ' ' {
+                        let one = text.width(with.encode_utf8(&mut [0; 4]), size, w).max(1.0);
+                        let many = ((q.0 + q.2 - pad - 1.0 - wide - from) / one).max(0.0) as usize;
+                        text.draw_fit(cv, &with.to_string().repeat(many), from, base, size, w, ink, max);
+                    }
+                    (right, wide)
+                } else {
+                    (part, tw.min(max))
+                }
             };
+            let to_the_right = s.fill.is_some() && spans.len() == 1;
             let x = match s.align {
+                _ if to_the_right => q.0 + q.2 - pad - tw - 1.0,
                 1 => q.0 + (q.2 - tw) / 2.0,
-                2 => q.0 + q.2 - pad - tw - 1.0,
-                _ => q.0 + pad,
+                2 => q.0 + q.2 - pad - indent - tw - 1.0,
+                _ => q.0 + pad + indent,
             };
             let end = text.draw_fit(cv, part, x.max(q.0 + 1.0), base, size, w, ink, max.max(1.0));
             let mut rule = |y: f32| fill_rect(cv, x, y.round(), end - x, (z).max(1.0).round(), ink);
@@ -382,6 +430,60 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
     if let Some(b) = look.and_then(|l| l.border.as_ref()) {
         borders(cv, k, q, b);
     }
+}
+
+/// A text that stands turned in its cell, or with its letters one under the other.
+fn turned_text(cv: &mut Canvas, text: &mut Text, q: R, s: &Shown, (size, w, ink): (f32, Weight, Color), turn: i16, z: f32) {
+    let line = size * 1.3;
+    let look = s.look.as_ref();
+    let top = |high: f32| match look.and_then(|l| l.valign.as_deref()) {
+        Some("top") => q.1 + 3.0 * z,
+        Some("middle") => q.1 + (q.3 - high) / 2.0,
+        _ => q.1 + q.3 - high - 3.0 * z,
+    };
+    let left = |wide: f32| match s.align {
+        0 => q.0 + 3.0 * z,
+        1 => q.0 + (q.2 - wide) / 2.0,
+        _ => q.0 + q.2 - wide - 4.0 * z,
+    };
+    if turn == STACKED {
+        let step = size * 1.15;
+        let y = top(step * s.text.chars().count() as f32).max(q.1);
+        let x = left(size) + size / 2.0;
+        clipped(cv, (q.0, q.1, q.2 - 1.0, q.3 - 1.0), |cv| {
+            for (n, c) in s.text.chars().enumerate() {
+                text.draw_center(cv, c.encode_utf8(&mut [0; 4]), x, (y + step * n as f32 + size * 0.95).round(), size, w, ink);
+            }
+        });
+        return;
+    }
+    let upright = turn.abs() == 90;
+    let mut spans = Vec::new();
+    if upright && look.is_some_and(|l| l.wrap) || s.text.contains('\n') {
+        text.wrap(&s.text, size, w, if upright { (q.3 - 6.0 * z).max(size) } else { f32::MAX }, &mut spans);
+    } else {
+        spans.push((0, s.text.len()));
+    }
+    let lines: Vec<(&str, f32)> = spans.iter().map(|(a, b)| s.text[*a..*b].trim_end()).map(|t| (t, text.width(t, size, w))).collect();
+    let (tw, th) = (lines.iter().map(|l| l.1).fold(1.0, f32::max) + 2.0, line * lines.len() as f32);
+    let (sin, cos) = f32::from(turn).to_radians().sin_cos();
+    let (bw, bh) = (tw * cos.abs() + th * sin.abs(), tw * sin.abs() + th * cos.abs());
+    let at = (left(bw) + bw / 2.0, top(bh) + bh / 2.0);
+    let area = if upright { (q.0, q.1, q.2 - 1.0, q.3 - 1.0) } else { (q.0 - bw, q.1, q.2 + 2.0 * bw, q.3 - 1.0) };
+    clipped(cv, area, |cv| {
+        turned(cv, (tw, th), at, f32::from(turn), |cv| {
+            for (n, (t, _)) in lines.iter().enumerate() {
+                let base = line * n as f32 + line * 0.5 + size * 0.36;
+                let end = text.draw(cv, t, 1.0, base, size, w, ink);
+                if look.is_some_and(|l| l.u) {
+                    fill_rect(cv, 1.0, base + 2.0, end - 1.0, z.max(1.0), ink);
+                }
+                if look.is_some_and(|l| l.s) {
+                    fill_rect(cv, 1.0, base - size * 0.3, end - 1.0, z.max(1.0), ink);
+                }
+            }
+        });
+    });
 }
 
 fn kind_of(k: &str) -> plot::Kind {
@@ -400,12 +502,13 @@ pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lit
     let loc = d.loc;
     fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, k.line);
     fill_rect(cv, r.0, r.1, r.2, r.3, k.ground);
-    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series }, k.ground, k.ink, z, &|n| loc.number(n), "");
+    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), "");
 }
 
 fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
     let mut side = |s: &Option<String>, r: &dyn Fn(f32) -> R, across: bool| {
-        let Some(s) = s.as_deref() else { return };
+        let Some((s, color)) = s.as_deref().map(border_parts) else { return };
+        let ink = color.and_then(|c| hex(&Some(c.to_string()))).unwrap_or(k.ink);
         let w = match s {
             "medium" => 2.0,
             "thick" => 3.0,
@@ -417,11 +520,11 @@ fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
             let mut at = 0.0;
             while at < len {
                 let n = 4.0f32.min(len - at);
-                if across { fill_rect(cv, r.0 + at, r.1, n, r.3, k.ink) } else { fill_rect(cv, r.0, r.1 + at, r.2, n, k.ink) }
+                if across { fill_rect(cv, r.0 + at, r.1, n, r.3, ink) } else { fill_rect(cv, r.0, r.1 + at, r.2, n, ink) }
                 at += 7.0;
             }
         } else {
-            fill_rect(cv, r.0, r.1, r.2, r.3, k.ink);
+            fill_rect(cv, r.0, r.1, r.2, r.3, ink);
         }
     };
     side(&b.top, &|w| (q.0 - 1.0, q.1 - 1.0, q.2 + 1.0, w), true);
@@ -509,6 +612,7 @@ fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
                 if on || hv > 0.0 {
                     fill_rrect(cv, b.0, b.1, b.2, b.3, 7.0, if on { fade(accent, 0.18) } else { fade(fg, 0.07) });
                 }
+                let muted = if me.d.wb.sheets[*i].hidden { fade(muted, 0.55) } else { muted };
                 let name = &me.d.wb.sheets[*i].name;
                 me.sh.text.draw_fit(cv, name, b.0 + 12.0, (cy + 4.5).round(), 12.5, if on { Weight::Medium } else { Weight::Regular }, if on { fg } else { muted }, b.2 - 20.0);
             }
