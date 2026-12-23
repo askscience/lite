@@ -272,7 +272,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
                 }
                 widgets::card(cv, *r, 10.0, k.ground);
-                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
+                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
                 if *on {
                     fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);
                 }
@@ -400,7 +400,7 @@ pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lit
     let loc = d.loc;
     fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, k.line);
     fill_rect(cv, r.0, r.1, r.2, r.3, k.ground);
-    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series }, k.ground, k.ink, z, &|n| loc.number(n), "");
+    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), "");
 }
 
 fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
