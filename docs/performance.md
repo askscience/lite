@@ -840,10 +840,10 @@ RssAnon, "peak" VmHWM:
 
 | Widget | Own before / now (MB) | Peak before / now (MB) | CPU before / now |
 |---|---|---|---|
-| Music 4x2, playing | 1.2 / 1.9 | 8.9 / 16.2 | 0.4 % / 0.3 % |
+| Music 4x2, playing | 1.2 / 1.9 | 8.9 / 16.2 | 0.2 to 0.4 % / 0.2 to 0.3 % |
 | Headlines 4x2 | 1.3 / 1.9 | 13.0 / 16.2 | 0 / 0 |
-| Alarms 2x2, a timer running | 1.9 / 2.0 | 8.3 / 8.4 | 0.2 % / CLOCK |
-| System 2x1 | 0.7 / 0.7 | 4.4 / 4.5 | 0.2 to 0.4 % / 0.3 to 0.4 % |
+| Alarms 2x2, a timer running | 1.9 / 2.0 | 8.3 / 8.4 | 0.2 % / 0.2 % |
+| System 2x1 | 0.7 / 0.7 | 4.4 / 4.5 | 0.2 to 0.4 % / 0.3 to 0.5 % |
 | Tasks, Today, Inbox | 1.0 to 1.2 / 1.0 to 1.3 | 7 to 9 / 7 to 10.2 | 0 / 0 |
 | Photo frame 2x2, 4x2 and 4x4 together | 2.2 / 2.3 | 20.4 / 21.3 | 0 between pictures |
 | Continue watching 2x2 and 4x2 | 1.6 / 1.8 | 11.0 / 13.1 | 0 / 0 |

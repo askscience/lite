@@ -230,8 +230,7 @@ fn corner(j: i32, h: i32, r: f32) -> i32 {
 }
 
 /// A history as the ground of a card: `values` (0 to 1, the last at the right end)
-/// as a soft hill `height` tall standing on the card's foot, between its corners. One
-/// thin rectangle per pixel column.
+/// as a soft hill `height` tall standing on the card's foot, between its corners.
 pub fn hill(cv: &mut Canvas, card: R, radius: f32, values: &[f32], height: f32, color: Color) {
     if values.len() < 2 || !cv.visible(card.0, card.1 + card.3 - height, card.2, height) {
         return;
@@ -239,16 +238,30 @@ pub fn hill(cv: &mut Canvas, card: R, radius: f32, values: &[f32], height: f32, 
     let k = cv.scale();
     let (x0, bottom) = (cv.dev(card.0), cv.dev(card.1 + card.3));
     let (w, tall) = (cv.dev(card.0 + card.2) - x0, bottom - cv.dev(card.1));
-    for i in 0..w {
-        let at = (i as f32 + 0.5) / w as f32 * (values.len() - 1) as f32;
-        let n = (at as usize).min(values.len() - 2);
-        let t = at - n as f32;
-        let v = values[n] + (values[n + 1] - values[n]) * t * t * (3.0 - 2.0 * t);
-        let foot = corner(i, w, radius * k);
-        let h = (v.clamp(0.0, 1.0) * height * k).round() as i32;
-        let h = h.min(tall - foot);
-        if h > foot {
-            fill_device_rect(cv, x0 + i, bottom - h, 1, h - foot, color);
+    // From where to where each column goes, up from the foot.
+    let columns: Vec<(i32, i32)> = (0..w)
+        .map(|i| {
+            let at = (i as f32 + 0.5) / w as f32 * (values.len() - 1) as f32;
+            let n = (at as usize).min(values.len() - 2);
+            let t = at - n as f32;
+            let v = values[n] + (values[n + 1] - values[n]) * t * t * (3.0 - 2.0 * t);
+            let foot = corner(i, w, radius * k);
+            (foot, ((v.clamp(0.0, 1.0) * height * k).round() as i32).min(tall - foot))
+        })
+        .collect();
+    // Row by row: a hill has few edges in a row, and a run of pixels is cheap.
+    for up in 0..columns.iter().map(|c| c.1).max().unwrap_or(0) {
+        let mut from = None;
+        for i in 0..=w {
+            let inside = columns.get(i as usize).is_some_and(|&(foot, h)| up >= foot && up < h);
+            match (inside, from) {
+                (true, None) => from = Some(i),
+                (false, Some(a)) => {
+                    fill_device_rect(cv, x0 + a, bottom - 1 - up, i - a, 1, color);
+                    from = None;
+                }
+                _ => {}
+            }
         }
     }
 }
