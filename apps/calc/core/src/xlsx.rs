@@ -1179,7 +1179,7 @@ pub fn read_styles(text: &str, theme: &Theme) -> Vec<CellFormat> {
     }
     let own = palette(&root);
     let whole = default_font(text).unwrap_or((FONT.0.into(), FONT.1));
-    let list = |name: &str, one: &str| -> Vec<Node> { child(&root, NS_MAIN, name).map(|l| l.children().filter(|n| n.has_tag_name((NS_MAIN, one))).collect()).unwrap_or_default() };
+    let list = |name: &str, one: &'static str| -> Vec<Node> { child(&root, NS_MAIN, name).map(|l| children(&l, NS_MAIN, one).collect()).unwrap_or_default() };
     let fonts: Vec<CellFormat> = list("fonts", "font")
         .iter()
         .map(|f| {
@@ -1387,6 +1387,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     }
     out.name_charts();
     out.from_file(false);
+    out.meet_filters();
     Ok(out)
 }
 
@@ -1595,6 +1596,13 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                 if let Some(filters) = child(&fc, NS_MAIN, "filters") {
                     let vals: Vec<String> = children(&filters, NS_MAIN, "filter").filter_map(|n| attr(&n, "val").map(str::to_string)).collect();
                     let mut vals = vals;
+                    for d in children(&filters, NS_MAIN, "dateGroupItem").filter(|d| attr(d, "hour").is_none()) {
+                        let part = |k: &str| attr(&d, k).and_then(|v| v.parse::<u32>().ok()).map(|n| format!("{n:02}"));
+                        let day: Vec<String> = ["year", "month", "day"].into_iter().map_while(part).collect();
+                        if !day.is_empty() {
+                            vals.push(format!("{}{}", crate::workbook::DAYS, day.join("-")));
+                        }
+                    }
                     if matches!(attr(&filters, "blank"), Some("1" | "true")) {
                         vals.push(String::new());
                     }

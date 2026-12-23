@@ -113,7 +113,15 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
             // Its sparklines draw its own cells.
             t = follow_in(&t, &[(a.name.clone(), Some(s.name.clone()))], "calcext:sparkline")?;
         }
-        let ch = changes(a, s, v, &values[j]);
+        let mut ch = changes(a, s, v, &values[j]);
+        // Once a cell an array formula fills is a cell of its own, the formula stays with
+        // its first cell.
+        for (k, r) in &a.arrays.0 {
+            let Some(p) = address(k).filter(|p| !ch.content.contains(p) && s.cells.contains_key(k)) else { continue };
+            if ch.content.iter().any(|c| (p.0..p.0 + r.rows).contains(&c.0) && (p.1..p.1 + r.cols).contains(&c.1)) {
+                ch.content.insert(p);
+            }
+        }
         t = body(&t, a, s, v, &values[j], &ch, (&forms, j), &mut looks)?;
         t = draw(&mut p, &t, a, s, copy, || from.map_or(Geo { cols: Lines::new(ods_chart::COL), rows: Lines::new(ods_chart::ROW) }, |(i, _)| Geo::of(&x, old[i], &floats::sizes(&x))))?;
         if a.name != s.name || from.is_none() {
@@ -406,7 +414,9 @@ impl Ctx<'_> {
             let s = looks.of(style.as_deref(), &want);
             tag = set_attr(&tag, "table:style-name", Some(&s));
         }
-        if !changed && !self.ch.value.contains(&at) {
+        // Letters that looked as the whole cell does go on doing so.
+        let anew = self.ch.look.contains(&at) && el.contains("<text:span") && !el.contains("<text:a") && !raw.trim_start().starts_with('=');
+        if !changed && !anew && !self.ch.value.contains(&at) {
             return Ok(format!("{tag}{}", &el[x.els[0].open.1..]));
         }
         let formula = x.attr(0, "table:formula").map(|f| f.into_owned());

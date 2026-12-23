@@ -8,7 +8,7 @@ use lite_impress_core::foreign::*;
 use lite_impress_core::geometry::{self, Cmd, Shade};
 use lite_impress_core::model::{DeckSlide, Element};
 use lite_impress_core::package::ext_for_mime;
-use lite_office::keep;
+use lite_office::{embed, keep};
 use lite_office::xml::{attrs, escape, escape_attr, set_attr, unescape, Edits, Xml};
 
 use super::bit::Bit;
@@ -472,7 +472,8 @@ impl<'a> Save<'a> {
 
     /// One paragraph. `from`: the body of the file it may come from.
     fn paragraph(&self, from: Option<(&Xml, usize)>, base: Option<&Body>, now: &Para, full: bool) -> String {
-        let was = base.and_then(|b| b.paras.iter().find(|p| p.src == now.src));
+        // What a place gives is known for its first level: the others say all they are.
+        let was = base.and_then(|b| b.paras.iter().find(|p| p.src == now.src)).filter(|w| from.is_some() || w.level == now.level);
         let src = from.and_then(|(x, tb)| Some((x, x.children(tb).filter(|c| x.name(*c) == "a:p").nth(now.src)?)));
         if let (Some((x, e)), true) = (src, !full && was == Some(now)) {
             return x.whole(e).to_string();
@@ -975,7 +976,7 @@ impl<'a> Save<'a> {
         let tag = if sound { ("a:audioFile", "audio") } else { ("a:videoFile", "video") };
         let Some(data) = self.films.and_then(|p| p.get(from)).cloned() else {
             // An address outside of the file.
-            return from.contains("://").then(|| format!("<{} r:link=\"{}\"/>", tag.0, rels.to(tag.1, from, true)));
+            return super::beyond(from).then(|| format!("<{} r:link=\"{}\"/>", tag.0, rels.to(tag.1, from.strip_prefix("../").unwrap_or(from), true)));
         };
         let known = self.parts.iter().find(|(n, d)| n.starts_with("ppt/media/") && **d == data).map(|p| p.0.clone());
         let part = known.unwrap_or_else(|| {
@@ -987,6 +988,29 @@ impl<'a> Save<'a> {
         let link = rels.to(tag.1, &part, false);
         let own = rels.of_kind("http://schemas.microsoft.com/office/2007/relationships", "media", &part);
         Some(format!("<{} r:link=\"{link}\"/><p:extLst><p:ext uri=\"{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}\"><p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"{own}\"/></p:ext></p:extLst>", tag.0))
+    }
+
+    /// What an object of another program holds, as a part of this file: the element that
+    /// leads there, open for its picture.
+    fn held(&mut self, from: &str, rels: &mut Rels) -> Option<String> {
+        let start = |id: String, program: &str, how: &str| format!("<p:oleObj name=\"\" r:id=\"{id}\"{}>{how}", if program.is_empty() { String::new() } else { format!(" progId=\"{}\"", escape_attr(program)) });
+        let parts = self.films?;
+        let data = match parts.get(from) {
+            Some(d) => embed::unstored(d).unwrap_or_else(|| d.clone()),
+            None => match embed::folder(parts, from) {
+                Some(d) => d,
+                None if super::beyond(from) => return Some(start(rels.to("oleObject", from.strip_prefix("../").unwrap_or(from), true), "", "<p:link updateAutomatic=\"1\"/>")),
+                None => return None,
+            },
+        };
+        let (kind, ext, mime, program) = match embed::kind_of(&data) {
+            Some(k) => ("package", k.ext, k.mime, k.program.to_string()),
+            None => ("oleObject", "bin", "application/vnd.openxmlformats-officedocument.oleObject", embed::program(&data).unwrap_or_default()),
+        };
+        let part = self.free("ppt/embeddings/object", ext);
+        self.parts.insert(part.clone(), data);
+        self.of_type(&part, mime, Some(ext));
+        Some(start(rels.to(kind, &part, false), &program, "<p:embed/>"))
     }
 
     /// A chart as a part of its own with its values as a sheet: the id it goes by.
@@ -1035,6 +1059,10 @@ impl<'a> Save<'a> {
         let geo = self.geometry(&m, e.w.abs(), e.h.abs());
         if e.kind == "image" {
             let Some(blip) = e.src.strip_prefix("media:").and_then(|i| self.blip("p:blipFill", i, None, m.alpha, m.crop, rels)) else { return String::new() };
+            if let Some(held) = m.media.as_deref().filter(|_| m.fixed == "object").and_then(|f| self.held(f, rels)) {
+                let pic = format!("<p:pic><p:nvPicPr><p:cNvPr id=\"0\" name=\"\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>{blip}<p:spPr>{xfrm}{geo}{}</p:spPr></p:pic>", if m.line.is_some() { line(self) } else { String::new() });
+                return format!("<p:graphicFrame><p:nvGraphicFramePr>{}<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/presentationml/2006/ole\">{held}{pic}</p:oleObj></a:graphicData></a:graphic></p:graphicFrame>", head("Object"), self.xfrm("p:xfrm", e, &page));
+            }
             return format!("<p:pic><p:nvPicPr>{}<p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr>{}</p:nvPicPr>{blip}<p:spPr>{xfrm}{geo}{}</p:spPr></p:pic>", head(if film.is_some() { "Media" } else { "Picture" }), film.map_or("<p:nvPr/>".to_string(), |f| format!("<p:nvPr>{f}</p:nvPr>")), if m.line.is_some() { line(self) } else { String::new() });
         }
         if DeckSlide::is_line(e) {
@@ -1233,6 +1261,10 @@ impl<'a> Save<'a> {
         if group != NEW {
             shapes.push_str("</p:grpSp>");
         }
+        for e in &more.unseen {
+            next += 1;
+            shapes.push_str(&self.made(e, next, &[], rels).replacen("<p:cNvPr ", "<p:cNvPr hidden=\"1\" ", 1));
+        }
         self.remarks(&more.comments, rels);
         let steps = steps(&more.builds, &ids);
         let ground = more.ground.as_ref().map(|g| format!("<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>", self.fill(g, rels))).unwrap_or_default();
@@ -1322,8 +1354,16 @@ impl<'a> Save<'a> {
         if let Some(m) = r.known.values().find(|r| r.kind == "notesMaster") {
             return Some(m.path.clone());
         }
-        let theme = self.parts.keys().find(|k| k.starts_with("ppt/theme/theme") && k.ends_with(".xml"))?.clone();
-        let theme = self.copied(&theme, 0)?;
+        let theme = self.parts.keys().find(|k| k.starts_with("ppt/theme/theme") && k.ends_with(".xml")).cloned();
+        let theme = match theme.and_then(|t| self.copied(&t, 0)) {
+            Some(t) => t,
+            None => {
+                let t = self.free("ppt/theme/theme", "xml");
+                self.parts.insert(t.clone(), lite_impress_core::pptx::notes_theme_xml().into_bytes());
+                self.of_type(&t, "application/vnd.openxmlformats-officedocument.theme+xml", None);
+                t
+            }
+        };
         let part = self.free("ppt/notesMasters/notesMaster", "xml");
         self.parts.insert(part.clone(), lite_impress_core::pptx::notes_master_xml().into_bytes());
         self.of_type(&part, "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml", None);
@@ -1681,7 +1721,7 @@ pub fn broken(old: &str, new: &str) -> String {
 }
 
 /// An empty .pptx with the design of `st`, whose units are those of a .pptx already.
-pub fn template(st: &State, pics: &Pictures, title: &str) -> Option<Parts> {
+pub fn template(st: &State, pics: &Pictures, title: &str, films: &Parts) -> Option<Parts> {
     let d = st.design.as_deref()?;
     let (cx, cy) = ((640.0 / d.unit).round(), (d.height / d.unit).round());
     const KIND: &str = "application/vnd.openxmlformats-officedocument";
@@ -1714,7 +1754,7 @@ pub fn template(st: &State, pics: &Pictures, title: &str) -> Option<Parts> {
     .collect();
     let empty = State { theme: st.theme.clone(), slides: Vec::new(), design: st.design.clone() };
     let full = HashSet::new();
-    let mut s = Save { parts, base: &empty, now: &empty, pics, unit: d.unit, slides: Vec::new(), full: &full, media: HashMap::new(), films: None, places: Vec::new(), authors: Vec::new() };
+    let mut s = Save { parts, base: &empty, now: &empty, pics, unit: d.unit, slides: Vec::new(), full: &full, media: HashMap::new(), films: Some(films), places: Vec::new(), authors: Vec::new() };
     s.layouts(d);
     parts = s.parts;
     // The master's list of its layouts, by the relationships they got: in order.
@@ -1993,6 +2033,7 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
         while j < r.len() && k < s.len() {
             if !r[j].2 && !s[k].2 {
                 if let Some(d) = same_looks(&r[j].1, &s[k].1) {
+                    detail(&(r[j].1.size, &r[j].1.font), &(s[k].1.size, &s[k].1.font));
                     return say(d);
                 }
             }
@@ -2024,6 +2065,7 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
         // A size goes through percents in one format and lengths in the other.
         let size = |b: &Option<Bullet>| b.as_ref().map_or(0.0, |b| b.size);
         if mark(&p.bullet) != mark(&q.bullet) || (size(&p.bullet) - size(&q.bullet)).abs() > 0.03 {
+            detail(&p.bullet, &q.bullet);
             return say("bullet");
         }
     }
@@ -2037,11 +2079,38 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
     None
 }
 
+/// For who looks for the reason: what stood there and what stands there now.
+fn detail<T: std::fmt::Debug>(a: &T, b: &T) {
+    if std::env::var_os("LITE_SPLICE_TRACE").is_some() {
+        eprintln!("splice: {a:?} now {b:?}");
+    }
+}
+
 fn same_line(a: Option<&Line>, b: Option<&Line>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => a.color == b.color && near(a.width, b.width) && a.head.0 == b.head.0 && a.tail.0 == b.tail.0 && a.dash.len() == b.dash.len() && a.dash.iter().zip(&b.dash).all(|(a, b)| near(*a, *b)),
         _ => false,
+    }
+}
+
+/// The kind of a line: whole, dots, dashes, dashes with a dot or with two between them.
+pub fn dashes(l: &Line) -> &'static str {
+    match l.dash.as_slice() {
+        [] => "solid",
+        [a] | [a, _] if *a < 2.0 => "dotted",
+        [a] | [a, _] if *a < 4.0 => "fine-dashed",
+        [_] | [_, _] => "dashed",
+        [_, _, _] | [_, _, _, _] => "dash-dot",
+        _ => "dash-dot-dot",
+    }
+}
+
+/// Lines of cells: an .odp has names for their dashes, not lengths.
+fn same_edge(a: Option<&Line>, b: Option<&Line>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => dashes(a) == dashes(b) && a.color == b.color && (a.width - b.width).abs() < 0.01,
+        (a, b) => a.is_none() && b.is_none(),
     }
 }
 
@@ -2059,8 +2128,12 @@ fn same_paint(a: &Paint, b: &Paint, pa: &Pictures, pb: &Pictures) -> bool {
 pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Option<String> {
     let (Some(m), Some(n)) = (a.more.as_deref(), b.more.as_deref()) else { return Some("what it is".into()) };
     let apart = |a: f64, b: f64| (a - b).abs() > 0.05;
-    if m.fixed != n.fixed || a.kind != b.kind {
+    // What was one whole there may be a plain shape here, if it looks the same.
+    if m.fixed != n.fixed && (m.fixed != "object" || !n.fixed.is_empty()) || a.kind != b.kind {
         return Some(format!("what it is: {} {}, now {} {}", a.kind, m.fixed, b.kind, n.fixed));
+    }
+    if m.fixed == n.fixed && matches!(m.fixed.as_str(), "media" | "object") && m.media.is_some() != n.media.is_some() {
+        return Some("what it holds".into());
     }
     // A turned line is the same as one between the turned ends.
     let ends = |e: &Element, angle: f32| {
@@ -2077,13 +2150,17 @@ pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Op
         return Some(format!("place: {:.2} {:.2} {:.2} {:.2}, now {:.2} {:.2} {:.2} {:.2}", a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h));
     }
     let turn = f64::from(m.angle - n.angle + 180.0).rem_euclid(360.0) - 180.0;
-    if !DeckSlide::is_line(a) && turn.abs() > 0.05 || (m.flip != n.flip && !DeckSlide::is_line(a)) {
+    // A box for words alone looks the same mirrored across.
+    let seen = |e: &Element, m: &More| if e.kind == "text" && m.geo == Geo::Rect && !matches!(m.fill, Paint::Picture { .. }) { (false, m.flip.1) } else { m.flip };
+    if !DeckSlide::is_line(a) && (turn.abs() > 0.05 || seen(a, m) != seen(b, n)) {
+        detail(&(m.angle, m.flip), &(n.angle, n.flip));
         return Some("turn".into());
     }
     if !same_paint(&m.fill, &n.fill, pa, pb) {
         return Some("fill".into());
     }
     if !same_line(m.line.as_ref(), n.line.as_ref()) {
+        detail(&m.line, &n.line);
         return Some("line".into());
     }
     let places = |h: &Option<(String, String)>| h.as_ref().map(|h| h.0.clone());
@@ -2096,6 +2173,9 @@ pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Op
         return Some("description".into());
     }
     let pic = |e: &Element, p: &Pictures| e.src.strip_prefix("media:").and_then(|i| p.get(i)).map(|p| p.bytes.clone());
+    if a.kind == "image" && (m.geo == Geo::Rect) != (n.geo == Geo::Rect) {
+        return Some("the outline of a picture".into());
+    }
     if a.kind == "image" && (pic(a, pa) != pic(b, pb) || m.crop.iter().zip(&n.crop).any(|(a, b)| !near(*a, *b)) || !near(m.alpha, n.alpha)) {
         return Some("picture".into());
     }
@@ -2123,7 +2203,8 @@ pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Op
                 if let Some(d) = told_body(&p.body, &q.body) {
                     return say(d);
                 }
-                if (p.cols, p.rows, p.covered) != (q.cols, q.rows, q.covered) || !same_paint(&p.fill, &q.fill, pa, pb) || !p.edges.iter().zip(&q.edges).all(|(a, b)| same_line(a.as_ref(), b.as_ref())) {
+                if (p.cols, p.rows, p.covered) != (q.cols, q.rows, q.covered) || !same_paint(&p.fill, &q.fill, pa, pb) || !p.edges.iter().zip(&q.edges).all(|(a, b)| same_edge(a.as_ref(), b.as_ref())) {
+                    detail(&(&p.fill, &p.edges, p.cols, p.rows, p.covered), &(&q.fill, &q.edges, q.cols, q.rows, q.covered));
                     return say("fill, lines or span".into());
                 }
             }
@@ -2156,6 +2237,9 @@ pub fn told(a: &State, b: &State, pa: &Pictures, pb: &Pictures) -> Vec<(usize, u
             };
             // The kind of a layout comes from the places on the slide in an .odp.
             let part = |s: &State, k: usize| s.design.as_ref().and_then(|d| d.looks.get(k)).map(|l| l.part.clone());
+            if m.unseen.len() != n.unseen.len() {
+                say(usize::MAX, format!("{} hidden objects, now {}", m.unseen.len(), n.unseen.len()));
+            }
             if part(a, m.look) != part(b, n.look) || m.hidden != n.hidden || m.shapes != n.shapes || !ground {
                 say(usize::MAX, "layout, ground or hiding".into());
             }

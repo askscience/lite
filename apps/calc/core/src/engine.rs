@@ -32,6 +32,7 @@ pub const MAX_COLS: u32 = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
+    Null,
     Div0,
     Value,
     Name,
@@ -45,6 +46,7 @@ pub enum ErrorKind {
 impl ErrorKind {
     pub fn code(self) -> &'static str {
         match self {
+            ErrorKind::Null => "#NULL!",
             ErrorKind::Div0 => "#DIV/0!",
             ErrorKind::Value => "#VALUE!",
             ErrorKind::Name => "#NAME?",
@@ -58,6 +60,7 @@ impl ErrorKind {
 
     pub fn from_code(code: &str) -> Option<ErrorKind> {
         Some(match code.trim() {
+            "#NULL!" => ErrorKind::Null,
             "#DIV/0!" => ErrorKind::Div0,
             "#VALUE!" => ErrorKind::Value,
             "#NAME?" => ErrorKind::Name,
@@ -552,7 +555,7 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
         }
         if c == '#' {
             let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
-            let found = ["#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
+            let found = ["#NULL!", "#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
             let Some((e, k)) = found.and_then(|e| Some((e, ErrorKind::from_code(e)?))) else { return Err(ErrorKind::Parse) };
             i += e.len();
             out.push(Tok::Error(k));
@@ -930,7 +933,9 @@ impl Parser<'_> {
                                 args.push(Expr::Missing);
                             } else {
                                 let at = self.pos;
-                                self.within = if outer == Within::List || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
+                                // In a plain formula of an .xlsx file these ask one value again.
+                                let on = outer == Within::List && (self.ods || !matches!(name.as_str(), "IF" | "IFS" | "IFERROR" | "IFNA" | "SWITCH" | "CHOOSE"));
+                                self.within = if on || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
                                 let e = self.expr()?;
                                 if functions::takes_one(&name, args.len()) {
                                     self.asks(at, &e);
