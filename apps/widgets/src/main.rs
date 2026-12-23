@@ -601,8 +601,8 @@ impl Editor {
         cv.fill(fade(t.color("palette.shade"), if glass::compositor_blur() { 0.3 } else { 0.5 }));
         let edge = if self.list.open { self.list_rect().0 - 8.0 } else { f32::INFINITY };
         let (cols, rows) = self.grid();
-        // The outline of each spot.
-        let cell = t.color("widget.edit_grid");
+        // The outline of each spot, light in every theme: the desktop is darkened.
+        let cell = fade(Color::WHITE, t.color("widget.edit_grid").alpha());
         for y in 0..rows {
             for x in 0..cols {
                 let (px, py, pw, ph) = cell_rect(x, y, 1, 1);
@@ -621,9 +621,9 @@ impl Editor {
         }
         for i in 0..self.layout.items.len() {
             let r = self.item_rect(i);
-            // Beside the list only the part that is seen, if it is more than a sliver.
-            let w = self.shown_to(r) - r.0;
-            if w >= 24.0 && cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
+            // Under the list only as far as its corners: it covers the rest.
+            let w = if self.list.open { r.2.min(self.list_rect().0 + 30.0 - r.0) } else { r.2 };
+            if w > 30.0 && cv.visible(r.0 - 16.0, r.1 - 16.0, r.2 + 32.0, r.3 + 32.0) {
                 sheet(cv, (r.0, r.1, w, r.3), radius.min(w / 2.0));
             }
         }

@@ -117,6 +117,9 @@ struct LiveArea {
     r: R,
     /// Text size and the width last drawn, for the big one.
     lead: Option<(f32, f32)>,
+    /// For a ring, the length of its line and how much of it was drawn, both in half
+    /// pixels: it is painted again only when that changes, not with every second.
+    ring: Option<(f32, i32)>,
 }
 
 /// The alarm on show.
@@ -394,8 +397,10 @@ impl View {
                 }
                 Live::Stopwatch => x + w - 10.0,
             };
-            // The number and the ring after it.
-            self.lives.push(LiveArea { live, r: (right - 80.0, y, x + w - right + 80.0, ROW_H), lead: None });
+            self.lives.push(LiveArea { live, r: (right - 80.0, y + 8.0, 82.0, ROW_H - 16.0), lead: None, ring: None });
+            if let Live::Timer(_) = live {
+                self.lives.push(LiveArea { live, r: (right + 6.0, y, x + w - right - 6.0, ROW_H), lead: None, ring: Some((BTN * 6.3, -1)) });
+            }
             self.targets.push((r, Target::Row(live)));
             y += ROW_H + ROW_GAP;
         }
@@ -438,7 +443,7 @@ impl View {
                 self.parts.push(Part::Button { cx, cy, d, timer: i });
                 let ring = (cx - d / 2.0, cy - d / 2.0, d, d);
                 self.targets.push((ring, Target::Toggle(i)));
-                self.lives.push(LiveArea { live, r: ring, lead: None });
+                self.lives.push(LiveArea { live, r: ring, lead: None, ring: Some((d * 6.3, -1)) });
                 w -= d + 8.0;
             }
             let (label, icon, tail, view): (Label, IconFn, Tail, &'static str) = match live {
@@ -451,7 +456,7 @@ impl View {
             self.parts.push(Part::Head { x: c.0, y: top, w, icon, label: Some(label), tail });
             let y = (top + HEAD_H + 2.0 + size * 0.86).round();
             self.parts.push(Part::Lead { x: c.0, y, size, live });
-            self.lives.push(LiveArea { live, r: (c.0 - 2.0, y - size, w + 4.0, size * 1.3), lead: Some((size, w)) });
+            self.lives.push(LiveArea { live, r: (c.0 - 2.0, y - size, w + 4.0, size * 1.3), lead: Some((size, w)), ring: None });
             self.targets.push((card, Target::Open(Some(view))));
             return;
         }
@@ -783,6 +788,13 @@ impl App for Widgets {
                         };
                         if !hit {
                             continue;
+                        }
+                        if let (Some((len, last)), Live::Timer(i)) = (&mut a.ring, a.live) {
+                            let t = &self.d.timers[i].t;
+                            let at = (t.remaining(now) as f32 / t.duration_ms.max(1) as f32 * *len) as i32;
+                            if std::mem::replace(last, at) == at {
+                                continue;
+                            }
                         }
                         let mut r = a.r;
                         if let Some((size, last)) = &mut a.lead {

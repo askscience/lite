@@ -826,6 +826,33 @@ N2600 should spend 1 to 3 % of a core on an MP3 and less on a FLAC
 every second, so there the window and the widgets repaint every second; a
 real station changes it with the song.
 
+## Desktop widgets (lite-ui `widget` and `backdrop`)
+
+A picture ground is made once per picture, size and theme on a worker thread and then
+copied: 4 bytes per device pixel of the card (a 4x2 card 0.3 MB at scale 1, 0.7 MB at
+1.5; a 4x4 one 0.7 and 1.5 MB), shared pages of the surface not counted. One is kept per
+card, and the decoded picture is dropped once the ground is made. A plain ground is one
+fill and one blended row per pixel row; its color is worked out once per color and theme.
+
+Measured on the netbook (Atom N2600, pixman, 1024 x 600, scale 1, 2026-12-23), one widget
+per app on the desktop, GitHub's test build against the release before it. "Own" is
+RssAnon, "peak" VmHWM:
+
+| Widget | Own before / now (MB) | Peak before / now (MB) | CPU before / now |
+|---|---|---|---|
+| Music 4x2, playing | 1.2 / 1.9 | 8.9 / 16.2 | 0.4 % / 0.3 % |
+| Headlines 4x2 | 1.3 / 1.9 | 13.0 / 16.2 | 0 / 0 |
+| Alarms 2x2, a timer running | 1.9 / 2.0 | 8.3 / 8.4 | 0.2 % / CLOCK |
+| System 2x1 | 0.7 / 0.7 | 4.4 / 4.5 | 0.2 to 0.4 % / 0.3 to 0.4 % |
+| Tasks, Today, Inbox | 1.0 to 1.2 / 1.0 to 1.3 | 7 to 9 / 7 to 10.2 | 0 / 0 |
+| Photo frame 2x2, 4x2 and 4x4 together | 2.2 / 2.3 | 20.4 / 21.3 | 0 between pictures |
+| Continue watching 2x2 and 4x2 | 1.6 / 1.8 | 11.0 / 13.1 | 0 / 0 |
+| Reading 2x2 and 4x2 | 1.5 / 2.1 | 11.1 / 12.0 | 0 / 0 |
+
+Paused or with nothing running every widget but System uses no CPU. A playing song
+repaints the progress strip once a second; a timer its digits once a second and its ring
+only when that has moved by half a pixel.
+
 ## Tailscale (lite-settings, lite-tailscale)
 
 Laptop, headless sway 1024x600, release build, 2026-12-21. The netbook has
