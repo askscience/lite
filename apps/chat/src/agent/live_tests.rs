@@ -121,6 +121,8 @@ fn input(ep: Endpoint, text: &str, catalog: (Vec<AppEntry>, HashMap<String, Stri
         allow_all: false,
         text: text.into(),
         context: "Now: Sunday 2026-12-20 10:00".into(),
+        voice: false,
+        consent: None,
         conversation: "ctest".into(),
         catalog: Some(catalog),
     }
@@ -262,6 +264,18 @@ fn loop_without_apps() {
     // Built-in tools have no card.
     assert!(r.tools().is_empty());
 
+    // A spoken turn: no cards, the assistant asks aloud and the turn ends there.
+    let f = Fake::start(json!({"responses": [
+        {"calls": [{"name": "ask_user", "args": {"question": "Which color?", "options": ["Red", "Blue"]}}]},
+        {"text": "Would you like red or blue?"}
+    ]}));
+    let r = run_turn(TurnInput { voice: true, ..input(f.endpoint(), "paint my wall", no_apps()) }, &pool, |_, _| {});
+    assert!(!r.seen.iter().any(|s| matches!(s, Seen::Ask(_))));
+    assert!(r.end.asked_aloud && r.end.parked.is_none());
+    assert_eq!(r.end.reply, "Would you like red or blue?");
+    let reqs = f.loop_requests();
+    assert!(contents(&reqs[0]).contains("## Reply style (voice)") && contents(&reqs[1]).contains("asked_aloud"));
+
     // Steering: a message typed while the first request runs is read before the next step.
     let f = Fake::start(json!({"responses": [
         {"delay": 1.0, "calls": [{"name": "ask_user", "args": {"question": "Sure?", "options": ["Yes"]}}]},
@@ -398,6 +412,17 @@ fn loop_with_app_servers() {
     assert!(r.has(&Seen::Ask(AskKind::Approval)));
     assert!(r.tools().is_empty());
     assert!(contents(&f.loop_requests()[1]).contains("Denied"));
+    // By voice it waits for a spoken yes, exactly as it will run.
+    let f = Fake::start(json!({"responses": [{"calls": [del]}, {"text": "Shall I delete the note?"}]}));
+    let r = run_turn(TurnInput { voice: true, ..input(f.endpoint(), "delete it", catalog()) }, &pool, |_, _| {});
+    assert!(r.tools().is_empty() && r.end.asked_aloud);
+    assert_eq!(r.end.parked, Some(("notes_delete".to_string(), json!({"id": note_id}))));
+    assert!(contents(&f.loop_requests()[1]).contains("spoken consent"));
+    let f = Fake::start(json!({"responses": [{"text": "Okay."}]}));
+    let consent = Some(("notes_read".to_string(), json!({"id": note_id})));
+    let r = run_turn(TurnInput { voice: true, consent, ..input(f.endpoint(), "yes", catalog()) }, &pool, |_, _| {});
+    assert_eq!(r.tools()[0]["ok"], true);
+    assert!(contents(&f.loop_requests()[0]).contains("agreed aloud"));
     let f = Fake::start(json!({"responses": [{"calls": [del]}, {"calls": [del]}, {"text": "Deleted."}]}));
     let mut asked = 0;
     let r = run_turn(input(f.endpoint(), "delete it", catalog()), &pool, |s, h| {

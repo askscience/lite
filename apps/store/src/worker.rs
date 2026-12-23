@@ -72,8 +72,12 @@ pub fn root() -> PathBuf {
     PathBuf::from(std::env::var("LITE_STORE_ROOT").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/".into()))
 }
 
-/// The user's locale for the catalogue's texts.
+/// The user's locale for the catalogue's texts: the language chosen in
+/// Settings, else the system's.
 pub fn lang() -> Lang {
+    if let Some(l) = lite_ui::i18n::chosen_language().filter(|_| std::env::var_os("LITE_LANG").is_none()) {
+        return Lang::new(&l);
+    }
     let l = ["LITE_LANG", "LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty() && s != "C" && s != "POSIX")).unwrap_or_else(|| "en".into());
     Lang::new(&l)
 }

@@ -276,9 +276,9 @@ fn transcribe_tool(a: &Value) -> Result<Value, ToolError> {
     Ok(with_transcript(&store::must_get(&db, USER, &r.id)?))
 }
 
-/// The desktop's language (`LANG`, `it_IT.UTF-8`).
+/// The desktop's language.
 fn i18n_lang() -> String {
-    std::env::var("LITE_LANG").or_else(|_| std::env::var("LANG")).unwrap_or_default()
+    lite_ui::i18n::language().to_string()
 }
 
 fn rename(a: &Value) -> Result<Value, ToolError> {

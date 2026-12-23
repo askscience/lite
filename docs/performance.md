@@ -1010,3 +1010,18 @@ pixman at 1024 x 600, other agents' builds running), not yet on the netbook:
 | Memory shown with a 40,000 word dictionary | 11.7 MB, 5.4 MB |
 | Idle CPU, hidden or shown | 0 |
 | Opening, dictionary load on the worker included | about 0.2 s of CPU |
+
+## Moving windows under SwayFX
+
+A window with blur moved without pause over others, MacBook Pro (UHD 630,
+3072x1920 at scale 2), refreshes missed at 60 Hz, app CPU about 0 throughout:
+
+| | Calculator | Music | Browser |
+|---|---|---|---|
+| SwayFX 0.5.3 as released | 30 to 44 % | 50 % | 50 % |
+| with Lite's patches (packaging.md#swayfx) | 5 % | 50 % | 50 % |
+| patches and `90-lite-gpu-clock.rules` | 0 to 1 % | 0 % | 0 % |
+
+50 % is a steady 30 fps. The last rows need both changes: the released SwayFX
+still missed 35 % at the GPU's 1200 MHz. The rule costs nothing at idle: the GPU
+sleeps 97 % of the time with and without it.

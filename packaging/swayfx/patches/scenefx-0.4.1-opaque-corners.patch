@@ -1,0 +1,261 @@
+Rounded opaque windows hide what is under them, and get no blur behind them.
+SwayFX rounds every window, and scenefx 0.4 treated each rounded window as
+see-through: all windows below were drawn, and blurred, on every frame of a
+video. scenefx 0.5 subtracts the corners; this does the same for 0.4.1, skips
+the blur of a body that lets nothing through, and grows the damage only around
+blur that shows.
+
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -282,17 +282,14 @@
+ 	return _scene_nodes_in_box(node, box, iterator, user_data, x, y);
+ }
+ 
+-static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
++// What the node covers fully, with its rounded corners counted as covered.
++static void scene_node_opaque_body(struct wlr_scene_node *node, int x, int y,
+ 		pixman_region32_t *opaque) {
+ 	int width, height;
+ 	scene_node_get_size(node, &width, &height);
+ 
+ 	if (node->type == WLR_SCENE_NODE_RECT) {
+ 		struct wlr_scene_rect *scene_rect = wlr_scene_rect_from_node(node);
+-		if (scene_rect->corner_radius > 0) {
+-			// TODO: this is incorrect
+-			return;
+-		}
+ 		if (scene_rect->color[3] != 1) {
+ 			return;
+ 		}
+@@ -323,11 +320,6 @@
+ 			return;
+ 		}
+ 
+-		if (scene_buffer->corner_radius > 0) {
+-			// TODO: this is incorrect
+-			return;
+-		}
+-
+ 		if (!scene_buffer->buffer_is_opaque) {
+ 			pixman_region32_copy(opaque, &scene_buffer->opaque_region);
+ 			pixman_region32_intersect_rect(opaque, opaque, 0, 0, width, height);
+@@ -343,6 +335,67 @@
+ 	pixman_region32_init_rect(opaque, x, y, width, height);
+ }
+ 
++static int scene_node_corners(struct wlr_scene_node *node, enum corner_location *corners) {
++	int radius = 0;
++	*corners = CORNER_LOCATION_NONE;
++	if (node->type == WLR_SCENE_NODE_RECT) {
++		struct wlr_scene_rect *scene_rect = wlr_scene_rect_from_node(node);
++		radius = scene_rect->corner_radius;
++		*corners = scene_rect->corners;
++	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
++		struct wlr_scene_buffer *scene_buffer = wlr_scene_buffer_from_node(node);
++		radius = scene_buffer->corner_radius;
++		*corners = scene_buffer->corners;
++	}
++	return *corners == CORNER_LOCATION_NONE || radius < 0 ? 0 : radius;
++}
++
++// What the node covers fully: its opaque body less the squares of its rounded
++// corners, so nodes under a rounded opaque window are not drawn for nothing.
++static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
++		pixman_region32_t *opaque) {
++	scene_node_opaque_body(node, x, y, opaque);
++
++	enum corner_location corners;
++	int r = scene_node_corners(node, &corners);
++	if (r == 0 || pixman_region32_empty(opaque)) {
++		return;
++	}
++	int width, height;
++	scene_node_get_size(node, &width, &height);
++	const struct {
++		enum corner_location corner;
++		int x, y;
++	} squares[] = {
++		{ CORNER_LOCATION_TOP_LEFT, x, y },
++		{ CORNER_LOCATION_TOP_RIGHT, x + width - r, y },
++		{ CORNER_LOCATION_BOTTOM_RIGHT, x + width - r, y + height - r },
++		{ CORNER_LOCATION_BOTTOM_LEFT, x, y + height - r },
++	};
++	for (size_t i = 0; i < sizeof(squares) / sizeof(squares[0]); i++) {
++		if (corners & squares[i].corner) {
++			pixman_region32_t square;
++			pixman_region32_init_rect(&square, squares[i].x, squares[i].y, r, r);
++			pixman_region32_subtract(opaque, opaque, &square);
++			pixman_region32_fini(&square);
++		}
++	}
++}
++
++// Shrinks a region made of large rectangles by margin on every side.
++static void region_shrink(pixman_region32_t *region, int margin) {
++	pixman_region32_t src;
++	pixman_region32_init(&src);
++	pixman_region32_copy(&src, region);
++	for (int i = 0; i < 4; i++) {
++		int dx = i & 1 ? margin : -margin, dy = i & 2 ? margin : -margin;
++		pixman_region32_translate(&src, dx, dy);
++		pixman_region32_intersect(region, region, &src);
++		pixman_region32_translate(&src, -dx, -dy);
++	}
++	pixman_region32_fini(&src);
++}
++
+ struct scene_update_data {
+ 	pixman_region32_t *visible;
+ 	pixman_region32_t *update_region;
+@@ -355,6 +408,8 @@
+ #endif
+ 
+ 	bool optimized_blur_dirty;
++	// How far a blur reads around itself, in layout units (0: no blur)
++	int blur_margin;
+ };
+ 
+ static uint32_t region_area(pixman_region32_t *region) {
+@@ -668,6 +723,13 @@
+ 		pixman_region32_t opaque;
+ 		pixman_region32_init(&opaque);
+ 		scene_node_opaque_region(node, lx, ly, &opaque);
++		// A see-through window next to this one blurs what is under its edge
++		// too: keep that strip drawn. A window with square corners (full
++		// screen) hides everything, for direct scan-out.
++		enum corner_location corners;
++		if (data->blur_margin > 0 && scene_node_corners(node, &corners) > 0) {
++			region_shrink(&opaque, data->blur_margin);
++		}
+ 		pixman_region32_subtract(data->visible, data->visible, &opaque);
+ 		pixman_region32_fini(&opaque);
+ 	}
+@@ -738,6 +800,17 @@
+ 		.calculate_visibility = scene->calculate_visibility,
+ 		.optimized_blur_dirty = false,
+ 	};
++	if (is_scene_blur_enabled(&scene->blur_data)) {
++		float scale = 0;
++		struct wlr_scene_output *scene_output;
++		wl_list_for_each(scene_output, &scene->outputs, link) {
++			if (scale == 0 || scene_output->output->scale < scale) {
++				scale = scene_output->output->scale;
++			}
++		}
++		data.blur_margin = ceilf(blur_data_calc_size(&scene->blur_data) /
++			(scale > 0 ? scale : 1));
++	}
+ 
+ 	// update node visibility and output enter/leave events
+ 	scene_nodes_in_box(&scene->tree.node, &data.update_box, scene_node_update_iterator, &data);
+@@ -1763,6 +1836,20 @@
+ 	int x, y;
+ };
+ 
++// Whether something behind the node shows through it inside region. The cut
++// corners do not count: nothing of the node is drawn there, blur included.
++static bool scene_node_lets_through(struct wlr_scene_node *node, int x, int y,
++		const pixman_region32_t *region, const struct render_data *data) {
++	pixman_region32_t body;
++	pixman_region32_init(&body);
++	scene_node_opaque_body(node, x, y, &body);
++	logical_to_buffer_coords(&body, data, false);
++	pixman_region32_subtract(&body, region, &body);
++	bool through = !pixman_region32_empty(&body);
++	pixman_region32_fini(&body);
++	return through;
++}
++
+ static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
+ 	struct wlr_scene_node *node = entry->node;
+ 
+@@ -1808,13 +1895,15 @@
+ 		corner_location_transform(node_transform, &rect_corners);
+ 
+ 		// blur
+-		bool has_alpha = !pixman_region32_empty(&opaque);
++		bool has_alpha = scene_node_lets_through(node, x, y, &render_region, data);
+ 		if (has_alpha && scene_rect->backdrop_blur &&
+ 				is_scene_blur_enabled(&scene->blur_data)) {
+ 			pixman_region32_t opaque_region;
+ 			pixman_region32_init(&opaque_region);
+-			scene_node_opaque_region(node, x, y, &opaque_region);
+-			logical_to_buffer_coords(&opaque_region, data, false);
++			if (scene_rect->corner_radius == 0) {
++				scene_node_opaque_region(node, x, y, &opaque_region);
++				logical_to_buffer_coords(&opaque_region, data, false);
++			}
+ 
+ 			/* TODO: should this be configurable? Borked when not 1.0, probably due to
+ 			   lack of premultiplication in the frag shader
+@@ -1989,9 +2078,11 @@
+ 			pixman_region32_t opaque_region;
+ 			pixman_region32_init(&opaque_region);
+ 
+-			bool has_alpha = !pixman_region32_empty(&opaque);
+-			scene_node_opaque_region(node, x, y, &opaque_region);
+-			logical_to_buffer_coords(&opaque_region, data, false);
++			bool has_alpha = scene_node_lets_through(node, x, y, &render_region, data);
++			if (scene_buffer->corner_radius == 0) {
++				scene_node_opaque_region(node, x, y, &opaque_region);
++				logical_to_buffer_coords(&opaque_region, data, false);
++			}
+ 
+ 			if (has_alpha) {
+ 				// Translate the opaque_region by the potential clipping offset.
+@@ -2602,34 +2693,34 @@
+ 	int x, y;
+ 	wlr_scene_node_coords(node, &x, &y);
+ 
+-	pixman_region32_t opaque_region;
+-	pixman_region32_init(&opaque_region);
+-	scene_node_opaque_region(node, x, y, &opaque_region);
+-	// Add the buffer to the blur_region if it's not fully opaque
+-	if (pixman_region32_empty(&opaque_region)) {
+-		struct wlr_box node_box = {
+-			.x = x - scene_output->x,
+-			.y = y - scene_output->y,
+-		};
+-		scene_node_get_size(node, &node_box.width, &node_box.height);
+-
+-		struct wlr_output *output = scene_output->output;
++	// Only the visible part that lets something through is blurred
++	pixman_region32_t through;
++	pixman_region32_init(&through);
++	scene_node_opaque_body(node, x, y, &through);
++	pixman_region32_subtract(&through, &node->visible, &through);
+ 
+-		int output_width, output_height;
+-		wlr_output_transformed_resolution(output, &output_width, &output_height);
++	struct wlr_output *output = scene_output->output;
++	int output_width, output_height;
++	wlr_output_transformed_resolution(output, &output_width, &output_height);
+ 
++	int len;
++	const pixman_box32_t *rects = pixman_region32_rectangles(&through, &len);
++	for (int i = 0; i < len; i++) {
++		struct wlr_box box = {
++			.x = rects[i].x1 - scene_output->x,
++			.y = rects[i].y1 - scene_output->y,
++			.width = rects[i].x2 - rects[i].x1,
++			.height = rects[i].y2 - rects[i].y1,
++		};
+ 		// Transform the box back to regular un-transformed units
+-		scale_box(&node_box, output->scale);
+-		wlr_box_transform(&node_box, &node_box,
++		scale_box(&box, output->scale);
++		wlr_box_transform(&box, &box,
+ 				wlr_output_transform_invert(output->transform),
+ 				output_width, output_height);
+-
+ 		pixman_region32_union_rect(blur_region, blur_region,
+-				node_box.x,
+-				node_box.y,
+-				node_box.width, node_box.height);
++				box.x, box.y, box.width, box.height);
+ 	}
+-	pixman_region32_fini(&opaque_region);
++	pixman_region32_fini(&through);
+ }
+ 
+ static bool scene_output_has_blur(int list_len,
