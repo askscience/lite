@@ -154,7 +154,12 @@ Italian.
 | `style.control_radius` | number 0.0 to 20.0, step 1.0 | `10` | Control corners |
 | `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
-| `style.reduced_motion` | switch | `false` | Reduced motion: moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
+| `style.motion_fast` | number 0 to 400, step 10 | `110` | Milliseconds of what closes and of small answers (a press, a hover) |
+| `style.motion_normal` | number 0 to 600, step 10 | `180` | Milliseconds of what opens, and of a page change |
+| `style.motion_slow` | number 0 to 800, step 10 | `260` | Milliseconds of large moves (a panel folding) |
+| `style.motion_distance` | number 0 to 32, step 1 | `8` | How far a menu travels as it opens, in pixels |
+| `style.motion_curve` | one of `smooth`, `spring` | `smooth` | How moves arrive: gently, or a little past their place and back |
+| `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
 | `style.edge` | color | `@veil/10%` | Panel edge |
@@ -186,6 +191,7 @@ lite-theme lists them under Style and Glass.
 | `control.switch_off` | color | `@veil/16%` | Switch off |
 | `control.switch_on` | color | `@accent` | Switch on |
 | `control.knob` | color | `@text` | Knob |
+| `control.knob_shadow` | color | `@shade/24%` | The knob's shadow |
 | `control.slider_track` | color | `@veil/12%` | Slider track |
 | `control.slider_fill` | color | `@accent` | Slider fill |
 | `control.slider_inactive` | color | `@faint` | Slider inactive |

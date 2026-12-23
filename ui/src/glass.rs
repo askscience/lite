@@ -224,6 +224,9 @@ pub fn fill_window(cv: &mut Canvas, color: Color) {
 
 /// A card (shadow and edge, [`crate::widgets::card_shell`]) with a glass body.
 pub fn card(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
+    if kind == Kind::Menu {
+        crate::motion::layer(cv, r, radius);
+    }
     if crate::widgets::card_shell(cv, r, radius) {
         fill(cv, kind, r, radius, color);
     }

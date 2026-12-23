@@ -90,6 +90,8 @@ pub enum Switch {
     Intellihide,
     /// Accent-tinted icons (the theme key `icons.tint`).
     Tint,
+    /// Things open and move at once (the theme key `style.reduced_motion`).
+    ReducedMotion,
     Mute,
     LockOnSuspend,
     Clipboard,
@@ -110,9 +112,9 @@ pub enum Switch {
     WallpaperMoves,
 }
 
-pub const SWITCHES: [Switch; 18] = [
+pub const SWITCHES: [Switch; 19] = [
     Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
-    Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
+    Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::ReducedMotion, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
     Switch::Sync, Switch::SyncSettings, Switch::SyncThemes, Switch::WallpaperMoves,
 ];
 
@@ -672,6 +674,7 @@ impl View {
             Switch::WallpaperMoves => self.settings.wallpaper_moves,
             Switch::Intellihide => self.settings.intellihide,
             Switch::Tint => theme::current().flag("icons.tint"),
+            Switch::ReducedMotion => theme::current().flag("style.reduced_motion"),
             Switch::Mute => self.rd.volume.is_some_and(|v| v.1),
             Switch::LockOnSuspend => self.settings.lock_on_suspend,
             Switch::LockMusic => self.settings.lock_music,
@@ -1261,6 +1264,7 @@ impl SettingsApp {
                 return;
             }
             Some(Hit::Toggle(Switch::Tint)) => return set_theme_key("icons.tint", Value::Bool(!theme::current().flag("icons.tint"))),
+            Some(Hit::Toggle(Switch::ReducedMotion)) => return set_theme_key("style.reduced_motion", Value::Bool(!theme::current().flag("style.reduced_motion"))),
             Some(Hit::Toggle(Switch::Mute)) => {
                 lite_core::system::toggle_mute();
                 self.v.rd.volume = lite_core::system::volume();
