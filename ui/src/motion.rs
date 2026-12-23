@@ -244,12 +244,13 @@ pub(crate) fn follow(cv: &Canvas, r: R, tag: u32, to: f32, how: Follow) -> f32 {
     STAGE.with(|s| {
         let s = &mut *s.borrow_mut();
         let acted = s.acted(ACT_PART);
-        let Some(p) = s.parts.iter_mut().find(|p| p.key == key) else {
+        let Some(i) = s.parts.iter().position(|p| p.key == key) else {
             if s.parts.len() < MAX_PARTS {
                 s.parts.push(Part { key, r: at, a: Anim::new(to), told: to, seen: true });
             }
             return to;
         };
+        let p = &mut s.parts[i];
         p.seen = true;
         if p.told != to {
             let step = (to - p.told).abs();
