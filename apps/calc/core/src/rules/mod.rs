@@ -2,7 +2,7 @@
 //! its rules, first the one that counts first; [`judge`] works out the cells of a part of
 //! a sheet, once its values are known.
 
-pub(crate) mod ods;
+pub mod ods;
 pub(crate) mod xlsx;
 
 use std::collections::{BTreeMap, HashMap};

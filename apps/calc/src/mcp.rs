@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use lite_calc_core::engine::{self, col_name, parse_range, parse_ref, Pos};
 use lite_calc_core::workbook::{self, Chart, Filter, Freeze, Sheet, Workbook};
+use lite_impress::floats::Floats;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_office::files;
 use serde_json::{json, Value};
@@ -46,6 +47,7 @@ struct Work {
     /// The workbook as the file has it.
     base: Option<Workbook>,
     lock: Option<lite_office::crypt::Lock>,
+    floats: Option<Floats>,
 }
 
 impl Work {
@@ -59,7 +61,7 @@ impl Work {
         if l.damaged.is_some() {
             return Err(err("the file is damaged: Calc can open what is left of it and save that as a new file"));
         }
-        Ok(Work { path, format: l.format, base: Some(l.wb.clone()), wb: l.wb, file: Some(l.file), lock: l.lock })
+        Ok(Work { path, format: l.format, base: Some(l.wb.clone()), wb: l.wb, file: Some(l.file), lock: l.lock, floats: l.floats })
     }
 
     fn title(&self) -> String {
@@ -75,10 +77,14 @@ impl Work {
         tab_index(&self.wb, a).map_err(err)
     }
 
+    fn doc(&self) -> Doc {
+        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone(), floats: self.floats.clone(), damaged: None };
+        if self.file.is_some() { Doc::opened(l, None, "", crate::locale()) } else { Doc::new(l.wb, "", crate::locale()) }
+    }
+
     fn save(&mut self, a: &Value) -> Result<(), ToolError> {
         self.wb.validate().map_err(err)?;
-        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone(), damaged: None };
-        let d = if self.file.is_some() { Doc::opened(l, None, "", crate::locale()) } else { Doc::new(l.wb, "", crate::locale()) };
+        let d = self.doc();
         let snap = d.snap();
         let w = snap.encode(self.format).map_err(err)?;
         let lost = if self.format == Format::Csv { d.format_loses(Format::Csv) } else { w.lost };
@@ -131,7 +137,7 @@ fn create(a: &Value) -> Result<Value, ToolError> {
     }
     wb.sheets.iter_mut().for_each(Sheet::fit);
     let path = files::free_path(&files::documents(), &files::file_name(&title, "ods"));
-    let mut w = Work { path, format: Format::Ods, wb, file: None, base: None, lock: None };
+    let mut w = Work { path, format: Format::Ods, wb, file: None, base: None, lock: None, floats: None };
     w.save(a)?;
     let mut v = w.reply();
     v["rows"] = json!(w.wb.sheets[0].rows);
@@ -480,13 +486,20 @@ fn export(a: &Value) -> Result<Value, ToolError> {
     let f = a.param_str("format").unwrap_or_else(|| "xlsx".into()).to_lowercase();
     let format = Format::of(f.trim_start_matches('.')).ok_or_else(|| err("format must be xlsx, ods or csv"))?;
     let w = Work::open(a)?;
-    let bytes = Doc::new(w.wb.clone(), "", crate::locale()).snap().encode(format).map_err(err)?.bytes;
+    let d = w.doc();
+    let lost = d.format_loses(format);
+    let snap = d.snap();
+    let bytes = snap.encode(format).map_err(err)?.bytes;
+    let bytes = snap.sealed(&bytes, format, false).map_err(err)?;
     let path = files::free_path(&files::documents(), &files::file_name(&w.title(), format.ext()));
     lite_core::paths::write_atomic(&path, &bytes)?;
     let mut v = w.reply();
     v["format"] = json!(format.ext());
     v["filename"] = json!(path.file_name().unwrap_or_default().to_string_lossy());
     v["path"] = json!(path.to_string_lossy());
+    if !lost.is_empty() {
+        v["left_out"] = json!(lost.iter().map(|l| format!("{l:?}").to_lowercase()).collect::<Vec<_>>());
+    }
     Ok(v)
 }
 

@@ -19,6 +19,7 @@ pub use crate::extras::ods::linked;
 use crate::numfmt::{self, NumFormat, Op, Section, Tok};
 use crate::workbook::{border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, FONT, MAX_CELLS, MAX_CELL_VALUE_LEN, STACKED, Under};
 use crate::rules::{self, Dress};
+use crate::setup;
 use crate::xlsx::{implied_format, text_cell, written};
 
 pub const MIME_ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
@@ -28,10 +29,10 @@ pub(crate) const NS_TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1
 pub(crate) const NS_TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 pub(crate) const NS_STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 const NS_SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
-const NS_FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
+pub(crate) const NS_FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const NS_NUMBER: &str = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
 pub(crate) const NS_CALCEXT: &str = "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0";
-const NS_CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
+pub(crate) const NS_CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
 
 const DEFAULT_COL_PX: u32 = 110;
 const DEFAULT_ROW_PX: u32 = 30;
@@ -306,17 +307,31 @@ fn font_css(font: Option<&str>, size: Option<f32>) -> String {
     s
 }
 
+/// What a protected sheet lets a cell do, when that is not the usual.
+pub fn cell_protect(f: &CellFormat) -> Option<&'static str> {
+    match (f.unlocked, f.formula_hidden) {
+        (false, false) => None,
+        (true, false) => Some("none"),
+        (true, true) => Some("formula-hidden"),
+        (false, true) => Some("protected formula-hidden"),
+    }
+}
+
 pub struct OdsStyles {
     data: Vec<String>,
     data_by_key: HashMap<String, String>,
     cells: Vec<String>,
     cell_by_key: HashMap<String, String>,
     cols: Vec<String>,
-    col_by_px: HashMap<u32, String>,
+    col_by_px: HashMap<(u32, bool), String>,
     rows: Vec<String>,
-    row_by_px: HashMap<(u32, bool), String>,
+    row_by_px: HashMap<(u32, bool, bool), String>,
     /// Looks of conditional formats, with their names: styles of the whole document.
     dresses: Vec<(Dress, String)>,
+    pages: setup::ods::Made,
+    /// The styles of letters, by what they say.
+    letters: Vec<String>,
+    font: (String, f32),
 }
 
 impl OdsStyles {
@@ -331,6 +346,9 @@ impl OdsStyles {
             rows: Vec::new(),
             row_by_px: HashMap::new(),
             dresses: Vec::new(),
+            pages: Default::default(),
+            letters: Vec::new(),
+            font: (FONT.0.into(), FONT.1),
         }
     }
 
@@ -451,6 +469,9 @@ impl OdsStyles {
         if let Some(v) = &f.valign {
             cell_props.push_str(&format!(" style:vertical-align=\"{v}\""));
         }
+        if let Some(v) = cell_protect(f) {
+            cell_props.push_str(&format!(" style:cell-protect=\"{v}\""));
+        }
         if f.align.is_some() || f.indent > 0 {
             cell_props.push_str(" style:text-align-source=\"fix\"");
         }
@@ -490,30 +511,33 @@ impl OdsStyles {
         s
     }
 
-    fn col_style(&mut self, px: u32) -> String {
-        if let Some(n) = self.col_by_px.get(&px) {
+    /// `new`: a page begins with it.
+    fn col_style(&mut self, px: u32, new: bool) -> String {
+        if let Some(n) = self.col_by_px.get(&(px, new)) {
             return n.clone();
         }
         let name = format!("co{}", self.cols.len() + 1);
         self.cols.push(format!(
-            "<style:style style:name=\"{name}\" style:family=\"table-column\"><style:table-column-properties fo:break-before=\"auto\" style:column-width=\"{}\"/></style:style>",
+            "<style:style style:name=\"{name}\" style:family=\"table-column\"><style:table-column-properties fo:break-before=\"{}\" style:column-width=\"{}\"/></style:style>",
+            if new { "page" } else { "auto" },
             px_to_in(px)
         ));
-        self.col_by_px.insert(px, name.clone());
+        self.col_by_px.insert((px, new), name.clone());
         name
     }
 
     /// `follows`: as high as what is in it needs.
-    fn row_style(&mut self, px: u32, follows: bool) -> String {
-        if let Some(n) = self.row_by_px.get(&(px, follows)) {
+    fn row_style(&mut self, px: u32, follows: bool, new: bool) -> String {
+        if let Some(n) = self.row_by_px.get(&(px, follows, new)) {
             return n.clone();
         }
         let name = format!("ro{}", self.rows.len() + 1);
         self.rows.push(format!(
-            "<style:style style:name=\"{name}\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"{}\" fo:break-before=\"auto\" style:use-optimal-row-height=\"{follows}\"/></style:style>",
-            px_to_in(px)
+            "<style:style style:name=\"{name}\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"{}\" fo:break-before=\"{}\" style:use-optimal-row-height=\"{follows}\"/></style:style>",
+            px_to_in(px),
+            if new { "page" } else { "auto" }
         ));
-        self.row_by_px.insert((px, follows), name.clone());
+        self.row_by_px.insert((px, follows, new), name.clone());
         name
     }
 }
@@ -638,7 +662,7 @@ pub fn cell_xml(raw: &str, value: Option<&Value>, style: Option<&str>, nf: Optio
     }
 }
 
-fn range_address(sheet: &str, a: Pos, b: Pos) -> String {
+pub(crate) fn range_address(sheet: &str, a: Pos, b: Pos) -> String {
     let q = quote_sheet(sheet);
     format!("{q}.{}:{q}.{}", ref_name(a), ref_name(b))
 }
@@ -648,6 +672,9 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let values = wb.evaluate();
     let forms = engine::Forms::new(wb, true);
     let mut styles = OdsStyles::new();
+    if let Some(f) = &wb.font {
+        styles.font = (if f.0.is_empty() { FONT.0.into() } else { f.0.clone() }, f.1);
+    }
     let mut tables = String::new();
     let mut db_ranges = String::new();
     let mut checks = String::new();
@@ -710,13 +737,15 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         }
     }
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:text=\"{NS_TEXT}\" xmlns:table=\"{NS_TABLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" xmlns:calcext=\"{NS_CALCEXT}\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" office:version=\"1.2\">\
-         <office:automatic-styles>{}{}{}{}<style:style style:name=\"ta1\" style:family=\"table\"><style:table-properties table:display=\"true\" style:writing-mode=\"lr-tb\"/></style:style><style:style style:name=\"ta2\" style:family=\"table\"><style:table-properties table:display=\"false\" style:writing-mode=\"lr-tb\"/></style:style></office:automatic-styles>\
-         <office:body><office:spreadsheet>{}{}{tables}{}{}</office:spreadsheet></office:body></office:document-content>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:text=\"{NS_TEXT}\" xmlns:table=\"{NS_TABLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:calcext=\"{NS_CALCEXT}\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" office:version=\"1.2\">\
+         <office:automatic-styles>{}{}{}{}{}</office:automatic-styles>\
+         <office:body><office:spreadsheet{}>{}{}{tables}{}{}</office:spreadsheet></office:body></office:document-content>",
         styles.data.concat(),
         styles.cols.concat(),
         styles.rows.concat(),
         styles.cells.concat(),
+        styles.pages.tables.clone() + &styles.letters.iter().enumerate().map(|(i, a)| format!("<style:style style:name=\"T{}\" style:family=\"text\"><style:text-properties{a}/></style:style>", i + 1)).collect::<String>(),
+        wb.guard.as_ref().map(|g| setup::ods::key(g, "structure-protected")).unwrap_or_default(),
         if wb.date1904 { "<table:calculation-settings><table:null-date table:date-value=\"1904-01-01\"/></table:calculation-settings>" } else { "" },
         if checks.is_empty() { String::new() } else { format!("<table:content-validations>{checks}</table:content-validations>") },
         names_xml(wb, None, &forms),
@@ -726,8 +755,9 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let whole = wb.font.clone().unwrap_or((FONT.0.into(), FONT.1));
     let whole = font_css(Some(whole.0.as_str()).filter(|f| !f.is_empty()), Some(whole.1));
     let styles_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" office:version=\"1.2\"><office:styles><style:style style:name=\"Default\" style:family=\"table-cell\"><style:text-properties{whole}/></style:style>{}</office:styles></office:document-styles>",
-        styles.dresses.iter().map(|d| d.1.as_str()).collect::<String>()
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" xmlns:loext=\"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0\" xmlns:text=\"{NS_TEXT}\" xmlns:svg=\"{NS_SVG}\" office:version=\"1.2\"><office:styles><style:style style:name=\"Default\" style:family=\"table-cell\"><style:text-properties{whole}/></style:style>{}</office:styles>{}</office:document-styles>",
+        styles.dresses.iter().map(|d| d.1.as_str()).collect::<String>(),
+        if styles.pages.masters.is_empty() { String::new() } else { format!("<office:automatic-styles>{}{}</office:automatic-styles><office:master-styles>{}</office:master-styles>", styles.pages.texts(), styles.pages.layouts, styles.pages.masters) }
     );
     let manifest = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">\
@@ -753,8 +783,8 @@ fn check_name(sheet: usize, i: usize) -> String {
 }
 
 /// A cell with a note in it, and its text as a link.
-fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::Link>) -> String {
-    if note.is_none() && link.is_none() {
+fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::Link>, drawn: Option<&String>) -> String {
+    if note.is_none() && link.is_none() && drawn.is_none() {
         return xml;
     }
     let (tag, body) = match xml.strip_suffix("/>") {
@@ -762,7 +792,7 @@ fn with_extras(xml: String, note: Option<&extras::Note>, link: Option<&extras::L
         None => xml.split_once('>').map_or((xml.as_str(), ""), |(t, b)| (t, b.trim_end_matches("</table:table-cell>"))),
     };
     let text = link.map_or(body.to_string(), |l| extras::ods::linked(body, l));
-    format!("{tag}>{}{text}</table:table-cell>", note.map(extras::ods::note_xml).unwrap_or_default())
+    format!("{tag}>{}{}{text}</table:table-cell>", note.map(extras::ods::note_xml).unwrap_or_default(), drawn.map_or("", String::as_str))
 }
 
 /// The names known on a sheet, or everywhere, as an element.
@@ -789,7 +819,12 @@ fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> Strin
 
 fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden): (&BTreeSet<u32>, &BTreeSet<u32>), forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
-    let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"{}\">", xml_escape(&sheet.name), if sheet.hidden { "ta2" } else { "ta1" });
+    let up = &sheet.setup;
+    let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"{}\"{}>{}", xml_escape(&sheet.name), styles.pages.sheet(sheet, forms.1), setup::ods::table(sheet), setup::ods::may(up));
+    if let Some(d) = sheet.extras.drawn.get("") {
+        s.push_str(&format!("<table:shapes>{d}</table:shapes>"));
+    }
+    let drawn = || sheet.extras.drawn.keys().filter_map(|k| parse_ref(k));
     let (used_rows, used_cols) = sheet.used_extent();
     let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).chain(sheet.hidden_cols.iter().copied()).map(|c| c + 1).max().unwrap_or(0);
     let mut by_row: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -812,7 +847,12 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
     let under_cols = under.rows.values().flat_map(|r| &r.1).chain(&under.cols).map(|s| s.1 + 1).max().unwrap_or(0);
     let checks = &sheet.extras.checks;
     let checked = || checks.iter().flat_map(|c| &c.ranges);
-    let ncols = used_cols.max(width_cols).max(merged_cols).max(under_cols).max(checked().map(|r| r.1.col + 1).max().unwrap_or(0)).max(1);
+    use setup::ods::Around;
+    let mut col_cuts = Around::cuts(&up.cols, up.each_cols);
+    col_cuts.extend(up.col_breaks.iter().flat_map(|c| [*c, c + 1]));
+    let mut row_cuts = Around::cuts(&up.rows, up.each_rows);
+    row_cuts.extend(up.row_breaks.iter().flat_map(|r| [*r, r + 1]));
+    let ncols = used_cols.max(width_cols).max(merged_cols).max(under_cols).max(checked().map(|r| r.1.col + 1).max().unwrap_or(0)).max(drawn().map(|p| p.col + 1).max().unwrap_or(0)).max(col_cuts.last().copied().unwrap_or(0).min(MAX_COLS)).max(1);
     let check_at = |p: Pos| sheet.extras.checks.iter().position(|c| c.ranges.iter().any(|r| (r.0.row..=r.1.row).contains(&p.row) && (r.0.col..=r.1.col).contains(&p.col)));
     let mark = |p: Pos| check_at(p).map_or(String::new(), |i| format!(" table:content-validation-name=\"{}\"", check_name(forms.1, i)));
     // The looks columns give their cells, and what of a row (from, to) stands out from that.
@@ -840,14 +880,16 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
     };
     // Columns, runs of the same width together.
     let mut c = 0;
+    let mut around = Around::new(&up.cols, up.each_cols, "column");
     while c < ncols {
+        s.push_str(&around.at(Some(c)));
         let px = sheet.col_widths.get(&c.to_string()).copied().unwrap_or(DEFAULT_COL_PX);
         let mut run = 1;
         let gone = sheet.hidden_cols.contains(&c);
-        while c + run < ncols && col_look(c + run) == col_look(c) && sheet.col_widths.get(&(c + run).to_string()).copied().unwrap_or(DEFAULT_COL_PX) == px && sheet.hidden_cols.contains(&(c + run)) == gone {
+        while c + run < ncols && !col_cuts.contains(&(c + run)) && col_look(c + run) == col_look(c) && sheet.col_widths.get(&(c + run).to_string()).copied().unwrap_or(DEFAULT_COL_PX) == px && sheet.hidden_cols.contains(&(c + run)) == gone {
             run += 1;
         }
-        let name = styles.col_style(px);
+        let name = styles.col_style(px, up.col_breaks.contains(&c));
         let look = col_look(c).map_or("Default".into(), |f| styles.cell_style(f));
         let vis = if gone { " table:visibility=\"collapse\"" } else { "" };
         if run > 1 {
@@ -857,24 +899,29 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
         }
         c += run;
     }
+    s.push_str(&around.at(None));
     let height_rows = sheet.row_heights.keys().filter_map(|k| k.parse::<u32>().ok()).max().unwrap_or(0);
-    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().chain(filtered).copied().max().unwrap_or(0)).max(under.rows.values().map(|r| r.0).max().unwrap_or(0)).max(checked().map(|r| r.1.row).max().unwrap_or(0)).max(sheet.extras.notes.keys().chain(sheet.cells.keys()).filter_map(|k| Some(parse_ref(k)?.row)).max().unwrap_or(0)).max(1);
+    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().chain(filtered).copied().max().unwrap_or(0)).max(under.rows.values().map(|r| r.0).max().unwrap_or(0)).max(checked().map(|r| r.1.row).max().unwrap_or(0)).max(sheet.extras.notes.keys().chain(sheet.cells.keys()).chain(sheet.extras.drawn.keys()).filter_map(|k| Some(parse_ref(k)?.row)).max().unwrap_or(0)).max(1);
     // Rows where looks or checks begin or end.
     let mut cuts: BTreeSet<u32> = under.rows.iter().flat_map(|r| [*r.0, r.1 .0 + 1]).chain([under.after + 1]).collect();
     cuts.extend(checked().flat_map(|r| [r.0.row, r.1.row + 1]));
     // Rows with bigger letters are as high as those need.
     let big: BTreeSet<u32> = sheet.formats.iter().filter(|(_, f)| f.size.is_some() || f.wrap || f.turn != 0).filter_map(|(k, _)| Some(parse_ref(k)?.row)).collect();
     let links = sheet.extras.links.iter().filter(|l| l.from == l.to).map(|l| ref_name(l.from)).collect::<Vec<_>>();
-    for k in sheet.cells.keys().chain(sheet.formats.keys()).chain(sheet.extras.notes.keys()).chain(&links) {
+    for k in sheet.cells.keys().chain(sheet.formats.keys()).chain(sheet.extras.notes.keys()).chain(sheet.extras.drawn.keys()).chain(&links) {
         if let Some(p) = parse_ref(k) {
             by_row.entry(p.row).or_default().insert(p.col);
         }
     }
+    cuts.extend(row_cuts.iter().map(|r| r + 1));
+    let nrows = nrows.max(row_cuts.last().copied().unwrap_or(0).min(MAX_ROWS));
+    let mut around = Around::new(&up.rows, up.each_rows, "row");
     let mut row = 1;
     while row <= nrows {
+        s.push_str(&around.at(Some(row - 1)));
         let px = sheet.row_heights.get(&row.to_string()).copied();
         let own = sheet.own_heights.get(&row).copied().filter(|h| px.is_none() && *h > DEFAULT_ROW_PX);
-        let rstyle = styles.row_style(px.or(own).unwrap_or(DEFAULT_ROW_PX), px.is_none() && (own.is_some() || big.contains(&row)));
+        let rstyle = styles.row_style(px.or(own).unwrap_or(DEFAULT_ROW_PX), px.is_none() && (own.is_some() || big.contains(&row)), up.row_breaks.contains(&(row - 1)));
         let shows = |r: u32| (filtered.contains(&r), hidden.contains(&r));
         let vis = match shows(row) {
             (true, _) => " table:visibility=\"filter\"",
@@ -915,6 +962,18 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                     let style = if fmt.is_empty() { col_look(cc).map(|_| "Default".to_string()) } else { Some(styles.cell_style(&fmt)) };
                     let (raw, array) = written(sheet, forms.0, forms.1, &key, raw, values, &filled);
                     let mut xml = cell_xml(&raw, values.get(&key), style.as_deref(), fmt.num.as_ref());
+                    if let (Some(l), Some(at)) = (sheet.letters(&key), xml.find("<text:p>")) {
+                        let own = styles.font.clone();
+                        let list = &mut styles.letters;
+                        let paras = crate::rich::ods(&l, &setup::Letters::of(&fmt), &own, &mut |css| {
+                            let i = list.iter().position(|x| x == css).unwrap_or_else(|| {
+                                list.push(css.into());
+                                list.len() - 1
+                            });
+                            format!("T{}", i + 1)
+                        });
+                        xml = format!("{}{paras}</table:table-cell>", &xml[..at]);
+                    }
                     if let Some((r, c)) = array {
                         xml = xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-matrix-columns-spanned=\"{c}\" table:number-matrix-rows-spanned=\"{r}\""), 1);
                     }
@@ -923,7 +982,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                     if !check.is_empty() {
                         xml = xml.replacen("<table:table-cell", &format!("<table:table-cell{check}"), 1);
                     }
-                    xml = with_extras(xml, sheet.extras.notes.get(&key), sheet.extras.link(here).filter(|l| l.from == l.to || !raw.is_empty()));
+                    xml = with_extras(xml, sheet.extras.notes.get(&key), sheet.extras.link(here).filter(|l| l.from == l.to || !raw.is_empty()), sheet.extras.drawn.get(&key));
                     if let Some((a, b)) = merged.get(&row).and_then(|m| m.iter().find(|(a, b)| (a.col..=b.col).contains(&cc))) {
                         xml = if (a.row, a.col) == (row, cc) {
                             xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", b.col - a.col + 1, b.row - a.row + 1), 1)
@@ -940,6 +999,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
             }
         }
     }
+    s.push_str(&around.at(None));
     s.push_str(&rules::ods::write(sheet, &mut |d| styles.dress(d)));
     s.push_str("</table:table>");
     s
@@ -951,6 +1011,13 @@ fn settings_xml(wb: &Workbook) -> String {
     for sheet in &wb.sheets {
         let (fr, fc) = (sheet.freeze.rows, sheet.freeze.cols);
         tables.push_str(&format!("<config:config-item-map-entry config:name=\"{}\">", xml_escape(&sheet.name)));
+        let view = &sheet.setup;
+        tables.push_str(&item("ShowGrid", "boolean", if view.no_grid { "false" } else { "true" }));
+        tables.push_str(&item("HasColumnRowHeaders", "boolean", if view.no_heads { "false" } else { "true" }));
+        if let Some(z) = view.zoom {
+            tables.push_str(&item("ZoomType", "short", "0"));
+            tables.push_str(&item("ZoomValue", "int", &z.to_string()));
+        }
         if fc > 0 {
             tables.push_str(&item("HorizontalSplitMode", "short", "2"));
             tables.push_str(&item("HorizontalSplitPosition", "int", &fc.to_string()));
@@ -972,10 +1039,12 @@ fn settings_xml(wb: &Workbook) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-settings xmlns:office=\"{NS_OFFICE}\" xmlns:config=\"{NS_CONFIG}\" office:version=\"1.2\"><office:settings>\
          <config:config-item-set config:name=\"ooo:view-settings\"><config:config-item-map-indexed config:name=\"Views\"><config:config-item-map-entry>{}\
-         <config:config-item-map-named config:name=\"Tables\">{tables}</config:config-item-map-named>{}</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set>\
+         <config:config-item-map-named config:name=\"Tables\">{tables}</config:config-item-map-named>{}{}</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set>\
          </office:settings></office:document-settings>",
         item("ViewId", "string", "view1"),
-        item("ActiveTable", "string", &active)
+        item("ActiveTable", "string", &active),
+        // LibreOffice has one for all sheets.
+        item("HasColumnRowHeaders", "boolean", if wb.sheets.iter().all(|s| s.setup.no_heads) { "false" } else { "true" })
     )
 }
 
@@ -1286,6 +1355,11 @@ fn fraction_xml(t: &[Tok], from: usize, slash: usize) -> (String, usize) {
     let mut a = String::new();
     if top > from {
         a.push_str(&format!(" number:min-integer-digits=\"{}\"", places(&t[from..top]).1));
+        let last = t[from..top].iter().rposition(digit).map_or(from, |i| from + i + 1);
+        let between: String = t[last..top].iter().map(|t| match t { Tok::Lit(l) | Tok::Sign(l) => l.as_str(), Tok::Gap(_) => " ", _ => "" }).collect();
+        if between != " " {
+            a.push_str(&format!(" loext:integer-fraction-delimiter=\"{}\"", xml_escape(&between)));
+        }
     }
     a.push_str(&format!(" number:min-numerator-digits=\"{}\"", top_end - top));
     if fixed.is_empty() {
@@ -1342,6 +1416,7 @@ fn style_code(n: &Node) -> String {
         let two = if long { 2 } else { 1 };
         out.push_str(&match c.tag_name().name() {
             "text" => lit(text),
+            "currency-symbol" if text.chars().count() > 1 && !text.contains(['-', ']']) => format!("[${text}]"),
             "currency-symbol" => format!("\"{}\"", if text.is_empty() { "€" } else { text }),
             "fill-character" => format!("*{}", text.chars().next().unwrap_or(' ')),
             "text-content" => "@".into(),
@@ -1358,9 +1433,11 @@ fn style_code(n: &Node) -> String {
                 format!("{int}{}E{}{}", decimals(), if c.attribute((NS_NUMBER, "forced-exponent-sign")) == Some("false") { '-' } else { '+' }, "0".repeat(count("min-exponent-digits", 2).max(1)))
             }
             "fraction" => {
+                // What is between the whole number and the fraction; an extension.
+                let between = c.attributes().find(|a| a.name() == "integer-fraction-delimiter").map_or(" ".into(), |a| lit(a.value()));
                 let int = match c.attribute((NS_NUMBER, "min-integer-digits")) {
-                    Some("0") => "# ".to_string(),
-                    Some(_) => format!("{} ", "0".repeat(count("min-integer-digits", 1))),
+                    Some("0") => format!("#{between}"),
+                    Some(_) => format!("{}{between}", "0".repeat(count("min-integer-digits", 1))),
                     None => String::new(),
                 };
                 let low = match c.attribute((NS_NUMBER, "denominator-value")) {
@@ -1447,7 +1524,7 @@ fn read_data_styles(root: &Node, out: &mut HashMap<String, NumFormat>) {
 
 /// Cell styles (`style:family="table-cell"`) by name.
 /// The fonts a file declares: what each name stands for.
-fn read_faces(root: &Node, out: &mut HashMap<String, String>) {
+pub(crate) fn read_faces(root: &Node, out: &mut HashMap<String, String>) {
     for n in root.descendants().filter(|n| n.has_tag_name((NS_STYLE, "font-face"))) {
         if let (Some(name), Some(f)) = (n.attribute((NS_STYLE, "name")), n.attribute((NS_SVG, "font-family")).and_then(clean_font)) {
             out.insert(name.to_string(), f);
@@ -1470,7 +1547,7 @@ fn own_fonts(out: &mut HashMap<String, CellFormat>) -> Option<(String, f32)> {
 /// What a file that names no size is shown with.
 const LIKELY_SIZE: f32 = 10.0;
 
-fn read_text_font(p: &Node, faces: &HashMap<String, String>, f: &mut CellFormat) {
+pub(crate) fn read_text_font(p: &Node, faces: &HashMap<String, String>, f: &mut CellFormat) {
     let named = p.attribute((NS_STYLE, "font-name")).map(|n| faces.get(n).cloned().or_else(|| clean_font(n)));
     if let Some(n) = named.or_else(|| p.attribute((NS_FO, "font-family")).map(clean_font)) {
         f.font = n;
@@ -1526,6 +1603,11 @@ fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, faces: &Hash
                     }
                     if let Some(v) = p.attribute((NS_STYLE, "direction")) {
                         f.turn = if v == "ttb" { STACKED } else if f.turn == STACKED { 0 } else { f.turn };
+                    }
+                    if let Some(v) = p.attribute((NS_STYLE, "cell-protect")) {
+                        // `hidden-and-protected` does not show what is in it either.
+                        f.unlocked = !v.contains("protected");
+                        f.formula_hidden = v.contains("hidden");
                     }
                     if let Some(v) = p.attribute((NS_STYLE, "vertical-align")) {
                         f.valign = matches!(v, "top" | "middle" | "bottom").then(|| v.to_string());
@@ -1775,6 +1857,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let name = if cell_nodes.contains_key(name) { name } else { names.get(name).copied().unwrap_or(name) };
         read_dress(name, &cell_nodes, &data, &faces)
     };
+    let settings_doc = settings_text.as_deref().and_then(|t| Document::parse(t).ok());
+    let book = setup::ods::Book::read(root, styles_doc.as_ref().map(|d| d.root_element()), settings_doc.as_ref());
+    let whole = font.clone().unwrap_or((FONT.0.into(), FONT.1));
     let hidden_tables: Vec<&str> = root
         .descendants()
         .filter(|n| n.has_tag_name((NS_STYLE, "style")) && n.attribute((NS_STYLE, "family")) == Some("table"))
@@ -1791,7 +1876,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     let null = spreadsheet.children().find(|n| n.has_tag_name((NS_TABLE, "calculation-settings"))).and_then(|c| c.children().find(|n| n.has_tag_name((NS_TABLE, "null-date"))));
     let date1904 = null.and_then(|n| n.attribute((NS_TABLE, "date-value"))) == Some("1904-01-01");
     numfmt::since_1904(date1904);
-    let mut wb = Workbook { sheets: Vec::new(), date1904, font, plain: cell_styles.get("Default").filter(|f| !f.is_empty()).cloned(), ..Default::default() };
+    let mut wb = Workbook { sheets: Vec::new(), date1904, font, plain: cell_styles.get("Default").filter(|f| !f.is_empty()).cloned(), guard: setup::ods::guard(&spreadsheet, "structure-protected"), ..Default::default() };
     let checks = extras::ods::read_checks(&spreadsheet);
     let mut room = Room::default();
     let mut empty_formats = 0usize;
@@ -1799,6 +1884,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let mut sheet = Sheet::named(table.attribute((NS_TABLE, "name")).unwrap_or("Sheet"));
         sheet.hidden = table.attribute((NS_TABLE, "style-name")).is_some_and(|s| hidden_tables.contains(&s));
         sheet.rules = rules::ods::read(&table, &dress);
+        let name = sheet.name.clone();
+        sheet.setup = book.sheet(&table, &name);
+        let (mut held_cols, mut held_rows) = (setup::ods::Held::default(), setup::ods::Held::default());
         let mut mapped = rules::ods::Mapped::default();
         let mut checked = extras::ods::Checked::default();
         let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
@@ -1809,6 +1897,12 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             let width = c.attribute((NS_TABLE, "style-name")).and_then(|s| col_styles.get(s)).map(|w| w.0);
             let default = c.attribute((NS_TABLE, "default-cell-style-name")).filter(|s| *s != "Default").map(str::to_string).or_else(|| plain.clone());
             let gone = matches!(c.attribute((NS_TABLE, "visibility")), Some("collapse" | "filter"));
+            if col < MAX_COLS {
+                held_cols.add(&c, col, (col + rep - 1).min(MAX_COLS - 1));
+                if book.breaks(&c) {
+                    sheet.setup.col_breaks.extend(col.max(1)..(col + rep).min(MAX_COLS));
+                }
+            }
             for i in 0..rep {
                 if col + i < MAX_COLS {
                     if gone {
@@ -1835,9 +1929,17 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             if gone && row <= MAX_ROWS {
                 sheet.hidden_rows.extend(row..=row.saturating_add(reps.min(MAX_RUN) - 1).min(MAX_ROWS));
             }
+            if row <= MAX_ROWS {
+                held_rows.add(&r, row - 1, (row - 1).saturating_add(reps - 1).min(MAX_ROWS - 1));
+                if book.breaks(&r) {
+                    sheet.setup.row_breaks.extend((row - 1).max(1)..(row - 1).saturating_add(reps.min(MAX_RUN)).min(MAX_ROWS));
+                }
+            }
             let row_default = r.attribute((NS_TABLE, "default-cell-style-name")).map(str::to_string);
             // The row's cells once: (col, value, style).
             let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<String>)> = Vec::new();
+            // The cells with letters of their own.
+            let mut lettered: Vec<(std::ops::Range<u32>, Node)> = Vec::new();
             let mut c = 0u32;
             for cell in r.children().filter(|n| n.has_tag_name((NS_TABLE, "table-cell")) || n.has_tag_name((NS_TABLE, "covered-table-cell"))) {
                 let rep = repeat(&cell, "number-columns-repeated").min(MAX_COLS + 1 - c.min(MAX_COLS));
@@ -1845,6 +1947,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 if c < MAX_COLS && row <= MAX_ROWS {
                     let at = Pos { row, col: c };
                     if cell.has_children() {
+                        if value.0.is_some() && cell.children().any(|p| p.has_tag_name((NS_TEXT, "p")) && p.descendants().any(|s| s.has_tag_name((NS_TEXT, "span")))) {
+                            lettered.push((c..c + rep, cell));
+                        }
                         extras::ods::read_cell(&cell, at, &mut sheet.extras);
                     }
                     if let Some(n) = cell.attribute((NS_TABLE, "content-validation-name")).filter(|_| !checks.is_empty()) {
@@ -1921,7 +2026,12 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                             if let Some(k) = known {
                                 sheet.kept.0.insert(key.clone(), Kept { raw: v.clone(), value: k.clone(), seen: None });
                             }
-                            sheet.cells.insert(key, v.clone());
+                            sheet.cells.insert(key.clone(), v.clone());
+                            if let Some(n) = lettered.iter().find(|l| l.0.contains(cc)) {
+                                let look = sheet.look(&key).map(setup::Letters::of).unwrap_or_default();
+                                let runs = book.runs(&n.1, &look, &whole);
+                                sheet.enrich(&key, look, runs);
+                            }
                         }
                     }
                 }
@@ -1931,6 +2041,8 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 break;
             }
         }
+        (sheet.setup.cols, sheet.setup.each_cols) = held_cols.done();
+        (sheet.setup.rows, sheet.setup.each_rows) = held_rows.done();
         // Rows that are not in the file look as the columns say.
         sheet.under.after = row - 1;
         if row <= MAX_ROWS {
@@ -2000,7 +2112,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         wb.sheets[si].filter = Some(filter);
     }
     // Frozen panes and the active sheet, from settings.xml.
-    if let Some(sd) = settings_text.as_deref().and_then(|t| Document::parse(t).ok()) {
+    if let Some(sd) = &settings_doc {
         let item = |n: &Node, name: &str| -> Option<String> {
             n.children()
                 .find(|c| c.has_tag_name((NS_CONFIG, "config-item")) && c.attribute((NS_CONFIG, "name")) == Some(name))

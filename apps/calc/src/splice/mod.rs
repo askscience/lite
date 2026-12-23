@@ -4,8 +4,8 @@
 //! formats, pivot tables, macros, themes, printer settings) stays as it was, byte for
 //! byte. The result is read back and compared before it is used.
 
-mod ods;
-mod xlsx;
+pub mod ods;
+pub mod xlsx;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -141,6 +141,12 @@ pub fn changes(a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, now: &BTreeM
             c.look.extend(address(k));
         }
     }
+    // A look for the whole cell wins over that of its letters.
+    for k in b.rich.keys() {
+        if a.letters(k) != b.letters(k) {
+            c.content.extend(address(k));
+        }
+    }
     // A number typed as `10%` brings its format.
     for k in c.content.clone() {
         let n = name(k);
@@ -210,6 +216,9 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
             if x != y && !same_look(&x, &y) {
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
             }
+        }
+        if let Some(k) = a.rich.keys().chain(b.rich.keys()).find(|k| a.letters(k) != b.letters(k)) {
+            return Some(format!("{}!{k}: letters {:?} for {:?}", b.name, a.letters(k), b.letters(k)));
         }
         if a.rules.len() != b.rules.len() {
             return Some(format!("{}: {} conditional formats for {}", b.name, a.rules.len(), b.rules.len()));

@@ -15,6 +15,7 @@ use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value
 use crate::eval::{Kept, Name, Table};
 use crate::extras;
 use crate::numfmt::{NumFormat, BUILT_IN};
+use crate::setup;
 use crate::rules;
 use crate::workbook::{
     border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
@@ -203,6 +204,11 @@ pub fn rotation(turn: i16) -> Option<String> {
     (turn != 0).then(|| if turn < 0 { 90 - turn } else { turn }.to_string())
 }
 
+/// What a protected sheet lets a cell do.
+pub fn protection(f: &CellFormat, pre: &str) -> String {
+    format!("<{pre}protection locked=\"{}\" hidden=\"{}\"/>", u8::from(!f.unlocked), u8::from(f.formula_hidden))
+}
+
 impl Default for Styles {
     fn default() -> Self {
         Styles::new()
@@ -317,6 +323,11 @@ impl Styles {
         if font_id != 0 { xf.push_str(" applyFont=\"1\""); }
         if fill_id != 0 { xf.push_str(" applyFill=\"1\""); }
         if border_id != 0 { xf.push_str(" applyBorder=\"1\""); }
+        let guarded = f.unlocked || f.formula_hidden;
+        if guarded {
+            xf.push_str(" applyProtection=\"1\"");
+        }
+        let guard = if guarded { protection(f, "") } else { String::new() };
         if f.align.is_some() || f.valign.is_some() || f.wrap || f.turn != 0 || f.indent > 0 {
             xf.push_str(" applyAlignment=\"1\"><alignment");
             if let Some(a) = &f.align {
@@ -338,7 +349,9 @@ impl Styles {
                 }
                 xf.push_str(&format!(" indent=\"{}\"", f.indent));
             }
-            xf.push_str("/></xf>");
+            xf.push_str(&format!("/>{guard}</xf>"));
+        } else if guarded {
+            xf.push_str(&format!(">{guard}</xf>"));
         } else {
             xf.push_str("/>");
         }
@@ -430,6 +443,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         wb_rels.push_str(&format!(
             "<Relationship Id=\"rId{n}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet{n}.xml\"/>"
         ));
+        defined.push_str(&setup::xlsx::names(sheet, si));
         if let Some((a, b)) = sheet.filter.as_ref().and_then(|f| parse_range(&f.range, sheet.rows)) {
             defined.push_str(&format!(
                 "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"{si}\" hidden=\"1\">{}!{}:{}</definedName>",
@@ -452,8 +466,9 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         count + 1
     ));
     let workbook = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
         if wb.date1904 { "<workbookPr date1904=\"1\"/>" } else { "" },
+        wb.guard.as_ref().map(setup::xlsx::book).unwrap_or_default(),
         wb.active.min(count.saturating_sub(1)),
         if defined.is_empty() { String::new() } else { format!("<definedNames>{defined}</definedNames>") }
     );
@@ -493,12 +508,14 @@ fn sheet_xml(
 ) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
     s.push_str(&format!("<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">"));
+    let up = &sheet.setup;
+    s.push_str(&setup::xlsx::head(up));
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let (max_r, max_c) = sheet.used_extent();
     if max_r > 0 {
         s.push_str(&format!("<dimension ref=\"A1:{}\"/>", ref_name(Pos { row: max_r, col: max_c.saturating_sub(1) })));
     }
-    s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\"{}>", if selected { " tabSelected=\"1\"" } else { "" }));
+    s.push_str(&format!("<sheetViews><sheetView workbookViewId=\"0\"{}{}>", if selected { " tabSelected=\"1\"" } else { "" }, setup::xlsx::view(up)));
     let Freeze { rows: fr, cols: fc } = sheet.freeze;
     if fr > 0 || fc > 0 {
         let pane = match (fr > 0, fc > 0) {
@@ -512,9 +529,9 @@ fn sheet_xml(
         s.push_str(&format!(" topLeftCell=\"{}\" activePane=\"{pane}\" state=\"frozen\"/>", ref_name(Pos { row: fr + 1, col: fc })));
     }
     s.push_str("</sheetView></sheetViews>");
-    s.push_str(&format!("<sheetFormatPr defaultRowHeight=\"{}\"/>", DEFAULT_ROW_PX as f64 * 0.75));
+    s.push_str(&format!("<sheetFormatPr defaultColWidth=\"{}\" defaultRowHeight=\"{}\"{}/>", px_to_width(DEFAULT_COL_PX), DEFAULT_ROW_PX as f64 * 0.75, setup::xlsx::depths(up)));
     let laid = Laid::of(sheet);
-    if !sheet.col_widths.is_empty() || !sheet.hidden_cols.is_empty() || !laid.cols.is_empty() {
+    if !sheet.col_widths.is_empty() || !sheet.hidden_cols.is_empty() || !laid.cols.is_empty() || !up.cols.is_empty() {
         s.push_str("<cols>");
         let mut widths: BTreeMap<u32, u32> = sheet.col_widths.iter().filter_map(|(k, w)| Some((k.parse().ok()?, *w))).collect();
         for c in &sheet.hidden_cols {
@@ -523,16 +540,18 @@ fn sheet_xml(
         // Columns alike together, where a width or a look begins or ends.
         let mut cuts: BTreeSet<u32> = widths.keys().flat_map(|c| [*c, c + 1]).collect();
         cuts.extend(laid.cols.iter().flat_map(|c| [c.0, c.1 + 1]));
+        cuts.extend(up.cols.iter().flat_map(|g| [g.from, g.to + 1, g.to + 2]).filter(|c| *c <= MAX_COLS));
         for (c, next) in cuts.iter().zip(cuts.iter().skip(1)) {
             let look = laid.cols.iter().find(|s| (s.0..=s.1).contains(c)).map(|s| styles.xf(&s.2));
             let own = widths.get(c);
-            if look.is_none() && own.is_none() {
+            let group = setup::xlsx::line(&up.cols, *c);
+            if look.is_none() && own.is_none() && group.is_empty() {
                 continue;
             }
             let hidden = if sheet.hidden_cols.contains(c) { " hidden=\"1\"" } else { "" };
             let width = own.map_or(String::new(), |w| format!(" width=\"{}\" customWidth=\"1\"", px_to_width(*w)));
             let style = look.map_or(String::new(), |n| format!(" style=\"{n}\""));
-            s.push_str(&format!("<col min=\"{}\" max=\"{next}\"{width}{style}{hidden}/>", c + 1));
+            s.push_str(&format!("<col min=\"{}\" max=\"{next}\"{width}{style}{hidden}{group}/>", c + 1));
         }
         s.push_str("</cols>");
     }
@@ -551,6 +570,9 @@ fn sheet_xml(
     for r in hidden.iter().chain(laid.rows.keys()) {
         by_row.entry(*r).or_default();
     }
+    for r in setup::xlsx::lines(&up.rows).into_iter().filter(|r| *r < MAX_ROWS) {
+        by_row.entry(r + 1).or_default();
+    }
     for (r, c) in &laid.cells {
         by_row.entry(*r).or_default().insert(*c, ());
     }
@@ -563,6 +585,7 @@ fn sheet_xml(
         if hidden.contains(row) {
             s.push_str(" hidden=\"1\"");
         }
+        s.push_str(&setup::xlsx::line(&up.rows, row - 1));
         let row_look = laid.rows.get(row);
         if let Some(f) = row_look {
             s.push_str(&format!(" s=\"{}\" customFormat=\"1\"", f.as_ref().map_or(0, |f| styles.xf(f))));
@@ -579,11 +602,15 @@ fn sheet_xml(
             let sattr = if style == 0 { String::new() } else { format!(" s=\"{style}\"") };
             let (raw, array) = written(sheet, forms.0, forms.1, &key, raw, values, &filled);
             let area = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { parse_ref(&key).map_or(key.clone(), |p| format!("{key}:{}", ref_name(Pos { row: p.row + r - 1, col: p.col + c - 1 }))) });
-            s.push_str(&cell_xml(&key, &raw, values.get(&key), &sattr, area.as_deref()));
+            match sheet.letters(&key) {
+                Some(l) => s.push_str(&format!("<c r=\"{key}\"{sattr} t=\"inlineStr\"><is>{}</is></c>", crate::rich::xlsx(&l, &styles.font, ""))),
+                None => s.push_str(&cell_xml(&key, &raw, values.get(&key), &sattr, area.as_deref())),
+            }
         }
         s.push_str("</row>");
     }
     s.push_str("</sheetData>");
+    s.push_str(&setup::xlsx::guard(up));
     if let Some(f) = &sheet.filter {
         if let Some((a, b)) = parse_range(&f.range, sheet.rows) {
             s.push_str(&format!("<autoFilter ref=\"{}:{}\"", ref_name(a), ref_name(b)));
@@ -627,7 +654,7 @@ fn sheet_xml(
     s.push_str(&conditions);
     s.push_str(&own.checks);
     s.push_str(&own.links);
-    s.push_str("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>");
+    s.push_str(&setup::xlsx::page(up));
     if let Some(id) = drawing {
         s.push_str(&format!("<drawing r:id=\"{id}\"/>"));
     }
@@ -670,6 +697,19 @@ impl Laid {
             out.rows.extend((1..from).chain(to + 1..=MAX_ROWS).map(|r| (r, None)));
         }
         for (lo, (hi, l)) in u.rows.iter().filter(|r| foot.is_none_or(|f| f.0 != r.0)) {
+            // As the columns are: nothing to say.
+            if !out.cols.is_empty() && *l == out.cols {
+                (*lo..=*hi).for_each(|r| drop(out.rows.remove(&r)));
+                continue;
+            }
+            // Too many cells to write one by one: the look most of each row has is the row's.
+            let wide: usize = l.iter().map(|s| (s.1 - s.0 + 1) as usize).sum();
+            if (*hi - *lo) as usize * wide > Self::MOST / 4 {
+                if let Some(s) = l.iter().max_by_key(|s| s.1 - s.0) {
+                    out.rows.extend((*lo..=*hi).map(|r| (r, Some(s.2.clone()))));
+                    continue;
+                }
+            }
             for row in *lo..=*hi {
                 if out.rows.len() + out.cells.len() > Self::MOST {
                     return out;
@@ -1023,6 +1063,14 @@ pub(crate) fn read_font(f: &Node, theme: &Theme, own: &[u32]) -> CellFormat {
 }
 
 /// A `<fill>` as one color: a pattern as what it looks like from afar.
+/// The font of a run, without what is the workbook's own.
+fn run_font(p: &Node, theme: &Theme, own: &[u32], whole: &(String, f32)) -> CellFormat {
+    let mut f = read_font(p, theme, own);
+    f.font = child(p, NS_MAIN, "rFont").and_then(|n| attr(&n, "val")).and_then(clean_font).filter(|n| !n.eq_ignore_ascii_case(&whole.0));
+    f.size = f.size.filter(|s| *s != whole.1);
+    f
+}
+
 fn read_fill(f: &Node, theme: &Theme, own: &[u32]) -> Option<String> {
     let num = |s: &str| u32::from_str_radix(&s[1..], 16).unwrap_or(0);
     let mix = |a: u32, b: u32, k: f64| [16, 8, 0].iter().fold(0, |out, s| out << 8 | (f64::from(a >> s & 255) * k + f64::from(b >> s & 255) * (1.0 - k)).round() as u32);
@@ -1138,6 +1186,10 @@ pub fn read_styles(text: &str, theme: &Theme) -> Vec<CellFormat> {
                 };
                 f.indent = attr(&al, "indent").and_then(|v| v.parse().ok()).unwrap_or(0);
             }
+            if let Some(p) = child(&xf, NS_MAIN, "protection") {
+                f.unlocked = matches!(attr(&p, "locked"), Some("0" | "false"));
+                f.formula_hidden = matches!(attr(&p, "hidden"), Some("1" | "true"));
+            }
             f.sanitize();
             f
         })
@@ -1151,10 +1203,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     let wb_text = zip_text(&mut archive, "xl/workbook.xml").ok_or("xl/workbook.xml is missing")??;
     let wb_doc = Document::parse(&wb_text).map_err(|e| format!("bad workbook.xml: {e}"))?;
     let wb_rels = rels_of(&mut archive, "xl/workbook.xml")?;
-    let shared: Vec<String> = match zip_text(&mut archive, "xl/sharedStrings.xml") {
+    // The texts with runs of letters, by their place, until the fonts are known.
+    let strings = zip_text(&mut archive, "xl/sharedStrings.xml").transpose()?;
+    let shared: Vec<String> = match &strings {
         Some(t) => {
-            let t = t?;
-            let doc = Document::parse(&t).map_err(|e| format!("bad sharedStrings.xml: {e}"))?;
+            let doc = Document::parse(t).map_err(|e| format!("bad sharedStrings.xml: {e}"))?;
             doc.root_element().children().filter(|n| n.has_tag_name((NS_MAIN, "si"))).map(|si| cell_text(&all_text(&si)).to_string()).collect()
         }
         None => Vec::new(),
@@ -1167,6 +1220,13 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         }
         None => (Vec::new(), None, rules::xlsx::Looks::default()),
     };
+    let whole = font.clone().unwrap_or((FONT.0.into(), FONT.1));
+    let own = zip_text(&mut archive, "xl/styles.xml").and_then(Result::ok).and_then(|t| Some(palette(&Document::parse(&t).ok()?.root_element()))).unwrap_or_default();
+    let letters = |p: &Node| run_font(p, &theme, &own, &whole);
+    let runs: RichTexts = match strings.as_deref().filter(|t| t.contains("rPr>")).map(Document::parse) {
+        Some(Ok(d)) => d.root_element().children().filter(|n| n.has_tag_name((NS_MAIN, "si"))).enumerate().map(|(i, si)| (i, crate::rich::read_xlsx(&si, &letters))).filter(|r| !r.1.is_empty()).collect(),
+        _ => HashMap::new(),
+    };
     let root = wb_doc.root_element();
     let active = child(&root, NS_MAIN, "bookViews")
         .and_then(|b| child(&b, NS_MAIN, "workbookView"))
@@ -1175,7 +1235,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .unwrap_or(0);
     let date1904 = child(&root, NS_MAIN, "workbookPr").is_some_and(|p| matches!(attr(&p, "date1904"), Some("1" | "true")));
     crate::numfmt::since_1904(date1904);
-    let mut out = Workbook { sheets: Vec::new(), active, date1904, font, plain: styles.first().filter(|f| !f.is_empty()).cloned(), ..Default::default() };
+    let mut out = Workbook { sheets: Vec::new(), active, date1904, font, plain: styles.first().filter(|f| !f.is_empty()).cloned(), guard: setup::xlsx::read_book(&root), ..Default::default() };
     let mut room = Room::default();
     let people: BTreeMap<String, String> = wb_rels
         .values()
@@ -1210,8 +1270,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let doc = Document::parse(&text).map_err(|e| format!("bad {path}: {e}"))?;
         let mut sheet = Sheet::named(&crate::workbook::clean_sheet_name(&unescaped(&name)).unwrap_or(name));
         sheet.hidden = hidden;
-        read_sheet(&doc, &shared, &styles, &mut sheet, &mut room);
+        read_sheet(&doc, &shared, (&runs, &letters), &styles, &mut sheet, &mut room);
         sheet.rules = rules::xlsx::read(&doc.root_element(), &dresses);
+        sheet.setup = setup::xlsx::read(&doc.root_element(), &theme);
         let own = rels_part(&path);
         if let Some(Ok(text)) = zip_text(&mut archive, &own) {
             let dir = path.rsplit_once('/').map_or("", |p| p.0);
@@ -1249,6 +1310,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 },
                 None => None,
             };
+            if let (Some(sheet), true) = (&sheet, name.starts_with("_xlnm.Print_")) {
+                if let Some(s) = out.sheets.iter_mut().find(|s| s.name == *sheet) {
+                    setup::xlsx::read_name(&mut s.setup, name, &unescaped(body));
+                }
+            }
             if !name.starts_with("_xlnm.") && !body.trim().is_empty() {
                 out.names.push(Name { name: name.into(), sheet, body: formula_in(body)[1..].to_string() });
             }
@@ -1285,7 +1351,9 @@ fn cached(t: &str, v: Option<&str>, shared: &[String]) -> Option<Value> {
     })
 }
 
-fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &mut Sheet, room: &mut Room) {
+type RichTexts = HashMap<usize, Vec<(String, Option<setup::Letters>)>>;
+
+fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &dyn Fn(&Node) -> CellFormat), styles: &[CellFormat], sheet: &mut Sheet, room: &mut Room) {
     let root = doc.root_element();
     // Shared formulas: si → (master position, master formula).
     let mut masters: HashMap<String, (Pos, String)> = HashMap::new();
@@ -1407,7 +1475,13 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                     if let Some(value_of) = kept {
                         sheet.kept.0.insert(key.clone(), Kept { raw: value.clone(), value: value_of, seen: None });
                     }
-                    sheet.cells.insert(key, value);
+                    sheet.cells.insert(key.clone(), value);
+                    let own = child(&c, NS_MAIN, "is").filter(|_| t == "inlineStr").map(|is| crate::rich::read_xlsx(&is, letters));
+                    if let Some(list) = own.as_ref().or_else(|| rich.get(&v.trim().parse().ok().filter(|_| t == "s")?)).filter(|l| !l.is_empty()) {
+                        let base = sheet.look(&key).map(setup::Letters::of).unwrap_or_default();
+                        let list = list.iter().map(|(t, l)| (t.clone(), l.clone().unwrap_or_else(|| base.clone()))).collect();
+                        sheet.enrich(&key, base, list);
+                    }
                 }
             }
         }

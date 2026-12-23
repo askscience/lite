@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::Xml;
 
 use super::{diagram, font, media, Affine, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Points and EMU: an EMU is 1/12700 point.
 pub const PT: f64 = 12_700.0;
