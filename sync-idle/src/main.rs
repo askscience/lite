@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::{presets, NetReportConfig, PortmapperConfig};
 use iroh::{Endpoint, RelayMode};
+use iroh_relay::{tls::CaTlsConfig, RelayConfig, RelayMap, RelayQuicConfig};
 
 fn field(text: &str, key: &str) -> u64 {
     text.lines().find_map(|l| l.strip_prefix(key)).and_then(|r| r.trim_start_matches(':').split_whitespace().next()?.parse().ok()).unwrap_or(0)
@@ -43,15 +44,19 @@ fn main() {
             "runtime" => None,
             _ => {
                 let relay = match mode.as_str() {
-                    "relay" => RelayMode::custom([args[3].parse().expect("relay url")]),
+                    "relay" => RelayMode::Custom(RelayMap::from(RelayConfig::new(args[3].parse().expect("relay url"), args.get(4).and_then(|p| p.parse().ok()).map(RelayQuicConfig::new)))),
                     "public" => RelayMode::Default,
                     _ => RelayMode::Disabled,
                 };
-                let ep = Endpoint::builder(presets::Minimal)
+                let mut b = Endpoint::builder(presets::Minimal);
+                if mode == "relay" {
+                    b = b.ca_tls_config(CaTlsConfig::insecure_skip_verify());
+                }
+                let ep = b
                     .alpns(vec![b"lite/idle/0".to_vec()])
                     .relay_mode(relay)
                     .portmapper_config(PortmapperConfig::Disabled)
-                    .net_report_config(NetReportConfig::minimal())
+                    .net_report_config(if mode == "public" || mode == "relay" { NetReportConfig::default() } else { NetReportConfig::minimal() })
                     .bind()
                     .await
                     .expect("bind");
@@ -59,7 +64,16 @@ fn main() {
                 Some(ep)
             }
         };
-        if let Some(ep) = ep.as_ref().filter(|_| mode != "local") {
+        // A second endpoint in the same process, and a connection held open to it.
+        let mut held = Vec::new();
+        if let (Some(ep), "pair") = (&ep, mode.as_str()) {
+            let other = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled).portmapper_config(PortmapperConfig::Disabled).bind().await.expect("bind");
+            let port = ep.bound_sockets().iter().find(|a| a.is_ipv4()).expect("a port").port();
+            let to = iroh::EndpointAddr::new(ep.id()).with_ip_addr(([127, 0, 0, 1], port).into());
+            let (a, b) = tokio::join!(other.connect(to, b"lite/idle/0"), async { ep.accept().await.expect("open").await });
+            held.push((a.expect("connect"), b.expect("accept"), other));
+        }
+        if let Some(ep) = ep.as_ref().filter(|_| mode != "local" && mode != "pair") {
             let online = tokio::time::timeout(Duration::from_secs(15), ep.online()).await.is_ok();
             println!("relay connected: {online}, {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
         }
