@@ -3,11 +3,11 @@
 //!
 //! One process draws every placed `headlines` widget on its own bottom-layer
 //! surface (`lite_core::widgets::Host`). Sizes as in LiteAura: 2x2 the latest
-//! titles (up to two lines) with the source and age under each; 4x2 rows with
-//! the article's picture (or the feed's icon) at the start; 4x4 the newest
-//! article with its picture on top, the others under it. Unread titles are
-//! bold. `config.feed` picks one feed. A tap opens the article in the window
-//! (`open <id>`), the head opens the app.
+//! article over its picture, with the source and age; 4x2 its picture at the left
+//! fading towards its title, the next ones under it; 4x4 the picture on top, the
+//! next ones under it with theirs. Read titles step back. `config.feed` picks one
+//! feed. A tap opens the article in the window (`open <id>`), the round mark at the
+//! top left opens the app.
 //!
 //! The process also keeps the feeds fresh while no window is open: when the
 //! schedule says so it refreshes on a worker thread (one process at a time,
@@ -21,20 +21,23 @@ use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item};
 use lite_feeds_core::store::{self, ItemQuery};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::backdrop::{Backdrops, Fade, Load, Tones};
 use lite_ui::color::fade;
 use lite_ui::widget::{self as wui, EmptyBox};
-use lite_ui::{i18n, inside, theme, Canvas, Text, Weight, R};
+use lite_ui::{i18n, inside, Canvas, Text, Weight, R};
 
-use crate::images::{Fit, Images, Req};
-use crate::list::{clamp_lines, Row};
-use crate::side::draw_picture;
+use crate::images::{self, Fit, Images, Req};
+use crate::list::Row;
 use crate::{icons, model, net, APP, USER};
 
 const RELOAD: Duration = Duration::from_secs(5 * 60);
 const LIMIT: i64 = 24;
-const THUMB: u32 = 36;
-const THUMB_FIT: Fit = Fit::Cover { w: THUMB, h: THUMB, round: 8 };
+
+/// A row's picture at the device's resolution.
+fn thumb_fit(scale: f32) -> Fit {
+    let px = |v: f32| (v * scale).round() as u32;
+    Fit::Cover { w: px(wui::ART), h: px(wui::ART), round: px(wui::ART_RADIUS) }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -47,8 +50,20 @@ enum Hit {
 struct Line {
     row: usize,
     r: R,
-    title: Vec<String>,
+    title: String,
     source: String,
+}
+
+/// The newest article: its picture is the card's ground, its title the large thing.
+struct Hero {
+    title: String,
+    source: String,
+    /// Left, first baseline and width of the title.
+    at: (f32, f32, f32),
+    size: f32,
+    lh: f32,
+    most: usize,
+    fade: Fade,
 }
 
 struct Surf {
@@ -57,8 +72,7 @@ struct Surf {
     w: f32,
     h: f32,
     label: String,
-    /// The newest article with its picture (4x4): the row and its box.
-    hero: Option<(usize, R)>,
+    hero: Option<Hero>,
     lines: Vec<Line>,
     empty: Option<(EmptyBox, String, Option<String>)>,
     hits: Vec<(R, Hit)>,
@@ -76,6 +90,9 @@ struct Widgets {
     failed: bool,
     surfs: Vec<Surf>,
     images: Images,
+    /// The newest articles' pictures, by surface.
+    backs: Backdrops,
+    scale: f32,
     net: net::Net,
     next_reload: Instant,
     refresh_at: Option<Instant>,
@@ -157,33 +174,40 @@ impl Widgets {
             s.empty = Some((e, msg, action));
             return;
         }
+        let title_of = |r: &Row| if r.title.trim().is_empty() { i18n::t("plugin.feeds.untitled").to_string() } else { r.title.clone() };
         let source = |r: &Row| [r.feed_title.as_str(), &model::format_when(&r.when, now)].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-        let mut first = 0;
-        if s.item.w >= 4 && s.item.h >= 4 && !rows[0].image.is_empty() {
-            let hh = (area.3 * 0.48).round();
-            let hr = (area.0, area.1, area.2, hh);
-            s.hero = Some((0, hr));
-            s.hits.push((hr, Hit::Item(0)));
-            area = (area.0, area.1 + hh + wui::GAP, area.2, area.3 - hh - wui::GAP);
-            first = 1;
+        let (wide, tall) = (s.item.w >= 4, s.item.h >= 4);
+        let (title, right, bottom) = (title_of(&rows[0]), card.0 + card.2, card.1 + card.3);
+        // Text sizes, line height and the most lines of the title.
+        let (size, lh, most) = if !wide { (14.5, 19.0, 4) } else if !tall { (16.0, 21.0, 3) } else { (20.0, 25.0, 2) };
+        let x = card.0 + if wide && !tall { (card.2 * 0.4).round() } else { 16.0 };
+        let w = right - 16.0 - x;
+        let n = wui::count_lines(text, &title, w, size, Weight::Medium, most) as f32;
+        // The rows under it, as many as fit, and where the title starts.
+        let (rows_h, fade) = if !wide {
+            (0.0, Fade::Down { picture: card.3, text: card.3 - 40.0 - n * lh })
+        } else if tall {
+            let h = 3.0f32.min(rows.len() as f32 - 1.0) * (wui::ROW_H + wui::ROW_GAP) + 8.0;
+            (h, Fade::Down { picture: card.3 - h - 4.0, text: card.3 - h - 40.0 - n * lh })
+        } else {
+            (0.0, Fade::Right { picture: (card.2 * 0.58).round(), text: x - card.0 - 6.0 })
+        };
+        let y = if wide && !tall { card.1 + 30.0 } else { bottom - rows_h - 34.0 - (n - 1.0) * lh };
+        s.hits.push((card, Hit::Item(0)));
+        s.hits.push(((card.0 + 6.0, card.1 + 6.0, 36.0, 36.0), Hit::Head));
+        s.hero = Some(Hero { title, source: source(&rows[0]), at: (x, y, w), size, lh, most, fade });
+        if !wide {
+            return;
         }
-        let small = s.item.w < 4;
-        let mut y = area.1;
-        for (k, r) in rows.iter().enumerate().skip(first) {
-            let title = if r.title.trim().is_empty() { i18n::t("plugin.feeds.untitled") } else { r.title.as_str() };
-            let line = if small {
-                let t = clamp_lines(text, title, 13.0, Weight::Medium, area.2, 2);
-                let h = t.len() as f32 * 17.0 + 16.0;
-                Line { row: k, r: (area.0, y, area.2, h), title: t, source: source(r) }
-            } else {
-                Line { row: k, r: (area.0, y, area.2, wui::ROW_H), title: vec![title.to_string()], source: source(r) }
-            };
-            if line.r.1 + line.r.3 > area.1 + area.3 + 0.5 {
+        let mut y = if tall { bottom - rows_h } else { y + n * lh + 10.0 };
+        for (k, r) in rows.iter().enumerate().skip(1) {
+            let r2 = (x, y, w, wui::ROW_H);
+            if y + r2.3 > bottom - 10.0 {
                 break;
             }
-            y += line.r.3 + if small { 8.0 } else { wui::ROW_GAP };
-            s.hits.push((line.r, Hit::Item(k)));
-            s.lines.push(line);
+            y += r2.3 + wui::ROW_GAP;
+            s.hits.push((r2, Hit::Item(k)));
+            s.lines.push(Line { row: k, r: r2, title: title_of(r), source: source(r) });
         }
     }
 
@@ -210,6 +234,9 @@ impl Widgets {
             cx.quit();
             return;
         }
+        for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+            self.backs.forget(s.id as u64);
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
@@ -231,13 +258,10 @@ impl Widgets {
         let mut reqs = Vec::new();
         for s in &self.surfs {
             let rows = self.rows_of(&feed_of(&s.item));
-            if let Some((k, r)) = s.hero {
-                reqs.push(Req { url: rows[k].image.clone(), fit: Fit::Cover { w: r.2 as u32, h: r.3 as u32, round: 10 }, private_ok: false });
-            }
-            if s.item.w >= 4 {
+            if s.item.w >= 4 && s.item.h >= 4 {
                 for l in &s.lines {
                     if let Some(url) = self.picture_of(&rows[l.row]) {
-                        reqs.push(Req { url, fit: THUMB_FIT, private_ok: false });
+                        reqs.push(Req { url, fit: thumb_fit(self.scale), private_ok: false });
                     }
                 }
             }
@@ -258,73 +282,51 @@ impl Widgets {
     }
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
-        let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
-        let b = wui::body(card);
-        let feed = feed_of(&self.surfs[i].item);
-        let rows: Vec<Row> = self.rows_of(&feed).to_vec();
+        self.scale = cv.scale();
         let s = &self.surfs[i];
-        wui::head(cv, &mut self.text, b, Some(icons::broadcast), &s.label, "", s.hover == Some(Hit::Head));
+        let (w, h) = (s.w, s.h);
         if let Some((e, msg, action)) = &s.empty {
+            let b = wui::body(lw::paint_card(cv, w, h));
+            wui::head(cv, &mut self.text, b, None, &s.label, "", s.hover == Some(Hit::Head));
             wui::empty(cv, &mut self.text, e, icons::broadcast, msg, action.as_deref(), s.hover == Some(Hit::Empty));
             return;
         }
-        if let Some((k, r)) = s.hero {
-            let row = &rows[k];
-            let fit = Fit::Cover { w: r.2 as u32, h: r.3 as u32, round: 10 };
-            match self.images.get(&(row.image.clone(), fit)) {
-                Some(pm) => draw_picture(cv, &pm, r),
-                None => fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, th.color("control.search")),
-            }
-            // A scrim under the text, as LiteAura's `ui-widget-scrim`.
-            let sh = 46.0f32.min(r.3);
-            let steps = 12;
-            for n in 0..steps {
-                let a = 0.55 * (n as f32 + 1.0) / steps as f32;
-                let y = r.1 + r.3 - sh + n as f32 * sh / steps as f32;
-                fill_rect(cv, r.0, y, r.2, sh / steps as f32 + 0.5, lite_ui::color::rgba(0, 0, 0, a * 0.5));
-            }
-            let white = lite_ui::color::rgba(255, 255, 255, 1.0);
-            let title = if row.title.is_empty() { i18n::t("plugin.feeds.untitled") } else { row.title.as_str() };
-            let weight = if row.read { Weight::Regular } else { Weight::Medium };
-            self.text.draw_fit(cv, title, r.0 + 10.0, (r.1 + r.3 - 24.0).round(), 13.5, weight, white, r.2 - 20.0);
-            let when = model::format_when(&row.when, Utc::now());
-            let line = [row.feed_title.as_str(), when.as_str()].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-            self.text.draw_fit(cv, &line, r.0 + 10.0, (r.1 + r.3 - 8.0).round(), 11.0, Weight::Regular, fade(white, 0.85), r.2 - 20.0);
+        let Some(hero) = &s.hero else { return };
+        let feed = feed_of(&s.item);
+        let rows: Vec<Row> = self.rows_of(&feed).to_vec();
+        let Some(first) = rows.first() else { return };
+        let card = lw::card_rect(w, h);
+        let radius = lw::paint_shell(cv, card);
+        let url = first.image.as_str();
+        let picture = (!url.is_empty()).then(|| {
+            let own = url.to_string();
+            (url, move || Box::new(move |w, h| images::picture(&own, w, h)) as Load)
+        });
+        let (t, has) = self.backs.paint(cv, s.id as u64, card, radius, hero.fade, picture, wui::tint());
+        if !has {
+            let (cx, cy) = match hero.fade {
+                Fade::Right { text, .. } => (text / 2.0, card.3 / 2.0),
+                Fade::Down { text, .. } => (card.2 / 2.0, text / 2.0),
+                Fade::None => (card.2 / 2.0, card.3 / 2.0),
+            };
+            icons::broadcast(cv, card.0 + cx, card.1 + cy, 52.0, fade(lite_ui::tiny_skia::Color::WHITE, 0.92));
         }
-        let small = s.item.w < 4;
+        if s.hover == Some(Hit::Item(0)) {
+            lite_ui::widgets::highlight(cv, card, radius, 0.05, 1.0);
+        }
+        wui::badge(cv, card.0 + 24.0, card.1 + 24.0, 28.0, "ui/broadcast", &t, s.hover == Some(Hit::Head));
+        let (x, y, width) = hero.at;
+        let n = wui::lines(cv, &mut self.text, &hero.title, x, y, width, hero.size, hero.lh, Weight::Medium, t.text, hero.most);
+        self.text.draw_fit(cv, &hero.source, x, (y + n as f32 * hero.lh - 1.0).round(), 12.0, Weight::Regular, t.muted, width);
         for l in &s.lines {
             let row = &rows[l.row];
-            let hover = s.hover == Some(Hit::Item(l.row));
-            let weight = if row.read { Weight::Regular } else { Weight::Medium };
-            let color = if row.read { fade(fg, 0.8) } else { fg };
-            if small {
-                if hover {
-                    lite_ui::widgets::highlight(cv, (l.r.0 - 4.0, l.r.1 - 2.0, l.r.2 + 8.0, l.r.3 + 4.0), 10.0, 0.06, 1.0);
-                }
-                let mut y = l.r.1;
-                for t in &l.title {
-                    self.text.draw(cv, t, l.r.0, (y + 13.0).round(), 13.0, weight, color);
-                    y += 17.0;
-                }
-                self.text.draw_fit(cv, &l.source, l.r.0, (y + 12.0).round(), 11.0, Weight::Regular, muted, l.r.2);
-            } else {
-                let art = l.r.3.min(wui::ART);
-                let ar = (l.r.0, l.r.1 + (l.r.3 - art) / 2.0, art, art);
-                let pm = self.picture_of(row).and_then(|u| self.images.get(&(u, THUMB_FIT)));
-                wui::row(cv, &mut self.text, l.r, Some(wui::Art::Icon(icons::broadcast, None)), "", "", 0.0, if hover { 1.0 } else { 0.0 });
-                if let Some(pm) = pm {
-                    draw_picture(cv, &pm, ar);
-                }
-                let x = l.r.0 + art + 10.0;
-                let room = (l.r.0 + l.r.2 - x).max(0.0);
-                let top = l.r.1 + l.r.3 / 2.0 - 16.0;
-                self.text.draw_fit(cv, &l.title[0], x, (top + 13.0).round(), 13.0, weight, color, room);
-                self.text.draw_fit(cv, &l.source, x, (top + 30.0).round(), 11.5, Weight::Regular, muted, room);
-            }
+            let hover = if s.hover == Some(Hit::Item(l.row)) { 1.0 } else { 0.0 };
+            // A read title steps back.
+            let t = if row.read { Tones { text: t.muted, ..t } } else { t };
+            let pm = if s.item.h >= 4 { self.picture_of(row).and_then(|u| self.images.get(&(u, thumb_fit(self.scale)))) } else { None };
+            let art = (s.item.h >= 4).then_some(wui::Art::Picture(pm.as_deref(), icons::broadcast));
+            wui::row_on(cv, &mut self.text, l.r, art, &l.title, &l.source, 0.0, hover, &t);
         }
     }
 }
@@ -403,13 +405,14 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
-        vec![self.net.fd(), self.images.fd()]
+        vec![self.net.fd(), self.images.fd(), self.backs.fd()]
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
         if index == 0 {
             let mut changed = false;
             let mut busy = false;
+            self.backs.retry();
             for d in self.net.take() {
                 if let net::Done::Refreshed { new_items, busy: b, .. } = d {
                     changed |= new_items > 0;
@@ -424,7 +427,7 @@ impl App for Widgets {
                 app::send(APP, "refresh");
             }
             self.layout_all(cx);
-        } else if self.images.take() {
+        } else if if index == 1 { self.images.take() } else { self.backs.take() } {
             for s in &self.surfs {
                 cx.mark(s.id);
             }
@@ -443,10 +446,11 @@ pub fn run(db: Db, path: std::path::PathBuf) {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
-    let (Ok(net), Ok(images)) = (net::Net::new(path), Images::new()) else {
+    let (Ok(net), Ok(images), Ok(backs)) = (net::Net::new(path), Images::new(), Backdrops::new()) else {
         eprintln!("{APP} widgets: no worker channel");
         return;
     };
+    wui::character(wui::Hue::Orange);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             host: Host::default(),
@@ -457,6 +461,8 @@ pub fn run(db: Db, path: std::path::PathBuf) {
             failed: false,
             surfs: Vec::new(),
             images,
+            backs,
+            scale: 1.0,
             net,
             next_reload: Instant::now() + RELOAD,
             refresh_at: None,

@@ -27,13 +27,13 @@ use std::cell::Cell;
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
 
 use crate::access::{self, Info};
+use crate::backdrop::Tones;
 use crate::canvas::{fill_circle, fill_device_rect, fill_rrect, Canvas};
 use crate::color::{contrast, fade, from_hsv, luminance, over, readable};
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Text, Weight};
 use crate::theme::{self, Theme};
-use crate::widgets;
 
 /// Padding of the content inside the card (LiteAura `.ui-widget`: 14 px 16 px).
 pub const PAD_X: f32 = 16.0;
@@ -229,6 +229,22 @@ pub fn head(cv: &mut Canvas, text: &mut Text, b: R, icon: Option<IconFn>, label:
     b.1 + HEAD_H + GAP
 }
 
+/// Height of [`count`].
+pub const COUNT_H: f32 = 34.0;
+const COUNT_SIZE: f32 = 32.0;
+
+/// A head for a list that is about how many there are: the number large in the
+/// widgets' color and what it counts beside it. Returns the y where the content
+/// under it starts.
+pub fn count(cv: &mut Canvas, text: &mut Text, b: R, value: &str, label: &str, hover: bool) -> f32 {
+    let th = theme::current();
+    let base = (b.1 + COUNT_SIZE * 0.8).round();
+    let x = text.draw_fit(cv, value, b.0, base, COUNT_SIZE, Weight::Medium, tint(), b.2) + 10.0;
+    let col = if hover { th.color("palette.text") } else { head_color(&th) };
+    text.draw_fit(cv, label, x, base, 14.0, Weight::Medium, col, (b.0 + b.2 - x).max(0.0));
+    b.1 + COUNT_H + GAP
+}
+
 /// Where the parts of an empty state go, worked out once by [`empty_layout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmptyBox {
@@ -272,16 +288,9 @@ pub fn empty(cv: &mut Canvas, text: &mut Text, e: &EmptyBox, icon: IconFn, msg: 
     fill_rrect(cv, p.0, p.1, p.2, p.3, p.2 * 0.3, fade(tint, 0.2));
     icon(cv, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, (p.2 * 0.52).round(), tint);
     let lh = theme::line(EMPTY_TEXT + 5.0);
-    let mut lines = Vec::new();
-    text.wrap(msg, EMPTY_TEXT, Weight::Medium, e.text.2, &mut lines);
-    let n = lines.len().min((e.text.3 / lh).floor().max(1.0) as usize);
+    let n = count_lines(text, msg, e.text.2, EMPTY_TEXT, Weight::Medium, (e.text.3 / lh).floor().max(1.0) as usize);
     let top = if e.beside { e.text.1 + (e.text.3 - n as f32 * lh) / 2.0 } else { e.text.1 + e.text.3 - n as f32 * lh };
-    for (i, &(a, b)) in lines.iter().take(n).enumerate() {
-        // What does not fit ends in an ellipsis on the last line.
-        let end = if i + 1 == n { msg.len() } else { b };
-        let base = (top + (i as f32 + 0.5) * lh + EMPTY_TEXT * 0.36).round();
-        text.draw_fit(cv, msg[a..end].trim_end(), e.text.0, base, EMPTY_TEXT, Weight::Medium, th.color("palette.text"), e.text.2 + 1.0);
-    }
+    lines(cv, text, msg, e.text.0, top + lh / 2.0 + EMPTY_TEXT * 0.36, e.text.2, EMPTY_TEXT, lh, Weight::Medium, th.color("palette.text"), n);
     if let (Some(b), Some(label)) = (e.button, action) {
         access::add(cv, b, || Info::button(label));
         let _quiet = access::quiet(cv);
@@ -302,34 +311,50 @@ pub enum Art<'a> {
     Dot(Color),
 }
 
+/// The colors of a card painted by the host: the theme's, with the widgets' own as
+/// the accent.
+pub fn tones() -> Tones {
+    let c = tint();
+    Tones { accent: c, on_accent: on(c), ..Tones::plain() }
+}
+
 /// A list row (LiteAura `widgetRow`): art, a title and an optional subtitle, cut to
 /// fit. `trailing_w` keeps room at the right for something the caller draws
 /// there. `hover` (0..=1) highlights a row that opens something.
 #[allow(clippy::too_many_arguments)]
 pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art<'_>>, title: &str, sub: &str, trailing_w: f32, hover: f32) {
-    if !cv.visible(r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0) {
+    row_on(cv, text, r, art, title, sub, trailing_w, hover, &tones());
+}
+
+/// A [`row`] in the colors `t`, for one that lies on a picture's ground.
+#[allow(clippy::too_many_arguments)]
+pub fn row_on(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art<'_>>, title: &str, sub: &str, trailing_w: f32, hover: f32, t: &Tones) {
+    if !cv.visible(r.0 - 6.0, r.1 - 3.0, r.2 + 12.0, r.3 + 6.0) {
         return;
     }
-    let th = theme::current();
-    widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 10.0, 0.06, hover);
+    if hover > 0.0 {
+        fill_rrect(cv, r.0 - 6.0, r.1 - 3.0, r.2 + 12.0, r.3 + 6.0, 12.0, fade(t.text, 0.07 * hover));
+    }
     let cy = r.1 + r.3 / 2.0;
     let mut x = r.0;
+    let plate = |cv: &mut Canvas, x: f32, side: f32, icon: IconFn, c: Color| {
+        fill_rrect(cv, x, cy - side / 2.0, side, side, ART_RADIUS.min(side * 0.3), fade(c, 0.2));
+        icon(cv, x + side / 2.0, cy, (side * 0.48).round(), c);
+    };
+    let side = ART.min(r.3);
     match art {
-        Some(Art::Icon(icon, tint)) => {
-            let c = tint.unwrap_or_else(self::tint);
-            let side = ART.min(r.3);
-            fill_rrect(cv, x, cy - side / 2.0, side, side, ART_RADIUS, fade(c, 0.2));
-            icon(cv, x + side / 2.0, cy, 17.0, c);
+        Some(Art::Icon(icon, c)) => {
+            plate(cv, x, side, icon, c.unwrap_or(t.accent));
             x += side + 10.0;
         }
         Some(Art::Picture(pm, icon)) => {
-            let side = ART.min(r.3);
             match pm {
-                Some(pm) => cv.draw_device_pixmap(x, cy - side / 2.0, pm.as_ref(), &PixmapPaint::default()),
-                None => {
-                    fill_rrect(cv, x, cy - side / 2.0, side, side, ART_RADIUS, fade(self::tint(), 0.2));
-                    icon(cv, x + side / 2.0, cy, 17.0, self::tint());
+                Some(pm) if (pm.width() as f32 - side * cv.scale()).abs() <= 1.0 => cv.draw_device_pixmap(x, cy - side / 2.0, pm.as_ref(), &PixmapPaint::default()),
+                Some(pm) => {
+                    let b = (x, cy - side / 2.0, side, side);
+                    crate::imageview::paint_scaled(cv, pm.as_ref(), b, b, crate::imageview::Quality::Best);
                 }
+                None => plate(cv, x, side, icon, t.accent),
             }
             x += side + 10.0;
         }
@@ -340,15 +365,43 @@ pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art<'_>>, title: 
         None => {}
     }
     let room = (r.0 + r.2 - trailing_w - x).max(0.0);
-    let fg = th.color("palette.text");
     if sub.is_empty() {
-        text.draw_fit(cv, title, x, (cy + TITLE * 0.36).round(), TITLE, Weight::Medium, fg, room);
+        text.draw_fit(cv, title, x, (cy + TITLE * 0.36).round(), TITLE, Weight::Medium, t.text, room);
     } else {
         // Two lines of 17 + 15 px, centered together.
         let top = cy - 16.0;
-        text.draw_fit(cv, title, x, (top + 13.0).round(), TITLE, Weight::Medium, fg, room);
-        text.draw_fit(cv, sub, x, (top + 30.0).round(), SUB, Weight::Regular, th.color("palette.muted"), room);
+        text.draw_fit(cv, title, x, (top + 13.0).round(), TITLE, Weight::Medium, t.text, room);
+        text.draw_fit(cv, sub, x, (top + 30.0).round(), SUB, Weight::Regular, t.muted, room);
     }
+}
+
+/// A small round button over a picture, `d` across and centered on (`cx`, `cy`): the
+/// catalog icon `name` on a disc of the picture's own ground.
+#[allow(clippy::too_many_arguments)]
+pub fn badge(cv: &mut Canvas, cx: f32, cy: f32, d: f32, name: &str, t: &Tones, hover: bool) {
+    fill_circle(cv, cx, cy, d / 2.0 * if hover { 1.06 } else { 1.0 }, t.ground);
+    crate::icon::draw(cv, name, cx, cy, (d * 0.5).round(), t.text);
+}
+
+/// Up to `lines` lines of `s`, `lh` apart, the first baseline at `y`; what does not
+/// fit ends in an ellipsis. Returns how many were drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn lines(cv: &mut Canvas, text: &mut Text, s: &str, x: f32, y: f32, w: f32, size: f32, lh: f32, weight: Weight, color: Color, lines: usize) -> usize {
+    let mut spans = Vec::new();
+    text.wrap(s, size, weight, w, &mut spans);
+    let n = spans.len().min(lines);
+    for (i, &(a, b)) in spans.iter().take(n).enumerate() {
+        let end = if i + 1 == n { s.len() } else { b };
+        text.draw_fit(cv, s[a..end].trim_end(), x, (y + i as f32 * lh).round(), size, weight, color, w + 1.0);
+    }
+    n
+}
+
+/// How many lines [`lines`] would draw.
+pub fn count_lines(text: &Text, s: &str, w: f32, size: f32, weight: Weight, lines: usize) -> usize {
+    let mut spans = Vec::new();
+    text.wrap(s, size, weight, w, &mut spans);
+    spans.len().min(lines)
 }
 
 /// Text size of a [`stat`]'s number for a card `card_h` tall (LiteAura
@@ -364,7 +417,7 @@ pub fn stat_size(card_h: f32) -> f32 {
 pub fn stat(cv: &mut Canvas, text: &mut Text, x: f32, top: f32, w: f32, size: f32, value: &str, label: &str, icon: Option<IconFn>) -> f32 {
     let th = theme::current();
     let base = (top + size * 0.82).round();
-    text.draw_fit(cv, value, x, base, size, Weight::Medium, th.color("palette.text"), w);
+    text.draw_fit(cv, value, x, base, size, Weight::Medium, tint(), w);
     let ly = top + size + 2.0;
     let muted = th.color("palette.muted");
     let mut lx = x;

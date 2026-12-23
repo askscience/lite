@@ -8,7 +8,6 @@ use lite_ui::{icon, Canvas};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
     Monitor,
-    Layers,
     Warning,
     Drive,
     Burn,
@@ -23,7 +22,6 @@ impl Icon {
     pub fn name(self) -> &'static str {
         match self {
             Icon::Monitor => "ui/monitor",
-            Icon::Layers => "ui/layers",
             Icon::Warning => "ui/warning",
             Icon::Drive => "ui/drive",
             Icon::Burn => "ui/burn",

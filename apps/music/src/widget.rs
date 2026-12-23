@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::backdrop::{self, Backdrops, Fade, Load, Look, Spec, Tones};
+use lite_ui::backdrop::{Backdrops, Fade, Load, Tones};
 use lite_ui::canvas::{fill_circle, Canvas};
 use lite_ui::color::{fade, mix};
 use lite_ui::tiny_skia::Color;
@@ -343,33 +343,15 @@ impl Widgets {
     fn ground(&mut self, i: usize, cv: &mut Canvas, card: R, fade_to: Fade, mark: (f32, f32, f32)) -> Tones {
         let radius = lw::paint_shell(cv, card);
         let slot = self.surfs[i].id as u64;
-        let spec = Spec { w: card.2, h: card.3, scale: cv.scale(), radius, fade: fade_to, look: Look::current() };
         let Some(backs) = self.backs.as_mut() else { return Tones::plain() };
-        let src = covers::source_of(&self.show.cover).filter(|s| !backs.missing(s));
-        let has = src.is_some();
-        let back = match src {
-            Some(src) => backs.get(slot, &src, &spec, || {
-                let src = src.clone();
-                Box::new(move |w, h| covers::picture(&src, w, h)) as Load
-            }),
-            None => {
-                let c = theme::current().color("palette.accent");
-                let id = format!("tint {:?}", c.to_color_u8());
-                backs.get(slot, &id, &spec, || Box::new(move |w, h| backdrop::tinted(c, w, h)) as Load)
-            }
-        };
-        let Some(b) = back else {
-            // The very first picture is on its way: a plain card for a moment.
-            let t = Tones::of(theme::current().color("palette.accent"), spec.look.dark);
-            lite_ui::canvas::fill_rrect(cv, card.0, card.1, card.2, card.3, radius, t.ground);
-            return t;
-        };
-        b.paint(cv, card);
+        let src = covers::source_of(&self.show.cover);
+        let picture = src.as_ref().map(|s| (s.as_str(), move || Box::new({ let s = s.clone(); move |w, h| covers::picture(&s, w, h) }) as Load));
+        let (tones, has) = backs.paint(cv, slot, card, radius, fade_to, picture, theme::current().color("palette.accent"));
         if !has {
             let name = if self.show.station { "ui/broadcast" } else { "ui/music" };
             icon::draw(cv, name, card.0 + mark.0, card.1 + mark.1, mark.2, fade(Color::WHITE, 0.92));
         }
-        b.tones
+        tones
     }
 
     /// The round play or pause button in the cover's color.

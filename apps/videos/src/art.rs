@@ -28,6 +28,8 @@ use lite_ui::tiny_skia::{IntSize, Pixmap};
 
 /// Widest copy kept on disk.
 const DISK_MAX: u32 = 320;
+/// And of the copy for a widget's large picture.
+const LARGE: u32 = 800;
 /// Pixels a source may have before decoding is refused.
 const MAX_PIXELS: u64 = 40_000_000;
 /// Bytes a network picture may have.
@@ -232,11 +234,23 @@ fn fnv(s: &str) -> u64 {
 /// The source picture, from the disk copy, the cover cache or the network
 /// (then kept on disk at most `DISK_MAX` wide).
 fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
-    let name = format!("{:016x}", fnv(src));
+    source_at(dir, src, DISK_MAX)
+}
+
+/// [`source`] with a copy at most `max` wide.
+fn source_at(dir: &Path, src: &str, max: u32) -> Option<DynamicImage> {
+    let name = if max == DISK_MAX { format!("{:016x}", fnv(src)) } else { format!("{:016x}-{max}", fnv(src)) };
     if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img);
     }
-    let bytes = if src.starts_with("http://") || src.starts_with("https://") {
+    let img = decode(&original(src)?, max)?;
+    store(dir, &name, &img);
+    Some(img)
+}
+
+/// The bytes of a picture: a file's, a video's frame, or fetched.
+fn original(src: &str) -> Option<Vec<u8>> {
+    if src.starts_with("http://") || src.starts_with("https://") {
         let resp = lite_audio::http::get(src, 0, false).ok()?;
         if resp.status >= 400 {
             return None;
@@ -245,17 +259,23 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
         if ct.contains("svg") || ct.starts_with("text/") {
             return None;
         }
-        resp.bytes(MAX_BYTES).ok()?
+        resp.bytes(MAX_BYTES).ok()
     } else if let Some(video) = src.strip_prefix("video:") {
-        frame_of(Path::new(video))?
+        frame_of(Path::new(video))
     } else if src.starts_with('/') {
-        std::fs::read(src).ok()?
+        std::fs::read(src).ok()
     } else {
-        return None;
-    };
-    let img = decode(&bytes, DISK_MAX)?;
-    store(dir, &name, &img);
-    Some(img)
+        None
+    }
+}
+
+/// The picture `src` cut and scaled to `w` x `h`, for the widgets' own worker: from
+/// the window's disk copy, or from a larger one when that is too small.
+pub fn picture(src: &str, w: u32, h: u32) -> Option<Pixmap> {
+    crate::low_priority();
+    let dir = paths::thumbs_dir(&crate::home_dir()).join("art");
+    let large = w.max(h * 16 / 9) > DISK_MAX * 5 / 4;
+    cover(&source_at(&dir, src, if large { LARGE } else { DISK_MAX })?, w, h, 0.0)
 }
 
 /// Decodes `bytes` no wider than `max` px (a JPEG at a reduced DCT scale).

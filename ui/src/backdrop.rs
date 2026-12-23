@@ -8,12 +8,10 @@
 //!
 //! ```ignore
 //! // in the app: backs: Backdrops, its fd in App::fds, take() in fd_ready
-//! let spec = Spec { w: card.2, h: card.3, scale: cv.scale(), radius, fade: Fade::Right { picture: 260.0, text: 176.0 }, look: Look::current() };
-//! let back = self.backs.get(slot, &cover, &spec, move || Box::new(move |w, h| load(&path, w, h)));
-//! if let Some(b) = &back {
-//!     b.paint(cv, card);
-//!     text.draw(cv, title, x, y, 20.0, Weight::Medium, b.tones.text);
-//! }
+//! let radius = lw::paint_shell(cv, card);
+//! let picture = cover.as_ref().map(|path| (path.as_str(), || Box::new(move |w, h| load(&path, w, h)) as Load));
+//! let (tones, _) = self.backs.paint(cv, slot, card, radius, Fade::Right { picture: 260.0, text: 176.0 }, picture, widget::tint());
+//! text.draw(cv, title, x, y, 20.0, Weight::Medium, tones.text);
 //! ```
 //!
 //! The colors ([`Tones`]) are those of the picture's hue: dark with light text in a
@@ -32,7 +30,7 @@ use std::sync::{Arc, Mutex};
 
 use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
 
-use crate::canvas::{round_corners, Canvas};
+use crate::canvas::{fill_rrect, round_corners, Canvas};
 use crate::color::{contrast, from_hsv, luminance, mix, over, readable, rgba, to_hsv};
 use crate::geom::R;
 use crate::imageview::{self, Quality};
@@ -112,6 +110,9 @@ pub enum Fade {
     /// The picture is `picture` tall at the top and fades downwards; text starts at
     /// `text`.
     Down { picture: f32, text: f32 },
+    /// The picture fills the card and stays as it is but for the veil that a line or
+    /// two of text needs under them, from `text` down: a photo first of all.
+    Under { text: f32 },
     /// The whole card, with no text on it.
     None,
 }
@@ -141,7 +142,7 @@ impl Spec {
         match self.fade {
             Fade::Right { picture, .. } => (part(picture, w), h),
             Fade::Down { picture, .. } => (w, part(picture, h)),
-            Fade::None => (w, h),
+            Fade::Under { .. } | Fade::None => (w, h),
         }
     }
 }
@@ -258,8 +259,10 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     let (down, along, end, text) = match spec.fade {
         Fade::Right { text, .. } => (false, w as usize, pw as f32, Some(text * k)),
         Fade::Down { text, .. } => (true, h as usize, ph as f32, Some(text * k)),
+        Fade::Under { text } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::None => (true, h as usize, f32::INFINITY, None),
     };
+    let under = matches!(spec.fade, Fade::Under { .. });
     // The share of the ground along the fade, in 256ths, and the opacity.
     let (floor, opacity) = match text {
         Some(t) if t < end => veil(picture, t.max(0.0) as usize, down, &tones, spec.look),
@@ -274,7 +277,13 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
                 Some(t) => {
                     // To the plain color at the picture's edge, or a deep shade of it
                     // where the picture fills the card.
-                    let all = if ends_inside { smooth(end * 0.3, end, x) } else { 0.92 * smooth(t * 0.5, end * 1.1, x) };
+                    let all = if under {
+                        0.0
+                    } else if ends_inside {
+                        smooth(end * 0.3, end, x)
+                    } else {
+                        0.92 * smooth(t * 0.5, end * 1.1, x)
+                    };
                     let ramp = (t * 0.55).max(24.0 * k).min(90.0 * k);
                     all.max(floor * smooth(t - ramp, t, x))
                 }
@@ -421,6 +430,32 @@ impl Backdrops {
         s.shown.as_ref().map(|(_, b)| b.clone())
     }
 
+    /// Paints the ground of the card `slot`: the picture (its id and what loads it), or
+    /// a gradient in `plain` when there is none or it failed. Returns the colors to
+    /// write on it with and whether the picture is the one shown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint<L: FnOnce() -> Load>(&mut self, cv: &mut Canvas, slot: u64, card: R, radius: f32, fade: Fade, picture: Option<(&str, L)>, plain: Color) -> (Tones, bool) {
+        let spec = Spec { w: card.2, h: card.3, scale: cv.scale(), radius, fade, look: Look::current() };
+        let picture = picture.filter(|(id, _)| !self.missing(id));
+        let has = picture.is_some();
+        let made = match picture {
+            Some((id, load)) => self.get(slot, id, &spec, load),
+            None => self.get(slot, &format!("plain {:?}", plain.to_color_u8()), &spec, || Box::new(move |w, h| tinted(plain, w, h)) as Load),
+        };
+        match made {
+            Some(b) => {
+                b.paint(cv, card);
+                (b.tones, has)
+            }
+            None => {
+                // The very first picture is on its way: a plain card for a moment.
+                let t = Tones::of(plain, spec.look.dark);
+                fill_rrect(cv, card.0, card.1, card.2, card.3, radius, t.ground);
+                (t, true)
+            }
+        }
+    }
+
     /// Takes the finished ones; whether a card has to be painted again.
     pub fn take(&mut self) -> bool {
         let mut buf = [0u8; 64];
@@ -520,7 +555,7 @@ mod tests {
             for &a in &all {
                 // Half of the picture another color: the dominant one is not the worst.
                 for &b in &[a, Color::WHITE, Color::BLACK] {
-                    for (fade, down) in [(Fade::Right { picture: 60.0, text: 40.0 }, false), (Fade::Down { picture: 60.0, text: 40.0 }, true), (Fade::Down { picture: 40.0, text: 44.0 }, true)] {
+                    for (fade, down) in [(Fade::Right { picture: 60.0, text: 40.0 }, false), (Fade::Down { picture: 60.0, text: 40.0 }, true), (Fade::Down { picture: 40.0, text: 44.0 }, true), (Fade::Under { text: 40.0 }, true)] {
                         let s = spec(100.0, 60.0, 1.0, fade, look);
                         let (w, h) = s.picture();
                         let mut pm = flat(w, h, a);

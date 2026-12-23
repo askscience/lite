@@ -31,22 +31,22 @@ use lite_ui::color::fade;
 use lite_ui::geom::inflate;
 use lite_ui::tiny_skia::Color;
 use lite_ui::icons::IconFn;
+use lite_ui::widget as wui;
 use lite_ui::{button, i18n, inside, widgets, Canvas, Text, Weight, R};
 
 use crate::model::{self, Repeat, Stopwatch};
 use crate::{icons, APP, USER};
 
-const PAD_X: f32 = 16.0;
-const PAD_Y: f32 = 14.0;
-/// The small caps head line: text size and line height.
-const HEAD: f32 = 11.5;
-const HEAD_H: f32 = 16.0;
-const ROW_H: f32 = 36.0;
-const ROW_GAP: f32 = 4.0;
+const HEAD: f32 = wui::HEAD_SIZE;
+const HEAD_H: f32 = wui::HEAD_H;
+const ROW_H: f32 = 44.0;
+const ROW_GAP: f32 = 6.0;
 /// A row's countdown.
 const COUNT: f32 = 17.0;
-/// A row's pause or play button.
-const BTN: f32 = 28.0;
+/// A pause or play button, with the ring of the time left around it: in a row and
+/// on a 2x1 card.
+const BTN: f32 = 34.0;
+const BTN_LEAD: f32 = 52.0;
 /// Cards narrower than this hide the alarm's head label (widget.css).
 const NARROW: f32 = 210.0;
 
@@ -91,8 +91,8 @@ enum Part {
     Row { r: R, live: Live },
     /// The 2x1 card's big countdown.
     Lead { x: f32, y: f32, size: f32, live: Live },
-    Button { cx: f32, cy: f32, timer: usize },
-    Empty { r: R, row: bool },
+    Button { cx: f32, cy: f32, d: f32, timer: usize },
+    Empty(wui::EmptyBox),
 }
 
 struct View {
@@ -123,7 +123,7 @@ struct LiveArea {
 struct AlarmShow {
     a: Alarm,
     time: String,
-    /// The head label, upper case.
+    /// The head label.
     title: String,
     /// "in 7 h 12 min", "Off", "Snoozed until 07:40".
     when: String,
@@ -133,7 +133,6 @@ struct AlarmShow {
 struct TimerShow {
     t: Timer,
     title: String,
-    head: String,
     count: String,
 }
 
@@ -157,8 +156,6 @@ pub struct Widgets {
     views: Vec<View>,
     text: Text,
     d: Data,
-    stopwatch_up: String,
-    timers_up: String,
     minute: i64,
     /// The due time the app was started for (once each).
     kicked: Option<i64>,
@@ -256,7 +253,7 @@ impl Data {
             let mut time = String::new();
             model::clock_label(&mut time, a.hour, a.minute);
             let title = if a.label.is_empty() { i18n::t("plugin.clock.widget.alarm") } else { &a.label };
-            AlarmShow { a: a.clone(), time, title: title.to_uppercase(), when: when_text(a, now), repeat: repeat_text(a.days) }
+            AlarmShow { a: a.clone(), time, title: title.to_string(), when: when_text(a, now), repeat: repeat_text(a.days) }
         });
 
         let mut live: Vec<Timer> = timers.into_iter().filter(|t| t.state == "running" || t.state == "paused").collect();
@@ -267,7 +264,7 @@ impl Data {
                 let title = if t.label.is_empty() { i18n::t("plugin.clock.widget.timer").to_string() } else { t.label.clone() };
                 let mut count = String::new();
                 model::format_span(&mut count, t.remaining(now), false, false);
-                TimerShow { head: title.to_uppercase(), title, count, t }
+                TimerShow { title, count, t }
             })
             .collect();
 
@@ -345,9 +342,15 @@ impl View {
     /// Timer rows and the stopwatch, as many as fit in `h`.
     fn side(&mut self, d: &Data, x: f32, mut y: f32, w: f32, h: f32, head: bool) {
         let bottom = y + h;
+        let n = d.timers.len() + d.sw.running() as usize;
         if head {
             self.parts.push(Part::Head { x, y, w, icon: lite_ui::icons::history, label: Some(Label::Timers), tail: Tail::None });
-            y += HEAD_H + 6.0;
+            y += HEAD_H + wui::GAP;
+        }
+        // Few rows stand in the middle of a wide card's side.
+        if self.cells.0 >= 4 && !head {
+            let fit = (((h + ROW_GAP) / (ROW_H + ROW_GAP)).floor() as usize).max(1).min(n);
+            y += ((h - fit as f32 * (ROW_H + ROW_GAP) + ROW_GAP) / 2.0).max(0.0).round();
         }
         let rows = d.timers.iter().enumerate().map(|(i, _)| Live::Timer(i)).chain(d.sw.running().then_some(Live::Stopwatch));
         for live in rows {
@@ -358,14 +361,15 @@ impl View {
             self.parts.push(Part::Row { r, live });
             let right = match live {
                 Live::Timer(i) => {
-                    let (cx, cy) = (x + w - 2.0 - BTN / 2.0, y + ROW_H / 2.0);
-                    self.parts.push(Part::Button { cx, cy, timer: i });
+                    let (cx, cy) = (x + w - 5.0 - BTN / 2.0, y + ROW_H / 2.0);
+                    self.parts.push(Part::Button { cx, cy, d: BTN, timer: i });
                     self.targets.insert(0, ((cx - BTN / 2.0, cy - BTN / 2.0, BTN, BTN), Target::Toggle(i)));
                     cx - BTN / 2.0 - 8.0
                 }
                 Live::Stopwatch => x + w - 10.0,
             };
-            self.lives.push(LiveArea { live, r: (right - 80.0, y, 82.0, ROW_H), lead: None });
+            // The number and the ring after it.
+            self.lives.push(LiveArea { live, r: (right - 80.0, y, x + w - right + 80.0, ROW_H), lead: None });
             self.targets.push((r, Target::Row(live)));
             y += ROW_H + ROW_GAP;
         }
@@ -376,12 +380,13 @@ impl View {
         self.targets.clear();
         self.lives.clear();
         let card = self.card();
-        let c = (card.0 + PAD_X, card.1 + PAD_Y, card.2 - 2.0 * PAD_X, card.3 - 2.0 * PAD_Y);
+        let c = wui::body(card);
         let (cw, ch) = (card.2, card.3);
         let narrow = cw <= NARROW;
         let sw_on = d.sw.running();
         if !d.ok || (d.alarm.is_none() && d.timers.is_empty() && !sw_on) {
-            self.parts.push(Part::Empty { r: c, row: self.cells.1 < 2 });
+            // The message says it all: no number to show, nothing to press.
+            self.parts.push(Part::Empty(wui::empty_layout(&Text::new(), c, None)));
             return;
         }
         if self.cells.1 < 2 {
@@ -390,22 +395,25 @@ impl View {
                 (Some(i), ..) => Live::Timer(i),
                 (None, true, _) => Live::Stopwatch,
                 (None, false, Some(_)) => {
-                    let size = (0.30 * ch).clamp(26.0, 44.0);
+                    let size = (0.38 * ch).clamp(26.0, 44.0);
                     let h = HEAD_H + 2.0 + (size * 1.05).max(widgets::SWITCH_H);
                     self.alarm_block(c.0, (c.1 + (c.3 - h) / 2.0).round(), c.2, size, false, narrow);
                     return;
                 }
                 _ => Live::Timer(0),
             };
-            let size = (0.30 * ch).clamp(26.0, 44.0);
+            let size = (0.38 * ch).clamp(26.0, 44.0);
             let h = HEAD_H + 2.0 + size * 1.05;
             let top = (c.1 + (c.3 - h) / 2.0).round();
             let mut w = c.2;
             if let Live::Timer(i) = live {
-                let (cx, cy) = (c.0 + c.2 - BTN / 2.0, c.1 + c.3 / 2.0);
-                self.parts.push(Part::Button { cx, cy, timer: i });
-                self.targets.push(((cx - BTN / 2.0, cy - BTN / 2.0, BTN, BTN), Target::Toggle(i)));
-                w -= BTN + 10.0;
+                let d = BTN_LEAD;
+                let (cx, cy) = (c.0 + c.2 - d / 2.0 + 2.0, c.1 + c.3 / 2.0);
+                self.parts.push(Part::Button { cx, cy, d, timer: i });
+                let ring = (cx - d / 2.0, cy - d / 2.0, d, d);
+                self.targets.push((ring, Target::Toggle(i)));
+                self.lives.push(LiveArea { live, r: ring, lead: None });
+                w -= d + 8.0;
             }
             let (label, icon, tail, view): (Label, IconFn, Tail, &'static str) = match live {
                 Live::Timer(i) => {
@@ -424,19 +432,20 @@ impl View {
         let side = !d.timers.is_empty() || sw_on;
         match &d.alarm {
             Some(_) if !side => {
-                let size = (0.28 * ch).min(0.20 * cw).clamp(24.0, 56.0);
+                let size = (0.33 * ch).min(0.24 * cw).clamp(24.0, 68.0);
                 let h = HEAD_H + 2.0 + (size * 1.05).max(widgets::SWITCH_H) + 18.0;
                 self.alarm_block(c.0, (c.1 + (c.3 - h) / 2.0).round(), c.2, size, true, narrow);
             }
             Some(_) if self.cells.0 >= 4 => {
                 let lw = ((c.2 - 18.0) * 1.15 / 2.15).round();
-                let size = (0.20 * ch).min(0.085 * cw).clamp(26.0, 44.0);
-                self.alarm_block(c.0, c.1, lw, size, true, narrow);
+                let size = (0.28 * ch).min(0.125 * cw).clamp(26.0, 56.0);
+                let h = HEAD_H + 2.0 + (size * 1.05).max(widgets::SWITCH_H) + 18.0;
+                self.alarm_block(c.0, (c.1 + (c.3 - h) / 2.0).round(), lw, size, true, narrow);
                 let x = c.0 + lw + 18.0;
                 self.side(d, x, c.1, c.0 + c.2 - x, c.3, false);
             }
             Some(_) => {
-                let size = (0.22 * ch).min(0.18 * cw).clamp(24.0, 46.0);
+                let size = (0.25 * ch).min(0.23 * cw).clamp(24.0, 50.0);
                 let h = self.alarm_block(c.0, c.1, c.2, size, true, narrow);
                 let y = c.1 + h + 10.0;
                 self.side(d, c.0, y, c.2, c.1 + c.3 - y, false);
@@ -445,12 +454,11 @@ impl View {
         }
     }
 
-    /// `heads`: "STOPWATCH" and "TIMERS" for the head lines.
-    fn paint(&self, cv: &mut Canvas, text: &mut Text, d: &Data, heads: (&str, &str)) {
+    fn paint(&self, cv: &mut Canvas, text: &mut Text, d: &Data) {
         let th = lite_ui::theme::current();
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
-        let accent = th.color("palette.accent");
+        let accent = wui::tint();
         dw::paint_card(cv, self.w, self.h);
         let alarm_on = d.alarm.as_ref().is_some_and(|a| a.a.enabled);
         for p in &self.parts {
@@ -459,7 +467,7 @@ impl View {
                     if !cv.visible(x, y, w, HEAD_H) {
                         continue;
                     }
-                    icon(cv, x + 7.0, y + HEAD_H / 2.0, 14.0, muted);
+                    icon(cv, x + 7.5, y + HEAD_H / 2.0, 15.0, accent);
                     let base = (y + HEAD_H / 2.0 + HEAD * 0.36).round();
                     let (tail_s, tail_c) = match tail {
                         Tail::None => ("", muted),
@@ -470,11 +478,11 @@ impl View {
                     let label = match label {
                         None => "",
                         Some(Label::Alarm) => d.alarm.as_ref().map_or("", |a| a.title.as_str()),
-                        Some(Label::Timer(i)) => d.timers.get(i).map_or("", |t| t.head.as_str()),
-                        Some(Label::Stopwatch) => heads.0,
-                        Some(Label::Timers) => heads.1,
+                        Some(Label::Timer(i)) => d.timers.get(i).map_or("", |t| t.title.as_str()),
+                        Some(Label::Stopwatch) => i18n::t("plugin.clock.widget.stopwatch"),
+                        Some(Label::Timers) => i18n::t("plugin.clock.widget.timers"),
                     };
-                    let lx = x + 21.0;
+                    let lx = x + 22.0;
                     if !label.is_empty() && left - 8.0 > lx {
                         text.draw_fit(cv, label, lx, base, HEAD, Weight::Medium, muted, left - 8.0 - lx);
                     }
@@ -496,25 +504,19 @@ impl View {
                 Part::Lead { x, y, size, live } => {
                     text.draw(cv, d.count(live), x, y, size, Weight::Medium, accent);
                 }
-                Part::Button { cx, cy, timer } => {
-                    let running = d.timers.get(timer).is_some_and(|t| t.t.state == "running");
-                    let icon: IconFn = if running { icons::pause } else { icons::play };
+                Part::Button { cx, cy, d: side, timer } => {
+                    let Some(t) = d.timers.get(timer).map(|t| &t.t) else { continue };
+                    let icon: IconFn = if t.state == "running" { icons::pause } else { icons::play };
                     let hover = if self.hover == Some(Target::Toggle(timer)) { 1.0 } else { 0.0 };
-                    button::tool_button(cv, cx, cy, BTN, icon, fg, hover);
+                    let line = (side * 0.09).max(3.0);
+                    let left = t.remaining(store::now_ms()) as f32 / t.duration_ms.max(1) as f32;
+                    let col = if t.state == "running" { accent } else { muted };
+                    wui::ring(cv, cx, cy, (side - line) / 2.0, line, left, col, fade(col, 0.22));
+                    button::tool_button(cv, cx, cy, side - 2.0 * line - 2.0, icon, fg, hover);
                 }
-                Part::Empty { r, row } => {
+                Part::Empty(ref e) => {
                     let msg = if d.ok { i18n::t("plugin.clock.widget.empty") } else { i18n::t("plugin.clock.widget.unavailable") };
-                    let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-                    if row {
-                        let tw = text.width(msg, 13.0, Weight::Regular).min(r.2 - 30.0);
-                        let x = (cx - (tw + 30.0) / 2.0).round();
-                        icons::alarm(cv, x + 11.0, cy, 22.0, muted);
-                        text.draw_fit(cv, msg, x + 30.0, (cy + 4.7).round(), 13.0, Weight::Regular, muted, tw + 1.0);
-                    } else {
-                        icons::alarm(cv, cx, cy - 16.0, 28.0, muted);
-                        let w = text.width(msg, 13.0, Weight::Regular).min(r.2);
-                        text.draw_fit(cv, msg, (cx - w / 2.0).round(), (cy + 20.0).round(), 13.0, Weight::Regular, muted, w + 1.0);
-                    }
+                    wui::empty(cv, text, e, icons::alarm, msg, None, false);
                 }
             }
         }
@@ -526,11 +528,11 @@ impl View {
         }
         let (fg, muted, accent) = colors;
         let hover = self.hover == Some(Target::Row(live));
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, fade(fg, if hover { 0.10 } else { 0.06 }));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 12.0, fade(accent, if hover { 0.18 } else { 0.11 }));
         let (title, paused, right) = match live {
             Live::Timer(i) => {
                 let t = d.timers.get(i);
-                (t.map_or("", |t| t.title.as_str()), t.is_some_and(|t| t.t.state == "paused"), r.0 + r.2 - 2.0 - BTN - 8.0)
+                (t.map_or("", |t| t.title.as_str()), t.is_some_and(|t| t.t.state == "paused"), r.0 + r.2 - 5.0 - BTN - 8.0)
             }
             Live::Stopwatch => (i18n::t("plugin.clock.widget.stopwatch"), false, r.0 + r.2 - 10.0),
         };
@@ -542,7 +544,7 @@ impl View {
         };
         let mid = r.1 + r.3 / 2.0;
         let left = text.draw_right(cv, count, right, (mid + COUNT * 0.36).round(), COUNT, Weight::Medium, color);
-        let x = r.0 + 8.0;
+        let x = r.0 + 12.0;
         let max = left - 8.0 - x;
         if paused {
             text.draw_fit(cv, title, x, (mid - 1.5).round(), 13.0, Weight::Medium, fg, max);
@@ -657,7 +659,7 @@ impl Widgets {
 impl App for Widgets {
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if let Some(v) = self.views.iter().find(|v| v.id == id) {
-            v.paint(cv, &mut self.text, &self.d, (&self.stopwatch_up, &self.timers_up));
+            v.paint(cv, &mut self.text, &self.d);
         }
     }
 
@@ -771,6 +773,7 @@ impl App for Widgets {
 
 /// Runs the widget process until no clock widget is left on the desktop.
 pub fn run(db: Option<Db>) {
+    wui::character(wui::Hue::Amber);
     app::run(&dw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             db,
@@ -778,8 +781,6 @@ pub fn run(db: Option<Db>) {
             views: Vec::new(),
             text: Text::new(),
             d: Data::default(),
-            stopwatch_up: i18n::t("plugin.clock.widget.stopwatch").to_uppercase(),
-            timers_up: i18n::t("plugin.clock.widget.timers").to_uppercase(),
             minute: 0,
             kicked: None,
             recheck: None,
