@@ -18,7 +18,8 @@ use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
 use lite_sync_core::config::Net;
 use lite_sync_core::crypto::{decode, encode, random, Refused};
 use lite_sync_core::id::Id;
-use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Meeting, Welcome};
+use lite_sync_core::group::Op;
+use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Meeting, Say, Welcome};
 use lite_sync_core::status::Trouble;
 use lite_sync_core::store::{Store, Taken, BLOBS_MAX, HELLO_MAX, OFFER_MAX, SEALED_MAX, TOTAL_MAX};
 use tokio::sync::{mpsc, watch};
@@ -42,6 +43,8 @@ mod code {
     pub const GROUPS: u32 = 5;
     pub const BAD: u32 = 6;
     pub const USED: u32 = 7;
+    /// Has heard that it is out.
+    pub const TOLD: u32 = 8;
 }
 
 /// Which ways the endpoint may take.
@@ -80,10 +83,16 @@ impl Way {
 #[derive(Clone, Debug, Default)]
 pub struct Gate(Arc<Mutex<(BTreeSet<Id>, BTreeSet<Id>)>>);
 
+/// How long a computer that goes, or sends one away, tries to tell. Not longer: it may be
+/// off, and with nobody else paired the endpoint goes with it.
+pub const FAREWELL: Duration = Duration::from_secs(4);
+
 impl Gate {
     pub fn set(&self, store: &Store) {
         let r = store.group().roster();
-        *self.0.lock().expect("no panic inside") = (r.members.into_keys().collect(), r.removed);
+        // Who is out and has not heard may come in, for that word alone ([`part`]).
+        let come_in = r.members.into_keys().chain(store.untold()).collect();
+        *self.0.lock().expect("no panic inside") = (come_in, r.removed);
     }
 
     fn refuses(&self, id: &Id) -> Option<u32> {
@@ -263,20 +272,46 @@ pub async fn exchange(conn: &Connection, store: &Rc<RefCell<Store>>, shared: &BT
     let peer = id_of(conn);
     let done = timeout(Duration::from_secs(60), talk(conn, &peer, store, shared, opened)).await.unwrap_or(Err(Fault::Lost));
     let relayed = conn.paths().iter().any(|p| p.is_selected() && p.is_relay());
+    let done = done.map_err(|f| fault(conn, f));
+    let left = store.borrow().group().left(&store.borrow().id());
     let why = match done {
+        Err(Fault::Removed) if !left => code::TOLD,
         Err(Fault::Refused(Refused::Stranger)) if store.borrow().was_removed(&peer) => code::REMOVED,
         Err(Fault::Refused(Refused::Stranger)) => code::STRANGER,
         Err(Fault::Refused(_)) => code::BAD,
         _ => code::DONE,
     };
-    let done = done.map_err(|f| fault(conn, f));
-    if done == Err(Fault::Removed) || (done.is_ok() && !opened) {
+    if (done == Err(Fault::Removed) && left) || (done.is_ok() && !opened) {
         // The other one closes: it has the last word, or has yet to read that this
         // computer left.
         let _ = timeout(Duration::from_secs(5), conn.closed()).await;
     }
     conn.close(why.into(), b"");
     done.map(|t| (t, relayed))
+}
+
+/// Tells a computer that is out that it is: `words` ([`Store::farewell`]) and nothing
+/// else, and nothing is heard from it but that it knows now. True when it does.
+pub async fn part(conn: &Connection, words: &[u8], opened: bool) -> bool {
+    let told = async {
+        let (mut tx, _rx) = if opened { conn.open_bi().await } else { conn.accept_bi().await }.map_err(|_| Fault::Lost)?;
+        // It may have heard, and closed, before the last byte was sent.
+        let _ = send(&mut tx, words).await;
+        conn.closed().await;
+        Ok::<_, Fault>(())
+    };
+    let _ = timeout(Duration::from_secs(5), told).await;
+    let told = closed_with(conn) == Some(code::TOLD);
+    conn.close(code::REMOVED.into(), b"");
+    told
+}
+
+/// Goes to the computer `to` for that.
+pub async fn go_and_part(ep: &Endpoint, to: EndpointAddr, words: &[u8]) -> bool {
+    match ep.connect(to, SYNC).await {
+        Ok(conn) => part(&conn, words, true).await,
+        Err(_) => false,
+    }
 }
 
 async fn talk(conn: &Connection, peer: &Id, store: &Rc<RefCell<Store>>, shared: &BTreeSet<String>, opened: bool) -> Result<Taken, Fault> {
@@ -332,6 +367,8 @@ pub struct Person {
     /// The other's name and the number to compare.
     pub ask: mpsc::UnboundedSender<(String, String)>,
     pub answer: watch::Receiver<Option<bool>>,
+    /// The group or this computer's key is another now, before anybody was asked.
+    pub news: Box<dyn Fn()>,
 }
 
 const KNOCK_MAX: usize = 1024;
@@ -352,6 +389,13 @@ fn trouble(conn: &Connection, f: Fault) -> Trouble {
         _ if f == Fault::Removed => Trouble::Removed,
         _ => Trouble::Lost,
     }
+}
+
+/// What the other one knew of this computer's group and it did not.
+fn take_news(store: &Rc<RefCell<Store>>, ops: &[Op], person: &Person) -> Result<(), Fault> {
+    store.borrow_mut().take_news(ops, now()).map_err(Fault::Refused)?;
+    (person.news)();
+    Ok(())
 }
 
 struct Guest {
@@ -427,15 +471,35 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
     };
     // The code is used up: whoever else has it comes too late.
     finds.close();
-    let Guest { conn, mut tx, mut rx, knock, bind } = guest;
+    let Guest { conn, mut tx, mut rx, mut knock, bind } = guest;
     let run = async {
-        let mine = Id(random());
-        let (w, meeting) = {
-            let s = store.borrow();
-            pair::welcome(&keys, s.who(), s.card(name), knock, bind, &mine)
+        // Each may have news for the other once; then the cards are what they are.
+        let (mut told, mut heard) = (false, false);
+        let (meeting, mine, theirs) = loop {
+            let news = store.borrow().news_for(knock.card()).filter(|_| !told);
+            if let Some(n) = news {
+                told = true;
+                send(&mut tx, &encode(&Say::<Welcome>::News(n))).await?;
+                let was = knock.card().id;
+                knock = decode(&recv(&mut rx, KNOCK_MAX).await?).map_err(Fault::Refused)?;
+                pair::check_knock(&keys, &knock, &bind).map_err(Fault::Refused)?;
+                store.borrow_mut().told(&was);
+            }
+            let mine = Id(random());
+            let (w, meeting) = {
+                let s = store.borrow();
+                pair::welcome(&keys, s.who(), s.card(name), knock.clone(), bind, &mine)
+            };
+            send(&mut tx, &encode(&Say::It(w))).await?;
+            match decode::<Say<Id>>(&recv(&mut rx, HELLO_MAX).await?).map_err(Fault::Refused)? {
+                Say::It(theirs) => break (meeting, mine, theirs),
+                Say::News(n) if !heard => {
+                    heard = true;
+                    take_news(store, &n, &person)?;
+                }
+                Say::News(_) => return Err(Fault::Refused(Refused::Malformed)),
+            }
         };
-        send(&mut tx, &encode(&w)).await?;
-        let theirs: Id = decode(&recv(&mut rx, 64).await?).map_err(Fault::Refused)?;
         if meeting.host().is_none() {
             conn.close(code::GROUPS.into(), b"");
             return Ok(Err(Trouble::Groups));
@@ -445,7 +509,7 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
         agree(&conn, &mut tx, &mut rx, store, meeting, Host::Shows, number, &mut person).await
     };
     let done = run.await;
-    finish(&conn, store, done)
+    finish(&conn, done)
 }
 
 /// Goes to the computer that shows a code.
@@ -455,15 +519,41 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
     let run = async {
         let bind = exported(&conn)?;
         let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Fault::Lost)?;
-        let knock = {
+        let new_knock = || {
             let s = store.borrow();
             pair::knock(keys, s.who(), s.card(name), &bind)
         };
+        let mut knock = new_knock();
         send(&mut tx, &encode(&knock)).await?;
-        let w: Welcome = decode(&recv(&mut rx, KNOCK_MAX).await?).map_err(Fault::Refused)?;
-        let meeting = pair::check_welcome(keys, knock, w, bind).map_err(Fault::Refused)?;
+        // As in `show`; `told` is whom.
+        let (mut told, mut heard) = (None, false);
+        let meeting = loop {
+            let w = match decode::<Say<Welcome>>(&recv(&mut rx, HELLO_MAX).await?).map_err(Fault::Refused)? {
+                Say::It(w) => w,
+                Say::News(n) if !heard => {
+                    heard = true;
+                    take_news(store, &n, &person)?;
+                    knock = new_knock();
+                    send(&mut tx, &encode(&knock)).await?;
+                    continue;
+                }
+                Say::News(_) => return Err(Fault::Refused(Refused::Malformed)),
+            };
+            let meeting = pair::check_welcome(keys, knock.clone(), w, bind).map_err(Fault::Refused)?;
+            if let Some(id) = &told {
+                store.borrow_mut().told(id);
+            }
+            let news = store.borrow().news_for(&meeting.other).filter(|_| told.is_none());
+            match news {
+                Some(n) => {
+                    told = Some(meeting.other.id);
+                    send(&mut tx, &encode(&Say::<Id>::News(n))).await?;
+                }
+                None => break meeting,
+            }
+        };
         let mine = Id(random());
-        send(&mut tx, &encode(&mine)).await?;
+        send(&mut tx, &encode(&Say::It(mine))).await?;
         if meeting.host().is_none() {
             return Ok(Err(Trouble::Groups));
         }
@@ -473,14 +563,11 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
         agree(&conn, &mut tx, &mut rx, store, meeting, Host::Given, number, &mut person).await
     };
     let done = run.await;
-    finish(&conn, store, done)
+    finish(&conn, done)
 }
 
-fn finish(conn: &Connection, store: &Rc<RefCell<Store>>, done: Result<Result<String, Trouble>, Fault>) -> Result<String, Trouble> {
+fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fault>) -> Result<String, Trouble> {
     let done = done.unwrap_or_else(|f| Err(trouble(conn, f)));
-    if closed_with(conn) == Some(code::REMOVED) {
-        start_anew(store);
-    }
     conn.close(
         match done {
             Ok(_) => code::DONE,
@@ -493,12 +580,6 @@ fn finish(conn: &Connection, store: &Rc<RefCell<Store>>, done: Result<Result<Str
         b"",
     );
     done
-}
-
-fn start_anew(store: &Rc<RefCell<Store>>) {
-    if let Err(e) = store.borrow_mut().reset() {
-        eprintln!("lite-sync: {e}");
-    }
 }
 
 async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[SocketAddr], way: &Way, lan: Option<&Lan>) -> Option<Connection> {
@@ -569,7 +650,7 @@ async fn agree(conn: &Connection, tx: &mut SendStream, rx: &mut RecvStream, stor
     if hosting {
         let words = match store.borrow_mut().admit(&other, consent) {
             Ok(w) => w,
-            // That key was removed once, and is out for good: it takes a new one.
+            // Removed while the persons looked at the number.
             Err(Refused::Stranger) => return Ok(Err(Trouble::Removed)),
             Err(e) => return Err(Fault::Refused(e)),
         };
@@ -580,13 +661,7 @@ async fn agree(conn: &Connection, tx: &mut SendStream, rx: &mut RecvStream, stor
         let joined = store.borrow_mut().join(&other, &words);
         match joined {
             Ok(()) => {}
-            Err(Refused::Stranger) => {
-                // One of the two was removed: the other one is told as it is closed.
-                if !store.borrow().was_removed(&other.id) {
-                    start_anew(store);
-                }
-                return Ok(Err(Trouble::Removed));
-            }
+            Err(Refused::Stranger) => return Ok(Err(Trouble::Removed)),
             Err(e) => return Err(Fault::Refused(e)),
         }
         send(tx, &[1]).await?;

@@ -3,7 +3,8 @@
 //! minute to notice that the machine slept or that it is time to look for who was away.
 //!
 //! With nobody paired there is no endpoint at all: only the message socket and the watch
-//! on the files are open, and nothing is on the network.
+//! on the files are open, and nothing is on the network. Whoever removes the last other
+//! computer keeps it a few seconds more, to tell that one ([`FAREWELL`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -26,7 +27,7 @@ use tokio::task::{spawn_local, AbortHandle};
 use tokio::time::{sleep, timeout, Instant};
 
 use crate::lan::{self, Call, Lan};
-use crate::net::{self, Fault, Gate, Person, Way, SYNC};
+use crate::net::{self, Fault, Gate, Person, Way, FAREWELL, SYNC};
 use crate::now;
 use crate::watch::Watch;
 
@@ -71,8 +72,16 @@ enum Ev {
     Code(u64, String),
     Ask(u64, String, String),
     Paired(u64, Result<String, Trouble>),
+    /// The pairing under way brought news: another key here, or somebody out.
+    News,
     /// Everybody who could be told that this computer leaves was.
     Left,
+    /// A removed computer knows it now.
+    Told(Id),
+    /// The same of one that came here, or it went without a word.
+    Said(Id, bool),
+    /// It could not be told in time.
+    Parted(Id),
 }
 
 #[derive(Default)]
@@ -84,10 +93,31 @@ struct Peer {
     calling: bool,
     /// Something is new since the call under way began.
     again: bool,
+    /// It called while it was being called: worth another try if that one fails, for the
+    /// call may have come from a new address.
+    heard: bool,
     tasks: Vec<AbortHandle>,
     /// When it last went well, and when a call of its was last answered.
     met: Option<Instant>,
     answered: Option<Instant>,
+}
+
+impl Peer {
+    /// It called. Whether to connect to it now: the same call comes by multicast and by
+    /// broadcast, and somebody else may repeat it, but there is one answer.
+    fn called_from(&mut self, at: SocketAddr) -> bool {
+        self.lan = Some(at);
+        if self.calling {
+            self.heard = true;
+            return false;
+        }
+        let lately = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+        if lately(self.answered) || lately(self.met) {
+            return false;
+        }
+        self.answered = Some(Instant::now());
+        true
+    }
 }
 
 struct Up {
@@ -104,12 +134,16 @@ struct Service {
     gate: Gate,
     up: Option<Up>,
     peers: BTreeMap<Id, Peer>,
+    /// Removed ones being told so. Until then the endpoint stays.
+    parting: BTreeMap<Id, AbortHandle>,
     pairing: Pairing,
     pair_task: Option<AbortHandle>,
     answer: Option<watch::Sender<Option<bool>>>,
     /// The number of the pairing under way.
     turn: u64,
     called: Option<Instant>,
+    /// How many that are out are here and being told.
+    saying: u32,
     leaving: bool,
     tx: mpsc::UnboundedSender<Ev>,
     shown: Option<Status>,
@@ -131,7 +165,11 @@ pub async fn run(o: Options, mut msgs: mpsc::UnboundedReceiver<String>) -> std::
             }
         }
     });
-    let mut s = Service { o, cfg, store, gate: Gate::default(), up: None, peers: BTreeMap::new(), pairing: Pairing::None, pair_task: None, answer: None, turn: 0, called: None, leaving: false, tx, shown: None };
+    let mut s = Service { o, cfg, store, gate: Gate::default(), up: None, peers: BTreeMap::new(), parting: BTreeMap::new(), pairing: Pairing::None, pair_task: None, answer: None, turn: 0, called: None, saying: 0, leaving: false, tx, shown: None };
+    if !s.store.borrow().is_member(&s.store.borrow().id()) {
+        // Stopped while it was leaving.
+        s.reset();
+    }
     s.look();
     s.refresh().await;
     let (mut wall, mut clock) = (now(), Instant::now());
@@ -192,6 +230,10 @@ impl Service {
     /// Brings the endpoint up or down as the group asks, and the gate up to date.
     async fn refresh(&mut self) {
         self.gate.set(&self.store.borrow());
+        let me = self.store.borrow().id();
+        if self.up.as_ref().is_some_and(|u| u.ep.id().as_bytes() != &me.0) {
+            self.close_all();
+        }
         let others = self.store.borrow().others();
         self.peers.retain(|id, p| {
             let stays = others.contains(id);
@@ -205,6 +247,9 @@ impl Service {
             self.peers.entry(*id).or_default();
         }
         if others.is_empty() {
+            if !self.parting.is_empty() {
+                return;
+            }
             if let Some(ep) = self.down() {
                 spawn_local(async move { ep.close().await });
             }
@@ -280,6 +325,7 @@ impl Service {
     fn down(&mut self) -> Option<Endpoint> {
         let up = self.up.take()?;
         up.tasks.iter().for_each(|t| t.abort());
+        std::mem::take(&mut self.parting).into_values().for_each(|t| t.abort());
         for p in self.peers.values_mut() {
             p.tasks.drain(..).for_each(|t| t.abort());
             *p = Peer { state: if p.state == State::Busy { State::Away } else { p.state }, ..Peer::default() };
@@ -289,8 +335,14 @@ impl Service {
 
     /// Calls the others on the local network, after each of `secs`.
     fn call_out(&mut self, secs: &'static [u64]) {
+        let secret = self.store.borrow().group().key().map(|k| *k.secret());
+        if let Some(s) = secret {
+            self.call_with(s, secs);
+        }
+    }
+
+    fn call_with(&mut self, secret: [u8; 32], secs: &'static [u64]) {
         let Some(Up { ep, lan: Some(lan), .. }) = &self.up else { return };
-        let Some(secret) = self.store.borrow().group().key().map(|k| *k.secret()) else { return };
         let (lan, call) = (lan.clone(), Call::new(self.store.borrow().id(), net::port_of(ep), false));
         self.called = Some(Instant::now());
         spawn_local(async move {
@@ -308,6 +360,7 @@ impl Service {
         let way = self.way();
         let Some(up) = &self.up else { return };
         let Some(p) = self.peers.get_mut(&id) else { return };
+        p.heard = false;
         if p.calling {
             p.again = true;
             return;
@@ -346,6 +399,51 @@ impl Service {
         if ids.iter().any(|id| !self.peers[id].calling) {
             self.call_out(&[0]);
         }
+    }
+
+    /// Tells `id`, which is out, that it is: goes there, and is there for it to come. For
+    /// a short time ([`FAREWELL`]); after that it hears when the two meet.
+    fn part(&mut self, id: Id, known: &[SocketAddr], relay: &str) {
+        let Some(up) = &self.up else { return };
+        let Some(words) = self.store.borrow().farewell(&id) else { return };
+        let to = net::route(&up.ep, &self.way(), &id, known, relay);
+        let (ep, tx) = (up.ep.clone(), self.tx.clone());
+        let t = spawn_local(async move {
+            let told = async {
+                loop {
+                    if let Some(to) = &to {
+                        if net::go_and_part(&ep, to.clone(), &words).await {
+                            return;
+                        }
+                    }
+                    sleep(Duration::from_millis(300)).await;
+                }
+            };
+            let told = timeout(FAREWELL, told).await.is_ok();
+            let _ = tx.send(if told { Ev::Told(id) } else { Ev::Parted(id) });
+        });
+        if let Some(old) = self.parting.insert(id, t.abort_handle()) {
+            old.abort();
+        }
+    }
+
+    async fn remove(&mut self, id: Id) {
+        let Some(p) = self.peers.get(&id) else { return };
+        // Where it is, and the key it knows, before both are forgotten.
+        let (known, relay, secret) = {
+            let store = self.store.borrow();
+            let about = store.about(&id);
+            (p.lan.into_iter().chain(about.addrs.iter().filter_map(|a| a.parse().ok())).collect::<Vec<SocketAddr>>(), about.relay, store.group().key().map(|k| *k.secret()))
+        };
+        self.store.borrow_mut().remove(id, now());
+        self.gate.set(&self.store.borrow());
+        self.part(id, &known, &relay);
+        self.refresh().await;
+        if let Some(s) = secret {
+            // It may have another address by now: it hears this and comes.
+            self.call_with(s, &[0]);
+        }
+        self.push(None);
     }
 
     async fn look_for_the_others(&mut self, all: bool) {
@@ -394,7 +492,19 @@ impl Service {
             Ev::Heard(b, from) => self.heard(&b, from),
             Ev::Came(conn) => {
                 let id = net::id_of(&conn);
-                let Some(p) = self.peers.get_mut(&id) else { return conn.close(1u32.into(), b"") };
+                let Some(p) = self.peers.get_mut(&id) else {
+                    let Some(words) = self.store.borrow().farewell(&id) else { return conn.close(1u32.into(), b"") };
+                    if self.saying >= 4 {
+                        return conn.close(0u32.into(), b"");
+                    }
+                    self.saying += 1;
+                    let tx = self.tx.clone();
+                    spawn_local(async move {
+                        let told = net::part(&conn, &words, false).await;
+                        let _ = tx.send(Ev::Said(id, told));
+                    });
+                    return;
+                };
                 p.tasks.retain(|t| !t.is_finished());
                 if p.tasks.len() > 4 {
                     return conn.close(0u32.into(), b"");
@@ -427,10 +537,6 @@ impl Service {
                 }
             }
             Ev::Paired(turn, done) => {
-                // Also after a failure: it may have ended with a new key.
-                if done == Err(Trouble::Removed) {
-                    self.close_all();
-                }
                 if turn == self.turn {
                     self.pair_task = None;
                     self.answer = None;
@@ -442,6 +548,21 @@ impl Service {
                 self.look();
                 self.refresh().await;
                 self.push(None);
+            }
+            Ev::News => {
+                self.refresh().await;
+                self.push(None);
+            }
+            Ev::Said(id, told) => {
+                self.saying -= 1;
+                if told {
+                    self.told(id).await;
+                }
+            }
+            Ev::Told(id) => self.told(id).await,
+            Ev::Parted(id) => {
+                self.parting.remove(&id);
+                self.refresh().await;
             }
             Ev::Left => {
                 if std::mem::take(&mut self.leaving) {
@@ -457,14 +578,24 @@ impl Service {
         let me = store.id();
         drop(store);
         let Some((c, at)) = call.filter(|(c, _)| c.id != me) else { return };
-        let Some(p) = self.peers.get_mut(&c.id) else { return };
-        p.lan = Some(at);
-        // A call repeated by somebody else leads here too, but not more than this often.
-        let lately = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
-        if !lately(p.answered) && !lately(p.met) {
-            p.answered = Some(Instant::now());
-            self.dial(c.id);
+        match self.peers.get_mut(&c.id) {
+            Some(p) => {
+                if p.called_from(at) {
+                    self.dial(c.id);
+                }
+            }
+            // One that is out and is back now.
+            None if !self.parting.contains_key(&c.id) => self.part(c.id, &[at], ""),
+            None => {}
         }
+    }
+
+    async fn told(&mut self, id: Id) {
+        self.store.borrow_mut().told(&id);
+        if let Some(t) = self.parting.remove(&id) {
+            t.abort();
+        }
+        self.refresh().await;
     }
 
     async fn met(&mut self, id: Id, called: bool, done: Result<(Taken, bool), Fault>) {
@@ -472,7 +603,7 @@ impl Service {
         if called {
             p.calling = false;
         }
-        let again = called && std::mem::take(&mut p.again);
+        let again = called && (std::mem::take(&mut p.again) || (std::mem::take(&mut p.heard) && done.is_err()));
         match done {
             Ok((taken, relayed)) => {
                 p.state = State::Synced;
@@ -489,9 +620,17 @@ impl Service {
                 }
             }
             Err(Fault::Removed) if self.leaving => {}
+            // Said to the key before this one: a pairing brought the news already.
+            Err(Fault::Removed) if self.up.as_ref().is_none_or(|u| u.ep.id().as_bytes() != &self.store.borrow().id().0) => {
+                self.refresh().await;
+                return;
+            }
             Err(Fault::Removed) => {
                 self.start_anew().await;
-                self.pairing = Pairing::Failed { why: Trouble::Removed };
+                // One that is being paired again hears it in the midst of that.
+                if self.pair_task.is_none() {
+                    self.pairing = Pairing::Failed { why: Trouble::Removed };
+                }
                 return;
             }
             Err(f) => {
@@ -504,7 +643,7 @@ impl Service {
                     _ if known => State::Synced,
                     _ => State::Away,
                 };
-                if called && !known {
+                if called && !known && !again {
                     p.lan = None;
                 }
                 self.refresh().await;
@@ -522,10 +661,14 @@ impl Service {
     /// This computer is out of its group: a new key, nobody paired.
     async fn start_anew(&mut self) {
         self.close_all();
+        self.reset();
+        self.refresh().await;
+    }
+
+    fn reset(&mut self) {
         if let Err(e) = self.store.borrow_mut().reset() {
             eprintln!("lite-sync: {e}");
         }
-        self.refresh().await;
     }
 
     fn close_all(&mut self) {
@@ -582,9 +725,9 @@ impl Service {
                     self.refresh().await;
                 }
             }
-            "pair" => self.pair(None),
+            "pair" => self.pair(None).await,
             "join" => match Link::read(rest) {
-                Some(l) => self.pair(Some(l)),
+                Some(l) => self.pair(Some(l)).await,
                 None => {
                     self.stop_pairing();
                     self.pairing = Pairing::Failed { why: Trouble::Code };
@@ -598,10 +741,8 @@ impl Service {
             }
             "pair-stop" => self.stop_pairing(),
             "remove" => {
-                if let Some(id) = rest.parse::<Id>().ok().filter(|id| self.peers.contains_key(id)) {
-                    self.store.borrow_mut().remove(id, now());
-                    self.refresh().await;
-                    self.push(None);
+                if let (Ok(id), false) = (rest.parse::<Id>(), self.leaving) {
+                    self.remove(id).await;
                 }
             }
             "leave" => {
@@ -611,7 +752,7 @@ impl Service {
                     self.dial_all();
                     let tx = self.tx.clone();
                     spawn_local(async move {
-                        sleep(Duration::from_secs(4)).await;
+                        sleep(FAREWELL).await;
                         let _ = tx.send(Ev::Left);
                     });
                 }
@@ -655,8 +796,12 @@ impl Service {
     }
 
     /// Shows a code, or goes to the computer that shows `link`'s.
-    fn pair(&mut self, link: Option<Link>) {
+    async fn pair(&mut self, link: Option<Link>) {
         self.stop_pairing();
+        if std::mem::take(&mut self.leaving) {
+            // Now, not with the pairing half done.
+            self.start_anew().await;
+        }
         let shows = link.is_none();
         let link = link.unwrap_or_else(|| Link { code: Code::new(), addrs: Vec::new() });
         self.pairing = if shows { Pairing::Code { code: link.code.shown(), link: link.text(), until: now() + CODE_LIVES * 1000 } } else { Pairing::Joining };
@@ -664,7 +809,11 @@ impl Service {
         self.answer = Some(answer);
         let (tx, turn) = (self.tx.clone(), self.turn);
         let (ask, mut asked) = mpsc::unbounded_channel();
-        let work = pair_up(shows, link, self.way(), self.store.clone(), self.cfg.shown_name(), Person { ask, answer: said }, tx.clone(), turn);
+        let say = tx.clone();
+        let news = Box::new(move || {
+            let _ = say.send(Ev::News);
+        });
+        let work = pair_up(shows, link, self.way(), self.store.clone(), self.cfg.shown_name(), Person { ask, answer: said, news }, tx.clone(), turn);
         let t = spawn_local(async move {
             tokio::pin!(work);
             loop {
@@ -737,4 +886,29 @@ async fn pair_up(shows: bool, link: Link, way: Way, store: Rc<RefCell<Store>>, n
     };
     let _ = timeout(Duration::from_secs(3), ep.close()).await;
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_heard_twice_is_answered_once() {
+        let at: SocketAddr = "127.0.0.1:4000".parse().unwrap();
+        let mut p = Peer::default();
+        // By multicast and by broadcast.
+        assert!(p.called_from(at));
+        assert!(!p.called_from(at));
+        // Heard while an exchange runs: no second one after it.
+        p.answered = None;
+        p.calling = true;
+        assert!(!p.called_from(at) && !p.called_from(at));
+        assert!(!p.again && p.heard);
+        // And not right after one.
+        p.calling = false;
+        p.met = Some(Instant::now());
+        assert!(!p.called_from(at));
+        p.met = Instant::now().checked_sub(Duration::from_secs(3));
+        assert!(p.called_from(at));
+    }
 }

@@ -215,6 +215,11 @@ impl Group {
         self.roster().members.contains_key(id)
     }
 
+    /// Did `id` go by itself?
+    pub fn left(&self, id: &Id) -> bool {
+        self.ops.iter().any(|o| o.by == *id && matches!(&o.act, Act::Remove { id: out, .. } if out == id))
+    }
+
     fn fresh_key(&mut self) {
         let secret = Zeroizing::new(random());
         let epoch = self.keys.iter().map(|k| k.epoch).max().unwrap_or(0).saturating_add(1);
