@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Uvoženih fotografij: {count}",
   "plugin.photos.toast.savedCopy": "Shranjeno: {path}",
   "plugin.photos.widget.yearsAgo.one": "Lani",
-  "plugin.photos.widget.yearsAgo.other": "Pred {n} leti"
+  "plugin.photos.widget.yearsAgo.other": "Pred {n} leti",
+  "lite.background.set": "Nastavi kot ozadje",
+  "settings.appearance.background.updated": "Slika ozadja posodobljena"
 }

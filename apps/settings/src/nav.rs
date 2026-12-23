@@ -13,11 +13,14 @@ use lite_ui::i18n;
 pub enum Cat {
     Appearance,
     Desktop,
+    Input,
     Display,
     Sound,
     Network,
     Sync,
     Assistant,
+    /// The MCP servers: under Assistant, not in the sidebar.
+    Tools,
     Voice,
     Apps,
     Language,
@@ -25,7 +28,7 @@ pub enum Cat {
     About,
 }
 
-pub const CATS: [Cat; 12] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Apps, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 13] = [Cat::Appearance, Cat::Desktop, Cat::Input, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Apps, Cat::Language, Cat::Updates, Cat::About];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -33,11 +36,13 @@ impl Cat {
         match self {
             Cat::Appearance => "appearance",
             Cat::Desktop => "desktop",
+            Cat::Input => "input",
             Cat::Display => "display",
             Cat::Sound => "sound",
             Cat::Network => "network",
             Cat::Sync => "sync",
             Cat::Assistant => "assistant",
+            Cat::Tools => "tools",
             Cat::Voice => "voice",
             Cat::Apps => "apps",
             Cat::Language => "language",
@@ -47,7 +52,16 @@ impl Cat {
     }
 
     pub fn from_id(id: &str) -> Option<Cat> {
-        CATS.into_iter().find(|c| c.id() == id.trim())
+        CATS.into_iter().chain([Cat::Tools]).find(|c| c.id() == id.trim())
+    }
+
+    /// The sidebar's category this page belongs to.
+    pub fn shown_as(self) -> Cat {
+        if self == Cat::Tools {
+            Cat::Assistant
+        } else {
+            self
+        }
     }
 
     /// Its icon in the icon library.
@@ -55,11 +69,13 @@ impl Cat {
         match self {
             Cat::Appearance => "ui/droplet",
             Cat::Desktop => "ui/grid",
+            Cat::Input => "ui/keyboard",
             Cat::Display => "ui/monitor",
             Cat::Sound => "hud/volume-2",
             Cat::Network => "hud/wifi-3",
             Cat::Sync => "ui/refresh",
             Cat::Assistant => "ui/message-circle",
+            Cat::Tools => "ui/plugins",
             Cat::Voice => "ui/mic",
             Cat::Apps => "ui/launcher",
             Cat::Language => "ui/globe",
@@ -73,11 +89,13 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance",
             Cat::Desktop => "settings.section.desktop",
+            Cat::Input => "lite.settings.section.input",
             Cat::Display => "common.display",
             Cat::Sound => "hud.sound",
             Cat::Network => "hud.network",
             Cat::Sync => "lite.settings.section.sync",
             Cat::Assistant => "settings.section.assistant",
+            Cat::Tools => "lite.settings.section.tools",
             Cat::Voice => "settings.section.voice",
             Cat::Apps => "lite.settings.section.apps",
             Cat::Language => "lite.settings.section.language",
@@ -90,11 +108,13 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance.desc",
             Cat::Desktop => "lite.settings.section.desktop.desc",
+            Cat::Input => "lite.settings.section.input.desc",
             Cat::Display => "lite.settings.section.display.desc",
             Cat::Sound => "lite.settings.section.sound.desc",
             Cat::Network => "lite.settings.section.network.desc",
             Cat::Sync => "lite.settings.section.sync.desc",
             Cat::Assistant => "settings.section.assistant.desc",
+            Cat::Tools => "lite.settings.section.tools.desc",
             Cat::Voice => "settings.section.voice.desc",
             Cat::Apps => "lite.settings.section.apps.desc",
             Cat::Language => "lite.settings.section.language.desc",
@@ -137,6 +157,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Appearance, "settings.appearance.glassBlur"),
     e(Cat::Appearance, "settings.appearance.windowOpacity"),
     ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
+    ea(Cat::Appearance, "settings.appearance.background.animated", "settings.appearance.background.heading"),
     e(Cat::Appearance, "lite.settings.icon_set"),
     e(Cat::Appearance, "lite.settings.tinted_icons"),
     e(Cat::Appearance, "lite.settings.orb_style"),
@@ -150,19 +171,19 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Desktop, "lite.settings.intellihide"),
     e(Cat::Desktop, "lite.settings.icon_size"),
     e(Cat::Desktop, "lite.settings.dock_apps"),
-    ea(Cat::Desktop, "settings.pointer.speed", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.naturalScroll", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.leftHanded", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.keyboard.hwLayout", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Desktop, "hud.clipboardHistory"),
     e(Cat::Desktop, "lite.settings.clipboard.keep"),
     e(Cat::Desktop, "lite.settings.clipboard.size"),
     e(Cat::Desktop, "lite.settings.widgets_edit"),
     e(Cat::Desktop, "lite.settings.widgets_add"),
+    ea(Cat::Input, "settings.pointer.speed", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.naturalScroll", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.leftHanded", "settings.section.pointer"),
+    ea(Cat::Input, "settings.keyboard.hwLayout", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Display, "settings.power.screenBrightness"),
     e(Cat::Display, "lite.settings.text_size"),
     e(Cat::Display, "lite.settings.screens"),
@@ -201,6 +222,9 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "settings.assistant.local.title"),
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
+    ea(Cat::Assistant, "lite.settings.section.tools", "lite.settings.tools.words"),
+    ea(Cat::Tools, "lite.settings.tools.add", "lite.settings.tools.words"),
+    ea(Cat::Tools, "lite.settings.tools.apps", "lite.settings.tools.words"),
     e(Cat::Voice, "settings.voice.language"),
     e(Cat::Apps, "lite.settings.apps.web"),
     e(Cat::Apps, "lite.settings.apps.mail"),
@@ -283,7 +307,7 @@ mod tests {
     fn every_key_has_a_message() {
         load();
         let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
-        for c in CATS {
+        for c in CATS.into_iter().chain([Cat::Tools]) {
             assert!(en.get(c.title_key()).is_some(), "{}", c.title_key());
             assert!(en.get(c.desc_key()).is_some(), "{}", c.desc_key());
             assert_eq!(Cat::from_id(c.id()), Some(c));
@@ -305,6 +329,7 @@ mod tests {
             include_str!("defaults.rs"),
             include_str!("pages.rs"),
             include_str!("sync.rs"),
+            include_str!("tools.rs"),
             include_str!("nav.rs"),
             include_str!("display.rs"),
             include_str!("lock.rs"),
@@ -337,6 +362,18 @@ mod tests {
             for part in src.split(call).skip(1) {
                 let key = format!("lite.settings.sync.{}", part.split('"').next().unwrap());
                 assert!(en.get(&key).is_some(), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_of_the_tools_page_is_in_the_catalog() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        let src = include_str!("tools.rs").split("#[cfg(test)]").next().unwrap();
+        for call in ["tr(\"", "named(\"", "\"lite.settings.tools."] {
+            for part in src.split(call).skip(1) {
+                let key = format!("lite.settings.tools.{}", part.split('"').next().unwrap());
+                assert!(key.contains('{') || en.get(&key).is_some() || en.get(format!("{key}.other")).is_some(), "{key}");
             }
         }
     }

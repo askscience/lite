@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Importováno {count} fotek",
   "plugin.photos.toast.savedCopy": "Uloženo: {path}",
   "plugin.photos.widget.yearsAgo.one": "Loni",
-  "plugin.photos.widget.yearsAgo.other": "Před {n} lety"
+  "plugin.photos.widget.yearsAgo.other": "Před {n} lety",
+  "lite.background.set": "Nastavit jako pozadí",
+  "settings.appearance.background.updated": "Obrázek pozadí aktualizován"
 }

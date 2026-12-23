@@ -748,11 +748,12 @@ impl Page {
         if qwen_tts::language(&self.cfg.language()).is_none() {
             lines.push(tr("qwenLanguage").to_string());
         }
-        if !ready {
-            lines.push(i18n::tf("settings.voice.qwen.notDownloaded", &[("model", name)]));
-            if engine {
-                lines.push(format!("{} · {}", download::size(qwen_tts::MODELS[i].size + qwen_tts::CODEC.size), download::from(download::HUB)));
+        if engine && !ready {
+            // Its row says the rest while it comes.
+            if self.qwen.job.is_none() {
+                lines.push(i18n::tf("settings.voice.qwen.notDownloaded", &[("model", name)]));
             }
+            lines.push(format!("{} · {}", download::size(qwen_tts::MODELS[i].size + qwen_tts::CODEC.size), download::from(download::HUB)));
         } else if engine {
             lines.push(if st.qwen_loaded { format!("{} {}.", i18n::tf("settings.voice.qwen.ready", &[("model", name), ("note", "")]), i18n::t("settings.remote.ts.running")) } else { i18n::t("settings.assistant.local.stopped").to_string() });
         }

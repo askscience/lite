@@ -402,7 +402,7 @@ impl Page {
         for l in &lines {
             y += hint(cv, text, x, y, w, l, false, &mut self.lines);
         }
-        y += GAP - 6.0;
+        y += GAP;
 
         // Where it was found, else where it would be looked for first.
         let place = |p: &Option<std::path::PathBuf>, usual: &str| p.as_ref().map_or_else(|| usual.to_string(), |p| p.display().to_string());

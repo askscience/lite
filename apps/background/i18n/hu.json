@@ -8,5 +8,6 @@
   "ctx.layout": "Elrendezés",
   "ctx.layoutTiling": "Csempézés",
   "ctx.layoutWindows": "Ablakok",
-  "widgets.edit": "Widgetek szerkesztése"
+  "widgets.edit": "Widgetek szerkesztése",
+  "settings.appearance.background.heading": "Háttér"
 }

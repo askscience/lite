@@ -25,13 +25,23 @@ pub enum Incoming {
 
 /// Reads the next non-empty line. `None` at end of input.
 pub fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<Option<Incoming>> {
+    read_line_max(r, buf, MAX_LINE)
+}
+
+/// The text of [`Incoming::Garbage`] for a line over the limit.
+pub const TOO_LONG: &str = "message too long";
+
+/// [`read_line`] with another limit for a line.
+pub fn read_line_max<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, max: usize) -> io::Result<Option<Incoming>> {
     loop {
         buf.clear();
-        let n = Read::take(&mut *r, MAX_LINE as u64 + 1).read_until(b'\n', buf)?;
+        // What a long message needed is not kept for the next ones.
+        buf.shrink_to(64 << 10);
+        let n = Read::take(&mut *r, max as u64 + 1).read_until(b'\n', buf)?;
         if n == 0 {
             return Ok(None);
         }
-        if buf.len() > MAX_LINE && buf.last() != Some(&b'\n') {
+        if buf.len() > max && buf.last() != Some(&b'\n') {
             // Skip the rest of the oversized line.
             let mut sink = Vec::new();
             loop {
@@ -41,7 +51,7 @@ pub fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<Option<
                     break;
                 }
             }
-            return Ok(Some(Incoming::Garbage("message too long".into())));
+            return Ok(Some(Incoming::Garbage(TOO_LONG.into())));
         }
         while matches!(buf.last(), Some(b'\n' | b'\r')) {
             buf.pop();

@@ -376,7 +376,6 @@ words).
 | `chat.card` | color | `@veil/5%` | Tool and ask cards |
 | `chat.card_edge` | color | `@veil/10%` | Card edges, field rules |
 | `chat.card_label` | color | `@muted` | Card labels (app, field names) |
-| `chat.card_error` | color | `@danger/12%` | A failed tool's card |
 | `chat.code` | color | `@shade/22%` | The call shown on an approval card |
 | `chat.ok` | color | `#3fb96e` | The outcome check of an answered card |
 | `chat.spinner_track` | color | `@veil/14%` | The working spinner's track |

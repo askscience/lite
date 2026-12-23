@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Importuota nuotraukų: {count}",
   "plugin.photos.toast.savedCopy": "Išsaugota: {path}",
   "plugin.photos.widget.yearsAgo.one": "Pernai",
-  "plugin.photos.widget.yearsAgo.other": "Prieš {n} m."
+  "plugin.photos.widget.yearsAgo.other": "Prieš {n} m.",
+  "lite.background.set": "Nustatyti kaip foną",
+  "settings.appearance.background.updated": "Fono vaizdas atnaujintas"
 }

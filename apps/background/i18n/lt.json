@@ -8,5 +8,6 @@
   "ctx.layout": "Išdėstymas",
   "ctx.layoutTiling": "Plytelės",
   "ctx.layoutWindows": "Langai",
-  "widgets.edit": "Redaguoti valdiklius"
+  "widgets.edit": "Redaguoti valdiklius",
+  "settings.appearance.background.heading": "Fonas"
 }

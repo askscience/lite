@@ -135,9 +135,12 @@ pub fn tools() -> Vec<Tool> {
             .read_only(),
         Tool::new("pdf_read", pdf_read)
             .title("Read a PDF")
-            .description("Read a PDF's text: one page, or every page joined under \"--- Page N ---\" heads. Returns content and page_count.")
+            .description("Read a PDF's text. Read ranges with pages (\"0-19\"), not page after page: one call returns as many pages as fit, under \"--- Page N ---\" heads (N from 1), and says where to continue (next_page). Without pages it starts from the first page. Returns content and page_count.")
             .aliases(&["read_pdf", "open_pdf"])
-            .schema(schema(json!({ "page": { "type": "integer", "minimum": 0, "description": "0-based page; omit for every page" } }), &[]))
+            .schema(schema(json!({
+                "pages": { "type": "string", "description": "0-based range: \"0-19\", \"20-\", \"0-3,8\"" },
+                "page": { "type": "integer", "minimum": 0, "description": "One 0-based page only" }
+            }), &[]))
             .read_only(),
         Tool::new("pdf_rotate", |a| {
             let degrees = a.param_i64("degrees").ok_or_else(|| bad("degrees required (a multiple of 90)"))? as i32;
@@ -286,25 +289,66 @@ fn pdf_list(_: &Value) -> Result<Value, ToolError> {
     Ok(json!({ "count": docs.len(), "documents": docs }))
 }
 
+/// Characters of text one `pdf_read` returns: about 6,000 tokens, so a small
+/// model's window holds it, and a few calls read a report.
+const READ_CHARS: usize = 24_000;
+
+/// The pages "0-19", "20-", "4" or "0-3,8" name (0-based, in order), in a PDF of
+/// `total` pages.
+fn page_range(s: &str, total: usize) -> Result<Vec<usize>, ToolError> {
+    let wrong = || bad(&format!("pages: write a 0-based range like \"0-19\" or \"20-\", not \"{s}\""));
+    let mut out = Vec::new();
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (from, to) = match part.split_once('-') {
+            Some((a, b)) => (a.trim(), b.trim()),
+            None => (part, part),
+        };
+        let from: usize = if from.is_empty() { 0 } else { from.parse().map_err(|_| wrong())? };
+        let to: usize = if to.is_empty() { total.saturating_sub(1) } else { to.parse().map_err(|_| wrong())? };
+        if from >= total {
+            return Err(bad(&format!("page {from} out of range: this PDF has pages 0 to {}", total.saturating_sub(1))));
+        }
+        if to < from {
+            return Err(wrong());
+        }
+        out.extend(from..=to.min(total - 1));
+    }
+    if out.is_empty() {
+        return Err(wrong());
+    }
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
 fn pdf_read(a: &Value) -> Result<Value, ToolError> {
     let path = resolve(a)?;
     let bytes = load(&path)?;
     let total = ops::page_count(&bytes)?;
-    let content = match a.param_u32("page") {
-        Some(p) => ops::extract_text(&bytes, p as usize)?,
-        None => {
-            let mut joined = String::new();
-            for (p, t) in ops::extract_all_text(&bytes)?.into_iter().enumerate() {
-                if !t.trim().is_empty() {
-                    if !joined.is_empty() {
-                        joined.push_str("\n\n");
-                    }
-                    joined.push_str(&format!("--- Page {} ---\n", p + 1));
-                    joined.push_str(&t);
-                }
-            }
-            joined
-        }
+    let mut out = json!({ "pdf_id": id_of(&path), "title": store::title_of(&path), "content": "", "page_count": total });
+    let range = a.param_str("pages").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if let (Some(p), None) = (a.param_u32("page"), &range) {
+        out["content"] = json!(ops::extract_text(&bytes, p as usize)?);
+        return Ok(out);
+    }
+    let wanted = match range {
+        Some(r) => page_range(&r, total)?,
+        None => (0..total).collect(),
     };
-    Ok(json!({ "pdf_id": id_of(&path), "title": store::title_of(&path), "content": content, "page_count": total }))
+    let read = lite_pdf_core::craft::text_within(&bytes, Some(&wanted), READ_CHARS)?;
+    let mut joined = String::new();
+    for (p, t) in read.iter().filter(|(_, t)| !t.trim().is_empty()) {
+        if !joined.is_empty() {
+            joined.push_str("\n\n");
+        }
+        joined.push_str(&format!("--- Page {} ---\n", p + 1));
+        joined.push_str(t);
+    }
+    if let Some(&next) = wanted.get(read.len()) {
+        let last = wanted[wanted.len() - 1];
+        out["next_page"] = json!(next);
+        out["truncated"] = json!(format!("Truncated: continue from page {next} with pages \"{next}-{last}\", if you need more."));
+    }
+    out["content"] = json!(joined);
+    Ok(out)
 }

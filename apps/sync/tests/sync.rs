@@ -164,6 +164,9 @@ fn a_code_pairs_two_and_their_settings_follow_each_other() {
         let (a, mut b) = (Pc::new("Desk", None), Pc::new("Netbook", None));
         a.put("settings.conf", "dock=0\ndock_size=2\nlock_after=30\n");
         a.put("ai.json", r#"{"openai_api_key":"SECRET"}"#);
+        // The MCP servers: their secrets, and commands that would run there.
+        a.put("mcp.json", r#"{"servers":[{"id":"x","command":"SECRET-program","env":{"KEY":"SECRET"}}]}"#);
+        a.put("mcp-tokens.json", r#"{"x":{"access":"SECRET"}}"#);
         a.put("theme.json", r##"{"extends":"light","palette":{"accent":"#c0ffee"}}"##);
         b.put("settings.conf", "dock=1\nwindow_menu=single\ndock_size=0\n");
         pair(&a, &b).await;
@@ -198,7 +201,8 @@ fn a_code_pairs_two_and_their_settings_follow_each_other() {
         b.start();
         b.until("what was missed", |b| b.text("settings.conf").contains("gap=9") && b.text("themes/mine.json").contains("Mine")).await;
         a.until("what b did alone", |a| a.text("settings.conf").contains("window_menu=off")).await;
-        // The secret is nowhere on b, in no file.
+        // The secrets are nowhere on b, in no file, and the servers neither.
+        assert!(!b.file("mcp.json").exists() && !b.file("mcp-tokens.json").exists());
         let mut dirs = vec![b.dir.path().to_path_buf()];
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(d).unwrap().flatten() {

@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "{count} fotografii importate",
   "plugin.photos.toast.savedCopy": "Salvat: {path}",
   "plugin.photos.widget.yearsAgo.one": "Anul trecut",
-  "plugin.photos.widget.yearsAgo.other": "Acum {n} ani"
+  "plugin.photos.widget.yearsAgo.other": "Acum {n} ani",
+  "lite.background.set": "Setează ca fundal",
+  "settings.appearance.background.updated": "Imaginea de fundal a fost actualizată"
 }

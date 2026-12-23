@@ -1,5 +1,5 @@
-//! Desktop › Mouse and touchpad, Physical keyboard: LiteAura's Settings › Mouse &
-//! touchpad on sway ([`lite_core::input`]). Only the devices the machine has show.
+//! Mouse, touchpad, keyboard: LiteAura's Settings › Mouse & touchpad and its physical
+//! keyboard on sway ([`lite_core::input`]). Only the devices the machine has show.
 
 use lite_core::input::{self, Input, Now, Pad};
 use lite_ui::layout::{Pos, GROUP_GAP};
