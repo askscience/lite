@@ -56,6 +56,9 @@ impl Work {
 
     fn read(path: PathBuf) -> Result<Work, ToolError> {
         let l = doc::load(&path.file_name().unwrap_or_default().to_string_lossy(), std::fs::read(&path)?).map_err(|e| if e == doc::LOCKED { err(format!("{e}: only the user can open it, in Calc")) } else { err(e) })?;
+        if l.damaged.is_some() {
+            return Err(err("the file is damaged: Calc can open what is left of it and save that as a new file"));
+        }
         Ok(Work { path, format: l.format, base: Some(l.wb.clone()), wb: l.wb, file: Some(l.file), lock: l.lock })
     }
 
@@ -74,7 +77,7 @@ impl Work {
 
     fn save(&mut self, a: &Value) -> Result<(), ToolError> {
         self.wb.validate().map_err(err)?;
-        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone() };
+        let l = Loaded { wb: self.wb.clone(), format: self.format, file: self.file.clone().unwrap_or_default(), base: self.base.clone(), lock: self.lock.clone(), damaged: None };
         let d = if self.file.is_some() { Doc::opened(l, None, "", crate::locale()) } else { Doc::new(l.wb, "", crate::locale()) };
         let snap = d.snap();
         let w = snap.encode(self.format).map_err(err)?;

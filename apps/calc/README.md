@@ -58,6 +58,9 @@ says so. Protected files are opened with their password and stay protected. Save
 atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
 
+A damaged file opens with what is left of it as a new workbook, as in lite-word; the file
+itself is not touched.
+
 A formula with a function Calc does not know keeps showing the value the file has for it,
 as long as the cells it reads stay the same.
 

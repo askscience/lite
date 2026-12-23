@@ -14,6 +14,7 @@
   "lite.office.saved": "Enregistré",
   "lite.office.saveFailed": "Impossible d'enregistrer",
   "lite.office.openFailed": "Impossible d'ouvrir le fichier",
+  "lite.office.damaged": "Le fichier est endommagé. Voici ce qui a pu être lu ; l’enregistrement crée un nouveau fichier.",
   "lite.office.changed.title": "Enregistrer les modifications ?",
   "lite.office.changed.body": "Les modifications de « {name} » seront perdues si vous ne les enregistrez pas.",
   "lite.office.lost.title": "L'enregistrement supprimerait du contenu",

@@ -14,6 +14,7 @@
   "lite.office.saved": "Сохранено",
   "lite.office.saveFailed": "Не удалось сохранить",
   "lite.office.openFailed": "Не удалось открыть файл",
+  "lite.office.damaged": "Файл повреждён. Это то, что удалось прочитать; при сохранении создаётся новый файл.",
   "lite.office.changed.title": "Сохранить изменения?",
   "lite.office.changed.body": "Изменения в «{name}» будут потеряны, если их не сохранить.",
   "lite.office.lost.title": "При сохранении часть содержимого пропадёт",

@@ -548,6 +548,10 @@ impl Word {
                                 self.recover_due = Some(Instant::now());
                                 STORE.drop_recovered(&r);
                             }
+                            None if d.path.is_none() => {
+                                self.show(cx, *d);
+                                self.sh.say(cx, t("lite.office.damaged"), true);
+                            }
                             None => {
                                 self.show(cx, *d);
                                 STORE.touch(&path);

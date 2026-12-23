@@ -14,6 +14,7 @@
   "lite.office.saved": "Sparad",
   "lite.office.saveFailed": "Det gick inte att spara",
   "lite.office.openFailed": "Kunde inte öppna filen",
+  "lite.office.damaged": "Filen är skadad. Detta gick att läsa; när du sparar skapas en ny fil.",
   "lite.office.changed.title": "Spara ändringarna?",
   "lite.office.changed.body": "Ändringarna i ”{name}” går förlorade om du inte sparar dem.",
   "lite.office.lost.title": "Att spara skulle ta bort innehåll",

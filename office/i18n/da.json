@@ -14,6 +14,7 @@
   "lite.office.saved": "Gemt",
   "lite.office.saveFailed": "Kunne ikke gemme",
   "lite.office.openFailed": "Kunne ikke åbne filen",
+  "lite.office.damaged": "Filen er beskadiget. Dette kunne læses; når du gemmer, oprettes en ny fil.",
   "lite.office.changed.title": "Gem ændringerne?",
   "lite.office.changed.body": "Ændringerne i “{name}” går tabt, hvis du ikke gemmer dem.",
   "lite.office.lost.title": "Hvis du gemmer, fjernes indhold",

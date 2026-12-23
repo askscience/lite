@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvato",
   "lite.office.saveFailed": "Impossibile salvare",
   "lite.office.openFailed": "Impossibile aprire il file",
+  "lite.office.damaged": "Il file è danneggiato. Questo è ciò che si è potuto leggere; salvando si crea un file nuovo.",
   "lite.office.changed.title": "Salvare le modifiche?",
   "lite.office.changed.body": "Le modifiche a “{name}” vanno perse se non le salvi.",
   "lite.office.lost.title": "Il salvataggio toglierebbe contenuti",

@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvo",
   "lite.office.saveFailed": "Não foi possível guardar",
   "lite.office.openFailed": "Não foi possível abrir o arquivo",
+  "lite.office.damaged": "O ficheiro está danificado. Isto foi o que se conseguiu ler; ao guardar cria-se um ficheiro novo.",
   "lite.office.changed.title": "Guardar as alterações?",
   "lite.office.changed.body": "As alterações a “{name}” perdem-se se não as guardar.",
   "lite.office.lost.title": "Guardar removeria conteúdo",

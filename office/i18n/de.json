@@ -14,6 +14,7 @@
   "lite.office.saved": "Gespeichert",
   "lite.office.saveFailed": "Speichern fehlgeschlagen",
   "lite.office.openFailed": "Die Datei konnte nicht geöffnet werden",
+  "lite.office.damaged": "Die Datei ist beschädigt. Das konnte gelesen werden; beim Speichern entsteht eine neue Datei.",
   "lite.office.changed.title": "Änderungen speichern?",
   "lite.office.changed.body": "Die Änderungen an „{name}“ gehen verloren, wenn du sie nicht speicherst.",
   "lite.office.lost.title": "Speichern würde Inhalte entfernen",

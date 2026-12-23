@@ -14,6 +14,7 @@
   "lite.office.saved": "Запазено",
   "lite.office.saveFailed": "Неуспешно запазване",
   "lite.office.openFailed": "Файлът не можа да се отвори",
+  "lite.office.damaged": "Файлът е повреден. Това е, което можа да се прочете; записването създава нов файл.",
   "lite.office.changed.title": "Да се запазят ли промените?",
   "lite.office.changed.body": "Промените в „{name}“ ще се загубят, ако не ги запазите.",
   "lite.office.lost.title": "Запазването би премахнало съдържание",

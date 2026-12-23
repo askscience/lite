@@ -423,6 +423,11 @@ impl Calc {
                         }
                         (Ok(l), None) => {
                             let d = Doc::opened(*l, Some(path.clone()), &files::title_of(&path), locale());
+                            if d.path.is_none() {
+                                self.show(cx, d);
+                                self.sh.say(cx, t("lite.office.damaged"), true);
+                                continue;
+                            }
                             self.show(cx, d);
                             STORE.touch(&path);
                             notify_widgets();

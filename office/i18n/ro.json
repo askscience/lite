@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvat",
   "lite.office.saveFailed": "Nu s-a putut salva",
   "lite.office.openFailed": "Fișierul nu a putut fi deschis",
+  "lite.office.damaged": "Fișierul este deteriorat. Aceasta este partea care a putut fi citită; la salvare se creează un fișier nou.",
   "lite.office.changed.title": "Salvezi modificările?",
   "lite.office.changed.body": "Modificările din „{name}” se pierd dacă nu le salvezi.",
   "lite.office.lost.title": "Salvarea ar elimina conținut",

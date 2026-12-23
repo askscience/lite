@@ -22,7 +22,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::numfmt;
+use crate::functions;
 
 /// The largest sheet: rows and columns.
 pub const MAX_ROWS: u32 = 1_048_576;
@@ -255,7 +255,7 @@ pub struct Key {
 }
 
 impl Key {
-    fn at(sheet: u16, p: Pos) -> Key {
+    pub(crate) fn at(sheet: u16, p: Pos) -> Key {
         Key { sheet, row: p.row, col: p.col }
     }
 }
@@ -1705,6 +1705,7 @@ pub fn formula_results_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::numfmt;
 
     fn sheet(pairs: &[(&str, &str)]) -> BTreeMap<String, Value> {
         let cells: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();

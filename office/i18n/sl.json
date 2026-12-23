@@ -14,6 +14,7 @@
   "lite.office.saved": "Shranjeno",
   "lite.office.saveFailed": "Shranjevanje ni uspelo",
   "lite.office.openFailed": "Datoteke ni bilo mogoče odpreti",
+  "lite.office.damaged": "Datoteka je poškodovana. To je bilo mogoče prebrati; ob shranjevanju nastane nova datoteka.",
   "lite.office.changed.title": "Želite shraniti spremembe?",
   "lite.office.changed.body": "Spremembe v »{name}« bodo izgubljene, če jih ne shranite.",
   "lite.office.lost.title": "Shranjevanje bi odstranilo vsebino",

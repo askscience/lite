@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvestatud",
   "lite.office.saveFailed": "Salvestamine ebaõnnestus",
   "lite.office.openFailed": "Faili ei saanud avada",
+  "lite.office.damaged": "Fail on kahjustatud. See on see, mida õnnestus lugeda; salvestamisel luuakse uus fail.",
   "lite.office.changed.title": "Kas salvestada muudatused?",
   "lite.office.changed.body": "Faili „{name}“ muudatused lähevad kaotsi, kui sa neid ei salvesta.",
   "lite.office.lost.title": "Salvestamine eemaldaks sisu",

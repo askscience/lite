@@ -14,6 +14,7 @@ use lite_calc_core::{ods_chart, ods_io, store, xlsx};
 use lite_office::crypt::{self, Lock};
 use lite_office::files;
 use lite_office::keep::{self, Lost};
+use lite_office::repair;
 use lite_ui::grid::Block;
 
 const UNDO_MAX: usize = 200;
@@ -116,10 +117,30 @@ pub struct Loaded {
     /// The workbook as `file` has it, when `wb` was changed since.
     pub base: Option<Workbook>,
     pub lock: Option<Lock>,
+    /// The file could only be read in part ([`lite_office::repair`]).
+    pub damaged: Option<Damage>,
 }
 
-/// Reads a file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Damage {
+    /// Only its list of parts was missing: the rest can still be edited in place.
+    List,
+    /// Parts are missing: it has to be written anew.
+    Parts,
+}
+
+/// Reads a file; of a damaged package what is left of it.
 pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
+    let bytes = Arc::new(bytes);
+    load_whole(name, bytes.clone()).or_else(|e| {
+        let Some(r) = (e != LOCKED && keep::is_package(&bytes)).then(|| repair::package(&bytes)).flatten() else { return Err(e) };
+        let mut l = load_whole(name, Arc::new(r.file)).map_err(|_| e)?;
+        l.damaged = Some(if r.whole { Damage::List } else { Damage::Parts });
+        Ok(l)
+    })
+}
+
+fn load_whole(name: &str, bytes: Arc<Vec<u8>>) -> Result<Loaded, String> {
     if crypt::protected(&bytes).is_some() {
         let known = crypt::open_known(&bytes).ok_or(LOCKED)?;
         return unlocked(name, known).map_err(|e| e.to_string());
@@ -132,7 +153,7 @@ pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
             if bytes.contains(&0) {
                 return Err("not a spreadsheet".into());
             }
-            let text = String::from_utf8(bytes.clone()).unwrap_or_else(|e| e.into_bytes().iter().map(|b| *b as char).collect());
+            let text = std::str::from_utf8(&bytes).map_or_else(|_| bytes.iter().map(|b| *b as char).collect(), str::to_string);
             (store::import_csv(text.trim_start_matches('\u{feff}'), &files::title_of(Path::new(name))), Format::Csv)
         }
     };
@@ -142,7 +163,7 @@ pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
         s.charts.iter_mut().enumerate().for_each(|(i, c)| c.id = format!("c{}", i + 1));
     }
     wb.mark();
-    Ok(Loaded { wb, format, file: Arc::new(bytes), base: None, lock: None })
+    Ok(Loaded { wb, format, file: bytes, base: None, lock: None, damaged: None })
 }
 
 fn read_ods(bytes: &[u8]) -> Result<Workbook, String> {
@@ -367,8 +388,16 @@ impl Doc {
     pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str, loc: Locale) -> Doc {
         let mut d = Doc::new(l.wb, title, loc);
         let base = l.base.or_else(|| Some(d.wb.clone()));
+        // A damaged file stays as it is: what was read of it is a new document.
+        let path = path.filter(|_| l.damaged.is_none());
         d.mtime = path.as_deref().and_then(files::mtime);
         (d.path, d.format, d.file, d.base, d.lock) = (path, l.format, Some(l.file), base, l.lock);
+        if l.damaged == Some(Damage::Parts) {
+            (d.file, d.base) = (None, None);
+        }
+        if l.damaged.is_some() {
+            d.set_dirty();
+        }
         d
     }
 
@@ -1111,6 +1140,14 @@ mod tests {
             Ok(l) => l,
             Err(e) => return say(serde_json::json!({ "refused": e })),
         };
+        if let Some(x) = l.damaged {
+            // What is left of it, saved as a new file.
+            let cells: usize = l.wb.sheets.iter().map(|s| s.cells.len()).sum();
+            let format = l.format;
+            let b = Doc::opened(l, None, "x", loc).snap().encode(format).unwrap().bytes;
+            let same = load(&name, b).is_ok_and(|r| r.damaged.is_none() && r.wb.sheets.iter().map(|s| s.cells.len()).sum::<usize>() == cells);
+            return say(serde_json::json!({ "damaged": format!("{x:?}"), "same": same, "cells": cells }));
+        }
         let ms = t.elapsed().as_millis() as u64;
         let format = l.format;
         let d = Doc::opened(l, None, "x", loc);

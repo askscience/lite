@@ -294,7 +294,7 @@ def one(exe, app, f, out, secs, mem):
         return r
     r.update(json.loads(res.read_text()))
     r["notes"] = [l for l in (p.stdout + p.stderr).splitlines() if l.startswith("splice:")]
-    if "refused" in r:
+    if "refused" in r or "damaged" in r:
         return r
     if "edits" in r:
         try:
@@ -397,6 +397,12 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         rs = list(ex.map(lambda f: kept(a.resume, exe, a.app, f, a.out.resolve(), a.seconds, a.memory), files))
     a.out.joinpath("report.json").write_text(json.dumps(rs, indent=1))
+    for r in rs:
+        if "damaged" in r:
+            print("  DAMAGED", r["file"], {k: v for k, v in r.items() if k not in ("file", "notes")})
+        elif "refused" in r:
+            print("  REFUSED", r["file"], r["refused"][:160])
+    rs = [r for r in rs if "damaged" not in r]
     if any("edits" in r for r in rs):
         return edits(rs)
     ok = [r for r in rs if "crash" not in r and "refused" not in r]

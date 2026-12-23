@@ -14,6 +14,7 @@
   "lite.office.saved": "Guardado",
   "lite.office.saveFailed": "No se pudo guardar",
   "lite.office.openFailed": "No se ha podido abrir el archivo",
+  "lite.office.damaged": "El archivo está dañado. Esto es lo que se ha podido leer; al guardar se crea un archivo nuevo.",
   "lite.office.changed.title": "¿Guardar los cambios?",
   "lite.office.changed.body": "Los cambios de «{name}» se perderán si no los guardas.",
   "lite.office.lost.title": "Guardar eliminaría contenido",

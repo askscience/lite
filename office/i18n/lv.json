@@ -14,6 +14,7 @@
   "lite.office.saved": "Saglabāts",
   "lite.office.saveFailed": "Neizdevās saglabāt",
   "lite.office.openFailed": "Nevarēja atvērt failu",
+  "lite.office.damaged": "Fails ir bojāts. Šo izdevās nolasīt; saglabājot tiek izveidots jauns fails.",
   "lite.office.changed.title": "Vai saglabāt izmaiņas?",
   "lite.office.changed.body": "Faila “{name}” izmaiņas tiks zaudētas, ja tās nesaglabāsiet.",
   "lite.office.lost.title": "Saglabāšana noņemtu saturu",

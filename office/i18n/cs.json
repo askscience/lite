@@ -14,6 +14,7 @@
   "lite.office.saved": "Uloženo",
   "lite.office.saveFailed": "Uložení se nezdařilo",
   "lite.office.openFailed": "Soubor se nepodařilo otevřít",
+  "lite.office.damaged": "Soubor je poškozený. Toto se podařilo přečíst; uložením vznikne nový soubor.",
   "lite.office.changed.title": "Uložit změny?",
   "lite.office.changed.body": "Změny v „{name}“ se ztratí, pokud je neuložíte.",
   "lite.office.lost.title": "Uložení by odstranilo obsah",

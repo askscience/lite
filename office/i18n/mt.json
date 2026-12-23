@@ -14,6 +14,7 @@
   "lite.office.saved": "Salvat",
   "lite.office.saveFailed": "Ma setax jiġi salvat",
   "lite.office.openFailed": "Il-fajl ma setax jinfetaħ",
+  "lite.office.damaged": "Il-fajl għandu l-ħsara. Dan hu dak li seta’ jinqara; meta tissejvja jinħoloq fajl ġdid.",
   "lite.office.changed.title": "Tissejvja t-tibdiliet?",
   "lite.office.changed.body": "It-tibdiliet f'“{name}” jintilfu jekk ma tissejvjahomx.",
   "lite.office.lost.title": "L-issejvjar ineħħi kontenut",

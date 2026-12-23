@@ -14,6 +14,7 @@
   "lite.office.saved": "Sábháilte",
   "lite.office.saveFailed": "Níorbh fhéidir sábháil",
   "lite.office.openFailed": "Níorbh fhéidir an comhad a oscailt",
+  "lite.office.damaged": "Tá an comhad damáistithe. Seo an méid ab fhéidir a léamh; cruthaíonn sábháil comhad nua.",
   "lite.office.changed.title": "Sábháil na hathruithe?",
   "lite.office.changed.body": "Caillfear na hathruithe ar “{name}” mura sábhálann tú iad.",
   "lite.office.lost.title": "Bhainfeadh sábháil ábhar amach",
