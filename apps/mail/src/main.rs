@@ -2660,6 +2660,15 @@ impl App for Mail {
         self.sync_controls(cx);
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
+    /// Tab takes the address that is offered.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && self.compose.as_ref().is_some_and(|c| c.ac.is_open())
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }

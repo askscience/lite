@@ -1000,6 +1000,10 @@ impl App for Music {
         cx.mark(self.id);
     }
 
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         view::paint(self, cv);
     }

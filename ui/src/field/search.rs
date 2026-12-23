@@ -69,8 +69,11 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
     icons::search(cv, r.0 + r.3 * 0.45 + 2.0, r.1 + r.3 / 2.0, 16.0, icon);
     // The placeholder ends in an ellipsis inside the pill, never under the clear
     // button or a control beside it (typed text is clipped by the field).
-    access::add(cv, parts.field, || Info::new(Role::Field, placeholder).on(f.focused));
-    f.paint_bare(cv, text, parts.field, SIZE, "");
+    access::add(cv, r, || Info::new(Role::Field, placeholder).on(f.focused));
+    {
+        let _parts = access::quiet(cv);
+        f.paint_bare(cv, text, parts.field, SIZE, "");
+    }
     if f.is_empty() && !placeholder.is_empty() {
         let fr = parts.field;
         let base = (fr.1 + fr.3 / 2.0 + SIZE * 0.36).round();

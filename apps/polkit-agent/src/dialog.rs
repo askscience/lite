@@ -239,6 +239,10 @@ impl Dialog {
 }
 
 impl App for Dialog {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
     }

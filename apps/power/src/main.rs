@@ -97,6 +97,10 @@ impl Power {
 }
 
 impl App for Power {
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.v.hits);
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         let v = &mut self.v;
         self.ov.paint(cv, |cv| v.paint(cv));

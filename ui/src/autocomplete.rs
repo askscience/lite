@@ -20,7 +20,7 @@
 //! ac.paint(cv, &mut text);
 //! ```
 
-use crate::access::{self, Info, Role};
+use crate::access;
 use crate::canvas::fill_rect;
 use crate::geom::{inside, R};
 use crate::keys::{code, Key};

@@ -150,9 +150,13 @@ pub struct Node {
 #[derive(Clone, Debug, Default)]
 pub struct Tree {
     pub nodes: Vec<Node>,
+    /// Texts and icons painted, until they have named the nodes ([`Tree::name`]).
+    words: Vec<Word>,
+    icons: Vec<Word>,
 }
 
 /// Strings painted while a tree is made: they name what has no name.
+#[derive(Clone, Debug)]
 struct Word {
     at: (f32, f32),
     s: String,
@@ -164,6 +168,8 @@ struct Word {
 struct Making {
     nodes: Vec<Node>,
     words: Vec<Word>,
+    /// Icons painted: their names stand for a control that has neither name nor text.
+    icons: Vec<Word>,
     /// A veil was painted: the next card is a dialog.
     veiled: bool,
     /// Controls inside another one do not count while it is over 0.
@@ -240,9 +246,8 @@ fn put(cv: &Canvas, r: R, info: Info) {
     });
 }
 
-/// Keeps the controls painted until it goes out of the tree: parts of one that was
-/// already added.
-pub(crate) struct Quiet(bool);
+/// Keeps what is painted while it lives out of the tree ([`quiet`]).
+pub struct Quiet(bool);
 
 impl Drop for Quiet {
     fn drop(&mut self) {
@@ -252,8 +257,9 @@ impl Drop for Quiet {
     }
 }
 
+/// Until the value goes, controls painted are parts of one that was added already.
 #[inline]
-pub(crate) fn quiet(cv: &Canvas) -> Quiet {
+pub fn quiet(cv: &Canvas) -> Quiet {
     let on = cv.asks();
     if on {
         MAKING.with(|m| m.borrow_mut().quiet += 1);
@@ -276,6 +282,15 @@ fn put_word(cv: &Canvas, s: &str, x: f32, y: f32, size: f32) {
         return;
     }
     MAKING.with(|m| m.borrow_mut().words.push(Word { at: (r.0, r.1 + r.3 / 2.0), s: s.to_string() }));
+}
+
+/// Icon `name` painted around (`x`, `y`).
+#[inline]
+pub(crate) fn glyph(cv: &Canvas, name: &str, x: f32, y: f32) {
+    if cv.asks() {
+        let (r, _) = cv.on_surface((x, y, 0.0, 0.0));
+        MAKING.with(|m| m.borrow_mut().icons.push(Word { at: (r.0, r.1), s: name.to_string() }));
+    }
 }
 
 /// The window was dimmed: the next card is a dialog.
@@ -315,7 +330,7 @@ thread_local! {
 /// The keyboard is on another control than the field with the typing: the field
 /// is painted at rest.
 #[inline]
-pub(crate) fn elsewhere() -> bool {
+pub fn elsewhere() -> bool {
     ELSEWHERE.with(|e| e.get())
 }
 
@@ -328,10 +343,11 @@ pub(crate) fn begin() {
     MAKING.with(|m| *m.borrow_mut() = Making::default());
 }
 
-/// The tree of what was painted since [`begin`].
+/// The tree of what was painted since [`begin`], its nameless controls not named yet
+/// ([`Tree::name`]).
 pub(crate) fn end() -> Tree {
     let made = MAKING.with(|m| std::mem::take(&mut *m.borrow_mut()));
-    Tree::from_parts(made.nodes, made.words.into_iter().map(|w| (w.at, w.s)).collect())
+    Tree { words: made.words, icons: made.icons, ..Tree::from_nodes(made.nodes) }
 }
 
 fn center(r: R) -> (f32, f32) {
@@ -347,8 +363,8 @@ fn holds_point(r: R, p: (f32, f32)) -> bool {
 }
 
 impl Tree {
-    /// Puts the nodes and the texts together: who holds whom, and the names.
-    fn from_parts(mut nodes: Vec<Node>, words: Vec<((f32, f32), String)>) -> Tree {
+    /// Finds who holds whom.
+    fn from_nodes(mut nodes: Vec<Node>) -> Tree {
         // The smallest holder around a node. One painted later is over it and does not
         // hold it, but for a scrolling part, whose bar comes after its content.
         for i in 0..nodes.len() {
@@ -361,25 +377,36 @@ impl Tree {
             let parent = (0..nodes.len()).filter(|&j| fits(j)).min_by(|&a, &b| area(nodes[a].rect).total_cmp(&area(nodes[b].rect)).then(b.cmp(&a)));
             nodes[i].parent = parent;
         }
-        // A text names the smallest nameless control it is in.
-        for (at, s) in words {
-            let owner = (0..nodes.len()).filter(|&i| !nodes[i].role.holds() && holds_point(nodes[i].rect, at)).min_by(|&a, &b| area(nodes[a].rect).total_cmp(&area(nodes[b].rect)));
-            if let Some(i) = owner {
-                let named = !nodes[i].info.name.is_empty() && !nodes[i].info.name.starts_with('\u{0}');
-                if !named && nodes[i].info.name.len() < 160 {
-                    let name = &mut nodes[i].info.name;
-                    // Marked while it grows: a label given by the control never does.
-                    name.push(if name.is_empty() { '\u{0}' } else { ' ' });
-                    name.push_str(&s);
-                }
+        Tree { nodes, ..Tree::default() }
+    }
+
+    /// Names what has no name: a text names the smallest control it is in, then an
+    /// icon stands for one without a text.
+    pub(crate) fn name(&mut self) {
+        for w in std::mem::take(&mut self.words) {
+            let Some(i) = self.smallest_at(w.at) else { continue };
+            let name = &mut self.nodes[i].info.name;
+            if (name.is_empty() || name.starts_with('\u{0}')) && name.len() < 160 {
+                // Marked while it grows: a label given by the control never does.
+                name.push(if name.is_empty() { '\u{0}' } else { ' ' });
+                name.push_str(&w.s);
             }
         }
-        for n in &mut nodes {
+        for n in &mut self.nodes {
             if n.info.name.starts_with('\u{0}') {
                 n.info.name.remove(0);
             }
         }
-        Tree { nodes }
+        for w in std::mem::take(&mut self.icons) {
+            if let Some(i) = self.smallest_at(w.at).filter(|&i| self.nodes[i].info.icon.is_empty()) {
+                self.nodes[i].info.icon = w.s;
+            }
+        }
+    }
+
+    /// The smallest control at `p`.
+    fn smallest_at(&self, p: (f32, f32)) -> Option<usize> {
+        (0..self.nodes.len()).filter(|&i| !self.nodes[i].role.holds() && holds_point(self.nodes[i].rect, p)).min_by(|&a, &b| area(self.nodes[a].rect).total_cmp(&area(self.nodes[b].rect)))
     }
 
     /// The dialog or menu everything else waits for.
@@ -512,9 +539,11 @@ impl Tree {
 
     /// Adds a control the painting did not tell of: an area of an app's hit list.
     /// One that is there already, holds others or is larger than a control is left.
-    pub fn target(&mut self, r: R, role: Role, surface: (f32, f32)) {
+    /// `view` is what cuts it: the list it scrolls in, or the surface.
+    pub fn target(&mut self, r: R, role: Role, view: R, surface: (f32, f32)) {
+        let seen = cut(r, view);
         let big = r.2 > surface.0 * 0.9 && r.3 > surface.1 * 0.4;
-        if big || r.2 < 4.0 || r.3 < 4.0 {
+        if big || seen.2 < 4.0 || seen.3 < 4.0 {
             return;
         }
         let known = self.nodes.iter().any(|n| !n.role.holds() && (same(n.rect, r) || same(n.seen, r)));
@@ -522,9 +551,9 @@ impl Tree {
         if known || around || self.nodes.iter().any(|n| matches!(n.role, Role::Dialog | Role::Menu) && same(n.rect, r)) {
             return;
         }
-        let c = center(r);
+        let c = center(seen);
         let parent = (0..self.nodes.len()).filter(|&j| self.nodes[j].role.holds() && holds_point(self.nodes[j].rect, c)).min_by(|&a, &b| area(self.nodes[a].rect).total_cmp(&area(self.nodes[b].rect)));
-        self.nodes.push(Node { role, info: Info { role: Some(role), ..Info::default() }, rect: r, seen: r, parent });
+        self.nodes.push(Node { role, info: Info { role: Some(role), ..Info::default() }, rect: r, seen, parent });
     }
 
     /// One line for each node, indented under its holder, `focus` marked (tests).
@@ -603,7 +632,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn tree(nodes: Vec<Node>) -> Tree {
-        Tree::from_parts(nodes, Vec::new())
+        Tree::from_nodes(nodes)
     }
 
     fn names(t: &Tree) -> Vec<String> {
@@ -654,10 +683,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_text_names_the_smallest_control_it_is_in() {
-        let t = Tree::from_parts(
-            vec![node(Role::Row, "", (0.0, 0.0, 200.0, 40.0)), node(Role::Button, "", (160.0, 5.0, 30.0, 30.0)), node(Role::Button, "Given", (0.0, 50.0, 80.0, 30.0))],
-            vec![((10.0, 20.0), "Milk".into()), ((60.0, 20.0), "2 l".into()), ((165.0, 20.0), "x".into()), ((10.0, 60.0), "Painted".into())],
-        );
+        let mut t = Tree::from_nodes(vec![node(Role::Row, "", (0.0, 0.0, 200.0, 40.0)), node(Role::Button, "", (160.0, 5.0, 30.0, 30.0)), node(Role::Button, "Given", (0.0, 50.0, 80.0, 30.0))]);
+        t.words = [((10.0, 20.0), "Milk".into()), ((60.0, 20.0), "2 l".into()), ((165.0, 20.0), "x".into()), ((10.0, 60.0), "Painted".into())].into_iter().map(|(at, s)| Word { at, s }).collect();
+        t.name();
         let names: Vec<&str> = t.nodes.iter().map(|n| n.info.name.as_str()).collect();
         assert_eq!(names, ["Milk 2 l", "x", "Given"]);
     }
@@ -673,10 +701,10 @@ pub(crate) mod tests {
     fn hit_lists_add_only_what_is_missing() {
         let mut t = tree(vec![node(Role::Button, "b", (10.0, 10.0, 30.0, 30.0))]);
         let win = (800.0, 600.0);
-        t.target((8.0, 9.0, 34.0, 32.0), Role::Item, win); // the same button
-        t.target((0.0, 0.0, 800.0, 600.0), Role::Item, win); // the page
-        t.target((0.0, 0.0, 100.0, 100.0), Role::Item, win); // holds the button
-        t.target((200.0, 10.0, 60.0, 30.0), Role::Item, win);
+        t.target((8.0, 9.0, 34.0, 32.0), Role::Item, (0.0, 0.0, win.0, win.1), win); // the same button
+        t.target((0.0, 0.0, 800.0, 600.0), Role::Item, (0.0, 0.0, win.0, win.1), win); // the page
+        t.target((0.0, 0.0, 100.0, 100.0), Role::Item, (0.0, 0.0, win.0, win.1), win); // holds the button
+        t.target((200.0, 10.0, 60.0, 30.0), Role::Item, (0.0, 0.0, win.0, win.1), win);
         assert_eq!(t.nodes.len(), 2);
         assert_eq!(t.nodes[1].rect.0, 200.0);
     }

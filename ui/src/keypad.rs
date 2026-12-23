@@ -11,7 +11,7 @@
 //! keypad::cap(cv, &mut text, r, &Cap::letter("a", 15.0), hover, pressed);
 //! ```
 
-use crate::access::{self, Info, Role};
+use crate::access::{self, Info};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::color::{fade, mix};
 use crate::geom::{overlaps, R};

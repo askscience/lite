@@ -57,6 +57,9 @@ pub(crate) struct Nav {
     scrolled: Option<(R, f32)>,
     /// The first key was an arrow, meant for an open menu.
     for_menu: bool,
+    /// The app took an arrow for a choice of its own (files in a grid): the ring waits
+    /// for the next Tab and the keys are the app's.
+    rest: bool,
     /// Areas to paint again, or all of the surface.
     dirty: Vec<R>,
     all: bool,
@@ -102,6 +105,9 @@ impl Nav {
             return false;
         }
         if self.on == Some(id) {
+            if self.rest {
+                return steps(k);
+            }
             let typed = self.typing.is_some() && !self.types() && (k.text().is_some() || matches!(k.code, code::BACKSPACE | code::DELETE));
             return steps(k) || is_arrow(k.code) || presses(k) || asks_menu(k) || matches!(k.code, code::HOME | code::END) || typed;
         }
@@ -155,8 +161,10 @@ impl Nav {
         let size = (cv.width() as f32, cv.height() as f32);
         if c.0 <= 0.0 && c.1 <= 0.0 && c.2 >= size.0 - 0.5 && c.3 >= size.1 - 0.5 {
             targets(&mut Targets { tree: &mut t, size });
+            t.name();
             self.seen(t, controls);
         } else {
+            // Its names do not matter: the controls are known by their place.
             self.seen_part(t);
         }
         self.paint_ring(cv);
@@ -263,6 +271,10 @@ impl Nav {
 
     /// Where the keyboard goes in a dialog or a menu that opened.
     fn first_of_modal(&self) -> Option<usize> {
+        // A question: its last button, the answer Enter gives there.
+        if self.order.len() < 4 && self.order.iter().all(|&i| self.tree.nodes[i].role == Role::Button) {
+            return self.order.last().copied();
+        }
         let of = |f: &dyn Fn(&Node) -> bool| self.order.iter().copied().find(|&i| f(&self.tree.nodes[i]));
         of(&|n| n.role.types() && n.info.on).or_else(|| of(&|n| n.role == Role::MenuItem && n.info.on)).or_else(|| of(&|n| n.role == Role::MenuItem)).or_else(|| of(&|n| n.role.types())).or_else(|| of(&|_| true))
     }
@@ -290,7 +302,7 @@ impl Nav {
     /// Remembers the control the keyboard is on.
     fn keep(&mut self) {
         self.was = self.focus.map(|f| self.tree.nodes[f].clone());
-        let elsewhere = self.focus.is_some() && !self.types();
+        let elsewhere = self.focus.is_some() && !self.types() && !self.rest;
         if access::set_elsewhere(elsewhere) != elsewhere {
             if let Some(t) = &self.typing {
                 self.dirty.push(inflate(t.rect, 2.0));
@@ -313,6 +325,9 @@ impl Nav {
 
     /// Asks for `dy` more of part `s`; false when it is at its end.
     fn scroll(&mut self, s: usize, dy: f32) -> bool {
+        if dy.abs() < 0.5 {
+            return false;
+        }
         let n = &self.tree.nodes[s];
         let (v, max) = (n.info.value, n.info.max);
         let end = if dy > 0.0 { v >= max - 0.5 } else { v <= 0.5 };
@@ -442,33 +457,58 @@ impl Nav {
             return true;
         }
         if is_arrow(k.code) || matches!(k.code, code::HOME | code::END) {
-            return !k.ctrl && !k.alt && self.arrow(f, role, k);
+            if !k.ctrl && !k.alt && self.arrow(f, role, k) {
+                return true;
+            }
+            if self.tree.modal().is_some() {
+                // Between a dialog's buttons.
+                if let Some(to) = self.next(matches!(k.code, code::UP | code::LEFT)).filter(|_| is_arrow(k.code)) {
+                    self.go(to);
+                }
+                return true;
+            }
+            self.rest = true;
+            self.dirty.push(self.ring_area(f));
+            self.keep();
+            return false;
         }
-        // Typing meant for nobody: the field that has it does not show it.
-        true
+        // Typing meant for nobody: the field that has it does not show it. A menu to
+        // search in goes on filtering.
+        role != Role::MenuItem
     }
 
     fn step(&mut self, k: Key) -> bool {
+        self.rest = false;
         let Some(to) = self.next(k.shift) else {
+            if self.tree.modal().is_some() {
+                // Nothing to go to in what is open: the keyboard stays there.
+                return true;
+            }
             self.on = None;
             return false;
         };
         // More controls of a page wait below: show them before leaving it.
         if let Some(f) = self.focus {
             let home = self.host(f).unwrap_or(f);
-            if self.tree.group(&self.order, home).len() < 2 {
-                if let Some(s) = self.tree.scroll_of(f) {
-                    let leaves = {
-                        let r = self.tree.nodes[s].rect;
-                        let c = center(self.tree.nodes[to].seen);
-                        let (a, b) = (self.order.iter().position(|&o| o == f), self.order.iter().position(|&o| o == to));
-                        !inside(r, c.0, c.1) || self.tree.scroll_of(to) != Some(s) || (if k.shift { b >= a } else { b <= a })
-                    };
-                    let dy = self.tree.nodes[s].rect.3 * 0.5;
-                    if leaves && self.tree.nodes[s].info.max > 0.5 && self.scroll(s, if k.shift { -dy } else { dy }) {
-                        self.queue.push_front(k);
-                        return true;
-                    }
+            let mates = self.tree.group(&self.order, home);
+            // Tab leaves a long list, and does not go to its end. A list on a page, with
+            // other controls around it, does not end the page.
+            let page = |s: usize| {
+                let n = &self.tree.nodes[s];
+                let left = if k.shift { n.info.value } else { n.info.max - n.info.value };
+                mates.len() < 2 || left < n.rect.3 * 8.0 && self.order.iter().any(|&o| self.tree.scroll_of(o) == Some(s) && !mates.contains(&o) && self.host(o).is_none())
+            };
+            if let Some(s) = self.tree.scroll_of(f).filter(|&s| page(s)) {
+                let leaves = {
+                    let r = self.tree.nodes[s].rect;
+                    let c = center(self.tree.nodes[to].seen);
+                    let (a, b) = (self.order.iter().position(|&o| o == f), self.order.iter().position(|&o| o == to));
+                    !inside(r, c.0, c.1) || self.tree.scroll_of(to) != Some(s) || (if k.shift { b >= a } else { b <= a })
+                };
+                let dy = self.tree.nodes[s].rect.3 * 0.5;
+                if leaves && self.tree.nodes[s].info.max > 0.5 && self.scroll(s, if k.shift { -dy } else { dy }) {
+                    self.queue.push_front(k);
+                    return true;
                 }
             }
         }
@@ -585,7 +625,7 @@ impl Nav {
 
     /// The ring around the control the keyboard is on.
     fn paint_ring(&self, cv: &mut Canvas) {
-        let Some(f) = self.focus else { return };
+        let Some(f) = self.focus.filter(|_| !self.rest) else { return };
         let n = &self.tree.nodes[f];
         let a = self.ring_area(f);
         if !cv.visible(a.0, a.1, a.2, a.3) {
@@ -626,6 +666,11 @@ impl Targets<'_> {
 
     /// The same for areas that all are `role` (the rows of a list).
     pub fn hits_as<H>(&mut self, role: Role, hits: &[(R, H)]) {
+        self.hits_in((0.0, 0.0, self.size.0, self.size.1), role, hits);
+    }
+
+    /// The same for areas that scroll in `view`.
+    pub fn hits_in<H>(&mut self, view: R, role: Role, hits: &[(R, H)]) {
         let mut from = 0;
         if let Some(m) = self.tree.modal() {
             let card = self.tree.nodes[m].rect;
@@ -637,13 +682,13 @@ impl Targets<'_> {
             }
         }
         for (r, _) in &hits[from..] {
-            self.tree.target(*r, role, self.size);
+            self.tree.target(*r, role, view, self.size);
         }
     }
 
     /// One control.
     pub fn one(&mut self, r: R, role: Role) {
-        self.tree.target(r, role, self.size);
+        self.tree.target(r, role, (0.0, 0.0, self.size.0, self.size.1), self.size);
     }
 
     /// A part with keys of its own (a sheet's cells, a map): the keyboard stops on it
@@ -662,7 +707,9 @@ impl<A: App> Runtime<A> {
         if nav.on != Some(id) && !steps(&k) && !is_arrow(k.code) && !matches!(k.code, code::HOME | code::END) {
             return false;
         }
-        let own = self.app.as_ref().is_some_and(|a| a.own_key(id, &k));
+        // On a control the keys are for moving, whatever the app does with them in its text.
+        let on_control = nav.on == Some(id) && !nav.rest && nav.focus.is_some_and(|f| !nav.tree.nodes[f].role.types() && nav.tree.nodes[f].role != Role::Area);
+        let own = !on_control && self.app.as_ref().is_some_and(|a| a.own_key(id, &k));
         let nav = &mut self.cx.nav;
         if !nav.wants(id, &k, own) {
             return false;
@@ -830,12 +877,30 @@ mod tests {
         open.push(node(Role::Button, "Cancel", (100.0, 250.0, 80.0, 30.0)));
         open.push(node(Role::Button, "Delete", (200.0, 250.0, 80.0, 30.0)));
         n.seen(tree(open), None);
-        assert_eq!(name(&n), "Cancel");
+        assert_eq!(name(&n), "Delete", "what Enter answers");
         n.key(key(code::TAB));
         n.key(key(code::TAB));
-        assert_eq!(name(&n), "Cancel", "Tab stays in the dialog");
+        assert_eq!(name(&n), "Delete", "Tab stays in the dialog");
         n.seen(tree(page()), None);
         assert_eq!(name(&n), "more");
+    }
+
+    #[test]
+    fn an_arrow_the_app_takes_rests_the_ring() {
+        let mut n = on(tree(page()));
+        n.key(key(code::TAB));
+        assert!(!n.key(key(code::DOWN)), "the app's");
+        assert!(n.rest && !n.wants(0, &key(code::ENTER), false), "and so is Enter then");
+        assert!(n.wants(0, &key(code::TAB), false) && n.key(key(code::TAB)));
+        assert_eq!((n.rest, name(&n)), (false, "more".into()));
+        // Between the buttons of a question the arrows move.
+        let mut open = page();
+        open.push(node(Role::Dialog, "", (50.0, 100.0, 300.0, 200.0)));
+        open.push(node(Role::Button, "Cancel", (100.0, 250.0, 80.0, 30.0)));
+        open.push(node(Role::Button, "Delete", (200.0, 250.0, 80.0, 30.0)));
+        n.seen(tree(open), None);
+        assert!(n.key(key(code::LEFT)));
+        assert_eq!(name(&n), "Cancel");
     }
 
     #[test]

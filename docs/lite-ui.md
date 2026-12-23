@@ -76,6 +76,8 @@ a new program can use it without lite-core.
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
 | `keypad` | the parts of an on-screen keyboard (LiteAura's `keyboard.css`): `cap` (a key: letter, function, bare, ink), `Rows` (keys of a row by weight, on whole pixels), `slot` (the suggestion strip), `Variants` (the accents over a held key: `open`, `slide`, `chosen`) |
 | `typing` | typing into other programs on a second connection: `Typer` (`text`, `backspace`, `enter` through zwp_virtual_keyboard_v1, with a keymap made for the characters asked for), and `field()`: the focused text field as its program describes it (text around the caret, private or not) through zwp_input_method_v2 |
+| `access` | what is on a surface as a tree of roles and names ([The keyboard](#the-keyboard)): `add`, `Info`, `Role`, `Tree` |
+| `nav` | the keyboard going from control to control on that tree, `Targets` for the hit lists of apps |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop; `frame_tile` and `round_top_corners` give the host the window card and shadow ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
@@ -98,6 +100,8 @@ pub trait App {
     fn key(&mut self, cx: &mut Cx<Self>, key: Key) {}
     fn key_repeat(&self) -> bool { false }                           // true: held keys repeat (sway's rate)
     fn focus(&mut self, cx: &mut Cx<Self>, id: Id, on: bool) {}      // keyboard focus came or went
+    fn targets(&self, id: Id, out: &mut nav::Targets) {}             // the app's hit list, for the keyboard (see The keyboard)
+    fn own_key(&self, id: Id, k: &Key) -> bool { false }             // a key the app wants for its text while Tab moves around
     fn close_requested(&mut self, cx: &mut Cx<Self>, id: Id) { .. }  // a window's close key or button
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {}
     fn tick(&mut self, cx: &mut Cx<Self>) {}
@@ -315,6 +319,60 @@ fn dropped(&mut self, cx: &mut Cx<Self>, id: Id, at: (f32, f32), what: Dropped) 
 does once the pointer leaves its window). `ui/examples/drag.rs` is a window to
 drag a file out of, `typebot.rs` types a line with real key codes, both for tests
 in a headless sway.
+
+## The keyboard
+
+Tab and Shift+Tab (or F6 and Shift+F6) go from control to control, Enter and
+Space press, the arrows move inside a list, a grid, a menu, a strip of tabs and
+on a slider, Home and End go to the ends, the menu key (or Shift+F10) opens
+what the right button opens, Esc stays the app's. A ring shows the place, from
+the first Tab until the mouse is pressed.
+
+Apps get this without code. Once the keyboard is used, the runtime asks the
+canvas of each full paint what is on it (`access`), and turns the keys into the
+pointer events a press there makes (`nav`): Enter does what a click does. Until
+then nothing is gathered and nothing runs; a painted control costs one test of a
+flag.
+
+Rules for the place: reading order, a list, a grid or a strip is one stop (at
+its chosen entry) and the arrows move in it, the buttons in a row come after
+that row. An open dialog or menu holds the keyboard, and gives it back to where
+it was. What is reached is scrolled into view; a page scrolls on before the
+keyboard leaves it. A field takes the typing when it is reached.
+
+What an app has to do:
+
+- draw with lite-ui's controls, `widgets::highlight` and `data`'s grounds, also
+  while they are at rest (strength 0): what can be lit can be reached;
+- call `Scroll::paint_bar` for every part that scrolls, also when all fits;
+- `targets(&self, id, out)`: hand over the hit list the app keeps
+  (`out.hits(&self.hits)`, `out.hits_in(view, role, &hits)` for areas that
+  scroll in `view`, `out.one(r, role)`). What is known already, what is under a
+  dialog and whole pages are left out. `out.area(r, name)` is a part with keys
+  of its own (a map, a sheet's cells);
+- `own_key(&self, id, k)`: keep a key while the keyboard is in a text or a
+  canvas (Tab indents in the editor, a terminal takes every key). On a control
+  the keys always move, and F6 leads there.
+
+### The tree of roles and names
+
+`access::Tree` is the list of what is on a surface, in painting order: `Node
+{ role, info, rect, seen, parent }`. The roles are those of AT-SPI and ARIA:
+holders (`Dialog`, `Menu`, `Scroll`, `Group`) and controls (`Button`, `Switch`,
+`Choice`, `MenuItem`, `Row`, `Select`, `Slider`, `Field`, `Text`, `Spin`,
+`Item`, `Area`). `Info` holds the name, the icon's name, `on`, `disabled`, and
+`value` and `max` where there is one. A control that paints itself says so with
+`access::add(cv, r, || Info::button("Play"))`; one without a name gets the text
+painted inside it, then its icon. `Tree::order` is the reading order,
+`Tree::modal` the dialog or menu everything else waits for, `Tree::press_at`
+the point to press. A layer painted on a canvas of its own keeps telling with
+`Canvas::part_of`.
+
+The tree is meant for a screen reader too: it can be asked for at any time (the
+roles map one to one to AT-SPI's, the actions are the same presses), so the
+bridge needs no word from the apps.
+
+`LITE_UI_TRACE_INPUT=1` prints the tree with the keyboard's place marked `>`.
 
 ## Drawing
 

@@ -27,7 +27,7 @@
 
 use resvg::tiny_skia::Color;
 
-use crate::access::{self, Info, Role};
+use crate::access::{self, Info};
 use crate::button::{icon_button, Button, ButtonKind};
 use crate::canvas::{fill_circle, Canvas};
 use crate::color::fade;

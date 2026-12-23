@@ -381,7 +381,7 @@ pub struct Cx<A: App> {
     py: f32,
     quit: bool,
     /// The surface with the keyboard focus.
-    keyboard_on: Option<Id>,
+    pub(crate) keyboard_on: Option<Id>,
     /// The window that had the keyboard last (the window menu's window, even
     /// while the bar's menu holds the keyboard).
     last_window: Option<Id>,
@@ -1020,6 +1020,10 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
         let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s);
+        if cv.asks() {
+            // A card an app paints by itself, off the surface's corner.
+            inner = inner.part_of(cv, m, m);
+        }
         paint(&mut inner);
         if let Some(cy) = look.controls {
             chrome::paint(&mut inner, cy, look.full, look.hover);

@@ -1077,7 +1077,7 @@ impl Tasks {
         self.text.draw(cv, &self.lay.title, self.lay.title_x, cy + 5.0, 15.0, Weight::Medium, fg);
         if let Some(r) = self.lay.search {
             self.search.paint(cv, &mut self.text, r, 13.5, "");
-            if self.search.is_empty() && !self.search.focused {
+            if self.search.is_empty() && (!self.search.focused || lite_ui::access::elsewhere()) {
                 let faint = th.color("palette.faint");
                 icons::draw(cv, Icon::Search, r.0 + 17.0, r.1 + r.3 / 2.0, 15.0, faint);
                 self.text.draw(cv, i18n::t("plugin.tasks.search.placeholder"), r.0 + 32.0, baseline(r, 13.5), 13.5, Weight::Regular, faint);
@@ -2660,6 +2660,10 @@ impl App for Tasks {
             self.press(cx, hit, 0.0, 0.0);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

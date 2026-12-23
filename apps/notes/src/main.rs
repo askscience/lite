@@ -51,7 +51,7 @@ use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
 use lite_ui::icons::IconFn;
-use lite_ui::{chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{access, chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use lite_ui::clipboard::Clipboard;
 use edit::Prefix;
@@ -1820,8 +1820,10 @@ impl Notes {
         let s = self.lay.search;
         if cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
             let focus = self.focus == Focus::Search;
-            field::frame(cv, s, s.3 / 2.0, focus);
+            field::frame(cv, s, s.3 / 2.0, focus && !access::elsewhere());
             icons::search(cv, s.0 + 17.0, s.1 + s.3 / 2.0, 18.0, dim);
+            access::add(cv, s, || access::Info::new(access::Role::Field, i18n::t("plugin.notes.search")).on(focus));
+            let _parts = access::quiet(cv);
             self.search.paint(cv, &mut self.text, i18n::t("plugin.notes.search"));
         }
         if !self.search.is_empty() {
@@ -2490,6 +2492,15 @@ impl App for Notes {
             self.press(cx, hit);
             cx.mark(self.id);
         }
+    }
+
+    fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
+        out.hits(&self.hits);
+    }
+
+    /// Tab goes from the title to the text and indents there; F6 goes to the buttons.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB && matches!(self.popup, Popup::None) && self.chooser.is_none() && ((self.focus == Focus::Title && !k.shift) || (self.focus == Focus::Body && !self.body.read_only))
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {

@@ -478,6 +478,11 @@ fn workspace_command(d: &Desk) -> String {
 }
 
 impl App for Overview {
+    /// Tab goes from window to window.
+    fn own_key(&self, _id: Id, k: &Key) -> bool {
+        k.code == lite_ui::keys::code::TAB
+    }
+
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         let size = (cv.width() as f32, cv.height() as f32);
         if size != self.v.size {

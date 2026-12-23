@@ -12,7 +12,7 @@
 //! if disc.open { /* paint the body under head */ }
 //! ```
 
-use crate::access::{self, Info, Role};
+use crate::access::{self, Info};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::geom::R;
 use crate::text::{Text, Weight};

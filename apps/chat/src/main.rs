@@ -1896,6 +1896,15 @@ fn open_app(id: &str) {
 }
 
 impl App for Chat {
+    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
+        if Some(id) == self.id {
+            let m = self.margin_off();
+            for (r, _) in &self.hits {
+                out.one((r.0 + m, r.1 + m, r.2, r.3), lite_ui::access::Role::Item);
+            }
+        }
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if Some(id) != self.id {
             return;

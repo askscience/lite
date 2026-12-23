@@ -1482,6 +1482,12 @@ impl App for Cal {
         }
     }
 
+    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
+        if Some(id) == self.id {
+            out.hits(&self.hits);
+        }
+    }
+
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if Some(id) == self.id {
             self.paint_window(cv);
