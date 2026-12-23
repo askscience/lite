@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Пошук вікон",
   "lite.overview.workspace": "Робочий стіл {number}",
+  "lite.overview.new": "Новий робочий стіл",
   "lite.overview.empty": "Немає вікон",
   "lite.overview.nothing": "Нічого не знайдено"
 }

@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Search windows",
   "lite.overview.workspace": "Workspace {number}",
+  "lite.overview.new": "New workspace",
   "lite.overview.empty": "No windows",
   "lite.overview.nothing": "Nothing found"
 }

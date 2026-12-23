@@ -12,5 +12,6 @@ path = "src/main.rs"
 [dependencies]
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
+lite-hw = { path = "../../hw", version = "0.1.0" }
 rustix = { version = "0.38", features = ["event", "fs"] }
 memmap2 = "0.9"

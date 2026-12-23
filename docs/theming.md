@@ -310,10 +310,12 @@ words).
 
 | Key | Kind | Default | What it is |
 |---|---|---|---|
-| `overview.backdrop` | color | `@background` | Backdrop |
-| `overview.desk` | color | `@veil/7%` | A workspace's area |
-| `overview.tile` | color | `@panel` | A window's tile |
-| `overview.faded` | color | `@background/72%` | Over the windows the search leaves out |
+| `overview.backdrop` | color | `#080a10/50%` | Over the blurred wallpaper (a dark one gets less) |
+| `overview.desk` | color | `#ffffff/7%` | The place of a new workspace |
+| `overview.tile` | color | `@panel` | The plate of an app's icon, and a window without a picture |
+| `overview.faded` | color | `#080a10/60%` | Over a sharp wallpaper (a dark one gets less) |
+
+Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every theme.
 
 ### Lock screen (lite-lock)
 

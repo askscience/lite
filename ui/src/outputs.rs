@@ -23,6 +23,8 @@ const TRIES: u8 = 2;
 struct Output {
     /// Its registry name.
     name: u32,
+    /// The compositor's name for it (`eDP-1`), as sway's IPC gives it.
+    title: String,
     wl: WlOutput,
 }
 
@@ -64,6 +66,13 @@ impl Outputs {
         self.list.first().is_some_and(|f| f.wl == *o)
     }
 
+    /// The compositor calls `o` `title`.
+    pub(crate) fn named(&mut self, o: &WlOutput, title: String) {
+        if let Some(x) = self.list.iter_mut().find(|x| x.wl == *o) {
+            x.title = title;
+        }
+    }
+
     /// Surface `id` shows on `o`.
     pub(crate) fn entered(&mut self, id: Id, o: &WlOutput) {
         self.on.retain(|x| x.0 != id);
@@ -89,7 +98,7 @@ impl<A: App> Cx<A> {
 
     fn bind_output(&mut self, name: u32, version: u32) -> Option<WlOutput> {
         let wl: WlOutput = self.registry()?.bind(name, version.min(4), &self.qh, ());
-        self.outputs.list.push(Output { name, wl: wl.clone() });
+        self.outputs.list.push(Output { name, title: String::new(), wl: wl.clone() });
         self.follow_first();
         Some(wl)
     }
@@ -130,6 +139,13 @@ impl<A: App> Cx<A> {
         for wl in all {
             self.cover(&wl);
         }
+    }
+
+    /// Creates a layer surface on the output the compositor calls `name` (`eDP-1`), or
+    /// where it likes when there is none.
+    pub fn create_named(&mut self, spec: LayerSpec, name: &str) -> Id {
+        let wl = self.outputs.list.iter().find(|o| o.title == name).map(|o| o.wl.clone());
+        self.create_on(spec, wl.as_ref())
     }
 
     /// The surfaces made by [`Cx::cover_outputs`].

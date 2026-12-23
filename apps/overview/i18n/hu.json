@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Ablakok keresése",
   "lite.overview.workspace": "{number}. munkaterület",
+  "lite.overview.new": "Új munkaterület",
   "lite.overview.empty": "Nincsenek ablakok",
   "lite.overview.nothing": "Nincs találat"
 }

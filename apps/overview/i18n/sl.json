@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Išči okna",
   "lite.overview.workspace": "Delovni prostor {number}",
+  "lite.overview.new": "Nov delovni prostor",
   "lite.overview.empty": "Ni oken",
   "lite.overview.nothing": "Nič ni najdeno"
 }

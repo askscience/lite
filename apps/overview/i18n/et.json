@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Otsi aknaid",
   "lite.overview.workspace": "Tööala {number}",
+  "lite.overview.new": "Uus tööala",
   "lite.overview.empty": "Aknaid pole",
   "lite.overview.nothing": "Midagi ei leitud"
 }

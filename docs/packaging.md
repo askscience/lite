@@ -344,6 +344,14 @@ The pins (sources checked by SHA-256, in the script):
   saturation stayed at 1.1 and a color correction pass always ran.
   `swayfx-0.6.2-unmapped-layers`: a closed panel keeps its surface, and SwayFX 0.6 went
   on blurring the whole screen for it; blur and shadow now go off with the surface.
+  `window-capture` (both versions): a picture of a single window for
+  `ext-image-copy-capture-v1`, also when it is covered or on another workspace, for
+  [lite-overview](apps.md#lite-overview). wlroots 0.19 (SwayFX 0.5.3) has no source for
+  windows, so the patch brings the protocol's manager; 0.20 has one, which takes a
+  window only at its full size. In both the window is drawn on the GPU at the size of
+  the client's buffer, up to its size at the largest scale of a screen, and again at
+  most every 33 ms, only while somebody takes it and only when it changed. Without the
+  patch (an older package) the overview copies the screen instead.
 - Licenses: `/usr/share/licenses/lite-swayfx/LICENSE.swayfx`,
   `LICENSE.scenefx`, `LICENSE.wlroots` (MIT, each with its copyright notices)
   and a README naming the versions and sources. The package's license field is
