@@ -14,6 +14,9 @@
 //!   `~/.local/share/liteaura/strata/qwen4`, or Lite's own folders), and runs
 //!   the API server itself, as the user, started on demand like any local
 //!   server ([`crate::launch`]) and stopped after the idle time;
+//! - offers every quantization of the model that is there ([`Ctx::variants`]:
+//!   Q4, Q3, Q2 side by side in one folder), one server that is started again
+//!   with the one a request asks for;
 //! - otherwise says that the portable engine is not available yet. It never
 //!   downloads or converts the model, and never builds Strata.
 //!
@@ -32,6 +35,18 @@ use crate::http;
 pub const PORT: u16 = 8092;
 pub const MODEL_NAME: &str = "qwen4-35b-a3b";
 pub const PROFILE_NAME: &str = "Qwen4 · local (Strata)";
+
+/// One converted model: its folder, and the files it shares with the others.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Variant {
+    /// What the server calls it.
+    pub name: String,
+    /// `Q4`, `Q3`, `Q2`.
+    pub quant: String,
+    pub dir: PathBuf,
+    pub shard2: PathBuf,
+    pub profile: PathBuf,
+}
 
 const SHARD2: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf";
 const SHARD2_SIZE: u64 = 11_520_258_240;
@@ -66,11 +81,17 @@ impl Ctx {
         let data = env("LITE_STRATA_DATA").map(PathBuf::from).unwrap_or_else(|| crate::paths::data_dir("strata"));
         let mut engines: Vec<PathBuf> = env("LITE_STRATA_DIR").map(|v| vec![PathBuf::from(v)]).unwrap_or_default();
         engines.push(PathBuf::from("/usr/lib/liteaura-strata"));
+        // A build of the user's own, with its models beside it.
+        let own = crate::paths::home().join("strata");
+        engines.push(own.clone());
         let mut models = vec![data.join("qwen4")];
         if let Some(m) = env("LITE_STRATA_MODEL") {
             models.insert(0, PathBuf::from(m));
         }
         models.push(crate::paths::xdg_data().join("liteaura/strata/qwen4"));
+        let mut beside: Vec<PathBuf> = std::fs::read_dir(own.join("models")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        beside.sort();
+        models.extend(beside);
         let python = env("LITE_STRATA_PYTHON").map(PathBuf::from).or_else(|| crate::ollama::which("python3")).unwrap_or_else(|| PathBuf::from("/usr/bin/python3"));
         Ctx {
             engines,
@@ -85,20 +106,42 @@ impl Ctx {
 
     /// The first folder with a complete engine.
     pub fn engine(&self) -> Option<PathBuf> {
-        self.engines.iter().find(|d| d.join("bin/strata").is_file() && d.join("terminal/serve/server.py").is_file()).cloned()
+        self.engines.iter().find(|d| program(d).is_some() && d.join("terminal/serve/server.py").is_file()).cloned()
+    }
+
+    /// The quantizations there are, the largest first, one of each.
+    pub fn variants(&self) -> Vec<Variant> {
+        let shared = |own: &Path, name: &str, good: &dyn Fn(&Path) -> bool| std::iter::once(own).chain(self.models.iter().map(PathBuf::as_path)).map(|d| d.join(name)).find(|p| good(p));
+        let mut out: Vec<Variant> = Vec::new();
+        for dir in &self.models {
+            let trunk = dir.join(TRUNK);
+            let Some(len) = file_len(&trunk).filter(|_| dir.join(PACK).join("index.txt").is_file()) else { continue };
+            let bits = if len == self.trunk_size { 4 } else { crate::local::gguf::header(&trunk).map_or(0, |h| crate::local::gguf::bits(&h.quant)) };
+            // A Q4 of another size is half a conversion.
+            if !(2..=8).contains(&bits) || (bits == 4 && len != self.trunk_size) {
+                continue;
+            }
+            let quant = format!("Q{bits}");
+            if out.iter().any(|v| v.quant == quant) {
+                continue;
+            }
+            let Some(shard2) = shared(dir, SHARD2, &|p| file_len(p) == Some(self.shard2_size)) else { continue };
+            let Some(profile) = shared(dir, PROFILE, &|p| p.is_file()) else { continue };
+            let name = if bits == 4 { MODEL_NAME.to_string() } else { format!("{MODEL_NAME}-q{bits}") };
+            out.push(Variant { name, quant, dir: dir.clone(), shard2, profile });
+        }
+        out.sort_by(|a, b| b.quant.cmp(&a.quant));
+        out
+    }
+
+    /// The names a request can ask for.
+    pub fn names(&self) -> Vec<String> {
+        self.variants().into_iter().map(|v| v.name).collect()
     }
 
     /// The first folder with a complete converted model (LiteAura's check).
     pub fn model(&self) -> Option<PathBuf> {
-        self.models
-            .iter()
-            .find(|m| {
-                file_len(&m.join(TRUNK)) == Some(self.trunk_size)
-                    && m.join(PACK).join("index.txt").is_file()
-                    && m.join(PROFILE).is_file()
-                    && file_len(&m.join(SHARD2)) == Some(self.shard2_size)
-            })
-            .cloned()
+        self.variants().into_iter().next().map(|v| v.dir)
     }
 
     fn config(&self) -> PathBuf {
@@ -108,6 +151,11 @@ impl Ctx {
     fn pid_file(&self) -> PathBuf {
         self.data.join("server.pid")
     }
+}
+
+/// The engine in a folder: LiteAura's package, or a build of its source.
+fn program(dir: &Path) -> Option<PathBuf> {
+    ["bin/strata", "build-hip/strata"].iter().map(|p| dir.join(p)).find(|p| p.is_file())
 }
 
 fn file_len(p: &Path) -> Option<u64> {
@@ -248,21 +296,21 @@ pub fn ram_keep_gib(ram: u64) -> u64 {
 /// The engine config that runs well on an 8 GB RDNA1 card (LiteAura's,
 /// without the expert learning). `--prefill 512` is on purpose: auto picks
 /// 1536, 2.4x slower there, and **768 faults the GPU** until a reboot.
-pub fn engine_config(engine: &Path, model: &Path, data: &Path, gpu: &Gpu, ram: u64, idle_minutes: u32) -> serde_json::Value {
+pub fn engine_config(engine: &Path, model: &Variant, data: &Path, gpu: &Gpu, ram: u64, idle_minutes: u32) -> serde_json::Value {
     let s = |p: PathBuf| p.to_string_lossy().to_string();
     let mut env = serde_json::json!({ "ROCR_VISIBLE_DEVICES": gpu.index.to_string(), "STRATA_NO_ARENA_THP": "1" });
     if let Some(o) = &gpu.hsa_override {
         env["HSA_OVERRIDE_GFX_VERSION"] = o.clone().into();
     }
     serde_json::json!({
-        "exe": s(engine.join("bin/strata")),
-        "model_name": MODEL_NAME,
+        "exe": s(program(engine).unwrap_or_else(|| engine.join("bin/strata"))),
+        "model_name": model.name,
         "args": [
-            "--pack", s(model.join(PACK)),
-            "--native", s(model.join(TRUNK)),
-            "--native-dense-gguf", s(model.join(TRUNK)),
-            "--ple-gguf", s(model.join(SHARD2)),
-            "--expert-profile", s(model.join(PROFILE)),
+            "--pack", s(model.dir.join(PACK)),
+            "--native", s(model.dir.join(TRUNK)),
+            "--native-dense-gguf", s(model.dir.join(TRUNK)),
+            "--ple-gguf", s(model.shard2.clone()),
+            "--expert-profile", s(model.profile.clone()),
             "--expert-cache", "auto",
             "--prefill", "512",
             "--max-context", "32768",
@@ -273,7 +321,7 @@ pub fn engine_config(engine: &Path, model: &Path, data: &Path, gpu: &Gpu, ram: u
             "--ram-keep-gib", ram_keep_gib(ram).to_string(),
         ],
         "gpu": [0],
-        "tokenizer": s(model.join(PACK).join("tokenizer")),
+        "tokenizer": s(model.dir.join(PACK).join("tokenizer")),
         "env": env,
         "idle_unload_s": idle_minutes as u64 * 60,
         "log": s(data.join("engine.log")),
@@ -312,14 +360,24 @@ fn our_pid(ctx: &Ctx) -> Option<i32> {
     (cmd.contains("serve.server") && cmd.contains(CONFIG)).then_some(pid)
 }
 
-/// Starts the API server (unloaded), detached, as the user, unless it
-/// answers; waits up to a minute for it.
-pub fn start(ctx: &Ctx, idle_minutes: u32) -> Result<(), String> {
+/// The server that answers is the one Lite started.
+pub fn ours(ctx: &Ctx) -> bool {
+    our_pid(ctx).is_some()
+}
+
+/// Starts the API server (unloaded) for the variant called `name` (the first
+/// one when there is none), detached, as the user, unless it answers; waits
+/// up to a minute for it.
+pub fn start(ctx: &Ctx, idle_minutes: u32, name: &str) -> Result<(), String> {
     if answers() {
         return Ok(());
     }
     let engine = ctx.engine().ok_or("the Strata engine is not installed")?;
-    let model = ctx.model().ok_or("the local model is not there")?;
+    let mut all = ctx.variants();
+    if all.is_empty() {
+        return Err("the local model is not there".into());
+    }
+    let model = all.swap_remove(all.iter().position(|v| v.name == name).unwrap_or(0));
     let hw = hardware(ctx);
     let gpu = hw.gpu.clone().ok_or("no AMD RDNA1 graphics card found")?;
     std::fs::create_dir_all(&ctx.data).map_err(|e| e.to_string())?;
@@ -327,7 +385,9 @@ pub fn start(ctx: &Ctx, idle_minutes: u32) -> Result<(), String> {
     crate::paths::write_private(&ctx.config(), cfg.to_string().as_bytes()).map_err(|e| e.to_string())?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(ctx.data.join("server.log")).map_err(|e| e.to_string())?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(&ctx.python);
+    // A build of the user's own has its Python packages beside it.
+    let python = Some(engine.join(".venv-tools/bin/python")).filter(|p| p.is_file()).unwrap_or_else(|| ctx.python.clone());
+    let mut cmd = Command::new(python);
     cmd.current_dir(engine.join("terminal"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .args(["-m", "serve.server", "--engine", "strata", "--config"])
@@ -393,6 +453,8 @@ pub struct Status {
     pub engine_dir: Option<PathBuf>,
     pub model_ready: bool,
     pub model_dir: Option<PathBuf>,
+    /// The quantizations that are there.
+    pub variants: Vec<Variant>,
     /// `stopped`, `unloaded` or `loaded`.
     pub server: &'static str,
     /// Lite started the server that answers.
@@ -419,7 +481,8 @@ impl Status {
 /// `/health` (milliseconds; nothing is started).
 pub fn status(ctx: &Ctx) -> Status {
     let engine_dir = ctx.engine();
-    let model_dir = ctx.model();
+    let variants = ctx.variants();
+    let model_dir = variants.first().map(|v| v.dir.clone());
     let server = server_state();
     Status {
         hardware: hardware(ctx),
@@ -427,6 +490,7 @@ pub fn status(ctx: &Ctx) -> Status {
         engine_dir,
         model_ready: model_dir.is_some(),
         model_dir,
+        variants,
         ours: server != "stopped" && our_pid(ctx).is_some(),
         server,
         base_url: base_url(),
@@ -523,7 +587,9 @@ mod tests {
         let st = status(&c);
         assert!(st.relevant() && st.ready() && !st.portable);
         assert_eq!(st.model_dir, Some(m.clone()));
-        let cfg = engine_config(&st.engine_dir.unwrap(), &m, &c.data, st.hardware.gpu.as_ref().unwrap(), 32 << 30, 10);
+        let v = c.variants();
+        assert_eq!((v.len(), v[0].name.as_str(), v[0].shard2.clone()), (1, MODEL_NAME, m.join(SHARD2)));
+        let cfg = engine_config(&st.engine_dir.unwrap(), &v[0], &c.data, st.hardware.gpu.as_ref().unwrap(), 32 << 30, 10);
         let args: Vec<&str> = cfg["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
         assert!(args.windows(2).any(|w| w == ["--prefill", "512"]));
         assert!(args.windows(2).any(|w| w == ["--ram-keep-gib", "10"]));
@@ -532,6 +598,39 @@ mod tests {
         // A half-converted model is not taken.
         std::fs::remove_file(m.join(PROFILE)).unwrap();
         assert!(c.model().is_none());
+    }
+
+    /// Q3 and Q2 beside Q4, as converted by hand: what they share is found
+    /// in the folder that has it.
+    #[test]
+    fn the_quantizations_that_are_there_are_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let w = |p: PathBuf, s: &[u8]| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        };
+        let trunk = |file_type: u32| crate::local::gguf::fake(&[("general.architecture", serde_json::json!("qwen4moe")), ("general.file_type", serde_json::json!(file_type))], 9);
+        for (n, t) in [("q2", trunk(10)), ("q3", trunk(11)), ("q4", b"abc".to_vec()), ("half", trunk(15))] {
+            w(d.join(n).join(TRUNK), &t);
+            w(d.join(n).join(PACK).join("index.txt"), b"x");
+        }
+        w(d.join("q4").join(PROFILE), b"x");
+        w(d.join("q3").join(SHARD2), b"abcd");
+        w(d.join("engine/build-hip/strata"), b"x");
+        w(d.join("engine/terminal/serve/server.py"), b"x");
+        let mut c = ctx(d);
+        c.models = ["half", "q2", "q3", "q4"].map(|n| d.join(n)).into();
+        let v = c.variants();
+        assert_eq!(c.names(), ["qwen4-35b-a3b", "qwen4-35b-a3b-q3", "qwen4-35b-a3b-q2"]);
+        assert_eq!((c.engine(), c.model()), (Some(d.join("engine")), Some(d.join("q4"))));
+        let gpu = Gpu { name: String::new(), gfx: "gfx1012".into(), vram: 8 << 30, index: 0, hsa_override: None };
+        let cfg = engine_config(&d.join("engine"), &v[2], &c.data, &gpu, 32 << 30, 0);
+        assert_eq!((cfg["model_name"].as_str(), cfg["exe"].as_str()), (Some("qwen4-35b-a3b-q2"), d.join("engine/build-hip/strata").to_str()));
+        let args = cfg["args"].to_string();
+        assert!(args.contains("q3/Qwen4") && args.contains("q4/expert-profile.bin") && args.contains("q2/pack-trunk40"));
+        std::fs::remove_file(d.join("q3").join(SHARD2)).unwrap();
+        assert!(c.variants().is_empty());
     }
 
     #[test]

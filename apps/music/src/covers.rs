@@ -230,6 +230,15 @@ fn fnv(s: &str) -> u64 {
     h
 }
 
+/// The bytes of a source on this machine: a file or a key of the cover cache.
+fn original(src: &str) -> Option<Vec<u8>> {
+    if src.starts_with('/') {
+        return std::fs::read(src).ok();
+    }
+    let path: PathBuf = core_covers::find(&paths::covers_dir(&crate::home_dir()), src)?;
+    std::fs::read(path).ok()
+}
+
 /// The source picture, from the disk copy, the cover cache or the network
 /// (then kept on disk at most `DISK_MAX` wide).
 fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
@@ -244,11 +253,8 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
             return None;
         }
         resp.bytes(MAX_BYTES).ok()?
-    } else if src.starts_with('/') {
-        std::fs::read(src).ok()?
     } else {
-        let path: PathBuf = core_covers::find(&paths::covers_dir(&crate::home_dir()), src)?;
-        std::fs::read(path).ok()?
+        original(src)?
     };
     let img = decode(&bytes, DISK_MAX)?;
     store(dir, &name, &img);
@@ -317,6 +323,15 @@ fn trim_disk(dir: &Path) {
             total -= len;
         }
     }
+}
+
+/// The picture `src` cut and scaled to `w` x `h`, from the disk copy when it is large
+/// enough, for the widgets' own worker.
+pub fn picture(src: &str, w: u32, h: u32) -> Option<Pixmap> {
+    crate::indexer::low_priority();
+    let dir = paths::cache_dir(&crate::home_dir()).join("thumbs");
+    let img = if w.max(h) <= DISK_MAX || src.starts_with("http") { source(&dir, src)? } else { decode(&original(src)?, w.max(h).min(1200)).or_else(|| source(&dir, src))? };
+    cover(&img, w, h, 0.0)
 }
 
 fn make(dir: &Path, key: &Key) -> Option<Pixmap> {

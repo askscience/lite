@@ -26,6 +26,7 @@
 //! session starts it so) it waits for a message with no window.
 
 mod assistant;
+mod defaults;
 mod display;
 mod input;
 mod lock;
@@ -33,6 +34,7 @@ mod nav;
 mod pages;
 mod sync;
 mod tailscale;
+mod tools;
 mod voice;
 
 use std::time::{Duration, Instant};
@@ -63,6 +65,7 @@ use display::ScreenHit;
 use lock::Number;
 use nav::{Cat, Found, CATS, INDEX};
 use sync::SyncHit;
+use tools::ToolHit;
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
 
@@ -102,12 +105,14 @@ pub enum Switch {
     Sync,
     SyncSettings,
     SyncThemes,
+    /// The wallpaper that can move does.
+    WallpaperMoves,
 }
 
-pub const SWITCHES: [Switch; 17] = [
+pub const SWITCHES: [Switch; 18] = [
     Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
     Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
-    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes,
+    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes, Switch::WallpaperMoves,
 ];
 
 /// A slider of the pages.
@@ -140,6 +145,8 @@ pub enum MenuKind {
     Number(Number),
     /// The keyboard's layout, or the second one.
     KeyLayout(bool),
+    /// The app of a kind of file (`lite_core::open::KINDS`).
+    DefaultApp(usize),
 }
 
 /// What a point of the window does when clicked.
@@ -158,6 +165,7 @@ pub enum Hit {
     Screen(ScreenHit),
     Number(Number),
     KeyLayout(bool),
+    DefaultApp(usize),
     /// A picture of the user's as the wallpaper.
     Picture,
     /// Where the weather is asked for.
@@ -194,6 +202,9 @@ pub enum Hit {
     Store,
     /// The Assistant page's link to the Voice page.
     OpenVoice,
+    /// ... and to the MCP servers.
+    OpenTools,
+    Tools(ToolHit),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -259,6 +270,8 @@ pub struct View {
     side_hits: Vec<(R, Hit)>,
     side_area: R,
     side_scroll: Scroll,
+    /// The category and the height the list was last brought in view for.
+    side_shown: Option<(Cat, f32)>,
     /// The page's hits (kept when a repaint does not reach the page).
     pub body_hits: Vec<(R, Hit)>,
     pub body: R,
@@ -303,10 +316,15 @@ pub struct View {
     pub disp: display::Page,
     pub input: input::Page,
     pub sync: sync::Page,
+    pub defaults: defaults::Page,
+    pub tools: tools::Page,
     /// Choosing a picture for the wallpaper.
     pub chooser: Option<FileChooser>,
     /// The chosen picture's thumbnail, and which picture it is of.
     pub picture: Option<(usize, Pixmap)>,
+    /// The picture kept from before, and whether the wallpaper in use can move.
+    pub kept: Option<usize>,
+    pub film: bool,
     /// Asking for the weather's place.
     pub place: Option<Prompt>,
 }
@@ -384,6 +402,16 @@ impl View {
         let top = sr.1 + sr.3 + 10.0;
         let area = (r.0, top, r.2, r.3 - top);
         self.side_area = area;
+        // The chosen category is in view when it, or the room, changes.
+        let now = (self.cat, area.3);
+        if self.search.is_empty() && !full && self.side_shown.replace(now) != Some(now) {
+            let step = NAV_H + 2.0;
+            let (at, all) = (CATS.iter().position(|k| *k == self.cat).unwrap_or(0) as f32 * step, CATS.len() as f32 * step + 8.0);
+            self.side_scroll.layout(all, area.3);
+            if self.side_scroll.reveal((at - 8.0).max(0.0), (at + step + 8.0).min(all)) {
+                self.side_scroll.settle();
+            }
+        }
         let y0 = top - self.side_scroll.offset() + 2.0;
         let mut end = None;
         clipped(cv, area, |cv| {
@@ -430,7 +458,7 @@ impl View {
 
     /// A category row: icon and name; in a narrow window also its summary or description.
     fn nav_row(&mut self, cv: &mut Canvas, rr: R, cat: Cat, full: bool) {
-        let active = !full && cat == self.cat;
+        let active = !full && cat == self.cat.shown_as();
         let hover = self.fx.get(Hit::Nav(cat));
         if full {
             data::row_hover(cv, rr, hover);
@@ -458,13 +486,15 @@ impl View {
         let cw = (r.2 - 2.0 * pad).min(COLUMN).max(120.0);
         let cx = (r.0 + (r.2 - cw) / 2.0).round();
         let mut tx = cx + 4.0;
-        if stacked {
-            let (bx, by) = (r.0 + chrome::INSET + panes::BACK / 2.0, HEADER / 2.0);
+        // The tools lie under the Assistant's page: there is a way back in any window.
+        if stacked || self.cat == Cat::Tools {
+            let (bx, by) = (if stacked { r.0 + chrome::INSET } else { cx - 6.0 } + panes::BACK / 2.0, HEADER / 2.0);
             panes::back_button(cv, bx, by, self.fx.get(Hit::Back));
             self.hits.push(((bx - panes::BACK / 2.0, by - panes::BACK / 2.0, panes::BACK, panes::BACK), Hit::Back));
             tx = bx + panes::BACK / 2.0 + 8.0;
         }
-        self.text.draw_fit(cv, self.cat.title(), tx, (HEADER / 2.0 + 7.0).round(), 18.0, Weight::Medium, c("panel.title"), r.0 + r.2 - tx - 12.0);
+        let title = self.tools.title().filter(|_| self.cat == Cat::Tools).unwrap_or(self.cat.title());
+        self.text.draw_fit(cv, title, tx, (HEADER / 2.0 + 7.0).round(), 18.0, Weight::Medium, c("panel.title"), r.0 + r.2 - tx - 12.0);
         let body = (r.0, HEADER, r.2, r.3 - HEADER);
         self.body = body;
         let top = body.1 + 6.0 - self.scroll.offset();
@@ -489,7 +519,7 @@ impl View {
                         self.found = Some((key, Instant::now()));
                     }
                     // Its settings are still being read.
-                    None if self.cat == Cat::Assistant && self.ai.snap.is_none() => {
+                    None if (self.cat == Cat::Assistant && self.ai.snap.is_none()) || (self.cat == Cat::Tools && self.tools.loading()) => {
                         self.reveal = Some(key);
                         return self.scroll.paint_bar(cv, (body.0, body.1, body.2 - 4.0, body.3));
                     }
@@ -506,10 +536,13 @@ impl View {
         match self.cat {
             Cat::Appearance => self.paint_appearance(cv, x, w, top),
             Cat::Desktop => self.paint_desktop(cv, x, w, top),
+            Cat::Input => self.paint_input(cv, x, w, top) - lite_ui::layout::GROUP_GAP,
             Cat::Display => self.paint_display(cv, x, w, top),
             Cat::Sound => self.paint_sound(cv, x, w, top),
             Cat::Network => self.paint_network(cv, x, w, top),
             Cat::Sync => self.paint_sync(cv, x, w, top),
+            Cat::Apps => self.paint_defaults(cv, x, w, top),
+            Cat::Tools => self.paint_tools(cv, x, w, top),
             Cat::Language => self.paint_language(cv, x, w, top),
             Cat::Updates => self.paint_updates(cv, x, w, top),
             Cat::About => self.paint_about(cv, x, w, top),
@@ -521,7 +554,10 @@ impl View {
                 self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
                 let base = self.body.1 - self.scroll.offset();
                 self.marks.extend(marks.into_iter().map(|(k, y, h)| (k, y - base, h)));
-                self.paint_voice_link(cv, x, w, end)
+                if self.ai.inside_models() {
+                    return end;
+                }
+                self.paint_assistant_links(cv, x, w, end)
             }
             Cat::Voice => {
                 let fx = &self.fx;
@@ -549,11 +585,19 @@ impl View {
             Cat::Voice => toast_of(&mut self.vc.toast, &mut self.text, cv),
             Cat::Display => toast_of(&mut self.disp.toast, &mut self.text, cv),
             Cat::Sync => toast_of(&mut self.sync.toast, &mut self.text, cv),
+            Cat::Apps => toast_of(&mut self.defaults.toast, &mut self.text, cv),
+            Cat::Tools => toast_of(&mut self.tools.toast, &mut self.text, cv),
             _ => {}
+        }
+        if let Some((m, kind, ids)) = self.menu.take() {
+            match kind {
+                MenuKind::DefaultApp(k) => self.paint_default_menu(cv, &m, &ids, k),
+                _ => m.paint(cv, &mut self.text, |i| self.fx.get(Hit::Item(i))),
+            }
+            self.menu = Some((m, kind, ids));
         }
         let fx = &self.fx;
         if let Some((m, _, _)) = &self.menu {
-            m.paint(cv, &mut self.text, |i| fx.get(Hit::Item(i)));
             let rows: Vec<(R, Hit)> = (0..m.items.len()).filter_map(|i| m.row_rect(i).map(|r| (r, Hit::Item(i)))).collect();
             self.hits.splice(0..0, rows);
         }
@@ -582,6 +626,9 @@ impl View {
         } else if let Some(b) = self.sync.dialog_buttons() {
             self.sync.paint_dialog(cv, &mut self.text, w, h, hover);
             Some(b)
+        } else if self.tools.dialog.is_some() {
+            self.tools.paint_dialog(cv, &mut self.text, w, h, hover);
+            self.tools.dialog_buttons()
         } else if let Some(p) = self.place.as_mut() {
             p.layout(&self.text, w, h);
             p.paint(cv, &mut self.text, (0.0, 0.0, w, h), hover);
@@ -599,7 +646,7 @@ impl View {
     }
 
     fn dialog_open(&self) -> bool {
-        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.sync.dialog.is_some() || self.disp.asking() || self.place.is_some()
+        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.sync.dialog.is_some() || self.tools.dialog.is_some() || self.disp.asking() || self.place.is_some()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -624,6 +671,7 @@ impl View {
     pub fn switch_on(&self, s: Switch) -> bool {
         match s {
             Switch::Dock => self.settings.dock,
+            Switch::WallpaperMoves => self.settings.wallpaper_moves,
             Switch::Intellihide => self.settings.intellihide,
             Switch::Tint => theme::current().flag("icons.tint"),
             Switch::Mute => self.rd.volume.is_some_and(|v| v.1),
@@ -715,6 +763,7 @@ impl SettingsApp {
         if self.v.cat == Cat::Sync {
             self.v.sync.hidden();
         }
+        self.v.tools.hidden();
     }
 
     /// The page of `cat` came on screen: what it shows is read now.
@@ -728,14 +777,19 @@ impl SettingsApp {
             Cat::Assistant => v.ai.show(),
             Cat::Voice => v.vc.show(),
             Cat::Sync => v.sync.show(),
+            Cat::Apps => v.defaults.show(),
+            Cat::Tools => v.tools.show(),
             Cat::Sound => v.rd.volume = lite_core::system::volume(),
             Cat::Display => {
                 v.rd.backlight = lite_core::system::Backlight::find();
                 v.rd.brightness = v.rd.backlight.as_ref().map_or(0.0, |b| b.get());
                 v.disp.show();
             }
-            Cat::Appearance => v.rd.themes = theme::list(),
-            Cat::Desktop => v.input.show(),
+            Cat::Appearance => {
+                v.rd.themes = theme::list();
+                v.read_wallpaper();
+            }
+            Cat::Input => v.input.show(),
             Cat::Language => v.rd.place = weather_place(),
             Cat::About if v.rd.about.is_empty() => v.rd.about = pages::about_rows(),
             _ => {}
@@ -765,6 +819,7 @@ impl SettingsApp {
                 }
                 Cat::Display => self.v.disp.hidden(),
                 Cat::Sync => self.v.sync.hidden(),
+                Cat::Tools => self.v.tools.hidden(),
                 _ => {}
             }
             self.v.cat = cat;
@@ -868,10 +923,7 @@ impl SettingsApp {
             ChooserEvent::Chosen(files) => {
                 self.v.chooser = None;
                 if let Some(f) = files.first() {
-                    // lite-background reads the picture (this window has no codecs), then
-                    // tells everybody to look at the settings again.
-                    let cmd = r#"lite-background picture "$0" >/dev/null 2>&1 &"#;
-                    let _ = std::process::Command::new("sh").arg("-c").arg(cmd).arg(f).status();
+                    lite_core::wallpaper::choose(f);
                 }
             }
         }
@@ -919,6 +971,7 @@ impl SettingsApp {
             MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
             MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
             MenuKind::KeyLayout(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::KeyLayout(i)).map(|b| b.0),
+            MenuKind::DefaultApp(k) => self.v.body_hits.iter().find(|b| b.1 == Hit::DefaultApp(k)).map(|b| b.0),
             MenuKind::Number(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Number(i)).map(|b| b.0),
         };
         let Some(anchor) = anchor else { return };
@@ -952,11 +1005,16 @@ impl SettingsApp {
             }
             MenuKind::KeyLayout(second) => self.v.input.choices(second),
             MenuKind::Number(i) => i.choices(&self.v.settings),
+            MenuKind::DefaultApp(k) => self.v.defaults.choices(k),
         };
         if values.is_empty() {
             return;
         }
-        self.v.menu = Some((Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win), kind, values));
+        let menu = match kind {
+            MenuKind::DefaultApp(_) => Menu::open_choices(&self.v.text, &labels, chosen, anchor, self.v.win),
+            _ => Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win),
+        };
+        self.v.menu = Some((menu, kind, values));
     }
 
     fn pick(&mut self, cx: &mut Cx<Self>, i: usize) {
@@ -970,6 +1028,7 @@ impl SettingsApp {
                 bus::settings_changed();
             }
             MenuKind::Screen(h) => self.v.disp.choose(h, i),
+            MenuKind::DefaultApp(k) => self.v.defaults.choose(k, v),
             MenuKind::KeyLayout(second) => self.v.input.choose(second, v),
             MenuKind::Number(i) => {
                 if let Ok(m) = v.parse() {
@@ -1017,6 +1076,11 @@ impl SettingsApp {
         }
         if self.v.sync.dialog.is_some() {
             self.v.sync.dialog_press(&self.v.text, x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
+        if self.v.tools.dialog.is_some() {
+            self.v.tools.dialog_press(&self.v.text, x, y, self.v.win);
             self.v.fx.reset();
             return self.mark(cx);
         }
@@ -1086,6 +1150,14 @@ impl SettingsApp {
                 }
                 return;
             }
+            Some(Hit::Back) if self.v.cat == Cat::Tools => {
+                if !self.v.tools.back() {
+                    return self.select(cx, Cat::Assistant);
+                }
+                self.v.scroll.jump(0.0);
+                self.v.fx.reset();
+                return self.mark(cx);
+            }
             Some(Hit::Back) => {
                 self.v.nav.back();
                 return self.mark(cx);
@@ -1102,6 +1174,9 @@ impl SettingsApp {
                 return;
             }
             Some(Hit::Ai(h)) => {
+                if matches!(h, AiHit::Local(assistant::L::Open | assistant::L::Back | assistant::L::Get | assistant::L::Engine | assistant::L::Song)) {
+                    self.v.scroll.jump(0.0);
+                }
                 if self.v.ai.click(h, &self.v.text, x, self.v.win) {
                     self.v.fx.reset();
                     self.mark(cx);
@@ -1141,12 +1216,25 @@ impl SettingsApp {
                 self.v.place = Some(Prompt::new(msg, &self.v.rd.place, i18n::t("common.ok"), i18n::t("common.cancel")));
                 return self.mark(cx);
             }
+            Some(Hit::DefaultApp(k)) => {
+                self.open_menu(MenuKind::DefaultApp(k));
+                return self.mark(cx);
+            }
             Some(Hit::Number(i)) => {
                 self.open_menu(MenuKind::Number(i));
                 return self.mark(cx);
             }
             Some(Hit::DialogCancel | Hit::DialogOk) => return,
             Some(Hit::OpenVoice) => return self.select(cx, Cat::Voice),
+            Some(Hit::OpenTools) => return self.select(cx, Cat::Tools),
+            Some(Hit::Tools(h)) => {
+                self.v.tools.click(h, &self.v.text, self.v.win);
+                if matches!(h, ToolHit::Open(_)) {
+                    self.v.scroll.jump(0.0);
+                }
+                self.v.fx.reset();
+                return self.mark(cx);
+            }
             Some(Hit::ThemeSelect) => {
                 self.open_menu(MenuKind::Theme);
                 return self.mark(cx);
@@ -1200,6 +1288,7 @@ impl SettingsApp {
                 return self.mark(cx);
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
+            Some(Hit::Toggle(Switch::WallpaperMoves)) => s.wallpaper_moves = !s.wallpaper_moves,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
             Some(Hit::Toggle(Switch::LockOnSuspend)) => s.lock_on_suspend = !s.lock_on_suspend,
             Some(Hit::Toggle(Switch::LockMusic)) => s.lock_music = !s.lock_music,
@@ -1214,6 +1303,7 @@ impl SettingsApp {
                 s.toggle_pin(&id);
             }
         }
+        self.v.read_wallpaper();
         self.v.sync_switches(true);
         self.save(cx);
     }
@@ -1280,7 +1370,7 @@ impl App for SettingsApp {
     fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
         out.hits(&self.v.hits);
         if !self.v.dialog_open() {
-            out.hits(&self.v.side_hits);
+            out.hits_in(self.v.side_area, lite_ui::access::Role::Item, &self.v.side_hits);
             out.hits_in(self.v.body, lite_ui::access::Role::Item, &self.v.body_hits);
         }
     }
@@ -1348,6 +1438,9 @@ impl App for SettingsApp {
             }
             Pointer::Press { button: BTN_LEFT, x, y } => self.press(cx, id, x, y),
             Pointer::Scroll { dy } => {
+                if self.v.tools.dialog_scroll(dy) {
+                    return cx.mark(id);
+                }
                 if let Some((m, _, _)) = self.v.menu.as_mut() {
                     if m.scroll(dy) {
                         cx.mark(id);
@@ -1409,6 +1502,14 @@ impl App for SettingsApp {
         }
         if self.v.cat == Cat::Sync && self.v.sync.key(k) {
             return self.mark(cx);
+        }
+        if self.v.cat == Cat::Tools {
+            if self.v.tools.key(k, &self.v.text, self.v.win) {
+                return self.mark(cx);
+            }
+            if k.code == keys::code::ESC && !self.v.search.focused {
+                return self.select(cx, Cat::Assistant);
+            }
         }
         if k.ctrl && k.letter == Some('f') {
             self.v.search.focused = true;
@@ -1498,9 +1599,9 @@ impl App for SettingsApp {
         let verb = words.next().unwrap_or("");
         let cat = words.next().and_then(Cat::from_id);
         match verb {
-            "assistant" | "voice" => {
+            "assistant" | "voice" | "tools" => {
                 self.open(cx);
-                self.select(cx, if verb == "voice" { Cat::Voice } else { Cat::Assistant });
+                self.select(cx, Cat::from_id(verb).unwrap_or(Cat::Assistant));
             }
             // Who writes songs, on the Assistant page (Studio asks for it).
             "music" => {
@@ -1538,8 +1639,10 @@ impl App for SettingsApp {
             "reload" if self.id.is_some() => {
                 // Pins changed from the dock or the launcher while open.
                 let s = Settings::load();
-                if s != self.v.settings {
-                    self.v.settings = s;
+                let same = s == self.v.settings;
+                self.v.settings = s;
+                // A picture's film comes a while after it.
+                if self.v.read_wallpaper() || !same {
                     self.v.sync_switches(true);
                     self.mark(cx);
                 }
@@ -1559,7 +1662,7 @@ impl App for SettingsApp {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<MenuEntry> {
-        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat).at(Spot::new(Title::View))).collect()
+        CATS.iter().enumerate().map(|(i, c)| MenuEntry::section(i as u32, c.title(), Some(c.icon()), *c == self.v.cat.shown_as()).at(Spot::new(Title::View))).collect()
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
@@ -1580,7 +1683,7 @@ impl App for SettingsApp {
             // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
             self.v.orb.set_paused(true);
-            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
+            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast, &mut self.v.defaults.toast, &mut self.v.tools.toast] {
                 toast.expire(now);
             }
             return;
@@ -1592,7 +1695,7 @@ impl App for SettingsApp {
         if self.v.disp.tick(now) {
             cx.mark(id);
         }
-        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast, &mut self.v.defaults.toast, &mut self.v.tools.toast] {
             if toast.expire(now) {
                 if let Some(r) = toast.rect {
                     // With its shadow.
@@ -1604,8 +1707,8 @@ impl App for SettingsApp {
             cx.mark(id);
         }
         let running = self.v.fx.running();
-        let switching = self.v.switches.iter().any(Anim::running) || self.v.ai.animating();
-        let scrolling = self.v.scroll.running() || self.v.side_scroll.running();
+        let switching = self.v.switches.iter().any(Anim::running) || self.v.ai.animating() || self.v.tools.animating();
+        let scrolling = self.v.scroll.running() || self.v.side_scroll.running() || self.v.tools.scrolls();
         let sliding = self.v.nav.tick();
         let found = self.v.found.is_some_and(|(_, at)| at.elapsed() < FOUND_FOR);
         if !found {
@@ -1642,7 +1745,7 @@ impl App for SettingsApp {
             }
         }
         let moving = |h: Hit| {
-            running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running()) || (h == Hit::Ai(AiHit::Enabled) && self.v.ai.animating())
+            running.contains(&h) || SWITCHES.iter().enumerate().any(|(i, s)| h == Hit::Toggle(*s) && self.v.switches[i].running()) || (h == Hit::Ai(AiHit::Enabled) && self.v.ai.animating()) || matches!(h, Hit::Tools(t) if self.v.tools.moves(t))
         };
         for (r, h) in self.v.hits.iter().chain(self.v.side_hits.iter()) {
             if moving(*h) {
@@ -1668,7 +1771,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.defaults.toast.deadline(), self.v.tools.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
@@ -1678,12 +1781,13 @@ impl App for SettingsApp {
         v.extend(self.v.ai.fds());
         v.extend(self.v.disp.fds());
         v.extend(self.v.sync.fds());
+        v.extend(self.v.tools.fds());
         v
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
         // The Tailscale page's descriptors first, then the Assistant page's, then the screens',
-        // the Sync page's last.
+        // the Sync page's, the tools' last.
         let ts = self.v.ts.fds().len();
         let ai = self.v.ai.fds().len();
         let changed = if index < ts {
@@ -1691,7 +1795,10 @@ impl App for SettingsApp {
             self.v.ts.fd_ready(index, visible)
         } else if index >= ts + ai + self.v.disp.fds().len() {
             let at = index - ts - ai - self.v.disp.fds().len();
-            self.v.sync.fd_ready(at)
+            match at.checked_sub(self.v.sync.fds().len()) {
+                Some(at) => self.v.tools.fd_ready(at, &self.v.text, self.v.win),
+                None => self.v.sync.fd_ready(at),
+            }
         } else if index >= ts + ai {
             self.v.disp.fd_ready()
         } else {
@@ -1714,6 +1821,12 @@ fn main() {
     if arg == Some(lite_ai::ollama::daemon::FLAG) {
         std::process::exit(lite_ai::ollama::daemon::run());
     }
+    if arg == Some(lite_ai::local::jobs::FLAG) {
+        std::process::exit(lite_ai::local::jobs::run());
+    }
+    if arg == Some(lite_ai::local::server::FLAG) {
+        std::process::exit(lite_ai::local::server::run(args.get(1).map_or("", String::as_str)));
+    }
     // The settings by name, for the launcher's search.
     if arg == Some("index") {
         i18n::load(APP, include_str!("../i18n/en.json"));
@@ -1722,9 +1835,9 @@ fn main() {
     }
     // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
     let msg = args.join(" ").trim().to_string();
-    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "background" | "tailscale" | "debug"));
+    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "tools" | "background" | "tailscale" | "debug"));
     if !known {
-        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | music | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | tools | music | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
         std::process::exit(2);
     }
     if !msg.is_empty() && bus::send(APP, &msg) {
@@ -1751,6 +1864,7 @@ fn main() {
                 side_hits: Vec::new(),
                 side_area: (0.0, 0.0, 0.0, 0.0),
                 side_scroll: Scroll::default(),
+                side_shown: None,
                 body_hits: Vec::new(),
                 body: (0.0, 0.0, 0.0, 0.0),
                 scroll: Scroll::default(),
@@ -1783,8 +1897,12 @@ fn main() {
                 disp: display::Page::default(),
                 input: input::Page::default(),
                 sync: sync::Page::default(),
+                defaults: defaults::Page::default(),
+                tools: tools::Page::default(),
                 chooser: None,
                 picture: None,
+                kept: None,
+                film: false,
                 place: None,
             },
             fx_running: false,

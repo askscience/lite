@@ -102,7 +102,7 @@ dropped frames. The choices are kept in
 **Editor**: see below.
 
 **Library**: the video projects, then the recordings, newest first: thumbnail, name,
-length, size, window, date; a click plays a recording (`xdg-open`) or opens a
+length, size, window, date; a click plays a recording in the default app or opens a
 project, a right click offers the rest (edit, the folder, delete).
 
 ### The preview, the meters and what they cost
@@ -190,8 +190,8 @@ kept, for undo. `core/src/editor` is LiteAura's (`project`, `edit`, `compose`,
   placement, colour, LUT, blur, green screen, crop, rotation, stabilization, noise,
   keyframes); Text, where cutting words cuts the video; AI, with proposals, the
   style and requests that open the assistant.
-- **Who listens and who speaks** is the user's choice, none is preselected: this
-  computer (`lite-voice`: Vosk, Piper, eSpeak NG), any setup saved in Settings
+- **Who listens and who speaks** is the user's choice: this computer to
+  start with (`lite-voice`: Vosk, Piper, eSpeak NG), any setup saved in Settings
   › Assistant or a server's address (OpenAI's audio protocol), LiteAura's Whisper
   and Supertonic. The choice is in `~/.local/share/lite/capture/speech.json`; keys
   stay in the assistant's settings.

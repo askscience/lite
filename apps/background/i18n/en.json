@@ -8,5 +8,6 @@
   "ctx.layout": "Layout",
   "ctx.layoutTiling": "Tiling",
   "ctx.layoutWindows": "Windows",
-  "widgets.edit": "Edit widgets"
+  "widgets.edit": "Edit widgets",
+  "settings.appearance.background.heading": "Background"
 }

@@ -123,7 +123,8 @@ impl View {
     pub fn slider_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, value: f32, s: Slider, readout: &str, pos: Pos) -> f32 {
         let cw = 260.0f32.min(w - 2.0 * PAD_X);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, 28.0), pos, None);
-        let rw = if readout.is_empty() { 0.0 } else { 44.0 };
+        // The longest value there is: the track must not change while it is dragged.
+        let rw = if readout.is_empty() { 0.0 } else { (self.text.width("000 ms", 12.5, Weight::Regular) + 6.0).max(44.0) };
         let (x0, x1) = (p.control.0 + 8.0, p.control.0 + p.control.2 - 8.0 - rw);
         let v = match self.drag {
             Some((d, v)) if d == s => v,
@@ -280,7 +281,7 @@ impl View {
         self.previews = icon::SETS.iter().map(|set| PREVIEW.iter().map(|n| icon::preview(set, n, PREVIEW_PX, ink)).collect()).collect();
     }
 
-    fn wallpapers(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+    fn wallpapers(&mut self, cv: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32 {
         if self.thumbs.is_empty() {
             self.thumbs = (0..wallpaper::PRESETS.len())
                 .filter_map(|k| {
@@ -290,44 +291,61 @@ impl View {
                 })
                 .collect();
         }
-        let inner = w - 2.0 * PAD_X;
-        let p = self.row(cv, x, y, w, "settings.appearance.background.heading", i18n::t("settings.appearance.background.heading"), "", (inner, 54.0 + 22.0), Pos::Only, None);
-        // Closer together in a narrow window, so that all of them fit.
-        let at = wallpaper::PRESETS.len() as f32;
-        let step = ((inner - 96.0) / at).min(110.0);
-        for i in 0..wallpaper::PRESETS.len() {
-            let sw = (p.control.0 + i as f32 * step, p.control.1, 96.0, 54.0);
-            self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Wallpaper(i)));
-            if let Some(thumb) = self.thumbs.get(i) {
-                cv.draw_pixmap(sw.0 as i32, sw.1 as i32, thumb.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-            }
-            let ring = self.ring(Hit::Wallpaper(i), self.settings.wallpaper == i);
-            frame(cv, sw, ring);
-            let label = i18n::tn("lite.settings", wallpaper::NAMES[i]);
-            self.text.draw_fit(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim(), sw.2 + 6.0);
-        }
-        // A picture of the user's: the one in use, else the way to choose one.
         let own = self.settings.wallpaper;
-        let sw = (p.control.0 + at * step, p.control.1, 96.0, 54.0);
-        self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), Hit::Picture));
-        fill_rrect(cv, sw.0, sw.1, sw.2, sw.3, 4.0, c("panel.tile"));
-        if wallpaper::is_picture(own) {
-            if self.picture.as_ref().is_none_or(|p| p.0 != own) {
-                self.picture = Pixmap::new(96, 54).map(|mut t| {
-                    wallpaper::paint(&mut t, own, false);
-                    (own, t)
-                });
-            }
-            if let Some((_, t)) = &self.picture {
+        let kept = if wallpaper::is_picture(own) { Some(own) } else { self.kept };
+        if self.picture.as_ref().map(|p| p.0) != kept {
+            self.picture = kept.and_then(|k| {
+                let mut t = Pixmap::new(96, 54)?;
+                wallpaper::paint(&mut t, k, false);
+                Some((k, t))
+            });
+        }
+        // First the way to a picture of the user's, then the one kept, then the presets;
+        // in as many rows as they take.
+        let tiles: Vec<Option<usize>> = std::iter::once(None).chain(kept.map(Some)).chain((0..wallpaper::PRESETS.len()).map(Some)).collect();
+        let inner = w - 2.0 * PAD_X;
+        let (tw, th, gap) = (96.0, 54.0, 14.0);
+        let cols = (((inner + gap) / (tw + gap)).floor() as usize).max(1);
+        let step = th + 30.0;
+        let rows = tiles.len().div_ceil(cols) as f32;
+        let pos = if self.film { Pos::First } else { Pos::Only };
+        let p = self.row(cv, x, y, w, "settings.appearance.background.heading", i18n::t("settings.appearance.background.heading"), "", (inner, rows * step - 8.0), pos, None);
+        for (i, tile) in tiles.into_iter().enumerate() {
+            let sw = (p.control.0 + (i % cols) as f32 * (tw + gap), p.control.1 + (i / cols) as f32 * step, tw, th);
+            let hit = tile.map_or(Hit::Picture, Hit::Wallpaper);
+            self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), hit));
+            let label = match tile {
+                None => {
+                    fill_rrect(cv, sw.0, sw.1, sw.2, sw.3, 4.0, c("panel.tile"));
+                    icon::draw(cv, "ui/plus", sw.0 + sw.2 / 2.0, sw.1 + sw.3 / 2.0, 24.0, fg());
+                    i18n::t("login.addPhoto")
+                }
+                Some(k) if wallpaper::is_picture(k) => i18n::t("background.yourImage"),
+                Some(k) => i18n::tn("lite.settings", wallpaper::NAMES[k]),
+            };
+            let thumb = tile.and_then(|k| if wallpaper::is_picture(k) { self.picture.as_ref().map(|p| &p.1) } else { self.thumbs.get(k) });
+            if let Some(t) = thumb {
                 cv.draw_pixmap(sw.0 as i32, sw.1 as i32, t.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
             }
-        } else {
-            icon::draw(cv, "ui/image", sw.0 + sw.2 / 2.0, sw.1 + sw.3 / 2.0, 22.0, dim());
+            let ring = self.ring(hit, tile == Some(own));
+            frame(cv, sw, ring);
+            self.text.draw_fit(cv, label, sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, if tile.is_none() { fg() } else { dim() }, tw + 8.0);
         }
-        let ring = self.ring(Hit::Picture, wallpaper::is_picture(own));
-        frame(cv, sw, ring);
-        self.text.draw_fit(cv, i18n::t("background.yourImage"), sw.0, sw.1 + sw.3 + 17.0, 12.0, Weight::Regular, dim(), step - 6.0);
-        y + p.r.3
+        y += p.r.3;
+        if self.film {
+            y = self.switch_row(cv, x, y, w, "settings.appearance.background.animated", "", Switch::WallpaperMoves, Pos::Last);
+        }
+        y
+    }
+
+    /// What there is of the user's wallpaper: the picture kept, and whether the one in
+    /// use moves. True when that changed.
+    pub fn read_wallpaper(&mut self) -> bool {
+        let own = self.settings.wallpaper;
+        let now = (wallpaper::kept(), wallpaper::is_picture(own) && wallpaper::film_file(own).exists());
+        let was = (self.kept, self.film);
+        (self.kept, self.film) = now;
+        was != now
     }
 
     /// The AI button's live preview, on a strip like the dock.
@@ -389,7 +407,6 @@ impl View {
         }
         y += p.r.3 + GROUP_GAP;
 
-        y = self.paint_input(cv, x, w, y);
         y = self.paint_clipboard(cv, x, w, y) + GROUP_GAP;
 
         y = self.heading(cv, x, y, w, "widgets.title");
@@ -450,12 +467,13 @@ impl View {
         end
     }
 
-    // ---------- Assistant (the link under LiteAura's page) ----------
+    // ---------- Assistant (the links under LiteAura's page) ----------
 
-    pub fn paint_voice_link(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
+    pub fn paint_assistant_links(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
         let y = y + GROUP_GAP;
+        let y = self.link_row(cv, x, y, w, "lite.settings.section.tools", i18n::t("lite.settings.section.tools.desc"), "", Hit::OpenTools, Pos::First);
         let sum = self.vc_summary.clone();
-        self.link_row(cv, x, y, w, "settings.section.voice", i18n::t("settings.section.voice.desc"), &sum, Hit::OpenVoice, Pos::Only)
+        self.link_row(cv, x, y, w, "settings.section.voice", i18n::t("settings.section.voice.desc"), &sum, Hit::OpenVoice, Pos::Last)
     }
 
     // ---------- Language and region ----------

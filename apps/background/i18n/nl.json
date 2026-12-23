@@ -8,5 +8,6 @@
   "ctx.layout": "Indeling",
   "ctx.layoutTiling": "Tegels",
   "ctx.layoutWindows": "Vensters",
-  "widgets.edit": "Widgets bewerken"
+  "widgets.edit": "Widgets bewerken",
+  "settings.appearance.background.heading": "Achtergrond"
 }

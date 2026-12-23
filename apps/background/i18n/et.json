@@ -8,5 +8,6 @@
   "ctx.layout": "Paigutus",
   "ctx.layoutTiling": "Paanid",
   "ctx.layoutWindows": "Aknad",
-  "widgets.edit": "Muuda vidinaid"
+  "widgets.edit": "Muuda vidinaid",
+  "settings.appearance.background.heading": "Taust"
 }

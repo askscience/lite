@@ -302,16 +302,10 @@ pub fn notify_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
 }
 
-/// Opens a web address, a mail address or a file with the desktop's handler.
+/// Opens a web address, a mail address or a file with its app.
 pub fn open_external(target: &str) -> bool {
     let ok = target.starts_with("http://") || target.starts_with("https://") || target.starts_with("mailto:") || target.starts_with('/');
-    ok && std::process::Command::new("xdg-open")
-        .arg(target)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_ok()
+    ok && lite_core::open::target(target)
 }
 
 pub fn home() -> PathBuf {
@@ -772,6 +766,14 @@ impl Mail {
         let sig = self.current().map(|a| markup::signature_block(&a.signature_text, &a.signature_html)).unwrap_or_default();
         let body = markup::initial_body("", &sig, "");
         self.open_compose(cx, Prefill { body, ..Prefill::default() });
+    }
+
+    /// A message to what a `mailto:` link names, above the signature.
+    fn mail_link(&mut self, cx: &mut Cx<Self>, link: &str) {
+        let Some(p) = Prefill::mailto(link) else { return };
+        let sig = self.current().map(|a| markup::signature_block(&a.signature_text, &a.signature_html)).unwrap_or_default();
+        let body = markup::initial_body(&p.body, &sig, "");
+        self.open_compose(cx, Prefill { body, ..p });
     }
 
     /// Reply, reply all or forward of the open message: the core works out
@@ -2734,6 +2736,8 @@ impl App for Mail {
             }
         } else if msg == "compose" {
             self.new_message(cx);
+        } else if msg.starts_with("mailto:") {
+            self.mail_link(cx, msg);
         } else if msg == "refresh" {
             self.reload_all(cx, true);
         } else if let Some(d) = msg.strip_prefix("debug ") {
@@ -2942,11 +2946,12 @@ fn main() {
         }
         None | Some("show") => "show".to_string(),
         Some("refresh") | Some("compose") => line.clone(),
+        Some(m) if m.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:")) => format!("mailto:{}", &line[7..]),
         Some("open") if args.len() >= 4 => line.clone(),
         Some("folder") if args.len() >= 3 => line.clone(),
         Some("debug") => std::process::exit(if app::send(APP, &line) { 0 } else { 1 }),
         _ => {
-            eprintln!("usage: {APP} [open <account> <folder> <id> | folder <account> <folder> | compose | refresh | --widgets | --mcp]");
+            eprintln!("usage: {APP} [open <account> <folder> <id> | folder <account> <folder> | compose | <mailto:link> | refresh | --widgets | --mcp]");
             std::process::exit(2);
         }
     };

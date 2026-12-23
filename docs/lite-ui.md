@@ -17,10 +17,10 @@ a new program can use it without lite-core.
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
-| `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `Buffer`, text kept in chunks of lines |
+| `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `viewer` for text only shown (no cursor line); `Buffer`, text kept in chunks of lines |
 | `tabs` | `tabs::paint`: a tab strip with icons and labels; `section`: a section pill of a header; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
-| `menu` | `Select` (the closed control: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus |
+| `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
 | `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
@@ -28,12 +28,14 @@ a new program can use it without lite-core.
 | `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
 | `data` | chips (`chip`, `chip_width`, `one_line` with a "+N" for the rest, `flow`, for dialogs and sheets only), list rows (`row_ground`, `row_hover`, `selected_fill`), sidebar entries (`nav_row`, `nav_icon` when folded to icons, `nav_ground`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
-| `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `ToolCardSpec`/`ToolCardView` (a tool call: app, status, fields, ×N, open button, error), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
+| `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `StepsHead`/`steps_head` (the slim line for everything the assistant did: icon or spinner, summary, error sign, chevron), `StepRow`/`step_row` and `StepDetails` (its opened list: a row per step, ×N, the fields or the error of an opened one), `ResultRow`/`result_row` (something made, changed or removed: one compact row that opens its app), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
 | `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state; `paint_in` lays it out in a pane), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
 | `card` | `card`, `panel`, `Section` and `section` (a titled group), `divider`, `Disclosure` (a header that opens and closes its content) |
-| `widget` | the content of a desktop widget card: `body`, `head`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
+| `backdrop` | a picture as the ground of a card, fading into a color taken from it: `Backdrops`, `Fade`, `Tones`, `dominant`, `cover` |
+| `recents` | the content of the Recent widgets: the first file's page large, the others as rows |
+| `widget` | the content of a desktop widget card: its color (`Hue`, `character`, `tint`, `ground`), `body`, `head`, `count`, `ring`, `line`, `hill`, `empty_layout`/`empty`, `row` (with `Art`), `stat`, `tiles_layout`/`tile`, `action` and the smaller `disc`, `meter`, `fit_rows`, `initials` |
 | `edges` | the sides and corners of a window that resize it: `at` (which one is at a point), run by the runtime for every window ([Windows](#windows)) |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password, switch and choice fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
@@ -51,6 +53,7 @@ a new program can use it without lite-core.
 | `ruler` | `Ruler`: a page's rulers (centimetres or inches, thinning out with the zoom) with `Marks`: margins, indents, tab stops; `hit`, `moved`, `off` for the drag |
 | `pagestrip` | `PageStrip`: page thumbnails with labels down a side bar or across the top, the active page, visible range, drag to reorder |
 | `formatbar` | `FormatBar`: a formatting row (LiteAura's `.word-format`, `.calc-format`): tools, value boxes and color tools in groups on one line; whole groups fold into a panel under More when narrow |
+| `sidecolumn` | `SideColumn`: the column of sections at the side of a window: it scrolls by itself (wheel, touchpad, keyboard), is cut to its place, and brings the chosen entry into view when it or the window's height changes. Every fixed column of entries goes through it: a window can always be shorter than its list |
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
 | `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
@@ -65,7 +68,8 @@ a new program can use it without lite-core.
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
 | `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square, round or wide 16:9, with title and subtitle, the current one marked), `artwork`, `grid`, `card_height_for`/`art_rect_for` (by shape), `art_progress` (the watched line on a picture), `art_badge` (a length or label pill), shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots (`hero_parts_for` with a wide picture), `progress_line` |
-| `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape) |
+| `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape); `crop` shows a part of the picture, `present_areas` redraws only what a frame changed, `asked` says whether the compositor wants one (not for a hidden surface) |
+| `idle` | `Idle`: whether there was no input for a while (`ext-idle-notify-v1`), for what may rest when nobody looks |
 | `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
 | `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
@@ -73,6 +77,10 @@ a new program can use it without lite-core.
 | `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon or picture, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
 | `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`): a `Row` (title, optional description, control size) is `place`d in a column, the control beside the text or under it when the column is narrow; `paint_row` draws it as part of a grouped card (`Pos::of(i, n)`: rounded top and bottom, hairlines between, one path so translucent fills never overlap) with hover and a found highlight; `heading` (a group's small title), `group_card` |
+| `preview` | the card that shows a file without opening it: `over` (over a window, or filling a narrow one), `place` (head with icon, name, line and buttons; body; foot), `paint` ([preview and transport](#preview-and-transport)) |
+| `transport` | the control bar of something that plays: play, time, seek bar, length, sound button, volume; `paint_wave`, the same as a waveform |
+| `markdown` | `parse`: Markdown as a `richtext` document |
+| `fontsample` | `FontFile`: a font file read by itself (family, style, glyphs) and lines set in it |
 | `i18n` | translations in LiteAura's catalog format: `t`, `tf`, `tp`, `tn` ([porting.md](porting.md#translations)); `load_str` for catalogs a library carries in the binary (the file chooser's); `language_file`, `chosen_language`, `system_language`, `code_of` (the language Settings chose, `~/.config/lite/language`) |
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `glass` | frosted glass behind the bar, dock, menus, panels and windows: `fill`, `card`, `fill_window` (a window body), `body`, `mode`; the compositor's blur (SwayFX commands, `ext-background-effect-v1` regions) or a blurred wallpaper copy cached on disk, with the windows' places followed through sway IPC ([theming.md](theming.md#glass)) |
@@ -145,6 +153,8 @@ runtime paints only the damaged areas, one `paint` call each (a hover fade in
 the body and a progress tick in the player are two calls in one frame), so a
 `paint` call may stand for a small part of the surface. The rule:
 
+- An opaque card over the page: `cv.cover(Some(inside of the card))` while the page is
+  painted makes `cv.visible(..)` false for what lies wholly under it (Files' quick look).
 - Push the hits of a part before skipping it with `cv.visible(..)`, or, when its
   areas are only known while drawing, put back the last paint's areas there with
   `geom::keep_hits(hits, &prev_hits, region)` (keep the last list in a
@@ -168,6 +178,7 @@ review.
 | `begin_move(id)` | move a window with the pointer (from a press on its header); the window manager gets the move only once the pointer has moved 4 px with the button held, so a click on the header stays a click |
 | `set_title(id, title)`, `is_window(id)`, `size(id)` | |
 | `set_window_controls(id, Some(center_y))` | Close and Full screen at the left of the window's header, centred on `center_y` ([Window controls](#window-controls)); `None` hides them |
+| `window_margin(id)` | the shadow around the window's card as it is now (0 tiled or in full screen): added to the place of a `VideoView`, which counts from the surface's corner |
 | `is_fullscreen(id)`, `set_fullscreen(id, on)` | the window's full screen state (xdg `set_fullscreen`/`unset_fullscreen`; the state comes back in the configure) |
 | `destroy(id)`, `exists(id)` | |
 | `win(id)` | the `Win` (its `Surface` and layer object), e.g. to change margins |
@@ -637,6 +648,11 @@ off for a text over 4,000 lines or 250 KB, as in LiteAura. A reveal asked for
 before the view has a size waits for `set_rect`; a view that gets shorter
 keeps the cursor on screen.
 
+`code::syntax` (the languages: `detect` by name, `sniff` by content) and
+`code::highlight` (`Highlight`, a line's spans on demand; `Deco`, a ready
+`Decor`; `styles`) color a text with tints mixed from the theme's palette. A view that is
+only read (the preview of Files) never gets `key`.
+
 ### tabs
 
 ```rust
@@ -852,6 +868,23 @@ strip.paint(cv, &mut text, |i| fx.get(Hit::Thumb(i)), |cv, i, r| draw_thumbnail(
 `blit` copies a pixmap at whole pixels, `blit_scaled` stretches one
 (bilinear) and `fill_cut` fills a rectangle, each cut to a clip rectangle
 without allocating a layer, so a page repaints in the time of one copy.
+
+### preview and transport
+
+The card Files previews with, and the bar of what plays in it. Both only place
+and paint: the app keeps the state and the hits.
+
+```rust
+let (r, how) = preview::over((w, h), header);      // Over, or Full in a narrow window
+let p = preview::place(r, how, buttons, has_foot);
+preview::paint(cv, &mut text, &p, "ui/video", &name, "1920 × 1080 · 3:12");
+for (r, b) in p.actions.iter().zip(buttons) { IconButton::new(b.icon).paint(cv, *r, hover(b)) }
+let bar = transport::place(&text, p.foot, duration, has_sound);
+transport::paint(cv, &mut text, &bar, &Transport { playing, position, duration, muted, volume }, |part| fx.get(part));
+if inside(bar.seek, x, y) { seek(duration * transport::frac(bar.seek, x) as f64) }
+```
+
+In a narrow bar the volume slider goes first (under 420 px), then the length.
 
 ### imageview and dial
 
@@ -1255,21 +1288,62 @@ The content of a desktop widget, inside the card lite-core's `widgets::paint_car
 draws. Lay out once (data or size changed), paint on every frame.
 
 ```rust
+widget::character(Hue::Teal);                                 // once, or before each card
 let card = lw::paint_card(cv, w, h);
 let b = widget::body(card);                                   // 14 px x 16 px padding
-let top = widget::head(cv, &mut text, b, Some(my::calendar), &label_upper, "3", hover_head);
+let top = widget::head(cv, &mut text, b, Some(my::calendar), &label, "3", hover_head);
 let e = widget::empty_layout(&text, (b.0, top, b.2, b.1 + b.3 - top), Some(open_label)); // keep it
 widget::empty(cv, &mut text, &e, my::calendar, msg, Some(open_label), hover_button);
 widget::row(cv, &mut text, r, Some(Art::Dot(color)), title, "Tomorrow 10:00", 0.0, hover);
 let n = widget::fit_rows(rows.iter().map(|_| widget::ROW_H), widget::ROW_GAP, room);
-widget::meter(cv, (b.0, y, b.2, 4.0), 0.4);
-widget::tiles_layout(area, people.len(), 0, true, &mut rects); // then widget::tile(...) each
-widget::action(cv, cx, cy, my::record, widget::Tone::Danger, hover);
+widget::ring(cv, cx, cy, 30.0, 6.0, 0.4, widget::tint(), track);
+widget::line(cv, (b.0, y, b.2, 4.0), 0.4, widget::tint(), track);
 ```
 
-The head is drawn in `widget.title` when the app registered it (lite-core does),
-else `palette.muted`; its label is shown in capitals: pass `widget::upper(label)`
-made once at layout.
+**Color.** A card has the color of what it shows: `Hue::Teal` and its sisters for an
+app, `Hue::Of(r, g, b)` (or `Color::into`) for a note's, a list's or a calendar's.
+The ground is a deep shade of it in a dark theme and a pale one in a light theme, mixed
+with the theme's panel until `palette.muted` reaches 4.5:1 on it, and it softens
+towards the panel downwards. `tint()` is the same color as text, readable on that
+ground; `on(color)` is what to draw on a plate of a color. A test measures every hue.
+
+**One large thing.** `count` (a number and what it counts), `stat`, a `ring` with its
+number, a title over a picture. The rest is `row`s and small text. Main actions are
+`action` (56 px) and `disc`/`round`, never a button with words. `hill` draws a history
+as the card's ground. An empty state says what to do at the bottom left with the icon on
+a plate above it, and has a round button when there is something to open.
+
+### backdrop
+
+A picture as the ground of a card, as in the Music, Photos, Videos, Feeds, Reader and
+Screenshot widgets. `Backdrops` belongs to the process: it makes each picture on a
+worker once per picture, size and theme, and keeps the finished one for each card.
+Painting only copies it.
+
+```rust
+let fade = Fade::Right { picture: 250.0, text: 170.0 };       // logical px in the card
+let load = || Box::new(move |w, h| decode_cover(&path, w, h)) as Load; // on the worker
+let (tones, there) = self.backdrops.paint(cv, id as u64, card, radius, fade, Some((&key, load)), plain);
+text.draw(cv, title, x, y, 18.0, Weight::Medium, tones.text);
+```
+
+- `Fade::Right` and `Fade::Down` go over to the picture's dominant color, made deep (or
+  pale) by `Tones::of`; `Fade::Under { text }` keeps the picture whole with a veil only
+  under the text; `Fade::None` has no text on it.
+- Under the text the veil is as strong as the picture needs: every pixel there reaches
+  4.5:1 against `tones.muted`. Write in `tones`, not in the theme's colors.
+- Without a picture the ground is a gradient in `plain`.
+- Poll `fd()` and call `take()`: true means that cards have to be painted. While another
+  size is being made the old one is shown, stretched. `forget(slot)` when a card goes,
+  `bytes()` for what is kept (4 bytes per device pixel of each card).
+- There is no blur here, on any machine.
+- `cover(pm, w, h)` cuts a picture to a size, `cover_at` with the part to keep.
+
+### recents
+
+What the Recent widgets of Word, Calc, Impress, PDF and the editor share:
+`Recents::layout` once, `paint`, `hit` (`Hit::Card`, `New`, `File(n)`). The app draws the
+first file's page in `recents.page` (`sheet` is the paper).
 
 ### richtext
 
@@ -1400,7 +1474,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `waveform.js` | `waveform`; `timeline::sound` inside a clip |
 | `levelMeter.js` | `fader::Meter` on a strip; `waveform::meter` in a side column |
 | `widget.js` | `widget`: `head` (widgetHead), `empty` (widgetEmpty), `row` (widgetRow), `stat` (widgetStat), `tile`/`tiles_layout` (widgetTiles), `action` (widgetAction), `meter` (widgetMeter), `fit_rows` (fitRows); the card and the surfaces: lite-core `widgets` |
-| `widgetRecent.js` | not yet |
+| `widgetRecent.js` | `recents::Recents` |
 | plugin `editor/web/view.js` (no shared component) | `code`: `CodeView`, `Buffer`, `Decor` |
 | `../compact.js` | `compact`: `is_compact`, `Compact` (compactToolbar's width rule), `Toolbar` (compactToolbar: icon-only actions, the More menu) |
 | `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |

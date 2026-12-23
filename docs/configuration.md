@@ -6,19 +6,22 @@
 |---|---|---|
 | `~/.config/lite/settings.conf` | lite-settings, lite-dock, lite-launcher, lite-clipboard | lite-dock, lite-background, lite-settings, lite-launcher, lite-lock, lite-clipboard |
 | `~/.local/state/lite/clipboard/` (0700, files 0600) | lite-clipboard, only with `clipboard_keep=1` | lite-clipboard: the history, one file per item, not encrypted |
+| `~/.config/mimeapps.list` | lite-settings (Default apps), lite-files (Always open with), other desktops and programs | every program that opens files ([default-apps.md](default-apps.md)) |
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |
+| `~/.local/share/lite/models/`, `llama/`, `runtime/`, `yue2/` | lite-settings (downloaded models and engines, [ai.md](ai.md#local-models)) | `lite-settings --models-daemon`, `--llama-daemon`, lite-studio |
 | `~/.config/lite/theme.json` | lite-theme, the user | every Lite app (watched) |
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
 | `~/.local/share/lite/chat/` | lite-chat (mode 0600) | lite-chat |
 | `~/.config/lite/sway-config` | the user (optional) | lite-session |
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
-| `~/.config/lite/input.conf` | lite-settings (Desktop) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
+| `~/.config/lite/input.conf` | lite-settings (Mouse, touchpad, keyboard) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
 | `~/.config/lite/sync.json` (0600) | lite-sync | lite-sync, lite-settings: whether sync is on, the name, the items, the network, the relay ([sync.md](sync.md)) |
 | `~/.local/share/lite/sync/` (0700, files 0600) | lite-sync | lite-sync: this computer's key, its group and what was synced ([sync.md](sync.md#files)) |
 | `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
+| `~/.config/lite/wallpaper-<number>.film` | `lite-background picture` | lite-background: the frames of a picture that moves ([apps.md](apps.md#lite-background)) |
 | `~/.local/share/lite/clock/next-alarm` | lite-clock | lite-quick (the clock's menu) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
 | `~/.config/lite/weather.conf` | lite-settings (Language and region), the user | lite-bar (the weather's place) |
@@ -43,6 +46,7 @@ windows=windows        # windows, or tiling: Lite's windows share the screen
 gap=8                  # pixels between tiles, 0 to 40; without it the sway config's
 window_menu=menubar    # the focused window's menus in the bar: menubar, single, off
 wallpaper=0            # 0 Night, 1 Dawn, 2 Forest, or the number of a picture
+wallpaper_moves=1      # a picture that can move does
 pinned=ai.storyteller.artcraft-launcher,lite-settings,foot
 lock_after=5           # minutes without input before the lock (0: never)
 screen_off_after=10    # and before the screens turn off (0: never)

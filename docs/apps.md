@@ -25,12 +25,43 @@ soft lights each, dithered against banding. It is painted once per preset and
 output size, then only copied to the screen. Or a picture of the user's (Settings,
 Appearance, Background): it is turned upright, made no larger than the largest screen
 needs and kept as `~/.config/lite/wallpaper-<number>.png`, so the lock screen and the
-glass show it too and the original may go. Every screen has it. It also looks after
+glass show it too and the original may go. Every screen has it. "Set as background" is
+also in the menus of Files and Photos. It also looks after
 the screens that come and go ([session.md](session.md#screens)).
+
+An animated GIF or WebP moves. Its first frame is on screen at once, as the still that
+the lock screen, the glass and the thumbnails show; meanwhile the frames are decoded one
+by one, scaled once and written as a *film* beside it (`wallpaper-<number>.film`), each
+frame only what it changes, packed with LZ4. The desktop then plays the film on a
+subsurface over the still: one picture in memory however long the GIF is, and the
+compositor redraws only the areas that changed. The frames' own times, the number of
+rounds, transparency and disposal are kept (a time of next to nothing is 100 ms, as in
+browsers).
+
+It moves only while somebody can see it. It rests when windows fill the screens (tiles, a
+maximized or fullscreen one), when a screen is off or locked (the compositor asks for no
+frames then) and after two minutes without input, and goes on from the same frame. sway does
+not tell when a floating window is moved or resized, so with one on screen the windows are
+looked at every two seconds, only while the film plays or such a window covers it.
+
+The session has sway enlarge smoothly (`scale_filter linear` in
+[the sway config](session.md#the-sway-config)): by itself it shows hard blocks where a film
+smaller than the screen meets a whole scale.
+
+| | Two cores or fewer | Others |
+|---|---|---|
+| Frames a second, at most | 10, else 5 | 30, else 20, else 12 |
+| Size | the screen's, cut to its shape: showing it is a copy | its own, at most 1920 x 1200 pixels; the compositor scales it |
+| Pixels changed in a second | 3.5 million | 72 million |
+| File | 48 MB | 128 MB |
+| Largest picture read | 3 million pixels | 9 million pixels |
+
+What does not fit even at the lowest step stays a still. Settings, Appearance has a switch,
+Animated, under the backgrounds of a picture that moves (`wallpaper_moves`).
 
 A right click on the empty desktop opens LiteAura's menu: the way out of a fullscreen
 window on another screen, a new workspace, remove this one, switch to another, the
-layout (windows or tiling), edit the widgets. A click elsewhere or Esc closes it.
+layout (windows or tiling), the background (Settings opens on it), edit the widgets. A click elsewhere or Esc closes it.
 
 ```sh
 lite-background [reload]                 # run, or tell the running one to reload
@@ -41,7 +72,7 @@ lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and 
 ```
 
 - Messages: `reload` (read the settings: the preset may have changed).
-- Reads: `settings.conf` (`wallpaper`), `input.conf`.
+- Reads: `settings.conf` (`wallpaper`, `wallpaper_moves`), `input.conf`.
 - The login screen uses a PNG export of the Night preset.
 
 ## lite-bar
@@ -352,8 +383,9 @@ starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Night, Dawn, Forest), the assistant button (plate, effect, what the dots react to, roundness) |
+| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves), the assistant button (plate, effect, what the dots react to, roundness) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
+| Mouse, touchpad, keyboard | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand; the physical keyboard's layout, a second one, repeat delay and rate |
 | Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
@@ -392,6 +424,8 @@ lite-settings assistant                              # the Assistant page
 lite-settings music                                  # who writes AI songs, on the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
+lite-settings --models-daemon                        # downloads of models and engines, while there are any
+lite-settings --llama-daemon MODEL                   # llama.cpp with a model of this computer, for the chat
 lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
 ```
 
@@ -411,7 +445,7 @@ works the same on every distribution: no package manager, no init system.
   operator: Allow through pkexec, doas or sudo, Copy command, Use a private copy
   instead), Account (Sign in or Connect, Cancel, Rename, Disconnect, Sign out;
   on the machine's Tailscale the last two ask first). The sign-in link and the
-  tailnet admin's approval link show as a QR code with Open link (xdg-open; the
+  tailnet admin's approval link show as a QR code with Open link (in the default browser; the
   panel closes to make room for the browser) and Copy link.
 - **Funnel.** With an app's port (`lite-settings tailscale 4242:8443`, or
   `lite_tailscale::open_settings`) the page has the Public URL switch for it,
@@ -550,8 +584,11 @@ bookmarks), gallery and translations.
   filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
   context menu; copy, cut and paste, rename, new folder, Trash, compress and
   extract, properties, quick look; drag onto a folder or a place to move.
-- Files open in the app their type belongs to (desktop entries and
-  `mimeapps.list`, then `xdg-open`), else in the quick look.
+- Files open in the app their type belongs to ([default-apps.md](default-apps.md)),
+  else in the preview. "Always open with" in the context menu chooses it.
+- The preview (Space over the window, or at the side with the eye button) plays
+  videos and sounds and shows pictures, PDF pages, text and code, Markdown,
+  DOCX and ODT, archives, folders and fonts.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
 - At 700 px and under the places and the folder are a pane stack.

@@ -4,10 +4,14 @@
 //! One process draws every placed `system` widget on its own bottom-layer
 //! surface (see `lite_core::widgets::Host`). Sizes:
 //!
-//! - 2x1: CPU and memory, the figure and a meter;
-//! - 4x1: the figures beside a bar history of the last readings;
-//! - 4x2: taller bars, and under them disk, temperature, network and battery
+//! - 2x1: CPU and memory, each a ring with its figure inside;
+//! - 4x1: the two rings side by side with their names;
+//! - 4x2: larger ones, and under them disk, temperature, network and battery
 //!   (or GPU) when the machine has them.
+//!
+//! The ground of the card is the last minute and a half: the CPU as a hill at the
+//! card's foot. CPU is in the widget's own color, memory in a second one; a high
+//! reading takes the theme's warning colors.
 //!
 //! A reading every three seconds, and only while a widget is shown: like the
 //! window, the next reading waits until the compositor has presented the frame
@@ -25,7 +29,7 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::fill_rect;
 use lite_ui::chart::{self, Series, Tone};
 use lite_ui::color::fade;
-use lite_ui::{i18n, theme, widget, Canvas, Text, Weight, R};
+use lite_ui::{i18n, theme, widget, Canvas, Text, Weight};
 
 use crate::icons::{self, Icon};
 use crate::model::{self, Locale};
@@ -34,10 +38,8 @@ use crate::APP;
 const POLL: Duration = Duration::from_secs(3);
 /// Readings the bars keep.
 const KEEP: usize = 32;
-const LABEL: f32 = 11.5;
-const LABEL_H: f32 = 16.0;
-const NUM: f32 = 24.0;
-const NUM_BIG: f32 = 28.0;
+/// How tall a full reading stands on the card, as a share of its height.
+const HILL: f32 = 0.8;
 const EXTRA_H: f32 = 32.0;
 const EXTRA_VALUE: f32 = 13.0;
 const EXTRA_LABEL: f32 = 11.0;
@@ -53,17 +55,19 @@ struct Extra {
     w: f32,
 }
 
-/// One gauge as laid out: label, figure, where its meter or bars go.
+/// One gauge as laid out: the ring with its figure and label, where the bars go.
 #[derive(Default)]
 struct Gauge {
     label: String,
     num: String,
-    tone: Option<Tone>,
-    r: R,
-    num_y: f32,
+    tone: Tone,
+    /// 0..=1.
+    frac: f32,
+    /// Center, and the outer radius.
+    ring: (f32, f32, f32),
     num_size: f32,
-    /// The meter (2x1) or the bars (4x1, 4x2).
-    graph: R,
+    /// Where the figure stands beside the ring (4x1, 4x2): x and width.
+    beside: Option<(f32, f32)>,
 }
 
 /// One placed widget.
@@ -88,11 +92,15 @@ struct Widgets {
     sampler: Sampler,
     snap: Option<Arc<Snapshot>>,
     cpu: Series,
-    mem: Series,
     surfs: Vec<Surf>,
     due: Instant,
     /// Every widget's last frame is still waiting to be shown (all hidden).
     waiting: bool,
+}
+
+/// Text size of the label in a ring `side` across.
+fn label_size(side: f32) -> f32 {
+    (side * 0.14).clamp(10.5, 13.0)
 }
 
 fn clamp_pct(v: f64) -> f32 {
@@ -149,7 +157,6 @@ impl Widgets {
                 self.due = now + POLL;
                 let h = &snap.history;
                 self.cpu.assign(h.cpu.iter().map(|v| clamp_pct(*v)));
-                self.mem.assign(h.mem.iter().map(|v| clamp_pct(*v)));
                 self.snap = Some(snap);
                 for i in 0..self.surfs.len() {
                     self.layout(i);
@@ -214,32 +221,25 @@ impl Widgets {
         }
         let gap = if small { 14.0 } else { 18.0 };
         let gw = (c.2 - gap) / 2.0;
-        let num_size = if tall { NUM_BIG } else { NUM };
         let figures = [
             (clamp_pct(d.cpu.usage), i18n::t("plugin.monitor.widget.cpu")),
             (clamp_pct(d.memory.percent()), i18n::t("plugin.monitor.widget.ram")),
         ];
         for (k, (g, (pct, label))) in s.gauges.iter_mut().zip(figures).enumerate() {
             let r = (c.0 + k as f32 * (gw + gap), c.1, gw, bottom - c.1);
-            g.r = r;
-            g.label = text.fit(&label.to_uppercase(), LABEL, Weight::Medium, gw - 19.0);
+            let side = r.3.min(r.2);
+            let cx = r.0 + if small || tall { r.2 / 2.0 } else { side / 2.0 };
+            g.ring = (cx, r.1 + r.3 / 2.0, side / 2.0);
+            g.num_size = (side * 0.25).round().max(14.0);
+            // Inside the ring, under the figure.
+            g.label = text.fit(label, label_size(side), Weight::Medium, side * 0.62);
             g.num = format!("{}%", model::number(pct as f64, 0, l));
-            g.tone = match chart::tone(pct, 75.0, 90.0) {
-                Tone::Normal => None,
-                t => Some(t),
-            };
-            g.num_size = num_size;
-            let num_top = r.1 + LABEL_H + 4.0;
-            g.num_y = (num_top + num_size * 0.82).round();
-            if small {
-                g.graph = (r.0, r.1 + r.3 - chart::METER_H, r.2, chart::METER_H);
-            } else if tall {
-                let top = num_top + num_size * 1.05 + 8.0;
-                g.graph = (r.0, top, r.2, (r.1 + r.3 - top).max(30.0));
-            } else {
-                let nw = text.width(&g.num, num_size, Weight::Medium).ceil();
-                let x = r.0 + nw + 10.0;
-                g.graph = (x, r.1 + r.3 - 26.0, (r.0 + r.2 - x).max(0.0), 26.0);
+            g.frac = pct / 100.0;
+            g.tone = chart::tone(pct, 75.0, 90.0);
+            g.beside = (!small && !tall).then(|| (r.0 + side + 16.0, (r.2 - side - 16.0).max(0.0)));
+            if g.beside.is_some() {
+                g.num_size = (side * 0.4).round().clamp(22.0, 40.0);
+                g.label = label.to_string();
             }
         }
     }
@@ -292,24 +292,26 @@ impl Widgets {
         if self.snap.is_none() {
             return;
         }
-        let head = widget::head_color(&th);
-        let small = s.item.w < 4;
-        let slots = if s.item.h >= 2 { 24 } else { 14 };
-        let track = fade(fg, 0.09);
+        let radius = th.num("widget.radius");
+        let color = |k: usize| if k == 0 { widget::tint() } else { widget::Hue::Violet.color(&th) };
+        // Under the figures, so they keep their contrast, on a scale that a calm machine
+        // fills a little too: the rings have the exact numbers.
+        let full = self.cpu.iter().fold(30.0f32, |a, v| a.max(v * 1.15));
+        let load: Vec<f32> = self.cpu.iter().map(|v| (v / full).max(0.02)).collect();
+        widget::hill(cv, card, radius, &load, card.3 * HILL, fade(color(0), 0.24));
         for (k, g) in s.gauges.iter().enumerate() {
-            let r = g.r;
-            let cy = r.1 + LABEL_H / 2.0;
-            let icon = if k == 0 { Icon::Monitor } else { Icon::Layers };
-            icons::draw(cv, icon, r.0 + 6.5, cy, 13.0, head);
-            self.text.draw(cv, &g.label, r.0 + 19.0, (cy + LABEL * 0.36).round(), LABEL, Weight::Medium, head);
-            let tone = g.tone.unwrap_or(Tone::Normal);
-            self.text.draw(cv, &g.num, r.0, g.num_y, g.num_size, Weight::Medium, chart::tone_color(tone, fg));
-            if small {
-                chart::meter(cv, g.graph, (if k == 0 { self.cpu.last() } else { self.mem.last() }).unwrap_or(0.0) / 100.0, tone);
+            let (cx, cy, r) = g.ring;
+            let color = chart::tone_color(g.tone, color(k));
+            let line = (r * 0.17).round().max(5.0);
+            widget::ring(cv, cx, cy, r - line / 2.0, line, g.frac, color, fade(color, 0.24));
+            if let Some((x, w)) = g.beside {
+                icons::draw(cv, if k == 0 { Icon::Cpu } else { Icon::Memory }, cx, cy, (r * 0.62).round(), color);
+                self.text.draw_fit(cv, &g.num, x, (cy + g.num_size * 0.22).round(), g.num_size, Weight::Medium, fg, w);
+                self.text.draw_fit(cv, &g.label, x, (cy + g.num_size * 0.22 + 17.0).round(), 13.0, Weight::Medium, muted, w);
             } else {
-                let series = if k == 0 { &self.cpu } else { &self.mem };
-                let fill = chart::tone_color(tone, fade(fg, 0.85));
-                chart::bars(cv, g.graph, series.iter().map(|v| Some((v / 100.0).max(0.04))), slots, 3.0, 0.04, fill, track);
+                self.text.draw_center(cv, &g.num, cx, (cy + g.num_size * 0.18).round(), g.num_size, Weight::Medium, fg);
+                let size = label_size(2.0 * r);
+                self.text.draw_center(cv, &g.label, cx, (cy + g.num_size * 0.18 + size * 1.15).round(), size, Weight::Medium, muted);
             }
         }
         if !s.extras.is_empty() {
@@ -389,6 +391,7 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    widget::character(widget::Hue::Teal);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets {
             host: Host::default(),
@@ -397,7 +400,6 @@ pub fn run() {
             sampler: Sampler::default(),
             snap: None,
             cpu: Series::new(KEEP),
-            mem: Series::new(KEEP),
             surfs: Vec::new(),
             due: Instant::now(),
             waiting: false,

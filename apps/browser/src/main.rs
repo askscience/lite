@@ -45,9 +45,17 @@ pub fn bus_refresh_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
 }
 
+/// What the command line names: a file here is an address too.
+fn address(arg: &str) -> String {
+    if arg.starts_with('/') || (lite_core::open::scheme(arg).is_none() && std::path::Path::new(arg).is_file()) {
+        return lite_core::open::file_url(&lite_core::open::arg_path(arg));
+    }
+    arg.to_string()
+}
+
 /// Opens a downloaded file with its usual app, detached (nothing to reap).
 pub fn open_file(path: &str) {
-    let _ = std::process::Command::new("sh").arg("-c").arg(r#"setsid xdg-open "$0" >/dev/null 2>&1 &"#).arg(path).status();
+    lite_core::open::later(path);
 }
 
 fn downloads_dir() -> PathBuf {
@@ -126,7 +134,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).collect();
     let msg = match args.first().map(String::as_str) {
         Some("open" | "search" | "find" | "zoom" | "print" | "raise") => args.join(" "),
-        Some(url) => format!("open {url}"),
+        Some(url) => format!("open {}", address(url)),
         None => "raise".to_string(),
     };
     if lite_core::bus::send(APP, &msg) {
@@ -140,7 +148,7 @@ fn main() {
     let software = software();
     let startup: Vec<String> = match args.first().map(String::as_str) {
         Some("open" | "search") if args.len() > 1 => vec![args[1..].join(" ")],
-        Some(u) if !matches!(u, "open" | "search" | "raise" | "find" | "zoom" | "print") => vec![u.to_string()],
+        Some(u) if !matches!(u, "open" | "search" | "raise" | "find" | "zoom" | "print") => vec![address(u)],
         _ => Vec::new(),
     };
     let data = data_dir();

@@ -81,7 +81,7 @@ parameters and results:
 - `screenshot_list {limit?}` (read only), `screenshot_annotate {shot_id?, add?,
   crop?, undo?, clear?}`, `screenshot_save {shot_id?, folder?, name?}`,
   `screenshot_copy {shot_id?}`, `screenshot_open {shot_id?, in?}` (the editor,
-  or the saved PNG through `xdg-open`), `screenshot_delete {shot_id,
+  or the saved PNG in the default app), `screenshot_delete {shot_id,
   delete_file?}` (destructive).
 
 ## Files

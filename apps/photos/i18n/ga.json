@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Iompórtáladh {count} grianghraf",
   "plugin.photos.toast.savedCopy": "Sábháilte: {path}",
   "plugin.photos.widget.yearsAgo.one": "Anuraidh",
-  "plugin.photos.widget.yearsAgo.other": "{n} bliain ó shin"
+  "plugin.photos.widget.yearsAgo.other": "{n} bliain ó shin",
+  "lite.background.set": "Socraigh mar chúlra",
+  "settings.appearance.background.updated": "Nuashonraíodh an íomhá chúlra"
 }

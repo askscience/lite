@@ -6,7 +6,7 @@
 //!
 //! * 2x2: the photo full-bleed, nothing over it;
 //! * 4x2: the photo with the date (or "3 years ago") at the bottom;
-//! * 4x4: the same with where the photos come from above the date.
+//! * 4x4: the same, larger, with the album's name (or "On this day") under it.
 //!
 //! A slideshow of the user's photos (not videos), shuffled, crossfading
 //! every `config.interval` seconds (10 by default). `config.source` picks
@@ -18,8 +18,9 @@
 //!
 //! Netbook first: one picture is decoded at a time, in a short-lived thread,
 //! from the thumbnail cache the window and Files share (a 1024 px JPEG at
-//! most), cut to the card and given its rounded corners and caption scrim
-//! there; the window thread only blends it. The crossfade lasts 600 ms in
+//! most), cut to the card and given its rounded corners and the veil its caption
+//! needs there (`lite_ui::backdrop`); the window thread only blends it. A resized
+//! card stretches the one it has until the new one is made. The crossfade lasts 600 ms in
 //! eight steps and is the only animation; between slides the process sleeps.
 
 use std::io::{Read, Write};
@@ -36,10 +37,11 @@ use lite_photos_core::thumbs as core_thumbs;
 use serde_json::Value;
 
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{blend_pixmap_px, Canvas};
-use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+use lite_ui::backdrop::{self, Backdrop, Fade, Look, Spec};
+use lite_ui::canvas::Canvas;
+use lite_ui::tiny_skia::{Color, PixmapPaint};
 use lite_ui::widget::{self as wui, EmptyBox};
-use lite_ui::{i18n, icons, inside, theme, Text, Weight, R};
+use lite_ui::{i18n, inside, theme, Text, Weight, R};
 
 use crate::{model, thumbs, APP, USER};
 
@@ -49,8 +51,6 @@ const INTERVALS: [u64; 5] = [5, 10, 30, 60, 300];
 const DECK_LIMIT: i64 = 500;
 const FADE: Duration = Duration::from_millis(600);
 const FADE_STEPS: u32 = 8;
-/// The caption band at the bottom of a 4x2 or 4x4 frame.
-const CAPTION_H: f32 = 58.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Used {
@@ -76,8 +76,10 @@ struct Surf {
     album: Option<i64>,
     album_name: String,
     /// The picture shown, and the one fading out under it.
-    cur: Option<(i64, Pixmap)>,
-    prev: Option<Pixmap>,
+    cur: Option<(i64, Backdrop)>,
+    prev: Option<Backdrop>,
+    /// The size and scale the last picture was asked for.
+    made_for: (f32, f32, f32),
     fade_at: Option<Instant>,
     /// The crossfade step painted last.
     fade_step: u32,
@@ -92,7 +94,7 @@ struct Job {
     surf: Id,
     gen: u64,
     id: i64,
-    pm: Option<Pixmap>,
+    made: Option<Backdrop>,
 }
 
 struct Widgets {
@@ -224,19 +226,14 @@ impl Widgets {
         self.gen += 1;
         s.asked = self.gen;
         let (tx, mut wake, surf, gen) = (self.tx.clone(), self.wake_tx.try_clone().ok(), s.id, self.gen);
-        let (w, h) = (card.2.round().max(1.0) as u32, card.3.round().max(1.0) as u32);
-        let radius = theme::current().num("widget.radius");
-        let scrim = s.item.w >= 4;
+        let scale = s.made_for.2;
+        let fade = if s.item.w < 4 { Fade::None } else { Fade::Under { text: card.3 - caption(&s.item, s.used).1 } };
+        let spec = Spec { w: card.2, h: card.3, scale, radius: theme::current().num("widget.radius"), fade, look: Look::current() };
         let _ = std::thread::Builder::new().name("frame".into()).spawn(move || {
+            let (w, h) = spec.picture();
             let b = core_thumbs::bucket(w, h);
-            let pm = core_thumbs::load(&core_thumbs::cache_dir(), &src, b).and_then(|(img, _)| thumbs::cover(&img, w, h)).map(|mut pm| {
-                if scrim {
-                    darken_bottom(&mut pm, CAPTION_H + 26.0);
-                }
-                lite_ui::canvas::round_corners(&mut pm, radius);
-                pm
-            });
-            let _ = tx.send(Job { surf, gen, id: row.id, pm });
+            let made = core_thumbs::load(&core_thumbs::cache_dir(), &src, b).and_then(|(img, _)| thumbs::cover(&img, w, h)).and_then(|pm| backdrop::compose(&pm, &spec));
+            let _ = tx.send(Job { surf, gen, id: row.id, made });
             if let Some(w) = &mut wake {
                 let _ = w.write(&[1]);
             }
@@ -272,6 +269,7 @@ impl Widgets {
                         album_name: String::new(),
                         cur: None,
                         prev: None,
+                        made_for: (0.0, 0.0, 1.0),
                         fade_at: None,
                         fade_step: 0,
                         next_at: None,
@@ -294,9 +292,8 @@ impl Widgets {
                 self.surfs[i].cur = None;
                 self.load(i);
                 self.layout(i);
-                if self.surfs[i].w > 0.0 {
-                    self.ask(i);
-                }
+                // Asked for when it is painted, at the size and scale it has then.
+                self.surfs[i].made_for.0 = 0.0;
                 cx.mark(id);
             }
         }
@@ -307,7 +304,8 @@ impl Widgets {
             self.load(i);
             self.layout(i);
             if self.surfs[i].cur.is_none() {
-                self.ask(i);
+                // Asked for when it is painted.
+                self.surfs[i].made_for.0 = 0.0;
             }
             cx.mark(self.surfs[i].id);
         }
@@ -317,13 +315,16 @@ impl Widgets {
         let th = theme::current();
         cv.fill(Color::TRANSPARENT);
         let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
+        let size = (w, h, cv.scale());
+        if w > 0.0 && self.surfs[i].made_for != size {
+            self.surfs[i].made_for = size;
+            self.ask(i);
+        }
         let s = &self.surfs[i];
         let hover = s.hover;
         if let Some(e) = &s.empty {
-            let b = wui::body(card);
-            let label = wui::upper(i18n::t("plugin.photos.widget.frame.name"));
-            wui::head(cv, &mut self.text, b, Some(crate::view::ic_image), &label, "", false);
+            let b = wui::body(lw::paint_card(cv, w, h));
+            wui::head(cv, &mut self.text, b, None, i18n::t("plugin.photos.widget.frame.name"), "", false);
             let (msg, action) = if self.failed {
                 (i18n::t("plugin.photos.widget.unavailable").to_string(), None)
             } else {
@@ -333,54 +334,47 @@ impl Widgets {
             wui::empty(cv, &mut self.text, &e, crate::view::ic_image, &msg, action.as_deref(), hover == Some(Hit::Empty));
             return;
         }
-        let (x, y) = (card.0.round() as i32, card.1.round() as i32);
+        let card = lw::card_rect(w, h);
+        let radius = lw::paint_shell(cv, card);
         let s = &self.surfs[i];
         let fade = s.fade_at.map(|_| s.fade_step as f32 / FADE_STEPS as f32);
         match (&s.cur, &s.prev, fade) {
             (Some((_, cur)), Some(prev), Some(a)) if a < 1.0 => {
-                blend_pixmap_px(cv, prev.as_ref(), 0, 0, prev.width(), prev.height(), x, y);
+                prev.paint(cv, card);
                 let paint = PixmapPaint { opacity: a, ..PixmapPaint::default() };
-                cv.draw_pixmap(x, y, cur.as_ref(), &paint, Transform::identity(), None);
+                cv.draw_device_pixmap(card.0, card.1, cur.pixmap.as_ref(), &paint);
             }
-            (Some((_, cur)), _, _) => blend_pixmap_px(cv, cur.as_ref(), 0, 0, cur.width(), cur.height(), x, y),
-            (None, Some(prev), _) => blend_pixmap_px(cv, prev.as_ref(), 0, 0, prev.width(), prev.height(), x, y),
-            _ => lite_ui::canvas::fill_rrect(cv, card.0, card.1, card.2, card.3, th.num("widget.radius"), lite_ui::color::fade(th.color("palette.text"), 0.08)),
+            (Some((_, cur)), _, _) => cur.paint(cv, card),
+            (None, Some(prev), _) => prev.paint(cv, card),
+            _ => lite_ui::canvas::fill_rrect(cv, card.0, card.1, card.2, card.3, radius, th.color("palette.panel")),
         }
         if s.item.w >= 4 {
             self.paint_caption(i, cv, card);
         }
         if hover == Some(Hit::Stage) {
-            lite_ui::widgets::highlight(cv, card, th.num("widget.radius"), 0.06, 1.0);
+            lite_ui::widgets::highlight(cv, card, radius, 0.06, 1.0);
         }
     }
 
     fn paint_caption(&mut self, i: usize, cv: &mut Canvas, card: R) {
         let s = &self.surfs[i];
         let Some(row) = s.cur.as_ref().and_then(|(id, _)| s.deck.iter().find(|r| r.id == *id)).copied() else { return };
-        let white = Color::WHITE;
-        let x = card.0 + 14.0;
-        let base = card.1 + card.3 - 13.0;
-        let size = if s.item.h >= 4 { 16.0 } else { 14.0 };
+        let Some(t) = s.cur.as_ref().map(|(_, b)| b.tones) else { return };
+        let (size, _) = caption(&s.item, s.used);
+        let label = match s.used {
+            Used::All => "",
+            Used::Day => i18n::t("plugin.photos.widget.onThisDay"),
+            Used::Album => &s.album_name,
+        };
+        let label = if s.item.h >= 4 { label } else { "" };
+        let x = card.0 + 18.0;
+        let base = card.1 + card.3 - if label.is_empty() { 18.0 } else { 38.0 };
         let line = match s.used {
             Used::Day => years_ago(row.taken_ts, chrono::Local::now().year()),
             _ => model::day_label(model::wall(row.taken_ts).date()),
         };
-        let line = self.text.fit(&line, size, Weight::Medium, card.2 - 28.0);
-        if s.item.h >= 4 {
-            let label = match s.used {
-                Used::Day => i18n::t("plugin.photos.widget.onThisDay").to_string(),
-                Used::Album => s.album_name.clone(),
-                Used::All => i18n::t("plugin.photos.widget.frame.name").to_string(),
-            };
-            if !label.is_empty() {
-                let icon: icons::IconFn = if s.used == Used::Day { icons::history } else { crate::view::ic_image };
-                let hy = base - size - 6.0;
-                icon(cv, x + 6.0, hy - 4.0, 12.0, lite_ui::color::fade(white, 0.85));
-                let label = self.text.fit(&wui::upper(&label), 11.0, Weight::Medium, card.2 - 46.0);
-                self.text.draw(cv, &label, x + 17.0, hy, 11.0, Weight::Medium, lite_ui::color::fade(white, 0.85));
-            }
-        }
-        self.text.draw(cv, &line, x, base, size, Weight::Medium, white);
+        self.text.draw_fit(cv, &line, x, base, size, Weight::Medium, t.text, card.2 - 36.0);
+        self.text.draw_fit(cv, label, x, base + 21.0, 13.0, Weight::Regular, t.muted, card.2 - 36.0);
     }
 
     /// The next photo of surface `i`: asked now, crossfaded in when made.
@@ -401,10 +395,11 @@ impl Widgets {
             return;
         }
         let interval = interval_of(&s.item.config);
-        match job.pm {
+        match job.made {
             Some(pm) => {
                 let had = s.cur.take();
-                s.prev = had.map(|(_, p)| p);
+                // Made again for a new size: no crossfade with itself.
+                s.prev = had.filter(|(id, _)| *id != job.id).map(|(_, p)| p);
                 s.fade_at = s.prev.is_some().then(Instant::now);
                 s.fade_step = 0;
                 s.cur = Some((job.id, pm));
@@ -437,20 +432,12 @@ impl Widgets {
     }
 }
 
-/// Darkens the bottom `band` pixels of a picture (the caption's scrim).
-fn darken_bottom(pm: &mut Pixmap, band: f32) {
-    let (w, h) = (pm.width() as usize, pm.height() as usize);
-    let band = (band as usize).min(h);
-    let data = pm.data_mut();
-    for row in h - band..h {
-        let t = (row + band + 1 - h) as f32 / band as f32;
-        let keep = 1.0 - 0.5 * t * t;
-        let k = (keep * 256.0) as u32;
-        for px in data[row * w * 4..(row + 1) * w * 4].as_chunks_mut::<4>().0 {
-            for c in &mut px[..3] {
-                *c = ((*c as u32 * k) >> 8) as u8;
-            }
-        }
+/// The caption's text size and the height it takes at the bottom of the card.
+fn caption(item: &Item, used: Used) -> (f32, f32) {
+    match (item.h >= 4, used) {
+        (false, _) => (18.0, 42.0),
+        (true, Used::All) => (24.0, 50.0),
+        (true, _) => (24.0, 70.0),
     }
 }
 
@@ -469,10 +456,7 @@ impl App for Widgets {
         }
         s.w = w as f32;
         s.h = h as f32;
-        s.cur = None;
-        s.prev = None;
         self.layout(i);
-        self.ask(i);
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -576,6 +560,7 @@ pub fn run() {
     let _ = wake.set_nonblocking(true);
     let home = crate::home_dir();
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
+    wui::character(wui::Hue::Amber);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let (tx, rx) = channel();
         let mut w = Widgets { host: Host::default(), home, db: None, text: Text::new(), surfs: Vec::new(), next_refresh: Instant::now() + REFRESH, failed: false, tx, rx, wake, wake_tx, gen: 0, seed };
@@ -598,11 +583,12 @@ mod tests {
     }
 
     #[test]
-    fn the_scrim_darkens_only_the_bottom() {
-        let mut pm = Pixmap::new(4, 10).unwrap();
+    fn the_caption_leaves_the_photo_alone() {
+        let mut pm = lite_ui::tiny_skia::Pixmap::new(60, 200).unwrap();
         pm.fill(Color::WHITE);
-        darken_bottom(&mut pm, 4.0);
-        assert_eq!(pm.pixel(0, 0).unwrap().red(), 255);
-        assert!(pm.pixel(0, 9).unwrap().red() < 160);
+        let spec = Spec { w: 60.0, h: 200.0, scale: 1.0, radius: 0.0, fade: Fade::Under { text: 158.0 }, look: Look { dark: true, veil: 1.0 } };
+        let made = backdrop::compose(&pm, &spec).unwrap().pixmap;
+        assert_eq!(made.pixel(5, 90).unwrap().red(), 255);
+        assert!(made.pixel(5, 170).unwrap().red() < 160);
     }
 }

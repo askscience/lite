@@ -16,6 +16,8 @@ lite-tailscale = { path = "../../tailscale", version = "0.1.0" }
 lite-ai = { path = "../../ai", version = "0.1.0", features = ["net"] }
 # The voice settings and the daemon's messages (the engines stay in lite-voice).
 lite-voice = { path = "../../voice", version = "0.1.0", default-features = false }
+# The MCP servers the assistant may use: the list, and trying one out.
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
 lite-hw = { path = "../../hw", version = "0.1.0" }
 # What the Sync page shows and asks (the engine stays in lite-sync).
 lite-sync-core = { path = "../sync/core", version = "0.1.0", default-features = false }

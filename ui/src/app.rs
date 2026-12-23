@@ -598,6 +598,12 @@ impl<A: App> Cx<A> {
         self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).is_some_and(|r| r.fullscreen)
     }
 
+    /// The shadow's margin around the card of window `id` as it is now (none
+    /// tiled or in full screen): where a subsurface's positions start.
+    pub fn window_margin(&self, id: Id) -> f32 {
+        self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.window.as_ref()).map_or(0, WindowRole::margin) as f32
+    }
+
     /// Asks the compositor to put window `id` in full screen, or to take it out.
     /// The state changes when the compositor configures the window.
     pub fn set_fullscreen(&mut self, id: Id, on: bool) {

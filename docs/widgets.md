@@ -31,7 +31,10 @@ and 5 rows.
     widget allows.
   - The × removes it.
   - *Add widgets* lists every widget of the installed apps with its sizes; a
-    click places it in the first free spot at its default size.
+    click places it in the first free spot at its default size, a click on a
+    size at that one. Typing searches the names, the apps, the descriptions and
+    everyday words, in the interface's language and in English; Esc clears the
+    search, then closes the list.
   - *Done* or Esc leaves.
 - Every change is saved at once and the apps concerned are told to `reload`.
 
@@ -74,6 +77,29 @@ lite-widgets reads `$LITE_WIDGETS_DIR`, `$XDG_DATA_HOME/lite/widgets`, every
 - `refresh`: the app's data changed (the app sends it after each save).
 - A click that opens the app: `widgets::open_app(app, Some("open <id>"))`, which
   starts the app when it is not running.
+
+### The look
+
+A widget is a small picture of its content, not a list on a grey card. The Music
+widget is the reference:
+
+- **The ground is the content.** A picture where there is one (the cover, the photo,
+  the frame, the article's picture, the map), fading into a color taken from it
+  (`lite_ui::backdrop`). Else the content's color: a note's, the list's, the next
+  event's calendar, the hour of the day for alarms, the load for the monitor, or the
+  app's (`lite_ui::widget::character`).
+- **One large thing**, a title or a number; the details are small.
+- **Actions are few round icons** at the bottom, progress a slim line or a ring.
+- An empty widget says what to do and can be pressed.
+- Texts keep 4.5:1 in every theme: the building blocks do it, so use `tint()`, `on()`
+  and the backdrop's `tones` and never a color of your own.
+- Pictures and layouts are made once per picture and size, off the UI thread. What moves
+  (a progress line, a countdown) is marked alone with `cx.mark_area`, once a second and
+  only while it moves.
+
+`scripts/widget-shot.py` takes pictures of every widget at every size in a private
+headless sway (`--theme`, `--scale`, `--lang`, `--empty`, `--desktop`, `--cost`), and
+`scripts/widget-add-test.py` goes through the list of widgets by hand.
 
 The process holds only the widget code and the data it shows, so it stays small;
 the session starts it through `lite-widgets` (no argument), which quits at once.

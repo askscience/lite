@@ -4,7 +4,8 @@ LiteAura's plugins gave its agent "skills": markdown pasted into the system
 prompt and tools called through LiteAura's own JSON protocol. Lite has no agent
 host. Instead **every app is an MCP server** (Model Context Protocol, revision
 2025-06-18): `lite-<app> --mcp` answers JSON-RPC on stdin and stdout and opens no
-window. lite-chat (and any other MCP client) is the client.
+window. lite-chat (and any other MCP client) is the client. The user can add
+servers of their own, and turn any server or tool off ([below](#the-users-servers)).
 
 The tools are LiteAura's agent tools, ported: the same names, parameters and
 result JSON, calling the app's ported core and the same files and database the
@@ -12,7 +13,8 @@ window uses. The skill text became the server's short `instructions` and the
 tools' descriptions and JSON Schemas.
 
 The library is `lite-mcp` (`mcp/`): the server, the client, the catalog with its
-cache, and the lazy pool. It needs only `serde_json` and no async runtime.
+cache, the lazy pool, the list of servers with what is off, and the client's side
+of HTTP and OAuth (through the `curl` program). No async runtime.
 
 ## The protocol subset
 
@@ -269,6 +271,10 @@ lite-chat ([chat.md](chat.md)) is the client the servers are made for:
   an app not loaded yet loads it as well.
 - **Annotations drive approvals.** A tool that is not `readOnlyHint` and not
   `destructiveHint: false` asks the user before it runs.
+- **What is off is off.** Before each step the chat looks at the settings file's
+  state; a server or tool turned off meanwhile leaves the index and the request, and
+  `Pool::call` refuses it whatever the model writes. A call that runs when its
+  server is turned off ends, and the server stops.
 - **Results** go back as the text content, capped at 64 KB (an error adds the
   tool's correct use); the card on screen shows up to four meaningful fields of
   the structured content (ids and `*_at` times left out). Old results are clipped as the chat grows.
@@ -278,6 +284,102 @@ lite-chat ([chat.md](chat.md)) is the client the servers are made for:
 
 With all seven apps the first request of a chat carries about 2,700 characters
 of system prompt and 1,600 of tools; loading Notes adds about 5,200.
+
+## The user's servers
+
+Settings › Assistant › Tools (`lite-settings tools`) shows Lite's apps and the
+servers the user added. Lite's come from the desktop entries, are on from the
+moment they are installed, and can only be turned off. The user's can be added,
+changed, turned off and removed. Each server's tools have a switch of their own.
+
+`lite_mcp::servers` is the one place that knows the list: the chat (which also
+answers the voice) and Settings both read `servers::all` and `Choices`.
+
+### The file
+
+`~/.config/lite/mcp.json`, mode 0600, written whole under a lock:
+
+- `off`, `off_tools`: only what is off; a newly installed app is not in it, so it
+  is on.
+- `servers`: the user's, each with its id, name, switch, command or address, and
+  the fingerprint (`ok`) of the definition the user agreed to.
+- `allowed`, `used`: what "Always allow" and the first use stored, below.
+
+The tokens of a sign-in are in `mcp-tokens.json` beside it, also 0600. Neither
+file ever syncs ([sync.md](sync.md)): a secret stays on its computer, and a
+command agreed to on one does not run on another. A file that cannot be read is
+set aside, not overwritten.
+
+### Adding
+
+One field takes an address, a command line, or JSON; the clipboard button takes
+the same from the clipboard. `lite_mcp::import::parse` reads the forms servers
+print in their instructions: `mcpServers`, VS Code's `servers` (also inside
+`mcp`), Zed's `context_servers`, one server alone, a fenced block, comments and
+trailing commas. Values left open (`${input:...}`, `<your key>`, `YOUR_API_KEY`)
+become empty fields. One server opens in the form; several are added turned off.
+Pasting never runs or contacts anything. A store of servers can use the same path:
+`import::parse`, then `Choices::put`.
+
+A command is a program and a list of arguments. No shell sees it, so `;`, `$` and
+`|` are plain characters. Before a command is saved, the exact words, the folder
+and the names of its variables are shown to be allowed; the same for an
+unencrypted address in a private network. The fingerprint stored then covers the
+whole definition: when anything in the file differs from it, the server does not
+start until it is allowed again. Plain `http` to a public address is refused.
+
+### Two transports
+
+**A command** speaks stdio. It gets a small environment (`PATH`, `HOME`, the
+language and the like, plus its own variables), not the session's: no API keys of
+other programs. It runs in a process group of its own, so what it started ends
+with it, with a limit on its memory, and is the first to go when memory runs out.
+*Isolated*, offered where `bwrap` (bubblewrap) is installed, hides the home folder
+and makes the system read-only; the server writes only in
+`~/.local/share/lite/mcp/<id>`.
+
+**An address** speaks streamable HTTP, through `curl`; headers and tokens go to it
+through a pipe, never on its command line. The client speaks revision 2026-07-28
+(no session: `server/discover`, then every request on its own), falls back to
+`initialize` for older servers (2025-11-25 and before), and to the HTTP and SSE
+transport of 2024-11-05. Redirects to another origin are not followed with
+secrets.
+
+**Signing in** follows the authorization part of the specification: the server's
+401 leads to its resource metadata (RFC 9728) and the authorization server's
+(RFC 8414 or OpenID), the browser opens, and the answer comes back to a port on
+127.0.0.1. PKCE with S256, the `resource` parameter and the check of `iss` are
+always on. Tokens are renewed when they run out. Not there yet: client ID metadata
+documents (they need a page published at a fixed https address); a service that
+offers neither those nor dynamic registration needs a client ID typed in the form.
+A stream that breaks is not resumed with `Last-Event-ID`; the call fails and the
+model can repeat it.
+
+### Trust
+
+A server of the user's is a stranger:
+
+- The first use asks, whatever the tool says about itself. Then a tool that calls
+  itself read-only runs, and any other asks each time.
+- *Always allow* on the question remembers the tool as it was: name, description,
+  schema and hints. When the server changes any of them, it asks again.
+- Names are given a prefix, `<server>__<tool>`, so no server can take the name of
+  an app's tool or of another server.
+- Descriptions and results reach the model marked as data of that server, with
+  its limits: 500 tools, the length of each text, 4 MB a message, 64 KB of a
+  result to the model.
+- Secrets are never shown, logged or given to the model. What a failing server
+  wrote is shown in Settings with them taken out; the chat drops it.
+
+Limits: 60 s to start (`npx` and `uvx` download the first time), 120 s a call,
+stopped after 60 s unused, like the apps' servers.
+
+### Tests
+
+`mcp/tests/fake_mcp.py` is a server for both transports, in every revision above,
+that can be slow, crash, answer endlessly, claim to be read-only, or leak its
+secrets into errors. `mcp/tests/foreign.rs` runs it against the client and the
+pool, `apps/chat/src/agent/live_tests.rs` against the whole loop.
 
 ## Testing a server from a shell
 
@@ -494,7 +596,7 @@ stay inside `$HOME`; downloads go to `~/Podcasts/<podcast>/`, on the window's
 download thread when it runs, else on a thread of the server (an unfinished one
 resumes when the window starts). `feeds_read` with no id reads the article the
 window opened last (within six hours). Lite has no built-in player:
-`podcasts_play` opens the episode with `xdg-open` and `podcasts_control` keeps
+`podcasts_play` opens the episode in the default app and `podcasts_control` keeps
 only the speed (the other ops return an error saying so). A change refreshes
 the window and the widgets.
 
@@ -560,7 +662,7 @@ the Trash (freedesktop, restorable). `pdf_to_word` is not ported.
 | `pdf_delete_pages` | pages, pdf_id? | D | Remove pages (0-based indexes). pdf_undo brings them back. |
 | `pdf_list` |  | R | List the user's PDFs (opened lately): pdf_id (the path), title, page_count, updated_at. |
 | `pdf_merge` | other_id, pdf_id? |  | Append another PDF's pages (other_id) to the end of this one. |
-| `pdf_read` | page?, pdf_id? | R | Read a PDF's text: one page, or every page joined under "--- Page N ---" heads. Returns content and page_count. |
+| `pdf_read` | pages?, page?, pdf_id? | R | Read a PDF's text in ranges (`pages` "0-19", 0-based) joined under "--- Page N ---" heads: whole pages up to about 24,000 characters, then `next_page` and `truncated` say where to continue. `page` reads one page. Returns content and page_count. |
 | `pdf_reorder` | order, pdf_id? |  | Reorder or keep pages: the document becomes exactly these 0-based pages, in this order. |
 | `pdf_replace_text` | new, old, page?, pdf_id? |  | Replace every occurrence of old with new, on page or on every page. Fails (nothing saved) when old is not found; new characters must exist in the PDF's font. |
 | `pdf_rotate` | all?, degrees, pages?, pdf_id? |  | Rotate pages by a multiple of 90 degrees (positive clockwise). Omit pages (or set all) for every page. |

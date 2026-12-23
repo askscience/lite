@@ -472,7 +472,7 @@ impl Store {
                     Hit::Website => {
                         let url = self.homepage(&t);
                         if url.starts_with("https://") || url.starts_with("http://") {
-                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                            lite_core::open::later(url);
                         }
                     }
                     _ => {

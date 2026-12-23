@@ -103,7 +103,7 @@ pub const SHELL: &[Entry] = &[
     Entry::color("widget.background", "@panel/90%"),
     Entry::color("widget.title", "@muted"),
     Entry::number("widget.radius", "18", 0.0, 30.0, 1.0),
-    Entry::color("widget.edit_grid", "@veil/18%"),
+    Entry::color("widget.edit_grid", "@veil/30%"),
     Entry::color("widget.edit_drop", "@accent/30%"),
     Entry::color("widget.edit_refused", "@danger/30%"),
 ];

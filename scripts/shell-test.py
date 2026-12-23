@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("click_test", os.path.join(HERE, "click-test.py"))
 ct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ct)
-PARTS = ["overview", "clipboard", "launcher", "power", "desktop", "keys", "settings"]
+PARTS = ["overview", "clipboard", "launcher", "power", "desktop", "moving", "theme", "keys", "settings"]
 
 
 PACTL = r"""#!/bin/sh
@@ -110,8 +110,9 @@ class Shell:
         self.bin, self.out = os.path.abspath(a.bin), a.out
         os.makedirs(self.out, exist_ok=True)
         size = tuple(int(v) for v in a.size.split("x"))
-        self.sway = ct.Sway(False, a.scale, size, extra="seat seat0 fallback true\nfocus_follows_mouse no")
+        self.sway = ct.Sway(False, a.scale, size, extra="seat seat0 fallback true\nfocus_follows_mouse no\noutput * scale_filter linear")
         self.w, self.h = self.sway.logical
+        self.scale = a.scale
         run = self.sway.dir
         self.home = os.path.join(run, "home")
         os.makedirs(os.path.join(self.home, ".config/lite"))
@@ -593,6 +594,181 @@ def desktop(s):
     s.shot("desktop-picture")
     s.check("a file that is no picture is refused", s.tell("lite-background", "picture", "/etc/hostname") != 0)
     s.cost("the background", p)
+
+
+def moving(s):
+    """An animated GIF as the background: it moves while it can be seen, and costs
+    nothing while it cannot."""
+    for w in list(s.windows()):
+        s.sway.msg(f'[app_id="{w}"] kill')
+    s.sway.msg("workspace 9")
+    # Two minutes without input are a long test.
+    s.env["LITE_WALLPAPER_IDLE"] = "12"
+    p = s.start("lite-background")
+    time.sleep(0.8)
+    conf = os.path.join(s.home, ".config/lite")
+    films = lambda: [f for f in os.listdir(conf) if f.endswith(".film")]
+
+    def gif(name, lavfi, seconds):
+        to = os.path.join(s.sway.dir, name)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-t", str(seconds), "-i", lavfi, "-filter_complex", "split[a][b];[a]palettegen[p];[b][p]paletteuse", to], check=True)
+        return to
+
+    def choose(f):
+        t = time.time()
+        code = subprocess.run([os.path.join(s.bin, "lite-background"), "picture", f], env=s.env, stdout=s.log, stderr=s.log, timeout=600).returncode
+        kept = [os.path.getsize(os.path.join(conf, f)) // 1024 for f in films()]
+        print(f"        {os.path.basename(f)}: {os.path.getsize(f) // 1024} kB, a film of {kept} kB in {time.time() - t:.1f} s")
+        return code == 0
+
+    def ticks(pid):
+        with open(f"/proc/{pid}/stat") as f:
+            v = f.read().rsplit(")", 1)[1].split()
+        return int(v[11]) + int(v[12])
+
+    def used(seconds=4):
+        """Of one core, in percent: the background and the compositor."""
+        a = [ticks(p.pid), ticks(s.sway.proc.pid)]
+        time.sleep(seconds)
+        return [(ticks(q) - b) / seconds for q, b in zip((p.pid, s.sway.proc.pid), a)]
+
+    def look():
+        """What the desktop shows now."""
+        return subprocess.run(["grim", "-t", "ppm", "-"], env=s.env, capture_output=True, check=True).stdout
+
+    def moves():
+        a = look()
+        time.sleep(0.7)
+        return look() != a
+
+    def wake():
+        s.say(s.mouse, f"glide {s.w / 2 + time.time() % 7} {s.h / 2} 3")
+
+    def rests(what):
+        time.sleep(0.6)
+        t = used(3)
+        s.check(f"{what}: it rests ({t[0]:.1f}% of a core)", t[0] <= 0.4)
+
+    a = gif("small.gif", "color=c=0x203040:s=480x270:r=20[a];color=c=orange:s=60x60:r=20[b];[a][b]overlay=x='mod(t*90,400)':y=100", 4)
+    s.check("a GIF becomes the background", choose(a) and len(films()) == 1)
+    time.sleep(0.5)
+    s.check("it moves", moves())
+    s.shot("moving")
+    wake()
+    t = used()
+    s.check(f"a square that wanders: {t[0]:.1f}% of a core, sway {t[1]:.1f}%", t[0] < 10)
+    with open(f"/proc/{p.pid}/status") as f:
+        print("        " + ", ".join(" ".join(l.split()) for l in f if l.startswith(("VmRSS:", "RssAnon:", "RssShmem:"))))
+    b = gif("busy.gif", "testsrc2=size=960x540:rate=25", 4)
+    s.check("another one takes its place", choose(b) and len(films()) == 1)
+    time.sleep(0.5)
+    s.check("it moves too", moves())
+    s.shot("moving-busy")
+    wake()
+    t = used()
+    s.check(f"960 x 540, all of it new 25 times a second: {t[0]:.1f}% of a core, sway {t[1]:.1f}%", t[0] < 40)
+    with open(f"/proc/{p.pid}/status") as f:
+        print("        " + ", ".join(" ".join(l.split()) for l in f if l.startswith(("VmRSS:", "RssAnon:", "RssShmem:"))))
+    s.start("lite-calculator")
+    s.until(lambda: "lite-calculator" in s.windows())
+    s.sway.msg('[app_id="lite-calculator"] floating enable')
+    time.sleep(0.6)
+    wake()
+    s.check("with a window over a part of it, it moves", moves())
+    s.sway.msg('[app_id="lite-calculator"] floating disable')
+    wake()
+    rests("a tile fills the screen")
+    s.sway.msg('[app_id="lite-calculator"] floating enable')
+    time.sleep(0.6)
+    wake()
+    s.check("the tile floats again: it goes on", moves())
+    s.sway.msg(f'[app_id="lite-calculator"] resize set {round(s.w)} {round(s.h)}, move absolute position 0 0')
+    time.sleep(2.5)
+    wake()
+    s.check("a floating window grows over the screen: it rests", not moves())
+    t = used()
+    s.check(f"and looks again now and then: {t[0]:.1f}% of a core", t[0] <= 0.6)
+    s.sway.msg('[app_id="lite-calculator"] resize set 300 400')
+    time.sleep(2.5)
+    wake()
+    s.check("it shrinks: it goes on", moves())
+    s.sway.msg('[app_id="lite-calculator"] fullscreen enable')
+    wake()
+    rests("a fullscreen window")
+    s.sway.msg("workspace 8")
+    time.sleep(0.6)
+    wake()
+    s.check("another workspace: it goes on", moves())
+    s.sway.msg("output * power off")
+    rests("the screen is off")
+    s.sway.msg("output * power on")
+    time.sleep(0.6)
+    wake()
+    s.check("the screen is on: it goes on", moves())
+    time.sleep(12)
+    rests("nobody there")
+    wake()
+    time.sleep(0.4)
+    s.check("somebody is back: it goes on", moves())
+    s.sway.msg("create_output")
+    time.sleep(1)
+    wake()
+    s.check("a second screen shows it", moves())
+    s.shot("moving-two-screens")
+    second = [o["name"] for o in json.loads(s.sway.msg("-t", "get_outputs", "-r"))][-1]
+    s.sway.msg(f"output {second} unplug")
+    time.sleep(0.6)
+    wake()
+    s.check("and may go", p.poll() is None and moves())
+    s.start("lite-settings")
+    time.sleep(0.8)
+    s.tell("lite-settings", "background")
+    time.sleep(1)
+    s.shot("moving-settings")
+    s.sway.msg('[app_id="lite-settings"] kill')
+    c = os.path.join(conf, "settings.conf")
+    with open(c) as f:
+        text = f.read()
+    with open(c, "w") as f:
+        f.write(text.replace("wallpaper_moves=1", "wallpaper_moves=0"))
+    s.tell("lite-background", "reload")
+    time.sleep(0.6)
+    wake()
+    s.check("Animated off: the still", not moves())
+    s.cost("the still", p)
+
+
+def theme(s):
+    """The theme editor: its sections scroll, wide and narrow, at the largest text."""
+    p = s.start("lite-theme", "open")
+    time.sleep(1)
+    s.shot("theme")
+    s.say(s.mouse, f"glide {s.w / 2 - min(s.w - 48, 780) / 2 + 80} {s.h - 80} 5")
+    for _ in range(3):
+        s.say(s.mouse, "wheel 200")
+        time.sleep(0.4)
+    s.shot("theme-scrolled")
+    s.key(1)
+    time.sleep(0.5)
+    s.cost("the theme editor, closed", p)
+    # Narrow: one pane at a time, and all of it by keyboard.
+    s.sway.msg(f"output HEADLESS-1 mode --custom {round(640 * s.scale)}x{round(600 * s.scale)}")
+    time.sleep(0.6)
+    s.tell("lite-theme", "open")
+    time.sleep(0.8)
+    s.shot("theme-narrow")
+    s.key(15)
+    s.key(15)
+    for _ in range(11):
+        s.key(108)
+    s.shot("theme-narrow-down")
+    s.key(28)
+    time.sleep(0.6)
+    s.shot("theme-narrow-section")
+    s.key(1)
+    time.sleep(0.6)
+    s.shot("theme-narrow-back")
+    s.key(1)
 
 
 def keys(s):

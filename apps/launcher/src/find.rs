@@ -64,9 +64,12 @@ impl Row {
             Act::Folder(p) => {
                 start("setsid lite-files \"$1\" &", &[p.as_os_str()]);
             }
-            // The app of its type; without xdg-open, Files shows it.
+            // The app of its type; when nothing opens it, Files shows it.
             Act::File(p) => {
-                start("if command -v xdg-open; then setsid xdg-open \"$1\" & else setsid lite-files \"$1\" & fi", &[p.as_os_str()]);
+                let p = p.to_string_lossy().into_owned();
+                let _ = std::thread::Builder::new().name("open".into()).spawn(move || {
+                    lite_core::open::target(&p) || lite_core::open::spawn(&["lite-files".into(), format!("look {p}")])
+                });
             }
         }
     }

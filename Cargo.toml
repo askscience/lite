@@ -44,6 +44,7 @@ members = [
     "apps/music",
     "apps/music/core",
     "audio",
+    "video",
     "crates/tsassist",
     "sys",
     "tailscale",

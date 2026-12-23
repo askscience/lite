@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use lite_ui::code::Comment;
+use super::Comment;
 
 /// Longest line still highlighted (minified files stay plain).
 pub const MAX_HIGHLIGHT_LINE: usize = 4000;

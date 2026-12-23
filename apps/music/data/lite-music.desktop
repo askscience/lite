@@ -56,6 +56,6 @@ Exec=lite-music %f
 Icon=lite-music
 X-Lite-Icon=apps/music
 Categories=AudioVideo;Audio;Player;
-MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/mp4;audio/aac;audio/x-m4a;audio/wav;audio/x-wav;
+MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-aiff;audio/aiff;audio/x-wavpack;audio/x-ape;audio/x-musepack;
 StartupWMClass=lite-music
 X-Lite-MCP=--mcp

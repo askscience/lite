@@ -8,5 +8,6 @@
   "ctx.layout": "Aspect",
   "ctx.layoutTiling": "Plasare automată",
   "ctx.layoutWindows": "Ferestre",
-  "widgets.edit": "Editează widgeturile"
+  "widgets.edit": "Editează widgeturile",
+  "settings.appearance.background.heading": "Fundal"
 }

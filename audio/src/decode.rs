@@ -10,7 +10,7 @@ use symphonia::core::conv::IntoSample;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
-use symphonia::core::meta::MetadataOptions;
+use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey, StandardVisualKey};
 use symphonia::core::probe::Hint;
 use symphonia::core::sample::Sample;
 use symphonia::core::units::{Time, TimeBase};
@@ -43,6 +43,72 @@ pub fn ext_for_mime(mime: &str) -> Option<&'static str> {
     })
 }
 
+/// What a file says about itself: its title, who plays, the album, the front
+/// cover's bytes (JPEG or PNG) and its length in seconds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tags {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub cover: Option<Vec<u8>>,
+    pub duration: Option<f64>,
+}
+
+impl Tags {
+    fn take(&mut self, rev: &MetadataRevision) {
+        for t in rev.tags() {
+            let to = match t.std_key {
+                Some(StandardTagKey::TrackTitle) => &mut self.title,
+                Some(StandardTagKey::Artist) => &mut self.artist,
+                Some(StandardTagKey::Album) => &mut self.album,
+                _ => continue,
+            };
+            if to.is_empty() {
+                *to = t.value.to_string().trim().to_string();
+            }
+        }
+        if self.cover.is_none() {
+            let v = rev.visuals();
+            let best = v.iter().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or(v.first());
+            self.cover = best.map(|v| v.data.to_vec());
+        }
+    }
+}
+
+/// Reads the tags of a file, nothing decoded. An error when it is no sound
+/// file symphonia knows.
+pub fn tags(path: &Path) -> Result<Tags, String> {
+    let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hint = Hint::new();
+    if let Some(e) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(&e.to_ascii_lowercase());
+    }
+    let mss = MediaSourceStream::new(Box::new(f), MediaSourceStreamOptions { buffer_len: 64 * 1024 });
+    let mut probed = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default()).map_err(|e| format!("unsupported format: {e}"))?;
+    let mut out = Tags::default();
+    if let Some(rev) = probed.format.metadata().skip_to_latest() {
+        out.take(rev);
+    }
+    // The tags before the stream (ID3v2 on an MP3).
+    if let Some(mut m) = probed.metadata.get() {
+        if let Some(rev) = m.skip_to_latest() {
+            out.take(rev);
+        }
+    }
+    out.duration = probed.format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).and_then(|t| Some(seconds(t.codec_params.n_frames?, t.codec_params.time_base, t.codec_params.sample_rate.unwrap_or(44_100))));
+    Ok(out)
+}
+
+fn seconds(frames: u64, tb: Option<TimeBase>, rate: u32) -> f64 {
+    match tb {
+        Some(tb) => {
+            let t = tb.calc_time(frames);
+            t.seconds as f64 + t.frac
+        }
+        None => frames as f64 / rate.max(1) as f64,
+    }
+}
+
 impl Decoder {
     pub fn open_file(path: &Path) -> Result<Decoder, String> {
         let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -64,14 +130,7 @@ impl Decoder {
         let dec = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|e| format!("unsupported codec: {e}"))?;
         let codec = symphonia::default::get_codecs().get_codec(params.codec).map(|d| d.short_name).unwrap_or("?");
         let rate = params.sample_rate.unwrap_or(44_100);
-        let duration = match (params.n_frames, params.time_base) {
-            (Some(n), Some(tb)) => {
-                let t = tb.calc_time(n);
-                Some(t.seconds as f64 + t.frac)
-            }
-            (Some(n), None) => Some(n as f64 / rate as f64),
-            _ => None,
-        };
+        let duration = params.n_frames.map(|n| seconds(n, params.time_base, rate));
         Ok(Decoder { track: track.id, format, dec, rate, duration, time_base: params.time_base, skip_to: None, codec })
     }
 

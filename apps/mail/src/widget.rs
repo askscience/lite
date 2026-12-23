@@ -2,10 +2,10 @@
 //!
 //! One process draws every placed `inbox` widget on its own bottom-layer
 //! surface (`lite_core::widgets::Host`). Sizes as in LiteAura: 2x1 the unread
-//! count with the New message button; 2x2 the count, then one line per
-//! latest message (sender, subject); 4x2 the count on the left, the latest
-//! messages on the right; 4x4 the latest messages with sender, subject and
-//! time. The count is the INBOX unread of the verified accounts (or of
+//! count with the New message button; 2x2 the count with the faces of those who
+//! wrote, then one line per latest message (sender, subject); 4x2 the count and
+//! faces on the left, the latest messages on the right; 4x4 the latest messages
+//! with face, sender, subject and time. The count is the INBOX unread of the verified accounts (or of
 //! `config.account`), the messages the newest of their INBOX, from the local
 //! cache: no network here. A tap on a message opens it in the window
 //! (`open <account> <folder> <id>`), the pencil opens a new message
@@ -23,7 +23,7 @@ use lite_mail_core::cache::{self, Filter};
 use lite_mail_core::mail;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::button::tool_button;
-use lite_ui::color::fade;
+use lite_ui::data::avatar;
 use lite_ui::widget::{self as wui, EmptyBox};
 use lite_ui::{i18n, inside, theme, Canvas, Text, Weight, R};
 
@@ -34,6 +34,10 @@ const RELOAD: Duration = Duration::from_secs(120);
 const KEEP: usize = 24;
 const MAX_ACCOUNTS: usize = 4;
 const LINE_H: f32 = 20.0;
+/// The senders' faces: in a row of the list, and overlapping beside the count.
+const FACE: f32 = 34.0;
+const CROWD: f32 = 30.0;
+const CROWD_STEP: f32 = 21.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -252,7 +256,7 @@ impl Widgets {
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
         let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        let (fg, muted, tint) = (th.color("palette.text"), th.color("palette.muted"), wui::tint());
         cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
         let (w, h) = (self.surfs[i].w, self.surfs[i].h);
         let card = lw::paint_card(cv, w, h);
@@ -264,7 +268,7 @@ impl Widgets {
             wui::empty(cv, &mut self.text, e, icons::mail, msg, action.as_deref(), s.hover == Some(Hit::Empty));
             return;
         }
-        let label = wui::upper(i18n::t("plugin.mail.widget.inbox.name"));
+        let label = String::from(i18n::t("plugin.mail.widget.inbox.name"));
         let big = s.item.w >= 4 && s.item.h >= 4;
         if s.item.h > 1 {
             let trailing = if big { unread.to_string() } else { String::new() };
@@ -277,6 +281,25 @@ impl Widgets {
             let size = if s.item.h == 1 { (st.3 * 0.5).clamp(22.0, 34.0) } else { wui::stat_size(card.3) };
             let top = if s.item.h == 1 { st.1 + (st.3 - size - 18.0) / 2.0 } else { st.1 };
             wui::stat(cv, &mut self.text, st.0, top, st.2, size, &unread.to_string(), i18n::t("plugin.mail.widget.unread"), Some(icons::mail));
+            // Who wrote, each once: to the right of the count, or at the bottom.
+            let mut faces: Vec<&str> = Vec::new();
+            for m in messages.iter().filter(|m| !m.row.seen && !m.row.from.trim().is_empty()) {
+                if faces.len() < 4 && !faces.contains(&m.row.from.as_str()) {
+                    faces.push(&m.row.from);
+                }
+            }
+            let used = self.text.width(&unread.to_string(), size, Weight::Medium);
+            let wide = s.item.w >= 4;
+            let room = if wide { st.2 } else { st.2 - used - 10.0 };
+            faces.truncate((((room - CROWD) / CROWD_STEP).floor() + 1.0).max(0.0) as usize);
+            let span = CROWD + CROWD_STEP * faces.len().saturating_sub(1) as f32;
+            let x0 = if wide { st.0 } else { st.0 + st.2 - span };
+            let cy = if wide { st.1 + st.3 - CROWD / 2.0 } else { top + size * 0.5 };
+            for (k, from) in faces.iter().enumerate() {
+                let cx = x0 + CROWD / 2.0 + CROWD_STEP * k as f32;
+                lite_ui::canvas::fill_circle(cv, cx, cy, CROWD / 2.0 + 2.0, th.color("palette.panel"));
+                avatar(cv, &mut self.text, cx, cy, CROWD, from, &wui::initials(from), None);
+            }
         }
         if s.list.is_some() && messages.is_empty() {
             if let Some(l) = s.list {
@@ -301,7 +324,7 @@ impl Widgets {
                 let y = (r.1 + r.3 / 2.0 + 12.5 * 0.36).round();
                 let mut x = r.0;
                 if unread_row {
-                    lite_ui::canvas::fill_circle(cv, x + 3.0, r.1 + r.3 / 2.0, 3.0, accent);
+                    lite_ui::canvas::fill_circle(cv, x + 3.0, r.1 + r.3 / 2.0, 3.0, tint);
                     x += 10.0;
                 }
                 let fw = (r.2 * 0.42).min(self.text.width(from, 12.5, weight));
@@ -310,15 +333,16 @@ impl Widgets {
             } else {
                 let when = model::format_when(&row.date, now);
                 let top = r.1 + r.3 / 2.0 - 16.0;
-                let right = self.text.draw_right(cv, &when, r.0 + r.2, (top + 13.0).round(), 11.0, Weight::Mono, muted);
-                let mut x = r.0;
+                let right = self.text.draw_right(cv, &when, r.0 + r.2, (top + 13.0).round(), 11.5, Weight::Regular, if unread_row { tint } else { muted });
+                avatar(cv, &mut self.text, r.0 + FACE / 2.0, r.1 + r.3 / 2.0, FACE, from, &wui::initials(from), None);
+                let x = r.0 + FACE + 10.0;
+                self.text.draw_fit(cv, from, x, (top + 13.0).round(), 13.5, weight, fg, (right - 8.0 - x).max(0.0));
+                let mut end = r.0 + r.2;
                 if unread_row {
-                    lite_ui::canvas::fill_circle(cv, x + 3.0, top + 9.0, 3.0, accent);
-                    x += 10.0;
+                    lite_ui::canvas::fill_circle(cv, end - 4.0, top + 26.0, 4.0, tint);
+                    end -= 16.0;
                 }
-                self.text.draw_fit(cv, from, x, (top + 13.0).round(), 13.0, weight, fg, (right - 8.0 - x).max(0.0));
-                let color = if unread_row { fg } else { fade(fg, 0.75) };
-                self.text.draw_fit(cv, subject, x, (top + 30.0).round(), 12.0, Weight::Regular, color, (r.0 + r.2 - x).max(0.0));
+                self.text.draw_fit(cv, subject, x, (top + 30.0).round(), 12.0, Weight::Regular, if unread_row { fg } else { muted }, (end - x).max(0.0));
             }
         }
     }
@@ -400,6 +424,7 @@ pub fn run(db: Db) {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Sky);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), db, text: Text::new(), data: Vec::new(), failed: false, surfs: Vec::new(), next_reload: Instant::now() + RELOAD };
         w.sync(cx);

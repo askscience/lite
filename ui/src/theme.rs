@@ -162,7 +162,6 @@ pub const BASE: &[Entry] = &[
     Entry::color("chat.card", "@veil/5%"),
     Entry::color("chat.card_edge", "@veil/10%"),
     Entry::color("chat.card_label", "@muted"),
-    Entry::color("chat.card_error", "@danger/12%"),
     Entry::color("chat.code", "@shade/22%"),
     Entry::color("chat.ok", "#3fb96e"),
     Entry::color("chat.spinner_track", "@veil/14%"),

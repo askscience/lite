@@ -46,7 +46,7 @@ Wayland socket: no thread waits on them and an idle shell costs nothing.
   queries, DA, DSR, DECRQM, XTVERSION.
 
 A link is found in the text (http, https, file, mailto, ftp) or given by OSC 8;
-Ctrl+click opens it with `xdg-open`.
+Ctrl+click opens it in the default app.
 
 ## Drawing
 

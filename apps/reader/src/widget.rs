@@ -4,10 +4,12 @@
 //! One process draws every placed `reading` widget on its own bottom-layer
 //! surface (`lite_core::widgets::Host`). Sizes:
 //!
-//! * 2x2: the cover with the round continue button beside it, the title (two
-//!   lines), a meter with the percentage read;
-//! * 4x2: the cover at full height, then "Reading", the title, the authors,
-//!   and at the foot the meter with the percentage and the continue button.
+//! * 2x2: the cover, beside it how much is read and the continue button in a ring
+//!   that shows it, the title (two lines) under them;
+//! * 4x2: the cover at full height, then the title, the authors, and at the foot
+//!   how much is read and the button.
+//!
+//! The card is in the color of the book's cover ([`lite_ui::backdrop`]).
 //!
 //! The book is the first of the library's "reading" list (started, not
 //! finished, opened last first) whose file is still there. Its cover is
@@ -27,11 +29,12 @@ use lite_core::widgets::{self as lw, Host, Item};
 use lite_reader_core::book;
 use lite_reader_core::store::{self, BookRow, ListQuery};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::Canvas;
-use lite_ui::icons::IconFn;
-use lite_ui::tiny_skia::{Color, IntSize, Pixmap};
-use lite_ui::widget::{self as wui, EmptyBox, Tone};
-use lite_ui::{i18n, icon, inside, pages, theme, Text, Weight, R};
+use lite_ui::backdrop::{self, Backdrops, Fade, Load};
+use lite_ui::canvas::{fill_rect, Canvas};
+use lite_ui::color::{fade, mix};
+use lite_ui::tiny_skia::{Color, IntSize, Pixmap, PixmapPaint};
+use lite_ui::widget::{self as wui, EmptyBox};
+use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
 
 use crate::data::{self, USER};
 use crate::APP;
@@ -44,6 +47,9 @@ const COVER_MAX: u32 = 320;
 const MAX_PIXELS: u64 = 40_000_000;
 /// The cover's rounded corners.
 const COVER_R: f32 = 5.0;
+/// The continue button and the ring around it.
+const BUTTON: f32 = 44.0;
+const RING: f32 = 27.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
@@ -55,16 +61,17 @@ enum Hit {
 #[derive(Default)]
 struct Lay {
     cover: Option<R>,
-    /// The cover (or the placeholder) at its box's size.
+    /// The cover (or the placeholder) at its box's size, and the scale it is for.
     cover_pm: Option<Pixmap>,
+    cover_scale: f32,
     action: Option<(f32, f32)>,
     title: Option<R>,
     title_lines: Vec<String>,
     title_size: f32,
     /// x, baseline, width.
     authors: Option<(f32, f32, f32)>,
-    meter: Option<R>,
-    head: Option<R>,
+    /// How much is read: x, baseline, width, size.
+    percent: Option<(f32, f32, f32, f32)>,
     empty: Option<EmptyBox>,
 }
 
@@ -84,6 +91,9 @@ struct Widgets {
     book: Option<BookRow>,
     /// The book's cover, decoded: its id and file mtime, the picture.
     cover: Option<(String, i64, Option<DynamicImage>)>,
+    /// The color of the cover, which is the card's.
+    color: Color,
+    backs: Option<Backdrops>,
     surfs: Vec<Surf>,
     next_refresh: Instant,
 }
@@ -131,8 +141,8 @@ fn cover_of(b: &BookRow) -> Option<DynamicImage> {
     decode(&bytes)
 }
 
-/// `img` cut to fill `w` x `h`, premultiplied, its corners rounded.
-fn fill(img: &DynamicImage, w: u32, h: u32) -> Option<Pixmap> {
+/// `img` cut to fill `w` x `h`, premultiplied, its corners rounded by `r`.
+fn fill(img: &DynamicImage, w: u32, h: u32, r: f32) -> Option<Pixmap> {
     let rgba = img.resize_to_fill(w.max(1), h.max(1), image::imageops::FilterType::Triangle).to_rgba8();
     let (pw, ph) = rgba.dimensions();
     let mut data = rgba.into_raw();
@@ -145,13 +155,13 @@ fn fill(img: &DynamicImage, w: u32, h: u32) -> Option<Pixmap> {
         }
     }
     let mut pm = Pixmap::from_vec(data, IntSize::from_wh(pw, ph)?)?;
-    lite_ui::canvas::round_corners(&mut pm, COVER_R);
+    lite_ui::canvas::round_corners(&mut pm, r);
     Some(pm)
 }
 
 /// The placeholder cover: LiteAura's `linear-gradient(160deg, hsl(hue 42%
 /// 46%), hsl(hue + 35 48% 28%))`, corners rounded.
-fn placeholder(hue: f32, w: u32, h: u32) -> Option<Pixmap> {
+fn placeholder(hue: f32, w: u32, h: u32, r: f32) -> Option<Pixmap> {
     let mut pm = Pixmap::new(w.max(1), h.max(1))?;
     let (a, b) = (hsl(hue, 0.42, 0.46), hsl(hue + 35.0, 0.48, 0.28));
     // 160deg points down and a little left: the gradient line's direction.
@@ -169,7 +179,7 @@ fn placeholder(hue: f32, w: u32, h: u32) -> Option<Pixmap> {
             data[o..o + 4].copy_from_slice(&[mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue()), 255]);
         }
     }
-    lite_ui::canvas::round_corners(&mut pm, COVER_R);
+    lite_ui::canvas::round_corners(&mut pm, r);
     Some(pm)
 }
 
@@ -230,6 +240,11 @@ impl Widgets {
             },
             None => None,
         };
+        self.color = match (self.cover.as_ref().and_then(|c| c.2.as_ref()), &self.book) {
+            (Some(img), _) => fill(img, 48, 72, 0.0).map_or(Color::BLACK, |pm| backdrop::dominant(&pm)),
+            (None, Some(b)) => hsl(hue_for(&title_of(b)) as f32, 0.42, 0.46),
+            _ => Color::BLACK,
+        };
     }
 
     fn layout_all(&mut self, cx: &mut Cx<Self>) {
@@ -262,11 +277,8 @@ impl Widgets {
             let b = wui::body((f, f, w - 2.0 * f, h - 2.0 * f));
             match self.book.clone() {
                 None => {
-                    lay.head = Some(b);
-                    let top = b.1 + wui::HEAD_H + wui::GAP;
-                    let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
-                    let e = wui::empty_layout(&self.text, area, Some(i18n::t("plugin.reader.widget.openLibrary")));
-                    hits.push((area, Hit::Library));
+                    let e = wui::empty_layout(&self.text, b, Some(i18n::t("plugin.reader.widget.openLibrary")));
+                    hits.push((b, Hit::Library));
                     lay.empty = Some(e);
                 }
                 Some(book) => self.layout_book(&book, b, wide, &mut lay, &mut hits),
@@ -279,53 +291,60 @@ impl Widgets {
 
     fn layout_book(&self, book: &BookRow, b: R, wide: bool, lay: &mut Lay, hits: &mut Vec<(R, Hit)>) {
         let title = title_of(book);
-        let half = wui::ACTION / 2.0;
+        let half = RING + 2.0;
         if wide {
             // The cover at full height, the text beside it.
             let cw = (b.3 * 2.0 / 3.0).round().min(b.2 * 0.4);
             lay.cover = Some((b.0, b.1, cw, b.3));
-            let x = b.0 + cw + 14.0;
+            let x = b.0 + cw + 18.0;
             let sw = (b.0 + b.2 - x).max(10.0);
-            lay.head = Some((x, b.1, sw, b.3));
-            let y = b.1 + wui::HEAD_H + 7.0;
-            lay.title_size = 15.5;
+            lay.title_size = 19.0;
             lay.title_lines = self.title_lines(&title, lay.title_size, sw, 2);
             let th = lay.title_lines.len().max(1) as f32 * (lay.title_size * 1.25).round();
-            lay.title = Some((x, y, sw, th));
+            lay.title = Some((x, b.1, sw, th));
             if !book.authors.is_empty() {
-                lay.authors = Some((x, (y + th + 5.0 + 12.5).round(), sw));
+                lay.authors = Some((x, (b.1 + th + 17.0).round(), sw));
             }
             let ay = b.1 + b.3 - half;
             lay.action = Some((b.0 + b.2 - half, ay));
-            lay.meter = Some((x, ay - 2.0, (sw - wui::ACTION - 12.0 - 44.0).max(10.0), 4.0));
+            lay.percent = Some((x, (ay + 12.0).round(), (sw - 2.0 * half - 10.0).max(10.0), 34.0));
         } else {
-            // Cover and button on top, title and progress below.
             // The cover takes what the title (one or two lines) leaves.
             let lh = (14.0f32 * 1.25).round();
             lay.title_size = 14.0;
             lay.title_lines = self.title_lines(&title, lay.title_size, b.2, 2);
             let th = lay.title_lines.len().max(1) as f32 * lh;
-            let top_h = (b.3 - (7.0 + th + 7.0 + 14.0)).max(30.0);
-            let cw = (top_h * 2.0 / 3.0).round().min(b.2 * 0.6).min(b.2 - wui::ACTION - 10.0).max(10.0);
+            let top_h = (b.3 - 10.0 - th).max(30.0);
+            let cw = (top_h * 2.0 / 3.0).round().min(b.2 - 2.0 * half - 10.0).max(10.0);
             lay.cover = Some((b.0, b.1, cw, top_h));
-            lay.action = Some((b.0 + b.2 - half, b.1 + top_h - half));
-            let y = b.1 + top_h + 7.0;
-            lay.title = Some((b.0, y, b.2, th));
-            lay.meter = Some((b.0, y + th + 12.0, (b.2 - 44.0).max(10.0), 4.0));
+            let x = b.0 + cw + 12.0;
+            let w = (b.0 + b.2 - x).max(10.0);
+            lay.percent = Some((x, (b.1 + 21.0).round(), w, 26.0));
+            lay.action = Some((x + half, b.1 + top_h - half));
+            lay.title = Some((b.0, b.1 + top_h + 10.0, b.2, th));
         }
         for r in [lay.cover, lay.title].into_iter().flatten() {
             hits.push((r, Hit::Continue));
         }
         if let Some((ax, ay)) = lay.action {
-            hits.push(((ax - half, ay - half, wui::ACTION, wui::ACTION), Hit::Continue));
+            hits.push(((ax - half, ay - half, 2.0 * half, 2.0 * half), Hit::Continue));
         }
-        if let Some(r) = lay.cover {
-            let (cw, ch) = (r.2.round() as u32, r.3.round() as u32);
-            lay.cover_pm = match self.cover.as_ref().and_then(|c| c.2.as_ref()) {
-                Some(img) => fill(img, cw, ch),
-                None => placeholder(hue_for(&title) as f32, cw, ch),
-            };
+    }
+
+    /// The cover of card `i` at the canvas's own resolution, made once.
+    fn make_cover(&mut self, i: usize, scale: f32) {
+        let lay = &self.surfs[i].lay;
+        let (Some(r), Some(book)) = (lay.cover, &self.book) else { return };
+        if lay.cover_pm.is_some() && lay.cover_scale == scale {
+            return;
         }
+        let (cw, ch) = ((r.2 * scale).round() as u32, (r.3 * scale).round() as u32);
+        let made = match self.cover.as_ref().and_then(|c| c.2.as_ref()) {
+            Some(img) => fill(img, cw, ch, COVER_R * scale),
+            None => placeholder(hue_for(&title_of(book)) as f32, cw, ch, COVER_R * scale),
+        };
+        let lay = &mut self.surfs[i].lay;
+        (lay.cover_pm, lay.cover_scale) = (made, scale);
     }
 
     fn hit_at(&self, i: usize, x: f32, y: f32) -> Option<Hit> {
@@ -346,6 +365,11 @@ impl Widgets {
             cx.quit();
             return;
         }
+        if let Some(b) = &mut self.backs {
+            for s in self.surfs.iter().filter(|s| self.host.item(s.id).is_none()) {
+                b.forget(s.id as u64);
+            }
+        }
         self.surfs.retain(|s| self.host.item(s.id).is_some());
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
@@ -364,60 +388,59 @@ impl Widgets {
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
         cv.fill(Color::TRANSPARENT);
         let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        lw::paint_card(cv, w, h);
         let hover = self.surfs[i].hover;
-        let wide = self.surfs[i].item.w >= 4;
-        let label = wui::upper(i18n::t("plugin.reader.widget.reading.name"));
+        if self.book.is_some() {
+            self.make_cover(i, cv.scale());
+        }
         let lay = std::mem::take(&mut self.surfs[i].lay);
         if let Some(e) = &lay.empty {
-            if let Some(hr) = lay.head {
-                wui::head(cv, &mut self.text, hr, Some(doc_icon as IconFn), &label, "", false);
-            }
+            lw::paint_card(cv, w, h);
             let open = i18n::t("plugin.reader.widget.openLibrary");
             wui::empty(cv, &mut self.text, e, doc_icon, i18n::t("plugin.reader.widget.empty"), Some(open), hover == Some(Hit::Library));
         } else if let Some(book) = self.book.clone() {
-            self.paint_book(cv, &book, &lay, wide, &label, hover == Some(Hit::Continue));
+            self.paint_book(cv, i, &book, &lay, hover == Some(Hit::Continue));
         }
         self.surfs[i].lay = lay;
     }
 
-    fn paint_book(&mut self, cv: &mut Canvas, book: &BookRow, lay: &Lay, wide: bool, label: &str, on: bool) {
+    fn paint_book(&mut self, cv: &mut Canvas, i: usize, book: &BookRow, lay: &Lay, on: bool) {
         let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+        let card = lw::card_rect(self.surfs[i].w, self.surfs[i].h);
+        let radius = lw::paint_shell(cv, card);
+        let t = match &mut self.backs {
+            Some(b) => b.paint(cv, self.surfs[i].id as u64, card, radius, Fade::Under { text: 0.0 }, None::<(&str, fn() -> Load)>, self.color).0,
+            None => wui::tones(),
+        };
         if let (Some(r), Some(pm)) = (lay.cover, lay.cover_pm.as_ref()) {
             // LiteAura lifts the cover 2 px on hover.
             let y = if on { r.1 - 2.0 } else { r.1 };
             if th.flag("style.shadows") {
-                lite_ui::canvas::shadow(cv, r.0, y, r.2, r.3, COVER_R, 4, 0.08, 4.0);
+                lite_ui::canvas::shadow(cv, r.0, y, r.2, r.3, COVER_R, 6, 0.1, 4.0);
             }
-            pages::blit(cv, pm.as_ref(), r.0, y, (r.0, y, r.2, r.3));
+            cv.draw_device_pixmap(r.0, y, pm.as_ref(), &PixmapPaint::default());
+            // The fold beside the spine.
+            fill_rect(cv, r.0 + 4.0, y, 1.0, r.3, fade(Color::BLACK, 0.18));
             if !book.has_cover || self.cover.as_ref().is_none_or(|c| c.2.is_none()) {
-                let size = (r.3 * 0.09).clamp(16.0, 28.0);
-                let white = Color::from_rgba8(255, 255, 255, 235);
-                self.text.draw_fit(cv, &initials(&title_of(book)), r.0 + 8.0, (y + 8.0 + size).round(), size, Weight::Medium, white, r.2 - 16.0);
-            }
-        }
-        if wide {
-            if let Some(hr) = lay.head {
-                wui::head(cv, &mut self.text, hr, Some(doc_icon as IconFn), label, "", false);
+                let size = (r.3 * 0.16).clamp(16.0, 28.0);
+                self.text.draw_fit(cv, &initials(&title_of(book)), r.0 + 12.0, (y + 8.0 + size).round(), size, Weight::Medium, fade(Color::WHITE, 0.92), r.2 - 18.0);
             }
         }
         if let Some(tr) = lay.title {
             let lh = (lay.title_size * 1.25).round();
             for (k, line) in lay.title_lines.iter().enumerate() {
-                let base = (tr.1 + lh * k as f32 + lay.title_size).round();
-                self.text.draw_fit(cv, line, tr.0, base, lay.title_size, Weight::Medium, fg, tr.2);
+                let base = (tr.1 + lh * k as f32 + lay.title_size * 0.9).round();
+                self.text.draw_fit(cv, line, tr.0, base, lay.title_size, Weight::Medium, t.text, tr.2);
             }
         }
         if let Some((x, y, aw)) = lay.authors {
-            self.text.draw_fit(cv, &book.authors.join(", "), x, y, 12.5, Weight::Regular, muted, aw);
+            self.text.draw_fit(cv, &book.authors.join(", "), x, y, 13.5, Weight::Regular, t.muted, aw);
         }
-        if let Some(m) = lay.meter {
-            wui::meter(cv, m, book.progress as f32);
-            self.text.draw(cv, &percent(book.progress), m.0 + m.2 + 8.0, (m.1 + 6.5).round(), 12.0, Weight::Medium, muted);
+        if let Some((x, y, w, size)) = lay.percent {
+            self.text.draw_fit(cv, &percent(book.progress), x, y, size, Weight::Medium, t.accent, w);
         }
         if let Some((ax, ay)) = lay.action {
-            wui::action(cv, ax, ay, play_icon, Tone::Accent, on);
+            wui::ring(cv, ax, ay, RING, 3.0, book.progress as f32, t.accent, mix(t.ground, t.text, 0.2));
+            wui::round(cv, ax, ay, BUTTON, play_icon, t.text, t.ground, on);
         }
     }
 }
@@ -490,7 +513,15 @@ impl App for Widgets {
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        Vec::new()
+        self.backs.iter().map(Backdrops::fd).collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            for s in &self.surfs {
+                cx.mark(s.id);
+            }
+        }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
@@ -502,8 +533,9 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Orange);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
-        let mut w = Widgets { host: Host::default(), text: Text::new(), book: None, cover: None, surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
+        let mut w = Widgets { host: Host::default(), text: Text::new(), book: None, cover: None, color: Color::BLACK, backs: Backdrops::new().ok(), surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
         w.load();
         w.sync(cx);
         w
@@ -529,7 +561,7 @@ mod tests {
         assert_eq!(initials("…"), "?");
         let red = hsl(0.0, 1.0, 0.5);
         assert!((red.red() - 1.0).abs() < 1e-3 && red.green() < 1e-3 && red.blue() < 1e-3);
-        let pm = placeholder(210.0, 60, 90).unwrap();
+        let pm = placeholder(210.0, 60, 90, COVER_R).unwrap();
         let top = pm.pixel(30, 2).unwrap();
         let bottom = pm.pixel(30, 87).unwrap();
         assert!(top.red() as u32 + top.green() as u32 + top.blue() as u32 > bottom.red() as u32 + bottom.green() as u32 + bottom.blue() as u32);
@@ -543,7 +575,7 @@ mod tests {
         DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageOutputFormat::Png).unwrap();
         let d = decode(&png).unwrap();
         assert_eq!(d.dimensions(), (213, 320));
-        let pm = fill(&d, 80, 120).unwrap();
+        let pm = fill(&d, 80, 120, COVER_R).unwrap();
         assert_eq!((pm.width(), pm.height()), (80, 120));
         assert!(decode(b"nope").is_none());
         assert_eq!(percent(0.426), "43%");

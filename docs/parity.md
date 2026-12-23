@@ -144,7 +144,7 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 | Feature (LiteAura) | Lite | How on sway | Size |
 |---|---|---|---|
 | Interface scale (`display.js`) | done | Settings, Display ([session.md](session.md)) | |
-| Touchpad, mouse and keyboard settings | done | Settings, Desktop: speed, tapping, scrolling, two layouts, key repeat | |
+| Touchpad, mouse and keyboard settings | done | Settings, Mouse, touchpad, keyboard: speed, tapping, scrolling, two layouts, key repeat | |
 | Several monitors | done | Settings, Display: arrangement, mode, scale, on and off; the lock screen and the wallpaper are on all of them | |
 | Virtual keyboard (`keyboard.js`) | done: [lite-keyboard](../apps/keyboard) | Lite's own windows do not speak text-input-v3 yet: there it opens by hand, and neither corrects nor learns | S (text-input in the lite-ui runtime) |
 
@@ -153,7 +153,7 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 | Feature (LiteAura) | Lite | How on sway | Size |
 |---|---|---|---|
 | Wallpaper presets and colors | done | lite-background | |
-| Wallpaper image | done | `lite-background picture FILE`; Settings, Appearance | |
+| Wallpaper image | done | `lite-background picture FILE`; Settings, Appearance; the menus of the desktop, Files and Photos; animated GIF and WebP move | |
 | Desktop widgets | done | lite-widgets ([widgets.md](widgets.md)) | |
 | Theme editor | done | lite-theme | |
 | Dock: pinned, running, AI button, intellihide | done | lite-dock | |

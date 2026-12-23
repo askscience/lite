@@ -209,9 +209,7 @@ fn refused(error: &str) -> bool {
     ["403", "410", "404"].iter().any(|c| error.contains(&format!("Server returned {c}")) || error.contains(&format!("HTTP error {c}")))
 }
 
-fn ffprobe() -> String {
-    std::env::var("LITE_FFPROBE").unwrap_or_else(|_| "ffprobe".into())
-}
+use lite_video::ffprobe;
 
 /// Where `it` plays from, and its subtitle tracks (blocking: a probe or yt-dlp).
 fn resolve(it: &Item, sub_lang: &str, again: bool) -> Result<(Source, Vec<Track>), String> {

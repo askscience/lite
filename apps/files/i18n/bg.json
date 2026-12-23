@@ -279,5 +279,10 @@
   "plugin.files.share.offLocal": "Споделянето на връзки е изключено. Включете го в ⋯ → Споделяне на файлове.",
   "plugin.files.share.notEnabledLocal": "Споделянето на връзки е изключено. Включете го в ⋯ → Споделяне на файлове и опитайте отново.",
   "lite.files.share.tsSetup": "Tailscale още не е готов: настройте го в Настройки › Отдалечен достъп › Tailscale и се върнете тук.",
-  "lite.files.share.tsOpen": "Настройване на Tailscale"
+  "lite.files.share.tsOpen": "Настройване на Tailscale",
+  "lite.background.set": "Задаване като фон",
+  "settings.appearance.background.updated": "Фоновото изображение е обновено",
+  "lite.files.always_open_with": "Винаги отваряй с",
+  "lite.files.automatic": "Автоматично",
+  "lite.files.no_ffmpeg": "За това видео е нужен ffmpeg, а той не е инсталиран"
 }

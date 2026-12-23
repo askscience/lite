@@ -50,7 +50,7 @@ pub fn cache_dir() -> PathBuf {
 }
 
 /// Stable 64-bit FNV-1a, as lite-files names its cache files.
-fn fnv1a(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
         hash ^= b as u64;

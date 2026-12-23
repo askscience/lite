@@ -17,7 +17,6 @@
 //! and exits, so nothing of it stays in memory. "Never" keeps it running
 //! until Stop. While it waits it is one thread blocked in `recv`.
 
-use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -31,13 +30,11 @@ use crate::url::Url;
 pub const NAME: &str = "lite-ollama";
 /// The flag of the program that runs it.
 pub const FLAG: &str = "--ollama-daemon";
-/// The program that serves [`FLAG`].
-pub const PROGRAM: &str = "lite-settings";
 /// Ollama's log is cut when it grows past this at a start.
 const LOG_MAX: u64 = 1 << 20;
 
 fn send(msg: &str) -> bool {
-    UnixDatagram::unbound().and_then(|s| s.send_to(msg.as_bytes(), crate::paths::socket(NAME))).is_ok()
+    crate::daemon::send(NAME, msg)
 }
 
 /// True when a supervisor answers on its socket.
@@ -45,48 +42,9 @@ pub fn running() -> bool {
     send("ping")
 }
 
-/// The program to start: `LITE_OLLAMA_SUPERVISOR`, this one when it is
-/// lite-settings, else the lite-settings next to it, else the one on `PATH`.
-fn program() -> PathBuf {
-    if let Some(p) = std::env::var_os("LITE_OLLAMA_SUPERVISOR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(p);
-    }
-    let exe = std::env::current_exe().ok();
-    if let Some(exe) = &exe {
-        if exe.file_name().is_some_and(|n| n == PROGRAM) {
-            return exe.clone();
-        }
-        if let Some(sibling) = exe.parent().map(|d| d.join(PROGRAM)).filter(|p| p.is_file()) {
-            return sibling;
-        }
-    }
-    PathBuf::from(PROGRAM)
-}
-
 /// Starts a detached supervisor unless one runs. False when it could not be started.
 pub fn start() -> bool {
-    if running() {
-        return true;
-    }
-    let mut cmd = Command::new(program());
-    cmd.arg(FLAG).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    // Its own session: closing Settings or the chat leaves it running.
-    // SAFETY: setsid is async-signal-safe; nothing else runs in the child.
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    match cmd.spawn() {
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new().name("ollama-spawn".into()).stack_size(64 * 1024).spawn(move || {
-                let _ = child.wait();
-            });
-            true
-        }
-        Err(_) => false,
-    }
+    running() || crate::daemon::spawn(FLAG, &[])
 }
 
 /// Asks a running supervisor to quit and waits until it is gone (8 s at most).
@@ -153,22 +111,6 @@ fn spawn(program: &PathBuf, layout: &Layout, host: &str, keep_alive: &str) -> st
     cmd.spawn()
 }
 
-fn end(child: &mut Child) {
-    // SAFETY: a plain signal to our own child.
-    unsafe {
-        libc::kill(child.id() as i32, libc::SIGTERM);
-    }
-    let until = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < until {
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 /// The supervisor's main: returns the exit code.
 pub fn run() -> i32 {
     if running() {
@@ -190,17 +132,7 @@ pub fn run() -> i32 {
         return 1;
     };
     let path = crate::paths::socket(NAME);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::remove_file(&path);
-    let sock = match UnixDatagram::bind(&path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("{NAME}: {}: {e}", path.display());
-            return 1;
-        }
-    };
+    let Some(sock) = crate::daemon::bind(NAME) else { return 1 };
     let idle = idle_limit(&cfg);
     let keep_alive = match cfg.idle_minutes {
         0 => "-1".to_string(),
@@ -237,7 +169,7 @@ pub fn run() -> i32 {
             }
         }
     };
-    end(&mut child);
+    crate::daemon::end(&mut child);
     let _ = std::fs::remove_file(&path);
     code
 }

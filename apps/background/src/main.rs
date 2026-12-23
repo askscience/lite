@@ -3,11 +3,11 @@
 //! One surface on every output, also on a screen plugged in later. The picture is
 //! painted once per preset and output size, then only copied.
 //! `lite-background input` gives sway the touchpad, mouse and keyboard settings of
-//! Settings > Desktop ([`lite_core::input`]).
+//! Settings > Mouse, touchpad, keyboard ([`lite_core::input`]).
 //! `lite-background png FILE [WIDTH HEIGHT [PRESET]]` writes it as a PNG instead
 //! (the login screen uses it). Message: `reload` (the settings changed).
 //! `lite-background picture FILE` makes a picture of the user's the wallpaper
-//! ([`picture`]). A right click on the empty desktop opens its menu ([`desk_menu`]).
+//! ([`picture`]); one that moves (a GIF) plays over its still ([`moving`]). A right click on the empty desktop opens its menu ([`desk_menu`]).
 //!
 //! It also looks after the screens, being the one part that is always there: when a
 //! screen is plugged in or out it brings them to the settings saved in Settings >
@@ -15,6 +15,8 @@
 //! `lite-background fix-outputs` does the same once, at the start of a session.
 
 mod desk_menu;
+mod film;
+mod moving;
 mod picture;
 
 use std::os::fd::{AsFd, BorrowedFd};
@@ -28,6 +30,7 @@ use lite_ui::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use lite_ui::{Canvas, Key};
 
 use desk_menu::DeskMenu;
+use moving::Moving;
 
 /// How long the shell takes to settle on a screen that came or went.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -36,6 +39,9 @@ struct Background {
     preset: usize,
     /// The pictures by preset, one for each size of the outputs.
     pictures: Vec<(usize, Pixmap)>,
+    /// The film over them, when the wallpaper has one and may move.
+    moving: Option<Moving>,
+    moves: bool,
     /// sway's output events, and the screens (name, on) when last asked.
     ipc: Option<Ipc>,
     screens: Vec<(String, bool)>,
@@ -58,6 +64,18 @@ fn fix_outputs() {
 }
 
 impl Background {
+    /// Starts, stops or changes the film as the settings say.
+    fn follow_film(&mut self, cx: &mut Cx<Self>) {
+        let which = self.preset;
+        if !self.moves || !wallpaper::is_picture(which) {
+            self.moving = None;
+        } else if self.moving.as_ref().is_none_or(|m| m.which != which) {
+            // The old one goes first: two films never share the memory.
+            self.moving = None;
+            self.moving = Moving::open(cx, which);
+        }
+    }
+
     fn close_menu(&mut self, cx: &mut Cx<Self>) {
         if let Some(m) = self.menu.take() {
             cx.destroy(m.id);
@@ -97,13 +115,22 @@ impl App for Background {
         }
         let sizes: Vec<_> = cx.covers().filter_map(|i| cx.size(i)).collect();
         self.pictures.retain(|(_, p)| sizes.contains(&(p.width(), p.height())));
+        if let Some(m) = &mut self.moving {
+            m.outputs(cx);
+        }
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        self.ipc.iter().map(|i| i.events.as_fd()).collect()
+        self.ipc.iter().map(|i| i.events.as_fd()).chain(self.moving.as_ref().and_then(Moving::fd)).collect()
     }
 
-    fn fd_ready(&mut self, _cx: &mut Cx<Self>, _index: usize) {
+    fn fd_ready(&mut self, _cx: &mut Cx<Self>, index: usize) {
+        if index == self.ipc.is_some() as usize {
+            if let Some(m) = &mut self.moving {
+                m.fd_ready();
+            }
+            return;
+        }
         let Some(ipc) = self.ipc.as_mut() else { return };
         let mut any = false;
         if !ipc.drain_each(|_, _| any = true) {
@@ -125,6 +152,11 @@ impl App for Background {
     }
 
     fn tick(&mut self, _cx: &mut Cx<Self>) {
+        if let Some(Err(e)) = self.moving.as_mut().map(Moving::tick) {
+            // The still is there under it.
+            eprintln!("lite-background: the moving wallpaper: {e}");
+            self.moving = None;
+        }
         if self.fit_at.is_some_and(|t| Instant::now() >= t) {
             self.fit_at = None;
             // Windows of a screen that went away come to one that is there.
@@ -133,7 +165,8 @@ impl App for Background {
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        self.fit_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
+        let fit = self.fit_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(1));
+        [fit, self.moving.as_ref().and_then(Moving::wake_in)].into_iter().flatten().min()
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -155,15 +188,20 @@ impl App for Background {
 
     fn closed(&mut self, _cx: &mut Cx<Self>, id: Id) {
         self.menu = self.menu.take().filter(|m| m.id != id);
+        if let Some(m) = &mut self.moving {
+            m.closed(id);
+        }
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         if msg == "reload" {
-            let preset = Settings::load().wallpaper;
-            if preset != self.preset {
-                self.preset = preset;
+            let s = Settings::load();
+            self.moves = s.wallpaper_moves;
+            if s.wallpaper != self.preset {
+                self.preset = s.wallpaper;
                 cx.mark_all();
             }
+            self.follow_film(cx);
         }
     }
 }
@@ -214,7 +252,10 @@ fn main() {
             cx.cover_outputs(LayerSpec::background("lite-background"));
             let ipc = Ipc::connect_to(r#"["output"]"#);
             let screens = displays::connected(&displays::screens_now());
-            Background { preset: Settings::load().wallpaper, pictures: Vec::new(), ipc, screens, fit_at: None, menu: None }
+            let s = Settings::load();
+            let mut b = Background { preset: s.wallpaper, pictures: Vec::new(), moving: None, moves: s.wallpaper_moves, ipc, screens, fit_at: None, menu: None };
+            b.follow_film(cx);
+            b
         });
     }
 }

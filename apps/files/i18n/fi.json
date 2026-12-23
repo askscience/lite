@@ -279,5 +279,10 @@
   "plugin.files.share.offLocal": "Linkkien jakaminen on pois päältä. Ota se käyttöön kohdassa ⋯ → Tiedostojen jako.",
   "plugin.files.share.notEnabledLocal": "Linkkien jakaminen on pois päältä. Ota se käyttöön kohdassa ⋯ → Tiedostojen jako ja yritä uudelleen.",
   "lite.files.share.tsSetup": "Tailscale ei ole vielä valmis: määritä se kohdassa Asetukset › Etäkäyttö › Tailscale ja palaa sitten tänne.",
-  "lite.files.share.tsOpen": "Määritä Tailscale"
+  "lite.files.share.tsOpen": "Määritä Tailscale",
+  "lite.background.set": "Aseta taustakuvaksi",
+  "settings.appearance.background.updated": "Taustakuva päivitetty",
+  "lite.files.always_open_with": "Avaa aina sovelluksella",
+  "lite.files.automatic": "Automaattinen",
+  "lite.files.no_ffmpeg": "Tämä video tarvitsee ffmpegin toistoon, eikä ffmpeg ole asennettuna"
 }

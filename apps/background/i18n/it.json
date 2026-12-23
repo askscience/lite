@@ -8,5 +8,6 @@
   "ctx.layout": "Disposizione",
   "ctx.layoutTiling": "Affiancamento",
   "ctx.layoutWindows": "Finestre",
-  "widgets.edit": "Modifica widget"
+  "widgets.edit": "Modifica widget",
+  "settings.appearance.background.heading": "Sfondo"
 }

@@ -17,7 +17,8 @@ sway, or SwayFX ([Compositor](#compositor)):
   `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmap`),
   English with a US keyboard when the system names none; sway takes the layout from them because
   the system sway config sets none;
-- `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
+- `XDG_CURRENT_DESKTOP=Lite:sway` (Lite for its default apps,
+  [default-apps.md](default-apps.md); sway for the portals), `XDG_SESSION_TYPE=wayland`;
 - `XDG_DATA_DIRS` with the Flatpak export folders, so Flatpak apps show in the
   launcher and the dock;
 - a D-Bus session bus (`dbus-run-session`) as long as sway lives.
@@ -50,7 +51,7 @@ loads `/etc/lite/sway-swayfx.conf` under SwayFX only (sway skips a missing
 include quietly; plain sway would refuse SwayFX's commands). That file turns
 blur and SwayFX's shadow on for Lite's windows (`for_window [app_id="^lite-"]
 blur enable, shadows enable`) and blur on for the layer surfaces (`layer_effects`
-for `lite-bar`, `lite-dock`, their menus and the panels, with
+for `lite-bar`, `lite-dock`, their menus, the panels and the widget editor, with
 `blur_ignore_transparent` so only painted pixels blur). Under SwayFX the
 compositor draws the corners and the shadow of Lite's windows: a window has no
 shadow margin, its geometry is its card ([lite-ui.md](lite-ui.md#windows)),

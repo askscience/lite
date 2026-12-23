@@ -2,9 +2,8 @@
 //! `widget.js`).
 //!
 //! * 1x1: the big red record button; while recording it is the stop button;
-//! * 2x2: the button; under it the time while recording, else the last memo;
-//! * 4x2: the button on the left; on the right the state and the time while
-//!   recording, else "Last recording", its title, date and length.
+//! * 2x2 and 4x2: the last memo, its title and date over its waveform, how long it
+//!   is and the button in the corner; while recording the time takes their place.
 //!
 //! The microphone belongs to the window: the button sends it `record` or
 //! `stop` (starting it when closed). The live state is the small file the
@@ -21,12 +20,14 @@ use lite_recorder_core::store::{self, ListQuery, Recording};
 use lite_recorder_core::transcript;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::canvas::Canvas;
-use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::Color;
 use lite_ui::widget as wui;
-use lite_ui::{i18n, icon, inside, theme, Text, Weight, R};
+use lite_ui::{i18n, icon, inside, theme, waveform, Text, Weight, R};
 
-use crate::{live_path, now_ms, open_db, when, APP, USER};
+use crate::{live_path, now_ms, open_db, parse_peaks, when, APP, USER};
+
+/// The button in the corner of a card, and the inset of what lies on it.
+const BUTTON: f32 = 48.0;
 
 fn ic_mic(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) {
     icon::draw(cv, "ui/mic", x, y, s, c);
@@ -74,8 +75,12 @@ struct Surf {
     w: f32,
     h: f32,
     button: (f32, f32, f32),
-    head: Option<R>,
-    info: Option<R>,
+    /// Where the waveform goes, and the heights of its bars.
+    wave: Option<R>,
+    bars: Vec<f32>,
+    empty: Option<wui::EmptyBox>,
+    /// What changes every second while recording.
+    time: Option<R>,
     hits: Vec<(R, Hit)>,
     hover: Option<Hit>,
 }
@@ -107,35 +112,37 @@ impl Widgets {
     }
 
     fn layout(&mut self, i: usize) {
+        let live = self.live.is_some();
         let s = &mut self.surfs[i];
         s.hits.clear();
-        (s.head, s.info) = (None, None);
+        s.bars.clear();
+        (s.wave, s.empty, s.time) = (None, None, None);
         if s.w <= 0.0 {
             return;
         }
-        let f = lw::FRAME as f32;
-        let card = (f, f, s.w - 2.0 * f, s.h - 2.0 * f);
-        let d = wui::ACTION + 8.0;
+        let card = lw::card_rect(s.w, s.h);
         if s.item.w <= 1 || s.item.h <= 1 {
-            s.button = (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0, d);
+            s.button = (card.0 + card.2 / 2.0, card.1 + card.3 / 2.0, wui::ACTION + 8.0);
         } else {
             let b = wui::body(card);
-            let head = (b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0);
-            s.head = Some(head);
-            s.hits.push((head, Hit::Head));
-            let top = b.1 + wui::HEAD_H + wui::GAP;
-            let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
-            if s.item.w >= 4 {
-                s.button = (area.0 + d / 2.0 + 4.0, area.1 + area.3 / 2.0, d);
-                let x = area.0 + d + 20.0;
-                s.info = Some((x, area.1, (area.0 + area.2 - x).max(0.0), area.3));
+            s.button = (b.0 + b.2 - BUTTON / 2.0, b.1 + b.3 - BUTTON / 2.0, BUTTON);
+            s.hits.push((card, Hit::Head));
+            let foot = b.1 + b.3 - BUTTON;
+            if live {
+                s.time = Some((b.0, foot - 62.0, b.2, 58.0));
+            } else if let Some(rec) = &self.last {
+                s.hits.push(((b.0, b.1, b.2, b.3 - BUTTON), Hit::Last));
+                let top = b.1 + if s.item.w >= 4 { 54.0 } else { 46.0 };
+                let r = (b.0, top, b.2, (foot - 8.0 - top).max(8.0));
+                let (min, max) = parse_peaks(&rec.peaks);
+                if !max.is_empty() {
+                    waveform::columns(&min, &max, 0..max.len(), waveform::columns_for(r.2), &mut s.bars);
+                }
+                s.wave = Some(r);
             } else {
-                s.button = (area.0 + area.2 / 2.0, area.1 + d / 2.0 + 4.0, d);
-                let y = area.1 + d + 14.0;
-                s.info = Some((area.0, y, area.2, (area.1 + area.3 - y).max(0.0)));
-            }
-            if let Some(info) = s.info {
-                s.hits.push((info, Hit::Last));
+                let mut e = wui::empty_layout(&self.text, b, None);
+                e.text.2 -= BUTTON + 10.0;
+                s.empty = Some(e);
             }
         }
         let (bx, by, bd) = s.button;
@@ -164,7 +171,7 @@ impl Widgets {
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, button: (0.0, 0.0, 0.0), head: None, info: None, hits: Vec::new(), hover: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, button: (0.0, 0.0, 0.0), wave: None, bars: Vec::new(), empty: None, time: None, hits: Vec::new(), hover: None }),
             }
         }
         for id in fresh {
@@ -183,46 +190,37 @@ impl Widgets {
         let card = lw::paint_card(cv, w, h);
         let s = &self.surfs[i];
         let hover = s.hover;
-        if s.head.is_some() {
-            let label = wui::upper(i18n::t("plugin.recorder.widget.record.name"));
-            wui::head(cv, &mut self.text, wui::body(card), Some(ic_mic as IconFn), &label, "", hover == Some(Hit::Head));
-        }
         let (bx, by, bd) = s.button;
         let glyph = if self.live.is_some() { "ui/stop" } else { "ui/record" };
         wui::disc(cv, bx, by, bd, glyph, wui::Tone::Danger, hover == Some(Hit::Button));
-        let Some(r) = s.info else { return };
+        if s.item.w <= 1 || s.item.h <= 1 {
+            return;
+        }
+        let b = wui::body(card);
         let wide = s.item.w >= 4;
-        let center = |text: &mut Text, cv: &mut Canvas, t: &str, y: f32, size: f32, weight: Weight, c: Color| {
-            if wide {
-                text.draw_fit(cv, t, r.0, y, size, weight, c, r.2);
-            } else {
-                let tw = text.width(t, size, weight).min(r.2);
-                text.draw_fit(cv, t, (r.0 + (r.2 - tw) / 2.0).round(), y, size, weight, c, r.2);
+        // The line beside the button.
+        let (foot, room) = ((by + 5.0).round(), b.2 - bd - 10.0);
+        if let Some(e) = &s.empty {
+            wui::empty(cv, &mut self.text, e, ic_mic, i18n::t("plugin.recorder.widget.empty"), None, false);
+        } else if let Some(l) = &self.live {
+            let state = if l.paused { i18n::t("plugin.recorder.widget.paused") } else { i18n::t("plugin.recorder.state.recording") };
+            lite_ui::canvas::fill_circle(cv, b.0 + 5.0, b.1 + 9.0, 5.0, if l.paused { muted } else { danger });
+            self.text.draw_fit(cv, state, b.0 + 18.0, b.1 + 14.0, 14.0, Weight::Medium, fg, b.2 - 18.0);
+            if let Some(t) = s.time {
+                self.text.draw_fit(cv, &transcript::clock(l.seconds()), t.0, (t.1 + 44.0).round(), if wide { 52.0 } else { 40.0 }, Weight::Medium, fg, t.2);
             }
-        };
-        let top = if wide { r.1 + (r.3 / 2.0 - 30.0).max(0.0) } else { r.1 };
-        match &self.live {
-            Some(l) => {
-                let state = if l.paused { i18n::t("plugin.recorder.widget.paused") } else { i18n::t("plugin.recorder.state.recording") };
-                center(&mut self.text, cv, state, top + 13.0, 12.0, Weight::Medium, danger);
-                center(&mut self.text, cv, &transcript::clock(l.seconds()), top + 38.0, 22.0, Weight::Medium, fg);
-                if wide {
-                    center(&mut self.text, cv, &l.title, top + 58.0, 12.0, Weight::Regular, muted);
-                }
+            self.text.draw_fit(cv, &l.title, b.0, foot, 12.5, Weight::Regular, muted, room);
+        } else if let Some(rec) = &self.last {
+            let on = hover == Some(Hit::Last);
+            let size = if wide { 19.0 } else { 15.5 };
+            let title = if rec.title.is_empty() { i18n::t("plugin.recorder.widget.untitled") } else { &rec.title };
+            self.text.draw_fit(cv, title, b.0, (b.1 + size * 0.85).round(), size, Weight::Medium, if on { wui::tint() } else { fg }, b.2);
+            self.text.draw_fit(cv, &when(&rec.created_at), b.0, (b.1 + size * 0.85 + 19.0).round(), 12.5, Weight::Regular, muted, b.2);
+            if let Some(r) = s.wave {
+                let tint = wui::tint();
+                waveform::paint_columns(cv, r, &s.bars, None, None, tint, tint);
             }
-            None => match &self.last {
-                Some(rec) => {
-                    let on = hover == Some(Hit::Last);
-                    if wide {
-                        center(&mut self.text, cv, i18n::t("plugin.recorder.widget.last"), top + 13.0, 11.5, Weight::Medium, muted);
-                    }
-                    let ty = if wide { top + 34.0 } else { top + 14.0 };
-                    center(&mut self.text, cv, &rec.title, ty, 13.5, Weight::Medium, if on { th.color("palette.accent") } else { fg });
-                    let sub = format!("{} \u{00b7} {}", when(&rec.created_at), transcript::clock(rec.duration));
-                    center(&mut self.text, cv, &sub, ty + 18.0, 11.5, Weight::Regular, muted);
-                }
-                None => center(&mut self.text, cv, i18n::t("plugin.recorder.widget.empty"), top + 14.0, 12.0, Weight::Regular, muted),
-            },
+            self.text.draw_fit(cv, &transcript::clock(rec.duration), b.0, (by + 9.0).round(), 26.0, Weight::Medium, fg, room);
         }
     }
 }
@@ -284,7 +282,9 @@ impl App for Widgets {
         if self.live.as_ref().is_some_and(|l| !l.paused) && Instant::now() >= self.next {
             self.next = Instant::now() + Duration::from_secs(1);
             for s in &self.surfs {
-                cx.mark(s.id);
+                if let Some(r) = s.time {
+                    cx.mark_area(s.id, r);
+                }
             }
         }
     }
@@ -303,6 +303,7 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Pink);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), text: Text::new(), db: None, last: None, live: None, surfs: Vec::new(), next: Instant::now() };
         w.load();
