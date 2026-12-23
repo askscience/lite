@@ -16,6 +16,8 @@
 | `~/.local/share/lite/calculator/history.json`, `settings.json` | lite-calculator (and its MCP server: history) | lite-calculator |
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
 | `~/.config/lite/input.conf` | lite-settings (Desktop) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
+| `~/.config/lite/sync.json` (0600) | lite-sync | lite-sync, lite-settings: whether sync is on, the name, the items, the network, the relay ([sync.md](sync.md)) |
+| `~/.local/share/lite/sync/` (0700, files 0600) | lite-sync | lite-sync: this computer's key, its group and what was synced ([sync.md](sync.md#files)) |
 | `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
 | `~/.local/share/lite/clock/next-alarm` | lite-clock | lite-quick (the clock's menu) |
 | `/etc/lite/sway-config` | lite-session package | lite-session |
@@ -173,6 +175,7 @@ system's own locale, so Automatic still means that one.
 | `LITE_HAPPYWALK_LOG`, `LITE_HAPPYWALK_SEED`, `LITE_HAPPYWALK_TEST`, `LITE_OORBIT_ENGINE`, `LITE_OORBIT_ARGS`, `OORBIT_QUERY` | the games, for measuring and tests ([games.md](games.md#measuring-and-tests)) |
 | `LITE_OVERPASS` | lite-traveler: the Overpass servers asked for the places of a category (addresses with commas between) instead of the public ones |
 | `LITE_POLKIT_HELPER` | the program lite-polkit-agent runs instead of polkit's helper (tests) |
+| `LITE_SYNC_NET`, `LITE_SYNC_MINUTE_MS` | lite-sync, for tests: `loopback` only 127.0.0.1, `relay` only through the relay; how long its minute is |
 | `LITE_HW_TIER` | the machine's tier for lite-hw (`minimal`, `mid`, `strong`, `gpu`) instead of the probe |
 | `LITE_VOICE_CONFIG`, `LITE_VOICE_DIR` | lite-voice's settings file and data folder instead of `~/.config/lite/voice.json` and `~/.local/share/lite/voice` |
 | `LITE_VOICE_ESPEAK_DATA` | the `espeak-ng-data` folder lite-voice uses before the installed one |

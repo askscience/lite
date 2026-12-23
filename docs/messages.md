@@ -60,13 +60,15 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-quick | `volume up\|down\|mute`, `mic mute`, `brightness up\|down`, `keyboard up\|down` | the sound and light keys: change it and show the value for a moment | sway keys |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
-| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `display`, `sound`, `network`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
+| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `display`, `sound`, `network`, `sync`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
 | lite-settings | `debug cat NAME`, `debug search TEXT`, `debug click X Y`, `debug scroll DY`, `debug type TEXT`, `debug key enter\|esc\|backspace\|tab` | drive the window in headless screenshot tests | test scripts |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
 | lite-settings | `background` | show the wallpapers, on the Appearance page | lite-background (the desktop's menu) |
 | lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
+| lite-settings | `sync status` | the state of sync is new: read it again ([Sync](#sync)) | lite-sync |
+| lite-sync | `on`, `pair`, `item …`, … | see [Sync](#sync) | lite-settings (Sync page), `lite-sync <message>` |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
@@ -195,6 +197,29 @@ Answers, to `<app>`'s own socket:
 
 After each job the daemon writes `$XDG_RUNTIME_DIR/lite/voice.json`
 (`job`, `model`, `tier`, `language`, `stt`, `tts`, `pid`).
+
+## Sync
+
+lite-sync ([sync.md](sync.md)) runs only while sync is on, so `on` is sent with
+`send_or_start`. How things are is in `$XDG_RUNTIME_DIR/lite/sync.json`
+(`lite_sync_core::status`), and lite-settings gets `sync status` each time it changes.
+
+| Message | Meaning |
+|---|---|
+| `off` | switch sync off: the service ends |
+| `quit` | end, without switching off |
+| `name NAME` | this computer's name for the others |
+| `item settings\|themes 0\|1` | share it and take it, or not |
+| `net local`, `net public`, `net own [ADDRESS]` | the local network only, iroh's public relays, a relay of one's own |
+| `pair` | show a code |
+| `join CODE` | go to the computer that shows this code (or the QR code's link) |
+| `yes`, `no` | the two numbers are the same, or not |
+| `pair-stop` | enough of the pairing, or its result was read |
+| `remove ID` | take a computer out of the group |
+| `leave` | take this one out |
+| `undo N` | bring back what a change from elsewhere replaced |
+| `now` | look for the others now |
+| `status` | write the state again |
 
 ## Window menus
 

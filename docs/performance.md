@@ -846,6 +846,30 @@ The private daemon costs only while the user wants it: Stop ends it and the
 session starts nothing when it is off. A machine with its own Tailscale runs
 no second daemon.
 
+## Sync (lite-sync)
+
+The release build for the Atom (LTO, 8.7 MB), 2026-12-23, `scripts/sync-test.py --cost`. Off, nothing runs.
+
+| At rest | Netbook | Laptop | Laptop, iroh's public relay |
+|---|---|---|---|
+| on, nobody paired: resident, its own | 3.0 MB, 0.3 MB | 3.5 MB, 0.3 MB | the same: no endpoint yet |
+| CPU, wakeups a minute | 0, 0 | 0, 0 | |
+| paired: resident, its own | 9.4 MB, 2.8 MB | 7.9 MB, 0.8 MB | 9.4 MB, 1.7 MB |
+| CPU, wakeups a minute, just after an exchange | 0.13 %, 46 | 0.017 %, 38 | 0.15 %, 99 |
+| the same, the other away | 0.005 %, 24 | 0.003 %, 25 | 0.35 %, 128 |
+
+| At work | Netbook | Laptop | Laptop, iroh's public relay |
+|---|---|---|---|
+| a setting until it is on the other (0.7 s of it is the wait for more) | 1.24 s | 0.76 s | 1.01 s |
+| CPU for it | 96 ms | 11 ms | 14 ms |
+| a pairing code's keys (Argon2id) | 0.42 s, 19.3 MB for that time | | |
+
+Both computers were two processes on one machine, over 90 s on the netbook, 60 s on the
+laptop and 40 s with the relay. A relay is held on to while somebody is paired, which is
+what its column pays for: a ping every 15 s and a look at the network every 20 to 26 s.
+That is why connections to the other computers are not held: with one open, a prototype
+of the endpoint woke 88 times a minute instead of 20.
+
 ## Assistant settings (lite-settings, lite-ai)
 
 Laptop, headless sway 1024x600, release build, 2026-12-21, an

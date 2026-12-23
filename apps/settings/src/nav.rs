@@ -16,6 +16,7 @@ pub enum Cat {
     Display,
     Sound,
     Network,
+    Sync,
     Assistant,
     Voice,
     Language,
@@ -23,7 +24,7 @@ pub enum Cat {
     About,
 }
 
-pub const CATS: [Cat; 10] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 11] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -34,6 +35,7 @@ impl Cat {
             Cat::Display => "display",
             Cat::Sound => "sound",
             Cat::Network => "network",
+            Cat::Sync => "sync",
             Cat::Assistant => "assistant",
             Cat::Voice => "voice",
             Cat::Language => "language",
@@ -54,6 +56,7 @@ impl Cat {
             Cat::Display => "ui/monitor",
             Cat::Sound => "hud/volume-2",
             Cat::Network => "hud/wifi-3",
+            Cat::Sync => "ui/refresh",
             Cat::Assistant => "ui/message-circle",
             Cat::Voice => "ui/mic",
             Cat::Language => "ui/globe",
@@ -70,6 +73,7 @@ impl Cat {
             Cat::Display => "common.display",
             Cat::Sound => "hud.sound",
             Cat::Network => "hud.network",
+            Cat::Sync => "lite.settings.section.sync",
             Cat::Assistant => "settings.section.assistant",
             Cat::Voice => "settings.section.voice",
             Cat::Language => "lite.settings.section.language",
@@ -85,6 +89,7 @@ impl Cat {
             Cat::Display => "lite.settings.section.display.desc",
             Cat::Sound => "lite.settings.section.sound.desc",
             Cat::Network => "lite.settings.section.network.desc",
+            Cat::Sync => "lite.settings.section.sync.desc",
             Cat::Assistant => "settings.section.assistant.desc",
             Cat::Voice => "settings.section.voice.desc",
             Cat::Language => "lite.settings.section.language.desc",
@@ -171,6 +176,14 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Network, "hud.bluetooth"),
     e(Cat::Network, "settings.remote.ts.program"),
     e(Cat::Network, "settings.remote.publicUrl"),
+    e(Cat::Sync, "lite.settings.sync.on"),
+    e(Cat::Sync, "lite.settings.sync.name"),
+    ea(Cat::Sync, "lite.settings.sync.add", "lite.settings.sync.computers"),
+    e(Cat::Sync, "lite.settings.sync.settings"),
+    e(Cat::Sync, "lite.settings.sync.themes"),
+    ea(Cat::Sync, "lite.settings.sync.net.local", "lite.settings.sync.way"),
+    ea(Cat::Sync, "lite.settings.sync.net.public", "lite.settings.sync.way"),
+    ea(Cat::Sync, "lite.settings.sync.net.own", "lite.settings.sync.way"),
     e(Cat::Assistant, "settings.assistant.enabled"),
     e(Cat::Assistant, "settings.assistant.name"),
     e(Cat::Assistant, "settings.assistant.savedSetups"),
@@ -273,6 +286,7 @@ mod tests {
         let sources = [
             include_str!("main.rs"),
             include_str!("pages.rs"),
+            include_str!("sync.rs"),
             include_str!("nav.rs"),
             include_str!("display.rs"),
             include_str!("lock.rs"),
@@ -293,6 +307,18 @@ mod tests {
                     let known = en.contains_key(key) || en.keys().any(|k| k.strip_prefix(key).is_some_and(|r| r.starts_with('.')));
                     assert!(known, "{key}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_of_the_sync_page_is_in_the_catalog() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        let src = include_str!("sync.rs");
+        for call in ["tr(\"", "\"lite.settings.sync."] {
+            for part in src.split(call).skip(1) {
+                let key = format!("lite.settings.sync.{}", part.split('"').next().unwrap());
+                assert!(en.get(&key).is_some(), "{key}");
             }
         }
     }

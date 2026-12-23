@@ -93,6 +93,8 @@ members = [
     "games",
     "apps/oorbit",
     "crates/oorbit-sim",
+    "apps/sync",
+    "apps/sync/core",
 ]
 
 [profile.release]
