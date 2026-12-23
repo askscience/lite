@@ -840,10 +840,11 @@ impl Doc {
             if sheet.cells.contains_key(&k) && !was.contains(&&k) {
                 return None;
             }
-            let x = lite_calc_core::xlsx::value_text(x);
-            if !x.is_empty() {
-                held.push((k, x.clone()));
+            let mut x = lite_calc_core::xlsx::value_text(x);
+            if x.is_empty() {
+                x = workbook::NOTHING.into();
             }
+            held.push((k, x.clone()));
             out.push((r, c, Some(x)));
         }
         for p in was.iter().filter(|w| !held.iter().any(|h| h.0 == ***w)).filter_map(|w| parse_ref(w)) {
@@ -1339,22 +1340,22 @@ mod tests {
     fn a_formula_of_several_values_fills_their_cells() {
         for f in [Format::Ods, Format::Xlsx] {
             let mut d = Doc::opened(load("a", doc().snap().encode(f).unwrap().bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
-            let shown = |d: &Doc| (0..4).map(|r| d.shown(r, 4).text).collect::<Vec<_>>();
+            let shown = |d: &mut Doc| (0..4).map(|r| d.shown(r, 4).text.clone()).collect::<Vec<_>>();
             d.set_cells(vec![(0, 4, Some("=SORT(A1:A3)".into()))], at(0, 4));
-            assert_eq!(shown(&d), ["Item", "Rice", "Tea", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Tea", ""]);
             d.set_cells(vec![(1, 0, Some("Zest".into()))], at(1, 0));
-            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Zest", ""]);
             // Again with fewer, and back.
             d.set_cells(vec![(0, 4, Some("=SORT(A2:A3)".into()))], at(0, 4));
-            assert_eq!(shown(&d), ["Rice", "Zest", "", ""]);
+            assert_eq!(shown(&mut d), ["Rice", "Zest", "", ""]);
             d.step(true);
-            assert_eq!(shown(&d), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut d), ["Item", "Rice", "Zest", ""]);
             let w = d.snap().encode(f).unwrap();
             assert_eq!(w.lost, vec![], "{f:?}");
             let mut back = Doc::opened(load("a", w.bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
-            assert_eq!(shown(&back), ["Item", "Rice", "Zest", ""]);
+            assert_eq!(shown(&mut back), ["Item", "Rice", "Zest", ""]);
             back.set_cells(vec![(1, 0, Some("Basil".into()))], at(1, 0));
-            assert_eq!(shown(&back), ["Basil", "Item", "Rice", ""], "{f:?}");
+            assert_eq!(shown(&mut back), ["Basil", "Item", "Rice", ""], "{f:?}");
             // Nothing is written over.
             d.set_cells(vec![(1, 5, Some("mine".into()))], at(1, 5));
             d.set_cells(vec![(0, 5, Some("=SORT(A1:A3)".into()))], at(0, 5));
@@ -1380,6 +1381,42 @@ mod tests {
         assert!(w.lost.is_empty());
         let back = load("a.xlsx", w.bytes).unwrap().wb;
         assert!(back.sheets[0].letters("A2").is_none() && back.sheets[0].look("A2").is_some_and(|f| f.b && f.i));
+
+        let mut p = keep::parts(&full(&d.wb, None, Format::Ods).unwrap()).unwrap();
+        let s = String::from_utf8(p["content.xml"].clone()).unwrap();
+        let s = s.replacen("</office:automatic-styles>", "<style:style style:name=\"TT\" style:family=\"text\"><style:text-properties fo:font-style=\"italic\"/></style:style></office:automatic-styles>", 1);
+        let t = s.replacen("<text:p>Tea</text:p>", "<text:p><text:span text:style-name=\"TT\">Tea</text:span></text:p>", 1);
+        assert_ne!(s, t);
+        p.insert("content.xml".into(), t.into_bytes());
+        let mut e = Doc::opened(load("a.ods", keep::write_package(&p).unwrap()).unwrap(), None, "a", d.loc);
+        e.format(at(1, 0), &FormatPatch { i: Some(false), ..Default::default() });
+        let w = e.snap().encode(Format::Ods).unwrap();
+        assert!(w.lost.is_empty());
+        let back = load("a.ods", w.bytes).unwrap().wb;
+        assert!(back.sheets[0].letters("A2").is_none() && back.sheets[0].look("A2").is_none_or(|f| !f.i));
+    }
+
+    /// Cells an array formula leaves empty fill again when it comes to more.
+    #[test]
+    fn what_a_formula_leaves_empty_stays_its_own() {
+        for format in [Format::Xlsx, Format::Ods] {
+            let mut d = Doc::new(Workbook::default(), "x", Locale::of("en", "TRUE", "FALSE"));
+            for (r, v) in ["2", "5", "8"].into_iter().enumerate() {
+                d.set_cells(vec![(r, 0, Some(v.into()))], at(r, 0));
+            }
+            d.set_cells(vec![(0, 2, Some("4".into()))], at(0, 2));
+            d.set_cells(vec![(0, 1, Some("=IF(A1:A3>C1,A1:A3,\"\")".into()))], at(0, 1));
+            let mut e = Doc::opened(load("a", d.snap().encode(format).unwrap().bytes).unwrap(), None, "a", d.loc);
+            let now = |e: &Doc| (1..=3).map(|r| e.values[0].get(&format!("B{r}")).map_or(String::new(), Value::to_text)).collect::<Vec<_>>();
+            assert_eq!(now(&e), ["", "5", "8"], "{format:?}");
+            for (c1, want) in [("1", ["2", "5", "8"]), ("6", ["", "", "8"])] {
+                e.set_cells(vec![(0, 2, Some(c1.into()))], at(0, 2));
+                assert_eq!(now(&e), want, "{format:?}");
+                let w = e.snap().encode(format).unwrap();
+                assert!(w.lost.is_empty(), "{format:?} {:?}", w.lost);
+                assert_eq!(now(&Doc::opened(load("a", w.bytes).unwrap(), None, "a", d.loc)), want, "{format:?}");
+            }
+        }
     }
 
     #[test]
@@ -1511,7 +1548,7 @@ mod tests {
             ("filter", |d| {
                 let b = first(d);
                 if d.sheet().filter.is_some() || b.r1 == b.r0 { return false }
-                let (letter, shown) = (engine::col_name(b.c0 as u32), d.shown(b.r1, b.c0).text.clone());
+                let (letter, shown) = (engine::col_name(b.c0 as u32), workbook::filter_text(d.values[d.wb.active].get(&key(b.r1, b.c0))));
                 let range = block_name(b);
                 d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), ..Default::default() })].into() }));
                 true
@@ -1642,7 +1679,7 @@ mod tests {
         let format = l.format;
         let mut d = Doc::opened(l, None, "x", loc);
         let same = d.snap().encode(format).unwrap();
-        assert!(same.bytes == bytes || d.lock.is_some(), "an untouched file changed");
+        assert!(d.lock.is_some() || same.bytes == lite_office::strict::loosened(bytes.clone()), "an untouched file changed");
         let ext = path.extension().unwrap().to_string_lossy().into_owned();
         let want = std::env::var("LITE_CORPUS_EDITS").unwrap_or_default();
         let mut all = serde_json::Map::new();

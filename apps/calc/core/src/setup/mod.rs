@@ -85,7 +85,8 @@ impl Setup {
             (self.areas != o.areas, "printed areas"),
             ((self.each_rows, self.each_cols) != (o.each_rows, o.each_cols), "lines on every page"),
             ((&self.row_breaks, &self.col_breaks) != (&o.row_breaks, &o.col_breaks), "breaks"),
-            (match (&self.paper, &o.paper) { (Some(a), Some(b)) => !paper(a, b), (a, b) => a.is_some() != b.is_some() }, "paper"),
+            // A file that says nothing of its paper gets the usual one.
+            (match (&self.paper, &o.paper) { (Some(a), Some(b)) => !paper(a, b), (a, _) => a.is_some() }, "paper"),
         ];
         let what: Vec<&str> = list.iter().filter(|l| l.0).map(|l| l.1).collect();
         (!what.is_empty()).then(|| format!("{}: {self:?} now {o:?}", what.join(", ")))

@@ -67,7 +67,7 @@ pub fn convert(st: &State, pics: &Pictures, title: &str, to: Format, from: &Part
     lost.extend(beyond(from));
     lost.sort();
     lost.dedup();
-    if cfg!(test) {
+    if std::env::var_os("LITE_SPLICE_TRACE").is_some() {
         left.iter().for_each(|l| eprintln!("converted: {l:?}"));
     }
     Ok((bytes, lost))

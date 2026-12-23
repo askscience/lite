@@ -406,7 +406,9 @@ impl Ctx<'_> {
             let s = looks.of(style.as_deref(), &want);
             tag = set_attr(&tag, "table:style-name", Some(&s));
         }
-        if !changed && !self.ch.value.contains(&at) {
+        // Letters that looked as the whole cell does go on doing so.
+        let anew = self.ch.look.contains(&at) && el.contains("<text:span") && !el.contains("<text:a") && !raw.trim_start().starts_with('=');
+        if !changed && !anew && !self.ch.value.contains(&at) {
             return Ok(format!("{tag}{}", &el[x.els[0].open.1..]));
         }
         let formula = x.attr(0, "table:formula").map(|f| f.into_owned());
