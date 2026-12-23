@@ -55,7 +55,7 @@ use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, 
 use conf::Conf;
 use net::Cancel;
 use store::{Conversation, Entry, Kind, Row};
-use view::{Hit, Md, PaintCx, Thread, BPAD, GAP};
+use view::{Hit, Md, Open, PaintCx, Thread, BPAD, GAP};
 
 const APP: &str = "lite-chat";
 const PANEL_W: u32 = 360;
@@ -129,6 +129,8 @@ struct LiveGeom {
     fold: f32,
     answer: f32,
     pending: f32,
+    /// The current step shows in the thread's last line of steps.
+    merged: bool,
     end: f32,
 }
 
@@ -138,7 +140,7 @@ struct History {
     nav: PaneStack<HPane>,
     scroll: Scroll,
     /// A chat opened read-only.
-    view: Option<(Conversation, Thread)>,
+    view: Option<(Conversation, Thread, Open)>,
     view_scroll: Scroll,
     confirm: Option<(usize, Confirm)>,
     modal: Modal,
@@ -158,7 +160,7 @@ struct Chat {
     conf: Conf,
     conv: Conversation,
     thread: Thread,
-    open_folds: HashSet<usize>,
+    open: Open,
     live: Option<Live>,
     geom: LiveGeom,
     after: Option<After>,
@@ -298,7 +300,7 @@ impl Chat {
         self.composer_h = self.composer.height(1).min(max_h);
         let r = self.composer_rect();
         self.composer.set_rect(r, &self.text);
-        self.thread.update(&self.text, &self.conv.rows, w, &self.open_folds, 0);
+        self.thread.update(&self.text, &self.conv.rows, w, &self.open, 0);
         self.relayout_live(true);
         self.fit_scroll(true);
     }
@@ -324,7 +326,7 @@ impl Chat {
         let mut y = self.thread.height;
         let mut g = LiveGeom { queued: y, ..Default::default() };
         let Some(live) = self.live.as_mut() else {
-            self.geom = LiveGeom { end: y, queued: y, fold: y, answer: y, pending: y };
+            self.geom = LiveGeom { end: y, queued: y, fold: y, answer: y, pending: y, merged: false };
             return;
         };
         for q in &live.queued {
@@ -353,7 +355,12 @@ impl Chat {
             y += live_answer_h(live) + GAP;
         }
         g.pending = y;
-        if live.ask.is_none() {
+        let line = self.thread.last_line().filter(|_| live.text.trim().is_empty() && live.ask.is_none());
+        if let Some(r) = line {
+            // The line of steps works on: nothing is added, nothing moves.
+            g.pending = r.1;
+            g.merged = true;
+        } else if live.ask.is_none() {
             y += chat::PENDING_H + GAP;
         }
         g.end = y;
@@ -596,7 +603,7 @@ impl Chat {
         self.remember_current();
         self.start_turn(text);
         let from = self.conv.rows.len() - 1;
-        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open_folds, from);
+        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, from);
         self.relayout_live(true);
         self.fit_scroll(true);
         self.damage_all(cx);
@@ -716,7 +723,7 @@ impl Chat {
             eprintln!("lite-chat: turn: {} requests, {chars} chars sent, ~{} tokens in the last", end.stats.len(), end.used);
         }
         let from = first_new.min(live.ask.map(|a| a.0).unwrap_or(usize::MAX));
-        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open_folds, from);
+        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, from);
         self.relayout_live(true);
         self.fit_scroll(true);
         self.damage_all(cx);
@@ -731,7 +738,7 @@ impl Chat {
             }
             self.conv.save();
             self.start_turn(late.join("\n\n"));
-            self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open_folds, self.conv.rows.len() - late.len());
+            self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, self.conv.rows.len() - late.len());
             self.relayout_live(true);
             self.fit_scroll(true);
         }
@@ -792,7 +799,7 @@ impl Chat {
                 }
             }
             Ev::Tool(rec) => {
-                // Bookkeeping tools have no card.
+                // Bookkeeping tools are not shown.
                 let action = rec["action"].as_str().unwrap_or("");
                 if agent::tools::BUILTINS.contains(&action) {
                     return;
@@ -863,7 +870,7 @@ impl Chat {
 
     /// Rows from `from` on are new or changed.
     fn rows_changed(&mut self, cx: &mut Cx<Self>, from: usize) {
-        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open_folds, from);
+        self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, from);
         self.relayout_live(true);
         self.fit_scroll(true);
         let a = self.area();
@@ -948,7 +955,7 @@ impl Chat {
         }
         self.conv = Conversation::default();
         self.used = 0;
-        self.open_folds.clear();
+        self.open.clear();
         self.follow = true;
         self.scroll.reset();
         self.remember_current();
@@ -964,7 +971,7 @@ impl Chat {
         let Some(c) = store::load(id) else { return };
         self.used = context::estimate_messages(&c.log);
         self.conv = c;
-        self.open_folds.clear();
+        self.open.clear();
         self.follow = true;
         self.remember_current();
         self.layout();
@@ -1074,11 +1081,11 @@ impl Chat {
         let (w, h) = (self.w, self.h);
         let Some(hist) = self.history.as_mut() else { return };
         let list_h = 40.0 + hist.entries.len().max(1) as f32 * HIST_ROW;
-        let view_h = hist.view.as_ref().map(|(_, t)| t.height + 48.0 + 36.0).unwrap_or(0.0);
+        let view_h = hist.view.as_ref().map(|(_, t, _)| t.height + 48.0 + 36.0).unwrap_or(0.0);
         hist.modal = Modal::place((w, h), false, list_h.max(view_h).max(h));
         let body = hist.modal.body;
-        if let Some((c, th)) = hist.view.as_mut() {
-            th.update(&self.text, &c.rows, body.2, &HashSet::new(), 0);
+        if let Some((c, th, open)) = hist.view.as_mut() {
+            th.update(&self.text, &c.rows, body.2, open, 0);
             hist.view_scroll.layout(th.height, body.3 - 40.0 - 44.0);
         }
         hist.scroll.layout(list_h, body.3);
@@ -1091,7 +1098,7 @@ impl Chat {
         let Some(hist) = self.history.as_mut() else { return };
         let Some(e) = hist.entries.get(i) else { return };
         let Some(c) = store::load(&e.id) else { return };
-        hist.view = Some((c, Thread::default()));
+        hist.view = Some((c, Thread::default(), Open::default()));
         hist.view_scroll.reset();
         hist.nav.show(HPane::View);
         self.layout_history();
@@ -1238,16 +1245,31 @@ impl Chat {
                     self.relayout_live(false);
                 } else {
                     let row = row as usize;
-                    if !self.open_folds.remove(&row) {
-                        self.open_folds.insert(row);
-                    }
-                    self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open_folds, row);
+                    self.open.toggle(false, row);
+                    self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, row);
                     self.relayout_live(false);
                 }
                 self.follow = false;
                 self.fit_scroll(false);
                 let a = self.area();
                 self.damage(cx, a);
+            }
+            Hit::StepOf(row) => {
+                let row = row as usize;
+                self.open.toggle(true, row);
+                self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, row);
+                self.relayout_live(false);
+                self.follow = false;
+                self.fit_scroll(false);
+                let a = self.area();
+                self.damage(cx, a);
+            }
+            Hit::HistoryFold(row) | Hit::HistoryStepOf(row) => {
+                if let Some((_, _, open)) = self.history.as_mut().and_then(|h| h.view.as_mut()) {
+                    open.toggle(matches!(hit, Hit::HistoryStepOf(_)), row as usize);
+                }
+                self.layout_history();
+                self.damage_all(cx);
             }
             Hit::Open(row) => {
                 if let Some(app) = self.conv.rows.get(row as usize).and_then(|r| r.data["app"].as_str()) {
@@ -1401,7 +1423,9 @@ impl Chat {
     // ---------- painting ----------
 
     fn pending_rect(&self) -> R {
-        (PAD, self.top() + self.geom.pending, self.content_w(), chat::PENDING_H)
+        let h = if self.geom.merged { chat::STEP_H } else { chat::PENDING_H };
+        // The highlight of a line of steps reaches a little outside.
+        (PAD - 2.0, self.top() + self.geom.pending, self.content_w() + 4.0, h)
     }
 
     fn step_label(&self) -> String {
@@ -1571,7 +1595,8 @@ impl Chat {
             let fx = &self.fx;
             let hover = |h: Hit| fx.get(h);
             let field = self.live.as_ref().and_then(|l| l.ask).map(|(row, _)| (row, &self.ask_field, self.ask_focus && self.has_keyboard));
-            let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, inert: false };
+            let live = self.live.as_ref().filter(|_| self.geom.merged).map(|l| (label.as_str(), feedback::spinner_angle(l.spin_at.elapsed())));
+            let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, live, inert: false };
             self.thread.paint(cv, &mut self.text, &p, &mut hits);
             let Some(l) = &self.live else { return };
             let g = self.geom;
@@ -1613,7 +1638,7 @@ impl Chat {
                     lite_ui::canvas::fill_rrect(cv, x, by, w, bh, 12.0, lite_ui::tiny_skia::Color::from_rgba(veil.red(), veil.green(), veil.blue(), 0.45).unwrap_or(veil));
                 }
             }
-            if l.ask.is_none() {
+            if l.ask.is_none() && !g.merged {
                 let cy = top + g.pending + chat::PENDING_H / 2.0;
                 let angle = feedback::spinner_angle(l.spin_at.elapsed());
                 chat::pending(cv, &mut self.text, x + 2.0, cy, w - 4.0, &label, angle);
@@ -1778,7 +1803,7 @@ fn paint_history_list(cv: &mut Canvas, text: &mut Text, hist: &History, body: R,
 }
 
 fn paint_history_view(cv: &mut Canvas, text: &mut Text, hist: &History, body: R, fx: &Fades<Hit>, hits: &mut Vec<(R, Hit)>) {
-    let Some((conv, th)) = &hist.view else { return };
+    let Some((conv, th, _)) = &hist.view else { return };
     // Back, then the chat, inert, then Continue.
     panes::back_button(cv, body.0 + 16.0, body.1 + 16.0, fx.get(Hit::HistoryBack));
     hits.push(((body.0, body.1, 32.0, 32.0), Hit::HistoryBack));
@@ -1787,9 +1812,22 @@ fn paint_history_view(cv: &mut Canvas, text: &mut Text, hist: &History, body: R,
         text.draw_center(cv, t("lite.chat.no_messages"), body.0 + body.2 / 2.0, area.1 + 30.0, 13.5, Weight::Regular, c("palette.muted"));
     } else {
         clipped(cv, area, |cv| {
-            let none = |_: Hit| 0.0;
-            let p = PaintCx { rows: &conv.rows, x: body.0, top: area.1 - hist.view_scroll.offset(), clip: area, hover: &none, hover_row: None, field: None, inert: true };
-            th.paint(cv, text, &p, &mut Vec::new());
+            // Only what opens and closes is live here, under names of its own.
+            let own = |h: Hit| match h {
+                Hit::Fold(r) => Some(Hit::HistoryFold(r)),
+                Hit::StepOf(r) => Some(Hit::HistoryStepOf(r)),
+                _ => None,
+            };
+            let hover = |h: Hit| own(h).map_or(0.0, |h| fx.get(h));
+            let p = PaintCx { rows: &conv.rows, x: body.0, top: area.1 - hist.view_scroll.offset(), clip: area, hover: &hover, hover_row: None, field: None, live: None, inert: true };
+            let mut found = Vec::new();
+            th.paint(cv, text, &p, &mut found);
+            for (r, h) in found {
+                let (top, end) = (r.1.max(area.1), (r.1 + r.3).min(area.1 + area.3));
+                if let Some(h) = own(h).filter(|_| end > top) {
+                    hits.push(((r.0, top, r.2, end - top), h));
+                }
+            }
         });
         hist.view_scroll.paint_bar(cv, area);
     }
@@ -2510,7 +2548,7 @@ fn main() {
             conf,
             conv,
             thread: Thread::default(),
-            open_folds: HashSet::new(),
+            open: Open::default(),
             live: None,
             geom: LiveGeom::default(),
             after: None,

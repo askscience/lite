@@ -15,7 +15,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/main.rs` | the app on the lite-ui runtime: panel or window, painting, input, the turn's live state |
 | `apps/chat/src/md.rs` | Markdown answers into styled spans, laid out into lines (display math too) |
 | `apps/chat/src/math.rs` | LaTeX math: found before the Markdown is parsed, turned into Unicode text and stacked pieces |
-| `apps/chat/src/view.rs` | the thread: rows laid out into blocks (bubbles, tool cards, ask cards, thinking folds), painted with damage |
+| `apps/chat/src/view.rs` | the thread: rows laid out into blocks (bubbles, lines of steps, results, ask cards, thinking folds), painted with damage |
 | `apps/chat/src/agent/mod.rs` | the agent loop, on a worker thread per turn |
 | `apps/chat/src/agent/tools.rs` | the tool box: built-in tools, the app index, loaded apps' schemas |
 | `apps/chat/src/agent/prompt.rs` | the words the model reads: system prompt, `## Context`, the loop's notes |
@@ -26,7 +26,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/store.rs` | conversations on disk |
 | `apps/chat/src/ai.rs` | the link with lite-dock's AI button |
 | `apps/chat/src/voice.rs` | the voice daemon's side: listening once for a question, reading the answer aloud ([voice.md](voice.md#the-chat-and-the-dock)) |
-| `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, tool card, ask card, stopped mark, context gauge |
+| `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, line of steps, result row, ask card, stopped mark, context gauge |
 
 ## A turn
 
@@ -101,6 +101,22 @@ LiteAura sent 52.9K characters of prompt for five plugins.
 - **Steering:** a message sent while the assistant works shows as a queued
   bubble and goes to the model before its next step. One that arrives after the
   last step starts the next turn.
+
+### What the thread shows of it
+
+Everything the assistant does between two pieces of its text is one slim line:
+the app's icon and a summary ("PDF · Read 12 times", "PDF, Files · 14 steps").
+While it works, the spinner and the current step take the place of the icon and
+the summary in that same line, so the thread does not grow. A click opens a list
+with a row per step, equal ones counted together, and a row opens its fields. A
+failed step only puts an error sign on the line; the reason is inside.
+
+What the user asked to have stays visible by itself: approvals and questions,
+and what was made, changed or removed (one compact row per app and kind, which
+opens the app). A tool counts as such by the verbs in its name, unless its app
+marks it read-only. The grouping is computed from the stored rows
+(`view.rs`, `Steps`), so an old conversation shows the same without a migration,
+and a closed line lays out nothing of what is in it.
 
 ### Approvals
 

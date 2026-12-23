@@ -662,7 +662,7 @@ the Trash (freedesktop, restorable). `pdf_to_word` is not ported.
 | `pdf_delete_pages` | pages, pdf_id? | D | Remove pages (0-based indexes). pdf_undo brings them back. |
 | `pdf_list` |  | R | List the user's PDFs (opened lately): pdf_id (the path), title, page_count, updated_at. |
 | `pdf_merge` | other_id, pdf_id? |  | Append another PDF's pages (other_id) to the end of this one. |
-| `pdf_read` | page?, pdf_id? | R | Read a PDF's text: one page, or every page joined under "--- Page N ---" heads. Returns content and page_count. |
+| `pdf_read` | pages?, page?, pdf_id? | R | Read a PDF's text in ranges (`pages` "0-19", 0-based) joined under "--- Page N ---" heads: whole pages up to about 24,000 characters, then `next_page` and `truncated` say where to continue. `page` reads one page. Returns content and page_count. |
 | `pdf_reorder` | order, pdf_id? |  | Reorder or keep pages: the document becomes exactly these 0-based pages, in this order. |
 | `pdf_replace_text` | new, old, page?, pdf_id? |  | Replace every occurrence of old with new, on page or on every page. Fails (nothing saved) when old is not found; new characters must exist in the PDF's font. |
 | `pdf_rotate` | all?, degrees, pages?, pdf_id? |  | Rotate pages by a multiple of 90 degrees (positive clockwise). Omit pages (or set all) for every page. |

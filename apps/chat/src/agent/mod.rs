@@ -1047,6 +1047,13 @@ impl Turn<'_> {
         }
         let action = if foreign { cut_name(&tool) } else { tool.clone() };
         let mut record = json!({"action": action, "app": app_id, "app_label": app_label, "icon": icon, "params": args});
+        // For the chat's view: what only read stays in its line of steps, and a
+        // server of the user's has no program to open.
+        if foreign {
+            record["foreign"] = json!(true);
+        } else if info.read_only() {
+            record["read_only"] = json!(true);
+        }
         let result = match r {
             Ok(res) => {
                 let mut text = res.text();
