@@ -13,6 +13,7 @@
 //! - [`present`]: full screen; [`mcp`]: the assistant's tools; [`widget`].
 
 mod doc;
+mod foreign;
 mod icons;
 mod input;
 mod mcp;
