@@ -1,0 +1,46 @@
+Lite: Super held to move or resize a window with the mouse ran its --release
+binding too, so every such drag ended with the launcher open
+(docs/packaging.md#swayfx).
+
+--- a/sway/input/seatop_default.c
++++ b/sway/input/seatop_default.c
+@@ -7,6 +7,7 @@
+ #include "gesture.h"
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/keyboard.h"
+ #include "sway/input/seat.h"
+ #include "sway/input/tablet.h"
+ #include "sway/layers.h"
+@@ -328,11 +329,31 @@
+ 	return false;
+ }
+ 
++// A key held for a mouse button was not tapped: drop its --release binding.
++static void forget_held_bindings(struct sway_seat *seat) {
++	struct sway_seat_device *dev;
++	wl_list_for_each(dev, &seat->devices, link) {
++		if (dev->keyboard) {
++			dev->keyboard->held_binding = NULL;
++		}
++	}
++	struct sway_keyboard_group *group;
++	wl_list_for_each(group, &seat->keyboard_groups, link) {
++		if (group->seat_device->keyboard) {
++			group->seat_device->keyboard->held_binding = NULL;
++		}
++	}
++}
++
+ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
+ 		struct wlr_input_device *device, uint32_t button,
+ 		enum wl_pointer_button_state state) {
+ 	struct sway_cursor *cursor = seat->cursor;
+ 
++	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
++		forget_held_bindings(seat);
++	}
++
+ 	// Determine what's under the cursor
+ 	struct wlr_surface *surface = NULL;
+ 	double sx, sy;
