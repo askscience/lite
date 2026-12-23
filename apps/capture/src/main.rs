@@ -352,9 +352,9 @@ fn announce_file(title: &str, body: &str, file: &Path) {
     });
 }
 
-/// Opens a file or folder with the desktop's handler.
+/// Opens a file or folder with its app (Settings > Default apps).
 pub fn open_path(p: &Path) {
-    quiet(std::process::Command::new("xdg-open").arg(p));
+    lite_core::open::later(p.to_string_lossy());
 }
 
 /// The screen's scale (layout pixels per logical pixel; the first output's).

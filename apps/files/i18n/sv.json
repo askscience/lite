@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Länkdelning är av. Slå på den i ⋯ → Fildelning.",
   "plugin.files.share.notEnabledLocal": "Länkdelning är av. Slå på den i ⋯ → Fildelning och försök igen.",
   "lite.files.share.tsSetup": "Tailscale är inte klart än: konfigurera det under Inställningar › Fjärråtkomst › Tailscale och kom sedan tillbaka hit.",
-  "lite.files.share.tsOpen": "Konfigurera Tailscale"
+  "lite.files.share.tsOpen": "Konfigurera Tailscale",
+  "lite.files.automatic": "Automatiskt",
+  "lite.files.always_open_with": "Öppna alltid med"
 }

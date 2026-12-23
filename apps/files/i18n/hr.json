@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Dijeljenje poveznica je isključeno. Uključite ga u ⋯ → Dijeljenje datoteka.",
   "plugin.files.share.notEnabledLocal": "Dijeljenje poveznica je isključeno. Uključite ga u ⋯ → Dijeljenje datoteka, zatim pokušajte ponovno.",
   "lite.files.share.tsSetup": "Tailscale još nije spreman: postavite ga u Postavke › Udaljeni pristup › Tailscale, zatim se vratite ovamo.",
-  "lite.files.share.tsOpen": "Postavi Tailscale"
+  "lite.files.share.tsOpen": "Postavi Tailscale",
+  "lite.files.automatic": "Automatski",
+  "lite.files.always_open_with": "Uvijek otvori pomoću"
 }

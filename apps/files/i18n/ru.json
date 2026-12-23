@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Общий доступ по ссылке отключён. Включите его в ⋯ → Общий доступ к файлам.",
   "plugin.files.share.notEnabledLocal": "Общий доступ по ссылке отключён. Включите его в ⋯ → Общий доступ к файлам и повторите попытку.",
   "lite.files.share.tsSetup": "Tailscale ещё не готов: настройте его в разделе Настройки › Удалённый доступ › Tailscale и вернитесь сюда.",
-  "lite.files.share.tsOpen": "Настроить Tailscale"
+  "lite.files.share.tsOpen": "Настроить Tailscale",
+  "lite.files.automatic": "Автоматически",
+  "lite.files.always_open_with": "Всегда открывать в"
 }

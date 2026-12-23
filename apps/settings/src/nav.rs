@@ -19,12 +19,13 @@ pub enum Cat {
     Sync,
     Assistant,
     Voice,
+    Apps,
     Language,
     Updates,
     About,
 }
 
-pub const CATS: [Cat; 11] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 12] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Apps, Cat::Language, Cat::Updates, Cat::About];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -38,6 +39,7 @@ impl Cat {
             Cat::Sync => "sync",
             Cat::Assistant => "assistant",
             Cat::Voice => "voice",
+            Cat::Apps => "apps",
             Cat::Language => "language",
             Cat::Updates => "updates",
             Cat::About => "about",
@@ -59,6 +61,7 @@ impl Cat {
             Cat::Sync => "ui/refresh",
             Cat::Assistant => "ui/message-circle",
             Cat::Voice => "ui/mic",
+            Cat::Apps => "ui/launcher",
             Cat::Language => "ui/globe",
             Cat::Updates => "ui/download",
             Cat::About => "ui/info",
@@ -76,6 +79,7 @@ impl Cat {
             Cat::Sync => "lite.settings.section.sync",
             Cat::Assistant => "settings.section.assistant",
             Cat::Voice => "settings.section.voice",
+            Cat::Apps => "lite.settings.section.apps",
             Cat::Language => "lite.settings.section.language",
             Cat::Updates => "plugins.tabUpdates",
             Cat::About => "plugins.about",
@@ -92,6 +96,7 @@ impl Cat {
             Cat::Sync => "lite.settings.section.sync.desc",
             Cat::Assistant => "settings.section.assistant.desc",
             Cat::Voice => "settings.section.voice.desc",
+            Cat::Apps => "lite.settings.section.apps.desc",
             Cat::Language => "lite.settings.section.language.desc",
             Cat::Updates => "lite.settings.section.updates.desc",
             Cat::About => "lite.settings.section.about.desc",
@@ -197,6 +202,18 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
     e(Cat::Voice, "settings.voice.language"),
+    e(Cat::Apps, "lite.settings.apps.web"),
+    e(Cat::Apps, "lite.settings.apps.mail"),
+    e(Cat::Apps, "lite.settings.apps.photos"),
+    e(Cat::Apps, "lite.settings.apps.video"),
+    e(Cat::Apps, "lite.settings.apps.music"),
+    e(Cat::Apps, "lite.settings.apps.documents"),
+    e(Cat::Apps, "lite.settings.apps.spreadsheets"),
+    e(Cat::Apps, "lite.settings.apps.presentations"),
+    e(Cat::Apps, "lite.settings.apps.pdf"),
+    e(Cat::Apps, "lite.settings.apps.text"),
+    e(Cat::Apps, "lite.settings.apps.folders"),
+    e(Cat::Apps, "lite.settings.apps.archives"),
     e(Cat::Language, "settings.system.interfaceLanguage"),
     e(Cat::Language, "lite.settings.weather_place"),
     e(Cat::Updates, "lite.settings.updates_check"),
@@ -285,6 +302,7 @@ mod tests {
         let en = en.as_object().unwrap();
         let sources = [
             include_str!("main.rs"),
+            include_str!("defaults.rs"),
             include_str!("pages.rs"),
             include_str!("sync.rs"),
             include_str!("nav.rs"),

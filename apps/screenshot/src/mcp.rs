@@ -247,8 +247,8 @@ fn open(a: &Value) -> Result<Value, ToolError> {
     let path = PathBuf::from(&shot.saved_path);
     let rel = store::home_relative(&home, &path).ok_or_else(|| ToolError::new("the saved file is outside the home folder"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-    // The desktop's handler for PNG (the image viewer).
-    let shown = std::process::Command::new("xdg-open").arg(&path).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok();
+    // The app of pictures.
+    let shown = lite_core::open::target(&shot.saved_path);
     Ok(json!({ "shot_id": shot.id, "open": "image", "path": shot.saved_path, "home_path": rel, "name": name, "shown": shown }))
 }
 

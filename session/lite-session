@@ -51,7 +51,10 @@ export LITE_COMPOSITOR="$COMPOSITOR"
 # The same session on every distribution: seatd where it runs (Alpine),
 # otherwise libseat finds systemd-logind by itself (Debian, Fedora).
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd
-export XDG_CURRENT_DESKTOP=sway
+# Lite first: xdg-open, GTK and Qt programs then read lite-mimeapps.list, what
+# opens what until the user chooses (docs/default-apps.md). sway stays named, for
+# the portals and the entries that ask for it.
+export XDG_CURRENT_DESKTOP=Lite:sway
 # Language and keyboard layout: the system's, English (US) when it names none.
 [ -r /usr/local/share/lite/session-env.sh ] && . /usr/local/share/lite/session-env.sh
 # The language chosen in Settings, for the programs that are not Lite's too:

@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Sdílení odkazů je vypnuté. Zapněte ho v ⋯ → Sdílení souborů.",
   "plugin.files.share.notEnabledLocal": "Sdílení odkazů je vypnuté. Zapněte ho v ⋯ → Sdílení souborů a zkuste to znovu.",
   "lite.files.share.tsSetup": "Tailscale ještě není připraven: nastavte ho v Nastavení › Vzdálený přístup › Tailscale a pak se sem vraťte.",
-  "lite.files.share.tsOpen": "Nastavit Tailscale"
+  "lite.files.share.tsOpen": "Nastavit Tailscale",
+  "lite.files.automatic": "Automaticky",
+  "lite.files.always_open_with": "Vždy otevírat v"
 }

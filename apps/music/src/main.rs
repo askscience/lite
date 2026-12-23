@@ -933,7 +933,7 @@ fn main() {
     let joined = args.join(" ");
     let cmd = match args.first() {
         Some(m) if m == "open" || m == "debug" || m.starts_with("open ") || m.starts_with("debug ") => joined,
-        Some(p) if p.starts_with('/') => format!("open {p}"),
+        Some(p) if p != "show" => format!("open {}", lite_core::open::arg_path(p).display()),
         _ => "show".into(),
     };
     if app::send(APP, &cmd) {

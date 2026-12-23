@@ -17,7 +17,8 @@ sway, or SwayFX ([Compositor](#compositor)):
   `/etc/default/keyboard`, `/etc/vconsole.conf`, `/etc/conf.d/loadkmap`),
   English with a US keyboard when the system names none; sway takes the layout from them because
   the system sway config sets none;
-- `XDG_CURRENT_DESKTOP=sway`, `XDG_SESSION_TYPE=wayland`;
+- `XDG_CURRENT_DESKTOP=Lite:sway` (Lite for its default apps,
+  [default-apps.md](default-apps.md); sway for the portals), `XDG_SESSION_TYPE=wayland`;
 - `XDG_DATA_DIRS` with the Flatpak export folders, so Flatpak apps show in the
   launcher and the dock;
 - a D-Bus session bus (`dbus-run-session`) as long as sway lives.

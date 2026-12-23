@@ -927,7 +927,7 @@ fn press(me: &mut Word, cx: &mut Cx<Word>, button: u32, x: f32, y: f32) {
     let (ctrl, shift) = cx.modifiers();
     if ctrl {
         if let Some(url) = link_at(me, page, px, py) {
-            let _ = std::process::Command::new("xdg-open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            lite_core::open::later(url);
             return;
         }
     }

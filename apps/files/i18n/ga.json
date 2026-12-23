@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Tá comhroinnt nasc múchta. Cas air í in ⋯ → Comhroinnt comhad.",
   "plugin.files.share.notEnabledLocal": "Tá comhroinnt nasc múchta. Cas air í in ⋯ → Comhroinnt comhad, agus ansin bain triail eile as.",
   "lite.files.share.tsSetup": "Níl Tailscale réidh fós: socraigh é i Socruithe › Cianrochtain › Tailscale, ansin fill anseo.",
-  "lite.files.share.tsOpen": "Socraigh Tailscale"
+  "lite.files.share.tsOpen": "Socraigh Tailscale",
+  "lite.files.automatic": "Uathoibríoch",
+  "lite.files.always_open_with": "Oscail i gcónaí le"
 }

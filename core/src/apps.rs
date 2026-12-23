@@ -140,7 +140,7 @@ fn parse(path: &Path, lang: &str) -> Option<Entry> {
                 return None;
             }
         } else if let Some(v) = line.strip_prefix("OnlyShowIn=") {
-            if !v.split(';').any(|d| d == "sway" || d == "wlroots") {
+            if !v.split(';').any(|d| d == "Lite" || d == "sway" || d == "wlroots") {
                 return None;
             }
         }

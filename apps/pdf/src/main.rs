@@ -1478,15 +1478,13 @@ fn main() {
     if args.first().map(String::as_str) == Some("--widgets") {
         return widget::run();
     }
-    let cwd = std::env::current_dir().unwrap_or_default();
     // `lite-pdf [file]`: a running window opens it; otherwise this one starts with it.
     let mut cmds: Vec<String> = Vec::new();
     for a in &args {
         if a.starts_with("debug ") || a.starts_with("open ") || a == "show" {
             cmds.push(a.clone());
         } else {
-            let p = a.strip_prefix("file://").unwrap_or(a);
-            cmds.push(format!("open {}", cwd.join(p).display()));
+            cmds.push(format!("open {}", lite_core::open::arg_path(a).display()));
         }
     }
     if cmds.is_empty() {

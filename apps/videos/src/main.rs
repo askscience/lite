@@ -120,7 +120,7 @@ pub fn trim_heap() {
 /// Opens a link in the desktop's browser.
 pub fn open_link(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
-        let _ = std::process::Command::new("xdg-open").arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        lite_core::open::later(url);
     }
 }
 
@@ -905,7 +905,12 @@ fn main() {
     let cmd = match joined.split(' ').next().unwrap_or("") {
         "" => "show".to_string(),
         "play" | "control" | "debug" | "show" | "refresh" | "scan" | "open" => joined,
-        _ => format!("open {}", serde_json::to_string(&args).unwrap_or_default()),
+        _ => {
+            // Files as paths, from here or as `file://`; web addresses as they are.
+            let web = |a: &String| a.starts_with("http://") || a.starts_with("https://");
+            let list: Vec<String> = args.iter().map(|a| if web(a) { a.clone() } else { lite_core::open::arg_path(a).to_string_lossy().into_owned() }).collect();
+            format!("open {}", serde_json::to_string(&list).unwrap_or_default())
+        }
     };
     if app::send(APP, &cmd) {
         return;

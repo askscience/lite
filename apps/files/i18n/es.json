@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Compartir enlaces está desactivado. Actívalo en ⋯ → Compartir archivos.",
   "plugin.files.share.notEnabledLocal": "Compartir enlaces está desactivado. Actívalo en ⋯ → Compartir archivos y vuelve a intentarlo.",
   "lite.files.share.tsSetup": "Tailscale aún no está listo: configúralo en Ajustes › Acceso remoto › Tailscale y vuelve aquí.",
-  "lite.files.share.tsOpen": "Configurar Tailscale"
+  "lite.files.share.tsOpen": "Configurar Tailscale",
+  "lite.files.automatic": "Automático",
+  "lite.files.always_open_with": "Abrir siempre con"
 }

@@ -917,7 +917,8 @@ pub fn to_rel(home: &Path, arg: &str) -> Option<String> {
     if p.starts_with(&home) || volumes::root_containing(&p).is_some() {
         Some(fs_util::rel_display(&home, &p))
     } else {
-        None
+        // Elsewhere: the path itself (`model::abs` takes it as it is).
+        Some(p.to_string_lossy().into_owned())
     }
 }
 
@@ -941,10 +942,14 @@ fn main() {
     let cmd = match args.first() {
         // A widget starting the app passes its message (`open <rel>`, `look <rel>`).
         Some(m) if m.starts_with("open ") || m.starts_with("look ") => m.clone(),
-        Some(p) if p != "show" => match to_rel(&home, p) {
-            Some(rel) => format!("open {rel}"),
-            None => "show".into(),
-        },
+        // A folder opens; a file (an archive or a font this is the app of) shows
+        // its preview in its folder.
+        Some(p) if p != "show" => {
+            let p = if p.starts_with("file://") { lite_core::open::arg_path(p).to_string_lossy().into_owned() } else { p.clone() };
+            let rel = to_rel(&home, &p).unwrap_or_default();
+            let what = if model::abs(&home, &rel).is_some_and(|p| p.is_file()) { "look" } else { "open" };
+            format!("{what} {rel}")
+        }
         _ => "show".into(),
     };
     if app::send(APP, &cmd) {

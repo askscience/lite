@@ -636,7 +636,9 @@ impl Browser {
 
     /// Goes where the address bar's text says, in the active tab.
     pub fn go(&mut self, input: &str) {
-        let target = normalize_input(input);
+        // A page of this computer (Files, the address bar). Never through the MCP
+        // server: its addresses are normalized before they get here.
+        let target = if input.starts_with("file:///") { Target::Url(input.to_string()) } else { normalize_input(input) };
         let query = match &target {
             Target::Search(q) if !q.trim().is_empty() => Some(q.trim().to_string()),
             Target::Search(_) => return,

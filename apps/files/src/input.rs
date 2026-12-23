@@ -69,6 +69,9 @@ pub mod cmd {
     pub const FILTER: u32 = 4000;
     /// + app index.
     pub const OPEN_WITH: u32 = 1000;
+    /// + app index: the type opens with it from now on.
+    pub const ALWAYS: u32 = 5000;
+    pub const ALWAYS_AUTO: u32 = 5999;
 }
 
 pub const FORMATS: [(&str, &str); 3] = [("zip", ".zip"), ("tar.gz", ".tar.gz"), ("tar", ".tar")];
@@ -722,10 +725,19 @@ impl Files {
             v.push(item(cmd::OPEN, "plugin.files.ctx.open", "ui/expand"));
             if !e.dir && !trashed {
                 let path = model::abs(&self.home, &e.rel).unwrap_or_default();
-                let apps = self.apps.for_mime(&crate::open::mime_of(&path));
+                let mime = crate::open::mime_of(&path);
+                let mut apps = self.apps.for_mime(&mime);
+                apps.truncate(12);
                 if !apps.is_empty() {
-                    let items = apps.iter().enumerate().take(12).map(|(i, a)| plain(cmd::OPEN_WITH + i as u32, a.name.clone(), false)).collect();
-                    v.push(MEntry::Submenu(Item::new(0, t("plugin.files.ctx.openWith"), "ui/launcher"), items));
+                    let rows = |first: u32, on: Option<&str>| -> Vec<MEntry> { apps.iter().enumerate().map(|(i, a)| plain(first + i as u32, a.name.clone(), on == Some(a.id.as_str()))).collect() };
+                    v.push(MEntry::Submenu(Item::new(0, t("plugin.files.ctx.openWith"), "ui/launcher"), rows(cmd::OPEN_WITH, None)));
+                    // Any app may have a file of no known type; none is its default.
+                    if mime != lite_core::mime::UNKNOWN {
+                        let chosen = self.apps.chosen(&mime).map(|a| a.id);
+                        let mut always = vec![plain(cmd::ALWAYS_AUTO, t("lite.files.automatic").to_string(), chosen.is_none()), MEntry::Separator];
+                        always.extend(rows(cmd::ALWAYS, chosen.as_deref()));
+                        v.push(MEntry::Submenu(Item::new(0, t("lite.files.always_open_with"), "ui/check"), always));
+                    }
                     self.menu_apps = apps;
                 }
             }
@@ -975,11 +987,20 @@ impl Files {
             _ if (cmd::OPEN_WITH..cmd::OPEN_WITH + 1000).contains(&id) => {
                 let app = self.menu_apps.get((id - cmd::OPEN_WITH) as usize).cloned();
                 if let (Some(app), Some(r)) = (app, targets.first()) {
-                    if let Some(p) = model::abs(&self.home, r) {
-                        if !crate::open::open(&mut self.apps, &p, Some(&app)) {
-                            self.error(t("plugin.files.toast.noApp").to_string());
+                    self.open_in(cx, r, &app);
+                }
+            }
+            _ if (cmd::ALWAYS..=cmd::ALWAYS_AUTO).contains(&id) => {
+                let app = self.menu_apps.get((id - cmd::ALWAYS) as usize).cloned();
+                let Some(path) = targets.first().and_then(|r| model::abs(&self.home, r)) else { return };
+                let names = lite_core::open::all_names([crate::open::mime_of(&path)]);
+                match crate::open::choose(&names, app.as_ref().map(|a| a.id.as_str())) {
+                    Ok(()) => {
+                        if let Some(app) = app {
+                            self.open_in(cx, &targets[0], &app);
                         }
                     }
+                    Err(e) => self.error(e.to_string()),
                 }
             }
             _ => {}
@@ -1036,6 +1057,21 @@ impl Files {
         }
     }
 
+    /// Opens a file with `app`; with Files itself, in the preview.
+    fn open_in(&mut self, cx: &mut Cx<Self>, rel: &str, app: &crate::open::DesktopApp) {
+        if app.id == crate::open::FILES {
+            if let Some(i) = self.entries.iter().position(|e| e.rel == rel) {
+                self.open_look(cx, i);
+            }
+            return;
+        }
+        if let Some(p) = model::abs(&self.home, rel) {
+            if !crate::open::open(&mut self.apps, &p, Some(app)) {
+                self.error(t("plugin.files.toast.noApp").to_string());
+            }
+        }
+    }
+
     /// Opens an entry: a folder in place, a file in its app (or the quick look).
     pub fn open_entry(&mut self, cx: &mut Cx<Self>, idx: usize) {
         let Some(e) = self.entries.get(idx).cloned() else { return };
@@ -1047,7 +1083,8 @@ impl Files {
             return self.open_look(cx, idx);
         }
         let Some(path) = model::abs(&self.home, &e.rel) else { return };
-        if !crate::open::open(&mut self.apps, &path, None) {
+        let mine = self.apps.for_mime(&crate::open::mime_of(&path)).first().is_some_and(|a| a.id == crate::open::FILES);
+        if mine || !crate::open::open(&mut self.apps, &path, None) {
             self.open_look(cx, idx);
         }
     }

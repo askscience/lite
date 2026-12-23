@@ -132,7 +132,7 @@ pub fn fold(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).collect()
 }
 
-/// The absolute path of `rel`: in the home, or on a mounted drive (`None`
+/// The absolute path of `rel`: in the home, `/…` as it is, or on a mounted drive (`None`
 /// when the drive is not mounted, or for Recent).
 pub fn abs(home: &Path, rel: &str) -> Option<PathBuf> {
     if rel == RECENT {
@@ -474,6 +474,8 @@ pub fn split_ext(name: &str) -> (String, String) {
 pub fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_string()
+    } else if dir == "/" {
+        format!("/{name}")
     } else {
         format!("{dir}/{name}")
     }
@@ -481,6 +483,7 @@ pub fn join(dir: &str, name: &str) -> String {
 
 pub fn parent_of(rel: &str) -> String {
     match rel.rfind('/') {
+        Some(0) => "/".into(),
         Some(i) => rel[..i].to_string(),
         None => String::new(),
     }
@@ -509,7 +512,7 @@ pub fn volume_root(id: &str) -> String {
 
 /// Whether Up can leave `rel`: not at the home, not at a drive's root, not Recent.
 pub fn can_go_up(rel: &str) -> bool {
-    !rel.is_empty() && rel != RECENT && volume_id(rel).map(volume_root).as_deref() != Some(rel)
+    !rel.is_empty() && rel != "/" && rel != RECENT && volume_id(rel).map(volume_root).as_deref() != Some(rel)
 }
 
 /// The path bar: (label, the path a click opens). The home and a drive's root
@@ -525,6 +528,11 @@ pub fn crumbs(cwd: &str, home: &str, trash: &str, recent: &str, drive: Option<&s
         acc = volume_root(id);
         out.push((drive.unwrap_or(id).to_string(), acc.clone()));
         segs = cwd.split('/').skip(2).filter(|s| !s.is_empty()).collect();
+    } else if cwd.starts_with('/') {
+        // Outside the home and the drives: a folder another program opened.
+        acc = "/".into();
+        out.push(("/".to_string(), acc.clone()));
+        segs = cwd.split('/').filter(|s| !s.is_empty()).collect();
     } else {
         acc = String::new();
         out.push((home.to_string(), String::new()));
@@ -736,6 +744,11 @@ mod tests {
         assert!(!can_go_up(RECENT));
         assert_eq!(parent_of("a/b/c"), "a/b");
         assert_eq!(parent_of("a"), "");
+        // Outside the home.
+        assert_eq!((parent_of("/etc/x").as_str(), parent_of("/etc").as_str(), join("/", "etc").as_str()), ("/etc", "/", "/etc"));
+        assert!(can_go_up("/etc") && !can_go_up("/"));
+        assert_eq!(crumbs("/etc/x", "Home", "Trash", "Recent", None), vec![("/".into(), "/".into()), ("etc".into(), "/etc".into()), ("x".into(), "/etc/x".into())]);
+        assert_eq!(abs(Path::new("/home/a"), "/etc/x"), Some("/etc/x".into()));
         assert_eq!(volume_id("@volumes/sdb1/x"), Some("sdb1"));
     }
 

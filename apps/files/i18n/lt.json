@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Bendrinimas nuorodomis išjungtas. Įjunkite jį skiltyje ⋯ → Failų bendrinimas.",
   "plugin.files.share.notEnabledLocal": "Bendrinimas nuorodomis išjungtas. Įjunkite jį skiltyje ⋯ → Failų bendrinimas ir bandykite dar kartą.",
   "lite.files.share.tsSetup": "Tailscale dar neparuoštas: nustatykite jį skiltyje Nustatymai › Nuotolinė prieiga › Tailscale ir grįžkite čia.",
-  "lite.files.share.tsOpen": "Nustatyti Tailscale"
+  "lite.files.share.tsOpen": "Nustatyti Tailscale",
+  "lite.files.automatic": "Automatinis",
+  "lite.files.always_open_with": "Visada atverti su"
 }

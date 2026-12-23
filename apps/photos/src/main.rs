@@ -1605,9 +1605,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("--widgets") {
         return widget::run();
     }
-    // `lite-photos [open <id> | view <json>]`: a running window takes it.
+    // `lite-photos [open <id> | view <json> | <file>]`: a running window takes it.
     let cmd = match args.first() {
         Some(m) if m.starts_with("open ") || m.starts_with("view ") => m.clone(),
+        Some(m) if m != "show" => format!("file {}", lite_core::open::arg_path(m).display()),
         _ => "show".into(),
     };
     if app::send(APP, &cmd) {
@@ -1632,6 +1633,8 @@ fn main() {
             }
         } else if let Some(rest) = cmd.strip_prefix("view ") {
             me.pending = serde_json::from_str(rest).ok();
+        } else if let Some(p) = cmd.strip_prefix("file ") {
+            me.pending = Some(json!({ "file": p }));
         }
         me
     });
@@ -1729,7 +1732,10 @@ impl App for Photos {
         self.layout_dialogs();
         self.layout_viewer();
         if let Some(v) = self.pending.take() {
-            self.show_json(cx, &v);
+            match v["file"].as_str() {
+                Some(p) => self.open_file(cx, std::path::Path::new(p)),
+                None => self.show_json(cx, &v),
+            }
         }
         cx.mark(self.id);
     }
@@ -1759,6 +1765,8 @@ impl App for Photos {
             if let Ok(id) = rest.trim().parse::<i64>() {
                 self.open_id(cx, id);
             }
+        } else if let Some(p) = msg.strip_prefix("file ") {
+            self.open_file(cx, std::path::Path::new(p));
         } else if let Some(rest) = msg.strip_prefix("view ") {
             if let Ok(v) = serde_json::from_str::<Value>(rest) {
                 self.show_json(cx, &v);

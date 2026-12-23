@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Die Link-Freigabe ist aus. Aktivieren Sie sie unter ⋯ → Dateifreigabe.",
   "plugin.files.share.notEnabledLocal": "Die Link-Freigabe ist aus. Aktivieren Sie sie unter ⋯ → Dateifreigabe und versuchen Sie es erneut.",
   "lite.files.share.tsSetup": "Tailscale ist noch nicht bereit: Richte es unter Einstellungen › Fernzugriff › Tailscale ein und kehre dann hierher zurück.",
-  "lite.files.share.tsOpen": "Tailscale einrichten"
+  "lite.files.share.tsOpen": "Tailscale einrichten",
+  "lite.files.automatic": "Automatisch",
+  "lite.files.always_open_with": "Immer öffnen mit"
 }

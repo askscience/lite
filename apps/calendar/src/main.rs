@@ -38,7 +38,7 @@ mod sync;
 mod views;
 mod widget;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate};
@@ -336,6 +336,8 @@ pub struct Cal {
     toast: Toast,
     /// An event to show once the window has its size (`open <id> <date>`).
     open_later: Option<(String, Option<NaiveDate>)>,
+    /// A file to import once the window has its size.
+    import_later: Option<PathBuf>,
     next_minute: Instant,
     scratch: Vec<usize>,
     /// Hits of what lies under the top layer or pane, thrown away (kept to reuse).
@@ -726,7 +728,7 @@ impl Cal {
                 let Some((_, what)) = self.chooser.take() else { return };
                 if let Some(p) = paths.first() {
                     match what {
-                        ChooseFor::Import => self.import_from(cx, p),
+                        ChooseFor::Import => self.import_from(cx, p, false),
                         _ => self.export_to(p, &what),
                     }
                 }
@@ -764,15 +766,16 @@ impl Cal {
         }
     }
 
-    /// Reads an ICS file and asks for the calendar when there is a choice.
-    fn import_from(&mut self, cx: &mut Cx<Self>, path: &Path) {
+    /// Reads an ICS file and asks for the calendar when there is a choice, or
+    /// always (`ask`): a file opened from Files adds nothing by itself.
+    fn import_from(&mut self, cx: &mut Cx<Self>, path: &Path, ask: bool) {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => return self.fail("plugin.calendar.import.failed", e),
         };
         self.load_calendars();
         let list = self.writable();
-        if list.len() <= 1 {
+        if list.len() <= 1 && !(ask && !list.is_empty()) {
             let id = list.first().map(|c| c.id.clone()).unwrap_or_default();
             return self.import_text(cx, &text, &id);
         }
@@ -1524,6 +1527,9 @@ impl App for Cal {
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
         }
+        if let Some(p) = self.import_later.take() {
+            self.import_from(cx, &p, true);
+        }
         if let Some((ev, date)) = self.open_later.take() {
             self.show_event(cx, &ev, date);
         }
@@ -1546,6 +1552,15 @@ impl App for Cal {
                 self.show_event(cx, &id, date);
             } else {
                 self.open_later = Some((id, date));
+            }
+        } else if let Some(p) = msg.strip_prefix("import ") {
+            let shown = self.id.is_some() && self.w > 0.0;
+            self.open_window(cx);
+            if shown {
+                self.import_from(cx, Path::new(p), true);
+                self.mark_all(cx);
+            } else {
+                self.import_later = Some(PathBuf::from(p));
             }
         } else if msg == "refresh" {
             if self.id.is_some() && self.w > 0.0 {
@@ -1816,11 +1831,16 @@ fn main() {
         widget::run(db);
         return;
     }
-    // `lite-calendar open <id> [date]` (a widget, a reminder), `remind` (the
+    // `lite-calendar <file.ics>` (Files): imported. `open <id> [date]` (a widget, a reminder), `remind` (the
     // widget process: a reminder is due) or nothing (show). Already running:
     // hand it over.
     let line = args.join(" ");
-    let msg = if line.trim().is_empty() { "show".to_string() } else { line.trim().to_string() };
+    let file = args.first().filter(|a| a.starts_with("file://") || a.contains('.') && Path::new(a.as_str()).is_file());
+    let msg = match file {
+        Some(f) => format!("import {}", lite_core::open::arg_path(f).display()),
+        None if line.trim().is_empty() => "show".to_string(),
+        None => line.trim().to_string(),
+    };
     if app::send(APP, &msg) {
         return;
     }
@@ -1872,6 +1892,7 @@ fn main() {
             last_click: None,
             toast: Toast::default(),
             open_later,
+            import_later: msg.strip_prefix("import ").map(PathBuf::from),
             next_minute: Instant::now() + Duration::from_secs(60),
             scratch: Vec::new(),
             spare_hits: Vec::new(),
