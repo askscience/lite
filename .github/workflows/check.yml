@@ -112,6 +112,8 @@ jobs:
           find "target/$TARGET/release" -maxdepth 1 -type f -name 'lite-*' -perm -u+x -exec cp {} bin/ \;
           strip bin/*
           git rev-parse HEAD > bin/COMMIT
+          # With what a new dependency added: commit it, releases are built --locked.
+          cp Cargo.lock bin/
           ls -l bin
 
       - uses: actions/upload-artifact@v4
