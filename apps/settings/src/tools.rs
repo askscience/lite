@@ -13,7 +13,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lite_core::bus;
 use lite_core::theme::{accent, dim, fg};
@@ -126,6 +126,9 @@ pub struct Page {
     link: Option<(Sender<Ev>, Receiver<Ev>, UnixStream, Arc<UnixStream>)>,
     /// The list asked for last: an older one that comes late is dropped.
     asked: u64,
+    /// When the question about running something came up: an Enter meant for the
+    /// form before it does not answer it.
+    asked_at: Option<Instant>,
     /// The switch that moves.
     flip: Option<(ToolHit, Anim)>,
 }
@@ -144,6 +147,7 @@ impl Default for Page {
             paste_to: PasteTo::Import,
             link: None,
             asked: 0,
+            asked_at: None,
             flip: None,
         }
     }
@@ -191,12 +195,26 @@ fn load(lang: &str) -> (Vec<Item>, bool) {
         .map(|s| {
             let tools = s.cached().map(|d| d.tools);
             match s {
-                Server::App(e) => Item { icon: lite_core::apps::library_icon(&e.id), id: e.id, name: e.name, summary: e.summary, own: false, tools, found: true, error: None },
+                Server::App(e) => Item { icon: lite_core::apps::library_icon(&e.id), summary: plain_summary(&e.name, &e.summary), id: e.id, name: e.name, own: false, tools, found: true, error: None },
                 Server::User(u) => Item { icon: if u.remote() { "ui/globe" } else { "ui/plugins" }.into(), summary: u.summary(), own: true, tools, found: u.found(), error: u.last_error(), id: u.id, name: u.name },
             }
         })
         .collect();
     (items, broken)
+}
+
+/// `Clock: alarms and timers` under the name Clock: only what is new.
+fn plain_summary(name: &str, summary: &str) -> String {
+    let rest = summary.strip_prefix(name).and_then(|r| r.strip_prefix(": ")).unwrap_or(summary);
+    let mut c = rest.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// The variables and headers that came without their value (several servers
+/// pasted at once): they are asked for before the server is turned on.
+fn empty(s: &UserServer) -> Vec<String> {
+    let (How::Command { env: v, .. } | How::Remote { headers: v, .. }) = &s.how;
+    v.iter().filter(|(_, v)| v.is_empty()).map(|(k, _)| k.clone()).collect()
 }
 
 /// The chat takes the change now.
@@ -248,6 +266,10 @@ fn exactly(s: &UserServer) -> String {
             run = 1;
         }
         shown.push(c);
+        if run > 20 && "/=&,?".contains(c) {
+            shown.push('\n');
+            run = 0;
+        }
     }
     shown
 }
@@ -555,6 +577,7 @@ impl Page {
             f.note = exactly(&s);
             f.error = if s.remote() { tr("plain.why").into() } else { tr("run.why").into() };
             f.layout(text, win.0, win.1);
+            self.asked_at = Some(Instant::now());
             self.dialog = Some(Dialog::Allow(Box::new(f), Box::new(s), from));
             return;
         }
@@ -581,6 +604,11 @@ impl Page {
                 let Some(id) = self.items.as_ref().and_then(|v| v.get(i)).map(|i| i.id.clone()) else { return };
                 let on = !self.choices.is_on(&id);
                 match self.choices.user(&id).cloned() {
+                    Some(mut s) if on && !empty(&s).is_empty() => {
+                        s.on = true;
+                        let names = empty(&s);
+                        self.form(Edit::new(s, &names), text, win);
+                    }
                     Some(mut s) if on && s.needs_ok() => {
                         s.on = true;
                         self.save(s, None, text, win);
@@ -688,6 +716,7 @@ impl Page {
         let e = match &mut self.dialog {
             Some(Dialog::Add(p)) => p.key(k),
             Some(Dialog::Edit(e)) => e.form.key(k),
+            Some(Dialog::Allow(..)) if k.code == ENTER && self.asked_at.is_some_and(|t| t.elapsed() < Duration::from_millis(700)) => DialogEvent::None,
             Some(Dialog::Allow(f, ..)) => f.key(k),
             Some(Dialog::Remove(..)) => match k.code {
                 ESC => DialogEvent::Cancel,
@@ -958,7 +987,8 @@ impl View {
     }
 
     fn paint_servers(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32, items: &[Item]) -> f32 {
-        for own in [false, true] {
+        // The user's first: they are few, and adding one is not below two dozen apps.
+        for own in [true, false] {
             let key = if own { "lite.settings.tools.own" } else { "lite.settings.tools.apps" };
             let top = y;
             y = self.heading(cv, x, y, w, key);
@@ -1140,7 +1170,7 @@ mod tests {
             set(&mut e, Part::Url, url);
             e.read()
         };
-        assert_eq!(with("http://example.org/mcp").err(), Some(error_text("plain")));
+        assert_eq!(with("http://93.184.216.34/mcp").err(), Some(error_text("plain")));
         assert_eq!(with("example").err(), Some(error_text("address")));
         assert!(with("http://192.168.1.4:9000/mcp").is_ok_and(|s| s.needs_ok()));
         set(&mut e, Part::MoreHeaders, "X-Key: a: b");
@@ -1160,6 +1190,7 @@ mod tests {
     #[test]
     fn one_word_is_a_program_and_nonsense_is_nothing() {
         assert_eq!(read("my-server")[0].server.command_line(), "my-server");
+        assert_eq!((plain_summary("Clock", "Clock: alarms"), plain_summary("Store", "find apps")), ("Alarms".into(), "Find apps".into()));
         assert!(read("{\"a\": 1}").is_empty() && read("").is_empty());
         assert_eq!(first_line("Reads a file. And more.\nx"), "Reads a file.");
         let t = ToolInfo::from_json(serde_json::json!({"name": "notes_list"})).unwrap();

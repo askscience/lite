@@ -382,12 +382,10 @@ pub fn words(line: &str) -> Vec<String> {
         match (q, c) {
             (Some(k), c) if c == k => q = None,
             (Some('"') | None, '\\') => {
-                open = true;
-                match it.next() {
-                    // A line that goes on.
-                    Some('\n') => {}
-                    Some(n) => cur.push(n),
-                    None => {}
+                // At the end of a line: the line goes on.
+                if let Some(n) = it.next().filter(|n| *n != '\n') {
+                    cur.push(n);
+                    open = true;
                 }
             }
             (Some(_), c) => cur.push(c),

@@ -112,8 +112,8 @@ conversation), **Allow**. A card that waits while the panel is closed makes the
 AI button's ring breathe (`ai asks 1`).
 
 A tool of a server the user added ([mcp.md](mcp.md#the-users-servers)) asks at the
-server's first use, even when it says it only reads; the card says that it is not
-one of Lite's and offers **Always allow** for this tool.
+server's first use, even when it says it only reads; the card names the
+server and offers **Always allow** for this tool instead of the whole chat.
 
 Every card goes inert once answered and shows its outcome (Allowed, Denied,
 the chosen option, Approved...). A card left waiting when the turn ends (Stop)

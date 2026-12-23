@@ -29,6 +29,7 @@ use crate::http::Http;
 use crate::jsonrpc::{self, Incoming, METHOD_NOT_FOUND};
 use crate::servers::{How, UserServer};
 use crate::{MODERN_VERSION, PROTOCOL_VERSION, SUPPORTED_VERSIONS};
+use crate::url::Url;
 
 /// At most this many `tools/list` pages are read (as LiteAura's client).
 pub const MAX_PAGES: usize = 50;
@@ -594,6 +595,13 @@ impl Client {
     /// Starts or reaches a server of the user. Refused when the user has not
     /// agreed to what it runs ([`UserServer::needs_ok`]).
     pub fn connect(s: &UserServer, opt: Options) -> Result<Self, McpError> {
+        if let How::Remote { url, .. } = &s.how {
+            // Nothing to agree to: this is refused either way.
+            let u = Url::parse(url)?;
+            if !u.https && !u.loopback() && !u.plain_private() {
+                return Err(McpError::Plain);
+            }
+        }
         if s.needs_ok() {
             return Err(McpError::Approval);
         }
@@ -610,12 +618,12 @@ impl Client {
             }
             return Ok(c);
         }
-        let tail = Arc::new(Mutex::new(Vec::new()));
+        let tail = Mutex::new(Arc::new(Mutex::new(Vec::new())));
         let r = Self::connect_stdio(s, opt, &tail);
         if let (Some(to), Err(_)) = (opt.errors, &r) {
             // The thread that reads it may be a moment behind.
             std::thread::sleep(Duration::from_millis(50));
-            let text = tail.lock().map(|t| String::from_utf8_lossy(&t).into_owned()).unwrap_or_default();
+            let text = tail.lock().ok().and_then(|t| t.lock().ok().map(|t| String::from_utf8_lossy(&t).into_owned())).unwrap_or_default();
             if let Ok(mut to) = to.lock() {
                 *to = s.redact(&text);
             }
@@ -623,15 +631,19 @@ impl Client {
         r
     }
 
-    fn connect_stdio(s: &UserServer, opt: Options, tail: &Arc<Mutex<Vec<u8>>>) -> Result<Self, McpError> {
+    fn connect_stdio(s: &UserServer, opt: Options, tail: &Mutex<Tail>) -> Result<Self, McpError> {
         let deadline = Instant::now() + opt.timeout;
         let start = || -> Result<Client, McpError> {
             let mut cmd = foreign_command(s)?;
             cmd.stderr(if opt.errors.is_some() { Stdio::piped() } else { Stdio::null() });
             let mut link = Pipes::start(cmd, true)?;
             if let Some(e) = link.child.stderr.take() {
-                let tail = tail.clone();
-                let _ = std::thread::Builder::new().name("lite-mcp-errors".into()).spawn(move || keep_tail(e, &tail));
+                // Of this start only: one that is greeted twice says it twice.
+                let own = Tail::default();
+                if let Ok(mut t) = tail.lock() {
+                    *t = own.clone();
+                }
+                let _ = std::thread::Builder::new().name("lite-mcp-errors".into()).spawn(move || keep_tail(e, &own));
             }
             Ok(Client { link: Link::Stdio(link), next_id: 1, modern: false, init: Value::Null })
         };
@@ -815,6 +827,9 @@ impl Client {
         }
     }
 }
+
+/// The end of what one start of a server wrote on stderr.
+type Tail = Arc<Mutex<Vec<u8>>>;
 
 /// Keeps the last 2 KB of what a server writes on stderr.
 fn keep_tail(mut from: impl Read, to: &Mutex<Vec<u8>>) {
