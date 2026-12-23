@@ -1595,7 +1595,8 @@ impl App for SettingsApp {
         for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast] {
             if toast.expire(now) {
                 if let Some(r) = toast.rect {
-                    cx.mark_area(id, r);
+                    // With its shadow.
+                    cx.mark_area(id, lite_ui::geom::inflate(r, lite_ui::widgets::CARD_MARGIN));
                 }
             }
         }

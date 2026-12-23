@@ -319,7 +319,10 @@ impl Service {
             return;
         };
         p.calling = true;
-        p.state = State::Busy;
+        if p.state != State::Away {
+            // One that was away is looked for, which is not yet talking to it.
+            p.state = State::Busy;
+        }
         let (ep, store, shared, tx) = (up.ep.clone(), self.store.clone(), self.cfg.items.clone(), self.tx.clone());
         let t = spawn_local(async move {
             let done = net::meet(&ep, to, &store, &shared).await;

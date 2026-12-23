@@ -48,7 +48,7 @@ class Pc:
         for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_SESSION_ID"):
             env.pop(k, None)
         # The desktop's stand-ins first: no sound and no power action from a test.
-        self.env = dict(env, HOME=self.home, LITE_AUDIO="null", LITE_AUDIO_IN="null", LITE_LANG=t.lang, LITE_SYNC_NET="relay" if t.relay else "loopback", LITE_SYNC_MINUTE_MS=str(t.minute), PATH=f"{t.stub}:{t.bin}:{os.environ['PATH']}")
+        self.env = dict(env, HOME=self.home, LITE_AUDIO="null", LITE_AUDIO_IN="null", LITE_LANG=t.lang, LITE_I18N_DIR=t.i18n, LITE_SYNC_NET="relay" if t.relay else "loopback", LITE_SYNC_MINUTE_MS=str(t.minute), PATH=f"{t.stub}:{t.bin}:{os.environ['PATH']}")
         self.run = self.env["XDG_RUNTIME_DIR"]
         self.p = None
 
@@ -96,6 +96,9 @@ class Test:
             with open(os.path.join(self.stub, name), "w") as f:
                 f.write("#!/bin/sh\nexit 1\n")
             os.chmod(os.path.join(self.stub, name), 0o755)
+        # The catalogs as installed: one folder per app.
+        self.i18n = os.path.join(self.dir, "i18n")
+        shutil.copytree(os.path.join(HERE, "../apps/settings/i18n"), os.path.join(self.i18n, "lite-settings"))
         self.log = open(os.path.join(self.out, "sync.log"), "w")
         self.procs, self.failed, self.sway = [], 0, None
 
@@ -230,7 +233,7 @@ def whole(t, a):
     shot("failed")
     desk.say("pair-stop")
     for pc in (book, third):
-        found = [f for d, _, fs in os.walk(pc.dir) for f in fs if SECRET.encode() in open(os.path.join(d, f), "rb").read()]
+        found = [f for d, _, fs in os.walk(pc.dir) for f in fs if os.path.isfile(os.path.join(d, f)) and SECRET.encode() in open(os.path.join(d, f), "rb").read()]
         t.check(f"no key of Desk's on {pc.name}", not found)
     desk.say("off")
     t.check("off: it ends", desk.p.wait(10) == 0)
