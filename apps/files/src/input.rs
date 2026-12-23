@@ -1348,7 +1348,7 @@ impl Files {
     }
 
     /// The previous or next entry in the quick look.
-    fn step_look(&mut self, cx: &mut Cx<Self>, delta: isize) {
+    fn step_look(&mut self, _cx: &mut Cx<Self>, delta: isize) {
         let Some(Dialog::Look(rel)) = self.dialogs.last() else { return };
         let n = self.order.len();
         if n < 2 {

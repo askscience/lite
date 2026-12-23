@@ -950,7 +950,7 @@ impl Preview {
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32) -> bool {
-        let moved = matches!(&mut self.body, Body::Picture(p) if p.iv.pan(dx, dy));
+        let moved = if let Body::Picture(p) = &mut self.body { p.iv.pan(dx, dy) } else { false };
         if moved {
             self.sharpen = Some(Instant::now() + SETTLE);
             self.rough = true;
