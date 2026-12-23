@@ -58,5 +58,8 @@
   "lite.office.unlock": "Öffnen",
   "lite.office.wrongPassword": "Falsches Passwort.",
   "lite.office.weekdays": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
-  "lite.office.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember"
+  "lite.office.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
+  "lite.office.titleOnly": "Nur Titel",
+  "lite.office.centeredText": "Zentrierter Text",
+  "lite.office.hideSlide": "Folie ausblenden"
 }

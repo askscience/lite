@@ -58,5 +58,8 @@
   "lite.office.unlock": "Megnyitás",
   "lite.office.wrongPassword": "Hibás jelszó.",
   "lite.office.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
-  "lite.office.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december"
+  "lite.office.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
+  "lite.office.titleOnly": "Csak cím",
+  "lite.office.centeredText": "Középre igazított szöveg",
+  "lite.office.hideSlide": "Dia elrejtése"
 }

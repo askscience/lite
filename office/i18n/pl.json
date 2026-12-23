@@ -58,5 +58,8 @@
   "lite.office.unlock": "Otwórz",
   "lite.office.wrongPassword": "Nieprawidłowe hasło.",
   "lite.office.weekdays": "poniedziałek,wtorek,środa,czwartek,piątek,sobota,niedziela",
-  "lite.office.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia"
+  "lite.office.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia",
+  "lite.office.titleOnly": "Tylko tytuł",
+  "lite.office.centeredText": "Tekst wyśrodkowany",
+  "lite.office.hideSlide": "Ukryj slajd"
 }
