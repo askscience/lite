@@ -88,6 +88,7 @@ cmake -S "$WORK/qwentts.cpp" -B "$B" -DCMAKE_BUILD_TYPE=Release \
     -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DGGML_OPENMP=ON \
     -DVulkan_INCLUDE_DIR="$WORK/vulkan-headers/include" -DVulkan_GLSLC_EXECUTABLE="$GLSLC" \
     -DSPIRV-Headers_DIR="$WORK/spirv/share/cmake/SPIRV-Headers" \
+    -DCMAKE_CXX_FLAGS="-isystem $WORK/spirv/include" \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
     -DCMAKE_EXE_LINKER_FLAGS="$LINK" -DCMAKE_SHARED_LINKER_FLAGS="$LINK" -DCMAKE_MODULE_LINKER_FLAGS="$LINK" |
     grep -i "vulkan\|glslc\|openmp\|variant\|warning" || true
@@ -114,6 +115,7 @@ sed '/\*\//q' "$WORK/qwentts.cpp/vendor/yyjson/yyjson.h" > "$L/yyjson.txt"
 sed -n '/^\/\//!q;p' "$WORK/ggml/src/ggml-cpu/llamafile/sgemm.cpp" | sed 's/^\/\/ \{0,1\}//' > "$L/llamafile-sgemm.txt"
 cat "$WORK/vulkan-headers/LICENSE.md" "$WORK/vulkan-headers/LICENSES/MIT.txt" > "$L/vulkan-headers.txt"
 cat "$HERE/../../LICENSE" "$HERE/qwen-tts/COPYING.RUNTIME" > "$L/gcc-runtime.txt"
+cp "$WORK/spirv-headers/LICENSE" "$L/spirv-headers.txt"
 for f in "$L"/*; do [ "$(wc -l < "$f")" -ge 15 ] || { echo "no licence in $f" >&2; exit 1; }; done
 for f in "$L"/*; do printf '==== %s ====\n\n' "$(basename "$f" .txt)"; cat "$f"; echo; done > "$OUT/LICENSE-qwen-tts.txt"
 

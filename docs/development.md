@@ -125,7 +125,9 @@ compares it with where it left master and picks:
 
 A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 `[build: lite-browser]`, `[build: games]` and `[build: swayfx]` those jobs,
-`[build: all]` the whole workspace. `[tests: lite-word lite-calc]` keeps the test
+`[build: all]` the whole workspace. `[build: qwen-tts]` builds the engine of
+Qwen3-TTS, which nothing else asks for
+([voice/README.md](../voice/README.md#building-qwen3-ttss-engine)). `[tests: lite-word lite-calc]` keeps the test
 programs of these crates, for tests on files that stay out of the repository
 (`scripts/office-corpus.py --exe`). The last commit of a push counts.
 
@@ -135,6 +137,7 @@ programs of these crates, for tests on files that stay out of the repository
 | `lite-tests` | the test programs a message asked for, as `<crate>-test` |
 | `browser-deb` | `lite-browser` for Debian 13, as its archive |
 | `games-glibc`, `games-shots` | the games for glibc, as their archives; pictures of `scripts/games-test.py` |
+| `qwen-tts-gnu`, `qwen-tts-musl` | Qwen3-TTS's engine with its SHA-256, kept thirty days |
 | `swayfx-deb`, `swayfx-rpm`, `swayfx-apk` | SwayFX |
 
 The programs are uploaded before the tests run, so they are there when a test

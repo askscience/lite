@@ -543,6 +543,24 @@ jobs:
             mv "work/helper/$n" work/site/voice/
           fi
 
+      # The engine of Qwen3-TTS, which Settings downloads with its model: built
+      # by check.yml ([build: qwen-tts], voice/native/qwen-tts.sh) and kept the
+      # same way; ai/src/qwen_tts.rs pins the SHA-256.
+      - name: Add the engine of Qwen3-TTS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^QWEN_TTS_VERSION=//p' voice/native/qwen-tts.sh)
+          mkdir -p work/site/voice
+          gh release download "qwen-tts-$v" -p 'lite-qwen-tts-*.tar.gz' -p 'LICENSE-qwen-tts.txt' -D work/site/voice
+          for libc in gnu musl; do
+            name="lite-qwen-tts-$v-x86_64-$libc.tar.gz"
+            pin=$(sed -n "s/.*Archive { file: \"$name\".*sha256: \"\([0-9a-f]*\)\".*/\1/p" ai/src/qwen_tts.rs)
+            [ -n "$pin" ] || { echo "::error::No SHA-256 pin of $name in ai/src/qwen_tts.rs."; exit 1; }
+            echo "$pin  work/site/voice/$name" | sha256sum -c
+          done
+
       - name: Complete the site
         run: scripts/release/site.sh work/site "${{ needs.build.outputs.version }}"
 
