@@ -701,7 +701,7 @@ impl App for Overview {
             }
             keys::code::DELETE if empty => {
                 if let Some(i) = from {
-                    self.close_window(i);
+                    return self.close_window(i);
                 }
             }
             _ => match s.query.key(k) {
