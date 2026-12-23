@@ -77,7 +77,7 @@ a new host starts with an empty key.
 | `~/.config/lite/chat.conf` | the chat's own state only (`detached`, `current`) |
 | `~/.local/share/lite/ollama/` | the Ollama Lite downloaded (`dist/`), its models (`models/`) and log. `LITE_OLLAMA_DIR` moves it |
 | `~/.local/share/lite/yue2/` | YuE2, when Lite downloaded it: `engine/`, `models/yue2/` |
-| `~/.local/share/lite/qwen-tts/` | Qwen3-TTS's models, when Lite downloaded them ([voice.md](voice.md#qwen3-tts)) |
+| `~/.local/share/lite/qwen-tts/` | Qwen3-TTS, when Lite downloaded it: its models, and `engine/` where there was none ([voice.md](voice.md#qwen3-tts)) |
 | `~/.local/share/lite/downloads.json` | the downloads that are not finished |
 
 The first time `ai.json` is missing and an old `chat.conf` has a service, it
@@ -197,7 +197,7 @@ page does not pull models: that is `ollama pull`.
 ## Downloads
 
 Two things of the page are downloaded besides Ollama: YuE2 for songs
-([below](#yue2)) and Qwen3-TTS's models in Settings › Voice
+([below](#yue2)) and Qwen3-TTS, engine and models, in Settings › Voice
 ([voice.md](voice.md#qwen3-tts)). Both go through `lite_ai::downloads`: a list
 of files, each with its address, size and SHA-256 written in the code.
 
@@ -212,7 +212,7 @@ download, and 1 GB left free) and every 64 MB. A file LiteAura already has is
 checked and linked instead of fetched.
 
 Only `https`, only huggingface.co and its storage (`*.hf.co`), github.com and
-its storage, checked again at every redirect; the page names them before the
+its storage, and Lite's packages site (askscience.github.io), checked again at every redirect; the page names them before the
 click. Nothing is chosen or downloaded by itself.
 
 ## Local servers started on demand

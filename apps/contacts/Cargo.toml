@@ -1,6 +1,6 @@
 [package]
 name = "lite-contacts"
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 description = "Contacts: your address book"
 license = "GPL-3.0-only"

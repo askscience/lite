@@ -8,7 +8,7 @@ into it, nothing is loaded from the system.
 | Direction | Offline | Remote |
 |---|---|---|
 | speech to text | **Vosk** (Kaldi), one model per language, downloaded on demand | OpenAI-compatible `POST /audio/transcriptions` |
-| text to speech | **eSpeak NG**, every Lite language, always there; **Piper** voices on demand (the `lite-voice-piper` helper); **Qwen3-TTS** when chosen and its `tts-server` is installed | OpenAI-compatible `POST /audio/speech` |
+| text to speech | **eSpeak NG**, every Lite language, always there; **Piper** voices on demand (the `lite-voice-piper` helper); **Qwen3-TTS** when chosen and downloaded | OpenAI-compatible `POST /audio/speech` |
 
 Which engine runs depends on the machine's tier (`lite-hw`) and the
 settings; the tier matrix and the plan for Piper, Whisper and GPU engines
@@ -144,6 +144,21 @@ optimized graph lite-voice keeps beside each voice.
 
 The voices' pins come from `python3 -I native/piper-voices.py` (writes
 `src/piper_voices.rs`).
+
+## Building Qwen3-TTS's engine
+
+`tts-server` of qwentts.cpp for glibc and for musl, built by
+`native/qwen-tts.sh` in a container, only on GitHub: a commit message with
+`[build: qwen-tts]` on a work branch (`.github/workflows/check.yml`). The job
+then tries each archive on Debian, Fedora and Alpine without a model
+(`native/qwen-tts/check.sh`: the libraries it asks for, its errors, the
+devices it finds) and leaves `qwen-tts-gnu` and `qwen-tts-musl` as artifacts.
+To publish a new one, raise `QWEN_TTS_VERSION`, put names, sizes and SHA-256
+in `ai/src/qwen_tts.rs`, and attach both archives and `LICENSE-qwen-tts.txt`
+to the release `qwen-tts-<QWEN_TTS_VERSION>`: `publish.yml` checks them
+against the pins and serves them at
+`https://askscience.github.io/lite-packages/voice/`, beside Piper's helper.
+The licences of what is inside are in the archive too (`engine/licenses/`).
 
 ## Files
 

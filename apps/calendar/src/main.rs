@@ -1755,7 +1755,7 @@ impl App for Cal {
         }
         if self.toast.expire(now) {
             if let Some(r) = self.toast.rect {
-                self.mark_area(cx, inflate(r, 4.0));
+                self.mark_area(cx, inflate(r, lite_ui::widgets::CARD_MARGIN));
             }
         }
         let running = self.fx.running();

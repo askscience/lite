@@ -449,6 +449,9 @@ def launcher(s):
     s.sway.msg('[app_id="lite-settings"] kill')
     time.sleep(0.3)
     before = s.windows()
+    # The overview's part leaves them on several workspaces.
+    for w in before:
+        s.sway.msg(f'[app_id="{w}"] move container to workspace 1')
     s.sway.msg("workspace 1")
     s.tell("lite-overview", "next")
     time.sleep(0.3)

@@ -509,7 +509,9 @@ mod work {
         unpack::tar(flate2::read::GzDecoder::new(f), &new, &p.inside, &p.leave, stop).map_err(io)?;
         let quiet = std::process::Stdio::null;
         let runs = std::process::Command::new(new.join(&p.exe)).arg("--help").current_dir(&new).stdin(quiet()).stdout(quiet()).stderr(quiet()).status();
-        if !runs.is_ok_and(|s| s.success()) {
+        // 1: tts-server's answer to a question for help. A loader that finds no
+        // library gives 127, a processor without an instruction a signal.
+        if !runs.is_ok_and(|s| matches!(s.code(), Some(0 | 1))) {
             let _ = fs::remove_dir_all(&new);
             return Err((Failure::Engine, format!("{} does not run on this system", p.exe)));
         }
@@ -734,7 +736,8 @@ mod work {
         fn an_engine_is_tried_before_it_takes_its_place() {
             let dir = tempfile::tempdir().unwrap();
             let (good, bad) = (archive("#!/bin/sh\n[ \"$1\" = --help ]\n"), archive("#!/nonexistent/loader\n"));
-            let s = Files::start(vec![("/good", good.clone()), ("/bad", bad.clone())]);
+            let lacks = archive("#!/bin/sh\nexit 127\n");
+            let s = Files::start(vec![("/good", good.clone()), ("/bad", bad.clone()), ("/lacks", lacks.clone())]);
             let to = dir.path().join("engine");
             let run = |path: &str, data: &[u8]| {
                 let p = Program { to: to.clone(), inside: "engine".into(), leave: Vec::new(), exe: "ace-server".into() };
@@ -746,9 +749,11 @@ mod work {
             };
             assert_eq!(run("/good", &good).state, State::Done);
             assert!(to.join("ace-server").is_file() && !dir.path().join("a.tar.gz").exists());
-            // One that does not start here: the one before stays.
-            let j = run("/bad", &bad);
-            assert_eq!((j.state, j.failure), (State::Failed, Some(Failure::Engine)));
+            // Those that do not start here: the one before stays.
+            for (path, data) in [("/bad", &bad), ("/lacks", &lacks)] {
+                let j = run(path, data);
+                assert_eq!((j.state, j.failure), (State::Failed, Some(Failure::Engine)));
+            }
             assert!(fs::read_to_string(to.join("ace-server")).unwrap().contains("--help") && !dir.path().join("engine.new").exists());
         }
 

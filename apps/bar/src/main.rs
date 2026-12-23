@@ -197,10 +197,6 @@ impl App for Bar {
         self.text.draw(cv, &date, cr.0 + 10.0, 20.0, 13.0, Weight::Regular, dim);
         self.text.draw(cv, &time, (cr.0 + 10.0 + dw + 8.0).round(), 20.0, 14.0, Weight::Medium, fg);
         self.buttons.push((cr, Button::Clock));
-        // The weather after it.
-        if let Some(r) = self.st.paint_weather(cv, &mut self.text, cr.0 + cr.2 + 2.0, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k))) {
-            self.buttons.push((r, Button::Chip(status::Chip::Weather)));
-        }
         // The focused window's menus, after the left buttons.
         self.wmenu.paint_titles(cv, &mut self.text, left_end + 6.0, cr.0 - 12.0, BAR_H as f32);
 
@@ -248,6 +244,11 @@ impl App for Bar {
         let (chips, x) = self.st.paint_right(cv, right, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k)));
         self.buttons.extend(chips.into_iter().map(|(r, k)| (r, Button::Chip(k))));
         let ww = self.ws.width(&self.text);
+        // The weather after the clock, where a narrow screen leaves it the room.
+        let room = x - 10.0 - ww - 6.0;
+        if let Some(r) = self.st.paint_weather(cv, &mut self.text, cr.0 + cr.2 + 2.0, room, &mut |cv, r, k| button_bg(cv, r, Button::Chip(k))) {
+            self.buttons.push((r, Button::Chip(status::Chip::Weather)));
+        }
         self.ws_zones = if ww > 0.0 { self.ws.paint(cv, &mut self.text, (x - 10.0 - ww).round(), &|i| fx.get(Button::Workspace(i))) } else { Vec::new() };
         self.buttons.extend(self.ws_zones.iter().enumerate().map(|(i, (r, _))| (*r, Button::Workspace(i))));
     }

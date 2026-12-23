@@ -20,7 +20,7 @@ use super::Failure;
 use crate::url::Url;
 
 /// Where downloads may come from (a leading dot: every host under it).
-pub const HOSTS: [&str; 5] = ["huggingface.co", ".huggingface.co", ".hf.co", "github.com", ".githubusercontent.com"];
+pub const HOSTS: [&str; 6] = ["huggingface.co", ".huggingface.co", ".hf.co", "github.com", ".githubusercontent.com", "askscience.github.io"];
 
 /// Disk space left alone.
 const DISK_KEEP: u64 = 1 << 30;

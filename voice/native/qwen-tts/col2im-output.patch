@@ -1,0 +1,14 @@
+The shader stores through the output's type, so the check is for the output's
+(DATA_D), as in snake.comp: with F16 output the wrong conversion was used.
+
+--- a/src/ggml-vulkan/vulkan-shaders/col2im_1d.comp
++++ b/src/ggml-vulkan/vulkan-shaders/col2im_1d.comp
+@@ -28,7 +28,7 @@ float load_col(uint32_t idx) {
+ 
+ // Store float as D_TYPE
+ void store_dst(uint32_t idx, float v) {
+-#if defined(DATA_A_BF16)
++#if defined(DATA_D_BF16)
+     data_d[idx] = D_TYPE(fp32_to_bf16(v));
+ #else
+     data_d[idx] = D_TYPE(v);

@@ -1,6 +1,6 @@
 [package]
 name = "lite-studio"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 description = "Music studio: a DAW-grade step sequencer, polysynth, drum machine and modular Grid that renders arrangements to audio in the Studio window"
 license = "GPL-3.0-only"

@@ -1,6 +1,6 @@
 [package]
 name = "lite-monitor"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 description = "Monitor: CPU, memory, GPU and processes"
 license = "GPL-3.0-only"

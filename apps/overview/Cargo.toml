@@ -1,6 +1,6 @@
 [package]
 name = "lite-overview"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Workspace overview: the windows of every workspace at a glance, to search, open, close and drag from one workspace to another"
 license = "GPL-3.0-only"

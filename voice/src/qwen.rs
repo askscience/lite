@@ -1,6 +1,6 @@
 //! Qwen3-TTS: the engine's process and what it says.
 //!
-//! `tts-server` ([`lite_ai::qwen_tts`]: found, never installed) keeps the
+//! `tts-server` ([`lite_ai::qwen_tts`]: found, or Lite's own) keeps the
 //! model in memory and in the graphics card's, so it exists only while it is
 //! used: started by the first sentence on a private loopback port, ended
 //! after [`IDLE`], or with lite-voice.
@@ -235,7 +235,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])
         for m in qwen_tts::MODELS.iter().chain([&qwen_tts::CODEC]) {
             std::fs::File::create(dir.join(m.file)).unwrap().set_len(m.size).unwrap();
         }
-        Some(Ctx { own: dir.to_path_buf(), places: Vec::new(), engines: vec![exe] })
+        Some(Ctx { own: dir.to_path_buf(), places: Vec::new(), engines: vec![exe], archive: None })
     }
 
     #[test]

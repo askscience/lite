@@ -532,7 +532,7 @@ impl Monitor {
         };
         self.toast.show(msg, error);
         let r = self.toast.place(&self.text, self.w, self.h);
-        cx.mark_area(self.id, r);
+        cx.mark_area(self.id, lite_ui::geom::inflate(r, lite_ui::widgets::CARD_MARGIN));
         self.due = Instant::now() + AFTER_KILL;
     }
 
@@ -1030,7 +1030,7 @@ impl App for Monitor {
         }
         if self.toast.expire(now) {
             if let Some(r) = self.toast.rect {
-                cx.mark_area(self.id, r);
+                cx.mark_area(self.id, lite_ui::geom::inflate(r, lite_ui::widgets::CARD_MARGIN));
             }
         }
         if self.panes.tick() {

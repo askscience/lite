@@ -18,7 +18,7 @@ files and the rules are in [docs/ai.md](../docs/ai.md).
 | `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |
 | `ollama` | the machine's Ollama or Lite's copy: status, models, delete; `install` (download, SHA-256, unpack; `net`), `daemon` (`lite-settings --ollama-daemon`) |
 | `downloads` | YuE2's and Qwen3-TTS's files: `jobs` (`lite-settings --models-daemon`), `fetch` (resume, SHA-256, known hosts), `unpack`; `net` ([docs/ai.md](../docs/ai.md#downloads)) |
-| `qwen_tts` | Qwen3-TTS: its models, the engine found on the computer, how it is started ([docs/voice.md](../docs/voice.md#qwen3-tts)) |
+| `qwen_tts` | Qwen3-TTS: its models, its engine (found, or Lite's build), how it is started ([docs/voice.md](../docs/voice.md#qwen3-tts)) |
 | `daemon` | starting, reaching and ending those small processes |
 | `strata` | the local Qwen4 model on an RDNA1 Radeon: hardware probe, adopting an engine and model, start and stop |
 | `machine` | whether this computer can run local models (slow class, RAM), on [lite-hw](../hw/README.md): `slow()`, `tier()`, `gpu_backend()`, `has_rdna1()` |
@@ -32,8 +32,10 @@ Distribution-neutral: no package manager, no init system. Ollama is the
 machine's when one answers, else the official tarball with a pinned version
 and SHA-256 in `$XDG_DATA_HOME/lite/ollama`, run as the user by a supervisor.
 Strata is only adopted where LiteAura installed it; Lite has no portable
-engine yet and never builds it. Qwen3-TTS's engine is adopted the same way;
-YuE2's is the official release, pinned, where there is one for the system.
+engine yet and never builds it. YuE2's engine is the official release, pinned,
+where there is one for the system. Qwen3-TTS's has no release: Lite's own build
+(`voice/native/qwen-tts.sh`, glibc and musl) is downloaded, pinned, where
+neither LiteAura nor the user built one.
 
 ## Tests
 

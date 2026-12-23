@@ -281,8 +281,9 @@ impl Status {
         (out, x)
     }
 
-    /// The weather chip (icon and temperature) at `x`; `None` without a reading.
-    pub fn paint_weather(&self, cv: &mut Canvas, text: &mut Text, x: f32, bg: &mut dyn FnMut(&mut Canvas, R, Chip)) -> Option<R> {
+    /// The weather chip (icon and temperature) at `x`; `None` without a reading, or when it
+    /// would pass `end`.
+    pub fn paint_weather(&self, cv: &mut Canvas, text: &mut Text, x: f32, end: f32, bg: &mut dyn FnMut(&mut Canvas, R, Chip)) -> Option<R> {
         let w = self.weather.as_ref()?;
         // A reading from hours ago (offline since) says nothing about now.
         let age = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).saturating_sub(w.at);
@@ -291,6 +292,9 @@ impl Status {
         }
         let temp = weather::temp_text(w.temp);
         let r = (x, 3.0, 30.0 + text.width(&temp, 12.5, Weight::Regular) + 4.0, 24.0);
+        if r.0 + r.2 > end {
+            return None;
+        }
         bg(cv, r, Chip::Weather);
         icon::draw(cv, weather::icon(w.code), r.0 + 15.0, 15.0, 18.0, lite_core::theme::c("bar.icon"));
         text.draw(cv, &temp, (r.0 + 26.0).round(), 20.0, 12.5, Weight::Regular, lite_core::theme::c("bar.text"));
