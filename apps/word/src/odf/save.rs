@@ -337,7 +337,11 @@ fn sides(p: &ParaProps) -> ParaProps {
 impl<'a> Save<'a> {
     /// A file just written, for [`super::sections`] to go over.
     pub fn over(now: &'a Document, c: &'a Xml<'a>, s: &'a Xml<'a>) -> Save<'a> {
-        let part = |name, x, prefix| Part { name, x, edits: Edits::default(), gen: Gen { known_lists: known_lists(c, s), ..Gen::new(now, prefix, &[c.src, s.src]) } };
+        let part = |name, x, prefix| {
+            let mut gen = Gen::new(now, prefix, &[c.src, s.src]);
+            gen.known_lists = known_lists(c, s);
+            Part { name, x, edits: Edits::default(), gen }
+        };
         Save { base: now, now, places: Places { of: HashMap::new(), parts: HashMap::new() }, content: part(CONTENT, c, "Ls"), styles: part(STYLES, s, "Ms"), touched: HashSet::new(), masters: &[], none: HashSet::new(), laid: HashSet::new(), known: HashMap::new(), texts: HashMap::new(), there: HashSet::new(), inner: HashMap::new() }
     }
 }
