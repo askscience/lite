@@ -193,7 +193,7 @@ release builds in a headless sway, 60 Hz output:
 |---|---|---|---|
 | 3072x1920 (scale 2), full screen | Radeon Pro 5500M, GL | 30 (its own limit) | 0.5 core |
 | 1280x720 | Radeon Pro 5500M, GL | 30 | 0.7 core |
-| 1280x720 | UHD 630, GL | 20 | 0.5 core |
+| 1280x720 | UHD 630, GL | 30 (95% of frames within 34 ms) | not measured since the change |
 | on another workspace | | 1 | 4% of a core |
 
 | | lite-happywalk | lite-oorbit |

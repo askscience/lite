@@ -16,7 +16,7 @@ What it does:
   happywalk  the character's keys with real key codes, a recording with C, one
              case from the client to the verdict against a model server of its own,
              the panels at text size 1.4
-  oorbit     the planet comes up, one picture
+  oorbit     a new planet is chosen and drawn
 
 By default the processor draws (Mesa's lavapipe and llvmpipe, a few frames a
 second), so it runs anywhere; the places clicked are those of the window Happy
@@ -424,6 +424,11 @@ def oorbit(a):
         check("Oorbit's window", p.start())
         stats = until(lambda: [l for l in p.lines() if "primitives" in l][2:], 120)
         check("Oorbit draws", stats, stats[-1] if stats else "")
+        p.shot("oo-choice")
+        p.click(480, 247)  # the temperate planet
+        drawn = lambda: [l for l in p.lines() if re.search(r"primitives [1-9]", l)]
+        check("a planet begins", until(drawn, 120), (drawn() or [""])[-1])
+        time.sleep(20)
         p.shot("oo-planet")
         check("no script error", not [l for l in p.lines() if "SCRIPT ERROR" in l])
     finally:

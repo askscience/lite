@@ -156,12 +156,15 @@ pub fn look(software: bool) -> Advice {
 fn look_at(root: &Path, software: bool) -> Advice {
     let family = family(root);
     let cards = lite_hw::gpu::probe(root, false);
-    let names: Vec<&str> = cards.iter().map(|c| c.model.as_str()).collect();
+    // One of an unknown maker has no name worth saying ("Other 0x1111").
+    let names: Vec<&str> = cards.iter().filter(|c| c.vendor != Vendor::Other).map(|c| c.model.as_str()).collect();
     let (count, open) = nodes(root);
     let driven = cards.iter().find(|c| !c.driver.is_empty());
     let (trouble, command) = match (cards.first(), driven) {
         // A board's own graphics are on no PCI bus: the render node tells.
         (None, _) if count == 0 => (Trouble::NoCard, None),
+        // The screen of a virtual machine, not a card that lacks its firmware.
+        (Some(card), _) if count == 0 && card.vendor == Vendor::Other => (Trouble::NoCard, None),
         _ if count > 0 && !open => {
             let group = node_group(root);
             let add = if family == Family::Alpine { format!("doas adduser $USER {group}") } else { format!("sudo usermod -aG {group} $USER") };
@@ -220,6 +223,8 @@ mod tests {
     #[test]
     fn no_card() {
         assert_eq!(Pc::new("ID=debian\n").look().trouble, Trouble::NoCard);
+        let vm = Pc::new("ID=debian\n").card("0x1234", "0x1111", "bochs-drm").look();
+        assert_eq!((vm.trouble, vm.cards.as_str()), (Trouble::NoCard, ""));
     }
 
     #[test]
