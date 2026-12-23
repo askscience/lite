@@ -276,7 +276,7 @@ impl Nav {
             return self.order.last().copied();
         }
         let of = |f: &dyn Fn(&Node) -> bool| self.order.iter().copied().find(|&i| f(&self.tree.nodes[i]));
-        of(&|n| n.role.types() && n.info.on).or_else(|| of(&|n| n.role == Role::MenuItem && n.info.on)).or_else(|| of(&|n| n.role == Role::MenuItem)).or_else(|| of(&|n| n.role.types())).or_else(|| of(&|_| true))
+        of(&|n| n.role.types() && n.info.on).or_else(|| of(&|n| n.role == Role::MenuItem && n.info.on)).or_else(|| of(&|n| n.role == Role::MenuItem)).or_else(|| of(&|n| n.role.types())).or_else(|| of(&|n| n.info.icon != "ui/close")).or_else(|| of(&|_| true))
     }
 
     /// The control `n` was, on the tree there is now: the same kind and name nearest
@@ -465,6 +465,10 @@ impl Nav {
                 if let Some(to) = self.next(matches!(k.code, code::UP | code::LEFT)).filter(|_| is_arrow(k.code)) {
                     self.go(to);
                 }
+                return true;
+            }
+            if self.typing.is_some() {
+                // It would move the cursor of a field the keyboard has left.
                 return true;
             }
             self.rest = true;
