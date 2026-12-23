@@ -1322,8 +1322,16 @@ impl<'a> Save<'a> {
         if let Some(m) = r.known.values().find(|r| r.kind == "notesMaster") {
             return Some(m.path.clone());
         }
-        let theme = self.parts.keys().find(|k| k.starts_with("ppt/theme/theme") && k.ends_with(".xml"))?.clone();
-        let theme = self.copied(&theme, 0)?;
+        let theme = self.parts.keys().find(|k| k.starts_with("ppt/theme/theme") && k.ends_with(".xml")).cloned();
+        let theme = match theme.and_then(|t| self.copied(&t, 0)) {
+            Some(t) => t,
+            None => {
+                let t = self.free("ppt/theme/theme", "xml");
+                self.parts.insert(t.clone(), lite_impress_core::pptx::notes_theme_xml().into_bytes());
+                self.of_type(&t, "application/vnd.openxmlformats-officedocument.theme+xml", None);
+                t
+            }
+        };
         let part = self.free("ppt/notesMasters/notesMaster", "xml");
         self.parts.insert(part.clone(), lite_impress_core::pptx::notes_master_xml().into_bytes());
         self.of_type(&part, "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml", None);
@@ -1993,6 +2001,7 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
         while j < r.len() && k < s.len() {
             if !r[j].2 && !s[k].2 {
                 if let Some(d) = same_looks(&r[j].1, &s[k].1) {
+                    detail(&(r[j].1.size, &r[j].1.font), &(s[k].1.size, &s[k].1.font));
                     return say(d);
                 }
             }
@@ -2024,6 +2033,7 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
         // A size goes through percents in one format and lengths in the other.
         let size = |b: &Option<Bullet>| b.as_ref().map_or(0.0, |b| b.size);
         if mark(&p.bullet) != mark(&q.bullet) || (size(&p.bullet) - size(&q.bullet)).abs() > 0.03 {
+            detail(&p.bullet, &q.bullet);
             return say("bullet");
         }
     }
@@ -2035,6 +2045,13 @@ pub fn told_body(a: &Body, b: &Body) -> Option<String> {
         return Some("the fit of its text".into());
     }
     None
+}
+
+/// For who looks for the reason: what stood there and what stands there now.
+fn detail<T: std::fmt::Debug>(a: &T, b: &T) {
+    if std::env::var_os("LITE_SPLICE_TRACE").is_some() {
+        eprintln!("splice: {a:?} now {b:?}");
+    }
 }
 
 fn same_line(a: Option<&Line>, b: Option<&Line>) -> bool {
@@ -2059,7 +2076,8 @@ fn same_paint(a: &Paint, b: &Paint, pa: &Pictures, pb: &Pictures) -> bool {
 pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Option<String> {
     let (Some(m), Some(n)) = (a.more.as_deref(), b.more.as_deref()) else { return Some("what it is".into()) };
     let apart = |a: f64, b: f64| (a - b).abs() > 0.05;
-    if m.fixed != n.fixed || a.kind != b.kind {
+    // What was one whole there may be a plain shape here, if it looks the same.
+    if m.fixed != n.fixed && (m.fixed != "object" || !n.fixed.is_empty()) || a.kind != b.kind {
         return Some(format!("what it is: {} {}, now {} {}", a.kind, m.fixed, b.kind, n.fixed));
     }
     // A turned line is the same as one between the turned ends.
@@ -2078,12 +2096,14 @@ pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Op
     }
     let turn = f64::from(m.angle - n.angle + 180.0).rem_euclid(360.0) - 180.0;
     if !DeckSlide::is_line(a) && turn.abs() > 0.05 || (m.flip != n.flip && !DeckSlide::is_line(a)) {
+        detail(&(m.angle, m.flip), &(n.angle, n.flip));
         return Some("turn".into());
     }
     if !same_paint(&m.fill, &n.fill, pa, pb) {
         return Some("fill".into());
     }
     if !same_line(m.line.as_ref(), n.line.as_ref()) {
+        detail(&m.line, &n.line);
         return Some("line".into());
     }
     let places = |h: &Option<(String, String)>| h.as_ref().map(|h| h.0.clone());
@@ -2124,6 +2144,7 @@ pub fn told_object(a: &Element, b: &Element, pa: &Pictures, pb: &Pictures) -> Op
                     return say(d);
                 }
                 if (p.cols, p.rows, p.covered) != (q.cols, q.rows, q.covered) || !same_paint(&p.fill, &q.fill, pa, pb) || !p.edges.iter().zip(&q.edges).all(|(a, b)| same_line(a.as_ref(), b.as_ref())) {
+                    detail(&(&p.fill, &p.edges, p.cols, p.rows, p.covered), &(&q.fill, &q.edges, q.cols, q.rows, q.covered));
                     return say("fill, lines or span".into());
                 }
             }

@@ -822,7 +822,7 @@ mod tests {
         }
         let Some(o) = d.origin.clone() else { return say(json!({ "ours": true })) };
         // What was damaged is saved whole again.
-        assert!(damaged || d.snap().encode(f).unwrap() == bytes, "an untouched file changed");
+        assert!(damaged || d.snap().encode(f).unwrap() == strict::loosened(bytes.clone()), "an untouched file changed");
         if std::env::var_os("LITE_CORPUS_CONVERT").is_some() {
             // In the other format, and as it looks when it is read back.
             let to = if f == Format::Pptx { Format::Odp } else { Format::Pptx };

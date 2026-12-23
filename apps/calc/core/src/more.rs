@@ -67,7 +67,7 @@ pub fn answers_list(name: &str) -> bool {
 }
 
 /// Whether the call is one that can be answered: `CELL` knows more questions elsewhere.
-pub fn answers(name: &str, args: &[Expr]) -> bool {
+pub(crate) fn answers(name: &str, args: &[Expr]) -> bool {
     name != "CELL" || matches!(args.first(), Some(Expr::Str(s)) if CELL.contains(&s.to_uppercase().as_str()))
 }
 
@@ -86,7 +86,7 @@ pub fn spread(wb: &crate::workbook::Workbook, values: &[std::collections::BTreeM
 const CELL: [&str; 6] = ["ADDRESS", "COL", "CONTENTS", "ROW", "SHEET", "TYPE"];
 
 /// Whether argument `i` is asked where it is, not what it holds.
-pub fn asks_place(name: &str, args: &[Expr], i: usize) -> bool {
+pub(crate) fn asks_place(name: &str, args: &[Expr], i: usize) -> bool {
     match name {
         "FORMULATEXT" | "SHEET" | "SHEETS" | "AREAS" | "ISREF" => true,
         "CELL" => i == 1 && !matches!(args.first(), Some(Expr::Str(s)) if matches!(s.to_uppercase().as_str(), "CONTENTS" | "TYPE")),
@@ -325,6 +325,7 @@ pub fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
     if let "ERROR.TYPE" | "ERRORTYPE" = name {
         let Value::Error(k) = v[0] else { return Err(ErrorKind::NA) };
         let (excel, office) = match k {
+            ErrorKind::Null => (1.0, 521.0),
             ErrorKind::Div0 => (2.0, 532.0),
             ErrorKind::Value => (3.0, 519.0),
             ErrorKind::Ref => (4.0, 524.0),
@@ -682,9 +683,9 @@ pub fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             }
             let t = based(x as u64, to, 0);
             if v.len() > 1 {
-                let w = int(1)?;
-                need(w >= t.len() as f64 && w <= 10.0)?;
-                return text(format!("{t:0>1$}", w as usize));
+                need(int(1)? >= t.len() as f64 && int(1)? <= 10.0)?;
+                let w = int(1)? as usize;
+                return text(format!("{t:0>w$}"));
             }
             return text(t);
         }
@@ -1051,7 +1052,7 @@ fn unit(name: &str) -> Option<(usize, f64)> {
         }
     }
     PREFIXES.iter().find_map(|(p, x)| {
-        let rest = name.strip_prefix(p)?;
+        let rest = name.strip_prefix(*p)?;
         let (k, u) = find(rest).filter(|u| u.1 .2)?;
         let power = if rest.ends_with('2') { 2 } else if rest.ends_with('3') { 3 } else { 1 };
         Some((k, u.1 * x.powi(power)))
@@ -1080,7 +1081,7 @@ const MOST: usize = 400_000;
 
 /// The answer of those that look at where their arguments are, or come to several values;
 /// `None`: another kind.
-pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Arg<'s>>> {
+pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Arg<'s>>> {
     let has = |a: usize, b: usize| if (a..=b).contains(&raw.len()) { Ok(()) } else { Err(VALUE) };
     let one = |i: usize| ev.eval(&raw[i]);
     let grid = |i: usize| ev.eval(&raw[i]).grid();
@@ -1165,7 +1166,11 @@ pub fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Arg<'s>>>
         }
         "MINVERSE" => {
             has(1, 1)?;
-            Ok(Some(told(&inverted(matrix(&grid(0))?).ok_or(NUM)?.0)?))
+            let m = matrix(&grid(0))?;
+            if m.first().is_some_and(|r| r.len() != m.len()) {
+                return Err(VALUE);
+            }
+            Ok(Some(told(&inverted(m).ok_or(NUM)?.0)?))
         }
         "MUNIT" => {
             has(1, 1)?;
@@ -1697,6 +1702,7 @@ pub fn of_lists(name: &str, args: &[Arg]) -> Out<Value> {
         "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" => {
             few(2, 2)?;
             let p = crate::functions::both(&args[0], &args[1])?;
+            need(!p.is_empty(), ErrorKind::Div0)?;
             p.iter().map(|(x, y)| match name { "SUMX2MY2" => x * x - y * y, "SUMX2PY2" => x * x + y * y, _ => (x - y) * (x - y) }).sum()
         }
         "SERIESSUM" => {

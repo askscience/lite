@@ -361,6 +361,11 @@ fn layout_xml() -> String {
     )
 }
 
+/// The theme pages of notes get when the deck has none to share.
+pub fn notes_theme_xml() -> String {
+    theme_xml(&spec::palette(""), "Notes")
+}
+
 /// The page all pages of notes stand on.
 pub fn notes_master_xml() -> String {
     format!(

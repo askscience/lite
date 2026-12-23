@@ -679,7 +679,7 @@ fn multiple(x: f64, step: f64, up: bool) -> f64 {
 
 fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
     // What asks about errors takes them.
-    if name.starts_with("IS") && !matches!(name, "ISEVEN" | "ISODD" | "ISOWEEKNUM") {
+    if name.starts_with("IS") && !matches!(name, "ISEVEN" | "ISODD" | "ISOWEEKNUM" | "ISO.CEILING" | "ISLEAPYEAR") {
         let v = v[0];
         return Ok(Value::Bool(match name {
             "ISBLANK" => *v == Value::Empty,
@@ -714,7 +714,8 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             if m == 0.0 { 0.0 } else { clean(x / m).round() * m }
         }
         "CEILING" | "FLOOR" => {
-            let (x, m) = (n(0)?, or(1, 1.0)?);
+            // An empty cell is 0 there.
+            let (x, m) = (n(0)?, v.get(1).map_or(Ok(1.0), |v| num(v))?);
             if x > 0.0 && m < 0.0 {
                 return Err(ErrorKind::Num);
             }
@@ -1114,6 +1115,9 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
                 }
                 return Ok(Value::Number(k as f64));
             }
+            if name.starts_with("MODE") && args.iter().any(|a| matches!(a, Arg::Val(Value::Text(_)))) {
+                return Err(VALUE);
+            }
             numbered(numbers(args).and_then(|v| aggregate(name, v)))
         }
         "AVERAGEA" | "MAXA" | "MINA" => numbered(all_numbers(args).and_then(|v| aggregate(&name[..name.len() - 1], v))),
@@ -1278,7 +1282,13 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
                 format!("{}{}", part("R", r, row), part("C", c, col))
             };
             Ok(Value::Text(match args.get(4) {
-                Some(s) => format!("{}!{cell}", crate::engine::quote_sheet(&text(s.one())?)),
+                Some(s) => {
+                    let s = text(s.one())?;
+                    // `[Book1]Sheet1` stands without quotes when both names could.
+                    let bare = |n: &str| !crate::engine::quote_sheet(n).starts_with('\'');
+                    let plain = s.strip_prefix('[').and_then(|s| s.split_once(']')).is_some_and(|(f, n)| bare(f) && bare(n));
+                    format!("{}!{cell}", if plain { s } else { crate::engine::quote_sheet(&s) })
+                }
                 None => cell,
             }))
         }
@@ -1462,6 +1472,10 @@ fn sumproduct(args: &[Arg]) -> Out<Value> {
     let grids: Vec<Rc<Grid>> = args.iter().map(Arg::grid).collect();
     let Some(first) = grids.first() else { return Err(VALUE) };
     if grids.iter().any(|g| (g.rows, g.cols) != (first.rows, first.cols)) {
+        return Err(VALUE);
+    }
+    // One cell each: they are multiplied as such.
+    if grids.len() > 1 && first.size() == 1 && grids.iter().any(|g| matches!(g.get(0, 0), Some(Value::Text(_)))) {
         return Err(VALUE);
     }
     let (rows, cols) = grids.iter().fold((usize::MAX, usize::MAX), |a, g| (a.0.min(g.used.0), a.1.min(g.used.1)));
