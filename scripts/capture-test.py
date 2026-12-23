@@ -183,6 +183,21 @@ class Capture:
     def files(self):
         return sorted(f for f in os.listdir(self.videos) if f.endswith(".mp4")) if os.path.isdir(self.videos) else []
 
+    def tool(self, name, /, **args):
+        """Calls a tool of the app's own MCP server."""
+        say = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "capture-test", "version": "1"}}}, {"method": "notifications/initialized"}, {"id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}}]
+        p = subprocess.Popen([os.path.join(ct.BIN, APP), "--mcp"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            for m in say:
+                print(json.dumps(dict(m, jsonrpc="2.0")), file=p.stdin, flush=True)
+            for line in p.stdout:
+                m = json.loads(line)
+                if m.get("id") == 2:
+                    return m.get("result") or m
+        finally:
+            p.stdin.close()
+            p.wait(10)
+
     def children(self):
         out = subprocess.run(["ps", "-o", "pid=,comm=", "--ppid", str(self.app.pid)], capture_output=True, text=True).stdout
         return [l.split(None, 1) for l in out.splitlines()]
@@ -448,6 +463,21 @@ def step_edit(c):
             c.click(key)
             c.shot("edit-" + side.lower())
 
+    # A graphic, when the program that draws them (lite-browser) is there.
+    if os.environ.get("LITE_CAPTURE_RENDER"):
+        html = '<style>div{position:absolute;inset:30%;border-radius:20px;background:var(--accent,#c026d3);color:#fff;font:700 40px sans-serif;display:grid;place-items:center}</style><div>Title</div>'
+        a = c.tool("capture_graphic", project=state()["project"], html=html, at=0, dur=3, name="Title")
+        check("a tool adds a graphic", not a.get("isError") and "error" not in a, json.dumps(a)[:300])
+        check("the open editor shows it", bool(when(lambda v: v["clips"] + 1 <= len(v["items"]))), str(state()["items"]))
+        check("the preview is rendered with it", bool(when(lambda v: v["ready"] == v["pieces"] and not v["working"], 60)), state()["error"])
+        x, y, w, h = state()["stage"]
+        ox, oy = ct.card_origin(c.sway, APP, c.log)
+        at = f"{round(ox + x + w * 0.35)},{round(oy + y + h * 0.5)} 1x1"
+        pixel = lambda: tuple(subprocess.run(["grim", "-t", "ppm", "-s", "1", "-g", at, "-"], env=c.sway.env, capture_output=True).stdout[-3:])
+        near = lambda p: len(p) == 3 and all(abs(a - b) < 24 for a, b in zip(p, (0xC0, 0x26, 0xD3)))
+        check("and stands on the stage", bool(c.until(lambda: near(pixel()), 15)), str(pixel()))
+        c.shot("edit-graphic")
+
     c.click("Ed(Export)")
     c.shot("edit-export-menu")
     c.keys(["down 108", "up 108"] * 3 + ["down 28", "up 28"])
@@ -467,6 +497,18 @@ def step_edit(c):
     used = 100 * (cpu(c.app.pid) - a) / (time.time() - t)
     check("the editor at rest uses no CPU", used < 0.5, f"{used:.2f}% of a core")
     check("and runs no program", not [x for x in c.children() if x[1].startswith("ffmpeg")], str(c.children()))
+    c.click("ViewLibrary")
+    time.sleep(1)
+    c.shot("edit-library")
+
+    # The window closed while it plays: nothing is left running.
+    c.click("ViewEdit")
+    c.click("Ed(Play)")
+    c.sway.msg(f"[app_id={APP}] kill")
+    gone = c.until(lambda: not c.window(), 5)
+    check("the window closes", bool(gone))
+    left = lambda: c.app.poll() is None and [x for x in c.children() if x[1].startswith("ffmpeg")]
+    check("and nothing keeps playing", bool(c.until(lambda: not left(), 5)), str(left()))
 
 
 STEPS = {"window": step_window, "meters": step_meters, "webcam": step_webcam, "idle": step_idle, "record": step_record, "region": step_region, "live": step_live, "edit": step_edit}

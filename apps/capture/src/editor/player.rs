@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use lite_audio::sink::{self, Sink, Spec};
-use lite_capture_core::editor::preview::{self, PieceState, Plan, Ready};
+use lite_capture_core::editor::preview::{self, Pending, PieceState, Plan, Ready};
 use lite_capture_core::editor::project::Project;
 use lite_ui::tiny_skia::{IntSize, Pixmap};
 
@@ -194,6 +194,8 @@ pub struct Player {
     pub pic: Option<Pixmap>,
     pub plan: Option<Arc<Plan>>,
     stage: (u32, u32),
+    /// The still picture lacks something that is prepared by now.
+    stale: bool,
 }
 
 impl Player {
@@ -218,7 +220,7 @@ impl Player {
                 s.ask(|w| w.plan = true);
             }
         });
-        Player { sh, t: 0.0, duration: 0.0, run: None, waiting: false, pic: None, plan: None, stage: (0, 0) }
+        Player { sh, t: 0.0, duration: 0.0, run: None, waiting: false, pic: None, plan: None, stage: (0, 0), stale: false }
     }
 
     pub fn playing(&self) -> bool {
@@ -330,7 +332,9 @@ impl Player {
         let epoch = lock(&self.sh.want).epoch;
         if let Some(p) = self.sh.latest(epoch) {
             n.plan = !self.plan.as_ref().is_some_and(|q| Arc::ptr_eq(q, &p));
-            self.plan = Some(p);
+            if let Some(old) = self.plan.replace(p.clone()) {
+                self.stale |= n.plan && finished(&old.pending, &p.pending, self.t);
+            }
         }
         if let Some((r, _)) = &self.run {
             let g = *lock(&r.going);
@@ -340,6 +344,11 @@ impl Player {
             if g.ended {
                 self.stop();
             }
+        }
+        if self.stale && !self.playing() {
+            self.stale = false;
+            let t = self.t;
+            self.sh.ask(|w| (w.t, w.still) = (t, true));
         }
         if n.plan {
             if let Some(e) = self.plan.as_ref().and_then(|p| p.error.clone()) {
@@ -356,6 +365,12 @@ impl Drop for Player {
         self.sh.ask(|w| w.quit = true);
         preview::close();
     }
+}
+
+/// Something the picture at `t` waited for (a graphic, a stabilized copy) is no
+/// longer in the list: the picture can be made again, with it.
+fn finished(before: &[Pending], now: &[Pending], t: f64) -> bool {
+    before.iter().any(|p| !now.contains(p) && p.ranges.iter().any(|(a, b)| (*a..*b).contains(&t)))
 }
 
 /// Keeps the plan up to date: what is rendered, and what renders next.
@@ -699,6 +714,17 @@ mod tests {
         let p = |from: f64, to: f64| PieceState { from, to, key: String::new(), state: Ready::Idle, partial: false };
         let v = [p(0.0, 2.0), p(2.0, 4.0), p(4.0, 4.5)];
         assert_eq!([0.0, 1.99, 2.0, 4.4, 9.0].map(|t| piece_at(&v, t)), [0, 0, 1, 2, 2]);
+    }
+
+    #[test]
+    fn a_picture_is_made_again_when_what_it_lacked_is_ready() {
+        let g = |a: f64, b: f64| Pending { what: "graphic", label: "Title".into(), ranges: vec![(a, b)] };
+        let (one, two) = (g(0.0, 3.0), g(5.0, 6.0));
+        let both = [one.clone(), two.clone()];
+        assert!(finished(&both, &[two], 1.0));
+        assert!(!finished(&both, &[one], 1.0), "the other one, elsewhere on the timeline");
+        assert!(!finished(&both, &both, 1.0));
+        assert!(!finished(&both, &[], 3.0), "the graphic has ended there");
     }
 
     #[test]
