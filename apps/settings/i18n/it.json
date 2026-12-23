@@ -453,5 +453,9 @@
   "lite.settings.sync.relay.ask": "L'indirizzo del tuo relay iroh",
   "lite.settings.sync.relay.bad": "Non è un indirizzo.",
   "lite.settings.sync.past": "Sostituiti da altri computer",
-  "lite.settings.sync.past.gone": "{name} (tema eliminato)"
+  "lite.settings.sync.past.gone": "{name} (tema eliminato)",
+  "lite.settings.section.input": "Mouse, touchpad, tastiera",
+  "lite.settings.section.input.desc": "Velocità del puntatore, tocco per clic, scorrimento e pulsanti. Tastiera fisica.",
+  "login.addPhoto": "Aggiungi foto",
+  "settings.appearance.background.animated": "Animata"
 }

@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Importēti {count} foto",
   "plugin.photos.toast.savedCopy": "Saglabāts: {path}",
   "plugin.photos.widget.yearsAgo.one": "Pagājušajā gadā",
-  "plugin.photos.widget.yearsAgo.other": "Pirms {n} gadiem"
+  "plugin.photos.widget.yearsAgo.other": "Pirms {n} gadiem",
+  "lite.background.set": "Iestatīt kā fonu",
+  "settings.appearance.background.updated": "Fona attēls atjaunināts"
 }

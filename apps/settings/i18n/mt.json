@@ -455,5 +455,9 @@
   "lite.settings.sync.relay.ask": "L-indirizz tar-relay iroh tiegħek",
   "lite.settings.sync.relay.bad": "Dak mhux indirizz.",
   "lite.settings.sync.past": "Mibdul minn kompjuters oħra",
-  "lite.settings.sync.past.gone": "{name} (tema mħassra)"
+  "lite.settings.sync.past.gone": "{name} (tema mħassra)",
+  "lite.settings.section.input": "Maws, touchpad, tastiera",
+  "lite.settings.section.input.desc": "Il-veloċità tal-pointer, tektek biex tikklikkja, l-iskrolljar u l-buttuni. Tastiera fiżika.",
+  "login.addPhoto": "Żid ritratt",
+  "settings.appearance.background.animated": "Animata"
 }

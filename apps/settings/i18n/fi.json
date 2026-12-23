@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "Oman iroh-välityspalvelimesi osoite",
   "lite.settings.sync.relay.bad": "Tuo ei ole osoite.",
   "lite.settings.sync.past": "Muiden tietokoneiden korvaamat",
-  "lite.settings.sync.past.gone": "{name} (poistettu teema)"
+  "lite.settings.sync.past.gone": "{name} (poistettu teema)",
+  "lite.settings.section.input": "Hiiri, kosketuslevy, näppäimistö",
+  "lite.settings.section.input.desc": "Osoittimen nopeus, napautus napsautukseksi, vieritys ja painikkeet. Fyysinen näppäimistö.",
+  "login.addPhoto": "Lisää kuva",
+  "settings.appearance.background.animated": "Animoitu"
 }

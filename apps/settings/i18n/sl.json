@@ -456,5 +456,9 @@
   "lite.settings.sync.relay.ask": "Naslov tvojega releja iroh",
   "lite.settings.sync.relay.bad": "To ni naslov.",
   "lite.settings.sync.past": "Zamenjali drugi računalniki",
-  "lite.settings.sync.past.gone": "{name} (izbrisana tema)"
+  "lite.settings.sync.past.gone": "{name} (izbrisana tema)",
+  "lite.settings.section.input": "Miška, sledilna ploščica, tipkovnica",
+  "lite.settings.section.input.desc": "Hitrost kazalca, dotik za klik, drsenje in gumbi. Fizična tipkovnica.",
+  "login.addPhoto": "Dodaj fotografijo",
+  "settings.appearance.background.animated": "Animirano"
 }

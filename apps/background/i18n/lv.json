@@ -8,5 +8,6 @@
   "ctx.layout": "Izkārtojums",
   "ctx.layoutTiling": "Mozaīka",
   "ctx.layoutWindows": "Logi",
-  "widgets.edit": "Rediģēt logrīkus"
+  "widgets.edit": "Rediģēt logrīkus",
+  "settings.appearance.background.heading": "Fons"
 }

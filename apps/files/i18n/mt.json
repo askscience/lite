@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Il-qsim tal-links huwa mitfi. Ixgħlu f'⋯ → Qsim tal-fajls.",
   "plugin.files.share.notEnabledLocal": "Il-qsim tal-links huwa mitfi. Ixgħlu f'⋯ → Qsim tal-fajls, imbagħad erġa' pprova.",
   "lite.files.share.tsSetup": "Tailscale għadu mhux lest: issettjah f’Settings › Aċċess mill-bogħod › Tailscale, imbagħad erġa’ lura hawn.",
-  "lite.files.share.tsOpen": "Issettja Tailscale"
+  "lite.files.share.tsOpen": "Issettja Tailscale",
+  "lite.background.set": "Issettja bħala sfond",
+  "settings.appearance.background.updated": "L-immaġni tal-isfond ġiet aġġornata"
 }

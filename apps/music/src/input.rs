@@ -194,6 +194,8 @@ impl Music {
                     if self.qscroll.by(dy) {
                         cx.mark_area(self.id, self.lay.queue);
                     }
+                } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
+                    cx.mark_area(self.id, self.lay.rail);
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
                     cx.mark_area(self.id, self.lay.body);
                 }

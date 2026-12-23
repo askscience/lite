@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "A saját iroh közvetítőd címe",
   "lite.settings.sync.relay.bad": "Ez nem cím.",
   "lite.settings.sync.past": "Más számítógépek cserélték le",
-  "lite.settings.sync.past.gone": "{name} (törölt téma)"
+  "lite.settings.sync.past.gone": "{name} (törölt téma)",
+  "lite.settings.section.input": "Egér, érintőpad, billentyűzet",
+  "lite.settings.section.input.desc": "Mutatósebesség, koppintás kattintáshoz, görgetés és gombok. Fizikai billentyűzet.",
+  "login.addPhoto": "Fotó hozzáadása",
+  "settings.appearance.background.animated": "Animált"
 }

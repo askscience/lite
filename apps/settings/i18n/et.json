@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "Sinu irohi relee aadress",
   "lite.settings.sync.relay.bad": "See pole aadress.",
   "lite.settings.sync.past": "Teiste arvutite asendatud",
-  "lite.settings.sync.past.gone": "{name} (kustutatud teema)"
+  "lite.settings.sync.past.gone": "{name} (kustutatud teema)",
+  "lite.settings.section.input": "Hiir, puuteplaat, klaviatuur",
+  "lite.settings.section.input.desc": "Kursori kiirus, puudutusega klõpsamine, kerimine ja nupud. Füüsiline klaviatuur.",
+  "login.addPhoto": "Lisa foto",
+  "settings.appearance.background.animated": "Animeeritud"
 }

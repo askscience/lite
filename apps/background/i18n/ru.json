@@ -8,5 +8,6 @@
   "ctx.layout": "Раскладка",
   "ctx.layoutTiling": "Мозаика",
   "ctx.layoutWindows": "Окна",
-  "widgets.edit": "Изменить виджеты"
+  "widgets.edit": "Изменить виджеты",
+  "settings.appearance.background.heading": "Фон"
 }

@@ -61,6 +61,7 @@ pub mod cmd {
     pub const SHARE_LINK: u32 = 36;
     pub const SHARED_LINKS: u32 = 37;
     pub const SHARING: u32 = 38;
+    pub const SET_BACKGROUND: u32 = 39;
     /// + crumb index.
     pub const PARENT: u32 = 2000;
     /// + format index (zip, tar.gz, tar).
@@ -731,6 +732,9 @@ impl Files {
             }
             if !e.dir {
                 v.push(item(cmd::PREVIEW, "plugin.files.ctx.preview", "ui/eye"));
+                if !trashed && lite_core::wallpaper::can_be(e.rel.as_ref()) {
+                    v.push(item(cmd::SET_BACKGROUND, "lite.background.set", "ui/monitor"));
+                }
             }
             if self.searching || self.cwd == RECENT {
                 v.push(item(cmd::SHOW_IN_FOLDER, "plugin.files.ctx.showInFolder", "ui/folder-open"));
@@ -826,6 +830,12 @@ impl Files {
             cmd::PREVIEW | cmd::CONTENTS => {
                 if let Some(i) = targets.first().and_then(|r| self.entries.iter().position(|e| e.rel == *r)) {
                     self.open_look(cx, i);
+                }
+            }
+            cmd::SET_BACKGROUND => {
+                if let Some(f) = targets.first().and_then(|r| model::abs(&self.home, r)) {
+                    lite_core::wallpaper::choose(&f);
+                    self.info(t("settings.appearance.background.updated").to_string());
                 }
             }
             cmd::SHOW_IN_FOLDER => {

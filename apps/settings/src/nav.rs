@@ -13,6 +13,7 @@ use lite_ui::i18n;
 pub enum Cat {
     Appearance,
     Desktop,
+    Input,
     Display,
     Sound,
     Network,
@@ -24,7 +25,7 @@ pub enum Cat {
     About,
 }
 
-pub const CATS: [Cat; 11] = [Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 12] = [Cat::Appearance, Cat::Desktop, Cat::Input, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Language, Cat::Updates, Cat::About];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -32,6 +33,7 @@ impl Cat {
         match self {
             Cat::Appearance => "appearance",
             Cat::Desktop => "desktop",
+            Cat::Input => "input",
             Cat::Display => "display",
             Cat::Sound => "sound",
             Cat::Network => "network",
@@ -53,6 +55,7 @@ impl Cat {
         match self {
             Cat::Appearance => "ui/droplet",
             Cat::Desktop => "ui/grid",
+            Cat::Input => "ui/keyboard",
             Cat::Display => "ui/monitor",
             Cat::Sound => "hud/volume-2",
             Cat::Network => "hud/wifi-3",
@@ -70,6 +73,7 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance",
             Cat::Desktop => "settings.section.desktop",
+            Cat::Input => "lite.settings.section.input",
             Cat::Display => "common.display",
             Cat::Sound => "hud.sound",
             Cat::Network => "hud.network",
@@ -86,6 +90,7 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance.desc",
             Cat::Desktop => "lite.settings.section.desktop.desc",
+            Cat::Input => "lite.settings.section.input.desc",
             Cat::Display => "lite.settings.section.display.desc",
             Cat::Sound => "lite.settings.section.sound.desc",
             Cat::Network => "lite.settings.section.network.desc",
@@ -132,6 +137,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Appearance, "settings.appearance.glassBlur"),
     e(Cat::Appearance, "settings.appearance.windowOpacity"),
     ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
+    ea(Cat::Appearance, "settings.appearance.background.animated", "settings.appearance.background.heading"),
     e(Cat::Appearance, "lite.settings.icon_set"),
     e(Cat::Appearance, "lite.settings.tinted_icons"),
     e(Cat::Appearance, "lite.settings.orb_style"),
@@ -145,19 +151,19 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Desktop, "lite.settings.intellihide"),
     e(Cat::Desktop, "lite.settings.icon_size"),
     e(Cat::Desktop, "lite.settings.dock_apps"),
-    ea(Cat::Desktop, "settings.pointer.speed", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.naturalScroll", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
-    ea(Cat::Desktop, "settings.pointer.leftHanded", "settings.section.pointer"),
-    ea(Cat::Desktop, "settings.keyboard.hwLayout", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
-    ea(Cat::Desktop, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Desktop, "hud.clipboardHistory"),
     e(Cat::Desktop, "lite.settings.clipboard.keep"),
     e(Cat::Desktop, "lite.settings.clipboard.size"),
     e(Cat::Desktop, "lite.settings.widgets_edit"),
     e(Cat::Desktop, "lite.settings.widgets_add"),
+    ea(Cat::Input, "settings.pointer.speed", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.naturalScroll", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.leftHanded", "settings.section.pointer"),
+    ea(Cat::Input, "settings.keyboard.hwLayout", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
+    ea(Cat::Input, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Display, "settings.power.screenBrightness"),
     e(Cat::Display, "lite.settings.text_size"),
     e(Cat::Display, "lite.settings.screens"),

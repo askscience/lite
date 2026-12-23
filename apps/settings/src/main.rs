@@ -102,12 +102,14 @@ pub enum Switch {
     Sync,
     SyncSettings,
     SyncThemes,
+    /// The wallpaper that can move does.
+    WallpaperMoves,
 }
 
-pub const SWITCHES: [Switch; 17] = [
+pub const SWITCHES: [Switch; 18] = [
     Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
     Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
-    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes,
+    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes, Switch::WallpaperMoves,
 ];
 
 /// A slider of the pages.
@@ -259,6 +261,8 @@ pub struct View {
     side_hits: Vec<(R, Hit)>,
     side_area: R,
     side_scroll: Scroll,
+    /// The category and the height the list was last brought in view for.
+    side_shown: Option<(Cat, f32)>,
     /// The page's hits (kept when a repaint does not reach the page).
     pub body_hits: Vec<(R, Hit)>,
     pub body: R,
@@ -307,6 +311,9 @@ pub struct View {
     pub chooser: Option<FileChooser>,
     /// The chosen picture's thumbnail, and which picture it is of.
     pub picture: Option<(usize, Pixmap)>,
+    /// The picture kept from before, and whether the wallpaper in use can move.
+    pub kept: Option<usize>,
+    pub film: bool,
     /// Asking for the weather's place.
     pub place: Option<Prompt>,
 }
@@ -384,6 +391,16 @@ impl View {
         let top = sr.1 + sr.3 + 10.0;
         let area = (r.0, top, r.2, r.3 - top);
         self.side_area = area;
+        // The chosen category is in view when it, or the room, changes.
+        let now = (self.cat, area.3);
+        if self.search.is_empty() && !full && self.side_shown.replace(now) != Some(now) {
+            let step = NAV_H + 2.0;
+            let (at, all) = (CATS.iter().position(|k| *k == self.cat).unwrap_or(0) as f32 * step, CATS.len() as f32 * step + 8.0);
+            self.side_scroll.layout(all, area.3);
+            if self.side_scroll.reveal((at - 8.0).max(0.0), (at + step + 8.0).min(all)) {
+                self.side_scroll.settle();
+            }
+        }
         let y0 = top - self.side_scroll.offset() + 2.0;
         let mut end = None;
         clipped(cv, area, |cv| {
@@ -506,6 +523,7 @@ impl View {
         match self.cat {
             Cat::Appearance => self.paint_appearance(cv, x, w, top),
             Cat::Desktop => self.paint_desktop(cv, x, w, top),
+            Cat::Input => self.paint_input(cv, x, w, top) - GROUP_GAP,
             Cat::Display => self.paint_display(cv, x, w, top),
             Cat::Sound => self.paint_sound(cv, x, w, top),
             Cat::Network => self.paint_network(cv, x, w, top),
@@ -624,6 +642,7 @@ impl View {
     pub fn switch_on(&self, s: Switch) -> bool {
         match s {
             Switch::Dock => self.settings.dock,
+            Switch::WallpaperMoves => self.settings.wallpaper_moves,
             Switch::Intellihide => self.settings.intellihide,
             Switch::Tint => theme::current().flag("icons.tint"),
             Switch::Mute => self.rd.volume.is_some_and(|v| v.1),
@@ -734,8 +753,11 @@ impl SettingsApp {
                 v.rd.brightness = v.rd.backlight.as_ref().map_or(0.0, |b| b.get());
                 v.disp.show();
             }
-            Cat::Appearance => v.rd.themes = theme::list(),
-            Cat::Desktop => v.input.show(),
+            Cat::Appearance => {
+                v.rd.themes = theme::list();
+                v.read_wallpaper();
+            }
+            Cat::Input => v.input.show(),
             Cat::Language => v.rd.place = weather_place(),
             Cat::About if v.rd.about.is_empty() => v.rd.about = pages::about_rows(),
             _ => {}
@@ -868,10 +890,7 @@ impl SettingsApp {
             ChooserEvent::Chosen(files) => {
                 self.v.chooser = None;
                 if let Some(f) = files.first() {
-                    // lite-background reads the picture (this window has no codecs), then
-                    // tells everybody to look at the settings again.
-                    let cmd = r#"lite-background picture "$0" >/dev/null 2>&1 &"#;
-                    let _ = std::process::Command::new("sh").arg("-c").arg(cmd).arg(f).status();
+                    lite_core::wallpaper::choose(f);
                 }
             }
         }
@@ -1200,6 +1219,7 @@ impl SettingsApp {
                 return self.mark(cx);
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
+            Some(Hit::Toggle(Switch::WallpaperMoves)) => s.wallpaper_moves = !s.wallpaper_moves,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
             Some(Hit::Toggle(Switch::LockOnSuspend)) => s.lock_on_suspend = !s.lock_on_suspend,
             Some(Hit::Toggle(Switch::LockMusic)) => s.lock_music = !s.lock_music,
@@ -1214,6 +1234,7 @@ impl SettingsApp {
                 s.toggle_pin(&id);
             }
         }
+        self.v.read_wallpaper();
         self.v.sync_switches(true);
         self.save(cx);
     }
@@ -1280,7 +1301,7 @@ impl App for SettingsApp {
     fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
         out.hits(&self.v.hits);
         if !self.v.dialog_open() {
-            out.hits(&self.v.side_hits);
+            out.hits_in(self.v.side_area, lite_ui::access::Role::Item, &self.v.side_hits);
             out.hits_in(self.v.body, lite_ui::access::Role::Item, &self.v.body_hits);
         }
     }
@@ -1538,8 +1559,10 @@ impl App for SettingsApp {
             "reload" if self.id.is_some() => {
                 // Pins changed from the dock or the launcher while open.
                 let s = Settings::load();
-                if s != self.v.settings {
-                    self.v.settings = s;
+                let same = s == self.v.settings;
+                self.v.settings = s;
+                // A picture's film comes a while after it.
+                if self.v.read_wallpaper() || !same {
                     self.v.sync_switches(true);
                     self.mark(cx);
                 }
@@ -1751,6 +1774,7 @@ fn main() {
                 side_hits: Vec::new(),
                 side_area: (0.0, 0.0, 0.0, 0.0),
                 side_scroll: Scroll::default(),
+                side_shown: None,
                 body_hits: Vec::new(),
                 body: (0.0, 0.0, 0.0, 0.0),
                 scroll: Scroll::default(),
@@ -1785,6 +1809,8 @@ fn main() {
                 sync: sync::Page::default(),
                 chooser: None,
                 picture: None,
+                kept: None,
+                film: false,
                 place: None,
             },
             fx_running: false,

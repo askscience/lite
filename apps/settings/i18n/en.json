@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "The address of your iroh relay",
   "lite.settings.sync.relay.bad": "That is not an address.",
   "lite.settings.sync.past": "Replaced by other computers",
-  "lite.settings.sync.past.gone": "{name} (deleted theme)"
+  "lite.settings.sync.past.gone": "{name} (deleted theme)",
+  "lite.settings.section.input": "Mouse, touchpad, keyboard",
+  "lite.settings.section.input.desc": "Pointer speed, tap to click, scrolling and buttons. Physical keyboard.",
+  "login.addPhoto": "Add photo",
+  "settings.appearance.background.animated": "Animated"
 }

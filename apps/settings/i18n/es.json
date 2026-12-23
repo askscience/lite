@@ -453,5 +453,9 @@
   "lite.settings.sync.relay.ask": "La dirección de tu relé iroh",
   "lite.settings.sync.relay.bad": "Eso no es una dirección.",
   "lite.settings.sync.past": "Sustituido por otros ordenadores",
-  "lite.settings.sync.past.gone": "{name} (tema eliminado)"
+  "lite.settings.sync.past.gone": "{name} (tema eliminado)",
+  "lite.settings.section.input": "Ratón, panel táctil, teclado",
+  "lite.settings.section.input.desc": "Velocidad del puntero, tocar para hacer clic, desplazamiento y botones. Teclado físico.",
+  "login.addPhoto": "Añadir foto",
+  "settings.appearance.background.animated": "Animado"
 }

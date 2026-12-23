@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Link sharing is off. Turn it on in ⋯ → File sharing.",
   "plugin.files.share.notEnabledLocal": "Link sharing is off. Turn it on in ⋯ → File sharing, then try again.",
   "lite.files.share.tsSetup": "Tailscale is not ready yet: set it up in Settings › Remote › Tailscale, then come back here.",
-  "lite.files.share.tsOpen": "Set up Tailscale"
+  "lite.files.share.tsOpen": "Set up Tailscale",
+  "lite.background.set": "Set as background",
+  "settings.appearance.background.updated": "Background image updated"
 }

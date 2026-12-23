@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "A hivatkozásmegosztás ki van kapcsolva. Kapcsolja be itt: ⋯ → Fájlmegosztás.",
   "plugin.files.share.notEnabledLocal": "A hivatkozásmegosztás ki van kapcsolva. Kapcsolja be itt: ⋯ → Fájlmegosztás, majd próbálja újra.",
   "lite.files.share.tsSetup": "A Tailscale még nem áll készen: állítsd be a Beállítások › Távoli elérés › Tailscale részben, majd térj vissza ide.",
-  "lite.files.share.tsOpen": "Tailscale beállítása"
+  "lite.files.share.tsOpen": "Tailscale beállítása",
+  "lite.background.set": "Beállítás háttérként",
+  "settings.appearance.background.updated": "A háttérkép frissítve"
 }

@@ -126,14 +126,7 @@ pub fn layout(p: &mut Videos, full: bool) {
     // The library's rail.
     let rail_w = if p.saved.section == Section::Library { if compact { RAIL_ICONS } else { RAIL_OPEN } } else { 0.0 };
     p.lay.rail = (0.0, BAR, rail_w, (h - BAR).max(0.0));
-    p.lay.views.clear();
-    if rail_w > 0.0 {
-        for i in 0..LIB_VIEWS.len() {
-            let y = BAR + 8.0 + i as f32 * (VIEW_H + 2.0);
-            p.lay.views.push((8.0, y, rail_w - 16.0, VIEW_H));
-        }
-    }
-    p.lay.status = (8.0, BAR + 8.0 + LIB_VIEWS.len() as f32 * (VIEW_H + 2.0) + 8.0, (rail_w - 16.0).max(0.0), 36.0);
+    layout_rail(p);
     let main_x = if rail_w > 0.0 { rail_w + 1.0 } else { 0.0 };
     p.lay.body = (main_x, BAR, (w - main_x).max(0.0), (h - BAR).max(0.0));
     layout_blocks(p, tags);
@@ -482,12 +475,31 @@ fn paint_bar(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     });
 }
 
+/// Where the rail's views stand now, and the scan's progress.
+pub fn layout_rail(p: &mut Videos) {
+    let rail_w = p.lay.rail.2;
+    p.lay.views.clear();
+    if rail_w > 0.0 {
+        // The scan's progress stands under the views, or at the foot of a short window.
+        let foot = if p.scan.running { 44.0 } else { 0.0 };
+        let at = |i: usize| 8.0 + i as f32 * (VIEW_H + 2.0);
+        let on = LIB_VIEWS.iter().position(|v| v.0 == p.saved.lib).map(|i| (at(i), at(i) + VIEW_H));
+        let all = at(LIB_VIEWS.len()) + 6.0;
+        p.side.place((0.0, BAR, rail_w, (p.lay.rail.3 - foot).max(0.0)), all, on);
+        p.lay.views.extend((0..LIB_VIEWS.len()).map(|i| p.side.row(at(i), VIEW_H, 8.0)));
+        p.lay.status = (8.0, BAR + all.min(p.side.area().3) + 2.0, rail_w - 16.0, 36.0);
+    } else {
+        p.lay.status = Default::default();
+    }
+}
+
 fn paint_rail(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    layout_rail(p);
     let th = theme::current();
     let r = p.lay.rail;
     if r.2 >= 1.0 {
         for i in 0..LIB_VIEWS.len() {
-            hits.push((p.lay.views[i], Hit::LibView(i as u8)));
+            hits.extend(p.side.seen(p.lay.views[i]).map(|r| (r, Hit::LibView(i as u8))));
         }
     }
     if r.2 < 1.0 || !cv.visible(r.0, r.1, r.2 + 1.0, r.3) {
@@ -495,19 +507,23 @@ fn paint_rail(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     fill_rect(cv, r.0 + r.2, r.1, 1.0, r.3, th.color("control.separator"));
     let active = if p.trail.is_empty() && p.query.is_empty() { Some(p.saved.lib) } else { None };
-    for (i, (v, ic_name, key)) in LIB_VIEWS.iter().enumerate() {
-        let r = p.lay.views[i];
-        let on = Some(*v) == active;
-        let hover = p.fx.get(Hit::LibView(i as u8));
-        if p.lay.compact {
-            let c = nav_icon(cv, r, on, hover);
-            icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
-        } else {
-            let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
-            let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
-            icon::draw(cv, ic_name, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 16.0, if on { th.color("palette.accent") } else { fg });
+    let side = std::mem::take(&mut p.side);
+    side.paint(cv, |cv| {
+        for (i, (v, ic_name, key)) in LIB_VIEWS.iter().enumerate() {
+            let r = p.lay.views[i];
+            let on = Some(*v) == active;
+            let hover = p.fx.get(Hit::LibView(i as u8));
+            if p.lay.compact {
+                let c = nav_icon(cv, r, on, hover);
+                icon::draw(cv, ic_name, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
+            } else {
+                let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
+                let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
+                icon::draw(cv, ic_name, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 16.0, if on { th.color("palette.accent") } else { fg });
+            }
         }
-    }
+    });
+    p.side = side;
     let s = &p.scan;
     let r = p.lay.status;
     if s.running && cv.visible(r.0, r.1, r.2, r.3) {

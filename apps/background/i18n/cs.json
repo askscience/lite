@@ -8,5 +8,6 @@
   "ctx.layout": "Rozvržení",
   "ctx.layoutTiling": "Dlaždice",
   "ctx.layoutWindows": "Okna",
-  "widgets.edit": "Upravit widgety"
+  "widgets.edit": "Upravit widgety",
+  "settings.appearance.background.heading": "Pozadí"
 }

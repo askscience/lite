@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "Adressen på dit iroh-relæ",
   "lite.settings.sync.relay.bad": "Det er ikke en adresse.",
   "lite.settings.sync.past": "Erstattet af andre computere",
-  "lite.settings.sync.past.gone": "{name} (slettet tema)"
+  "lite.settings.sync.past.gone": "{name} (slettet tema)",
+  "lite.settings.section.input": "Mus, touchpad, tastatur",
+  "lite.settings.section.input.desc": "Markørhastighed, tryk for at klikke, rulning og knapper. Fysisk tastatur.",
+  "login.addPhoto": "Tilføj foto",
+  "settings.appearance.background.animated": "Animeret"
 }

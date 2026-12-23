@@ -8,5 +8,6 @@
   "ctx.layout": "Układ",
   "ctx.layoutTiling": "Kafelkowanie",
   "ctx.layoutWindows": "Okna",
-  "widgets.edit": "Edytuj widżety"
+  "widgets.edit": "Edytuj widżety",
+  "settings.appearance.background.heading": "Tło"
 }

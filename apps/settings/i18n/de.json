@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "Die Adresse deines iroh-Relays",
   "lite.settings.sync.relay.bad": "Das ist keine Adresse.",
   "lite.settings.sync.past": "Von anderen Computern ersetzt",
-  "lite.settings.sync.past.gone": "{name} (gelöschtes Thema)"
+  "lite.settings.sync.past.gone": "{name} (gelöschtes Thema)",
+  "lite.settings.section.input": "Maus, Touchpad, Tastatur",
+  "lite.settings.section.input.desc": "Zeigergeschwindigkeit, Tippen zum Klicken, Scrollen und Tasten. Physische Tastatur.",
+  "login.addPhoto": "Foto hinzufügen",
+  "settings.appearance.background.animated": "Animiert"
 }

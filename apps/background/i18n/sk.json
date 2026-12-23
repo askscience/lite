@@ -8,5 +8,6 @@
   "ctx.layout": "Rozloženie",
   "ctx.layoutTiling": "Dlaždice",
   "ctx.layoutWindows": "Okná",
-  "widgets.edit": "Upraviť widgety"
+  "widgets.edit": "Upraviť widgety",
+  "settings.appearance.background.heading": "Pozadie"
 }

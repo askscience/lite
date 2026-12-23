@@ -49,6 +49,7 @@ use lite_ui::chipstrip::ChipStrip;
 use lite_ui::pinned::Pinned;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
+use lite_ui::sidecolumn::SideColumn;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde::{Deserialize, Serialize};
 
@@ -489,6 +490,8 @@ pub struct Music {
     pub search_due: Option<Instant>,
     pub lay: Lay,
     pub scroll: Scroll,
+    /// The library's rail.
+    pub side: SideColumn,
     pub qscroll: Scroll,
     pub top_bar: Toolbar<Act>,
     pub covers: Option<covers::Covers>,
@@ -567,6 +570,7 @@ impl Music {
             search_due: None,
             lay: Lay::default(),
             scroll: Scroll::default(),
+            side: SideColumn::default(),
             qscroll: Scroll::default(),
             top_bar: Toolbar::new(Align::End),
             covers: covers::Covers::new(),
@@ -608,6 +612,13 @@ impl Music {
     /// Whether the player bar shows (something plays, or waits in the queue).
     pub fn has_player(&self) -> bool {
         self.ps.active() || !self.queue.items.is_empty() || !self.ps.title.is_empty()
+    }
+
+    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        let was = self.side.area();
+        view::layout_rail(self);
+        cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -849,7 +860,7 @@ impl Music {
                 self.reload(cx);
             }
         } else if progress {
-            cx.mark_area(self.id, self.lay.status);
+            self.mark_scan(cx);
         }
     }
 
@@ -1128,6 +1139,9 @@ impl App for Music {
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
+        if self.side.running() {
+            cx.mark_area(self.id, self.side.area());
+        }
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
@@ -1146,7 +1160,7 @@ impl App for Music {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {

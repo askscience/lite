@@ -265,5 +265,7 @@
   "plugin.photos.ok": "OK",
   "plugin.photos.cancel": "Cancel",
   "plugin.photos.widget.yearsAgo.one": "Last year",
-  "plugin.photos.widget.yearsAgo.other": "{n} years ago"
+  "plugin.photos.widget.yearsAgo.other": "{n} years ago",
+  "lite.background.set": "Set as background",
+  "settings.appearance.background.updated": "Background image updated"
 }

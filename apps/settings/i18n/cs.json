@@ -455,5 +455,9 @@
   "lite.settings.sync.relay.ask": "Adresa vašeho relaye iroh",
   "lite.settings.sync.relay.bad": "To není adresa.",
   "lite.settings.sync.past": "Nahrazeno jinými počítači",
-  "lite.settings.sync.past.gone": "{name} (smazaný motiv)"
+  "lite.settings.sync.past.gone": "{name} (smazaný motiv)",
+  "lite.settings.section.input": "Myš, touchpad, klávesnice",
+  "lite.settings.section.input.desc": "Rychlost ukazatele, klepnutí jako kliknutí, posouvání a tlačítka. Fyzická klávesnice.",
+  "login.addPhoto": "Přidat fotografii",
+  "settings.appearance.background.animated": "Animovaný"
 }

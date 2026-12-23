@@ -265,5 +265,7 @@
   "plugin.photos.toast.imported.other": "Zaimportowano zdjęć: {count}",
   "plugin.photos.toast.savedCopy": "Zapisano: {path}",
   "plugin.photos.widget.yearsAgo.one": "W zeszłym roku",
-  "plugin.photos.widget.yearsAgo.other": "{n} lata temu"
+  "plugin.photos.widget.yearsAgo.other": "{n} lata temu",
+  "lite.background.set": "Ustaw jako tło",
+  "settings.appearance.background.updated": "Zaktualizowano obraz tła"
 }

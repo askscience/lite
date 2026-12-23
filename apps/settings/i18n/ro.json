@@ -454,5 +454,9 @@
   "lite.settings.sync.relay.ask": "Adresa releului tău iroh",
   "lite.settings.sync.relay.bad": "Aceasta nu este o adresă.",
   "lite.settings.sync.past": "Înlocuite de alte calculatoare",
-  "lite.settings.sync.past.gone": "{name} (temă ștearsă)"
+  "lite.settings.sync.past.gone": "{name} (temă ștearsă)",
+  "lite.settings.section.input": "Mouse, touchpad, tastatură",
+  "lite.settings.section.input.desc": "Viteza cursorului, atingere pentru clic, derulare și butoane. Tastatură fizică.",
+  "login.addPhoto": "Adaugă o fotografie",
+  "settings.appearance.background.animated": "Animat"
 }

@@ -124,12 +124,8 @@ pub fn layout(p: &mut Photos) {
     l.compact = compact;
     l.bar = (0.0, 0.0, w, BAR);
     l.rail = (0.0, BAR, rail_w, (h - BAR).max(0.0));
-    l.sections.clear();
-    for i in 0..SECTIONS.len() {
-        let y = BAR + 8.0 + i as f32 * (SECTION_H + 2.0);
-        l.sections.push((8.0, y, rail_w - 16.0, SECTION_H));
-    }
-    l.status = if compact { (0.0, h - 44.0, rail_w, 44.0) } else { (8.0, h - 44.0, rail_w - 16.0, 36.0) };
+    layout_rail(p);
+    let l = &mut p.lay;
     // The bar: the search, then the tools at the right.
     let tools_w = 6.0 * 36.0 + 5.0 * 4.0;
     // Between the search and the tools: the tags button.
@@ -292,7 +288,23 @@ fn paint_bar(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     });
 }
 
+/// Where the rail's sections stand now, and the scan's progress.
+pub fn layout_rail(p: &mut Photos) {
+    let rail_w = p.lay.rail.2;
+    // The sections scroll over the scan's progress, at the rail's foot while there is one.
+    let foot = if p.scan.running || p.naming { 48.0 } else { 0.0 };
+    let at = |i: usize| 8.0 + i as f32 * (SECTION_H + 2.0);
+    let on = p.view.rail_kind();
+    let on = SECTIONS.iter().position(|s| s.0 == on).map(|i| (at(i), at(i) + SECTION_H));
+    p.side.place((0.0, BAR, rail_w, (p.lay.rail.3 - foot).max(0.0)), at(SECTIONS.len()) + 6.0, on);
+    p.lay.sections.clear();
+    p.lay.sections.extend((0..SECTIONS.len()).map(|i| p.side.row(at(i), SECTION_H, 8.0)));
+    let h = p.h;
+    p.lay.status = if p.lay.compact { (0.0, h - 44.0, rail_w, 44.0) } else { (8.0, h - 44.0, rail_w - 16.0, 36.0) };
+}
+
 fn paint_rail(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    layout_rail(p);
     let th = theme::current();
     let r = p.lay.rail;
     if !cv.visible(r.0, r.1, r.2, r.3) {
@@ -300,20 +312,24 @@ fn paint_rail(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
     let active = p.view.rail_kind();
     let compact = p.lay.compact;
-    for (i, (kind, ic, key)) in SECTIONS.iter().enumerate() {
-        let r = p.lay.sections[i];
-        hits.push((r, Hit::Section(i as u8)));
-        let on = *kind == active;
-        let hover = p.fx.get(Hit::Section(i as u8));
-        if compact {
-            let c = nav_icon(cv, r, on, hover);
-            icon::draw(cv, ic, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
-        } else {
-            let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
-            let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
-            icon::draw(cv, ic, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 18.0, if on { th.color("palette.accent") } else { fg });
+    hits.extend((0..SECTIONS.len()).filter_map(|i| Some((p.side.seen(p.lay.sections[i])?, Hit::Section(i as u8)))));
+    let side = std::mem::take(&mut p.side);
+    side.paint(cv, |cv| {
+        for (i, (kind, ic, key)) in SECTIONS.iter().enumerate() {
+            let r = p.lay.sections[i];
+            let on = *kind == active;
+            let hover = p.fx.get(Hit::Section(i as u8));
+            if compact {
+                let c = nav_icon(cv, r, on, hover);
+                icon::draw(cv, ic, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, c);
+            } else {
+                let label = p.text.fit(t(key), 13.5, Weight::Medium, r.2 - 46.0);
+                let fg = nav_row(cv, &mut p.text, r, &label, "", Tone::Neutral, on, hover);
+                icon::draw(cv, ic, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 18.0, if on { th.color("palette.accent") } else { fg });
+            }
         }
-    }
+    });
+    p.side = side;
     paint_status(p, cv);
 }
 

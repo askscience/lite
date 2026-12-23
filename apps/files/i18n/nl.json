@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Linkdeling staat uit. Zet het aan in ⋯ → Bestanden delen.",
   "plugin.files.share.notEnabledLocal": "Linkdeling staat uit. Zet het aan in ⋯ → Bestanden delen en probeer het opnieuw.",
   "lite.files.share.tsSetup": "Tailscale is nog niet klaar: stel het in bij Instellingen › Externe toegang › Tailscale en kom dan hier terug.",
-  "lite.files.share.tsOpen": "Tailscale instellen"
+  "lite.files.share.tsOpen": "Tailscale instellen",
+  "lite.background.set": "Als achtergrond instellen",
+  "settings.appearance.background.updated": "Achtergrondafbeelding bijgewerkt"
 }

@@ -452,5 +452,9 @@
   "lite.settings.sync.relay.ask": "Адресът на твоето реле iroh",
   "lite.settings.sync.relay.bad": "Това не е адрес.",
   "lite.settings.sync.past": "Заменено от други компютри",
-  "lite.settings.sync.past.gone": "{name} (изтрита тема)"
+  "lite.settings.sync.past.gone": "{name} (изтрита тема)",
+  "lite.settings.section.input": "Мишка, тъчпад, клавиатура",
+  "lite.settings.section.input.desc": "Скорост на показалеца, докосване за щракване, превъртане и бутони. Физическа клавиатура.",
+  "login.addPhoto": "Добави снимка",
+  "settings.appearance.background.animated": "Анимиран"
 }

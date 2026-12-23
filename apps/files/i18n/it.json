@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "La condivisione dei link è disattivata. Attivala in ⋯ → Condivisione file.",
   "plugin.files.share.notEnabledLocal": "La condivisione dei link è disattivata. Attivala in ⋯ → Condivisione file, poi riprova.",
   "lite.files.share.tsSetup": "Tailscale non è ancora pronto: configuralo in Impostazioni › Remoto › Tailscale, poi torna qui.",
-  "lite.files.share.tsOpen": "Configura Tailscale"
+  "lite.files.share.tsOpen": "Configura Tailscale",
+  "lite.background.set": "Imposta come sfondo",
+  "settings.appearance.background.updated": "Immagine di sfondo aggiornata"
 }

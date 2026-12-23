@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Linkdeling er slået fra. Slå det til under ⋯ → Fildeling.",
   "plugin.files.share.notEnabledLocal": "Linkdeling er slået fra. Slå det til under ⋯ → Fildeling, og prøv igen.",
   "lite.files.share.tsSetup": "Tailscale er ikke klar endnu: konfigurer det under Indstillinger › Fjernadgang › Tailscale, og kom så tilbage hertil.",
-  "lite.files.share.tsOpen": "Konfigurer Tailscale"
+  "lite.files.share.tsOpen": "Konfigurer Tailscale",
+  "lite.background.set": "Brug som baggrund",
+  "settings.appearance.background.updated": "Baggrundsbilledet er opdateret"
 }

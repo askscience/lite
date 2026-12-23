@@ -279,5 +279,7 @@
   "plugin.files.share.offLocal": "Η κοινή χρήση συνδέσμων είναι απενεργοποιημένη. Ενεργοποιήστε την στις ⋯ → Κοινή χρήση αρχείων.",
   "plugin.files.share.notEnabledLocal": "Η κοινή χρήση συνδέσμων είναι απενεργοποιημένη. Ενεργοποιήστε την στις ⋯ → Κοινή χρήση αρχείων και δοκιμάστε ξανά.",
   "lite.files.share.tsSetup": "Το Tailscale δεν είναι ακόμη έτοιμο: ρυθμίστε το στις Ρυθμίσεις › Απομακρυσμένη πρόσβαση › Tailscale και επιστρέψτε εδώ.",
-  "lite.files.share.tsOpen": "Ρύθμιση Tailscale"
+  "lite.files.share.tsOpen": "Ρύθμιση Tailscale",
+  "lite.background.set": "Ορισμός ως φόντο",
+  "settings.appearance.background.updated": "Η εικόνα φόντου ενημερώθηκε"
 }

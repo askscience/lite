@@ -456,5 +456,9 @@
   "lite.settings.sync.relay.ask": "Adres twojego przekaźnika iroh",
   "lite.settings.sync.relay.bad": "To nie jest adres.",
   "lite.settings.sync.past": "Zastąpione przez inne komputery",
-  "lite.settings.sync.past.gone": "{name} (usunięty motyw)"
+  "lite.settings.sync.past.gone": "{name} (usunięty motyw)",
+  "lite.settings.section.input": "Mysz, touchpad, klawiatura",
+  "lite.settings.section.input.desc": "Szybkość wskaźnika, stuknięcie jako kliknięcie, przewijanie i przyciski. Klawiatura fizyczna.",
+  "login.addPhoto": "Dodaj zdjęcie",
+  "settings.appearance.background.animated": "Animowane"
 }

@@ -455,5 +455,9 @@
   "lite.settings.sync.relay.ask": "Jūsų iroh retransliatoriaus adresas",
   "lite.settings.sync.relay.bad": "Tai ne adresas.",
   "lite.settings.sync.past": "Pakeista kitų kompiuterių",
-  "lite.settings.sync.past.gone": "{name} (ištrinta tema)"
+  "lite.settings.sync.past.gone": "{name} (ištrinta tema)",
+  "lite.settings.section.input": "Pelė, jutiklinis kilimėlis, klaviatūra",
+  "lite.settings.section.input.desc": "Žymeklio greitis, spustelėjimas palietus, slinkimas ir mygtukai. Fizinė klaviatūra.",
+  "login.addPhoto": "Pridėti nuotrauką",
+  "settings.appearance.background.animated": "Animuotas"
 }
