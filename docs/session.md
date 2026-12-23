@@ -119,10 +119,22 @@ gets. Switching moves the open windows: into tiles in the order they stand on th
 screen, and back to the size and place each had (a window opened as a tile goes
 around the middle). Gap is `gaps inner`, left at the config's 4 px until it is set.
 
-A tile is resized with Super and the right button, or moved with Super and the
-left one, onto another tile to swap or split it. On plain sway the launcher opens
-when Super is let go after that (SwayFX as Lite builds it does not, see
-[packaging.md](packaging.md#swayfx)).
+Dragging the gap between two tiles resizes them. lite-bar keeps a see-through
+strip in every gap of the workspace on screen (`apps/bar/src/seams.rs`), 12 px wide
+with the usual gap: the gap and the 4 px that Lite's tiles leave to it on each side.
+It lies under the windows, so what floats is never covered. The strips are looked at
+once, 60 ms after a window or workspace event, and not otherwise. Super with the right
+button resizes a tile from anywhere in it; Super with the left one moves it onto
+another tile, to swap or split it.
+
+### The Super key
+
+sway sees no difference between a tap of Super and Super held to drag a window: the
+binding on its release runs in both cases. So the config binds Super going down and up
+to commands that do nothing (`nop lite-super down`, `up`), lite-bar hears both as
+binding events and opens the launcher for a tap only: when no window changed its place
+or size in between and, over tiles, when it was shorter than 0.6 s (a tile stays in
+its place until it is dropped).
 
 ### Gestures
 

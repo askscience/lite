@@ -32,7 +32,10 @@ client.unfocused        #1c2130 #1c2130 #9aa1b2 #1c2130 #1c2130
 bindsym $mod+Return exec $term
 bindsym $mod+d exec lite-launcher toggle
 bindsym $mod+c exec lite-chat toggle
-bindsym --release Super_L exec lite-launcher toggle
+# A tap of Super opens the launcher. lite-bar hears both of these and tells a tap from
+# Super held to move or resize a window with the mouse.
+bindsym --no-repeat Super_L nop lite-super down
+bindsym --release Super_L nop lite-super up
 bindsym $mod+q kill
 bindsym $mod+f fullscreen
 bindsym $mod+Shift+space floating toggle

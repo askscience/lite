@@ -323,9 +323,6 @@ The pins (sources checked by SHA-256, in the script):
   the blur on screen, which scales the half size picture with one bilinear
   read. `blur-saturation`: `blur_saturation` set the brightness, so the
   saturation stayed at 1.1 and a color correction pass always ran.
-  `tap-not-drag`: Super held to move or resize a window with the mouse no longer
-  counts as a tap of Super, which opens the launcher (plain sway still opens it
-  after such a drag).
 - Licenses: `/usr/share/licenses/lite-swayfx/LICENSE.swayfx`,
   `LICENSE.scenefx`, `LICENSE.wlroots` (MIT, each with its copyright notices)
   and a README naming the versions and sources. The package's license field is

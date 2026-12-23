@@ -310,8 +310,11 @@ pub struct WindowRole {
     /// It was, and the size it ended with is not taken yet: the word that it ended
     /// may come with an older size.
     pulled: bool,
-    /// Asked the compositor whether the pointer went on ([`Settle`]).
+    /// Asked the compositor whether the pointer went on ([`Settle`]), and how often.
     asking: bool,
+    asked: u8,
+    /// It did: another size came since.
+    again: bool,
     /// The full-screen (or tiled) state changed since the last surface configure: the
     /// app hears of it through [`App::configured`] even when the size stayed.
     full_changed: bool,
@@ -495,7 +498,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, asked: 0, again: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, frac })
     }
 
@@ -749,6 +752,15 @@ impl<A: App> Cx<A> {
                 region.destroy();
             }
             None => w.ui.wl.set_input_region(None),
+        }
+    }
+
+    /// The pointer is over something that drags across (`true`) or up and down: the
+    /// cursor says so until it enters another surface.
+    pub fn resize_cursor(&self, across: bool) {
+        use wp_cursor_shape_device_v1::Shape;
+        if let Some(d) = &self.cursor_dev {
+            d.set_shape(self.edges.serial(), if across { Shape::ColResize } else { Shape::RowResize });
         }
     }
 
@@ -1055,7 +1067,7 @@ impl<A: App> Runtime<A> {
         let (shm, qh) = (self.cx.shm.clone(), self.cx.qh.clone());
         for (id, slot) in self.cx.wins.iter_mut().enumerate() {
             let Some(w) = slot.as_mut() else { continue };
-            if w.configured && w.ui.ready() {
+            if w.configured && w.ui.ready() && !w.window.as_ref().is_some_and(|r| r.asking) {
                 let animate = app.animating(id) || w.ui.paced();
                 match w.window.as_mut() {
                     None => {
@@ -1495,8 +1507,13 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
         if w.configured && role.pulled {
             // sway goes on with the next step only once this one is committed.
             w.ui.wl.commit();
+            if role.asking {
+                role.again = true;
+                return;
+            }
             if role.pending != (role.size.0 + m, role.size.1 + m) {
                 if !std::mem::replace(&mut role.asking, true) {
+                    (role.asked, role.again) = (0, false);
                     conn.display().sync(qh, Settle { id: *id, sent: false });
                     let _ = conn.flush();
                 }
@@ -1514,17 +1531,28 @@ impl<A: App> Dispatch<XdgSurface, Id> for Runtime<A> {
 /// one the pointer asked for in the meantime (while the app was painting): the pulled
 /// edge trails and the opposite one shakes. An answer without a new size has it send
 /// the newest first, and only that one is taken. It asks twice: wlroots sends a new
-/// size after it is done with what the client sent, so after the first answer.
+/// size after it is done with what the client sent, so after the first answer. While
+/// sizes keep coming it asks again, up to [`Settle::MOST`] times (a few milliseconds),
+/// and the window waits with its painting: so the last size of a pull wins, however
+/// quickly the button goes up.
 struct Settle {
     id: Id,
     /// The newest size was sent before this answer.
     sent: bool,
 }
 
+impl Settle {
+    const MOST: u8 = 8;
+}
+
 impl<A: App> Dispatch<wayland_client::protocol::wl_callback::WlCallback, Settle> for Runtime<A> {
     fn event(rt: &mut Self, _: &wayland_client::protocol::wl_callback::WlCallback, _: wayland_client::protocol::wl_callback::Event, ask: &Settle, conn: &Connection, qh: &QueueHandle<Self>) {
         let Some(role) = rt.cx.win(ask.id).and_then(|w| w.window.as_mut()).filter(|r| r.asking) else { return };
-        if ask.sent {
+        if ask.sent && std::mem::take(&mut role.again) && role.asked < Settle::MOST {
+            role.asked += 1;
+            conn.display().sync(qh, Settle { id: ask.id, sent: false });
+            let _ = conn.flush();
+        } else if ask.sent {
             role.asking = false;
             rt.resized(ask.id, conn, qh);
         } else {
@@ -1570,7 +1598,10 @@ impl<A: App> Runtime<A> {
         // that resizes the window.
         let out = if role.fixed == (true, true) { 0 } else { m.min(crate::edges::OUTSIDE as u32) };
         let region = compositor.create_region(qh, ());
-        region.add((m - out) as i32, (m - out) as i32, (size.0 + 2 * out) as i32, (size.1 + 2 * out) as i32);
+        // A tile leaves its sides to the gap between it and the next.
+        let pass = if role.tiled && !role.fullscreen { crate::edges::PASS as i32 } else { 0 };
+        let from = (m - out) as i32 + pass;
+        region.add(from, from, (size.0 + 2 * out) as i32 - 2 * pass, (size.1 + 2 * out) as i32 - 2 * pass);
         w.ui.wl.set_input_region(Some(&region));
         region.destroy();
         w.configured = true;

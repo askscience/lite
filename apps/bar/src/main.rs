@@ -18,6 +18,7 @@
 //! `lite-bar tiling on|off|toggle` is the setting for a key.
 
 mod appmenu;
+mod seams;
 mod status;
 mod tiling;
 mod workspaces;
@@ -88,6 +89,8 @@ struct Bar {
     minute: u32,
     /// The focused window's menu.
     wmenu: appmenu::WindowMenu,
+    /// What drags the gaps between tiles.
+    strips: seams::Strips,
     /// The SwayFX commands last sent for the theme's blur.
     glass_sent: String,
     /// lite-notifications is installed: the bell shows.
@@ -143,6 +146,9 @@ fn sync_swayfx(sent: &mut String) {
 
 impl App for Bar {
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
+        if self.strips.has(id) {
+            return; // See-through.
+        }
         // The bar and its menu surface both start at the screen's corner.
         lite_ui::glass::set_origin(Some((0.0, 0.0)));
         if self.wmenu.is_menu(id) {
@@ -245,6 +251,15 @@ impl App for Bar {
             self.wmenu.pointer(cx, &self.text, ev);
             if !self.wmenu.is_open() {
                 cx.mark(0);
+            }
+            return;
+        }
+        if self.strips.has(id) {
+            let wmenu = &mut self.wmenu;
+            if self.strips.pointer(cx, id, ev, |s| wmenu.seam_edge(s)) {
+                self.pull_seam();
+                self.strips.drop_it();
+                self.wmenu.seam_dropped();
             }
             return;
         }
@@ -356,6 +371,10 @@ impl App for Bar {
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
+        self.pull_seam();
+        if let Some(seams) = self.wmenu.seams() {
+            self.strips.show(cx, seams);
+        }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
         for b in running {
@@ -377,6 +396,9 @@ impl App for Bar {
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
+        if id == 0 {
+            self.wmenu.screen_changed();
+        }
         self.wmenu.configured(cx, &self.text, id, w, h);
     }
 
@@ -386,6 +408,7 @@ impl App for Bar {
     }
 
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
+        self.strips.closed(id);
         if self.wmenu.is_menu(id) {
             self.wmenu.close(cx);
             cx.mark(0);
@@ -436,7 +459,16 @@ impl App for Bar {
     fn wake_in(&self) -> Option<Duration> {
         let now = Local::now();
         let ms = (60 - now.second() as u64) * 1000 - now.timestamp_subsec_millis().min(999) as u64 + 20;
-        Some(Duration::from_millis(ms))
+        let minute = Duration::from_millis(ms);
+        Some(self.wmenu.wake_in().map_or(minute, |d| d.min(minute)))
+    }
+}
+
+impl Bar {
+    fn pull_seam(&mut self) {
+        if let Some((s, to)) = self.strips.step() {
+            self.wmenu.pull_seam(&s, to);
+        }
     }
 }
 
@@ -489,6 +521,7 @@ fn main() {
                 ws_zones: Vec::new(),
                 minute: u32::MAX,
                 wmenu: appmenu::WindowMenu::new(),
+                strips: seams::Strips::default(),
                 bell: installed(bus::NOTIFICATIONS),
                 keyboard: None,
                 recording: capture_live(),

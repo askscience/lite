@@ -178,7 +178,8 @@ entries, Flatpak exports included).
 lite-launcher [open|close|toggle]
 ```
 
-The sway config binds Super (on release) and Super+D to `lite-launcher toggle`.
+Super+D runs `lite-launcher toggle`; a tap of Super does the same through lite-bar
+([session.md](session.md#the-super-key)).
 
 ## lite-quick
 

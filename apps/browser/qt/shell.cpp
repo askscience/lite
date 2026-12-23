@@ -215,6 +215,8 @@ Shell *g = nullptr;
 
 // How far the resize edges reach out of the card (lite_ui::edges::OUTSIDE).
 constexpr int EDGE = 7;
+// How much of each side a tile leaves to the gap beside it (lite_ui::edges::PASS).
+constexpr int PASS = 4;
 
 class Window : public QWidget {
 public:
@@ -236,7 +238,9 @@ public:
             // would also cut the shadow out of the painting.
             // It reaches a little out of the card, for the edges that resize.
             const int o = qMin(m, EDGE);
-            w->setMask(m ? QRegion(m - o, m - o, width() - 2 * (m - o), height() - 2 * (m - o)) : QRegion());
+            const bool full = windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized);
+            if (g->tiled && !full) w->setMask(QRegion(PASS, PASS, width() - 2 * PASS, height() - 2 * PASS));
+            else w->setMask(m ? QRegion(m - o, m - o, width() - 2 * (m - o), height() - 2 * (m - o)) : QRegion());
         }
         lb_resize(width() - 2 * m, height() - 2 * m, devicePixelRatioF(), m ? 1 : 0);
     }
