@@ -23,7 +23,7 @@ hmac = { version = "0.12", optional = true }
 sha2 = { version = "0.10", optional = true }
 argon2 = { version = "0.5", default-features = false, features = ["alloc"], optional = true }
 rand_core = { version = "0.6", features = ["getrandom"], optional = true }
-zeroize = { version = "1", optional = true }
+zeroize = { version = "1", features = ["serde"], optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 
 [dev-dependencies]

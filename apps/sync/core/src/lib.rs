@@ -14,7 +14,9 @@
 //!
 //! docs/sync.md explains the whole, and who can see what.
 
+pub mod config;
 pub mod id;
+pub mod status;
 
 #[cfg(feature = "engine")]
 pub mod clock;
@@ -24,3 +26,9 @@ pub mod crypto;
 pub mod doc;
 #[cfg(feature = "engine")]
 pub mod group;
+#[cfg(feature = "engine")]
+pub mod items;
+#[cfg(feature = "engine")]
+pub mod pair;
+#[cfg(feature = "engine")]
+pub mod store;
