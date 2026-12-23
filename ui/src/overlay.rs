@@ -20,6 +20,7 @@ use crate::widgets;
 /// dialog.
 pub fn veil(cv: &mut Canvas, r: R) {
     crate::access::veil(cv);
+    crate::motion::next(crate::motion::Kind::Dialog);
     fill_rect(cv, r.0, r.1, r.2, r.3, theme::current().color("control.backdrop"));
 }
 
@@ -148,6 +149,7 @@ impl Sheet {
         let th = theme::current();
         let radius = th.num("style.radius");
         let c = self.card;
+        crate::motion::next(crate::motion::Kind::Sheet);
         // The bottom corners hang below the window: only the top ones show.
         widgets::card(cv, (c.0, c.1, c.2, c.3 + radius), radius, th.color("palette.panel"));
         let g = self.grip;

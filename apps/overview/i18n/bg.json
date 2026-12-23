@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Търсене на прозорци",
   "lite.overview.workspace": "Работно място {number}",
+  "lite.overview.new": "Ново работно място",
   "lite.overview.empty": "Няма прозорци",
   "lite.overview.nothing": "Нищо не е намерено"
 }

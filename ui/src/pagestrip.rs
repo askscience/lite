@@ -215,7 +215,7 @@ impl PageStrip {
                 let h = hover(i);
                 let active = i == self.active;
                 access::add(cv, s, || Info::new(Role::Row, &(i + 1).to_string()).on(active));
-                widgets::highlight(cv, s, 8.0, 0.06, h);
+                widgets::highlight(cv, s, crate::data::row_radius(), 0.06, h);
                 if active {
                     canvas::fill_rrect(cv, p.0 - 3.0, p.1 - 3.0, p.2 + 6.0, p.3 + 6.0, 4.0, accent);
                 } else {

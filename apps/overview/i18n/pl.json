@@ -1,6 +1,7 @@
 {
   "lite.overview.search": "Szukaj okien",
   "lite.overview.workspace": "Obszar roboczy {number}",
+  "lite.overview.new": "Nowy obszar roboczy",
   "lite.overview.empty": "Brak okien",
   "lite.overview.nothing": "Nic nie znaleziono"
 }

@@ -17,9 +17,10 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
 
-use crate::canvas::{fill_rrect, paint, Canvas};
+use crate::canvas::{fill_circle, fill_rrect, paint, Canvas};
 use crate::geom::R;
 use crate::icons::IconFn;
+use crate::motion::{self, Follow};
 use crate::text::{Fx, Text, Weight};
 use crate::theme;
 use crate::widgets;
@@ -98,6 +99,7 @@ impl Toast {
             return;
         }
         let th = theme::current();
+        motion::next(motion::Kind::Toast);
         widgets::card(cv, r, r.3 / 2.0, th.color("palette.field"));
         let fg = if self.error { th.color("palette.danger") } else { th.color("palette.text") };
         text.draw_fit(cv, &self.msg, r.0 + 16.0, (r.1 + r.3 / 2.0 + TOAST * 0.36).round(), TOAST, Weight::Medium, fg, r.2 - 32.0);
@@ -135,6 +137,7 @@ impl Snack {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, action: Option<&str>, hover: f32, icon: impl FnOnce(&mut Canvas, f32, f32)) {
         let th = theme::current();
         let p = self.pill;
+        motion::next(motion::Kind::Toast);
         widgets::card(cv, p, p.3 / 2.0, th.color("palette.field"));
         text.draw(cv, &self.message, p.0 + 14.0, (p.1 + p.3 / 2.0 + SNACK * 0.36).round(), SNACK, Weight::Regular, th.color("palette.text"));
         if let (Some(r), Some(label)) = (self.action, action) {
@@ -156,10 +159,41 @@ pub fn progress(cv: &mut Canvas, r: R, frac: f32, dim: bool) {
     let th = theme::current();
     let radius = r.3 / 2.0;
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.slider_track"));
+    let frac = motion::follow(cv, r, 1, frac.clamp(0.0, 1.0), Follow::Amount);
     let w = (r.2 * frac.clamp(0.0, 1.0)).round();
     if w >= 1.0 {
         let c = th.color(if dim { "control.slider_inactive" } else { "control.slider_fill" });
         fill_rrect(cv, r.0, r.1, w.max(r.3), r.3, radius, c);
+    }
+}
+
+// ---------- Loading blocks ----------
+
+/// A block that stands for something still loading (LiteAura: `skeleton`): quiet, with
+/// a slow shimmer where the machine has time to spare ([`crate::motion::level`]) and
+/// still elsewhere. It repaints itself, the app does nothing for it.
+pub fn skeleton(cv: &mut Canvas, r: R, radius: f32) {
+    let light = motion::shimmer(cv, r);
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let c = theme::current().color("control.button_secondary");
+    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, crate::color::fade(c, 0.6 + 0.6 * light));
+}
+
+/// The first rows of a page of cards that is loading, from the top of `area`: a title
+/// and a line of cards `side` wide with their two lines of text.
+pub fn loading_cards(cv: &mut Canvas, area: R, side: f32) {
+    let gap = 16.0;
+    skeleton(cv, (area.0, area.1 + 8.0, 160.0_f32.min(area.2), 14.0), 7.0);
+    let n = (((area.2 + gap) / (side + gap)).floor()).clamp(1.0, 8.0) as usize;
+    let side = side.min(area.2);
+    let radius = theme::current().num("style.control_radius");
+    for i in 0..n {
+        let (x, y) = ((area.0 + i as f32 * (side + gap)).round(), area.1 + 40.0);
+        skeleton(cv, (x, y, side, side), radius);
+        skeleton(cv, (x, y + side + 12.0, side * 0.75, 10.0), 5.0);
+        skeleton(cv, (x, y + side + 30.0, side * 0.5, 8.0), 4.0);
     }
 }
 
@@ -244,7 +278,9 @@ pub struct Empty {
     body_hash: u64,
 }
 
-const ICON: f32 = 34.0;
+/// The soft disc of an empty state and the icon on it.
+const DISC: f32 = 56.0;
+const ICON: f32 = 28.0;
 const TITLE_SIZE: f32 = 16.0;
 const BODY: f32 = 13.0;
 const LINE: f32 = 19.0;
@@ -252,16 +288,20 @@ const LINE: f32 = 19.0;
 impl Empty {
     /// Lays out `body` for width `w`; returns the height the state takes.
     pub fn layout(&mut self, text: &Text, body: &str, w: f32) -> f32 {
-        let mut h = Fx::default();
-        h.write(body.as_bytes());
-        h.write_u32(theme::text_scale().to_bits());
-        let hash = h.finish();
+        let hash = Self::hash(body);
         if w != self.width || hash != self.body_hash {
             text.wrap(body, BODY, Weight::Regular, (w - 32.0).max(40.0), &mut self.lines);
             self.width = w;
             self.body_hash = hash;
         }
-        ICON + 18.0 + 26.0 + self.lines.len() as f32 * theme::line(LINE)
+        DISC + 14.0 + 26.0 + self.lines.len() as f32 * theme::line(LINE)
+    }
+
+    fn hash(body: &str) -> u64 {
+        let mut h = Fx::default();
+        h.write(body.as_bytes());
+        h.write_u32(theme::text_scale().to_bits());
+        h.finish()
     }
 
     /// Lays the state out and paints it, `icon` by its catalog name, centered in a pane `area`, at most
@@ -284,8 +324,9 @@ impl Empty {
         }
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
-        icon(cv, cx, r.1 + ICON / 2.0, th.color("palette.faint"));
-        let mut y = r.1 + ICON + 18.0 + TITLE_SIZE * 0.8;
+        fill_circle(cv, cx, r.1 + DISC / 2.0, DISC / 2.0, th.color("control.group"));
+        icon(cv, cx, r.1 + DISC / 2.0, th.color("palette.muted"));
+        let mut y = r.1 + DISC + 14.0 + TITLE_SIZE * 0.8;
         // A title wider than its pane gets smaller, down to the body's size, before it
         // is cut.
         let room = r.2 - 16.0;
@@ -295,7 +336,13 @@ impl Empty {
         text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), size, Weight::Medium, th.color("palette.text"), room);
         y += 24.0;
         let muted = th.color("palette.muted");
-        for &(a, b) in &self.lines {
+        // Two panes may share one of these: the breaks may be the other text's.
+        let mut own = Vec::new();
+        let same = Self::hash(body) == self.body_hash;
+        if !same {
+            text.wrap(body, BODY, Weight::Regular, (r.2 - 32.0).max(40.0), &mut own);
+        }
+        for &(a, b) in if same { &self.lines } else { &own } {
             if let Some(line) = body.get(a..b) {
                 text.draw_center(cv, line, cx, y.round(), BODY, Weight::Regular, muted);
             }
@@ -318,6 +365,23 @@ mod tests {
         assert!(t.expire(now + TOAST_TIME + Duration::from_millis(1)));
         assert!(!t.shown());
         assert!(!t.expire(now + TOAST_TIME * 2));
+    }
+
+    #[test]
+    fn two_panes_may_share_an_empty_state() {
+        let mut text = crate::Text::new();
+        let (a, b) = ("A long text that takes more than one line in a narrow pane", "Short");
+        let draw = |e: &Empty, text: &mut Text| {
+            let mut pm = resvg::tiny_skia::Pixmap::new(200, 200).unwrap();
+            let mut cv = Canvas::new(pm.as_mut(), 0, 0, 200, 200);
+            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), |_, _, _, _| (), "Title", a);
+            pm.data().to_vec()
+        };
+        let mut e = Empty::default();
+        e.layout(&text, a, 200.0);
+        let alone = draw(&e, &mut text);
+        e.layout(&text, b, 200.0);
+        assert!(draw(&e, &mut text) == alone, "the other text's line breaks");
     }
 
     #[test]

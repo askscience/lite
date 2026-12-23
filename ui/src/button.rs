@@ -105,6 +105,9 @@ impl<'a> Button<'a> {
         access::add(cv, r, || Info::button(self.label).disabled(self.disabled));
         let _parts = access::quiet(cv);
         let th = theme::current();
+        let down = if self.disabled { 0.0 } else { crate::motion::pressed(cv, r, hover) };
+        // A press takes the ground in by a pixel; the label stays where it is.
+        let r = (r.0 + down, r.1 + down, r.2 - 2.0 * down, r.3 - 2.0 * down);
         let radius = th.num("style.control_radius").min(r.3 / 2.0);
         let fg = match self.kind {
             _ if self.disabled => {
@@ -136,6 +139,8 @@ impl<'a> Button<'a> {
                 th.color("palette.danger")
             }
         };
+        press_layer(cv, r, radius, down);
+        let r = (r.0 - down, r.1 - down, r.2 + 2.0 * down, r.3 + 2.0 * down);
         let (lw, iw) = (self.label_w(text), self.icon_w());
         let max = (r.2 - 16.0 - iw).max(8.0);
         let mut x = (r.0 + (r.2 - (lw.min(max) + iw)) / 2.0).round();
@@ -147,6 +152,13 @@ impl<'a> Button<'a> {
         if !self.label.is_empty() {
             text.draw_fit(cv, self.label, x, (cy + self.size * 0.36).round(), self.size, Weight::Medium, fg, max);
         }
+    }
+}
+
+/// What a press lays over a button's ground.
+fn press_layer(cv: &mut Canvas, r: R, radius: f32, down: f32) {
+    if down > 0.004 {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(theme::current().color("control.hover"), 0.10 * down));
     }
 }
 
@@ -302,6 +314,9 @@ impl<'a> IconButton<'a> {
         let _parts = access::quiet(cv);
         let th = theme::current();
         let hover = if self.disabled { 0.0 } else { hover };
+        let down = if self.disabled { 0.0 } else { crate::motion::pressed(cv, r, hover) };
+        let px = self.glyph_px(r);
+        let r = (r.0 + down, r.1 + down, r.2 - 2.0 * down, r.3 - 2.0 * down);
         let (cx, cy, d) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2.min(r.3));
         let (area, radius) = match self.corner {
             Some(c) => (r, c.min(d / 2.0)),
@@ -330,7 +345,8 @@ impl<'a> IconButton<'a> {
             }
             Face::Picture => plate(cv, rgba(0, 0, 0, 0.45 + 0.2 * hover)),
         }
-        let (px, ink) = (self.glyph_px(r), self.ink(&th));
+        press_layer(cv, area, radius, down);
+        let ink = self.ink(&th);
         match self.glyph {
             Glyph::Name(name) => {
                 icon::draw(cv, name, cx, cy, px, ink);
@@ -345,6 +361,8 @@ impl<'a> IconButton<'a> {
 pub fn icon_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, hover: f32) {
     access::add(cv, square(cx, cy, size), || Info::button(""));
     highlight(cv, square(cx, cy, size), size / 2.0, 0.10, hover);
+    let down = crate::motion::pressed(cv, square(cx, cy, size), hover);
+    press_layer(cv, square(cx, cy, size), size / 2.0, down);
 }
 
 /// The square of side `size` centered at (cx, cy).

@@ -87,6 +87,10 @@ pub enum Ease {
     InCubic,
     /// Overshoots a little and settles.
     OutBack,
+    /// LiteAura's curve, `cubic-bezier(.2, .8, .2, 1)`: away at once, a long gentle stop.
+    Glide,
+    /// A soft spring: a little past the end (3%) and back.
+    Spring,
 }
 
 impl Ease {
@@ -110,11 +114,29 @@ impl Ease {
                 let c3 = c1 + 1.0;
                 1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
             }
+            Ease::Glide => {
+                // Where the curve is at time `t`: x(u) = 0.6 u (1-u) + u^3, solved for u.
+                let mut u = t;
+                for _ in 0..6 {
+                    let x = 0.6 * u * (1.0 - u) + u * u * u;
+                    let d = 0.6 - 1.2 * u + 3.0 * u * u;
+                    u = (u - (x - t) / d).clamp(0.0, 1.0);
+                }
+                let v = 1.0 - u;
+                2.4 * v * v * u + 3.0 * v * u * u + u * u * u
+            }
+            Ease::Spring => {
+                let (d, w) = (6.0, 5.4);
+                // What is left at the end of its time goes to nothing too.
+                1.0 - (-d * t).exp() * ((w * t).cos() + d / w * (w * t).sin()) * (1.0 - t.powi(6))
+            }
         }
     }
 }
 
-/// Standard durations.
+/// Standard durations: the theme's `style.motion_fast` (hover, what leaves),
+/// `style.motion_normal` (what comes or moves) and `style.motion_slow` (a pane).
+/// These are their defaults; [`Anim::to`] looks up the theme's.
 pub const FAST: Duration = Duration::from_millis(110);
 pub const NORMAL: Duration = Duration::from_millis(180);
 pub const SLOW: Duration = Duration::from_millis(260);
@@ -146,8 +168,8 @@ impl Anim {
         if to == self.to {
             return;
         }
-        // style.animation_speed of the theme: 0 makes every motion instant.
-        let dur = dur.mul_f32(crate::theme::anim_factor());
+        // The theme's durations; reduced motion makes every motion instant.
+        let dur = crate::theme::anim_dur(dur);
         let now = now();
         let cur = self.value_at(now);
         // A partly done motion that turns back takes only the part it needs.
@@ -261,10 +283,42 @@ mod tests {
 
     #[test]
     fn ease_ends() {
-        for e in [Ease::Linear, Ease::OutCubic, Ease::OutQuint, Ease::InOutCubic, Ease::InCubic, Ease::OutBack] {
+        for e in [Ease::Linear, Ease::OutCubic, Ease::OutQuint, Ease::InOutCubic, Ease::InCubic, Ease::OutBack, Ease::Glide, Ease::Spring] {
             assert!(e.apply(0.0).abs() < 1e-5, "{e:?}");
             assert!((e.apply(1.0) - 1.0).abs() < 1e-5, "{e:?}");
         }
+    }
+
+    #[test]
+    fn glide_is_the_css_curve() {
+        // cubic-bezier(.2, .8, .2, 1) as a browser gives it.
+        for (t, v) in [(0.1, 0.396), (0.25, 0.767), (0.5, 0.946), (0.75, 0.991)] {
+            let g = Ease::Glide.apply(t);
+            assert!((g - v).abs() < 0.01, "{t}: {g}");
+        }
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let g = Ease::Glide.apply(i as f32 / 100.0);
+            assert!(g >= last - 1e-4 && g <= 1.0 + 1e-4);
+            last = g;
+        }
+    }
+
+    #[test]
+    fn the_spring_goes_a_little_too_far_and_comes_back() {
+        let most = (0..=100).map(|i| Ease::Spring.apply(i as f32 / 100.0)).fold(0.0, f32::max);
+        assert!(most > 1.005 && most < 1.06, "{most}");
+        assert!((Ease::Spring.apply(0.97) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_motion_turns_back_from_where_it_is() {
+        let mut a = Anim::new(0.0);
+        a.to(1.0, Duration::from_millis(400), Ease::Linear);
+        std::thread::sleep(Duration::from_millis(60));
+        let v = a.value();
+        a.to(0.0, Duration::from_millis(400), Ease::Linear);
+        assert!((a.value() - v).abs() < 0.2 && a.value() < 0.9, "{v} then {}", a.value());
     }
 
     #[test]

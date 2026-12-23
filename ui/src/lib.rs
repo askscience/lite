@@ -27,6 +27,8 @@
 //! - [`media`]: artwork cards, shelves and the hero banner of media homes.
 //! - [`video`]: a video picture and its overlay on subsurfaces of a window
 //!   (frames shown from a decoding thread, scaled by the compositor).
+//! - [`sprites`]: pictures on subsurfaces that the compositor moves, scales and
+//!   fades, so an animation paints nothing.
 //! - [`mapview`]: the viewport of a map (Web Mercator, zoom, bearing) over a
 //!   picture drawn elsewhere; [`column`]: a scrolling column of controls, the side
 //!   panel of a window.
@@ -52,7 +54,8 @@
 //!
 //! The control modules follow LiteAura's shared web UI (`web/ui/components`): a
 //! component of `feedback.js` is in [`feedback`], and so on.
-//! - [`anim`]: time-based animations with easing, and hover fades.
+//! - [`anim`]: time-based animations with easing, and hover fades. [`motion`]: what
+//!   opens, closes or changes on a surface moves there by itself, for every app.
 //! - [`Surface`]: a wl_shm surface with a persistent back buffer, damage tracking per
 //!   buffer, zero-copy RGBA upload when the compositor takes it, frame callbacks
 //!   for animations paced by the display, and fades done by the compositor
@@ -128,6 +131,7 @@ pub mod mapview;
 pub mod markdown;
 pub mod media;
 pub mod menu;
+pub mod motion;
 pub mod nav;
 pub mod notification;
 pub mod objects;
@@ -149,6 +153,7 @@ pub mod screenmap;
 pub mod recents;
 pub mod scroll;
 pub mod sidecolumn;
+pub mod sprites;
 pub mod stepgrid;
 pub mod surface;
 pub mod swatches;

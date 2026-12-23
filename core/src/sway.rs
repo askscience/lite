@@ -31,6 +31,9 @@ pub struct Win {
     pub visible: bool,
     pub fullscreen: bool,
     pub floating: bool,
+    /// Its name for programs that capture windows (ext-foreign-toplevel-list; sway
+    /// 1.11 and later, else empty).
+    pub handle: String,
 }
 
 pub struct Ipc {
@@ -91,6 +94,7 @@ fn walk(node: &Value, out: &mut Vec<Win>) {
             visible: node["visible"].as_bool().unwrap_or(false),
             fullscreen: node["fullscreen_mode"].as_i64().unwrap_or(0) != 0,
             floating: node["type"].as_str() == Some("floating_con"),
+            handle: node.get("foreign_toplevel_identifier").and_then(Value::as_str).unwrap_or("").to_string(),
         });
     }
     for key in ["nodes", "floating_nodes"] {

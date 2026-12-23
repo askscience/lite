@@ -85,11 +85,13 @@ a new program can use it without lite-core.
 | `theme` | the theme engine: keys, JSON files, references, watching ([theming.md](theming.md)) |
 | `glass` | frosted glass behind the bar, dock, menus, panels and windows: `fill`, `card`, `fill_window` (a window body), `body`, `mode`; the compositor's blur (SwayFX commands, `ext-background-effect-v1` regions) or a blurred wallpaper copy cached on disk, with the windows' places followed through sway IPC ([theming.md](theming.md#glass)) |
 | `anim` | `Anim` (a value moving over time with easing), `Fades` (hover fades) |
+| `motion` | what opens, closes or changes moves by itself, from the finished picture ([Animations](#animations)): `level`, `chosen` |
 | `keypad` | the parts of an on-screen keyboard (LiteAura's `keyboard.css`): `cap` (a key: letter, function, bare, ink), `Rows` (keys of a row by weight, on whole pixels), `slot` (the suggestion strip), `Variants` (the accents over a held key: `open`, `slide`, `chosen`) |
 | `typing` | typing into other programs on a second connection: `Typer` (`text`, `backspace`, `enter` through zwp_virtual_keyboard_v1, with a keymap made for the characters asked for), and `field()`: the focused text field as its program describes it (text around the caret, private or not) through zwp_input_method_v2 |
 | `access` | what is on a surface as a tree of roles and names ([The keyboard](#the-keyboard)): `add`, `Info`, `Role`, `Tree` |
 | `nav` | the keyboard going from control to control on that tree, `Targets` for the hit lists of apps |
 | `keys` | `Keymap`, `Key`: keyboard through the XKB keymap (kbvm), key codes (`code::F1` to `code::F12` and `code::INSERT` among them), `Keymap::ctrl`/`shift` |
+| `sprites` | pictures the compositor moves, scales and fades over or under a surface, with nothing repainted: `Stage::new(&surface)`, `Picture` (wl_shm, painted once), `Sprite` (`show`, `place`, `fade`, `above`, `below`); what is set takes effect with the surface's next frame, all at once. `Stage::moves` is false where the compositor cannot (no subsurfaces, wp_viewporter or wp_alpha_modifier): paint at rest there (lite-overview) |
 | `surface` | `Surface`: wl_shm buffers, damage, frame callbacks |
 | `hosted` | `Hosted`: lite-ui drawing into a buffer another toolkit shows (lite-browser's Qt window): device-pixel RGBA, paints only the damaged area; `turn` wraps one event of the host's loop; `frame_tile` and `round_top_corners` give the host the window card and shadow ([Drawing for another toolkit](#drawing-for-another-toolkit)) |
 | `color` | `rgba`, `mix`, `fade`, `over`, HSV (`to_hsv`, `from_hsv`) |
@@ -1156,7 +1158,13 @@ empty.paint_in(cv, &mut text, pane, "ui/doc", title, body);        // alone in a
 
 // While loading: mark the spinner's square on every tick (animating = true).
 feedback::spinner(cv, cx, cy, 22.0, feedback::spinner_angle(started.elapsed()), muted);
+// A grid or a shelf still loading: quiet blocks where the cards will be, over `alpha`.
+feedback::loading_cards(cv, area, card_side);
+feedback::skeleton(cv, r, 6.0);
 ```
+
+The blocks stand still; on a machine with a GPU compositor a light passes over
+them, and only their own area is painted.
 
 ### chart
 
@@ -1446,7 +1454,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `dialog.js` | `dialog`: `Confirm` (confirmDialog), `Prompt` (promptDialog), `Form` (formDialog); `place`/`frame`/`body`/`buttons` for other dialogs |
 | `editorial.js` | `editorial`: `eyebrow`, `hairline` (hairlineList), `two_lines` (hairlineRow), `large_title` (largeTitle); metaLine: not yet |
 | `element.js` | not needed (a DOM helper) |
-| `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`, `spinner` (spinner); skeleton: not yet |
+| `feedback.js` | `feedback`: `Toast` (toast), `Snack`, `progress`, `Empty` (emptyState), `badge`, `spinner` (spinner), `skeleton` and `loading_cards` (skeleton) |
 | `field.js` | `field`: `TextField` (field, input), `checkbox`, `Spin` (number and time inputs); `textarea::TextArea` (textarea); `menu::Select` (selectControl, select); `widgets::switch` (toggle); `widgets::slider` (slider); `datepicker` (date inputs); `ToggleRow` (toggleRow); `search_bar` (searchBar) |
 | `glow.js` | not yet (costly on the CPU) |
 | `layout.js` | `toolbar` (with `compact` and `fold`): `compact::Toolbar`; controlGroup, controlCard: `layout` (settings rows: `Row`, `place`, `paint_row`, `heading`, `group_card`); controlGrid: not yet |
@@ -1595,6 +1603,50 @@ the rest of the system's fonts come after it. The emoji font is the package
 
 ## Animations
 
+Apps write no code for the usual motions. While a surface is painted, its
+controls tell the `motion` module what they are, and the surface compares that
+with the paint before. What is new, gone or changed since a press or a key
+moves:
+
+| What | Motion | Time |
+|---|---|---|
+| menu, popover, select | fades in from the side of its button, over `style.motion_distance` | normal; closing: fast |
+| dialog | rises a little while the veil fades in | normal; closing: fast |
+| sheet | slides from its edge | normal; closing: fast |
+| toast, snack | from its edge, with nobody asking | normal; closing: fast |
+| another page (a tab, an entry of a sidebar) | the old picture fades into the new, only where they differ | 0.8 of normal |
+| another theme | the same over the whole window | 1.3 of normal |
+| switch, segments, tabs, progress | the knob, the pill or the bar goes to its new place | fast to normal |
+| button, chip | a pressed layer, 1 px smaller, at once | none in, fast out |
+| window | fades in, by the compositor (`wp_alpha_modifier`) | normal |
+
+With a GPU compositor and a machine that is not slow (`motion::level()` is
+`Rich`) menus and dialogs also grow from .985, the rows of a list shown for the
+first time follow each other, meters glide and loading blocks shimmer.
+
+How it works: the app paints the finished picture once, as without motion. The
+frames of the motion blend the pixels that were on screen into it and move the
+layer by whole pixels; no text is painted again and the last frame is the
+finished picture itself. Click targets, focus and the access tree are in their
+final state from the first frame. A motion that is cut short starts the next
+from the pixels on screen. Scrolling or dragging ends it.
+
+The time each frame took is measured. When frames come late a large motion is
+cut to its layer and then dropped, and allowed again when there is room; small
+ones (a menu) always move. At rest nothing runs and the copied pixels are gone.
+
+`style.reduced_motion` (Settings, Appearance) and `style.animation_speed` 0 turn
+all of it off, at once.
+
+- An app that draws its own navigation list calls `motion::chosen(cv, row)` for
+  the entry that is chosen; `data::nav_ground`, `tabs` and `segment` do it.
+- `anim::FAST`, `NORMAL` and `SLOW` are the theme's `style.motion_fast`,
+  `style.motion_normal` and `style.motion_slow`; use them and not numbers.
+- `scripts/motion-test.py` prints the frames, times and CPU of each motion in a
+  private sway, and makes a strip of its frames.
+
+For a motion of the app's own:
+
 ```rust
 let mut a = Anim::new(0.0);
 a.to(1.0, anim::NORMAL, Ease::OutCubic);   // start moving
@@ -1665,6 +1717,7 @@ window opens and shrinks like lite-ui's.
 | `LITE_UI_FONT_DIR` | a folder searched first for the Roboto files |
 | `LITE_UI_TRACE=1` | prints the area, time, scale and the gap since the previous frame of every frame on stderr |
 | `LITE_UI_TRACE_INPUT=1` | prints every wl_pointer event, what the runtime handed the app, each window's card size and shadow margin, and the clicks apps report as acted (`app::trace_input`), on stderr; for `scripts/click-test.py` |
+| `LITE_UI_MOTION` | `off`, `simple` or `rich`: how much motion, whatever the machine |
 | `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |
 | `LITE_UI_TEXT_PLAIN=1` | text without x-height snapping and contrast curve (to compare) |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |

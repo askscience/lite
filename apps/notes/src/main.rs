@@ -1878,6 +1878,7 @@ impl Notes {
             }
             let on = self.view == v && self.tag.is_none();
             if on {
+                lite_ui::motion::chosen(cv, row);
                 fill_rrect(cv, row.0, row.1, row.2, row.3, 9.0, active);
             }
             widgets::highlight(cv, row, 9.0, 0.08, self.fx.get(hit));
