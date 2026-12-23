@@ -228,7 +228,12 @@ pub fn act(d: Do) -> Option<(String, bool)> {
     let began = |r: Result<(), String>| if r.is_err() { failed("common.downloadStartFailed") } else { None };
     let freed = |n: u64| Some((i18n::tf("lite.settings.models.freed", &[("size", &size(n))]), false));
     match d {
-        Do::Ask(a) => began(jobs::ask(&a)),
+        Do::Ask(a) => {
+            let r = jobs::ask(&a);
+            // The page is read again right after: by then the process has listened.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            began(r)
+        }
         Do::Engine => began(engine::job().map_or(Err(String::new()), add)),
         Do::Get(m, i) => {
             let v = m.variants.get(i)?;
@@ -627,7 +632,7 @@ impl Page {
         if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
             y = self.strata_card(cv, text, x, w, y, &s.cfg, st, hover, hits) + GAP;
         }
-        self.song_card(cv, text, x, w, y, look, s, hover, hits) + GAP
+        self.song_part(cv, text, x, w, y, look, s, hover, hits) + GAP
     }
 
     /// The chosen model: its quantizations and the plain facts of one.
@@ -741,7 +746,7 @@ impl Page {
             },
         }
         let idle = look.engine.is_some();
-        let end = self.card(cv, text, (x, y, w), "ui/settings", idle, "llama.cpp", &lines, None, &buttons, if idle { CONTROL_H + 8.0 } else { 0.0 }, hover, hits);
+        let end = self.card(cv, text, (x, y, w), "ui/settings", idle, "llama.cpp", &lines, None, &buttons, if idle { CONTROL_H + 18.0 } else { 0.0 }, hover, hits);
         if !idle {
             return end;
         }
@@ -752,41 +757,51 @@ impl Page {
         text.draw_fit(cv, l, tx, iy + CONTROL_H / 2.0 + TEXT * 0.36, TEXT, Weight::Regular, c("panel.label"), lw + 1.0);
         let sx = tx + lw + 12.0;
         self.select(cv, text, (sx, iy, 140.0f32.min(x + w - 8.0 - sx), CONTROL_H), Sel::Idle, &idle_label(s.cfg.idle_minutes), hover, hits);
-        iy + CONTROL_H
+        iy + CONTROL_H + 10.0
     }
 
-    /// YuE2, for Studio's songs.
+    /// YuE2, for Studio's songs: its size, what it takes, the download.
     #[allow(clippy::too_many_arguments)]
-    fn song_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, look: &Look, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    fn song_part(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, look: &Look, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let i = self.models.song;
-        let name = yue2::LANGUAGE_MODELS[i].0;
+        let (name, bytes) = (yue2::LANGUAGE_MODELS[i].0, yue2::LANGUAGE_MODELS[i].1);
         let ready = look.song_ready[i];
-        let mut lines = vec![(i18n::t("settings.music.hint").to_string(), false)];
-        let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
-        if ready {
-            lines.push((i18n::t("settings.music.modelReady").into(), false));
-        } else if !yue2::portable() {
-            lines.push((t("noSongs").into(), false));
-        } else {
-            let all = yue2::ENGINE_BYTES + yue2::LANGUAGE_MODELS[i].1 + yue2::SHARED.iter().map(|f| f.1).sum::<u64>();
-            lines.push((i18n::tf("lite.settings.music.size", &[("size", &format!("{:.1}", all as f64 / 1e9))]), false));
-            lines.push((i18n::t("lite.settings.music.time").into(), false));
-            if engine::needs_runtime() {
-                lines.push((t("cpuOnly").into(), false));
-            }
-            lines.push((i18n::tf("lite.settings.models.from", &[("hosts", &hosts(["https://github.com/"].into_iter(), true))]), false));
-        }
-        lines.push((t("nonCommercial").into(), false));
-        if !ready && yue2::portable() && !s.jobs.iter().any(|j| j.kind == jobs::Kind::Song && j.state != State::Failed) {
-            buttons.push((AiHit::Local(L::Song), i18n::t("common.download"), icons::download, ButtonKind::Secondary));
-        }
-        if look.songs.contains(&name) {
-            buttons.push((AiHit::Local(L::SongDelete), i18n::t("settings.models.delete"), icons::trash, ButtonKind::Ghost));
-        }
-        let end = self.card(cv, text, (x, y, w), "ui/music", ready, "YuE2", &lines, None, &buttons, CONTROL_H + 8.0, hover, hits);
+        let here = look.songs.contains(&name);
         let (_, labels, chosen) = self.options(Sel::Song);
-        self.select(cv, text, (x + 46.0, end + 2.0, (w - 46.0 - PAD).min(320.0), CONTROL_H), Sel::Song, chosen.and_then(|i| labels.get(i)).map_or("", String::as_str), hover, hits);
-        end + CONTROL_H + 8.0
+        y = self.label(cv, text, x, y, w, "YuE2");
+        let sw = if here { w - ICON_BTN - 6.0 } else { w };
+        self.select(cv, text, (x, y, sw, CONTROL_H), Sel::Song, chosen.and_then(|i| labels.get(i)).map_or("", String::as_str), hover, hits);
+        if here {
+            let (bx, cy) = (x + w - ICON_BTN / 2.0, y + CONTROL_H / 2.0);
+            let h = AiHit::Local(L::SongDelete);
+            tool_button(cv, bx, cy, ICON_BTN, icons::trash, fg(), hover(h));
+            hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), h));
+        }
+        y += CONTROL_H;
+
+        let mut lines = vec![i18n::t("settings.music.hint").to_string()];
+        if ready {
+            lines.push(i18n::t("settings.music.modelReady").into());
+        } else if !yue2::portable() {
+            lines.push(t("noSongs").into());
+        } else {
+            let all = yue2::ENGINE_BYTES + bytes + yue2::SHARED.iter().map(|f| f.1).sum::<u64>();
+            lines.push(i18n::tf("lite.settings.music.size", &[("size", &format!("{:.1}", all as f64 / 1e9))]));
+            lines.push(i18n::t("lite.settings.music.time").into());
+            if engine::needs_runtime() {
+                lines.push(t("cpuOnly").into());
+            }
+            lines.push(i18n::tf("lite.settings.models.from", &[("hosts", &hosts(["https://github.com/"].into_iter(), true))]));
+        }
+        lines.push(t("nonCommercial").into());
+        for l in &lines {
+            y += hint(cv, text, x, y, w, l, false, &mut self.lines);
+        }
+        if ready || !yue2::portable() {
+            return y;
+        }
+        let busy = self.acting || s.jobs.iter().any(|j| j.kind == jobs::Kind::Song && j.state != State::Failed);
+        self.get_button(cv, text, x, y + 8.0, L::Song, busy, hover, hits)
     }
 }
 

@@ -148,12 +148,6 @@ impl Files {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    pub fn put(&self, path: &str, data: Vec<u8>) {
-        let mut s = self.shelf.lock().unwrap();
-        s.files.retain(|f| f.0 != path);
-        s.files.push((path.to_string(), data));
-    }
-
     /// The next `times` answers stop after `bytes`.
     pub fn cut(&self, bytes: usize, times: u32) {
         self.shelf.lock().unwrap().cut = (bytes, times);

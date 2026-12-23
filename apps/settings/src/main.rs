@@ -1105,7 +1105,7 @@ impl SettingsApp {
                 return;
             }
             Some(Hit::Ai(h)) => {
-                if matches!(h, AiHit::Local(assistant::L::Open | assistant::L::Back)) {
+                if matches!(h, AiHit::Local(assistant::L::Open | assistant::L::Back | assistant::L::Get | assistant::L::Engine | assistant::L::Song)) {
                     self.v.scroll.jump(0.0);
                 }
                 if self.v.ai.click(h, &self.v.text, x, self.v.win) {
