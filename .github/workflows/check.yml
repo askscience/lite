@@ -30,6 +30,7 @@ jobs:
       swayfx: ${{ steps.pick.outputs.swayfx }}
       browser: ${{ steps.pick.outputs.browser }}
       games: ${{ steps.pick.outputs.games }}
+      qwen: ${{ steps.pick.outputs.qwen }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -369,3 +370,63 @@ jobs:
           path: swayfx-out/lite-swayfx-*
           if-no-files-found: error
           retention-days: 3
+
+  # The engine of Qwen3-TTS (voice/native/qwen-tts.sh), only when a message says
+  # [build: qwen-tts]: it is built once, and ai/src/qwen_tts.rs pins the bytes.
+  qwen-tts:
+    needs: changed
+    if: needs.changed.outputs.qwen == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - libc: gnu
+            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7
+          - libc: musl
+            image: alpine:3.24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:/lite:ro" -v "$PWD/qwen-tts-out:/out" "${{ matrix.image }}" \
+            sh /lite/voice/native/qwen-tts.sh /work /out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwen-tts-${{ matrix.libc }}
+          path: |
+            qwen-tts-out/lite-qwen-tts-*
+            qwen-tts-out/LICENSE-qwen-tts.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  # It starts and finds the processor and Vulkan on each distribution; no model.
+  qwen-tts-check:
+    needs: qwen-tts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { libc: gnu, image: "debian:11" }
+          - { libc: gnu, image: "debian:13" }
+          - { libc: gnu, image: "fedora:43" }
+          - { libc: gnu, image: "fedora:latest" }
+          - { libc: musl, image: "alpine:3.20" }
+          - { libc: musl, image: "alpine:3.24" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwen-tts-${{ matrix.libc }}
+          path: a
+      - name: Try it in ${{ matrix.image }}
+        run: |
+          set -eu
+          (cd a && sha256sum -c ./*.sha256)
+          docker run --rm -v "$PWD:/lite:ro" "${{ matrix.image }}" \
+            sh -c 'sh /lite/voice/native/qwen-tts/check.sh /lite/a/lite-qwen-tts-*.tar.gz' | tee log
+          grep -q -- "-- passed" log
