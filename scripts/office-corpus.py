@@ -320,7 +320,10 @@ def one(exe, app, f, out, secs, mem):
             r["check"] = f"{type(x).__name__}: {x}"
         return r
     try:
-        kind = next(x for x in d.glob("same.*")).suffix
+        copy = next(d.glob("same.*"), None)
+        if copy is None:
+            return r  # only converted
+        kind = copy.suffix
         read = READERS[kind]
         old = read(parts(f))
         for how in ("same", "edit"):

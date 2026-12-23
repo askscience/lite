@@ -760,8 +760,15 @@ impl<'s> Eval<'s> {
             let k = match (parse_ref(word), col, s) {
                 (Some(p), _, Some(sheet)) => Key { sheet, row: p.row, col: p.col },
                 (None, Some(col), Some(sheet)) => Key { sheet, row: if joined { MAX_ROWS } else { 1 }, col },
-                _ => continue,
+                _ => {
+                    last = None;
+                    continue;
+                }
             };
+            // The other end is of a sheet that is not there.
+            if joined && last.is_none() {
+                continue;
+            }
             match last.filter(|_| joined) {
                 Some(a) => {
                     out.pop();
