@@ -625,7 +625,9 @@ file without rewriting the rest. Loss, versions and messages as lite-word.
 
 Data: the user's decks and `~/.local/share/lite/impress/`. `deck_id` is a file's
 path or title, `index` a slide from 0. Object ids stay the same between calls;
-picture ids (`media:p1`) are those of the last `slide_read`. Loss, versions and
+picture ids (`media:p1`) are those of the last `slide_read`. A deck of another
+program keeps its design: title and bullets go to its own places, `elements` are
+its objects. Loss, versions and
 messages as lite-word. A deck's title is its file name: `slide_write` takes no
 `title` (LiteAura's did).
 

@@ -344,7 +344,7 @@ impl Edits {
 
 /// An OpenDocument part with the prefixes it uses declared.
 pub fn declare(xml: &str) -> Option<String> {
-    const NAMES: [(&str, &str); 14] = [
+    const NAMES: [(&str, &str); 19] = [
         ("office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0"),
         ("text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0"),
         ("style", "urn:oasis:names:tc:opendocument:xmlns:style:1.0"),
@@ -358,13 +358,18 @@ pub fn declare(xml: &str) -> Option<String> {
         ("xlink", "http://www.w3.org/1999/xlink"),
         ("dc", "http://purl.org/dc/elements/1.1/"),
         ("meta", "urn:oasis:names:tc:opendocument:xmlns:meta:1.0"),
+        ("chart", "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"),
+        ("anim", "urn:oasis:names:tc:opendocument:xmlns:animation:1.0"),
+        ("smil", "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0"),
+        ("script", "urn:oasis:names:tc:opendocument:xmlns:script:1.0"),
+        ("dom", "http://www.w3.org/2001/xml-events"),
         ("loext", "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"),
     ];
     let x = Xml::parse(xml).filter(|x| !x.els.is_empty())?;
     let mut tag = x.tag(0).to_string();
     for (p, uri) in NAMES {
         let key = format!("xmlns:{p}");
-        if x.attr(0, &key).is_none() && (xml.contains(&format!("<{p}:")) || xml.contains(&format!(" {p}:")) || xml.contains(&format!("\"{p}:="))) {
+        if x.attr(0, &key).is_none() && (xml.contains(&format!("<{p}:")) || xml.contains(&format!(" {p}:")) || xml.contains(&format!("\"{p}:=")) || p == "dom" && xml.contains("\"dom:")) {
             tag = set_attr(&tag, &key, Some(uri));
         }
     }
