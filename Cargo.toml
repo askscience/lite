@@ -94,6 +94,7 @@ members = [
     "apps/oorbit",
     "crates/oorbit-sim",
     "sync-idle",
+    "apps/sync",
     "apps/sync/core",
 ]
 
