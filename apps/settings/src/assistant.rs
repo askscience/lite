@@ -7,8 +7,9 @@
 //! commands and the idle time), the model for summaries, the thinking level,
 //! the provider (Ollama: its state, the model picker with delete; an
 //! OpenAI-compatible endpoint: base URL, API key, model, whether it answers),
-//! and the local model card where the hardware can run it. Under them, who
-//! writes songs for Studio ([`music`]).
+//! and the row that opens the local models. Under them, who
+//! writes songs for Studio ([`music`]). The models of this computer have a
+//! page of their own inside this one ([`models`]).
 //!
 //! Every decision is lite-ai's; this page draws and calls. The calls block
 //! (files, loopback and network requests), so they run on a worker thread
@@ -18,7 +19,10 @@
 //! Ollama and of the local model every 8 seconds (every second while a
 //! download runs), nothing while Settings is closed.
 
+mod models;
 mod music;
+
+pub use models::L;
 
 use std::io::Read;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -33,6 +37,7 @@ use lite_ai::models::{Choice, ModelList};
 use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
 use lite_ai::ollama::{self, NoDownload};
 use lite_ai::profiles::{self, ProfileSummary};
+use lite_ai::local::{self, hub};
 use lite_ai::{context, strata};
 use lite_core::theme::{accent, c, dim, fg};
 use lite_ui::anim::{Anim, Ease};
@@ -62,9 +67,12 @@ pub enum F {
     MusicKey,
     MusicPath,
     MusicModels,
+    /// The local models: what to look for, the Hugging Face token.
+    Find,
+    Token,
 }
 
-const FIELDS: [F; 11] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels];
+const FIELDS: [F; 13] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels, F::Find, F::Token];
 
 impl F {
     fn index(self) -> usize {
@@ -90,9 +98,12 @@ pub enum Sel {
     MusicWho,
     MusicSaved,
     MusicModel,
+    /// The local models: a quantization, the size of YuE2.
+    Quant,
+    Song,
 }
 
-const SELECTS: usize = 11;
+const SELECTS: usize = 13;
 
 /// The model select's last row: type a model by hand.
 const OTHER_MODEL: &str = "\u{1}other";
@@ -120,6 +131,8 @@ pub enum AiHit {
     MusicTest,
     /// A page of the service's own.
     MusicLink(&'static str),
+    /// The page of the local models.
+    Local(models::L),
     /// A row of the open menu.
     Item(usize),
 }
@@ -148,6 +161,7 @@ enum Action {
     StrataStart,
     StrataStop,
     Music(music::Change),
+    Local(models::Do),
 }
 
 enum Req {
@@ -158,6 +172,11 @@ enum Req {
     Act(Action),
     /// Whether the one who writes songs answers: free.
     MusicTest,
+    /// The page of the local models came or went.
+    Look(bool),
+    /// Hugging Face: some words, one model.
+    Search(String),
+    Model(String),
 }
 
 /// What the worker read.
@@ -172,6 +191,9 @@ pub struct Snap {
     pub job: Job,
     pub strata: Option<strata::Status>,
     pub music: music::Seen,
+    /// The downloads of models, and the rest while their page shows.
+    pub jobs: Vec<lite_ai::local::jobs::Job>,
+    pub look: Option<models::Look>,
 }
 
 enum Reply {
@@ -179,6 +201,8 @@ enum Reply {
     Toast(String, bool),
     /// What the test of the music part said.
     Tested(String, bool),
+    Found(Result<Vec<hub::Repo>, local::Failure>),
+    Model(Box<Result<hub::Model, local::Failure>>),
 }
 
 struct Worker {
@@ -206,6 +230,8 @@ impl Worker {
                     use std::io::Write;
                     let _ = (&wake_w).write(&[1]);
                 };
+                let mut looking = false;
+                let mut seen: Option<(Vec<local::library::Found>, usize)> = None;
                 while let Ok(req) = req_rx.recv() {
                     let lists = match req {
                         Req::Refresh { lists } => Some(lists),
@@ -213,6 +239,18 @@ impl Worker {
                         Req::MusicTest => {
                             let (m, err) = music::test(&Config::load());
                             send(Reply::Tested(m, err));
+                            None
+                        }
+                        Req::Look(on) => {
+                            looking = on;
+                            Some(false)
+                        }
+                        Req::Search(words) => {
+                            send(Reply::Found(hub::search(&words)));
+                            None
+                        }
+                        Req::Model(id) => {
+                            send(Reply::Model(Box::new(hub::model(&id))));
                             None
                         }
                         Req::Act(a) => {
@@ -227,7 +265,16 @@ impl Worker {
                             Some(lists)
                         }
                     };
-                    send(Reply::Snap(Box::new(snapshot(lists, &installer, unfit))));
+                    let mut snap = snapshot(lists, &installer, unfit);
+                    if looking && snap.cfg.enabled {
+                        // The folders are read again when something may have changed.
+                        let active = snap.jobs.iter().filter(|j| j.active()).count();
+                        let kept = seen.take().filter(|s| lists.is_none() && s.1 == active).map(|s| s.0);
+                        let look = models::look(&snap.cfg, kept);
+                        seen = Some((look.found.clone(), active));
+                        snap.look = Some(look);
+                    }
+                    send(Reply::Snap(Box::new(snap)));
                 }
             })
             .ok()?;
@@ -252,7 +299,7 @@ fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) ->
     let ollama = (cfg.enabled && !cfg.is_openai()).then(|| ollama::status(&cfg.ollama_url, &ollama::Layout::here(), unfit));
     let strata = cfg.enabled.then(|| strata::status(&strata::Ctx::from_env()));
     let music = music::Seen::of(&cfg);
-    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music }
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music, jobs: local::jobs::list(), look: None }
 }
 
 fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
@@ -260,6 +307,20 @@ fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
         Ok(_) => None,
         Err(e) => Some((e.to_string(), true)),
     }
+}
+
+/// Deletes one of Ollama's models.
+fn delete_ollama(name: &str) -> (bool, Option<(String, bool)>) {
+    let cfg = Config::load();
+    if ollama::delete(&cfg.ollama_base(), name).is_err() {
+        return (true, Some((i18n::t("settings.models.deleteFailed").to_string(), true)));
+    }
+    let _ = lite_ai::config::update(|c| {
+        if c.ollama_model == name {
+            c.ollama_model.clear();
+        }
+    });
+    (true, Some((i18n::t("settings.models.deleted").to_string(), false)))
 }
 
 /// Runs an action; whether the model lists must be read again, and a toast.
@@ -315,20 +376,8 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
             Ok((_, Ok(()))) => (true, None),
             _ => (false, err("settings.assistant.setupSaveFailed")),
         },
-        Action::DeleteModel(name) => {
-            let cfg = Config::load();
-            match ollama::delete(&cfg.ollama_base(), &name) {
-                Ok(()) => {
-                    let _ = lite_ai::config::update(|c| {
-                        if c.ollama_model == name {
-                            c.ollama_model.clear();
-                        }
-                    });
-                    (true, Some((i18n::t("settings.models.deleted").to_string(), false)))
-                }
-                Err(_) => (true, err("settings.models.deleteFailed")),
-            }
-        }
+        Action::DeleteModel(name) => delete_ollama(&name),
+        Action::Local(d) => (true, models::act(d)),
         Action::OllamaInstall => {
             installer.start(ollama::Layout::here(), Source::official());
             (false, None)
@@ -356,7 +405,7 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         }
         Action::StrataStart => {
             let cfg = Config::load();
-            match strata::start(&strata::Ctx::from_env(), cfg.idle_minutes) {
+            match strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, cfg.openai_model.trim()) {
                 Ok(()) => (false, None),
                 Err(e) => (false, Some((e, true))),
             }
@@ -376,6 +425,7 @@ pub enum Dialog {
     DeleteModel(Confirm, String),
     MusicName(Prompt),
     MusicDelete(Confirm, String),
+    Local(Confirm, models::Do),
 }
 
 /// How often the local state is asked while the page shows.
@@ -428,6 +478,7 @@ pub struct Page {
     tested: Option<(String, bool)>,
     /// It is being asked.
     testing: bool,
+    models: models::Models,
 }
 
 impl Default for Page {
@@ -436,6 +487,7 @@ impl Default for Page {
         fields[F::Name.index()].max_len = 32;
         fields[F::Key.index()].secret = true;
         fields[F::MusicKey.index()].secret = true;
+        fields[F::Token.index()].secret = true;
         fields[F::Ctx.index()].allow = Some(|c| c.is_ascii_digit());
         fields[F::Ctx.index()].max_len = 8;
         for f in [F::Start, F::Stop] {
@@ -465,6 +517,7 @@ impl Default for Page {
             typed_model: false,
             tested: None,
             testing: false,
+            models: models::Models::default(),
         }
     }
 }
@@ -512,7 +565,7 @@ impl Page {
     }
 
     fn job_running(&self) -> bool {
-        self.snap.as_ref().is_some_and(|s| s.job.running())
+        self.snap.as_ref().is_some_and(|s| s.job.running() || s.jobs.iter().any(|j| j.active()))
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -569,6 +622,14 @@ impl Page {
                 Reply::Tested(m, err) => {
                     self.testing = false;
                     self.tested = Some((m, err));
+                    changed = true;
+                }
+                Reply::Found(r) => {
+                    self.models.found_list(r);
+                    changed = true;
+                }
+                Reply::Model(r) => {
+                    self.models.found_model(*r);
                     changed = true;
                 }
                 Reply::Toast(m, err) => {
@@ -673,6 +734,14 @@ impl Page {
                 }
             }
             F::MusicUrl | F::MusicKey | F::MusicPath | F::MusicModels => self.commit_music(&s.cfg),
+            F::Find => self.find_models(),
+            F::Token => {
+                let v = self.text_of(F::Token);
+                self.fields[F::Token.index()].set("");
+                if !v.is_empty() {
+                    self.act(Action::Local(models::Do::Token(v)));
+                }
+            }
             F::Ctx | F::Start | F::Stop => {
                 let Some(p) = s.profiles.iter().find(|p| p.active) else { return };
                 let Some(ctx) = context::parse_tokens(&self.text_of(F::Ctx)).filter(|n| context::check_tokens(*n).is_ok()) else {
@@ -705,6 +774,10 @@ impl Page {
         }
         if self.menu.is_some() && k.code == keys::code::ESC {
             self.menu = None;
+            return true;
+        }
+        if self.focus.is_none() && self.models.open && k.code == keys::code::ESC {
+            self.close_models();
             return true;
         }
         let Some(f) = self.focus else { return false };
@@ -791,6 +864,7 @@ impl Page {
                     self.dialog = Some(Dialog::DeleteModel(c, m));
                 }
             }
+            AiHit::Local(l) => self.click_models(l, &s, text, win),
             AiHit::OllamaInstall => self.act(Action::OllamaInstall),
             AiHit::OllamaCancel => self.act(Action::OllamaCancel),
             AiHit::OllamaStart => self.act(Action::OllamaStart),
@@ -852,6 +926,7 @@ impl Page {
                 for p in presets::offered(self.tier) {
                     values.push(format!("preset:{}", p.id));
                     labels.push(match p.kind {
+                        _ if p.id == "lite" => i18n::t("lite.settings.models.title").to_string(),
                         Kind::Remote => p.name.to_string(),
                         Kind::Local => i18n::tf("lite.settings.ai.localServer", &[("name", p.name)]),
                     });
@@ -874,6 +949,10 @@ impl Page {
                 }
             }
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::options(sel, cfg, &mut values, &mut labels),
+            Sel::Quant | Sel::Song => {
+                let i = self.model_options(sel, &mut values, &mut labels);
+                return (values, labels, Some(i));
+            }
             Sel::Idle | Sel::StrataIdle => {
                 for m in IDLE {
                     values.push(m.to_string());
@@ -897,6 +976,7 @@ impl Page {
             Sel::OpenAiModel => if self.typed_model { OTHER_MODEL.to_string() } else { cfg.openai_model.clone() },
             Sel::OllamaModel => cfg.ollama_model.clone(),
             Sel::Idle | Sel::StrataIdle => cfg.idle_minutes.to_string(),
+            Sel::Quant | Sel::Song => String::new(),
         };
         let chosen = values.iter().position(|v| *v == current);
         (values, labels, chosen)
@@ -946,6 +1026,7 @@ impl Page {
                 self.act(Action::OpenAi { base, key, model: v });
             }
             Sel::OllamaModel => self.act(Action::OllamaModel(v)),
+            Sel::Quant | Sel::Song => self.pick_model(sel, i),
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => self.act(Action::Music(music::Change::pick(sel, v))),
             Sel::Idle | Sel::StrataIdle => {
                 if let Ok(m) = v.parse() {
@@ -987,8 +1068,8 @@ impl Page {
     pub fn dialog_press(&mut self, text: &Text, x: f32, y: f32) {
         let ev = match &mut self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.press(text, x, y),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::Local(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::Local(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
             _ => DialogEvent::None,
         };
         self.dialog_event(ev);
@@ -1002,6 +1083,7 @@ impl Page {
                 Some(Dialog::DeleteSetup(_, id)) => self.act(Action::DeleteSetup(id)),
                 Some(Dialog::DeleteModel(_, m)) => self.act(Action::DeleteModel(m)),
                 Some(Dialog::MusicName(p)) => self.act(Action::Music(music::Change::SaveAs(p.value().to_string()))),
+                Some(Dialog::Local(_, d)) => self.act(Action::Local(d)),
                 Some(Dialog::MusicDelete(_, id)) => self.act(Action::Music(music::Change::Delete(id))),
                 None => {}
             },
@@ -1012,7 +1094,7 @@ impl Page {
     pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::Local(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
             None => {}
         }
     }
@@ -1020,7 +1102,7 @@ impl Page {
     pub fn dialog_buttons(&self) -> Option<[R; 2]> {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => Some([p.cancel_r, p.ok_r]),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _)) => Some([c.cancel_r, c.ok_r]),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::Local(c, _)) => Some([c.cancel_r, c.ok_r]),
             None => None,
         }
     }
@@ -1046,6 +1128,9 @@ impl Page {
             return y + 30.0;
         };
         let cfg = &s.cfg;
+        if self.models.open && cfg.enabled {
+            return self.paint_models(cv, text, x, w, y, &s, hover, hits);
+        }
 
         // AI on or off.
         if self.enabled_row.label.is_empty() {
@@ -1144,12 +1229,8 @@ impl Page {
             y = self.ollama_fields(cv, text, x, w, y, &s, hover, hits);
         }
 
-        // The local model, where the hardware can run it.
-        // Local engines only where the hardware class offers them.
-        if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
-            marks.push(("settings.assistant.local.title", y + GAP, 60.0));
-            y = self.strata_card(cv, text, x, w, y + GAP, cfg, st, hover, hits);
-        }
+        // The models of this computer, on every machine.
+        y = self.paint_models_row(cv, text, x, w, y + GAP, &s, hover, hits, marks);
         self.paint_music(cv, text, x, w, y + 2.0 * GAP, &s, hover, hits, marks)
     }
 
@@ -1484,7 +1565,7 @@ mod tests {
         }
         for k in [
             "lite.settings.ai.downloadSize", "lite.settings.ai.noGlibc", "lite.settings.ai.noArch", "lite.settings.ai.unfitSlow", "lite.settings.ai.unfitRam",
-            "lite.settings.ai.strataPortable", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
+            "lite.settings.ai.strataPortable", "lite.settings.models.title", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
             "lite.settings.music.title", "lite.settings.music.hint", "lite.settings.music.who", "lite.settings.music.none", "lite.settings.music.address", "lite.settings.music.keyOptional",
             "lite.settings.music.engine", "lite.settings.music.models", "lite.settings.music.size", "lite.settings.music.time", "lite.settings.music.small",

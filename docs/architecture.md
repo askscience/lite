@@ -10,6 +10,7 @@ lite/                    Cargo workspace
 ├── office/      lite-office  what Word, Calc and Impress share: files, versions, recovery, passwords, XML edited in place
 ├── mcp/         lite-mcp     MCP over stdio: app servers, client, catalog cache, lazy pool
 ├── audio/       lite-audio   playback and recording: symphonia decoding, ALSA through the kernel, HTTP streams
+├── video/       lite-video   video playback for Videos and the preview of Files: ffmpeg child, A/V clock, frame pacing
 ├── tailscale/   lite-tailscale  Tailscale: the shared assistant with Lite's paths, the daemon's supervisor, Funnel for apps
 ├── ai/          lite-ai      the assistant's models: settings, saved setups, Ollama, local servers, the local model
 ├── hw/          lite-hw      the machine's tier: processor, memory, graphics cards and VRAM
@@ -61,7 +62,7 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   `panes`, `back`): a window made small switches to the same compact layout as
   LiteAura's, without code of its own for it.
 - **lite-core** holds what two or more apps need: the settings file, installed
-  apps, sway IPC, machine status, strings, the shell's theme keys and built-in
+  apps, which app opens what ([default-apps.md](default-apps.md)), sway IPC, machine status, strings, the shell's theme keys and built-in
   themes, the panel host and the message helpers.
 - **lite-mcp** is the Model Context Protocol for the apps
   ([mcp.md](mcp.md)): it depends on `serde_json` only, not on lite-ui. Every
@@ -72,6 +73,9 @@ lite-core ──────► lite-ui ──► wayland-client, tiny-skia (via
   play), HTTP streams, the playback engine and the microphone
   (`lite_audio::capture`). Music's player process and lite-voice use it; it
   depends on neither lite-ui nor lite-core.
+- **lite-video** plays videos ([video.md](video.md)): an ffmpeg child decodes
+  into the shared memory of a subsurface (`lite_ui::video`), lite-audio's sink
+  keeps the time. Videos and Files use it.
 - **lite-tailscale** is Tailscale for Lite ([tailscale/README.md](../tailscale/README.md)):
   LiteAura's distro-neutral setup assistant (`crates/tsassist`, copied) with
   Lite's paths, the supervisor of the private daemon (`lite-settings

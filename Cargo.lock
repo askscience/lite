@@ -3547,6 +3547,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 name = "lite-ai"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "libc",
  "lite-hw",
  "reqwest 0.12.28",
@@ -3921,13 +3922,17 @@ dependencies = [
  "chrono",
  "image 0.24.9",
  "libc",
+ "lite-audio",
  "lite-compat",
  "lite-core",
  "lite-files-core",
+ "lite-hw",
  "lite-mcp",
  "lite-tailscale",
  "lite-ui",
+ "lite-video",
  "serde_json",
+ "zip 0.6.6",
 ]
 
 [[package]]
@@ -4685,6 +4690,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-video"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lite-audio",
+ "lite-hw",
+ "lite-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-videos"
 version = "0.1.7"
 dependencies = [
@@ -4697,6 +4713,7 @@ dependencies = [
  "lite-hw",
  "lite-mcp",
  "lite-ui",
+ "lite-video",
  "lite-videos-core",
  "serde",
  "serde_json",

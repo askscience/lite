@@ -141,6 +141,33 @@ fn this_computer_says_what_is_missing_and_runs_a_stub_engine() {
 }
 
 #[test]
+fn a_download_takes_what_is_missing_and_nothing_else() {
+    use crate::local::jobs::After;
+    let d = tempfile::tempdir().unwrap();
+    let p = MusicProfile { kind: Kind::Local, path: "/nowhere/ace-server".into(), models: d.path().to_string_lossy().into(), ..Default::default() };
+    if yue2::portable() {
+        let j = yue2::job(&p, "q8_0").unwrap();
+        assert_eq!((j.id.as_str(), j.items.len()), ("yue2/q8_0", 9));
+        assert!(j.items.iter().all(|i| i.want.url.starts_with("https://") && i.want.sha256.len() == 64 && i.copies.is_empty()));
+        assert_eq!(j.items.iter().filter(|i| i.after == After::VaeTile).count(), 1);
+        assert!(matches!(&j.items[0].after, After::Unpack(p) if p.exe == "ace-server" && p.runtime.len() == 5));
+    }
+    // An engine and the shared files are there: they are linked, one is fetched.
+    let engine = d.path().join("ace-server");
+    std::fs::write(&engine, "x").unwrap();
+    let p = MusicProfile { path: engine.to_string_lossy().into(), ..p };
+    let store = d.path().join("yue2");
+    std::fs::create_dir_all(store.join("tokenizer")).unwrap();
+    for (f, _) in yue2::SHARED {
+        std::fs::write(store.join(f), "x").unwrap();
+    }
+    let j = yue2::job(&p, "").unwrap();
+    assert_eq!(j.items.iter().map(|i| i.copies.len()).collect::<Vec<_>>(), [1, 1, 1, 1, 1, 1, 1, 0]);
+    std::fs::write(store.join("yue2-lm-Q4_K_M-imat.gguf"), "x").unwrap();
+    assert!(yue2::job(&p, "").is_none());
+}
+
+#[test]
 fn elevenlabs() {
     let s = Server::start(vec![("GET /v1/user/subscription", 200, b"{\"character_count\":10,\"character_limit\":100}".to_vec()), ("POST /v1/music", 200, b"ID3 mp3".to_vec())]);
     let p = profile(Kind::ElevenLabs, &s);

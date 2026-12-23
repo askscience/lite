@@ -538,7 +538,7 @@ fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: u
     out
 }
 
-/// Opens a link with the desktop's handler (web, mail and phone links only).
+/// Opens a link with its app (web, mail and phone links only).
 fn open_link(url: &str) {
     let url = url.trim();
     let url = if url.starts_with("www.") { format!("https://{url}") } else { url.to_string() };
@@ -546,7 +546,7 @@ fn open_link(url: &str) {
     if !["http://", "https://", "mailto:", "tel:"].iter().any(|p| lower.starts_with(p)) {
         return;
     }
-    let _ = std::process::Command::new("sh").args(["-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", &url]).status();
+    lite_core::open::later(url);
 }
 
 fn settings_path() -> std::path::PathBuf {

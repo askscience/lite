@@ -359,7 +359,7 @@ fn open_link(url: &str) {
     if !["http://", "https://", "mailto:"].iter().any(|p| lower.starts_with(p)) {
         return;
     }
-    let _ = std::process::Command::new("sh").args(["-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", url]).status();
+    lite_core::open::later(url);
 }
 
 fn set_focus(ed: &mut Editor, cx: &mut Cx<Editor>, f: Focus) {

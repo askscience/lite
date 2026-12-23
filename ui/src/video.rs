@@ -23,10 +23,10 @@
 //!   blending in the compositor while only the picture shows).
 //!
 //! Positions are logical pixels in the parent surface's coordinates (a
-//! window's card starts at its margin: add [`crate::app::window_frame`] when
-//! not full screen). The subsurfaces' positions are the parent's state: they
-//! apply with the window's next commit, so the app repaints (at least a
-//! pixel of) the window after [`VideoView::place`].
+//! window's card starts at its margin: add [`crate::app::Cx::window_margin`]).
+//! The subsurfaces' positions are the parent's state: they apply with the
+//! window's next commit, so the app repaints (at least a pixel of) the window
+//! after [`VideoView::place`].
 
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering};

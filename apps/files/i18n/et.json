@@ -279,5 +279,8 @@
   "plugin.files.share.offLocal": "Linkide jagamine on välja lülitatud. Lülita see sisse: ⋯ → Failide jagamine.",
   "plugin.files.share.notEnabledLocal": "Linkide jagamine on välja lülitatud. Lülita see sisse ⋯ → Failide jagamine) ja proovi uuesti.",
   "lite.files.share.tsSetup": "Tailscale pole veel valmis: seadista see jaotises Seaded › Kaugjuurdepääs › Tailscale ja tule siis siia tagasi.",
-  "lite.files.share.tsOpen": "Seadista Tailscale"
+  "lite.files.share.tsOpen": "Seadista Tailscale",
+  "lite.files.always_open_with": "Ava alati rakendusega",
+  "lite.files.automatic": "Automaatne",
+  "lite.files.no_ffmpeg": "Selle video esitamiseks on vaja ffmpegi ja ffmpeg pole installitud"
 }

@@ -17,6 +17,9 @@
 //! Only the active language and English are read, once; a lookup is a hash probe
 //! that returns a `&'static str`, with no allocation.
 //!
+//! Each thread has its own table: one that never loaded a catalog (a worker) reads
+//! the ones the main thread loaded with [`load`], at its first message.
+//!
 //! ```no_run
 //! use lite_ui::i18n;
 //! i18n::load("lite-calculator", r#"{"plugin.calculator.widget.calculator.name": "Calculator"}"#);
@@ -27,13 +30,19 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 thread_local! {
     static TABLE: RefCell<Table> = RefCell::new(Table::default());
 }
 
+/// What the main thread loaded with [`load`], for the other threads.
+static LOADED: Mutex<Vec<(String, &'static str)>> = Mutex::new(Vec::new());
+
 #[derive(Default)]
 struct Table {
+    /// Whether this thread has looked at [`LOADED`].
+    asked: bool,
     lang: Option<&'static str>,
     /// The active language's messages.
     active: HashMap<&'static str, &'static str>,
@@ -111,7 +120,14 @@ pub fn catalog_dir(app: &str) -> Option<PathBuf> {
 /// and `english` (the app's `en.json`, usually built in with `include_str!`) as the
 /// fallback. Can be called for several catalogs (an app and a shared one); later
 /// keys win.
-pub fn load(app: &str, english: &str) {
+pub fn load(app: &str, english: &'static str) {
+    if std::thread::current().name() == Some("main") {
+        LOADED.lock().unwrap_or_else(|e| e.into_inner()).push((app.to_string(), english));
+    }
+    add(app, english);
+}
+
+fn add(app: &str, english: &str) {
     let lang = language();
     let en = parse(english);
     let active = if lang == "en" {
@@ -170,7 +186,24 @@ fn parse(src: &str) -> HashMap<&'static str, &'static str> {
         .collect()
 }
 
+/// Gives a thread with no catalog the main thread's, once.
+fn borrow_catalogs() {
+    let empty = TABLE.with(|t| {
+        let mut t = t.borrow_mut();
+        !std::mem::replace(&mut t.asked, true) && t.english.is_empty() && t.active.is_empty()
+    });
+    if empty {
+        let all = LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for (app, english) in all {
+            add(&app, english);
+        }
+    }
+}
+
 fn lookup(key: &str) -> Option<&'static str> {
+    if !TABLE.with(|t| t.borrow().asked) {
+        borrow_catalogs();
+    }
     TABLE.with(|t| {
         let t = t.borrow();
         t.active.get(key).or_else(|| t.english.get(key)).copied()
@@ -384,6 +417,13 @@ mod tests {
         assert_eq!(plural("ru", 11), "many");
         assert_eq!(plural("cs", 3), "few");
         assert_eq!(plural("ga", 8), "many");
+    }
+
+    /// A worker thread says the same words as the window, not their keys.
+    #[test]
+    fn a_worker_reads_the_main_threads_catalogs() {
+        LOADED.lock().unwrap().push(("lite-none".into(), r#"{"worker.word": "Hello"}"#));
+        assert_eq!(std::thread::spawn(|| t("worker.word").to_string()).join().unwrap(), "Hello");
     }
 
     #[test]

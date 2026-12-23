@@ -53,11 +53,12 @@ pub struct Select<'a> {
     open: bool,
     disabled: bool,
     small: bool,
+    lead: f32,
 }
 
 impl<'a> Select<'a> {
     pub fn new(label: &'a str) -> Select<'a> {
-        Select { label, icon: None, open: false, disabled: false, small: false }
+        Select { label, icon: None, open: false, disabled: false, small: false, lead: 0.0 }
     }
 
     /// `icon` instead of the chevron: what opens is not a list.
@@ -73,6 +74,12 @@ impl<'a> Select<'a> {
     /// Faint, with no hover.
     pub fn disabled(self, disabled: bool) -> Select<'a> {
         Select { disabled, ..self }
+    }
+
+    /// Room before the label ([`ICON_LEAD`]) for a picture the caller draws: an
+    /// app's icon, centred 18 px from the left edge.
+    pub fn lead(self, lead: f32) -> Select<'a> {
+        Select { lead, ..self }
     }
 
     /// Tighter, for a row of small controls (Studio's).
@@ -95,7 +102,7 @@ impl<'a> Select<'a> {
         let (size, pad, room, chevron) = if self.small { (12.0, 8.0, 30.0, 13.0) } else { (SELECT_TEXT, 10.0, 40.0, 16.0) };
         let (ink, dim) = if self.disabled { ("palette.faint", "palette.faint") } else { ("palette.text", "palette.muted") };
         let cy = r.1 + r.3 / 2.0;
-        text.draw_fit(cv, self.label, r.0 + pad, (cy + size * 0.36).round(), size, Weight::Regular, th.color(ink), (r.2 - room).max(0.0));
+        text.draw_fit(cv, self.label, r.0 + pad + self.lead, (cy + size * 0.36).round(), size, Weight::Regular, th.color(ink), (r.2 - room - self.lead).max(0.0));
         let px = match (self.small, self.icon) {
             (true, _) => 13.0,
             (_, Some(_)) => SELECT_ICON,
@@ -134,6 +141,12 @@ impl Menu {
     /// menu (the "More" menu of a toolbar), painted with [`Menu::paint_actions`].
     pub fn open_with_icons(text: &impl Metrics, items: &[String], anchor: R, bounds: (f32, f32)) -> Menu {
         Menu::open_lead(text, items, None, anchor, bounds, ICON_LEAD)
+    }
+
+    /// Choices with a picture before each (apps and their icons), the chosen one
+    /// checked: painted with [`Menu::paint_choices`].
+    pub fn open_choices(text: &impl Metrics, items: &[String], selected: Option<usize>, anchor: R, bounds: (f32, f32)) -> Menu {
+        Menu::open_lead(text, items, selected, anchor, bounds, ICON_LEAD)
     }
 
     fn open_lead(text: &impl Metrics, items: &[String], selected: Option<usize>, anchor: R, bounds: (f32, f32), lead: f32) -> Menu {
@@ -184,6 +197,19 @@ impl Menu {
         let th = theme::current();
         let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
         self.paint_rows(cv, text, hover, |_| fg, |cv, _, i, rr, _| {
+            if self.selected == Some(i) {
+                icons::check(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0, 16.0, accent);
+            }
+        });
+    }
+
+    /// Paints choices: `icon(cv, text, i, cx, cy)` draws row `i`'s picture in the
+    /// lead, a check marks the chosen one.
+    pub fn paint_choices(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, mut icon: impl FnMut(&mut Canvas, &mut Text, usize, f32, f32)) {
+        let th = theme::current();
+        let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
+        self.paint_rows(cv, text, hover, |_| fg, |cv, text, i, rr, _| {
+            icon(cv, text, i, rr.0 + 10.0 + 8.0, rr.1 + rr.3 / 2.0);
             if self.selected == Some(i) {
                 icons::check(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0, 16.0, accent);
             }

@@ -148,6 +148,34 @@ pub struct Prefill {
     pub origin: Origin,
 }
 
+impl Prefill {
+    /// What a `mailto:` link asks for (RFC 6068); `None` when it is not one.
+    /// Attachments and other headers it may name are left out.
+    pub fn mailto(link: &str) -> Option<Prefill> {
+        let scheme = link.get(..7).filter(|s| s.eq_ignore_ascii_case("mailto:"))?;
+        let (to, query) = link[scheme.len()..].split_once('?').unwrap_or((&link[scheme.len()..], ""));
+        let text = |s: &str| lite_core::open::unpercent(s).replace("\r\n", "\n").replace('\0', "");
+        // One line: a header cannot carry another.
+        let line = |s: &str| text(s).replace(['\n', '\r'], " ").trim().to_string();
+        let mut p = Prefill { to: line(to), ..Prefill::default() };
+        for (k, v) in query.split('&').filter_map(|kv| kv.split_once('=')) {
+            let add = |f: &mut String| {
+                let v = line(v);
+                *f = if f.is_empty() { v } else { format!("{f}, {v}") };
+            };
+            match k.to_ascii_lowercase().as_str() {
+                "to" => add(&mut p.to),
+                "cc" => add(&mut p.cc),
+                "bcc" => add(&mut p.bcc),
+                "subject" => p.subject = line(v),
+                "body" => p.body = text(v),
+                _ => {}
+            }
+        }
+        Some(p)
+    }
+}
+
 pub struct Compose {
     pub title: String,
     pub account_id: String,
@@ -810,6 +838,15 @@ mod tests {
         let mut c = Compose::new(&text, "acc", "me@x.org", p, 1);
         c.layout(&text, 900.0, 640.0);
         c
+    }
+
+    #[test]
+    fn a_mail_link_fills_the_message() {
+        let p = Prefill::mailto("mailto:ann@x.org,bob@x.org?cc=c%40x.org&Subject=Hello%20you%0ABcc:z@x.org&body=One%0D%0ATwo+3&attach=/etc/passwd").unwrap();
+        assert_eq!((p.to.as_str(), p.cc.as_str(), p.bcc.as_str()), ("ann@x.org,bob@x.org", "c@x.org", ""));
+        assert_eq!((p.subject.as_str(), p.body.as_str()), ("Hello you Bcc:z@x.org", "One\nTwo+3"));
+        assert_eq!(Prefill::mailto("MAILTO:?to=a@x.org").unwrap().to, "a@x.org");
+        assert!(Prefill::mailto("compose").is_none());
     }
 
     #[test]

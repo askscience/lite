@@ -24,6 +24,9 @@
 //! - [`music`]: who writes songs for Studio (this computer, a server of the
 //!   user's own, a service, one described in a file), with its own saved
 //!   profiles;
+//! - [`local`]: the models of this computer: search, quantizations, whether
+//!   one fits, download, the engine, delete;
+//! - [`daemon`]: the small processes behind Settings and the chat;
 //! - [`launch`]: local servers started on demand and stopped when idle;
 //! - [`ollama`]: the machine's Ollama or a private copy (download with a
 //!   pinned SHA-256, a supervisor), model list and delete;
@@ -37,8 +40,10 @@
 pub mod ask;
 pub mod config;
 pub mod context;
+pub mod daemon;
 pub mod http;
 pub mod launch;
+pub mod local;
 pub mod machine;
 pub mod models;
 pub mod music;

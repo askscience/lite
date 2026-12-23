@@ -307,10 +307,10 @@ pub fn baseline(r: R, size: f32) -> f32 {
     (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
-/// Opens a web address or a file with the desktop's handler.
+/// Opens a web address or a file with its app. False when nothing opens it.
 pub fn open_external(target: &str) -> bool {
     let ok = target.starts_with("http://") || target.starts_with("https://") || target.starts_with("mailto:") || target.starts_with('/');
-    ok && std::process::Command::new("xdg-open").arg(target).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok()
+    ok && lite_core::open::target(target)
 }
 
 /// Plays an audio episode in Lite's music player (`lite-music --player`, which

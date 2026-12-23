@@ -33,6 +33,16 @@ pub fn openai_models(base: &str, key: &str, timeout: Duration) -> Result<Vec<Str
     Ok(ids)
 }
 
+/// What a server serves, then what it can be started with instead.
+fn with(mut served: Vec<String>, others: Vec<String>) -> Vec<String> {
+    for m in others {
+        if !served.contains(&m) {
+            served.push(m);
+        }
+    }
+    served
+}
+
 /// The models of the provider in use, and whether its server answered. A
 /// local server that Lite starts on demand is not started for this: when it
 /// is down, its start command's models are listed.
@@ -47,7 +57,7 @@ pub fn list(cfg: &Config) -> ModelList {
             return ModelList { provider: "openai".into(), models, available: false };
         }
         return match openai_models(&base, cfg.openai_api_key.trim(), Duration::from_secs(8)) {
-            Ok(models) => ModelList { provider: "openai".into(), models, available: true },
+            Ok(models) => ModelList { provider: "openai".into(), models: with(models, launch::models(cfg, &base)), available: true },
             Err(_) => ModelList { provider: "openai".into(), models: Vec::new(), available: false },
         };
     }
@@ -91,7 +101,7 @@ pub fn choices(cfg: &Config) -> Vec<Choice> {
                         m.retain(|x| x != &p.model);
                         Err(m)
                     } else {
-                        openai_models(&base, full.api_key.trim(), t).map_err(|_| Vec::new())
+                        openai_models(&base, full.api_key.trim(), t).map(|m| if m.is_empty() { m } else { with(m, launch::models(&cfg, &base)) }).map_err(|_| Vec::new())
                     }
                 } else {
                     ollama::models(&cfg.ollama_base()).map_err(|_| Vec::new())

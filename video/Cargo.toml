@@ -1,0 +1,17 @@
+[package]
+name = "lite-video"
+version = "0.1.0"
+edition = "2021"
+description = "Video playback for Lite apps: ffmpeg decodes, frames go to a Wayland subsurface in time with the sound"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_video"
+path = "src/lib.rs"
+
+[dependencies]
+lite-ui = { path = "../ui", version = "0.1.0" }
+lite-audio = { path = "../audio", version = "0.1.0" }
+lite-hw = { path = "../hw", version = "0.1.0" }
+serde_json = "1"
+libc = "0.2"

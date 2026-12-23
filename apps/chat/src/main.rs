@@ -1317,18 +1317,10 @@ impl Chat {
         }
     }
 
-    /// Opens a link with xdg-open, or copies it when nothing can open it.
+    /// Opens a link with its app, or copies it when nothing can open it.
     fn open_link(&mut self, cx: &mut Cx<Self>, url: String) {
-        let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
-        let handler = ["http", "https", "mailto"].contains(&scheme.as_str())
-            && std::process::Command::new("xdg-mime")
-                .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
-                .stderr(std::process::Stdio::null())
-                .output()
-                .is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty());
-        if handler {
-            spawn_quiet("xdg-open", &[&url]);
-        } else {
+        let ok = lite_core::open::scheme(&url).is_some_and(|s| ["http", "https", "mailto"].contains(&s.as_str()));
+        if !(ok && lite_core::open::target(&url)) {
             if let Some(c) = self.clip.as_mut() {
                 c.set(url);
             }

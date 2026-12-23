@@ -35,6 +35,7 @@
 mod gallery;
 mod input;
 mod jobs;
+mod look;
 mod mcp;
 mod model;
 mod open;
@@ -52,7 +53,6 @@ mod widget;
 use std::collections::{HashMap, HashSet};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
@@ -68,7 +68,6 @@ use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::panes::PaneStack;
 use lite_ui::scroll::Scroll;
-use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{data::KeyValue, i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
@@ -152,6 +151,10 @@ pub enum Hit {
     /// The empty part of the folder.
     Content,
     Dlg(DHit),
+    /// A part of the preview (the side panel's or the quick look's).
+    Look(look::PHit),
+    /// Shows and hides the side panel.
+    PanelToggle,
     /// A part of a share dialog.
     Share(share_ui::SHit),
     /// A card that takes the clicks hitting nothing in it.
@@ -166,12 +169,6 @@ pub enum DHit {
     PromptCancel,
     PromptOk,
     PropsClose,
-    LookPrev,
-    LookNext,
-    LookClose,
-    ArchUp,
-    ArchExtract,
-    ArchRow(u16),
 }
 
 /// What a confirmation does.
@@ -192,24 +189,6 @@ pub enum PromptFor {
     RenameBookmark(String),
 }
 
-/// The quick look's content.
-pub enum LookBody {
-    Loading,
-    Image(Rc<Pixmap>),
-    Text(Vec<String>),
-    Archive { data: Option<Value>, dir: String, rows: Vec<(String, bool, u64)>, scroll: f32 },
-    None,
-}
-
-pub struct Look {
-    /// Index into `entries` of the file shown.
-    pub idx: usize,
-    pub body: LookBody,
-    pub gen: u64,
-    /// The box the image was asked for.
-    pub want: (u32, u32),
-}
-
 pub struct Props {
     pub modal: Modal,
     pub kv: KeyValue,
@@ -224,7 +203,8 @@ pub enum Dialog {
     Confirm(Confirm, ConfirmFor),
     Prompt(Prompt, PromptFor),
     Props(Box<Props>),
-    Look(Box<Look>),
+    /// The quick look over the window, of the entry with this path (`Files::preview`).
+    Look(String),
     /// Share link…, Shared links, File sharing (`share_ui`).
     Share(Box<share_ui::ShareUi>),
 }
@@ -251,6 +231,8 @@ pub enum Drag {
     Move { x: f32, y: f32, target: Option<String> },
     /// A rubber band, in content coordinates.
     Band { x0: f32, y0: f32, x1: f32, y1: f32, base: HashSet<String> },
+    /// In the preview: along the seek bar or the volume, or a zoomed picture.
+    Preview(look::PDrag),
 }
 
 /// Window geometry, from `view::layout`.
@@ -274,6 +256,9 @@ pub struct Lay {
     pub search: R,
     pub view_toggle: R,
     pub view_menu: R,
+    /// The side panel's button, and the panel (empty when hidden).
+    pub panel_toggle: R,
+    pub panel: R,
     pub more: R,
     pub done: R,
     pub side: R,
@@ -352,6 +337,10 @@ pub struct Files {
     pub menu_apps: Vec<open::DesktopApp>,
     pub dialogs: Vec<Dialog>,
     pub look_gen: u64,
+    /// The preview, at the side or over the window.
+    pub preview: look::Preview,
+    /// The user wants the side panel (it shows when the window is wide enough).
+    pub panel: bool,
     pub toast: Toast,
     pub toast_new: bool,
     pub panes: PaneStack<Pane>,
@@ -385,6 +374,7 @@ fn load_settings(f: &mut Files) {
     f.sort = SortKey::parse(v["sort"].as_str().unwrap_or("name"));
     f.desc = v["dir"] == "desc";
     f.places_open = v["places"] == "open";
+    f.panel = v["preview"].as_bool().unwrap_or(false);
 }
 
 impl Files {
@@ -396,6 +386,8 @@ impl Files {
             w: 0.0,
             h: 0.0,
             text: Text::new(),
+            preview: look::Preview::new(home.clone()),
+            panel: false,
             home,
             db,
             cwd: String::new(),
@@ -472,6 +464,7 @@ impl Files {
             "sort": self.sort.id(),
             "dir": if self.desc { "desc" } else { "asc" },
             "places": if self.places_open { "open" } else { "rail" },
+            "preview": self.panel,
         });
         let _ = lite_core::paths::write_atomic(&settings_path(), v.to_string().as_bytes());
     }
@@ -917,7 +910,8 @@ pub fn to_rel(home: &Path, arg: &str) -> Option<String> {
     if p.starts_with(&home) || volumes::root_containing(&p).is_some() {
         Some(fs_util::rel_display(&home, &p))
     } else {
-        None
+        // Elsewhere: the path itself (`model::abs` takes it as it is).
+        Some(p.to_string_lossy().into_owned())
     }
 }
 
@@ -940,11 +934,15 @@ fn main() {
     // `lite-files [path]`: a running window opens the path; otherwise this one starts there.
     let cmd = match args.first() {
         // A widget starting the app passes its message (`open <rel>`, `look <rel>`).
-        Some(m) if m.starts_with("open ") || m.starts_with("look ") => m.clone(),
-        Some(p) if p != "show" => match to_rel(&home, p) {
-            Some(rel) => format!("open {rel}"),
-            None => "show".into(),
-        },
+        Some(m) if ["open ", "look ", "debug "].iter().any(|c| m.starts_with(c)) => m.clone(),
+        // A folder opens; a file (an archive or a font this is the app of) shows
+        // its preview in its folder.
+        Some(p) if p != "show" => {
+            let p = if p.starts_with("file://") { lite_core::open::arg_path(p).to_string_lossy().into_owned() } else { p.clone() };
+            let rel = to_rel(&home, &p).unwrap_or_default();
+            let what = if model::abs(&home, &rel).is_some_and(|p| p.is_file()) { "look" } else { "open" };
+            format!("{what} {rel}")
+        }
         _ => "show".into(),
     };
     if app::send(APP, &cmd) {
@@ -1088,15 +1086,16 @@ impl App for Files {
         if !self.pending_out.is_empty() {
             self.jobs_done(cx);
         }
+        self.preview_turn(cx);
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.panes.running() || self.fx_running || self.scroll.running() || self.side_scroll.running() || !self.pending_out.is_empty()
+        self.panes.running() || self.fx_running || self.scroll.running() || self.side_scroll.running() || !self.pending_out.is_empty() || self.preview.animating()
     }
 
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.watch_due].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
+        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.watch_due].into_iter().flatten().map(|t| t.saturating_duration_since(now)).chain(self.preview.wake_in()).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1117,6 +1116,8 @@ impl App for Files {
             v.push(c.fd());
             v.extend(c.paste_fd());
         }
+        // Last: how many there are changes as things play.
+        v.extend(self.preview.fds());
         v
     }
 
@@ -1154,16 +1155,31 @@ impl App for Files {
             }
             i -= 1;
         }
-        let Some(c) = self.clipboard.as_mut() else { return };
-        if i == 0 {
-            c.dispatch();
-        } else if let Some(s) = c.paste_ready() {
-            self.paste_text(cx, &s);
+        if let Some(c) = self.clipboard.as_mut() {
+            if i == 0 {
+                c.dispatch();
+                return;
+            }
+            i -= 1;
+            if c.paste_fd().is_some() {
+                if i == 0 {
+                    if let Some(s) = c.paste_ready() {
+                        self.paste_text(cx, &s);
+                    }
+                    return;
+                }
+            }
+        }
+        if self.preview.ready(&self.text) {
+            if let Some(f) = self.preview.frame {
+                cx.mark_area(self.id, f.card);
+            }
         }
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
         self.build_places();
+        self.preview.theme_changed();
         self.relayout(cx);
     }
 }

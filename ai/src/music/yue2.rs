@@ -8,22 +8,28 @@
 //! with `phase_step` of `phase_total`; `GET /job?id=N&result=1` is the WAV;
 //! `POST /job?id=N&cancel=1` stops it.
 //!
-//! Nothing is downloaded here: the engine and its files are the user's to
-//! install, [`Here`] says what is found and what is missing.
+//! [`Here`] says what is found and what is missing. [`job`] is the download
+//! of the engine and of one of the two sizes of the language model, when the
+//! user asks for it on the page; files of LiteAura's are used, not fetched
+//! again. The weights are CC BY-NC 4.0: not for commercial use.
 
 use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::*;
+use crate::local::jobs::{After, Item, Job, Kind as JobKind, Program, Want};
+use crate::local::{engine, hub};
 use crate::paths;
 
 /// The language model by its name in the protocol, and its size in bytes.
 pub const LANGUAGE_MODELS: [(&str, u64); 2] = [("Q4_K_M-imat", 2_429_623_904), ("q8_0", 3_916_164_544)];
+/// Their SHA-256.
+const LM_SHA: [&str; 2] = ["9d46d4cc86d3d774c7bcf5dc547aa837a5a1bca107361d1bf7adf446cbaedf91", "30c109196a3cfd94edda644946dcdf46aacbc4fce10a18551e2165aa86c7108a"];
 /// What every song needs besides, under `<models>/yue2/`.
 pub const SHARED: [(&str, u64); 7] = [
     ("yue2-vae-standard-f32.gguf", 530_348_768),
@@ -34,8 +40,115 @@ pub const SHARED: [(&str, u64); 7] = [
     ("tokenizer/pretokenizer.json", 900),
     ("tokenizer/expected-ids-corpus.json", 24_681),
 ];
+/// Their SHA-256, in the same order.
+const SHARED_SHA: [&str; 7] = [
+    "c4ffc363b246f404c1d150075da4c41c4a031524036042ce45aeb500d4d5fe71",
+    "585f303da1d5252d228d1e8ac6d4c4d11d970df9297406935cc8bdafa49cfa7e",
+    "d0498a7cab28809db83f44d707efedfe823a1591813ff76d1df834c2656ca32b",
+    "b8e04af9c950e393054010dcef499c3f005e803e9b2da1a09b96a26c33266eb1",
+    "da297d92c48c93732781f2b8135d407510bc119428475dd210f5e01cab8ad301",
+    "35b08310795fb0bc855116f7f3a43b8681cd6f393ba42e85aeae7bf9c58c058f",
+    "01b9d644e3e54d3b0eb927138155989ee96e247b86d7cd12557528242386ff30",
+];
+/// The decoder's after its tiles were made smaller ([`After::VaeTile`]).
+const VAE_TILED: &str = "d831f7a7c3e8a5a148b3988ea4e325f5a3fca0f95d8a5f46fbe8069290141a2a";
+const WEIGHTS: &str = "scragnog/YuE2-GGUF/resolve/a4a9c91edb1531334b8ff88f07d56509629621ce/";
+const LORA: &str = "Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/";
+/// HOT-Step-CPP v1.3.6 (MIT), for x86-64 only.
+const ENGINE: engine::Pin = engine::Pin {
+    url: "https://github.com/scragnog/HOT-Step-CPP/releases/download/v1.3.6/HOT-Step-CPP-v1.3.6-linux-x64-vulkan.tar.gz",
+    sha256: "f57e882266a9b3e95cb5ae4405101a6dffb3f09368643eb8b90d6047dc1555c4",
+    size: ENGINE_BYTES,
+};
 /// The engine's own archive, bytes.
-pub const ENGINE_BYTES: u64 = 390_000_000;
+pub const ENGINE_BYTES: u64 = 409_688_167;
+
+fn root() -> PathBuf {
+    paths::data_dir("yue2")
+}
+
+/// Lite's own engine and models.
+pub fn engine_dir() -> PathBuf {
+    root().join("engine")
+}
+
+fn models_dir() -> PathBuf {
+    root().join("models")
+}
+
+/// The engine can be downloaded for this processor.
+pub fn portable() -> bool {
+    std::env::consts::ARCH == "x86_64"
+}
+
+/// The download of what is missing for the language model called `model`.
+/// `None` when nothing is, or there is no engine for this processor.
+pub fn job(p: &MusicProfile, model: &str) -> Option<Job> {
+    let here = Here::with(p, model);
+    let mut items = Vec::new();
+    if here.engine.is_none() {
+        if !portable() {
+            return None;
+        }
+        let program = engine::with_runtime(Program {
+            to: engine_dir(),
+            inside: "engine".into(),
+            // For NVIDIA's own toolkits: 330 MB nothing here uses.
+            leave: ["libonnxruntime_providers_cuda", "libonnxruntime_providers_tensorrt"].map(String::from).into(),
+            exe: "ace-server".into(),
+            probe: "--help".into(),
+            ..Program::default()
+        });
+        items.push(Item { want: engine::want(&ENGINE, &root()), after: After::Unpack(Box::new(program)), ..Item::default() });
+    }
+    if !here.missing.is_empty() {
+        let own = models_dir().join("yue2");
+        let i = LANGUAGE_MODELS.iter().position(|m| m.0 == lm(model).0).unwrap_or(0);
+        let file = format!("yue2-lm-{}.gguf", LANGUAGE_MODELS[i].0);
+        let all = SHARED.iter().zip(SHARED_SHA).map(|(f, sha)| (f.0.to_string(), f.1, sha)).chain([(file, LANGUAGE_MODELS[i].1, LM_SHA[i])]);
+        for (name, size, sha256) in all {
+            let repo = if name.starts_with("nar_") { LORA } else { WEIGHTS };
+            let vae = name.starts_with("yue2-vae");
+            items.push(Item {
+                want: Want { url: format!("{}/{repo}{name}", hub::base()), sha256: sha256.into(), size, to: own.join(&name) },
+                copies: here.models.iter().map(|d| d.join("yue2").join(&name)).filter(|c| c.is_file()).collect(),
+                also: if vae { VAE_TILED.into() } else { String::new() },
+                after: if vae { After::VaeTile } else { After::Keep },
+                ready: false,
+            });
+        }
+    }
+    (!items.is_empty()).then(|| Job { id: format!("yue2/{}", lm(model).0), kind: JobKind::Song, title: "YuE2".into(), items, ..Job::default() })
+}
+
+/// The sizes of the language model Lite has downloaded.
+pub fn downloaded() -> Vec<&'static str> {
+    LANGUAGE_MODELS.iter().map(|m| m.0).filter(|m| models_dir().join(format!("yue2/yue2-lm-{m}.gguf")).is_file()).collect()
+}
+
+/// Deletes a size Lite downloaded; with the last one goes all the rest. The
+/// bytes that were freed.
+pub fn delete(model: &str) -> std::io::Result<u64> {
+    let before = used(&root());
+    if downloaded().iter().any(|m| *m != model) {
+        std::fs::remove_file(models_dir().join(format!("yue2/yue2-lm-{}.gguf", lm(model).0)))?;
+    } else if root().exists() {
+        std::fs::remove_dir_all(root())?;
+    }
+    Ok(before.saturating_sub(used(&root())))
+}
+
+/// Bytes a folder alone holds: a file with a second name elsewhere is not counted.
+fn used(dir: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?)))
+        .map(|(p, m)| if m.is_dir() { used(&p) } else if m.nlink() == 1 { m.len() } else { 0 })
+        .sum()
+}
 /// Memory a song wants available, bytes.
 pub const RAM_WANTED: u64 = 4 << 30;
 /// Memory of the graphics card it wants free, bytes.
@@ -55,22 +168,28 @@ pub struct Here {
 
 impl Here {
     pub fn of(p: &MusicProfile) -> Here {
-        let lm = lm(p.model());
-        let models = find(&p.models, "YUE2_MODELS_DIR", &[paths::data_dir("yue2").join("models"), paths::home().join("shiny/data/yue2-models")], |d| d.join("yue2").is_dir());
+        Here::with(p, p.model())
+    }
+
+    /// The same for another of the language models.
+    pub fn with(p: &MusicProfile, model: &str) -> Here {
+        let lm = lm(model);
+        let needed = || SHARED.iter().map(|(f, n)| (f.to_string(), *n)).chain([(format!("yue2-lm-{}.gguf", lm.0), lm.1)]);
+        let places = [models_dir(), paths::xdg_data().join("shiny/app/data/yue2-models"), paths::home().join("shiny/data/yue2-models")];
+        let look = |good: &dyn Fn(&Path) -> bool| find(&p.models, "YUE2_MODELS_DIR", &places, good);
+        // A folder with everything comes before one that is being filled.
+        let models = look(&|d| needed().all(|(f, _)| d.join("yue2").join(f).is_file())).or_else(|| look(&|d| d.join("yue2").is_dir()));
         let engine = find(
             &p.path,
             "YUE2_ENGINE",
             &[
-                paths::data_dir("yue2").join("engine/ace-server"),
+                engine_dir().join("ace-server"),
                 paths::home().join("shiny/build/hot-step/engine/ace-server"),
                 paths::home().join("shiny/benchmarks/yue-v2/build/hot-step/engine/ace-server"),
             ],
             |f| f.is_file(),
         );
-        let missing = SHARED
-            .iter()
-            .map(|(f, n)| (f.to_string(), *n))
-            .chain([(format!("yue2-lm-{}.gguf", lm.0), lm.1)])
+        let missing = needed()
             .filter(|(f, _)| !models.as_ref().is_some_and(|d| d.join("yue2").join(f).is_file()))
             .collect();
         Here { engine, models, missing }
@@ -206,13 +325,10 @@ impl Local {
 
     fn start(&mut self) -> Result<(), Fail> {
         let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Fail::Other(e.to_string()))?.port();
-        let mut cmd = Command::new(&self.engine);
+        let mut cmd = engine::command(&self.engine);
         cmd.arg("--models").arg(&self.models).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        // RADV miscomputes integer dot products on some AMD cards.
-        if std::env::var_os("GGML_VK_DISABLE_INTEGER_DOT_PRODUCT").is_none() && lite_hw::machine().gpus.iter().any(|g| g.vendor == lite_hw::Vendor::Amd) {
-            cmd.env("GGML_VK_DISABLE_INTEGER_DOT_PRODUCT", "1");
-        }
+        engine::kind_to_amd(&mut cmd);
         // SAFETY: both are async-signal-safe system calls. The engine goes
         // when its owner does, and lets the desktop go first.
         unsafe {
