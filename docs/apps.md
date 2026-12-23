@@ -370,6 +370,8 @@ lite-settings assistant                              # the Assistant page
 lite-settings music                                  # who writes AI songs, on the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
+lite-settings --models-daemon                        # downloads of models and engines, while there are any
+lite-settings --llama-daemon MODEL                   # llama.cpp with a model of this computer, for the chat
 lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
 ```
 

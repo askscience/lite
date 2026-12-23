@@ -625,11 +625,11 @@ impl Page {
                     changed = true;
                 }
                 Reply::Found(r) => {
-                    self.found_models(r);
+                    self.models.found_list(r);
                     changed = true;
                 }
                 Reply::Model(r) => {
-                    self.found_model(*r);
+                    self.models.found_model(*r);
                     changed = true;
                 }
                 Reply::Toast(m, err) => {

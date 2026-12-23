@@ -17,7 +17,7 @@ use lite_ui::button::{tool_button, Button, ButtonKind};
 use lite_ui::canvas::fill_rrect;
 use lite_ui::dialog::Confirm;
 use lite_ui::feedback::progress;
-use lite_ui::field::{hint, CONTROL_H, LABEL_GAP, LABEL_H};
+use lite_ui::field::{hint, CONTROL_H};
 use lite_ui::icons::{self, IconFn};
 use lite_ui::{i18n, icon, Canvas, Text, Weight, R};
 
@@ -120,6 +120,21 @@ pub struct Models {
     /// The quantization chosen by hand.
     chosen: Option<usize>,
     song: usize,
+}
+
+impl Models {
+    /// What the search answered.
+    pub fn found_list(&mut self, r: Result<Vec<hub::Repo>, Failure>) {
+        self.asking = false;
+        self.list = Some(r);
+    }
+
+    /// The model that was opened.
+    pub fn found_model(&mut self, r: Result<hub::Model, Failure>) {
+        self.asking = false;
+        self.chosen = None;
+        self.model = Some(r);
+    }
 }
 
 /// Bytes, short: `4.7 GB`, `29 MB`.
@@ -404,17 +419,6 @@ impl Page {
             Some(id) => Req::Model(id),
             None => Req::Search(words),
         });
-    }
-
-    pub(super) fn found_models(&mut self, r: Result<Vec<hub::Repo>, Failure>) {
-        self.models.asking = false;
-        self.models.list = Some(r);
-    }
-
-    pub(super) fn found_model(&mut self, r: Result<hub::Model, Failure>) {
-        self.models.asking = false;
-        self.models.chosen = None;
-        self.models.model = Some(r);
     }
 
     pub(super) fn close_models(&mut self) {
@@ -875,7 +879,7 @@ mod tests {
         let m = hub::Model { repo: hub::Repo { id: "o/M".into(), ..Default::default() }, variants: vec![v("Q2_K", 3), v("Q4_K_M", 5), v("Q8_0", 9), v("BF16", 60)], ..Default::default() };
         let look = Look { room: Room { ram: 16 * gib, vram: 0, disk_free: 40 * gib }, ..Look::default() };
         let mut p = Page { snap: Some(Snap { look: Some(look), ..Snap::default() }), ..Page::default() };
-        p.found_model(Ok(m));
+        p.models.found_model(Ok(m));
         let (_, labels, chosen) = p.options(Sel::Quant);
         assert_eq!((labels.len(), chosen), (4, Some(1)));
         assert!(labels[1].contains("Q4_K_M") && labels[1].contains("recommended") && !labels[2].contains("recommended"));
