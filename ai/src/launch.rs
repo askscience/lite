@@ -3,11 +3,11 @@
 //!
 //! An endpoint on this machine (`127.0.0.1`, `localhost`) is started on the
 //! first request when Lite knows how: the private Ollama (its supervisor,
-//! [`crate::ollama::daemon`]), llama.cpp with a downloaded model
-//! ([`crate::local::server`]), the adopted Strata server ([`crate::strata`]), or a saved setup with a start command (a script that
+//! [`crate::ollama::daemon`]), the adopted Strata server
+//! ([`crate::strata`]), or a saved setup with a start command (a script that
 //! runs the server). It is stopped after it sits unused for the idle time of
-//! Settings › Assistant, by its stop command or by Lite (the private
-//! Ollama and llama.cpp stop by themselves). A stopped server holds no RAM or VRAM.
+//! Settings › Assistant, by its stop command or by Lite (the private Ollama
+//! stops by itself). A stopped server holds no RAM or VRAM.
 //!
 //! One server can offer several models when its engine loads one at a time:
 //! the start command names them in a placeholder,
@@ -27,7 +27,6 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::url::local_key;
-use crate::local::{engine, library, server};
 use crate::{http, ollama, profiles, strata};
 
 /// The models a start command offers (`{model:a,b,c}`), in order.
@@ -54,8 +53,6 @@ pub fn with_model(start: &str, model: &str) -> String {
 pub enum Way {
     /// Lite's private Ollama, through its supervisor.
     Ollama,
-    /// llama.cpp with one of the models on this computer.
-    Llama,
     /// The adopted Strata server.
     Strata,
     /// A saved setup's commands (run with `sh -c`).
@@ -67,9 +64,6 @@ pub fn way(cfg: &Config, base: &str) -> Option<Way> {
     let key = local_key(base)?;
     if let Some((start, stop, _)) = profiles::launch_commands(cfg, &key) {
         return Some(Way::Commands { start, stop });
-    }
-    if server::is_local_endpoint(base) {
-        return engine::find().map(|_| Way::Llama);
     }
     if strata::is_local_endpoint(base) {
         let ctx = strata::Ctx::from_env();
@@ -84,7 +78,7 @@ pub fn way(cfg: &Config, base: &str) -> Option<Way> {
 }
 
 /// The models a local server can be started with (its start command's
-/// placeholder, the files on this computer), for a model picker; empty when
+/// placeholder, Strata's quantizations), for a model picker; empty when
 /// it names none.
 pub fn models(cfg: &Config, base: &str) -> Vec<String> {
     way(cfg, base).map(|w| choices(&w)).unwrap_or_default()
@@ -93,7 +87,6 @@ pub fn models(cfg: &Config, base: &str) -> Vec<String> {
 fn choices(way: &Way) -> Vec<String> {
     match way {
         Way::Commands { start, .. } => placeholder_models(start),
-        Way::Llama => library::files(&library::places()).into_iter().map(|f| f.id).collect(),
         Way::Strata => strata::Ctx::from_env().names(),
         Way::Ollama => Vec::new(),
     }
@@ -162,9 +155,6 @@ impl Drop for Busy {
 pub fn before_request(cfg: &Config, base: &str, model: &str) -> Result<Option<Busy>, String> {
     let Some(key) = local_key(base) else { return Ok(None) };
     let Some(how) = way(cfg, base) else {
-        if server::is_local_endpoint(base) {
-            return Err("the engine for local models (llama.cpp) is not installed: Settings › Assistant › Local models".into());
-        }
         if !reachable(base) {
             return Err(format!(
                 "the local server {key} does not answer and has no start command: start it, or add its start and stop commands in Settings › Assistant"
@@ -173,9 +163,6 @@ pub fn before_request(cfg: &Config, base: &str, model: &str) -> Result<Option<Bu
         return Ok(None);
     };
     let choices = choices(&how);
-    if how == Way::Llama && !choices.iter().any(|m| m == model.trim()) {
-        return Err(format!("the model {} is not on this computer: choose one in Settings › Assistant › Local models", model.trim()));
-    }
     let wanted = choices.iter().find(|m| m.as_str() == model.trim()).cloned().or_else(|| choices.first().cloned());
     {
         let _g = starting().lock().map_err(|_| "busy".to_string())?;
@@ -196,7 +183,7 @@ pub fn before_request(cfg: &Config, base: &str, model: &str) -> Result<Option<Bu
     let mut map = acts().lock().map_err(|_| "busy".to_string())?;
     let a = map.entry(key.clone()).or_default();
     a.last = Some(Instant::now());
-    a.started = !matches!(how, Way::Ollama | Way::Llama);
+    a.started = how != Way::Ollama;
     a.base = base.to_string();
     a.busy.fetch_add(1, Ordering::SeqCst);
     Ok(Some(Busy(a.busy.clone(), key)))
@@ -237,7 +224,6 @@ fn launch(cfg: &Config, how: &Way, base: &str, model: Option<&str>) -> Result<()
             }
             Ok(())
         }
-        Way::Llama => server::start(model.unwrap_or("")),
         Way::Strata => strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, model.unwrap_or("")),
         Way::Commands { start, .. } => {
             let command = match model {
@@ -265,7 +251,6 @@ fn launch(cfg: &Config, how: &Way, base: &str, model: Option<&str>) -> Result<()
 fn stop_with(how: &Way) {
     match how {
         Way::Ollama => ollama::daemon::stop(),
-        Way::Llama => server::stop(),
         Way::Strata => strata::stop(&strata::Ctx::from_env()),
         Way::Commands { stop, .. } => {
             if !stop.is_empty() {

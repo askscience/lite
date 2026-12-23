@@ -232,21 +232,44 @@ Super+D runs `lite-launcher toggle`; a tap of Super does the same through lite-b
 
 ## lite-overview
 
-Every window of every workspace, under the bar: one area for each workspace with its
-windows as tiles. Super+Tab, Ctrl+Alt+Up or three fingers up open it.
+The windows of the workspace, as large as they all fit, over your own background; the
+workspaces are a row of small desktops under them, with a place for a new one at the
+end. Super+Tab, Ctrl+Alt+Up or three fingers up open it; each screen shows its own.
 
-- A click goes to the window, or to the workspace when it lands beside one. A drag
-  moves a window to another workspace, or onto the plus: a new one. The cross, a
-  middle click or Delete close a window. Typing searches titles and apps.
-- On-screen windows show a picture, copied from the output once, before the panel
-  covers it, and shrunk straight from the compositor's buffer: the full picture is
-  never kept. sway draws only what is visible, so a window elsewhere keeps the last
-  picture seen of it, or its app's icon. When one copy takes more than 120 ms the
-  machine shows icons from then on.
+- A click goes to a window or a workspace. A drag moves a window onto another
+  workspace, between two, or onto the plus: a new one. The cross, a middle click or
+  Delete close a window. Typing searches titles and apps on every workspace.
+- The wheel, a swipe, Page Up and Page Down, Ctrl+Left and Ctrl+Right change the
+  workspace; the arrows and Tab choose a window (past the last one the next workspace
+  comes), Enter goes to it, Ctrl+1 to Ctrl+9 send it there, Esc closes.
+- **Movement:** every window flies from its place on the desktop to its place in the
+  overview and back, and any motion turns around halfway. The compositor moves the
+  pictures (`lite_ui::sprites`); the app paints nothing meanwhile. Without a GPU, on
+  the lowest machine class (lite-hw) or after three flights in a row slower than 45 ms
+  a frame it only fades in; after two fades slower than 33 ms a frame it is there at
+  once. Every twentieth opening tries again. The
+  theme's animation speed is honoured (0: no motion).
+- **Background:** the wallpaper (the still of a moving one), darkened in every theme, a
+  dark one less. Blurred only where the compositor blurs too (SwayFX, with the theme's
+  blur on), sharp everywhere else. Made once and kept in
+  `~/.cache/lite/overview`; a wallpaper seen for the first time comes in under the
+  windows as soon as it is ready.
+- **Pictures:** each window's own, also a covered one and one on another workspace, and
+  new ones while it changes, at most 30 a second and fewer when they are expensive: with
+  `ext-image-copy-capture-v1`, which sway has from 1.12 and lite-swayfx through a patch
+  ([packaging.md](packaging.md#swayfx)). Elsewhere the screen is copied as the overview
+  opens, which gives the windows that are whole on it; the others keep the last picture
+  of when they were (at most 24 MB, 6 MB on the lowest class) or show a card in the
+  app's color. A copy slower than 120 ms is the last one. Pictures are only in memory,
+  and none is taken while the session is locked.
 - Alt+Tab and Alt+Shift+Tab (`lite-overview next|prev`) go to the next window of the
   workspace at once, without the panel.
-- Not started with the session; the first use starts it. It follows sway's events only
-  while it is open.
+- Not started with the session; the first use starts it. Closed it does nothing and
+  keeps no pictures, but for the two cases above: without single window capture it
+  follows sway's events, and without flights the last pictures show at the next opening.
+- For tests: `LITE_OVERVIEW=fly|plain` sets the way it moves,
+  `LITE_OVERVIEW_NO_CAPTURE=1` leaves the capture of single windows out, and
+  `LITE_UI_TRACE_INPUT=1` prints how long openings, paints and frames take.
 
 ```sh
 lite-overview [open|close|toggle|down|next|prev]
@@ -402,8 +425,7 @@ lite-settings assistant                              # the Assistant page
 lite-settings music                                  # who writes AI songs, on the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
-lite-settings --models-daemon                        # downloads of models and engines, while there are any
-lite-settings --llama-daemon MODEL                   # llama.cpp with a model of this computer, for the chat
+lite-settings --models-daemon                        # downloads of YuE2 and Qwen3-TTS, while there are any
 lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
 ```
 

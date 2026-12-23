@@ -62,11 +62,12 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.pinned", "@accent/22%"),
     Entry::color("panel.check", "#ffffff"),
     Entry::color("power.poweroff", "#ff8076"),
-    // Workspace overview.
-    Entry::color("overview.backdrop", "@background"),
-    Entry::color("overview.desk", "@veil/7%"),
+    // Workspace overview: the shade over the blurred wallpaper and over a sharp one,
+    // the place of a new workspace, a window that has no picture.
+    Entry::color("overview.backdrop", "#080a10/50%"),
+    Entry::color("overview.faded", "#080a10/60%"),
+    Entry::color("overview.desk", "#ffffff/7%"),
     Entry::color("overview.tile", "@panel"),
-    Entry::color("overview.faded", "@background/72%"),
     // Lock screen: always over the darkened wallpaper, in every theme.
     Entry::color("lock.shade", "#080a10/42%"),
     Entry::color("lock.text", "#ffffff"),
@@ -102,7 +103,7 @@ pub const SHELL: &[Entry] = &[
     Entry::color("widget.background", "@panel/90%"),
     Entry::color("widget.title", "@muted"),
     Entry::number("widget.radius", "18", 0.0, 30.0, 1.0),
-    Entry::color("widget.edit_grid", "@veil/18%"),
+    Entry::color("widget.edit_grid", "@veil/30%"),
     Entry::color("widget.edit_drop", "@accent/30%"),
     Entry::color("widget.edit_refused", "@danger/30%"),
 ];

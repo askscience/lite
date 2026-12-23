@@ -73,13 +73,13 @@ struct Widgets {
 }
 
 /// Columns and lines of tiles for a widget of `w` x `h` cells.
-fn grid(w: i32, h: i32) -> (usize, usize) {
+/// Columns and lines of faces for `n` people: a wide card spreads a few of them.
+fn grid(w: i32, h: i32, n: usize) -> (usize, usize) {
     match (w, h) {
         (2, 2) => (3, 2),
-        (4, 2) => (6, 2),
         (4, 4) => (4, 4),
         _ if w >= 4 && h >= 4 => (4, 4),
-        _ if w >= 4 => (6, 2),
+        _ if w >= 4 => (n.div_ceil(2).clamp(4, 6), 2),
         _ => (3, 2),
     }
 }
@@ -120,7 +120,7 @@ impl Widgets {
         let favs: Vec<usize> = (0..self.rows.len()).filter(|&k| self.rows[k].favorite).collect();
         s.favorites = !favs.is_empty() || self.rows.is_empty();
         let label = if s.favorites { i18n::t("plugin.contacts.widget.favorites.name") } else { i18n::t("plugin.contacts.widget.contacts") };
-        s.label = wui::upper(label);
+        s.label = String::from(label);
         s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let area = (b.0, top, b.2, b.1 + b.3 - top);
@@ -138,16 +138,16 @@ impl Widgets {
             return;
         }
         let shown: Vec<usize> = if favs.is_empty() { (0..self.rows.len()).collect() } else { favs };
-        let (cols, lines) = grid(s.item.w, s.item.h);
+        let (cols, lines) = grid(s.item.w, s.item.h, shown.len());
         let large = cols == 4 && lines == 4;
-        let mut face = if large { (s.w * 0.16).clamp(44.0, 60.0) } else { wui::TILE };
-        s.text_size = if large { 12.5 } else { 11.5 };
+        let mut face: f32 = if large { (s.w * 0.17).clamp(44.0, 68.0) } else { 48.0 };
+        s.text_size = if large { 13.0 } else { 12.0 };
         // A short card keeps two lines of smaller faces (LiteAura: 40 px under 180 px).
         if !large && area.3 < 2.0 * (face + 20.0) + 8.0 {
-            face = 40.0;
+            face = 42.0;
         }
         let tile_h = face + 5.0 + 15.0;
-        let fit = (((area.3 + 6.0) / (tile_h + 6.0)).floor() as usize).clamp(1, lines);
+        let fit = (((area.3 + 6.0) / (tile_h + 6.0)).floor() as usize).clamp(1, lines).min(shown.len().div_ceil(cols));
         let gap_y = ((area.3 - fit as f32 * tile_h) / (fit as f32 + 1.0)).max(0.0);
         let gap_x = 6.0;
         let cw = (area.2 - gap_x * (cols - 1) as f32) / cols as f32;
@@ -228,7 +228,7 @@ impl Widgets {
             wui::empty(cv, &mut self.text, e, icons::user, msg, action.as_deref(), s.hover == Some(Hit::Empty));
             return;
         }
-        let face_bg = th.color("control.chip_active");
+        let scale = cv.scale();
         let name_col = fade(fg, 0.85);
         for (n, t) in s.tiles.iter().enumerate() {
             if !cv.visible(t.r.0 - 4.0, t.r.1 - 4.0, t.r.2 + 8.0, t.r.3 + 8.0) {
@@ -236,21 +236,12 @@ impl Widgets {
             }
             let hover = s.hover == Some(Hit::Tile(n));
             let row = &self.rows[t.row];
-            let pm = if row.has_photo { self.photos.get(&self.db, &row.id, row.photo_rev, t.face as u32) } else { None };
-            match pm {
-                Some(pm) => {
-                    if hover {
-                        fill_circle(cv, t.cx, t.cy, t.face / 2.0 + 2.0, fade(fg, 0.5));
-                    }
-                    data::avatar(cv, &mut self.text, t.cx, t.cy, t.face, &row.name, &row.initials, Some(pm));
-                }
-                None => {
-                    let rad = t.face / 2.0 * if hover { 1.06 } else { 1.0 };
-                    fill_circle(cv, t.cx, t.cy, rad, face_bg);
-                    let size = if t.face > 48.0 { 18.0 } else if t.face < 44.0 { 14.0 } else { 15.0 };
-                    self.text.draw_center(cv, &row.initials, t.cx, (t.cy + size * 0.36).round(), size, Weight::Medium, fg);
-                }
+            let pm = if row.has_photo { self.photos.get(&self.db, &row.id, row.photo_rev, (t.face * scale).round() as u32) } else { None };
+            if hover {
+                fill_circle(cv, t.cx, t.cy, t.face / 2.0 + 2.5, wui::tint());
             }
+            // The photo, or the initials on the person's own color.
+            data::avatar(cv, &mut self.text, t.cx, t.cy, t.face, &row.name, &row.initials, pm);
             let base = (t.r.1 + t.face + 5.0 + 11.0).round();
             self.text.draw(cv, &t.name, (t.cx - t.name_w / 2.0).round(), base, s.text_size, Weight::Regular, name_col);
         }
@@ -330,6 +321,7 @@ pub fn run(db: Db) {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Pink);
     app::run(&lw::bus_name(APP), |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), db, text: Text::new(), rows: Vec::new(), failed: false, photos: Photos::default(), surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
         w.load();
@@ -344,8 +336,9 @@ mod tests {
 
     #[test]
     fn grids_match_liteaura() {
-        assert_eq!(grid(2, 2), (3, 2));
-        assert_eq!(grid(4, 2), (6, 2));
-        assert_eq!(grid(4, 4), (4, 4));
+        assert_eq!(grid(2, 2, 20), (3, 2));
+        assert_eq!(grid(4, 2, 20), (6, 2));
+        assert_eq!(grid(4, 2, 8), (4, 2));
+        assert_eq!(grid(4, 4, 20), (4, 4));
     }
 }

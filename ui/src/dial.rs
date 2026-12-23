@@ -133,7 +133,7 @@ fn arc(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32, a0: f32, a1: f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stroke_arc(cv: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, width: f32, color: resvg::tiny_skia::Color) {
+pub(crate) fn stroke_arc(cv: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, width: f32, color: resvg::tiny_skia::Color) {
     if (a1 - a0).abs() < 0.01 {
         return;
     }

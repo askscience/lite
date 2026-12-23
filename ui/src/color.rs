@@ -27,20 +27,30 @@ pub fn over(base: Color, top: Color) -> Color {
     Color::from_rgba(l(base.red(), top.red()), l(base.green(), top.green()), l(base.blue(), top.blue()), 1.0).unwrap_or(base)
 }
 
-/// How light `c` looks, 0 to 1 (WCAG's relative luminance).
-fn light(c: Color) -> f32 {
+/// Relative luminance of `c` (0 black, 1 white), as WCAG defines it.
+pub fn luminance(c: Color) -> f32 {
     let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     0.2126 * l(c.red()) + 0.7152 * l(c.green()) + 0.0722 * l(c.blue())
 }
 
 /// A document's color `c` on a dark ground of the theme, which it was not chosen for: as
 /// much lighter as it takes to read it. On a light ground it stays as it is.
-pub fn readable(c: Color, ground: Color) -> Color {
-    let under = light(ground);
-    if under > 0.18 {
-        return c;
-    }
-    (0..=10).map(|i| mix(c, Color::WHITE, i as f32 / 10.0)).find(|c| (light(*c) + 0.05) / (under + 0.05) >= 4.0).unwrap_or(Color::WHITE)
+pub fn on_dark(c: Color, ground: Color) -> Color {
+    if luminance(ground) > 0.18 || contrast(c, ground) >= 4.0 { c } else { readable(c, ground, 4.0) }
+}
+
+/// Contrast ratio of two opaque colors, 1 to 21 (WCAG): small text needs 4.5.
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `c` moved towards white or black, as little as needed, until its contrast on the
+/// opaque `ground` is at least `min`.
+pub fn readable(c: Color, ground: Color, min: f32) -> Color {
+    let far = if contrast(Color::WHITE, ground) >= contrast(Color::BLACK, ground) { Color::WHITE } else { Color::BLACK };
+    let (c, far) = (over(ground, c), far);
+    (0..=20).map(|i| mix(c, far, i as f32 / 20.0)).find(|m| contrast(*m, ground) >= min).unwrap_or(far)
 }
 
 /// Hue (0..360), saturation and value (0..=1) of `c`; alpha is left out.
@@ -93,10 +103,28 @@ mod tests {
     #[test]
     fn dark_letters_read_on_a_dark_ground() {
         let (dark, blue) = (rgba(27, 28, 38, 1.0), rgba(0, 0, 255, 1.0));
-        assert!(readable(blue, dark).red() > 0.2);
-        assert_eq!(readable(blue, Color::WHITE), blue);
+        assert!(on_dark(blue, dark).red() > 0.2);
+        assert_eq!(on_dark(blue, Color::WHITE), blue);
         let yellow = rgba(255, 230, 0, 1.0);
-        assert_eq!((readable(yellow, dark), readable(yellow, Color::WHITE)), (yellow, yellow));
+        assert_eq!((on_dark(yellow, dark), on_dark(yellow, Color::WHITE)), (yellow, yellow));
+    }
+
+    #[test]
+    fn contrast_as_wcag() {
+        assert!((contrast(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.01);
+        assert!((contrast(rgba(0x77, 0x77, 0x77, 1.0), Color::WHITE) - 4.48).abs() < 0.01);
+    }
+
+    #[test]
+    fn readable_moves_only_as_much_as_needed() {
+        let (white, black) = (Color::WHITE, Color::BLACK);
+        assert_eq!(readable(white, black, 4.5), white);
+        for h in (0..360).step_by(30) {
+            let c = from_hsv(h as f32, 0.9, 0.5, 1.0);
+            for ground in [black, white, rgba(20, 23, 32, 1.0), rgba(128, 128, 128, 1.0)] {
+                assert!(contrast(readable(c, ground, 4.5), ground) >= 4.5, "{h}");
+            }
+        }
     }
 
     #[test]

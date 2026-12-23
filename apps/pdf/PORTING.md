@@ -95,7 +95,7 @@ Ticked when `src/mcp.rs` registers the tool with a real handler.
 - [x] `pdf_merge` (aliases: `merge_pdfs`, `combine_pdfs`, `append_pdf`)
   `pdf_merge`: Append another PDF to this one. params: `{ pdf_id?: string, other_id: string }`; `other_id`'s pages are added to the end of `pdf_id` (default: most recent PDF).
 - [x] `pdf_read` (aliases: `read_pdf`, `open_pdf`)
-  `pdf_read`: Read a PDF's text. params: `{ pdf_id?: string, page?: number }`; omit `page` to read every page (joined). Returns `content` and `page_count`.
+  `pdf_read`: Read a PDF's text. params: `{ pdf_id?: string, page?: number, pages?: string }`; omit both to read from the first page (joined). Lite's own: `pages` is a 0-based range ("0-19"), and a call stops at about 24,000 characters with `next_page` and `truncated`. Returns `content` and `page_count`.
 - [x] `pdf_reorder` (aliases: `reorder_pages`, `move_pages`)
   `pdf_reorder`: Reorder/keep pages (0-based). params: `{ pdf_id?: string, order: number[] }`; the document becomes exactly these pages, in this order.
 - [x] `pdf_replace_text` (aliases: `edit_pdf_text`, `find_and_replace`)

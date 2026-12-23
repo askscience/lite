@@ -11,4 +11,6 @@ name = "lite-mcp"
 path = "src/main.rs"
 
 [dependencies]
+rustix = { version = "0.38", features = ["event", "fs", "process"] }
 serde_json = "1"
+sha2 = "0.10"

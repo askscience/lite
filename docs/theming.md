@@ -154,7 +154,12 @@ Italian.
 | `style.control_radius` | number 0.0 to 20.0, step 1.0 | `10` | Control corners |
 | `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
-| `style.reduced_motion` | switch | `false` | Reduced motion: moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
+| `style.motion_fast` | number 0 to 400, step 10 | `110` | Milliseconds of what closes and of small answers (a press, a hover) |
+| `style.motion_normal` | number 0 to 600, step 10 | `180` | Milliseconds of what opens, and of a page change |
+| `style.motion_slow` | number 0 to 800, step 10 | `260` | Milliseconds of large moves (a panel folding) |
+| `style.motion_distance` | number 0 to 32, step 1 | `8` | How far a menu travels as it opens, in pixels |
+| `style.motion_curve` | one of `smooth`, `spring` | `smooth` | How moves arrive: gently, or a little past their place and back |
+| `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
 | `style.edge` | color | `@veil/10%` | Panel edge |
@@ -186,6 +191,7 @@ lite-theme lists them under Style and Glass.
 | `control.switch_off` | color | `@veil/16%` | Switch off |
 | `control.switch_on` | color | `@accent` | Switch on |
 | `control.knob` | color | `@text` | Knob |
+| `control.knob_shadow` | color | `@shade/24%` | The knob's shadow |
 | `control.slider_track` | color | `@veil/12%` | Slider track |
 | `control.slider_fill` | color | `@accent` | Slider fill |
 | `control.slider_inactive` | color | `@faint` | Slider inactive |
@@ -304,10 +310,12 @@ words).
 
 | Key | Kind | Default | What it is |
 |---|---|---|---|
-| `overview.backdrop` | color | `@background` | Backdrop |
-| `overview.desk` | color | `@veil/7%` | A workspace's area |
-| `overview.tile` | color | `@panel` | A window's tile |
-| `overview.faded` | color | `@background/72%` | Over the windows the search leaves out |
+| `overview.backdrop` | color | `#080a10/50%` | Over the blurred wallpaper (a dark one gets less) |
+| `overview.desk` | color | `#ffffff/7%` | The place of a new workspace |
+| `overview.tile` | color | `@panel` | The plate of an app's icon, and a window without a picture |
+| `overview.faded` | color | `#080a10/60%` | Over a sharp wallpaper (a dark one gets less) |
+
+Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every theme.
 
 ### Lock screen (lite-lock)
 
@@ -376,7 +384,6 @@ words).
 | `chat.card` | color | `@veil/5%` | Tool and ask cards |
 | `chat.card_edge` | color | `@veil/10%` | Card edges, field rules |
 | `chat.card_label` | color | `@muted` | Card labels (app, field names) |
-| `chat.card_error` | color | `@danger/12%` | A failed tool's card |
 | `chat.code` | color | `@shade/22%` | The call shown on an approval card |
 | `chat.ok` | color | `#3fb96e` | The outcome check of an answered card |
 | `chat.spinner_track` | color | `@veil/14%` | The working spinner's track |

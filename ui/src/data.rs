@@ -61,7 +61,9 @@ pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<Ic
     let radius = r.3 / 2.0;
     let (bg, fg) = if active { (th.color("control.chip_active"), th.color("palette.accent")) } else { (th.color("control.button_secondary"), th.color("palette.text")) };
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
+    let down = crate::motion::pressed(cv, r, hover);
     widgets::highlight(cv, r, radius, 0.08, hover);
+    widgets::highlight(cv, r, radius, 0.10, down);
     let cy = r.1 + r.3 / 2.0;
     let mut x = r.0 + 12.0;
     if let Some(draw) = icon {
@@ -124,17 +126,24 @@ pub fn one_line(widths: &[f32], more_w: f32, x: f32, y: f32, max_w: f32, h: f32,
     left
 }
 
+/// The corners of a row: a little rounder inside than the controls around it.
+pub fn row_radius() -> f32 {
+    (theme::current().num("style.control_radius") - 2.0).max(0.0)
+}
+
 /// The hover layer of a row.
 pub fn row_hover(cv: &mut Canvas, r: R, hover: f32) {
     access::add(cv, r, || Info::new(Role::Row, ""));
-    widgets::highlight(cv, r, 8.0, 0.06, hover);
+    crate::motion::row(cv, r);
+    widgets::highlight(cv, r, row_radius(), 0.06, hover);
 }
 
 /// The ground of a list row: the selection, or the hover.
 pub fn row_ground(cv: &mut Canvas, r: R, selected: bool, hover: f32) {
     access::add(cv, r, || Info::new(Role::Row, "").on(selected));
     if selected {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, selected_fill());
+        crate::motion::row(cv, r);
+        fill_rrect(cv, r.0, r.1, r.2, r.3, row_radius(), selected_fill());
     } else {
         row_hover(cv, r, hover);
     }
@@ -156,6 +165,7 @@ pub fn nav_ground(cv: &mut Canvas, r: R, active: bool, hover: f32) {
     access::add(cv, r, || Info::new(Role::Row, "").on(active));
     let radius = theme::current().num("style.control_radius").min(r.3 / 2.0);
     if active {
+        crate::motion::chosen(cv, r);
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
     } else {
         widgets::highlight(cv, r, radius, 0.07, hover);

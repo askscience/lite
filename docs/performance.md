@@ -858,6 +858,33 @@ N2600 should spend 1 to 3 % of a core on an MP3 and less on a FLAC
 every second, so there the window and the widgets repaint every second; a
 real station changes it with the song.
 
+## Desktop widgets (lite-ui `widget` and `backdrop`)
+
+A picture ground is made once per picture, size and theme on a worker thread and then
+copied: 4 bytes per device pixel of the card (a 4x2 card 0.3 MB at scale 1, 0.7 MB at
+1.5; a 4x4 one 0.7 and 1.5 MB), shared pages of the surface not counted. One is kept per
+card, and the decoded picture is dropped once the ground is made. A plain ground is one
+fill and one blended row per pixel row; its color is worked out once per color and theme.
+
+Measured on the netbook (Atom N2600, pixman, 1024 x 600, scale 1, 2026-12-23), one widget
+per app on the desktop, GitHub's test build against the release before it. "Own" is
+RssAnon, "peak" VmHWM:
+
+| Widget | Own before / now (MB) | Peak before / now (MB) | CPU before / now |
+|---|---|---|---|
+| Music 4x2, playing | 1.2 / 1.9 | 8.9 / 16.2 | 0.2 to 0.4 % / 0.2 to 0.3 % |
+| Headlines 4x2 | 1.3 / 1.9 | 13.0 / 16.2 | 0 / 0 |
+| Alarms 2x2, a timer running | 1.9 / 2.0 | 8.3 / 8.4 | 0.2 % / 0.2 % |
+| System 2x1 | 0.7 / 0.7 | 4.4 / 4.5 | 0.2 to 0.4 % / 0.3 to 0.5 % |
+| Tasks, Today, Inbox | 1.0 to 1.2 / 1.0 to 1.3 | 7 to 9 / 7 to 10.2 | 0 / 0 |
+| Photo frame 2x2, 4x2 and 4x4 together | 2.2 / 2.3 | 20.4 / 21.3 | 0 between pictures |
+| Continue watching 2x2 and 4x2 | 1.6 / 1.8 | 11.0 / 13.1 | 0 / 0 |
+| Reading 2x2 and 4x2 | 1.5 / 2.1 | 11.1 / 12.0 | 0 / 0 |
+
+Paused or with nothing running every widget but System uses no CPU. A playing song
+repaints the progress strip once a second; a timer its digits once a second and its ring
+only when that has moved by half a pixel.
+
 ## Tailscale (lite-settings, lite-tailscale)
 
 Laptop, headless sway 1024x600, release build, 2026-12-21. The netbook has
@@ -1100,3 +1127,63 @@ A window with blur moved without pause over others, MacBook Pro (UHD 630,
 50 % is a steady 30 fps. The last rows need both changes: the released SwayFX
 still missed 35 % at the GPU's 1200 MHz. The rule costs nothing at idle: the GPU
 sleeps 97 % of the time with and without it.
+
+## Motion (lite-ui)
+
+2026-12-23, lite-tasks and lite-settings in a private headless compositor,
+`scripts/motion-test.py`; before is the same step without motion, one frame.
+"First" is the frame that paints the finished picture, the others only blend
+([lite-ui.md](lite-ui.md#animations)). p50 is of all frames of a step.
+
+Netbook (Atom N2600, pixman, 1024x600), full rate (16.5 ms between frames):
+
+| | Before | First | p50 | Frames | App CPU before, after |
+|---|---|---|---|---|---|
+| Menu opens (264x148) | 42 to 74 ms | 69 to 74 ms | 1.2 ms | 12 | 43 to 72, 97 ms |
+| Page of Tasks (617x253) | 30 to 32 ms | 53 to 56 ms | 2.5 to 3.3 ms | 9 | 36, 86 ms |
+| Page of Calendar (900x551) | 29 to 44 ms | 51 to 56 ms | 7.2 ms | 9 | 44, 135 ms |
+| Dialog over its veil (924x564) | 59 to 71 ms | 80 to 125 ms | 9 to 17 ms | 10 | 63, 209 ms |
+
+The same paint takes 42 or 72 ms there with the clock at one step or the next,
+with motion or without. Whole-window motion fits a frame, so it is allowed at
+first and dropped only when fewer than 18 frames a second come out.
+
+MacBook Pro (3072x1920 at scale 2):
+
+| | Before | p50 | p95 | App CPU | Compositor |
+|---|---|---|---|---|---|
+| Page, sway on pixman | 8 to 19 ms | 1.2 ms | 11 to 37 ms | 22 to 49 ms | 22 to 28 ms |
+| Dialog, sway on pixman | 13 to 16 ms | 4.1 to 4.9 ms | 19 to 49 ms | 62 to 96 ms | 43 to 61 ms |
+| Page, SwayFX | | 1.0 to 1.7 ms | 11 ms | 23 to 26 ms | 14 ms |
+| Dialog growing, SwayFX | | 5.6 to 8.5 ms | 23 to 30 ms | 99 to 119 ms | 17 ms |
+
+At rest: 0.00 ms of CPU in 2 s, before and after. The copy of the old pixels
+lives as long as the motion. Loading blocks step 12 times a second.
+
+## Overview (lite-overview, 2026-12-23)
+
+Six windows on three workspaces and a photo as wallpaper (five windows on the netbook),
+each in a private headless session. "Before" is the overview of 0.1.8, which showed only
+the windows whole on the screen. First frame: from the message to the first visible
+commit, read from the protocol log, which costs some of the time itself.
+
+| | Laptop, SwayFX, 3072x1920 | Netbook, sway 1.12 (pixman), 1024x600 |
+|---|---|---|
+| First frame, before | 55 to 98 ms | 151 to 181 ms |
+| First frame, now | 64 to 73 ms (31 to 56 ms without the log) | 149 to 166 ms |
+| The very first one, now | 92 ms | 200 ms (373 ms with the log) |
+| Windows with a picture, before and now | those whole on the screen; all | the same |
+| Frames of the opening, now | 16 to 18 ms each, windows flying | no flight; the fade is dropped once it proves slower than 33 ms a frame |
+| CPU of one opening, before and now | 80 ms; 60 to 90 ms | 100 to 130 ms; 440 to 500 ms (every window is taken and made small) |
+| Open and at rest | no CPU | no CPU |
+| Closed | no CPU, no wakeups; 6 MB resident (53 before) | no CPU, no wakeups; 7 MB resident (12 before) |
+
+- The laptop slows down to a fifth for seconds when it is hot (a fixed loop took 68 ms
+  instead of 13); an opening just then took 150 to 570 ms. 23 warm openings out of 24
+  took 31 to 38 ms.
+- A flight repaints nothing: the pictures are surfaces the compositor moves. A window
+  that changes all the time cost the overview 30 ms of CPU in 3 s.
+- On the netbook the pictures of the last opening are shown at once and the windows
+  taken after the first frame; waiting for them cost 80 ms.
+- A wallpaper seen for the first time is read and darkened on a thread, once: about
+  2.5 s of CPU for a 3072x1920 PNG on the netbook, while the windows are there already.

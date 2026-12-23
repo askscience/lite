@@ -116,9 +116,9 @@ impl Ctx {
         for dir in &self.models {
             let trunk = dir.join(TRUNK);
             let Some(len) = file_len(&trunk).filter(|_| dir.join(PACK).join("index.txt").is_file()) else { continue };
-            let bits = if len == self.trunk_size { 4 } else { crate::local::gguf::header(&trunk).map_or(0, |h| crate::local::gguf::bits(&h.quant)) };
+            let bits = if len == self.trunk_size { 4 } else { crate::gguf::bits(&trunk).unwrap_or(0) };
             // A Q4 of another size is half a conversion.
-            if !(2..=8).contains(&bits) || (bits == 4 && len != self.trunk_size) {
+            if bits == 0 || (bits == 4 && len != self.trunk_size) {
                 continue;
             }
             let quant = format!("Q{bits}");
@@ -610,7 +610,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, s).unwrap();
         };
-        let trunk = |file_type: u32| crate::local::gguf::fake(&[("general.architecture", serde_json::json!("qwen4moe")), ("general.file_type", serde_json::json!(file_type))], 9);
+        let trunk = |file_type: u32| crate::gguf::fake(&[("general.file_type", file_type)], 9);
         for (n, t) in [("q2", trunk(10)), ("q3", trunk(11)), ("q4", b"abc".to_vec()), ("half", trunk(15))] {
             w(d.join(n).join(TRUNK), &t);
             w(d.join(n).join(PACK).join("index.txt"), b"x");

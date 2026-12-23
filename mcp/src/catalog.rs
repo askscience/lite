@@ -45,7 +45,7 @@ pub struct AppEntry {
 }
 
 /// What a server said about itself: its `initialize` answer and its tools.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Described {
     pub init: Value,
     pub tools: Vec<ToolInfo>,
@@ -178,7 +178,7 @@ pub fn discover(lang: &str) -> Vec<AppEntry> {
     discover_in(&app_dirs(), &cache_dir(), lang, &path_dirs())
 }
 
-fn path_dirs() -> Vec<PathBuf> {
+pub(crate) fn path_dirs() -> Vec<PathBuf> {
     std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
 }
 
@@ -253,7 +253,7 @@ fn parse_entry(path: &Path, lang: &str) -> Option<Entry> {
 }
 
 /// `prog` as a path: itself when it names a folder, else the first match on `path`.
-fn resolve(prog: &str, path: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn resolve(prog: &str, path: &[PathBuf]) -> Option<PathBuf> {
     if prog.contains('/') {
         let p = PathBuf::from(prog);
         return p.is_file().then_some(p);

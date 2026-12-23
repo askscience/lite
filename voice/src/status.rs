@@ -78,6 +78,8 @@ pub struct Status {
     pub piper: bool,
     /// Piper's engine is on disk.
     pub piper_engine: bool,
+    /// Qwen3-TTS is loaded.
+    pub qwen_loaded: bool,
     pub language: String,
     pub stt: Vec<String>,
     pub tts: Vec<String>,
@@ -160,6 +162,7 @@ pub fn status(v: &Voice) -> Status {
         espeak_data: crate::paths::espeak_data().is_some(),
         piper: offline::BUILT && piper::available(),
         piper_engine: piper::speaking_helper().is_some(),
+        qwen_loaded: v.qwen_loaded().is_some(),
         language: v.cfg.language(),
         stt: stt.iter().map(|s| s.name()).collect(),
         tts: v.tts_plan().iter().map(|t| t.name()).collect(),

@@ -440,7 +440,7 @@ impl<K: Copy + PartialEq> Column<K> {
                 text.draw_fit(cv, s, r.0, r.1 + 13.0, 12.5, Weight::Medium, muted, r.2);
             }
             Cell::Section(s, open) => {
-                widgets::highlight(cv, r, 8.0, 0.06, h);
+                widgets::highlight(cv, r, crate::data::row_radius(), 0.06, h);
                 let arrow = if *open { "ui/chevron-down" } else { "ui/chevron-right" };
                 icon::draw(cv, arrow, r.0 + 14.0, cy, 14.0, muted);
                 text.draw_fit(cv, s, r.0 + 28.0, (cy + 4.5).round(), 13.0, Weight::Medium, fg, r.2 - 36.0);

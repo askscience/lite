@@ -60,15 +60,18 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-quick | `volume up\|down\|mute`, `mic mute`, `brightness up\|down`, `keyboard up\|down` | the sound and light keys: change it and show the value for a moment | sway keys |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
-| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `input`, `display`, `sound`, `network`, `sync`, `assistant`, `voice`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
+| lite-settings | `open [CATEGORY]`, `close`, `toggle [CATEGORY]` | open the window (on a category: `appearance`, `desktop`, `input`, `display`, `sound`, `network`, `sync`, `assistant`, `tools`, `voice`, `apps`, `language`, `updates`, `about`) or bring it forward; close it (the process stays) | quick panel, desktop entry |
 | lite-settings | `debug cat NAME`, `debug search TEXT`, `debug click X Y`, `debug scroll DY`, `debug type TEXT`, `debug key enter\|esc\|backspace\|tab` | drive the window in headless screenshot tests | test scripts |
 | lite-settings | `reload` | pins changed elsewhere | dock, launcher |
 | lite-settings | `tailscale [PORT[:HTTPS_PORT][/PATH]]` | show the Tailscale page, with the Funnel switch for an app's local port when one is given | `lite_tailscale::open_settings` (Files) |
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
+| lite-settings | `tools` | show the assistant's MCP servers ([mcp.md](mcp.md#the-users-servers)) | `lite-settings tools` |
 | lite-settings | `background` | show the wallpapers, on the Appearance page | lite-background (the desktop's menu) |
 | lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
+| lite-settings | `downloads` | a download of a model moved or ended: read where it is again | `lite-settings --models-daemon` |
 | lite-settings | `sync status` | the state of sync is new: read it again ([Sync](#sync)) | lite-sync |
 | lite-sync | `on`, `pair`, `item …`, … | see [Sync](#sync) | lite-settings (Sync page), `lite-sync <message>` |
+| lite-models | an `Ask` as JSON (`{"add": …}`, `{"pause": ID}`, `{"resume": ID}`, `{"cancel": ID}`), `ping` | the downloads of YuE2 and Qwen3-TTS ([ai.md](ai.md#downloads)); nothing (is it running?) | lite-settings (Assistant and Voice pages) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |

@@ -89,7 +89,7 @@ nothing built until it is shown, and a cost measured on the netbook
 | Launcher: the contents of apps in the search | missing | each app's MCP search, or its store read directly | M |
 | Launcher: running dot, focus the running app instead of a second copy | done | sway's window list when it opens; a middle click opens a copy | |
 | Launcher: badges and recent files | missing | from each app's state files | S |
-| Window overview: every window of every workspace as cards (`overview.js`, `overviewGrid.js`) | done | lite-overview: pictures of the visible windows, copied once before it opens; the app's icon elsewhere and on slow machines. Drag to move, close, search | |
+| Window overview: every window of every workspace as cards (`overview.js`, `overviewGrid.js`) | done | lite-overview: the real windows over the darkened wallpaper, flying to their places; the workspaces as small desktops. Drag to move, close, search | |
 
 ## Gestures
 

@@ -4,14 +4,14 @@
 //! One process draws every placed `recent` widget on its own bottom-layer
 //! surface (`lite_core::widgets::Host`). Sizes:
 //!
-//! * 2x2: the files opened last, one row each (icon, name, when);
-//! * 4x2: the same in two columns, with the folder (one on a narrow card);
-//! * 4x4: the latest file's first lines big, the others under it.
+//! * 2x2: the latest file's name, and two more;
+//! * 4x2: its first lines at the left, the others beside them;
+//! * 4x4: its first lines big, the others under them ([`lite_ui::recents`]).
 //!
 //! The files are the window's recent list (the database), without the ones
-//! gone from disk; the 4x4 text is the first 24 lines of a file up to 256 KB.
-//! A row opens its file in the window, the + in the head a new file, the head
-//! or the empty state the window. Read again on `refresh` (the window and the
+//! gone from disk; the text is the first 24 lines of a file up to 256 KB.
+//! A row opens its file in the window, the + a new file, the rest
+//! of the card the window. Read again on `refresh` (the window and the
 //! MCP tools send it), on `reload` (the layout changed) and every minute (the
 //! times move on).
 
@@ -24,10 +24,10 @@ use lite_compat::Db;
 use lite_core::widgets::{self as lw, Host, Item};
 use lite_editor_core::{store, MIGRATIONS};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::canvas::{fill_rrect, Canvas};
-use lite_ui::icons::IconFn;
-use lite_ui::widget::{self as wui, Art, EmptyBox};
-use lite_ui::{i18n, icon, icons, inside, theme, Text, Weight, R};
+use lite_ui::canvas::Canvas;
+use lite_ui::recents::{self, Hit, Recents};
+use lite_ui::widget as wui;
+use lite_ui::{i18n, icon, theme, Text, Weight, R};
 
 use crate::{files, APP, USER};
 
@@ -36,15 +36,6 @@ const REFRESH: Duration = Duration::from_secs(60);
 const RECENT_MAX: usize = 12;
 const PREVIEW_MAX_BYTES: u64 = 256 * 1024;
 const PREVIEW_LINES: usize = 24;
-const NEW_BTN: f32 = 24.0;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Hit {
-    Head,
-    New,
-    Empty,
-    File(usize),
-}
 
 #[derive(Clone, Debug)]
 struct Doc {
@@ -57,12 +48,7 @@ struct Surf {
     item: Item,
     w: f32,
     h: f32,
-    /// Item index and rectangle of each row; the hero (4x4) is item 0.
-    rows: Vec<(usize, R)>,
-    hero: Option<R>,
-    new_btn: R,
-    empty: Option<EmptyBox>,
-    hits: Vec<(R, Hit)>,
+    rec: Recents,
     hover: Option<Hit>,
 }
 
@@ -183,72 +169,25 @@ impl Widgets {
     }
 
     fn layout(&mut self, i: usize) {
-        let n_docs = self.docs.len();
+        let (card, n) = (self.card(i), if self.failed { 0 } else { self.docs.len() });
         let s = &mut self.surfs[i];
-        s.rows.clear();
-        s.hits.clear();
-        s.empty = None;
-        s.hero = None;
-        if s.w <= 0.0 {
-            return;
-        }
-        let f = lw::FRAME as f32;
-        let b = wui::body((f, f, s.w - 2.0 * f, s.h - 2.0 * f));
-        s.new_btn = (b.0 + b.2 - NEW_BTN + 4.0, b.1 + (wui::HEAD_H - NEW_BTN) / 2.0, NEW_BTN, NEW_BTN);
-        s.hits.push(((b.0, b.1 - 4.0, b.2 - NEW_BTN, wui::HEAD_H + 8.0), Hit::Head));
-        s.hits.push((s.new_btn, Hit::New));
-        let top = b.1 + wui::HEAD_H + wui::GAP;
-        let area = (b.0, top, b.2, (b.1 + b.3 - top).max(0.0));
-        if self.failed || n_docs == 0 {
-            let e = wui::empty_layout(&self.text, area, None);
-            if !self.failed {
-                s.hits.push((area, Hit::Empty));
-            }
-            s.empty = Some(e);
-            return;
-        }
-        let (wide, tall) = (s.item.w >= 4, s.item.h >= 4);
-        let mut y = area.1;
-        let mut first = 0;
-        if wide && tall {
-            let hh = (area.3 * 0.58).round();
-            let r = (area.0, y, area.2, hh);
-            s.hero = Some(r);
-            s.hits.push((r, Hit::File(0)));
-            y += hh + wui::GAP;
-            first = 1;
-        }
-        // 4x2 and the list under the 4x4 preview: two columns, filled row by
-        // row (LiteAura's grid); one on a narrow card.
-        let cols = if wide && area.2 >= 300.0 { 2 } else { 1 };
-        let gap = 10.0;
-        let cw = ((area.2 - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-        let room = area.1 + area.3 - y;
-        let left = n_docs.saturating_sub(first);
-        let rows = wui::fit_rows(std::iter::repeat_n(wui::ROW_H, left.div_ceil(cols)), wui::ROW_GAP, room);
-        for k in 0..(rows * cols).min(left) {
-            let (col, row) = (k % cols, k / cols);
-            let r = (area.0 + col as f32 * (cw + gap), y + row as f32 * (wui::ROW_H + wui::ROW_GAP), cw, wui::ROW_H);
-            s.hits.push((r, Hit::File(first + k)));
-            s.rows.push((first + k, r));
-        }
+        s.rec = if s.w > 0.0 { Recents::layout(&self.text, card, (s.item.w, s.item.h), n, true, false) } else { Recents::default() };
     }
 
     fn hit_at(&self, i: usize, x: f32, y: f32) -> Option<Hit> {
-        self.surfs[i].hits.iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+        self.surfs[i].rec.hit(self.card(i), x, y)
+    }
+
+    fn card(&self, i: usize) -> R {
+        lw::card_rect(self.surfs[i].w, self.surfs[i].h)
     }
 
     fn set_hover(&mut self, cx: &mut Cx<Self>, i: usize, h: Option<Hit>) {
         let s = &mut self.surfs[i];
-        if s.hover == h {
-            return;
+        if s.hover != h {
+            s.hover = h;
+            cx.mark(s.id);
         }
-        for old in [s.hover, h].into_iter().flatten() {
-            if let Some((r, _)) = s.hits.iter().find(|(_, x)| *x == old) {
-                cx.mark_area(s.id, (r.0 - 6.0, r.1 - 6.0, r.2 + 12.0, r.3 + 12.0));
-            }
-        }
-        s.hover = h;
     }
 
     fn sync(&mut self, cx: &mut Cx<Self>) {
@@ -261,7 +200,7 @@ impl Widgets {
         for (id, item) in &self.host.shown {
             match self.surfs.iter_mut().find(|s| s.id == *id) {
                 Some(s) => s.item = item.clone(),
-                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, rows: Vec::new(), hero: None, new_btn: (0.0, 0.0, 0.0, 0.0), empty: None, hits: Vec::new(), hover: None }),
+                None => self.surfs.push(Surf { id: *id, item: item.clone(), w: 0.0, h: 0.0, rec: Recents::default(), hover: None }),
             }
         }
         for id in fresh {
@@ -283,70 +222,41 @@ impl Widgets {
     }
 
     fn paint_surf(&mut self, i: usize, cv: &mut Canvas) {
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         cv.fill(lite_ui::tiny_skia::Color::TRANSPARENT);
-        let (w, h) = (self.surfs[i].w, self.surfs[i].h);
-        let card = lw::paint_card(cv, w, h);
-        let b = wui::body(card);
-        let hover = self.surfs[i].hover;
-        let label = wui::upper(i18n::t("plugin.editor.widget.label"));
-        wui::head(cv, &mut self.text, b, Some(app_icon as IconFn), &label, "", hover == Some(Hit::Head));
-        let nb = self.surfs[i].new_btn;
-        icons::plus(cv, nb.0 + nb.2 / 2.0, nb.1 + nb.3 / 2.0, 15.0, if hover == Some(Hit::New) { fg } else { muted });
-        if let Some(e) = self.surfs[i].empty {
-            let msg = i18n::t(if self.failed { "plugin.editor.widget.unavailable" } else { "plugin.editor.widget.empty" });
-            wui::empty(cv, &mut self.text, &e, app_icon, msg, None, false);
-            return;
-        }
+        lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
         let now = store::now_ms();
-        let wide = self.surfs[i].item.w >= 4;
-        if let Some(r) = self.surfs[i].hero {
-            self.paint_hero(cv, r, now, hover == Some(Hit::File(0)));
+        let mut text = std::mem::take(&mut self.text);
+        let s = &self.surfs[i];
+        let wide = s.item.w >= 4;
+        let msg = i18n::t(if self.failed { "plugin.editor.widget.unavailable" } else { "plugin.editor.widget.empty" });
+        s.rec.paint(cv, &mut text, app_icon, msg, &|k| (files::base_name(&self.docs[k].path).to_string(), self.subline(k, wide && k == 0, now)), s.hover);
+        if let Some(r) = s.rec.page {
+            self.paint_text(cv, &mut text, r);
         }
-        let rows = self.surfs[i].rows.clone();
-        for (k, r) in rows {
-            let d = &self.docs[k];
-            let title = files::base_name(&d.path).to_string();
-            let sub = self.subline(k, wide, now);
-            let on = if hover == Some(Hit::File(k)) { 1.0 } else { 0.0 };
-            wui::row(cv, &mut self.text, r, Some(Art::Icon(app_icon, None)), &title, &sub, 0.0, on);
-        }
+        self.text = text;
     }
 
-    /// The latest file big: its first lines in a frame, its name and time under it.
-    fn paint_hero(&mut self, cv: &mut Canvas, r: R, now: i64, hover: bool) {
+    /// The latest file's first lines on a sheet.
+    fn paint_text(&self, cv: &mut Canvas, text: &mut Text, r: R) {
+        recents::sheet(cv, r);
+        let Some((_, _, lines)) = &self.preview else {
+            return app_icon(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 40.0, wui::tint());
+        };
         let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let cap = 38.0;
-        let frame = (r.0, r.1, r.2, (r.3 - cap).max(0.0));
-        if hover {
-            lite_ui::widgets::highlight(cv, (r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0), 12.0, 0.06, 1.0);
-        }
-        fill_rrect(cv, frame.0, frame.1, frame.2, frame.3, 10.0, th.color("control.button_secondary"));
-        match &self.preview {
-            Some((_, _, lines)) => {
-                let size = 10.5;
-                let lh = 14.0;
-                let mut y = frame.1 + 10.0 + size;
-                lite_ui::canvas::clipped(cv, (frame.0 + 8.0, frame.1 + 6.0, frame.2 - 16.0, frame.3 - 12.0), |cv| {
-                    for l in lines {
-                        if y > frame.1 + frame.3 - 6.0 {
-                            break;
-                        }
-                        self.text.draw(cv, l, frame.0 + 12.0, y.round(), size, Weight::Mono, lite_ui::color::fade(fg, 0.85));
-                        y += lh;
-                    }
-                });
+        let (fg, tint) = (th.color("palette.text"), wui::tint());
+        let (size, lh) = (10.5, theme::line(15.0));
+        let gutter = text.width("00", size, Weight::Mono) + 12.0;
+        lite_ui::canvas::clipped(cv, (r.0 + 4.0, r.1 + 4.0, r.2 - 8.0, r.3 - 4.0), |cv| {
+            for (n, l) in lines.iter().enumerate() {
+                let y = r.1 + 8.0 + size + n as f32 * lh;
+                if y > r.1 + r.3 - 4.0 {
+                    break;
+                }
+                // The numbers in the app's color, as the window has them.
+                text.draw_right(cv, &(n + 1).to_string(), r.0 + gutter - 2.0, y.round(), size, Weight::Mono, lite_ui::color::fade(tint, 0.75));
+                text.draw(cv, l, r.0 + gutter + 6.0, y.round(), size, Weight::Mono, lite_ui::color::fade(fg, 0.9));
             }
-            None => app_icon(cv, frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0, 44.0, muted),
-        }
-        let d = &self.docs[0];
-        let title = files::base_name(&d.path).to_string();
-        let sub = self.subline(0, true, now);
-        let cy = frame.1 + frame.3 + 8.0;
-        self.text.draw_fit(cv, &title, r.0 + 2.0, (cy + 13.0).round(), 13.5, Weight::Medium, fg, r.2 - 4.0);
-        self.text.draw_fit(cv, &sub, r.0 + 2.0, (cy + 29.0).round(), 11.5, Weight::Regular, muted, r.2 - 4.0);
+        });
     }
 }
 
@@ -377,7 +287,7 @@ impl App for Widgets {
             }
             Pointer::Leave => self.set_hover(cx, i, None),
             Pointer::Release { button: BTN_LEFT, x, y } => match self.hit_at(i, x, y) {
-                Some(Hit::Head) | Some(Hit::Empty) => lw::open_app(APP, None),
+                Some(Hit::Card) => lw::open_app(APP, None),
                 Some(Hit::New) => lw::open_app(APP, Some("new")),
                 Some(Hit::File(k)) => {
                     if let Some(d) = self.docs.get(k) {
@@ -432,6 +342,7 @@ pub fn run() {
     if app::send(&lw::bus_name(APP), "reload") {
         return;
     }
+    wui::character(wui::Hue::Violet);
     app::run(&lw::bus_name(APP), move |cx: &mut Cx<Widgets>| {
         let mut w = Widgets { host: Host::default(), home, text: Text::new(), db: None, docs: Vec::new(), failed: false, preview: None, surfs: Vec::new(), next_refresh: Instant::now() + REFRESH };
         w.load();

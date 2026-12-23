@@ -7,7 +7,7 @@ use lite_calc_core::engine::{col_name, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::workbook::{border_parts, Borders, STACKED};
 use lite_ui::button::{tool_button, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, turned, Canvas};
-use lite_ui::color::{fade, readable};
+use lite_ui::color::{fade, on_dark};
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
 use lite_ui::grid::Colors;
@@ -478,7 +478,7 @@ fn rich_text(cv: &mut Canvas, text: &mut Text, q: R, s: &Shown, runs: &[Piece], 
                 break;
             }
             let size = base * p.size;
-            let color = hex(&p.look.color).map_or(ink, |c| if filled { c } else { readable(c, ground) });
+            let color = hex(&p.look.color).map_or(ink, |c| if filled { c } else { on_dark(c, ground) });
             let y = base_y - f32::from(p.look.raised) * size * if p.look.raised > 0 { 0.35 } else { 0.12 };
             let end = text.draw_fit(cv, t, x, y, small(p), p.weight, color, stop - x);
             for (on, y) in [(p.look.u, y + 2.0), (p.look.s, y - small(p) * 0.3)] {
@@ -504,7 +504,7 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
         marks::bar(cv, q, b, z);
     }
     if let Some(p) = &s.spark {
-        marks::spark(cv, q, p, z, &|c| if fill.is_some() { c } else { readable(c, k.ground) });
+        marks::spark(cv, q, p, z, &|c| if fill.is_some() { c } else { on_dark(c, k.ground) });
     }
     let mut aside = 0.0;
     if let Some((set, i)) = &s.icon {
@@ -517,7 +517,7 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
     if !s.text.is_empty() {
         let size = size * s.size;
         // Ink that reads on the fill when none was chosen.
-        let own = |c: Color| if fill.is_some() { c } else { readable(c, k.ground) };
+        let own = |c: Color| if fill.is_some() { c } else { on_dark(c, k.ground) };
         let ink = hex(&s.color).or_else(|| look.and_then(|l| hex(&l.color))).map(own).unwrap_or(match fill {
             Some(f) if f.red() * 0.3 + f.green() * 0.59 + f.blue() * 0.11 > 0.55 => Color::from_rgba8(20, 22, 28, 255),
             Some(_) => Color::WHITE,
@@ -688,7 +688,7 @@ pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lit
 fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders, filled: bool) {
     let mut side = |s: &Option<String>, r: &dyn Fn(f32) -> R, across: bool| {
         let Some((s, color)) = s.as_deref().map(border_parts) else { return };
-        let ink = color.and_then(|c| hex(&Some(c.to_string()))).map_or(k.ink, |c| if filled { c } else { readable(c, k.ground) });
+        let ink = color.and_then(|c| hex(&Some(c.to_string()))).map_or(k.ink, |c| if filled { c } else { on_dark(c, k.ground) });
         let w = match s {
             "medium" => 2.0,
             "thick" => 3.0,

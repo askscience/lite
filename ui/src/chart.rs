@@ -225,8 +225,9 @@ pub fn tip(cv: &mut Canvas, text: &mut Text, rect: R, label: &str) {
 // ---------- Meter and bars ----------
 
 /// How full a value reads: plain, getting high, or too high.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tone {
+    #[default]
     Normal,
     Warn,
     Hot,
@@ -268,6 +269,8 @@ pub fn meter(cv: &mut Canvas, r: R, frac: f32, t: Tone) {
     let th = theme::current();
     let radius = r.3 / 2.0;
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.meter_track"));
+    // Meters that change each second follow only where that costs nothing to speak of.
+    let frac = if crate::motion::level() == crate::motion::Level::Rich && frac.is_finite() { crate::motion::follow(cv, r, 3, frac.clamp(0.0, 1.0), crate::motion::Follow::Amount) } else { frac };
     let w = meter_fill(r.2, frac);
     if w >= 1.0 {
         fill_rrect(cv, r.0, r.1, w.max(r.3), r.3, radius, tone_color(t, th.color("control.meter_fill")));

@@ -153,8 +153,9 @@ depends = ["sway"]
 depends = ["sway"]
 
 # Without lite-sync the Sync page only says so.
+# curl: trying out an MCP server at an address, and signing in to it.
 [package.lite-settings]
-depends = ["sway"]
+depends = ["sway", "curl"]
 recommends = ["lite-sync"]
 
 # Settings and themes the same on a person's computers (docs/sync.md). No window, no

@@ -218,7 +218,11 @@ impl<P: Copy + PartialEq> PaneStack<P> {
 
     fn frame_at(&self, width: f32, v: f32) -> Frame<P> {
         match self.moving {
-            Some((over, under)) if self.stacked => Frame::Slide { under, over, dx: (v.clamp(0.0, 1.0) * width).round() },
+            Some((over, under)) if self.stacked => {
+                // The panes move: no blend over them.
+                crate::motion::busy();
+                Frame::Slide { under, over, dx: (v.clamp(0.0, 1.0) * width).round() }
+            }
             _ => Frame::Still(self.top()),
         }
     }

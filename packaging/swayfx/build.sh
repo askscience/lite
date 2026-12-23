@@ -207,7 +207,7 @@ wlroots $WLROOTS  $WLROOTS_URL  (MIT, LICENSE.wlroots; $WLR_FROM)
 
 ${LDI_LINE:+$LDI_LINE
 
-}SwayFX and scenefx carry the changes in packaging/swayfx/patches (a cheaper blur).
+}SwayFX and scenefx carry the changes in packaging/swayfx/patches (a cheaper blur, pictures of windows).
 
 Built by packaging/swayfx/build.sh of the Lite source repository, installed in
 $PREFIX so that it never replaces the distribution's sway.

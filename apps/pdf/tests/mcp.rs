@@ -35,6 +35,37 @@ fn tools_are_listed_with_schemas_and_hints() {
     eprintln!("pdf: instructions {} chars, tools/list {} chars", c.instructions().len(), full);
 }
 
+/// A long PDF comes in a few calls: whole pages up to the limit, then where to
+/// continue, with nothing missing and nothing twice.
+#[test]
+fn a_long_pdf_is_read_in_ranges() {
+    let sb = Sandbox::new("pdf-ranges");
+    let docs = sb.home().join("Documents");
+    std::fs::create_dir_all(&docs).unwrap();
+    let long = docs.join("Long.pdf");
+    std::fs::write(&long, sample(40, &"Forecast of growth and prices ".repeat(50))).unwrap();
+    let mut c = sb.start(BIN);
+    let id = long.to_string_lossy().to_string();
+    let total = sb.ok(&mut c, "pdf_read", json!({ "pdf_id": id, "page": 0 }))["page_count"].as_u64().unwrap();
+    let (mut next, mut seen, mut calls) = (0, Vec::new(), 0);
+    loop {
+        let r = sb.ok(&mut c, "pdf_read", json!({ "pdf_id": id, "pages": format!("{next}-") }));
+        calls += 1;
+        let text = r["content"].as_str().unwrap();
+        assert!(text.chars().count() < 26_000, "{} characters", text.chars().count());
+        seen.extend(text.lines().filter_map(|l| l.strip_prefix("--- Page ")?.strip_suffix(" ---")?.parse::<u64>().ok()));
+        let Some(n) = r["next_page"].as_u64() else { break };
+        assert_eq!(seen.last(), Some(&n), "the next page follows the last one read");
+        assert!(r["truncated"].as_str().unwrap().contains(&format!("continue from page {n}")), "{r}");
+        next = n;
+        assert!(calls < 20);
+    }
+    assert!(calls > 1 && calls < 10, "{calls} calls");
+    assert_eq!(seen, (1..=total).collect::<Vec<_>>());
+    // Without pages: the same first part, not the whole file.
+    assert!(sb.ok(&mut c, "pdf_read", json!({ "pdf_id": id }))["next_page"].as_u64().is_some());
+}
+
 #[test]
 fn pdf_tools_end_to_end() {
     let sb = Sandbox::new("pdf-tools");
@@ -62,6 +93,16 @@ fn pdf_tools_end_to_end() {
     assert!(text.contains("--- Page 1 ---") && text.contains("--- Page 3 ---") && text.contains("Alpha"), "{text}");
     let r = sb.ok(&mut c, "pdf_read", json!({ "pdf_id": a_id, "page": 1 }));
     assert!(r["content"].as_str().unwrap().contains("page 2"));
+
+    // A range, open at the end, a list; wrong ones say what is right.
+    let r = sb.ok(&mut c, "pdf_read", json!({ "pdf_id": a_id, "pages": "1-" }));
+    let text = r["content"].as_str().unwrap();
+    assert!(!text.contains("--- Page 1 ---") && text.contains("--- Page 2 ---") && text.contains("--- Page 3 ---"), "{text}");
+    assert!(r.get("next_page").is_none() && r.get("truncated").is_none(), "{r}");
+    let r = sb.ok(&mut c, "pdf_read", json!({ "pdf_id": a_id, "pages": "0,2-90" }));
+    assert!(!r["content"].as_str().unwrap().contains("--- Page 2 ---"), "{r}");
+    assert!(sb.err(&mut c, "pdf_read", json!({ "pdf_id": a_id, "pages": "3-5" })).contains("pages 0 to 2"));
+    assert!(sb.err(&mut c, "pdf_read", json!({ "pdf_id": a_id, "pages": "first" })).contains("0-19"));
 
     // Rotate: the file changes, the window and the widgets hear of it, the
     // PDF becomes the recent one.

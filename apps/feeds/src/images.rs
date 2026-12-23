@@ -343,6 +343,14 @@ fn trim_disk(dir: &Path) {
     }
 }
 
+/// The picture at `url` cut to `w` x `h`, fetched and decoded here: for the widgets'
+/// own worker.
+pub fn picture(url: &str, w: u32, h: u32) -> Option<Pixmap> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let req = Req { url: url.to_string(), fit: Fit::Cover { w, h, round: 0 }, private_ok: false };
+    make(&rt, &cache_dir(), &req).map(|(pm, ..)| pm)
+}
+
 fn make(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<(Pixmap, u32, u32)> {
     let img = source(rt, dir, req)?;
     let (sw, sh) = img.dimensions();
