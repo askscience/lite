@@ -13,6 +13,7 @@
 //! - [`present`]: full screen; [`mcp`]: the assistant's tools; [`widget`].
 
 mod doc;
+mod foreign;
 mod icons;
 mod input;
 mod mcp;
@@ -42,7 +43,6 @@ use doc::{Doc, Format, Loaded};
 
 pub const APP: &str = "lite-impress";
 pub const STORE: Store = Store { app: "impress" };
-const RECOVERY_AFTER: Duration = Duration::from_secs(5);
 
 pub fn t(key: &str) -> &str {
     i18n::t(key)
@@ -143,7 +143,8 @@ pub enum Answer {
     Exported { path: PathBuf, result: Result<(), String> },
     Picture { result: Result<lite_impress_core::package::Picture, String>, name: String },
     Printed(Result<(), String>),
-    Recovered,
+    /// The recovery copy is written; how long it took.
+    Recovered(Duration),
 }
 
 /// What is being typed in.
@@ -189,6 +190,8 @@ pub struct Impress {
     pub next: Option<Next>,
     pub pending: Option<(PathBuf, Format)>,
     pub recover_due: Option<Instant>,
+    /// How long the last recovery copy took to write.
+    recovery_took: Duration,
     pub status: (String, String),
     pub saved_at: Option<i64>,
     pub loading: bool,
@@ -231,6 +234,7 @@ impl Impress {
             next: None,
             pending: None,
             recover_due: None,
+            recovery_took: Duration::ZERO,
             status: Default::default(),
             saved_at: None,
             loading: false,
@@ -407,7 +411,7 @@ impl Impress {
                 },
                 Answer::Printed(Ok(())) => {}
                 Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
-                Answer::Recovered => {}
+                Answer::Recovered(took) => self.recovery_took = took,
             }
         }
     }
@@ -420,10 +424,11 @@ impl Impress {
         let (snap, slot, path, title) = (self.d.snap(), self.d.slot(), self.d.path.clone(), self.title());
         let format = if self.d.format == Format::Pptx { Format::Pptx } else { Format::Odp };
         self.jobs.spawn(move || {
+            let start = Instant::now();
             if let Ok(b) = snap.encode(format) {
                 STORE.write_recovery(&slot, path.as_deref(), &title, format.ext(), &b);
             }
-            Answer::Recovered
+            Answer::Recovered(start.elapsed())
         });
     }
 
@@ -444,7 +449,7 @@ impl Impress {
     /// The deck changed: the stage, the thumbnails and the bars follow.
     pub fn changed(&mut self, cx: &mut Cx<Self>) {
         if self.d.dirty() && self.recover_due.is_none() {
-            self.recover_due = Some(Instant::now() + RECOVERY_AFTER);
+            self.recover_due = Some(Instant::now() + lite_office::files::recovery_after(self.recovery_took));
         }
         self.at = self.at.min(self.d.st.slides.len() - 1);
         if self.object.is_some_and(|i| i >= self.slide().elements.len()) {

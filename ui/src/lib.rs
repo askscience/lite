@@ -130,6 +130,7 @@ pub mod picker;
 pub mod pinned;
 pub mod plot;
 pub mod qr;
+pub mod richbox;
 pub mod richtext;
 pub mod ruler;
 pub mod screenmap;
