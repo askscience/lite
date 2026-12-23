@@ -887,6 +887,44 @@ fn names_xml(wb: &Workbook, sheet: Option<&str>, forms: &engine::Forms) -> Strin
     if list.is_empty() { list } else { format!("<table:named-expressions>{list}</table:named-expressions>") }
 }
 
+/// The cells of a row; empty ones that look the same are told once.
+#[derive(Default)]
+struct Line {
+    out: String,
+    last: Option<(String, u32)>,
+}
+
+impl Line {
+    /// `xml`: an element without anything in it, `n` times.
+    fn empty(&mut self, xml: String, n: u32) {
+        match &mut self.last {
+            Some((x, m)) if *x == xml => *m += n,
+            _ => {
+                self.flush();
+                self.last = Some((xml, n));
+            }
+        }
+    }
+
+    fn full(&mut self, xml: &str) {
+        self.flush();
+        self.out.push_str(xml);
+    }
+
+    fn flush(&mut self) {
+        match self.last.take() {
+            Some((x, 1)) => self.out.push_str(&x),
+            Some((x, n)) => self.out.push_str(&format!("{} table:number-columns-repeated=\"{n}\"/>", x.trim_end_matches("/>"))),
+            None => {}
+        }
+    }
+
+    fn done(mut self) -> String {
+        self.flush();
+        self.out
+    }
+}
+
 fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden): (&BTreeSet<u32>, &BTreeSet<u32>), forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
     let up = &sheet.setup;
@@ -927,8 +965,7 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
     let mark = |p: Pos| check_at(p).map_or(String::new(), |i| format!(" table:content-validation-name=\"{}\"", check_name(forms.1, i)));
     // The looks columns give their cells, and what of a row (from, to) stands out from that.
     let col_look = |c: u32| under.cols.iter().find(|s| (s.0..=s.1).contains(&c)).map(|s| &*s.2);
-    let gap = |row: u32, from: u32, to: u32, styles: &mut OdsStyles| {
-        let mut s = String::new();
+    let gap = |line: &mut Line, row: u32, from: u32, to: u32, styles: &mut OdsStyles| {
         let mut at = from;
         while at < to {
             let of = |c: u32| (under.at(Pos { row, col: c }), col_look(c));
@@ -942,11 +979,9 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                 Some(f) => format!(" table:style-name=\"{}\"", styles.cell_style(f)),
                 None => " table:style-name=\"Default\"".into(),
             };
-            let n = next - at;
-            s.push_str(&if n > 1 { format!("<table:table-cell{style}{check} table:number-columns-repeated=\"{n}\"/>") } else { format!("<table:table-cell{style}{check}/>") });
+            line.empty(format!("<table:table-cell{style}{check}/>"), next - at);
             at = next;
         }
-        s
     };
     // Columns, runs of the same width together.
     let mut c = 0;
@@ -1015,16 +1050,17 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                     run += 1;
                 }
                 let rep = if run > 1 { format!(" table:number-rows-repeated=\"{run}\"") } else { String::new() };
-                s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{rep}{vis}>{}</table:table-row>", gap(row, 0, ncols, styles)));
+                let mut line = Line::default();
+                gap(&mut line, row, 0, ncols, styles);
+                s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{rep}{vis}>{}</table:table-row>", line.done()));
                 row += run;
             }
             Some(cols) => {
                 s.push_str(&format!("<table:table-row table:style-name=\"{rstyle}\"{vis}>"));
                 let mut col = 0;
-                // The empty cell before, where it ends and begins, and how many it stands for.
-                let mut last: Option<(String, usize, usize, u32)> = None;
+                let mut line = Line::default();
                 for &cc in cols {
-                    s.push_str(&gap(row, col, cc, styles));
+                    gap(&mut line, row, col, cc, styles);
                     let key = ref_name(Pos { row, col: cc });
                     let raw = sheet.cells.get(&key).map(String::as_str).unwrap_or("");
                     let mut fmt = sheet.look(&key).cloned().unwrap_or_default();
@@ -1062,29 +1098,24 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden)
                             xml.replacen("<table:table-cell", "<table:covered-table-cell", 1).replace("</table:table-cell>", "</table:covered-table-cell>")
                         };
                     }
-                    // Empty cells that look the same are told once.
-                    let bare = xml.starts_with("<table:table-cell") && xml.ends_with("/>") && !xml.contains("-spanned=");
-                    if bare && last.as_ref().is_some_and(|l| l.0 == xml && l.1 == s.len()) {
-                        let n = last.as_ref().map_or(1, |l| l.3) + 1;
-                        let from = last.as_ref().map_or(0, |l| l.2);
-                        s.truncate(from);
-                        s.push_str(&xml.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-repeated=\"{n}\""), 1));
-                        last = Some((xml, s.len(), from, n));
+                    if xml.starts_with("<table:table-cell") && xml.ends_with("/>") && !xml.contains("-spanned=") {
+                        line.empty(xml, 1);
                     } else {
-                        let from = s.len();
-                        s.push_str(&xml);
-                        last = bare.then(|| (xml, s.len(), from, 1));
+                        line.full(&xml);
                     }
                     col = cc + 1;
                 }
-                s.push_str(&gap(row, col, ncols, styles));
+                gap(&mut line, row, col, ncols, styles);
+                s.push_str(&line.done());
                 s.push_str("</table:table-row>");
                 row += 1;
             }
         }
     }
     if sheet.hidden_rest.is_some() && nrows < MAX_ROWS {
-        s.push_str(&format!("<table:table-row table:style-name=\"{}\" table:number-rows-repeated=\"{}\" table:visibility=\"collapse\">{}</table:table-row>", styles.row_style(DEFAULT_ROW_PX, true, false), MAX_ROWS - nrows, gap(nrows + 1, 0, ncols, styles)));
+        let mut line = Line::default();
+        gap(&mut line, nrows + 1, 0, ncols, styles);
+        s.push_str(&format!("<table:table-row table:style-name=\"{}\" table:number-rows-repeated=\"{}\" table:visibility=\"collapse\">{}</table:table-row>", styles.row_style(DEFAULT_ROW_PX, true, false), MAX_ROWS - nrows, line.done()));
     }
     s.push_str(&around.at(None));
     s.push_str(&rules::ods::write(sheet, &mut |d| styles.dress(d)));
