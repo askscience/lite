@@ -30,10 +30,12 @@ pub const MAX_CHARTS: usize = 256;
 pub const MAX_NAME_LEN: usize = 31;
 pub const DEFAULT_ROWS: u32 = 100;
 pub const DEFAULT_COLS: u32 = 26;
-pub const MIN_COL_WIDTH: u32 = 40;
-pub const MAX_COL_WIDTH: u32 = 600;
-pub const MIN_ROW_HEIGHT: u32 = 16;
-pub const MAX_ROW_HEIGHT: u32 = 400;
+// In pixels. Files have columns a hair wide, as spaces between others, and as wide as 255
+// letters.
+pub const MIN_COL_WIDTH: u32 = 1;
+pub const MAX_COL_WIDTH: u32 = 1800;
+pub const MIN_ROW_HEIGHT: u32 = 1;
+pub const MAX_ROW_HEIGHT: u32 = 560;
 
 fn is_false(b: &bool) -> bool {
     !*b
@@ -1456,8 +1458,27 @@ mod tests {
     }
 
     #[test]
+    fn narrow_and_wide_lines_of_files_stay() {
+        let mut w = Workbook::default();
+        w.sheets[0].col_widths = [("1", 7), ("2", 1500)].map(|(k, v)| (k.to_string(), v)).into();
+        w.sheets[0].row_heights = [("1", 5), ("2", 540)].map(|(k, v)| (k.to_string(), v)).into();
+        let was = w.clone();
+        w.sanitize_lenient();
+        assert_eq!((&w.sheets[0].col_widths, &w.sheets[0].row_heights), (&was.sheets[0].col_widths, &was.sheets[0].row_heights));
+        for back in [crate::xlsx::import(&crate::xlsx::export(&w).unwrap()), crate::ods_io::import(&crate::ods_io::export(&w).unwrap())] {
+            let s = &back.unwrap().sheets[0];
+            for (k, v) in &was.sheets[0].col_widths {
+                assert!(s.col_widths[k].abs_diff(*v) <= 1, "column {k}: {}", s.col_widths[k]);
+            }
+            for (k, v) in &was.sheets[0].row_heights {
+                assert!(s.row_heights[k].abs_diff(*v) <= 1, "row {k}: {}", s.row_heights[k]);
+            }
+        }
+    }
+
+    #[test]
     fn old_rows_become_a_one_sheet_workbook() {
-        let w = Workbook::load("", r#"{"A1":"x","B2":5}"#, r#"{"1":200,"99":20}"#, 100, 26);
+        let w = Workbook::load("", r#"{"A1":"x","B2":5}"#, r#"{"1":200,"99":0.2}"#, 100, 26);
         assert_eq!(w.sheets.len(), 1);
         assert_eq!(w.sheets[0].name, "Sheet1");
         assert_eq!(w.sheets[0].cells["B2"], "5");

@@ -1271,6 +1271,9 @@ fn extend(me: &mut Calc, cx: &mut Cx<Calc>, anchor: (usize, usize), to: (usize, 
     me.select(cx, to, anchor, false);
 }
 
+/// A line dragged thinner than this could not be found again.
+const THIN: f32 = 6.0;
+
 /// Column `c` (and the whole columns selected with it) gets a width, or its own.
 fn size_cols(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, w: Option<f32>) {
     let b = me.sel();
@@ -1347,13 +1350,13 @@ fn drag(me: &mut Calc, cx: &mut Cx<Calc>, x: f32, y: f32) {
             me.select(cx, (r, last), (from, 0), false);
         }
         Some(Drag::ColSize(c, w, at)) => {
-            let w = (w + (if me.grid.leftward { at - x } else { x - at }) / me.zoom).clamp(workbook::MIN_COL_WIDTH as f32, workbook::MAX_COL_WIDTH as f32);
+            let w = (w + (if me.grid.leftward { at - x } else { x - at }) / me.zoom).clamp(THIN, workbook::MAX_COL_WIDTH as f32);
             me.grid.cols = me.grid.cols.resized(c, w);
             me.grid.layout(v);
             cx.mark_area(me.sh.id, v);
         }
         Some(Drag::RowSize(r, h, at)) => {
-            let h = (h + (y - at) / me.zoom).clamp(workbook::MIN_ROW_HEIGHT as f32, workbook::MAX_ROW_HEIGHT as f32);
+            let h = (h + (y - at) / me.zoom).clamp(THIN, workbook::MAX_ROW_HEIGHT as f32);
             me.grid.rows = me.grid.rows.resized(r, h);
             me.grid.layout(v);
             cx.mark_area(me.sh.id, v);

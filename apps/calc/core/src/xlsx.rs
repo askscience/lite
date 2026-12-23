@@ -143,12 +143,14 @@ pub fn value_text(v: &Value) -> String {
     }
 }
 
+/// Widths are in letters with room at their sides; under one letter the room shrinks too.
 pub fn px_to_width(px: u32) -> f64 {
-    ((px as f64 - 5.0) / 7.0 * 100.0).round() / 100.0
+    let px = f64::from(px);
+    (if px < 12.0 { px / 12.0 } else { (px - 5.0) / 7.0 } * 100.0).round() / 100.0
 }
 
 fn width_to_px(w: f64) -> u32 {
-    (w * 7.0 + 5.0).round().max(1.0) as u32
+    (if w < 1.0 { w * 12.0 } else { w * 7.0 + 5.0 }).round().max(1.0) as u32
 }
 
 pub(crate) fn abs_ref(p: Pos) -> String {

@@ -314,6 +314,8 @@ def one(exe, app, f, out, secs, mem):
                 if n.exists():
                     now = census(parts(n))
                     e["gone"] = {k: v - now.get(k, 0) for k, v in was.items() if now.get(k, 0) < v}
+                    if not e["gone"]:
+                        n.unlink()  # a corpus has thousands of these copies
         except Exception as x:
             r["check"] = f"{type(x).__name__}: {x}"
         return r
