@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
+  "lite.lock.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
+  "lite.lock.password": "Парола",
+  "lock.wrongPassword": "Паролата не е вярна",
+  "lock.checkFailed": "Паролата не можа да се провери",
+  "lite.lock.caps": "Caps Lock е включен",
+  "lite.lock.wait.one": "Опитайте отново след {count} секунда",
+  "lite.lock.wait.other": "Опитайте отново след {count} секунди",
+  "lite.lock.notifications.one": "{count} известие",
+  "lite.lock.notifications.other": "{count} известия",
+  "lite.lock.cannot": "Екранът не беше заключен",
+  "lite.lock.cannot.body": "В тази система няма програма, която може да провери паролата (unix_chkpwd или su)."
+}

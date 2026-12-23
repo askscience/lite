@@ -122,7 +122,7 @@ impl Confirm {
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
         let cw = (w - 48.0).clamp(200.0, 340.0);
         text.wrap(&self.message, MSG, Weight::Medium, cw - 40.0, &mut self.lines);
-        let ch = 24.0 + self.lines.len() as f32 * LINE + 22.0 + 36.0 + 18.0;
+        let ch = 24.0 + self.lines.len() as f32 * theme::line(LINE) + 22.0 + 36.0 + 18.0;
         self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).round(), cw, ch.round());
         let bw_ok = self.ok_button().width(text).max(88.0);
         let bw_cancel = self.cancel_button().width(text).max(88.0);
@@ -144,7 +144,7 @@ impl Confirm {
             if let Some(line) = self.message.get(a..b) {
                 text.draw(cv, line, c.0 + 20.0, y.round(), MSG, Weight::Medium, fg);
             }
-            y += LINE;
+            y += theme::line(LINE);
         }
         self.cancel_button().paint(cv, text, self.cancel_r, hover[0]);
         if self.danger {
@@ -224,10 +224,10 @@ impl Prompt {
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
         let cw = (w - 48.0).clamp(220.0, 380.0).min(w - 16.0);
         text.wrap(&self.message, MSG, Weight::Medium, cw - 40.0, &mut self.lines);
-        let ch = 24.0 + self.lines.len() as f32 * LINE + 12.0 + FIELD_H + 20.0 + 36.0 + 18.0;
+        let ch = 24.0 + self.lines.len() as f32 * theme::line(LINE) + 12.0 + FIELD_H + 20.0 + 36.0 + 18.0;
         self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).max(8.0).round(), cw, ch.round());
         let c = self.card;
-        self.field_r = (c.0 + 20.0, c.1 + 24.0 + self.lines.len() as f32 * LINE + 12.0 - 6.0, cw - 40.0, FIELD_H);
+        self.field_r = (c.0 + 20.0, c.1 + 24.0 + self.lines.len() as f32 * theme::line(LINE) + 12.0 - 6.0, cw - 40.0, FIELD_H);
         let ok = Button::new(&self.ok, ButtonKind::Primary).size(CONFIRM_TEXT);
         let cancel = Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT);
         let (bw_ok, bw_cancel) = (ok.width(text).max(88.0), cancel.width(text).max(88.0));
@@ -249,7 +249,7 @@ impl Prompt {
             if let Some(line) = self.message.get(a..b) {
                 text.draw(cv, line, c.0 + 20.0, y.round(), MSG, Weight::Medium, fg);
             }
-            y += LINE;
+            y += theme::line(LINE);
         }
         self.field.paint(cv, text, self.field_r, FIELD_TEXT, "");
         Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT).paint(cv, text, self.cancel_r, hover[0]);
@@ -437,7 +437,7 @@ impl Form {
         text.wrap(&self.error, FORM_HINT, Weight::Medium, inner, &mut self.error_lines);
         let mut y = 0.0;
         if !self.note_lines.is_empty() {
-            y += self.note_lines.len() as f32 * FORM_HINT_LINE + FORM_GAP;
+            y += self.note_lines.len() as f32 * theme::line(FORM_HINT_LINE) + FORM_GAP;
         }
         for f in &mut self.fields {
             f.top = y;
@@ -453,14 +453,14 @@ impl Form {
                     y += FIELD_H;
                     text.wrap(&f.hint, FORM_HINT, Weight::Regular, inner, &mut f.hint_lines);
                     if !f.hint_lines.is_empty() {
-                        y += 4.0 + f.hint_lines.len() as f32 * FORM_HINT_LINE;
+                        y += 4.0 + f.hint_lines.len() as f32 * theme::line(FORM_HINT_LINE);
                     }
                     y += FORM_GAP;
                 }
             }
         }
         if !self.error_lines.is_empty() {
-            y += self.error_lines.len() as f32 * FORM_HINT_LINE + 4.0;
+            y += self.error_lines.len() as f32 * theme::line(FORM_HINT_LINE) + 4.0;
         }
         let content = (y - FORM_GAP).max(0.0) + 4.0;
         let ch = (TITLE_H + content + 2.0 * PAD + BUTTON_H).min(h - 16.0);
@@ -509,7 +509,7 @@ impl Form {
                     if let Some(line) = self.note.get(s..e) {
                         text.draw(cv, line, b.0, (y + FORM_HINT).round(), FORM_HINT, Weight::Regular, muted);
                     }
-                    y += FORM_HINT_LINE;
+                    y += theme::line(FORM_HINT_LINE);
                 }
                 let mut bottom = y;
                 for (i, f) in self.fields.iter().enumerate() {
@@ -524,18 +524,18 @@ impl Form {
                                 if let Some(line) = f.hint.get(s..e) {
                                     text.draw(cv, line, b.0, (hy + FORM_HINT).round(), FORM_HINT, Weight::Regular, muted);
                                 }
-                                hy += FORM_HINT_LINE;
+                                hy += theme::line(FORM_HINT_LINE);
                             }
                         }
                     }
-                    bottom = f.rect.1 + f.rect.3 + if f.hint_lines.is_empty() { 0.0 } else { 4.0 + f.hint_lines.len() as f32 * FORM_HINT_LINE };
+                    bottom = f.rect.1 + f.rect.3 + if f.hint_lines.is_empty() { 0.0 } else { 4.0 + f.hint_lines.len() as f32 * theme::line(FORM_HINT_LINE) };
                 }
                 let mut y = bottom + FORM_GAP;
                 for &(s, e) in &self.error_lines {
                     if let Some(line) = self.error.get(s..e) {
                         text.draw(cv, line, b.0, (y + FORM_HINT).round(), FORM_HINT, Weight::Medium, danger);
                     }
-                    y += FORM_HINT_LINE;
+                    y += theme::line(FORM_HINT_LINE);
                 }
             });
         });

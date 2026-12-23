@@ -285,10 +285,14 @@ fn sway_windows() -> Vec<(R, String, i64)> {
     v
 }
 
-/// A window by title or app (the assistant's `window`).
+/// A window by its app id (`record window lite-happywalk`), else by title (the
+/// assistant's `window`).
 fn window_named(name: &str) -> Option<(R, String, i64)> {
     let want = name.to_lowercase();
-    sway_windows().into_iter().find(|(_, t, _)| t.to_lowercase().contains(&want))
+    let wins = sway_windows();
+    let app = lite_core::sway::Ipc::connect_to("[]").and_then(|mut ipc| ipc.windows().into_iter().find(|w| w.app_id == name).map(|w| w.id));
+    let i = wins.iter().position(|w| Some(w.2) == app).or_else(|| wins.iter().position(|(_, t, _)| t.to_lowercase().contains(&want)))?;
+    wins.into_iter().nth(i)
 }
 
 fn to_layout(r: R, scale: f32) -> Rect {
@@ -946,10 +950,12 @@ impl Capturer {
             }
             "record" => {
                 let mut p = self.prefs.clone();
-                if !rest.is_empty() {
-                    p.source = SourceKind::parse(rest);
+                // `window NAME` records that window, without choosing it.
+                let (kind, window) = rest.split_once(' ').unwrap_or((rest, ""));
+                if !kind.is_empty() {
+                    p.source = SourceKind::parse(kind);
                 }
-                self.start(cx, p, None);
+                self.start(cx, p, (!window.is_empty()).then(|| window.trim().to_string()));
             }
             "toggle" => {
                 if self.session.is_some() {

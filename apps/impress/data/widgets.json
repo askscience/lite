@@ -1,0 +1,71 @@
+{
+  "app": "lite-impress",
+  "widgets": [
+    {
+      "id": "recent",
+      "icon": "apps/impress",
+      "sizes": [
+        "2x2",
+        "4x2",
+        "4x4"
+      ],
+      "default": "2x2",
+      "name": "Recent presentations",
+      "description": "Your latest presentations with their covers: tap one to open it, or start a new one",
+      "names": {
+        "bg": "Последни презентации",
+        "cs": "Nedávné prezentace",
+        "da": "Seneste præsentationer",
+        "de": "Letzte Präsentationen",
+        "el": "Πρόσφατες παρουσιάσεις",
+        "es": "Presentaciones recientes",
+        "et": "Viimased esitlused",
+        "fi": "Viimeisimmät esitykset",
+        "fr": "Présentations récentes",
+        "ga": "Láithreoireachtaí le déanaí",
+        "hr": "Nedavne prezentacije",
+        "hu": "Legutóbbi bemutatók",
+        "it": "Presentazioni recenti",
+        "lt": "Naujausios pateiktys",
+        "lv": "Nesenās prezentācijas",
+        "mt": "Preżentazzjonijiet riċenti",
+        "nl": "Recente presentaties",
+        "pl": "Ostatnie prezentacje",
+        "pt": "Apresentações recentes",
+        "ro": "Prezentări recente",
+        "ru": "Недавние презентации",
+        "sk": "Nedávne prezentácie",
+        "sl": "Nedavne predstavitve",
+        "sv": "Senaste presentationer",
+        "uk": "Нещодавні презентації"
+      },
+      "descriptions": {
+        "bg": "Най-новите ви презентации с корици: докоснете някоя, за да я отворите, или започнете нова",
+        "cs": "Vaše nejnovější prezentace s titulními snímky: klepnutím jednu otevřete, nebo začněte novou",
+        "da": "Dine nyeste præsentationer med forsider: tryk på en for at åbne den, eller start en ny",
+        "de": "Deine neuesten Präsentationen mit ihren Titelfolien: tippe auf eine, um sie zu öffnen, oder beginne eine neue",
+        "el": "Οι πιο πρόσφατες παρουσιάσεις σας με τα εξώφυλλά τους: πατήστε μία για να την ανοίξετε ή ξεκινήστε νέα",
+        "es": "Tus últimas presentaciones con sus portadas: toca una para abrirla o crea una nueva",
+        "et": "Sinu uusimad esitlused koos kaanega: puuduta ühte, et see avada, või alusta uut",
+        "fi": "Uusimmat esityksesi kansikuvineen: avaa napauttamalla tai aloita uusi",
+        "fr": "Vos dernières présentations avec leur couverture : touchez-en une pour l'ouvrir ou créez-en une nouvelle",
+        "ga": "Na láithreoireachtaí is déanaí agat lena gclúdaigh: tapáil ceann chun é a oscailt, nó tosaigh ceann nua",
+        "hr": "Vaše najnovije prezentacije s naslovnicama: dodirnite jednu da je otvorite ili započnite novu",
+        "hu": "A legújabb bemutatói borítóval: koppintson egyre a megnyitásához, vagy kezdjen újat",
+        "it": "Le tue ultime presentazioni con le copertine: toccane una per aprirla o creane una nuova",
+        "lt": "Jūsų naujausios pateiktys su viršeliais: bakstelėkite vieną, kad atidarytumėte, arba pradėkite naują",
+        "lv": "Jūsu jaunākās prezentācijas ar vākiem: pieskarieties vienai, lai to atvērtu, vai sāciet jaunu",
+        "mt": "L-aħħar preżentazzjonijiet tiegħek bil-qoxra tagħhom: agħfas waħda biex tiftaħha, jew ibda waħda ġdida",
+        "nl": "Je nieuwste presentaties met hun omslag: tik erop om er een te openen of begin een nieuwe",
+        "pl": "Twoje najnowsze prezentacje z okładkami: dotknij jednej, aby ją otworzyć, lub zacznij nową",
+        "pt": "As suas apresentações mais recentes com as capas: toque numa para a abrir ou crie uma nova",
+        "ro": "Cele mai noi prezentări, cu copertele lor: atinge una ca s-o deschizi sau începe una nouă",
+        "ru": "Ваши последние презентации с обложками: коснитесь, чтобы открыть, или начните новую",
+        "sk": "Vaše najnovšie prezentácie s titulnými snímkami: ťuknutím jednu otvoríte alebo začnite novú",
+        "sl": "Vaše najnovejše predstavitve z naslovnicami: tapnite eno, da jo odprete, ali začnite novo",
+        "sv": "Dina senaste presentationer med omslag: tryck på en för att öppna den eller börja på en ny",
+        "uk": "Ваші останні презентації з обкладинками: торкніться, щоб відкрити, або почніть нову"
+      }
+    }
+  ]
+}

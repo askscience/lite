@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -202,8 +202,8 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, tell: Arc<Mute
 
 fn make(dir: &Path, key: &Key) -> Option<Pixmap> {
     let (src, w, h, round) = (&key.0, key.1, key.2, key.3);
-    if !src.starts_with("http") && src.ends_with(".svg") {
-        let mut pm = lite_ui::image::load_icon(Path::new(src.strip_prefix("file://").unwrap_or(src)), w.min(h))?;
+    if src.ends_with(".svg") {
+        let mut pm = lite_ui::image::load_icon(&svg(dir, src)?, w.min(h))?;
         if round > 0 {
             lite_ui::canvas::round_corners(&mut pm, round as f32);
         }
@@ -228,6 +228,20 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
     } else {
         decode(&std::fs::read(src.strip_prefix("file://").unwrap_or(src)).ok()?, DISK_MAX)
     }
+}
+
+/// The file of a drawing: its own, or the one kept of a remote one.
+fn svg(dir: &Path, src: &str) -> Option<PathBuf> {
+    if !src.starts_with("http://") && !src.starts_with("https://") {
+        return Some(PathBuf::from(src.strip_prefix("file://").unwrap_or(src)));
+    }
+    let path = dir.join(format!("{:016x}.svg", fetch::fnv(src.as_bytes())));
+    if !path.is_file() {
+        let bytes = fetch::get(src, MAX_BYTES).ok()?;
+        std::fs::create_dir_all(dir).ok()?;
+        lite_core::paths::write_atomic(&path, &bytes).ok()?;
+    }
+    Some(path)
 }
 
 /// Decodes `bytes` no wider than `max` px (a JPEG at a reduced DCT scale).

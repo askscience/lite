@@ -76,6 +76,11 @@ impl TaStyle {
     pub fn field(size: f32) -> TaStyle {
         TaStyle { size, weight: Weight::Regular, line_h: (size * 1.45).round(), pad: (10.0, 8.0), single_line: false, framed: true }
     }
+
+    /// The height of a row at the user's text size.
+    pub fn row_h(&self) -> f32 {
+        crate::theme::line(self.line_h)
+    }
 }
 
 /// A place in the text: line index and byte offset in that line.
@@ -411,7 +416,7 @@ impl TextArea {
             self.starts.push(row);
             self.starts_ok = true;
         }
-        let content = self.rows() as f32 * self.style.line_h + 2.0 * self.style.pad.1;
+        let content = self.rows() as f32 * self.style.row_h() + 2.0 * self.style.pad.1;
         self.scroll.layout(content, self.rect.3);
     }
 
@@ -422,13 +427,13 @@ impl TextArea {
 
     /// The content height (all rows and the padding).
     pub fn content_height(&self) -> f32 {
-        self.rows() as f32 * self.style.line_h + 2.0 * self.style.pad.1
+        self.rows() as f32 * self.style.row_h() + 2.0 * self.style.pad.1
     }
 
     /// The height that shows every row, and at least `min_lines` of them: for an
     /// area that grows with its text. Laid out for the current width.
     pub fn height(&self, min_lines: u32) -> f32 {
-        self.rows().max(min_lines) as f32 * self.style.line_h + 2.0 * self.style.pad.1
+        self.rows().max(min_lines) as f32 * self.style.row_h() + 2.0 * self.style.pad.1
     }
 
     fn row_range(&self, line: usize, k: usize) -> (usize, usize) {
@@ -485,7 +490,7 @@ impl TextArea {
     pub fn pos_at(&self, x: f32, y: f32, m: &impl Metrics) -> Pos {
         let st = &self.style;
         let cy = y - self.rect.1 - st.pad.1 + self.scroll.offset();
-        let row = if cy < 0.0 { 0 } else { (cy / st.line_h) as u32 };
+        let row = if cy < 0.0 { 0 } else { (cy / st.row_h()) as u32 };
         if row >= self.rows() {
             let last = self.lines.len() - 1;
             return Pos { line: last, col: self.lines[last].len() };
@@ -498,9 +503,9 @@ impl TextArea {
     /// The cursor's rectangle in window coordinates (for an input method or a popup).
     pub fn cursor_rect(&self, m: &impl Metrics) -> R {
         let st = &self.style;
-        let y = self.rect.1 + st.pad.1 + self.global_row(self.cur) as f32 * st.line_h - self.scroll.offset();
+        let y = self.rect.1 + st.pad.1 + self.global_row(self.cur) as f32 * st.row_h() - self.scroll.offset();
         let x = self.rect.0 + st.pad.0 + self.x_in_row(self.cur, m) - self.hscroll;
-        (x, y, 1.5, st.line_h)
+        (x, y, 1.5, st.row_h())
     }
 
     // ---------- Damage ----------
@@ -527,8 +532,8 @@ impl TextArea {
             Damage::All => Some(r),
             Damage::Rows(a, b) => {
                 let st = &self.style;
-                let top = r.1 + st.pad.1 + a as f32 * st.line_h - self.scroll.offset();
-                let bottom = if b == u32::MAX { r.1 + r.3 } else { r.1 + st.pad.1 + b as f32 * st.line_h - self.scroll.offset() };
+                let top = r.1 + st.pad.1 + a as f32 * st.row_h() - self.scroll.offset();
+                let bottom = if b == u32::MAX { r.1 + r.3 } else { r.1 + st.pad.1 + b as f32 * st.row_h() - self.scroll.offset() };
                 let (t, bt) = (top.max(r.1), bottom.min(r.1 + r.3));
                 (bt > t).then_some((r.0, t, r.2, bt - t))
             }
@@ -575,8 +580,8 @@ impl TextArea {
             }
             return;
         }
-        let top = st.pad.1 + self.global_row(self.cur) as f32 * st.line_h;
-        if self.scroll.reveal(top - st.pad.1, top + st.line_h + st.pad.1) {
+        let top = st.pad.1 + self.global_row(self.cur) as f32 * st.row_h();
+        if self.scroll.reveal(top - st.pad.1, top + st.row_h() + st.pad.1) {
             self.damage = Damage::All;
         }
     }
@@ -935,7 +940,7 @@ impl TextArea {
         if !vertical {
             self.goal_x = None;
         }
-        let page = ((self.rect.3 / self.style.line_h) as i64 - 1).max(1);
+        let page = ((self.rect.3 / self.style.row_h()) as i64 - 1).max(1);
         match k.code {
             code::LEFT => {
                 let to = match self.selection() {
@@ -1081,9 +1086,9 @@ impl TextArea {
         let r = self.rect;
         if !self.style.single_line {
             if y < r.1 {
-                self.scroll_by(-self.style.line_h);
+                self.scroll_by(-self.style.row_h());
             } else if y > r.1 + r.3 {
-                self.scroll_by(self.style.line_h);
+                self.scroll_by(self.style.row_h());
             }
         }
         let p = self.pos_at(x, y.clamp(r.1, r.1 + r.3 - 1.0), m);
@@ -1132,7 +1137,7 @@ impl TextArea {
         let cur_c = th.color("control.cursor");
         let off = self.scroll.offset();
         let x0 = r.0 + st.pad.0 - self.hscroll;
-        let base_dy = (st.line_h / 2.0 + st.size * 0.36).round();
+        let base_dy = (st.row_h() / 2.0 + st.size * 0.36).round();
         let sel = self.selection();
         let show_cursor = self.focused;
         let mut body = |cv: &mut Canvas| {
@@ -1141,15 +1146,15 @@ impl TextArea {
                 draw_wrapped(cv, text, placeholder, x0, y + base_dy, r.2 - 2.0 * st.pad.0, st, th.color("palette.faint"));
             }
             let total = self.rows();
-            let first = (((off - st.pad.1) / st.line_h).floor().max(0.0) as u32).min(total.saturating_sub(1));
+            let first = (((off - st.pad.1) / st.row_h()).floor().max(0.0) as u32).min(total.saturating_sub(1));
             let (mut line, mut k) = self.line_of_row(first);
             let mut row = first;
             while row < total {
-                let y = r.1 + st.pad.1 + row as f32 * st.line_h - off;
+                let y = r.1 + st.pad.1 + row as f32 * st.row_h() - off;
                 if y > r.1 + r.3 {
                     break;
                 }
-                if cv.visible(r.0, y, r.2, st.line_h) {
+                if cv.visible(r.0, y, r.2, st.row_h()) {
                     let (a, b) = self.row_range(line, k);
                     let s = &self.lines[line];
                     if let Some((sa, sb)) = sel {
@@ -1165,7 +1170,7 @@ impl TextArea {
                                 if newline {
                                     sw += st.size * 0.4;
                                 }
-                                fill_rect(cv, sx, y, sw, st.line_h, sel_c);
+                                fill_rect(cv, sx, y, sw, st.row_h(), sel_c);
                             }
                         }
                     }
@@ -1182,11 +1187,11 @@ impl TextArea {
                 }
             }
             if show_cursor {
-                let cy = r.1 + st.pad.1 + self.global_row(self.cur) as f32 * st.line_h - off;
+                let cy = r.1 + st.pad.1 + self.global_row(self.cur) as f32 * st.row_h() - off;
                 let (a, _) = self.row_range(self.cur.line, self.row_in_line(self.cur));
                 let cx: f32 = self.lines[self.cur.line][a..self.cur.col.max(a)].chars().map(|c| text.advance(c, st.size, st.weight)).sum();
-                let pad = (st.line_h - st.size * 1.25).max(0.0) / 2.0;
-                fill_rect(cv, (x0 + cx).round() - 0.5, cy + pad, 1.5, st.line_h - 2.0 * pad, cur_c);
+                let pad = (st.row_h() - st.size * 1.25).max(0.0) / 2.0;
+                fill_rect(cv, (x0 + cx).round() - 0.5, cy + pad, 1.5, st.row_h() - 2.0 * pad, cur_c);
             }
         };
         // A repaint inside the area (typing) cannot spill out of it: draw straight
@@ -1269,7 +1274,7 @@ fn draw_wrapped(cv: &mut Canvas, text: &mut Text, s: &str, x: f32, mut y: f32, w
     let mut a = 0;
     for &b in breaks[..n].iter().chain(std::iter::once(&s.len())) {
         text.draw(cv, &s[a..b], x, y, st.size, st.weight, color);
-        y += st.line_h;
+        y += st.row_h();
         a = b;
     }
 }

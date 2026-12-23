@@ -10,6 +10,7 @@ this app.
 ```sh
 lite-capture                          # the window
 lite-capture record [screen|window|region]   # record at once (widget, keys)
+lite-capture record window NAME       # one window, by its app id or title, no picker
 lite-capture toggle                   # record, or stop when recording
 lite-capture stop | pause             # stop and save, pause or resume
 lite-capture marker [LABEL]           # mark this moment

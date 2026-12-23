@@ -96,7 +96,7 @@ flags=${CPU:+-C target-cpu=$CPU}
 # build its compiler for newer processors by default (Ubuntu's amd64v3 does, and
 # old ones then stop at the first AVX instruction). Last on the command line, so
 # it wins.
-case "$TARGET" in x86_64-*-musl)
+case "$TARGET" in x86_64-*)
     cf_var="CFLAGS_$(echo "$TARGET" | tr - _)"
     eval "export $cf_var=\"\${$cf_var:-} -march=${CPU:-x86-64} -mtune=${CPU:-generic}\"" ;;
 esac

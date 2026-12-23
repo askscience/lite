@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "Δευτέρα,Τρίτη,Τετάρτη,Πέμπτη,Παρασκευή,Σάββατο,Κυριακή",
+  "lite.lock.months": "Ιανουαρίου,Φεβρουαρίου,Μαρτίου,Απριλίου,Μαΐου,Ιουνίου,Ιουλίου,Αυγούστου,Σεπτεμβρίου,Οκτωβρίου,Νοεμβρίου,Δεκεμβρίου",
+  "lite.lock.password": "Κωδικός",
+  "lock.wrongPassword": "Ο κωδικός πρόσβασης δεν είναι σωστός",
+  "lock.checkFailed": "Δεν ήταν δυνατός ο έλεγχος του κωδικού πρόσβασης",
+  "lite.lock.caps": "Το Caps Lock είναι ενεργό",
+  "lite.lock.wait.one": "Δοκιμάστε ξανά σε {count} δευτερόλεπτο",
+  "lite.lock.wait.other": "Δοκιμάστε ξανά σε {count} δευτερόλεπτα",
+  "lite.lock.notifications.one": "{count} ειδοποίηση",
+  "lite.lock.notifications.other": "{count} ειδοποιήσεις",
+  "lite.lock.cannot": "Η οθόνη δεν κλειδώθηκε",
+  "lite.lock.cannot.body": "Το σύστημα δεν έχει πρόγραμμα που να μπορεί να ελέγξει τον κωδικό σας (unix_chkpwd ή su)."
+}

@@ -450,6 +450,16 @@ pub extern "C" fn lb_edge(w: c_int, h: c_int, framed: c_int, x: f64, y: f64) -> 
     q
 }
 
+/// The outer size a window asking for `want_w`×`want_h` (card and shadow,
+/// logical pixels) gets on a `screen_w`×`screen_h` output: lite-ui's rule
+/// (`lite_ui::app::fit_window`: clear of the top bar, a small gap around).
+#[no_mangle]
+pub unsafe extern "C" fn lb_fit_window(want_w: c_int, want_h: c_int, screen_w: c_int, screen_h: c_int, w: *mut c_int, h: *mut c_int) {
+    let (fw, fh) = lite_ui::app::fit_window((want_w.max(1) as u32, want_h.max(1) as u32), (screen_w.max(0) as u32, screen_h.max(0) as u32));
+    *w = fw as c_int;
+    *h = fh as c_int;
+}
+
 /// The window frame's nine-piece tile ([`lite_ui::hosted::frame_tile`]) at `scale`.
 #[no_mangle]
 pub unsafe extern "C" fn lb_frame_tile(scale: f64, dev_w: *mut c_int, dev_h: *mut c_int, stride: *mut c_int, corner: *mut c_int) -> *const u8 {

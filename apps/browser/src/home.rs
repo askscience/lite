@@ -5,7 +5,7 @@
 
 use lite_ui::canvas::fill_rrect;
 use lite_ui::geom::inside;
-use lite_ui::{data, editorial, feedback, i18n, theme, widgets, Canvas, Weight};
+use lite_ui::{data, editorial, feedback, i18n, theme, widgets, Canvas, Text, Weight, R};
 
 use crate::bar::Hit;
 use crate::ffi;
@@ -40,7 +40,7 @@ fn date_line() -> String {
 
 pub fn paint(b: &mut Browser, cv: &mut Canvas) {
     let (w, h) = (cv.width() as f32, cv.height() as f32);
-    cv.fill(col("palette.panel"));
+    lite_ui::hosted::fill_body(cv, col("palette.panel"));
     b.home_hits.clear();
     let (x0, cw) = column(b);
     let off = b.home_scroll.offset();
@@ -54,34 +54,35 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         b.text.draw_fit(cv, i18n::t("plugin.browser.tabs.newIncognito"), x0, y + 18.0, 20.0, Weight::Medium, fg, cw);
         y += 34.0;
     }
-    // Bookmarks.
+    // Bookmarks, then the sites of the latest visits (one row), as tiles.
+    let cols = ((cw / CELL_W).floor() as usize).max(1);
     if !b.bookmarks.is_empty() {
-        let cols = ((cw / CELL_W).floor() as usize).max(1);
         let rows = b.bookmarks.len().div_ceil(cols).min(3);
         let shown = (rows * cols).min(b.bookmarks.len());
         for i in 0..shown {
-            let bm = &b.bookmarks[i];
             let (c, r) = (i % cols, i / cols);
             let cell = (x0 + c as f32 * CELL_W, y + r as f32 * CELL_H, CELL_W, CELL_H);
             b.home_hits.push((cell, Hit::Bookmark(i)));
-            if !cv.visible(cell.0, cell.1, cell.2, cell.3) {
-                continue;
-            }
-            let hover = b.fx.get(Hit::Bookmark(i));
-            widgets::highlight(cv, cell, 12.0, 0.08, hover);
-            let host = url::Url::parse(&bm.url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default();
+            let bm = &b.bookmarks[i];
+            let host = host_of(&bm.url);
             let name = bm.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| host.clone());
-            let tx = cell.0 + (CELL_W - TILE) / 2.0;
-            let ty = cell.1 + 6.0;
-            fill_rrect(cv, tx, ty, TILE, TILE, 14.0, col("control.button_secondary"));
-            let letter: String = host.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
-            let tint = data::avatar_color(&host);
-            b.text.draw_center(cv, &letter, tx + TILE / 2.0, ty + TILE / 2.0 + 8.0, 22.0, Weight::Medium, tint);
-            let caption = name.to_uppercase();
-            let cap = b.text.fit(&caption, 10.0, Weight::Mono, CELL_W - 8.0);
-            b.text.draw_center(cv, &cap, cell.0 + CELL_W / 2.0, ty + TILE + 18.0, 10.0, Weight::Mono, muted);
+            let hover = b.fx.get(Hit::Bookmark(i));
+            tile(cv, &mut b.text, cell, &host, &name, hover);
         }
         y += rows as f32 * CELL_H + 18.0;
+    }
+    if !incognito && !b.recent.is_empty() {
+        editorial::eyebrow(cv, &mut b.text, x0, y + 4.0, &i18n::t("lite.browser.recentSites").to_uppercase(), None);
+        y += 18.0;
+        let shown = cols.min(b.recent.len());
+        for i in 0..shown {
+            let cell = (x0 + i as f32 * CELL_W, y, CELL_W, CELL_H);
+            b.home_hits.push((cell, Hit::Recent(i)));
+            let host = b.recent[i].0.clone();
+            let hover = b.fx.get(Hit::Recent(i));
+            tile(cv, &mut b.text, cell, &host, &host, hover);
+        }
+        y += CELL_H + 18.0;
     }
     // News.
     let news_on = b.settings.news && !incognito;
@@ -163,6 +164,26 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
     }
 }
 
+fn host_of(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default()
+}
+
+/// A site tile: its initial on a rounded square, its name under it.
+fn tile(cv: &mut Canvas, text: &mut Text, cell: R, host: &str, name: &str, hover: f32) {
+    if !cv.visible(cell.0, cell.1, cell.2, cell.3) {
+        return;
+    }
+    widgets::highlight(cv, cell, 12.0, 0.08, hover);
+    let tx = cell.0 + (CELL_W - TILE) / 2.0;
+    let ty = cell.1 + 6.0;
+    fill_rrect(cv, tx, ty, TILE, TILE, 14.0, col("control.button_secondary"));
+    let letter: String = host.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+    text.draw_center(cv, &letter, tx + TILE / 2.0, ty + TILE / 2.0 + 8.0, 22.0, Weight::Medium, data::avatar_color(host));
+    let caption = name.to_uppercase();
+    let cap = text.fit(&caption, 10.0, Weight::Mono, CELL_W - 8.0);
+    text.draw_center(cv, &cap, cell.0 + CELL_W / 2.0, ty + TILE + 18.0, 10.0, Weight::Mono, col("palette.muted"));
+}
+
 fn hit_at(b: &Browser, x: f32, y: f32) -> Option<Hit> {
     b.home_hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
 }
@@ -199,6 +220,15 @@ pub fn pointer(b: &mut Browser, kind: i32, x: f32, y: f32, button: u32) {
                 Some(Hit::Bookmark(i)) => {
                     if let Some(bm) = b.bookmarks.get(i) {
                         let url = bm.url.clone();
+                        if middle {
+                            b.open_url_background(&url);
+                        } else {
+                            b.go(&url);
+                        }
+                    }
+                }
+                Some(Hit::Recent(i)) => {
+                    if let Some((_, url)) = b.recent.get(i).cloned() {
                         if middle {
                             b.open_url_background(&url);
                         } else {

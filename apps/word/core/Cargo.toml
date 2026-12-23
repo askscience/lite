@@ -1,0 +1,24 @@
+[package]
+name = "lite-word-core"
+version = "0.2.0"
+edition = "2021"
+description = "Core of lite-word: Word processor: open .odt documents with Word (.docx) and PDF export"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_word_core"
+path = "src/lib.rs"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-formats = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-pdf = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+wordcraft-render = { git = "https://github.com/storytold/wordcraft", rev = "a88e005256087285bc7d34310cc0f5f932bc8562" }
+zip = { version = "3", default-features = false, features = ["deflate"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["office"] }

@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} għandu bżonn il-karta grafika",
+  "lite.games.slowTitle": "{game} ikun bil-mod hawn",
+  "lite.games.card": "il-karta grafika",
+  "lite.games.noCard": "Is-sistema ma tara l-ebda karta grafika f’dan il-kompjuter. F’magna virtwali, ixgħel l-aċċelerazzjoni 3D fis-settings tagħha.",
+  "lite.games.noDriver": "Is-sistema mhix tħaddem {card}: x’aktarx jonqos il-firmware.",
+  "lite.games.noAccess": "Għadek m’għandekx permess tuża {card}.",
+  "lite.games.noLibraries": "Il-programmi li jpinġu b’{card} mhumiex installati, jew mhux kompluti.",
+  "lite.games.software": "{card} mhix qed tintuża: il-proċessur ipinġi kollox, ftit frames fis-sekonda.",
+  "lite.games.run": "Ħaddem dan f’terminal:",
+  "lite.games.byHand": "Installa d-driver tal-karta grafika bil-maniġer tal-pakketti tas-sistema.",
+  "lite.games.restart": "Imbagħad erġa’ ixgħel il-kompjuter.",
+  "lite.games.logout": "Imbagħad oħroġ u erġa’ idħol.",
+  "lite.games.copy": "Ikkopja",
+  "lite.games.copied": "Ikkupjat",
+  "lite.games.tryAgain": "Erġa’ pprova",
+  "lite.games.playAnyway": "Ilgħab xorta"
+}

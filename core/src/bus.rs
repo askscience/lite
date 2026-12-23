@@ -18,11 +18,16 @@ pub const THEME: &str = "lite-theme";
 pub const WIDGETS: &str = "lite-widgets";
 pub const NOTIFICATIONS: &str = "lite-notifications";
 pub const KEYBOARD: &str = "lite-keyboard";
+pub const OVERVIEW: &str = "lite-overview";
+pub const CLIPBOARD: &str = "lite-clipboard";
+/// The idle watch (`lite-lock --daemon`); the lock screen itself is [`LOCK_SCREEN`].
+pub const LOCK: &str = "lite-lock";
+pub const LOCK_SCREEN: &str = "lite-lock-screen";
 
 /// The full-screen panels: at most one is open at a time (the notification
 /// center counts as one). (Settings is an ordinary window: a panel opening
 /// does not close it.)
-pub const PANELS: [&str; 5] = [LAUNCHER, QUICK, POWER, THEME, NOTIFICATIONS];
+pub const PANELS: [&str; 7] = [LAUNCHER, QUICK, POWER, THEME, NOTIFICATIONS, OVERVIEW, CLIPBOARD];
 
 /// Sends `msg` to app `name`. False when it is not running.
 pub fn send(name: &str, msg: &str) -> bool {
@@ -64,7 +69,7 @@ pub fn panel_closed(me: &str) {
 
 /// The settings file changed: the apps that show settings read it again.
 pub fn settings_changed() {
-    for app in [BAR, DOCK, BACKGROUND, SETTINGS] {
+    for app in [BAR, DOCK, BACKGROUND, SETTINGS, LOCK] {
         send(app, "reload");
     }
 }

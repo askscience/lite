@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} vajag videokarti",
+  "lite.games.slowTitle": "{game} šeit būtu lēna",
+  "lite.games.card": "videokarte",
+  "lite.games.noCard": "Sistēma šajā datorā neredz videokarti. Virtuālajā mašīnā tās iestatījumos ieslēdz 3D paātrinājumu.",
+  "lite.games.noDriver": "Sistēma nevada karti ({card}): visticamāk, trūkst programmaparatūras.",
+  "lite.games.noAccess": "Tev vēl nav atļaujas izmantot karti ({card}).",
+  "lite.games.noLibraries": "Programmas, kas zīmē ar karti ({card}), nav instalētas vai nav pilnīgas.",
+  "lite.games.software": "Karte netiek izmantota ({card}): visu zīmētu procesors, daži kadri sekundē.",
+  "lite.games.run": "Palaid to terminālī:",
+  "lite.games.byHand": "Instalē videokartes draiveri ar sistēmas pakotņu pārvaldnieku.",
+  "lite.games.restart": "Pēc tam restartē datoru.",
+  "lite.games.logout": "Pēc tam izraksties un pieraksties no jauna.",
+  "lite.games.copy": "Kopēt",
+  "lite.games.copied": "Nokopēts",
+  "lite.games.tryAgain": "Mēģināt vēlreiz",
+  "lite.games.playAnyway": "Spēlēt tik un tā"
+}

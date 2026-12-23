@@ -290,7 +290,7 @@ impl Chat {
         let w = self.content_w();
         let cw = (self.w - 2.0 * PAD - SEND - 8.0).max(60.0);
         self.composer.set_rect((PAD, 0.0, cw, 400.0), &self.text);
-        let max_h = INPUT_LINES as f32 * self.composer.style.line_h + 2.0 * self.composer.style.pad.1;
+        let max_h = INPUT_LINES as f32 * self.composer.style.row_h() + 2.0 * self.composer.style.pad.1;
         self.composer_h = self.composer.height(1).min(max_h);
         let r = self.composer_rect();
         self.composer.set_rect(r, &self.text);
@@ -301,7 +301,7 @@ impl Chat {
 
     /// The composer grew or shrank: everything under the header moves.
     fn check_composer(&mut self, cx: &mut Cx<Self>) {
-        let max_h = INPUT_LINES as f32 * self.composer.style.line_h + 2.0 * self.composer.style.pad.1;
+        let max_h = INPUT_LINES as f32 * self.composer.style.row_h() + 2.0 * self.composer.style.pad.1;
         let h = self.composer.height(1).min(max_h);
         if (h - self.composer_h).abs() > 0.5 {
             self.composer_h = h;

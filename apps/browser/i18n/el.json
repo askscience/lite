@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Αυτή η σελίδα σταμάτησε να λειτουργεί. Ανανεώστε για να δοκιμάσετε ξανά.",
   "lite.browser.lowMemory": "Αυτός ο υπολογιστής έχει λίγη μνήμη: κρατήστε λίγες καρτέλες ανοιχτές.",
   "lite.browser.openLinkTab": "Άνοιγμα συνδέσμου σε νέα καρτέλα",
-  "lite.browser.downloadLink": "Λήψη συνδέσμου"
+  "lite.browser.downloadLink": "Λήψη συνδέσμου",
+  "lite.browser.recentSites": "Πρόσφατοι ιστότοποι"
 }

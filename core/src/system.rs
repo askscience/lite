@@ -88,14 +88,18 @@ fn detached(cmd: &str) {
     let _ = Command::new("sh").arg("-c").arg(format!("({cmd}) >/dev/null 2>&1 &")).status();
 }
 
-const LOCK: &str = "swaylock -f -c 141a2a";
+/// Lite's own lock screen, which returns once the session is locked; swaylock where
+/// it is missing or could not lock.
+const LOCK: &str = "{ lite-lock || swaylock -f -c 141a2a; }";
 
 pub fn lock() {
     detached(LOCK);
 }
 
+/// Sleeps, locked first unless Settings says not to: no lock, no sleep.
 pub fn suspend() {
-    detached(&format!("{LOCK} && {}", power_command("suspend")));
+    let sleep = power_command("suspend");
+    detached(&if crate::Settings::load().lock_on_suspend { format!("{LOCK} && {{ {sleep}; }}") } else { sleep });
 }
 
 /// Whether the system runs systemd (and so systemd-logind), as sd_booted() checks.

@@ -976,10 +976,15 @@ lite-browser --mcp          # the MCP server: browser_open, browser_search, brow
 - Messages: `open <url>`, `search <words>`, `find <text>`, `find-back <text>`,
   `zoom in|out|reset|<percent>`, `zoom-refresh`, `print`, `refresh`, `raise`.
 - On plain sway the window draws its rounded card and shadow itself, as
-  lite-ui windows do; under SwayFX the compositor draws them.
+  lite-ui windows do; under SwayFX the compositor draws them. It opens inside
+  the usable area (under the top bar) and shrinks with the output.
+- The start page shows the bookmarks, one row of recent sites (the latest
+  visits, one per site, not bookmarked) and the news; nothing is suggested.
 - `scripts/browser-test.py` checks it end to end in a private headless sway:
-  ad blocking read from the page's computed style (restored and new tabs),
-  the link preview, the card's corners.
+  on the netbook's 1024x600 output with a 30 px bar, the window's place, an
+  opaque body under a translucent theme panel color, ad blocking read from
+  the page's computed style (restored and new tabs), the link preview, the
+  card's corners.
 
 Built once per distribution against its Qt 6 WebEngine
 ([packaging.md](packaging.md#browser)). Files: `~/.local/share/lite/browser/`
@@ -1068,7 +1073,7 @@ the top right shows the time, pause and stop while recording. Widget
 [apps/capture](../apps/capture/README.md).
 
 ```sh
-lite-capture [record [screen|window|region]|toggle|stop|pause|marker LABEL]
+lite-capture [record [screen|window [NAME]|region]|toggle|stop|pause|marker LABEL]
 lite-capture --widgets | --mcp
 ```
 

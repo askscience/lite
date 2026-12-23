@@ -914,6 +914,12 @@ impl Bus {
             .unwrap_or(false)
     }
 
+    /// Whether signals that came in during a call wait for [`Bus::signals`]: a loop
+    /// asks before it sleeps on [`Bus::fd`], which says nothing of them.
+    pub fn has_signals(&self) -> bool {
+        !self.inbox.is_empty()
+    }
+
     /// The signals that arrived, without waiting. Err when the bus went away.
     pub fn signals(&mut self) -> io::Result<Vec<Message>> {
         self.pump(Some(Duration::ZERO))?;

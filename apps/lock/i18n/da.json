@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.lock.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
+  "lite.lock.password": "Adgangskode",
+  "lock.wrongPassword": "Adgangskoden er forkert",
+  "lock.checkFailed": "Kunne ikke kontrollere adgangskoden",
+  "lite.lock.caps": "Caps Lock er slået til",
+  "lite.lock.wait.one": "Prøv igen om {count} sekund",
+  "lite.lock.wait.other": "Prøv igen om {count} sekunder",
+  "lite.lock.notifications.one": "{count} notifikation",
+  "lite.lock.notifications.other": "{count} notifikationer",
+  "lite.lock.cannot": "Skærmen blev ikke låst",
+  "lite.lock.cannot.body": "Systemet har intet program, der kan kontrollere din adgangskode (unix_chkpwd eller su)."
+}

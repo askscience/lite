@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Šī lapa pārstāja darboties. Pārlādējiet, lai mēģinātu vēlreiz.",
   "lite.browser.lowMemory": "Šim datoram ir maz atmiņas: turiet atvērtas tikai dažas cilnes.",
   "lite.browser.openLinkTab": "Atvērt saiti jaunā cilnē",
-  "lite.browser.downloadLink": "Lejupielādēt saiti"
+  "lite.browser.downloadLink": "Lejupielādēt saiti",
+  "lite.browser.recentSites": "Nesenās vietnes"
 }

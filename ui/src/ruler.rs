@@ -203,6 +203,8 @@ impl Ruler {
             };
             bar(cv, 0.0, self.page, fade(fg, 0.07));
             bar(cv, me.text.0, me.text.1, fade(fg, 0.12));
+            // Part of the page, at its size.
+            let _page = crate::theme::unscaled();
             let mid = if self.upright { r.0 + r.2 / 2.0 } else { r.1 + r.3 / 2.0 };
             for (pt, n) in self.scale() {
                 let at = self.screen(pt).round();

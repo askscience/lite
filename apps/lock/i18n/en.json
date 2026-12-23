@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday}, {month} {day}",
+  "lite.lock.weekdays": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+  "lite.lock.months": "January,February,March,April,May,June,July,August,September,October,November,December",
+  "lite.lock.password": "Password",
+  "lock.wrongPassword": "That password is not right",
+  "lock.checkFailed": "Could not check the password",
+  "lite.lock.caps": "Caps Lock is on",
+  "lite.lock.wait.one": "Try again in {count} second",
+  "lite.lock.wait.other": "Try again in {count} seconds",
+  "lite.lock.notifications.one": "{count} notification",
+  "lite.lock.notifications.other": "{count} notifications",
+  "lite.lock.cannot": "The screen was not locked",
+  "lite.lock.cannot.body": "This system has no program that can check your password (unix_chkpwd or su)."
+}

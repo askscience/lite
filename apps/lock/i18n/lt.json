@@ -1,0 +1,17 @@
+{
+  "lite.lock.date": "{weekday}, {month} {day} d.",
+  "lite.lock.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
+  "lite.lock.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio",
+  "lite.lock.password": "Slaptažodis",
+  "lock.wrongPassword": "Slaptažodis neteisingas",
+  "lock.checkFailed": "Nepavyko patikrinti slaptažodžio",
+  "lite.lock.caps": "Įjungtas Caps Lock",
+  "lite.lock.wait.one": "Bandykite vėl po {count} sekundės",
+  "lite.lock.wait.other": "Bandykite vėl po {count} sekundžių",
+  "lite.lock.notifications.one": "{count} pranešimas",
+  "lite.lock.notifications.other": "{count} pranešimų",
+  "lite.lock.cannot": "Ekranas neužrakintas",
+  "lite.lock.cannot.body": "Šioje sistemoje nėra programos, galinčios patikrinti slaptažodį (unix_chkpwd arba su).",
+  "lite.lock.wait.few": "Bandykite vėl po {count} sekundžių",
+  "lite.lock.notifications.few": "{count} pranešimai"
+}

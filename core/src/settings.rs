@@ -82,11 +82,16 @@ impl Default for Settings {
     }
 }
 
-fn path() -> PathBuf {
+/// Lite's configuration folder, `~/.config/lite`.
+pub fn config_dir() -> PathBuf {
     let base = std::env::var("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into())).join(".config"));
-    base.join("lite").join("settings.conf")
+    base.join("lite")
+}
+
+fn path() -> PathBuf {
+    config_dir().join("settings.conf")
 }
 
 impl Settings {

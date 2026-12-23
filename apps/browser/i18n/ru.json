@@ -185,5 +185,6 @@
   "lite.browser.crashed": "Эта страница перестала работать. Перезагрузите, чтобы попробовать снова.",
   "lite.browser.lowMemory": "У этого компьютера мало памяти: держите открытыми немного вкладок.",
   "lite.browser.openLinkTab": "Открыть ссылку в новой вкладке",
-  "lite.browser.downloadLink": "Скачать по ссылке"
+  "lite.browser.downloadLink": "Скачать по ссылке",
+  "lite.browser.recentSites": "Недавние сайты"
 }

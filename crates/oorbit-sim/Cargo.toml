@@ -1,0 +1,11 @@
+# Copied from LiteAura by scripts/port-plugin.py.
+[package]
+name = "oorbit-sim"
+version = "0.1.0"
+edition = "2021"
+description = "Oorbit's game simulation: a deterministic, real-time planet society"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+toml = "0.8"

@@ -1,0 +1,19 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "понедельник,вторник,среда,четверг,пятница,суббота,воскресенье",
+  "lite.lock.months": "января,февраля,марта,апреля,мая,июня,июля,августа,сентября,октября,ноября,декабря",
+  "lite.lock.password": "Пароль",
+  "lock.wrongPassword": "Неверный пароль",
+  "lock.checkFailed": "Не удалось проверить пароль",
+  "lite.lock.caps": "Включён Caps Lock",
+  "lite.lock.wait.one": "Повторите через {count} секунду",
+  "lite.lock.wait.other": "Повторите через {count} секунд",
+  "lite.lock.notifications.one": "{count} уведомление",
+  "lite.lock.notifications.other": "{count} уведомлений",
+  "lite.lock.cannot": "Экран не был заблокирован",
+  "lite.lock.cannot.body": "В этой системе нет программы, которая может проверить пароль (unix_chkpwd или su).",
+  "lite.lock.wait.few": "Повторите через {count} секунды",
+  "lite.lock.notifications.few": "{count} уведомления",
+  "lite.lock.wait.many": "Повторите через {count} секунд",
+  "lite.lock.notifications.many": "{count} уведомлений"
+}

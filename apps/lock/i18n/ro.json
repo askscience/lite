@@ -1,0 +1,17 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
+  "lite.lock.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
+  "lite.lock.password": "Parolă",
+  "lock.wrongPassword": "Parola nu este corectă",
+  "lock.checkFailed": "Parola nu a putut fi verificată",
+  "lite.lock.caps": "Caps Lock este activat",
+  "lite.lock.wait.one": "Încercați din nou peste {count} secundă",
+  "lite.lock.wait.other": "Încercați din nou peste {count} de secunde",
+  "lite.lock.notifications.one": "{count} notificare",
+  "lite.lock.notifications.other": "{count} de notificări",
+  "lite.lock.cannot": "Ecranul nu a fost blocat",
+  "lite.lock.cannot.body": "Acest sistem nu are un program care să poată verifica parola (unix_chkpwd sau su).",
+  "lite.lock.wait.few": "Încercați din nou peste {count} secunde",
+  "lite.lock.notifications.few": "{count} notificări"
+}

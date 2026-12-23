@@ -122,6 +122,20 @@ impl Hosted {
     }
 }
 
+/// Fills a hosted part's whole body with `color`, opaque: a lite-ui window
+/// lays the theme's panel color under the app's paint (opaque unless the
+/// compositor blurs), and a hosted part has no runtime under it, so the same
+/// base is laid here. The host's window holds no blur either way, so the body
+/// never shows the desktop through a translucent theme color.
+pub fn fill_body(cv: &mut Canvas, color: resvg::tiny_skia::Color) {
+    let mut base = crate::theme::current().color("palette.panel");
+    base.set_alpha(1.0);
+    cv.fill(base);
+    if color.alpha() > 0.0 {
+        cv.fill(color);
+    }
+}
+
 /// The window frame of a hosted window, for a host that draws it itself
 /// (where the compositor does not, see [`crate::app::window_frame`]): the
 /// smallest card with its shadow, [`crate::app::FRAME`] around it, as lite-ui

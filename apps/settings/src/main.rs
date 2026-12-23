@@ -26,6 +26,8 @@
 //! session starts it so) it waits for a message with no window.
 
 mod assistant;
+mod display;
+mod lock;
 mod nav;
 mod pages;
 mod tailscale;
@@ -53,6 +55,8 @@ use lite_ui::{i18n, icon, icons, inside, keys, theme, Canvas, Key, Text, Weight,
 use serde_json::Value;
 
 use assistant::AiHit;
+use display::ScreenHit;
+use lock::Idle;
 use nav::{Cat, Found, CATS, INDEX};
 use tailscale::{Effect as TsEffect, TsHit};
 use voice::VHit;
@@ -78,9 +82,12 @@ pub enum Switch {
     /// Accent-tinted icons (the theme key `icons.tint`).
     Tint,
     Mute,
+    LockOnSuspend,
+    LockMusic,
+    LockNotifications,
 }
 
-pub const SWITCHES: [Switch; 4] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute];
+pub const SWITCHES: [Switch; 7] = [Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications];
 
 /// A slider of the pages.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -91,6 +98,8 @@ pub enum Slider {
     Brightness,
     /// The space between tiled windows.
     Gap,
+    /// `style.text_scale`.
+    TextSize,
 }
 
 /// What a select's open menu chooses.
@@ -99,6 +108,10 @@ pub enum MenuKind {
     Theme,
     Language,
     WindowMenu,
+    /// A screen's scale, resolution or rate.
+    Screen(ScreenHit),
+    /// When the session locks, when the screens go off.
+    Idle(Idle),
 }
 
 /// What a point of the window does when clicked.
@@ -113,6 +126,8 @@ pub enum Hit {
     Ts(TsHit),
     Ai(AiHit),
     Vc(VHit),
+    Screen(ScreenHit),
+    Idle(Idle),
     /// A dialog's cancel and OK buttons.
     DialogCancel,
     DialogOk,
@@ -189,7 +204,6 @@ pub struct Readings {
     pub backlight: Option<lite_core::system::Backlight>,
     pub brightness: f32,
     pub volume: Option<(f32, bool)>,
-    pub outputs: Vec<lite_core::sway::Output>,
     /// The Wi-Fi network in use.
     pub wifi: Option<String>,
     /// About: label and value rows, read once.
@@ -224,7 +238,7 @@ pub struct View {
     pub lines: Vec<(usize, usize)>,
     pub fx: Fades<Hit>,
     /// Switch positions, sliding between off (0) and on (1).
-    pub switches: [Anim; 4],
+    pub switches: [Anim; SWITCHES.len()],
     pub settings: Settings,
     pub apps: Vec<DesktopApp>,
     /// Wallpaper thumbnails, painted once.
@@ -236,7 +250,7 @@ pub struct View {
     pub orb: Orb,
     pub orb_at: Option<R>,
     /// The sliders' tracks (x0, x1) and the one being dragged with its value.
-    pub tracks: [(f32, f32); 5],
+    pub tracks: [(f32, f32); 6],
     pub drag: Option<(Slider, f32)>,
     /// An open select: its menu, what it chooses, the values of its rows.
     pub menu: Option<(Menu, MenuKind, Vec<String>)>,
@@ -250,6 +264,7 @@ pub struct View {
     pub ai_summary: String,
     pub vc: voice::Page,
     pub vc_summary: String,
+    pub disp: display::Page,
 }
 
 /// Writes one key into the user's theme; every running app follows.
@@ -484,6 +499,7 @@ impl View {
             Cat::Network => toast_of(&mut self.ts.toast, &mut self.text, cv),
             Cat::Assistant => toast_of(&mut self.ai.toast, &mut self.text, cv),
             Cat::Voice => toast_of(&mut self.vc.toast, &mut self.text, cv),
+            Cat::Display => toast_of(&mut self.disp.toast, &mut self.text, cv),
             _ => {}
         }
         let fx = &self.fx;
@@ -514,6 +530,9 @@ impl View {
         } else if let Some(b) = self.vc.dialog_buttons() {
             self.vc.paint_dialog(cv, &mut self.text, w, h, hover);
             Some(b)
+        } else if self.disp.asking() {
+            self.disp.paint_dialog(cv, &mut self.text, w, h, hover);
+            self.disp.dialog_buttons()
         } else {
             None
         };
@@ -524,7 +543,7 @@ impl View {
     }
 
     fn dialog_open(&self) -> bool {
-        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some()
+        self.ts.dialog.is_some() || self.ai.dialog.is_some() || self.vc.dialog.is_some() || self.disp.asking()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -552,6 +571,9 @@ impl View {
             Switch::Intellihide => self.settings.intellihide,
             Switch::Tint => theme::current().flag("icons.tint"),
             Switch::Mute => self.rd.volume.is_some_and(|v| v.1),
+            Switch::LockOnSuspend => self.settings.lock_on_suspend,
+            Switch::LockMusic => self.settings.lock_music,
+            Switch::LockNotifications => self.settings.lock_notifications,
         }
     }
 
@@ -629,6 +651,7 @@ impl SettingsApp {
         self.v.ts.hidden();
         self.v.ai.hidden();
         self.v.vc.hidden();
+        self.v.disp.hidden();
     }
 
     /// The page of `cat` came on screen: what it shows is read now.
@@ -645,7 +668,7 @@ impl SettingsApp {
             Cat::Display => {
                 v.rd.backlight = lite_core::system::Backlight::find();
                 v.rd.brightness = v.rd.backlight.as_ref().map_or(0.0, |b| b.get());
-                v.rd.outputs = lite_core::sway::outputs_now();
+                v.disp.show();
             }
             Cat::Appearance => v.rd.themes = theme::list(),
             Cat::About if v.rd.about.is_empty() => v.rd.about = pages::about_rows(),
@@ -674,6 +697,7 @@ impl SettingsApp {
                     self.v.vc.dialog = None;
                     self.v.vc_summary = voice::summary_of(&self.v.vc.cfg);
                 }
+                Cat::Display => self.v.disp.hidden(),
                 _ => {}
             }
             self.v.cat = cat;
@@ -768,7 +792,14 @@ impl SettingsApp {
     }
 
     fn open_menu(&mut self, kind: MenuKind) {
-        let Some(anchor) = self.v.select_rects[kind as usize] else { return };
+        let anchor = match kind {
+            MenuKind::Theme => self.v.select_rects[0],
+            MenuKind::Language => self.v.select_rects[1],
+            MenuKind::WindowMenu => self.v.body_hits.iter().find(|b| b.1 == Hit::WindowMenuSelect).map(|b| b.0),
+            MenuKind::Screen(h) => self.v.body_hits.iter().find(|b| b.1 == Hit::Screen(h)).map(|b| b.0),
+            MenuKind::Idle(i) => self.v.body_hits.iter().find(|b| b.1 == Hit::Idle(i)).map(|b| b.0),
+        };
+        let Some(anchor) = anchor else { return };
         let (values, labels, chosen): (Vec<String>, Vec<String>, Option<usize>) = match kind {
             MenuKind::Theme => {
                 let base = theme::current().base.clone();
@@ -793,6 +824,11 @@ impl SettingsApp {
                 let l = WindowMenu::ALL.map(|m| i18n::t(pages::window_menu_key(m)).to_string()).to_vec();
                 (v, l, WindowMenu::ALL.iter().position(|m| *m == self.v.settings.window_menu))
             }
+            MenuKind::Screen(h) => {
+                let (l, ch) = self.v.disp.choices(h);
+                (l.clone(), l, ch)
+            }
+            MenuKind::Idle(i) => i.choices(&self.v.settings),
         };
         if values.is_empty() {
             return;
@@ -800,7 +836,7 @@ impl SettingsApp {
         self.v.menu = Some((Menu::open(&self.v.text, &labels, chosen, anchor, self.v.win), kind, values));
     }
 
-    fn pick(&mut self, i: usize) {
+    fn pick(&mut self, cx: &mut Cx<Self>, i: usize) {
         let Some((_, kind, values)) = self.v.menu.take() else { return };
         let Some(v) = values.get(i) else { return };
         match kind {
@@ -809,6 +845,13 @@ impl SettingsApp {
                 self.v.settings.window_menu = WindowMenu::ALL.get(i).copied().unwrap_or_default();
                 self.v.settings.save();
                 bus::settings_changed();
+            }
+            MenuKind::Screen(h) => self.v.disp.choose(h, i),
+            MenuKind::Idle(i) => {
+                if let Ok(m) = v.parse() {
+                    *i.of(&mut self.v.settings) = m;
+                    self.save(cx);
+                }
             }
             MenuKind::Language => {
                 let path = i18n::language_file();
@@ -845,6 +888,15 @@ impl SettingsApp {
         }
         if self.v.vc.dialog.is_some() {
             self.v.vc.dialog_press(x, y);
+            self.v.fx.reset();
+            return self.mark(cx);
+        }
+        if let Some([cancel, ok]) = self.v.disp.dialog_buttons() {
+            if inside(ok, x, y) {
+                self.v.disp.keep();
+            } else if inside(cancel, x, y) {
+                self.v.disp.revert();
+            }
             self.v.fx.reset();
             return self.mark(cx);
         }
@@ -906,7 +958,7 @@ impl SettingsApp {
                 return self.mark(cx);
             }
             Some(Hit::Item(i)) => {
-                self.pick(i);
+                self.pick(cx, i);
                 return self.mark(cx);
             }
             Some(Hit::Vc(h)) => {
@@ -930,6 +982,20 @@ impl SettingsApp {
                     TsEffect::None => {}
                 }
                 return;
+            }
+            Some(Hit::Screen(h)) => {
+                match h {
+                    ScreenHit::Map => {
+                        self.v.disp.map.press(x, y);
+                    }
+                    ScreenHit::On(i) => self.v.disp.toggle(i),
+                    h => self.open_menu(MenuKind::Screen(h)),
+                }
+                return self.mark(cx);
+            }
+            Some(Hit::Idle(i)) => {
+                self.open_menu(MenuKind::Idle(i));
+                return self.mark(cx);
             }
             Some(Hit::DialogCancel | Hit::DialogOk) => return,
             Some(Hit::OpenVoice) => return self.select(cx, Cat::Voice),
@@ -973,6 +1039,9 @@ impl SettingsApp {
             }
             Some(Hit::Toggle(Switch::Dock)) => s.dock = !s.dock,
             Some(Hit::Toggle(Switch::Intellihide)) => s.intellihide = !s.intellihide,
+            Some(Hit::Toggle(Switch::LockOnSuspend)) => s.lock_on_suspend = !s.lock_on_suspend,
+            Some(Hit::Toggle(Switch::LockMusic)) => s.lock_music = !s.lock_music,
+            Some(Hit::Toggle(Switch::LockNotifications)) => s.lock_notifications = !s.lock_notifications,
             Some(Hit::Size(i)) => s.dock_size = i,
             Some(Hit::Layout(i)) => s.tiling = i == 1,
             Some(Hit::Wallpaper(i)) => s.wallpaper = i,
@@ -1001,7 +1070,7 @@ impl SettingsApp {
                     self.v.rd.brightness = v.max(0.02);
                 }
             }
-            Slider::Opacity | Slider::Volume | Slider::Gap => {}
+            Slider::Opacity | Slider::Volume | Slider::TextSize | Slider::Gap => {}
         }
         self.mark(cx);
     }
@@ -1021,6 +1090,7 @@ impl SettingsApp {
                 self.v.settings.gap = Some(pages::gap_at(v));
                 self.save(cx);
             }
+            Slider::TextSize => set_theme_key("style.text_scale", Value::from((pages::text_size_at(v) as f64 * 100.0).round() / 100.0)),
             Slider::Brightness => {}
         }
         self.mark(cx);
@@ -1065,12 +1135,26 @@ impl App for SettingsApp {
                     self.slide(cx, s, v);
                     return;
                 }
+                if self.v.disp.map.holding() {
+                    if self.v.disp.map.drag(x, y) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
                 let h = self.v.hit_at(x, y);
                 if !self.v.fx.hover(h).is_empty() {
                     cx.mark(id);
                 }
             }
-            Pointer::Release { button: BTN_LEFT, .. } => self.slide_end(cx),
+            Pointer::Release { button: BTN_LEFT, .. } => {
+                if self.v.disp.map.holding() {
+                    if let Some(desks) = self.v.disp.map.release() {
+                        self.v.disp.arranged(&desks);
+                    }
+                    return cx.mark(id);
+                }
+                self.slide_end(cx)
+            }
             Pointer::Leave => {
                 if !self.v.fx.hover(None).is_empty() {
                     cx.mark(id);
@@ -1110,6 +1194,14 @@ impl App for SettingsApp {
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
         if self.v.menu.is_some() && k.code == keys::code::ESC {
             self.v.menu = None;
+            return self.mark(cx);
+        }
+        if self.v.disp.asking() {
+            match k.code {
+                keys::code::ENTER => self.v.disp.keep(),
+                keys::code::ESC => self.v.disp.revert(),
+                _ => return,
+            }
             return self.mark(cx);
         }
         if self.v.cat == Cat::Network && self.v.ts.key(k) {
@@ -1270,7 +1362,10 @@ impl App for SettingsApp {
             self.fx_running = false;
             return;
         };
-        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast] {
+        if self.v.disp.tick(now) {
+            cx.mark(id);
+        }
+        for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast] {
             if toast.expire(now) {
                 if let Some(r) = toast.rect {
                     cx.mark_area(id, r);
@@ -1345,7 +1440,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline()];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline()];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }
@@ -1353,15 +1448,19 @@ impl App for SettingsApp {
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
         let mut v = self.v.ts.fds();
         v.extend(self.v.ai.fds());
+        v.extend(self.v.disp.fds());
         v
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
-        // The Tailscale page's descriptors first, then the Assistant page's.
+        // The Tailscale page's descriptors first, then the Assistant page's, the screens' last.
         let ts = self.v.ts.fds().len();
+        let ai = self.v.ai.fds().len();
         let changed = if index < ts {
             let visible = self.page_shown(Cat::Network);
             self.v.ts.fd_ready(index, visible)
+        } else if index >= ts + ai {
+            self.v.disp.fd_ready()
         } else {
             let visible = self.page_shown(Cat::Assistant);
             self.v.ai.fd_ready(index - ts, visible)
@@ -1421,7 +1520,7 @@ fn main() {
                 again: false,
                 lines: Vec::new(),
                 fx: Fades::default(),
-                switches: [Anim::new(0.0), Anim::new(0.0), Anim::new(0.0), Anim::new(0.0)],
+                switches: std::array::from_fn(|_| Anim::new(0.0)),
                 settings: Settings::load(),
                 apps: Vec::new(),
                 thumbs: Vec::new(),
@@ -1429,7 +1528,7 @@ fn main() {
                 previews_gen: 0,
                 orb: Orb::demo(),
                 orb_at: None,
-                tracks: [(0.0, 1.0); 5],
+                tracks: [(0.0, 1.0); 6],
                 drag: None,
                 menu: None,
                 select_rects: [None; 3],
@@ -1441,6 +1540,7 @@ fn main() {
                 ai_summary: String::new(),
                 vc: voice::Page::default(),
                 vc_summary: String::new(),
+                disp: display::Page::default(),
             },
             fx_running: false,
         };

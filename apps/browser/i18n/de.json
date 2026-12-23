@@ -181,5 +181,6 @@
   "lite.browser.crashed": "Diese Seite funktioniert nicht mehr. Neu laden, um es erneut zu versuchen.",
   "lite.browser.lowMemory": "Dieser Computer hat wenig Speicher: Lass nur wenige Tabs offen.",
   "lite.browser.openLinkTab": "Link in neuem Tab öffnen",
-  "lite.browser.downloadLink": "Link herunterladen"
+  "lite.browser.downloadLink": "Link herunterladen",
+  "lite.browser.recentSites": "Zuletzt besuchte Seiten"
 }

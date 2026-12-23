@@ -41,6 +41,7 @@
 //!   from and to other programs.
 //! - [`keypad`], [`typing`]: the keys of an on-screen keyboard; typing into other
 //!   programs (virtual keyboard, input method).
+//! - [`screenmap`]: the screens of a desk drawn small, to drag into place.
 //! - [`lock`]: locking the session, one surface for each output.
 //! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
@@ -120,6 +121,7 @@ pub mod menu;
 pub mod notification;
 pub mod objects;
 pub mod orb;
+mod outputs;
 pub mod overlay;
 pub mod pages;
 pub mod pagestrip;
@@ -131,6 +133,7 @@ pub mod plot;
 pub mod qr;
 pub mod richtext;
 pub mod ruler;
+pub mod screenmap;
 pub mod scroll;
 pub mod stepgrid;
 pub mod surface;

@@ -1440,7 +1440,11 @@ in nine pieces (corner pieces `frame_corner()` logical pixels square, a 2 px
 middle), `frame_radius()` the theme's corner radius, and
 `round_top_corners(cv, card_w, &tile)` rounds the two top corners of a part
 that is the top of the card (a toolbar) and lays the tile's shadow under them,
-so the host shows the part opaque.
+so the host shows the part opaque. `hosted::fill_body(cv, color)` fills a
+part's whole body over an opaque panel-colored base, as the runtime does
+under a window's own paint, and `app::fit_window(want, screen)` gives the
+outer size a window gets on an output (clear of the top bar), so a host's
+window opens and shrinks like lite-ui's.
 
 ## Environment
 

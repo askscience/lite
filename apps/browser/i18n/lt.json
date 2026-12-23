@@ -185,5 +185,6 @@
   "lite.browser.crashed": "Šis puslapis nustojo veikti. Įkelkite iš naujo ir bandykite dar kartą.",
   "lite.browser.lowMemory": "Šis kompiuteris turi mažai atminties: laikykite atidarytas kelias korteles.",
   "lite.browser.openLinkTab": "Atidaryti nuorodą naujoje kortelėje",
-  "lite.browser.downloadLink": "Atsisiųsti nuorodą"
+  "lite.browser.downloadLink": "Atsisiųsti nuorodą",
+  "lite.browser.recentSites": "Naujausios svetainės"
 }

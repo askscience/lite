@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} heeft de grafische kaart nodig",
+  "lite.games.slowTitle": "{game} zou hier traag zijn",
+  "lite.games.card": "de grafische kaart",
+  "lite.games.noCard": "Het systeem ziet geen grafische kaart in deze computer. Zet in een virtuele machine 3D-versnelling aan in de instellingen.",
+  "lite.games.noDriver": "Het systeem stuurt {card} niet aan: waarschijnlijk ontbreekt de firmware.",
+  "lite.games.noAccess": "Je mag {card} nog niet gebruiken.",
+  "lite.games.noLibraries": "De programma's die met {card} tekenen zijn niet of niet volledig geïnstalleerd.",
+  "lite.games.software": "{card} wordt niet gebruikt: de processor zou alles tekenen, een paar beelden per seconde.",
+  "lite.games.run": "Voer dit uit in een terminal:",
+  "lite.games.byHand": "Installeer het stuurprogramma van je grafische kaart met de pakketbeheerder van je systeem.",
+  "lite.games.restart": "Start daarna de computer opnieuw.",
+  "lite.games.logout": "Log daarna uit en weer in.",
+  "lite.games.copy": "Kopiëren",
+  "lite.games.copied": "Gekopieerd",
+  "lite.games.tryAgain": "Opnieuw proberen",
+  "lite.games.playAnyway": "Toch spelen"
+}

@@ -185,5 +185,6 @@
   "lite.browser.crashed": "Ta stran je prenehala delovati. Znova jo naložite za nov poskus.",
   "lite.browser.lowMemory": "Ta računalnik ima malo pomnilnika: imejte odprtih le nekaj zavihkov.",
   "lite.browser.openLinkTab": "Odpri povezavo v novem zavihku",
-  "lite.browser.downloadLink": "Prenesi povezavo"
+  "lite.browser.downloadLink": "Prenesi povezavo",
+  "lite.browser.recentSites": "Nedavna spletna mesta"
 }

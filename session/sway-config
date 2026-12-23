@@ -82,6 +82,8 @@ bindsym Ctrl+Mod1+Down exec lite-launcher open
 bindsym Ctrl+Mod1+Up exec lite-launcher close
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit
+# The lock screen (lite-lock); swaylock where it is not installed.
+bindsym $mod+l exec sh -c 'lite-lock || swaylock -f -c 141a2a'
 # Screenshots (lite-screenshot): saved to ~/Pictures/Screenshots and copied.
 bindsym Print exec lite-screenshot full
 bindsym Shift+Print exec lite-screenshot region
@@ -92,6 +94,12 @@ bindsym Ctrl+Print exec lite-capture toggle
 bindsym $mod+k exec lite-keyboard toggle
 floating_modifier $mod normal
 
+# The screens as set in Settings > Display (scale, mode, place, on or off), one
+# line each, written by lite-settings (docs/session.md#screens). A missing file is
+# skipped quietly; the second line is for a configuration folder kept elsewhere.
+include ~/.config/lite/displays.conf
+include $XDG_CONFIG_HOME/lite/displays.conf
+
 # SwayFX's own settings (blur behind Lite's surfaces): lite-session sets
 # LITE_COMPOSITOR to swayfx or sway, and only sway-swayfx.conf exists, so plain
 # sway includes nothing here (a missing include is skipped quietly).
@@ -99,8 +107,9 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 
 # The shell: one process per part, started by one ordered command. First
 # `lite-background fix-outputs` turns off outputs that sway reports active
-# without a mode (a phantom eDP-2 on some Macs that would take the focus); it
-# changes nothing on other machines and returns at once. Then every part starts
+# without a mode (a phantom eDP-2 on some Macs that would take the focus) and
+# makes sure at least one screen is on (a panel turned off for a monitor that is
+# not there now); it changes nothing on other machines and returns at once. Then every part starts
 # in the background. The panels start hidden and wait for messages; any part
 # can be left out by removing its word (see docs/apps.md and docs/session.md):
 #   lite-widgets starts the widget process of each app with widgets on the
@@ -115,10 +124,12 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     missing (docs/store.md).
 #   lite-notifications shows the apps' notifications and keeps their history
 #     (the bar's bell); idle until something is posted (docs/notifications.md).
+#   lite-lock --daemon locks the session when nobody is there and before sleep,
+#     and turns the screens off (Settings > Display; docs/lock.md).
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
 exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
-    lite-polkit-agent & lite-notifications & lite-keyboard --daemon &'
+    lite-polkit-agent & lite-notifications & lite-keyboard --daemon & lite-lock --daemon &'

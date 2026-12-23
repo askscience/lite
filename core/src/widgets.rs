@@ -431,7 +431,8 @@ impl Host {
                 continue;
             }
             let (x, y, w, h) = it.rect();
-            let id = cx.create(LayerSpec {
+            // Kept: a widget outlives the output it is on.
+            let id = cx.create_kept(LayerSpec {
                 layer: Layer::Bottom,
                 namespace: "lite-widget",
                 anchor: Anchor::Top | Anchor::Left,

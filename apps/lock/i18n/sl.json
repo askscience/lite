@@ -1,0 +1,19 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "ponedeljek,torek,sreda,četrtek,petek,sobota,nedelja",
+  "lite.lock.months": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december",
+  "lite.lock.password": "Geslo",
+  "lock.wrongPassword": "Geslo ni pravilno",
+  "lock.checkFailed": "Gesla ni bilo mogoče preveriti",
+  "lite.lock.caps": "Caps Lock je vklopljen",
+  "lite.lock.wait.one": "Poskusite znova čez {count} sekundo",
+  "lite.lock.wait.other": "Poskusite znova čez {count} sekund",
+  "lite.lock.notifications.one": "{count} obvestilo",
+  "lite.lock.notifications.other": "{count} obvestil",
+  "lite.lock.cannot": "Zaslon ni bil zaklenjen",
+  "lite.lock.cannot.body": "V tem sistemu ni programa, ki bi lahko preveril geslo (unix_chkpwd ali su).",
+  "lite.lock.wait.few": "Poskusite znova čez {count} sekunde",
+  "lite.lock.notifications.few": "{count} obvestila",
+  "lite.lock.wait.two": "Poskusite znova čez {count} sekundi",
+  "lite.lock.notifications.two": "{count} obvestili"
+}

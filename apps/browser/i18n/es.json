@@ -183,5 +183,6 @@
   "lite.browser.crashed": "Esta página dejó de funcionar. Recarga para intentarlo de nuevo.",
   "lite.browser.lowMemory": "Este ordenador tiene poca memoria: mantén pocas pestañas abiertas.",
   "lite.browser.openLinkTab": "Abrir enlace en una pestaña nueva",
-  "lite.browser.downloadLink": "Descargar enlace"
+  "lite.browser.downloadLink": "Descargar enlace",
+  "lite.browser.recentSites": "Sitios recientes"
 }

@@ -181,5 +181,6 @@
   "lite.browser.crashed": "See leht lakkas töötamast. Proovimiseks laadi uuesti.",
   "lite.browser.lowMemory": "Selles arvutis on vähe mälu: hoia avatud vähe vahekaarte.",
   "lite.browser.openLinkTab": "Ava link uuel vahekaardil",
-  "lite.browser.downloadLink": "Laadi link alla"
+  "lite.browser.downloadLink": "Laadi link alla",
+  "lite.browser.recentSites": "Hiljutised saidid"
 }

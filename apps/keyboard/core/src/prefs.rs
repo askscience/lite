@@ -88,7 +88,8 @@ impl Prefs {
 }
 
 /// Whether the kernel lists a touch screen: an input device touched directly
-/// (`INPUT_PROP_DIRECT`, bit 1 of `PROP`) with absolute axes.
+/// (`INPUT_PROP_DIRECT`, bit 1 of `PROP`) with absolute axes. Not a MacBook's
+/// Touch Bar: it reports the same, but shows keys and no windows.
 fn touch_screen(devices: &str) -> bool {
     std::fs::read_to_string(devices).is_ok_and(|t| has_touch_screen(&t))
 }
@@ -102,7 +103,7 @@ fn has_touch_screen(devices: &str) -> bool {
                 .and_then(|v| u64::from_str_radix(v, 16).ok())
                 .unwrap_or(0)
         };
-        bits("PROP=") & 0b10 != 0 && bits("ABS=") & 0b11 == 0b11
+        !d.contains("Touch Bar") && bits("PROP=") & 0b10 != 0 && bits("ABS=") & 0b11 == 0b11
     })
 }
 
@@ -141,5 +142,8 @@ mod tests {
         assert!(!has_touch_screen(pad));
         assert!(has_touch_screen(&format!("{pad}\n{screen}")));
         assert!(!has_touch_screen(""));
+        let bar = "N: Name=\"Apple Inc. Touch Bar Display Touchpad\"\nB: PROP=2\nB: EV=b\nB: ABS=a60800000000003\n";
+        assert!(!has_touch_screen(bar));
+        assert!(has_touch_screen(&format!("{bar}\n{screen}")));
     }
 }

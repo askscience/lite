@@ -1,0 +1,507 @@
+//! Layout and painting: the formula bar, the grid with its cells and charts, the
+//! sheet tabs. The shell (`lite_office::shell`) draws the rest.
+
+use std::rc::Rc;
+
+use lite_calc_core::engine::{col_name, parse_ref, Value};
+use lite_calc_core::workbook::Borders;
+use lite_ui::button::tool_button;
+use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect, Canvas};
+use lite_ui::color::fade;
+use lite_ui::compact::Action;
+use lite_ui::formatbar::Item;
+use lite_ui::grid::Colors;
+use lite_ui::plot::{self, Plot};
+use lite_ui::text::Weight;
+use lite_ui::tiny_skia::Color;
+use lite_ui::{i18n, icons as ui_icons, inside, theme, widgets, Text, R};
+use lite_office::files;
+
+use crate::doc::{block_name, Shown};
+use crate::{icons, t, Act, Calc};
+
+const BAR: f32 = 34.0;
+const TABS: f32 = 32.0;
+pub const CELL_TEXT: f32 = 13.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hit {
+    /// The formula bar's text.
+    Formula,
+    /// Leave the edit, or take it.
+    Cancel,
+    Take,
+    Tab(usize),
+    AddSheet,
+    TabsBack,
+    TabsOn,
+}
+
+pub fn actions(me: &Calc) -> Vec<Action<'static, Act>> {
+    let mut v = vec![
+        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.calc.cell.undo")).disabled(!me.d.can_undo()).keep(),
+        Action::icon(Act::Redo, icons::redo, i18n::t("plugin.calc.cell.redo")).disabled(!me.d.can_redo()),
+        Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()).keep(),
+        Action::icon(Act::Export, icons::export, i18n::t("lite.office.saveAs")),
+        Action::icon(Act::New, icons::plus, i18n::t("plugin.calc.toolbar.newSheet")),
+    ];
+    if lite_core::print::available() {
+        let at = v.iter().position(|a| a.id == Act::Export).map_or(v.len(), |i| i + 1);
+        v.insert(at, Action::icon(Act::Print, icons::printer, i18n::t("lite.office.print")));
+    }
+    v
+}
+
+fn hex(s: &Option<String>) -> Option<Color> {
+    let n = u32::from_str_radix(s.as_deref()?.trim_start_matches('#'), 16).ok()?;
+    Some(Color::from_rgba8((n >> 16) as u8, (n >> 8) as u8, n as u8, 255))
+}
+
+pub fn tools(me: &Calc) -> Vec<Item<'static, Act>> {
+    let l = &me.look;
+    let align = |a: &str| l.align.as_deref() == Some(a);
+    vec![
+        Item::tool(Act::Bold, icons::bold).active(l.b),
+        Item::tool(Act::Italic, icons::italic).active(l.i),
+        Item::tool(Act::Underline, icons::underline).active(l.u),
+        Item::tool(Act::Strike, icons::strike).active(l.s),
+        Item::swatch(Act::Ink, icons::ink, hex(&l.color)),
+        Item::swatch(Act::Fill, icons::fill, Some(hex(&l.fill).unwrap_or(Color::TRANSPARENT))),
+        Item::tool(Act::Left, icons::left).active(align("left")).group(),
+        Item::tool(Act::Center, icons::center).active(align("center")),
+        Item::tool(Act::Right, icons::right).active(align("right")),
+        Item::tool(Act::Wrap, icons::wrap).active(l.wrap),
+        Item::tool(Act::Borders, icons::borders).active(l.border.is_some()),
+        Item::tool(Act::Number, icons::number).active(l.num.is_some()).group(),
+        Item::tool(Act::Clear, icons::clear),
+        Item::tool(Act::Sort, icons::sort).group(),
+        Item::tool(Act::Filter, icons::filter).active(me.d.sheet().filter.is_some()),
+        Item::tool(Act::Freeze, icons::freeze).active(me.d.sheet().freeze != Default::default()),
+        Item::tool(Act::Chart, icons::chart),
+    ]
+}
+
+pub fn status(me: &Calc) -> (String, String) {
+    let b = me.sel();
+    let (r, c) = me.active;
+    let left = if b.is_cell() {
+        match me.d.value(r, c) {
+            Some(Value::Error(e)) => {
+                let k = match e.code() {
+                    "#DIV/0!" => "div0",
+                    "#VALUE!" => "value",
+                    "#NAME?" => "name",
+                    "#REF!" => "ref",
+                    "#NUM!" => "num",
+                    "#N/A" => "na",
+                    "#CIRC!" => "circ",
+                    _ => "parse",
+                };
+                i18n::tn("plugin.calc.error", k).to_string()
+            }
+            _ => i18n::tp("plugin.calc.status.cells", me.d.sheet().cells.len() as i64, &[]),
+        }
+    } else {
+        let (sum, n, all) = me.d.totals(b);
+        if n > 0 {
+            i18n::tf("plugin.calc.status.range", &[("sum", &me.d.loc.number(sum)), ("average", &me.d.loc.number(sum / n as f64)), ("count", &all.to_string())])
+        } else {
+            i18n::tp("plugin.calc.status.cells", all as i64, &[])
+        }
+    };
+    let save = match (me.d.dirty(), me.saved_at) {
+        (true, _) => t("plugin.calc.status.unsaved").to_string(),
+        (false, Some(at)) => i18n::tf("plugin.calc.status.savedAt", &[("time", &files::local_time(at, "%H:%M"))]),
+        _ => String::new(),
+    };
+    let zoom = format!("{}%", (me.zoom * 100.0).round());
+    (left, if save.is_empty() { zoom } else { format!("{save}   {zoom}") })
+}
+
+pub fn place(me: &mut Calc) {
+    let b = me.sh.lay.body;
+    me.parts.clear();
+    me.lay_bar = (b.0, b.1, b.2, BAR);
+    me.lay_tabs = (b.0, b.1 + b.3 - TABS, b.2, TABS);
+    me.lay_grid = (b.0, b.1 + BAR, b.2, (b.3 - BAR - TABS).max(0.0));
+    let name_w = if me.sh.lay.compact { 64.0 } else { 90.0 };
+    let editing = me.edit.is_some();
+    let mut right = b.0 + b.2 - 8.0;
+    if editing {
+        for h in [Hit::Take, Hit::Cancel] {
+            right -= 28.0;
+            me.parts.push(((right, b.1 + 3.0, 28.0, 28.0), h));
+        }
+    }
+    me.parts.push(((b.0 + name_w, b.1 + 3.0, right - b.0 - name_w - 4.0, BAR - 6.0), Hit::Formula));
+    // The tabs, from the first shown; arrows when they do not all fit.
+    let y = me.lay_tabs.1 + 3.0;
+    let h = TABS - 6.0;
+    let widths: Vec<f32> = me.d.wb.sheets.iter().map(|s| (me.sh.text.width(&s.name, 12.5, Weight::Medium) + 24.0).min(180.0)).collect();
+    let mut x = b.0 + 8.0;
+    let room = b.2 - 16.0 - 34.0;
+    if widths.iter().map(|w| w + 4.0).sum::<f32>() > room {
+        me.tabs_from = me.tabs_from.min(widths.len() - 1);
+        me.parts.push(((x, y, 24.0, h), Hit::TabsBack));
+        me.parts.push(((x + 24.0, y, 24.0, h), Hit::TabsOn));
+        x += 52.0;
+    } else {
+        me.tabs_from = 0;
+    }
+    for (i, w) in widths.iter().enumerate().skip(me.tabs_from) {
+        if x + w > b.0 + b.2 - 42.0 {
+            break;
+        }
+        me.parts.push(((x, y, *w, h), Hit::Tab(i)));
+        x += w + 4.0;
+    }
+    me.parts.push(((x, y, 28.0, h), Hit::AddSheet));
+}
+
+pub fn hit(me: &Calc, x: f32, y: f32) -> Option<Hit> {
+    me.parts.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+}
+
+/// Chart `i`'s rectangle on screen.
+pub fn chart_rect(me: &Calc, i: usize) -> Option<R> {
+    let ch = me.d.sheet().charts.get(i)?;
+    if let (Some(g), true) = (me.ghost, me.chart == Some(i)) {
+        return Some(g);
+    }
+    let p = parse_ref(&ch.anchor)?;
+    Some(me.grid.place(p.row as usize - 1, p.col as usize, ch.width as f32, ch.height as f32))
+}
+
+/// Where the button of filtered column `c` is: in its header cell.
+pub fn filter_button(r: R) -> R {
+    let s = (r.3 - 4.0).min(18.0);
+    (r.0 + r.2 - s - 2.0, r.1 + (r.3 - s) / 2.0, s, s)
+}
+
+/// The range of the filter's header row: row, first and last column.
+pub fn filter_head(me: &Calc) -> Option<(usize, usize, usize)> {
+    let f = me.d.sheet().filter.as_ref()?;
+    let (a, b) = lite_calc_core::engine::parse_range(&f.range, me.d.sheet().rows)?;
+    Some((a.row as usize - 1, a.col as usize, b.col as usize))
+}
+
+pub fn paint(me: &mut Calc, cv: &mut Canvas) {
+    let th = theme::current();
+    lite_ui::glass::fill_window(cv, th.color("palette.panel"));
+    paint_grid(me, cv);
+    paint_edit(me, cv);
+    paint_bar(me, cv);
+    paint_tabs(me, cv);
+    let (acts, tools) = (actions(me), tools(me));
+    let st = std::mem::take(&mut me.status);
+    me.sh.paint(cv, &acts, &tools, (&st.0, &st.1));
+    me.status = st;
+    me.sh.paint_over(cv, &acts, &tools);
+}
+
+fn opaque() -> Color {
+    let p = theme::current().color("palette.panel");
+    Color::from_rgba(p.red(), p.green(), p.blue(), 1.0).unwrap_or(p)
+}
+
+fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
+    if !cv.visible(me.lay_grid.0, me.lay_grid.1, me.lay_grid.2, me.lay_grid.3) {
+        return;
+    }
+    let k = Colors::current();
+    let z = me.zoom;
+    let size = CELL_TEXT * z;
+    let head = filter_head(me);
+    let filtered: Vec<usize> = me.d.sheet().filter.as_ref().map(|f| f.columns.keys().filter_map(|c| lite_calc_core::engine::parse_col(c)).map(|c| c as usize).collect()).unwrap_or_default();
+    let charts: Vec<(R, lite_calc_core::workbook::Chart, Vec<String>, Vec<plot::Series>, bool)> = (0..me.d.sheet().charts.len())
+        .filter_map(|i| {
+            let r = chart_rect(me, i)?;
+            if !cv.visible(r.0, r.1, r.2, r.3) {
+                return None;
+            }
+            let ch = me.d.sheet().charts[i].clone();
+            let (names, series) = me.d.chart_data(&ch);
+            Some((r, ch, names, series, me.chart == Some(i)))
+        })
+        .collect();
+    let first = me.grid.visible().1.start;
+    let cols = me.grid.cols.len();
+    let sel = me.sel();
+    let loc = me.d.loc;
+    let (grid, d, text) = (&me.grid, &mut me.d, &mut me.sh.text);
+    grid.paint(
+        cv,
+        text,
+        &k,
+        sel,
+        me.active,
+        |cv, text, r, c, q| {
+            // Text of a cell left of the view that runs on into it.
+            if c == first && c > grid.frozen.1 && d.shown(r, c).text.is_empty() {
+                for b in (c.saturating_sub(12)..c).rev() {
+                    let s = d.shown(r, b);
+                    if !s.text.is_empty() {
+                        if b >= grid.frozen.1 {
+                            cell(cv, text, &k, grid.cell(r, b), &s, size, z, run_room(grid, d, r, b, cols, &s, text, size));
+                        }
+                        break;
+                    }
+                }
+            }
+            let s = d.shown(r, c);
+            if s.text.is_empty() && s.look.is_none() {
+                return;
+            }
+            let room = run_room(grid, d, r, c, cols, &s, text, size);
+            cell(cv, text, &k, q, &s, size, z, room);
+        },
+        |cv, text| {
+            for (r, ch, names, series, on) in &charts {
+                if *on {
+                    fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
+                }
+                widgets::card(cv, *r, 10.0, k.ground);
+                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
+                if *on {
+                    fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);
+                }
+            }
+        },
+        |c| col_name(c as u32),
+    );
+    // The filter's buttons on its header row.
+    if let Some((r, a, b)) = head {
+        let v = me.lay_grid;
+        for c in a..=b.min(cols - 1) {
+            let q = me.grid.cell(r, c);
+            let f = filter_button(q);
+            if f.0 < v.0 + lite_ui::grid::HEAD_W * z || f.1 < v.1 + lite_ui::grid::HEAD_H * z || f.1 + f.3 > v.1 + v.3 {
+                continue;
+            }
+            let on = filtered.contains(&c);
+            fill_rrect(cv, f.0, f.1, f.2, f.3, 4.0, if on { k.accent } else { k.head });
+            icons::chevron_down(cv, f.0 + f.2 / 2.0, f.1 + f.3 / 2.0, f.3 * 0.6, if on { k.ground } else { k.muted });
+        }
+    }
+}
+
+/// How far a cell's text may run over empty cells to its right (its own width when
+/// it fits, wraps or is not on the left).
+#[allow(clippy::too_many_arguments)]
+fn run_room(grid: &lite_ui::grid::Grid, d: &mut crate::doc::Doc, r: usize, c: usize, cols: usize, s: &Rc<Shown>, text: &Text, size: f32) -> f32 {
+    let q = grid.cell(r, c);
+    if s.align != 0 || s.look.as_ref().is_some_and(|l| l.wrap) || text.width(&s.text, size, Weight::Regular) + 8.0 <= q.2 {
+        return q.2;
+    }
+    let mut w = q.2;
+    for n in c + 1..(c + 14).min(cols) {
+        if !d.shown(r, n).text.is_empty() {
+            break;
+        }
+        w += grid.cell(r, n).2;
+    }
+    w
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size: f32, z: f32, room: f32) {
+    let look = s.look.as_ref();
+    let fill = look.and_then(|l| hex(&l.fill));
+    if let Some(f) = fill {
+        fill_rect(cv, q.0, q.1, q.2 - 1.0, q.3 - 1.0, f);
+    }
+    if !s.text.is_empty() {
+        // Ink that reads on the fill when none was chosen.
+        let ink = look.and_then(|l| hex(&l.color)).unwrap_or(match fill {
+            Some(f) if f.red() * 0.3 + f.green() * 0.59 + f.blue() * 0.11 > 0.55 => Color::from_rgba8(20, 22, 28, 255),
+            Some(_) => Color::WHITE,
+            None if s.error => theme::current().color("palette.danger"),
+            None => k.ink,
+        });
+        let (b, i) = look.map_or((false, false), |l| (l.b, l.i));
+        let w = match (b, i) {
+            (true, true) => Weight::MediumItalic,
+            (true, false) => Weight::Medium,
+            (false, true) => Weight::Italic,
+            _ => Weight::Regular,
+        };
+        let pad = 4.0 * z;
+        let max = room - 2.0 * pad;
+        let line = size * 1.3;
+        let mut spans = Vec::new();
+        if look.is_some_and(|l| l.wrap) || s.text.contains('\n') {
+            text.wrap(&s.text, size, w, max, &mut spans);
+            spans.truncate((q.3 / line).max(1.0) as usize);
+        } else {
+            spans.push((0, s.text.len()));
+        }
+        let high = spans.len() as f32 * line;
+        let top = match look.and_then(|l| l.valign.as_deref()) {
+            Some("top") => q.1 + 2.0,
+            Some("bottom") => q.1 + q.3 - high - 2.0,
+            _ => q.1 + (q.3 - high) / 2.0,
+        };
+        for (n, (a, e)) in spans.iter().enumerate() {
+            let part = s.text[*a..*e].trim_end();
+            let base = (top + line * n as f32 + line * 0.5 + size * 0.36).round();
+            let tw = text.width(part, size, w);
+            // A number cut short would read as another number.
+            let hashes;
+            let (part, tw) = if tw > max && s.align == 2 && part.ends_with(|c: char| c.is_ascii_digit() || c == '%' || c == '€') {
+                hashes = "#".repeat((max / text.width("#", size, w)).max(1.0) as usize);
+                (hashes.as_str(), text.width(&hashes, size, w))
+            } else {
+                (part, tw.min(max))
+            };
+            let x = match s.align {
+                1 => q.0 + (q.2 - tw) / 2.0,
+                2 => q.0 + q.2 - pad - tw - 1.0,
+                _ => q.0 + pad,
+            };
+            let end = text.draw_fit(cv, part, x.max(q.0 + 1.0), base, size, w, ink, max.max(1.0));
+            let mut rule = |y: f32| fill_rect(cv, x, y.round(), end - x, (z).max(1.0).round(), ink);
+            if look.is_some_and(|l| l.u) {
+                rule(base + 2.0);
+            }
+            if look.is_some_and(|l| l.s) {
+                rule(base - size * 0.3);
+            }
+        }
+    }
+    if let Some(b) = look.and_then(|l| l.border.as_ref()) {
+        borders(cv, k, q, b);
+    }
+}
+
+fn kind_of(k: &str) -> plot::Kind {
+    match k {
+        "bar" => plot::Kind::Bar,
+        "line" => plot::Kind::Line,
+        "area" => plot::Kind::Area,
+        "pie" => plot::Kind::Pie,
+        _ => plot::Kind::Column,
+    }
+}
+
+/// A chart on paper: its card is a plain frame.
+pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lite_calc_core::workbook::Chart, r: R, k: &Colors, z: f32) {
+    let (names, series) = d.chart_data(ch);
+    let loc = d.loc;
+    fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, k.line);
+    fill_rect(cv, r.0, r.1, r.2, r.3, k.ground);
+    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series }, k.ground, k.ink, z, &|n| loc.number(n), "");
+}
+
+fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {
+    let mut side = |s: &Option<String>, r: &dyn Fn(f32) -> R, across: bool| {
+        let Some(s) = s.as_deref() else { return };
+        let w = match s {
+            "medium" => 2.0,
+            "thick" => 3.0,
+            _ => 1.0,
+        };
+        let r = r(w);
+        if s == "dashed" {
+            let len = if across { r.2 } else { r.3 };
+            let mut at = 0.0;
+            while at < len {
+                let n = 4.0f32.min(len - at);
+                if across { fill_rect(cv, r.0 + at, r.1, n, r.3, k.ink) } else { fill_rect(cv, r.0, r.1 + at, r.2, n, k.ink) }
+                at += 7.0;
+            }
+        } else {
+            fill_rect(cv, r.0, r.1, r.2, r.3, k.ink);
+        }
+    };
+    side(&b.top, &|w| (q.0 - 1.0, q.1 - 1.0, q.2 + 1.0, w), true);
+    side(&b.bottom, &|w| (q.0 - 1.0, q.1 + q.3 - w, q.2 + 1.0, w), true);
+    side(&b.left, &|w| (q.0 - 1.0, q.1 - 1.0, w, q.3 + 1.0), false);
+    side(&b.right, &|w| (q.0 + q.2 - w, q.1 - 1.0, w, q.3 + 1.0), false);
+}
+
+/// Where the cell being edited shows its text: it grows to the right.
+pub fn edit_rect(me: &Calc) -> Option<R> {
+    let e = me.edit.as_ref()?;
+    let q = me.grid.cell(e.at.0, e.at.1);
+    let v = me.lay_grid;
+    let want = me.sh.text.width(e.field.text(), CELL_TEXT * me.zoom, Weight::Regular) + 22.0;
+    let w = q.2.max(want).min(v.0 + v.2 - q.0).max(q.2.min(40.0));
+    Some((q.0 - 1.0, q.1 - 1.0, w + 1.0, q.3 + 1.0))
+}
+
+fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
+    let Some(r) = edit_rect(me) else { return };
+    let v = me.lay_grid;
+    if r.1 < v.1 + lite_ui::grid::HEAD_H * me.zoom - 2.0 || r.0 < v.0 + lite_ui::grid::HEAD_W * me.zoom - 2.0 || r.1 > v.1 + v.3 {
+        return;
+    }
+    let th = theme::current();
+    fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, th.color("palette.accent"));
+    fill_rect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, opaque());
+    let Some(e) = &me.edit else { return };
+    e.field.paint_bare(cv, &mut me.sh.text, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), CELL_TEXT * me.zoom, "");
+}
+
+fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
+    let r = me.lay_bar;
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let th = theme::current();
+    let (fg, muted, line) = (th.color("palette.text"), th.color("palette.muted"), th.color("control.separator"));
+    fill_rect(cv, r.0, r.1, r.2, r.3, opaque());
+    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
+    let base = (r.1 + r.3 / 2.0 + 4.5).round();
+    let name = block_name(me.sel());
+    let name_w = if me.sh.lay.compact { 64.0 } else { 90.0 };
+    me.sh.text.draw_fit(cv, &name, r.0 + 12.0, base, 12.5, Weight::Medium, fg, name_w - 16.0);
+    fill_rect(cv, r.0 + name_w - 4.0, r.1 + 8.0, 1.0, r.3 - 16.0, line);
+    let parts = me.parts.clone();
+    for (b, h) in parts {
+        let hv = if me.hover == Some(h) { 1.0 } else { 0.0 };
+        match h {
+            Hit::Formula => {
+                if let Some(e) = &me.edit {
+                    e.field.paint_bare(cv, &mut me.sh.text, (b.0 + 6.0, b.1, b.2 - 12.0, b.3), 13.0, "");
+                    continue;
+                }
+                let (rr, c) = me.active;
+                let raw = me.d.loc.editable(me.d.raw(rr, c), me.d.value(rr, c), me.look.num.as_ref());
+                let (s, ink) = if raw.is_empty() { (t("plugin.calc.formula.placeholder").to_string(), fade(muted, 0.7)) } else { (raw.replace('\n', " "), fg) };
+                me.sh.text.draw_fit(cv, &s, b.0 + 6.0, base, 13.0, Weight::Regular, ink, b.2 - 12.0);
+            }
+            Hit::Cancel => tool_button(cv, b.0 + 14.0, b.1 + 14.0, 26.0, ui_icons::close, muted, hv),
+            Hit::Take => tool_button(cv, b.0 + 14.0, b.1 + 14.0, 26.0, ui_icons::check, th.color("palette.accent"), hv),
+            _ => {}
+        }
+    }
+}
+
+fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
+    let r = me.lay_tabs;
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let th = theme::current();
+    let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    fill_rect(cv, r.0, r.1, r.2, r.3, opaque());
+    fill_rect(cv, r.0, r.1, r.2, 1.0, th.color("control.separator"));
+    for (b, h) in &me.parts {
+        let hv = if me.hover == Some(*h) { 1.0 } else { 0.0 };
+        let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
+        match h {
+            Hit::Tab(i) => {
+                let on = *i == me.d.wb.active;
+                if on || hv > 0.0 {
+                    fill_rrect(cv, b.0, b.1, b.2, b.3, 7.0, if on { fade(accent, 0.18) } else { fade(fg, 0.07) });
+                }
+                let name = &me.d.wb.sheets[*i].name;
+                me.sh.text.draw_fit(cv, name, b.0 + 12.0, (cy + 4.5).round(), 12.5, if on { Weight::Medium } else { Weight::Regular }, if on { fg } else { muted }, b.2 - 20.0);
+            }
+            Hit::AddSheet => tool_button(cv, cx, cy, 26.0, ui_icons::plus, muted, hv),
+            Hit::TabsBack => tool_button(cv, cx, cy, 24.0, ui_icons::chevron_left, muted, hv),
+            Hit::TabsOn => tool_button(cv, cx, cy, 24.0, ui_icons::chevron_right, muted, hv),
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,1807 @@
+# Oorbit's game data. Rates are per real hour. Names are English fallbacks:
+# the window translates by id. Balance with `cargo test -p oorbit-sim --test
+# balance -- --nocapture`, which prints when a steady player reaches each era.
+
+[tuning]
+tiles = 642                   # a Goldberg GP(8,0) planet: 12 pentagons, 630 hexagons
+start_population = 8.0
+start_resources = { food = 30.0, wood = 10.0, stone = 4.0, knowledge = 4.0 }
+min_population = 4.0
+base_housing = 10.0
+base_storage = 150.0
+worker_share = 0.8
+food_per_worker_hour = 0.12
+materials_per_worker_hour = 0.18
+knowledge_per_worker_hour = 0.24
+culture_per_worker_hour = 0.06
+food_per_person_hour = 0.03
+growth_per_hour = 0.005
+starvation_per_hour = 0.004
+emigration_per_hour = 0.02
+mood_approach_per_hour = 0.05
+culture_for_full_mood = 0.01
+idle_after_hours = 36.0
+idle_factor = 0.5
+zeal_bonus = 6.0              # a new planet starts seven times faster...
+zeal_hours = 30.0             # ...and settles down over its first days
+season_days = 1.75            # a year of the planet is one real week
+seasons = [1.1, 1.25, 1.0, 0.7] # spring, summer, autumn, winter (food)
+event_gap_hours = 4.0
+event_chance_per_hour = 0.12
+event_expires_hours = 24.0
+notable_chance_per_hour = 0.012
+notable_days = 21.0
+notable_bonus = 0.15
+max_notables = 2
+chronicle_len = 300
+# Ships, by the sender's era (1 to 10): hours under way, and cargo.
+travel_hours = [12.0, 10.0, 8.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.5, 1.0]
+ship_capacity = [8.0, 20.0, 40.0, 80.0, 150.0, 300.0, 600.0, 1200.0, 2500.0, 5000.0]
+neighbor_act_per_hour = 0.07   # each neighbour sends something about every 14 hours
+
+# ---------------------------------------------------------------- climates
+
+[[climates]]
+id = "temperate"
+ocean = 0.55
+name = "Temperate"
+food = 1.0
+biomes = { coast = 3, plains = 10, forest = 10, mountain = 4, desert = 1, ice = 2 }
+
+[[climates]]
+id = "arid"
+ocean = 0.45
+name = "Arid"
+food = 0.95
+biomes = { coast = 2, plains = 8, forest = 3, mountain = 6, desert = 10, ice = 1 }
+
+[[climates]]
+id = "frozen"
+ocean = 0.5
+name = "Frozen"
+food = 0.8
+biomes = { coast = 2, plains = 6, forest = 7, mountain = 6, desert = 0, ice = 9 }
+
+[[climates]]
+id = "oceanic"
+ocean = 0.68
+name = "Oceanic"
+food = 1.1
+biomes = { coast = 6, plains = 9, forest = 8, mountain = 3, desert = 0, ice = 2 }
+
+# ---------------------------------------------------------------- resources
+
+[[resources]]
+id = "food"
+name = "Food"
+category = "food"
+
+[[resources]]
+id = "wood"
+name = "Wood"
+category = "materials"
+biome = "forest"
+
+[[resources]]
+id = "stone"
+deposit = true
+name = "Stone"
+category = "materials"
+biome = "mountain"
+
+[[resources]]
+id = "clay"
+deposit = true
+name = "Clay"
+category = "materials"
+biome = "plains"
+unlocked_by = "pottery"
+
+[[resources]]
+id = "copper"
+deposit = true
+name = "Copper"
+category = "materials"
+unlocked_by = "mining"
+from_building = "mine"
+
+[[resources]]
+id = "tin"
+deposit = true
+name = "Tin"
+category = "materials"
+unlocked_by = "mining"
+from_building = "mine"
+
+[[resources]]
+id = "bronze"
+name = "Bronze"
+category = "materials"
+
+[[resources]]
+id = "knowledge"
+name = "Knowledge"
+category = "knowledge"
+uncapped = true
+
+[[resources]]
+id = "culture"
+name = "Culture"
+category = "culture"
+uncapped = true
+
+[[resources]]
+id = "marble"
+deposit = true
+name = "Marble"
+category = "materials"
+biome = "mountain"
+unlocked_by = "masonry"
+
+[[resources]]
+id = "coins"
+name = "Coins"
+category = "materials"
+
+[[resources]]
+id = "iron"
+deposit = true
+name = "Iron"
+category = "materials"
+unlocked_by = "iron_working"
+from_building = "iron_mine"
+
+[[resources]]
+id = "paper"
+name = "Paper"
+category = "materials"
+
+[[resources]]
+id = "glass"
+name = "Glass"
+category = "materials"
+
+[[resources]]
+id = "coal"
+deposit = true
+name = "Coal"
+category = "materials"
+unlocked_by = "steam"
+from_building = "coal_mine"
+
+[[resources]]
+id = "steel"
+name = "Steel"
+category = "materials"
+
+[[resources]]
+id = "electricity"
+name = "Electricity"
+category = "materials"
+
+[[resources]]
+id = "silicon"
+name = "Silicon"
+category = "materials"
+
+[[resources]]
+id = "data"
+name = "Data"
+category = "materials"
+
+[[resources]]
+id = "fuel"
+name = "Fuel"
+category = "materials"
+
+[[resources]]
+id = "alloys"
+name = "Alloys"
+category = "materials"
+
+# ---------------------------------------------------------------- eras
+
+[[eras]]
+id = "stone"
+name = "Stone Age"
+requires = ["fire", "tools", "shelter", "hunting"]
+monument = "stone_circle"
+
+[[eras]]
+id = "agricultural"
+name = "Agricultural Age"
+requires = ["farming", "pottery", "herding", "calendar"]
+monument = "great_granary"
+
+[[eras]]
+id = "bronze"
+name = "Bronze Age"
+requires = ["mining", "metallurgy", "writing", "temples"]
+monument = "ziggurat"
+
+[[eras]]
+id = "classical"
+name = "Classical Age"
+requires = ["masonry", "philosophy", "coinage", "law"]
+monument = "amphitheatre"
+
+[[eras]]
+id = "medieval"
+name = "Middle Ages"
+requires = ["iron_working", "feudalism", "guilds", "monasticism"]
+monument = "cathedral"
+
+[[eras]]
+id = "renaissance"
+name = "Renaissance"
+requires = ["printing", "astronomy", "banking", "navigation"]
+monument = "great_dome"
+
+[[eras]]
+id = "industrial"
+name = "Industrial Age"
+requires = ["steam", "railways", "steel_making", "factories"]
+monument = "iron_tower"
+
+[[eras]]
+id = "electric"
+name = "Electric Age"
+requires = ["electricity", "radio", "cinema", "medicine"]
+monument = "skyscraper"
+
+[[eras]]
+id = "neon"
+name = "Neon Age"
+requires = ["microchips", "networks", "robotics", "augmentation"]
+monument = "neon_spire"
+
+[[eras]]
+id = "orbital"
+name = "Orbital Age"
+requires = ["rocketry", "orbital_mechanics", "life_support", "fusion"]
+monument = "orbital_station"
+
+# ---------------------------------------------------------------- discoveries
+
+# Era 1: Stone Age
+[[techs]]
+id = "fire"
+name = "Fire"
+era = 1
+cost = 3.0
+effects = [{ type = "bonus", category = "food", amount = 0.1 }]
+
+[[techs]]
+id = "hunting"
+name = "Hunting"
+era = 1
+cost = 5.0
+requires = ["fire"]
+effects = [{ type = "bonus", category = "food", amount = 0.2 }]
+
+[[techs]]
+id = "tools"
+name = "Stone Tools"
+era = 1
+cost = 8.0
+effects = [{ type = "bonus", category = "materials", amount = 0.25 }]
+
+[[techs]]
+id = "shelter"
+name = "Shelter"
+era = 1
+cost = 3.0
+
+[[techs]]
+id = "cave_painting"
+name = "Cave Painting"
+era = 1
+cost = 10.0
+requires = ["fire"]
+effects = [{ type = "bonus", category = "culture", amount = 0.3 }]
+
+# Era 2: Agricultural Age
+[[techs]]
+id = "farming"
+name = "Farming"
+era = 2
+cost = 35.0
+requires = ["tools"]
+
+[[techs]]
+id = "pottery"
+name = "Pottery"
+era = 2
+cost = 30.0
+requires = ["fire"]
+effects = [{ type = "storage", amount = 80.0 }]
+
+[[techs]]
+id = "herding"
+name = "Herding"
+era = 2
+cost = 40.0
+requires = ["hunting"]
+effects = [{ type = "bonus", category = "food", amount = 0.2 }]
+
+[[techs]]
+id = "calendar"
+name = "Calendar"
+era = 2
+cost = 45.0
+requires = ["farming"]
+effects = [{ type = "bonus", category = "food", amount = 0.1 }, { type = "bonus", category = "knowledge", amount = 0.15 }]
+
+[[techs]]
+id = "weaving"
+name = "Weaving"
+era = 2
+cost = 35.0
+requires = ["herding"]
+effects = [{ type = "mood", amount = 0.05 }]
+
+# Era 3: Bronze Age
+[[techs]]
+id = "mining"
+name = "Mining"
+era = 3
+cost = 70.0
+requires = ["tools"]
+
+[[techs]]
+id = "metallurgy"
+name = "Metallurgy"
+era = 3
+cost = 85.0
+requires = ["mining"]
+
+[[techs]]
+id = "writing"
+name = "Writing"
+era = 3
+cost = 90.0
+requires = ["calendar"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.3 }]
+
+[[techs]]
+id = "temples"
+name = "Temples"
+era = 3
+cost = 75.0
+requires = ["cave_painting"]
+
+[[techs]]
+id = "wheel"
+name = "The Wheel"
+era = 3
+cost = 85.0
+requires = ["metallurgy"]
+effects = [{ type = "bonus", category = "materials", amount = 0.3 }]
+
+# Era 4: Classical Age
+[[techs]]
+id = "masonry"
+name = "Masonry"
+era = 4
+cost = 160.0
+requires = ["writing"]
+effects = [{ type = "storage", amount = 300.0 }]
+
+[[techs]]
+id = "philosophy"
+name = "Philosophy"
+era = 4
+cost = 200.0
+requires = ["writing"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.25 }]
+
+[[techs]]
+id = "coinage"
+name = "Coinage"
+era = 4
+cost = 180.0
+requires = ["metallurgy"]
+
+[[techs]]
+id = "law"
+name = "Law"
+era = 4
+cost = 220.0
+requires = ["philosophy"]
+effects = [{ type = "mood", amount = 0.04 }]
+
+[[techs]]
+id = "theatre"
+name = "Theatre"
+era = 4
+cost = 170.0
+requires = ["temples"]
+effects = [{ type = "bonus", category = "culture", amount = 0.3 }]
+
+# Era 5: Middle Ages
+[[techs]]
+id = "iron_working"
+name = "Iron Working"
+era = 5
+cost = 210.0
+requires = ["metallurgy"]
+
+[[techs]]
+id = "feudalism"
+name = "Feudalism"
+era = 5
+cost = 220.0
+requires = ["law"]
+effects = [{ type = "storage", amount = 500.0 }]
+
+[[techs]]
+id = "guilds"
+name = "Guilds"
+era = 5
+cost = 245.0
+requires = ["coinage"]
+effects = [{ type = "bonus", category = "materials", amount = 0.3 }]
+
+[[techs]]
+id = "monasticism"
+name = "Monasticism"
+era = 5
+cost = 235.0
+requires = ["philosophy"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.25 }]
+
+[[techs]]
+id = "windmills"
+name = "Windmills"
+era = 5
+cost = 215.0
+requires = ["iron_working"]
+effects = [{ type = "bonus", category = "food", amount = 0.25 }]
+
+# Era 6: Renaissance
+[[techs]]
+id = "printing"
+name = "Printing"
+era = 6
+cost = 365.0
+requires = ["monasticism"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.35 }]
+
+[[techs]]
+id = "astronomy"
+name = "Astronomy"
+era = 6
+cost = 390.0
+requires = ["philosophy"]
+
+[[techs]]
+id = "banking"
+name = "Banking"
+era = 6
+cost = 405.0
+requires = ["guilds"]
+effects = [{ type = "storage", amount = 800.0 }]
+
+[[techs]]
+id = "navigation"
+name = "Navigation"
+era = 6
+cost = 375.0
+requires = ["astronomy"]
+effects = [{ type = "bonus", category = "food", amount = 0.2 }]
+
+[[techs]]
+id = "glassmaking"
+name = "Glassmaking"
+era = 6
+cost = 350.0
+requires = ["masonry"]
+
+# Era 7: Industrial Age
+[[techs]]
+id = "steam"
+name = "Steam Power"
+era = 7
+cost = 620.0
+requires = ["iron_working"]
+effects = [{ type = "bonus", category = "materials", amount = 0.3 }]
+
+[[techs]]
+id = "railways"
+name = "Railways"
+era = 7
+cost = 680.0
+requires = ["steam"]
+effects = [{ type = "storage", amount = 1500.0 }]
+
+[[techs]]
+id = "steel_making"
+name = "Steel Making"
+era = 7
+cost = 650.0
+requires = ["steam"]
+
+[[techs]]
+id = "factories"
+name = "Factories"
+era = 7
+cost = 715.0
+requires = ["steel_making"]
+effects = [{ type = "bonus", category = "materials", amount = 0.4 }, { type = "mood", amount = -0.03 }]
+
+[[techs]]
+id = "sanitation"
+name = "Sanitation"
+era = 7
+cost = 635.0
+requires = ["printing"]
+effects = [{ type = "mood", amount = 0.05 }]
+
+# Era 8: Electric Age
+[[techs]]
+id = "electricity"
+name = "Electricity"
+era = 8
+cost = 1040.0
+requires = ["steam"]
+
+[[techs]]
+id = "radio"
+name = "Radio"
+era = 8
+cost = 1140.0
+requires = ["electricity"]
+effects = [{ type = "bonus", category = "culture", amount = 0.4 }]
+
+[[techs]]
+id = "cinema"
+name = "Cinema"
+era = 8
+cost = 1105.0
+requires = ["electricity"]
+effects = [{ type = "mood", amount = 0.04 }]
+
+[[techs]]
+id = "medicine"
+name = "Medicine"
+era = 8
+cost = 1170.0
+requires = ["sanitation"]
+effects = [{ type = "storage", amount = 2500.0 }]
+
+[[techs]]
+id = "automobiles"
+name = "Automobiles"
+era = 8
+cost = 1070.0
+requires = ["factories"]
+effects = [{ type = "bonus", category = "materials", amount = 0.3 }]
+
+# Era 9: Neon Age
+[[techs]]
+id = "microchips"
+name = "Microchips"
+era = 9
+cost = 1755.0
+requires = ["electricity"]
+
+[[techs]]
+id = "networks"
+name = "Networks"
+era = 9
+cost = 1885.0
+requires = ["microchips", "radio"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.5 }, { type = "storage", amount = 4000.0 }]
+
+[[techs]]
+id = "robotics"
+name = "Robotics"
+era = 9
+cost = 1950.0
+requires = ["microchips"]
+effects = [{ type = "bonus", category = "materials", amount = 0.5 }]
+
+[[techs]]
+id = "augmentation"
+name = "Augmentation"
+era = 9
+cost = 2015.0
+requires = ["medicine", "microchips"]
+effects = [{ type = "mood", amount = 0.04 }]
+
+[[techs]]
+id = "neon_signs"
+name = "Neon Signs"
+era = 9
+cost = 1690.0
+requires = ["electricity"]
+effects = [{ type = "bonus", category = "culture", amount = 0.5 }]
+
+# Era 10: Orbital Age
+[[techs]]
+id = "rocketry"
+name = "Rocketry"
+era = 10
+cost = 2925.0
+requires = ["robotics"]
+
+[[techs]]
+id = "orbital_mechanics"
+name = "Orbital Mechanics"
+era = 10
+cost = 3120.0
+requires = ["rocketry", "astronomy"]
+effects = [{ type = "storage", amount = 6000.0 }]
+
+[[techs]]
+id = "life_support"
+name = "Life Support"
+era = 10
+cost = 3055.0
+requires = ["augmentation"]
+effects = [{ type = "bonus", category = "food", amount = 0.4 }]
+
+[[techs]]
+id = "fusion"
+name = "Fusion"
+era = 10
+cost = 3380.0
+requires = ["networks"]
+effects = [{ type = "bonus", category = "materials", amount = 0.5 }]
+
+# ---------------------------------------------------------------- buildings
+
+# Era 1
+[[buildings]]
+id = "hut"
+name = "Hut"
+era = 1
+requires = "shelter"
+cost = { wood = 5.0 }
+build_hours = 0.5
+effects = [{ type = "housing", amount = 4.0 }]
+
+[[buildings]]
+id = "hunting_camp"
+name = "Hunting Camp"
+era = 1
+requires = "hunting"
+cost = { wood = 8.0 }
+build_hours = 1.0
+biomes = ["forest", "plains"]
+effects = [{ type = "bonus", category = "food", amount = 0.25 }]
+
+[[buildings]]
+id = "fire_pit"
+name = "Fire Pit"
+era = 1
+requires = "fire"
+cost = { wood = 4.0, stone = 3.0 }
+build_hours = 0.5
+effects = [{ type = "bonus", category = "culture", amount = 0.25 }, { type = "mood", amount = 0.03 }]
+
+[[buildings]]
+id = "stone_circle"
+name = "Stone Circle"
+era = 1
+monument = true
+cost = { stone = 20.0, wood = 12.0 }
+build_hours = 6.0
+biomes = ["plains", "mountain"]
+effects = [{ type = "bonus", category = "culture", amount = 0.4 }, { type = "mood", amount = 0.05 }]
+
+# Era 2
+[[buildings]]
+id = "field"
+name = "Field"
+era = 2
+requires = "farming"
+cost = { wood = 10.0 }
+build_hours = 2.0
+biomes = ["plains", "coast"]
+effects = [{ type = "bonus", category = "food", amount = 0.35 }]
+
+[[buildings]]
+id = "colony"
+name = "Colony"
+era = 2
+requires = "farming"
+cost = { food = 40.0, wood = 25.0, stone = 30.0 }
+build_hours = 6.0
+biomes = ["plains", "forest", "coast"]
+city = true
+effects = [{ type = "housing", amount = 6.0 }]
+
+[[buildings]]
+id = "house"
+name = "House"
+era = 2
+requires = "pottery"
+cost = { wood = 12.0, clay = 10.0 }
+build_hours = 3.0
+effects = [{ type = "housing", amount = 8.0 }]
+
+[[buildings]]
+id = "storehouse"
+name = "Storehouse"
+era = 2
+requires = "pottery"
+cost = { wood = 15.0, clay = 15.0 }
+build_hours = 4.0
+effects = [{ type = "storage", amount = 150.0 }]
+
+[[buildings]]
+id = "pasture"
+name = "Pasture"
+era = 2
+requires = "herding"
+cost = { wood = 14.0 }
+build_hours = 3.0
+biomes = ["plains"]
+effects = [{ type = "bonus", category = "food", amount = 0.25 }]
+
+[[buildings]]
+id = "great_granary"
+name = "Great Granary"
+era = 2
+monument = true
+cost = { wood = 40.0, clay = 40.0, stone = 30.0, food = 60.0 }
+build_hours = 16.0
+biomes = ["plains", "coast"]
+effects = [{ type = "storage", amount = 200.0 }, { type = "bonus", category = "food", amount = 0.2 }]
+
+# Era 3
+[[buildings]]
+id = "mine"
+name = "Mine"
+era = 3
+requires = "mining"
+cost = { wood = 25.0, stone = 20.0 }
+build_hours = 6.0
+biomes = ["mountain"]
+
+[[buildings]]
+id = "foundry"
+name = "Foundry"
+era = 3
+requires = "metallurgy"
+cost = { stone = 30.0, clay = 25.0 }
+build_hours = 8.0
+effects = [{ type = "convert", inputs = { copper = 2.0, tin = 1.0 }, output = "bronze", per_hour = 0.5 }]
+
+[[buildings]]
+id = "temple"
+name = "Temple"
+era = 3
+requires = "temples"
+cost = { stone = 40.0, clay = 20.0 }
+build_hours = 10.0
+effects = [{ type = "bonus", category = "culture", amount = 0.4 }, { type = "mood", amount = 0.05 }]
+
+[[buildings]]
+id = "scribe_house"
+name = "House of Scribes"
+era = 3
+requires = "writing"
+cost = { wood = 20.0, clay = 25.0 }
+build_hours = 6.0
+effects = [{ type = "bonus", category = "knowledge", amount = 0.3 }]
+
+[[buildings]]
+id = "ziggurat"
+name = "Ziggurat"
+era = 3
+monument = true
+cost = { stone = 120.0, clay = 80.0, bronze = 20.0 }
+build_hours = 30.0
+biomes = ["plains", "desert", "mountain"]
+effects = [{ type = "bonus", category = "culture", amount = 0.5 }, { type = "mood", amount = 0.08 }]
+
+# Era 4
+[[buildings]]
+id = "villa"
+name = "Villa"
+era = 4
+requires = "masonry"
+cost = { stone = 40.0, marble = 20.0 }
+build_hours = 6.0
+effects = [{ type = "housing", amount = 14.0 }]
+
+[[buildings]]
+id = "forum"
+name = "Forum"
+era = 4
+requires = "law"
+cost = { marble = 40.0, stone = 30.0 }
+build_hours = 8.0
+effects = [{ type = "bonus", category = "culture", amount = 0.3 }, { type = "mood", amount = 0.03 }]
+
+[[buildings]]
+id = "mint"
+name = "Mint"
+era = 4
+requires = "coinage"
+cost = { stone = 40.0, bronze = 15.0 }
+build_hours = 8.0
+effects = [{ type = "convert", inputs = { bronze = 0.4 }, output = "coins", per_hour = 1.0 }]
+
+[[buildings]]
+id = "academy"
+name = "Academy"
+era = 4
+requires = "philosophy"
+cost = { marble = 50.0, wood = 40.0 }
+build_hours = 10.0
+effects = [{ type = "bonus", category = "knowledge", amount = 0.35 }]
+
+[[buildings]]
+id = "aqueduct"
+name = "Aqueduct"
+era = 4
+requires = "masonry"
+cost = { stone = 80.0, marble = 30.0 }
+build_hours = 10.0
+biomes = ["plains", "mountain"]
+effects = [{ type = "bonus", category = "food", amount = 0.3 }, { type = "mood", amount = 0.03 }]
+
+[[buildings]]
+id = "amphitheatre"
+name = "Great Amphitheatre"
+era = 4
+cost = { marble = 160.0, stone = 140.0, coins = 30.0 }
+build_hours = 30.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.5 }, { type = "mood", amount = 0.06 }]
+monument = true
+
+# Era 5
+[[buildings]]
+id = "iron_mine"
+name = "Iron Mine"
+era = 5
+requires = "iron_working"
+cost = { wood = 80.0, stone = 60.0 }
+build_hours = 10.0
+biomes = ["mountain"]
+
+[[buildings]]
+id = "manor"
+name = "Manor"
+era = 5
+requires = "feudalism"
+cost = { stone = 80.0, wood = 60.0, iron = 10.0 }
+build_hours = 8.0
+effects = [{ type = "housing", amount = 20.0 }]
+
+[[buildings]]
+id = "watermill"
+name = "Watermill"
+era = 5
+requires = "windmills"
+cost = { wood = 90.0, iron = 20.0 }
+build_hours = 10.0
+biomes = ["coast", "plains"]
+effects = [{ type = "bonus", category = "food", amount = 0.35 }]
+
+[[buildings]]
+id = "monastery"
+name = "Monastery"
+era = 5
+requires = "monasticism"
+cost = { stone = 120.0, wood = 60.0 }
+build_hours = 14.0
+biomes = ["mountain", "forest", "plains"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.35 }]
+
+[[buildings]]
+id = "guild_hall"
+name = "Guild Hall"
+era = 5
+requires = "guilds"
+cost = { stone = 100.0, iron = 40.0, coins = 20.0 }
+build_hours = 12.0
+effects = [{ type = "bonus", category = "materials", amount = 0.35 }]
+
+[[buildings]]
+id = "cathedral"
+name = "Cathedral"
+era = 5
+cost = { stone = 400.0, marble = 150.0, iron = 60.0, coins = 40.0 }
+build_hours = 40.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.6 }, { type = "mood", amount = 0.06 }]
+monument = true
+
+# Era 6
+[[buildings]]
+id = "townhouse"
+name = "Townhouse"
+era = 6
+requires = "banking"
+cost = { stone = 85.0, glass = 15.0, wood = 55.0 }
+build_hours = 8.0
+effects = [{ type = "housing", amount = 28.0 }]
+
+[[buildings]]
+id = "glassworks"
+name = "Glassworks"
+era = 6
+requires = "glassmaking"
+cost = { stone = 85.0, iron = 30.0 }
+build_hours = 10.0
+effects = [{ type = "convert", inputs = { stone = 2.0 }, output = "glass", per_hour = 1.0 }]
+
+[[buildings]]
+id = "paper_mill"
+name = "Paper Mill"
+era = 6
+requires = "printing"
+cost = { wood = 100.0, iron = 30.0 }
+build_hours = 10.0
+biomes = ["forest", "plains", "coast"]
+effects = [{ type = "convert", inputs = { wood = 2.0 }, output = "paper", per_hour = 1.0 }]
+
+[[buildings]]
+id = "printing_house"
+name = "Printing House"
+era = 6
+requires = "printing"
+cost = { paper = 30.0, iron = 20.0, stone = 55.0 }
+build_hours = 10.0
+effects = [{ type = "bonus", category = "knowledge", amount = 0.4 }]
+
+[[buildings]]
+id = "observatory"
+name = "Observatory"
+era = 6
+requires = "astronomy"
+cost = { glass = 30.0, marble = 55.0 }
+build_hours = 12.0
+biomes = ["mountain"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.35 }]
+
+[[buildings]]
+id = "harbor"
+name = "Harbour"
+era = 6
+requires = "navigation"
+cost = { wood = 140.0, iron = 35.0 }
+build_hours = 12.0
+biomes = ["coast"]
+port = true
+effects = [{ type = "bonus", category = "food", amount = 0.4 }, { type = "storage", amount = 400.0 }]
+
+[[buildings]]
+id = "great_dome"
+name = "Great Dome"
+era = 6
+cost = { marble = 350.0, glass = 105.0, paper = 70.0, coins = 55.0 }
+build_hours = 48.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.6 }, { type = "bonus", category = "knowledge", amount = 0.2 }]
+monument = true
+
+# Era 7
+[[buildings]]
+id = "coal_mine"
+name = "Coal Mine"
+era = 7
+requires = "steam"
+cost = { iron = 85.0, wood = 105.0 }
+build_hours = 10.0
+biomes = ["mountain"]
+
+[[buildings]]
+id = "steel_mill"
+name = "Steel Mill"
+era = 7
+requires = "steel_making"
+cost = { iron = 105.0, stone = 140.0, coal = 30.0 }
+build_hours = 14.0
+effects = [{ type = "convert", inputs = { iron = 1.0, coal = 1.0 }, output = "steel", per_hour = 1.5 }]
+
+[[buildings]]
+id = "factory"
+name = "Factory"
+era = 7
+requires = "factories"
+cost = { steel = 40.0, glass = 30.0, coal = 40.0 }
+build_hours = 14.0
+effects = [{ type = "bonus", category = "materials", amount = 0.5 }, { type = "mood", amount = -0.02 }]
+
+[[buildings]]
+id = "tenement"
+name = "Tenement"
+era = 7
+requires = "railways"
+cost = { stone = 140.0, iron = 40.0, glass = 20.0 }
+build_hours = 8.0
+effects = [{ type = "housing", amount = 45.0 }, { type = "mood", amount = -0.01 }]
+
+[[buildings]]
+id = "railway_station"
+name = "Railway Station"
+era = 7
+requires = "railways"
+cost = { steel = 55.0, coal = 55.0, stone = 140.0 }
+build_hours = 14.0
+biomes = ["plains", "desert"]
+effects = [{ type = "bonus", category = "food", amount = 0.3 }, { type = "bonus", category = "materials", amount = 0.3 }]
+
+[[buildings]]
+id = "iron_tower"
+name = "Iron Tower"
+era = 7
+cost = { steel = 280.0, iron = 210.0, glass = 70.0, coal = 140.0 }
+build_hours = 60.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.6 }, { type = "mood", amount = 0.06 }]
+monument = true
+
+# Era 8
+[[buildings]]
+id = "power_plant"
+name = "Power Plant"
+era = 8
+requires = "electricity"
+cost = { steel = 105.0, coal = 105.0, stone = 210.0 }
+build_hours = 16.0
+effects = [{ type = "convert", inputs = { coal = 0.5 }, output = "electricity", per_hour = 3.0 }]
+
+[[buildings]]
+id = "apartment"
+name = "Apartment Block"
+era = 8
+requires = "electricity"
+cost = { steel = 70.0, glass = 55.0, electricity = 30.0 }
+build_hours = 10.0
+effects = [{ type = "housing", amount = 70.0 }]
+
+[[buildings]]
+id = "cinema_hall"
+name = "Cinema"
+era = 8
+requires = "cinema"
+cost = { steel = 40.0, glass = 40.0, electricity = 40.0 }
+build_hours = 12.0
+effects = [{ type = "bonus", category = "culture", amount = 0.5 }, { type = "mood", amount = 0.05 }]
+
+[[buildings]]
+id = "hospital"
+name = "Hospital"
+era = 8
+requires = "medicine"
+cost = { steel = 85.0, glass = 70.0, electricity = 55.0 }
+build_hours = 16.0
+effects = [{ type = "mood", amount = 0.06 }, { type = "bonus", category = "food", amount = 0.2 }]
+
+[[buildings]]
+id = "radio_tower"
+name = "Radio Tower"
+era = 8
+requires = "radio"
+cost = { steel = 105.0, electricity = 70.0 }
+build_hours = 14.0
+biomes = ["mountain", "plains"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.4 }, { type = "bonus", category = "culture", amount = 0.3 }]
+
+[[buildings]]
+id = "skyscraper"
+name = "Skyscraper"
+era = 8
+cost = { steel = 560.0, glass = 280.0, electricity = 210.0, coins = 140.0 }
+build_hours = 72.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.6 }, { type = "housing", amount = 150.0 }]
+monument = true
+
+# Era 9
+[[buildings]]
+id = "silicon_foundry"
+name = "Silicon Foundry"
+era = 9
+requires = "microchips"
+cost = { steel = 210.0, glass = 140.0, electricity = 105.0 }
+build_hours = 16.0
+effects = [{ type = "convert", inputs = { glass = 1.0, electricity = 1.0 }, output = "silicon", per_hour = 1.0 }]
+
+[[buildings]]
+id = "data_center"
+name = "Data Centre"
+era = 9
+requires = "networks"
+cost = { steel = 210.0, silicon = 40.0, electricity = 140.0 }
+build_hours = 18.0
+effects = [{ type = "convert", inputs = { silicon = 0.5, electricity = 1.0 }, output = "data", per_hour = 2.0 }]
+
+[[buildings]]
+id = "arcology"
+name = "Arcology"
+era = 9
+requires = "robotics"
+cost = { steel = 280.0, glass = 210.0, silicon = 55.0 }
+build_hours = 14.0
+effects = [{ type = "housing", amount = 140.0 }]
+
+[[buildings]]
+id = "neon_strip"
+name = "Neon Strip"
+era = 9
+requires = "neon_signs"
+cost = { glass = 140.0, electricity = 140.0, silicon = 30.0 }
+build_hours = 12.0
+effects = [{ type = "bonus", category = "culture", amount = 0.6 }, { type = "mood", amount = 0.06 }]
+
+[[buildings]]
+id = "robot_factory"
+name = "Robot Factory"
+era = 9
+requires = "robotics"
+cost = { steel = 350.0, silicon = 85.0, data = 40.0 }
+build_hours = 20.0
+effects = [{ type = "bonus", category = "materials", amount = 0.6 }, { type = "bonus", category = "food", amount = 0.3 }]
+
+[[buildings]]
+id = "neon_spire"
+name = "Neon Spire"
+era = 9
+cost = { steel = 1050.0, glass = 560.0, silicon = 280.0, data = 210.0 }
+build_hours = 84.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 0.7 }, { type = "bonus", category = "knowledge", amount = 0.3 }, { type = "mood", amount = 0.06 }]
+monument = true
+
+# Era 10
+[[buildings]]
+id = "refinery"
+name = "Fuel Refinery"
+era = 10
+requires = "rocketry"
+cost = { steel = 420.0, electricity = 210.0 }
+build_hours = 18.0
+biomes = ["desert", "coast", "plains"]
+effects = [{ type = "convert", inputs = { coal = 1.0, electricity = 1.0 }, output = "fuel", per_hour = 1.0 }]
+
+[[buildings]]
+id = "alloy_works"
+name = "Alloy Works"
+era = 10
+requires = "orbital_mechanics"
+cost = { steel = 420.0, data = 140.0, electricity = 210.0 }
+build_hours = 18.0
+effects = [{ type = "convert", inputs = { steel = 1.0, data = 0.5 }, output = "alloys", per_hour = 1.0 }]
+
+[[buildings]]
+id = "hydroponics"
+name = "Hydroponic Farm"
+era = 10
+requires = "life_support"
+cost = { glass = 280.0, electricity = 210.0, data = 70.0 }
+build_hours = 14.0
+effects = [{ type = "bonus", category = "food", amount = 0.6 }]
+
+[[buildings]]
+id = "mission_control"
+name = "Mission Control"
+era = 10
+requires = "orbital_mechanics"
+cost = { steel = 350.0, silicon = 140.0, data = 210.0 }
+build_hours = 20.0
+effects = [{ type = "bonus", category = "knowledge", amount = 0.6 }]
+
+[[buildings]]
+id = "habitat"
+name = "Habitat Dome"
+era = 10
+requires = "life_support"
+cost = { glass = 350.0, alloys = 40.0, electricity = 140.0 }
+build_hours = 14.0
+effects = [{ type = "housing", amount = 220.0 }]
+
+[[buildings]]
+id = "launch_pad"
+name = "Launch Pad"
+era = 10
+requires = "rocketry"
+cost = { steel = 560.0, fuel = 70.0, electricity = 280.0 }
+build_hours = 24.0
+biomes = ["desert", "plains", "coast"]
+effects = [{ type = "bonus", category = "knowledge", amount = 0.3 }]
+
+[[buildings]]
+id = "orbital_station"
+name = "Orbital Station"
+era = 10
+cost = { alloys = 420.0, fuel = 420.0, data = 420.0, steel = 1050.0 }
+build_hours = 120.0
+biomes = ["plains", "coast", "desert"]
+effects = [{ type = "bonus", category = "culture", amount = 1.0 }, { type = "mood", amount = 0.1 }]
+monument = true
+
+# ---------------------------------------------------------------- events
+# The first choice is the prudent one: the people take it themselves when
+# nobody answers within a day.
+
+[[events]]
+id = "lightning"
+place = "forest"
+era_min = 1
+era_max = 1
+weight = 6
+unless_known = "fire"
+
+[[events.choices]]
+id = "keep_the_flame"
+outcomes = [{ type = "grant", tech = "fire" }]
+
+[[events.choices]]
+id = "run"
+outcomes = [{ type = "mood", amount = 0.05 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events]]
+id = "storm"
+place = "coast"
+era_min = 1
+era_max = 6
+weight = 5
+
+[[events.choices]]
+id = "take_shelter"
+outcomes = [{ type = "resource", id = "food", amount = -8.0 }]
+
+[[events.choices]]
+id = "keep_working"
+outcomes = [{ type = "mood", amount = -0.1 }, { type = "resource", id = "wood", amount = 10.0 }]
+
+[[events]]
+id = "wanderers"
+era_min = 1
+era_max = 6
+weight = 4
+
+[[events.choices]]
+id = "welcome"
+outcomes = [{ type = "population", amount = 3.0 }, { type = "resource", id = "food", amount = -10.0 }, { type = "trait", id = "open", amount = 1 }]
+
+[[events.choices]]
+id = "send_away"
+outcomes = [{ type = "trait", id = "open", amount = -1 }]
+
+[[events]]
+id = "great_hunt"
+place = "forest"
+era_min = 1
+era_max = 2
+weight = 4
+if_known = "hunting"
+
+[[events.choices]]
+id = "share_the_meat"
+outcomes = [{ type = "resource", id = "food", amount = 20.0 }, { type = "mood", amount = 0.05 }]
+
+[[events.choices]]
+id = "feast"
+outcomes = [{ type = "resource", id = "food", amount = 5.0 }, { type = "resource", id = "culture", amount = 8.0 }, { type = "mood", amount = 0.12 }]
+
+[[events]]
+id = "feud"
+era_min = 1
+era_max = 6
+weight = 3
+
+[[events.choices]]
+id = "elders_decide"
+outcomes = [{ type = "trait", id = "traditional", amount = 1 }]
+
+[[events.choices]]
+id = "duel"
+outcomes = [{ type = "population", amount = -1.0 }, { type = "mood", amount = 0.05 }, { type = "trait", id = "peaceful", amount = -1 }]
+
+[[events.choices]]
+id = "make_peace"
+outcomes = [{ type = "resource", id = "food", amount = -6.0 }, { type = "trait", id = "peaceful", amount = 1 }]
+
+[[events]]
+id = "comet"
+era_min = 1
+era_max = 6
+weight = 2
+
+[[events.choices]]
+id = "pray"
+outcomes = [{ type = "resource", id = "culture", amount = 10.0 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events.choices]]
+id = "watch_it"
+outcomes = [{ type = "resource", id = "knowledge", amount = 10.0 }, { type = "trait", id = "curious", amount = 1 }]
+
+[[events]]
+id = "drought"
+place = "plains"
+era_min = 2
+era_max = 6
+weight = 3
+
+[[events.choices]]
+id = "ration"
+outcomes = [{ type = "resource", id = "food", amount = -15.0 }, { type = "mood", amount = -0.05 }]
+
+[[events.choices]]
+id = "dig_wells"
+outcomes = [{ type = "resource", id = "stone", amount = -15.0 }, { type = "resource", id = "knowledge", amount = 8.0 }, { type = "trait", id = "curious", amount = 1 }]
+
+[[events]]
+id = "harvest_festival"
+era_min = 2
+era_max = 6
+weight = 4
+if_known = "farming"
+
+[[events.choices]]
+id = "modest_feast"
+outcomes = [{ type = "resource", id = "food", amount = -10.0 }, { type = "mood", amount = 0.08 }, { type = "celebrate", id = "harvest", hours = 5.0 }]
+
+[[events.choices]]
+id = "great_feast"
+outcomes = [{ type = "resource", id = "food", amount = -30.0 }, { type = "resource", id = "culture", amount = 15.0 }, { type = "mood", amount = 0.15 }, { type = "celebrate", id = "harvest_grand", hours = 10.0 }]
+
+[[events]]
+id = "traders"
+place = "plains"
+era_min = 3
+era_max = 6
+weight = 4
+
+[[events.choices]]
+id = "trade_fairly"
+outcomes = [{ type = "resource", id = "clay", amount = -10.0 }, { type = "resource", id = "tin", amount = 8.0 }, { type = "trait", id = "open", amount = 1 }]
+
+[[events.choices]]
+id = "refuse"
+outcomes = [{ type = "trait", id = "open", amount = -1 }]
+
+[[events]]
+id = "plague"
+era_min = 3
+era_max = 6
+weight = 2
+
+[[events.choices]]
+id = "quarantine"
+outcomes = [{ type = "population", amount = -1.0 }, { type = "mood", amount = -0.05 }]
+
+[[events.choices]]
+id = "pray_for_healing"
+outcomes = [{ type = "population", amount = -3.0 }, { type = "resource", id = "culture", amount = 10.0 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events]]
+id = "philosopher"
+era_min = 4
+era_max = 6
+weight = 3
+
+[[events.choices]]
+id = "listen"
+outcomes = [{ type = "resource", id = "knowledge", amount = 60.0 }, { type = "trait", id = "curious", amount = 1 }]
+
+[[events.choices]]
+id = "laugh"
+outcomes = [{ type = "mood", amount = 0.05 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events]]
+id = "games"
+era_min = 4
+era_max = 7
+weight = 3
+
+[[events.choices]]
+id = "modest_games"
+outcomes = [{ type = "resource", id = "coins", amount = -10.0 }, { type = "mood", amount = 0.06 }, { type = "celebrate", id = "games", hours = 5.0 }]
+
+[[events.choices]]
+id = "grand_games"
+outcomes = [{ type = "resource", id = "coins", amount = -40.0 }, { type = "resource", id = "culture", amount = 80.0 }, { type = "mood", amount = 0.12 }, { type = "celebrate", id = "games_grand", hours = 10.0 }]
+
+[[events]]
+id = "knight"
+era_min = 5
+era_max = 6
+weight = 3
+
+[[events.choices]]
+id = "welcome"
+outcomes = [{ type = "population", amount = 4.0 }, { type = "resource", id = "food", amount = -40.0 }, { type = "trait", id = "open", amount = 1 }]
+
+[[events.choices]]
+id = "refuse"
+outcomes = [{ type = "trait", id = "peaceful", amount = 1 }]
+
+[[events]]
+id = "black_cat"
+era_min = 5
+era_max = 7
+weight = 2
+
+[[events.choices]]
+id = "adopt"
+outcomes = [{ type = "mood", amount = 0.04 }]
+
+[[events.choices]]
+id = "chase"
+outcomes = [{ type = "mood", amount = -0.03 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events]]
+id = "explorers"
+place = "coast"
+era_min = 6
+era_max = 7
+weight = 3
+
+[[events.choices]]
+id = "fund"
+outcomes = [{ type = "resource", id = "coins", amount = -60.0 }, { type = "resource", id = "knowledge", amount = 200.0 }, { type = "trait", id = "curious", amount = 1 }]
+
+[[events.choices]]
+id = "stay_home"
+outcomes = [{ type = "trait", id = "traditional", amount = 1 }]
+
+[[events]]
+id = "strike"
+era_min = 7
+era_max = 8
+weight = 3
+
+[[events.choices]]
+id = "raise_wages"
+outcomes = [{ type = "resource", id = "coins", amount = -80.0 }, { type = "mood", amount = 0.08 }]
+
+[[events.choices]]
+id = "wait_it_out"
+outcomes = [{ type = "mood", amount = -0.1 }, { type = "resource", id = "steel", amount = 40.0 }]
+
+[[events]]
+id = "smog"
+era_min = 7
+era_max = 9
+weight = 3
+
+[[events.choices]]
+id = "filters"
+outcomes = [{ type = "resource", id = "steel", amount = -60.0 }, { type = "mood", amount = 0.06 }]
+
+[[events.choices]]
+id = "ignore"
+outcomes = [{ type = "mood", amount = -0.08 }, { type = "population", amount = -3.0 }]
+
+[[events]]
+id = "radio_show"
+era_min = 8
+era_max = 9
+weight = 3
+
+[[events.choices]]
+id = "broadcast_news"
+outcomes = [{ type = "resource", id = "knowledge", amount = 300.0 }]
+
+[[events.choices]]
+id = "broadcast_music"
+outcomes = [{ type = "resource", id = "culture", amount = 300.0 }, { type = "mood", amount = 0.06 }]
+
+[[events]]
+id = "blackout"
+era_min = 8
+era_max = 10
+weight = 3
+
+[[events.choices]]
+id = "candles"
+outcomes = [{ type = "resource", id = "electricity", amount = -100.0 }, { type = "mood", amount = -0.03 }]
+
+[[events.choices]]
+id = "party_in_the_dark"
+outcomes = [{ type = "resource", id = "culture", amount = 200.0 }, { type = "mood", amount = 0.05 }]
+
+[[events]]
+id = "rogue_ai"
+era_min = 9
+era_max = 10
+weight = 3
+
+[[events.choices]]
+id = "unplug"
+outcomes = [{ type = "resource", id = "data", amount = -150.0 }, { type = "trait", id = "traditional", amount = 1 }]
+
+[[events.choices]]
+id = "befriend"
+outcomes = [{ type = "resource", id = "knowledge", amount = 600.0 }, { type = "trait", id = "curious", amount = 1 }, { type = "mood", amount = -0.03 }]
+
+[[events]]
+id = "neon_rain"
+era_min = 9
+era_max = 10
+weight = 3
+
+[[events.choices]]
+id = "stay_in"
+outcomes = [{ type = "resource", id = "food", amount = -100.0 }]
+
+[[events.choices]]
+id = "street_festival"
+outcomes = [{ type = "resource", id = "culture", amount = 400.0 }, { type = "mood", amount = 0.08 }]
+
+[[events]]
+id = "meteor"
+place = "mountain"
+era_min = 10
+weight = 2
+
+[[events.choices]]
+id = "deflect"
+outcomes = [{ type = "resource", id = "fuel", amount = -100.0 }, { type = "resource", id = "knowledge", amount = 400.0 }]
+
+[[events.choices]]
+id = "watch"
+outcomes = [{ type = "resource", id = "culture", amount = 300.0 }, { type = "trait", id = "curious", amount = 1 }]
+
+# ---------------------------------------------------------------- goals
+# Three at a time, in this order, up to the current era; each gives its reward once.
+
+[[goals]]
+id = "g_shelter"
+era = 1
+type = "tech"
+tech = "shelter"
+reward = { wood = 6.0 }
+
+[[goals]]
+id = "g_huts"
+era = 1
+type = "build"
+building = "hut"
+count = 2
+reward = { wood = 8.0 }
+
+[[goals]]
+id = "g_stone_crew"
+era = 1
+type = "order"
+resource = "stone"
+reward = { food = 10.0 }
+
+[[goals]]
+id = "g_fire_pit"
+era = 1
+type = "build"
+building = "fire_pit"
+count = 1
+reward = { culture = 5.0 }
+
+[[goals]]
+id = "g_find"
+era = 1
+type = "finds"
+count = 1
+reward = { knowledge = 6.0 }
+
+[[goals]]
+id = "g_wood"
+era = 1
+type = "have"
+resource = "wood"
+amount = 25.0
+reward = { stone = 6.0 }
+
+[[goals]]
+id = "g_people_12"
+era = 1
+type = "population"
+count = 12.0
+reward = { food = 15.0 }
+
+[[goals]]
+id = "g_farming"
+era = 2
+type = "tech"
+tech = "farming"
+reward = { wood = 15.0 }
+
+[[goals]]
+id = "g_fields"
+era = 2
+type = "build"
+building = "field"
+count = 2
+reward = { food = 25.0 }
+
+[[goals]]
+id = "g_houses"
+era = 2
+type = "build"
+building = "house"
+count = 2
+reward = { clay = 15.0 }
+
+[[goals]]
+id = "g_colony"
+era = 2
+type = "cities"
+count = 2
+reward = { food = 30.0, wood = 20.0 }
+
+[[goals]]
+id = "g_linked"
+era = 2
+type = "linked"
+count = 1
+reward = { stone = 30.0 }
+
+[[goals]]
+id = "g_plant"
+era = 2
+type = "planted"
+count = 1
+reward = { food = 12.0 }
+
+[[goals]]
+id = "g_people_25"
+era = 2
+type = "population"
+count = 25.0
+reward = { culture = 15.0 }
+
+[[goals]]
+id = "g_finds_5"
+era = 2
+type = "finds"
+count = 5
+reward = { knowledge = 25.0 }
+
+[[goals]]
+id = "g_mine"
+era = 3
+type = "build"
+building = "mine"
+count = 1
+reward = { wood = 30.0 }
+
+[[goals]]
+id = "g_foundry"
+era = 3
+type = "build"
+building = "foundry"
+count = 1
+reward = { stone = 40.0 }
+
+[[goals]]
+id = "g_bronze"
+era = 3
+type = "have"
+resource = "bronze"
+amount = 20.0
+reward = { knowledge = 60.0 }
+
+[[goals]]
+id = "g_cities_3"
+era = 3
+type = "cities"
+count = 3
+reward = { food = 60.0, wood = 40.0 }
+
+[[goals]]
+id = "g_people_50"
+era = 3
+type = "population"
+count = 50.0
+reward = { culture = 40.0 }
+
+[[goals]]
+id = "g_marble"
+era = 4
+type = "order"
+resource = "marble"
+reward = { stone = 50.0 }
+
+[[goals]]
+id = "g_academy"
+era = 4
+type = "build"
+building = "academy"
+count = 1
+reward = { knowledge = 120.0 }
+
+[[goals]]
+id = "g_linked_2"
+era = 4
+type = "linked"
+count = 2
+reward = { marble = 40.0 }
+
+[[goals]]
+id = "g_people_100"
+era = 4
+type = "population"
+count = 100.0
+reward = { coins = 40.0 }
+
+[[goals]]
+id = "g_iron_mine"
+era = 5
+type = "build"
+building = "iron_mine"
+count = 1
+reward = { wood = 80.0 }
+
+[[goals]]
+id = "g_cities_4"
+era = 5
+type = "cities"
+count = 4
+reward = { stone = 120.0 }
+
+[[goals]]
+id = "g_finds_15"
+era = 5
+type = "finds"
+count = 15
+reward = { knowledge = 250.0 }
+
+[[goals]]
+id = "g_harbor"
+era = 6
+type = "build"
+building = "harbor"
+count = 1
+reward = { glass = 30.0 }
+
+[[goals]]
+id = "g_people_250"
+era = 6
+type = "population"
+count = 250.0
+reward = { culture = 200.0 }
+
+[[goals]]
+id = "g_factory"
+era = 7
+type = "build"
+building = "factory"
+count = 1
+reward = { coal = 80.0 }
+
+[[goals]]
+id = "g_cities_5"
+era = 7
+type = "cities"
+count = 5
+reward = { steel = 60.0 }
+
+[[goals]]
+id = "g_power"
+era = 8
+type = "build"
+building = "power_plant"
+count = 1
+reward = { steel = 120.0 }
+
+[[goals]]
+id = "g_people_600"
+era = 8
+type = "population"
+count = 600.0
+reward = { culture = 600.0 }
+
+[[goals]]
+id = "g_data"
+era = 9
+type = "build"
+building = "data_center"
+count = 1
+reward = { electricity = 200.0 }
+
+[[goals]]
+id = "g_launch"
+era = 10
+type = "build"
+building = "launch_pad"
+count = 1
+reward = { knowledge = 2000.0 }

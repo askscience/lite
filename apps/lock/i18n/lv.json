@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
+  "lite.lock.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
+  "lite.lock.password": "Parole",
+  "lock.wrongPassword": "Parole nav pareiza",
+  "lock.checkFailed": "Nevarēja pārbaudīt paroli",
+  "lite.lock.caps": "Caps Lock ir ieslēgts",
+  "lite.lock.wait.one": "Mēģiniet vēlreiz pēc {count} sekundes",
+  "lite.lock.wait.other": "Mēģiniet vēlreiz pēc {count} sekundēm",
+  "lite.lock.notifications.one": "{count} paziņojums",
+  "lite.lock.notifications.other": "{count} paziņojumi",
+  "lite.lock.cannot": "Ekrāns netika bloķēts",
+  "lite.lock.cannot.body": "Šajā sistēmā nav programmas, kas var pārbaudīt jūsu paroli (unix_chkpwd vai su)."
+}

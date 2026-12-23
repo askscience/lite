@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
+  "lite.lock.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
+  "lite.lock.password": "Parool",
+  "lock.wrongPassword": "Parool pole õige",
+  "lock.checkFailed": "Parooli ei saanud kontrollida",
+  "lite.lock.caps": "Caps Lock on sees",
+  "lite.lock.wait.one": "Proovi uuesti {count} sekundi pärast",
+  "lite.lock.wait.other": "Proovi uuesti {count} sekundi pärast",
+  "lite.lock.notifications.one": "{count} teavitus",
+  "lite.lock.notifications.other": "{count} teavitust",
+  "lite.lock.cannot": "Ekraani ei lukustatud",
+  "lite.lock.cannot.body": "Süsteemis pole programmi, mis saaks sinu parooli kontrollida (unix_chkpwd või su)."
+}

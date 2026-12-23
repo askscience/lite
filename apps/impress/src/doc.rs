@@ -1,0 +1,548 @@
+//! An open presentation: slides, theme and pictures, undo, and its file.
+//!
+//! A deck written here comes back as it was: .odp and .pptx carry the layout and
+//! every object by name. One made by another program is read as closely as the
+//! slide model allows, and [`Loaded::lost`] says that saving over it would drop its
+//! design.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use lite_compat::odp::Slide;
+use lite_compat::odp_spec as spec;
+use lite_impress_core::model::{self, DeckSlide, Element};
+use lite_impress_core::package::{self, Picture};
+use lite_impress_core::{odpx, pptx};
+use lite_office::files;
+use lite_office::keep::{self, Lost};
+use lite_ui::text::Text;
+use serde_json::{json, Value};
+
+use crate::stage;
+
+/// Where an .odp keeps what the format has no simple place for: the theme, how lists
+/// build, exact transitions, text a layout does not show. It holds for the content it
+/// was written with ([`print_of`]): after an edit in another program only the theme does.
+const DECK_PART: &str = "lite/deck.json";
+const UNDO_MAX: usize = 150;
+/// Longest side a picture is kept at.
+const PICTURE_SIDE: u32 = 1920;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Format {
+    Odp,
+    Pptx,
+    Pdf,
+}
+
+impl Format {
+    pub fn of(ext: &str) -> Option<Format> {
+        Some(match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+            "odp" => Format::Odp,
+            "pptx" | "powerpoint" => Format::Pptx,
+            "pdf" => Format::Pdf,
+            _ => return None,
+        })
+    }
+    pub fn ext(self) -> &'static str {
+        match self {
+            Format::Odp => "odp",
+            Format::Pptx => "pptx",
+            Format::Pdf => "pdf",
+        }
+    }
+}
+
+pub type Pictures = HashMap<String, Picture>;
+
+/// What undo keeps: the slides are text and references, pictures are shared.
+#[derive(Clone, PartialEq)]
+pub struct State {
+    pub theme: String,
+    pub slides: Vec<DeckSlide>,
+}
+
+pub struct Doc {
+    pub st: State,
+    pub pictures: Arc<Pictures>,
+    pub path: Option<PathBuf>,
+    pub format: Format,
+    pub title: String,
+    file: Option<Arc<Vec<u8>>>,
+    pub lost: Vec<Lost>,
+    pub accepted: bool,
+    pub mtime: Option<SystemTime>,
+    undo: Vec<(State, u64, usize)>,
+    redo: Vec<(State, u64, usize)>,
+    /// What the last step was, so typing in one place is one step.
+    last: Option<String>,
+    rev: u64,
+    next_rev: u64,
+    saved_rev: u64,
+}
+
+pub struct Loaded {
+    pub st: State,
+    pub pictures: Pictures,
+    pub format: Format,
+    pub file: Arc<Vec<u8>>,
+    pub lost: Vec<Lost>,
+}
+
+/// The theme whose colors a file uses most.
+fn theme_in(parts: &std::collections::BTreeMap<String, Vec<u8>>) -> String {
+    let mut text = String::new();
+    for (n, d) in parts {
+        if n == "content.xml" || n == "styles.xml" || (n.starts_with("ppt/slides/slide") && n.ends_with(".xml")) {
+            text.push_str(&String::from_utf8_lossy(d).to_ascii_lowercase());
+        }
+    }
+    let uses = |t: &str| {
+        let p = spec::palette(t);
+        [&p.accent, &p.dark_a, &p.dark_b].iter().map(|c| text.matches(c.trim_start_matches('#')).count()).sum::<usize>()
+    };
+    let best = spec::THEMES.iter().max_by_key(|t| (uses(t), **t == "aurora")).copied().unwrap_or("aurora");
+    best.to_string()
+}
+
+pub fn load(bytes: Vec<u8>) -> Result<Loaded, String> {
+    let parts = keep::parts(&bytes).ok_or("not a presentation (.odp or .pptx)")?;
+    let format = if parts.contains_key("ppt/presentation.xml") { Format::Pptx } else { Format::Odp };
+    let mut pictures = Pictures::new();
+    let mut store = |p: Picture| {
+        // The same file always gives the same ids: the assistant names them between calls.
+        let id = format!("p{}", pictures.len() + 1);
+        pictures.insert(id.clone(), p);
+        Ok(id)
+    };
+    let slides = if format == Format::Pptx { pptx::pptx_to_deck(&bytes, &mut store) } else { odpx::odp_to_deck(&bytes, &mut store) }.map_err(|e| e.to_string())?;
+    let mut slides: Vec<DeckSlide> = slides.into_iter().map(model::canonical_slide).collect();
+    if slides.is_empty() {
+        slides.push(DeckSlide::blank());
+    }
+    let known: Vec<&[u8]> = parts.iter().filter(|(n, _)| *n == "content.xml" || n.starts_with("ppt/slides/")).map(|(_, d)| d.as_slice()).collect();
+    for (i, s) in slides.iter_mut().enumerate() {
+        for (k, e) in s.elements.iter_mut().enumerate() {
+            if !known.iter().any(|d| holds(d, &e.id)) {
+                e.id = format!("s{}-{}", i + 1, k + 1);
+            }
+        }
+    }
+    let too_many = slides.len() > model::MAX_SLIDES;
+    slides.truncate(model::MAX_SLIDES);
+    let kept: Option<Value> = parts.get(DECK_PART).and_then(|d| serde_json::from_slice(d).ok());
+    let theme = kept.as_ref().and_then(|v| v["theme"].as_str()).map(lite_compat::odp::normalize_theme).unwrap_or_else(|| theme_in(&parts));
+    if let Some(l) = kept.as_ref().filter(|v| v["content"] == json!(print_of(&parts))).and_then(|v| serde_json::from_value::<Vec<Slide>>(v["slides"].clone()).ok()).filter(|l| l.len() == slides.len()) {
+        for (s, b) in slides.iter_mut().zip(l) {
+            s.base = b;
+            *s = model::canonical_slide(s.clone());
+        }
+    }
+    let ours = match format {
+        Format::Pptx => parts.iter().any(|(n, d)| n.starts_with("ppt/slides/slide") && holds(d, "la:layout=")),
+        _ => parts.get("meta.xml").is_some_and(|m| holds(m, "LiteAura Impress")),
+    };
+    let st = State { theme, slides };
+    let anew = write(&st, &pictures, "", format, Some(&bytes))?;
+    let mut lost = keep::lost(&bytes, &anew, true);
+    if !ours {
+        lost.push(Lost::Formatting);
+    }
+    if too_many {
+        lost.push(Lost::Text);
+    }
+    lost.sort();
+    lost.dedup();
+    Ok(Loaded { st, pictures, format, file: Arc::new(bytes), lost })
+}
+
+/// A short print of a package's slides, to tell whether they were changed.
+fn print_of(parts: &std::collections::BTreeMap<String, Vec<u8>>) -> String {
+    let h = parts.get("content.xml").into_iter().flatten().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+    format!("{h:016x}")
+}
+
+fn holds(data: &[u8], what: &str) -> bool {
+    data.windows(what.len()).any(|w| w == what.as_bytes())
+}
+
+fn write(st: &State, pictures: &Pictures, title: &str, format: Format, file: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let err = |e: lite_compat::errors::AppError| e.to_string();
+    match format {
+        Format::Odp => {
+            let mut out = odpx::deck_to_odp(&st.theme, &st.slides, pictures).map_err(err)?;
+            if let Some(f) = file {
+                out = keep::carry(f, out);
+            }
+            let print = print_of(&keep::parts(&out).unwrap_or_default());
+            let slides: Vec<&Slide> = st.slides.iter().map(|s| &s.base).collect();
+            Ok(keep::put_part(out, DECK_PART, json!({ "theme": st.theme, "content": print, "slides": slides }).to_string().as_bytes()))
+        }
+        Format::Pptx => pptx::deck_to_pptx(title, &st.theme, &st.slides, pictures).map_err(err),
+        Format::Pdf => crate::pdf::write(st, pictures, title),
+    }
+}
+
+/// A deck to write on a thread.
+pub struct Snap {
+    st: State,
+    pictures: Arc<Pictures>,
+    title: String,
+    format: Format,
+    file: Option<Arc<Vec<u8>>>,
+}
+
+impl Snap {
+    pub fn encode(&self, format: Format) -> Result<Vec<u8>, String> {
+        write(&self.st, &self.pictures, &self.title, format, self.file.as_deref().map(|v| v.as_slice()).filter(|_| format == self.format))
+    }
+}
+
+/// A picture file as a deck keeps it: small ones as they are, big ones scaled down.
+pub fn picture(bytes: Vec<u8>) -> Result<Picture, String> {
+    if let Ok(p) = package::picture_from_bytes(bytes.clone()) {
+        if p.width.max(p.height) <= PICTURE_SIDE && matches!(p.mime.as_str(), "image/png" | "image/jpeg") {
+            return Ok(p);
+        }
+    }
+    let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+    let img = if img.width().max(img.height()) > PICTURE_SIDE { img.resize(PICTURE_SIDE, PICTURE_SIDE, image::imageops::FilterType::Triangle) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    if img.color().has_alpha() {
+        img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    } else {
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88);
+        img.to_rgb8().write_with_encoder(enc).map_err(|e| e.to_string())?;
+    }
+    package::picture_from_bytes(out.into_inner()).map_err(|e| e.to_string())
+}
+
+impl Doc {
+    pub fn new(title: &str) -> Doc {
+        let mut first = DeckSlide::blank();
+        first.base.layout = "title".into();
+        Doc::of(State { theme: "aurora".into(), slides: vec![model::canonical_slide(first)] }, Pictures::new(), title)
+    }
+
+    pub fn of(st: State, pictures: Pictures, title: &str) -> Doc {
+        Doc { st, pictures: Arc::new(pictures), path: None, format: Format::Odp, title: title.into(), file: None, lost: Vec::new(), accepted: false, mtime: None, undo: Vec::new(), redo: Vec::new(), last: None, rev: 0, next_rev: 0, saved_rev: 0 }
+    }
+
+    pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str) -> Doc {
+        let mut d = Doc::of(l.st, l.pictures, title);
+        d.mtime = path.as_deref().and_then(files::mtime);
+        (d.path, d.format, d.file, d.lost) = (path, l.format, Some(l.file), l.lost);
+        // The file does not say how far its text shrank.
+        let text = Text::new();
+        for s in &mut d.st.slides {
+            s.base.fit = stage::fit(s, &text);
+        }
+        d
+    }
+
+    /// What saving the file it came from, in its format, would drop.
+    pub fn losses(&self) -> Vec<Lost> {
+        let mut v = self.lost.clone();
+        // PowerPoint's format has no place for text the layout does not show.
+        let hidden = |s: &DeckSlide| {
+            let shown = stage::fields(s, &self.st.theme);
+            FIELDS.iter().any(|n| !shown.iter().any(|f| f.name == *n) && !field(s, n).trim().is_empty())
+        };
+        if self.format == Format::Pptx && !v.contains(&Lost::Text) && self.st.slides.iter().any(hidden) {
+            v.insert(0, Lost::Text);
+        }
+        v
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.rev != self.saved_rev
+    }
+
+    pub fn set_dirty(&mut self) {
+        self.next_rev += 1;
+        self.rev = self.next_rev;
+    }
+
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn slot(&self) -> String {
+        self.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| format!("untitled-{}", std::process::id()))
+    }
+
+    pub fn snap(&self) -> Snap {
+        Snap { st: self.st.clone(), pictures: self.pictures.clone(), title: self.title.clone(), format: self.format, file: self.file.clone() }
+    }
+
+    pub fn saved(&mut self, path: &Path, format: Format, bytes: Vec<u8>, rev: u64) {
+        self.title = files::title_of(path);
+        self.path = Some(path.to_path_buf());
+        self.format = format;
+        self.mtime = files::mtime(path);
+        self.file = Some(Arc::new(bytes));
+        self.saved_rev = rev;
+        self.lost.clear();
+        self.accepted = false;
+    }
+
+    /// Changes the deck as one step at slide `at`; steps with the same `what` in a row
+    /// (typing, a drag) are one.
+    pub fn change(&mut self, at: usize, what: Option<String>, f: impl FnOnce(&mut State)) {
+        let old = self.st.clone();
+        f(&mut self.st);
+        if self.st == old {
+            return;
+        }
+        if what.is_none() || what != self.last || self.undo.is_empty() {
+            self.undo.push((old, self.rev, at));
+            if self.undo.len() > UNDO_MAX {
+                self.undo.remove(0);
+            }
+        }
+        self.last = what;
+        self.redo.clear();
+        self.set_dirty();
+    }
+
+    /// The next change is a step of its own.
+    pub fn seal(&mut self) {
+        self.last = None;
+    }
+
+    /// Undoes or redoes: the slide it was on.
+    pub fn step(&mut self, back: bool, at: usize) -> Option<usize> {
+        let (st, rev, slide) = if back { self.undo.pop() } else { self.redo.pop() }?;
+        let was = (std::mem::replace(&mut self.st, st), std::mem::replace(&mut self.rev, rev), at);
+        if back { &mut self.redo } else { &mut self.undo }.push(was);
+        self.last = None;
+        Some(slide.min(self.st.slides.len() - 1))
+    }
+
+    pub fn add_picture(&mut self, p: Picture) -> String {
+        let id = model::new_element_id();
+        Arc::make_mut(&mut self.pictures).insert(id.clone(), p);
+        format!("media:{id}")
+    }
+}
+
+const FIELDS: [&str; 7] = ["title", "subtitle", "body", "attribution", "bullets", "columns.0", "columns.1"];
+
+/// The text of a layout field, one paragraph or bullet a line.
+pub fn field(s: &DeckSlide, name: &str) -> String {
+    let b = &s.base;
+    match name {
+        "title" => b.title.clone(),
+        "subtitle" => b.subtitle.clone(),
+        "body" => b.body.clone(),
+        "attribution" => b.attribution.clone(),
+        "bullets" => b.bullets.join("\n"),
+        "columns.0" | "columns.1" => b.columns.get(usize::from(name.ends_with('1'))).map(|c| c.join("\n")).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+pub fn set_field(s: &mut DeckSlide, name: &str, text: &str) {
+    let lines = || if text.is_empty() { Vec::new() } else { text.split('\n').map(String::from).collect::<Vec<_>>() };
+    let b = &mut s.base;
+    match name {
+        "title" => b.title = text.into(),
+        "subtitle" => b.subtitle = text.into(),
+        "body" => b.body = text.into(),
+        "attribution" => b.attribution = text.into(),
+        "bullets" => b.bullets = lines(),
+        "columns.0" | "columns.1" => {
+            b.columns.resize(2, Vec::new());
+            b.columns[usize::from(name.ends_with('1'))] = lines();
+        }
+        _ => {}
+    }
+}
+
+/// Changes a slide's layout, taking its text along: bullets become columns or a body
+/// and back, so nothing typed disappears.
+pub fn set_layout(s: &mut DeckSlide, to: &str) {
+    let b = &mut s.base;
+    let mut lines: Vec<String> = b.bullets.iter().chain(b.columns.iter().flatten()).cloned().chain(b.body.split('\n').map(String::from)).filter(|l| !l.trim().is_empty()).collect();
+    lines.dedup();
+    if to == b.layout {
+        return;
+    }
+    match to {
+        "content" => (b.bullets, b.columns, b.body) = (lines, Vec::new(), String::new()),
+        "two-column" => {
+            if b.columns.is_empty() {
+                let half = lines.len().div_ceil(2);
+                let right = lines.split_off(half);
+                (b.columns, b.bullets, b.body) = (vec![lines, right], Vec::new(), String::new());
+            }
+        }
+        "quote" | "blank" => (b.body, b.bullets, b.columns) = (lines.join("\n"), Vec::new(), Vec::new()),
+        // A title or a section shows no list: the text waits in its field.
+        _ => {}
+    }
+    b.layout = to.into();
+}
+
+/// A new object of a kind, in the middle of the slide.
+pub fn element(kind: &str, shape: &str) -> Element {
+    let (w, h) = match (kind, shape) {
+        ("text", _) => (280.0, 60.0),
+        ("table", _) => (400.0, 120.0),
+        (_, "line" | "arrow") => (200.0, 0.0),
+        _ => (200.0, 120.0),
+    };
+    let e = Element { kind: kind.into(), shape: shape.into(), x: (model::PAGE_W - w) / 2.0, y: (model::PAGE_H - h) / 2.0, w, h, rows: if kind == "table" { vec![vec![String::new(); 3]; 3] } else { Vec::new() }, ..Default::default() };
+    model::canonical_element(e).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub fn sample() -> Doc {
+        let mut d = Doc::new("Deck");
+        d.st.theme = "ocean".into();
+        let mut s = DeckSlide::blank();
+        s.base.title = "Plan".into();
+        s.base.bullets = vec!["One".into(), "Two & three".into()];
+        s.base.notes = "Say hello".into();
+        s.base.transition = "fade".into();
+        let png = {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 40, 40, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let src = d.add_picture(picture(png).unwrap());
+        s.elements = vec![Element { src, ..element("image", "") }, element("shape", "ellipse"), element("shape", "arrow"), Element { text: "Free".into(), ..element("text", "") }, element("table", "")];
+        s.elements[4].rows[1][2] = "cell".into();
+        s.base.reveal = "bullets".into();
+        let image = s.elements[0].src.clone();
+        d.st.slides.push(model::canonical_slide(s));
+        // Every field away from its default.
+        let v = json!([
+            { "layout": "two-column", "title": "Two", "columns": [["a", "b"], ["c"]], "reveal": "bullets", "transition": "push", "image_side": "left", "notes": "one\ntwo",
+              "elements": [{ "id": "side", "kind": "image", "src": image, "x": 0, "y": 0, "w": 320, "h": 360, "fit": "cover", "alt": "A \"red\" box" }] },
+            { "layout": "quote", "body": "Less\nmore", "attribution": "Me", "transition": "zoom" },
+            { "layout": "section", "title": "Part", "transition": "slide" },
+            { "layout": "blank", "elements": [
+                { "id": "t", "kind": "text", "text": "a\n\nb  c", "x": 10, "y": 20, "w": 200, "h": 90, "size": 24, "bold": true, "italic": true, "align": "right", "valign": "bottom", "color": "#336699", "fill": "accent" },
+                { "id": "r", "kind": "shape", "shape": "rect", "text": "in", "x": 250, "y": 20, "w": 90, "h": 60, "size": 14, "fill": "none", "stroke": "#aa0000", "stroke_width": 4, "behind": true },
+                { "id": "l", "kind": "shape", "shape": "line", "x": 300, "y": 300, "w": -80, "h": 40, "stroke": "ink", "stroke_width": 3 },
+                { "id": "g", "kind": "table", "header": false, "rows": [["1", "2"], ["", "4"]], "x": 30, "y": 150, "w": 300, "h": 80, "size": 12 }
+            ] }
+        ]);
+        d.st.slides.extend(serde_json::from_value::<Vec<DeckSlide>>(v).unwrap().into_iter().map(model::canonical_slide));
+        d
+    }
+
+    fn bare(st: &State) -> Vec<DeckSlide> {
+        let mut v = st.slides.clone();
+        for s in &mut v {
+            s.base.fit = 1.0;
+            // What is behind the text is written first: the same picture.
+            s.elements.sort_by_key(|e| !e.behind);
+            // Places are kept to a hundredth of a millimeter.
+            s.elements.iter_mut().for_each(|e| {
+                e.src.clear();
+                for v in [&mut e.x, &mut e.y, &mut e.w, &mut e.h] {
+                    *v = v.round();
+                }
+            });
+        }
+        v
+    }
+
+    #[test]
+    fn a_deck_comes_back_from_both_formats() {
+        let d = sample();
+        for f in [Format::Odp, Format::Pptx] {
+            let l = load(d.snap().encode(f).unwrap()).unwrap();
+            assert_eq!(l.lost, vec![], "{f:?}");
+            assert_eq!(l.st.theme, "ocean", "{f:?}");
+            for (a, b) in bare(&l.st).iter().zip(&bare(&d.st)) {
+                assert_eq!(a, b, "{f:?}");
+            }
+            assert_eq!(l.st.slides.len(), d.st.slides.len());
+            assert_eq!(l.pictures.len(), 1);
+        }
+    }
+
+    #[test]
+    fn text_a_layout_hides_is_kept_or_told() {
+        let mut d = sample();
+        set_layout(&mut d.st.slides[1], "title");
+        let odp = d.snap().encode(Format::Odp).unwrap();
+        assert_eq!(load(odp.clone()).unwrap().st.slides[1].base.bullets, ["One", "Two & three"]);
+        assert_eq!(d.losses(), vec![]);
+        d.format = Format::Pptx;
+        assert_eq!(d.losses(), vec![Lost::Text]);
+        // Changed by another program: what it wrote counts.
+        let mut p = keep::parts(&odp).unwrap();
+        let c = String::from_utf8(p["content.xml"].clone()).unwrap().replace(">Plan<", ">Changed<");
+        p.insert("content.xml".into(), c.into_bytes());
+        let l = load(keep::write_package(&p).unwrap()).unwrap();
+        assert_eq!((l.st.slides[1].base.title.as_str(), l.st.slides[1].base.bullets.len(), l.st.theme.as_str()), ("Changed", 0, "ocean"));
+    }
+
+    #[test]
+    fn a_foreign_deck_says_its_design_goes() {
+        let d = sample();
+        let mut p = keep::parts(&d.snap().encode(Format::Odp).unwrap()).unwrap();
+        p.remove(DECK_PART);
+        let m = String::from_utf8(p["meta.xml"].clone()).unwrap().replace("LiteAura Impress", "LibreOffice");
+        p.insert("meta.xml".into(), m.into_bytes());
+        p.insert("Basic/x.xml".into(), b"<x/>".to_vec());
+        let l = load(keep::write_package(&p).unwrap()).unwrap();
+        assert_eq!(l.lost, vec![Lost::Formatting]);
+        assert_eq!(l.st.theme, "ocean", "told by its colors");
+        let d = Doc::opened(l, None, "x");
+        assert!(keep::parts(&d.snap().encode(Format::Odp).unwrap()).unwrap().contains_key("Basic/x.xml"));
+    }
+
+    #[test]
+    fn typing_is_one_step() {
+        let mut d = Doc::new("x");
+        for s in ["a", "ab", "abc"] {
+            d.change(0, Some("title".into()), |st| set_field(&mut st.slides[0], "title", s));
+        }
+        d.seal();
+        d.change(0, Some("title".into()), |st| set_field(&mut st.slides[0], "title", "abcd"));
+        assert_eq!(d.step(true, 0), Some(0));
+        assert_eq!(d.st.slides[0].base.title, "abc");
+        d.step(true, 0);
+        assert!(d.st.slides[0].base.title.is_empty() && !d.dirty() && !d.can_undo());
+        d.step(false, 0);
+        assert_eq!(d.st.slides[0].base.title, "abc");
+    }
+
+    #[test]
+    fn a_layout_change_keeps_the_text() {
+        let mut s = DeckSlide::blank();
+        s.base.bullets = vec!["a".into(), "b".into(), "c".into()];
+        set_layout(&mut s, "two-column");
+        assert_eq!(s.base.columns, vec![vec!["a", "b"], vec!["c"]]);
+        set_layout(&mut s, "title");
+        set_layout(&mut s, "blank");
+        assert_eq!(s.base.body, "a\nb\nc");
+        set_layout(&mut s, "content");
+        assert_eq!(s.base.bullets, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_pdf_has_a_page_a_slide() {
+        let b = sample().snap().encode(Format::Pdf).unwrap();
+        assert!(b.starts_with(b"%PDF-1.4") && b.ends_with(b"%%EOF\n"));
+        assert_eq!(b.windows(11).filter(|w| w == b"/Type /Page").count(), 7, "six pages and their tree");
+    }
+}

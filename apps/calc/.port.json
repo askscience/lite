@@ -1,0 +1,10 @@
+{
+ "core": {
+  "engine.rs": "ce8dae99425d56baea1751642d8abcb23fdb0ddf2c5af10eb7cb60040706f51b",
+  "numfmt.rs": "6faaa57440bfcf9bc25aee30223db7eb3bdcb2f52e7483054e96b9ac4fec665f",
+  "ods_io.rs": "b30d78500a106696d5728ec4c7654209786362b7e8a730436ef696f856f0bda8",
+  "store.rs": "ebcb2f228a9b86ac87822be08724a46ec138760d435b221b96cacd2460fe1157",
+  "workbook.rs": "205bfc46376688de4e7fcb75c441de911bab99775e3a0cd469f679a59ebc0054",
+  "xlsx.rs": "f2e880dc77d487ec4b5b6927eaa5cef91ce4daf5ee5ece02c56670b79f218b2a"
+ }
+}

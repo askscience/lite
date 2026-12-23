@@ -302,7 +302,7 @@ pub fn window_base(area: &mut [u8], lw: u32, lh: u32, off: (u32, u32), scale: f3
         let Some(img) = f.image(key) else { return false };
         let Some(mut pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) else { return false };
         let origin = (at.0 + margin + off.0 as f32 / scale, at.1 + margin + off.1 as f32 / scale);
-        bake_into(pm.data_mut(), lw as usize, img, origin, scale);
+        bake_into(pm.data_mut(), lw as usize, img, SHRINK, origin, scale);
         true
     });
     if !laid {
@@ -708,9 +708,12 @@ thread_local! {
     static BACKDROPS: RefCell<Vec<((usize, (u32, u32)), Pixmap)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// A lock screen's blur is wide: this small is enough, and a quarter of the work.
+const BACKDROP_SHRINK: u32 = 8;
+
 /// Paints the wallpaper, blurred by `sigma` logical pixels, over a whole surface of
 /// `size` (a lock screen), whatever `style.blur` says. Only the picture reduced
-/// [`SHRINK`] times is kept; each paint enlarges the part of it on `cv`.
+/// [`BACKDROP_SHRINK`] times is kept; each paint enlarges the part of it on `cv`.
 pub fn backdrop(cv: &mut Canvas, size: (u32, u32), sigma: f32) {
     let Some((paint, preset)) = PAINTER.with(Cell::get) else { return };
     BACKDROPS.with(|b| {
@@ -718,17 +721,17 @@ pub fn backdrop(cv: &mut Canvas, size: (u32, u32), sigma: f32) {
         let i = match b.iter().position(|(k, _)| k.1 == size) {
             Some(i) => i,
             None => {
-                let Some(mut pm) = Pixmap::new(size.0.div_ceil(SHRINK).max(1), size.1.div_ceil(SHRINK).max(1)) else { return };
+                let Some(mut pm) = Pixmap::new(size.0.div_ceil(BACKDROP_SHRINK).max(1), size.1.div_ceil(BACKDROP_SHRINK).max(1)) else { return };
                 let which = preset();
                 paint(&mut pm, which);
-                blur(&mut pm, sigma / SHRINK as f32);
+                blur(&mut pm, sigma / BACKDROP_SHRINK as f32);
                 b.push(((which, size), pm));
                 b.len() - 1
             }
         };
         let s = cv.scale();
         let (w, (ox, oy)) = (cv.raw_width() as usize, cv.origin());
-        bake_into(cv.data_mut(), w, &b[i].1, (ox as f32 / s, oy as f32 / s), s);
+        bake_into(cv.data_mut(), w, &b[i].1, BACKDROP_SHRINK, (ox as f32 / s, oy as f32 / s), s);
     });
 }
 
@@ -737,39 +740,55 @@ pub fn backdrop(cv: &mut Canvas, size: (u32, u32), sigma: f32) {
 /// with bilinear filtering.
 fn bake(out: &mut Pixmap, img: &Pixmap, at: (f32, f32), s: f32) {
     let w = out.width() as usize;
-    bake_into(out.data_mut(), w, img, at, s);
+    bake_into(out.data_mut(), w, img, SHRINK, at, s);
 }
 
-/// [`bake`] into raw rows `w` pixels wide.
-fn bake_into(data: &mut [u8], w: usize, img: &Pixmap, at: (f32, f32), s: f32) {
+/// [`bake`] into raw rows `w` pixels wide, from an `img` made `shrink` times
+/// smaller than the screen.
+fn bake_into(data: &mut [u8], w: usize, img: &Pixmap, shrink: u32, at: (f32, f32), s: f32) {
+    let shrink = shrink as f32;
     let (iw, ih) = (img.width() as i32, img.height() as i32);
     let src = img.data();
-    let k = 1.0 / (s * SHRINK as f32);
-    // Source columns and weights (of 256) per output column, worked out once.
-    let cols: Vec<(usize, usize, u32)> = (0..w)
+    let k = 1.0 / (s * shrink);
+    // Source columns and weights (of 16) per output column, worked out once.
+    let cols: Vec<(u32, u32, u32)> = (0..w)
         .map(|i| {
-            let sx = (at.0 / SHRINK as f32) + (i as f32 + 0.5) * k - 0.5;
+            let sx = (at.0 / shrink) + (i as f32 + 0.5) * k - 0.5;
             let f = sx.floor();
-            let x0 = (f as i32).clamp(0, iw - 1) as usize * 4;
-            let x1 = (f as i32 + 1).clamp(0, iw - 1) as usize * 4;
-            (x0, x1, ((sx - f) * 256.0).round() as u32)
+            let x0 = (f as i32).clamp(0, iw - 1) as u32;
+            let x1 = (f as i32 + 1).clamp(0, iw - 1) as u32;
+            (x0, x1, ((sx - f) * 16.0).round() as u32)
         })
         .collect();
     let stride = iw as usize * 4;
+    // The two source rows blended first, once for the whole output row, each pixel
+    // four 16-bit lanes of a word (8 bits and 4 of fraction): then two
+    // multiplications make an output pixel.
+    let mut mid = vec![0u64; iw as usize];
     for (j, row) in data.chunks_exact_mut(w * 4).enumerate() {
-        let sy = (at.1 / SHRINK as f32) + (j as f32 + 0.5) * k - 0.5;
+        let sy = (at.1 / shrink) + (j as f32 + 0.5) * k - 0.5;
         let f = sy.floor();
         let r0 = &src[(f as i32).clamp(0, ih - 1) as usize * stride..][..stride];
         let r1 = &src[(f as i32 + 1).clamp(0, ih - 1) as usize * stride..][..stride];
-        let fy = ((sy - f) * 256.0).round() as u32;
+        let fy = ((sy - f) * 16.0).round() as u64;
+        for ((m, a), b) in mid.iter_mut().zip(r0.as_chunks::<4>().0).zip(r1.as_chunks::<4>().0) {
+            *m = lanes(*a) * (16 - fy) + lanes(*b) * fy;
+        }
         for (d, &(x0, x1, fx)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&cols) {
-            for c in 0..4 {
-                let top = r0[x0 + c] as u32 * (256 - fx) + r0[x1 + c] as u32 * fx;
-                let bot = r1[x0 + c] as u32 * (256 - fx) + r1[x1 + c] as u32 * fx;
-                d[c] = ((top * (256 - fy) + bot * fy + (1 << 15)) >> 16) as u8;
-            }
+            let v = mid[x0 as usize] * (16 - fx as u64) + mid[x1 as usize] * fx as u64 + 0x0080_0080_0080_0080;
+            let v = (v >> 8) & 0x00ff_00ff_00ff_00ff;
+            let v = (v | v >> 8) & 0x0000_ffff_0000_ffff;
+            *d = ((v | v >> 16) as u32).to_le_bytes();
         }
     }
+}
+
+/// A pixel's four bytes as the 16-bit lanes of a word.
+#[inline]
+fn lanes(p: [u8; 4]) -> u64 {
+    let v = u32::from_le_bytes(p) as u64;
+    let v = (v | v << 16) & 0x0000_ffff_0000_ffff;
+    (v | v << 8) & 0x00ff_00ff_00ff_00ff
 }
 
 /// A Gaussian blur of `sigma` pixels, as three box blurs each way.
@@ -1010,6 +1029,31 @@ mod tests {
         blur(&mut q, 2.0);
         let mid = q.data()[15 * 4];
         assert!(mid > 40 && mid < 215, "{mid}");
+    }
+
+    #[test]
+    fn bake_blends_like_the_exact_filter() {
+        let mut img = Pixmap::new(16, 12).unwrap();
+        for (i, b) in img.data_mut().iter_mut().enumerate() {
+            *b = if i % 4 == 3 { 255 } else { (i * 37 % 251) as u8 };
+        }
+        for (s, at) in [(1.0, (3.0, 5.0)), (1.5, (0.0, 0.0)), (2.0, (20.0, 9.0))] {
+            let (w, h) = (40usize, 30usize);
+            let mut out = vec![0u8; w * h * 4];
+            bake_into(&mut out, w, &img, SHRINK, at, s);
+            let px = |x: i32, y: i32, c: usize| img.data()[(y.clamp(0, 11) * 16 + x.clamp(0, 15)) as usize * 4 + c] as f32;
+            for (i, v) in out.iter().enumerate() {
+                let (x, y, c) = ((i / 4 % w) as f32, (i / 4 / w) as f32, i % 4);
+                let sx = (at.0 + (x + 0.5) / s) / SHRINK as f32 - 0.5;
+                let sy = (at.1 + (y + 0.5) / s) / SHRINK as f32 - 0.5;
+                let (x0, y0) = (sx.floor(), sy.floor());
+                let (fx, fy) = (sx - x0, sy - y0);
+                let at = |dx: i32, dy: i32| px(x0 as i32 + dx, y0 as i32 + dy, c);
+                let want = (at(0, 0) * (1.0 - fx) + at(1, 0) * fx) * (1.0 - fy) + (at(0, 1) * (1.0 - fx) + at(1, 1) * fx) * fy;
+                // The weights are steps of a sixteenth.
+                assert!((want - *v as f32).abs() <= if s == 1.5 { 16.0 } else { 1.0 }, "{want} {v} at scale {s}");
+            }
+        }
     }
 
     #[test]

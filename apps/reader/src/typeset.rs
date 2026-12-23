@@ -16,7 +16,6 @@ use std::sync::Arc;
 use lite_reader_core::book::{self, Format, Loaded, TocEntry};
 use lite_reader_core::{reading, reflow};
 use lite_ui::richtext::{self, Align, Block, Family, Layout, Opts};
-use lite_ui::text::{Metrics, Weight};
 use lite_ui::Text;
 
 use crate::convert::{self, Chapter};
@@ -36,7 +35,7 @@ pub struct LayKey {
     pub family: Family,
     pub justify: bool,
     pub publisher: bool,
-    /// The theme's text scale, thousandths (the worker measures unscaled).
+    /// The theme's text scale, thousandths (the worker sets it for itself).
     pub scale: u32,
     /// Pictures fill the page (comics).
     pub comic: bool,
@@ -136,15 +135,6 @@ impl State {
     }
 }
 
-/// Measures at the window's text scale (the worker's theme is unscaled).
-struct Scaled<'a>(&'a Text, f32);
-
-impl Metrics for Scaled<'_> {
-    fn adv(&self, c: char, size: f32, w: Weight) -> f32 {
-        self.0.advance(c, size * self.1, w)
-    }
-}
-
 /// A picture's natural size from its first bytes.
 pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     image::io::Reader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
@@ -228,8 +218,9 @@ pub fn lay(st: &mut State, l: &Loaded, id: &str, chapter: usize, key: &LayKey) -
     o.family = key.family;
     o.center_images = true;
     o.image_max_h = if key.comic { key.page_h as f32 } else { (key.page_h as f32 * 0.92).floor() };
-    let m = Scaled(&st.text, key.scale as f32 / 1000.0);
-    let layout = richtext::layout_with(&ch.doc, &o, &m);
+    // The worker reads no theme: it measures at the window's text size.
+    lite_ui::theme::set_text_scale(key.scale as f32 / 1000.0);
+    let layout = richtext::layout_with(&ch.doc, &o, &st.text);
     let pages = layout.pages(key.page_h as f32);
     Ok(Laid { chapter: ch, layout, pages })
 }

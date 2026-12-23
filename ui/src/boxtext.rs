@@ -63,6 +63,7 @@ pub struct Layout {
 
 /// Lays `text` out in a box `w` by `h`.
 pub fn layout(text: &str, st: &Style, w: f32, h: f32, m: &impl Metrics) -> Layout {
+    let _page = crate::theme::unscaled();
     let mut scale = 1.0;
     let mut l = at_scale(text, st, w, h, scale, m);
     // Down in steps, until it fits.
@@ -75,6 +76,7 @@ pub fn layout(text: &str, st: &Style, w: f32, h: f32, m: &impl Metrics) -> Layou
 
 /// The same at a scale worked out before (a file that stores it).
 pub fn at_scale(text: &str, st: &Style, w: f32, h: f32, scale: f32, m: &impl Metrics) -> Layout {
+    let _page = crate::theme::unscaled();
     let size = st.size * scale;
     let lh = size * st.line;
     let indent = st.bullets.map_or(0.0, |b| b.0 * scale);
@@ -118,6 +120,7 @@ pub fn at_scale(text: &str, st: &Style, w: f32, h: f32, scale: f32, m: &impl Met
 
 /// Paints a layout with the box's corner at (`x`, `y`), `z` pixels per unit.
 pub fn paint(cv: &mut Canvas, text: &mut Text, s: &str, l: &Layout, st: &Style, x: f32, y: f32, z: f32) {
+    let _page = crate::theme::unscaled();
     let size = st.size * l.scale;
     let lh = size * st.line;
     for line in &l.lines {
@@ -141,6 +144,7 @@ impl Layout {
 
     /// The left edge of the character at byte `at`: x, top, height.
     pub fn caret(&self, s: &str, st: &Style, at: usize, m: &impl Metrics) -> (f32, f32, f32) {
+        let _page = crate::theme::unscaled();
         let size = st.size * self.scale;
         let Some(l) = self.lines.get(self.line_of(at)) else { return (0.0, 0.0, size) };
         let upto = at.clamp(l.start, l.next.min(s.len()).max(l.start));
@@ -149,6 +153,7 @@ impl Layout {
 
     /// The byte nearest a point of the box.
     pub fn at(&self, s: &str, st: &Style, x: f32, y: f32, m: &impl Metrics) -> usize {
+        let _page = crate::theme::unscaled();
         let size = st.size * self.scale;
         let lh = size * st.line;
         let Some(l) = self.lines.iter().find(|l| y < l.y + lh).or(self.lines.last()) else { return 0 };
@@ -165,6 +170,7 @@ impl Layout {
 
     /// The boxes covering `a..b`, in the box's units.
     pub fn range(&self, s: &str, st: &Style, a: usize, b: usize, m: &impl Metrics) -> Vec<R> {
+        let _page = crate::theme::unscaled();
         let size = st.size * self.scale;
         let lh = size * st.line;
         let w = |from: usize, to: usize| m.width(&s[from..to], size, st.weight);
@@ -293,6 +299,7 @@ impl Editor {
     }
 
     pub fn key(&mut self, k: Key, l: &Layout, st: &Style, m: &impl Metrics) -> Event {
+        let _page = crate::theme::unscaled();
         let letter = k.letter.map(|c| c.to_ascii_lowercase());
         if k.ctrl && !k.alt {
             match letter {
@@ -368,6 +375,7 @@ impl Editor {
     /// Paints the selection (or the cursor) of an editor laid out as `l`.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_marks(&self, cv: &mut Canvas, m: &impl Metrics, l: &Layout, st: &Style, x: f32, y: f32, z: f32, accent: Color) {
+        let _page = crate::theme::unscaled();
         if let Some((a, b)) = self.selection() {
             for r in l.range(&self.text, st, a, b, m) {
                 fill_rect(cv, x + r.0 * z, y + r.1 * z, r.2 * z, r.3 * z, fade(accent, 0.35));

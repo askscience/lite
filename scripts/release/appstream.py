@@ -110,7 +110,8 @@ def release_date(folder):
 
 
 def component(pkg, spec):
-    """The <component> of one app package, as text, and its screenshot files."""
+    """The <component> of one app package, as text, and the files it shows: each with the
+    name it is published under."""
     folder = ROOT / "apps" / pkg.removeprefix("lite-")
     cargo = folder / "Cargo.toml"
     if not cargo.is_file():
@@ -160,12 +161,18 @@ def component(pkg, spec):
     if kws:
         x.append("    <keywords>" + "".join(f"<keyword>{escape(k)}</keyword>" for k in kws) + "</keywords>")
     shots = sorted(f for f in (folder / "store/screenshots").glob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg"))
+    files_out = [(f, f.name) for f in shots]
     if shots:
         x.append("    <screenshots>")
         for i, f in enumerate(shots):
             kind = ' type="default"' if i == 0 else ""
             x.append(f'      <screenshot{kind}><image type="source">{MEDIA}/{pkg}/{escape(f.name)}</image></screenshot>')
         x.append("    </screenshots>")
+    # An app without a glyph in the icon library shows its own drawing.
+    icon = folder / f"data/{pkg}.svg"
+    if icon.is_file() and not entry.get("X-Lite-Icon"):
+        x.append(f'    <icon type="remote" width="64" height="64">{MEDIA}/{pkg}/icon.svg</icon>')
+        files_out.append((icon, "icon.svg"))
     x.append("    <releases>")
     notes = []
     changes = folder / "store/changes.json"
@@ -192,7 +199,7 @@ def component(pkg, spec):
         custom.insert(0, ("Lite::icon", entry["X-Lite-Icon"]))
     x.append("    <custom>" + "".join(f"<value key={quoteattr(k)}>{escape(v)}</value>" for k, v in custom) + "</custom>")
     x.append("  </component>")
-    return "\n".join(x), shots
+    return "\n".join(x), files_out
 
 
 def plain(text):
@@ -227,11 +234,11 @@ def main():
         shutil.rmtree(media)
     parts = []
     for pkg in app_packages():
-        text, shots = component(pkg, spec)
+        text, files = component(pkg, spec)
         parts.append(text)
-        for f in shots:
+        for f, name in files:
             (media / pkg).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(f, media / pkg / f.name)
+            shutil.copyfile(f, media / pkg / name)
     xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
            f'<components version="0.16" origin="lite">\n' + "\n".join(parts) + "\n</components>\n")
     out.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,16 @@
+[package]
+name = "lite-overview"
+version = "0.1.0"
+edition = "2021"
+description = "Workspace overview: the windows of every workspace at a glance, to search, open, close and drag from one workspace to another"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-overview"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+rustix = { version = "0.38", features = ["event", "fs"] }
+memmap2 = "0.9"

@@ -24,6 +24,14 @@ const PREVIEW_PX: u32 = 22;
 /// Size of the AI button in the preview (the dock's medium icons).
 const ORB_PREVIEW: f32 = 44.0;
 const SEG_MIN: f32 = 66.0;
+/// The text sizes of the slider: the least, and how far it goes from there.
+const TEXT_MIN: f32 = 0.8;
+const TEXT_SPAN: f32 = 0.8;
+
+/// The text size at `v` (0..1) of its slider, in steps of 0.05.
+pub fn text_size_at(v: f32) -> f32 {
+    ((TEXT_MIN + v * TEXT_SPAN) * 20.0).round() / 20.0
+}
 
 /// The theme choice's position in its list.
 fn choice_index(key: &str, options: &[&str]) -> usize {
@@ -67,7 +75,7 @@ pub fn window_menu_key(m: WindowMenu) -> &'static str {
 impl View {
     // ---------- row helpers ----------
 
-    fn mark_row(&mut self, key: &'static str, r: R) {
+    pub fn mark_row(&mut self, key: &'static str, r: R) {
         let base = self.body.1 - self.scroll.offset();
         self.marks.push((key, r.1 - base, r.3));
     }
@@ -75,7 +83,7 @@ impl View {
     /// A row titled by `key` (its mark for the search) with `desc` and a
     /// control of `control` size; the caller paints the control.
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, title: &str, desc: &str, control: (f32, f32), pos: Pos, hover: Option<Hit>) -> Placed {
+    pub fn row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, title: &str, desc: &str, control: (f32, f32), pos: Pos, hover: Option<Hit>) -> Placed {
         let row = Row { title, desc, control };
         let p = layout::place(&self.text, x, y, w, &row, &mut self.lines);
         let hv = hover.map_or(0.0, |h| self.fx.get(h));
@@ -88,7 +96,7 @@ impl View {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn switch_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, sw: Switch, pos: Pos) -> f32 {
+    pub fn switch_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, sw: Switch, pos: Pos) -> f32 {
         let hit = Hit::Toggle(sw);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (SWITCH_W, SWITCH_H), pos, Some(hit));
         let i = SWITCHES.iter().position(|s| *s == sw).unwrap_or(0);
@@ -112,7 +120,7 @@ impl View {
 
     /// A slider from 0 to 1 with its value read out beside it.
     #[allow(clippy::too_many_arguments)]
-    fn slider_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, value: f32, s: Slider, readout: &str, pos: Pos) -> f32 {
+    pub fn slider_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, value: f32, s: Slider, readout: &str, pos: Pos) -> f32 {
         let cw = 260.0f32.min(w - 2.0 * PAD_X);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, 28.0), pos, None);
         let rw = if readout.is_empty() { 0.0 } else { 44.0 };
@@ -124,9 +132,11 @@ impl View {
         widgets::slider(cv, x0, x1, p.control.1 + 14.0, v, true);
         if !readout.is_empty() {
             let shown = match self.drag {
-                Some((Slider::Gap, _)) if s == Slider::Gap => px(gap_at(v)),
-                Some((d, _)) if d == s => pct(v),
-                _ => readout.to_string(),
+                Some((d, _)) if d != s => readout.to_string(),
+                None => readout.to_string(),
+                Some((Slider::Gap, _)) => px(gap_at(v)),
+                Some((Slider::TextSize, _)) => pct(text_size_at(v)),
+                Some(_) => pct(v),
             };
             self.text.draw_right(cv, &shown, p.control.0 + p.control.2, p.control.1 + 19.0, 12.5, Weight::Regular, dim());
         }
@@ -136,12 +146,12 @@ impl View {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn select_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, label: &str, hit: Hit, kind: MenuKind, pos: Pos) -> f32 {
+    pub fn select_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, label: &str, hit: Hit, kind: MenuKind, pos: Pos) -> f32 {
         let cw = 240.0f32.min(w - 2.0 * PAD_X);
         let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, CONTROL_H), pos, None);
         let open = self.menu.as_ref().is_some_and(|m| m.1 == kind);
         Select::new(label).open(open).paint(cv, &mut self.text, p.control, self.fx.get(hit));
-        self.select_rects[kind as usize] = Some(p.control);
+        self.select_rects[(kind == MenuKind::Language) as usize] = Some(p.control);
         self.body_hits.push((p.control, hit));
         y + p.r.3
     }
@@ -162,12 +172,12 @@ impl View {
 
     /// A row that only says something: title and text.
     #[allow(clippy::too_many_arguments)]
-    fn info_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, title: &str, desc: &str, pos: Pos) -> f32 {
+    pub fn info_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, title: &str, desc: &str, pos: Pos) -> f32 {
         let p = self.row(cv, x, y, w, key, title, desc, (0.0, 0.0), pos, None);
         y + p.r.3
     }
 
-    fn heading(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &str) -> f32 {
+    pub fn heading(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &str) -> f32 {
         y + layout::heading(cv, &mut self.text, x, y, w, i18n::t(key))
     }
 
@@ -370,25 +380,11 @@ impl View {
             y = self.info_row(cv, x, y, w, "settings.power.screenBrightness", i18n::t("settings.power.screenBrightness"), i18n::t("settings.power.screenBacklightUnavailable"), Pos::Only);
         }
         y += GROUP_GAP;
-        y = self.heading(cv, x, y, w, "lite.settings.screens");
-        let outs = self.rd.outputs.clone();
-        if outs.is_empty() {
-            return self.info_row(cv, x, y, w, "lite.settings.screens", i18n::t("lite.settings.screens"), i18n::t("lite.settings.screens.none"), Pos::Only);
-        }
-        for (i, o) in outs.iter().enumerate() {
-            let title = if o.model.is_empty() { o.name.clone() } else { o.model.clone() };
-            let scale = format!("{}", (o.scale * 100.0).round() / 100.0);
-            let (wd, ht, hz) = (o.width.to_string(), o.height.to_string(), format!("{:.0}", o.refresh));
-            // A virtual screen has no model and no rate: its name is the title.
-            let desc = if o.model.is_empty() || o.refresh < 1.0 {
-                let size = i18n::tf("lite.settings.screens.size", &[("width", &wd), ("height", &ht), ("scale", &scale)]);
-                if o.model.is_empty() { size } else { format!("{} · {size}", o.name) }
-            } else {
-                i18n::tf("lite.settings.screens.mode", &[("name", &o.name), ("width", &wd), ("height", &ht), ("hz", &hz), ("scale", &scale)])
-            };
-            y = self.info_row(cv, x, y, w, "lite.settings.screens", &title, &desc, Pos::of(i, outs.len()));
-        }
-        y
+        // The text of every app: from 80% to 160% in steps of 5%.
+        let k = theme::current().num("style.text_scale");
+        y = self.slider_row(cv, x, y, w, "lite.settings.text_size", i18n::t("lite.settings.text_size.desc"), (k - TEXT_MIN) / TEXT_SPAN, Slider::TextSize, &pct(k), Pos::Only) + GROUP_GAP;
+        y = self.paint_screens(cv, x, w, y) + GROUP_GAP;
+        self.paint_lock(cv, x, w, y)
     }
 
     // ---------- Sound ----------

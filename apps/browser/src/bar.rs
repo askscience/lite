@@ -47,6 +47,7 @@ pub enum Hit {
     Drag,
     // The start page.
     Bookmark(usize),
+    Recent(usize),
     News(usize),
     NewsRefresh,
     // Popups.
@@ -189,7 +190,7 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
     let w = b.w;
     let th = theme::current();
     let total = chrome_height(b) + if b.find.is_some() { FIND_H } else { 0.0 };
-    cv.fill(th.color("palette.panel"));
+    lite_ui::hosted::fill_body(cv, th.color("palette.panel"));
     let incognito = b.tab().is_some_and(|t| t.incognito);
     if incognito {
         // A private tab tints the toolbar, as LiteAura's does.

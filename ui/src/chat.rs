@@ -100,17 +100,17 @@ pub fn fold_body(cv: &mut Canvas, text: &mut Text, r: R, body: &str, lines: &[(u
             if let Some(s) = body.get(a..b) {
                 let s = s.trim_end_matches('\n');
                 if !s.is_empty() {
-                    text.draw(cv, s, r.0 + 11.0, (y + FOLD_LINE / 2.0 + FOLD_TEXT * 0.36).round(), FOLD_TEXT, Weight::Regular, col);
+                    text.draw(cv, s, r.0 + 11.0, (y + theme::line(FOLD_LINE) / 2.0 + FOLD_TEXT * 0.36).round(), FOLD_TEXT, Weight::Regular, col);
                 }
             }
         }
-        y += FOLD_LINE;
+        y += theme::line(FOLD_LINE);
     }
 }
 
 /// The height of a fold body of `n` lines.
 pub fn fold_body_height(n: usize) -> f32 {
-    n as f32 * FOLD_LINE + 4.0
+    n as f32 * theme::line(FOLD_LINE) + 4.0
 }
 
 /// The small "STOPPED" mark under an answer the user stopped (pass the word
@@ -199,7 +199,7 @@ impl ToolCardView {
             self.msg.truncate(6);
             self.kv.layout(m, std::iter::empty(), inner, 0.0);
             if !self.msg.is_empty() {
-                h += 6.0 + self.msg.len() as f32 * BODY_LINE;
+                h += 6.0 + self.msg.len() as f32 * theme::line(BODY_LINE);
             }
         } else {
             let kh = self.kv.layout(m, fields.into_iter().take(4), inner, 0.0);
@@ -252,9 +252,9 @@ impl ToolCardView {
             let mut by = top;
             for &(a, b) in &self.msg {
                 if let Some(s) = e.get(a..b) {
-                    text.draw(cv, s.trim_end(), x + PAD_X, (by + BODY_LINE / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, th.color("palette.text"));
+                    text.draw(cv, s.trim_end(), x + PAD_X, (by + theme::line(BODY_LINE) / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, th.color("palette.text"));
                 }
-                by += BODY_LINE;
+                by += theme::line(BODY_LINE);
             }
         } else if !self.kv.rows.is_empty() {
             let fg = th.color("palette.text");
@@ -356,7 +356,7 @@ impl AskView {
         self.y_text = y + 6.0;
         if !spec.text.is_empty() {
             text::wrap(m, spec.text, BODY, Weight::Regular, inner, &mut self.text_lines);
-            y += 6.0 + self.text_lines.len() as f32 * BODY_LINE;
+            y += 6.0 + self.text_lines.len() as f32 * theme::line(BODY_LINE);
         }
         self.y_code = y + 6.0;
         self.code_h = 0.0;
@@ -366,7 +366,7 @@ impl AskView {
             if self.code_lines.len() > CODE_MAX_LINES {
                 self.code_lines.truncate(CODE_MAX_LINES);
             }
-            self.code_h = self.code_lines.len() as f32 * CODE_LINE + 12.0;
+            self.code_h = self.code_lines.len() as f32 * theme::line(CODE_LINE) + 12.0;
             y += 6.0 + self.code_h;
         }
         self.y_steps = y + 6.0;
@@ -376,7 +376,7 @@ impl AskView {
             y += 6.0;
             for (i, s) in spec.steps.iter().enumerate() {
                 text::wrap(m, s, BODY, Weight::Regular, inner - 22.0, &mut self.step_lines[i]);
-                y += self.step_lines[i].len().max(1) as f32 * BODY_LINE;
+                y += self.step_lines[i].len().max(1) as f32 * theme::line(BODY_LINE);
             }
         }
         let waiting = spec.outcome.is_none();
@@ -467,9 +467,9 @@ impl AskView {
         let mut ty = y + self.y_text;
         for &(a, b) in &self.text_lines {
             if let Some(s) = spec.text.get(a..b) {
-                text.draw(cv, s.trim_end(), x + PAD_X, (ty + BODY_LINE / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, fg);
+                text.draw(cv, s.trim_end(), x + PAD_X, (ty + theme::line(BODY_LINE) / 2.0 + BODY * 0.36).round(), BODY, Weight::Regular, fg);
             }
-            ty += BODY_LINE;
+            ty += theme::line(BODY_LINE);
         }
         if self.code_h > 0.0 {
             let cr = (x + PAD_X, y + self.y_code, self.width - 2.0 * PAD_X, self.code_h);
@@ -478,22 +478,22 @@ impl AskView {
             let mut cy2 = cr.1 + 6.0;
             for &(a, b) in &self.code_lines {
                 if let Some(s) = spec.code.get(a..b) {
-                    text.draw(cv, s.trim_end_matches('\n'), cr.0 + 9.0, (cy2 + CODE_LINE / 2.0 + CODE * 0.36).round(), CODE, Weight::Mono, fg);
+                    text.draw(cv, s.trim_end_matches('\n'), cr.0 + 9.0, (cy2 + theme::line(CODE_LINE) / 2.0 + CODE * 0.36).round(), CODE, Weight::Mono, fg);
                 }
-                cy2 += CODE_LINE;
+                cy2 += theme::line(CODE_LINE);
             }
         }
         let mut sy = y + self.y_steps;
         for (i, s) in spec.steps.iter().enumerate() {
             let num = format!("{}.", i + 1);
-            let base = (sy + BODY_LINE / 2.0 + BODY * 0.36).round();
+            let base = (sy + theme::line(BODY_LINE) / 2.0 + BODY * 0.36).round();
             text.draw(cv, &num, x + PAD_X, base, BODY, Weight::Medium, muted);
             for (k, &(a, b)) in self.step_lines.get(i).map(|v| v.as_slice()).unwrap_or(&[]).iter().enumerate() {
                 if let Some(t) = s.get(a..b) {
-                    text.draw(cv, t.trim_end(), x + PAD_X + 22.0, base + k as f32 * BODY_LINE, BODY, Weight::Regular, fg);
+                    text.draw(cv, t.trim_end(), x + PAD_X + 22.0, base + k as f32 * theme::line(BODY_LINE), BODY, Weight::Regular, fg);
                 }
             }
-            sy += self.step_lines.get(i).map(|v| v.len().max(1)).unwrap_or(1) as f32 * BODY_LINE;
+            sy += self.step_lines.get(i).map(|v| v.len().max(1)).unwrap_or(1) as f32 * theme::line(BODY_LINE);
         }
         for (i, o) in self.options.iter().enumerate() {
             let Some(opt) = spec.options.get(i) else { continue };

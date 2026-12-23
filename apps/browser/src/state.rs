@@ -194,6 +194,9 @@ pub struct Browser {
     pub find: Option<Find>,
     pub settings: Settings,
     pub bookmarks: Vec<bookmarks::Bookmark>,
+    /// Sites of the latest visits not in the bookmarks, `(host, address)`: one
+    /// row on the start page.
+    pub recent: Vec<(String, String)>,
     pub downloads: Vec<Download>,
     pub news: Option<HomeNews>,
     pub news_loading: bool,
@@ -290,6 +293,7 @@ impl Browser {
             find: None,
             settings,
             bookmarks: Vec::new(),
+            recent: Vec::new(),
             downloads: Vec::new(),
             news: None,
             news_loading: false,
@@ -592,6 +596,10 @@ impl Browser {
         }
         let (id, home, url) = (t.id, t.url.is_empty(), t.url.clone());
         ffi::view_show(if home { None } else { Some(id) });
+        if home {
+            self.reload_recent();
+            ffi::update_all(ffi::HOME);
+        }
         let shown = if home { String::new() } else { url };
         self.address.set_text(&shown, &self.text);
         self.address.damage_all();
@@ -1400,6 +1408,14 @@ impl Browser {
 
     pub fn reload_bookmarks(&mut self) {
         self.bookmarks = bookmarks::list(&self.ctx, USER, 200);
+        self.reload_recent();
+    }
+
+    /// The recent sites of the start page (a small query: the latest 200 visits).
+    pub fn reload_recent(&mut self) {
+        let rows = lite_browser_core::history::recent_rows(&self.ctx, USER, 200).unwrap_or_default();
+        let marked: Vec<String> = self.bookmarks.iter().map(|b| lite_browser_core::news::host_of(&b.url)).collect();
+        self.recent = lite_browser_core::sites::recent_sites(&rows, 16).into_iter().filter(|(h, _)| !marked.contains(h)).collect();
     }
 
     pub fn is_bookmarked(&self) -> bool {

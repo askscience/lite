@@ -278,7 +278,7 @@ impl Dock {
             Some(id) => id,
             None => {
                 self.geom = None;
-                let id = cx.create(LayerSpec {
+                let id = cx.create_kept(LayerSpec {
                     layer: Layer::Top,
                     namespace: "lite-dock",
                     anchor: Anchor::Bottom,
@@ -684,6 +684,23 @@ impl App for Dock {
             ms.menu = Some(ContextMenu::open(&self.text, entries, ms.anchor, (w as f32, h as f32)));
         }
         cx.mark(id);
+    }
+
+    /// The dock's output went away: sized and placed again on the one it got.
+    fn reopened(&mut self, cx: &mut Cx<Self>, id: Id) {
+        if self.id == Some(id) {
+            self.geom = None;
+            self.pointer_in = false;
+            self.refresh_windows(cx);
+        }
+    }
+
+    /// Another scale or resolution: the dock's place on the screen changed.
+    fn screen_changed(&mut self, cx: &mut Cx<Self>) {
+        self.refresh_windows(cx);
+        if let Some(id) = self.id {
+            cx.mark(id);
+        }
     }
 
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {

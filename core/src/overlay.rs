@@ -148,6 +148,11 @@ impl Overlay {
     /// Advances the fade; hides the surface once a closing fade ends.
     pub fn tick<A: App>(&mut self, cx: &mut Cx<A>) {
         let Some(id) = self.id.filter(|_| self.shown) else { return };
+        if !cx.exists(id) {
+            // Its output went away with the panel on it: closed, ready to open again.
+            (self.id, self.shown, self.closing, self.cache) = (None, false, false, None);
+            return bus::panel_closed(self.name);
+        }
         if self.anim.running() && self.alpha {
             // The compositor fades the picture already drawn. A frame that also
             // repaints carries the new opacity; otherwise commit just the opacity.

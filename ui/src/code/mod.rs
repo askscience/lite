@@ -285,10 +285,10 @@ impl CodeView {
     }
 
     fn set_metrics_size(&mut self, size: f32) {
-        let k = theme::text_scale();
+        let shown = theme::text_size(size);
         self.size = size;
-        self.line_h = (size * k * 1.55).round();
-        self.pad = (size * k * 0.7).round();
+        self.line_h = (shown * 1.55).round();
+        self.pad = (shown * 0.7).round();
     }
 
     // ---------- Text ----------
@@ -1601,7 +1601,7 @@ impl CodeView {
         let total = self.rows();
         let first = (((off - self.pad) / lh).floor().max(0.0) as usize).min(total.saturating_sub(1));
         let sel = self.selection_pos();
-        let base_dy = (lh / 2.0 + self.size * theme::text_scale() * 0.36).round();
+        let base_dy = (lh / 2.0 + self.size * 0.36).round();
         let text_x = r.0 + gw + self.pad - self.hscroll;
         let body = (r.0 + gw, r.1, r.2 - gw, r.3);
         let (cline, ccol) = (self.cur.line, self.cur.col);

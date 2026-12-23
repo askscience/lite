@@ -1,0 +1,15 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.lock.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
+  "lite.lock.password": "Salasana",
+  "lock.wrongPassword": "Salasana ei ole oikein",
+  "lock.checkFailed": "Salasanaa ei voitu tarkistaa",
+  "lite.lock.caps": "Caps Lock on päällä",
+  "lite.lock.wait.one": "Yritä uudelleen {count} sekunnin kuluttua",
+  "lite.lock.wait.other": "Yritä uudelleen {count} sekunnin kuluttua",
+  "lite.lock.notifications.one": "{count} ilmoitus",
+  "lite.lock.notifications.other": "{count} ilmoitusta",
+  "lite.lock.cannot": "Näyttöä ei lukittu",
+  "lite.lock.cannot.body": "Järjestelmässä ei ole ohjelmaa, joka voi tarkistaa salasanasi (unix_chkpwd tai su)."
+}

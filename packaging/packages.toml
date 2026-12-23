@@ -199,6 +199,17 @@ recommends = ["xdg-open"]
 # lite-scanprint: the Print action.
 recommends = ["xdg-open", "lite-scanprint"]
 
+# Links open with xdg-open, lite-scanprint is the Print action; the document fonts
+# are in the binary.
+[package.lite-word]
+recommends = ["xdg-open", "lite-scanprint"]
+
+[package.lite-calc]
+recommends = ["lite-scanprint"]
+
+[package.lite-impress]
+recommends = ["lite-scanprint"]
+
 [package.lite-photos]
 recommends = ["xdg-open"]
 suggests = ["ffmpeg"]
@@ -246,6 +257,20 @@ summary = "SwayFX for Lite: sway with background blur, used by the Lite session 
 # 300 MB of Qt and Chromium; the store or `lite-browser` installs it.
 [package.lite-browser]
 summary = "Lite browser: web pages by Qt WebEngine with ad blocking, a news start page, passwords and incognito"
+
+# The two games of LiteAura, native (docs/games.md). They draw with the graphics
+# card, so the store marks them for machines that have one (tier) and
+# lite-desktop does not bring them. Built once per C library by
+# packaging/games/build.sh, where their dependencies are. `memory` in MiB.
+[package.lite-happywalk]
+summary = "Happy Walk: a detective story in a voxel city, its suspects played by your AI"
+tier = "gpu"
+memory = 4096
+
+[package.lite-oorbit]
+summary = "Oorbit: a tiny planet whose society grows from the stone age to space, in real time"
+tier = "gpu"
+memory = 4096
 
 # Speech: the voice daemon (Vosk and eSpeak NG built in) and eSpeak NG's data.
 # Not an app under apps/: no icons or fonts needed. arecord is the last

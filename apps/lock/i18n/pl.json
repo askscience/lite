@@ -1,0 +1,19 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "poniedziałek,wtorek,środa,czwartek,piątek,sobota,niedziela",
+  "lite.lock.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia",
+  "lite.lock.password": "Hasło",
+  "lock.wrongPassword": "Hasło jest nieprawidłowe",
+  "lock.checkFailed": "Nie udało się sprawdzić hasła",
+  "lite.lock.caps": "Caps Lock jest włączony",
+  "lite.lock.wait.one": "Spróbuj ponownie za {count} sekundę",
+  "lite.lock.wait.other": "Spróbuj ponownie za {count} sekund",
+  "lite.lock.notifications.one": "{count} powiadomienie",
+  "lite.lock.notifications.other": "{count} powiadomień",
+  "lite.lock.cannot": "Ekran nie został zablokowany",
+  "lite.lock.cannot.body": "W tym systemie nie ma programu, który może sprawdzić hasło (unix_chkpwd lub su).",
+  "lite.lock.wait.few": "Spróbuj ponownie za {count} sekundy",
+  "lite.lock.notifications.few": "{count} powiadomienia",
+  "lite.lock.wait.many": "Spróbuj ponownie za {count} sekund",
+  "lite.lock.notifications.many": "{count} powiadomień"
+}

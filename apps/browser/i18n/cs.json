@@ -185,5 +185,6 @@
   "lite.browser.crashed": "Tato stránka přestala fungovat. Načtěte ji znovu.",
   "lite.browser.lowMemory": "Tento počítač má málo paměti: nechávejte otevřených jen pár karet.",
   "lite.browser.openLinkTab": "Otevřít odkaz v nové kartě",
-  "lite.browser.downloadLink": "Stáhnout odkaz"
+  "lite.browser.downloadLink": "Stáhnout odkaz",
+  "lite.browser.recentSites": "Nedávné weby"
 }

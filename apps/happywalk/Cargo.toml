@@ -1,0 +1,62 @@
+# Its own workspace and Cargo.lock: Bevy's few hundred crates stay out of Lite's,
+# and this one program is not static (docs/games.md). scripts/package.sh builds it
+# from here.
+[workspace]
+members = ["game"]
+
+[package]
+name = "lite-happywalk"
+version = "0.1.0"
+edition = "2021"
+description = "Happy Walk: a detective story in a pastel voxel city; find the suspects in their shops and homes and question them in a real chat with your AI"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-happywalk"
+path = "src/main.rs"
+
+[dependencies]
+happywalk-game = { path = "game", version = "0.1.0" }
+bevy = { version = "0.20", default-features = false }
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+# The window that says why the graphics card cannot be used.
+lite-games = { path = "../../games", version = "0.1.0" }
+# The sounds: made here, played through the kernel's or the sound server's way.
+lite-audio = { path = "../../audio", version = "0.1.1" }
+# The people of a case are played by the assistant's model.
+lite-ai = { path = "../../ai", version = "0.1.0", features = ["net"] }
+# Dictation: only the client of the voice daemon.
+lite-voice = { path = "../../voice", version = "0.1.0", default-features = false }
+# Reading LiteAura's kept progress, on request or at the first start.
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = false
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# game/build.rs meshes every model of the city (millions of voxels): fast code for
+# it, whatever the profile.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
+opt-level = 3

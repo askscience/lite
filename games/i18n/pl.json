@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} potrzebuje karty graficznej",
+  "lite.games.slowTitle": "{game} działałaby tu wolno",
+  "lite.games.card": "karta graficzna",
+  "lite.games.noCard": "System nie widzi karty graficznej w tym komputerze. W maszynie wirtualnej włącz akcelerację 3D w jej ustawieniach.",
+  "lite.games.noDriver": "System nie obsługuje karty ({card}): prawdopodobnie brakuje oprogramowania układowego.",
+  "lite.games.noAccess": "Nie masz jeszcze uprawnień do karty ({card}).",
+  "lite.games.noLibraries": "Programy rysujące kartą ({card}) nie są zainstalowane lub są niekompletne.",
+  "lite.games.software": "Karta nie jest używana ({card}): wszystko rysowałby procesor, kilka klatek na sekundę.",
+  "lite.games.run": "Uruchom to w terminalu:",
+  "lite.games.byHand": "Zainstaluj sterownik karty graficznej menedżerem pakietów systemu.",
+  "lite.games.restart": "Potem uruchom komputer ponownie.",
+  "lite.games.logout": "Potem wyloguj się i zaloguj ponownie.",
+  "lite.games.copy": "Kopiuj",
+  "lite.games.copied": "Skopiowano",
+  "lite.games.tryAgain": "Spróbuj ponownie",
+  "lite.games.playAnyway": "Graj mimo to"
+}

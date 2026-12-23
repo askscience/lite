@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} reikia vaizdo plokštės",
+  "lite.games.slowTitle": "{game} čia veiktų lėtai",
+  "lite.games.card": "vaizdo plokštė",
+  "lite.games.noCard": "Sistema šiame kompiuteryje nemato vaizdo plokštės. Virtualioje mašinoje jos nuostatose įjunk 3D spartinimą.",
+  "lite.games.noDriver": "Sistema nevaldo plokštės ({card}): greičiausiai trūksta programinės aparatinės įrangos.",
+  "lite.games.noAccess": "Dar neturi teisės naudoti plokštės ({card}).",
+  "lite.games.noLibraries": "Programos, kurios piešia plokšte ({card}), neįdiegtos arba nepilnos.",
+  "lite.games.software": "Plokštė nenaudojama ({card}): viską pieštų procesorius, keli kadrai per sekundę.",
+  "lite.games.run": "Paleisk tai terminale:",
+  "lite.games.byHand": "Įdiek vaizdo plokštės tvarkyklę sistemos paketų tvarkytuve.",
+  "lite.games.restart": "Tada paleisk kompiuterį iš naujo.",
+  "lite.games.logout": "Tada atsijunk ir vėl prisijunk.",
+  "lite.games.copy": "Kopijuoti",
+  "lite.games.copied": "Nukopijuota",
+  "lite.games.tryAgain": "Bandyti dar kartą",
+  "lite.games.playAnyway": "Vis tiek žaisti"
+}

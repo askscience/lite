@@ -169,12 +169,12 @@ pub struct Cells {
 
 impl Cells {
     pub fn new(text: &Text, size: f32) -> Cells {
-        let scale = theme::current().num("style.text_scale").max(0.5);
-        let px = size * scale;
+        let px = theme::text_size(size);
         let w = text.advance('0', size, Weight::Mono).round().max(1.0);
         let h = (px * 1.25).round().max(2.0);
         // DejaVu Sans Mono: ascent 0.928 em, descent 0.236 em.
-        let base = ((h - px * 1.164) / 2.0 + px * 0.928).round();
+        // Text at another size than asked grows from its middle (`Text::draw`).
+        let base = ((h - px * 1.164) / 2.0 + px * 0.928 - (px - size) * 0.36).round();
         Cells { size, w, h, base }
     }
 

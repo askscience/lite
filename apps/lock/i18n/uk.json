@@ -1,0 +1,19 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "понеділок,вівторок,середа,четвер,п'ятниця,субота,неділя",
+  "lite.lock.months": "січня,лютого,березня,квітня,травня,червня,липня,серпня,вересня,жовтня,листопада,грудня",
+  "lite.lock.password": "Пароль",
+  "lock.wrongPassword": "Неправильний пароль",
+  "lock.checkFailed": "Не вдалося перевірити пароль",
+  "lite.lock.caps": "Увімкнено Caps Lock",
+  "lite.lock.wait.one": "Спробуйте знову через {count} секунду",
+  "lite.lock.wait.other": "Спробуйте знову через {count} секунд",
+  "lite.lock.notifications.one": "{count} сповіщення",
+  "lite.lock.notifications.other": "{count} сповіщень",
+  "lite.lock.cannot": "Екран не заблоковано",
+  "lite.lock.cannot.body": "У цій системі немає програми, яка може перевірити пароль (unix_chkpwd або su).",
+  "lite.lock.wait.few": "Спробуйте знову через {count} секунди",
+  "lite.lock.notifications.few": "{count} сповіщення",
+  "lite.lock.wait.many": "Спробуйте знову через {count} секунд",
+  "lite.lock.notifications.many": "{count} сповіщень"
+}

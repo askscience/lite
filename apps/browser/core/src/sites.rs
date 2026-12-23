@@ -77,6 +77,29 @@ fn eligible_host(host: &str) -> bool {
         && !news::host_matches(host, news::JUNK_HOSTS)
 }
 
+/// The sites of the latest visits, newest first, one per host: `(host, the
+/// site's address)`. For the start page when there are few bookmarks; only
+/// places the user went to, never suggestions.
+pub fn recent_sites(rows: &[HistoryRow], limit: usize) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for row in rows {
+        if out.len() >= limit {
+            break;
+        }
+        let Ok(u) = url::Url::parse(&row.url) else { continue };
+        if !matches!(u.scheme(), "http" | "https") {
+            continue;
+        }
+        let host = news::host_of(&row.url);
+        if !eligible_host(&host) || out.iter().any(|(h, _)| *h == host) {
+            continue;
+        }
+        let Some(name) = u.host_str() else { continue };
+        out.push((host, format!("{}://{}/", u.scheme(), name)));
+    }
+    out
+}
+
 /// The user's most visited sites, strongest first.
 pub fn top_sites(rows: &[HistoryRow], now: chrono::DateTime<chrono::Utc>, limit: usize) -> Vec<Site> {
     let mut by_host: HashMap<String, (f64, usize)> = HashMap::new();
@@ -528,5 +551,14 @@ mod tests {
         assert_eq!(cards[0].topic, "ilpost.it");
         assert_eq!(cards[0].age.as_deref(), Some("2 hours ago"));
         assert!(cards[0].score > 5.0, "{}", cards[0].score);
+    }
+
+    #[test]
+    fn recent_sites_are_the_latest_hosts_once_each() {
+        let row = |url: &str| HistoryRow { url: url.into(), query: None, mode: "visit".into(), created_at: "2026-12-01T10:00:00Z".into() };
+        let rows = vec![row("https://www.example.org/a"), row("https://example.org/b"), row("http://127.0.0.1/x"), row("https://duckduckgo.com/?q=a"), row("https://news.test/c"), row("file:///etc/passwd")];
+        let got = recent_sites(&rows, 5);
+        assert_eq!(got, vec![("example.org".to_string(), "https://www.example.org/".to_string()), ("news.test".to_string(), "https://news.test/".to_string())]);
+        assert_eq!(recent_sites(&rows, 1).len(), 1);
     }
 }

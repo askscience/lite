@@ -1,0 +1,20 @@
+[package]
+name = "lite-impress"
+version = "0.1.9"
+edition = "2021"
+description = "Presentations: opens and saves .odp and .pptx, presents full screen, exports PDF"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-impress"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-office = { path = "../../office", version = "0.1.0" }
+lite-impress-core = { path = "core", version = "0.1.9" }
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["office"] }
+lite-mcp = { path = "../../mcp", version = "0.1.0" }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

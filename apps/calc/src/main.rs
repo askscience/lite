@@ -1,0 +1,774 @@
+//! lite-calc: spreadsheets. Opens and saves .xlsx, .ods and CSV.
+//!
+//! Ported from LiteAura's Calc plugin. Its core is here unchanged (lite-calc-core:
+//! the formula engine, the workbook, both file formats); what its window worked out
+//! in JavaScript is Rust now: numbers and dates in the user's language
+//! (`lite_calc_core::locale`), undo, selections and charts ([`doc`]), the virtual
+//! grid (`lite_ui::grid`) and the charts (`lite_ui::plot`).
+//!
+//! - [`doc`]: the open workbook, undo, reading and writing its file;
+//! - [`view`]: layout and painting; [`input`]: pointer, keys, menus;
+//! - [`mcp`]: the assistant's tools; [`widget`]: Recent spreadsheets.
+
+mod args;
+mod doc;
+mod icons;
+mod input;
+mod mcp;
+mod print;
+mod splice;
+mod view;
+mod widget;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use lite_calc_core::locale::Locale;
+use lite_calc_core::workbook::{Sheet, Workbook};
+use lite_office::files::{self, Recovery, Store};
+use lite_office::jobs::Jobs;
+use lite_office::keep::Lost;
+use lite_office::shell::{Ev, Shell, HEADER};
+use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
+use lite_ui::field::TextField;
+use lite_ui::filechooser::{Filter, Options};
+use lite_ui::grid::{Axis, Block, Grid};
+use lite_ui::{i18n, Canvas, Key, R};
+
+use doc::{Doc, Format, Loaded};
+
+pub const APP: &str = "lite-calc";
+pub const STORE: Store = Store { app: "calc" };
+pub const COL_W: f32 = 100.0;
+pub const ROW_H: f32 = 24.0;
+const RECOVERY_AFTER: Duration = Duration::from_secs(5);
+
+pub fn t(key: &str) -> &str {
+    i18n::t(key)
+}
+
+/// The user's way of writing numbers and dates.
+pub fn locale() -> Locale {
+    Locale::of(i18n::language(), i18n::tn("plugin.calc.value", "true"), i18n::tn("plugin.calc.value", "false"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Act {
+    Undo,
+    Redo,
+    Save,
+    Export,
+    Print,
+    New,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Ink,
+    Fill,
+    Left,
+    Center,
+    Right,
+    Wrap,
+    Borders,
+    Number,
+    Clear,
+    Sort,
+    Filter,
+    Freeze,
+    Chart,
+}
+
+/// What a popup was opened for.
+pub mod tag {
+    pub const DOCUMENTS: u32 = 1;
+    pub const INK: u32 = 2;
+    pub const FILL: u32 = 3;
+    pub const BORDERS: u32 = 4;
+    pub const NUMBER: u32 = 5;
+    pub const SORT: u32 = 6;
+    pub const FILTER: u32 = 7;
+    pub const FREEZE: u32 = 8;
+    pub const EXPORT: u32 = 9;
+    pub const CONTEXT: u32 = 10;
+    pub const TAB: u32 = 11;
+    pub const ZOOM: u32 = 12;
+    pub const CHART: u32 = 13;
+    pub const OPEN: u32 = 20;
+    pub const SAVE_AS: u32 = 21;
+    pub const INK_CODE: u32 = 30;
+    pub const FILL_CODE: u32 = 31;
+    pub const RENAME: u32 = 32;
+    pub const CONDITION: u32 = 33;
+    pub const CHART_TITLE: u32 = 34;
+    pub const CHART_RANGE: u32 = 35;
+    pub const TITLE: u32 = 36;
+    pub const CHANGED: u32 = 50;
+    pub const LOST: u32 = 51;
+    pub const DISK: u32 = 52;
+    pub const RECOVER: u32 = 53;
+    pub const DELETE: u32 = 54;
+    pub const DELETE_SHEET: u32 = 55;
+    pub const PASSWORD: u32 = 56;
+}
+
+/// A protected file waiting for its password.
+pub struct Locked {
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+    pub recovered: Option<Recovery>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Next {
+    Close,
+    Open(PathBuf),
+    New,
+}
+
+pub enum Answer {
+    Loaded { path: PathBuf, result: Result<Box<Loaded>, String>, recovered: Option<Recovery> },
+    /// The file needs a password: its bytes as they are, and whether one was tried.
+    Locked { file: Locked, wrong: bool },
+    Saved { path: PathBuf, format: Format, rev: u64, result: Result<Box<doc::Written>, String> },
+    /// The file would have to be written anew and lose this: nothing was written.
+    Asks { path: PathBuf, format: Format, lost: Vec<Lost> },
+    Printed(Result<(), String>),
+    Recovered,
+}
+
+/// The cell being edited: one text, shown in the cell and in the formula bar.
+pub struct Edit {
+    pub at: (usize, usize),
+    pub field: TextField,
+    pub in_bar: bool,
+    /// Arrows leave the cell (it was typed over, not opened).
+    pub quick: bool,
+    /// Where a reference picked with the pointer stands in the text.
+    pub pick: Option<(usize, usize, (usize, usize))>,
+}
+
+pub enum Drag {
+    Select,
+    Cols(usize),
+    Rows(usize),
+    /// Column or row, its size before, where the press was.
+    ColSize(usize, f32, f32),
+    RowSize(usize, f32, f32),
+    /// Chart, offset of the press from its corner.
+    Chart(usize, f32, f32),
+    ChartSize(usize),
+    Pick,
+}
+
+pub struct Calc {
+    pub sh: Shell<Act>,
+    pub d: Doc,
+    pub grid: Grid,
+    pub zoom: f32,
+    pub anchor: (usize, usize),
+    pub active: (usize, usize),
+    pub edit: Option<Edit>,
+    pub chart: Option<usize>,
+    /// A chart as it is dragged: its rectangle.
+    pub ghost: Option<R>,
+    pub drag: Option<Drag>,
+    pub look: lite_calc_core::workbook::CellFormat,
+    /// The filter and freeze tools are lit.
+    lit: (bool, bool),
+    pub hidden: std::collections::BTreeSet<u32>,
+    pub lay_bar: R,
+    pub lay_grid: R,
+    pub lay_tabs: R,
+    pub parts: Vec<(R, view::Hit)>,
+    pub hover: Option<view::Hit>,
+    pub tabs_from: usize,
+    /// The filter column or the sheet a popup is about.
+    pub about: usize,
+    pub header_row: bool,
+    pub copied: Option<input::Copied>,
+    pub jobs: Jobs<Answer>,
+    pub recover: Vec<Recovery>,
+    pub next: Option<Next>,
+    pub pending: Option<(PathBuf, Format)>,
+    pub locked: Option<Locked>,
+    pub recover_due: Option<Instant>,
+    pub status: (String, String),
+    pub saved_at: Option<i64>,
+    pub loading: bool,
+    pub started: Instant,
+    pub traced: bool,
+}
+
+pub fn notify_widgets() {
+    lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
+}
+
+pub fn filter() -> Filter {
+    Filter::new(t("plugin.calc.bar.spreadsheets"), &["ods", "xlsx", "xlsm", "csv", "tsv"])
+}
+
+fn blank() -> Doc {
+    let name = format!("{} 1", t("plugin.calc.tabs.base"));
+    Doc::new(Workbook { sheets: vec![Sheet::named(&name)], active: 0 }, "", locale())
+}
+
+impl Calc {
+    fn new(id: Id, started: Instant) -> Calc {
+        Calc {
+            sh: Shell::new(id, "apps/calc"),
+            d: blank(),
+            grid: Grid::new(),
+            zoom: 1.0,
+            anchor: (0, 0),
+            active: (0, 0),
+            edit: None,
+            chart: None,
+            ghost: None,
+            drag: None,
+            look: Default::default(),
+            lit: (false, false),
+            hidden: Default::default(),
+            lay_bar: R::default(),
+            lay_grid: R::default(),
+            lay_tabs: R::default(),
+            parts: Vec::new(),
+            hover: None,
+            tabs_from: 0,
+            about: 0,
+            header_row: true,
+            copied: None,
+            jobs: Jobs::new().expect("a socket pair"),
+            recover: Vec::new(),
+            next: None,
+            pending: None,
+            locked: None,
+            recover_due: None,
+            status: Default::default(),
+            saved_at: None,
+            loading: false,
+            started,
+            traced: false,
+        }
+    }
+
+    pub fn sel(&self) -> Block {
+        Block::of(self.anchor, self.active)
+    }
+
+    // ---------- The document ----------
+
+    pub fn title(&self) -> String {
+        if self.d.title.is_empty() {
+            t("plugin.calc.sheet.untitled").to_string()
+        } else {
+            self.d.title.clone()
+        }
+    }
+
+    fn show(&mut self, cx: &mut Cx<Self>, d: Doc) {
+        self.d = d;
+        (self.anchor, self.active) = ((0, 0), (0, 0));
+        self.edit = None;
+        self.chart = None;
+        self.copied = None;
+        self.saved_at = None;
+        self.recover_due = None;
+        self.tabs_from = 0;
+        self.relayout(cx);
+        self.grid.jump(0.0, 0.0);
+        cx.set_title(self.sh.id, &format!("{} – Calc", self.title()));
+        files::trim_heap();
+    }
+
+    pub fn new_document(&mut self, cx: &mut Cx<Self>) {
+        self.show(cx, blank());
+    }
+
+    pub fn load(&mut self, cx: &mut Cx<Self>, path: PathBuf, recovered: Option<Recovery>) {
+        self.loading = true;
+        self.busy(cx);
+        // The same file again, written by someone else: the password is known.
+        let lock = self.d.lock.clone().filter(|_| self.d.path.as_ref() == Some(&path));
+        self.jobs.spawn(move || {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => return Answer::Loaded { path, result: Err(e.to_string()), recovered },
+            };
+            let again = lock.and_then(|l| doc::unlock_again(&name, &bytes, &l).ok());
+            match again.map_or_else(|| doc::load(&name, bytes.clone()), Ok) {
+                Err(e) if e == doc::LOCKED => Answer::Locked { file: Locked { path, bytes, recovered }, wrong: false },
+                r => Answer::Loaded { path, result: r.map(Box::new), recovered },
+            }
+        });
+    }
+
+    /// Tries `password` on the file that waits for one.
+    pub fn unlock(&mut self, cx: &mut Cx<Self>, password: lite_office::crypt::Secret) {
+        let Some(file) = self.locked.take() else { return };
+        self.loading = true;
+        self.busy(cx);
+        self.jobs.spawn(move || {
+            let name = file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match doc::unlock(&name, &file.bytes, &password) {
+                Ok(l) => Answer::Loaded { path: file.path, result: Ok(Box::new(l)), recovered: file.recovered },
+                Err(lite_office::crypt::Closed::Wrong) => Answer::Locked { file, wrong: true },
+                Err(e) => Answer::Loaded { path: file.path, result: Err(e.to_string()), recovered: file.recovered },
+            }
+        });
+    }
+
+    fn busy(&mut self, cx: &mut Cx<Self>) {
+        self.sh.busy = Some(Instant::now());
+        cx.mark_area(self.sh.id, self.sh.lay.title);
+    }
+
+    pub fn leave(&mut self, cx: &mut Cx<Self>, next: Next) {
+        input::commit(self, cx);
+        if self.d.dirty() {
+            self.next = Some(next);
+            let name = self.title();
+            self.sh.ask_changed(cx, &name, tag::CHANGED);
+        } else {
+            self.go(cx, next);
+        }
+    }
+
+    pub fn go(&mut self, cx: &mut Cx<Self>, next: Next) {
+        STORE.drop_recovery(&self.d.slot());
+        match next {
+            Next::Close => cx.quit(),
+            Next::Open(p) => self.load(cx, p, None),
+            Next::New => self.new_document(cx),
+        }
+    }
+
+    pub fn save(&mut self, cx: &mut Cx<Self>) {
+        input::commit(self, cx);
+        let Some(path) = self.d.path.clone() else { return self.save_as(cx, Format::Ods) };
+        if self.d.mtime.is_some() && files::mtime(&path).is_some_and(|m| Some(m) != self.d.mtime) {
+            let name = self.title();
+            return self.sh.ask_disk(cx, &name, tag::DISK);
+        }
+        self.save_to(cx, path, self.d.format);
+    }
+
+    pub fn save_as(&mut self, cx: &mut Cx<Self>, format: Format) {
+        input::commit(self, cx);
+        let name = files::file_name(&self.title(), format.ext());
+        let dir = self.d.path.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(files::documents);
+        self.sh.files(cx, Options::save(&name).filter(Filter::new(".ods, .xlsx, .csv", &["ods", "xlsx", "csv"])).start(dir), tag::SAVE_AS);
+    }
+
+    /// Saves, asking first when the format holds less.
+    pub fn save_to(&mut self, cx: &mut Cx<Self>, path: PathBuf, format: Format) {
+        let lost = if self.d.accepted { Vec::new() } else { self.d.format_loses(format) };
+        if !lost.is_empty() {
+            self.sh.ask_lost(cx, &files::title_of(&path), &lost, tag::LOST);
+            self.pending = Some((path, format));
+            return;
+        }
+        self.write(cx, path, format);
+    }
+
+    pub fn write(&mut self, cx: &mut Cx<Self>, path: PathBuf, format: Format) {
+        let (snap, rev, accepted) = (self.d.snap(), self.d.rev(), self.d.accepted);
+        self.busy(cx);
+        self.jobs.spawn(move || {
+            let result = match snap.encode(format) {
+                Ok(w) if !w.lost.is_empty() && !accepted => return Answer::Asks { path, format, lost: w.lost },
+                Ok(w) => snap.sealed(&w.bytes, format, false).and_then(|b| STORE.write(&path, &b).map_err(|e| e.to_string())).map(|_| Box::new(w)),
+                Err(e) => Err(e),
+            };
+            Answer::Saved { path, format, rev, result }
+        });
+    }
+
+    fn answers(&mut self, cx: &mut Cx<Self>) {
+        for a in self.jobs.take() {
+            if self.jobs.running == 0 {
+                self.sh.busy = None;
+                cx.mark_area(self.sh.id, self.sh.lay.title);
+            }
+            match a {
+                Answer::Loaded { path, result, recovered } => {
+                    self.loading = false;
+                    match (result, recovered) {
+                        (Err(e), _) => self.sh.say(cx, format!("{}: {e}", t("lite.office.openFailed")), true),
+                        (Ok(l), Some(r)) => {
+                            let mut d = Doc::opened(*l, r.path.clone(), &r.title, locale());
+                            d.set_dirty();
+                            self.show(cx, d);
+                            self.recover_due = Some(Instant::now());
+                            STORE.drop_recovered(&r);
+                        }
+                        (Ok(l), None) => {
+                            let d = Doc::opened(*l, Some(path.clone()), &files::title_of(&path), locale());
+                            self.show(cx, d);
+                            STORE.touch(&path);
+                            notify_widgets();
+                        }
+                    }
+                }
+                Answer::Locked { file, wrong } => {
+                    self.loading = false;
+                    let name = file.recovered.as_ref().map_or_else(|| files::title_of(&file.path), |r| r.title.clone());
+                    self.locked = Some(file);
+                    self.sh.ask_password(cx, &name, wrong, tag::PASSWORD);
+                }
+                Answer::Asks { path, format, lost } => {
+                    let name = self.title();
+                    self.sh.ask_lost(cx, &name, &lost, tag::LOST);
+                    self.pending = Some((path, format));
+                }
+                Answer::Saved { path, format, rev, result } => match result {
+                    Ok(w) => {
+                        STORE.drop_recovery(&self.d.slot());
+                        self.d.saved(&path, format, *w, rev);
+                        self.saved_at = Some(files::now());
+                        STORE.touch(&path);
+                        notify_widgets();
+                        cx.set_title(self.sh.id, &format!("{} – Calc", self.title()));
+                        self.sync(cx);
+                        if let Some(n) = self.next.take() {
+                            self.go(cx, n);
+                        }
+                    }
+                    Err(e) => {
+                        self.next = None;
+                        self.sh.say(cx, format!("{}: {e}", t("lite.office.saveFailed")), true);
+                    }
+                },
+                Answer::Printed(Ok(())) => {}
+                Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
+                Answer::Recovered => {}
+            }
+        }
+    }
+
+    fn write_recovery(&mut self) {
+        self.recover_due = None;
+        if !self.d.dirty() {
+            return;
+        }
+        let (snap, slot, path, title) = (self.d.snap(), self.d.slot(), self.d.path.clone(), self.title());
+        let format = if self.d.format == Format::Xlsx { Format::Xlsx } else { Format::Ods };
+        self.jobs.spawn(move || {
+            if let Some(b) = snap.encode(format).ok().and_then(|w| snap.sealed(&w.bytes, format, true).ok()) {
+                STORE.write_recovery(&slot, path.as_deref(), &title, format.ext(), &b);
+            }
+            Answer::Recovered
+        });
+    }
+
+    // ---------- Layout ----------
+
+    /// The sheet's sizes changed (or another sheet shows): the grid's axes anew.
+    pub fn axes(&mut self) {
+        let i = self.d.wb.active;
+        self.hidden = lite_calc_core::workbook::hidden_rows(self.d.sheet(), &self.d.values[i]);
+        let s = self.d.sheet();
+        let mut w = vec![COL_W; s.cols as usize];
+        for (k, v) in &s.col_widths {
+            if let Some(x) = k.parse::<usize>().ok().and_then(|k| w.get_mut(k)) {
+                *x = *v as f32;
+            }
+        }
+        let mut h = vec![ROW_H; s.rows as usize];
+        for (k, v) in &s.row_heights {
+            if let Some(x) = k.parse::<usize>().ok().and_then(|k| h.get_mut(k.wrapping_sub(1))) {
+                *x = *v as f32;
+            }
+        }
+        for r in &self.hidden {
+            if let Some(x) = h.get_mut(*r as usize - 1) {
+                *x = 0.0;
+            }
+        }
+        let freeze = (s.freeze.rows as usize, s.freeze.cols as usize);
+        self.grid.cols = Axis::new(w.len(), |i| w[i]);
+        self.grid.rows = Axis::new(h.len(), |i| h[i]);
+        self.grid.frozen = (freeze.0.min(h.len()), freeze.1.min(w.len()));
+        self.grid.zoom = self.zoom;
+        self.grid.layout(self.lay_grid);
+    }
+
+    fn place_shell(&mut self) {
+        let acts = view::actions(self);
+        let tools = view::tools(self);
+        self.sh.layout(&acts, &tools);
+    }
+
+    pub fn relayout(&mut self, cx: &mut Cx<Self>) {
+        if self.sh.w <= 0.0 {
+            return;
+        }
+        let last = (self.d.sheet().rows as usize - 1, self.d.sheet().cols as usize - 1);
+        for p in [&mut self.anchor, &mut self.active] {
+            *p = (p.0.min(last.0), p.1.min(last.1));
+        }
+        self.look = self.d.look(self.active.0, self.active.1);
+        (self.sh.title, self.sh.dirty) = (self.title(), self.d.dirty());
+        self.place_shell();
+        view::place(self);
+        self.axes();
+        self.status = view::status(self);
+        cx.mark(self.sh.id);
+    }
+
+    /// After a change of cells: repaints the grid's rows that differ, or all of it.
+    pub fn changed(&mut self, cx: &mut Cx<Self>, sizes: bool) {
+        if self.d.dirty() && self.recover_due.is_none() {
+            self.recover_due = Some(Instant::now() + RECOVERY_AFTER);
+        }
+        let grown = self.grid.rows.len() != self.d.sheet().rows as usize || self.grid.cols.len() != self.d.sheet().cols as usize;
+        if sizes || grown || self.d.sheet().filter.is_some() {
+            self.axes();
+        }
+        cx.mark_area(self.sh.id, self.lay_grid);
+        self.sync(cx);
+    }
+
+    /// The bars and the status follow the selection and the document.
+    pub fn sync(&mut self, cx: &mut Cx<Self>) {
+        let look = self.d.look(self.active.0, self.active.1);
+        let s = self.d.sheet();
+        let lit = (s.filter.is_some(), s.freeze != Default::default());
+        if look != self.look || lit != self.lit {
+            (self.look, self.lit) = (look, lit);
+            cx.mark_area(self.sh.id, self.sh.lay.format);
+        }
+        let title = self.title();
+        if self.sh.dirty != self.d.dirty() || self.sh.title != title {
+            (self.sh.dirty, self.sh.title) = (self.d.dirty(), title);
+            self.place_shell();
+        }
+        cx.mark_area(self.sh.id, (0.0, 0.0, self.sh.w, HEADER));
+        cx.mark_area(self.sh.id, self.lay_bar);
+        let st = view::status(self);
+        if st != self.status {
+            self.status = st;
+            cx.mark_area(self.sh.id, self.sh.lay.status);
+        }
+    }
+
+    /// Moves the selection: only what it leaves and enters is painted again.
+    pub fn select(&mut self, cx: &mut Cx<Self>, anchor: (usize, usize), active: (usize, usize), reveal: bool) {
+        let was = (self.anchor, self.active);
+        if self.chart.take().is_some() {
+            cx.mark_area(self.sh.id, self.lay_grid);
+        }
+        let old = self.sel();
+        (self.anchor, self.active) = (anchor, active);
+        let new = self.sel();
+        if was != (anchor, active) {
+            for b in [old, new] {
+                if let Some(r) = self.grid.shown(b) {
+                    cx.mark_area(self.sh.id, r);
+                }
+            }
+            // The headers tell the rows and columns.
+            let g = self.lay_grid;
+            cx.mark_area(self.sh.id, (g.0, g.1, g.2, lite_ui::grid::HEAD_H * self.zoom + 1.0));
+            cx.mark_area(self.sh.id, (g.0, g.1, lite_ui::grid::HEAD_W * self.zoom + 1.0, g.3));
+        }
+        if reveal && self.grid.reveal(active.0, active.1) {
+            cx.mark_area(self.sh.id, g_rect(self));
+        }
+        self.sync(cx);
+    }
+
+    pub fn set_zoom(&mut self, cx: &mut Cx<Self>, z: f32) {
+        self.zoom = z.clamp(0.5, 2.0);
+        self.axes();
+        self.status = view::status(self);
+        cx.mark(self.sh.id);
+    }
+
+    pub fn show_sheet(&mut self, cx: &mut Cx<Self>, i: usize) {
+        input::commit(self, cx);
+        self.d.show_sheet(i);
+        (self.anchor, self.active) = ((0, 0), (0, 0));
+        self.chart = None;
+        self.relayout(cx);
+        self.grid.jump(0.0, 0.0);
+    }
+
+    pub fn command(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        let msg = msg.trim();
+        if let Some(p) = msg.strip_prefix("open ") {
+            let p = PathBuf::from(p.trim());
+            if self.d.path.as_ref() != Some(&p) || !self.d.dirty() {
+                self.leave(cx, Next::Open(p));
+            }
+        } else if let Some(p) = msg.strip_prefix("changed ") {
+            if self.d.path.as_deref() == Some(Path::new(p.trim())) && !self.d.dirty() {
+                self.load(cx, PathBuf::from(p.trim()), None);
+            }
+        } else if msg == "new" {
+            self.leave(cx, Next::New);
+        } else if let Some(d) = msg.strip_prefix("debug ") {
+            input::debug(self, cx, d);
+        }
+    }
+}
+
+fn g_rect(me: &Calc) -> R {
+    me.lay_grid
+}
+
+impl App for Calc {
+    fn paint(&mut self, _id: Id, cv: &mut Canvas) {
+        view::paint(self, cv);
+        if !self.traced {
+            self.traced = true;
+            if std::env::var_os("LITE_CALC_TRACE").is_some() {
+                eprintln!("{APP}: first frame {} ms after start", self.started.elapsed().as_millis());
+            }
+        }
+    }
+
+    fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
+        self.sh.resized(w, h);
+        self.relayout(cx);
+    }
+
+    fn close_requested(&mut self, cx: &mut Cx<Self>, _id: Id) {
+        self.leave(cx, Next::Close);
+    }
+
+    fn pointer(&mut self, cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
+        let (acts, tools) = (view::actions(self), view::tools(self));
+        let e = self.sh.pointer(cx, ev, &acts, &tools);
+        if !input::event(self, cx, e) {
+            input::pointer(self, cx, ev);
+        }
+    }
+
+    fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        let e = self.sh.key(cx, k);
+        if !input::event(self, cx, e) {
+            input::key(self, cx, k);
+        }
+    }
+
+    fn key_repeat(&self) -> bool {
+        true
+    }
+
+    fn focus(&mut self, cx: &mut Cx<Self>, _id: Id, on: bool) {
+        if on && !self.d.dirty() && !self.loading {
+            if let (Some(p), Some(m)) = (self.d.path.clone(), self.d.mtime) {
+                if files::mtime(&p).is_some_and(|n| n != m) {
+                    self.load(cx, p, None);
+                }
+            }
+        }
+        if !on && self.recover_due.is_some() {
+            self.write_recovery();
+        }
+    }
+
+    fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        self.command(cx, msg);
+    }
+
+    fn tick(&mut self, cx: &mut Cx<Self>) {
+        while let Some(e) = self.sh.tick(cx) {
+            input::event(self, cx, e);
+        }
+        if self.grid.running() {
+            cx.mark_area(self.sh.id, self.lay_grid);
+        }
+        if self.recover_due.is_some_and(|d| Instant::now() >= d) && self.jobs.running == 0 {
+            self.write_recovery();
+        }
+    }
+
+    fn animating(&self, _id: Id) -> bool {
+        self.sh.animating() || self.grid.running()
+    }
+
+    fn wake_in(&self) -> Option<Duration> {
+        let due = self.recover_due.filter(|_| self.jobs.running == 0).map(|d| d.saturating_duration_since(Instant::now()));
+        due.into_iter().chain(self.sh.wake_in()).min()
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        let mut v = vec![self.jobs.fd()];
+        if let Some(c) = &self.sh.clip {
+            v.push(c.fd());
+            v.extend(c.paste_fd());
+        }
+        v
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        if index == 0 {
+            return self.answers(cx);
+        }
+        let Some(c) = self.sh.clip.as_mut() else { return };
+        if index == 1 {
+            c.dispatch();
+        } else if let Some(s) = c.paste_ready() {
+            input::pasted(self, cx, s);
+        }
+    }
+
+    fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
+        lite_ui::chrome::numbered(lite_ui::chrome::from_actions(&view::actions(self)))
+    }
+
+    fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
+        if let Some(a) = lite_ui::chrome::pick(lite_ui::chrome::from_actions(&view::actions(self)), n) {
+            input::act(self, cx, a);
+        }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        self.relayout(cx);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // `lite-calc --mcp`: the assistant's tools on stdin and stdout, no window.
+    if args.first().map(String::as_str) == Some(lite_mcp::FLAG) {
+        std::process::exit(mcp::run());
+    }
+    let started = Instant::now();
+    lite_core::theme::init();
+    i18n::load(APP, include_str!("../i18n/en.json"));
+    lite_office::load_strings();
+    if args.first().map(String::as_str) == Some("--widgets") {
+        return widget::run();
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let cmds: Vec<String> = args
+        .iter()
+        .map(|a| if a == "new" || a == "show" || a.starts_with("open ") || a.starts_with("debug ") { a.clone() } else { format!("open {}", cwd.join(a.strip_prefix("file://").unwrap_or(a)).display()) })
+        .collect();
+    if app::send(APP, cmds.first().map_or("show", String::as_str)) {
+        for c in cmds.iter().skip(1) {
+            app::send(APP, c);
+        }
+        return;
+    }
+    app::run(APP, |cx: &mut Cx<Calc>| {
+        let id = cx.open_window(WindowSpec { app_id: APP, title: "Calc".to_string(), size: (980, 640), min_size: (320, 320) });
+        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let mut me = Calc::new(id, started);
+        for c in &cmds {
+            me.command(cx, c);
+        }
+        me.recover = STORE.recoverable();
+        if let (Some(r), true) = (me.recover.first().cloned(), !me.loading) {
+            me.sh.ask_recover(cx, &r.title, tag::RECOVER);
+        }
+        me
+    });
+}
+
+/// Events the shell hands on.
+pub type Event = Ev<Act>;

@@ -1,0 +1,19 @@
+[package]
+name = "lite-calc-core"
+version = "0.1.8"
+edition = "2021"
+description = "Core of lite-calc: Spreadsheet calculator: workbooks with several sheets, formulas, formats and charts, editable in the Calc window"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_calc_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["office"] }

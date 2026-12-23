@@ -1,0 +1,18 @@
+{
+  "lite.games.title": "{game} har brug for grafikkortet",
+  "lite.games.slowTitle": "{game} ville være langsomt her",
+  "lite.games.card": "grafikkortet",
+  "lite.games.noCard": "Systemet kan ikke se noget grafikkort i denne computer. I en virtuel maskine skal 3D-acceleration slås til i dens indstillinger.",
+  "lite.games.noDriver": "Systemet styrer ikke {card}: firmwaren mangler sandsynligvis.",
+  "lite.games.noAccess": "Du har endnu ikke lov til at bruge {card}.",
+  "lite.games.noLibraries": "Programmerne, der tegner med {card}, er ikke installeret eller ikke komplette.",
+  "lite.games.software": "{card} bruges ikke: processoren ville tegne alt, nogle få billeder i sekundet.",
+  "lite.games.run": "Kør dette i en terminal:",
+  "lite.games.byHand": "Installér grafikkortets driver med systemets pakkehåndtering.",
+  "lite.games.restart": "Genstart derefter computeren.",
+  "lite.games.logout": "Log derefter ud og ind igen.",
+  "lite.games.copy": "Kopiér",
+  "lite.games.copied": "Kopieret",
+  "lite.games.tryAgain": "Prøv igen",
+  "lite.games.playAnyway": "Spil alligevel"
+}

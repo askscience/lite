@@ -1,0 +1,30 @@
+[package]
+name = "lite-oorbit"
+version = "0.8.1"
+edition = "2021"
+description = "Oorbit: a tiny planet whose society grows from the stone age to space, in real time"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-oorbit"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+# The window that says why the graphics card is not used.
+lite-games = { path = "../../games", version = "0.1.0" }
+# The assistant's model, for Laura's chronicle (HTTPS included).
+lite-ai = { path = "../../ai", version = "0.1.0", features = ["net"] }
+# The rules of the game, LiteAura's own crate (crates/sync.py).
+oorbit-sim = { path = "../../crates/oorbit-sim", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a planet read back is the same planet, bit for bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+rustix = { version = "0.38", features = ["event", "process"] }
+libc = "0.2"
+# Reading a planet out of LiteAura's database, on request or at the first start.
+lite-compat = { path = "../../compat", version = "0.1.0", features = ["db"] }
+
+[dev-dependencies]
+tempfile = "3"

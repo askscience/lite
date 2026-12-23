@@ -100,7 +100,7 @@ pub fn place(m: &impl Metrics, x: f32, y: f32, w: f32, row: &Row, lines: &mut Ve
     if !row.desc.is_empty() {
         text::wrap(m, row.desc, DESC, Weight::Regular, text_w, lines);
     }
-    let text_h = 19.0 + lines.len() as f32 * DESC_LINE;
+    let text_h = theme::line(19.0) + lines.len() as f32 * theme::line(DESC_LINE);
     let tx = x + PAD_X;
     if stacked {
         let cw = cw.min(inner);
@@ -183,16 +183,16 @@ pub fn paint_row(cv: &mut Canvas, text: &mut Text, p: &Placed, row: &Row, lines:
     if found > 0.0 {
         fill_rrect(cv, r.0 + 2.0, r.1 + 2.0, r.2 - 4.0, r.3 - 4.0, th.num("style.control_radius"), fade(th.color("palette.accent"), 0.22 * found));
     }
-    let text_h = 19.0 + lines.len() as f32 * DESC_LINE;
+    let text_h = theme::line(19.0) + lines.len() as f32 * theme::line(DESC_LINE);
     let top = if p.stacked { r.1 + PAD_Y } else { r.1 + ((r.3 - text_h) / 2.0).max(PAD_Y) };
-    text.draw_fit(cv, row.title, p.text_x, (top + 14.0).round(), TITLE, Weight::Medium, th.color("palette.text"), p.text_w);
+    text.draw_fit(cv, row.title, p.text_x, (top + 14.0 + (theme::line(19.0) - 19.0) / 2.0).round(), TITLE, Weight::Medium, th.color("palette.text"), p.text_w);
     let muted = th.color("palette.muted");
-    let mut y = top + 19.0 + DESC * 0.95;
+    let mut y = top + theme::line(19.0) + DESC * 0.95 + (theme::line(DESC_LINE) - DESC_LINE) / 2.0;
     for &(a, b) in lines {
         if let Some(s) = row.desc.get(a..b) {
             text.draw(cv, s, p.text_x, y.round(), DESC, Weight::Regular, muted);
         }
-        y += DESC_LINE;
+        y += theme::line(DESC_LINE);
     }
 }
 
