@@ -4,4 +4,5 @@ baseurl=https://askscience.github.io/lite-packages/rpm/
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
+metadata_expire=1h
 gpgkey=https://askscience.github.io/lite-packages/lite-archive.asc

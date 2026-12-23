@@ -68,6 +68,9 @@ pub struct Options {
     /// Changes wait for the password and never go on (a polkit that asks
     /// nobody); only `Cancel` ends them.
     pub stall: bool,
+    /// The package list is out of date: installs and updates fail to download
+    /// until a forced `RefreshCache`.
+    pub stale: bool,
 }
 
 /// A change running in the PackageKit double.
@@ -94,6 +97,7 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
     let mut n = 0;
     let mut running: Vec<Running> = Vec::new();
     let mut stalled: Vec<String> = Vec::new();
+    let mut stale = opts.stale;
     let tx_sig = |c: &mut Conn, path: &str, member: &str, body: Vec<Value>| c.emit(path, pk::TX, member, body);
     while !stop.load(Ordering::Relaxed) {
         // Advance running changes.
@@ -199,6 +203,7 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
                         tx_sig(&mut c, &path, "Finished", vec![Value::U32(pk::EXIT_SUCCESS), Value::U32(1)])?;
                     }
                     "RefreshCache" => {
+                        stale &= m.body.first().and_then(Value::as_bool) != Some(true);
                         c.emit_changed(&path, pk::TX, vec![("Status", Value::U32(7)), ("Percentage", Value::U32(50))])?;
                         tx_sig(&mut c, &path, "Finished", vec![Value::U32(pk::EXIT_SUCCESS), Value::U32(1)])?;
                     }
@@ -211,6 +216,11 @@ pub fn serve_packagekit(addr: &str, opts: Options, stop: Arc<AtomicBool>) -> std
                         }
                         if opts.stall {
                             stalled.push(path);
+                            continue;
+                        }
+                        if stale && member != "RemovePackages" {
+                            tx_sig(&mut c, &path, "ErrorCode", vec![Value::U32(pk::ERROR_PACKAGE_DOWNLOAD_FAILED), Value::str("Failed to download packages")])?;
+                            tx_sig(&mut c, &path, "Finished", vec![Value::U32(2), Value::U32(1)])?;
                             continue;
                         }
                         let ids = arg_strs(1);

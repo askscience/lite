@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use lite_store_core::backend::{apk::Apk, packagekit::PackageKit, Backend, Progress};
+use lite_store_core::backend::{apk::Apk, packagekit::PackageKit, Backend, Progress, Stage};
 use lite_store_core::bus::Conn;
 use lite_store_core::mock::{self, Options};
 
@@ -95,6 +95,21 @@ fn packagekit_installs_with_progress() {
     assert_eq!(b.installed().unwrap().get("inkscape").map(String::as_str), Some("1.3.2-1"));
     assert!(b.updates().unwrap().is_empty());
     b.refresh(&mut |_| true).unwrap();
+}
+
+/// The list names a package its repository no longer has (dnf keeps it for two
+/// days): the store fetches the list again and installs, without an error.
+#[test]
+fn packagekit_refreshes_a_stale_list() {
+    let (_bus, mut b) = packagekit(Options { seconds: 0.2, stale: true, ..Default::default() });
+    let mut refreshed = false;
+    b.install(&names(&["gimp".into()]), &mut |p| {
+        refreshed |= p.stage == Stage::Refreshing;
+        true
+    })
+    .unwrap();
+    assert!(refreshed);
+    assert!(b.installed().unwrap().contains_key("gimp"));
 }
 
 #[test]

@@ -121,6 +121,8 @@ pub struct OpError {
 pub const NO_AGENT: &str = "no-agent";
 /// The password was asked but never given within [`AUTH_MAX`].
 pub const AUTH_TIMEOUT: &str = "auth-timeout";
+/// A package of the list could not be fetched: the list may be out of date.
+pub const STALE_LIST: &str = "stale-list";
 
 /// How long an operation waits for the password before giving up.
 pub const AUTH_MAX: std::time::Duration = std::time::Duration::from_secs(300);
