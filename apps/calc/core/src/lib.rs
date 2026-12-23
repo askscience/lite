@@ -4,12 +4,14 @@
 
 pub mod engine;
 pub mod eval;
+pub mod extras;
 pub mod fill;
 pub mod functions;
 pub mod locale;
 pub mod numfmt;
 pub mod ods_chart;
 pub mod ods_io;
+pub mod rules;
 pub mod store;
 pub mod workbook;
 pub mod xlsx;

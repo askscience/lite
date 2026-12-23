@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lite_calc_core::engine::{self, Value};
 use lite_calc_core::numfmt::NumFormat;
-use lite_calc_core::workbook::{hidden_rows, CellFormat, Chart, Filter, Freeze, Sheet, Workbook, MAX_SHEETS};
+use lite_calc_core::workbook::{unseen_rows, CellFormat, Chart, Filter, Freeze, Sheet, Workbook, FONT as FONT_OWN, MAX_SHEETS};
 use lite_calc_core::xlsx as xl;
 use lite_office::xml::{escape, escape_attr, set_attr, unescape, Edits, Xml};
 
@@ -246,7 +246,8 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         add_type(&mut p, STYLES, &format!("{MIME}.spreadsheetml.styles+xml"))?;
     }
     let sheet_src = text(&p, STYLES)?;
-    let mut looks = Looks::new(&sheet_src, &old.iter().filter_map(|e| p.get(&e.path)).map(Vec::as_slice).collect::<Vec<_>>())?;
+    let theme = rels(&p, BOOK).into_iter().find(|r| r.1.ends_with("/theme")).and_then(|r| text(&p, &r.2).ok()).map(|t| xl::Theme::read(&t)).unwrap_or_default();
+    let mut looks = Looks::new(&sheet_src, theme, &old.iter().filter_map(|e| p.get(&e.path)).map(Vec::as_slice).collect::<Vec<_>>())?;
     let mut ids: Vec<u32> = list.iter().filter_map(|e| Xml::parse(&e.1.tag).and_then(|x| num(&x, 0, "sheetId"))).collect();
     // The sheets now: their tag in the workbook, and which of the old ones each is.
     let mut tags: Vec<(String, Option<usize>)> = Vec::new();
@@ -289,8 +290,8 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         formulas |= ch.content.iter().any(|c| [&a.cells, &s.cells].iter().any(|m| m.get(&name(*c)).is_some_and(|r| r.trim_start().starts_with('=')))) || !ch.value.is_empty();
         let mut out = cells(&src, s, &ch, &values[j], (&forms, j), &mut looks)?;
         out = rows_of(&out, a, s, v, &values[j])?;
-        if a.col_widths != s.col_widths {
-            out = columns(&out, &a.col_widths, &s.col_widths)?;
+        if a.col_widths != s.col_widths || a.hidden_cols != s.hidden_cols {
+            out = columns(&out, a, s)?;
         }
         if a.freeze != s.freeze {
             out = freeze(&out, s.freeze)?;
@@ -718,16 +719,15 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let array = array.map(|(r, c)| if (r, c) == (1, 1) { key.clone() } else { format!("{key}:{}", name((p.0 + r - 1, p.1 + c - 1))) });
         let old = at.get(&p).copied();
         let changed = ch.content.contains(&p);
-        // The look: the cell's own, else what its row or column gives if nobody sees it.
+        // The look: the cell's own, else what its row or column gives.
         let was = old.map(|e| num(&x, e, "s").unwrap_or(0));
-        let given = || {
+        let given = {
             let row = rows.get(&p.0).filter(|r| matches!(x.attr(**r, "customFormat").as_deref(), Some("1" | "true"))).and_then(|r| num(&x, *r, "s"));
-            let s = row.or_else(|| cols.iter().find(|c| (c.0..=c.1).contains(&(p.1 + 1))).map(|c| c.2)).unwrap_or(0);
-            if looks.have(s).is_empty() { s } else { 0 }
+            row.or_else(|| cols.iter().find(|c| (c.0..=c.1).contains(&(p.1 + 1))).map(|c| c.2)).unwrap_or(0)
         };
-        let mut style = was.unwrap_or_else(given);
+        let mut style = was.unwrap_or(given);
         if ch.look.contains(&p) || old.is_none() && changed {
-            let mut want = b.formats.get(&key).cloned().unwrap_or_default();
+            let mut want = b.look(&key).cloned().unwrap_or_default();
             if want.num.is_none() && changed {
                 want.num = xl::implied_format(raw);
             }
@@ -736,7 +736,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let s_attr = |tag: &str| if was == Some(style) || was.is_none() && style == 0 { tag.to_string() } else { set_attr(tag, "s", Some(&style.to_string())) };
         let Some(e) = old else {
             let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
-            if body.is_empty() && style == 0 {
+            if body.is_empty() && style == given {
                 continue;
             }
             let mut tag = format!("<{pre}c r=\"{key}\">");
@@ -752,7 +752,7 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let body = if changed {
             let (kind, body) = content(&pre, &out, array.as_deref(), values.get(&key));
             tag = set_attr(&set_attr(&set_attr(&tag, "t", kind), "cm", None), "vm", None);
-            if body.is_empty() && rest.is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
+            if body.is_empty() && rest.is_empty() && looks.have(style).is_empty() && looks.have(given).is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
                 let r = x.range(e);
                 edits.put(r.0, r.1, "");
                 continue;
@@ -882,8 +882,8 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
             want.entry(k.parse().unwrap_or(0)).or_default().0 = Some(b.row_heights.get(k).copied());
         }
     }
-    if a.filter != b.filter {
-        let (x, y) = (hidden_rows(a, was), hidden_rows(b, values));
+    if a.filter != b.filter || a.hidden_rows != b.hidden_rows {
+        let (x, y) = (unseen_rows(a, was), unseen_rows(b, values));
         for r in x.symmetric_difference(&y) {
             want.entry(*r).or_default().1 = Some(y.contains(r));
         }
@@ -936,18 +936,25 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
     e.apply(src).ok_or(Why("overlapping changes"))
 }
 
-fn columns(src: &str, a: &BTreeMap<String, u32>, b: &BTreeMap<String, u32>) -> Done<String> {
+fn columns(src: &str, old: &Sheet, now: &Sheet) -> Done<String> {
+    let (a, b) = (&old.col_widths, &now.col_widths);
+    let flips: Vec<String> = old.hidden_cols.symmetric_difference(&now.hidden_cols).map(u32::to_string).collect();
     let x = xml(src)?;
     let pre = prefix(&x);
     let mut list: Vec<(u32, u32, String)> = kid(&x, 0, "cols").map(|c| x.children(c).filter_map(|c| Some((num(&x, c, "min")?, num(&x, c, "max")?, x.tag(c).trim_end_matches("/>").trim_end_matches('>').to_string() + "/>"))).collect()).unwrap_or_default();
-    for k in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
-        if a.get(k) == b.get(k) {
+    for k in a.keys().chain(b.keys()).chain(&flips).collect::<BTreeSet<_>>() {
+        let flip = flips.contains(k);
+        if a.get(k) == b.get(k) && !flip {
             continue;
         }
         let c = k.parse::<u32>().map_err(|_| Why("a column"))? + 1;
         let i = list.iter().position(|l| (l.0..=l.1).contains(&c));
         let set = |tag: &str| {
-            let t = set_attr(tag, "width", Some(&b.get(k).map_or(9.140625, |w| xl::px_to_width(*w)).to_string()));
+            let t = if flip { set_attr(tag, "hidden", now.hidden_cols.contains(&(c - 1)).then_some("1")) } else { tag.to_string() };
+            if a.get(k) == b.get(k) && lite_office::xml::attrs(&t).any(|a| a.0 == "width" && a.1.parse::<f64>().is_ok_and(|w| w > 0.0)) {
+                return t;
+            }
+            let t = set_attr(&t, "width", Some(&b.get(k).map_or(9.140625, |w| xl::px_to_width(*w)).to_string()));
             set_attr(&set_attr(&t, "customWidth", b.get(k).map(|_| "1")), "bestFit", None)
         };
         match i {
@@ -965,7 +972,7 @@ fn columns(src: &str, a: &BTreeMap<String, u32>, b: &BTreeMap<String, u32>) -> D
             }
             None => {
                 let i = list.iter().position(|l| l.0 > c).unwrap_or(list.len());
-                if b.contains_key(k) {
+                if b.contains_key(k) || flip {
                     list.insert(i, (c, c, set(&format!("<{pre}col/>"))));
                 }
             }
@@ -1060,6 +1067,8 @@ struct Looks<'a> {
     x: Xml<'a>,
     pre: String,
     have: Vec<CellFormat>,
+    /// The font of cells that name none.
+    font: (String, f32),
     /// New fonts, fills, borders, number formats, cell formats.
     new: [Vec<String>; 5],
     made: HashMap<(u32, String), u32>,
@@ -1088,7 +1097,7 @@ fn plain(s: &str) -> String {
 const LISTS: [&str; 5] = ["fonts", "fills", "borders", "numFmts", "cellXfs"];
 
 impl<'a> Looks<'a> {
-    fn new(src: &'a str, sheets: &[&[u8]]) -> Done<Looks<'a>> {
+    fn new(src: &'a str, theme: xl::Theme, sheets: &[&[u8]]) -> Done<Looks<'a>> {
         let x = xml(src)?;
         let pre = prefix(&x);
         // What is asked for past the end of a list looks like nothing: it must not become
@@ -1097,7 +1106,7 @@ impl<'a> Looks<'a> {
         let ends = [most("fontId"), most("fillId"), most("borderId"), 0, sheets.iter().map(|s| last_look(s)).max().unwrap_or(0)];
         // The first ones are what a cell without a look has; two fills are set.
         let ends = [ends[0].max(1), ends[1].max(2), ends[2].max(1), 0, ends[4].max(1)].map(|n| n.min(65_000));
-        Ok(Looks { ends, src, have: xl::read_styles(src), pre, x, new: Default::default(), made: HashMap::new() })
+        Ok(Looks { ends, src, have: xl::read_styles(src, &theme), font: xl::default_font(src).unwrap_or((FONT_OWN.0.into(), FONT_OWN.1)), pre, x, new: Default::default(), made: HashMap::new() })
     }
 
     fn have(&self, xf: u32) -> CellFormat {
@@ -1148,7 +1157,7 @@ impl<'a> Looks<'a> {
         let xfs = self.list(4);
         let mut out = xfs.get(xf as usize).map(|s| plain(s)).unwrap_or_else(|| format!("<{pre}xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"));
         let id = |s: &str, k: &str| Xml::parse(s).and_then(|x| num(&x, 0, k)).unwrap_or(0) as usize;
-        if (have.b, have.i, have.u, have.s, &have.color) != (want.b, want.i, want.u, want.s, &want.color) {
+        if (have.b, have.i, have.u, have.s, &have.color, have.size, &have.font) != (want.b, want.i, want.u, want.s, &want.color, want.size, &want.font) {
             let mut f = self.list(0).get(id(&out, "fontId")).map(|s| plain(s)).unwrap_or_else(|| format!("<{pre}font/>"));
             for (n, was, on) in [("b", have.b, want.b), ("i", have.i, want.i), ("strike", have.s, want.s), ("u", have.u, want.u)] {
                 if was != on {
@@ -1157,6 +1166,16 @@ impl<'a> Looks<'a> {
             }
             if have.color != want.color {
                 f = with_child(&f, "color", want.color.as_ref().map(|c| format!("<{pre}color rgb=\"FF{}\"/>", c.trim_start_matches('#').to_uppercase())).as_deref(), FONT)?;
+            }
+            if have.size != want.size {
+                f = with_child(&f, "sz", Some(&format!("<{pre}sz val=\"{}\"/>", want.size.unwrap_or(self.font.1))), FONT)?;
+            }
+            if have.font != want.font {
+                f = with_child(&f, "name", Some(&format!("<{pre}name val=\"{}\"/>", escape(want.font.as_deref().unwrap_or(&self.font.0)))), FONT)?;
+                // These say which one it was.
+                for k in ["scheme", "family", "charset"] {
+                    f = with_child(&f, k, None, FONT)?;
+                }
             }
             let n = self.add(0, f);
             out = with_attrs(&out, &[("fontId", Some(n.to_string())), ("applyFont", Some("1".into()))])?;
@@ -1173,7 +1192,7 @@ impl<'a> Looks<'a> {
             let (h, w) = (have.border.clone().unwrap_or_default(), want.border.clone().unwrap_or_default());
             for (n, was, now) in [("left", h.left, w.left), ("right", h.right, w.right), ("top", h.top, w.top), ("bottom", h.bottom, w.bottom)] {
                 if was != now {
-                    b = with_child(&b, n, Some(&now.map_or(format!("<{pre}{n}/>"), |s| format!("<{pre}{n} style=\"{s}\"><{pre}color auto=\"1\"/></{pre}{n}>"))), BORDER)?;
+                    b = with_child(&b, n, Some(&now.map_or(format!("<{pre}{n}/>"), |s| format!("<{pre}{n}{}</{pre}{n}>", xl::border_body(&s, &pre)))), BORDER)?;
                 }
             }
             let n = self.add(2, b);
@@ -1183,7 +1202,7 @@ impl<'a> Looks<'a> {
             let n = self.number(want.num.as_ref());
             out = with_attrs(&out, &[("numFmtId", Some(n.to_string())), ("applyNumberFormat", Some("1".into()))])?;
         }
-        if (&have.align, &have.valign, have.wrap) != (&want.align, &want.valign, want.wrap) {
+        if (&have.align, &have.valign, have.wrap, have.turn, have.indent) != (&want.align, &want.valign, want.wrap, want.turn, want.indent) {
             let x = xml(&out)?;
             let mut al = kid(&x, 0, "alignment").map_or(format!("<{pre}alignment/>"), |a| x.whole(a).to_string());
             if have.align != want.align {
@@ -1194,6 +1213,15 @@ impl<'a> Looks<'a> {
             }
             if have.wrap != want.wrap {
                 al = with_attrs(&al, &[("wrapText", want.wrap.then(|| "1".to_string()))])?;
+            }
+            if have.turn != want.turn {
+                al = with_attrs(&al, &[("textRotation", xl::rotation(want.turn))])?;
+            }
+            if have.indent != want.indent {
+                al = with_attrs(&al, &[("indent", (want.indent > 0).then(|| want.indent.to_string()))])?;
+                if want.align.is_none() && want.indent > 0 {
+                    al = with_attrs(&al, &[("horizontal", Some("left".into()))])?;
+                }
             }
             out = with_attrs(&with_child(&out, "alignment", Some(&al), &["alignment", "protection", "extLst"])?, &[("applyAlignment", Some("1".into()))])?;
         }
@@ -1388,6 +1416,8 @@ fn place(x: &Xml, el: usize, old: &Chart, new: &Chart, s: &Sheet, e: &mut Edits)
     Ok(())
 }
 
+const NAMES: [(&str, &str); 2] = [("xmlns:c", "http://schemas.openxmlformats.org/drawingml/2006/chart"), ("xmlns:a", "http://schemas.openxmlformats.org/drawingml/2006/main")];
+
 /// A chart's part with another title, another range or another kind.
 fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Done<String> {
     let mut out = src.to_string();
@@ -1408,6 +1438,9 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
             let m = xml(&made)?;
             let mc = kid(&m, 0, "chart").ok_or(Why("not a chart"))?;
             let fresh = kid(&m, mc, "title").map_or("", |t| m.whole(t));
+            // Its names are declared where it stands.
+            let fresh = if fresh.is_empty() { String::new() } else { with_attrs(fresh, &NAMES.map(|(k, v)| (k, Some(v.to_string()))))? };
+            let fresh = fresh.as_str();
             match title {
                 Some(t) => {
                     let r = x.range(t);
@@ -1476,7 +1509,7 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
                 let at = fresh.find("<c:varyColors").and_then(|p| fresh[p..].find("/>").map(|e| p + e + 2)).ok_or(Why("not a chart"))?;
                 fresh.insert_str(at, &own);
             }
-            let whole = with_attrs(&fresh, &[("xmlns:c", Some("http://schemas.openxmlformats.org/drawingml/2006/chart".into())), ("xmlns:a", Some("http://schemas.openxmlformats.org/drawingml/2006/main".into()))])?;
+            let whole = with_attrs(&fresh, &NAMES.map(|(k, v)| (k, Some(v.to_string()))))?;
             e.put(r.0, r.1, whole);
         }
     }
