@@ -521,6 +521,9 @@ impl View {
                 self.body_hits.extend(hits.into_iter().map(|(r, h)| (r, Hit::Ai(h))));
                 let base = self.body.1 - self.scroll.offset();
                 self.marks.extend(marks.into_iter().map(|(k, y, h)| (k, y - base, h)));
+                if self.ai.inside_models() {
+                    return end;
+                }
                 self.paint_voice_link(cv, x, w, end)
             }
             Cat::Voice => {
@@ -1102,6 +1105,9 @@ impl SettingsApp {
                 return;
             }
             Some(Hit::Ai(h)) => {
+                if matches!(h, AiHit::Local(assistant::L::Open | assistant::L::Back | assistant::L::Get | assistant::L::Engine | assistant::L::Song)) {
+                    self.v.scroll.jump(0.0);
+                }
                 if self.v.ai.click(h, &self.v.text, x, self.v.win) {
                     self.v.fx.reset();
                     self.mark(cx);
@@ -1713,6 +1719,12 @@ fn main() {
     }
     if arg == Some(lite_ai::ollama::daemon::FLAG) {
         std::process::exit(lite_ai::ollama::daemon::run());
+    }
+    if arg == Some(lite_ai::local::jobs::FLAG) {
+        std::process::exit(lite_ai::local::jobs::run());
+    }
+    if arg == Some(lite_ai::local::server::FLAG) {
+        std::process::exit(lite_ai::local::server::run(args.get(1).map_or("", String::as_str)));
     }
     // The settings by name, for the launcher's search.
     if arg == Some("index") {

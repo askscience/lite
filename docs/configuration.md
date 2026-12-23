@@ -9,6 +9,7 @@
 | `~/.config/lite/ai.json` | lite-settings (Assistant), lite-chat (mode 0600) | lite-chat, lite-settings ([ai.md](ai.md)) |
 | `~/.config/lite/chat.conf` | lite-chat (mode 0600) | lite-chat |
 | `~/.local/share/lite/ollama/` | lite-settings (the Ollama Lite downloaded, its models and log) | `lite-settings --ollama-daemon` |
+| `~/.local/share/lite/models/`, `llama/`, `runtime/`, `yue2/` | lite-settings (downloaded models and engines, [ai.md](ai.md#local-models)) | `lite-settings --models-daemon`, `--llama-daemon`, lite-studio |
 | `~/.config/lite/theme.json` | lite-theme, the user | every Lite app (watched) |
 | `~/.config/lite/themes/<id>.json` | lite-theme (save as), the user | every Lite app (watched) |
 | `~/.local/share/lite/chat/` | lite-chat (mode 0600) | lite-chat |

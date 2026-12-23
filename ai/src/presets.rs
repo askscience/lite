@@ -7,7 +7,8 @@
 //! saved setups, the same `/models` listing. A preset only fills the base URL
 //! and a starting model; [`find`] recognises a URL a user typed by hand.
 //!
-//! Local servers (LM Studio, llama.cpp, vLLM) are offered only where a local
+//! Local servers (Lite's own downloaded models, LM Studio, llama.cpp, vLLM)
+//! are offered only where a local
 //! model can run ([`offered`]): never on the netbook class, where only remote
 //! services make sense.
 
@@ -48,6 +49,7 @@ pub const PRESETS: &[Preset] = &[
     Preset { id: "gemini", name: "Google Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", kind: Kind::Remote, key_url: "https://aistudio.google.com/apikey" },
     Preset { id: "xai", name: "xAI", base_url: "https://api.x.ai/v1", model: "", kind: Kind::Remote, key_url: "https://console.x.ai" },
     Preset { id: "together", name: "Together AI", base_url: "https://api.together.xyz/v1", model: "", kind: Kind::Remote, key_url: "https://api.together.ai/settings/api-keys" },
+    Preset { id: "lite", name: "Lite", base_url: "http://127.0.0.1:8093/v1", model: "", kind: Kind::Local, key_url: "" },
     Preset { id: "lmstudio", name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", model: "", kind: Kind::Local, key_url: "" },
     Preset { id: "llamacpp", name: "llama.cpp server", base_url: "http://127.0.0.1:8080/v1", model: "", kind: Kind::Local, key_url: "" },
     Preset { id: "vllm", name: "vLLM", base_url: "http://127.0.0.1:8000/v1", model: "", kind: Kind::Local, key_url: "" },

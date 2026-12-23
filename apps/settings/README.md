@@ -17,6 +17,8 @@ lite-settings --tailscale-daemon                     # the private Tailscale's s
 lite-settings assistant                              # the Assistant page
 lite-settings voice                                  # the Voice page
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded (Start, the chat)
+lite-settings --models-daemon                        # downloads of models and engines, while there are any
+lite-settings --llama-daemon MODEL                   # llama.cpp with a model of this computer (the chat)
 ```
 
 - **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-settings.sock`): `open [CATEGORY]`, `close`, `toggle [CATEGORY]`, `reload` (pins changed from the dock or the launcher), `tailscale [TARGET]` (the Tailscale page), `assistant` (the Assistant page; it sends lite-chat `reload` after each change), `voice` (the Voice page), `voice ...` (the voice daemon's answers to that page), `debug cat NAME|search TEXT|click X Y|scroll DY|type TEXT|key enter|esc|backspace|tab` (screenshot tests in a headless sway, which has no pointer).
