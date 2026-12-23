@@ -122,7 +122,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-<<<<<<< HEAD
       # What the headless tests need (scripts/lock-test.py --bin): the pointer and
       # keyboard stand-ins, and a lock screen that takes a test password.
       - name: Programs for the headless tests
@@ -141,7 +140,8 @@ jobs:
         with:
           name: lite-test-bin
           path: test-bin/
-=======
+          retention-days: 3
+
       # For runs on files that stay out of the repository (scripts/office-corpus.py):
       # [tests: lite-word lite-calc] in the message keeps the test programs of these.
       - name: Test programs
@@ -166,7 +166,6 @@ jobs:
           name: lite-tests
           path: tests-bin/
           if-no-files-found: error
->>>>>>> origin/work/office
           retention-days: 3
 
       - name: Test
