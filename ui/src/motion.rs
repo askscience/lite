@@ -53,6 +53,9 @@ const GROW: f32 = 0.985;
 const STAGGER: Duration = Duration::from_millis(16);
 const STAGGER_MOST: Duration = Duration::from_millis(140);
 
+/// Between two steps of the light over loading blocks.
+const GLOW: Duration = Duration::from_millis(80);
+
 /// How much motion this machine gets.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Level {
@@ -113,6 +116,8 @@ struct Part {
 /// What a surface's controls said while it was painted, and what moves on it.
 #[derive(Default)]
 pub(crate) struct Stage {
+    /// When the loading blocks take their next step.
+    glow: Option<Instant>,
     /// Something was painted before: only then a thing can be new.
     ready: bool,
     before: Vec<Layer>,
@@ -534,6 +539,20 @@ impl Stage {
         None
     }
 
+    /// How long until the loading blocks take their next step.
+    pub(crate) fn glow_in(&self) -> Option<Duration> {
+        self.glow.map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The loading blocks to paint again, when their step is due.
+    pub(crate) fn glow(&mut self) -> Vec<R> {
+        if self.glow_in() != Some(Duration::ZERO) {
+            return Vec::new();
+        }
+        self.glow = None;
+        self.parts.iter().filter(|p| p.told.is_nan()).map(|p| p.r).collect()
+    }
+
     /// The parts that move by themselves: the switch or the strip that was pressed.
     fn running(&self) -> Vec<R> {
         self.parts.iter().filter(|p| p.a.running()).map(|p| p.r).collect()
@@ -541,7 +560,9 @@ impl Stage {
 
     /// The areas to paint again for the next frame (logical), none when all is at rest.
     pub(crate) fn moving(&mut self) -> Vec<R> {
-        let mut out: Vec<R> = self.parts.iter().filter(|p| p.told.is_nan() || p.a.running()).map(|p| inflate(p.r, 2.0)).collect();
+        let mut out: Vec<R> = self.parts.iter().filter(|p| p.a.running()).map(|p| inflate(p.r, 2.0)).collect();
+        // The light over loading blocks is slow: a few steps a second show it all.
+        self.glow = self.parts.iter().any(|p| p.told.is_nan()).then(|| self.glow.unwrap_or_else(|| Instant::now() + GLOW));
         if let Some((r, a)) = &self.press {
             if a.running() {
                 out.push(inflate(*r, 1.0));
@@ -1258,6 +1279,22 @@ mod tests {
         assert!(paint(&mut s, &[WHOLE], |cv| { menu(cv); widgets::switch(cv, 20.0, 20.0, 1.0) }).0.is_none());
         assert!(s.moving().is_empty());
         theme::test_put(old);
+    }
+
+    #[test]
+    fn loading_blocks_step_a_few_times_a_second_and_then_rest() {
+        let mut s = Stage::default();
+        s.parts.push(Part { key: (0, 0, u32::MAX), r: MENU, a: Anim::new(0.0), told: f32::NAN, seen: true });
+        assert!(s.moving().is_empty(), "no frame of its own");
+        assert!(s.glow_in().is_some_and(|d| d > Duration::ZERO && d <= GLOW));
+        assert!(s.glow().is_empty(), "not yet");
+        s.glow = Some(Instant::now());
+        assert_eq!(s.glow(), vec![MENU]);
+        assert!(s.glow_in().is_none(), "the next step is told by the paint");
+        // They are gone: what came is painted over them.
+        paint(&mut s, &[WHOLE], page);
+        s.moving();
+        assert!(s.glow_in().is_none());
     }
 
     #[test]

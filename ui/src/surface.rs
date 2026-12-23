@@ -354,6 +354,21 @@ impl Surface {
         self.rest();
     }
 
+    /// How long until loading blocks take their next step; none while the window is
+    /// hidden (its last frame callback is still out).
+    pub(crate) fn glow_in(&self) -> Option<std::time::Duration> {
+        if self.frame_pending() { None } else { self.stage.glow_in() }
+    }
+
+    /// Marks the loading blocks whose step is due.
+    pub(crate) fn glow(&mut self) {
+        if self.glow_in().is_some() {
+            for r in self.stage.glow() {
+                self.invalidate(r);
+            }
+        }
+    }
+
     /// Whether the last frame callback has not come back yet.
     pub fn frame_pending(&self) -> bool {
         self.frame.0.load(Ordering::Acquire)
@@ -519,7 +534,8 @@ impl Surface {
         for r in &parts {
             self.invalidate(*r);
         }
-        if animate || self.turn.is_some() || !parts.is_empty() {
+        // Loading blocks wait for their next step too, and stand still while hidden.
+        if animate || self.turn.is_some() || !parts.is_empty() || self.stage.glow_in().is_some() {
             self.request_frame(qh);
         }
         self.wl.commit();

@@ -1145,6 +1145,7 @@ impl<A: App> Runtime<A> {
                     }
                 }
             }
+            w.ui.glow();
             if w.configured && w.ui.ready() && !w.window.as_ref().is_some_and(|r| r.asking) {
                 let animate = app.animating(id) || w.ui.paced() || w.enter.is_some();
                 let nav = &mut self.cx.nav;
@@ -1405,6 +1406,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         }
         if let Some(at) = rt.cx.menu_watch.as_ref().and_then(|w| w.due) {
             let ms = at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
+        }
+        if let Some(d) = rt.cx.wins.iter().flatten().filter_map(|w| w.ui.glow_in()).min() {
+            let ms = d.as_millis() as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         let (wl_ready, sock_ready, theme_ready, extra, glass_ready, drop_ready) = {
