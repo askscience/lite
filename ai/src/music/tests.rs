@@ -142,7 +142,7 @@ fn this_computer_says_what_is_missing_and_runs_a_stub_engine() {
 
 #[test]
 fn a_download_takes_what_is_missing_and_nothing_else() {
-    use crate::local::jobs::After;
+    use crate::downloads::jobs::After;
     let d = tempfile::tempdir().unwrap();
     let p = MusicProfile { kind: Kind::Local, path: "/nowhere/ace-server".into(), models: d.path().to_string_lossy().into(), ..Default::default() };
     if yue2::portable() {
@@ -150,7 +150,7 @@ fn a_download_takes_what_is_missing_and_nothing_else() {
         assert_eq!((j.id.as_str(), j.items.len()), ("yue2/q8_0", 9));
         assert!(j.items.iter().all(|i| i.want.url.starts_with("https://") && i.want.sha256.len() == 64 && i.copies.is_empty()));
         assert_eq!(j.items.iter().filter(|i| i.after == After::VaeTile).count(), 1);
-        assert!(matches!(&j.items[0].after, After::Unpack(p) if p.exe == "ace-server" && p.runtime.len() == 5));
+        assert!(matches!(&j.items[0].after, After::Unpack(p) if p.exe == "ace-server"));
     }
     // An engine and the shared files are there: they are linked, one is fetched.
     let engine = d.path().join("ace-server");

@@ -1,16 +1,20 @@
 //! Settings › Assistant › Music: who writes songs for Studio, with the look
 //! of the chat's provider above it. It starts with None, offers every way on
 //! every machine and says the plain facts of each (size, memory, time, price,
-//! terms); the test asks for nothing that costs.
+//! terms); the test asks for nothing that costs. YuE2 is downloaded here, as
+//! in LiteAura: Compact or Studio, with what they need.
 
 use lite_ai::config::Config;
+use lite_ai::downloads::jobs::{self, Ask, Job};
 use lite_ai::music::custom::Descriptor;
 use lite_ai::music::{self, yue2, Kind, Music, MusicProfile, Per, KINDS, READ_ON};
-use lite_core::theme::{c, fg};
+use lite_core::theme::{c, dim, fg};
 use lite_ui::button::{tool_button, Button, ButtonKind};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::field::{hint, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::{i18n, icon, icons, Canvas, Text, Weight, R};
+
+use crate::download;
 
 use super::{save_icon, tr, Action, AiHit, Dialog, Page, Req, Sel, Snap, F, BTN_H, GAP, ICON_BTN};
 
@@ -72,6 +76,8 @@ impl Change {
 pub struct Seen {
     missing: Option<&'static str>,
     here: Option<yue2::Here>,
+    /// Lite downloaded the size in use.
+    own: bool,
     file: Option<Result<Descriptor, String>>,
 }
 
@@ -81,9 +87,46 @@ impl Seen {
         Seen {
             missing: p.missing(),
             here: (p.kind == Kind::Local).then(|| yue2::Here::of(p)),
+            own: p.kind == Kind::Local && yue2::downloaded().contains(&p.model()),
             file: (p.kind == Kind::Custom && !p.path.trim().is_empty()).then(|| Descriptor::load(&p.path)),
         }
     }
+}
+
+/// The engine of this computer, as it is set up.
+fn yue(cfg: &Config) -> MusicProfile {
+    cfg.music.profiles.iter().find(|p| p.kind == Kind::Local).cloned().unwrap_or(MusicProfile { kind: Kind::Local, ..MusicProfile::default() })
+}
+
+/// Starts the download of a size of YuE2; the toast to show.
+pub fn download(model: &str) -> Option<(String, bool)> {
+    let mut p = yue(&Config::load());
+    // A folder written by hand that lacks something would hide what is downloaded.
+    let here = yue2::Here::with(&p, model);
+    let (path, models) = (here.engine.is_none() && !p.path.is_empty(), !here.missing.is_empty() && !p.models.is_empty());
+    if path || models {
+        let _ = lite_ai::config::update(|c| {
+            for q in c.music.profiles.iter_mut().filter(|q| q.kind == Kind::Local) {
+                if path {
+                    q.path.clear();
+                }
+                if models {
+                    q.models.clear();
+                }
+            }
+        });
+        p = yue(&Config::load());
+    }
+    let job: Job = yue2::job(&p, model)?;
+    download::ask(&Ask::Add(Box::new(job))).err().map(|e| (e, true))
+}
+
+/// Deletes a size Lite downloaded.
+pub fn delete(model: &str) -> Option<(String, bool)> {
+    Some(match yue2::delete(model) {
+        Ok(n) => (download::freed(n), false),
+        Err(e) => (e.to_string(), true),
+    })
 }
 
 /// Asks whether the one in use answers: the message, and whether it is bad.
@@ -135,6 +178,12 @@ pub fn options(sel: Sel, cfg: &Config, values: &mut Vec<String>, labels: &mut Ve
                 labels.push(setup_label(p));
             }
         }
+        _ if cfg.music.current().is_some_and(|p| p.kind == Kind::Local) => {
+            for ((m, bytes), k) in yue2::LANGUAGE_MODELS.into_iter().zip(["settings.music.quality.q4", "settings.music.quality.q8"]) {
+                values.push(m.to_string());
+                labels.push(format!("{} · {}", i18n::t(k), download::size(bytes)));
+            }
+        }
         _ => {
             for m in cfg.music.current().map_or(&[][..], |p| music::models(p.kind)) {
                 values.push(m.to_string());
@@ -173,8 +222,8 @@ impl Page {
         }
     }
 
-    pub(super) fn click_music(&mut self, hit: AiHit, cfg: &Config, text: &Text, win: (f32, f32)) {
-        let Some(p) = cfg.music.current() else { return };
+    pub(super) fn click_music(&mut self, hit: AiHit, s: &Snap, text: &Text, win: (f32, f32)) {
+        let Some(p) = s.cfg.music.current() else { return };
         match hit {
             AiHit::MusicSave => {
                 let mut d = Prompt::new(tr("setupName").into(), &setup_label(p), i18n::t("common.ok"), i18n::t("common.cancel"));
@@ -191,6 +240,17 @@ impl Page {
                 self.testing = true;
                 self.tested = None;
                 self.send(Req::MusicTest);
+            }
+            AiHit::SongGet => self.act(Action::SongGet(p.model().to_string())),
+            AiHit::SongDelete => {
+                let mut d = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", "YuE2")]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                d.layout(text, win.0, win.1);
+                self.dialog = Some(Dialog::SongDelete(d, p.model().to_string()));
+            }
+            AiHit::Song(ctl) => {
+                if let Some(j) = jobs::of(&s.jobs, yue2::FAMILY) {
+                    self.act(Action::Download(ctl.ask(j)));
+                }
             }
             AiHit::MusicLink(url) => {
                 crate::tailscale::open_url(url);
@@ -234,7 +294,7 @@ impl Page {
 
         let facts = p.kind.facts();
         match p.kind {
-            Kind::Local => y = self.music_local(cv, text, x, w, y, &s.music, hits),
+            Kind::Local => y = self.music_local(cv, text, x, w, y, &p, s, hover, hits),
             Kind::Server => {
                 y = self.text_field(cv, text, (x, y, w), w, F::MusicUrl, t("address"), "http://192.168.1.10:8085", hits) + GAP - 6.0;
                 y = self.text_field(cv, text, (x, y, w), w, F::MusicKey, t("keyOptional"), "", hits) + GAP - 6.0;
@@ -245,7 +305,7 @@ impl Page {
                 y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", facts.key_url.trim_start_matches("https://"))]), false, &mut self.lines) + GAP - 6.0;
             }
         }
-        if music::models(p.kind).len() > 1 {
+        if p.kind != Kind::Local && music::models(p.kind).len() > 1 {
             y = self.label(cv, text, x, y, w, tr("model"));
             self.select(cv, text, (x, y, w, CONTROL_H), Sel::MusicModel, p.model(), hover, hits);
             y += CONTROL_H + 4.0;
@@ -289,28 +349,65 @@ impl Page {
         let line = if self.testing { Some((t("testing").to_string(), false)) } else { self.tested.clone() };
         if let Some((msg, bad)) = line {
             y += hint(cv, text, x, y, w, &msg, bad, &mut self.lines);
-        } else if let Some(k) = s.music.missing {
+        } else if let Some(k) = s.music.missing.filter(|_| p.kind != Kind::Local || jobs::of(&s.jobs, yue2::FAMILY).is_none()) {
             y += hint(cv, text, x, y, w, i18n::t(k), false, &mut self.lines);
         }
         y + GAP
     }
 
-    /// The engine on this computer: where it is, and the plain facts.
+    /// The engine on this computer: its size with the download, the plain
+    /// facts, and where it is.
     #[allow(clippy::too_many_arguments)]
-    fn music_local(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, seen: &Seen, hits: &mut Vec<(R, AiHit)>) -> f32 {
-        let here = seen.here.clone().unwrap_or_default();
+    fn music_local(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, p: &MusicProfile, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        let here = s.music.here.clone().unwrap_or_default();
+        let ready = here.engine.is_some() && here.missing.is_empty();
+        let offered = here.engine.is_some() || yue2::portable();
+        let job = jobs::of(&s.jobs, yue2::FAMILY);
+        let button = match job {
+            Some(_) => None,
+            None if !ready => offered.then_some((AiHit::SongGet, icons::download as icons::IconFn)),
+            None => s.music.own.then_some((AiHit::SongDelete, icons::trash as icons::IconFn)),
+        };
+        y = self.label(cv, text, x, y, w, tr("model"));
+        let (_, labels, chosen) = self.options(Sel::MusicModel);
+        let sw = if button.is_some() { w - ICON_BTN - 6.0 } else { w };
+        self.select(cv, text, (x, y, sw, CONTROL_H), Sel::MusicModel, &labels[chosen.unwrap_or(0)], hover, hits);
+        if let Some((hit, ic)) = button {
+            let (bx, cy) = (x + w - ICON_BTN / 2.0, y + CONTROL_H / 2.0);
+            tool_button(cv, bx, cy, ICON_BTN, ic, if self.acting { dim() } else { fg() }, if self.acting { 0.0 } else { hover(hit) });
+            if !self.acting {
+                hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), hit));
+            }
+        }
+        y += CONTROL_H;
+        if let Some(j) = job {
+            y = download::row(cv, text, x, y + 8.0, w, j, AiHit::Song, hover, hits);
+        }
+
+        let mut lines = vec![i18n::t("settings.music.hint").to_string()];
+        if ready {
+            lines.push(i18n::t("settings.music.modelReady").into());
+        } else {
+            let model = yue2::LANGUAGE_MODELS[chosen.unwrap_or(0)].1;
+            let all = yue2::ENGINE_BYTES + model + yue2::SHARED.iter().map(|f| f.1).sum::<u64>();
+            lines.push(i18n::tf("lite.settings.music.size", &[("size", &gb(all))]));
+            lines.push(if offered { download::from(&format!("{}, github.com", download::HUB)) } else { i18n::tf("lite.settings.download.noEngine", &[("name", "HOT-Step-CPP")]) });
+        }
+        lines.push(t("time").into());
+        if self.tier != lite_ai::machine::Tier::Gpu {
+            // Said, not decided: it stays on offer.
+            lines.push(t("small").into());
+        }
+        lines.push(t("nonCommercial").into());
+        for l in &lines {
+            y += hint(cv, text, x, y, w, l, false, &mut self.lines);
+        }
+        y += GAP;
+
         // Where it was found, else where it would be looked for first.
         let place = |p: &Option<std::path::PathBuf>, usual: &str| p.as_ref().map_or_else(|| usual.to_string(), |p| p.display().to_string());
         y = self.text_field(cv, text, (x, y, w), w, F::MusicPath, t("engine"), &place(&here.engine, "~/.local/share/lite/yue2/engine/ace-server"), hits) + GAP - 6.0;
-        y = self.text_field(cv, text, (x, y, w), w, F::MusicModels, t("models"), &place(&here.models, "~/.local/share/lite/yue2/models"), hits);
-        let all = yue2::ENGINE_BYTES + yue2::LANGUAGE_MODELS[0].1 + yue2::SHARED.iter().map(|f| f.1).sum::<u64>();
-        y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.music.size", &[("size", &gb(all))]), false, &mut self.lines);
-        y += hint(cv, text, x, y, w, t("time"), false, &mut self.lines);
-        if self.tier != lite_ai::machine::Tier::Gpu {
-            // Said, not decided: it stays on offer.
-            y += hint(cv, text, x, y, w, t("small"), false, &mut self.lines);
-        }
-        y + GAP - 6.0
+        self.text_field(cv, text, (x, y, w), w, F::MusicModels, t("models"), &place(&here.models, "~/.local/share/lite/yue2/models"), hits) + GAP - 6.0
     }
 
     /// A service described by a file.

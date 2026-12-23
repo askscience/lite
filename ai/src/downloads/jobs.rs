@@ -1,12 +1,12 @@
-//! `lite-settings --models-daemon`: the small process that downloads models
-//! and engines, so closing Settings does not stop them.
+//! `lite-settings --models-daemon`: the small process that downloads what
+//! Settings was asked for, so closing Settings does not stop them.
 //!
 //! It exists only while something downloads. Settings hands it a [`Job`] (the
 //! files, each with its address, size and SHA-256) on
 //! `$XDG_RUNTIME_DIR/lite/lite-models.sock`; it takes one job at a time,
 //! writes where each one is to `$XDG_RUNTIME_DIR/lite/lite-models.json` twice
-//! a second and ends when none is left to do. The list itself is in
-//! `<models>/queue.json`: a download that was under way when the computer
+//! a second (telling an open Settings, [`CHANGED`]) and ends when none is left
+//! to do. The list itself is in `~/.local/share/lite/downloads.json`: a download that was under way when the computer
 //! went off is there as paused, with what it had already got.
 
 use std::path::{Path, PathBuf};
@@ -20,6 +20,9 @@ pub const NAME: &str = "lite-models";
 /// The flag of the program that runs it.
 pub const FLAG: &str = "--models-daemon";
 
+/// What an open Settings hears when a download moved, began or ended.
+pub const CHANGED: &str = "downloads";
+
 /// A file to have.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Want {
@@ -29,24 +32,17 @@ pub struct Want {
     pub to: PathBuf,
 }
 
-/// An archive with a program in it, and how to make it run here.
+/// An archive with a program in it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Program {
     /// The folder it goes to, replaced whole.
     pub to: PathBuf,
-    /// Drop the archive's top folder; take only this one.
-    pub strip: bool,
+    /// The archive's folder that is taken.
     pub inside: String,
     /// Files left out, by the start of their name.
     pub leave: Vec<String>,
-    /// The program, and the argument it is tried with (no server starts).
+    /// The program; tried with `--help` before it takes its place.
     pub exe: String,
-    pub probe: String,
-    /// This system has no glibc: the private libraries at once.
-    pub bare: bool,
-    pub runtime_dir: PathBuf,
-    /// Their packages, fetched only when the program does not run without.
-    pub runtime: Vec<Want>,
 }
 
 /// What is done with a file once it is whole.
@@ -55,7 +51,7 @@ pub struct Program {
 pub enum After {
     #[default]
     Keep,
-    Unpack(Box<Program>),
+    Unpack(Program),
     /// YuE2's decoder: smaller tiles, or 8 GB Radeons hang.
     VaeTile,
 }
@@ -70,15 +66,6 @@ pub struct Item {
     pub also: String,
     pub after: After,
     pub ready: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Engine,
-    #[default]
-    Model,
-    Song,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,8 +91,9 @@ pub enum Phase {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Job {
+    /// `<family>/<which>`: a family's downloads share files, so the page has
+    /// one of them at a time.
     pub id: String,
-    pub kind: Kind,
     /// What the page calls it.
     pub title: String,
     pub items: Vec<Item>,
@@ -156,9 +144,9 @@ pub enum Ask {
     Cancel(String),
 }
 
-/// Where downloaded models are: `LITE_MODELS_DIR`, else `~/.local/share/lite/models`.
-pub fn root() -> PathBuf {
-    std::env::var_os("LITE_MODELS_DIR").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| crate::paths::data_dir("models"))
+/// The list on the disk.
+fn queue() -> PathBuf {
+    crate::paths::data_dir("downloads.json")
 }
 
 fn live() -> PathBuf {
@@ -170,8 +158,8 @@ fn read(p: &Path) -> Vec<Job> {
 }
 
 /// The jobs kept on the disk, none of them at work.
-fn kept(root: &Path) -> Vec<Job> {
-    let mut v = read(&root.join("queue.json"));
+fn kept(queue: &Path) -> Vec<Job> {
+    let mut v = read(queue);
     v.retain(|j| j.state != State::Done);
     for j in &mut v {
         if j.active() {
@@ -186,6 +174,11 @@ pub fn running() -> bool {
     crate::daemon::send(NAME, "ping")
 }
 
+/// The download of a family that is not done yet.
+pub fn of<'a>(jobs: &'a [Job], family: &str) -> Option<&'a Job> {
+    jobs.iter().find(|j| j.state != State::Done && j.id.split('/').next() == Some(family))
+}
+
 /// Every download and where it is.
 pub fn list() -> Vec<Job> {
     if running() {
@@ -193,7 +186,19 @@ pub fn list() -> Vec<Job> {
             return v;
         }
     }
-    kept(&root())
+    kept(&queue())
+}
+
+/// Bytes a folder alone holds: a file with a second name elsewhere is not counted.
+pub fn used(dir: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?)))
+        .map(|(p, m)| if m.is_dir() { used(&p) } else if m.nlink() == 1 { m.len() } else { 0 })
+        .sum()
 }
 
 /// Hands the process something to do, starting it when it is not there.
@@ -203,7 +208,7 @@ pub fn ask(a: &Ask) -> Result<(), String> {
         if crate::daemon::send(NAME, &msg) {
             return Ok(());
         }
-        if !crate::daemon::spawn(FLAG, &[]) {
+        if !crate::daemon::spawn(FLAG) {
             return Err("could not start the download".into());
         }
         for _ in 0..60 {
@@ -226,10 +231,10 @@ mod work {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use super::super::engine;
     use super::super::fetch::{self, Fail, Patience, Step};
-    use super::super::gguf;
+    use super::super::unpack;
     use super::*;
+    use crate::gguf;
 
     const GO: u8 = 0;
     const PAUSE: u8 = 1;
@@ -298,7 +303,7 @@ mod work {
                     Some(State::Running) => self.order.store(CANCEL, Ordering::SeqCst),
                     Some(_) => {
                         if let Some(i) = v.iter().position(|j| j.id == id) {
-                            forget(&v.remove(i));
+                            forget(&v.remove(i), &v);
                         }
                     }
                     None => {}
@@ -321,7 +326,7 @@ mod work {
             if order == CANCEL {
                 if let Ok(mut v) = self.jobs.lock() {
                     if let Some(i) = v.iter().position(|j| j.id == job.id) {
-                        forget(&v.remove(i));
+                        forget(&v.remove(i), &v);
                     }
                 }
                 return true;
@@ -343,7 +348,6 @@ mod work {
 
         fn work(&self, job: &Job, patience: Patience) -> Result<(), Fail> {
             let client = fetch::client()?;
-            let token = super::super::hub::token();
             let stop = || self.order.load(Ordering::SeqCst) != GO;
             // The whole of it must fit, not each file alone.
             let missing: u64 = job.items.iter().filter(|i| !i.ready).map(|i| i.want.size.saturating_sub(fetch::have(&i.want))).sum();
@@ -377,14 +381,14 @@ mod work {
                     }
                 };
                 if !adopt(item, &mut tell, &stop)? {
-                    fetch::fetch(&client, &item.want, &token, patience, &mut tell, &stop)?;
+                    fetch::fetch(&client, &item.want, patience, &mut tell, &stop)?;
                 }
                 match &item.after {
                     After::Keep => {}
                     After::VaeTile => small_tiles(&item.want.to).map_err(|e| (Failure::Engine, e))?,
                     After::Unpack(p) => {
                         self.change(&job.id, |j| j.phase = Phase::Unpack);
-                        install(&client, &item.want.to, p, patience, &stop)?;
+                        install(&item.want.to, p, &stop)?;
                         let _ = fs::remove_file(&item.want.to);
                     }
                 }
@@ -428,18 +432,21 @@ mod work {
         }
     }
 
-    /// Deletes what a job that is given up left behind.
-    fn forget(j: &Job) {
-        for i in &j.items {
+    /// Deletes what a job that is given up left behind: a part of a model is
+    /// of no use. A file another job wants too stays.
+    fn forget(j: &Job, others: &[Job]) {
+        for i in j.items.iter().filter(|i| !others.iter().any(|o| o.items.iter().any(|x| x.want.to == i.want.to))) {
             let _ = fs::remove_file(fetch::part_of(&i.want.to));
-            // Half a model is of no use; what an engine unpacked stays.
-            if i.ready && j.kind == Kind::Model {
-                let _ = fs::remove_file(&i.want.to);
+            if i.ready {
+                let _ = match &i.after {
+                    After::Unpack(p) => fs::remove_dir_all(&p.to),
+                    _ => fs::remove_file(&i.want.to),
+                };
             }
-        }
-        for d in j.items.iter().filter_map(|i| i.want.to.parent()) {
-            // Only when it is empty.
-            let _ = fs::remove_dir(d);
+            if let Some(d) = i.want.to.parent() {
+                // Only when it is empty.
+                let _ = fs::remove_dir(d);
+            }
         }
     }
 
@@ -492,37 +499,20 @@ mod work {
         f.seek(SeekFrom::Start(at)).and_then(|_| f.write_all(&TILE.to_le_bytes())).and_then(|_| f.sync_all()).map_err(|e| e.to_string())
     }
 
-    /// Unpacks a program and makes sure it runs: as it is, else through the
-    /// private libraries. The old one goes only when the new one works.
-    fn install(client: &reqwest::blocking::Client, archive: &Path, p: &Program, patience: Patience, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+    /// Unpacks a program and makes sure it runs. The old one goes only when
+    /// the new one works.
+    fn install(archive: &Path, p: &Program, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
         let io = |e: std::io::Error| if stop() { (Failure::Stopped, String::new()) } else { (if matches!(e.raw_os_error(), Some(28 | 122)) { Failure::Disk } else { Failure::Engine }, e.to_string()) };
-        let new = beside(&p.to, "new");
+        let (new, old) = (p.to.with_extension("new"), p.to.with_extension("old"));
         let _ = fs::remove_dir_all(&new);
         let f = std::io::BufReader::new(fs::File::open(archive).map_err(io)?);
-        engine::unpack::tar(flate2::read::GzDecoder::new(f), &new, p.strip, &p.inside, &p.leave, stop).map_err(io)?;
-        let exe = new.join(&p.exe);
-        if !exe.is_file() {
+        unpack::tar(flate2::read::GzDecoder::new(f), &new, &p.inside, &p.leave, stop).map_err(io)?;
+        let quiet = std::process::Stdio::null;
+        let runs = std::process::Command::new(new.join(&p.exe)).arg("--help").current_dir(&new).stdin(quiet()).stdout(quiet()).stderr(quiet()).status();
+        if !runs.is_ok_and(|s| s.success()) {
             let _ = fs::remove_dir_all(&new);
-            return Err((Failure::Engine, format!("{} is not in the archive", p.exe)));
+            return Err((Failure::Engine, format!("{} does not run on this system", p.exe)));
         }
-        let plain = || {
-            let mut c = std::process::Command::new(&exe);
-            c.arg(&p.probe).current_dir(&new);
-            engine::runs(c)
-        };
-        if p.bare || !plain() {
-            if !engine::has_runtime(&p.runtime_dir) {
-                libraries(client, p, patience, stop)?;
-            }
-            let mut c = engine::through(&p.runtime_dir, &exe, &new);
-            c.arg(&p.probe);
-            if !engine::runs(c) {
-                let _ = fs::remove_dir_all(&new);
-                return Err((Failure::Engine, format!("{} does not run on this system", p.exe)));
-            }
-            fs::write(new.join(engine::NEEDS_RUNTIME), "").map_err(io)?;
-        }
-        let old = beside(&p.to, "old");
         let _ = fs::remove_dir_all(&old);
         if p.to.exists() {
             fs::rename(&p.to, &old).map_err(io)?;
@@ -530,23 +520,6 @@ mod work {
         fs::rename(&new, &p.to).map_err(io)?;
         let _ = fs::remove_dir_all(&old);
         Ok(())
-    }
-
-    fn beside(p: &Path, word: &str) -> PathBuf {
-        p.with_extension(word)
-    }
-
-    /// Fetches the private libraries' packages and takes the libraries out.
-    fn libraries(client: &reqwest::blocking::Client, p: &Program, patience: Patience, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
-        let new = beside(&p.runtime_dir, "new");
-        let _ = fs::remove_dir_all(&new);
-        for w in &p.runtime {
-            fetch::fetch(client, w, "", patience, &mut |_| {}, stop)?;
-            engine::unpack::deb(&w.to, &new).map_err(|e| (Failure::Engine, e.to_string()))?;
-            let _ = fs::remove_file(&w.to);
-        }
-        let _ = fs::remove_dir_all(&p.runtime_dir);
-        fs::rename(&new, &p.runtime_dir).map_err(|e| (Failure::Engine, e.to_string()))
     }
 
     fn write(path: &Path, jobs: &[Job]) {
@@ -565,9 +538,15 @@ mod work {
         unsafe {
             libc::setpriority(libc::PRIO_PROCESS, 0, 10);
         }
-        let root = root();
-        let queue = root.join("queue.json");
-        let board = Board::new(kept(&root));
+        let queue = queue();
+        let board = Board::new(kept(&queue));
+        let settings = std::os::unix::net::UnixDatagram::unbound().and_then(|s| s.set_nonblocking(true).map(|_| s));
+        let tell = || {
+            // Nobody listening, or too busy to: nothing to do about it.
+            if let Ok(s) = &settings {
+                let _ = s.send_to(CHANGED.as_bytes(), crate::paths::socket(crate::daemon::PROGRAM));
+            }
+        };
         let hand = board.clone();
         let _ = std::thread::Builder::new().name("download".into()).spawn(move || loop {
             if !hand.step(Patience::default()) {
@@ -595,6 +574,7 @@ mod work {
                     states = now;
                 }
                 shown = jobs;
+                tell();
             }
             if shown.iter().any(Job::active) {
                 idle = Instant::now();
@@ -606,6 +586,7 @@ mod work {
         // moment goes to the next process.
         let _ = fs::remove_file(crate::paths::socket(NAME));
         let _ = fs::remove_file(live());
+        tell();
         let _ = sock.set_nonblocking(true);
         while let Ok(n) = sock.recv(&mut buf) {
             if let Ok(a) = serde_json::from_slice::<Ask>(&buf[..n]) {
@@ -627,7 +608,6 @@ mod work {
 
     #[cfg(test)]
     mod tests {
-        use super::super::super::engine::tests::package;
         use super::super::super::fetch::sha;
         use super::*;
         use crate::testing::Files;
@@ -657,7 +637,7 @@ mod work {
             s.deny("/b");
             assert!(board.step(FAST) && !board.step(FAST));
             let j = only(&board);
-            assert_eq!((j.state, j.failure, j.done), (State::Failed, Some(Failure::Denied), 900_000));
+            assert_eq!((j.state, j.failure, j.done), (State::Failed, Some(Failure::Gone), 900_000));
             assert!(j.items[0].ready && !j.items[1].ready);
             let s2 = Files::start(vec![("/b", b.clone())]);
             let mut again = job.clone();
@@ -683,6 +663,23 @@ mod work {
         }
 
         #[test]
+        fn a_file_two_downloads_share_stays_for_the_other() {
+            let dir = tempfile::tempdir().unwrap();
+            let s = Files::start(vec![]);
+            let job = |id: &str, files: &[&str]| Job { id: id.into(), items: files.iter().map(|f| Item { ready: true, ..item(&s, "/x", b"x", dir.path().join(f)) }).collect(), ..Job::default() };
+            for f in ["one", "two", "shared"] {
+                fs::write(dir.path().join(f), "x").unwrap();
+            }
+            let jobs = [job("q/1", &["one", "shared"]), job("q/2", &["two", "shared"])];
+            assert_eq!((of(&jobs, "q").map(|j| j.id.as_str()), of(&jobs, "y")), (Some("q/1"), None));
+            let board = Board::new(jobs.into());
+            board.take(Ask::Cancel("q/1".into()));
+            assert!(!dir.path().join("one").exists() && dir.path().join("shared").exists());
+            board.take(Ask::Cancel("q/2".into()));
+            assert!(!dir.path().join("two").exists() && !dir.path().join("shared").exists());
+        }
+
+        #[test]
         fn a_file_that_is_there_is_linked_not_fetched() {
             let data = vec![5u8; 10_000];
             let s = Files::start(vec![]);
@@ -704,14 +701,14 @@ mod work {
 
         #[test]
         fn yue2s_decoder_gets_its_tiles() {
-            let was = gguf::fake(&[("general.architecture", serde_json::json!("yue2vae")), (TILE_KEY, serde_json::json!(1024))], 100);
+            let was = gguf::fake(&[(TILE_KEY, 1024)], 100);
             let s = Files::start(vec![("/vae", was.clone())]);
             let dir = tempfile::tempdir().unwrap();
             let to = dir.path().join("vae.gguf");
             let mut now = was.clone();
             let mut i = Item { after: After::VaeTile, ..item(&s, "/vae", &was, to.clone()) };
             let board = Board::default();
-            board.take(Ask::Add(Box::new(Job { id: "v".into(), kind: Kind::Song, items: vec![i.clone()], ..Job::default() })));
+            board.take(Ask::Add(Box::new(Job { id: "v".into(), items: vec![i.clone()], ..Job::default() })));
             assert!(board.step(FAST));
             assert_eq!(gguf::find_u32(&to, TILE_KEY).unwrap().1, TILE);
             // The changed file is known by its other SHA-256.
@@ -725,60 +722,34 @@ mod work {
 
         fn archive(script: &str) -> Vec<u8> {
             let mut t = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
-            for (p, d) in [("llama-x/llama-server", script.as_bytes()), ("llama-x/libbig_cuda.so", b"big")] {
-                let mut h = tar::Header::new_gnu();
-                h.set_size(d.len() as u64);
-                h.set_mode(0o755);
-                h.set_cksum();
-                t.append_data(&mut h, p, d).unwrap();
-            }
+            let mut h = tar::Header::new_gnu();
+            h.set_size(script.len() as u64);
+            h.set_mode(0o755);
+            h.set_cksum();
+            t.append_data(&mut h, "engine/ace-server", script.as_bytes()).unwrap();
             t.into_inner().unwrap().finish().unwrap()
         }
 
-        /// The engine on a system that can run it, on one that cannot (musl:
-        /// the private libraries), and one that runs nowhere.
         #[test]
         fn an_engine_is_tried_before_it_takes_its_place() {
             let dir = tempfile::tempdir().unwrap();
-            let loader = if cfg!(target_arch = "aarch64") { "ld-linux-aarch64.so.1" } else { "ld-linux-x86-64.so.2" };
-            // The "loader" of the test runs whatever it is given.
-            let name = format!("usr/lib/x86_64-linux-gnu/{loader}");
-            let deb = package(&[(name.as_str(), b"#!/bin/sh\n[ \"$1\" = --library-path ] || exit 3\nexit 0\n")]);
-            let (good, bad) = (archive("#!/bin/sh\n[ \"$1\" = --version ]\n"), archive("#!/nonexistent/loader\n"));
-            let s = Files::start(vec![("/good", good.clone()), ("/bad", bad.clone()), ("/deb", deb.clone())]);
-            let to = dir.path().join("llama/dist");
-            let rt = dir.path().join("runtime/v1");
-            let program = Program {
-                to: to.clone(),
-                strip: true,
-                leave: vec!["libbig".into()],
-                exe: "llama-server".into(),
-                probe: "--version".into(),
-                runtime_dir: rt.clone(),
-                runtime: vec![item(&s, "/deb", &deb, dir.path().join("runtime/x.deb")).want],
-                ..Program::default()
-            };
-            let run = |path: &str, data: &[u8], p: Program| {
-                let i = Item { after: After::Unpack(Box::new(p)), ..item(&s, path, data, dir.path().join("llama/a.tar.gz")) };
+            let (good, bad) = (archive("#!/bin/sh\n[ \"$1\" = --help ]\n"), archive("#!/nonexistent/loader\n"));
+            let s = Files::start(vec![("/good", good.clone()), ("/bad", bad.clone())]);
+            let to = dir.path().join("engine");
+            let run = |path: &str, data: &[u8]| {
+                let p = Program { to: to.clone(), inside: "engine".into(), leave: Vec::new(), exe: "ace-server".into() };
+                let i = Item { after: After::Unpack(p), ..item(&s, path, data, dir.path().join("a.tar.gz")) };
                 let board = Board::default();
-                board.take(Ask::Add(Box::new(Job { id: "e".into(), kind: Kind::Engine, items: vec![i], ..Job::default() })));
+                board.take(Ask::Add(Box::new(Job { id: "e".into(), items: vec![i], ..Job::default() })));
                 board.step(FAST);
                 only(&board)
             };
-            assert_eq!(run("/good", &good, program.clone()).state, State::Done);
-            assert!(to.join("llama-server").is_file() && !to.join("libbig_cuda.so").exists());
-            assert!(!to.join(engine::NEEDS_RUNTIME).exists() && !rt.exists() && !dir.path().join("llama/a.tar.gz").exists());
-            // The system's loader is missing: through the private one.
-            let j = run("/bad", &bad, program.clone());
-            assert_eq!(j.state, State::Done, "{}", j.detail);
-            assert!(to.join(engine::NEEDS_RUNTIME).exists() && engine::has_runtime(&rt));
-            assert_eq!(engine::find_in(&dir.path().join("llama")).map(|e| (e.ours, e.card)), Some((true, false)));
-            // Nothing to run it with: the one before stays.
-            fs::remove_dir_all(&rt).unwrap();
-            let none = Program { runtime: Vec::new(), ..program };
-            let j = run("/bad", &bad, none);
+            assert_eq!(run("/good", &good).state, State::Done);
+            assert!(to.join("ace-server").is_file() && !dir.path().join("a.tar.gz").exists());
+            // One that does not start here: the one before stays.
+            let j = run("/bad", &bad);
             assert_eq!((j.state, j.failure), (State::Failed, Some(Failure::Engine)));
-            assert!(to.join("llama-server").is_file());
+            assert!(fs::read_to_string(to.join("ace-server")).unwrap().contains("--help") && !dir.path().join("engine.new").exists());
         }
 
         /// The process itself: it takes a job, writes where it is, ends.
@@ -787,21 +758,24 @@ mod work {
             let data = vec![3u8; 2_000_000];
             let s = Files::start(vec![("/m", data.clone())]);
             let dir = tempfile::tempdir().unwrap();
-            let to = dir.path().join("models/org--m/m.gguf");
+            let to = dir.path().join("lite/qwen-tts/m.gguf");
             // A download the computer went off in the middle of.
             let mut j = Job { id: "m".into(), state: State::Running, items: vec![item(&s, "/m", &data, to.clone())], ..Job::default() };
             j.done = 500_000;
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::write(fetch::part_of(&to), &data[..500_000]).unwrap();
-            fs::write(dir.path().join("models/queue.json"), serde_json::to_vec(&[&j]).unwrap()).unwrap();
-            assert_eq!(kept(&dir.path().join("models"))[0].state, State::Paused);
+            fs::write(dir.path().join("lite/downloads.json"), serde_json::to_vec(&[&j]).unwrap()).unwrap();
+            assert_eq!(kept(&dir.path().join("lite/downloads.json"))[0].state, State::Paused);
             let rt = dir.path().join("run");
-            fs::create_dir_all(&rt).unwrap();
+            fs::create_dir_all(rt.join("lite")).unwrap();
+            // An open Settings hears of it.
+            let settings = std::os::unix::net::UnixDatagram::bind(rt.join("lite/lite-settings.sock")).unwrap();
+            settings.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "local::jobs::work::tests::child_main", "--ignored", "--nocapture"])
+                .args(["--exact", "downloads::jobs::work::tests::child_main", "--ignored", "--nocapture"])
                 .env("LITE_RUN_DAEMON", "1")
                 .env("XDG_RUNTIME_DIR", &rt)
-                .env("LITE_MODELS_DIR", dir.path().join("models"))
+                .env("XDG_DATA_HOME", dir.path())
                 .spawn()
                 .unwrap();
             let sock = rt.join("lite/lite-models.sock");
@@ -815,8 +789,11 @@ mod work {
             assert!(child.wait().unwrap().success());
             assert_eq!(fs::read(&to).unwrap(), data);
             assert_eq!(s.ranges(), [Some(500_000)]);
+            let mut buf = [0u8; 64];
+            let n = settings.recv(&mut buf).unwrap();
+            assert_eq!(&buf[..n], CHANGED.as_bytes());
             // Nothing of it stays.
-            assert!(!sock.exists() && !rt.join("lite/lite-models.json").exists() && !dir.path().join("models/queue.json").exists());
+            assert!(!sock.exists() && !rt.join("lite/lite-models.json").exists() && !dir.path().join("lite/downloads.json").exists());
         }
 
         #[test]
