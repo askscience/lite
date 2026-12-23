@@ -262,6 +262,10 @@ pub struct Fields {
 }
 
 impl Fields {
+    pub fn scrolling(&self) -> bool {
+        self.list.iter().any(|x| x.area.scrolling())
+    }
+
     pub fn area(&mut self, f: Fld) -> &mut TextArea {
         let i = match self.list.iter().position(|x| x.f == f) {
             Some(i) => i,

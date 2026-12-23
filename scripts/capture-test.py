@@ -232,6 +232,26 @@ def step_window(c):
     h = c.hits()
     check("the choices are there", all(k in h for k in ("Screen", "Window", "Region", "Cursor", "Webcam", "Record")), ", ".join(sorted(h)))
 
+    # The side panel after the wheel is the one a new painting of it shows.
+    x, y = h["Cursor"]
+    c.bot.do(f"move {x} {y}")
+    for _ in range(4):
+        c.bot.do("wheel 60")
+    c.bot.do("move 2 2")
+    time.sleep(1)
+    panel = lambda: subprocess.run(["grim", "-t", "ppm", "-g", f"{round(x) - 120},{round(y) - 60} 240x360", "-"], env=c.sway.env, capture_output=True).stdout
+    seen = panel()
+    c.shot("scrolled")
+    for k in ("ViewLibrary", "ViewRecord"):
+        c.click(k)
+    c.bot.do("move 2 2")
+    time.sleep(1)
+    check("the wheel leaves the panel whole", bool(seen) and seen == panel())
+    c.bot.do(f"move {x} {y}")
+    for _ in range(4):
+        c.bot.do("wheel -60")
+    time.sleep(0.5)
+
 
 def step_meters(c):
     for k in ("Mic", "Desktop"):
@@ -347,6 +367,10 @@ def step_region(c):
 def step_live(c):
     """A stream to an ffmpeg that listens on this computer: never a platform."""
     c.click("ViewRecord")
+    if c.bubble():
+        # It stands over the form's fields.
+        if "Webcam" in c.hits():
+            c.click("Webcam")
     c.click("DestAdd") if "DestAdd" in c.hits() else c.bot.do("move 2 2")
     if "Form(Field(1))" not in c.hits():
         # The group is below the fold: turn the wheel over the side panel.

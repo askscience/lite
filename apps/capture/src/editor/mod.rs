@@ -817,6 +817,15 @@ impl Editor {
         self.lay.side
     }
 
+    pub fn timeline(&self) -> R {
+        self.lay.tl
+    }
+
+    /// Whether the panel and the tracks glide after a turn of the wheel.
+    pub fn gliding(&self) -> (bool, bool) {
+        (self.col.scroll.running() || self.fields.scrolling(), self.sy.running())
+    }
+
     /// Whether holding `k` down goes on: in a text, through the frames, back
     /// through the changes.
     pub fn repeats(&self, k: &Key) -> bool {

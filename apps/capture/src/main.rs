@@ -462,6 +462,9 @@ struct Capturer {
     wake: Wake,
     fx: Fades<Hit>,
     fx_running: bool,
+    /// What glided at the last frame: the side panel, the library, a form, the
+    /// editor's panel, its tracks.
+    gliding: [bool; 5],
     menu: Option<(ContextMenu, MenuFor)>,
     dialog: Option<(Confirm, Ask)>,
     toast: Toast,
@@ -779,6 +782,12 @@ impl Capturer {
         if let Some(id) = self.win {
             cx.mark_area(id, lite_ui::geom::inflate(r, 3.0));
         }
+    }
+
+    /// Which parts glide now, as in `gliding`.
+    fn glides(&self) -> [bool; 5] {
+        let (panel, tracks) = self.editor.as_ref().filter(|_| self.view == View::Edit).map_or((false, false), Editor::gliding);
+        [self.view == View::Record && self.side.scroll.running(), self.view == View::Library && self.scroll.running(), self.form.as_ref().is_some_and(|(f, _)| f.scroll.running()), panel, tracks]
     }
 
     fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -1830,6 +1839,20 @@ impl App for Capturer {
                 }
             }
         }
+        // A wheel's glide is drawn frame by frame, and once more where it ends.
+        let glides = self.glides();
+        for (i, was) in std::mem::replace(&mut self.gliding, glides).into_iter().enumerate() {
+            if was || glides[i] {
+                let r = match i {
+                    0 => self.side.view(),
+                    1 => self.list,
+                    2 => (0.0, 0.0, self.w, self.h),
+                    3 => self.editor.as_ref().map_or(self.list, Editor::side),
+                    _ => self.editor.as_ref().map_or(self.list, Editor::timeline),
+                };
+                self.mark(cx, r);
+            }
+        }
         if self.toast.expire(now) {
             if let Some(id) = self.win {
                 cx.mark(id);
@@ -1869,7 +1892,7 @@ impl App for Capturer {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
+        self.fx_running || self.gliding.contains(&true) || self.glides().contains(&true) || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
     }
 
     fn repeats(&self, k: &Key) -> bool {
@@ -2019,6 +2042,7 @@ fn main() {
             wake: Wake::new().expect("a socket pair"),
             fx: Fades::default(),
             fx_running: false,
+            gliding: [false; 5],
             menu: None,
             dialog: None,
             toast: Toast::default(),
