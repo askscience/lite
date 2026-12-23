@@ -1,10 +1,10 @@
 //! The sheet on paper: A4 pages of what the grid shows, from A1 to the last cell or
-//! chart in use. Rows a filter hides are left out, frozen rows repeat on every page. A
+//! chart in use. Hidden rows and columns are left out, frozen rows repeat on every page. A
 //! wide sheet turns the paper, then shrinks to 60 %, then goes on over more pages.
 
 use lite_calc_core::engine::{parse_ref, MAX_COLS};
 use lite_calc_core::locale::Locale;
-use lite_calc_core::workbook::{hidden_rows, Workbook};
+use lite_calc_core::workbook::Workbook;
 use lite_office::pdf::Pdf;
 use lite_ui::canvas::{fill_rect, Canvas};
 use lite_ui::grid::Colors;
@@ -59,7 +59,7 @@ fn plan(widths: &[f32], heights: &[f32], frozen: usize) -> Plan {
     let room = |side: f32| (side - 2.0 * MARGIN) / (PT * scale) + 0.5;
     let rows: Vec<usize> = (0..heights.len()).filter(|r| heights[*r] > 0.0).collect();
     let each: Vec<usize> = rows.iter().copied().filter(|r| *r < frozen).collect();
-    let cols: Vec<usize> = (0..widths.len()).collect();
+    let cols: Vec<usize> = (0..widths.len()).filter(|c| widths[*c] > 0.0).collect();
     Plan { paper, scale, rows: split(&rows, |r| heights[r], room(paper.1), &each), cols: split(&cols, |c| widths[c], room(paper.0), &[]) }
 }
 
@@ -68,9 +68,9 @@ pub fn pdf(wb: Workbook, title: &str, loc: Locale) -> Result<Vec<u8>, String> {
     let _paper = lite_ui::theme::unscaled();
     let mut d = Doc::new(wb, title, loc);
     let s = d.sheet().clone();
-    let hidden = hidden_rows(&s, &d.values[d.wb.active]);
-    let width = |c: usize| s.col_widths.get(&c.to_string()).map_or(crate::COL_W, |w| *w as f32);
-    let height = |r: usize| if hidden.contains(&(r as u32 + 1)) { 0.0 } else { s.row_heights.get(&(r + 1).to_string()).map_or(crate::ROW_H, |h| *h as f32) };
+    let (own_w, (own_h, _)) = (d.widths(), d.heights());
+    let width = |c: usize| own_w.get(&c).copied().unwrap_or(crate::COL_W);
+    let height = |r: usize| own_h.get(&r).copied().unwrap_or(crate::ROW_H);
     let (rows, cols) = s.used_extent();
     let (mut rows, mut cols) = ((rows as usize).max(1), (cols as usize).max(1));
     // Charts reach over cells of their own.

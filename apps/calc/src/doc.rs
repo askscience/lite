@@ -1,7 +1,7 @@
 //! An open spreadsheet: the workbook, its computed values, undo, and how it goes
 //! back to its file: what changed is written into the file as it is ([`crate::splice`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::locale::Locale;
+use lite_calc_core::numfmt::Out;
 use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
 use lite_calc_core::{ods_chart, ods_io, store, xlsx};
 use lite_office::crypt::{self, Lock};
@@ -16,6 +17,7 @@ use lite_office::files;
 use lite_office::keep::{self, Lost};
 use lite_office::repair;
 use lite_ui::grid::Block;
+use lite_ui::text::Weight;
 
 const UNDO_MAX: usize = 200;
 
@@ -60,6 +62,8 @@ struct Meta {
     freeze: Freeze,
     charts: Vec<Chart>,
     filter: Option<Filter>,
+    hidden_rows: BTreeSet<u32>,
+    hidden_cols: BTreeSet<u32>,
 }
 
 /// One thing a step puts back; applying it gives the thing to redo.
@@ -80,10 +84,18 @@ struct Step {
 /// A cell as it is painted.
 pub struct Shown {
     pub text: String,
+    /// The color its number format asks for.
+    pub color: Option<String>,
+    /// Where in the text its number format fills up the cell, and with what.
+    pub fill: Option<(usize, char)>,
+    pub number: bool,
     /// 0 left, 1 center, 2 right.
     pub align: u8,
     pub error: bool,
     pub look: Option<CellFormat>,
+    /// Its letters against those of the workbook's own size.
+    pub size: f32,
+    pub weight: Weight,
 }
 
 pub struct Doc {
@@ -182,19 +194,12 @@ pub fn read(bytes: &[u8], format: Format) -> Option<Workbook> {
     Some(wb)
 }
 
-/// What the workbook model has no place for: fonts, rows past its limits.
+/// What the workbook model has no place for: the looks of charts, rows past its limits.
 fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
     let mut out = Vec::new();
     let Some(parts) = keep::parts(bytes) else { return out };
     let text = |n: &str| parts.get(n).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-    let distinct = |s: &str, pat: &str| {
-        let mut v: Vec<&str> = s.match_indices(pat).filter_map(|(i, _)| s[i + pat.len()..].split('"').next()).collect();
-        v.sort();
-        v.dedup();
-        v.len()
-    };
-    let (content, styles) = (text("content.xml"), text("xl/styles.xml"));
-    let fonts = &styles[styles.find("<fonts").unwrap_or(0)..styles.find("</fonts>").unwrap_or(0).max(styles.find("<fonts").unwrap_or(0))];
+    let content = text("content.xml");
     // A chart keeps its numbers, title and kind; colors and fonts set elsewhere do not stay.
     let styled = parts.iter().any(|(n, d)| (n.starts_with("Object ") && n.ends_with("/content.xml") && contains(d, "<style:graphic-properties")) || (n.starts_with("xl/charts/chart") && contains(d, "<c:spPr")));
     let mut cells = content.matches("office:value-type=\"").count();
@@ -204,7 +209,7 @@ fn unmodelled(bytes: &[u8], wb: &Workbook) -> Vec<Lost> {
             cells += s.matches("<v>").count() + s.matches("<is>").count();
         }
     }
-    if styled || distinct(fonts, "<sz val=\"") > 1 || distinct(fonts, "<name val=\"") > 1 || distinct(&content, "fo:font-size=\"") > 1 || distinct(&content, "style:font-name=\"") > 1 {
+    if styled {
         out.push(Lost::Formatting);
     }
     if cells > wb.cell_count() {
@@ -359,6 +364,8 @@ fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, cryp
 
 impl Doc {
     pub fn new(wb: Workbook, title: &str, loc: Locale) -> Doc {
+        let mut loc = loc;
+        loc.since_1904 = wb.date1904;
         let mut d = Doc {
             wb,
             values: Vec::new(),
@@ -519,9 +526,13 @@ impl Doc {
 
     /// A cell's text on any sheet.
     fn text(&self, sheet: usize, k: &str) -> String {
+        self.seen(sheet, k).text
+    }
+
+    fn seen(&self, sheet: usize, k: &str) -> Out {
         let s = &self.wb.sheets[sheet];
         let look = s.formats.get(k);
-        s.cells.get(k).map(|raw| self.loc.shown(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
+        s.cells.get(k).map(|raw| self.loc.seen(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
     }
 
     /// A cell's text and look, kept until it changes.
@@ -533,7 +544,7 @@ impl Doc {
         let s = self.sheet();
         let look = s.formats.get(&k);
         let value = self.values[self.wb.active].get(&k);
-        let text = self.text(self.wb.active, &k);
+        let seen = self.seen(self.wb.active, &k);
         let align = match (look.and_then(|l| l.align.as_deref()), value) {
             (Some("left"), _) => 0,
             (Some("center"), _) => 1,
@@ -542,12 +553,51 @@ impl Doc {
             (_, Some(Value::Error(_) | Value::Bool(_))) => 1,
             _ => 0,
         };
-        let out = Rc::new(Shown { text, align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
+        let out = Rc::new(Shown { text: seen.text, color: seen.color, fill: seen.fill, number: matches!(value, Some(Value::Number(_))), align, error: matches!(value, Some(Value::Error(_))), look: look.cloned(), size: self.wb_size(look), weight: self.weight(look) });
         if self.shown.len() > 20_000 {
             self.shown.clear();
         }
         self.shown.insert((r, c), out.clone());
         out
+    }
+
+    fn wb_size(&self, look: Option<&CellFormat>) -> f32 {
+        look.and_then(|l| l.size).map_or(1.0, |s| s / self.wb.font_size())
+    }
+
+    fn weight(&self, look: Option<&CellFormat>) -> Weight {
+        let font = look.and_then(|l| l.font.as_deref()).or(self.wb.font.as_ref().map(|f| f.0.as_str())).unwrap_or("");
+        Weight::of(font, look.is_some_and(|l| l.b), look.is_some_and(|l| l.i))
+    }
+
+    /// The columns of a width of their own, in the grid's pixels; those that do not show
+    /// have none.
+    pub fn widths(&self) -> BTreeMap<usize, f32> {
+        let s = self.sheet();
+        let mut own: BTreeMap<usize, f32> = s.col_widths.iter().filter_map(|(k, v)| Some((k.parse().ok()?, *v as f32))).collect();
+        own.extend(s.hidden_cols.iter().map(|c| (*c as usize, 0.0)));
+        own
+    }
+
+    /// The rows of a height of their own: set, or as high as the letters in them. And those
+    /// that do not show.
+    pub fn heights(&self) -> (BTreeMap<usize, f32>, BTreeSet<u32>) {
+        let s = self.sheet();
+        let mut own: BTreeMap<usize, f32> = s.own_heights.iter().filter(|h| *h.1 as f32 > crate::ROW_H).filter_map(|(k, v)| Some((k.checked_sub(1)? as usize, *v as f32))).collect();
+        let base = self.wb.font_size();
+        for (k, f) in &s.formats {
+            let Some(size) = f.size.filter(|z| *z > base && s.cells.contains_key(k)) else { continue };
+            let Some(p) = parse_ref(k) else { continue };
+            let h = (crate::view::CELL_TEXT * size / base * 1.3 + 7.0).ceil();
+            let r = p.row as usize - 1;
+            if h > own.get(&r).copied().unwrap_or(crate::ROW_H) && h <= workbook::MAX_ROW_HEIGHT as f32 {
+                own.insert(r, h);
+            }
+        }
+        own.extend(s.row_heights.iter().filter_map(|(k, v)| Some((k.parse::<usize>().ok()?.checked_sub(1)?, *v as f32))));
+        let hidden = workbook::unseen_rows(s, &self.values[self.wb.active]);
+        own.extend(hidden.iter().map(|r| (*r as usize - 1, 0.0)));
+        (own, hidden)
     }
 
     // ---------- Changes ----------
@@ -703,13 +753,13 @@ impl Doc {
 
     fn meta(&self, i: usize) -> Meta {
         let s = &self.wb.sheets[i];
-        Meta { name: s.name.clone(), col_widths: s.col_widths.clone(), row_heights: s.row_heights.clone(), rows: s.rows, cols: s.cols, freeze: s.freeze, charts: s.charts.clone(), filter: s.filter.clone() }
+        Meta { name: s.name.clone(), col_widths: s.col_widths.clone(), row_heights: s.row_heights.clone(), rows: s.rows, cols: s.cols, freeze: s.freeze, charts: s.charts.clone(), filter: s.filter.clone(), hidden_rows: s.hidden_rows.clone(), hidden_cols: s.hidden_cols.clone() }
     }
 
     fn set_meta(&mut self, i: usize, m: Meta) -> Meta {
         let old = self.meta(i);
         let s = &mut self.wb.sheets[i];
-        (s.name, s.col_widths, s.row_heights, s.rows, s.cols, s.freeze, s.charts, s.filter) = (m.name, m.col_widths, m.row_heights, m.rows, m.cols, m.freeze, m.charts, m.filter);
+        (s.name, s.col_widths, s.row_heights, s.rows, s.cols, s.freeze, s.charts, s.filter, s.hidden_rows, s.hidden_cols) = (m.name, m.col_widths, m.row_heights, m.rows, m.cols, m.freeze, m.charts, m.filter, m.hidden_rows, m.hidden_cols);
         old
     }
 
@@ -1077,7 +1127,11 @@ mod tests {
             ("beyond", |d| d.set_cells(vec![(97, 20, Some("far".into())), (0, 21, Some("=SUM(A1:A9)".into()))], at(97, 20))),
             ("bold", |d| look(d, FormatPatch { b: Some(true), ..Default::default() })),
             ("look", |d| look(d, FormatPatch { color: Some(Some("#336699".into())), fill: Some(Some("#ffeecc".into())), align: Some(Some("center".into())), wrap: Some(true), border: Some(("all".into(), "thin".into())), num: Some(workbook::num_format_from("number", Some(3), Some(true), None).flatten()), ..Default::default() })),
+            ("code", |d| look(d, FormatPatch { num: Some(lite_calc_core::numfmt::NumFormat::from_code("_($* #,##0.00_);[Red]_($* \\(#,##0.00\\);_($* \"-\"??_);_(@_)")), ..Default::default() })),
+            ("fraction", |d| look(d, FormatPatch { num: Some(lite_calc_core::numfmt::NumFormat::from_code("[<100]# ??/??;0.00E+00")), ..Default::default() })),
             ("plain", |d| look(d, FormatPatch { clear: true, ..Default::default() })),
+            ("font", |d| look(d, FormatPatch { size: Some(Some(17.5)), font: Some(Some("Lite & Serif".into())), turn: Some(-90), indent: Some(2), ..Default::default() })),
+            ("hide", |d| { d.change(at(0, 0), |s| { let on = !s.hidden_rows.remove(&2); if on { s.hidden_rows.insert(2); } if !s.hidden_cols.remove(&1) { s.hidden_cols.insert(1); } s.hidden_rows.insert(90); }); true }),
             ("sizes", |d| { d.change(at(0, 0), |s| { s.col_widths.insert("1".into(), 173); s.row_heights.insert("2".into(), 47); }); true }),
             ("freeze", |d| { let f = d.sheet().freeze; d.change(at(0, 0), |s| s.freeze = if f.rows == 1 { Freeze::default() } else { Freeze { rows: 1, cols: 1 } }); true }),
             ("filter", |d| {
@@ -1088,7 +1142,7 @@ mod tests {
                 d.change(b, |s| s.filter = Some(Filter { range, columns: [(letter, workbook::FilterCol { values: Some(vec![shown]), condition: None })].into() }));
                 true
             }),
-            ("unfilter", |d| { let had = d.sheet().filter.is_some(); d.change(at(0, 0), |s| s.filter = None); had }),
+            ("unfilter", |d| { let had = d.sheet().filter.is_some(); d.change(at(0, 0), |s| { s.unhide_filtered(); s.filter = None }); had }),
             ("sort", |d| {
                 let b = first(d);
                 if b.r1 < b.r0 + 2 { return false }
@@ -1122,6 +1176,47 @@ mod tests {
                 true
             }),
         ]
+    }
+
+    /// Fonts, turned texts, colored borders and what is hidden: written anew, read, and
+    /// changed in place, in both formats.
+    #[test]
+    fn looks_and_hidden_lines_stay_in_both_formats() {
+        let loc = Locale::of("en", "TRUE", "FALSE");
+        let mut wb = Workbook { font: Some(("Liberation Serif".into(), 10.0)), ..Default::default() };
+        let look = CellFormat { size: Some(18.0), font: Some("Courier New".into()), turn: 45, indent: 1, border: Some(workbook::Borders { top: Some("thick #ff0000".into()), left: Some("thin".into()), ..Default::default() }), align: Some("left".into()), ..Default::default() };
+        let s = &mut wb.sheets[0];
+        for r in 1..=6 {
+            s.cells.insert(format!("A{r}"), format!("{r}"));
+        }
+        s.formats.insert("A1".into(), look.clone());
+        s.formats.insert("A2".into(), CellFormat { turn: workbook::STACKED, ..Default::default() });
+        s.hidden_rows.extend([3, 5]);
+        s.hidden_cols.insert(2);
+        for format in [Format::Ods, Format::Xlsx] {
+            let bytes = full(&wb, format).unwrap();
+            let back = read(&bytes, format).unwrap();
+            assert_eq!(back.font, wb.font, "{format:?}");
+            let b = &back.sheets[0];
+            assert_eq!(b.formats, wb.sheets[0].formats, "{format:?}");
+            assert_eq!((&b.hidden_rows, &b.hidden_cols), (&wb.sheets[0].hidden_rows, &wb.sheets[0].hidden_cols), "{format:?}");
+            let mut d = Doc::opened(load(&format!("a.{}", format.ext()), bytes).unwrap(), None, "x", loc);
+            assert_eq!(d.heights().0.get(&2), Some(&0.0));
+            assert!(d.heights().0[&0] > 24.0);
+            let one = Block { r0: 0, c0: 0, r1: 1, c1: 0 };
+            d.format(one, &FormatPatch { size: Some(None), font: Some(Some("Arial".into())), turn: Some(-90), indent: Some(0), ..Default::default() });
+            d.change(one, |s| {
+                s.hidden_rows.remove(&3);
+                s.hidden_rows.insert(2);
+                s.hidden_cols.insert(4);
+                s.hidden_cols.remove(&2);
+            });
+            let snap = d.snap();
+            let (_, now) = snap.spliced(snap.file.as_deref().unwrap(), snap.base.as_ref().unwrap(), format).unwrap();
+            let n = &now.unwrap().sheets[0];
+            assert_eq!(n.formats["A1"], CellFormat { size: None, font: Some("Arial".into()), turn: -90, indent: 0, ..look.clone() }, "{format:?}");
+            assert_eq!((n.hidden_rows.iter().copied().collect::<Vec<_>>(), n.hidden_cols.iter().copied().collect::<Vec<_>>()), (vec![2, 5], vec![4]), "{format:?}");
+        }
     }
 
     /// One file of another program, opened, saved and edited (scripts/office-corpus.py runs
@@ -1193,6 +1288,47 @@ mod tests {
             all.insert("work ms".into(), serde_json::json!(t.elapsed().as_millis() as u64));
         }
         let work = all.remove("work ms");
-        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other }));
+        // The same cells in the other format: what they show and how they look.
+        let mut converted = Vec::new();
+        let to = if format == Format::Ods { Format::Xlsx } else { Format::Ods };
+        match full(&d.wb, to).ok().and_then(|b| read(&b, to)) {
+            None => converted.push("not readable".to_string()),
+            Some(wb) => {
+                let plain = |w: &Workbook| w.font.clone().unwrap_or((workbook::FONT.0.into(), workbook::FONT.1));
+                if plain(&wb) != plain(&d.wb) && !plain(&d.wb).0.is_empty() {
+                    converted.push(format!("{:?} now {:?}", d.wb.font, wb.font));
+                }
+                for (a, b) in d.wb.sheets.iter().zip(&wb.sheets) {
+                    let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>, own: u32| x.keys().chain(y.keys()).all(|k| x.get(k).copied().unwrap_or(own).abs_diff(y.get(k).copied().unwrap_or(own)) <= 1);
+                    if a.hidden_cols != b.hidden_cols || !a.hidden_rows.is_subset(&b.hidden_rows) || a.hidden != b.hidden && !b.hidden && d.wb.sheets[d.wb.active].name != a.name {
+                        converted.push(format!("{}: hidden {:?} {:?} now {:?} {:?}", a.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
+                    }
+                    if !near(&a.col_widths, &b.col_widths, 110) || !near(&a.row_heights, &b.row_heights, 30) {
+                        converted.push(format!("{}: sizes", a.name));
+                    }
+                    if a.freeze != b.freeze || a.merged != b.merged || a.filter.is_some() != b.filter.is_some() {
+                        converted.push(format!("{}: freeze {:?} {:?} merged {} {}", a.name, a.freeze, b.freeze, a.merged.len(), b.merged.len()));
+                    }
+                }
+                let mut e = Doc::new(wb, "x", loc);
+                e.values.clone_from(&d.values);
+                for (n, s) in d.wb.sheets.iter().enumerate().filter(|(n, _)| *n < e.wb.sheets.len()) {
+                    let rest = |f: Option<&CellFormat>| f.map(|f| CellFormat { num: None, ..f.clone() }).filter(|f| !f.is_empty());
+                    for k in s.cells.keys().chain(s.formats.keys()) {
+                        let (a, b) = (d.seen(n, k), e.seen(n, k));
+                        let looks = (rest(s.formats.get(k)), rest(e.wb.sheets[n].formats.get(k)));
+                        if (&a.text, &a.color) != (&b.text, &b.color) {
+                            let code = |w: &Workbook| w.sheets[n].formats.get(k).and_then(|f| f.num.as_ref()).map(|f| f.code());
+                            converted.push(format!("{}!{k} {:?} {:?} {:?} now {:?} {:?} {:?}", n + 1, a.text, a.color, code(&d.wb), b.text, b.color, code(&e.wb)));
+                        } else if looks.0 != looks.1 {
+                            converted.push(format!("{}!{k} {:?} now {:?}", n + 1, looks.0, looks.1));
+                        }
+                    }
+                }
+            }
+        }
+        let many = converted.len();
+        converted.truncate(12);
+        say(serde_json::json!({ "edits": all, "open ms": ms, "work ms": work, "cells": d.wb.cell_count(), "unknown": errors, "told": told, "other": other, "converted": many, "conversions": converted }));
     }
 }

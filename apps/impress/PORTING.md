@@ -8,6 +8,8 @@ Run it again to refresh this file, the core and the catalogs.
 Crate `lite-impress-core` in `core/`: `model`, `odpx`, `package`, `pptx`.
 Dependencies: `imagesize`, `roxmltree`, `serde`, `serde_json`, `uuid`, `zip`.
 
+`foreign` and `geometry` are Lite's own (decks of other programs) and not in the plugin.
+
 ## Left in LiteAura (host code)
 
 These modules use the LiteAura host (HTTP routes, database, agent) and were not copied;

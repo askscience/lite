@@ -14,8 +14,8 @@ use roxmltree::{Document, Node};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, quote_sheet, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{Kept, Name};
-use crate::numfmt::{self, NumFormat};
-use crate::workbook::{clean_color, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, MAX_CELLS};
+use crate::numfmt::{self, NumFormat, Op, Section, Tok};
+use crate::workbook::{border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Filter, FilterCol, Room, Sheet, Workbook, cell_text, FONT, MAX_CELLS, STACKED};
 use crate::xlsx::{implied_format, text_cell, written};
 
 pub const MIME_ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
@@ -24,14 +24,16 @@ const NS_OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 const NS_TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const NS_TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const NS_STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+const NS_SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 const NS_FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const NS_NUMBER: &str = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
+const NS_CALCEXT: &str = "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0";
 const NS_CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
 
 const DEFAULT_COL_PX: u32 = 110;
 const DEFAULT_ROW_PX: u32 = 30;
 /// Formats kept for empty styled cells (a styled block of an `.ods`).
-const MAX_EMPTY_FORMATS: usize = 20_000;
+pub const MAX_EMPTY_FORMATS: usize = 20_000;
 
 /* ── OpenFormula ────────────────────────────────────────────── */
 
@@ -42,7 +44,10 @@ pub fn to_openformula(raw: &str) -> String {
     let pieces = engine::formula_pieces(&canon);
     let mut out = String::new();
     let sheet_part = |s: &Option<String>| match s {
-        Some(name) => format!("${}", quote_sheet(name)),
+        Some(name) => match name.split_once('[').and_then(|(dir, rest)| Some((dir, rest.split_once(']')?))).filter(|n| n.0.contains('/')) {
+            Some((dir, (file, sheet))) => format!("'{}'#${}", format!("{dir}{file}").replace('\'', "''"), quote_sheet(sheet)),
+            None => format!("${}", quote_sheet(name)),
+        },
         None => String::new(),
     };
     let mut i = 0;
@@ -109,6 +114,11 @@ fn odf_text(t: &str, deep: &mut u32) -> String {
     out + &word
 }
 
+/// Whether a table of a file holds what was last read of a sheet in another file.
+pub fn outside(name: &str) -> bool {
+    name.starts_with('\'') && name.contains("'#")
+}
+
 /// One part of a bracketed reference: `$'My sheet'.$A$1` → (sheet, cell).
 fn split_ref_part(part: &str) -> (Option<String>, String) {
     let p = part.trim().trim_start_matches('$');
@@ -126,7 +136,14 @@ fn split_ref_part(part: &str) -> (Option<String>, String) {
             }
             name.push(c);
         }
-        let tail: String = chars.collect();
+        let mut tail: String = chars.collect();
+        // A sheet of another file, `'file:///x/a.ods'#$Sheet1.A1`: `file:///x/[a.ods]Sheet1`.
+        if let Some(rest) = tail.strip_prefix('#') {
+            let (sheet, cell) = split_ref_part(rest);
+            let (dir, file) = name.split_at(name.rfind('/').map_or(0, |i| i + 1));
+            name = format!("{dir}[{file}]{}", sheet.unwrap_or_default());
+            tail = cell;
+        }
         return (Some(name), tail.trim_start_matches('.').to_string());
     }
     match p.rsplit_once('.') {
@@ -243,12 +260,38 @@ pub fn px_to_in(px: u32) -> String {
 }
 
 pub fn border_css(style: &str) -> String {
-    match style {
-        "medium" => "1.5pt solid #000000".into(),
-        "thick" => "2.5pt solid #000000".into(),
-        "dashed" => "0.75pt dashed #000000".into(),
-        _ => "0.75pt solid #000000".into(),
+    let (style, color) = border_parts(style);
+    let line = match style {
+        "medium" => "1.5pt solid",
+        "thick" => "2.5pt solid",
+        "dashed" => "0.75pt dashed",
+        _ => "0.75pt solid",
+    };
+    format!("{line} {}", color.unwrap_or("#000000"))
+}
+
+/// One step away from a cell's side, in points.
+pub const INDENT_PT: u32 = 10;
+
+/// How a turned text is written.
+pub fn turn_css(turn: i16) -> [(&'static str, String); 2] {
+    if turn == STACKED {
+        return [("style:direction", "ttb".into()), ("style:rotation-angle", "0".into())];
     }
+    [("style:direction", "ltr".into()), ("style:rotation-angle", (i32::from(turn) + 360).rem_euclid(360).to_string())]
+}
+
+/// A font and a size as attributes, for every script.
+fn font_css(font: Option<&str>, size: Option<f32>) -> String {
+    let mut s = String::new();
+    if let Some(f) = font {
+        let f = xml_escape(f);
+        s.push_str(&format!(" fo:font-family=\"'{f}'\" style:font-family-asian=\"'{f}'\" style:font-family-complex=\"'{f}'\""));
+    }
+    if let Some(n) = size {
+        s.push_str(&format!(" fo:font-size=\"{n}pt\" style:font-size-asian=\"{n}pt\" style:font-size-complex=\"{n}pt\""));
+    }
+    s
 }
 
 pub struct OdsStyles {
@@ -259,7 +302,7 @@ pub struct OdsStyles {
     cols: Vec<String>,
     col_by_px: HashMap<u32, String>,
     rows: Vec<String>,
-    row_by_px: HashMap<u32, String>,
+    row_by_px: HashMap<(u32, bool), String>,
 }
 
 impl OdsStyles {
@@ -295,8 +338,12 @@ impl OdsStyles {
         name
     }
 
-    /// A number format as a data style called `name`.
+    /// A number format as a data style called `name`, with the styles of its sections
+    /// (`nameP0`) before it.
     pub fn data_xml(name: &str, nf: &NumFormat) -> String {
+        if let Some(c) = nf.code.as_deref().filter(|c| !c.is_empty()) {
+            return code_xml(name, c, nf.symbol.as_deref());
+        }
         let dec = nf.decimals.unwrap_or(2) as usize;
         let date = "<number:year number:style=\"long\"/><number:text>-</number:text><number:month number:style=\"long\"/><number:text>-</number:text><number:day number:style=\"long\"/>";
         let time = "<number:hours number:style=\"long\"/><number:text>:</number:text><number:minutes number:style=\"long\"/>";
@@ -314,11 +361,11 @@ impl OdsStyles {
                     format!("<number:currency-style style:name=\"{name}\"><number:currency-symbol>{sym}</number:currency-symbol>{num}</number:currency-style>")
                 }
             }
-            "date" => format!("<number:date-style style:name=\"{name}\">{date}</number:date-style>"),
+            "date" => format!("<number:date-style style:name=\"{name}\" number:automatic-order=\"true\">{date}</number:date-style>"),
             "time" => format!(
                 "<number:time-style style:name=\"{name}\">{time}<number:text>:</number:text><number:seconds number:style=\"long\"/></number:time-style>"
             ),
-            "datetime" => format!("<number:date-style style:name=\"{name}\">{date}<number:text> </number:text>{time}</number:date-style>"),
+            "datetime" => format!("<number:date-style style:name=\"{name}\" number:automatic-order=\"true\">{date}<number:text> </number:text>{time}</number:date-style>"),
             "text" => format!("<number:text-style style:name=\"{name}\"><number:text-content/></number:text-style>"),
             _ => format!("<number:number-style style:name=\"{name}\">{}</number:number-style>", Self::number_el(dec, nf.thousands)),
         }
@@ -350,22 +397,26 @@ impl OdsStyles {
         if f.wrap {
             cell_props.push_str(" fo:wrap-option=\"wrap\"");
         }
+        for (k, v) in turn_css(f.turn).into_iter().filter(|_| f.turn != 0) {
+            cell_props.push_str(&format!(" {k}=\"{v}\""));
+        }
         if let Some(v) = &f.valign {
             cell_props.push_str(&format!(" style:vertical-align=\"{v}\""));
         }
-        if f.align.is_some() {
+        if f.align.is_some() || f.indent > 0 {
             cell_props.push_str(" style:text-align-source=\"fix\"");
         }
         if !cell_props.is_empty() {
             s.push_str(&format!("<style:table-cell-properties{cell_props}/>"));
         }
-        if let Some(a) = &f.align {
-            let al = match a.as_str() {
-                "left" => "start",
-                "right" => "end",
+        if f.align.is_some() || f.indent > 0 {
+            let al = match f.align.as_deref() {
+                Some("left") | None => "start",
+                Some("right") => "end",
                 _ => "center",
             };
-            s.push_str(&format!("<style:paragraph-properties fo:text-align=\"{al}\"/>"));
+            let far = if f.indent > 0 { format!(" fo:margin-left=\"{}pt\"", u32::from(f.indent) * INDENT_PT) } else { String::new() };
+            s.push_str(&format!("<style:paragraph-properties fo:text-align=\"{al}\"{far}/>"));
         }
         let mut text = String::new();
         if f.b {
@@ -383,6 +434,7 @@ impl OdsStyles {
         if let Some(c) = &f.color {
             text.push_str(&format!(" fo:color=\"{c}\""));
         }
+        text.push_str(&font_css(f.font.as_deref(), f.size));
         if !text.is_empty() {
             s.push_str(&format!("<style:text-properties{text}/>"));
         }
@@ -405,16 +457,17 @@ impl OdsStyles {
         name
     }
 
-    fn row_style(&mut self, px: u32) -> String {
-        if let Some(n) = self.row_by_px.get(&px) {
+    /// `follows`: as high as what is in it needs.
+    fn row_style(&mut self, px: u32, follows: bool) -> String {
+        if let Some(n) = self.row_by_px.get(&(px, follows)) {
             return n.clone();
         }
         let name = format!("ro{}", self.rows.len() + 1);
         self.rows.push(format!(
-            "<style:style style:name=\"{name}\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"{}\" fo:break-before=\"auto\" style:use-optimal-row-height=\"false\"/></style:style>",
+            "<style:style style:name=\"{name}\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"{}\" fo:break-before=\"auto\" style:use-optimal-row-height=\"{follows}\"/></style:style>",
             px_to_in(px)
         ));
-        self.row_by_px.insert(px, name.clone());
+        self.row_by_px.insert((px, follows), name.clone());
         name
     }
 }
@@ -426,6 +479,18 @@ fn currency_code(symbol: &str) -> &'static str {
         "¥" => "JPY",
         _ => "EUR",
     }
+}
+
+/// The day of a serial and its hours, minutes and seconds, these with the part of a second.
+fn clock(n: f64) -> (f64, u64, u64, String) {
+    const DAY: u64 = 86_400_000_000;
+    let us = ((n - n.floor()) * DAY as f64).round() as u64;
+    // A serial holds a time to about a microsecond.
+    let us = if us % 1_000_000 < 5 || us % 1_000_000 > 999_995 { (us + 500_000) / 1_000_000 * 1_000_000 } else { us };
+    let (day, us) = (n.floor() + (us / DAY) as f64, us % DAY);
+    let (s, part) = (us / 1_000_000, us % 1_000_000);
+    let part = if part == 0 { String::new() } else { format!(".{part:06}").trim_end_matches('0').to_string() };
+    (day, s / 3600, s / 60 % 60, format!("{:02}{part}", s % 60))
 }
 
 /// The value attributes and shown text of a number under a format.
@@ -442,18 +507,17 @@ fn number_attrs(n: f64, nf: Option<&NumFormat>) -> (String, String) {
             engine::format_number(n)
         ),
         Some("date") | Some("datetime") => {
-            let (y, m, d) = numfmt::ymd_from_serial(n);
-            let (h, mi, s) = numfmt::hms_from_serial(n);
+            let (day, h, mi, s) = clock(n);
+            let (y, m, d) = numfmt::ymd_from_serial(day);
             if n.fract() == 0.0 {
                 format!("office:value-type=\"date\" office:date-value=\"{y:04}-{m:02}-{d:02}\"")
             } else {
-                format!("office:value-type=\"date\" office:date-value=\"{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}\"")
+                format!("office:value-type=\"date\" office:date-value=\"{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s}\"")
             }
         }
         Some("time") => {
-            let (h, mi, s) = numfmt::hms_from_serial(n);
-            let days = n.floor().max(0.0) as u32;
-            format!("office:value-type=\"time\" office:time-value=\"PT{}H{mi:02}M{s:02}S\"", days * 24 + h)
+            let (day, h, mi, s) = clock(n.abs());
+            format!("office:value-type=\"time\" office:time-value=\"{}PT{:02}H{mi:02}M{s}S\"", if n < 0.0 { "-" } else { "" }, day as u64 * 24 + h)
         }
         _ => format!("office:value-type=\"float\" office:value=\"{}\"", engine::format_number(n)),
     };
@@ -504,8 +568,9 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let mut tables = String::new();
     let mut db_ranges = String::new();
     for (si, sheet) in wb.sheets.iter().enumerate() {
-        let hidden = crate::workbook::hidden_rows(sheet, &values[si]);
-        tables.push_str(&table_xml(sheet, &values[si], &hidden, (&forms, si), &mut styles));
+        let filtered = crate::workbook::hidden_rows(sheet, &values[si]);
+        let hidden = &sheet.hidden_rows - &filtered;
+        tables.push_str(&table_xml(sheet, &values[si], (&filtered, &hidden), (&forms, si), &mut styles));
         if let Some(f) = &sheet.filter {
             if let Some((a, b)) = parse_range(&f.range, sheet.rows) {
                 db_ranges.push_str(&format!(
@@ -554,17 +619,20 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let content = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:text=\"{NS_TEXT}\" xmlns:table=\"{NS_TABLE}\" xmlns:fo=\"{NS_FO}\" xmlns:number=\"{NS_NUMBER}\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" office:version=\"1.2\">\
-         <office:automatic-styles>{}{}{}{}<style:style style:name=\"ta1\" style:family=\"table\"><style:table-properties table:display=\"true\" style:writing-mode=\"lr-tb\"/></style:style></office:automatic-styles>\
-         <office:body><office:spreadsheet>{tables}{}</office:spreadsheet></office:body></office:document-content>",
+         <office:automatic-styles>{}{}{}{}<style:style style:name=\"ta1\" style:family=\"table\"><style:table-properties table:display=\"true\" style:writing-mode=\"lr-tb\"/></style:style><style:style style:name=\"ta2\" style:family=\"table\"><style:table-properties table:display=\"false\" style:writing-mode=\"lr-tb\"/></style:style></office:automatic-styles>\
+         <office:body><office:spreadsheet>{}{tables}{}</office:spreadsheet></office:body></office:document-content>",
         styles.data.concat(),
         styles.cols.concat(),
         styles.rows.concat(),
         styles.cells.concat(),
+        if wb.date1904 { "<table:calculation-settings><table:null-date table:date-value=\"1904-01-01\"/></table:calculation-settings>" } else { "" },
         if db_ranges.is_empty() { String::new() } else { format!("<table:database-ranges>{db_ranges}</table:database-ranges>") }
     );
     let settings = settings_xml(wb);
+    let whole = wb.font.clone().unwrap_or((FONT.0.into(), FONT.1));
+    let whole = font_css(Some(whole.0.as_str()).filter(|f| !f.is_empty()), Some(whole.1));
     let styles_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:fo=\"{NS_FO}\" office:version=\"1.2\"><office:styles><style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles xmlns:office=\"{NS_OFFICE}\" xmlns:style=\"{NS_STYLE}\" xmlns:fo=\"{NS_FO}\" office:version=\"1.2\"><office:styles><style:style style:name=\"Default\" style:family=\"table-cell\"><style:text-properties{whole}/></style:style></office:styles></office:document-styles>"
     );
     let manifest = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">\
@@ -585,11 +653,11 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
-fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<u32>, forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
+fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, (filtered, hidden): (&BTreeSet<u32>, &BTreeSet<u32>), forms: (&engine::Forms, usize), styles: &mut OdsStyles) -> String {
     let filled = crate::eval::filled(&sheet.cells, Some(&sheet.arrays.0));
-    let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"ta1\">", xml_escape(&sheet.name));
+    let mut s = format!("<table:table table:name=\"{}\" table:style-name=\"{}\">", xml_escape(&sheet.name), if sheet.hidden { "ta2" } else { "ta1" });
     let (used_rows, used_cols) = sheet.used_extent();
-    let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).map(|c| c + 1).max().unwrap_or(0);
+    let width_cols = sheet.col_widths.keys().filter_map(|k| k.parse::<u32>().ok()).chain(sheet.hidden_cols.iter().copied()).map(|c| c + 1).max().unwrap_or(0);
     let mut by_row: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
     // Merged cells are written one by one; the rows of each are listed under their number.
     let mut merged: BTreeMap<u32, Vec<(Pos, Pos)>> = BTreeMap::new();
@@ -612,19 +680,23 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
     while c < ncols {
         let px = sheet.col_widths.get(&c.to_string()).copied().unwrap_or(DEFAULT_COL_PX);
         let mut run = 1;
-        while c + run < ncols && sheet.col_widths.get(&(c + run).to_string()).copied().unwrap_or(DEFAULT_COL_PX) == px {
+        let gone = sheet.hidden_cols.contains(&c);
+        while c + run < ncols && sheet.col_widths.get(&(c + run).to_string()).copied().unwrap_or(DEFAULT_COL_PX) == px && sheet.hidden_cols.contains(&(c + run)) == gone {
             run += 1;
         }
         let name = styles.col_style(px);
+        let vis = if gone { " table:visibility=\"collapse\"" } else { "" };
         if run > 1 {
-            s.push_str(&format!("<table:table-column table:style-name=\"{name}\" table:number-columns-repeated=\"{run}\" table:default-cell-style-name=\"Default\"/>"));
+            s.push_str(&format!("<table:table-column table:style-name=\"{name}\" table:number-columns-repeated=\"{run}\" table:default-cell-style-name=\"Default\"{vis}/>"));
         } else {
-            s.push_str(&format!("<table:table-column table:style-name=\"{name}\" table:default-cell-style-name=\"Default\"/>"));
+            s.push_str(&format!("<table:table-column table:style-name=\"{name}\" table:default-cell-style-name=\"Default\"{vis}/>"));
         }
         c += run;
     }
     let height_rows = sheet.row_heights.keys().filter_map(|k| k.parse::<u32>().ok()).max().unwrap_or(0);
-    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().copied().max().unwrap_or(0)).max(1);
+    let nrows = used_rows.max(height_rows).max(merged.keys().next_back().copied().unwrap_or(0)).max(hidden.iter().chain(filtered).copied().max().unwrap_or(0)).max(1);
+    // Rows with bigger letters are as high as those need.
+    let big: BTreeSet<u32> = sheet.formats.iter().filter(|(_, f)| f.size.is_some() || f.wrap || f.turn != 0).filter_map(|(k, _)| Some(parse_ref(k)?.row)).collect();
     for k in sheet.cells.keys().chain(sheet.formats.keys()) {
         if let Some(p) = parse_ref(k) {
             by_row.entry(p.row).or_default().insert(p.col);
@@ -633,8 +705,14 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
     let mut row = 1;
     while row <= nrows {
         let px = sheet.row_heights.get(&row.to_string()).copied();
-        let rstyle = styles.row_style(px.unwrap_or(DEFAULT_ROW_PX));
-        let vis = if hidden.contains(&row) { " table:visibility=\"filter\"" } else { "" };
+        let own = sheet.own_heights.get(&row).copied().filter(|h| px.is_none() && *h > DEFAULT_ROW_PX);
+        let rstyle = styles.row_style(px.or(own).unwrap_or(DEFAULT_ROW_PX), px.is_none() && (own.is_some() || big.contains(&row)));
+        let shows = |r: u32| (filtered.contains(&r), hidden.contains(&r));
+        let vis = match shows(row) {
+            (true, _) => " table:visibility=\"filter\"",
+            (_, true) => " table:visibility=\"collapse\"",
+            _ => "",
+        };
         match by_row.get(&row) {
             None => {
                 // A run of empty rows of the same height and visibility.
@@ -642,7 +720,9 @@ fn table_xml(sheet: &Sheet, values: &BTreeMap<String, Value>, hidden: &BTreeSet<
                 while row + run <= nrows
                     && !by_row.contains_key(&(row + run))
                     && sheet.row_heights.get(&(row + run).to_string()).copied() == px
-                    && hidden.contains(&(row + run)) == hidden.contains(&row)
+                    && shows(row + run) == shows(row)
+                    && own.is_none()
+                    && !sheet.own_heights.get(&(row + run)).is_some_and(|h| *h > DEFAULT_ROW_PX)
                 {
                     run += 1;
                 }
@@ -730,6 +810,9 @@ fn settings_xml(wb: &Workbook) -> String {
 
 /* ── import ─────────────────────────────────────────────────── */
 
+/// How many rows of one long run that does not show are noted.
+const MAX_RUN: u32 = 4096;
+
 fn length_px(v: &str) -> Option<u32> {
     let v = v.trim();
     let (num, unit) = v.split_at(v.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(v.len()));
@@ -752,7 +835,8 @@ fn border_style(v: &str) -> Option<String> {
         return None;
     }
     let width = v.split_whitespace().next().and_then(length_px_f).unwrap_or(1.0);
-    Some(if v.contains("dashed") || v.contains("dotted") {
+    let color = v.split_whitespace().find(|p| p.starts_with('#')).and_then(clean_color);
+    Some(border_side(if v.contains("dashed") || v.contains("dotted") {
         "dashed"
     } else if width >= 2.4 {
         "thick"
@@ -760,7 +844,7 @@ fn border_style(v: &str) -> Option<String> {
         "medium"
     } else {
         "thin"
-    }.to_string())
+    }, color))
 }
 
 /// A border width in points.
@@ -777,52 +861,474 @@ fn length_px_f(v: &str) -> Option<f64> {
     })
 }
 
+/// A format code as data styles: one for each section, the last with the conditions of the
+/// others.
+fn code_xml(name: &str, code: &str, symbol: Option<&str>) -> String {
+    let (mut all, text) = numfmt::sections(code);
+    let explicit = |s: &Section| s.cond.map(|c| (c.0, c.1));
+    // A lone condition: `General` for what it does not take.
+    if all.len() == 1 && all[0].cond.is_some() {
+        all.push(Section { toks: vec![Tok::General], ..Section::default() });
+    }
+    let n = all.len();
+    let plain = text.as_ref().is_none_or(|t| t.toks == [Tok::At] && t.color.is_none());
+    let mut conds: Vec<(Op, f64)> = Vec::new();
+    match n {
+        0 | 1 => {}
+        2 => conds.push(explicit(&all[0]).unwrap_or((Op::MoreEq, 0.0))),
+        _ => {
+            conds.push(explicit(&all[0]).unwrap_or((Op::More, 0.0)));
+            conds.push(explicit(&all[1]).unwrap_or((Op::Less, 0.0)));
+        }
+    }
+    let main = match text {
+        Some(t) if !plain || n == 0 => {
+            if n == 1 {
+                // One section for every number: twice, the second with the sign.
+                let mut minus = all[0].clone();
+                minus.toks.insert(0, Tok::Lit("-".into()));
+                all.push(minus);
+                conds.push((Op::MoreEq, 0.0));
+            }
+            conds.push(match n {
+                0 => return section_xml(name, &t, "text", symbol, ""),
+                1 | 2 => (Op::Less, 0.0),
+                _ => (Op::Equal, 0.0),
+            });
+            (t, "text")
+        }
+        _ => match all.pop() {
+            Some(s) => (s, "number"),
+            None => return String::new(),
+        },
+    };
+    let mut out = String::new();
+    let mut maps = String::new();
+    for (i, s) in all.iter().enumerate().take(conds.len()) {
+        let sub = format!("{name}P{i}");
+        out.push_str(&section_xml(&sub, s, "number", symbol, ""));
+        let op = match conds[i].0 {
+            Op::Other => "!=",
+            o => o.sign(),
+        };
+        maps.push_str(&format!("<style:map style:condition=\"value(){}{}\" style:apply-style-name=\"{sub}\"/>", xml_escape(op), conds[i].1));
+    }
+    out.push_str(&section_xml(name, &main.0, main.1, symbol, &maps));
+    out
+}
+
+/// One section of a code as a data style that ends with `maps`.
+fn section_xml(name: &str, s: &Section, kind: &str, symbol: Option<&str>, maps: &str) -> String {
+    let t = &s.toks;
+    let any = |f: fn(&Tok) -> bool| t.iter().any(f);
+    let digit = |t: &Tok| matches!(t, Tok::Digit(_));
+    let money = |l: &str| symbol == Some(l);
+    let day = t.iter().enumerate().any(|(i, t)| matches!(t, Tok::Date { of, .. } if !matches!(of, 'h' | 's') && !s.minutes(i)));
+    let element = if kind == "text" {
+        "text-style"
+    } else if day {
+        "date-style"
+    } else if s.dated() {
+        "time-style"
+    } else if any(|t| matches!(t, Tok::Percent)) {
+        "percentage-style"
+    } else if t.iter().any(|t| matches!(t, Tok::Sign(_)) || matches!(t, Tok::Lit(l) if money(l))) {
+        "currency-style"
+    } else {
+        "number-style"
+    };
+    let mut body = String::new();
+    let mut words = String::new();
+    let flush = |body: &mut String, words: &mut String| {
+        if !words.is_empty() {
+            body.push_str(&format!("<number:text>{}</number:text>", xml_escape(words)));
+            words.clear();
+        }
+    };
+    // The places of the number are one element: from the first digit to the last piece of it.
+    let first = if s.dated() || kind == "text" { None } else { t.iter().position(digit) };
+    let exp = t.iter().position(|t| matches!(t, Tok::Exp { .. }));
+    let slash = t.iter().position(|t| matches!(t, Tok::Slash)).filter(|s| exp.is_none() && first.is_some_and(|f| f < *s));
+    let mut i = 0;
+    while i < t.len() {
+        let long = |len: usize| if len > 1 { " number:style=\"long\"" } else { "" };
+        match &t[i] {
+            Tok::Lit(l) if element == "currency-style" && money(l) => {
+                flush(&mut body, &mut words);
+                body.push_str(&format!("<number:currency-symbol>{}</number:currency-symbol>", xml_escape(l)));
+            }
+            Tok::Sign(l) if element == "currency-style" => {
+                flush(&mut body, &mut words);
+                body.push_str(&format!("<number:currency-symbol>{}</number:currency-symbol>", xml_escape(l)));
+            }
+            Tok::Lit(l) | Tok::Sign(l) => words.push_str(l),
+            Tok::Gap(_) => words.push(' '),
+            Tok::Fill(c) => {
+                flush(&mut body, &mut words);
+                body.push_str(&format!("<number:fill-character>{}</number:fill-character>", xml_escape(&c.to_string())));
+            }
+            Tok::Percent => words.push('%'),
+            Tok::Half(_) => {
+                flush(&mut body, &mut words);
+                body.push_str("<number:am-pm/>");
+            }
+            Tok::At => {
+                flush(&mut body, &mut words);
+                body.push_str(if kind == "text" { "<number:text-content/>" } else { "<number:number number:min-integer-digits=\"1\"/>" });
+            }
+            Tok::General => {
+                flush(&mut body, &mut words);
+                body.push_str("<number:number number:min-integer-digits=\"1\"/>");
+            }
+            Tok::Date { of, len, .. } => {
+                flush(&mut body, &mut words);
+                body.push_str(&match of {
+                    'y' => format!("<number:year{}/>", if *len > 2 { " number:style=\"long\"" } else { "" }),
+                    'm' if s.minutes(i) => format!("<number:minutes{}/>", long(*len)),
+                    'm' if *len > 2 => format!("<number:month{} number:textual=\"true\"/>", if *len > 3 { " number:style=\"long\"" } else { "" }),
+                    'm' => format!("<number:month{}/>", long(*len)),
+                    'd' if *len > 2 => format!("<number:day-of-week{}/>", if *len > 3 { " number:style=\"long\"" } else { "" }),
+                    'd' => format!("<number:day{}/>", long(*len)),
+                    'h' => format!("<number:hours{}/>", long(*len)),
+                    _ => match t.get(i + 1) {
+                        Some(Tok::Part(n)) => format!("<number:seconds{} number:decimal-places=\"{n}\"/>", long(*len)),
+                        _ => format!("<number:seconds{}/>", long(*len)),
+                    },
+                });
+            }
+            Tok::Part(_) => {}
+            Tok::Digit(_) if first.is_some_and(|f| f == i) => {
+                flush(&mut body, &mut words);
+                let (xml, end) = match (exp, slash) {
+                    (Some(e), _) => raised_xml(t, i, e),
+                    (_, Some(l)) => fraction_xml(t, i, l),
+                    _ => number_xml(t, i),
+                };
+                body.push_str(&xml);
+                i = end;
+                continue;
+            }
+            Tok::Digit(c) => words.push(*c),
+            Tok::Dot => words.push('.'),
+            Tok::Comma => words.push(','),
+            Tok::Slash => words.push('/'),
+            Tok::Exp { .. } => words.push('E'),
+        }
+        i += 1;
+    }
+    flush(&mut body, &mut words);
+    let color = s.color.map(|c| format!("<style:text-properties fo:color=\"#{c:06x}\"/>")).unwrap_or_default();
+    let whole = if any(|t| matches!(t, Tok::Date { whole: true, .. })) { " number:truncate-on-overflow=\"false\"" } else { "" };
+    let tongue = if s.english && any(|t| matches!(t, Tok::Date { len: 3.., .. })) { " number:language=\"en\" number:country=\"US\"" } else { "" };
+    format!("<number:{element} style:name=\"{name}\"{tongue}{whole}>{color}{body}{maps}</number:{element}>")
+}
+
+/// How many places a run has, and how many of them always show a digit.
+fn places(t: &[Tok]) -> (usize, usize) {
+    let p: Vec<char> = t.iter().filter_map(|t| if let Tok::Digit(c) = t { Some(*c) } else { None }).collect();
+    (p.len(), p.iter().position(|c| *c == '0').map_or(0, |i| p.len() - i))
+}
+
+/// The decimals of a run and how many of them always show.
+fn decimal_places(t: &[Tok]) -> String {
+    let p: Vec<char> = t.iter().filter_map(|t| if let Tok::Digit(c) = t { Some(*c) } else { None }).collect();
+    format!(" number:decimal-places=\"{}\" number:min-decimal-places=\"{}\"", p.len(), p.iter().rposition(|c| *c == '0').map_or(0, |i| i + 1))
+}
+
+fn number_xml(t: &[Tok], from: usize) -> (String, usize) {
+    let digit = |t: &Tok| matches!(t, Tok::Digit(_));
+    let mut end = t.iter().rposition(digit).map_or(from, |i| i + 1);
+    let dot = t[..end].iter().position(|t| matches!(t, Tok::Dot)).or_else(|| t[end..].first().filter(|t| matches!(t, Tok::Dot)).map(|_| end));
+    end = end.max(dot.map_or(0, |d| d + 1));
+    let mut thousands = 0;
+    while matches!(t.get(end), Some(Tok::Comma)) {
+        thousands += 1;
+        end += 1;
+    }
+    let whole = &t[from..dot.unwrap_or(end)];
+    let group = whole.iter().enumerate().any(|(i, x)| matches!(x, Tok::Comma) && whole[i..].iter().any(digit));
+    let last = whole.iter().rposition(digit).unwrap_or(0);
+    thousands += if dot.is_some() { whole[last..].iter().filter(|t| matches!(t, Tok::Comma)).count() } else { 0 };
+    let mut a = decimal_places(&t[dot.unwrap_or(end)..end]);
+    a.push_str(&format!(" number:min-integer-digits=\"{}\"", places(whole).1));
+    if whole.iter().any(|t| matches!(t, Tok::Digit('?'))) {
+        a.push_str(&format!(" number:max-blank-integer-digits=\"{}\"", places(whole).0));
+    }
+    if group {
+        a.push_str(" number:grouping=\"true\"");
+    }
+    if thousands > 0 {
+        a.push_str(&format!(" number:display-factor=\"1{}\"", "000".repeat(thousands)));
+    }
+    // Words between the digits, by how many digits come after them.
+    let mut inside = String::new();
+    for (i, x) in whole.iter().enumerate() {
+        let w = match x {
+            Tok::Lit(l) | Tok::Sign(l) => l.clone(),
+            Tok::Gap(_) => " ".into(),
+            _ => continue,
+        };
+        inside.push_str(&format!("<number:embedded-text number:position=\"{}\">{}</number:embedded-text>", places(&whole[i..]).0, xml_escape(&w)));
+    }
+    // Between the decimals: below zero, by how many of them come before.
+    let decimals = &t[dot.unwrap_or(end)..end];
+    for (i, x) in decimals.iter().enumerate() {
+        if let Tok::Lit(l) | Tok::Sign(l) = x {
+            inside.push_str(&format!("<number:embedded-text number:position=\"-{}\">{}</number:embedded-text>", places(&decimals[..i]).0, xml_escape(l)));
+        }
+    }
+    let xml = if inside.is_empty() { format!("<number:number{a}/>") } else { format!("<number:number{a}>{inside}</number:number>") };
+    (xml, end)
+}
+
+fn raised_xml(t: &[Tok], from: usize, exp: usize) -> (String, usize) {
+    let end = t.iter().rposition(|t| matches!(t, Tok::Digit(_))).map_or(exp, |i| i.max(exp)) + 1;
+    let dot = t[..exp].iter().position(|t| matches!(t, Tok::Dot)).unwrap_or(exp);
+    let (many, least) = places(&t[from.min(dot)..dot]);
+    let group = t[from.min(dot)..dot].iter().any(|t| matches!(t, Tok::Comma));
+    let xml = format!(
+        "<number:scientific-number{} number:min-integer-digits=\"{least}\" number:min-exponent-digits=\"{}\" number:exponent-interval=\"{}\" number:forced-exponent-sign=\"{}\"{}/>",
+        decimal_places(&t[dot..exp]),
+        places(&t[exp..]).1.max(1),
+        many.max(1),
+        matches!(t[exp], Tok::Exp { plus: true, .. }),
+        if group { " number:grouping=\"true\"" } else { "" },
+    );
+    (xml, end)
+}
+
+fn fraction_xml(t: &[Tok], from: usize, slash: usize) -> (String, usize) {
+    let digit = |t: &Tok| matches!(t, Tok::Digit(_));
+    let top_end = t[..slash].iter().rposition(digit).map_or(from, |i| i + 1);
+    let top = (from..top_end).rev().take_while(|i| digit(&t[*i])).last().unwrap_or(from);
+    let mut end = slash + 1;
+    let mut fixed = String::new();
+    while let Some(x) = t.get(end) {
+        match x {
+            Tok::Lit(l) if l.len() == 1 && l.as_bytes()[0].is_ascii_digit() => fixed.push_str(l),
+            Tok::Digit('0') if !fixed.is_empty() => fixed.push('0'),
+            Tok::Digit(_) if fixed.is_empty() => {}
+            _ => break,
+        }
+        end += 1;
+    }
+    let mut a = String::new();
+    if top > from {
+        a.push_str(&format!(" number:min-integer-digits=\"{}\"", places(&t[from..top]).1));
+    }
+    a.push_str(&format!(" number:min-numerator-digits=\"{}\"", top_end - top));
+    if fixed.is_empty() {
+        a.push_str(&format!(" number:min-denominator-digits=\"{}\"", places(&t[slash..end]).0.max(1)));
+    } else {
+        a.push_str(&format!(" number:denominator-value=\"{fixed}\""));
+    }
+    (format!("<number:fraction{a}/>"), end)
+}
+
+/// A data style as a format code, without the styles it maps to.
+fn style_code(n: &Node) -> String {
+    let percent = n.tag_name().name() == "percentage-style";
+    let dated = matches!(n.tag_name().name(), "date-style" | "time-style");
+    let mut whole = n.attribute((NS_NUMBER, "truncate-on-overflow")) == Some("false");
+    let lit = |s: &str| -> String {
+        let bare = |c: char| " -+():".contains(c) || (percent && c == '%') || (dated && c == '/');
+        if s.chars().all(bare) { s.to_string() } else { s.split('"').map(|p| if p.is_empty() { String::new() } else { format!("\"{p}\"") }).collect::<Vec<_>>().join("\\\"") }
+    };
+    let mut out = String::new();
+    for c in n.children().filter(|c| c.is_element()) {
+        let count = |name: &str, d: usize| c.attribute((NS_NUMBER, name)).and_then(|v| v.parse::<usize>().ok()).unwrap_or(d).min(30);
+        let long = c.attribute((NS_NUMBER, "style")) == Some("long");
+        let textual = c.attribute((NS_NUMBER, "textual")) == Some("true");
+        let text = c.text().unwrap_or("");
+        let decimals = || {
+            let n = count("decimal-places", 0);
+            let least = count("min-decimal-places", n).min(n);
+            if n == 0 { String::new() } else { format!(".{}{}", "0".repeat(least), "#".repeat(n - least)) }
+        };
+        let parted = |s: String, inside: &[(i32, String)]| -> String {
+            s.chars().enumerate().map(|(i, c)| c.to_string() + &inside.iter().filter(|x| i > 0 && x.0 == -(i as i32)).map(|x| lit(&x.1)).collect::<String>()).collect()
+        };
+        let integer = |group: bool, inside: &[(i32, String)]| {
+            let least = count("min-integer-digits", 1);
+            let reach = inside.iter().map(|i| (i.0 + 1).max(0) as usize).max().unwrap_or(0);
+            // Places that show a space where there is no digit; an extension in older files.
+            let blank = c.attributes().find(|a| a.name() == "max-blank-integer-digits").and_then(|a| a.value().parse::<usize>().ok()).unwrap_or(0).min(30);
+            let many = least.max(if group { 4 } else { 1 }).max(reach).max(blank);
+            let mut s = String::new();
+            for i in (0..many).rev() {
+                s.push(if i < least { '0' } else if i < blank { '?' } else { '#' });
+                if group && i == 3 {
+                    s.push(',');
+                }
+                inside.iter().filter(|x| x.0 == i as i32).for_each(|x| s.push_str(&lit(&x.1)));
+            }
+            s
+        };
+        let mut time = |of: &str, n: usize| {
+            let s = of.repeat(n);
+            if std::mem::take(&mut whole) { format!("[{s}]") } else { s }
+        };
+        let two = if long { 2 } else { 1 };
+        out.push_str(&match c.tag_name().name() {
+            "text" => lit(text),
+            "currency-symbol" => format!("\"{}\"", if text.is_empty() { "€" } else { text }),
+            "fill-character" => format!("*{}", text.chars().next().unwrap_or(' ')),
+            "text-content" => "@".into(),
+            "number" if n.tag_name().name() == "number-style" && c.attribute((NS_NUMBER, "decimal-places")).is_none() && count("min-integer-digits", 1) == 1 && c.attribute((NS_NUMBER, "grouping")) != Some("true") => "General".into(),
+            "number" => {
+                let inside: Vec<(i32, String)> = c.children().filter(|e| e.has_tag_name((NS_NUMBER, "embedded-text"))).map(|e| (e.attribute((NS_NUMBER, "position")).and_then(|p| p.parse::<i32>().ok()).unwrap_or(0).clamp(-30, 30), e.text().unwrap_or("").to_string())).collect();
+                let factor = c.attribute((NS_NUMBER, "display-factor")).and_then(|f| f.parse::<f64>().ok()).filter(|f| *f >= 1000.0).map_or(0, |f| (f.log10() / 3.0).round() as usize);
+                format!("{}{}{}", integer(c.attribute((NS_NUMBER, "grouping")) == Some("true"), &inside), parted(decimals(), &inside), ",".repeat(factor))
+            }
+            "scientific-number" => {
+                let step = count("exponent-interval", 1).max(1);
+                let least = count("min-integer-digits", 1);
+                let int = format!("{}{}", "#".repeat(step.saturating_sub(least)), "0".repeat(least));
+                format!("{int}{}E{}{}", decimals(), if c.attribute((NS_NUMBER, "forced-exponent-sign")) == Some("false") { '-' } else { '+' }, "0".repeat(count("min-exponent-digits", 2).max(1)))
+            }
+            "fraction" => {
+                let int = match c.attribute((NS_NUMBER, "min-integer-digits")) {
+                    Some("0") => "# ".to_string(),
+                    Some(_) => format!("{} ", "0".repeat(count("min-integer-digits", 1))),
+                    None => String::new(),
+                };
+                let low = match c.attribute((NS_NUMBER, "denominator-value")) {
+                    Some(v) if v.bytes().all(|b| b.is_ascii_digit()) => v.to_string(),
+                    _ => "?".repeat(count("min-denominator-digits", 1).max(1)),
+                };
+                format!("{int}{}/{low}", "?".repeat(count("min-numerator-digits", 1).max(1)))
+            }
+            "year" => if long { "yyyy" } else { "yy" }.into(),
+            "month" if textual => if long { "mmmm" } else { "mmm" }.into(),
+            "month" => "m".repeat(two),
+            "day" => "d".repeat(two),
+            "day-of-week" => if long { "dddd" } else { "ddd" }.into(),
+            "hours" => time("h", two),
+            "minutes" => time("m", two),
+            "seconds" => {
+                let part = count("decimal-places", 0);
+                format!("{}{}", time("s", two), if part > 0 { format!(".{}", "0".repeat(part)) } else { String::new() })
+            }
+            "am-pm" => "AM/PM".into(),
+            _ => String::new(),
+        });
+    }
+    let color = n.children().find(|c| c.has_tag_name((NS_STYLE, "text-properties"))).and_then(|p| p.attribute((NS_FO, "color"))).and_then(numfmt::color_name);
+    let named = n.children().any(|c| c.attribute((NS_NUMBER, "textual")) == Some("true") || c.has_tag_name((NS_NUMBER, "day-of-week")));
+    let tongue = if named && n.attribute((NS_NUMBER, "language")) == Some("en") { "[$-409]" } else { "" };
+    format!("{tongue}{}{out}", color.map(|c| format!("[{c}]")).unwrap_or_default())
+}
+
 /// Number styles (`number:*-style`) by name, as the format model.
 fn read_data_styles(root: &Node, out: &mut HashMap<String, NumFormat>) {
-    for n in root.descendants().filter(|n| n.is_element() && n.tag_name().namespace() == Some(NS_NUMBER)) {
+    let list: Vec<Node> = root.descendants().filter(|n| n.is_element() && n.tag_name().namespace() == Some(NS_NUMBER) && n.tag_name().name().ends_with("-style") && n.has_attribute((NS_STYLE, "name"))).collect();
+    let codes: HashMap<&str, String> = list.iter().filter_map(|n| Some((n.attribute((NS_STYLE, "name"))?, style_code(n)))).collect();
+    for n in &list {
         let Some(name) = n.attribute((NS_STYLE, "name")) else { continue };
-        let num = n.children().find(|c| c.has_tag_name((NS_NUMBER, "number")));
-        let decimals = num.and_then(|c| c.attribute((NS_NUMBER, "decimal-places"))).and_then(|v| v.parse::<u8>().ok());
-        let grouping = num.and_then(|c| c.attribute((NS_NUMBER, "grouping"))) == Some("true");
+        let own = codes.get(name).cloned().unwrap_or_default();
+        // The styles for some values come first in a code.
+        let maps: Vec<((Op, f64), &String)> = n
+            .children()
+            .filter(|c| c.has_tag_name((NS_STYLE, "map")))
+            .filter_map(|m| Some((Op::read(m.attribute((NS_STYLE, "condition"))?.trim().strip_prefix("value()")?)?, codes.get(m.attribute((NS_STYLE, "apply-style-name"))?)?)))
+            .collect();
+        let texts = n.tag_name().name() == "text-style";
+        let numbers = maps.len() + usize::from(!texts);
+        let implied: &[(Op, f64)] = match numbers {
+            2 => &[(Op::MoreEq, 0.0), (Op::Less, 0.0)],
+            3 => &[(Op::More, 0.0), (Op::Less, 0.0), (Op::Equal, 0.0)],
+            _ => &[],
+        };
+        let mut code = String::new();
+        for (i, (c, body)) in maps.iter().enumerate().take(3) {
+            if implied.get(i) != Some(c) {
+                code.push_str(&format!("[{}{}]", c.0.sign(), c.1));
+            }
+            code.push_str(body);
+            code.push(';');
+        }
+        code.push_str(&own);
+        let automatic = n.attribute((NS_NUMBER, "automatic-order")) == Some("true") && maps.is_empty();
+        let of = |name: &str| n.children().find(|c| c.has_tag_name((NS_NUMBER, name)));
+        let long_year = of("year").is_some_and(|y| y.attribute((NS_NUMBER, "style")) == Some("long"));
+        let worded = n.children().any(|c| c.attribute((NS_NUMBER, "textual")) == Some("true")) || of("day-of-week").is_some();
         let nf = match n.tag_name().name() {
-            "percentage-style" => NumFormat { kind: "percent".into(), decimals: Some(decimals.unwrap_or(0)), ..Default::default() },
-            "currency-style" => {
-                let sym = n
-                    .children()
-                    .find(|c| c.has_tag_name((NS_NUMBER, "currency-symbol")))
-                    .and_then(|c| c.text())
-                    .unwrap_or("€")
-                    .to_string();
-                NumFormat { kind: "currency".into(), decimals: Some(decimals.unwrap_or(2)), thousands: true, symbol: Some(sym), code: None }
-            }
-            "date-style" => {
-                let has_time = n.children().any(|c| c.has_tag_name((NS_NUMBER, "hours")));
-                NumFormat { kind: if has_time { "datetime" } else { "date" }.into(), ..Default::default() }
-            }
-            "time-style" => NumFormat { kind: "time".into(), ..Default::default() },
-            "text-style" => NumFormat { kind: "text".into(), ..Default::default() },
-            "number-style" => {
-                if num.is_none() {
-                    continue;
+            // The order of the language of who reads.
+            "date-style" if automatic && long_year && !worded && of("month").is_some() && of("day").is_some() => NumFormat { kind: if of("hours").is_some() { "datetime" } else { "date" }.into(), ..Default::default() },
+            "time-style" if code == "hh:mm:ss" => NumFormat { kind: "time".into(), ..Default::default() },
+            "boolean-style" => continue,
+            _ => match NumFormat::from_code(&code) {
+                Some(mut nf) => {
+                    if n.tag_name().name() == "currency-style" && matches!(nf.kind.as_str(), "number" | "currency") {
+                        nf.kind = "currency".into();
+                        if let Some(sym) = of("currency-symbol").and_then(|c| c.text()) {
+                            nf.symbol = Some(sym.to_string());
+                        }
+                    }
+                    nf
                 }
-                NumFormat { kind: "number".into(), decimals: Some(decimals.unwrap_or(0)), thousands: grouping, ..Default::default() }
-            }
-            _ => continue,
+                None => NumFormat { kind: "general".into(), ..Default::default() },
+            },
         };
         out.insert(name.to_string(), nf);
     }
 }
 
 /// Cell styles (`style:family="table-cell"`) by name.
-fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, out: &mut HashMap<String, CellFormat>) {
+/// The fonts a file declares: what each name stands for.
+fn read_faces(root: &Node, out: &mut HashMap<String, String>) {
+    for n in root.descendants().filter(|n| n.has_tag_name((NS_STYLE, "font-face"))) {
+        if let (Some(name), Some(f)) = (n.attribute((NS_STYLE, "name")), n.attribute((NS_SVG, "font-family")).and_then(clean_font)) {
+            out.insert(name.to_string(), f);
+        }
+    }
+}
+
+/// The styles with only what is not the workbook's own font, and that font.
+fn own_fonts(out: &mut HashMap<String, CellFormat>) -> Option<(String, f32)> {
+    let d = out.get("Default").or(out.get("")).cloned().unwrap_or_default();
+    let base = (d.font.clone().unwrap_or_default(), d.size.unwrap_or(LIKELY_SIZE));
+    for f in out.values_mut() {
+        f.size = f.size.filter(|s| *s != base.1);
+        f.font = f.font.take().filter(|n| !n.eq_ignore_ascii_case(&base.0));
+    }
+    out.remove("");
+    Some(base).filter(|b| (b.0.as_str(), b.1) != FONT)
+}
+
+/// What a file that names no size is shown with.
+const LIKELY_SIZE: f32 = 10.0;
+
+fn read_text_font(p: &Node, faces: &HashMap<String, String>, f: &mut CellFormat) {
+    let named = p.attribute((NS_STYLE, "font-name")).map(|n| faces.get(n).cloned().or_else(|| clean_font(n)));
+    if let Some(n) = named.or_else(|| p.attribute((NS_FO, "font-family")).map(clean_font)) {
+        f.font = n;
+    }
+    if let Some(v) = p.attribute((NS_FO, "font-size")) {
+        // In percent: of the style it stands on.
+        f.size = match v.strip_suffix('%').and_then(|v| v.parse::<f32>().ok()) {
+            Some(k) => clean_size(f.size.unwrap_or(LIKELY_SIZE) * k / 100.0),
+            None => length_px_f(v).map(|v| v as f32).and_then(clean_size),
+        };
+    }
+}
+
+fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, faces: &HashMap<String, String>, out: &mut HashMap<String, CellFormat>) {
+    let of_cells = |n: &Node| n.attribute((NS_STYLE, "family")) == Some("table-cell");
+    // What every cell has, kept under no name.
+    if let Some(p) = root.descendants().filter(|n| n.has_tag_name((NS_STYLE, "default-style")) && of_cells(n)).find_map(|d| d.children().find(|c| c.has_tag_name((NS_STYLE, "text-properties")))) {
+        let mut f = CellFormat::default();
+        read_text_font(&p, faces, &mut f);
+        out.insert(String::new(), f);
+    }
     for n in root.descendants().filter(|n| n.has_tag_name((NS_STYLE, "style"))) {
         if n.attribute((NS_STYLE, "family")) != Some("table-cell") {
             continue;
         }
         let Some(name) = n.attribute((NS_STYLE, "name")) else { continue };
-        let mut f = n.attribute((NS_STYLE, "parent-style-name")).and_then(|p| out.get(p).cloned()).unwrap_or_default();
+        let mut f = n.attribute((NS_STYLE, "parent-style-name")).and_then(|p| out.get(p).cloned()).or_else(|| out.get("").cloned()).unwrap_or_default();
         if let Some(d) = n.attribute((NS_STYLE, "data-style-name")).and_then(|d| data.get(d)) {
-            f.num = Some(d.clone());
+            f.num = Some(d.clone()).filter(|n| n.kind != "general");
         }
         for p in n.children().filter(|c| c.is_element()) {
             match p.tag_name().name() {
@@ -832,6 +1338,18 @@ fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, out: &mut Ha
                     }
                     if let Some(v) = p.attribute((NS_FO, "wrap-option")) {
                         f.wrap = v == "wrap";
+                    }
+                    if let Some(v) = p.attribute((NS_STYLE, "rotation-angle")) {
+                        let a = v.trim_end_matches("deg").parse::<f64>().unwrap_or(0.0).rem_euclid(360.0).round() as i16;
+                        f.turn = match a {
+                            0..=90 => a,
+                            91..=180 => a - 180,
+                            181..=269 => a - 180,
+                            _ => a - 360,
+                        };
+                    }
+                    if let Some(v) = p.attribute((NS_STYLE, "direction")) {
+                        f.turn = if v == "ttb" { STACKED } else if f.turn == STACKED { 0 } else { f.turn };
                     }
                     if let Some(v) = p.attribute((NS_STYLE, "vertical-align")) {
                         f.valign = matches!(v, "top" | "middle" | "bottom").then(|| v.to_string());
@@ -854,6 +1372,9 @@ fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, out: &mut Ha
                         Some("end") | Some("right") => Some("right".into()),
                         _ => f.align.clone(),
                     };
+                    if let Some(v) = p.attribute((NS_FO, "margin-left")).and_then(length_px_f) {
+                        f.indent = (v / f64::from(INDENT_PT)).round().clamp(0.0, 15.0) as u8;
+                    }
                 }
                 "text-properties" => {
                     // What a style says, on or off, wins over the one it stands on.
@@ -872,6 +1393,7 @@ fn read_cell_styles(root: &Node, data: &HashMap<String, NumFormat>, out: &mut Ha
                     if let Some(c) = p.attribute((NS_FO, "color")).and_then(clean_color) {
                         f.color = (c != "#000000").then_some(c);
                     }
+                    read_text_font(&p, faces, &mut f);
                 }
                 _ => {}
             }
@@ -901,6 +1423,21 @@ fn repeat(n: &Node, attr: &str) -> u32 {
 /// what the file says it comes to.
 fn cell_value(cell: &Node) -> (Option<String>, Option<Value>) {
     let Some(f) = cell.attribute((NS_TABLE, "formula")) else { return (plain(cell), None) };
+    if cell.attribute((NS_CALCEXT, "value-type")) == Some("error") {
+        // `Err:502`, in the language of who saved it.
+        let text = plain(cell).unwrap_or_default();
+        let kind = engine::ErrorKind::from_code(&text).or_else(|| {
+            Some(match text.rsplit_once(':')?.1.trim().parse::<u16>().ok()? {
+                502 | 503 | 513 | 523 => engine::ErrorKind::Num,
+                522 => engine::ErrorKind::Circ,
+                524 => engine::ErrorKind::Ref,
+                525 => engine::ErrorKind::Name,
+                532 => engine::ErrorKind::Div0,
+                _ => engine::ErrorKind::Value,
+            })
+        });
+        return (Some(from_openformula(f)), kind.map(Value::Error));
+    }
     let v = plain(cell).map(|v| match engine::ErrorKind::from_code(&v) {
         Some(k) => Value::Error(k),
         None => engine::parse_value(&v),
@@ -941,18 +1478,19 @@ fn plain(cell: &Node) -> Option<String> {
             let (d, t) = v.split_once('T').unwrap_or((v, ""));
             let mut serial = numfmt::parse_date_text(d)?;
             if !t.is_empty() {
-                serial += numfmt::parse_date_text(t.split('.').next().unwrap_or(t)).unwrap_or(0.0);
+                serial += numfmt::parse_date_text(t.trim_end_matches('Z')).unwrap_or(0.0);
             }
             Some(engine::format_number(serial))
         }
         Some("time") => {
             let v = cell.attribute((NS_OFFICE, "time-value"))?;
-            let body = v.trim_start_matches("PT");
+            let sign = if v.starts_with('-') { -1.0 } else { 1.0 };
+            let body = v.trim_start_matches('-').trim_start_matches("PT");
             let (h, rest) = body.split_once('H').unwrap_or(("0", body));
             let (m, rest) = rest.split_once('M').unwrap_or(("0", rest));
             let s = rest.trim_end_matches('S');
             let secs = h.parse::<f64>().unwrap_or(0.0) * 3600.0 + m.parse::<f64>().unwrap_or(0.0) * 60.0 + s.parse::<f64>().unwrap_or(0.0);
-            Some(engine::format_number(secs / 86_400.0))
+            Some(engine::format_number(sign * secs / 86_400.0))
         }
         Some("boolean") => Some(if cell.attribute((NS_OFFICE, "boolean-value")) == Some("true") { "TRUE" } else { "FALSE" }.into()),
         _ => {
@@ -963,13 +1501,16 @@ fn plain(cell: &Node) -> Option<String> {
 }
 
 /// The cell styles of a file by name, those of `styles.xml` first.
-pub fn looks(content: &str, styles: Option<&str>) -> HashMap<String, CellFormat> {
-    let (mut data, mut out) = (HashMap::new(), HashMap::new());
+/// Also the font of the cells that name none.
+pub fn looks(content: &str, styles: Option<&str>) -> (HashMap<String, CellFormat>, (String, f32)) {
+    let (mut data, mut out, mut faces) = (HashMap::new(), HashMap::new(), HashMap::new());
     for d in [styles, Some(content)].into_iter().flatten().filter_map(|t| Document::parse(t).ok()) {
         read_data_styles(&d.root_element(), &mut data);
-        read_cell_styles(&d.root_element(), &data, &mut out);
+        read_faces(&d.root_element(), &mut faces);
+        read_cell_styles(&d.root_element(), &data, &faces, &mut out);
     }
-    out
+    let font = own_fonts(&mut out).unwrap_or((FONT.0.into(), FONT.1));
+    (out, font)
 }
 
 /// Read an `.ods` into a workbook.
@@ -980,15 +1521,25 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     let settings_text = zip_text(&mut archive, "settings.xml").transpose()?;
     let doc = Document::parse(&content).map_err(|e| format!("bad content.xml: {e}"))?;
     let mut data: HashMap<String, NumFormat> = HashMap::new();
+    let mut faces: HashMap<String, String> = HashMap::new();
     let mut cell_styles: HashMap<String, CellFormat> = HashMap::new();
     let styles_doc = styles_text.as_deref().and_then(|t| Document::parse(t).ok());
     if let Some(sd) = &styles_doc {
         read_data_styles(&sd.root_element(), &mut data);
-        read_cell_styles(&sd.root_element(), &data, &mut cell_styles);
+        read_faces(&sd.root_element(), &mut faces);
+        read_cell_styles(&sd.root_element(), &data, &faces, &mut cell_styles);
     }
     let root = doc.root_element();
     read_data_styles(&root, &mut data);
-    read_cell_styles(&root, &data, &mut cell_styles);
+    read_faces(&root, &mut faces);
+    read_cell_styles(&root, &data, &faces, &mut cell_styles);
+    let font = own_fonts(&mut cell_styles);
+    let hidden_tables: Vec<&str> = root
+        .descendants()
+        .filter(|n| n.has_tag_name((NS_STYLE, "style")) && n.attribute((NS_STYLE, "family")) == Some("table"))
+        .filter(|n| n.children().any(|p| p.has_tag_name((NS_STYLE, "table-properties")) && p.attribute((NS_TABLE, "display")) == Some("false")))
+        .filter_map(|n| n.attribute((NS_STYLE, "name")))
+        .collect();
     let col_styles = length_styles(&root, "table-column", "table-column-properties", "column-width");
     let row_styles = length_styles(&root, "table-row", "table-row-properties", "row-height");
 
@@ -996,11 +1547,15 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .descendants()
         .find(|n| n.has_tag_name((NS_OFFICE, "spreadsheet")))
         .ok_or("the document holds no spreadsheet")?;
-    let mut wb = Workbook { sheets: Vec::new(), ..Default::default() };
+    let null = spreadsheet.children().find(|n| n.has_tag_name((NS_TABLE, "calculation-settings"))).and_then(|c| c.children().find(|n| n.has_tag_name((NS_TABLE, "null-date"))));
+    let date1904 = null.and_then(|n| n.attribute((NS_TABLE, "date-value"))) == Some("1904-01-01");
+    numfmt::since_1904(date1904);
+    let mut wb = Workbook { sheets: Vec::new(), date1904, font, ..Default::default() };
     let mut room = Room::default();
     let mut empty_formats = 0usize;
-    for table in spreadsheet.children().filter(|n| n.has_tag_name((NS_TABLE, "table"))).take(crate::workbook::MAX_SHEETS) {
+    for table in spreadsheet.children().filter(|n| n.has_tag_name((NS_TABLE, "table")) && !n.attribute((NS_TABLE, "name")).is_some_and(outside)).take(crate::workbook::MAX_SHEETS) {
         let mut sheet = Sheet::named(table.attribute((NS_TABLE, "name")).unwrap_or("Sheet"));
+        sheet.hidden = table.attribute((NS_TABLE, "style-name")).is_some_and(|s| hidden_tables.contains(&s));
         let mut arrays: Vec<(Pos, u32, u32)> = Vec::new();
         let mut col = 0u32;
         let mut col_defaults: Vec<Option<String>> = Vec::new();
@@ -1008,8 +1563,12 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             let rep = repeat(&c, "number-columns-repeated").min(MAX_COLS + 1 - col.min(MAX_COLS));
             let width = c.attribute((NS_TABLE, "style-name")).and_then(|s| col_styles.get(s)).map(|w| w.0);
             let default = c.attribute((NS_TABLE, "default-cell-style-name")).filter(|s| *s != "Default").map(str::to_string);
+            let gone = matches!(c.attribute((NS_TABLE, "visibility")), Some("collapse" | "filter"));
             for i in 0..rep {
                 if col + i < MAX_COLS {
+                    if gone {
+                        sheet.hidden_cols.insert(col + i);
+                    }
                     if let Some(w) = width {
                         if w != DEFAULT_COL_PX {
                             sheet.col_widths.insert((col + i).to_string(), w);
@@ -1026,7 +1585,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let mut row = 1u32;
         for r in table.descendants().filter(|n| n.has_tag_name((NS_TABLE, "table-row"))) {
             let reps = repeat(&r, "number-rows-repeated");
-            let height = r.attribute((NS_TABLE, "style-name")).and_then(|s| row_styles.get(s)).filter(|h| !h.1).map(|h| h.0);
+            let height = r.attribute((NS_TABLE, "style-name")).and_then(|s| row_styles.get(s)).copied();
+            let gone = matches!(r.attribute((NS_TABLE, "visibility")), Some("collapse" | "filter"));
+            if gone && row <= MAX_ROWS {
+                sheet.hidden_rows.extend(row..=row.saturating_add(reps.min(MAX_RUN) - 1).min(MAX_ROWS));
+            }
             let row_default = r.attribute((NS_TABLE, "default-cell-style-name")).map(str::to_string);
             // The row's cells once: (col, value, style).
             let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<String>)> = Vec::new();
@@ -1066,10 +1629,10 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 if this > MAX_ROWS || room.is_full() && empty_formats >= MAX_EMPTY_FORMATS {
                     break;
                 }
-                if let Some(h) = height {
-                    if h != DEFAULT_ROW_PX && reps <= 64 {
-                        sheet.row_heights.insert(this.to_string(), h);
-                    }
+                match height {
+                    Some((h, false)) if h != DEFAULT_ROW_PX && reps <= 64 => drop(sheet.row_heights.insert(this.to_string(), h)),
+                    Some((h, true)) if reps <= 64 => drop(sheet.own_heights.insert(this, h)),
+                    _ => {}
                 }
                 for (cc, (value, known), style) in &cells {
                     let key = ref_name(Pos { row: this, col: *cc });
@@ -1252,5 +1815,86 @@ mod tests {
         let wb = import(&old).unwrap();
         assert_eq!(wb.sheets[0].cells["A1"], "Item");
         assert_eq!(wb.sheets[0].cells["B2"], "=SUM(B1:B1)");
+    }
+
+    #[test]
+    fn format_codes_go_through_the_file() {
+        let codes = [
+            "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)",
+            "#,##0.00\\ [$€-410];[RED]-#,##0.00\\ [$€-410]",
+            "[<=100]0.0;[Red]General",
+            "[>=1000000]0.0,,\"M\";[>=1000]0.0,\"K\";0",
+            "#,##0.00_);[Red]\\(#,##0.00\\)",
+            "[$-409]mmmm\\ d\\,\\ yyyy;@",
+            "\"yes\";\"yes\";\"no\"",
+            "[h]:mm:ss",
+            "mm:ss.0",
+            "h:mm AM/PM",
+            "ddd dd-mmm-yy",
+            "yyyy-mm-dd",
+            "000-00-0000",
+            "0.00E+00",
+            "##0.0E+0",
+            "# ??/??",
+            "# ?/16",
+            "0.0##%",
+            "0;-0;;@",
+            "\\(@\\)",
+            "#",
+            "General\" pcs\"",
+            "@\" kg\"",
+            "#,##0.000\" \"###\" \"###",
+            "0\" say \"\\\"\"hi\"",
+        ];
+        let mut s = Sheet::named("S");
+        for (i, c) in codes.iter().enumerate() {
+            s.cells.insert(format!("A{}", i + 1), "1234.5678".into());
+            s.formats.insert(format!("A{}", i + 1), CellFormat { num: NumFormat::from_code(c), ..Default::default() });
+        }
+        let wb = Workbook { sheets: vec![s], ..Default::default() };
+        let back = import(&export(&wb).unwrap()).unwrap();
+        for (i, c) in codes.iter().enumerate() {
+            let k = format!("A{}", i + 1);
+            let (a, b) = (wb.sheets[0].formats[&k].num.as_ref().unwrap(), back.sheets[0].formats.get(&k).and_then(|f| f.num.as_ref()).unwrap_or_else(|| panic!("{c}")));
+            assert_eq!(OdsStyles::data_xml("n", a), OdsStyles::data_xml("n", b), "{c} as {}", b.code());
+            for v in [1234.5678, -1234.5678, 0.0, 0.75, 50.0] {
+                let show = |f: &NumFormat| numfmt::show(v, &f.code(), &numfmt::Words::EN);
+                assert_eq!((show(a).text, show(a).color), (show(b).text, show(b).color), "{c} as {} of {v}", b.code());
+            }
+        }
+    }
+
+    #[test]
+    fn dates_from_1904_and_parts_of_seconds() {
+        let mut s = Sheet::named("S");
+        for (k, v) in [("A1", "1"), ("A2", "1.5000115740740741"), ("A3", "=YEAR(A1)"), ("A4", "-0.25")] {
+            s.cells.insert(k.into(), v.into());
+        }
+        let f = |c: &str| CellFormat { num: NumFormat::from_code(c), ..Default::default() };
+        s.formats.insert("A1".into(), f("yyyy-mm-dd"));
+        s.formats.insert("A2".into(), f("yyyy-mm-dd hh:mm:ss.000"));
+        s.formats.insert("A4".into(), f("[h]:mm"));
+        let wb = Workbook { sheets: vec![s], date1904: true, ..Default::default() };
+        let file = export(&wb).unwrap();
+        let mut z = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+        let text = zip_text(&mut z, "content.xml").unwrap().unwrap();
+        assert!(text.contains("office:date-value=\"1904-01-02\"") && text.contains("office:date-value=\"1904-01-02T12:00:01\"") && text.contains("office:time-value=\"-PT06H00M00S\""));
+        let back = import(&file).unwrap();
+        assert!(back.date1904);
+        assert_eq!((back.sheets[0].cells["A1"].as_str(), back.sheets[0].cells["A4"].as_str()), ("1", "-0.25"));
+        assert_eq!(back.evaluate()[0]["A3"], Value::Number(1904.0));
+        let again = crate::xlsx::import(&crate::xlsx::export(&wb).unwrap()).unwrap();
+        assert!(again.date1904 && again.evaluate()[0]["A3"] == Value::Number(1904.0));
+        numfmt::since_1904(false);
+    }
+
+    #[test]
+    fn sheets_of_other_files() {
+        let f = "of:=INDEX(['file:///home/a b/x.ods'#$'My Sheet'.$A$1:.$A$20];5)+[$Sheet1.A1]";
+        let raw = from_openformula(f);
+        assert_eq!(raw, "=INDEX('file:///home/a b/[x.ods]My Sheet'!$A$1:$A$20,5)+Sheet1!A1");
+        assert_eq!(to_openformula(&raw), f);
+        assert_eq!(engine::rename_sheet_in_formula(&raw, "My Sheet", Some("Z")), raw);
+        assert!(outside("'file:///x.ods'#Sheet1") && !outside("It's #1"));
     }
 }

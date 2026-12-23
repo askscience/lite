@@ -13,10 +13,10 @@ use roxmltree::{Document, Node};
 
 use crate::engine::{self, col_name, parse_range, parse_ref, ref_name, Pos, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{Kept, Name, Table};
-use crate::numfmt::NumFormat;
+use crate::numfmt::{NumFormat, BUILT_IN};
 use crate::workbook::{
-    clean_color, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
-    Room, cell_text,
+    border_parts, border_side, clean_color, clean_font, clean_size, xml_escape, zip_text, Borders, CellFormat, Chart, Filter, FilterCol, Freeze, Origin, Sheet, Workbook,
+    Room, cell_text, FONT,
 };
 
 pub const MIME_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -178,6 +178,8 @@ pub fn chart_refs(chart: &Chart, max_rows: u32) -> Option<ChartRefs> {
 /* ── export ─────────────────────────────────────────────────── */
 
 pub struct Styles {
+    /// The font of cells that name none.
+    font: (String, f32),
     fonts: Vec<String>,
     fills: Vec<String>,
     borders: Vec<String>,
@@ -186,10 +188,34 @@ pub struct Styles {
     by_format: HashMap<String, u32>,
 }
 
+/// The attributes and content of a border's side.
+pub fn border_body(side: &str, pre: &str) -> String {
+    let (style, color) = border_parts(side);
+    let color = color.map_or("auto=\"1\"".to_string(), |c| format!("rgb=\"FF{}\"", c.trim_start_matches('#').to_uppercase()));
+    format!(" style=\"{style}\"><{pre}color {color}/>")
+}
+
+/// A turned text as the file counts: 0 to 90 to the left, then to the right.
+pub fn rotation(turn: i16) -> Option<String> {
+    (turn != 0).then(|| if turn < 0 { 90 - turn } else { turn }.to_string())
+}
+
+impl Default for Styles {
+    fn default() -> Self {
+        Styles::new()
+    }
+}
+
 impl Styles {
     pub fn new() -> Styles {
+        Styles::with(None)
+    }
+
+    pub fn with(font: Option<&(String, f32)>) -> Styles {
+        let font = font.cloned().map(|f| (if f.0.is_empty() { FONT.0.to_string() } else { f.0 }, f.1)).unwrap_or((FONT.0.to_string(), FONT.1));
         Styles {
-            fonts: vec!["<font><sz val=\"11\"/><name val=\"Calibri\"/></font>".into()],
+            fonts: vec![format!("<font><sz val=\"{}\"/><name val=\"{}\"/></font>", font.1, xml_escape(&font.0))],
+            font,
             fills: vec![
                 "<fill><patternFill patternType=\"none\"/></fill>".into(),
                 "<fill><patternFill patternType=\"gray125\"/></fill>".into(),
@@ -224,14 +250,9 @@ impl Styles {
         let code = nf.code();
         let builtin = match code.as_str() {
             "General" => Some(0),
-            "0" => Some(1),
-            "0.00" => Some(2),
-            "#,##0" => Some(3),
-            "#,##0.00" => Some(4),
-            "0%" => Some(9),
-            "0.00%" => Some(10),
             "@" => Some(49),
-            _ => None,
+            // Those with a currency follow the language of who reads.
+            c => BUILT_IN.iter().find(|b| b.1 == c && !matches!(b.0, 5..=8 | 42 | 44)).map(|b| b.0),
         };
         if let Some(id) = builtin {
             return id;
@@ -254,11 +275,11 @@ impl Styles {
         if f.i { font.push_str("<i/>"); }
         if f.s { font.push_str("<strike/>"); }
         if f.u { font.push_str("<u/>"); }
-        font.push_str("<sz val=\"11\"/>");
+        font.push_str(&format!("<sz val=\"{}\"/>", f.size.unwrap_or(self.font.1)));
         if let Some(c) = &f.color {
             font.push_str(&format!("<color rgb=\"FF{}\"/>", c.trim_start_matches('#').to_uppercase()));
         }
-        font.push_str("<name val=\"Calibri\"/></font>");
+        font.push_str(&format!("<name val=\"{}\"/></font>", xml_escape(f.font.as_deref().unwrap_or(&self.font.0))));
         let font_id = Self::intern(&mut self.fonts, font);
         let fill_id = match &f.fill {
             Some(c) => Self::intern(
@@ -270,7 +291,7 @@ impl Styles {
         let border_id = match &f.border {
             Some(b) => {
                 let side = |name: &str, s: &Option<String>| match s {
-                    Some(st) => format!("<{name} style=\"{st}\"><color auto=\"1\"/></{name}>"),
+                    Some(st) => format!("<{name}{}</{name}>", border_body(st, "")),
                     None => format!("<{name}/>"),
                 };
                 Self::intern(
@@ -286,7 +307,7 @@ impl Styles {
         if font_id != 0 { xf.push_str(" applyFont=\"1\""); }
         if fill_id != 0 { xf.push_str(" applyFill=\"1\""); }
         if border_id != 0 { xf.push_str(" applyBorder=\"1\""); }
-        if f.align.is_some() || f.valign.is_some() || f.wrap {
+        if f.align.is_some() || f.valign.is_some() || f.wrap || f.turn != 0 || f.indent > 0 {
             xf.push_str(" applyAlignment=\"1\"><alignment");
             if let Some(a) = &f.align {
                 xf.push_str(&format!(" horizontal=\"{a}\""));
@@ -294,8 +315,18 @@ impl Styles {
             if let Some(v) = &f.valign {
                 xf.push_str(&format!(" vertical=\"{}\"", if v == "middle" { "center" } else { v }));
             }
+            if let Some(r) = rotation(f.turn) {
+                xf.push_str(&format!(" textRotation=\"{r}\""));
+            }
             if f.wrap {
                 xf.push_str(" wrapText=\"1\"");
+            }
+            if f.indent > 0 {
+                // An indent stands from a side.
+                if f.align.is_none() {
+                    xf.push_str(" horizontal=\"left\"");
+                }
+                xf.push_str(&format!(" indent=\"{}\"", f.indent));
             }
             xf.push_str("/></xf>");
         } else {
@@ -332,7 +363,7 @@ impl Styles {
 pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let values = wb.evaluate();
     let forms = engine::Forms::new(wb, false);
-    let mut styles = Styles::new();
+    let mut styles = Styles::with(wb.font.as_ref());
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let put = |zip: &mut zip::ZipWriter<Cursor<Vec<u8>>>, name: &str, body: &str| -> Result<(), String> {
@@ -348,7 +379,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
     let mut drawing_no = 0usize;
     for (si, sheet) in wb.sheets.iter().enumerate() {
         let n = si + 1;
-        let hidden = crate::workbook::hidden_rows(sheet, &values[si]);
+        let hidden = crate::workbook::unseen_rows(sheet, &values[si]);
         let mut drawing_rel = None;
         if !sheet.charts.is_empty() {
             drawing_no += 1;
@@ -378,7 +409,7 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         overrides.push_str(&format!(
             "<Override PartName=\"/xl/worksheets/sheet{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
         ));
-        sheet_entries.push_str(&format!("<sheet name=\"{}\" sheetId=\"{n}\" r:id=\"rId{n}\"/>", xml_escape(&sheet.name)));
+        sheet_entries.push_str(&format!("<sheet name=\"{}\" sheetId=\"{n}\"{} r:id=\"rId{n}\"/>", xml_escape(&sheet.name), if sheet.hidden && si != wb.active { " state=\"hidden\"" } else { "" }));
         wb_rels.push_str(&format!(
             "<Relationship Id=\"rId{n}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet{n}.xml\"/>"
         ));
@@ -397,7 +428,8 @@ pub fn export(wb: &Workbook) -> Result<Vec<u8>, String> {
         count + 1
     ));
     let workbook = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\"><bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">{}<bookViews><workbookView activeTab=\"{}\"/></bookViews><sheets>{sheet_entries}</sheets>{}<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>",
+        if wb.date1904 { "<workbookPr date1904=\"1\"/>" } else { "" },
         wb.active.min(count.saturating_sub(1)),
         if defined.is_empty() { String::new() } else { format!("<definedNames>{defined}</definedNames>") }
     );
@@ -455,11 +487,15 @@ fn sheet_xml(
     }
     s.push_str("</sheetView></sheetViews>");
     s.push_str(&format!("<sheetFormatPr defaultRowHeight=\"{}\"/>", DEFAULT_ROW_PX as f64 * 0.75));
-    if !sheet.col_widths.is_empty() {
+    if !sheet.col_widths.is_empty() || !sheet.hidden_cols.is_empty() {
         s.push_str("<cols>");
-        let widths: BTreeMap<u32, u32> = sheet.col_widths.iter().filter_map(|(k, w)| Some((k.parse().ok()?, *w))).collect();
+        let mut widths: BTreeMap<u32, u32> = sheet.col_widths.iter().filter_map(|(k, w)| Some((k.parse().ok()?, *w))).collect();
+        for c in &sheet.hidden_cols {
+            widths.entry(*c).or_insert(DEFAULT_COL_PX);
+        }
         for (c, w) in widths {
-            s.push_str(&format!("<col min=\"{0}\" max=\"{0}\" width=\"{1}\" customWidth=\"1\"/>", c + 1, px_to_width(w)));
+            let hidden = if sheet.hidden_cols.contains(&c) { " hidden=\"1\"" } else { "" };
+            s.push_str(&format!("<col min=\"{0}\" max=\"{0}\" width=\"{1}\" customWidth=\"1\"{hidden}/>", c + 1, px_to_width(w)));
         }
         s.push_str("</cols>");
     }
@@ -784,7 +820,148 @@ fn rels_of(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, part: &str) -> Result<H
         .collect())
 }
 
-pub fn read_styles(text: &str) -> Vec<CellFormat> {
+/// The colors a file names by number: those of its theme.
+#[derive(Clone)]
+pub struct Theme(Vec<u32>);
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme(vec![0xffffff, 0x000000, 0xeeece1, 0x1f497d, 0x4f81bd, 0xc0504d, 0x9bbb59, 0x8064a2, 0x4bacc6, 0xf79646, 0x0000ff, 0x800080])
+    }
+}
+
+impl Theme {
+    /// From a theme part. Cells count light before dark, the part the other way round.
+    pub fn read(xml: &str) -> Theme {
+        let mut t = Theme::default();
+        let Ok(doc) = Document::parse(xml) else { return t };
+        let Some(s) = doc.descendants().find(|n| n.has_tag_name((NS_A, "clrScheme"))) else { return t };
+        for (i, name) in ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"].iter().enumerate() {
+            let c = child(&s, NS_A, name).and_then(|c| c.children().find(Node::is_element));
+            if let Some(v) = c.and_then(|c| attr(&c, "lastClr").or_else(|| attr(&c, "val")).and_then(|v| u32::from_str_radix(v, 16).ok())) {
+                t.0[i] = v & 0xffffff;
+            }
+        }
+        t
+    }
+}
+
+/// A color made lighter (`tint` over 0) or darker.
+fn tinted(c: u32, tint: f64) -> u32 {
+    if tint == 0.0 {
+        return c;
+    }
+    let v = [16, 8, 0].map(|s| f64::from(c >> s & 255) / 255.0);
+    let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
+    let l = (lo + hi) / 2.0;
+    let new = if tint < 0.0 { l * (1.0 + tint) } else { l + (1.0 - l) * tint }.clamp(0.0, 1.0);
+    // The same hue and saturation with another lightness.
+    let span = |l: f64| 1.0 - (2.0 * l - 1.0).abs();
+    let k = if span(l) > 1e-9 { span(new) / span(l) } else { 0.0 };
+    v.iter().fold(0, |out, x| out << 8 | ((new + (x - l) * k).clamp(0.0, 1.0) * 255.0).round() as u32)
+}
+
+fn css(c: u32) -> String {
+    format!("#{:06x}", c & 0xffffff)
+}
+
+/// What a color element says; nothing for the one text and lines have by themselves.
+fn color_of(n: Option<Node>, theme: &Theme, own: &[u32]) -> Option<String> {
+    let n = n?;
+    if matches!(attr(&n, "auto"), Some("1" | "true")) {
+        return None;
+    }
+    let tint = attr(&n, "tint").and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0).clamp(-1.0, 1.0);
+    let number = |k: &str| attr(&n, k).and_then(|v| v.parse::<usize>().ok());
+    let c = if let Some(c) = attr(&n, "rgb").and_then(clean_color) {
+        u32::from_str_radix(&c[1..], 16).ok()?
+    } else if let Some(i) = number("theme") {
+        *theme.0.get(i)?
+    } else {
+        let i = number("indexed")?;
+        match own.get(i) {
+            Some(c) => *c,
+            // The first eight are there twice.
+            None => *crate::numfmt::PALETTE.get(if i < 8 { i } else { i - 8 })?,
+        }
+    };
+    Some(css(tinted(c, tint)))
+}
+
+fn palette(root: &Node) -> Vec<u32> {
+    let list = child(root, NS_MAIN, "colors").and_then(|c| child(&c, NS_MAIN, "indexedColors"));
+    list.map(|l| children(&l, NS_MAIN, "rgbColor").map(|c| attr(&c, "rgb").and_then(|v| u32::from_str_radix(v, 16).ok()).unwrap_or(0) & 0xffffff).collect()).unwrap_or_default()
+}
+
+/// A `<font>`: only what it says.
+fn read_font(f: &Node, theme: &Theme, own: &[u32]) -> CellFormat {
+    let on = |name: &str| child(f, NS_MAIN, name).is_some_and(|n| attr(&n, "val").is_none_or(|v| v != "0" && v != "false" && v != "none"));
+    let val = |name: &str| child(f, NS_MAIN, name).and_then(|n| attr(&n, "val").map(str::to_string));
+    CellFormat {
+        b: on("b"),
+        i: on("i"),
+        u: on("u"),
+        s: on("strike"),
+        color: color_of(child(f, NS_MAIN, "color"), theme, own).filter(|c| c != "#000000"),
+        size: val("sz").and_then(|v| v.parse().ok()).and_then(clean_size),
+        font: val("name").and_then(|v| clean_font(&v)),
+        ..Default::default()
+    }
+}
+
+/// A `<fill>` as one color: a pattern as what it looks like from afar.
+fn read_fill(f: &Node, theme: &Theme, own: &[u32]) -> Option<String> {
+    let num = |s: &str| u32::from_str_radix(&s[1..], 16).unwrap_or(0);
+    let mix = |a: u32, b: u32, k: f64| [16, 8, 0].iter().fold(0, |out, s| out << 8 | (f64::from(a >> s & 255) * k + f64::from(b >> s & 255) * (1.0 - k)).round() as u32);
+    if let Some(g) = child(f, NS_MAIN, "gradientFill") {
+        let stops: Vec<String> = children(&g, NS_MAIN, "stop").filter_map(|s| color_of(child(&s, NS_MAIN, "color"), theme, own)).collect();
+        return Some(css(mix(num(stops.first()?), num(stops.last()?), 0.5)));
+    }
+    let p = child(f, NS_MAIN, "patternFill")?;
+    let (front, back) = (color_of(child(&p, NS_MAIN, "fgColor"), theme, own), color_of(child(&p, NS_MAIN, "bgColor"), theme, own));
+    let part = match attr(&p, "patternType").unwrap_or("none") {
+        "none" => return None,
+        "solid" => return front,
+        "gray0625" => 0.0625,
+        "gray125" => 0.125,
+        "lightGray" | "lightDown" | "lightUp" | "lightGrid" | "lightTrellis" | "lightHorizontal" | "lightVertical" => 0.25,
+        "darkGray" | "darkTrellis" => 0.75,
+        _ => 0.5,
+    };
+    if front.is_none() && back.is_none() && part < 0.2 {
+        return None;
+    }
+    Some(css(mix(front.as_deref().map_or(0, num), back.as_deref().map_or(0xffffff, num), part)))
+}
+
+fn read_border(b: &Node, theme: &Theme, own: &[u32]) -> Option<Borders> {
+    let side = |names: [&str; 2]| {
+        let n = names.iter().find_map(|n| child(b, NS_MAIN, n))?;
+        let style = match attr(&n, "style").filter(|s| *s != "none")? {
+            "medium" | "mediumDashed" | "mediumDashDot" | "mediumDashDotDot" | "slantDashDot" => "medium",
+            "thick" | "double" => "thick",
+            "dashed" | "dotted" | "dashDot" | "dashDotDot" | "hair" => "dashed",
+            _ => "thin",
+        };
+        Some(border_side(style, color_of(child(&n, NS_MAIN, "color"), theme, own)))
+    };
+    let bd = Borders { top: side(["top", "top"]), right: side(["right", "end"]), bottom: side(["bottom", "bottom"]), left: side(["left", "start"]) };
+    (!bd.is_empty()).then_some(bd)
+}
+
+/// The font of cells that name none.
+pub fn default_font(text: &str) -> Option<(String, f32)> {
+    let doc = Document::parse(text).ok()?;
+    let root = doc.root_element();
+    let at = child(&root, NS_MAIN, "cellStyleXfs").and_then(|x| children(&x, NS_MAIN, "xf").next().and_then(|x| attr(&x, "fontId")?.parse::<usize>().ok())).unwrap_or(0);
+    let fonts = child(&root, NS_MAIN, "fonts")?;
+    let mut list = children(&fonts, NS_MAIN, "font");
+    let f = read_font(&list.nth(at)?, &Theme::default(), &[]);
+    let (name, size) = (f.font.unwrap_or_else(|| FONT.0.into()), f.size.unwrap_or(FONT.1));
+    Some((name, size)).filter(|f| (f.0.as_str(), f.1) != FONT)
+}
+
+pub fn read_styles(text: &str, theme: &Theme) -> Vec<CellFormat> {
     let Ok(doc) = Document::parse(text) else { return Vec::new() };
     let root = doc.root_element();
     let mut codes: HashMap<u32, String> = HashMap::new();
@@ -795,50 +972,20 @@ pub fn read_styles(text: &str) -> Vec<CellFormat> {
             }
         }
     }
-    let color_of = |n: Option<Node>| n.and_then(|c| attr(&c, "rgb")).and_then(clean_color);
-    let fonts: Vec<CellFormat> = child(&root, NS_MAIN, "fonts")
-        .map(|fs| {
-            children(&fs, NS_MAIN, "font")
-                .map(|f| {
-                    let on = |name: &str| child(&f, NS_MAIN, name).is_some_and(|n| attr(&n, "val").is_none_or(|v| v != "0" && v != "false" && v != "none"));
-                    let color = color_of(child(&f, NS_MAIN, "color")).filter(|c| c != "#000000");
-                    CellFormat { b: on("b"), i: on("i"), u: on("u"), s: on("strike"), color, ..Default::default() }
-                })
-                .collect()
+    let own = palette(&root);
+    let whole = default_font(text).unwrap_or((FONT.0.into(), FONT.1));
+    let list = |name: &str, one: &str| -> Vec<Node> { child(&root, NS_MAIN, name).map(|l| l.children().filter(|n| n.has_tag_name((NS_MAIN, one))).collect()).unwrap_or_default() };
+    let fonts: Vec<CellFormat> = list("fonts", "font")
+        .iter()
+        .map(|f| {
+            let mut f = read_font(f, theme, &own);
+            f.size = f.size.filter(|s| *s != whole.1);
+            f.font = f.font.filter(|n| !n.eq_ignore_ascii_case(&whole.0));
+            f
         })
-        .unwrap_or_default();
-    let fills: Vec<Option<String>> = child(&root, NS_MAIN, "fills")
-        .map(|fs| {
-            children(&fs, NS_MAIN, "fill")
-                .map(|f| {
-                    let p = child(&f, NS_MAIN, "patternFill")?;
-                    if attr(&p, "patternType") != Some("solid") {
-                        return None;
-                    }
-                    color_of(child(&p, NS_MAIN, "fgColor"))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let borders: Vec<Option<Borders>> = child(&root, NS_MAIN, "borders")
-        .map(|bs| {
-            children(&bs, NS_MAIN, "border")
-                .map(|b| {
-                    let side = |name: &str| {
-                        let st = child(&b, NS_MAIN, name).and_then(|n| attr(&n, "style"))?;
-                        Some(match st {
-                            "medium" | "mediumDashed" | "mediumDashDot" => "medium",
-                            "thick" | "double" => "thick",
-                            "dashed" | "dotted" | "dashDot" | "dashDotDot" | "hair" => "dashed",
-                            _ => "thin",
-                        }.to_string())
-                    };
-                    let bd = Borders { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
-                    (!bd.is_empty()).then_some(bd)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+        .collect();
+    let fills: Vec<Option<String>> = list("fills", "fill").iter().map(|f| read_fill(f, theme, &own)).collect();
+    let borders: Vec<Option<Borders>> = list("borders", "border").iter().map(|b| read_border(b, theme, &own)).collect();
     let Some(xfs) = child(&root, NS_MAIN, "cellXfs") else { return Vec::new() };
     children(&xfs, NS_MAIN, "xf")
         .map(|xf| {
@@ -849,17 +996,14 @@ pub fn read_styles(text: &str) -> Vec<CellFormat> {
             let num_id = n("numFmtId") as u32;
             f.num = match num_id {
                 0 => None,
-                1 => NumFormat::from_code("0"),
-                2 => NumFormat::from_code("0.00"),
-                3 => NumFormat::from_code("#,##0"),
-                4 => NumFormat::from_code("#,##0.00"),
-                9 => NumFormat::from_code("0%"),
-                10 => NumFormat::from_code("0.00%"),
-                14..=17 => Some(NumFormat { kind: "date".into(), ..Default::default() }),
-                18..=21 | 45..=47 => Some(NumFormat { kind: "time".into(), ..Default::default() }),
+                14 => Some(NumFormat { kind: "date".into(), ..Default::default() }),
+                21 => Some(NumFormat { kind: "time".into(), ..Default::default() }),
                 22 => Some(NumFormat { kind: "datetime".into(), ..Default::default() }),
                 49 => Some(NumFormat { kind: "text".into(), ..Default::default() }),
-                id => codes.get(&id).and_then(|c| NumFormat::from_code(c)),
+                id => match codes.get(&id) {
+                    Some(c) => NumFormat::from_code(c),
+                    None => BUILT_IN.iter().find(|b| b.0 == id).and_then(|b| NumFormat::from_code(b.1)),
+                },
             };
             if let Some(al) = child(&xf, NS_MAIN, "alignment") {
                 f.align = match attr(&al, "horizontal") {
@@ -871,9 +1015,15 @@ pub fn read_styles(text: &str) -> Vec<CellFormat> {
                 f.valign = match attr(&al, "vertical") {
                     Some("top") => Some("top".into()),
                     Some("center") => Some("middle".into()),
+                    Some("bottom") => Some("bottom".into()),
                     _ => None,
                 };
                 f.wrap = matches!(attr(&al, "wrapText"), Some("1" | "true"));
+                f.turn = match attr(&al, "textRotation").and_then(|v| v.parse::<i16>().ok()).unwrap_or(0) {
+                    n @ 91..=180 => 90 - n,
+                    n => n,
+                };
+                f.indent = attr(&al, "indent").and_then(|v| v.parse().ok()).unwrap_or(0);
             }
             f.sanitize();
             f
@@ -896,9 +1046,13 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         }
         None => Vec::new(),
     };
-    let styles = match zip_text(&mut archive, "xl/styles.xml") {
-        Some(t) => read_styles(&t?),
-        None => Vec::new(),
+    let theme = wb_rels.values().find(|t| t.contains("/theme/")).cloned().and_then(|t| zip_text(&mut archive, &t)).and_then(Result::ok).map(|t| Theme::read(&t)).unwrap_or_default();
+    let (styles, font) = match zip_text(&mut archive, "xl/styles.xml") {
+        Some(t) => {
+            let t = t?;
+            (read_styles(&t, &theme), default_font(&t))
+        }
+        None => (Vec::new(), None),
     };
     let root = wb_doc.root_element();
     let active = child(&root, NS_MAIN, "bookViews")
@@ -906,22 +1060,24 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         .and_then(|v| attr(&v, "activeTab"))
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0);
-    let mut out = Workbook { sheets: Vec::new(), active, ..Default::default() };
+    let date1904 = child(&root, NS_MAIN, "workbookPr").is_some_and(|p| matches!(attr(&p, "date1904"), Some("1" | "true")));
+    crate::numfmt::since_1904(date1904);
+    let mut out = Workbook { sheets: Vec::new(), active, date1904, font, ..Default::default() };
     let mut room = Room::default();
     // Which of the file's sheets each one is, and the tables on it.
     let mut from: Vec<usize> = Vec::new();
     let mut tables: Vec<(usize, String)> = Vec::new();
-    let sheet_nodes: Vec<(String, String)> = child(&root, NS_MAIN, "sheets")
+    let sheet_nodes: Vec<(String, String, bool)> = child(&root, NS_MAIN, "sheets")
         .map(|s| {
             children(&s, NS_MAIN, "sheet")
                 .filter_map(|n| {
                     let rid = n.attribute((NS_R, "id"))?;
-                    Some((attr(&n, "name").unwrap_or("Sheet").to_string(), wb_rels.get(rid)?.clone()))
+                    Some((attr(&n, "name").unwrap_or("Sheet").to_string(), wb_rels.get(rid)?.clone(), matches!(attr(&n, "state"), Some("hidden" | "veryHidden"))))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    for (at, (name, path)) in sheet_nodes.into_iter().enumerate().take(crate::workbook::MAX_SHEETS) {
+    for (at, (name, path, hidden)) in sheet_nodes.into_iter().enumerate().take(crate::workbook::MAX_SHEETS) {
         let Some(text) = zip_text(&mut archive, &path) else { continue };
         let text = text?;
         if !has_cells(&text) {
@@ -929,6 +1085,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         }
         let doc = Document::parse(&text).map_err(|e| format!("bad {path}: {e}"))?;
         let mut sheet = Sheet::named(&crate::workbook::clean_sheet_name(&unescaped(&name)).unwrap_or(name));
+        sheet.hidden = hidden;
         read_sheet(&doc, &shared, &styles, &mut sheet, &mut room);
         // Charts, through the sheet's drawing.
         let rels = rels_of(&mut archive, &path)?;
@@ -1012,7 +1169,12 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
             if let Some(ht) = attr(&row, "ht").and_then(|v| v.parse::<f64>().ok()) {
                 if matches!(attr(&row, "customHeight"), Some("1" | "true")) {
                     sheet.row_heights.insert(r.to_string(), (ht / 0.75).round() as u32);
+                } else if ht > 0.0 {
+                    sheet.own_heights.insert(r, (ht / 0.75).round() as u32);
                 }
+            }
+            if matches!(attr(&row, "hidden"), Some("1" | "true")) {
+                sheet.hidden_rows.insert(r);
             }
             let mut next_col = 0u32;
             for c in children(&row, NS_MAIN, "c") {
@@ -1086,10 +1248,14 @@ fn read_sheet(doc: &Document, shared: &[String], styles: &[CellFormat], sheet: &
                 attr(&col, "max").and_then(|v| v.parse::<u32>().ok()),
                 attr(&col, "width").and_then(|v| v.parse::<f64>().ok()),
             ) else { continue };
-            if !matches!(attr(&col, "customWidth"), Some("1" | "true")) {
-                continue;
-            }
+            let hidden = matches!(attr(&col, "hidden"), Some("1" | "true"));
             for c in min.max(1)..=max.min(MAX_COLS) {
+                if hidden {
+                    sheet.hidden_cols.insert(c - 1);
+                    if w < 1.0 {
+                        continue;
+                    }
+                }
                 sheet.col_widths.insert((c - 1).to_string(), width_to_px(w));
             }
         }
@@ -1373,5 +1539,23 @@ mod tests {
     #[test]
     fn hostile_archives_are_refused() {
         assert!(import(b"not a zip").is_err());
+    }
+
+    #[test]
+    fn colors_by_number_and_the_files_own_font() {
+        let theme = Theme::read(&format!("<a:theme xmlns:a=\"{NS_A}\"><a:themeElements><a:clrScheme name=\"x\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:accent1><a:srgbClr val=\"4472C4\"/></a:accent1></a:clrScheme></a:themeElements></a:theme>"));
+        let s = format!(
+            "<styleSheet xmlns=\"{NS_MAIN}\"><fonts><font><sz val=\"10\"/><name val=\"Arial\"/></font><font><sz val=\"14\"/><color theme=\"4\"/><name val=\"Cambria\"/></font><font><sz val=\"10\"/><color theme=\"1\"/><name val=\"arial\"/></font></fonts>\
+             <fills><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor theme=\"4\" tint=\"0.79998168889431442\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor indexed=\"13\"/></patternFill></fill></fills>\
+             <borders><border/><border><start style=\"thin\"><color indexed=\"64\"/></start><top style=\"double\"><color rgb=\"FFFF0000\"/></top></border></borders>\
+             <cellStyleXfs><xf fontId=\"0\"/></cellStyleXfs>\
+             <cellXfs><xf fontId=\"0\" fillId=\"1\"/><xf fontId=\"1\" fillId=\"2\" borderId=\"1\"/><xf fontId=\"2\" fillId=\"3\"><alignment textRotation=\"135\" horizontal=\"right\" indent=\"2\"/></xf></cellXfs></styleSheet>"
+        );
+        assert_eq!(default_font(&s), Some(("Arial".into(), 10.0)));
+        let v = read_styles(&s, &theme);
+        assert!(v[0].is_empty(), "{:?}", v[0]);
+        assert_eq!((v[1].size, v[1].font.as_deref(), v[1].color.as_deref(), v[1].fill.as_deref()), (Some(14.0), Some("Cambria"), Some("#4472c4"), Some("#dae3f3")));
+        assert_eq!(v[1].border, Some(Borders { left: Some("thin".into()), top: Some("thick #ff0000".into()), ..Default::default() }));
+        assert_eq!((v[2].size, &v[2].font, &v[2].color, v[2].fill.as_deref(), v[2].turn, v[2].indent), (None, &None, &None, Some("#ffff00"), -45, 2));
     }
 }

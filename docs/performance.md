@@ -661,12 +661,15 @@ x86-64 build, 2026-12-23):
 | A key (CPU of the main thread) | | 28 ms | 60 ms | about 150 ms |
 
 Over the budgets: the memory (WordCraft with its fonts and dictionaries), and a
-repaint of the whole page, 65 to 75 ms. Changed after that measurement, not
-measured again yet: opaque fills write 16 bytes at a time (`canvas::fill_px`;
-the call of memcpy for every pixel was most of a full repaint), a slow machine
-shows the caret's page at once instead of gliding there over several full frames
+repaint of the whole page, 65 to 75 ms. A second run with opaque fills that write
+16 bytes at a time (`canvas::fill_px`) gave the same times for a key (21, 56 and
+155 ms) and for a whole repaint (69 to 75 ms). A slow machine shows the caret's
+page at once instead of gliding there over several full frames
 (`Scroll::reveal_page`), and the recovery copy waits 20 times as long as the last
-one took, between 5 seconds and a minute (`lite_office::files::recovery_after`).
+one took, between 5 seconds and a minute (`lite_office::files::recovery_after`);
+these two were not measured there. A key in a long document costs the layout of
+all its pages: WordCraft keeps the lines of each paragraph and places them all
+again.
 
 ## Photos (lite-photos)
 

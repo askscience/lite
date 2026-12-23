@@ -66,6 +66,8 @@ pub struct Input<'a> {
     pub kept: Option<&'a BTreeMap<String, Kept>>,
     /// Rows a filter hides, for `SUBTOTAL`.
     pub hidden: Option<&'a BTreeSet<u32>>,
+    /// Rows hidden by hand.
+    pub concealed: Option<&'a BTreeSet<u32>>,
 }
 
 pub struct Output {
@@ -336,6 +338,7 @@ pub struct Eval<'s> {
     c: &'s Cells<'s>,
     scope: &'s Scope<'s>,
     hidden: Vec<Option<&'s BTreeSet<u32>>>,
+    concealed: Vec<Option<&'s BTreeSet<u32>>>,
     grids: RefCell<HashMap<(Key, Key), Rc<Grid<'s>>>>,
     held: Cell<usize>,
     /// Ranges whose formulas are all worked out, and whether one of them goes round.
@@ -361,7 +364,11 @@ pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
             collect(a, out);
             collect(b, out);
         }
-        Expr::Call(_, args) => args.iter().for_each(|a| collect(a, out)),
+        Expr::Call(name, args) => {
+            // These ask where cells are, not what is in them.
+            let place = matches!(name.as_str(), "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "OFFSET" | "ISFORMULA") && matches!(args.first(), Some(Expr::Ref(_) | Expr::Range(..)));
+            args.iter().skip(usize::from(place)).for_each(|a| collect(a, out));
+        }
         _ => {}
     }
 }
@@ -395,6 +402,10 @@ impl<'s> Eval<'s> {
 
     pub fn is_hidden(&self, k: Key) -> bool {
         self.hidden.get(k.sheet as usize).copied().flatten().is_some_and(|h| h.contains(&k.row))
+    }
+
+    pub fn is_concealed(&self, k: Key) -> bool {
+        self.concealed.get(k.sheet as usize).copied().flatten().is_some_and(|h| h.contains(&k.row))
     }
 
     /// The formula in a cell, without `=`.
@@ -763,6 +774,7 @@ pub fn evaluate(input: &[Input], names: &[Name], tables: &[Table]) -> Output {
         c: &cells,
         scope: &scope,
         hidden: input.iter().map(|s| s.hidden).collect(),
+        concealed: input.iter().map(|s| s.concealed).collect(),
         grids: Default::default(),
         held: Cell::new(0),
         done: Default::default(),
@@ -1007,5 +1019,14 @@ mod tests {
         let v = Workbook { sheets: vec![s], ..Default::default() }.evaluate().remove(0);
         assert_eq!((&v["D1"], &v["D20000"]), (&Value::Number(20_001.0), &Value::Number(2.0)));
         assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn where_cells_are_is_no_circle() {
+        let w = Workbook { sheets: vec![sheet("S", &[("A1", "=COLUMNS(A1:C5)"), ("B2", "=ROW(A1:B9)"), ("C3", "=SUM(OFFSET(C3,1,0,2,1))"), ("C4", "2"), ("C5", "3"), ("D1", "=ROWS(D1:D4)+COLUMN(D1)")])], ..Default::default() };
+        let v = w.evaluate().remove(0);
+        for (k, n) in [("A1", 3.0), ("B2", 1.0), ("C3", 5.0), ("D1", 8.0)] {
+            assert_eq!(v[k], Value::Number(n), "{k}");
+        }
     }
 }
