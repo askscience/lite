@@ -120,9 +120,23 @@ impl Look {
         let mut large = Pixmap::new(w, h)?;
         let row = w as usize * 4;
         large.data_mut().copy_from_slice(&full.data()[top as usize * row..]);
-        shade(large.data_mut(), self.shade);
+        let mut c = self.shade;
+        c.set_alpha(c.alpha() * share(light(&small)));
+        shade(large.data_mut(), c);
         Some(Ground { large, small })
     }
+}
+
+/// How light a picture is, 0 to 1.
+fn light(p: &Pixmap) -> f32 {
+    let sum: u64 = p.data().chunks_exact(4).map(|p| (p[0] as u64 * 3 + p[1] as u64 * 6 + p[2] as u64) / 10).sum();
+    sum as f32 / 255.0 / (p.data().len() / 4).max(1) as f32
+}
+
+/// How much of the shade a picture as light as `l` needs: a dark one is seen with a
+/// part of it, and white text on it still reads.
+fn share(l: f32) -> f32 {
+    (0.3 + l * 2.0).min(1.0)
 }
 
 /// Lays `c` over opaque pixels.
@@ -199,6 +213,15 @@ mod tests {
         let g = look(true).make().unwrap();
         assert!(g.large.data().chunks_exact(4).all(|p| p[3] == 255));
         assert_ne!(look(true).head(), look(false).head());
+    }
+
+    #[test]
+    fn dark_pictures_are_shaded_less() {
+        let mut p = Pixmap::new(3, 3).unwrap();
+        p.fill(Color::WHITE);
+        assert!(light(&p) > 0.99 && share(light(&p)) == 1.0);
+        p.fill(Color::BLACK);
+        assert_eq!(share(light(&p)), 0.3);
     }
 
     #[test]

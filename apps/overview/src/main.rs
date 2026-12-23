@@ -49,7 +49,7 @@ const FLY: Duration = Duration::from_millis(300);
 const LAND: Duration = Duration::from_millis(260);
 /// How long an opening waits for the windows' pictures: they come sharp a moment
 /// later than this, never later than the hand expects an answer.
-const PATIENCE: Duration = Duration::from_millis(70);
+const PATIENCE: Duration = Duration::from_millis(90);
 /// How long an opening without flights waits for a wallpaper seen for the first time.
 const FIRST: Duration = Duration::from_millis(400);
 /// A copy of the screen that took longer than this is not worth its wait: this
@@ -765,6 +765,10 @@ impl App for Overview {
             }
             for s in &mut self.screens {
                 s.stand_in();
+                // The small desktops too, now that there are pictures.
+                for i in s.stale() {
+                    cx.mark_area(s.root, s.rect_of(Hit::Desk(i)));
+                }
             }
             self.phase = Phase::Open;
             self.open.to(1.0, if self.plain { NORMAL } else { FLY }, Ease::OutCubic);

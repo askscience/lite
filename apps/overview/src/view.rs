@@ -81,6 +81,8 @@ pub struct Drag {
     grip: (f32, f32),
     /// 0: as large as it was; 1: small, on its way.
     small: Anim,
+    /// 1: over a workspace, as large as it will stand there.
+    over: Anim,
 }
 
 /// The apps, found once for all windows.
@@ -496,7 +498,9 @@ impl Screen {
         let r = self.laid(i);
         if let Some(d) = self.drag.as_ref().filter(|d| d.moving && d.id == t.win.id) {
             // Small enough to see where it goes.
-            let k = 1.0 + ((self.size.0 * 0.16 / r.2).min(1.0) - 1.0) * d.small.value();
+            let small = (self.size.0 * 0.16).min(r.2);
+            let there = self.plan.minis.first().map_or(small, |m| self.in_mini(&t.win, *m).2.min(small));
+            let k = (r.2 + (small + (there - small) * d.over.value() - r.2) * d.small.value()) / r.2;
             let (w, h) = (r.2 * k, r.3 * k);
             return (d.at.0 - d.grip.0 * w, d.at.1 - d.grip.1 * h, w, h);
         }
@@ -646,7 +650,7 @@ impl Screen {
         let Some(i) = self.index(id) else { return };
         let r = self.at(i);
         let grip = (((x - r.0) / r.2).clamp(0.0, 1.0), ((y - r.1) / r.3).clamp(0.0, 1.0));
-        self.drag = Some(Drag { id, from: (x, y), at: (x, y), moving: false, grip, small: Anim::new(0.0) });
+        self.drag = Some(Drag { id, from: (x, y), at: (x, y), moving: false, grip, small: Anim::new(0.0), over: Anim::new(0.0) });
     }
 
     /// The pointer goes on with a window held; true once it is under way.
@@ -659,7 +663,12 @@ impl Screen {
             d.small.to(1.0, if plain { Duration::ZERO } else { NORMAL }, Ease::OutCubic);
             self.unsorted = true;
         }
-        d.moving
+        let moving = d.moving;
+        let over = f32::from(u8::from(moving && matches!(self.drop_at(x, y), Some(Target::Desk(_) | Target::Plus))));
+        if let Some(d) = self.drag.as_mut().filter(|d| d.over.target() != over) {
+            d.over.to(over, if plain { Duration::ZERO } else { FAST }, Ease::OutCubic);
+        }
+        moving
     }
 
     /// Lets the window go: back to its place, or into the miniature at `to`.
@@ -808,7 +817,7 @@ impl Screen {
         self.slide.running()
             || self.ring_on.running()
             || (self.ground.is_some() && self.ground_in.running())
-            || self.drag.as_ref().is_some_and(|d| d.small.running())
+            || self.drag.as_ref().is_some_and(|d| d.small.running() || d.over.running())
             || self.fx.moving()
             || self.tiles.iter().any(|t| t.moved.running() || t.shows.running() || t.lift.running() || t.dive.is_some())
     }
