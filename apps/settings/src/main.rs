@@ -1531,7 +1531,12 @@ impl App for SettingsApp {
             self.v.ai.tick(now);
         }
         let Some(id) = self.id else {
+            // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
+            self.v.orb.set_paused(true);
+            for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast] {
+                toast.expire(now);
+            }
             return;
         };
         if let Some(fc) = self.v.chooser.as_mut() {
@@ -1616,7 +1621,7 @@ impl App for SettingsApp {
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
-        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline()];
+        let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
         let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
         [orb, ts].into_iter().flatten().min()
     }

@@ -1317,6 +1317,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     // Theme files are watched: an edit shows in every app at once.
     let watcher = if rt.app.as_ref().is_some_and(|a| a.uses_theme()) { crate::theme::Watcher::new() } else { None };
 
+    let mut overdue = Overdue::default();
     while !rt.cx.quit {
         crate::anim::begin_turn();
         rt.with(|app, cx| app.tick(cx));
@@ -1338,7 +1339,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             continue;
         };
         let app = rt.app.as_ref().expect("app");
-        let mut timeout = app.wake_in().map(|d| d.as_millis().min(i32::MAX as u128) as i32).unwrap_or(-1);
+        let mut timeout = overdue.wait(app.wake_in());
         // Animations advance on frame callbacks; this only covers a compositor that
         // stops sending them (a hidden output), so a motion still ends.
         if (0..rt.cx.wins.len()).any(|id| rt.cx.exists(id) && app.animating(id)) {
@@ -1375,7 +1376,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             }
             let first_extra = fds.len();
             fds.extend(extra_fds.iter().map(|f| PollFd::new(f, PollFlags::IN)));
-            match poll(&mut fds, timeout) {
+            let polled = poll(&mut fds, timeout);
+            overdue.polled(timeout, polled.as_ref().is_ok_and(|n| *n == 0));
+            match polled {
                 Ok(_) => (
                     !fds[0].revents().is_empty(),
                     fds[1].revents().contains(PollFlags::IN),
@@ -1461,6 +1464,74 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     // An unlock must reach the compositor before the connection closes.
     if rt.cx.lock.sync {
         let _ = queue.roundtrip(&mut rt);
+    }
+}
+
+/// Keeps a deadline nobody serves from eating a processor: an app whose
+/// `wake_in` stays at zero while nothing happens would turn the loop without end.
+#[derive(Default)]
+struct Overdue {
+    /// Turns in a row that did not wait and found nothing.
+    idle: u32,
+}
+
+impl Overdue {
+    /// Work cut in slices may ask for a few turns at once.
+    const FREE: u32 = 32;
+    /// The wait after that, in milliseconds: about one frame.
+    const PACE: i32 = 16;
+
+    /// The poll timeout for what the app asked, -1 for none. Rounded up: cut to
+    /// 0, the last part of a millisecond would be spent turning.
+    fn wait(&self, wake: Option<Duration>) -> i32 {
+        let Some(d) = wake else { return -1 };
+        let ms = d.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+        if self.idle >= Self::FREE {
+            ms.max(Self::PACE)
+        } else {
+            ms
+        }
+    }
+
+    /// What the poll did: `empty` when no descriptor was ready.
+    fn polled(&mut self, timeout: i32, empty: bool) {
+        if !empty {
+            self.idle = 0;
+        } else if timeout == 0 {
+            self.idle = self.idle.saturating_add(1);
+        } else if timeout != Self::PACE {
+            self.idle = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod overdue_tests {
+    use super::*;
+
+    #[test]
+    fn a_deadline_nobody_serves_is_paced() {
+        let mut o = Overdue::default();
+        let zero = Some(Duration::ZERO);
+        for _ in 0..Overdue::FREE {
+            assert_eq!(o.wait(zero), 0);
+            o.polled(0, true);
+        }
+        for _ in 0..3 {
+            assert_eq!(o.wait(zero), Overdue::PACE);
+            o.polled(Overdue::PACE, true);
+        }
+        // Something happened: free turns again.
+        o.polled(Overdue::PACE, false);
+        assert_eq!(o.wait(zero), 0);
+    }
+
+    #[test]
+    fn waits_are_rounded_up() {
+        let o = Overdue::default();
+        assert_eq!(o.wait(None), -1);
+        assert_eq!(o.wait(Some(Duration::from_micros(300))), 1);
+        assert_eq!(o.wait(Some(Duration::from_millis(40))), 40);
     }
 }
 
