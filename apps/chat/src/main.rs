@@ -888,6 +888,7 @@ impl Chat {
             "options": req.options.iter().map(|o| json!({"label": o.label, "hint": o.hint, "available": o.available})).collect::<Vec<_>>(),
             "allow_text": req.allow_text,
             "secret": req.secret,
+            "foreign": req.foreign,
         });
         let row = self.conv.rows.len();
         self.conv.rows.push(Row::with_data(if req.kind == AskKind::Approval { Kind::Approval } else { Kind::Ask }, data));
@@ -912,6 +913,7 @@ impl Chat {
         let opt_label = |i: usize| look.options.get(i).map(|o| o.0.clone()).unwrap_or_default();
         let (reply, label, ok): (Reply, String, bool) = match (look.kind.as_str(), option, i) {
             ("approval", false, 0) => (Reply::Deny, t("lite.chat.approval.denied").into(), false),
+            ("approval", false, 1) if look.foreign => (Reply::AllowTool, t("lite.chat.approval.allowed_tool").into(), true),
             ("approval", false, 1) => (Reply::AllowChat, t("lite.chat.approval.allowed_chat").into(), true),
             ("approval", false, _) => (Reply::Allow, t("lite.chat.approval.allowed").into(), true),
             ("plan", false, 0) => (Reply::Cancel, t("lite.chat.plan.cancelled").into(), false),
@@ -1379,7 +1381,9 @@ impl Chat {
             // The wake word comes with the next step of the voice work.
             Cmd::WakeWord(_) => {}
             Cmd::Reload => {
-                // Settings › Assistant saved: the service, model, name or thinking.
+                // Settings › Assistant saved: the service, model, name or thinking,
+                // or which servers are on: one turned off stops now.
+                self.reap();
                 if self.conf.reload() {
                     // The model menu asks the service again when it opens.
                     self.models.clear();

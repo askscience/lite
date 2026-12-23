@@ -258,6 +258,8 @@ pub struct AskLook {
     pub secret: bool,
     pub buttons: Vec<(String, ButtonKind)>,
     pub outcome: Option<(String, bool)>,
+    /// An approval for a server the user added.
+    pub foreign: bool,
 }
 
 pub fn ask_look(d: &Value) -> AskLook {
@@ -278,6 +280,7 @@ pub fn ask_look(d: &Value) -> AskLook {
             })
             .unwrap_or_default(),
         secret: d.get("secret").and_then(Value::as_bool).unwrap_or(false),
+        foreign: d.get("foreign").and_then(Value::as_bool).unwrap_or(false),
         outcome: d.get("outcome").filter(|o| o.is_object()).map(|o| (o["label"].as_str().unwrap_or("").to_string(), o["ok"].as_bool().unwrap_or(false))),
         ..Default::default()
     };
@@ -292,7 +295,7 @@ pub fn ask_look(d: &Value) -> AskLook {
             }
             a.buttons = vec![
                 (t("lite.chat.approval.deny"), ButtonKind::Ghost),
-                (t("lite.chat.approval.allow_chat"), ButtonKind::Secondary),
+                (t(if a.foreign { "lite.chat.approval.allow_tool" } else { "lite.chat.approval.allow_chat" }), ButtonKind::Secondary),
                 (t("lite.chat.approval.allow"), ButtonKind::Primary),
             ];
         }
@@ -616,6 +619,9 @@ mod tests {
     fn ask_cards_have_their_buttons() {
         let a = ask_look(&json!({"kind": "approval", "id": 3, "code": "notes_delete {}", "app": "Notes"}));
         assert_eq!(a.buttons.len(), 3);
+        // A server the user added is never allowed for a whole chat.
+        let f = ask_look(&json!({"kind": "approval", "id": 3, "code": "files__write {}", "app": "Files", "foreign": true}));
+        assert!(f.foreign && f.buttons[1].0 != a.buttons[1].0);
         let q = ask_look(&json!({"kind": "question", "text": "Which?", "options": [{"label": "A"}, {"label": "B"}], "allow_text": false}));
         assert!(!q.field && q.buttons.is_empty() && q.options.len() == 2);
         let done = ask_look(&json!({"kind": "plan", "steps": ["a"], "outcome": {"label": "Approved", "ok": true}}));
