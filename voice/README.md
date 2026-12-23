@@ -8,7 +8,7 @@ into it, nothing is loaded from the system.
 | Direction | Offline | Remote |
 |---|---|---|
 | speech to text | **Vosk** (Kaldi), one model per language, downloaded on demand | OpenAI-compatible `POST /audio/transcriptions` |
-| text to speech | **eSpeak NG**, every Lite language, always there; **Piper** voices on demand (the `lite-voice-piper` helper) | OpenAI-compatible `POST /audio/speech` |
+| text to speech | **eSpeak NG**, every Lite language, always there; **Piper** voices on demand (the `lite-voice-piper` helper); **Qwen3-TTS** when chosen and its `tts-server` is installed | OpenAI-compatible `POST /audio/speech` |
 
 Which engine runs depends on the machine's tier (`lite-hw`) and the
 settings; the tier matrix and the plan for Piper, Whisper and GPU engines
@@ -22,6 +22,7 @@ are in [docs/voice.md](../docs/voice.md).
 | `engine` | `Voice`: listen once, transcribe a file, speak; the model kept loaded and freed when idle |
 | `vosk`, `espeak` | the C APIs, linked statically (`offline` feature); `offline` has stand-ins without it; `espeak` also phonemizes for Piper |
 | `piper`, `piper_voices` | Piper: voices pinned by SHA-256, download, phonemes to ids, the helper process |
+| `qwen` | Qwen3-TTS: the `tts-server` process, its requests, the guards against speech that does not end |
 | `remote` | the OpenAI-compatible requests, on a saved setup of Settings › Assistant |
 | `models` | Vosk models: download, SHA-256 check, unzip, remove |
 | `lang` | Lite's 26 languages, their models (URL, size, SHA-256) and eSpeak NG voices |
@@ -160,4 +161,4 @@ The voices' pins come from `python3 -I native/piper-voices.py` (writes
 - Preload on the AI button's press (the request exists; the dock does not
   send it yet).
 - Wake word, conversation mode, barge-in.
-- Whisper and GPU engines: designed in [docs/voice.md](../docs/voice.md).
+- Whisper, and GPU engines of Lite's own: designed in [docs/voice.md](../docs/voice.md).
