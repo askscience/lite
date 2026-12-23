@@ -1,6 +1,7 @@
 //! A stream against a real receiver: ffmpeg listening on 127.0.0.1, never a
 //! platform. The receiver goes away and comes back once.
 
+use lite_capture_core::encoder::{AudioIn, Backend, Encoder, Live, Settings};
 use lite_capture_core::live::{LinkState, Relay};
 use lite_capture_core::rtmp::Address;
 use std::path::Path;
@@ -33,10 +34,97 @@ fn frames(p: &Path) -> (u32, String) {
     (n, t.lines().filter_map(|l| l.split(',').next()).collect::<Vec<_>>().join(" "))
 }
 
+fn can_encode() -> bool {
+    let encoders = Command::new("ffmpeg").args(["-hide_banner", "-encoders"]).output();
+    encoders.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("libx264"))
+}
+
+/// The real command line, with no sound, with one and with two that are mixed:
+/// the stream always has one sound, the file each on its own.
+#[test]
+fn a_stream_has_one_sound_whatever_is_recorded() {
+    if !can_encode() {
+        return eprintln!("skipped: no ffmpeg with libx264");
+    }
+    let dir = std::env::temp_dir().join(format!("lite-live-sounds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..3 {
+        let (file, flv) = (dir.join(format!("{n}.mkv")), dir.join(format!("{n}.flv")));
+        let s = Settings {
+            width: 320,
+            height: 240,
+            fps: 30,
+            backend: Backend::X264 { preset: "ultrafast".into() },
+            quality: 23,
+            keyint_s: 1,
+            threads: None,
+            tune: Some("zerolatency".into()),
+            out: Some(file.clone()),
+            audio: vec![AudioIn { format: "lavfi", device: "sine=frequency=440:sample_rate=48000:duration=1".into() }; n],
+            live: Some(Live { kbps: 600, fd: 0 }),
+            ts_base_us: 0,
+        };
+        let mut e = Encoder::spawn(Path::new("ffmpeg"), &s).unwrap();
+        let mut from = e.stream().unwrap();
+        let mut to = std::fs::File::create(&flv).unwrap();
+        let reader = std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+        let frame = vec![128u8; 320 * 240 * 3 / 2];
+        for i in 0..30u64 {
+            e.wait_drained();
+            e.write(i * 33_333, &frame).unwrap_or_else(|x| panic!("{n} sounds: {x}"));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        e.finish().unwrap();
+        reader.join().unwrap().unwrap();
+        let ((pictures, kinds), (_, tracks)) = (frames(&flv), frames(&file));
+        assert!(pictures > 20 && kinds == "h264 aac", "{n} sounds: {pictures} {kinds}");
+        assert_eq!(tracks, ["h264", "aac", "aac"][..=n].join(" "));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_encoder_that_stops_says_why() {
+    if !can_encode() {
+        return eprintln!("skipped: no ffmpeg with libx264");
+    }
+    let s = Settings {
+        width: 320,
+        height: 240,
+        fps: 30,
+        backend: Backend::X264 { preset: "ultrafast".into() },
+        quality: 23,
+        keyint_s: 1,
+        threads: None,
+        tune: None,
+        out: Some("/nowhere/at/all.mkv".into()),
+        audio: Vec::new(),
+        live: None,
+        ts_base_us: 0,
+    };
+    let said = match Encoder::spawn(Path::new("ffmpeg"), &s) {
+        Ok(mut e) => {
+            let frame = vec![128u8; 320 * 240 * 3 / 2];
+            let end = Instant::now() + Duration::from_secs(10);
+            let mut i = 0;
+            loop {
+                assert!(Instant::now() < end, "it still runs");
+                i += 1;
+                if let Err(x) = e.write(i * 33_333, &frame) {
+                    break x.to_string();
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        // It was gone before the header.
+        Err(x) => return eprintln!("skipped: {x}"),
+    };
+    assert!(said.contains("No such file"), "{said}");
+}
+
 #[test]
 fn a_receiver_that_comes_back_gets_the_stream_again() {
-    let encoders = Command::new("ffmpeg").args(["-hide_banner", "-encoders"]).output();
-    if !encoders.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("libx264")) {
+    if !can_encode() {
         return eprintln!("skipped: no ffmpeg with libx264");
     }
     let dir = std::env::temp_dir().join(format!("lite-live-{}", std::process::id()));

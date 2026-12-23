@@ -172,8 +172,9 @@ pub fn args(s: &Settings) -> Vec<String> {
     a.extend(["-fps_mode", "passthrough"].map(String::from));
     // Keep the input's microsecond clock. Left alone, ffmpeg encodes in
     // 1/(frame rate it guessed from the first frames), which merges frames a
-    // few ms apart into one timestamp.
-    a.extend(["-enc_time_base", "-1"].map(String::from));
+    // few ms apart into one timestamp. Only the picture: a mix of sounds has no
+    // input clock, and ffmpeg gives up on it.
+    a.extend(["-enc_time_base:v", "-1"].map(String::from));
     let k = s.keyint_s.max(1);
     // A generous frame cap; the time rule below places the real keyframes.
     let g = (s.fps * k).to_string();
@@ -361,18 +362,12 @@ impl Encoder {
         let flv = pipe.map(|(r, _)| r.into());
         let health = SharedHealth::default();
         spawn_readers(&mut child, &health);
-        let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        grow_pipe(&stdin);
+        let stdin = child.stdin.take();
+        let mut e = Self { child, stdin, health, flv, sent: 0, vfr: true, last_pts: None };
+        let stdin = e.stdin.as_mut().ok_or("no stdin")?;
+        grow_pipe(stdin);
         stdin.write_all(&crate::mkv::header(s.width, s.height))?;
-        Ok(Self {
-            child,
-            stdin: Some(stdin),
-            health,
-            flv,
-            sent: 0,
-            vfr: true,
-            last_pts: None,
-        })
+        Ok(e)
     }
 
     /// The live stream (FLV), to read on another thread.
@@ -402,10 +397,24 @@ impl Encoder {
         let pts_us = next_pts(self.last_pts, pts_us);
         self.last_pts = Some(pts_us);
         let stdin = self.stdin.as_mut().ok_or("encoder closed")?;
-        stdin.write_all(&crate::mkv::frame_head(pts_us, frame.len()))?;
-        splice_all(stdin, frame)?;
+        let sent = stdin.write_all(&crate::mkv::frame_head(pts_us, frame.len())).and_then(|()| splice_all(stdin, frame));
+        if let Err(e) = sent {
+            return Err(if e.kind() == std::io::ErrorKind::BrokenPipe { self.why().into() } else { e.into() });
+        }
         self.sent += 1;
         Ok(())
+    }
+
+    /// Why ffmpeg stopped, in its own words.
+    pub fn why(&mut self) -> String {
+        // It closed its input a moment before it ends, and says why in between.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while self.alive() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let said = self.health.lock().map(|h| h.errors.join("\n")).unwrap_or_default();
+        format!("the encoder stopped: {}", crate::editor::preview::short_error(&said))
     }
 
     /// Whether ffmpeg has read everything sent so far (the last frame may
@@ -482,6 +491,24 @@ impl Encoder {
         }
         let _ = self.child.kill();
         Ok(self.child.wait()?)
+    }
+}
+
+/// A recording that failed leaves no ffmpeg behind (nor its sound inputs, which
+/// never end on their own).
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        if self.alive() {
+            // SAFETY: signalling our own child, which is not reaped yet.
+            unsafe { libc::kill(self.child.id() as i32, libc::SIGINT) };
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while self.alive() && std::time::Instant::now() < end {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
     }
 }
 
@@ -746,7 +773,7 @@ mod tests {
     #[test]
     fn x264_reads_nv12_without_conversion() {
         let a = args(&base(Backend::X264 { preset: "ultrafast".into() })).join(" ");
-        assert!(a.contains("-f matroska -i pipe:0 -map 0:v -fps_mode passthrough -enc_time_base -1"));
+        assert!(a.contains("-f matroska -i pipe:0 -map 0:v -fps_mode passthrough -enc_time_base:v -1"));
         assert!(a.contains("-c:v libx264 -preset ultrafast -tune zerolatency -crf 23 -g 60 -pix_fmt nv12"));
         assert!(a.contains("-force_key_frames expr:gte(t,n_forced*2)"));
         assert!(a.ends_with("-f matroska /x/out.mkv"));

@@ -750,8 +750,7 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<Option<PathBuf
             frames += 1;
         }
         if !e.alive() {
-            let err = e.health.lock().unwrap().errors.join("\n");
-            return Err(format!("the encoder stopped: {err}").into());
+            return Err(e.why().into());
         }
 
         // A small picture for the window and the widget, while one is shown.
