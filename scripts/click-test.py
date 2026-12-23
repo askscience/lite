@@ -87,7 +87,8 @@ class Sway:
             if node:
                 env["WLR_RENDER_DRM_DEVICE"] = node
         else:
-            env["WLR_RENDERER"] = "pixman"
+            # games-test.py --hardware: a card's buffers need a card's renderer.
+            env["WLR_RENDERER"] = os.environ.get("LITE_TEST_RENDERER", "pixman")
         self.log = open(os.path.join(self.dir, "sway.log"), "w")
         self.proc = subprocess.Popen([SWAYFX if fx else "sway", "-c", os.path.join(self.dir, "sway.conf")], env=env, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL, start_new_session=True, preexec_fn=with_parent)
         for _ in range(100):

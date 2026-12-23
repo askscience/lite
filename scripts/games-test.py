@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Plays the two games in a private headless sway and says what did not work.
 
-    scripts/games-test.py --archives DIR --shots DIR [--hardware] [happywalk] [oorbit] [notices]
+    scripts/games-test.py --archives DIR --shots DIR [--hardware [--card intel|amd]]
+                          [happywalk] [oorbit] [notices] [measure]
 
 DIR holds the archives of packaging/games/build.sh (the `deb` ones are used). It
 needs sway, grim, ffmpeg, lite-capture and the examples typebot and clickbot in
@@ -16,6 +17,8 @@ What it does:
   happywalk  the character's keys with real key codes, a recording with C, one
              case from the client to the verdict against a model server of its own,
              the panels at text size 1.4
+  measure    20 seconds of each in the street and over the planet: frame rate,
+             processor, panels painted; Happy Walk also with Bevy's own threads
   oorbit     a new planet is chosen and drawn
 
 By default the processor draws (Mesa's lavapipe and llvmpipe, a few frames a
@@ -418,6 +421,56 @@ def large(a):
         p.stop()
 
 
+def cpu(pid):
+    """Seconds of processor time of a program and its children."""
+    total = 0
+    for f in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(f) as s:
+                v = s.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if int(f.split("/")[2]) == pid or int(v[1]) == pid:
+            total += int(v[11]) + int(v[12])
+    return total / os.sysconf("SC_CLK_TCK")
+
+
+def measure(a):
+    def run(name, what, ready, line, **env):
+        p = Play(a, name, **env)
+        if name == "lite-happywalk":
+            data = os.path.join(p.home, ".local/share/lite/happywalk")
+            os.makedirs(data)
+            with open(os.path.join(data, "save.json"), "w") as f:
+                json.dump({"happywalk.city": TOWN, "happywalk.look": {}, "lite.liteaura": True}, f)
+        try:
+            p.start()
+            ready(p)
+            time.sleep(6)
+            seen, t, c = len(p.lines()), time.time(), cpu(p.p.pid)
+            time.sleep(20)
+            c = (cpu(p.p.pid) - c) / (time.time() - t)
+            found = [m for l in p.lines()[seen:] if (m := re.search(line, l))]
+            rates = [float(m[1]) for m in found]
+            more = f", panels painted {sum(int(m[2]) for m in found)}" if name == "lite-happywalk" else ""
+            card = next((l for l in p.lines() if l.startswith("card: ") or "OpenGL API" in l), "")
+            check(f"{name}, {what}", rates, f"{min(rates, default=0)} to {max(rates, default=0)} frames/s, {c * 100:.0f}% of a core{more}; {card}")
+            p.shot(f"measure-{name}-{what.replace(' ', '-')}")
+        finally:
+            p.stop()
+
+    walk = r"^([\d.]+) frames/s, .*?(\d+) panels painted"
+    for what, threads in (("its threads", ""), ("Bevy's threads", "0")):
+        run("lite-happywalk", what, lambda p: p.fresh(3), walk, LITE_HAPPYWALK_TEST="place:3.5:12:0", LITE_HAPPYWALK_THREADS=threads)
+
+    def found_planet(p):
+        until(lambda: [l for l in p.lines() if "primitives" in l][2:], 60)
+        p.click(480, 247)
+        until(lambda: [l for l in p.lines() if re.search(r"primitives [1-9]", l)], 60)
+
+    run("lite-oorbit", "a new planet", found_planet, r"primitives [1-9].* fps (\d+)", OORBIT_QUERY="stats")
+
+
 def oorbit(a):
     p = Play(a, "lite-oorbit", OORBIT_QUERY="stats")
     try:
@@ -440,9 +493,18 @@ def main():
     ap.add_argument("--archives", required=True)
     ap.add_argument("--shots", required=True)
     ap.add_argument("--hardware", action="store_true")
+    ap.add_argument("--card", choices=["intel", "amd"])
     ap.add_argument("what", nargs="*", default=["notices", "oorbit", "happywalk"])
     a = ap.parse_args()
     a.shots = os.path.abspath(a.shots)
+    if a.hardware:
+        os.environ["LITE_TEST_RENDERER"] = "gles2"
+        node = ct.render_node("i915") or ct.render_node("xe") or ct.render_node("amdgpu")
+        if node:
+            os.environ["WLR_RENDER_DRM_DEVICE"] = node
+    if a.card:
+        os.environ["WGPU_ADAPTER_NAME"] = {"intel": "Intel", "amd": "AMD"}[a.card]
+        os.environ["DRI_PRIME"] = {"intel": "0", "amd": "1"}[a.card]
     os.makedirs(a.shots, exist_ok=True)
     a.root = os.path.join(a.shots, ".root")
     for f in glob.glob(os.path.join(a.archives, "*-deb.tar.gz")):
@@ -450,7 +512,7 @@ def main():
             t.extractall(a.root, filter="data")
     for w in a.what:
         print(f"== {w}", flush=True)
-        {"notices": notices, "happywalk": happywalk, "oorbit": oorbit}[w](a)
+        {"notices": notices, "happywalk": happywalk, "oorbit": oorbit, "measure": measure}[w](a)
     print(f"{len(FAILED)} failed" + "".join(f"\n  {f}" for f in FAILED))
     sys.exit(1 if FAILED else 0)
 

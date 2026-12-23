@@ -175,6 +175,8 @@ without a driver, the character's keys, a recording with C, one case from the
 client to the verdict against a model server of its own, the panels at text size
 1.4. By default the processor draws, a few frames a second, so check.yml runs it at
 every change of the games and keeps the pictures (artifact `games-shots`).
+`measure --hardware --card intel|amd` is how the numbers below are taken: 20 seconds
+each, with the card.
 
 ## Numbers
 

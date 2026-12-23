@@ -831,7 +831,7 @@ impl Panels {
             for note in &book.notes {
                 // Beside the middle of the first line's small letters.
                 let first = y + (theme::line(18.0) - 18.0) / 2.0;
-                fill_circle(cv, x + 4.0, first - theme::line(4.5), 2.0, muted);
+                fill_circle(cv, x + 4.0, first - 4.5, 2.0, muted);
                 y = wrapped(cv, &mut self.text, note, x + 16.0, y, 13.0, Weight::Regular, ink, width - 16.0, 18.0) + 4.0;
             }
             y -= 6.0;

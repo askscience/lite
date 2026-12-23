@@ -204,7 +204,7 @@ jobs:
               t=x86_64-unknown-linux-gnu
               cargo build --release --target $t -p lite-ui --example typebot --example clickbot
               cargo build --release --target $t -p lite-capture
-              CARGO_TARGET_DIR="$CARGO_TARGET_DIR/$t" timeout 2400 python3 scripts/games-test.py --archives games-out --shots games-shots
+              CARGO_TARGET_DIR="$CARGO_TARGET_DIR/$t" timeout 2400 python3 scripts/games-test.py --archives games-out --shots games-shots notices oorbit happywalk measure
             '
       - uses: actions/upload-artifact@v4
         if: always()
