@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use lite_calc_core::engine::{self, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::locale::Locale;
+use lite_calc_core::numfmt::Out;
 use lite_calc_core::workbook::{self, CellFormat, Chart, Filter, FormatPatch, Freeze, Workbook};
 use lite_calc_core::{ods_chart, ods_io, store, xlsx};
 use lite_office::crypt::{self, Lock};
@@ -80,6 +81,11 @@ struct Step {
 /// A cell as it is painted.
 pub struct Shown {
     pub text: String,
+    /// The color its number format asks for.
+    pub color: Option<String>,
+    /// Where in the text its number format fills up the cell, and with what.
+    pub fill: Option<(usize, char)>,
+    pub number: bool,
     /// 0 left, 1 center, 2 right.
     pub align: u8,
     pub error: bool,
@@ -359,6 +365,7 @@ fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, cryp
 
 impl Doc {
     pub fn new(wb: Workbook, title: &str, loc: Locale) -> Doc {
+        let loc = Locale { since_1904: wb.date1904, ..loc };
         let mut d = Doc {
             wb,
             values: Vec::new(),
@@ -519,9 +526,13 @@ impl Doc {
 
     /// A cell's text on any sheet.
     fn text(&self, sheet: usize, k: &str) -> String {
+        self.seen(sheet, k).text
+    }
+
+    fn seen(&self, sheet: usize, k: &str) -> Out {
         let s = &self.wb.sheets[sheet];
         let look = s.formats.get(k);
-        s.cells.get(k).map(|raw| self.loc.shown(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
+        s.cells.get(k).map(|raw| self.loc.seen(raw, self.values[sheet].get(k), look.and_then(|l| l.num.as_ref()).or(implied(raw).as_ref()))).unwrap_or_default()
     }
 
     /// A cell's text and look, kept until it changes.
@@ -533,7 +544,7 @@ impl Doc {
         let s = self.sheet();
         let look = s.formats.get(&k);
         let value = self.values[self.wb.active].get(&k);
-        let text = self.text(self.wb.active, &k);
+        let seen = self.seen(self.wb.active, &k);
         let align = match (look.and_then(|l| l.align.as_deref()), value) {
             (Some("left"), _) => 0,
             (Some("center"), _) => 1,
@@ -542,7 +553,7 @@ impl Doc {
             (_, Some(Value::Error(_) | Value::Bool(_))) => 1,
             _ => 0,
         };
-        let out = Rc::new(Shown { text, align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
+        let out = Rc::new(Shown { text: seen.text, color: seen.color, fill: seen.fill, number: matches!(value, Some(Value::Number(_))), align, error: matches!(value, Some(Value::Error(_))), look: look.cloned() });
         if self.shown.len() > 20_000 {
             self.shown.clear();
         }

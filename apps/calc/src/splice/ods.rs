@@ -541,7 +541,7 @@ impl Looks {
         if self.made.is_empty() {
             return Ok(());
         }
-        let all: String = self.made.iter().map(|(n, b)| b.replacen("\"{}\"", &format!("\"{n}\""), 1)).collect();
+        let all: String = self.made.iter().map(|(n, b)| b.replace("\"{}\"", &format!("\"{n}\"")).replace("\"{}P", &format!("\"{n}P"))).collect();
         match kid(x, 0, "office:automatic-styles") {
             Some(l) if x.is_empty(l) => {
                 let r = x.range(l);

@@ -433,8 +433,14 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         }
         "ROWS" | "COLUMNS" => {
             has(1, 1)?;
-            let g = one(0).grid();
-            return Ok(Value::Number(if name == "ROWS" { g.rows } else { g.cols } as f64).into());
+            let (rows, cols) = match ev.place(&raw[0]) {
+                Some((a, b)) => ((b.row - a.row + 1) as usize, (b.col - a.col + 1) as usize),
+                None => {
+                    let g = one(0).grid();
+                    (g.rows, g.cols)
+                }
+            };
+            return Ok(Value::Number(if name == "ROWS" { rows } else { cols } as f64).into());
         }
         "OFFSET" => {
             has(3, 5)?;
@@ -835,11 +841,12 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
         }
         "TEXT" => {
             let code = s(1)?;
+            let words = |v: &Value| word(numfmt::show_text(&v.to_text(), &code).map_or_else(|| v.to_text(), |o| o.text));
             return match (v[0], num(v[0])) {
                 (Value::Error(k), _) => Err(*k),
-                (Value::Bool(_), _) => word(v[0].to_text()),
+                (Value::Bool(_), _) => words(v[0]),
                 (_, Ok(n)) if code.trim() != "@" => word(numfmt::format_with_code(n, &code)),
-                _ => word(v[0].to_text()),
+                _ => words(v[0]),
             };
         }
         "FIXED" => {

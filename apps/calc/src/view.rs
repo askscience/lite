@@ -272,7 +272,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
                 }
                 widgets::card(cv, *r, 10.0, k.ground);
-                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
+                plot::paint(cv, text, *r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: names, series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
                 if *on {
                     fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);
                 }
@@ -323,7 +323,7 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
     }
     if !s.text.is_empty() {
         // Ink that reads on the fill when none was chosen.
-        let ink = look.and_then(|l| hex(&l.color)).unwrap_or(match fill {
+        let ink = hex(&s.color).or_else(|| look.and_then(|l| hex(&l.color))).unwrap_or(match fill {
             Some(f) if f.red() * 0.3 + f.green() * 0.59 + f.blue() * 0.11 > 0.55 => Color::from_rgba8(20, 22, 28, 255),
             Some(_) => Color::WHITE,
             None if s.error => theme::current().color("palette.danger"),
@@ -353,18 +353,35 @@ pub fn cell(cv: &mut Canvas, text: &mut Text, k: &Colors, q: R, s: &Shown, size:
             _ => q.1 + (q.3 - high) / 2.0,
         };
         for (n, (a, e)) in spans.iter().enumerate() {
-            let part = s.text[*a..*e].trim_end();
+            // The spaces after a number keep it in line with those above and below.
+            let part = if s.number { &s.text[*a..*e] } else { s.text[*a..*e].trim_end() };
             let base = (top + line * n as f32 + line * 0.5 + size * 0.36).round();
             let tw = text.width(part, size, w);
             // A number cut short would read as another number.
             let hashes;
-            let (part, tw) = if tw > max && s.align == 2 && part.ends_with(|c: char| c.is_ascii_digit() || c == '%' || c == '€') {
+            let (part, tw) = if tw > max && (s.number || s.align == 2 && part.ends_with(|c: char| c.is_ascii_digit() || c == '%' || c == '€')) {
                 hashes = "#".repeat((max / text.width("#", size, w)).max(1.0) as usize);
                 (hashes.as_str(), text.width(&hashes, size, w))
             } else {
-                (part, tw.min(max))
+                // What the format fills up stands at the left, the rest at the right.
+                let filled = s.fill.filter(|f| spans.len() == 1 && tw < max && part.is_char_boundary(f.0));
+                if let Some((at, with)) = filled {
+                    let (left, right) = part.split_at(at);
+                    let wide = text.width(right, size, w);
+                    let from = text.draw_fit(cv, left, q.0 + pad, base, size, w, ink, max);
+                    if with != ' ' {
+                        let one = text.width(with.encode_utf8(&mut [0; 4]), size, w).max(1.0);
+                        let many = ((q.0 + q.2 - pad - 1.0 - wide - from) / one).max(0.0) as usize;
+                        text.draw_fit(cv, &with.to_string().repeat(many), from, base, size, w, ink, max);
+                    }
+                    (right, wide)
+                } else {
+                    (part, tw.min(max))
+                }
             };
+            let to_the_right = s.fill.is_some() && spans.len() == 1;
             let x = match s.align {
+                _ if to_the_right => q.0 + q.2 - pad - tw - 1.0,
                 1 => q.0 + (q.2 - tw) / 2.0,
                 2 => q.0 + q.2 - pad - tw - 1.0,
                 _ => q.0 + pad,
@@ -400,7 +417,7 @@ pub fn chart(cv: &mut Canvas, text: &mut Text, d: &mut crate::doc::Doc, ch: &lit
     let loc = d.loc;
     fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, k.line);
     fill_rect(cv, r.0, r.1, r.2, r.3, k.ground);
-    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series }, k.ground, k.ink, z, &|n| loc.number(n), "");
+    plot::paint(cv, text, r, &Plot { kind: kind_of(&ch.kind), title: &ch.title, categories: &names, series: &series, ..Plot::default() }, k.ground, k.ink, z, &|n| loc.number(n), "");
 }
 
 fn borders(cv: &mut Canvas, k: &Colors, q: R, b: &Borders) {

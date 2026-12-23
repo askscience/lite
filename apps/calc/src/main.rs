@@ -51,6 +51,7 @@ pub fn t(key: &str) -> &str {
 /// The user's way of writing numbers and dates.
 pub fn locale() -> Locale {
     Locale::of(i18n::language(), i18n::tn("plugin.calc.value", "true"), i18n::tn("plugin.calc.value", "false"))
+        .names(["months", "monthsShort"].map(|k| i18n::tn("lite.office", k)), ["weekdays", "weekdaysShort"].map(|k| i18n::tn("lite.office", k)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

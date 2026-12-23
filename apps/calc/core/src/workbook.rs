@@ -126,7 +126,7 @@ impl CellFormat {
             } else {
                 n.decimals = n.decimals.map(|d| d.min(10));
                 n.symbol = n.symbol.take().map(|s| s.chars().take(4).collect());
-                n.code = n.code.take().map(|c| c.chars().take(120).collect());
+                n.code = n.code.take().map(|c| c.chars().take(255).collect());
                 if n.kind == "general" && n.code.is_none() {
                     self.num = None;
                 }
@@ -474,11 +474,14 @@ pub struct Workbook {
     pub names: Vec<Name>,
     #[serde(skip)]
     pub tables: Vec<Table>,
+    /// Its dates count from 1904-01-01.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub date1904: bool,
 }
 
 impl Default for Workbook {
     fn default() -> Self {
-        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new() }
+        Workbook { sheets: vec![Sheet::default()], active: 0, names: Vec::new(), tables: Vec::new(), date1904: false }
     }
 }
 
@@ -641,6 +644,7 @@ impl Workbook {
     }
 
     fn work(&self) -> Output {
+        crate::numfmt::since_1904(self.date1904);
         let run = |hidden: &[BTreeSet<u32>]| {
             let input: Vec<Input> = self.sheets.iter().enumerate().map(|(i, s)| Input { name: &s.name, cells: &s.cells, arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), kept: Some(&s.kept.0).filter(|k| !k.is_empty()), hidden: hidden.get(i).filter(|h| !h.is_empty()) }).collect();
             eval::evaluate(&input, &self.names, &self.tables)
