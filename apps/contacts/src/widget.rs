@@ -120,7 +120,7 @@ impl Widgets {
         let favs: Vec<usize> = (0..self.rows.len()).filter(|&k| self.rows[k].favorite).collect();
         s.favorites = !favs.is_empty() || self.rows.is_empty();
         let label = if s.favorites { i18n::t("plugin.contacts.widget.favorites.name") } else { i18n::t("plugin.contacts.widget.contacts") };
-        s.label = wui::upper(label);
+        s.label = String::from(label);
         s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let area = (b.0, top, b.2, b.1 + b.3 - top);

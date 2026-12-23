@@ -290,7 +290,7 @@ impl Widgets {
         let card = lw::paint_card(cv, w, h);
         let b = wui::body(card);
         let hover = self.surfs[i].hover;
-        let label = wui::upper(i18n::t("plugin.editor.widget.label"));
+        let label = String::from(i18n::t("plugin.editor.widget.label"));
         wui::head(cv, &mut self.text, b, Some(app_icon as IconFn), &label, "", hover == Some(Hit::Head));
         let nb = self.surfs[i].new_btn;
         icons::plus(cv, nb.0 + nb.2 / 2.0, nb.1 + nb.3 / 2.0, 15.0, if hover == Some(Hit::New) { fg } else { muted });

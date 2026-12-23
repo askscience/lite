@@ -271,7 +271,7 @@ impl Widgets {
         let groups = model::agenda_days(items, today, to);
         let today_n = groups.iter().find(|g| g.0 == today).map_or(0, |g| g.1.len());
         let label = if h3 { format!("{} {} {}", model::weekday_name(model::weekday0(today)), today.day(), model::month_name(today.month())) } else { i18n::t("plugin.calendar.toolbar.today").to_string() };
-        s.label = widget::upper(&label);
+        s.label = String::from(&label);
         s.trailing = if today_n > 0 { today_n.to_string() } else { String::new() };
         s.head = (side.0, side.1, side.2, widget::HEAD_H);
         let top = side.1 + widget::HEAD_H + widget::GAP;

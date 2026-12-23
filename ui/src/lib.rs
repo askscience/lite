@@ -74,6 +74,7 @@ pub mod app;
 pub mod autocomplete;
 mod awake;
 pub mod back;
+pub mod backdrop;
 pub mod boxtext;
 pub mod button;
 pub mod canvas;

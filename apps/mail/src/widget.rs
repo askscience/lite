@@ -264,7 +264,7 @@ impl Widgets {
             wui::empty(cv, &mut self.text, e, icons::mail, msg, action.as_deref(), s.hover == Some(Hit::Empty));
             return;
         }
-        let label = wui::upper(i18n::t("plugin.mail.widget.inbox.name"));
+        let label = String::from(i18n::t("plugin.mail.widget.inbox.name"));
         let big = s.item.w >= 4 && s.item.h >= 4;
         if s.item.h > 1 {
             let trailing = if big { unread.to_string() } else { String::new() };

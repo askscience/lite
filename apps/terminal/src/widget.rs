@@ -185,7 +185,7 @@ impl Widgets {
         let card = lw::paint_card(cv, s.w, s.h);
         let b = wui::body(card);
         let count = if s.list.is_empty() { String::new() } else { s.list.len().to_string() };
-        let label = wui::upper(t("plugin.terminal.widget.title"));
+        let label = String::from(t("plugin.terminal.widget.title"));
         let add_w = if s.hits.iter().any(|(_, h)| *h == Hit::Add) { 30.0 } else { 0.0 };
         wui::head(cv, &mut self.text, (b.0, b.1, b.2 - add_w, b.3), Some(keyboard), &label, &count, false);
         if let Some((r, _)) = s.hits.iter().find(|(_, h)| *h == Hit::Add) {

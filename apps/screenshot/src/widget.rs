@@ -215,7 +215,7 @@ impl Widgets {
         let off = !self.can_grab;
         if s.head.is_some() {
             let b = wui::body(card);
-            let label = wui::upper(i18n::t("plugin.screenshot.meta.name"));
+            let label = String::from(i18n::t("plugin.screenshot.meta.name"));
             wui::head(cv, &mut self.text, b, Some(ic_crop as IconFn), &label, "", hover == Some(Hit::Head));
         }
         if let Some(t) = s.thumb {

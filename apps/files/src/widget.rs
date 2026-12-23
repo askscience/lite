@@ -187,7 +187,7 @@ impl Widgets {
         s.shape = shape_of(s.item.w, s.item.h);
         let f = lw::FRAME as f32;
         let b = wui::body((f, f, s.w - 2.0 * f, s.h - 2.0 * f));
-        s.label = wui::upper(i18n::t("plugin.files.widget.recent.name"));
+        s.label = String::from(i18n::t("plugin.files.widget.recent.name"));
         s.hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Head));
         let top = b.1 + wui::HEAD_H + wui::GAP;
         let mut bottom = b.1 + b.3;

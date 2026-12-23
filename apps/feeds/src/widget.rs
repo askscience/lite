@@ -134,7 +134,7 @@ impl Widgets {
         s.hits.clear();
         s.empty = None;
         s.hero = None;
-        s.label = wui::upper(&label);
+        s.label = String::from(&label);
         if s.w <= 0.0 {
             return;
         }

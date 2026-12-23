@@ -322,7 +322,7 @@ impl Widgets {
         let hover = s.hover;
         if let Some(e) = &s.empty {
             let b = wui::body(card);
-            let label = wui::upper(i18n::t("plugin.photos.widget.frame.name"));
+            let label = String::from(i18n::t("plugin.photos.widget.frame.name"));
             wui::head(cv, &mut self.text, b, Some(crate::view::ic_image), &label, "", false);
             let (msg, action) = if self.failed {
                 (i18n::t("plugin.photos.widget.unavailable").to_string(), None)
@@ -376,7 +376,7 @@ impl Widgets {
                 let icon: icons::IconFn = if s.used == Used::Day { icons::history } else { crate::view::ic_image };
                 let hy = base - size - 6.0;
                 icon(cv, x + 6.0, hy - 4.0, 12.0, lite_ui::color::fade(white, 0.85));
-                let label = self.text.fit(&wui::upper(&label), 11.0, Weight::Medium, card.2 - 46.0);
+                let label = self.text.fit(&String::from(&label), 11.0, Weight::Medium, card.2 - 46.0);
                 self.text.draw(cv, &label, x + 17.0, hy, 11.0, Weight::Medium, lite_ui::color::fade(white, 0.85));
             }
         }

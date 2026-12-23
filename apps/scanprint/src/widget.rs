@@ -128,7 +128,7 @@ impl Widgets {
         lw::paint_card(cv, s.w, s.h);
         let b = wui::body(card(s));
         let text = &mut self.text;
-        let top = wui::head(cv, text, b, Some(icons::printer as IconFn), &wui::upper(t("widget.title")), "", s.hover == Some(Hit::Open));
+        let top = wui::head(cv, text, b, Some(icons::printer as IconFn), &String::from(t("widget.title")), "", s.hover == Some(Hit::Open));
         let Some(d) = &self.printer else {
             if let Some(e) = &s.empty {
                 wui::empty(cv, text, e, icons::printer, i18n::t("print.noPrinters"), None, false);

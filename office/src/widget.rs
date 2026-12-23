@@ -204,7 +204,7 @@ impl Widgets {
         let card = lw::paint_card(cv, w, h);
         let b = wui::body(card);
         let hover = self.surfs[i].hover;
-        let label = wui::upper(i18n::t(self.kind.label));
+        let label = String::from(i18n::t(self.kind.label));
         wui::head(cv, &mut self.text, b, Some(self.kind.icon), &label, "", hover == Some(Hit::Head));
         let plus = theme::current().color(if hover == Some(Hit::New) { "palette.text" } else { "palette.muted" });
         lite_ui::icons::plus(cv, b.0 + b.2 - 10.0, b.1 + wui::HEAD_H / 2.0, 14.0, plus);

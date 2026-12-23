@@ -185,6 +185,7 @@ class Home:
             with open(self.p("Documents", ("notes.md", "plan.rs", "todo.txt")[i]), "w") as f:
                 f.write(("# Notes\n\nSome *text* with a [link](https://example.org).\n", "fn main() {\n    let tides = [1.2, 3.4, 2.2];\n    println!(\"{:?}\", tides);\n}\n", "one\ntwo\nthree\n")[i])
 
+        self.mcp("lite-editor", ("editor_list_open", {}))
         db = self.db("editor.db")
         if db:
             for i, n in enumerate(("plan.rs", "notes.md", "todo.txt")):

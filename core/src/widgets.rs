@@ -464,8 +464,26 @@ pub fn paint_card(cv: &mut lite_ui::Canvas, w: f32, h: f32) -> lite_ui::R {
     let t = lite_ui::theme::current();
     let f = FRAME as f32;
     let r = (f, f, w - 2.0 * f, h - 2.0 * f);
-    lite_ui::widgets::card(cv, r, t.num("widget.radius"), t.color("widget.background"));
+    let radius = t.num("widget.radius");
+    lite_ui::widgets::card(cv, r, radius, t.color("widget.background"));
+    lite_ui::widget::wash(cv, r, radius, lite_ui::widget::tint());
     r
+}
+
+/// The card's rectangle on a surface of `w` x `h`, for a widget that paints a picture
+/// in place of the card's own ground ([`paint_shell`]).
+pub fn card_rect(w: f32, h: f32) -> lite_ui::R {
+    let f = FRAME as f32;
+    (f, f, w - 2.0 * f, h - 2.0 * f)
+}
+
+/// The card's shadow and edge alone, and its corner radius: the caller fills the
+/// inside ([`lite_ui::backdrop`]).
+pub fn paint_shell(cv: &mut lite_ui::Canvas, card: lite_ui::R) -> f32 {
+    let radius = lite_ui::theme::current().num("widget.radius");
+    lite_ui::access::card(cv, card);
+    lite_ui::widgets::card_shell(cv, card, radius);
+    radius
 }
 
 /// Opens an app from a widget, with an optional command (`open <id>`).

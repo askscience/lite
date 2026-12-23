@@ -194,7 +194,7 @@ impl Widgets {
         let card = lw::paint_card(cv, self.surfs[i].w, self.surfs[i].h);
         let b = wui::body(card);
         let (hover, wide) = (self.surfs[i].hover, self.surfs[i].item.w >= 4);
-        let label = wui::upper(i18n::t("plugin.studio.widget.title"));
+        let label = String::from(i18n::t("plugin.studio.widget.title"));
         wui::head(cv, &mut self.text, b, Some(ic_studio as IconFn), &label, "", hover == Some(Hit::Open));
         let hits = self.surfs[i].hits.clone();
         for (r, h) in &hits {

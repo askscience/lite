@@ -164,7 +164,7 @@ impl Widgets {
         let mut hits = Vec::new();
         if self.items.is_empty() {
             let b = wui::body(card);
-            let top = wui::head(cv, &mut self.text, b, Some(ic_history), &wui::upper(i18n::t("plugin.videos.widget.continue.name")), "", false);
+            let top = wui::head(cv, &mut self.text, b, Some(ic_history), &String::from(i18n::t("plugin.videos.widget.continue.name")), "", false);
             let area = (b.0, top, b.2, b.1 + b.3 - top);
             let open = i18n::t("plugin.videos.widget.open");
             let e = wui::empty_layout(&self.text, area, Some(open));
@@ -199,7 +199,7 @@ impl Widgets {
         }
         let white = lite_ui::rgba(245, 246, 250, 1.0);
         let b = wui::body(hero_r);
-        let label = wui::upper(i18n::t("plugin.videos.view.continue"));
+        let label = String::from(i18n::t("plugin.videos.view.continue"));
         wui::head(cv, &mut self.text, b, Some(ic_history), &label, "", hover == Some(Hit::Open));
         hits.push(((b.0, b.1 - 4.0, b.2, wui::HEAD_H + 8.0), Hit::Open));
         // Title, what is left, play, progress.

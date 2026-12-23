@@ -215,7 +215,7 @@ impl Widgets {
         let s = &self.surfs[i];
         let text = &mut self.text;
         let b = body(s);
-        let label = wui::upper(if self.trip.is_empty() { t("widget.title") } else { &self.trip });
+        let label = String::from(if self.trip.is_empty() { t("widget.title") } else { &self.trip });
         let label = text.fit(&label, wui::HEAD_SIZE, Weight::Medium, b.2 - 30.0 - if s.item.w < 4 { text.width(&speed, 12.0, Weight::Medium) } else { 0.0 });
         let top = wui::head(cv, text, b, Some(icons::compass as IconFn), &label, "", s.hover);
         let Some((name, area)) = place else {

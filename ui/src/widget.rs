@@ -14,14 +14,21 @@
 //! let n = widget::fit_rows(heights, widget::ROW_GAP, area.3); // rows that fit
 //! ```
 //!
-//! Colors come from the palette and the controls' keys; the head uses
-//! `widget.title` when the app registered it (Lite apps do, through lite-core),
-//! else `palette.muted`. Texts are the caller's, already translated.
+//! Every app's widgets have a color of their own ([`Hue`], chosen once with
+//! [`character`]): a wash of it on the card ([`wash`], painted by the host), the
+//! head's icon, the art of rows, the main action, the empty state. It is moved
+//! until it can be read on the theme's panel, so a theme never has to know it. One
+//! thing is large on each card ([`stat`], a [`ring`], a picture of
+//! [`crate::backdrop`]); the rest is details. Texts are the caller's, already
+//! translated.
 
-use resvg::tiny_skia::Color;
+use std::cell::Cell;
 
-use crate::canvas::{fill_circle, fill_rrect, Canvas};
-use crate::color::fade;
+use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
+
+use crate::access::{self, Info};
+use crate::canvas::{fill_circle, fill_device_rect, fill_rrect, Canvas};
+use crate::color::{contrast, fade, from_hsv, luminance, over, readable};
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::text::{Text, Weight};
@@ -34,8 +41,8 @@ pub const PAD_Y: f32 = 14.0;
 /// Gap between the head and what follows.
 pub const GAP: f32 = 8.0;
 /// Height and text size of the head line.
-pub const HEAD_H: f32 = 16.0;
-pub const HEAD_SIZE: f32 = 11.5;
+pub const HEAD_H: f32 = 18.0;
+pub const HEAD_SIZE: f32 = 12.5;
 /// Height of a [`row`] with art (36 px art), and of one without art or subtitle.
 pub const ROW_H: f32 = 38.0;
 pub const ROW_H_PLAIN: f32 = 22.0;
@@ -43,16 +50,146 @@ pub const ROW_H_PLAIN: f32 = 22.0;
 pub const ROW_GAP: f32 = 6.0;
 /// Side of a [`row`]'s art box.
 pub const ART: f32 = 36.0;
+/// Its corners.
+pub const ART_RADIUS: f32 = 10.0;
 /// Side of a tile's round face and of the round [`action`].
 pub const TILE: f32 = 44.0;
 pub const ACTION: f32 = 56.0;
-/// Height of the empty state's button.
-pub const EMPTY_BUTTON_H: f32 = 30.0;
+/// Side of the empty state's round button.
+pub const EMPTY_BUTTON: f32 = 36.0;
 
 const TITLE: f32 = 13.5;
 const SUB: f32 = 12.0;
-const EMPTY_ICON: f32 = 22.0;
-const EMPTY_TEXT: f32 = 13.0;
+const EMPTY_PLATE: f32 = 40.0;
+const EMPTY_TEXT: f32 = 14.0;
+/// Opacity of the wash at the top of a card, in dark and in light themes.
+const WASH: (f32, f32) = (0.17, 0.13);
+
+/// The color of an app's widgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Hue {
+    /// The theme's accent.
+    #[default]
+    Accent,
+    Red,
+    Orange,
+    Amber,
+    Green,
+    Teal,
+    Sky,
+    Blue,
+    Violet,
+    Pink,
+    Gray,
+}
+
+impl Hue {
+    pub const ALL: [Hue; 11] = [Hue::Accent, Hue::Red, Hue::Orange, Hue::Amber, Hue::Green, Hue::Teal, Hue::Sky, Hue::Blue, Hue::Violet, Hue::Pink, Hue::Gray];
+
+    /// The color, readable as small text on the theme's panel.
+    pub fn color(self, th: &Theme) -> Color {
+        let panel = over(th.color("palette.background"), th.color("palette.panel"));
+        let dark = is_dark(th);
+        let (h, s) = match self {
+            Hue::Accent => return readable(th.color("palette.accent"), panel, 4.5),
+            Hue::Red => (2.0, 1.0),
+            Hue::Orange => (24.0, 1.0),
+            Hue::Amber => (42.0, 1.0),
+            Hue::Green => (142.0, 0.9),
+            Hue::Teal => (174.0, 0.95),
+            Hue::Sky => (197.0, 1.0),
+            Hue::Blue => (216.0, 1.0),
+            Hue::Violet => (262.0, 0.85),
+            Hue::Pink => (334.0, 0.9),
+            Hue::Gray => (215.0, 0.22),
+        };
+        let c = if dark { from_hsv(h, s * 0.6, 0.98, 1.0) } else { from_hsv(h, s * 0.85, 0.72, 1.0) };
+        readable(c, panel, 4.5)
+    }
+}
+
+thread_local! {
+    static HUE: Cell<Hue> = const { Cell::new(Hue::Accent) };
+}
+
+/// Chooses the color of this program's widgets, once when they start.
+pub fn character(hue: Hue) {
+    HUE.with(|h| h.set(hue));
+}
+
+fn is_dark(th: &Theme) -> bool {
+    luminance(th.color("palette.text")) > luminance(th.color("palette.panel"))
+}
+
+/// The color of this program's widgets ([`character`]).
+pub fn tint() -> Color {
+    HUE.with(Cell::get).color(&theme::current())
+}
+
+/// What is drawn on a plate of color `c`.
+pub fn on(c: Color) -> Color {
+    let th = theme::current();
+    let (text, ground) = (th.color("palette.text"), th.color("palette.background"));
+    readable(if contrast(ground, c) >= contrast(text, c) { ground } else { text }, c, 4.5)
+}
+
+/// Washes the card `card` with `color`, strongest at the top and gone three quarters
+/// down: a row of pixels at a time, as cheap as filling it once. The host paints it
+/// in [`tint`] on every card; an app may add its own (a note's color).
+pub fn wash(cv: &mut Canvas, card: R, radius: f32, color: Color) {
+    if !cv.visible(card.0, card.1, card.2, card.3) {
+        return;
+    }
+    let most = if is_dark(&theme::current()) { WASH.0 } else { WASH.1 };
+    let k = cv.scale();
+    let (x, y) = (cv.dev(card.0), cv.dev(card.1));
+    let (w, h, r) = (cv.dev(card.0 + card.2) - x, card.3 * k * 0.75, radius * k);
+    let (_, oy) = cv.origin();
+    for j in (oy - y).max(0)..(h as i32).min(oy - y + cv.raw_height() as i32) {
+        let t = 1.0 - (j as f32 + 0.5) / h;
+        // Inside the rounded corners.
+        let up = (r - j as f32 - 0.5).max(0.0);
+        let inset = (r - (r * r - up * up).max(0.0).sqrt()).ceil() as i32;
+        fill_device_rect(cv, x + inset, y + j, w - 2 * inset, 1, fade(color, most * t * t));
+    }
+}
+
+/// `name` large and faint behind the content, its lower right part cut by the card.
+pub fn watermark(cv: &mut Canvas, card: R, name: &str, color: Color) {
+    let side = (card.2.min(card.3) * 0.78).round();
+    let (cx, cy) = (card.0 + card.2 - side * 0.36, card.1 + card.3 - side * 0.34);
+    let _quiet = access::quiet(cv);
+    // Cut by hand: the part of the glyph outside the rounded card is its lower right.
+    crate::canvas::clipped(cv, (cx - side / 2.0, cy - side / 2.0, card.0 + card.2 - cx + side / 2.0 - 6.0, card.1 + card.3 - cy + side / 2.0 - 6.0), |cv| {
+        crate::icon::draw(cv, name, cx, cy, side, fade(color, 0.13));
+    });
+}
+
+/// A ring of radius `r` (to the middle of its line) filled clockwise from the top to
+/// `frac`: how much of something there is, with its number inside.
+#[allow(clippy::too_many_arguments)]
+pub fn ring(cv: &mut Canvas, cx: f32, cy: f32, r: f32, width: f32, frac: f32, color: Color, track: Color) {
+    let side = r + width;
+    if !cv.visible(cx - side, cy - side, 2.0 * side, 2.0 * side) {
+        return;
+    }
+    let turn = std::f32::consts::TAU;
+    let from = -turn / 4.0;
+    let f = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+    crate::dial::stroke_arc(cv, cx, cy, r, from, from + turn, width, track);
+    if f > 0.0 {
+        crate::dial::stroke_arc(cv, cx, cy, r, from, from + turn * f.max(0.004), width, color);
+    }
+}
+
+/// A slim progress line in `r`, as round as it is tall.
+pub fn line(cv: &mut Canvas, r: R, frac: f32, color: Color, track: Color) {
+    fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, track);
+    let f = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+    if f > 0.0 {
+        fill_rrect(cv, r.0, r.1, (r.2 * f).max(r.3), r.3, r.3 / 2.0, color);
+    }
+}
 
 /// The content box of a widget card `card`.
 pub fn body(card: R) -> R {
@@ -68,10 +205,9 @@ pub fn head_color(th: &Theme) -> Color {
     }
 }
 
-/// The head: a small icon, the label (in capitals, as LiteAura shows it: the
-/// caller passes it upper-cased, see [`upper`]) and an optional trailing text at
-/// the right. `hover` brightens it (a head that opens the app). Returns the y
-/// where the content under it starts.
+/// The head: a small icon in the widgets' color, the label and an optional trailing
+/// text at the right. `hover` brightens it (a head that opens the app). Returns the
+/// y where the content under it starts.
 #[allow(clippy::too_many_arguments)]
 pub fn head(cv: &mut Canvas, text: &mut Text, b: R, icon: Option<IconFn>, label: &str, trailing: &str, hover: bool) -> f32 {
     let th = theme::current();
@@ -80,8 +216,8 @@ pub fn head(cv: &mut Canvas, text: &mut Text, b: R, icon: Option<IconFn>, label:
     let base = (cy + HEAD_SIZE * 0.36).round();
     let mut x = b.0;
     if let Some(icon) = icon {
-        icon(cv, x + 6.5, cy, 13.0, col);
-        x += 20.0;
+        icon(cv, x + 7.5, cy, 15.0, tint());
+        x += 22.0;
     }
     let mut right = b.0 + b.2;
     if !trailing.is_empty() {
@@ -93,69 +229,72 @@ pub fn head(cv: &mut Canvas, text: &mut Text, b: R, icon: Option<IconFn>, label:
     b.1 + HEAD_H + GAP
 }
 
-/// A head label as LiteAura shows it (`text-transform: uppercase`); call it once
-/// when laying out, not on every paint.
-pub fn upper(label: &str) -> String {
-    label.to_uppercase()
-}
-
 /// Where the parts of an empty state go, worked out once by [`empty_layout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmptyBox {
-    /// Center of the icon.
-    pub icon: (f32, f32),
-    /// Center x and baseline of the line.
-    pub line: (f32, f32),
-    /// Width the line may take.
-    pub line_w: f32,
-    /// The button, when there is one and it fits.
+    /// The icon's plate.
+    pub plate: R,
+    /// The box of the message, and whether it hangs from its top (beside the plate)
+    /// or stands on its bottom.
+    pub text: R,
+    pub beside: bool,
+    /// The round button, when there is one.
     pub button: Option<R>,
 }
 
-/// Lays out an empty state centered in `area`: an icon, a line and an optional
-/// button (LiteAura `widgetEmpty`). A button that does not fit is left out.
-pub fn empty_layout(text: &Text, area: R, action: Option<&str>) -> EmptyBox {
-    let with_button = action.is_some();
-    let full = EMPTY_ICON + GAP + 16.0 + if with_button { GAP + EMPTY_BUTTON_H } else { 0.0 };
-    let button_fits = with_button && area.3 >= full;
-    let h = if button_fits { full } else { EMPTY_ICON + GAP + 16.0 };
-    let top = (area.1 + (area.3 - h).max(0.0) / 2.0).round();
-    let cx = (area.0 + area.2 / 2.0).round();
-    let button = match action {
-        Some(a) if button_fits => {
-            let bw = (text.width(a, EMPTY_TEXT, Weight::Medium) + 28.0).min(area.2).round();
-            Some(((cx - bw / 2.0).round(), top + EMPTY_ICON + GAP + 16.0 + GAP, bw, EMPTY_BUTTON_H))
-        }
-        _ => None,
+/// Lays out an empty state in `area`: the icon on a plate at the top left, what to
+/// know at the bottom left, a round button at the bottom right when there is
+/// something to do. In a low area the message goes beside the plate.
+pub fn empty_layout(_text: &Text, area: R, action: Option<&str>) -> EmptyBox {
+    let (x, y, w, h) = area;
+    let line = theme::line(EMPTY_TEXT + 5.0);
+    let plate = EMPTY_PLATE.min(h).max(0.0);
+    let d = EMPTY_BUTTON.min(h.max(24.0));
+    let button = action.map(|_| ((x + w - d).round(), (y + h - d).round(), d, d));
+    let beside = h < plate + 8.0 + line;
+    let text = if beside {
+        let tx = x + plate + 12.0;
+        (tx, y, (x + w - tx - button.map_or(0.0, |_| d + 8.0)).max(0.0), h)
+    } else {
+        let top = y + plate + 8.0;
+        (x, top, (w - button.map_or(0.0, |_| d + 10.0)).max(0.0), (y + h - top).max(line))
     };
-    EmptyBox {
-        icon: (cx, top + EMPTY_ICON / 2.0),
-        line: (cx, top + EMPTY_ICON + GAP + 12.0),
-        line_w: area.2,
-        button,
-    }
+    EmptyBox { plate: (x, y, plate, plate), text, beside, button }
 }
 
-/// Paints an empty state laid out by [`empty_layout`] with the same `action`.
+/// Paints an empty state laid out by [`empty_layout`] with the same `action`, which
+/// names the button for the keyboard and screen readers; it shows an arrow.
 #[allow(clippy::too_many_arguments)]
 pub fn empty(cv: &mut Canvas, text: &mut Text, e: &EmptyBox, icon: IconFn, msg: &str, action: Option<&str>, hover: bool) {
     let th = theme::current();
-    let muted = th.color("palette.muted");
-    icon(cv, e.icon.0, e.icon.1, EMPTY_ICON, muted);
-    let w = text.width(msg, EMPTY_TEXT, Weight::Regular).min(e.line_w);
-    text.draw_fit(cv, msg, (e.line.0 - w / 2.0).round(), e.line.1, EMPTY_TEXT, Weight::Regular, muted, e.line_w);
+    let tint = tint();
+    let p = e.plate;
+    fill_rrect(cv, p.0, p.1, p.2, p.3, p.2 * 0.3, fade(tint, 0.2));
+    icon(cv, p.0 + p.2 / 2.0, p.1 + p.3 / 2.0, (p.2 * 0.52).round(), tint);
+    let lh = theme::line(EMPTY_TEXT + 5.0);
+    let mut lines = Vec::new();
+    text.wrap(msg, EMPTY_TEXT, Weight::Medium, e.text.2, &mut lines);
+    let n = lines.len().min((e.text.3 / lh).floor().max(1.0) as usize);
+    let top = if e.beside { e.text.1 + (e.text.3 - n as f32 * lh) / 2.0 } else { e.text.1 + e.text.3 - n as f32 * lh };
+    for (i, &(a, b)) in lines.iter().take(n).enumerate() {
+        // What does not fit ends in an ellipsis on the last line.
+        let end = if i + 1 == n { msg.len() } else { b };
+        let base = (top + (i as f32 + 0.5) * lh + EMPTY_TEXT * 0.36).round();
+        text.draw_fit(cv, msg[a..end].trim_end(), e.text.0, base, EMPTY_TEXT, Weight::Medium, th.color("palette.text"), e.text.2 + 1.0);
+    }
     if let (Some(b), Some(label)) = (e.button, action) {
-        let fg = th.color("palette.text");
-        fill_rrect(cv, b.0, b.1, b.2, b.3, b.3 / 2.0, if hover { fade(fg, 0.85) } else { fg });
-        let base = (b.1 + b.3 / 2.0 + EMPTY_TEXT * 0.36).round();
-        let lw = text.width(label, EMPTY_TEXT, Weight::Medium).min(b.2 - 28.0);
-        text.draw_fit(cv, label, (b.0 + (b.2 - lw) / 2.0).round(), base, EMPTY_TEXT, Weight::Medium, th.color("palette.background"), b.2 - 28.0);
+        access::add(cv, b, || Info::button(label));
+        let _quiet = access::quiet(cv);
+        disc(cv, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, b.2, "ui/forward", Tone::Accent, hover);
     }
 }
 
 /// What a [`row`] shows at its left.
 #[derive(Clone, Copy)]
-pub enum Art {
+pub enum Art<'a> {
+    /// A picture made at the device size, already round at its corners (`None`: not
+    /// here yet, or there is none), and the icon that stands in for it.
+    Picture(Option<&'a Pixmap>, IconFn),
     /// An icon on a soft square; the color tints the square (a calendar's color,
     /// say), else it is the neutral one.
     Icon(IconFn, Option<Color>),
@@ -167,7 +306,7 @@ pub enum Art {
 /// fit. `trailing_w` keeps room at the right for something the caller draws
 /// there. `hover` (0..=1) highlights a row that opens something.
 #[allow(clippy::too_many_arguments)]
-pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art>, title: &str, sub: &str, trailing_w: f32, hover: f32) {
+pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art<'_>>, title: &str, sub: &str, trailing_w: f32, hover: f32) {
     if !cv.visible(r.0 - 4.0, r.1 - 2.0, r.2 + 8.0, r.3 + 4.0) {
         return;
     }
@@ -177,13 +316,21 @@ pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art>, title: &str
     let mut x = r.0;
     match art {
         Some(Art::Icon(icon, tint)) => {
-            let bg = match tint {
-                Some(c) => fade(c, 0.22),
-                None => th.color("control.button_secondary"),
-            };
+            let c = tint.unwrap_or_else(self::tint);
             let side = ART.min(r.3);
-            fill_rrect(cv, x, cy - side / 2.0, side, side, 8.0, bg);
-            icon(cv, x + side / 2.0, cy, 16.0, tint.unwrap_or(th.color("palette.muted")));
+            fill_rrect(cv, x, cy - side / 2.0, side, side, ART_RADIUS, fade(c, 0.2));
+            icon(cv, x + side / 2.0, cy, 17.0, c);
+            x += side + 10.0;
+        }
+        Some(Art::Picture(pm, icon)) => {
+            let side = ART.min(r.3);
+            match pm {
+                Some(pm) => cv.draw_device_pixmap(x, cy - side / 2.0, pm.as_ref(), &PixmapPaint::default()),
+                None => {
+                    fill_rrect(cv, x, cy - side / 2.0, side, side, ART_RADIUS, fade(self::tint(), 0.2));
+                    icon(cv, x + side / 2.0, cy, 17.0, self::tint());
+                }
+            }
             x += side + 10.0;
         }
         Some(Art::Dot(c)) => {
@@ -205,9 +352,9 @@ pub fn row(cv: &mut Canvas, text: &mut Text, r: R, art: Option<Art>, title: &str
 }
 
 /// Text size of a [`stat`]'s number for a card `card_h` tall (LiteAura
-/// `clamp(26px, 22cqh, 52px)`).
+/// `clamp(26px, 22cqh, 52px)`, larger here: it is what the card is about).
 pub fn stat_size(card_h: f32) -> f32 {
-    (card_h * 0.22).clamp(26.0, 52.0)
+    (card_h * 0.29).clamp(30.0, 64.0)
 }
 
 /// A big number with a line under it (LiteAura `widgetStat`): unread mail,
@@ -267,7 +414,7 @@ pub fn tile(cv: &mut Canvas, text: &mut Text, r: R, icon: Option<IconFn>, face: 
     let cx = r.0 + r.2 / 2.0;
     let rad = TILE / 2.0 * if hover { 1.06 } else { 1.0 };
     let cy = r.1 + TILE / 2.0;
-    fill_circle(cv, cx, cy, rad, th.color("control.chip_active"));
+    fill_circle(cv, cx, cy, rad, fade(tint(), 0.24));
     let fg = th.color("palette.text");
     match icon {
         Some(icon) => icon(cv, cx, cy, 18.0, fg),
@@ -293,7 +440,7 @@ impl Tone {
     /// The disc's color and its icon's.
     fn colors(self, th: &Theme) -> (Color, Color) {
         match self {
-            Tone::Accent => (th.color("palette.accent"), th.color("palette.on_accent")),
+            Tone::Accent => (tint(), on(tint())),
             Tone::Danger => (th.color("palette.danger"), th.color("palette.text")),
             Tone::Neutral => (th.color("palette.text"), th.color("palette.background")),
         }
@@ -330,7 +477,7 @@ pub fn meter(cv: &mut Canvas, r: R, value: f32) {
     fill_rrect(cv, r.0, r.1, r.2, h, 2.0, th.color("control.slider_track"));
     let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
     if v > 0.0 {
-        fill_rrect(cv, r.0, r.1, (r.2 * v).max(h), h, 2.0, th.color("palette.accent"));
+        fill_rrect(cv, r.0, r.1, (r.2 * v).max(h), h, 2.0, tint());
     }
 }
 
@@ -383,19 +530,47 @@ mod tests {
 
     #[test]
     fn stat_size_is_clamped() {
-        assert_eq!(stat_size(50.0), 26.0);
-        assert_eq!(stat_size(1000.0), 52.0);
-        assert!((stat_size(150.0) - 33.0).abs() < 1e-4);
+        assert_eq!(stat_size(50.0), 30.0);
+        assert_eq!(stat_size(1000.0), 64.0);
+        assert!((stat_size(150.0) - 43.5).abs() < 1e-4);
     }
 
     #[test]
-    fn empty_drops_a_button_that_does_not_fit() {
+    fn an_empty_state_uses_its_area() {
         let t = Text::new();
-        let e = empty_layout(&t, (0.0, 0.0, 200.0, 40.0), Some("Open"));
-        assert!(e.button.is_none());
-        let e = empty_layout(&t, (0.0, 0.0, 200.0, 200.0), Some("Open"));
-        let b = e.button.unwrap();
-        assert!(b.1 + b.3 <= 200.0 && b.0 >= 0.0);
-        assert!(e.icon.1 < e.line.1 && e.line.1 < b.1);
+        for (w, h) in [(166.0, 38.0), (166.0, 64.0), (166.0, 144.0), (378.0, 144.0), (378.0, 356.0)] {
+            let e = empty_layout(&t, (10.0, 20.0, w, h), Some("Open"));
+            let b = e.button.unwrap();
+            for r in [e.plate, e.text, b] {
+                assert!(r.0 >= 10.0 && r.1 >= 20.0 && r.0 + r.2 <= 10.5 + w && r.1 + r.3 <= 20.5 + h, "{r:?} in {w}x{h}");
+            }
+            // The message never runs under the button nor over the plate.
+            assert!(e.text.0 + e.text.2 <= b.0 && e.text.2 > 60.0, "{w}x{h}");
+            assert!(e.text.0 >= e.plate.0 + e.plate.2 || e.text.1 >= e.plate.1 + e.plate.3);
+            assert!(empty_layout(&t, (10.0, 20.0, w, h), None).button.is_none());
+        }
+    }
+
+    #[test]
+    fn every_hue_can_be_read_on_its_own_wash() {
+        let th = theme::current();
+        let panel = th.color("palette.panel");
+        for hue in Hue::ALL {
+            let c = hue.color(&th);
+            let washed = over(panel, fade(c, WASH.0));
+            assert!(contrast(c, panel) >= 4.5, "{hue:?}");
+            assert!(contrast(th.color("palette.muted"), washed) >= 4.5, "{hue:?} {}", contrast(th.color("palette.muted"), washed));
+            assert!(contrast(on(c), c) >= 4.5, "{hue:?}");
+        }
+    }
+
+    #[test]
+    fn the_wash_stays_inside_the_corners() {
+        let mut pm = Pixmap::new(60, 40).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 60, 40);
+        wash(&mut cv, (0.0, 0.0, 60.0, 40.0), 16.0, Color::WHITE);
+        let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
+        assert!(a(0, 0) == 0 && a(59, 0) == 0 && a(30, 0) > 30);
+        assert!(a(30, 0) > a(30, 10) && a(30, 10) > a(30, 25) && a(30, 38) == 0);
     }
 }

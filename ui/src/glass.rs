@@ -244,13 +244,20 @@ const FROST_SHRINK: f32 = 4.0;
 /// leave its texts out), this blurs it and lays `color` on top at the panel's
 /// opacity. The result is opaque, so nothing painted before reads through. It is
 /// made once per `stamp` (change it when what is behind changes), place, scale and
-/// theme, from a drawing a quarter of the size; a repaint is one copy. With
-/// `style.blur` off the panel is plain and opaque.
+/// theme, from a drawing a quarter of the size; a repaint is one copy.
+///
+/// Only where the compositor blurs too ([`Mode::Compositor`]: a GPU, and `style.blur`
+/// not off). Everywhere else nothing is blurred: the panel is plain and opaque.
 pub fn frosted(cv: &mut Canvas, keep: &mut Frosted, stamp: u64, r: R, radius: f32, color: Color, under: impl FnOnce(&mut Canvas)) {
+    frost(cv, keep, mode() == Mode::Compositor, stamp, r, radius, color, under)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn frost(cv: &mut Canvas, keep: &mut Frosted, blurs: bool, stamp: u64, r: R, radius: f32, color: Color, under: impl FnOnce(&mut Canvas)) {
     let mut solid = color;
     solid.set_alpha(1.0);
     let t = theme::current();
-    if t.choice("style.blur") == "off" || r.2 < FROST_SHRINK || r.3 < FROST_SHRINK {
+    if !blurs || r.2 < FROST_SHRINK || r.3 < FROST_SHRINK {
         *keep = Frosted::default();
         return fill_rrect(cv, r.0, r.1, r.2, r.3, radius, solid);
     }
@@ -1084,7 +1091,7 @@ mod tests {
         for scale in [1.0, 1.0, 1.5] {
             pm.fill(Color::WHITE);
             let mut cv = Canvas::scaled(pm.as_mut(), 0, 0, 80, 80, scale);
-            frosted(&mut cv, &mut keep, 7, (8.0, 8.0, 40.0, 40.0), 0.0, Color::BLACK, |c| {
+            frost(&mut cv, &mut keep, true, 7, (8.0, 8.0, 40.0, 40.0), 0.0, Color::BLACK, |c| {
                 made.set(made.get() + 1);
                 c.fill(Color::from_rgba8(200, 0, 0, 255));
             });
@@ -1095,6 +1102,11 @@ mod tests {
         }
         // One picture for the first two paints, another for the other scale.
         assert_eq!(made.get(), 2);
+        // No GPU: nothing is drawn behind nor blurred, the panel is opaque.
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 80, 80);
+        frost(&mut cv, &mut keep, false, 7, (8.0, 8.0, 40.0, 40.0), 0.0, Color::from_rgba8(9, 9, 9, 200), |_| unreachable!());
+        assert_eq!(pm.pixel(30, 30).unwrap(), Color::from_rgba8(9, 9, 9, 255).premultiply().to_color_u8());
+        assert!(keep.pm.is_none());
     }
 
     #[test]

@@ -193,7 +193,7 @@ impl Widgets {
         let hover = self.surfs[i].hover;
         let wide = self.surfs[i].item.w >= 4;
         let b = wui::body(card);
-        let label = wui::upper(i18n::t("plugin.capture.widget.rec.name"));
+        let label = String::from(i18n::t("plugin.capture.widget.rec.name"));
         // The 2x2 has no room for the date elsewhere.
         let date = self.last.as_ref().filter(|_| !wide && self.live.is_none()).map(|r| when(r.modified)).unwrap_or_default();
         let date = date.split(' ').next().unwrap_or("");

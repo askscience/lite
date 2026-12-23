@@ -367,7 +367,7 @@ impl Widgets {
         lw::paint_card(cv, w, h);
         let hover = self.surfs[i].hover;
         let wide = self.surfs[i].item.w >= 4;
-        let label = wui::upper(i18n::t("plugin.reader.widget.reading.name"));
+        let label = String::from(i18n::t("plugin.reader.widget.reading.name"));
         let lay = std::mem::take(&mut self.surfs[i].lay);
         if let Some(e) = &lay.empty {
             if let Some(hr) = lay.head {

@@ -7,7 +7,8 @@
 //!   widget allows) or remove; a bar with *Add widgets* and *Done* (Esc too).
 //! - `lite-widgets add`: edit mode with the list of widgets open: a search, then
 //!   every widget; a click (or the arrows and Enter) places one in the first free
-//!   spot. The list is glass over the grid, which has no text or marks under it.
+//!   spot. The list is opaque, or glass over the grid where the compositor blurs; no
+//!   text or mark of the grid shows through it.
 //!
 //! Widgets never overlap; a drop that does not fit is refused. Every change is
 //! saved to `~/.config/lite/widgets.json` and the apps concerned are told to

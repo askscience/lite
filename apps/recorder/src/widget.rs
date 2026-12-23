@@ -184,7 +184,7 @@ impl Widgets {
         let s = &self.surfs[i];
         let hover = s.hover;
         if s.head.is_some() {
-            let label = wui::upper(i18n::t("plugin.recorder.widget.record.name"));
+            let label = String::from(i18n::t("plugin.recorder.widget.record.name"));
             wui::head(cv, &mut self.text, wui::body(card), Some(ic_mic as IconFn), &label, "", hover == Some(Hit::Head));
         }
         let (bx, by, bd) = s.button;

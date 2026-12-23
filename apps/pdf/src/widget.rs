@@ -206,7 +206,7 @@ impl Widgets {
         let card = lw::paint_card(cv, w, h);
         let b = wui::body(card);
         let hover = self.surfs[i].hover;
-        let label = wui::upper(i18n::t("plugin.pdf.widget.label"));
+        let label = String::from(i18n::t("plugin.pdf.widget.label"));
         wui::head(cv, &mut self.text, b, Some(app_icon as IconFn), &label, "", hover == Some(Hit::Head));
         if let Some(e) = self.surfs[i].empty {
             wui::empty(cv, &mut self.text, &e, app_icon, i18n::t("plugin.pdf.widget.empty"), None, false);
