@@ -22,7 +22,10 @@
 //! in software and the one every VA-API driver decodes. The height is capped
 //! by the tier (480p on the netbook). Format 18 (360p, H.264 and AAC in one
 //! MP4) is the last resort; it is also what YouTube still serves when
-//! yt-dlp has no JavaScript runtime to solve its challenges.
+//! yt-dlp has no JavaScript runtime to solve its challenges. When the answer
+//! fails or is that small, it is asked again with the system's Node.js or
+//! QuickJS, if there is one (yt-dlp looks for Deno by itself), and Lite's own
+//! copy is brought up to date first when it is older than a day.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -177,10 +180,59 @@ pub fn parse(v: &Value) -> Option<Resolved> {
     Some(r)
 }
 
-/// Runs yt-dlp for `url` (blocking, at most 60 s).
-pub fn resolve(url: &str, max_h: u32, subs_lang: &str) -> Result<Resolved, String> {
+/// Runs yt-dlp for `url` (blocking, at most 60 s a try), again with more help
+/// when the first answer is an error or a poor picture (see the module's notes)
+/// or its addresses were refused (`again`).
+pub fn resolve(url: &str, max_h: u32, subs_lang: &str, again: bool) -> Result<Resolved, String> {
+    let first = resolve_with(&[], url, max_h, subs_lang);
+    if !again && first.as_ref().is_ok_and(|r| !poor(r, max_h)) {
+        return first;
+    }
+    let fresh = first.is_err() && refresh();
+    let js = js_runtime();
+    if !fresh && js.is_none() {
+        return first;
+    }
+    let extra: Vec<String> = js.map(|j| vec!["--js-runtimes".to_string(), j]).unwrap_or_default();
+    resolve_with(&extra, url, max_h, subs_lang).or(first)
+}
+
+/// Whether the picture is smaller than what was asked because YouTube held
+/// the better formats back (360p is all it gives then).
+fn poor(r: &Resolved, max_h: u32) -> bool {
+    r.audio.is_none() && r.height > 0 && r.height <= 360 && max_h > 360
+}
+
+/// A JavaScript runtime yt-dlp does not use unless told: `node:/usr/bin/node`.
+fn js_runtime() -> Option<String> {
+    if in_path("deno").is_some() {
+        return None;
+    }
+    if let Some(p) = in_path("node") {
+        let v = Command::new(&p).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
+        if v.is_some_and(|o| node_will_do(&String::from_utf8_lossy(&o.stdout))) {
+            return Some(format!("node:{}", p.display()));
+        }
+    }
+    in_path("qjs").map(|p| format!("quickjs:{}", p.display()))
+}
+
+/// yt-dlp needs Node.js 22 or newer.
+fn node_will_do(version: &str) -> bool {
+    version.trim().trim_start_matches('v').split('.').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 22)
+}
+
+/// Updates Lite's own copy when it is older than a day, at most once a run.
+fn refresh() -> bool {
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let own = own_path();
+    let old = locate().as_deref() == Some(own.as_path()) && std::fs::metadata(&own).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(24 * 3600));
+    old && !DONE.swap(true, std::sync::atomic::Ordering::Relaxed) && update().is_ok()
+}
+
+fn resolve_with(extra: &[String], url: &str, max_h: u32, subs_lang: &str) -> Result<Resolved, String> {
     let bin = locate().ok_or("yt-dlp is not installed")?;
-    let mut child = Command::new(&bin).args(args(url, max_h, subs_lang)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{}: {e}", bin.display()))?;
+    let mut child = Command::new(&bin).args(extra).args(args(url, max_h, subs_lang)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{}: {e}", bin.display()))?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let mut err = child.stderr.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
@@ -271,6 +323,17 @@ pub async fn install() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Gets yt-dlp when there is none (blocking); a second caller waits for the first.
+pub fn ensure() -> Result<(), String> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if locate().is_some() {
+        return Ok(());
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    rt.block_on(install()).map(|_| ())
+}
+
 /// Lets Lite's own copy update itself (`yt-dlp -U`); the line it printed last.
 pub fn update() -> Result<String, String> {
     let bin = own_path();
@@ -309,6 +372,16 @@ mod tests {
         assert!(a.contains(&"--sub-langs".to_string()));
         assert_eq!(a.last().unwrap(), "https://www.youtube.com/watch?v=abc");
         assert_eq!(a[a.len() - 2], "--");
+    }
+
+    #[test]
+    fn more_help_only_for_a_poor_answer() {
+        let r = |height, audio: bool| Resolved { height, audio: audio.then(Stream::default), ..Resolved::default() };
+        assert!(poor(&r(360, false), 1080));
+        assert!(!poor(&r(1080, true), 1080));
+        assert!(!poor(&r(360, true), 1080), "a small video in two streams is all there is");
+        assert!(!poor(&r(360, false), 360));
+        assert!(node_will_do("v24.21.0\n") && !node_will_do("v18.19.0") && !node_will_do(""));
     }
 
     #[test]

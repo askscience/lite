@@ -88,11 +88,15 @@ browser engine. Lite has no browser engine in Videos, so:
   and run by Lite freely. It changes often (YouTube changes), so Lite never
   packages it: the app looks for `LITE_YTDLP`, then its own copy
   (`~/.local/share/lite/videos/bin/yt-dlp`), then the system's on `PATH`.
-  Settings › YouTube downloads Lite's own copy from yt-dlp's latest GitHub
-  release, checked against the release's `SHA2-256SUMS`: the zipapp when
+  The first YouTube video played downloads Lite's own copy (the player says
+  so) from yt-dlp's latest GitHub release, checked against the release's `SHA2-256SUMS`: the zipapp when
   Python 3.9 or newer is there (3 MB), else the standalone build for glibc
-  or musl. The same row updates it (`yt-dlp -U`). Playing a YouTube video
-  without yt-dlp opens that row.
+  or musl. Settings › YouTube does it too, and updates it (`yt-dlp -U`).
+- When yt-dlp fails or gives 360p only, it is asked once more with the
+  system's Node.js (22 or newer) or QuickJS, after updating Lite's own copy
+  if that is older than a day.
+- YouTube refuses an address now and then (403), and an address grows old in
+  a long pause: the player asks for new ones once and goes on from there.
 
 ## Measurements
 
