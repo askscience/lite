@@ -47,6 +47,7 @@ spec.loader.exec_module(ct)
 LAVAPIPE = glob.glob("/usr/share/vulkan/icd.d/lvp_icd*.json")
 FAILED = []
 SEED = "2026"
+TOWN = "Borgo Pastello"
 # evdev key codes
 W, A, S, D, SHIFT, C, UP = 17, 30, 31, 32, 42, 46, 103
 
@@ -243,6 +244,11 @@ def happywalk(a):
     with open(os.path.join(p.home, ".config/lite/ai.json"), "w") as f:
         json.dump({"provider": "openai", "openai_base_url": model.url, "openai_model": "test"}, f)
     p.env["LITE_AI_CONFIG"] = f.name
+    # The town's name is the town: always the same case.
+    data = os.path.join(p.home, ".local/share/lite/happywalk")
+    os.makedirs(data)
+    with open(os.path.join(data, "save.json"), "w") as f:
+        json.dump({"happywalk.city": TOWN, "lite.liteaura": True}, f)
     try:
         if not check("the window", p.start("Dove eri stanotte?")) or not check("it draws", p.fresh()):
             return
@@ -266,8 +272,20 @@ def happywalk(a):
     large(a)
 
 
+def leave(p):
+    """Out of a room: backwards from where one comes in, to the mat."""
+    if 'room "town"' in p.case():
+        return True
+    p.keys.do(f"down {S}")
+    out = until(lambda: 'room "town"' in p.case(), 90)
+    p.keys.do(f"up {S}")
+    return out
+
+
 def walking(p):
     def go(keys):
+        # A door on the way was gone through.
+        leave(p)
         a = p.fresh(2)
         for k in keys:
             p.keys.do(f"down {k}")
@@ -278,7 +296,7 @@ def walking(p):
         moved = ((a["x"] - b["x"]) ** 2 + (a["z"] - b["z"]) ** 2) ** 0.5
         return moved, b["facing"] - a["facing"], mid["pace"], b["walking"]
 
-    for name, keys in (("W", [W]), ("up arrow", [UP]), ("S", [S]), ("shift and W", [SHIFT, W])):
+    for name, keys in (("W", [W]), ("S", [S]), ("up arrow", [UP]), ("shift and W", [SHIFT, W])):
         moved, _, pace, after = go(keys)
         check(f"{name} walks", moved > 0.5 and not after, f"{moved:.1f} m, {pace}")
         if SHIFT in keys:
@@ -324,11 +342,22 @@ def solve(p, model):
     row = lambda s: 183 + 42 * s
     culprit = None
     for s in range(3):
+        if not check("back in the street", leave(p), p.case()):
+            return
         before = len(model.asked)
         p.click(1087, row(s))
-        arrived = until(lambda: re.search(rf'with "{s}"', p.case()), 420)
+        check(f"through suspect {s}'s door", until(lambda: 'room "town"' not in p.case(), 420), f"{p.case()} {p.fresh()}")
+        there = lambda: re.search(rf'with "{s}"', p.case())
+        for _ in range(8):
+            if there():
+                break
+            p.keys.do(f"down {W}")
+            time.sleep(1.5)
+            p.keys.do(f"up {W}")
+            time.sleep(1)
+        arrived = there()
         p.shot(f"hw-suspect-{s}")
-        if not check(f"to suspect {s} on foot", arrived, p.case() + f" {p.fresh()}"):
+        if not check(f"up to suspect {s}", arrived, p.case() + f" {p.fresh()}"):
             continue
         p.click(600, 716)
         p.keys.do("text Dove eri stanotte?")
