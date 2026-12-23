@@ -355,14 +355,19 @@ impl UserServer {
     }
 }
 
+/// A character that shows nothing or turns the direction of what follows.
+fn unseen(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// A word of a command as a person would type it; never given to a shell.
 pub fn quote(w: &str) -> String {
     let plain = !w.is_empty() && w.chars().all(|c| c.is_alphanumeric() || "-_./:=@%+,~".contains(c));
     if plain {
         w.to_string()
     } else {
-        // Control characters would hide or move what is shown.
-        let shown: String = w.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
+        // Such characters would hide or move what is shown.
+        let shown: String = w.chars().map(|c| if unseen(c) { '\u{fffd}' } else { c }).collect();
         format!("'{}'", shown.replace('\'', "'\\''"))
     }
 }

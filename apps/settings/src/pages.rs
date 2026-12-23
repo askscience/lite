@@ -450,12 +450,13 @@ impl View {
         end
     }
 
-    // ---------- Assistant (the link under LiteAura's page) ----------
+    // ---------- Assistant (the links under LiteAura's page) ----------
 
-    pub fn paint_voice_link(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
+    pub fn paint_assistant_links(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
         let y = y + GROUP_GAP;
+        let y = self.link_row(cv, x, y, w, "lite.settings.section.tools", i18n::t("lite.settings.section.tools.desc"), "", Hit::OpenTools, Pos::First);
         let sum = self.vc_summary.clone();
-        self.link_row(cv, x, y, w, "settings.section.voice", i18n::t("settings.section.voice.desc"), &sum, Hit::OpenVoice, Pos::Only)
+        self.link_row(cv, x, y, w, "settings.section.voice", i18n::t("settings.section.voice.desc"), &sum, Hit::OpenVoice, Pos::Last)
     }
 
     // ---------- Language and region ----------

@@ -4460,6 +4460,7 @@ dependencies = [
  "lite-ai",
  "lite-core",
  "lite-hw",
+ "lite-mcp",
  "lite-sync-core",
  "lite-tailscale",
  "lite-ui",
