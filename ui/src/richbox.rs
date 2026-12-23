@@ -221,7 +221,7 @@ pub fn layout(t: &Rich, f: &Frame, m: &impl Metrics) -> Layout {
                     cut = Some((i, high, deep));
                 }
                 let w = if c == '\t' { (((x - left).max(0.0) / out.tab + 1.001).floor() * out.tab + left) - x } else { look.adv(c, k, m) };
-                if f.wrap && x + w > room + 0.05 && i > from && !matches!(c, ' ' | '\t') {
+                if f.wrap && x + w > room + 0.5 && i > from && !matches!(c, ' ' | '\t') {
                     match cut {
                         Some((b, h, d)) => (to, next, high, deep) = (b, b, h, d),
                         // A word longer than the line is parted.

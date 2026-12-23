@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Oszlopok megjelenítése",
   "lite.office.openLink": "Hivatkozás megnyitása",
   "lite.office.linkFailed": "Ez a hivatkozás nem nyitható meg",
-  "lite.office.notAllowed": "Ez a cella nem fogadja el ezt az értéket"
+  "lite.office.notAllowed": "Ez a cella nem fogadja el ezt az értéket",
+  "lite.office.chart.radar": "Sugár",
+  "lite.office.chart.scatter": "Pont"
 }

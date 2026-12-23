@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Show columns",
   "lite.office.openLink": "Open link",
   "lite.office.linkFailed": "This link cannot be opened",
-  "lite.office.notAllowed": "This cell does not take that value"
+  "lite.office.notAllowed": "This cell does not take that value",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Scatter"
 }

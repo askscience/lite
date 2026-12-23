@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Kolommen tonen",
   "lite.office.openLink": "Koppeling openen",
   "lite.office.linkFailed": "Deze koppeling kan niet worden geopend",
-  "lite.office.notAllowed": "Deze cel accepteert die waarde niet"
+  "lite.office.notAllowed": "Deze cel accepteert die waarde niet",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Spreiding"
 }

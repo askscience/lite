@@ -719,8 +719,10 @@ Spreadsheets, ported from LiteAura's Calc plugin
 
 - `.xlsx`, `.ods` and CSV; formulas, number formats in the user's language,
   borders and colors, sort, filter, frozen panes, charts, several sheets.
-- When only cells changed, the original file keeps every other byte; otherwise
-  it asks before dropping what it does not know.
+- Shows what files carry: notes, links, lists of allowed values, conditional formats,
+  sparklines, table looks, pictures, shapes, tab colors, sheets from right to left; prints with their page setup.
+- A save changes only what was edited inside the original file; saving in the other
+  format names what that one cannot hold before writing.
 - Only the cells on screen are laid out and painted.
 
 ```sh

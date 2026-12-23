@@ -12,6 +12,7 @@
 
 mod args;
 mod doc;
+mod floats;
 mod icons;
 mod input;
 mod marks;
@@ -21,11 +22,14 @@ mod splice;
 mod view;
 mod widget;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use lite_calc_core::engine::Pos;
 use lite_calc_core::locale::Locale;
 use lite_calc_core::workbook::{Sheet, Workbook};
+use lite_impress::stage::Stage;
 use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
@@ -171,15 +175,25 @@ pub enum Drag {
     Fill(Block),
 }
 
+/// How far the window zooms out and in.
+const ZOOM: (f32, f32) = (0.5, 2.0);
+
 pub struct Calc {
     pub sh: Shell<Act>,
     pub d: Doc,
     pub grid: Grid,
     pub zoom: f32,
+    /// The sheet that `zoom` is for, and the zoom set by hand on the others.
+    zoomed: (usize, String),
+    zooms: HashMap<String, f32>,
     pub anchor: (usize, usize),
     pub active: (usize, usize),
     pub edit: Option<Edit>,
     pub chart: Option<usize>,
+    /// The pictures and shapes on the sheet: which, the cell each is anchored to, and its
+    /// box from there.
+    pub floats: Vec<(usize, Pos, [f64; 4])>,
+    pub stage: Stage,
     /// A chart as it is dragged: its rectangle.
     pub ghost: Option<R>,
     pub drag: Option<Drag>,
@@ -248,10 +262,14 @@ impl Calc {
             d: blank(),
             grid,
             zoom: 1.0,
+            zoomed: (usize::MAX, String::new()),
+            zooms: HashMap::new(),
             anchor: (0, 0),
             active: (0, 0),
             edit: None,
             chart: None,
+            floats: Vec::new(),
+            stage: Stage::default(),
             ghost: None,
             drag: None,
             look: Default::default(),
@@ -305,6 +323,9 @@ impl Calc {
 
     fn show(&mut self, cx: &mut Cx<Self>, d: Doc) {
         self.d = d;
+        self.zooms.clear();
+        self.zoomed.0 = usize::MAX;
+        self.stage.clear();
         (self.anchor, self.active) = ((0, 0), (0, 0));
         self.edit = None;
         self.hints.close();
@@ -513,6 +534,7 @@ impl Calc {
     /// The sheet's sizes changed (or another sheet shows): the grid's axes anew.
     pub fn axes(&mut self) {
         let (rows, hidden) = self.d.heights();
+        self.floats = self.d.sheet().extras.floats.iter().filter_map(|f| Some((f.id, f.at, f.now(self.d.sheet(), &hidden)?.map(f64::from)))).collect();
         self.hidden = hidden;
         let cols = self.d.widths();
         let s = self.d.sheet();
@@ -521,6 +543,7 @@ impl Calc {
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
+        (self.grid.leftward, self.grid.plain, self.grid.bare) = (s.setup.leftward, s.setup.no_grid, s.setup.no_heads);
         self.grid.layout(self.lay_grid);
     }
 
@@ -540,6 +563,7 @@ impl Calc {
         }
         self.look = self.d.look(self.active.0, self.active.1);
         (self.sh.title, self.sh.dirty) = (self.title(), self.d.dirty());
+        self.own_zoom();
         self.place_shell();
         view::place(self);
         self.axes();
@@ -600,8 +624,8 @@ impl Calc {
             }
             // The headers tell the rows and columns.
             let g = self.lay_grid;
-            cx.mark_area(self.sh.id, (g.0, g.1, g.2, lite_ui::grid::HEAD_H * self.zoom + 1.0));
-            cx.mark_area(self.sh.id, (g.0, g.1, lite_ui::grid::HEAD_W * self.zoom + 1.0, g.3));
+            cx.mark_area(self.sh.id, (g.0, g.1, g.2, self.grid.heads().1 + 1.0));
+            cx.mark_area(self.sh.id, (g.0, g.1, self.grid.heads().0 + 1.0, g.3));
         }
         if reveal && self.grid.reveal(active.0, active.1) {
             cx.mark_area(self.sh.id, g_rect(self));
@@ -634,8 +658,26 @@ impl Calc {
         }
     }
 
+    /// Every sheet has its zoom: the one in its file until the user changes it.
+    fn own_zoom(&mut self) {
+        let (at, name) = (self.d.wb.active, &self.d.sheet().name);
+        if *name == self.zoomed.1 && self.zoomed.0 != usize::MAX {
+            return self.zoomed.0 = at;
+        }
+        // The same sheet with a new name keeps its zoom.
+        let renamed = at == self.zoomed.0 && !self.d.wb.sheets.iter().any(|s| s.name == self.zoomed.1);
+        if renamed {
+            self.zooms.insert(name.clone(), self.zoom);
+        } else {
+            let own = self.d.sheet().setup.zoom.map_or(1.0, |z| z as f32 / 100.0);
+            self.zoom = self.zooms.get(name).copied().unwrap_or(own).clamp(ZOOM.0, ZOOM.1);
+        }
+        self.zoomed = (at, name.clone());
+    }
+
     pub fn set_zoom(&mut self, cx: &mut Cx<Self>, z: f32) {
-        self.zoom = z.clamp(0.5, 2.0);
+        self.zoom = z.clamp(ZOOM.0, ZOOM.1);
+        self.zooms.insert(self.d.sheet().name.clone(), self.zoom);
         self.axes();
         self.status = view::status(self);
         cx.mark(self.sh.id);

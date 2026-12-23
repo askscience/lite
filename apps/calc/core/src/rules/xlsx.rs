@@ -30,6 +30,10 @@ pub struct Looks {
 }
 
 impl Looks {
+    pub(crate) fn dresses(&self) -> &[Dress] {
+        &self.dresses
+    }
+
     pub fn read(styles: &str, theme: &Theme) -> Looks {
         let mut out = Looks { theme: theme.clone(), ..Default::default() };
         // Most files have none: one look at the text tells.
