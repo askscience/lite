@@ -1059,13 +1059,22 @@ pub fn sanitize_chart(c: &mut Chart) {
         c.kind = "column".into();
     }
     c.title = c.title.chars().take(120).collect();
-    c.width = c.width.clamp(160, 1600);
-    c.height = c.height.clamp(120, 1200);
+    // Files have charts as small as a word and as large as a poster.
+    c.width = c.width.clamp(24, 8000);
+    c.height = c.height.clamp(24, 8000);
     if parse_ref(&c.anchor).is_none() {
         c.anchor = "E2".into();
     }
     c.anchor = c.anchor.to_uppercase();
     c.range = c.range.trim().to_uppercase().replace('$', "");
+    // As many series as a chart takes, and the names beside them.
+    if let Some((a, mut b)) = parse_range(&c.range, MAX_ROWS) {
+        let most = a.col + crate::chart::LINES_MAX as u32;
+        if b.col > most {
+            b.col = most;
+            c.range = format!("{}:{}", ref_name(a), ref_name(b));
+        }
+    }
 }
 
 fn parse_legacy_cells(json: &str) -> BTreeMap<String, String> {
@@ -1455,6 +1464,14 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_chart_of_a_whole_row_stays_within_bounds() {
+        let mut c = Chart { range: "A1:XFD2".into(), ..Chart::default() };
+        sanitize_chart(&mut c);
+        assert_eq!(c.range, "A1:IV2");
+        assert_eq!(crate::xlsx::chart_refs(&c, MAX_ROWS).unwrap().series.len(), 255);
     }
 
     #[test]

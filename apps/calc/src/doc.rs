@@ -1434,7 +1434,7 @@ mod tests {
             ("delsheet", |d| d.wb.sheets.len() > 1 && d.book(at(0, 0), |w| w.delete_sheet(0)).is_ok()),
             ("copysheet", |d| d.book(at(0, 0), |w| w.duplicate_sheet(0, None)).is_ok()),
             ("movesheet", |d| d.wb.sheets.len() > 1 && d.book(at(0, 0), |w| w.move_sheet(0, 1)).is_ok()),
-            ("chart", |d| { let r = block_name(first(d)); d.change(at(0, 0), |s| s.charts.push(Chart { id: "n".into(), range: if r.contains(':') { r } else { "A1:B3".into() }, title: "Lite".into(), anchor: "D3".into(), ..Default::default() })); true }),
+            ("chart", |d| { let r = block_name(first(d)); let mut c = Chart { id: "n".into(), range: if r.contains(':') { r } else { "A1:B3".into() }, title: "Lite".into(), anchor: "D3".into(), ..Default::default() }; workbook::sanitize_chart(&mut c); d.change(at(0, 0), |s| s.charts.push(c)); true }),
             ("chartmove", |d| {
                 let Some(i) = d.wb.sheets.iter().position(|s| !s.charts.is_empty()) else { return false };
                 d.show_sheet(i);

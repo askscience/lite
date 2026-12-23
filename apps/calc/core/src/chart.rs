@@ -15,7 +15,7 @@ use crate::xlsx::{abs_ref, attr, chart_refs, child, unescaped, Theme, NS_A, NS_C
 /// Cells of a sheet; the one the chart is on has no name here.
 pub type Cells = (String, (Pos, Pos));
 
-pub const LINES_MAX: usize = 24;
+pub const LINES_MAX: usize = 255;
 pub const POINTS_MAX: usize = 500;
 
 /// One line, set of bars or pie of a chart.

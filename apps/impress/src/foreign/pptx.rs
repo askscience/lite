@@ -715,7 +715,8 @@ impl<'a> Reader<'a, '_> {
                 n_run += 1;
             }
             if x.child(pe, "a:endParaRPr").is_none() {
-                p.end = p.runs.last().map_or(c, |r| r.look.clone());
+                // A link ends with its text.
+                p.end = p.runs.last().filter(|r| !r.look.link).map_or(c, |r| r.look.clone());
             }
             p.runs.retain(|r| !r.text.is_empty());
             p.bullet = bullet(mark);

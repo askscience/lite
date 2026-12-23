@@ -170,7 +170,7 @@ pub fn chart_refs(chart: &Chart, max_rows: u32) -> Option<ChartRefs> {
     let first_col = if chart.labels && b.col > a.col { a.col + 1 } else { a.col };
     let categories = (chart.labels && b.col > a.col).then_some((Pos { row: first_row, col: a.col }, Pos { row: b.row, col: a.col }));
     let mut series = Vec::new();
-    for col in first_col..=b.col {
+    for col in (first_col..=b.col).take(crate::chart::LINES_MAX) {
         let name = (chart.header && b.row > a.row).then_some(Pos { row: a.row, col });
         series.push((name, (Pos { row: first_row, col }, Pos { row: b.row, col })));
         if chart.kind == "pie" {
