@@ -53,7 +53,7 @@ and one that LiteAura changed too is named, to be merged by hand
 
 | Game | Edited in Lite | Why |
 |---|---|---|
-| Happy Walk | `Cargo.toml`, `src/lib.rs`, `src/bridge.rs`, `src/hud.rs`, `src/mystery.rs`, `src/traffic.rs`, `src/nav.rs`, `src/city.rs`, `src/player.rs` | native features; the window comes from the caller and the threads are counted; the bridge calls Rust instead of JavaScript; no notice of its own about clips; nothing is published more often than it is read; the character goes round hedges, benches and people on its way (LiteAura's walks into them and stays) |
+| Happy Walk | `Cargo.toml`, `src/lib.rs`, `src/bridge.rs`, `src/hud.rs`, `src/mystery.rs`, `src/traffic.rs`, `src/nav.rs`, `src/city.rs`, `src/player.rs`, `src/rooms.rs` | native features; the window comes from the caller and the threads are counted; the bridge calls Rust instead of JavaScript; no notice of its own about clips; nothing is published more often than it is read; the character goes round hedges, benches and people on its way (LiteAura's walks into them and stays), and a door behind a hedge opens from the pavement |
 | Oorbit | `host.gd` (rewritten), `main.gd`, `ui.gd`, `planet_view.gd`, `pixel.gdshader`, `project.godot`, `export_presets.cfg`, two strings; `window.gd`, `palette_lut.gdshader` and two icons new | the socket instead of the page; choices kept by `lite-oorbit`; the window's own controls; a Linux export; the pace on small cards ([below](#oorbit)) |
 
 ## Happy Walk

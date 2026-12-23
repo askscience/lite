@@ -144,6 +144,15 @@ pub fn space_of(
         0.0
     };
     let salt = ((door.x.to_bits() as u64) << 32) ^ door.y.to_bits() as u64 ^ seed;
+    // The front garden's hedge, a step or a flower box may lie before the door:
+    // then it opens from as near as one gets, coming straight from the street.
+    let solids = gen::chunk_solids(&chunk, &crate::vox::sizes());
+    let steps = (place.at.distance(door) / 0.05) as usize;
+    let door = (0..=steps)
+        .map(|i| place.at.lerp(door, i as f32 / steps.max(1) as f32))
+        .take_while(|p| !solids.iter().any(|s| s.touches(*p, crate::player::RADIUS + 0.1)))
+        .last()
+        .unwrap_or(door);
     Some(Space {
         kind,
         door,
