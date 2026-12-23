@@ -523,7 +523,7 @@ impl View {
         match self.cat {
             Cat::Appearance => self.paint_appearance(cv, x, w, top),
             Cat::Desktop => self.paint_desktop(cv, x, w, top),
-            Cat::Input => self.paint_input(cv, x, w, top) - GROUP_GAP,
+            Cat::Input => self.paint_input(cv, x, w, top) - lite_ui::layout::GROUP_GAP,
             Cat::Display => self.paint_display(cv, x, w, top),
             Cat::Sound => self.paint_sound(cv, x, w, top),
             Cat::Network => self.paint_network(cv, x, w, top),

@@ -413,10 +413,11 @@ impl Photos {
                 }
                 entries.push(Entry::Item(MenuItem::new(4, Act::Download.label(), Act::Download.icon())));
                 entries.push(Entry::Item(MenuItem::new(5, Act::CopyTo.label(), Act::CopyTo.icon())));
+                let video = v.video;
                 if self.background_file(id).is_some() {
                     entries.push(Entry::Item(MenuItem::new(7, Act::Background.label(), Act::Background.icon())));
                 }
-                if v.video {
+                if video {
                     entries.push(Entry::Item(MenuItem::new(6, Act::Play.label(), Act::Play.icon())));
                 }
                 let m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
