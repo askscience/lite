@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use lite_compat::odp_spec::{self as spec, Background, Palette, TextBox, VAlign};
+use lite_impress_core::foreign::Paint;
+use lite_impress_core::geometry::Shade;
 use lite_impress_core::model::{self, DeckSlide, Element, PAGE_W};
 use lite_impress_core::package::{contain_box, cover_crop, Picture};
 use lite_ui::boxtext::{self, Style};
@@ -17,7 +19,8 @@ use lite_ui::text::{Metrics, Text, Weight};
 use lite_ui::tiny_skia::{Color, FillRule, GradientStop, LineCap, LinearGradient, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform};
 use lite_ui::R;
 
-use crate::doc::{field, Pictures};
+use crate::doc::{field, Pictures, State};
+use crate::foreign;
 
 /// Pictures and backgrounds kept, in bytes.
 const KEPT: usize = 16 << 20;
@@ -137,13 +140,18 @@ pub struct Show<'a> {
     pub without_text: Option<(usize, Option<(usize, usize)>)>,
     /// Only the first bullets (a build in full screen).
     pub bullets: Option<usize>,
+    /// What waits for a later click on another program's slide: objects by their number in
+    /// the file, with a paragraph or the whole.
+    pub builds: Option<&'a [(usize, Option<usize>)]>,
 }
 
 #[derive(Default)]
 pub struct Stage {
     grounds: HashMap<(String, String, u32, u32), Rc<Pixmap>>,
-    pictures: HashMap<(String, u32, u32, bool), Option<Rc<Pixmap>>>,
+    pictures: HashMap<(String, u32, u32, [u32; 4]), Option<Rc<Pixmap>>>,
     bytes: usize,
+    /// Page units per point of the slide being painted.
+    pub point: f32,
 }
 
 impl Stage {
@@ -193,29 +201,79 @@ impl Stage {
         }
     }
 
+    /// The ground of another program's slide.
+    pub fn sheet(&mut self, cv: &mut Canvas, fill: &Paint, pictures: &Pictures, r: R) {
+        match fill {
+            Paint::None => return fill_rect(cv, r.0, r.1, r.2, r.3, Color::WHITE),
+            Paint::Solid(c) => {
+                if c[3] < 255 {
+                    fill_rect(cv, r.0, r.1, r.2, r.3, Color::WHITE);
+                }
+                return fill_rect(cv, r.0, r.1, r.2, r.3, foreign::paint::color(*c));
+            }
+            _ => {}
+        }
+        // Drawn once per size, as the layouts' own.
+        let s = cv.scale();
+        let (w, h) = ((r.2 * s).round().max(1.0) as u32, (r.3 * s).round().max(1.0) as u32);
+        let k = (format!("{fill:?}"), String::new(), w, h);
+        if !self.grounds.contains_key(&k) {
+            let Some(mut pm) = Pixmap::new(w, h) else { return };
+            pm.fill(Color::WHITE);
+            let mut c = Canvas::new(pm.as_mut(), 0, 0, w, h);
+            if let Some(p) = Rect::from_xywh(0.0, 0.0, w as f32, h as f32).map(PathBuilder::from_rect) {
+                // Tiles are as large as the slide shows them.
+                let point = self.point;
+                self.point *= w as f32 / 640.0;
+                self.pour(&mut c, &p, fill, Shade::Normal, pictures, (w as f32, h as f32), Transform::identity());
+                self.point = point;
+            }
+            self.room(pm.data().len());
+            self.grounds.insert(k.clone(), Rc::new(pm));
+        }
+        if let Some(pm) = self.grounds.get(&k) {
+            pages::blit_scaled(cv, pm.as_ref().as_ref(), r, r);
+        }
+    }
+
     /// A picture decoded at the size it is shown (`cover`: cut to it).
     fn picture(&mut self, id: &str, pic: &Picture, w: u32, h: u32, cover: bool) -> Option<Rc<Pixmap>> {
-        let k = (id.to_string(), w, h, cover);
+        let (l, t, r, b) = if cover { cover_crop(f64::from(w), f64::from(h), pic.width, pic.height) } else { (0.0, 0.0, 0.0, 0.0) };
+        self.cut(id, pic, w, h, [l as f32, t as f32, r as f32, b as f32])
+    }
+
+    /// The part of a picture inside `crop` (from the left, top, right and bottom), `w` by
+    /// `h` pixels. Below zero there is empty room around it.
+    pub fn cut(&mut self, id: &str, pic: &Picture, w: u32, h: u32, crop: [f32; 4]) -> Option<Rc<Pixmap>> {
+        let k = (id.to_string(), w, h, crop.map(f32::to_bits));
         if let Some(p) = self.pictures.get(&k) {
             return p.clone();
         }
         let made = (|| {
             let img = image::load_from_memory(&pic.bytes).ok()?;
-            let img = if cover {
-                let (l, t, r, b) = cover_crop(f64::from(w), f64::from(h), img.width(), img.height());
-                let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
-                img.crop_imm((iw * l) as u32, (ih * t) as u32, ((iw * (1.0 - l - r)) as u32).max(1), ((ih * (1.0 - t - b)) as u32).max(1))
-            } else {
-                img
+            let [l, t, r, b] = crop.map(|v| f64::from(v.clamp(0.0, 0.999)));
+            let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
+            let img = if l + t + r + b > 0.0 { img.crop_imm((iw * l) as u32, (ih * t) as u32, ((iw * (1.0 - l - r)) as u32).max(1), ((ih * (1.0 - t - b)) as u32).max(1)) } else { img };
+            let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
+            // Where what is left of it stands: all over, but for the empty room.
+            let part = |n: u32, a: f32, z: f32| {
+                let all = (1.0 - a - z).max(0.001);
+                let (from, to) = ((-a).max(0.0) / all, 1.0 - (-z).max(0.0) / all);
+                let x = ((from * n as f32).round() as u32).min(n - 1);
+                (x, ((to * n as f32).round() as u32).clamp(x + 1, n) - x)
             };
-            let rgba = img.resize_exact(w.clamp(1, 4096), h.clamp(1, 4096), image::imageops::FilterType::Triangle).to_rgba8();
-            let mut pm = Pixmap::new(rgba.width(), rgba.height())?;
-            for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(rgba.as_raw().chunks_exact(4)) {
-                let a = u16::from(s[3]);
-                for i in 0..3 {
-                    d[i] = (u16::from(s[i]) * a / 255) as u8;
+            let ((x, pw), (y, ph)) = (part(w, crop[0], crop[2]), part(h, crop[1], crop[3]));
+            let rgba = img.resize_exact(pw, ph, image::imageops::FilterType::Triangle).to_rgba8();
+            let mut pm = Pixmap::new(w, h)?;
+            for (row, line) in rgba.as_raw().chunks_exact(pw as usize * 4).enumerate() {
+                let at = ((y as usize + row) * w as usize + x as usize) * 4;
+                for (d, s) in pm.data_mut()[at..at + pw as usize * 4].chunks_exact_mut(4).zip(line.chunks_exact(4)) {
+                    let a = u16::from(s[3]);
+                    for i in 0..3 {
+                        d[i] = (u16::from(s[i]) * a / 255) as u8;
+                    }
+                    d[3] = s[3];
                 }
-                d[3] = s[3];
             }
             Some(Rc::new(pm))
         })();
@@ -224,12 +282,14 @@ impl Stage {
         made
     }
 
-    /// Paints a slide in `r` (16:9).
+    /// Paints slide `i` in `r`, which has the shape of the deck's page.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, s: &DeckSlide, theme: &str, pictures: &Pictures, r: R, show: &Show) {
-        if !cv.visible(r.0, r.1, r.2, r.3) {
-            return;
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, st: &State, i: usize, pictures: &Pictures, r: R, show: &Show) {
+        let Some(s) = st.slides.get(i).filter(|_| cv.visible(r.0, r.1, r.2, r.3)) else { return };
+        if s.more.is_some() {
+            return foreign::paint::slide(self, cv, text, st, i, pictures, r, show);
         }
+        let theme = st.theme.as_str();
         let z = r.2 / PAGE_W as f32;
         let p = spec::palette(theme);
         let l = spec::layout(&s.base.layout);
