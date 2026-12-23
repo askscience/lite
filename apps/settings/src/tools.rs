@@ -257,18 +257,17 @@ fn exactly(s: &UserServer) -> String {
         }
     }
     // A word without spaces does not wrap: long ones are parted to be seen.
-    let mut run = 0;
-    let mut shown = String::with_capacity(out.len());
-    for c in out.chars() {
-        run = if c.is_whitespace() { 0 } else { run + 1 };
-        if run > 36 {
-            shown.push('\n');
-            run = 1;
-        }
-        shown.push(c);
-        if run > 20 && "/=&,?".contains(c) {
-            shown.push('\n');
-            run = 0;
+    let mut shown = String::with_capacity(out.len() + 16);
+    for w in out.split_inclusive(char::is_whitespace) {
+        let long = w.chars().count() > 36;
+        let mut run = 0;
+        for c in w.chars() {
+            shown.push(c);
+            run += 1;
+            if long && (run == 35 || run > 20 && "/=&,?".contains(c)) {
+                shown.push('\n');
+                run = 0;
+            }
         }
     }
     shown
