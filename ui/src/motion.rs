@@ -485,7 +485,7 @@ impl Stage {
             return None;
         }
         if theme && all > 0.9 {
-            return Some(Plan { page: true, slow: true, ..Plan::default() });
+            return Some(Plan { page: true, slow: true, holes: self.running(), ..Plan::default() });
         }
         let wants = |l: &Layer| acted || l.kind == Kind::Toast;
         came.retain(wants);
@@ -521,9 +521,7 @@ impl Stage {
             return None;
         }
         if page || (first_rows && level == Level::Rich && self.acted.is_none_or(|a| a.0.elapsed() > ACT)) {
-            let mut p = Plan { page: true, ..Plan::default() };
-            // The strip that was pressed moves by itself.
-            p.holes = self.parts.iter().filter(|p| p.a.running()).map(|p| p.r).collect();
+            let mut p = Plan { page: true, holes: self.running(), ..Plan::default() };
             if level == Level::Rich && self.rows.len() > 2 {
                 let mut rows = self.rows.clone();
                 rows.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
@@ -534,6 +532,11 @@ impl Stage {
             return Some(p);
         }
         None
+    }
+
+    /// The parts that move by themselves: the switch or the strip that was pressed.
+    fn running(&self) -> Vec<R> {
+        self.parts.iter().filter(|p| p.a.running()).map(|p| p.r).collect()
     }
 
     /// The areas to paint again for the next frame (logical), none when all is at rest.
