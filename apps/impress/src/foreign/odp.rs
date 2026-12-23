@@ -11,7 +11,7 @@ use lite_impress_core::model::Element;
 use lite_office::xml::{self, unescape, Xml};
 
 use super::{font, letters, media, symbol, Parts, Read, Rel};
-use crate::doc::Pictures;
+use crate::deck::Pictures;
 
 /// Hundredths of a millimeter in a point.
 pub const PT: f64 = 2540.0 / 72.0;
