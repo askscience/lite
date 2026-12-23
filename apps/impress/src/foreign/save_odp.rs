@@ -17,7 +17,7 @@ use super::bit::Bit;
 use super::odp::{self, chain_of, density, inner_list, is_shape, level_of, notes_of, pages, prop, room, At, Sheets, PT};
 use super::paint::outline;
 use super::save_pptx::{near, space_near, told, Save as Pptx};
-use super::{linked, Parts};
+use super::{linked, timing, Parts};
 use crate::deck::{Pictures, State};
 
 const GRAPHIC: &str = "style:graphic-properties";
@@ -1565,19 +1565,23 @@ impl<'a> Save<'a> {
         Some(element("object-ole", &format!("./{name}")))
     }
 
-    /// The film or sound of an object: the element that plays it.
-    fn film(&mut self, from: &str) -> Option<String> {
+    /// A film or a sound of the other file, in this one: where it is.
+    fn brought(&mut self, from: &str) -> Option<String> {
         let name = from.rsplit(['/', '\\']).next()?;
-        let at = match self.films.and_then(|p| p.get(from)) {
+        match self.films.and_then(|p| p.get(from)) {
             Some(data) => {
                 let part = format!("Media/{name}");
                 self.files.push((part.clone(), super::save_pptx::film_type(&name.rsplit_once('.').map_or("", |p| p.1).to_ascii_lowercase()).0.into()));
                 self.parts.insert(part.clone(), data.clone());
-                part
+                Some(part)
             }
-            None if super::beyond(from) => from.to_string(),
-            None => return None,
-        };
+            None => super::beyond(from).then(|| from.to_string()),
+        }
+    }
+
+    /// The film or sound of an object: the element that plays it.
+    fn film(&mut self, from: &str) -> Option<String> {
+        let at = self.brought(from)?;
         Some(format!("<draw:plugin xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\" draw:mime-type=\"application/vnd.sun.star.media\"/>", escape_attr(&at)))
     }
 
@@ -2017,7 +2021,16 @@ impl<'a> Save<'a> {
         let style = self.derive("drawing-page", None, &props, None).unwrap_or_default();
         let mut shapes = String::new();
         let builds: &[Vec<(usize, Option<usize>)>] = s.more.as_ref().map_or(&[], |m| &m.builds);
-        let mut ids: HashMap<(usize, Option<usize>), String> = HashMap::new();
+        let moves = s.more.as_ref().and_then(|m| m.timing.clone());
+        // What the steps act on has a name.
+        let mut aims: Vec<Aim> = Vec::new();
+        match &moves {
+            Some(t) => timing::aims(&t.root, &mut aims),
+            None => aims.extend(builds.iter().flatten().map(|b| Aim { what: b.0, para: b.1, group: false })),
+        }
+        aims.sort();
+        aims.dedup();
+        let mut ids: HashMap<Aim, String> = HashMap::new();
         let mut group = NEW;
         for (k, e) in s.elements.iter().enumerate() {
             let new = e.more.as_ref().is_none_or(|m| m.src == NEW);
@@ -2025,25 +2038,30 @@ impl<'a> Save<'a> {
             let unit = e.more.as_ref().filter(|_| new).map_or(NEW, |m| m.unit);
             if unit != group {
                 shapes.push_str(if group != NEW { "</draw:g>" } else { "" });
-                shapes.push_str(if unit != NEW { "<draw:g>" } else { "" });
+                match aims.iter().find(|a| a.group && a.what == unit) {
+                    Some(a) => {
+                        self.ids += 1;
+                        let id = format!("liteid{}", self.ids);
+                        shapes.push_str(&format!("<draw:g xml:id=\"{id}\" draw:id=\"{id}\">"));
+                        ids.insert(*a, id);
+                    }
+                    None => shapes.push_str(if unit != NEW { "<draw:g>" } else { "" }),
+                }
                 group = unit;
             }
             let t = if new { None } else { self.copy(e, full, list) };
             let mut t = t.unwrap_or_else(|| self.made(e, Some(look)));
-            // What a step brings in has a name.
-            let parts: BTreeMap<Option<usize>, ()> = builds.iter().flatten().filter(|b| b.0 == k).map(|b| (b.1, ())).collect();
-            for part in parts.into_keys() {
+            for a in aims.iter().filter(|a| !a.group && a.what == k) {
                 self.ids += 1;
                 let id = format!("liteid{}", self.ids);
-                if let Some(s) = marked(&t, part, &id) {
+                if let Some(s) = marked(&t, a.para, &id) {
                     t = s;
-                    ids.insert((k, part), id);
+                    ids.insert(*a, id);
                 }
             }
             shapes.push_str(&t);
         }
         shapes.push_str(if group != NEW { "</draw:g>" } else { "" });
-        shapes.push_str(&steps(builds, &ids));
         for e in s.more.iter().flat_map(|m| &m.unseen) {
             shapes.push_str(&self.made(e, None).replacen(" draw:layer=\"layout\"", " draw:layer=\"layout\" draw:display=\"none\"", 1));
         }
@@ -2052,6 +2070,10 @@ impl<'a> Save<'a> {
             let date = if c.date.is_empty() { String::new() } else { format!("<dc:date>{}</dc:date>", escape(&c.date)) };
             shapes.push_str(&format!("<office:annotation svg:x=\"{}\" svg:y=\"{}\"><dc:creator>{}</dc:creator>{date}{lines}</office:annotation>", self.cm(c.x), self.cm(c.y), escape(&c.author)));
         }
+        shapes.push_str(&match &moves {
+            Some(t) => timing::odp(&t.root, &|a| ids.get(a).cloned(), &mut |from| self.brought(from)),
+            None => steps(builds, &ids),
+        });
         let notes = if s.base.notes.is_empty() { String::new() } else { self.new_notes(self.s.styles, &look.part, i, &s.base.notes) };
         let name = self.free("page");
         let master = if look.part.is_empty() { String::new() } else { format!(" draw:master-page-name=\"{}\"", escape_attr(&look.part)) };
@@ -2335,11 +2357,11 @@ fn marked(text: &str, part: Option<usize>, id: &str) -> Option<String> {
 }
 
 /// The steps of a new page: each click shows what it brings in.
-fn steps(builds: &[Vec<(usize, Option<usize>)>], ids: &HashMap<(usize, Option<usize>), String>) -> String {
+fn steps(builds: &[Vec<(usize, Option<usize>)>], ids: &HashMap<Aim, String>) -> String {
     let mut out = String::new();
     for b in builds {
         let mut inner = String::new();
-        for id in b.iter().filter_map(|b| ids.get(b)) {
+        for id in b.iter().filter_map(|b| ids.get(&Aim { what: b.0, para: b.1, group: false })) {
             let how = if inner.is_empty() { "on-click" } else { "with-previous" };
             inner.push_str(&format!("<anim:par smil:begin=\"0s\" smil:fill=\"hold\" presentation:node-type=\"{how}\" presentation:preset-class=\"entrance\" presentation:preset-id=\"ooo-entrance-appear\"><anim:set smil:begin=\"0s\" smil:dur=\"0.001s\" smil:fill=\"hold\" smil:targetElement=\"{id}\" smil:attributeName=\"visibility\" smil:to=\"visible\"/></anim:par>"));
         }

@@ -10,7 +10,7 @@ use lite_impress_core::geometry::{self, Cmd, Enhanced, Outline, Shape};
 use lite_impress_core::model::Element;
 use lite_office::xml::{self, unescape, Xml};
 
-use super::{font, letters, media, symbol, Parts, Read, Rel};
+use super::{font, letters, media, symbol, timing, Parts, Read, Rel};
 use crate::deck::Pictures;
 
 /// Hundredths of a millimeter in a point.
@@ -213,8 +213,8 @@ struct Reader<'a, 'p> {
     name: String,
     pages: usize,
     colors: [Rgba; 12],
-    /// The ids of paragraphs: the object and the paragraph's place in it.
-    ids: HashMap<String, (usize, Option<usize>)>,
+    /// What has an id: objects, their paragraphs, groups.
+    ids: timing::Ids,
     /// What is hidden, and whether that is being read.
     unseen: Vec<Element>,
     hidden: bool,
@@ -888,8 +888,13 @@ impl<'a> Reader<'a, '_> {
             return;
         }
         if matches!(x.name(e), "draw:g" | "draw:a") {
+            let from = out.len();
             for c in x.children(e) {
                 self.one(x, c, unit, master, ground, out, deep + 1);
+            }
+            if let Some(id) = x.attr(e, "xml:id").or_else(|| x.attr(e, "draw:id")) {
+                let all = out[from..].iter().filter_map(|e| Some(e.more.as_ref()?.src));
+                self.ids.insert(id.into_owned(), if e == unit { vec![Aim { what: e, para: None, group: true }] } else { all.map(|what| Aim { what, para: None, group: false }).collect() });
             }
             return;
         }
@@ -956,11 +961,11 @@ impl<'a> Reader<'a, '_> {
         }
         for (i, q) in x.inside(e).filter(|c| matches!(x.name(*c), "text:p" | "text:h")).enumerate() {
             if let Some(id) = x.attr(q, "xml:id").or_else(|| x.attr(q, "text:id")) {
-                self.ids.insert(id.into_owned(), (e, Some(i)));
+                self.ids.insert(id.into_owned(), vec![Aim { what: e, para: Some(i), group: false }]);
             }
         }
         if let Some(id) = x.attr(e, "xml:id").or_else(|| x.attr(e, "draw:id")) {
-            self.ids.insert(id.into_owned(), (e, None));
+            self.ids.insert(id.into_owned(), vec![Aim { what: e, para: None, group: false }]);
         }
         el.more = Some(Arc::new(m));
         plain(&mut el);
@@ -1674,17 +1679,15 @@ fn transition(chain: &[At]) -> String {
 }
 
 /// What each click brings in.
-fn builds(x: &Xml, page: usize, ids: &HashMap<String, (usize, Option<usize>)>) -> Vec<Vec<(usize, Option<usize>)>> {
+fn builds(x: &Xml, page: usize, ids: &timing::Ids, all: &[Element]) -> Vec<Vec<(usize, Option<usize>)>> {
     let Some(main) = x.inside(page).find(|e| x.name(*e) == "anim:seq" && x.attr(*e, "presentation:node-type").is_some_and(|n| n == "main-sequence")) else { return Vec::new() };
     let mut out = Vec::new();
     for click in x.children(main) {
         let mut step: Vec<(usize, Option<usize>)> = Vec::new();
         for e in x.inside(click).filter(|e| x.attr(*e, "presentation:preset-class").is_some_and(|c| c == "entrance")) {
             for t in std::iter::once(e).chain(x.inside(e)) {
-                let Some(hit) = x.attr(t, "smil:targetElement").or_else(|| x.attr(t, "anim:targetElement")).and_then(|i| ids.get(&*i).copied()) else { continue };
-                if !step.contains(&hit) {
-                    step.push(hit);
-                }
+                let Some(hits) = x.attr(t, "smil:targetElement").or_else(|| x.attr(t, "anim:targetElement")).and_then(|i| ids.get(&*i)) else { continue };
+                timing::step(hits, all, &mut step);
             }
         }
         if !step.is_empty() {
@@ -1909,7 +1912,8 @@ pub fn read(parts: &Parts, pics: &mut Pictures) -> Option<Read> {
             ground,
             shapes: yes("presentation:background-objects-visible", true),
             hidden: prop(&chain, "presentation:visibility").as_deref() == Some("hidden"),
-            builds: builds(x, *p, &r.ids),
+            builds: builds(x, *p, &r.ids, &els),
+            timing: timing::read_odp(x, *p, &r.ids).map(Arc::new),
             foot: [
                 foot("presentation:display-footer", decl("presentation:footer-decl", "presentation:name", own("presentation:use-footer-name"))),
                 foot("presentation:display-date-time", decl("presentation:date-time-decl", "presentation:name", own("presentation:use-date-time-name"))),

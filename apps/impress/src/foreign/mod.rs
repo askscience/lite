@@ -14,6 +14,7 @@ pub mod paint;
 pub mod pptx;
 pub mod save_odp;
 pub mod save_pptx;
+pub mod timing;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

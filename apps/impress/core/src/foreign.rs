@@ -673,12 +673,62 @@ pub struct SlideMore {
     /// What each click brings in: objects by `src`, with a paragraph or the whole. On a
     /// slide that is not in the file: by their place on it.
     pub builds: Vec<Vec<(usize, Option<usize>)>>,
+    /// All that moves, where the file says more than what comes in.
+    pub timing: Option<Arc<Timing>>,
     /// The master's places for the footer, the date and the number that show here, with
     /// what they say (an .odp turns them on slide by slide).
     pub foot: [Option<String>; 3],
     pub comments: Vec<Comment>,
     /// Objects somebody hid: nobody sees them, but they are there.
     pub unseen: Vec<Element>,
+}
+
+/// What moves on a slide in a show, as a tree of times.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Timing {
+    pub root: Act,
+    /// The file says more than [`Act`] has words for.
+    pub lost: bool,
+}
+
+/// One time of the tree: a row or a bundle of others, or something that changes. In the
+/// words of .odp files, without the prefix of the name.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Act {
+    pub name: String,
+    /// All but what it acts on.
+    pub attrs: Vec<(String, String)>,
+    /// What it acts on.
+    pub on: Vec<Aim>,
+    /// The object it waits for: `@` stands for it in `smil:begin`.
+    pub from: Vec<Aim>,
+    pub kids: Vec<Act>,
+}
+
+impl Act {
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|a| a.0 == name).map(|a| a.1.as_str())
+    }
+
+    pub fn set(&mut self, name: &str, value: impl Into<String>) {
+        match self.attrs.iter_mut().find(|a| a.0 == name) {
+            Some(a) => a.1 = value.into(),
+            None => self.attrs.push((name.into(), value.into())),
+        }
+    }
+
+    pub fn unset(&mut self, name: &str) {
+        self.attrs.retain(|a| a.0 != name);
+    }
+}
+
+/// An object of a slide, counted as in [`SlideMore::builds`], or one of its paragraphs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Aim {
+    pub what: usize,
+    pub para: Option<usize>,
+    /// It is a whole group: `what` is its [`More::unit`].
+    pub group: bool,
 }
 
 /// A layout of the file with its master: what is under every slide that uses it.
