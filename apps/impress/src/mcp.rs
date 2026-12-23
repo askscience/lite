@@ -79,7 +79,7 @@ fn one_slide(v: &Value) -> DeckSlide {
         fit: 1.0,
     };
     let elements = v.get("elements").and_then(Value::as_array).map(|a| a.iter().map(one_element).collect()).unwrap_or_default();
-    model::canonical_slide(DeckSlide { base, image_side: word("image_side", "none"), elements })
+    model::canonical_slide(DeckSlide { base, image_side: word("image_side", "none"), elements, more: None })
 }
 
 /// A slide written over `old` keeps its objects and picture side unless it names them:
@@ -243,7 +243,7 @@ fn create(a: &Value) -> Result<Value, ToolError> {
         slides.push(model::canonical_slide(s));
     }
     let path = files::free_path(&files::documents(), &files::file_name(&title, "odp"));
-    let d = Doc::of(State { theme, slides }, Pictures::new(), &files::title_of(&path));
+    let d = Doc::of(State { theme, slides, design: None }, Pictures::new(), &files::title_of(&path));
     let mut w = Work { path, d };
     w.save(a)?;
     let mut v = w.reply();
