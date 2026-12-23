@@ -25,7 +25,7 @@ ends at once while sync is off: no process, no network, no file.
 | on, nobody paired | the process: its message socket and a watch on `~/.config/lite` | nothing |
 | on, a code is shown or entered | the same | an endpoint for that pairing, for three minutes at most |
 | on, paired | the same | one UDP port, the same each time; with a relay chosen, also a connection to it |
-| on, the last other one was just removed | the same | the port for four seconds more at most, to tell it |
+| on, the last other one was just removed | the same | the port, to tell it: under a second when it is there, else about seven (four of trying, three until QUIC gives up on the last word) |
 
 Nothing is chosen at first. On each computer one switches on what it shares and takes:
 settings, themes. An item travels between two computers when both have it on.

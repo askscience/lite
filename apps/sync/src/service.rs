@@ -205,7 +205,8 @@ pub async fn run(o: Options, mut msgs: mpsc::UnboundedReceiver<String>) -> std::
     watching.abort();
     s.stop_pairing();
     if let Some(ep) = s.down() {
-        close(ep).await;
+        // A word to who is connected, not more.
+        let _ = timeout(Duration::from_secs(1), ep.close()).await;
     }
     let _ = std::fs::remove_file(&s.o.status);
     (s.o.told)();
@@ -250,7 +251,7 @@ impl Service {
                 return;
             }
             if let Some(ep) = self.down() {
-                spawn_local(close(ep));
+                spawn_local(async move { ep.close().await });
             }
         } else if self.up.is_none() {
             self.start().await;
@@ -672,7 +673,7 @@ impl Service {
 
     fn close_all(&mut self) {
         if let Some(ep) = self.down() {
-            spawn_local(close(ep));
+            spawn_local(async move { ep.close().await });
         }
     }
 
@@ -859,12 +860,6 @@ impl Service {
         self.shown = Some(s);
         (self.o.told)();
     }
-}
-
-/// A word to who is connected, not more: by itself it would wait three seconds for one
-/// that was called and never answered.
-async fn close(ep: Endpoint) {
-    let _ = timeout(Duration::from_secs(1), ep.close()).await;
 }
 
 #[allow(clippy::too_many_arguments)]

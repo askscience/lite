@@ -110,12 +110,12 @@ impl Pc {
     }
 
     /// Nobody is paired, and the endpoint goes, at the latest when the time to say
-    /// goodbye is over.
+    /// goodbye is over, and the three seconds QUIC waits for an answer to its last word.
     async fn alone(&self) {
         self.until("alone", |p| p.status().computers.is_empty()).await;
         let from = Instant::now();
         self.until("off the network", |p| !p.on_the_network()).await;
-        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(2), "{}: {:?}", self.name, from.elapsed());
+        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(5), "{}: {:?}", self.name, from.elapsed());
     }
 
     fn id_of(&self, name: &str) -> String {
