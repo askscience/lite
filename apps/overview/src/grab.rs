@@ -7,6 +7,7 @@
 //! screen: small, few, in memory only.
 
 use std::os::fd::AsFd;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use lite_ui::tiny_skia::Pixmap;
@@ -91,16 +92,33 @@ fn wait(conn: &Connection, q: &mut EventQueue<State>, st: &mut State, end: Insta
     }
 }
 
-/// The pictures of `wants` that an output shows now.
-pub fn windows(wants: &[Want]) -> Vec<(i64, Pixmap)> {
-    let mut out = Vec::new();
-    if !wants.is_empty() {
-        let _ = take(wants, &mut out);
-    }
-    out
+/// What comes from [`windows`].
+pub enum Got {
+    /// The screens are copied: whatever is shown on them now is in no picture.
+    Copied,
+    Picture(i64, Pixmap),
 }
 
-fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
+/// The pictures of `wants` that an output shows now, taken and made small on a thread.
+pub fn windows(wants: Vec<Want>) -> Receiver<Got> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = take(&wants, &tx);
+    });
+    rx
+}
+
+/// An output's picture as the compositor wrote it.
+struct Copy {
+    map: memmap2::Mmap,
+    size: (u32, u32, u32),
+    flipped: bool,
+    swap: bool,
+    /// The output's place on the layout.
+    place: (i32, i32, i32, i32),
+}
+
+fn take(wants: &[Want], out: &Sender<Got>) -> Option<()> {
     let end = Instant::now() + LIMIT;
     let conn = Connection::connect_to_env().ok()?;
     let (globals, mut q) = registry_queue_init::<State>(&conn).ok()?;
@@ -115,11 +133,9 @@ fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
         xdg.get_xdg_output(o, &qh, i);
     }
     q.roundtrip(&mut st).ok()?;
+    let mut copies = Vec::new();
     for (i, o) in outputs.iter().enumerate() {
-        let (ox, oy, ow, oh) = st.places[i];
-        // Whole windows only: a part would be drawn stretched.
-        let here: Vec<&Want> = wants.iter().filter(|w| w.rect.2 > 0 && w.rect.3 > 0 && w.rect.0 >= ox && w.rect.1 >= oy && w.rect.0 + w.rect.2 <= ox + ow && w.rect.1 + w.rect.3 <= oy + oh).collect();
-        if here.is_empty() {
+        if !wants.iter().any(|w| on(w, st.places[i])) {
             continue;
         }
         (st.offer, st.done, st.flipped) = (None, None, false);
@@ -151,15 +167,26 @@ fn take(wants: &[Want], out: &mut Vec<(i64, Pixmap)>) -> Option<()> {
         }
         // SAFETY: our own file, whole, and nobody writes it any more.
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        let k = w as f32 / ow.max(1) as f32;
-        for want in here {
+        copies.push(Copy { map, size: (w, h, stride), flipped: st.flipped, swap, place: st.places[i] });
+    }
+    out.send(Got::Copied).ok()?;
+    for c in copies {
+        let (ox, oy, ow, _) = c.place;
+        let k = c.size.0 as f32 / ow.max(1) as f32;
+        for want in wants.iter().filter(|w| on(w, c.place)) {
             let at = ((want.rect.0 - ox) as f32 * k, (want.rect.1 - oy) as f32 * k, want.rect.2 as f32 * k, want.rect.3 as f32 * k);
-            if let Some(p) = shrink(&map, (w, h, stride), st.flipped, swap, true, at, want.size) {
-                out.push((want.id, p));
+            if let Some(p) = shrink(&c.map, c.size, c.flipped, c.swap, true, at, want.size) {
+                out.send(Got::Picture(want.id, p)).ok()?;
             }
         }
     }
     Some(())
+}
+
+/// Whether the whole window is on the output at `o` (a part would be drawn stretched).
+fn on(w: &Want, o: (i32, i32, i32, i32)) -> bool {
+    let r = w.rect;
+    r.2 > 0 && r.3 > 0 && r.0 >= o.0 && r.1 >= o.1 && r.0 + r.2 <= o.0 + o.2 && r.1 + r.3 <= o.1 + o.3
 }
 
 /// The part `at` of a picture, made `size` small: each pixel the mean of up to 3x3

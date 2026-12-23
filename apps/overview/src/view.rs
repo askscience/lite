@@ -131,7 +131,7 @@ pub struct Tile {
     /// `pic` is not on its sprite yet.
     fresh: bool,
     thumb: Option<Pixmap>,
-    thumb_at: Option<Instant>,
+    pub thumb_at: Option<Instant>,
     shadow: Option<(Picture, (u32, u32))>,
     label: Option<(Picture, (u32, String, bool))>,
     fly: Option<Flying>,

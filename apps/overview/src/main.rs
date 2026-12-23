@@ -74,6 +74,14 @@ enum Phase {
     Closing,
 }
 
+/// The screens being copied ([`grab::windows`]).
+struct Copying {
+    got: Receiver<grab::Got>,
+    since: Instant,
+    /// The copies are made; what is left is making the pictures small.
+    copied: bool,
+}
+
 struct Overview {
     text: Text,
     apps: Apps,
@@ -91,6 +99,8 @@ struct Overview {
     /// ([`painted_pointer`]); whether it is over the overview's surface yet.
     to_copy: Option<Vec<Desk>>,
     entered: bool,
+    nudged: bool,
+    copying: Option<Copying>,
     /// When to keep the desktop's windows, while closed.
     keep_at: Option<Instant>,
     /// The backgrounds on their way, by the surface they are for.
@@ -244,9 +254,9 @@ impl Overview {
         }
         if self.live.is_none() {
             if painted_pointer() {
-                (self.to_copy, self.entered) = (Some(desks), false);
+                (self.to_copy, self.entered, self.nudged) = (Some(desks), false, false);
             } else {
-                self.copy_screen(&desks, true);
+                self.copy_screen(&desks);
             }
         }
         self.ipc = Some(ipc);
@@ -272,7 +282,7 @@ impl Overview {
 
     /// Copies the windows that are whole on the screens now, and hands every tile the
     /// last picture there is of it.
-    fn copy_screen(&mut self, desks: &[Desk], opening: bool) {
+    fn copy_screen(&mut self, desks: &[Desk]) {
         let mut wants = Vec::new();
         for d in desks.iter().filter(|d| d.visible) {
             let s = self.screens.iter().find(|s| s.name == d.output);
@@ -288,17 +298,46 @@ impl Overview {
             }
         }
         if self.copies && !wants.is_empty() && !locked() {
-            let t0 = Instant::now();
-            for (id, p) in grab::windows(&wants) {
-                self.kept.put(id, p);
-            }
-            let took = t0.elapsed();
-            app::trace_input(format_args!("copied {} windows in {took:?}", wants.len()));
-            self.copies = took < SLOW;
+            self.copying = Some(Copying { got: grab::windows(wants), since: Instant::now(), copied: false });
         }
         self.kept.retain(|id| desks.iter().flat_map(|d| &d.windows).any(|w| w.id == id));
-        if opening {
-            self.hand_out();
+        self.hand_out();
+    }
+
+    /// Takes in what came from the copy of the screens.
+    fn copied(&mut self, cx: &mut Cx<Self>) {
+        use std::sync::mpsc::TryRecvError;
+        while let Some(c) = &mut self.copying {
+            match c.got.try_recv() {
+                Ok(grab::Got::Copied) => {
+                    if locked() {
+                        // It may be the lock screen that was copied.
+                        self.copying = None;
+                        break;
+                    }
+                    c.copied = true;
+                    let took = c.since.elapsed();
+                    app::trace_input(format_args!("copied the screens in {took:?}"));
+                    self.copies = took < SLOW;
+                    if painted_pointer() {
+                        cx.show_pointer(true);
+                    }
+                }
+                Ok(grab::Got::Picture(id, p)) => {
+                    for s in self.screens.iter_mut().filter(|s| s.index(id).is_some()) {
+                        if let Some(mut shown) = s.stage.picture(p.width(), p.height()) {
+                            shown.copy(&p);
+                            s.put(id, shown);
+                        }
+                        if let Some(i) = s.index(id).filter(|_| s.plain && self.phase == Phase::Open) {
+                            cx.mark_area(s.root, s.tile_area(i));
+                        }
+                    }
+                    self.kept.put(id, p);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => self.copying = None,
+            }
         }
     }
 
@@ -311,6 +350,8 @@ impl Overview {
                 if let Some(mut p) = s.stage.picture(k.width(), k.height()) {
                     p.copy(k);
                     s.put(id, p);
+                    // A newer one goes into the miniature at once.
+                    s.tiles[i].thumb_at = None;
                 }
             }
         }
@@ -489,7 +530,7 @@ impl Overview {
     /// Whether everything an opening shows first is there.
     fn ready(&self, cx: &mut Cx<Self>) -> bool {
         let pictures = self.live.as_ref().is_none_or(|l| self.screens.iter().all(|s| s.listed().iter().all(|&i| !l.waits_for(s.tiles[i].win.id))));
-        pictures && self.to_copy.is_none() && self.grounds.is_empty() && self.shown(cx)
+        pictures && self.to_copy.is_none() && self.copying.is_none() && self.grounds.is_empty() && self.shown(cx)
     }
 
     /// Whether the compositor has sized every surface.
@@ -502,10 +543,7 @@ impl Overview {
         self.keep_at = None;
         let Some(ipc) = self.ipc.as_mut() else { return };
         let desks = ipc.desks();
-        self.copy_screen(&desks, false);
-        if !self.copies {
-            self.ipc = None;
-        }
+        self.copy_screen(&desks);
     }
 }
 
@@ -766,6 +804,10 @@ impl App for Overview {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         if self.phase == Phase::Shut {
+            self.copied(cx);
+            if !self.copies && self.copying.is_none() {
+                self.ipc = None;
+            }
             if self.keep_at.is_some_and(|t| Instant::now() >= t) {
                 self.keep();
             }
@@ -776,12 +818,17 @@ impl App for Overview {
             bus::panel_closed(bus::OVERVIEW);
             return self.shut(cx);
         }
+        if self.to_copy.is_some() && !self.nudged && self.screens.iter().all(|s| cx.win(s.root).is_some_and(|w| w.ui.shown())) {
+            // sway tells a new surface of the pointer over it only when that moves.
+            self.nudged = true;
+            self.command("seat * cursor move 0 0");
+        }
         if self.to_copy.is_some() && self.shown(cx) && (self.entered || self.asked.elapsed() > PATIENCE / 2) {
             let desks = self.to_copy.take().unwrap_or_default();
             cx.show_pointer(!self.entered);
-            self.copy_screen(&desks, true);
-            cx.show_pointer(true);
+            self.copy_screen(&desks);
         }
+        self.copied(cx);
         self.receive(cx);
         if let Phase::Waiting(until) = self.phase {
             let now = Instant::now();
@@ -789,7 +836,9 @@ impl App for Overview {
             // a dark ground and it comes in under them. What is painted at rest waits a
             // little for it instead.
             let late = now >= until && (self.grounds.is_empty() || !self.plain || now >= self.asked + FIRST);
-            if !(self.ready(cx) || (late && self.shown(cx))) {
+            // Nothing of the overview may be in the copy.
+            let clear = self.to_copy.is_none() && self.copying.as_ref().is_none_or(|c| c.copied);
+            if !(self.ready(cx) || (late && clear && self.shown(cx))) {
                 return;
             }
             for s in &mut self.screens {
@@ -855,15 +904,16 @@ impl App for Overview {
         let now = Instant::now();
         let left = |t: Instant| t.saturating_duration_since(now);
         match self.phase {
+            Phase::Shut if self.copying.is_some() => Some(Duration::from_millis(4)),
             Phase::Shut => self.keep_at.map(left),
             Phase::Waiting(until) => {
-                let soon = if self.grounds.is_empty() && self.to_copy.is_none() { left(until) } else { Duration::from_millis(4) };
+                let soon = if self.grounds.is_empty() && self.to_copy.is_none() && self.copying.is_none() { left(until) } else { Duration::from_millis(4) };
                 let next = self.live.as_ref().and_then(|l| l.next()).unwrap_or(soon);
                 Some(soon.min(next).max(Duration::from_millis(2)))
             }
             _ => {
                 let ground = (!self.grounds.is_empty()).then_some(Duration::from_millis(16));
-                let next = self.live.as_ref().and_then(|l| l.next());
+                let next = if self.copying.is_some() { Some(Duration::from_millis(4)) } else { self.live.as_ref().and_then(|l| l.next()) };
                 // Closing with nothing left to move ends at the next turn.
                 let end = (self.phase == Phase::Closing).then_some(Duration::from_millis(16));
                 [ground, next, end].into_iter().flatten().min()
@@ -956,6 +1006,8 @@ fn main() {
             copies: true,
             to_copy: None,
             entered: false,
+            nudged: false,
+            copying: None,
             keep_at: None,
             grounds: Vec::new(),
             plain,
