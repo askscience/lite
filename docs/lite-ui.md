@@ -54,8 +54,8 @@ a new program can use it without lite-core.
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
 | `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
-| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
-| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
+| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag, `leftward` (columns from right to left), `plain` (no grid lines); the app paints the cells that show |
+| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, ring, scatter, radar, mixed kinds, two axes, with a tidy axis and a legend |
 | `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box, letters set apart; `Editor`, the text being typed in it |
 | `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |
 | `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides; `turned` and `paint_turned` for an object at an angle |
@@ -934,6 +934,10 @@ g.at(x, y);                                  // a cell, a header, an edge to dra
 g.reveal(r, c); g.scroll_by(dx, dy); g.shown(block);    // the part of a block on screen: what to repaint
 ```
 
+`leftward` puts the first column on the right, `plain` leaves out the lines, `bare` the
+headers; `heads()` is the room the headers take. Letters in a document's own color go
+through `color::readable(c, ground)`, which lightens dark ones on a dark theme.
+
 ### boxtext and objects
 
 The canvas of a slide. A `boxtext::Layout` is worked out in the page's units, so
@@ -954,6 +958,19 @@ objects::paint(cv, on_screen(r), is_line); objects::paint_guides(cv, page, zoom,
 `plot::paint(cv, &mut text, rect, &Plot { .. }, ground, ink, scale, &number, empty)` draws a
 chart of `Series`; `number` writes the axis values in the user's language and
 `empty` is the text shown without data. For live histories see `chart`.
+
+What a `Plot` can say beyond `kind`, `categories` and `series` (all have a plain default):
+
+| Field | |
+|---|---|
+| `stacked` | the numbers of a category on top of each other |
+| `kinds` | what each series is, where a chart mixes columns, lines and areas |
+| `up`, `second` | the axis of the numbers and the one at the other side (`Axis`: title, ends), and the series that go by the second |
+| `across`, `along` | the title of the axis of the categories; the ends of a scatter chart's horizontal one |
+| `says`, `mute` | values or percentages by the parts, and the series without them; labels that would overlap are left out |
+| `xs`, `joined` | a scatter chart's horizontal numbers, and the series with a line through their points |
+| `flip` | the categories run from the far end |
+| `colors`, `legend` | own colors of the series, a pie's slices; whether the names show |
 
 ### glyphs
 

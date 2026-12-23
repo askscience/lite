@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Vis kolonner",
   "lite.office.openLink": "Åbn link",
   "lite.office.linkFailed": "Linket kan ikke åbnes",
-  "lite.office.notAllowed": "Cellen accepterer ikke den værdi"
+  "lite.office.notAllowed": "Cellen accepterer ikke den værdi",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Punkt"
 }

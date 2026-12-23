@@ -1,5 +1,7 @@
-//! What conditional formats draw in a cell besides its look: bars and small pictures.
+//! What is drawn in a cell besides its text and look: the bars and small pictures of
+//! conditional formats, and sparklines.
 
+use lite_calc_core::extras::sparks::{Kind, Spark};
 use lite_calc_core::rules::Bar;
 use lite_ui::canvas::{fill_circle, fill_rect, paint, Canvas};
 use lite_ui::color::fade;
@@ -41,6 +43,60 @@ pub fn bar(cv: &mut Canvas, q: R, b: &Bar, z: f32) {
     }
     if let Some((at, color)) = &b.axis {
         fill_rect(cv, (x + w * at).round(), q.1, z.max(1.0).round(), q.3 - 1.0, hex(color).map_or(ink(GRAY), |c| fade(c, 0.6)));
+    }
+}
+
+/// A small chart in a cell; `seen`: a color as it reads on the ground.
+pub fn spark(cv: &mut Canvas, q: R, s: &Spark, z: f32, seen: &dyn Fn(Color) -> Color) {
+    let pad = 3.0 * z;
+    let (x, y, w, h) = (q.0 + pad, q.1 + pad, q.2 - 2.0 * pad - 1.0, q.3 - 2.0 * pad - 1.0);
+    if w < 2.0 || h < 2.0 || s.points.is_empty() || !cv.visible(q.0, q.1, q.2, q.3) {
+        return;
+    }
+    let ink_of = |c: &str| seen(hex(c).unwrap_or(ink(GRAY)));
+    let own = ink_of(&s.color);
+    let n = s.points.len() as f32;
+    let level = |f: f32| y + h * (1.0 - f);
+    if s.kind == Kind::Line {
+        // The first and the last at the edges.
+        let wide = (s.weight * z * 96.0 / 72.0).max(0.8);
+        let dot = (wide * 1.1).max(1.6 * z).min(h / 3.0);
+        let (x, w) = (x + dot, w - 2.0 * dot);
+        let at = |i: usize, f: f32| (if n > 1.0 { x + w * i as f32 / (n - 1.0) } else { x + w / 2.0 }, y + dot + (h - 2.0 * dot) * (1.0 - f));
+        let mut run: Vec<(f32, f32)> = Vec::new();
+        for i in 0..=s.points.len() {
+            match s.points.get(i) {
+                Some(Some(p)) => run.push(at(i, p.0)),
+                Some(None) if s.over => {}
+                _ => {
+                    if run.len() > 1 {
+                        line(cv, &run, wide, own);
+                    } else if let Some(p) = run.first() {
+                        fill_circle(cv, p.0, p.1, wide, own);
+                    }
+                    run.clear();
+                }
+            }
+        }
+        for (i, p) in s.points.iter().enumerate() {
+            if let Some((f, Some(c))) = p {
+                let p = at(i, *f);
+                fill_circle(cv, p.0, p.1, dot, ink_of(c));
+            }
+        }
+    } else {
+        let step = w / n;
+        let gap = if step > 3.0 { (step * 0.2).max(1.0) } else { 0.0 };
+        for (i, p) in s.points.iter().enumerate() {
+            let Some((f, c)) = p else { continue };
+            let (a, b) = (level(f.max(s.zero)), level(f.min(s.zero)));
+            // The least of them shows too.
+            let (a, b) = if b - a < 1.0 { if *f < s.zero { (a, a + 1.0) } else { (b - 1.0, b) } } else { (a, b) };
+            fill_rect(cv, x + step * i as f32 + gap / 2.0, a, (step - gap).max(0.5), b - a, c.as_deref().map_or(own, &ink_of));
+        }
+    }
+    if let Some(c) = &s.axis {
+        fill_rect(cv, x, level(s.zero).round(), w, z.max(1.0).round(), ink_of(c));
     }
 }
 

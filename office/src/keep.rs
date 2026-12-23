@@ -116,6 +116,7 @@ const ELEMENTS: &[(&str, Lost)] = &[
     ("table:database-range", Lost::Rules),
     ("table:content-validation", Lost::Rules),
     ("calcext:conditional-format", Lost::Rules),
+    ("calcext:sparkline", Lost::Charts),
     ("table:data-pilot-table", Lost::Pivots),
     ("table:scenario", Lost::Pivots),
     ("anim:par", Lost::Animations),

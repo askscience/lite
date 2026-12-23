@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Pokaži stolpce",
   "lite.office.openLink": "Odpri povezavo",
   "lite.office.linkFailed": "Te povezave ni mogoče odpreti",
-  "lite.office.notAllowed": "Ta celica ne sprejme te vrednosti"
+  "lite.office.notAllowed": "Ta celica ne sprejme te vrednosti",
+  "lite.office.chart.radar": "Radarski",
+  "lite.office.chart.scatter": "Raztreseni"
 }
