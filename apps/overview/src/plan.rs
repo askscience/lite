@@ -69,7 +69,7 @@ pub fn stage(w: f32, h: f32, desks: usize, plus: bool, aspect: f32, q: f32) -> S
     all.truncate(desks);
     let area_top = search.1 + search.3 + if small { 12.0 } else { 26.0 };
     let bottom = y - if small { 8.0 } else { 20.0 };
-    Stage { search, area: (pad, area_top, w - 2.0 * pad, (bottom - area_top).max(40.0)), minis: all, plus, icon: if small { 28.0 } else { 40.0 } }
+    Stage { search, area: (pad, area_top, w - 2.0 * pad, (bottom - area_top).max(40.0)), minis: all, plus, icon: if small { 30.0 } else { 44.0 } }
 }
 
 /// Places windows (`wins`: where they are, on a screen `screen_h` high) in `area`:

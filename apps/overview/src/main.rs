@@ -50,7 +50,7 @@ const LAND: Duration = Duration::from_millis(260);
 /// How long an opening waits for the windows' pictures: they come sharp a moment
 /// later than this, never later than the hand expects an answer.
 const PATIENCE: Duration = Duration::from_millis(70);
-/// The first time a wallpaper is seen it has to be read and blurred.
+/// How long an opening without flights waits for a wallpaper seen for the first time.
 const FIRST: Duration = Duration::from_millis(400);
 /// A copy of the screen that took longer than this is not worth its wait: this
 /// machine then keeps no pictures of windows it does not show.
@@ -756,11 +756,15 @@ impl App for Overview {
         self.receive(cx);
         if let Phase::Waiting(until) = self.phase {
             let now = Instant::now();
-            // The background comes with the first picture of all, or everything would
-            // fly over nothing; it is slow only once for a wallpaper.
-            let late = now >= until && (self.grounds.is_empty() || now >= self.asked + FIRST);
+            // The background is slow only once for a wallpaper: the windows then fly over
+            // a dark ground and it comes in under them. What is painted at rest waits a
+            // little for it instead.
+            let late = now >= until && (self.grounds.is_empty() || !self.plain || now >= self.asked + FIRST);
             if !(self.ready(cx) || (late && self.shown(cx))) {
                 return;
+            }
+            for s in &mut self.screens {
+                s.stand_in();
             }
             self.phase = Phase::Open;
             self.open.to(1.0, if self.plain { NORMAL } else { FLY }, Ease::OutCubic);

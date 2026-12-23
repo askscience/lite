@@ -16,19 +16,18 @@ use std::time::{Duration, Instant};
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::sway::{Desk, Win};
-use lite_core::theme::{accent, app_icon, c, fg};
+use lite_core::theme::{accent, app_icon, c};
 use lite_ui::access::{self, Info, Role};
 use lite_ui::anim::{Anim, Ease, Fades, FAST, NORMAL, SLOW};
 use lite_ui::app::{window_frame, Id};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{fill_ring, fill_rrect, round_corners, soft_shadow};
+use lite_ui::canvas::{fill_ring, fill_rrect, rrect_path, round_corners, soft_shadow};
 use lite_ui::color::{fade, mix};
-use lite_ui::feedback::Empty;
 use lite_ui::field::{self, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::i18n::{self, t};
 use lite_ui::sprites::{Picture, Sprite, Stage};
-use lite_ui::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
+use lite_ui::tiny_skia::{Color, FillRule, FilterQuality, GradientStop, LinearGradient, Paint, Pixmap, PixmapPaint, Point, SpreadMode, Transform};
 use lite_ui::{icon, inside, rgba, Canvas, Text, Weight, R};
 
 use crate::ground::{self, Ground};
@@ -132,7 +131,7 @@ pub struct Tile {
     thumb: Option<Pixmap>,
     thumb_at: Option<Instant>,
     shadow: Option<(Picture, (u32, u32))>,
-    label: Option<(Picture, (u32, String))>,
+    label: Option<(Picture, (u32, String, bool))>,
     fly: Option<Flying>,
 }
 
@@ -166,12 +165,16 @@ pub struct Screen {
     pub drag: Option<Drag>,
     /// A number is free for one more workspace.
     pub more: bool,
+    /// What stands in for the background until it is made, under it.
+    base: Option<(Sprite, Picture)>,
     ground: Option<Sprite>,
     ground_pic: Option<Picture>,
     ground_map: Option<Pixmap>,
     ground_in: Anim,
     small: Option<Pixmap>,
     small_fit: Option<Pixmap>,
+    /// The same, for the place of a new workspace.
+    plus_fit: Option<Pixmap>,
     minis: Vec<Option<Pixmap>>,
     ring: Option<Sprite>,
     ring_pic: Option<(Picture, (u32, u32))>,
@@ -179,7 +182,6 @@ pub struct Screen {
     cross_pic: Option<(Picture, bool)>,
     /// The sprites were made or their windows changed order.
     unsorted: bool,
-    empty: Empty,
 }
 
 /// What a new screen is made of.
@@ -251,19 +253,20 @@ impl Screen {
             fx: Fades::default(),
             drag: None,
             more: true,
+            base: None,
             ground: None,
             ground_pic: None,
             ground_map: None,
             ground_in: Anim::new(0.0),
             small: None,
             small_fit: None,
+            plus_fit: None,
             minis: Vec::new(),
             ring: None,
             ring_pic: None,
             cross: None,
             cross_pic: None,
             unsorted: true,
-            empty: Empty::default(),
         }
     }
 
@@ -403,7 +406,7 @@ impl Screen {
             return;
         }
         (self.size, self.scale) = (size, scale);
-        self.small_fit = None;
+        (self.small_fit, self.plus_fit) = (None, None);
         self.minis.fill(None);
         self.lay(&[]);
     }
@@ -755,7 +758,7 @@ impl Screen {
 
     pub fn ground(&mut self, g: Ground) {
         self.small = Some(g.small);
-        self.small_fit = None;
+        (self.small_fit, self.plus_fit) = (None, None);
         self.minis.fill(None);
         if self.plain {
             self.ground_map = Some(g.large);
@@ -774,9 +777,24 @@ impl Screen {
                 s.show(&p);
             }
             self.ground_pic = Some(p);
-            self.ground_in.to(1.0, FAST, Ease::Linear);
+            self.ground_in.to(1.0, if self.base.is_some() { SLOW } else { FAST }, Ease::Linear);
             self.unsorted = true;
         }
+    }
+
+    /// A plain dark ground, for an opening that cannot wait for the background.
+    pub fn stand_in(&mut self) {
+        if self.plain || self.grounded() {
+            return;
+        }
+        let Some((mut s, mut p)) = self.stage.sprite().zip(self.stage.picture(4, 4)) else { return };
+        let mut dark = c("overview.backdrop");
+        dark.set_alpha(1.0);
+        p.paint((4, 4), 1.0, |cv| cv.fill(dark));
+        s.show(&p);
+        s.below_parent(&self.stage);
+        self.base = Some((s, p));
+        self.unsorted = true;
     }
 
     pub fn grounded(&self) -> bool {
@@ -823,6 +841,11 @@ impl Screen {
         let whole = (0.0, 0.0, self.size.0, self.size.1);
         let veil = self.veil();
         let mut changed = false;
+        if let Some((b, _)) = &mut self.base {
+            b.place(whole);
+            b.fade(veil);
+            changed |= b.commit();
+        }
         if let Some(g) = &mut self.ground {
             g.place(whole);
             g.fade(veil * self.ground_in.value());
@@ -905,14 +928,14 @@ impl Screen {
             }
         }
         let title = if t.win.title.is_empty() { t.name.clone() } else { t.win.title.clone() };
-        if t.label.as_ref().is_none_or(|l| l.1 .0 != size.0 || l.1 .1 != title) {
+        if t.label.as_ref().is_none_or(|l| l.1 .0 != size.0 || l.1 .1 != title || l.1 .2 != t.real) {
             let (lw, lh) = label_size(t.to.2, icon);
             if let Some(mut p) = stage.picture((lw * scale).round() as u32, (lh * scale).round() as u32) {
-                p.paint((lw as u32, lh as u32), scale, |cv| label(cv, text, t.app.as_deref(), &t.name, &title, (0.0, 0.0, lw, lh), icon));
+                p.paint((lw as u32, lh as u32), scale, |cv| label(cv, text, t.app.as_deref(), &t.name, &title, (0.0, 0.0, lw, lh), icon, t.real));
                 if let Some(f) = t.fly.as_mut().filter(|f| f.shown) {
                     f.label.show(&p);
                 }
-                t.label = Some((p, (size.0, title)));
+                t.label = Some((p, (size.0, title, t.real)));
             }
         }
     }
@@ -979,7 +1002,7 @@ impl Screen {
         order.sort_by_key(|&i| Some(self.tiles[i].win.id) == held);
         // Right under the surface each: the background, sent there last, would hide
         // them, so it goes first.
-        if let Some(g) = &mut self.ground {
+        for g in self.base.as_mut().map(|b| &mut b.0).into_iter().chain(&mut self.ground) {
             g.below_parent(&self.stage);
         }
         for &i in &order {
@@ -1028,7 +1051,7 @@ impl Screen {
                 s.commit();
             }
         }
-        for s in [&mut self.ground, &mut self.ring, &mut self.cross].into_iter().flatten() {
+        for s in [&mut self.ground, &mut self.ring, &mut self.cross].into_iter().flatten().chain(self.base.as_mut().map(|b| &mut b.0)) {
             s.commit();
         }
     }
@@ -1047,7 +1070,7 @@ impl Screen {
                     cv.draw_pixmap(0, 0, g.as_ref(), &how, Transform::from_scale(kx, ky), None);
                 }
                 None => {
-                    let mut c = c("palette.background");
+                    let mut c = c("overview.faded");
                     c.set_alpha(1.0);
                     cv.fill(c);
                 }
@@ -1062,10 +1085,10 @@ impl Screen {
         if listed.is_empty() {
             let a = self.plan.area;
             let (glyph, words) = if self.searching() { ("ui/search", t("lite.overview.nothing")) } else { ("ui/window", t("lite.overview.empty")) };
-            // Around the middle: a pane's state would hang under its top.
-            let h = self.empty.layout(text, "", 420.0);
-            let y = a.1 + ((a.3 - h) / 2.0).max(0.0);
-            self.empty.paint_in(cv, text, (a.0, (y - 24.0).max(a.1), a.2, h + 48.0), glyph, words, "");
+            let (x, y) = (a.0 + a.2 / 2.0, a.1 + a.3 / 2.0);
+            icon::draw(cv, glyph, x, y - 24.0, 52.0, fade(ink(), 0.5));
+            let words = text.fit(words, 16.0, Weight::Medium, a.2 - 32.0);
+            text.draw_center(cv, &words, x, (y + 32.0).round(), 16.0, Weight::Medium, ink());
         }
         let target = self.drag.as_ref().filter(|d| d.moving).and_then(|d| self.drop_at(d.at.0, d.at.1));
         for i in 0..self.desks.len() {
@@ -1125,7 +1148,7 @@ impl Screen {
         }
         let (lw, lh) = label_size(t.to.2, icon);
         let title = if t.win.title.is_empty() { &t.name } else { &t.win.title };
-        label(cv, text, t.app.as_deref(), &t.name, title, ((r.0 + (r.2 - lw) / 2.0).round(), r.1 + r.3 - icon / 2.0 - LABEL_TOP, lw, lh), icon);
+        label(cv, text, t.app.as_deref(), &t.name, title, ((r.0 + (r.2 - lw) / 2.0).round(), r.1 + r.3 - icon / 2.0 - LABEL_TOP, lw, lh), icon, t.real);
         if chosen {
             IconButton::new("ui/close").over_picture().paint(cv, Self::close_rect(r), hot);
         }
@@ -1159,10 +1182,10 @@ impl Screen {
         if on || aimed {
             fill_ring(cv, outset(r, 4.0, radius), outset(r, 1.5, radius), accent());
         } else {
-            fill_ring(cv, outset(r, 1.0, radius), outset(r, 0.0, radius), c("style.edge"));
+            fill_ring(cv, outset(r, 1.0, radius), outset(r, 0.0, radius), fade(ink(), 0.14));
         }
         let name = self.desk_name(i);
-        let color = if on { fg() } else { mix(c("palette.muted"), fg(), 0.45 + 0.55 * hover) };
+        let color = if on { ink() } else { mix(dim(), ink(), hover) };
         let weight = if on { Weight::Medium } else { Weight::Regular };
         let words = text.fit(&name, 12.5, weight, r.2 + 8.0);
         text.draw_center(cv, &words, r.0 + r.2 / 2.0, (r.1 + r.3 + 18.0).round(), 12.5, weight, color);
@@ -1192,7 +1215,7 @@ impl Screen {
                 }
                 None => p.fill(c("overview.tile")),
             }
-            self.small_fit = Some(p);
+            (self.small_fit, self.plus_fit) = (Some(p), None);
         }
         let mut pm = self.small_fit.clone()?;
         // Thumbs first: they borrow the tiles.
@@ -1236,15 +1259,25 @@ impl Screen {
         }
         let radius = mini_radius(r);
         let hover = self.fx.get(Hit::Plus);
+        // The desktop it will be, not there yet.
+        if let Some(p) = &self.small_fit {
+            let new = self.plus_fit.get_or_insert_with(|| {
+                let mut p = p.clone();
+                round_corners(&mut p, radius * self.scale);
+                p
+            });
+            let how = PixmapPaint { opacity: 0.45, ..PixmapPaint::default() };
+            cv.draw_device_pixmap(r.0, r.1, new.as_ref(), &how);
+        }
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, c("overview.desk"));
         lite_ui::widgets::highlight(cv, r, radius, 0.10, hover);
         if target == Some(Target::Plus) {
             fill_ring(cv, outset(r, 4.0, radius), outset(r, 1.5, radius), accent());
         } else {
-            fill_ring(cv, outset(r, 0.0, radius), outset(r, -1.0, radius), fade(fg(), 0.16));
+            fill_ring(cv, outset(r, 0.0, radius), outset(r, -1.0, radius), fade(ink(), 0.16));
         }
         let side = (r.3 * 0.34).clamp(16.0, 30.0);
-        icon::draw(cv, "ui/plus", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, side, mix(c("palette.muted"), fg(), 0.4 + 0.6 * hover));
+        icon::draw(cv, "ui/plus", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, side, mix(dim(), ink(), hover));
         access::add(cv, r, || Info::new(Role::Button, t("lite.overview.new")));
     }
 
@@ -1286,7 +1319,7 @@ fn pair<'a, T>(v: &'a mut [T], a: usize, b: usize) -> [&'a mut T; 2] {
 /// How far the ring reaches out of a window.
 const RING: f32 = 4.0;
 /// Air over the icon in a label's picture.
-const LABEL_TOP: f32 = 4.0;
+const LABEL_TOP: f32 = 8.0;
 
 /// A miniature with its name: what the pointer can press.
 fn mini_touch(r: R) -> R {
@@ -1300,6 +1333,16 @@ fn mini_radius(r: R) -> f32 {
 /// `r` grown by `d` on every side, with corners to match, for [`fill_ring`].
 fn outset(r: R, d: f32, radius: f32) -> (f32, f32, f32, f32, f32) {
     (r.0 - d, r.1 - d, r.2 + 2.0 * d, r.3 + 2.0 * d, (radius + d).max(0.0))
+}
+
+/// Text on the background, which is dark in every theme (as on the lock screen: a
+/// light veil over a wallpaper is only a gray one).
+fn ink() -> Color {
+    c("lock.text")
+}
+
+fn dim() -> Color {
+    c("lock.dim")
 }
 
 fn shadow_color() -> Color {
@@ -1316,29 +1359,38 @@ fn ring(cv: &mut Canvas, r: R) {
     fill_ring(cv, outset(r, RING, RADIUS), outset(r, RING - 3.0, RADIUS), accent());
 }
 
-/// The app's icon over the title.
-fn label(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, title: &str, r: R, icon: f32) {
+/// The app's icon over the title; without `badge` (a card shows the icon already) the
+/// title alone.
+#[allow(clippy::too_many_arguments)]
+fn label(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, title: &str, r: R, icon: f32, badge: bool) {
     let x = (r.0 + (r.2 - icon) / 2.0).round();
     let y = r.1 + LABEL_TOP;
-    soft_shadow(cv, (x + 2.0, y + 2.0, icon - 4.0, icon - 4.0, icon * 0.24), 8.0, 2.0, rgba(0, 0, 0, 0.35));
-    app_icon(cv, text, app, name, x, y, icon);
+    if badge {
+        // On a plate: an icon has to be seen on any window, white or black.
+        let round = icon * 0.28;
+        soft_shadow(cv, (x, y, icon, icon, round), 8.0, 2.0, rgba(0, 0, 0, 0.4));
+        let mut plate = c("overview.tile");
+        plate.set_alpha(1.0);
+        fill_rrect(cv, x, y, icon, icon, round, plate);
+        fill_ring(cv, (x, y, icon, icon, round), (x + 1.0, y + 1.0, icon - 2.0, icon - 2.0, round - 1.0), c("style.edge"));
+        let side = (icon * 0.7).round();
+        app_icon(cv, text, app, name, x + (icon - side) / 2.0, y + (icon - side) / 2.0, side);
+    }
+    let y = if badge { y } else { y - (icon * 0.25).round() };
     let words = text.fit(title, 13.0, Weight::Medium, r.2 - 6.0);
-    text.draw_center(cv, &words, r.0 + r.2 / 2.0, (y + icon + 18.0).round(), 13.0, Weight::Medium, fg());
+    text.draw_center(cv, &words, r.0 + r.2 / 2.0, (y + icon + 18.0).round(), 13.0, Weight::Medium, ink());
 }
 
 /// A window that has no picture: a card in its app's color with the icon.
 fn card(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, r: R, tint: Color, radius: f32) {
     let mut base = c("overview.tile");
     base.set_alpha(1.0);
-    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(base, tint, 0.22));
     // Light from above, as on glass.
-    let rows = 24;
-    for i in 0..rows {
-        let y = r.3 * i as f32 / rows as f32;
-        let k = 1.0 - i as f32 / rows as f32;
-        if radius <= 1.0 {
-            lite_ui::canvas::fill_rect(cv, r.0, r.1 + y, r.2, r.3 / rows as f32 + 0.5, fade(tint, 0.16 * k * k));
-        }
+    let stops = vec![GradientStop::new(0.0, mix(base, tint, 0.30)), GradientStop::new(1.0, mix(base, tint, 0.12))];
+    let light = LinearGradient::new(Point::from_xy(0.0, r.1), Point::from_xy(0.0, r.1 + r.3), stops, SpreadMode::Pad, Transform::identity());
+    if let (Some(shader), Some(shape)) = (light, rrect_path(r.0, r.1, r.2, r.3, radius)) {
+        let paint = Paint { shader, anti_alias: true, ..Paint::default() };
+        cv.fill_path(&shape, &paint, FillRule::Winding, Transform::identity(), None);
     }
     let side = (r.2.min(r.3) * 0.36).clamp(8.0, 112.0).round();
     app_icon(cv, text, app, name, (r.0 + (r.2 - side) / 2.0).round(), (r.1 + (r.3 - side) / 2.0).round(), side);

@@ -64,9 +64,9 @@ pub const SHELL: &[Entry] = &[
     Entry::color("power.poweroff", "#ff8076"),
     // Workspace overview: the shade over the blurred wallpaper and over a sharp one,
     // the place of a new workspace, a window that has no picture.
-    Entry::color("overview.backdrop", "@background/55%"),
-    Entry::color("overview.faded", "@background/68%"),
-    Entry::color("overview.desk", "@veil/10%"),
+    Entry::color("overview.backdrop", "#080a10/50%"),
+    Entry::color("overview.faded", "#080a10/60%"),
+    Entry::color("overview.desk", "#ffffff/7%"),
     Entry::color("overview.tile", "@panel"),
     // Lock screen: always over the darkened wallpaper, in every theme.
     Entry::color("lock.shade", "#080a10/42%"),
