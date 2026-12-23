@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Показване на колоните",
   "lite.office.openLink": "Отваряне на връзката",
   "lite.office.linkFailed": "Тази връзка не може да се отвори",
-  "lite.office.notAllowed": "Тази клетка не приема тази стойност"
+  "lite.office.notAllowed": "Тази клетка не приема тази стойност",
+  "lite.office.chart.radar": "Радарна",
+  "lite.office.chart.scatter": "Точкова"
 }

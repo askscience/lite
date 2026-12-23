@@ -15,7 +15,7 @@ use lite_ui::text::{Metrics, Text, Weight};
 use lite_ui::tiny_skia::{Color, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Path, PathBuilder, Pattern, Pixmap, PixmapPaint, Point, RadialGradient, SpreadMode, Stroke, StrokeDash, Transform};
 use lite_ui::R;
 
-use crate::doc::{Pictures, State};
+use crate::deck::{Pictures, State};
 use crate::stage::{Show, Stage};
 
 /// Where a slide is painted and what it stands on.
@@ -344,6 +344,17 @@ pub fn slide(stage: &mut Stage, cv: &mut Canvas, text: &mut Text, st: &State, i:
     p.number.1 = first + more.src as i64;
     for (n, e) in s.elements.iter().enumerate() {
         element(stage, cv, text, &p, e, n, 0);
+    }
+}
+
+/// Paints what is on slide `i` alone, with nothing under it.
+#[allow(clippy::too_many_arguments)]
+pub fn objects(stage: &mut Stage, cv: &mut Canvas, text: &mut Text, st: &State, i: usize, pictures: &Pictures, r: R, show: &Show) {
+    let (Some(design), Some(s)) = (st.design.as_deref(), st.slides.get(i)) else { return };
+    stage.point = design.point as f32;
+    let page = Page { design, pictures, r, z: r.2 / 640.0, number: (0, 0), show };
+    for (n, e) in s.elements.iter().enumerate() {
+        element(stage, cv, text, &page, e, n, 0);
     }
 }
 
@@ -700,17 +711,32 @@ fn table(stage: &mut Stage, cv: &mut Canvas, text: &mut Text, page: &Page, e: &E
 fn chart(cv: &mut Canvas, text: &mut Text, page: &Page, c: &Chart, b: R) {
     let z = page.z;
     let r = (page.r.0 + b.0 * z, page.r.1 + b.1 * z, b.2 * z, b.3 * z);
-    let kind = match c.kind.as_str() {
+    let drawn = |k: &str| match k {
         "bar" => plot::Kind::Bar,
         "line" => plot::Kind::Line,
         "area" => plot::Kind::Area,
         "pie" => plot::Kind::Pie,
         "doughnut" => plot::Kind::Ring,
         "scatter" => plot::Kind::Scatter,
+        "radar" => plot::Kind::Radar,
         _ => plot::Kind::Column,
     };
+    let kind = drawn(&c.kind);
     let _page = lite_ui::theme::unscaled();
-    let series: Vec<plot::Series> = c.series.iter().map(|s| plot::Series { name: s.name.clone(), values: s.values.clone() }).collect();
+    let mut series: Vec<plot::Series> = c.series.iter().map(|s| plot::Series { name: s.name.clone(), values: s.values.clone() }).collect();
+    if c.shares {
+        plot::shares(&mut series);
+    }
+    let up: Vec<plot::Axis> = c.up.iter().map(|a| plot::Axis { title: a.title.clone(), ends: a.ends }).collect();
+    let second: Vec<bool> = c.series.iter().map(|s| s.second).collect();
+    let mute: Vec<bool> = c.series.iter().map(|s| s.mute).collect();
+    let joined: Vec<bool> = c.series.iter().map(|s| s.joined).collect();
+    let kinds: Vec<plot::Kind> = c.series.iter().map(|s| if s.kind.is_empty() { kind } else { drawn(&s.kind) }).collect();
+    let says = match c.says.as_str() {
+        "value" => plot::Says::Value,
+        "percent" => plot::Says::Percent,
+        _ => plot::Says::Nothing,
+    };
     let n = c.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     let names: Vec<String> = (0..n).map(|i| c.names.get(i).cloned().unwrap_or_else(|| (i + 1).to_string())).collect();
     let round = matches!(kind, plot::Kind::Pie | plot::Kind::Ring);
@@ -719,7 +745,7 @@ fn chart(cv: &mut Canvas, text: &mut Text, page: &Page, c: &Chart, b: R) {
     let xs: Vec<Vec<f64>> = c.series.iter().map(|s| s.xs.clone()).collect();
     // The ground under it: its own fill, or the slide's.
     let (ink, ground) = (color(page.design.colors[0]), color(page.design.colors[1]));
-    plot::paint(cv, text, r, &Plot { kind, title: &c.title, categories: &names, series: &series, colors: &colors, stacked: c.stacked, legend: c.legend, xs: &xs }, ground, ink, z, &|n| format!("{n}"), "");
+    plot::paint(cv, text, r, &Plot { kind, title: &c.title, categories: &names, series: &series, colors: &colors, stacked: c.stacked, legend: c.legend, xs: &xs, across: &c.across, up: &up, second: &second, kinds: &kinds, says, mute: &mute, joined: &joined, along: c.along, flip: (kind == plot::Kind::Bar) != c.reversed }, ground, ink, z, &|n| format!("{n}"), "");
 }
 
 /// Strokes a path, with its ends.

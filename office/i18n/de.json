@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Spalten einblenden",
   "lite.office.openLink": "Link öffnen",
   "lite.office.linkFailed": "Dieser Link lässt sich nicht öffnen",
-  "lite.office.notAllowed": "Diese Zelle nimmt den Wert nicht an"
+  "lite.office.notAllowed": "Diese Zelle nimmt den Wert nicht an",
+  "lite.office.chart.radar": "Netz",
+  "lite.office.chart.scatter": "Punkte"
 }

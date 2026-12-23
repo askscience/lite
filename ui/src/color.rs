@@ -27,6 +27,22 @@ pub fn over(base: Color, top: Color) -> Color {
     Color::from_rgba(l(base.red(), top.red()), l(base.green(), top.green()), l(base.blue(), top.blue()), 1.0).unwrap_or(base)
 }
 
+/// How light `c` looks, 0 to 1 (WCAG's relative luminance).
+fn light(c: Color) -> f32 {
+    let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * l(c.red()) + 0.7152 * l(c.green()) + 0.0722 * l(c.blue())
+}
+
+/// A document's color `c` on a dark ground of the theme, which it was not chosen for: as
+/// much lighter as it takes to read it. On a light ground it stays as it is.
+pub fn readable(c: Color, ground: Color) -> Color {
+    let under = light(ground);
+    if under > 0.18 {
+        return c;
+    }
+    (0..=10).map(|i| mix(c, Color::WHITE, i as f32 / 10.0)).find(|c| (light(*c) + 0.05) / (under + 0.05) >= 4.0).unwrap_or(Color::WHITE)
+}
+
 /// Hue (0..360), saturation and value (0..=1) of `c`; alpha is left out.
 pub fn to_hsv(c: Color) -> (f32, f32, f32) {
     let (r, g, b) = (c.red(), c.green(), c.blue());
@@ -73,6 +89,15 @@ pub fn hsv_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_letters_read_on_a_dark_ground() {
+        let (dark, blue) = (rgba(27, 28, 38, 1.0), rgba(0, 0, 255, 1.0));
+        assert!(readable(blue, dark).red() > 0.2);
+        assert_eq!(readable(blue, Color::WHITE), blue);
+        let yellow = rgba(255, 230, 0, 1.0);
+        assert_eq!((readable(yellow, dark), readable(yellow, Color::WHITE)), (yellow, yellow));
+    }
 
     #[test]
     fn hsv_round_trip() {

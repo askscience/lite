@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Näytä sarakkeet",
   "lite.office.openLink": "Avaa linkki",
   "lite.office.linkFailed": "Linkkiä ei voi avata",
-  "lite.office.notAllowed": "Solu ei hyväksy tätä arvoa"
+  "lite.office.notAllowed": "Solu ei hyväksy tätä arvoa",
+  "lite.office.chart.radar": "Säteittäinen",
+  "lite.office.chart.scatter": "Piste"
 }

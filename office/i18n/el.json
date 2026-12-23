@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Εμφάνιση στηλών",
   "lite.office.openLink": "Άνοιγμα συνδέσμου",
   "lite.office.linkFailed": "Αυτός ο σύνδεσμος δεν ανοίγει",
-  "lite.office.notAllowed": "Αυτό το κελί δεν δέχεται αυτήν την τιμή"
+  "lite.office.notAllowed": "Αυτό το κελί δεν δέχεται αυτήν την τιμή",
+  "lite.office.chart.radar": "Ραντάρ",
+  "lite.office.chart.scatter": "Διασπορά"
 }

@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Uri l-kolonni",
   "lite.office.openLink": "Iftaħ il-link",
   "lite.office.linkFailed": "Din il-link ma tistax tinfetaħ",
-  "lite.office.notAllowed": "Din iċ-ċella ma taċċettax dak il-valur"
+  "lite.office.notAllowed": "Din iċ-ċella ma taċċettax dak il-valur",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Tixrid"
 }

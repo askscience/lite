@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Mostrar columnas",
   "lite.office.openLink": "Abrir enlace",
   "lite.office.linkFailed": "No se puede abrir este enlace",
-  "lite.office.notAllowed": "Esta celda no admite ese valor"
+  "lite.office.notAllowed": "Esta celda no admite ese valor",
+  "lite.office.chart.radar": "Radial",
+  "lite.office.chart.scatter": "Dispersión"
 }

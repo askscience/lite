@@ -70,5 +70,7 @@
   "lite.office.showColumns": "Показати стовпці",
   "lite.office.openLink": "Відкрити посилання",
   "lite.office.linkFailed": "Не вдалося відкрити це посилання",
-  "lite.office.notAllowed": "Ця клітинка не приймає таке значення"
+  "lite.office.notAllowed": "Ця клітинка не приймає таке значення",
+  "lite.office.chart.radar": "Пелюсткова",
+  "lite.office.chart.scatter": "Точкова"
 }
