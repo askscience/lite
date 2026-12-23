@@ -30,6 +30,8 @@ pub struct Canvas<'a> {
 
 thread_local! {
     static PAINT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+    /// Device pixels of the largest surface painted so far.
+    static PAINT_PIXELS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The scale of the surface being painted (or last painted): for code that
@@ -38,8 +40,18 @@ pub fn paint_scale() -> f32 {
     PAINT_SCALE.with(|s| s.get())
 }
 
-pub(crate) fn set_paint_scale(s: f32) {
+/// Bytes a cache of pictures made for the screen may keep: `floor`, or twice
+/// the largest surface painted so far when that is more. What a window shows at
+/// once always fits: under a fixed limit a large HiDPI window threw out pictures
+/// still on show, asked for them again, and they flickered without end.
+pub fn picture_budget(floor: usize) -> usize {
+    floor.max(PAINT_PIXELS.with(|p| p.get()).saturating_mul(4 * 2))
+}
+
+/// A surface of `dw` x `dh` device pixels at scale `s` is about to be painted.
+pub(crate) fn set_paint_target(s: f32, dw: u32, dh: u32) {
     PAINT_SCALE.with(|c| c.set(s));
+    PAINT_PIXELS.with(|p| p.set(p.get().max(dw as usize * dh as usize)));
 }
 
 pub fn paint(color: Color) -> Paint<'static> {
@@ -681,6 +693,15 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
 mod tests {
     use super::*;
     use resvg::tiny_skia::Pixmap;
+
+    #[test]
+    fn pictures_on_show_always_fit() {
+        // A maximised window on a 3072 x 1920 screen, then a small menu.
+        assert_eq!(picture_budget(6 << 20), 6 << 20);
+        set_paint_target(2.0, 3072, 1920);
+        set_paint_target(2.0, 300, 200);
+        assert_eq!(picture_budget(6 << 20), 3072 * 1920 * 4 * 2);
+    }
 
     #[test]
     fn fill_px_writes_every_pixel() {

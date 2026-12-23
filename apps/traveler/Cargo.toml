@@ -1,6 +1,6 @@
 [package]
 name = "lite-traveler"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2021"
 description = "Maps, directions and turn-by-turn navigation, trip tracking and travel tools for the assistant"
 license = "GPL-3.0-only"

@@ -277,11 +277,12 @@ impl Thumbs {
 
     /// Drops the least recently used pixmaps past the budgets.
     fn trim(&mut self) {
-        if self.bytes > BUDGET {
+        let budget = lite_ui::canvas::picture_budget(BUDGET);
+        if self.bytes > budget {
             let mut by_age: Vec<(u64, Key)> = self.cache.iter().map(|(k, (_, used))| (*used, *k)).collect();
             by_age.sort_unstable();
             for (_, k) in by_age {
-                if self.bytes <= BUDGET * 3 / 4 {
+                if self.bytes <= budget * 3 / 4 {
                     break;
                 }
                 if let Some((pm, _)) = self.cache.remove(&k) {

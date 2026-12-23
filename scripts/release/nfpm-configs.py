@@ -173,9 +173,9 @@ def main():
 
     spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text())
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
-    apps = app_packages()
+    apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold")]
     extras = sorted(EXTRA_PROGRAMS)
-    unknown = set(pkgs) - set(apps) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + ["lite-session", "lite-icons"]

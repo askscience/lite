@@ -477,7 +477,7 @@ impl Surface {
 
     fn paint_area(&mut self, d: IRect, paint: &mut impl FnMut(&mut Canvas)) {
         let (w, h, s) = (self.w, self.h, self.s);
-        crate::canvas::set_paint_scale(s);
+        crate::canvas::set_paint_target(s, self.dw, self.dh);
         let dw = self.dw;
         let stride = dw as usize * 4;
         if d.x == 0 && d.w == dw {

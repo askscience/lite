@@ -451,7 +451,9 @@ compositor:
   `canvas::paint_scale()` tells code that prepares pictures outside a canvas
   (covers, app icons) the scale of the surface being painted;
   `widgets::icon_tile`, `media::artwork` and `lite_core::theme::app_icon`
-  use the device size when the picture has it.
+  use the device size when the picture has it. A cache of such pictures takes
+  its limit from `canvas::picture_budget(floor)`: never less than what the
+  window can show, or the pictures on show flicker.
 - Code that writes `cv.data_mut()` itself works in device pixels:
   `origin()`, `raw_width()` and `raw_height()` are device pixels.
 - `Canvas::scaled(pm, ox, oy, w, h, scale)` makes a canvas for a layer at the

@@ -629,6 +629,10 @@ binary 22.8 MB.
 
 ## Versions
 
+An app that is still being finished carries `hold = true` in
+`packaging/packages.toml`: it is built and tested with the rest, but has no
+package and is not in the store's catalog.
+
 Each crate has its own version in its `Cargo.toml`; lite-session's is in
 `session/VERSION.toml`. Raise only the version of what changed. An app that
 needs a newer lite-ui or lite-core raises the `version` of that dependency.

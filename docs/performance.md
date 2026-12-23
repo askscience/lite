@@ -600,7 +600,7 @@ the Atom, three at most), most urgent first: the window lists the pages on
 screen on every scroll, at the zoom shown, and the pool drops what scrolled
 away. A page first shows its 96 px thumbnail scaled up, then the sharp
 render; pages over 3 megapixels come in 512 px tiles. Rendered pages are kept
-within 28 MB (about seven A4 pages at 120%), thumbnails within 6 MB, both
+within 28 MB (about seven A4 pages at 120%; more in a large window, `picture_budget`), thumbnails within 6 MB, both
 LRU. Opening reads only the page sizes; text, outline and comments are read
 in the background. The heap is trimmed (`malloc_trim`) when the workers go
 idle. `LITE_PDF_TIMING=1` prints the timings to stderr. Measured on the
@@ -793,7 +793,8 @@ playing and shown; the widgets only the progress strip, once a second;
 nothing runs while paused. The indexer runs at nice 19 in the idle I/O
 class, sleeps as long as each batch took, and follows the folders with
 inotify. Covers are decoded by a worker (JPEG at a DCT scale) at the size
-drawn, kept within 6 MB and on disk (40 MB); pictures get their own mappings
+drawn, kept within 6 MB, or twice the window's pixels when that is more
+(`lite_ui::canvas::picture_budget`: what is on show never throws itself out), and on disk (40 MB); pictures get their own mappings
 and the heap is trimmed after a listing and after the network answers
 (glibc; two malloc arenas). Measured on the development laptop (i9-9980HK,
 release build, headless sway at 1024 x 600, `LITE_AUDIO=null` except where

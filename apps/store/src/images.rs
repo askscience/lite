@@ -160,7 +160,8 @@ impl Images {
                 }
             }
         }
-        while self.bytes > BUDGET && self.cache.len() > 1 {
+        let budget = lite_ui::canvas::picture_budget(BUDGET);
+        while self.bytes > budget && self.cache.len() > 1 {
             let Some(old) = self.cache.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| k.clone()) else { break };
             if let Some((pm, _)) = self.cache.remove(&old) {
                 self.bytes -= pm.data().len();
