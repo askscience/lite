@@ -429,9 +429,14 @@ pub const KINDS: &[Kind] = &[
 /// Under every name a type has: another program may ask by any of them.
 pub fn all_names<S: AsRef<str>>(mimes: impl IntoIterator<Item = S>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for n in mimes.into_iter().flat_map(|m| mime::names(m.as_ref())) {
-        if !out.contains(&n) {
-            out.push(n);
+    for m in mimes {
+        let m = m.as_ref();
+        for n in mime::names(m) {
+            // 3GP's other names are of sounds too: those are not the video app's.
+            let other = m.starts_with("video/") && n.starts_with("audio/");
+            if !other && !out.contains(&n) {
+                out.push(n);
+            }
         }
     }
     out

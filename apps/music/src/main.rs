@@ -514,6 +514,8 @@ pub struct Music {
     pub toast_new: bool,
     pub empty: Empty,
     pub progress_due: Option<Instant>,
+    /// The player was asked how it is (once, when messages reach the window).
+    pub asked: bool,
     /// Discover's last lists, for the menus.
     pub dtracks: Vec<DTrack>,
     pub dcolls: Vec<DCollection>,
@@ -588,6 +590,7 @@ impl Music {
             toast_new: false,
             empty: Empty::default(),
             progress_due: None,
+            asked: false,
             dtracks: Vec::new(),
             dcolls: Vec::new(),
             stations: Vec::new(),
@@ -1097,6 +1100,12 @@ impl App for Music {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        if !self.asked {
+            // A player started just before this window (`lite-music <file>`)
+            // told its state when nobody was listening yet.
+            self.asked = true;
+            app::send(proto::PLAYER, "state");
+        }
         if self.search_due.is_some_and(|due| now >= due) {
             self.search_due = None;
             self.run_search(cx);
