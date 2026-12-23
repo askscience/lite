@@ -797,9 +797,7 @@ impl Screen {
             return;
         }
         let Some((mut s, mut p)) = self.stage.sprite().zip(self.stage.picture(4, 4)) else { return };
-        let mut dark = c("overview.backdrop");
-        dark.set_alpha(1.0);
-        p.paint((4, 4), 1.0, |cv| cv.fill(dark));
+        p.paint((4, 4), 1.0, |cv| cv.fill(dark()));
         s.show(&p);
         s.below_parent(&self.stage);
         self.base = Some((s, p));
@@ -1222,7 +1220,7 @@ impl Screen {
                     let how = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
                     p.draw_pixmap(0, 0, big.as_ref(), &how, Transform::from_scale(w as f32 / big.width() as f32, h as f32 / big.height() as f32), None);
                 }
-                None => p.fill(c("overview.tile")),
+                None => p.fill(dark()),
             }
             (self.small_fit, self.plus_fit) = (Some(p), None);
         }
@@ -1352,6 +1350,13 @@ fn ink() -> Color {
 
 fn dim() -> Color {
     c("lock.dim")
+}
+
+/// What stands where the background is not there yet.
+fn dark() -> Color {
+    let mut c = c("overview.backdrop");
+    c.set_alpha(1.0);
+    c
 }
 
 fn shadow_color() -> Color {

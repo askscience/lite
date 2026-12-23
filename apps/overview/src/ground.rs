@@ -36,6 +36,7 @@ pub struct Look {
     pub shade: Color,
 }
 
+#[derive(Clone)]
 pub struct Ground {
     /// The whole surface: of its size in device pixels when sharp, else small.
     pub large: Pixmap,
@@ -189,8 +190,9 @@ pub fn get(look: Look) -> Receiver<Ground> {
     }
     std::thread::spawn(move || {
         if let Some(g) = look.make() {
+            // Shown first: a slow disk holds nothing up.
+            let _ = tx.send(g.clone());
             let _ = look.save(&g);
-            let _ = tx.send(g);
         }
     });
     rx
