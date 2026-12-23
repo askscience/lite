@@ -67,8 +67,10 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `assistant` | show the Assistant page | lite-chat (settings button), `lite-settings assistant` |
 | lite-settings | `background` | show the wallpapers, on the Appearance page | lite-background (the desktop's menu) |
 | lite-settings | `music` | show who writes AI songs, on the Assistant page | lite-studio (its AI song page) |
+| lite-settings | `downloads` | a download of a model moved or ended: read where it is again | `lite-settings --models-daemon` |
 | lite-settings | `sync status` | the state of sync is new: read it again ([Sync](#sync)) | lite-sync |
 | lite-sync | `on`, `pair`, `item …`, … | see [Sync](#sync) | lite-settings (Sync page), `lite-sync <message>` |
+| lite-models | an `Ask` as JSON (`{"add": …}`, `{"pause": ID}`, `{"resume": ID}`, `{"cancel": ID}`), `ping` | the downloads of YuE2 and Qwen3-TTS ([ai.md](ai.md#downloads)); nothing (is it running?) | lite-settings (Assistant and Voice pages) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
 | lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
