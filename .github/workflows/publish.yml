@@ -74,7 +74,8 @@ jobs:
           compression-level: 0
 
   # lite-swayfx: SwayFX links the system's libraries, so it is built in each
-  # distribution's own container (packaging/swayfx/build.sh, about 3 to 5
+  # distribution's own container (the oldest Fedora still supported: what it
+  # links is there in the newer ones too; packaging/swayfx/build.sh, about 3 to 5
   # minutes each). Kept in the Actions cache per format, distribution release
   # and build script: a release that changes neither only restores it.
   swayfx:
@@ -86,7 +87,7 @@ jobs:
           - format: deb
             image: debian:13
           - format: rpm
-            image: fedora:latest
+            image: fedora:43
           - format: apk
             image: alpine:3.24
     steps:
@@ -142,7 +143,7 @@ jobs:
           - format: deb
             image: debian:13
           - format: rpm
-            image: fedora:latest
+            image: fedora:43
           - format: apk
             image: alpine:3.24
     steps:
@@ -383,8 +384,9 @@ jobs:
   repo:
     needs: [build, swayfx, browser, games, games-musl]
     runs-on: ubuntu-latest
-    # Fedora's mirrors take from 3 to 30 minutes for the same packages.
-    timeout-minutes: 75
+    # Fedora's mirrors take from 3 to 30 minutes for the same packages, and it
+    # is tested on two releases.
+    timeout-minutes: 120
     strategy:
       matrix:
         include:
@@ -483,8 +485,13 @@ jobs:
           set -eu
           python3 -m http.server 8000 --bind 127.0.0.1 --directory work/site >/dev/null 2>&1 &
           sleep 1
-          docker run --rm --network host -v "$PWD:$PWD:ro" -w "$PWD" "$IMAGE" \
-            "$PWD/scripts/release/smoke-test.sh" "$FORMAT" "http://127.0.0.1:8000$DIR" "$PWD/work/site$DIR"
+          # Fedora: the oldest supported release too, whose libraries differ.
+          [ "$FORMAT" != rpm ] || IMAGE="$IMAGE fedora:43"
+          for i in $IMAGE; do
+            echo "== $i"
+            docker run --rm --network host -v "$PWD:$PWD:ro" -w "$PWD" "$i" \
+              "$PWD/scripts/release/smoke-test.sh" "$FORMAT" "http://127.0.0.1:8000$DIR" "$PWD/work/site$DIR"
+          done
 
       - if: needs.build.outputs.publish == 'true'
         uses: actions/upload-artifact@v4

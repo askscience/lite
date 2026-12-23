@@ -351,7 +351,7 @@ jobs:
           - format: deb
             image: debian:13
           - format: rpm
-            image: fedora:latest
+            image: fedora:43
           - format: apk
             image: alpine:3.24
     steps:

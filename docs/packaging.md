@@ -289,7 +289,7 @@ wayland), so it is built in each distribution's own container by
 [`packaging/swayfx/build.sh`](../packaging/swayfx/build.sh):
 
 ```sh
-packaging/swayfx/build.sh deb|rpm|apk OUT    # as root in debian:13, fedora, alpine:3.24
+packaging/swayfx/build.sh deb|rpm|apk OUT    # as root in debian:13, fedora:43, alpine:3.24
 # OUT/lite-swayfx-<version>-<fmt>.tar.gz   the files, laid out from /
 # OUT/lite-swayfx-<version>-<fmt>.depends  what the programs link, one per line
 ```
@@ -299,17 +299,22 @@ The pins (sources checked by SHA-256, in the script):
 | Format | SwayFX | scenefx | wlroots | Why |
 |---|---|---|---|---|
 | deb (Debian 13) | 0.5.3 (sway 1.11) | 0.4.1 | 0.19.3, built in | Debian 13 has wayland 1.23 and libdrm 2.4.124, older than SwayFX 0.6 needs (1.24, 2.4.129), and wlroots 0.18 only |
-| rpm (Fedora 45) | 0.6.2 (sway 1.12) | 0.5 | Fedora's 0.20.x | Fedora ships the same wlroots series |
+| rpm (Fedora 43 and newer) | 0.6.2 (sway 1.12) | 0.5 | 0.20.3, built in | One package for every Fedora, and each has a wlroots of another series |
 | apk (Alpine 3.24) | 0.6.2 (sway 1.12) | 0.5 | 0.20.3, built in | Alpine 3.24 has wlroots 0.19 only |
 
 - Everything goes in `/usr/lib/lite/swayfx` (prefix of the meson build) plus
   `/usr/bin/lite-swayfx`, which puts that `bin/` first on `PATH` (so the
   `swaymsg` and `swaynag` sway runs are SwayFX's) and runs its `sway`. The
   distribution's sway is never touched; both can be installed.
+- The Fedora package is built in the oldest Fedora still supported
+  (`fedora:43`; raise it in `publish.yml` and `check.yml` when that one ends):
+  what it links there is in the newer ones too, not the other way round. The
+  install test runs on that release and on `fedora:latest`. lite-browser's
+  package follows the same rule.
 - scenefx is in no distribution and is always linked in statically. wlroots is
-  the distribution's when it has the series SwayFX needs (any patch release:
-  same ABI), else built in statically; the distribution's other wlroots is
-  then removed from the build container, or scenefx would link both. The
+  Alpine's when it has the series SwayFX needs (any patch release: same ABI),
+  else built in statically; a wlroots of another series is then removed from
+  the build container, or scenefx would link both. The
   static wlroots and scenefx both define two wlroots-internal helpers (the
   same code; the shared libwlroots hides them), so the link takes
   `--allow-multiple-definition`.
@@ -352,7 +357,7 @@ against that distribution's Qt. So it is the one app built per distribution,
 by [`packaging/browser/build.sh`](../packaging/browser/build.sh):
 
 ```sh
-packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora, alpine:3.24
+packaging/browser/build.sh deb|rpm|apk OUT   # as root in debian:13, fedora:43, alpine:3.24
 # OUT/lite-browser-<version>-<fmt>.tar.gz   the files, laid out from /
 # OUT/lite-browser-<version>-<fmt>.depends  the system packages it needs
 ```

@@ -19,8 +19,9 @@
 # so it never conflicts with the distribution's own sway.
 #
 # wlroots and scenefx are built into the sway binary as static libraries
-# unless the distribution ships the exact wlroots series the pinned SwayFX
-# needs (Fedora does); scenefx is in no distribution. Xwayland is off, as in
+# unless Alpine ships the exact wlroots series the pinned SwayFX needs.
+# Fedora's never counts: one package serves every Fedora, and each has a
+# wlroots of another series; scenefx is in no distribution. Xwayland is off, as in
 # Lite's sway config. See docs/packaging.md#swayfx.
 set -eu
 umask 022
@@ -76,8 +77,6 @@ rpm)
         wayland-devel wayland-protocols-devel libdrm-devel libxkbcommon-devel libinput-devel libevdev-devel \
         libseat-devel pixman-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGLES-devel libdisplay-info-devel \
         hwdata-devel systemd-devel json-c-devel pcre2-devel cairo-devel pango-devel file >/dev/null
-    # The distribution's wlroots, when it has the series (used if new enough).
-    dnf install -y -q --setopt=install_weak_deps=False "pkgconfig(wlroots-$WLR_SERIES)" >/dev/null 2>&1 || true
     ;;
 apk)
     apk add -q curl patch build-base meson ninja pkgconf wayland-dev wayland-protocols libdrm-dev libxkbcommon-dev \
@@ -115,7 +114,7 @@ done
 # patch release: same ABI), else built in. A distribution wlroots of another
 # version must not be visible to meson then, or scenefx would link it next
 # to the built-in one.
-if pkg-config --atleast-version="$WLR_SERIES.0" "wlroots-$WLR_SERIES" 2>/dev/null; then
+if [ "$FMT" != rpm ] && pkg-config --atleast-version="$WLR_SERIES.0" "wlroots-$WLR_SERIES" 2>/dev/null; then
     WLR_FROM="system $(pkg-config --modversion "wlroots-$WLR_SERIES")"
     tar -xzf "$WORK/wlroots-$WLROOTS.tar.gz" -C "$WORK" "wlroots-$WLROOTS/LICENSE"
     WLR_LICENSE="$WORK/wlroots-$WLROOTS/LICENSE"
