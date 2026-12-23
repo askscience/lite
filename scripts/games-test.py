@@ -273,13 +273,19 @@ def happywalk(a):
 
 
 def leave(p):
-    """Out of a room: backwards from where one comes in, to the mat."""
-    if 'room "town"' in p.case():
-        return True
-    p.keys.do(f"down {S}")
-    out = until(lambda: 'room "town"' in p.case(), 90)
-    p.keys.do(f"up {S}")
-    return out
+    """Out of a room: a tap on its doormat."""
+    mats = {"office": (505, 565), "shop": (450, 608), "home": (440, 684)}
+    for _ in range(3):
+        room = re.search(r'room "(\w+)"', p.case()).group(1)
+        if room == "town":
+            return True
+        # The chat lies over the mat of a home while somebody is near.
+        if 'with null' not in p.case():
+            p.click(400, 300)
+            time.sleep(3)
+        p.click(*mats[room])
+        until(lambda: 'room "town"' in p.case(), 30)
+    return 'room "town"' in p.case()
 
 
 def walking(p):
