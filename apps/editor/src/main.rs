@@ -336,11 +336,11 @@ impl Editor {
 
     pub fn toast(&mut self, cx: &mut Cx<Self>, msg: String, error: bool) {
         if let Some(r) = self.toast.rect {
-            cx.mark_area(self.id, inflate(r, 4.0));
+            cx.mark_area(self.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
         }
         self.toast.show(msg, error);
         let r = self.toast.place(&self.text, self.w, self.h);
-        cx.mark_area(self.id, inflate(r, 4.0));
+        cx.mark_area(self.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
     }
 
     // ---------- Tabs ----------
@@ -1314,7 +1314,7 @@ impl App for Editor {
         }
         if self.toast.expire(now) {
             if let Some(r) = self.toast.rect {
-                cx.mark_area(self.id, inflate(r, 4.0));
+                cx.mark_area(self.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
             }
         }
         if self.find_due.is_some_and(|t| now >= t) {

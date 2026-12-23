@@ -332,11 +332,11 @@ impl Main {
     pub fn toast(&mut self, cx: &mut Cx<Self>, wi: usize, msg: String, error: bool) {
         let w = &mut self.wins[wi];
         if let Some(r) = w.toast.rect {
-            cx.mark_area(w.id, inflate(r, 4.0));
+            cx.mark_area(w.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
         }
         w.toast.show(msg, error);
         let r = w.toast.place(&self.text, w.w, w.h);
-        cx.mark_area(w.id, inflate(r, 4.0));
+        cx.mark_area(w.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
     }
 
     /// Opens a window with one tab.
@@ -1060,7 +1060,7 @@ impl App for Main {
             }
             if w.toast.expire(now) {
                 if let Some(r) = w.toast.rect {
-                    cx.mark_area(w.id, inflate(r, 4.0));
+                    cx.mark_area(w.id, inflate(r, lite_ui::widgets::CARD_MARGIN));
                 }
             }
         }
