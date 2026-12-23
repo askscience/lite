@@ -539,6 +539,11 @@ impl Panels {
         self.hits[p as usize].iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, a)| *a)
     }
 
+    /// The buttons of a part and the middle of each, for tests.
+    pub fn buttons(&self, p: Part) -> impl Iterator<Item = (Act, (f32, f32))> + '_ {
+        self.hits[p as usize].iter().map(|(r, a)| (*a, (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)))
+    }
+
     // ---------- input ----------
 
     pub fn pointer(&mut self, at: Option<(f32, f32)>) {

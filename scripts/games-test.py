@@ -224,6 +224,15 @@ class Play:
         return found[-1] if found else ""
 
 
+    def button(self, name):
+        """Where a button of the notebook is now: `Go(0)`, `Accuse(1)`."""
+        for l in reversed(self.lines()):
+            if l.startswith("buttons Notebook: "):
+                found = re.search(re.escape(name) + r" (-?\d+) (-?\d+)", l)
+                return (int(found[1]), int(found[2])) if found else None
+        return None
+
+
 def notices(a):
     none = dict(VK_DRIVER_FILES="/nonexistent", __EGL_VENDOR_LIBRARY_DIRS="/nonexistent", LITE_GAME_SOFTWARE=None)
     slow = dict(VK_DRIVER_FILES=":".join(LAVAPIPE), LIBGL_ALWAYS_SOFTWARE="1", LITE_GAME_SOFTWARE=None)
@@ -273,18 +282,12 @@ def happywalk(a):
 
 
 def leave(p):
-    """Out of a room: a tap on its doormat."""
-    mats = {"office": (505, 565), "shop": (450, 608), "home": (440, 684)}
-    for _ in range(3):
-        room = re.search(r'room "(\w+)"', p.case()).group(1)
-        if room == "town":
+    """Out of a room: a tap on its doormat, which moves with the character."""
+    for at in ((507, 556), (450, 608), (440, 684), (505, 565)) * 3:
+        if 'room "town"' in p.case():
             return True
-        # The chat lies over the mat of a home while somebody is near.
-        if 'with null' not in p.case():
-            p.click(400, 300)
-            time.sleep(3)
-        p.click(*mats[room])
-        until(lambda: 'room "town"' in p.case(), 30)
+        p.click(*at)
+        until(lambda: 'room "town"' in p.case(), 10)
     return 'room "town"' in p.case()
 
 
@@ -344,19 +347,20 @@ def clip(p):
 
 
 def solve(p, model):
-    # The button that sends the character to a suspect, and the one that accuses.
-    row = lambda s: 183 + 42 * s
     culprit = None
     for s in range(3):
         if not check("back in the street", leave(p), p.case()):
             return
         before = len(model.asked)
-        p.click(1087, row(s))
+        go = until(lambda: p.button(f"Go({s})"), 20)
+        if not check(f"the way to suspect {s} is offered", go):
+            continue
+        p.click(*go)
         check(f"through suspect {s}'s door", until(lambda: 'room "town"' not in p.case(), 420), f"{p.case()} {p.fresh()}")
         there = lambda: re.search(rf'with "{s}"', p.case())
         # A tap on who stands to the left of the counter, or in the middle at home.
         time.sleep(1)
-        for at in ((262, 345), (440, 330)):
+        for at in ((262, 345), (440, 330), (560, 330)):
             p.click(*at)
             arrived = until(there, 25)
             if arrived:
@@ -378,8 +382,7 @@ def solve(p, model):
         return
     p.click(400, 200)  # the keys go back to the game
     p.shot("hw-accuse")
-    # The chat of the culprit is open: the notebook may have moved.
-    p.click(1138, row(culprit))
+    p.click(*p.button(f"Accuse({culprit})"))
     solved = until(lambda: '"solved"' in p.case(), 60)
     time.sleep(4)
     p.shot("hw-verdict")

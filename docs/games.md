@@ -154,7 +154,7 @@ go their own ways.
 
 | Variable | Effect |
 |---|---|
-| `LITE_HAPPYWALK_LOG=1` | the card, then every 3 s the frame rate, the slowest frame, the panels painted, what is drawn and where the character is; the case and who is spoken to when they change |
+| `LITE_HAPPYWALK_LOG=1` | the card, then every 3 s the frame rate, the slowest frame, the panels painted, what is drawn and where the character is; the case and who is spoken to when they change, and where the notebook's buttons are |
 | `LITE_HAPPYWALK_THREADS=1,2,3` | other thread counts for Happy Walk, `0` for Bevy's own |
 | `LITE_HAPPYWALK_SEED=N` | the town of that seed |
 | `LITE_HAPPYWALK_TEST=daytime:0.8:0,place:20:-14:1.5,siren:car_fire` | the calls LiteAura's page offers its tests |
