@@ -955,7 +955,7 @@ mod tests {
             q.tabs.iter_mut().flatten().for_each(|t| tenth(&mut t.pos));
             (q.indent_left_chars, q.indent_right_chars, q.indent_first_chars) = (None, None, None);
             q.space_after = q.space_after.filter(|x| *x != 0.0);
-            q.line_spacing = q.line_spacing.filter(|x| *x != wordcraft_doc::LineSpacing::Multiple(1.0));
+            q.line_spacing = q.line_spacing.filter(|x| *x != wordcraft_doc::props::LineSpacing::Multiple(1.0));
         }
         v
     }
