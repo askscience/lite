@@ -18,7 +18,7 @@ pub struct Conf {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
-    /// The assistant's name (the AI button menu's heading); empty: none.
+    /// The assistant's name (the assistant menu's heading); empty: none.
     pub name: String,
     /// Thinking asked for (the service may not have it).
     pub think: bool,

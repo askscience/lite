@@ -156,7 +156,7 @@ report two only: there the keys are the way, and `libinput list-devices` tells.
 | Wallpaper image | done | `lite-background picture FILE`; Settings, Appearance; the menus of the desktop, Files and Photos; animated GIF and WebP move | |
 | Desktop widgets | done | lite-widgets ([widgets.md](widgets.md)) | |
 | Theme editor | done | lite-theme | |
-| Dock: pinned, running, AI button, intellihide | done | lite-dock | |
+| Dock: pinned, running, the assistant, what plays, intellihide | done | lite-dock | |
 | Dock: badges, magnify | missing | the context menu is done; badges from apps' state, magnify as an animation of the icon size | S / M |
 | Startup splash (`bootScreen.js`) | n/a | sway starts in well under a second on the netbook; nothing to cover | |
 | Touch Bar (`touchbar*`) | n/a | MacBook hardware with its own driver; out of scope for sway on a netbook | |

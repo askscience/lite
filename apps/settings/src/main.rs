@@ -9,7 +9,7 @@
 //!
 //! Every change is saved at once: the shell settings to
 //! `~/.config/lite/settings.conf`, announced to the dock and the background
-//! (`reload`); the look's keys (`icons.*`, `orb.*`, `style.blur`,
+//! (`reload`); the look's keys (`icons.*`, `style.blur`,
 //! `style.window_opacity`, the theme) to the user's theme, which every running
 //! app follows; the language to `~/.config/lite/language`.
 //!
@@ -50,11 +50,9 @@ use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::data;
 use lite_ui::dialog::{DialogEvent, Prompt};
-use lite_ui::dots::now_ms;
 use lite_ui::field::{self, FieldEvent, TextField, SEARCH_H};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter, Options};
 use lite_ui::menu::Menu;
-use lite_ui::orb::Orb;
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
 use lite_ui::tiny_skia::Pixmap;
@@ -121,7 +119,6 @@ pub const SWITCHES: [Switch; 19] = [
 /// A slider of the pages.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Slider {
-    OrbRadius,
     Opacity,
     Volume,
     Brightness,
@@ -189,10 +186,6 @@ pub enum Hit {
     /// An icon set (`icon::SETS`).
     IconSet(usize),
     Pin(usize),
-    /// The AI button's plate (`orb::STYLES`), effect, what it reacts to.
-    OrbStyle(usize),
-    OrbEffect(usize),
-    OrbReact(usize),
     WidgetsEdit,
     WidgetsAdd,
     SoundDevices,
@@ -299,9 +292,6 @@ pub struct View {
     /// Each icon set's preview glyphs, and the theme generation they were drawn for.
     pub previews: Vec<Vec<Option<Pixmap>>>,
     pub previews_gen: u64,
-    /// The AI button's preview: LiteAura's demo exchange, looped while it shows.
-    pub orb: Orb,
-    pub orb_at: Option<R>,
     /// The sliders' tracks (x0, x1) and the one being dragged with its value.
     pub tracks: [(f32, f32); 10],
     pub drag: Option<(Slider, f32)>,
@@ -344,7 +334,7 @@ pub fn set_theme_key(key: &str, v: Value) {
 }
 
 /// Makes theme `id` the base of the user's theme, keeping the user's own keys
-/// (icons, the AI button, glass), as lite-theme's list does.
+/// (icons, glass), as lite-theme's list does.
 fn set_theme_base(id: &str) {
     let t = theme::current();
     if let Err(e) = theme::write_user(id, t.user_values()) {
@@ -1257,9 +1247,6 @@ impl SettingsApp {
             Some(Hit::Blur(i)) => return set_theme_key("style.blur", Value::String(lite_ui::glass::BLUR[i].into())),
             Some(Hit::ContentColor(i)) => return set_theme_key("style.content_color", Value::String(lite_ui::tint::STRENGTHS[i].into())),
             Some(Hit::IconSet(i)) => return set_theme_key("icons.set", Value::String(icon::SETS[i].to_string())),
-            Some(Hit::OrbStyle(i)) => return set_theme_key("orb.style", Value::String(lite_ui::orb::STYLES[i].into())),
-            Some(Hit::OrbEffect(i)) => return set_theme_key("orb.effect", Value::String(lite_ui::dots::Effect::NAMES[i].into())),
-            Some(Hit::OrbReact(i)) => return set_theme_key("orb.react", Value::String(lite_ui::dots::React::NAMES[i].into())),
             Some(Hit::Slider(sl)) => {
                 let v = self.v.slider_at(sl, x);
                 self.slide(cx, sl, v);
@@ -1312,20 +1299,12 @@ impl SettingsApp {
     /// A slider pressed or dragged to `v`.
     fn slide(&mut self, cx: &mut Cx<Self>, s: Slider, v: f32) {
         self.v.drag = Some((s, v));
-        match s {
-            Slider::OrbRadius => {
-                let mut look = *self.v.orb.look();
-                look.roundness = (v * 50.0).round() / 100.0;
-                self.v.orb.set_look(look);
+        // Brightness follows the pointer (a sysfs write).
+        if s == Slider::Brightness {
+            if let Some(b) = &self.v.rd.backlight {
+                b.set(v.max(0.02));
+                self.v.rd.brightness = v.max(0.02);
             }
-            // Brightness follows the pointer (a sysfs write).
-            Slider::Brightness => {
-                if let Some(b) = &self.v.rd.backlight {
-                    b.set(v.max(0.02));
-                    self.v.rd.brightness = v.max(0.02);
-                }
-            }
-            _ => {}
         }
         self.mark(cx);
     }
@@ -1334,7 +1313,6 @@ impl SettingsApp {
     fn slide_end(&mut self, cx: &mut Cx<Self>) {
         let Some((s, v)) = self.v.drag.take() else { return };
         match s {
-            Slider::OrbRadius => set_theme_key("orb.radius", Value::from((v * 50.0).round())),
             Slider::Opacity => set_theme_key("style.window_opacity", Value::from(((0.5 + v * 0.5) * 20.0).round() / 20.0)),
             Slider::Volume => {
                 lite_core::system::set_volume(v);
@@ -1663,7 +1641,6 @@ impl App for SettingsApp {
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
         // A key written here (or by lite-theme) slides its switch.
         self.v.sync_switches(true);
-        self.v.orb.sync_theme();
         if self.v.cat == Cat::Appearance {
             self.v.rd.themes = theme::list();
         }
@@ -1691,7 +1668,6 @@ impl App for SettingsApp {
         let Some(id) = self.id else {
             // Without a window nothing moves and nobody reads a toast.
             self.fx_running = false;
-            self.v.orb.set_paused(true);
             for toast in [&mut self.v.ts.toast, &mut self.v.ai.toast, &mut self.v.vc.toast, &mut self.v.disp.toast, &mut self.v.sync.toast, &mut self.v.defaults.toast, &mut self.v.tools.toast] {
                 toast.expire(now);
             }
@@ -1724,20 +1700,6 @@ impl App for SettingsApp {
             self.v.found = None;
         }
         self.fx_running = !running.is_empty() || switching || scrolling || sliding || found;
-        // The AI button's preview plays only while it shows.
-        let shows = self.v.cat == Cat::Appearance && self.v.orb_at.is_some_and(|r| lite_ui::overlaps(r, self.v.body));
-        self.v.orb.set_paused(!shows);
-        if self.v.orb.tick(now_ms()) && shows {
-            if let Some(r) = self.v.orb_at {
-                let a = self.v.orb.area(r);
-                let b = self.v.body;
-                let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
-                let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
-                if x1 > x0 && y1 > y0 {
-                    cx.mark_area(id, (x0, y0, x1 - x0, y1 - y0));
-                }
-            }
-        }
         if scrolling || sliding {
             cx.mark(id);
             return;
@@ -1771,18 +1733,15 @@ impl App for SettingsApp {
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.id == Some(id) && (self.fx_running || self.v.orb.animating() || self.v.chooser.as_ref().is_some_and(FileChooser::animating))
+        self.id == Some(id) && (self.fx_running || self.v.chooser.as_ref().is_some_and(FileChooser::animating))
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        let now = now_ms();
-        let orb = self.v.orb.deadline(now).filter(|_| self.v.orb.animating()).map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500));
         let at = Instant::now();
         let poll = self.v.ts.deadline().filter(|_| self.page_shown(Cat::Network));
         let ai_poll = self.v.ai.deadline().filter(|_| self.page_shown(Cat::Assistant));
         let toasts = [self.v.ts.toast.deadline(), self.v.ai.toast.deadline(), self.v.vc.toast.deadline(), self.v.sync.toast.deadline(), self.v.defaults.toast.deadline(), self.v.tools.toast.deadline(), self.v.disp.toast.deadline(), self.v.disp.deadline().filter(|_| self.id.is_some())];
-        let ts = [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5));
-        [orb, ts].into_iter().flatten().min()
+        [poll, ai_poll].into_iter().chain(toasts).flatten().min().map(|t| t.saturating_duration_since(at) + Duration::from_millis(5))
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
@@ -1886,8 +1845,6 @@ fn main() {
                 thumbs: Vec::new(),
                 previews: Vec::new(),
                 previews_gen: 0,
-                orb: Orb::demo(),
-                orb_at: None,
                 tracks: [(0.0, 1.0); 10],
                 drag: None,
                 menu: None,

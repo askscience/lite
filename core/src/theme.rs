@@ -26,14 +26,11 @@ pub const SHELL: &[Entry] = &[
     Entry::color("bar.battery_low", "#f0645a"),
     Entry::number("bar.hover", "0.10", 0.0, 0.4, 0.02),
     Entry::number("bar.open", "0.16", 0.0, 0.4, 0.02),
-    // Dock.
-    Entry::color("dock.background", "@background/92%"),
-    Entry::color("dock.edge", "@veil/10%"),
-    Entry::number("dock.radius", "20", 0.0, 30.0, 1.0),
-    Entry::color("dock.separator", "@veil/14%"),
-    Entry::color("dock.dot", "@text/70%"),
-    Entry::color("dock.dot_focused", "@accent"),
-    Entry::number("dock.hover", "0.08", 0.0, 0.4, 0.02),
+    // Dock: a strip in the tone of the window in use.
+    Entry::color("dock.background", "@tone/90%"),
+    Entry::color("dock.edge", "@veil/0%"),
+    Entry::number("dock.radius", "22", 0.0, 31.0, 1.0),
+    Entry::color("dock.dot", "@text/80%"),
     Entry::number("dock.lift", "3", 0.0, 10.0, 1.0),
     Entry::number("dock.hide_delay", "0.7", 0.0, 3.0, 0.1),
     // Launcher.

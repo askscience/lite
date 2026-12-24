@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Datelike, Local, Timelike};
 use lite_core::theme::c;
 use lite_core::{bus, sway, Settings};
+use lite_sys::media::{self, Do, Track};
 use lite_sys::power::{self, Battery};
 use lite_ui::anim::{Anim, Ease, Fades};
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
@@ -27,7 +28,6 @@ use lite_ui::theme::line;
 use lite_ui::{data, feedback, glass, icon, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use crate::auth::{self, Secret, User, Verdict};
-use crate::media::{self, Do, Track};
 use crate::{end, APP};
 
 pub const SCREEN: &str = bus::LOCK_SCREEN;
@@ -141,11 +141,7 @@ struct Screen {
 impl Screen {
     fn track(&self) -> Option<Track> {
         let other = self.mpris.lock().ok().and_then(|m| m.clone());
-        match (&self.lite, other) {
-            (Some(l), Some(o)) if o.playing && !l.playing => Some(o),
-            (Some(l), _) => Some(l.clone()),
-            (None, o) => o,
-        }
+        media::pick(self.lite.as_ref(), other.as_ref())
     }
 
     /// Asks for what the lock screen shows of the session, once it is locked (the
@@ -161,7 +157,9 @@ impl Screen {
         if self.music {
             bus::send(media::PLAYER, &format!("subscribe {SCREEN}"));
             bus::send(media::PLAYER, "state");
-            media::follow(self.mpris.clone(), SCREEN);
+            media::follow(self.mpris.clone(), || {
+                bus::send(SCREEN, "media");
+            });
         }
     }
 
@@ -459,7 +457,7 @@ impl App for Screen {
                 }
                 Some(Hit::Music(i)) => {
                     if let Some(tr) = self.track() {
-                        media::act(&tr.source, [Do::Previous, Do::Toggle, Do::Next][i.min(2) as usize]);
+                        media::act(&tr.source, [Do::Previous, Do::Toggle, Do::Next][i.min(2) as usize], bus::send);
                     }
                 }
                 None => {}
