@@ -57,9 +57,14 @@ Everything, for a deck made here and for one of another program.
 - **In the other format** (`foreign::convert`): a deck of another program saved
   as `.odp` from `.pptx`, or the other way, is written new with its design:
   masters and layouts, text and lists, shapes, tables, charts with their values,
-  pictures, films, links, builds, notes, comments. The formats do not share
-  everything: macros, effects other than appearing, and the data inside objects
-  of other programs (they stay as their picture) are named in a question first.
+  pictures, films, links, notes, comments, hidden objects, and objects of other
+  programs with what they hold. What moves on a slide goes over as a tree of times
+  (`foreign::timing`): effects with their names, ways, speeds and sounds, paths,
+  letters one by one, steps that wait for a click on an object. How a slide comes
+  in goes over too: its kind, how long it takes, the sound with it, and after how
+  many seconds the next one follows by itself. What one format has
+  no words for is named in a question first: macros, 3D scenes, equations, effects
+  on parts of a chart, falling and bouncing objects of `.odp`.
 
 A diagram whose file holds no drawing of it (Office 2007) is laid out here in
 one of seven plain arrangements; the diagram in the file stays as it is.

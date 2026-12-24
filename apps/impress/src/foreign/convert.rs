@@ -3,7 +3,7 @@
 //! over is what the slides hold: text with its looks, shapes, pictures, tables, charts
 //! with their values, films, links, steps, notes and remarks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use lite_impress_core::foreign::*;
@@ -14,7 +14,7 @@ use lite_office::keep::{self, Lost};
 use lite_office::xml::Xml;
 
 use super::paint::{footed, frame, outline, rails, text_box};
-use super::{beyond as beyond_file, drawn, odp, pptx, save_odp, save_pptx, Parts};
+use super::{beyond as beyond_file, change, drawn, odp, pptx, save_odp, save_pptx, timing, Parts};
 use crate::deck::{Format, Pictures, State};
 
 /// Longest side of a drawing that becomes a picture of dots.
@@ -78,17 +78,6 @@ fn beyond(from: &Parts) -> Vec<Lost> {
     let mut out = Vec::new();
     if from.keys().any(|k| k.ends_with("vbaProject.bin") || k.starts_with("Basic/")) {
         out.push(Lost::Macros);
-    }
-    // Steps go over as things that appear.
-    let effects = from.iter().filter(|(k, _)| *k == "content.xml" || k.starts_with("ppt/slides/slide")).filter_map(|p| Xml::parse(std::str::from_utf8(p.1).ok()?.trim_start_matches('\u{feff}'))).any(|x| {
-        (0..x.els.len()).any(|e| match x.name(e) {
-            "p:cTn" => x.attr(e, "presetClass").is_some_and(|c| c != "entr" || x.attr(e, "presetID").is_some_and(|i| i != "1")),
-            "anim:par" => x.attr(e, "presentation:preset-id").is_some_and(|i| i != "ooo-entrance-appear"),
-            _ => false,
-        })
-    });
-    if effects {
-        out.push(Lost::Animations);
     }
     out
 }
@@ -508,7 +497,7 @@ impl Way<'_> {
         let mut out = s.clone();
         out.elements.clear();
         let (Some(old), Some(d)) = (s.more.as_deref(), st.design.as_deref()) else { return out };
-        let mut more = SlideMore { src: NEW, builds: Vec::new(), foot: Default::default(), ..old.clone() };
+        let mut more = SlideMore { src: NEW, builds: Vec::new(), timing: None, foot: Default::default(), ..old.clone() };
         if let Some(g) = &mut more.ground {
             self.paint(g);
         }
@@ -529,10 +518,16 @@ impl Way<'_> {
         let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut taken: Vec<(String, String)> = Vec::new();
         let mut kinds: Vec<&str> = Vec::new();
-        // Groups stay together; steps bring in single objects, so those of a step stand alone.
+        // Groups stay together, but what steps act on by itself stands alone.
+        let mut aims: Vec<Aim> = Vec::new();
+        match &old.timing {
+            Some(t) => timing::aims(&t.root, &mut aims),
+            None => aims.extend(old.builds.iter().flatten().map(|b| Aim { what: b.0, para: b.1, group: false })),
+        }
+        let alone: HashSet<usize> = aims.iter().filter(|a| !a.group).map(|a| a.what).collect();
         let mut many: HashMap<usize, (usize, usize)> = HashMap::new();
         for m in s.elements.iter().filter_map(|e| e.more.as_deref()).filter(|m| m.unit != NEW) {
-            many.entry(m.unit).or_default().0 += if old.builds.iter().flatten().any(|b| b.0 == m.src) { 0 } else { 1 };
+            many.entry(m.unit).or_default().0 += usize::from(!alone.contains(&m.src));
         }
         many.retain(|_, n| n.0 > 1);
         for (_, n) in many.values_mut() {
@@ -540,7 +535,7 @@ impl Way<'_> {
             *n = self.groups;
         }
         for e in &s.elements {
-            let group = e.more.as_ref().filter(|m| !old.builds.iter().flatten().any(|b| b.0 == m.src)).and_then(|m| many.get(&m.unit)).map(|g| g.1);
+            let group = e.more.as_ref().filter(|m| !alone.contains(&m.src)).and_then(|m| many.get(&m.unit)).map(|g| g.1);
             let src = e.more.as_ref().map_or(NEW, |m| m.src);
             for (mut e, own) in self.object(e) {
                 let plain = e.kind == "text";
@@ -577,7 +572,39 @@ impl Way<'_> {
             }
             e
         }).collect();
-        more.builds = old.builds.iter().map(|b| b.iter().flat_map(|(src, p)| at.get(src).into_iter().flatten().map(|k| (*k, *p))).collect::<Vec<_>>()).filter(|b| !b.is_empty()).collect();
+        // A paragraph is where it is now; one that is gone takes its steps along.
+        let part = |src: usize, p: Option<usize>| -> Option<Option<usize>> {
+            let Some(p) = p else { return Some(None) };
+            let paras = s.elements.iter().filter_map(|e| e.more.as_deref()).find(|m| m.src == src).and_then(|m| m.body.as_ref()).map(|b| &b.paras).filter(|v| v.iter().any(|q| q.src != NEW));
+            paras.map_or(Some(Some(p)), |v| v.iter().position(|q| q.src == p).map(Some))
+        };
+        let one = |src: usize, p: Option<usize>| -> Vec<Aim> {
+            let Some(para) = part(src, p) else { return Vec::new() };
+            at.get(&src).into_iter().flatten().map(|k| Aim { what: *k, para, group: false }).collect()
+        };
+        let to = |a: &Aim| -> Vec<Aim> {
+            if !a.group {
+                return one(a.what, a.para);
+            }
+            let whole = many.get(&a.what).map(|g| Aim { what: g.1, para: None, group: true });
+            let rest = s.elements.iter().filter_map(|e| e.more.as_deref()).filter(|m| m.unit == a.what && (whole.is_none() || alone.contains(&m.src)));
+            whole.into_iter().chain(rest.flat_map(|m| one(m.src, None))).collect()
+        };
+        more.builds = old.builds.iter().map(|b| b.iter().flat_map(|(src, p)| one(*src, *p)).map(|a| (a.what, a.para)).collect::<Vec<_>>()).filter(|b| !b.is_empty()).collect();
+        if let Some(t) = &old.timing {
+            more.timing = timing::placed(&t.root, &to).map(|root| Arc::new(Timing { root, lost: false }));
+            if t.lost || self.to == Format::Pptx && more.timing.as_ref().is_some_and(|t| !timing::fits_pptx(&t.root)) {
+                self.lost.push(Lost::Animations);
+            }
+        }
+        if let Some(c) = &old.change {
+            // How it comes in may be another by now.
+            let c = change::wanted(Some(c), &s.base.transition);
+            if c.lost || (self.to == Format::Pptx && !change::fits_pptx(&c)) || (self.to == Format::Odp && c.held && c.after.is_none()) {
+                self.lost.push(Lost::Animations);
+            }
+            more.change = Some(Arc::new(c));
+        }
         if self.to == Format::Odp {
             more.look = old.look * odp::KINDS + odp::layout_of(&kinds);
         }

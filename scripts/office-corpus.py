@@ -425,8 +425,8 @@ def main():
     for r in rs:
         if "crash" in r:
             print("  CRASH", r["file"], r["crash"][:200])
-    print(f"{sum(not r['same'] or not r['edit'] for r in ok)} read back with other text")
-    warned = [r for r in ok if r["lost"]]
+    print(f"{sum(not r.get('same', True) or not r.get('edit', True) for r in ok)} read back with other text")
+    warned = [r for r in ok if r.get("lost")]
     print(f"{len(warned)} warned before saving, {sum(bool(r.get('same missing')) for r in ok)} lose something, {sum(bool(r.get('same silent') or r.get('edit silent')) for r in ok)} silently")
     tally = collections.Counter(k for r in ok for k in set(r.get("same silent", {})) | set(r.get("edit silent", {})))
     for k, n in tally.most_common():

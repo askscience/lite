@@ -718,7 +718,7 @@ file without rewriting the rest. Loss, versions and messages as lite-word.
 | `calc_freeze` | allow_loss?, cols?, rows?, sheet?, sheet_id? | I | Keep the first `rows` and `cols` in view while scrolling; 0 unfreezes. |
 | `calc_import` | path |  | Open a spreadsheet file from the user's home in Calc. |
 | `calc_list` |  | R | List the recent spreadsheets, latest first. |
-| `calc_read` | range?, sheet?, sheet_id? | R | Read a tab: its cells, what formulas compute to, formats (`area_formats`: whole rows and columns), conditional formats, allowed values, notes, links, charts, filter. |
+| `calc_read` | range?, sheet?, sheet_id? | R | Read a tab: its cells, what formulas compute to, formats, notes, links, allowed values, charts, filter. |
 | `calc_sheets` | action?, allow_loss?, confirm?, name?, position?, sheet?, sheet_id? |  | List, add, rename, delete, duplicate, move or activate the tabs of a spreadsheet; formulas follow a rename. |
 | `calc_sort` | allow_loss?, by?, desc?, header?, range, sheet?, sheet_id? |  | Sort the rows of a range by one or more columns; rows move whole, `header` keeps the first in place. |
 | `calc_write` | allow_loss?, cells?, sheet?, sheet_id? |  | Write cells (only the ones listed); an empty string clears one, a key like "Data!B2" names its tab. |

@@ -772,7 +772,7 @@ impl Workbook {
             }
         }
         let mut sheet = Sheet {
-            cells: parse_legacy_cells(cells_json),
+            cells: parse_legacy_cells(cells_json).into(),
             rows: rows.clamp(1, MAX_ROWS as i64) as u32,
             cols: cols.clamp(1, MAX_COLS as i64) as u32,
             ..Default::default()
@@ -987,7 +987,7 @@ impl Workbook {
             let k = ref_name(Pos { row, col });
             s.kept.0.get(&k).filter(|k2| s.cells.get(&k) == Some(&k2.raw)).map(|v| (k, filter_text(Some(&v.value))))
         };
-        if !self.sheets.iter().any(|s| asked(s).iter().any(|(_, c, a, b)| (a.row + 1..=b.row).any(|r| kept(s, r, *c).is_some()))) {
+        if !self.as_shown && !self.sheets.iter().any(|s| asked(s).iter().any(|(_, c, a, b)| (a.row + 1..=b.row).any(|r| kept(s, r, *c).is_some()))) {
             return;
         }
         let values = self.evaluate();
@@ -1000,7 +1000,9 @@ impl Workbook {
                         Some((k, was)) => (was, k),
                         None => {
                             let k = ref_name(Pos { row, col: c });
-                            (filter_text(values[i].get(&k)), k)
+                            // Counting with what it shows, a number is not what was typed.
+                            let typed = s.cells.get(&k).filter(|r| self.as_shown && !r.starts_with('=')).map(|r| engine::parse_value(r));
+                            (filter_text(typed.as_ref().or(values[i].get(&k))), k)
                         }
                     };
                     now.entry(was).or_default().insert(filter_text(values[i].get(&k)));

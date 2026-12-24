@@ -11,7 +11,7 @@ type Out<T> = Result<T, ErrorKind>;
 
 /// Every function there is, for the list the window proposes.
 pub const FUNCTIONS: &[&str] = &[
-    "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ADDRESS", "AGGREGATE", "AND", "ARABIC", "AREAS", "ASC", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH", "AVEDEV", "AVERAGE", "AVERAGEA", "AVERAGEIF",
+    "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ADDRESS", "AGGREGATE", "ANCHORARRAY", "AND", "ARABIC", "AREAS", "ASC", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH", "AVEDEV", "AVERAGE", "AVERAGEA", "AVERAGEIF",
     "AVERAGEIFS", "B", "BASE", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BIN2DEC", "BIN2HEX", "BIN2OCT", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BINOMDIST", "BITAND", "BITLSHIFT",
     "BITOR", "BITRSHIFT", "BITXOR", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "CELL", "CHAR", "CHIDIST", "CHIINV", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST",
     "CHISQDIST", "CHISQINV", "CHITEST", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMBIN", "COMBINA", "CONCAT", "CONCATENATE", "CONFIDENCE", "CONFIDENCE.NORM",
@@ -336,6 +336,7 @@ pub(crate) fn several(e: &Expr) -> bool {
     let Expr::Call(name, args) = e else { return matches!(e, Expr::Range(..) | Expr::Span(..)) };
     let small = |e: &Expr| matches!(e, Expr::Num(1.0) | Expr::Missing);
     match name.as_str() {
+        "ANCHORARRAY" => true,
         "ROW" | "COLUMN" => args.first().is_some_and(several),
         "IF" | "CHOOSE" => args.iter().skip(1).any(several),
         "IFERROR" | "IFNA" => args.iter().any(several),
@@ -558,6 +559,11 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
                 }
             };
             return Ok(Value::Number(if name == "ROWS" { rows } else { cols } as f64).into());
+        }
+        "ANCHORARRAY" => {
+            has(1, 1)?;
+            let (a, _) = ev.place(&raw[0]).ok_or(ErrorKind::Ref)?;
+            return Ok(cells(ev, a, ev.end(a).ok_or(ErrorKind::Ref)?));
         }
         "OFFSET" => {
             has(3, 5)?;

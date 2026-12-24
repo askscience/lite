@@ -667,8 +667,8 @@ pixman:
 
 | | Word | Calc | Impress |
 |---|---|---|---|
-| Binary (x86_64) | 33.6 MB | 7.6 MB | 8.2 MB |
-| PSS idle (its own memory) | 22 to 27 MB (7.4), one page | 15.2 MB (7.6), 1,596 cells and a chart | 16.9 MB (9.9), 5 slides |
+| Binary (x86_64, 2026-12-23) | 50.0 MB | 21.1 MB | 17.0 MB |
+| PSS idle (its own memory) | 22 to 27 MB (7.4), one page | 19.7 MB (5.4), a chart | 15.5 MB (7.8), 9 slides with pictures |
 | After editing | 42 to 50 MB (28), 70 pages | 20.1 MB (11.9) | 20.2 MB (10.1) |
 | Idle CPU | 0 ticks in 15 s | 0 in 15 s | 0 in 15 s, also while presenting |
 | Repaint of an edit | the header and status: 1.2 ms, plus the line | cell, headers and status: 1.4 ms | the stage: 25 ms |
@@ -678,6 +678,10 @@ Word, a 138-page document: read and checked in 131 ms, first layout 0.7 s, a key
 with its layout about 20 ms, .odt written in 93 ms, .docx in 46 ms, PDF in 1.1 s.
 WordCraft lays out the whole text after a change; keys typed faster than that
 are laid out once.
+
+Calc, a workbook of 175,000 cells: read in 0.76 s with a peak of 136 MB, two
+saves of 2.9 s each with a peak of 266 MB. A typed key costs about 1.5 ms of CPU,
+an arrow key 9 ms; a key in Impress about 4 ms.
 
 Word on the netbook (Atom N2600, headless sway, 1024 x 600, pixman, the portable
 x86-64 build, 2026-12-23):

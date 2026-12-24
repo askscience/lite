@@ -741,7 +741,7 @@ fn content(pre: &str, raw: &str, array: Option<&str>, value: Option<&Value>) -> 
         Value::Number(n) => (None, format!("<{pre}v>{}</{pre}v>", engine::format_number(n))),
         Value::Bool(b) => (Some("b"), format!("<{pre}v>{}</{pre}v>", u8::from(b))),
         Value::Text(s) => (Some("inlineStr"), format!("<{pre}is><{pre}t xml:space=\"preserve\">{}</{pre}t></{pre}is>", escape(&clean(&s)))),
-        Value::Error(e) => (Some("e"), format!("<{pre}v>{}</{pre}v>", e.code())),
+        Value::Error(e) => (Some("e"), format!("<{pre}v>{}</{pre}v>", e.file_code())),
         Value::Empty => (None, String::new()),
     }
 }
@@ -755,7 +755,7 @@ fn result(pre: &str, value: Option<&Value>) -> (Option<&'static str>, String) {
     let (k, v) = match value {
         Some(Value::Number(n)) => (None, engine::format_number(*n)),
         Some(Value::Bool(b)) => (Some("b"), u8::from(*b).to_string()),
-        Some(Value::Error(e)) => (Some("e"), e.code().to_string()),
+        Some(Value::Error(e)) => (Some("e"), e.file_code().to_string()),
         Some(Value::Text(s)) => (Some("str"), escape(&clean(s)).into_owned()),
         _ => return (None, String::new()),
     };
@@ -867,7 +867,11 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
         let rest: String = x.children(e).filter(|c| !matches!(x.local(*c), "f" | "v" | "is")).map(|c| x.whole(c)).collect();
         let body = if changed {
             let (kind, body) = lettered.unwrap_or_else(|| content(&pre, &out, array.as_deref(), values.get(&key)));
-            tag = set_attr(&set_attr(&set_attr(&tag, "t", kind), "cm", None), "vm", None);
+            // A formula that takes the room it needs goes on doing so.
+            if array.is_none() {
+                tag = set_attr(&tag, "cm", None);
+            }
+            tag = set_attr(&set_attr(&tag, "t", kind), "vm", None);
             if body.is_empty() && rest.is_empty() && looks.have(style).is_empty() && looks.have(given).is_empty() && !lite_office::xml::attrs(&tag).any(|a| a.0 != "r") {
                 let r = x.range(e);
                 edits.put(r.0, r.1, "");
@@ -878,6 +882,10 @@ fn cells(src: &str, b: &Sheet, ch: &Changes, values: &BTreeMap<String, Value>, f
             let v = if ch.value.contains(&p) {
                 let (kind, v) = result(&pre, values.get(&key));
                 tag = set_attr(&tag, "t", kind);
+                // Which error it was, or what a picture in the cell shows.
+                if !matches!(values.get(&key), Some(Value::Error(engine::ErrorKind::Spill))) {
+                    tag = set_attr(&tag, "vm", None);
+                }
                 v
             } else {
                 kid(&x, e, "v").map_or(String::new(), |v| x.whole(v).to_string())
@@ -1020,8 +1028,9 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         at.entry(n).or_insert(r);
     }
     // Where all rows that are not named are hidden, one that is there now says so itself.
+    let hidden = if b.hidden_rest.is_some() { unseen_rows(b, values) } else { BTreeSet::new() };
+    let away = |r: u32| hidden.contains(&r) || b.hidden_rest.is_some_and(|from| r >= from);
     if b.hidden_rest.is_some() {
-        let hidden = unseen_rows(b, values);
         for (n, r) in &at {
             let says = x.attr(*r, "hidden").is_some_and(|h| matches!(&*h, "1" | "true"));
             if !says && hidden.contains(n) {
@@ -1046,7 +1055,11 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         match at.get(&r) {
             Some(c) => e.put(x.els[*c].open.0, x.els[*c].open.1, set(x.tag(*c))),
             None => {
-                let row = set(&format!("<{pre}row r=\"{r}\"/>"));
+                // Without a say of its own it was hidden with the others.
+                let mut row = set(&format!("<{pre}row r=\"{r}\"/>"));
+                if hide.is_none() && away(r) {
+                    row = set_attr(&row, "hidden", Some("1"));
+                }
                 match at.range(r..).next() {
                     Some((_, n)) => e.insert(x.range(*n).0, row),
                     None if x.is_empty(data) => all.push_str(&row),
