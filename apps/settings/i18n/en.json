@@ -552,5 +552,5 @@
   "lite.settings.content_color.desc": "The head of a page and its controls take the color of what you are looking at.",
   "lite.settings.content_color.full": "Full",
   "lite.settings.content_color.soft": "Soft",
-  "lite.settings.content_color.off": "Off"
+  "lite.settings.content_color.grey": "Grey"
 }

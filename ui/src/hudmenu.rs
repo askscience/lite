@@ -78,6 +78,12 @@ const LINK_OVER: f32 = 12.0;
 const SUB_LINES: usize = 4;
 /// How far a popup's shadow reaches and falls, and how dark it is at the edge.
 const SHADE: (f32, f32, f32) = (50.0, 18.0, 0.21);
+/// The same in plain greys: a big soft shadow is what a popup costs most.
+const SHADE_GREY: (f32, f32, f32) = (10.0, 2.0, 0.175);
+
+fn shade() -> (f32, f32, f32) {
+    if crate::tint::grey() { SHADE_GREY } else { SHADE }
+}
 
 fn col(key: &str) -> Color {
     theme::current().color(key)
@@ -93,7 +99,7 @@ fn muted() -> Color {
 
 /// All a popup at `r` covers, with its shadow.
 pub fn covers(r: R) -> R {
-    let (reach, fall, _) = SHADE;
+    let (reach, fall, _) = shade();
     (r.0 - reach, r.1 - reach, r.2 + 2.0 * reach, r.3 + 2.0 * reach + fall)
 }
 
@@ -107,8 +113,9 @@ pub fn ground(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
     access::card(cv, r);
     let th = theme::current();
     if th.flag("style.shadows") {
-        let shade = fade(th.color("palette.shade"), (SHADE.2 * th.num("style.shadow_strength")).min(1.0));
-        crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), SHADE.0, SHADE.1, shade);
+        let (reach, fall, dark) = shade();
+        let c = fade(th.color("palette.shade"), (dark * th.num("style.shadow_strength")).min(1.0));
+        crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), reach, fall, c);
     }
     if crate::glass::menus() {
         return crate::glass::fill(cv, crate::glass::Kind::Menu, r, radius, from);
@@ -837,6 +844,20 @@ mod tests {
         assert_eq!(place((1000.0, 20.0), (300.0, 200.0), 1024.0, 6.0, false, 6.0), (718.0, 6.0, 300.0, 200.0));
         assert_eq!(place((0.0, 40.0), (300.0, 200.0), 1024.0, 6.0, false, 6.0).0, 6.0);
         assert_eq!(row_height(true), ROW_SUB_H);
+    }
+
+    #[test]
+    fn in_greys_a_popup_is_one_color_with_a_small_shadow() {
+        let r = (60.0, 60.0, 100.0, 100.0);
+        let draw = |set: &str| {
+            theme::test_set(set);
+            let mut pm = resvg::tiny_skia::Pixmap::new(220, 260).unwrap();
+            popup(&mut Canvas::new(pm.as_mut(), 0, 0, 220, 260), r, col("palette.panel"));
+            (pm.pixel(110, 62) == pm.pixel(110, 158), pm.pixel(110, 200).unwrap().alpha() > 0, covers(r))
+        };
+        assert_eq!(draw("{}"), (false, true, (10.0, 10.0, 200.0, 218.0)));
+        assert_eq!(draw(r#"{"style": {"content_color": "grey"}}"#), (true, false, (50.0, 50.0, 120.0, 122.0)));
+        theme::test_set("{}");
     }
 
     #[test]

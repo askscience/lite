@@ -23,6 +23,9 @@
 //! A head with no picture ([`Kind::Plain`]) is the page's tone going over to the page.
 //! Under every line of text the picture is veiled just as much as that line needs to be
 //! read (4.5:1, 3:1 for the title), whatever the picture.
+//!
+//! In plain greys (`style.content_color`) the picture is a small rounded one beside the
+//! texts, or over them in a narrow window, and a graph a line at the right.
 
 use resvg::tiny_skia::{Color, Pixmap};
 
@@ -95,6 +98,9 @@ const TITLE_LINE: f32 = 1.08;
 const ACT_GAP: f32 = 8.0;
 /// The texts of a head are at most this wide.
 const TEXT_W: f32 = 560.0;
+/// The side of the picture in plain greys, wide and narrow.
+const SQUARE: f32 = 200.0;
+const SQUARE_NARROW: f32 = 150.0;
 
 /// A laid out head: where its parts are, from its top left corner. Keep one per page.
 #[derive(Clone, Debug, Default)]
@@ -110,6 +116,8 @@ pub struct Head {
     pub extra: R,
     /// The actions, in the order given.
     pub actions: Vec<R>,
+    /// In plain greys: the picture's square.
+    square: Option<R>,
     kinds: Vec<HeadAction>,
     eyebrow: (f32, String),
     title: Vec<(f32, String)>,
@@ -128,8 +136,15 @@ impl Head {
     pub fn layout(&mut self, m: &impl Metrics, w: f32, c: &Content) {
         let narrow = w <= NARROW;
         let small = w <= 960.0;
-        let (top, side, bottom) = if narrow { (64.0, 20.0, 20.0) } else { (74.0, 34.0, 26.0) };
-        let x = self.x + if c.kind == Kind::Right && !narrow { side + (0.47 * (w - 2.0 * side)) } else { side };
+        let grey = crate::tint::grey();
+        let art = if !grey || c.kind == Kind::Plain { 0.0 } else if narrow { SQUARE_NARROW } else { SQUARE };
+        let (top, side, bottom) = match (narrow, grey) {
+            (true, false) => (64.0, 20.0, 20.0),
+            (true, true) => (if art > 0.0 { 64.0 + art + 16.0 } else { 64.0 }, 20.0, 20.0),
+            (false, false) => (74.0, 34.0, 26.0),
+            (false, true) => (84.0, 34.0, 26.0),
+        };
+        let x = self.x + if art > 0.0 && !narrow { side + art + 28.0 } else if c.kind == Kind::Right && !narrow && !grey { side + (0.47 * (w - 2.0 * side)) } else { side };
         let tw = (self.x + w - side - x).min(TEXT_W).max(40.0);
         let size = if c.title_size > 0.0 { c.title_size } else if small { 34.0 } else { 40.0 };
         let line = theme::line(size * TITLE_LINE);
@@ -169,10 +184,11 @@ impl Head {
         let title_h = title.len() as f32 * line + figure.map_or(0.0, theme::text_size);
         let sub_h = if sub.is_empty() { 0.0 } else { 7.0 + sub.len() as f32 * theme::line(SUB_H) };
         let all = eyebrow_h + title_h + sub_h + c.extra + acts_h;
-        let least = if c.min_height > 0.0 { c.min_height } else if small { 280.0 } else { 330.0 };
+        let least = if grey { if art > 0.0 && narrow { 0.0 } else { 300.0 } } else if c.min_height > 0.0 { c.min_height } else if small { 280.0 } else { 330.0 };
         // The texts stand at the bottom.
         let h = least.max(top + all + bottom).round();
         let mut y = h - bottom - all;
+        self.square = (art > 0.0).then(|| (self.x + side, if narrow { 64.0 } else { h - bottom - art }, art, art));
         (self.w, self.h, self.kind, self.text, self.title_size) = (w, h, c.kind, (x, tw), size);
         self.eyebrow = (y, if c.eyebrow.is_empty() { String::new() } else { cut(m, c.eyebrow, EYEBROW, Weight::Bold, tw) });
         y += eyebrow_h;
@@ -192,6 +208,10 @@ impl Head {
 
     /// What the picture is made from: give it to [`crate::backdrop::Backdrops::head`].
     pub fn spec(&self, scale: f32) -> Spec {
+        if let Some(r) = self.square {
+            let fade = Fade::Head(HeadFade { kind: self.kind, look: HeadLook::current(), spots: Default::default() });
+            return Spec { w: r.2, h: r.3, scale, radius: theme::current().round(14.0), fade, look: Look { dark: false, veil: 1.0, grey: None } };
+        }
         let (x, tw) = (self.text.0 - self.x, self.text.1);
         let mut spots = [Spot::default(); SPOTS];
         let lines = |l: &[(f32, String)], h: f32| match (l.first(), l.last()) {
@@ -205,7 +225,7 @@ impl Head {
             spots[1].r = (x, *y, tw.min(s.chars().count() as f32 * size * 0.55), *size);
         }
         spots[2] = Spot { r: lines(&self.sub, theme::line(SUB_H)), ink: Ink::Muted, least: 4.8 };
-        Spec { w: self.w, h: self.h, scale, radius: 0.0, fade: Fade::Head(HeadFade { kind: self.kind, look: HeadLook::current(), spots }), look: Look { dark: false, veil: 1.0 } }
+        Spec { w: self.w, h: self.h, scale, radius: 0.0, fade: Fade::Head(HeadFade { kind: self.kind, look: HeadLook::current(), spots }), look: Look { dark: false, veil: 1.0, grey: None } }
     }
 
     /// Paints it from `top` on: `made` is its picture, `None` while there is none yet or
@@ -215,11 +235,21 @@ impl Head {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
-        match made {
-            Some(b) => b.paint(cv, r),
-            None => tone_down(cv, r),
+        // Until the next one is made this may be the picture of the other look.
+        let made = made.filter(|b| self.square.is_some() == (b.pixmap.width() == b.pixmap.height()));
+        match (self.square, made) {
+            (Some(s), made) => {
+                tone_down(cv, r);
+                let s = (s.0, s.1 + r.1, s.2, s.3);
+                match made {
+                    Some(b) => b.paint(cv, s),
+                    None => crate::canvas::fill_rrect(cv, s.0, s.1, s.2, s.3, theme::current().round(14.0), theme::current().color("palette.tone")),
+                }
+            }
+            (None, Some(b)) => b.paint(cv, r),
+            (None, None) => tone_down(cv, r),
         }
-        self.over(cv, text, top, made.is_some(), hover);
+        self.over(cv, text, top, self.square.is_none() && made.is_some(), hover);
     }
 
     /// Where it is on the surface with its top at `top`: all there is to paint again when
@@ -246,7 +276,8 @@ impl Head {
     fn over(&self, cv: &mut Canvas, text: &mut Text, top: f32, veiled: bool, hover: impl Fn(usize) -> f32) {
         let th = theme::current();
         // On a plain ground there is no veil: the ink itself is made to be read.
-        let (tone, page) = (th.color("palette.tone"), th.color("palette.panel"));
+        let page = th.color("palette.panel");
+        let tone = if th.content_color() <= 0.0 { page } else { th.color("palette.tone") };
         let ink = |key: &str, y: f32| {
             let c = th.color(key);
             if veiled { c } else { readable(c, mix_ok(tone, page, (y / self.h.max(1.0)).clamp(0.0, 1.0)), 4.5) }
@@ -316,6 +347,9 @@ fn cut(m: &impl Metrics, s: &str, size: f32, w: Weight, room: f32) -> String {
 pub fn tone_down(cv: &mut Canvas, r: R) {
     let th = theme::current();
     let (tone, page) = (th.color("palette.tone"), th.color("palette.panel"));
+    if th.content_color() <= 0.0 {
+        return fill_rect(cv, r.0, r.1, r.2, r.3, page);
+    }
     let see_through = see_through();
     let clip = cv.clip();
     let (y0, y1) = (r.1.max(clip.1.floor()), (r.1 + r.3).min((clip.1 + clip.3).ceil()));
@@ -384,9 +418,7 @@ impl HeadLook {
 
     /// How much of the picture shows.
     fn picture(&self) -> f32 {
-        if self.strength <= 0.0 {
-            0.5
-        } else if self.strength < 0.9 {
+        if self.strength < 0.9 {
             0.8
         } else {
             1.0
@@ -410,6 +442,13 @@ fn down(a: f32, b: f32, x: f32) -> f32 {
 pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Backdrop> {
     let s = spec.scale;
     let (w, h) = (spec.w, spec.h);
+    if f.look.strength <= 0.0 {
+        // Plain greys: the picture as it is, small and round at the corners.
+        let mut out = crate::backdrop::cover(picture, (w * s).round() as u32, (h * s).round() as u32)?;
+        crate::canvas::round_corners(&mut out, spec.radius * s);
+        let [ground, _, text, muted, accent] = f.look.colors(Tint::new(0.0, 0.0));
+        return Some(Backdrop { pixmap: out, tones: Tones { ground, text, muted, accent, on_accent: ground }, tint: None });
+    }
     let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
     let tint = Tint::of_picture(picture);
     let [page, tone, text, muted, accent] = f.look.colors(tint);
@@ -558,23 +597,41 @@ fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) {
         return;
     }
     let page = [page.red() * 255.0, page.green() * 255.0, page.blue() * 255.0];
-    // Full under the text, and gone a little way out of it.
-    let (rx, ry) = (56.0, 22.0);
+    // Full under the text and gone far from it, so that it is part of the melting and not
+    // a mark round the words: it goes on to the side where the picture ends.
+    let wide = w as f32 / s > NARROW;
+    let (to_left, to_right) = match f.kind {
+        _ if !wide => (f32::MAX, f32::MAX),
+        Kind::Right => (170.0, f32::MAX),
+        _ => (f32::MAX, 260.0),
+    };
+    let (above, below) = (76.0, 96.0);
+    let sides: Vec<Vec<f32>> = spots
+        .iter()
+        .map(|&(r, k)| {
+            (0..w)
+                .map(|x| {
+                    let px = (x as f32 + 0.5) / s;
+                    k * ease(1.0 - ((r.0 - px).max(0.0) / to_left).max((px - r.0 - r.2).max(0.0) / to_right).min(1.0))
+                })
+                .collect()
+        })
+        .collect();
     for (y, line) in out.data_mut().chunks_exact_mut(w * 4).enumerate() {
         let py = (y as f32 + 0.5) / s;
-        let near: Vec<(R, f32)> = spots
+        let near: Vec<(&[f32], f32)> = spots
             .iter()
-            .filter_map(|&(r, k)| {
-                let d = (r.1 - py).max(py - r.1 - r.3).max(0.0) / ry;
-                (d < 1.0).then(|| (r, k * ease(1.0 - d)))
+            .zip(&sides)
+            .filter_map(|(&(r, _), side)| {
+                let d = ((r.1 - py).max(0.0) / above).max((py - r.1 - r.3).max(0.0) / below);
+                (d < 1.0).then(|| (side.as_slice(), ease(1.0 - d)))
             })
             .collect();
         if near.is_empty() {
             continue;
         }
         for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let px = (x as f32 + 0.5) / s;
-            let a = near.iter().map(|(r, k)| k * ease(1.0 - ((r.0 - px).max(px - r.0 - r.2).max(0.0) / rx).min(1.0))).fold(0.0, f32::max);
+            let a = near.iter().map(|(side, k)| side[x] * k).fold(0.0, f32::max);
             if a > 0.003 {
                 for c in 0..3 {
                     let v = d[c] as f32;
@@ -682,6 +739,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn in_greys_the_picture_is_a_small_square_beside_the_texts() {
+        theme::test_set(r##"{"style": {"content_color": "grey"}}"##);
+        let mut h = Head::default();
+        h.layout(&Half, 1180.0, &album());
+        assert_eq!((h.h, h.text.0, h.square), (300.0, 262.0, Some((34.0, 74.0, 200.0, 200.0))));
+        let s = h.spec(2.0);
+        let mut pm = Pixmap::new(60, 40).unwrap();
+        pm.fill(rgba(200, 60, 50, 1.0));
+        let made = crate::backdrop::compose(&pm, &s).unwrap();
+        assert_eq!((made.pixmap.width(), made.pixmap.height(), made.tint), (400, 400, None));
+        assert_eq!(made.pixmap.pixel(200, 200).unwrap().red(), 200, "as it is");
+        h.layout(&Half, 390.0, &album());
+        let sq = h.square.unwrap();
+        assert!(h.eyebrow.0 >= sq.1 + sq.3, "under the picture where it is narrow");
+        h.layout(&Half, 1180.0, &Content { kind: Kind::Plain, ..album() });
+        assert_eq!((h.square, h.text.0), (None, 34.0));
+        theme::test_set("{}");
     }
 
     #[test]

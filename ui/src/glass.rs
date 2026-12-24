@@ -124,6 +124,10 @@ pub fn compositor_can_blur() -> bool {
 /// How glass is drawn now (from `style.blur` and the compositor).
 pub fn mode() -> Mode {
     let t = theme::current();
+    if t.content_color() <= 0.0 {
+        // Plain greys: the light choice blurs nothing.
+        return Mode::Off;
+    }
     let can = compositor_can_blur();
     match t.choice("style.blur") {
         "off" => Mode::Off,

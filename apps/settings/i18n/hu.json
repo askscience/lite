@@ -552,5 +552,5 @@
   "lite.settings.content_color.desc": "Az oldal fejléce és a vezérlők annak az árnyalatát veszik fel, amit nézel.",
   "lite.settings.content_color.full": "Teljes",
   "lite.settings.content_color.soft": "Lágy",
-  "lite.settings.content_color.off": "Ki"
+  "lite.settings.content_color.grey": "Szürke"
 }

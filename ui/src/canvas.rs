@@ -345,11 +345,13 @@ pub fn shade_down(cv: &mut Canvas, r: R, radius: f32, from: f32, color: Color, s
 
 /// The body `r` with corners `radius`, `from` at its top going over to `to` within `over`
 /// px, and `to` below: the ground of a page's menus, in the tone and then the page. One
-/// color for each row of device pixels, mixed as the eye sees them; both colors opaque.
+/// color for each row of device pixels, mixed as the eye sees them; both colors opaque. In
+/// plain greys ([`crate::tint::grey`]) it is `to` alone.
 pub fn tone_body(cv: &mut Canvas, r: R, radius: f32, over: f32, from: Color, to: Color) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
+    let from = if crate::tint::grey() { to } else { from };
     let s = cv.scale();
     let (x0, y0, x1, y1) = (cv.dev(r.0), cv.dev(r.1), cv.dev(r.0 + r.2), cv.dev(r.1 + r.3));
     let rad = (radius * s).min((x1 - x0) as f32 / 2.0).min((y1 - y0) as f32 / 2.0).max(0.0);

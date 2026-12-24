@@ -552,5 +552,5 @@
   "lite.settings.content_color.desc": "Sivun yläosa ja painikkeet saavat sävynsä siitä, mitä katsot.",
   "lite.settings.content_color.full": "Täysi",
   "lite.settings.content_color.soft": "Hillitty",
-  "lite.settings.content_color.off": "Pois"
+  "lite.settings.content_color.grey": "Harmaa"
 }

@@ -238,13 +238,14 @@ fn shade_of(pm: &Pixmap) -> Shade {
     // The address alone may be another picture's by now.
     let step = (data.len() / 61).max(1);
     let sum = data.iter().step_by(step).fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(*b as u64));
-    let key = (data.as_ptr() as usize, pm.width(), pm.height(), sum);
+    let key = (data.as_ptr() as usize, pm.width(), pm.height(), sum ^ crate::tint::grey() as u64);
     SEEN.with(|s| {
         let s = &mut *s.borrow_mut();
         if let Some((_, v)) = s.iter().find(|(k, _)| *k == key) {
             return *v;
         }
-        let tint = Tint::of_picture(pm);
+        // In plain greys no color is taken from a picture.
+        let tint = if crate::tint::grey() { Tint::new(250.0, 0.0) } else { Tint::of_picture(pm) };
         let px = data.as_chunks::<4>().0;
         let low = &px[px.len() * 11 / 20..];
         let mut greys: Vec<u8> = low.iter().step_by((low.len() / 1024).max(1) | 1).map(|p| ((p[0] as u32 * 54 + p[1] as u32 * 183 + p[2] as u32 * 19) >> 8) as u8).collect();

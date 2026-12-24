@@ -53,6 +53,9 @@ pub struct Look {
     pub dark: bool,
     /// Opacity of the plain part.
     pub veil: f32,
+    /// Plain greys were chosen: the card's colors. The picture ends where the text begins,
+    /// uncolored and without going over.
+    pub grey: Option<Tones>,
 }
 
 impl Look {
@@ -60,7 +63,7 @@ impl Look {
     pub fn current() -> Look {
         let th = theme::current();
         let bg = th.color(if theme::entry("widget.background").is_some() { "widget.background" } else { "palette.panel" });
-        Look { dark: luminance(th.color("palette.text")) > luminance(over(th.color("palette.panel"), bg)), veil: bg.alpha().clamp(VEIL_MIN, 1.0) }
+        Look { dark: luminance(th.color("palette.text")) > luminance(over(th.color("palette.panel"), bg)), veil: bg.alpha().clamp(VEIL_MIN, 1.0), grey: (th.content_color() <= 0.0).then(|| Tones { ground: th.color("palette.tone"), ..Tones::plain() }) }
     }
 }
 
@@ -261,7 +264,8 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     }
     let (w, h) = spec.size();
     let (pw, ph) = (picture.width().min(w) as usize, picture.height().min(h) as usize);
-    let tones = Tones::of(dominant(picture), spec.look.dark);
+    let grey = spec.look.grey.filter(|_| !matches!(spec.fade, Fade::Under { .. } | Fade::None));
+    let tones = spec.look.grey.unwrap_or_else(|| Tones::of(dominant(picture), spec.look.dark));
     let mut out = Pixmap::new(w, h)?;
     let g = tones.ground.to_color_u8();
     let ground = [g.red() as u32, g.green() as u32, g.blue() as u32];
@@ -271,6 +275,11 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         Fade::Down { text, .. } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::Under { text } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::None | Fade::Head(_) => (true, h as usize, f32::INFINITY, None),
+    };
+    // In greys a picture is cut before the text.
+    let end = match (grey, text) {
+        (Some(_), Some(t)) => end.min((t - 14.0 * k).max(0.0)),
+        _ => end,
     };
     let under = matches!(spec.fade, Fade::Under { .. });
     // The share of the ground along the fade, in 256ths, and the opacity.
@@ -284,6 +293,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         .map(|i| {
             let x = i as f32 + 0.5;
             let s = match text {
+                Some(_) if grey.is_some() => (x >= end) as u8 as f32,
                 Some(t) => {
                     // To the plain color at the picture's edge, or a deep shade of it
                     // where the picture fills the card.
@@ -486,6 +496,11 @@ impl Backdrops {
         let spec = Spec { w: card.2, h: card.3, scale: cv.scale(), radius, fade, look: Look::current() };
         let picture = picture.filter(|(id, _)| !self.missing(id));
         let has = picture.is_some();
+        if let (Some(t), false) = (spec.look.grey, has) {
+            self.slots.remove(&slot);
+            fill_rrect(cv, card.0, card.1, card.2, card.3, radius, t.ground);
+            return (t, false);
+        }
         let made = match picture {
             Some((id, load)) => self.get(slot, id, &spec, load),
             None => self.get(slot, &format!("plain {:?}", plain.to_color_u8()), &spec, || Box::new(move |w, h| tinted(plain, w, h)) as Load),
@@ -574,8 +589,8 @@ fn work(queue: Arc<Mutex<Queue>>, tx: Sender<Done>, tell: Arc<Mutex<UnixStream>>
 mod tests {
     use super::*;
 
-    const DARK: Look = Look { dark: true, veil: 0.9 };
-    const LIGHT: Look = Look { dark: false, veil: 0.9 };
+    const DARK: Look = Look { dark: true, veil: 0.9, grey: None };
+    const LIGHT: Look = Look { dark: false, veil: 0.9, grey: None };
 
     fn flat(w: u32, h: u32, c: Color) -> Pixmap {
         let mut pm = Pixmap::new(w, h).unwrap();
@@ -608,7 +623,7 @@ mod tests {
     fn text_can_be_read_over_any_picture() {
         let hues = (0..12).map(|i| from_hsv(i as f32 * 30.0, 1.0, 1.0, 1.0));
         let all: Vec<Color> = [Color::WHITE, Color::BLACK, rgba(128, 128, 128, 1.0), rgba(255, 255, 0, 1.0)].into_iter().chain(hues).collect();
-        for look in [DARK, LIGHT, Look { dark: true, veil: 0.84 }, Look { dark: false, veil: 0.84 }] {
+        for look in [DARK, LIGHT, Look { dark: true, veil: 0.84, grey: None }, Look { dark: false, veil: 0.84, grey: None }] {
             for &a in &all {
                 // Half of the picture another color: the dominant one is not the worst.
                 for &b in &[a, Color::WHITE, Color::BLACK] {

@@ -165,7 +165,7 @@ Italian.
 | `style.motion_distance` | number 0 to 32, step 1 | `8` | How far a menu travels as it opens, in pixels |
 | `style.motion_curve` | one of `smooth`, `spring` | `smooth` | How moves arrive: gently, or a little past their place and back |
 | `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the assistant's dots are one still picture per state); `style.animation_speed` 0 does the same |
-| `style.content_color` | one of `full`, `soft`, `off` | `full` | Color from the content (Settings, Appearance): how much of the hue of what a page shows its ground and controls take ([Tones](lite-ui.md#tones)). `off`: this theme's own page and accent everywhere. A palette key set here or by the user is never replaced |
+| `style.content_color` | one of `full`, `soft`, `grey` | `full` | Color from the content (Settings, Appearance): how much of the hue of what a page shows its ground and controls take ([Tones](lite-ui.md#tones)). `grey`: plain greys with this theme's accent, and no gradient, faded picture or blur anywhere: the light choice for a slow machine. A palette key set here or by the user is never replaced |
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
 | `style.edge` | color | `@veil/10%` | Panel edge |

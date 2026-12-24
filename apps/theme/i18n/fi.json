@@ -172,7 +172,7 @@
   "lite.theme.key.style.content_color": "Väri sisällöstä",
   "lite.theme.choice.style.content_color.full": "Täysi",
   "lite.theme.choice.style.content_color.soft": "Hillitty",
-  "lite.theme.choice.style.content_color.off": "Pois",
+  "lite.theme.choice.style.content_color.grey": "Harmaa",
   "lite.theme.key.palette.tone": "Sivun toinen sävy",
   "lite.theme.key.palette.soft": "Hillitty täyttö",
   "lite.theme.key.palette.soft2": "Vahvempi hillitty täyttö",

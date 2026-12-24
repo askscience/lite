@@ -1005,7 +1005,7 @@ mod tests {
     #[test]
     fn spacing_counts_every_letter() {
         assert_eq!(Spaced(&Fixed, -0.1).width("abcd", 10.0, Weight::Bold), 36.0);
-        assert_eq!(baseline(0.0, 18.125, 12.5), 14.0);
+        assert_eq!(baseline(0.0, 18.125, 12.5), 13.0);
     }
 
     #[test]

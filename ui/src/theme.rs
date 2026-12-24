@@ -442,7 +442,7 @@ const TONED_KEPT: usize = 6;
 /// Until the guard goes, [`current`] is the theme in the tones of `tint`: every control
 /// drawn or colored meanwhile takes them. The runtime does it around the painting of a
 /// window that has a tint ([`crate::app::Cx::set_tint`]); code that prepares colors
-/// outside of it does it itself. `None`, or `style.content_color` off: the theme as it
+/// outside of it does it itself. `None`, or `style.content_color` grey: the theme as it
 /// is. The keys the person set themselves stay ([`Theme::sets`]).
 pub fn wear(tint: Option<Tint>) -> Wearing {
     let base = base();
@@ -475,6 +475,18 @@ fn toned(base: &Theme, tint: Tint, k: f32) -> Theme {
     let mut specs = base.specs.clone();
     for (key, c) in p.keys() {
         if !base.sets(key) {
+            specs.insert(key.to_string(), Value::String(to_hex(c)));
+        }
+    }
+    let vals = values(&specs);
+    Theme { name: base.name.clone(), base: base.base.clone(), vals, specs, user: base.user.clone(), own: base.own.clone() }
+}
+
+/// `base` in plain greys where the person set no color of their own; the accent stays.
+fn greyed(base: &Theme) -> Theme {
+    let mut specs = base.specs.clone();
+    for (key, c) in crate::tint::Palette::grey(base.is_dark()).keys() {
+        if !base.sets(key) && !key.ends_with("accent") {
             specs.insert(key.to_string(), Value::String(to_hex(c)));
         }
     }
@@ -530,6 +542,7 @@ fn unworn() -> Rc<Theme> {
 }
 
 fn set_current(t: Rc<Theme>) {
+    let t = if t.content_color() <= 0.0 { Rc::new(greyed(&t)) } else { t };
     TEXT_SCALE.with(|s| s.set(t.num("style.text_scale")));
     let aa = TEXT_ANTIALIAS.iter().position(|w| *w == t.choice("style.text_antialias")).unwrap_or(0);
     TEXT_AA.with(|a| a.set(aa as u8));
@@ -1289,16 +1302,23 @@ mod tests {
     }
 
     #[test]
-    fn a_persons_accent_and_off_win_over_the_content() {
+    fn a_persons_accent_and_grey_win_over_the_content() {
         test_set(r##"{"palette": {"accent": "#ff00aa"}}"##);
         {
             let _w = wear(Some(Tint::new(160.0, 0.06)));
             assert_eq!(current().color("palette.accent"), parse_hex("#ff00aa").unwrap());
         }
-        test_set(r##"{"style": {"content_color": "off"}}"##);
+        test_set(r##"{"style": {"content_color": "grey"}, "palette": {"tone": "#103050"}}"##);
         let g = generation();
         let _w = wear(Some(Tint::new(160.0, 0.06)));
         assert_eq!(generation(), g);
+        let t = current();
+        assert_eq!(t.color("palette.panel"), parse_hex("#1e1e1e").unwrap());
+        assert_eq!(t.color("palette.tone"), parse_hex("#103050").unwrap(), "the person's own stays");
+        assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap(), "the theme's accent too");
+        assert!(crate::tint::grey());
+        test_set(r##"{"palette": {"panel": "#ffffff", "text": "#000000"}, "style": {"content_color": "grey"}}"##);
+        assert_eq!(current().color("palette.tone"), parse_hex("#e4e4e4").unwrap(), "a light theme gives the light greys");
     }
 
     #[test]

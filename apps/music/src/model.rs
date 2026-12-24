@@ -446,8 +446,13 @@ fn build_home(m: &mut Music) {
         blocks.push(Block::Hero { items, play: m.dtracks.iter().map(|d| d.id.clone()).collect(), local: false });
     } else if let Some(tr) = recent.first() {
         let s = Song::of(tr);
-        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: s.artist.clone() };
+        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: if tr.genre.is_empty() { s.artist.clone() } else { format!("{} · {}", s.artist, tr.genre) } };
         blocks.push(Block::Hero { items: vec![(library::cover_url(&tr.cover).unwrap_or_default(), item)], play: recent.iter().map(|t| t.id.clone()).collect(), local: true });
+    } else if let Some(c) = added.first() {
+        // Nothing played yet: the album that came last.
+        let songs = library::album_tracks(&m.db, USER, &c.key, Some(c.key2.as_str()).filter(|a| !a.is_empty())).unwrap_or_default();
+        let item = HeroItem { kicker: t("plugin.music.home.added").into(), kicker_icon: "ui/history", title: c.title.clone(), meta: c.sub.clone() };
+        blocks.push(Block::Hero { items: vec![(c.art.clone(), item)], play: songs.iter().map(|t| t.id.clone()).collect(), local: true });
     }
     m.hero = m.hero.min(5);
     // Albums played lately, one card each.

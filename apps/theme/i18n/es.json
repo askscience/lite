@@ -172,7 +172,7 @@
   "lite.theme.key.style.content_color": "Color del contenido",
   "lite.theme.choice.style.content_color.full": "Completo",
   "lite.theme.choice.style.content_color.soft": "Suave",
-  "lite.theme.choice.style.content_color.off": "Desactivado",
+  "lite.theme.choice.style.content_color.grey": "Gris",
   "lite.theme.key.palette.tone": "Segundo tono de la página",
   "lite.theme.key.palette.soft": "Relleno suave",
   "lite.theme.key.palette.soft2": "Relleno suave más fuerte",

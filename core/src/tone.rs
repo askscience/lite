@@ -22,8 +22,8 @@ impl Borrowed {
     /// The panel of `me` opens over a window of `app` (`None`: there is none): asks it, and
     /// gives the tint to start with.
     pub fn over(&mut self, app: Option<&str>, me: &str) -> Option<Tint> {
-        // An app that does not run, or is not Lite's, has none.
-        self.app = app.filter(|a| tone::ask(a, me)).map(str::to_string);
+        // An app that does not run, or is not Lite's, has none; in plain greys nobody is asked.
+        self.app = app.filter(|a| !lite_ui::tint::grey() && tone::ask(a, me)).map(str::to_string);
         self.tint()
     }
 

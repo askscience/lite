@@ -586,7 +586,7 @@ mod tests {
     fn the_caption_leaves_the_photo_alone() {
         let mut pm = lite_ui::tiny_skia::Pixmap::new(60, 200).unwrap();
         pm.fill(Color::WHITE);
-        let spec = Spec { w: 60.0, h: 200.0, scale: 1.0, radius: 0.0, fade: Fade::Under { text: 158.0 }, look: Look { dark: true, veil: 1.0 } };
+        let spec = Spec { w: 60.0, h: 200.0, scale: 1.0, radius: 0.0, fade: Fade::Under { text: 158.0 }, look: Look { dark: true, veil: 1.0, grey: None } };
         let made = backdrop::compose(&pm, &spec).unwrap().pixmap;
         assert_eq!(made.pixel(5, 90).unwrap().red(), 255);
         assert!(made.pixel(5, 170).unwrap().red() < 160);
