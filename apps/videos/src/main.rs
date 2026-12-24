@@ -937,9 +937,9 @@ impl Videos {
         let margin = self.margin(cx);
         let rects: Vec<R> = self.hits.iter().filter(|(_, hh)| *hh == h).map(|(r, _)| *r).collect();
         for r in rects {
-            cx.mark_area(self.id, inflate(r, 2.0));
+            cx.mark_area(self.id, inflate(r, 4.0));
             if let Hit::P(_) = h {
-                self.player.mark_overlay(inflate(r, 2.0), margin);
+                self.player.mark_overlay(inflate(r, 4.0), margin);
             }
         }
     }

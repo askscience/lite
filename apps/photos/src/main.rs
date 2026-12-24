@@ -1622,7 +1622,7 @@ impl Photos {
     pub fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
         for (r, hh) in &self.hits {
             if *hh == h {
-                cx.mark_area(self.id, inflate(*r, 2.0));
+                cx.mark_area(self.id, inflate(*r, 4.0));
             }
         }
     }

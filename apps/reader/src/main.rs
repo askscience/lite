@@ -1409,7 +1409,7 @@ impl App for Reader {
         let now = Instant::now();
         for k in self.fx.running() {
             if let Some(r) = view::rect_of(self, k) {
-                cx.mark_area(self.id, inflate(r, 2.0));
+                cx.mark_area(self.id, inflate(r, 4.0));
             }
         }
         if self.open.is_none() {
