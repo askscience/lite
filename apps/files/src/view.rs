@@ -65,12 +65,9 @@ pub fn folder_icon(name: &str) -> &'static str {
     }
 }
 
-/// The base set draws every special folder alike, so the places name theirs
-/// by content instead (LiteAura's `CONTENT_GLYPHS`); a coloured set keeps them.
+/// The places name theirs by content (LiteAura's `CONTENT_GLYPHS`), in the ink of the
+/// column whatever the icon set.
 pub fn place_icon(name: &'static str) -> &'static str {
-    if name == "ui/folder" || icon::exists(name) {
-        return name;
-    }
     match name {
         "ui/folder-desktop" => "ui/monitor",
         "ui/folder-documents" => "ui/doc",
@@ -94,7 +91,7 @@ pub fn entry_icon(e: &Entry) -> &'static str {
     }
     match e.class {
         Class::Image => "ui/image",
-        Class::Pdf => "ui/doc",
+        Class::Pdf | Class::Office | Class::Text => "ui/doc",
         Class::Video => "ui/video",
         Class::Audio => "ui/music",
         Class::Archive => "ui/archive",
@@ -468,7 +465,7 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 let label = f.text.fit(&p.label, lite_ui::data::NAV_TEXT, Weight::Medium, room);
                 let fg = nav_row(cv, &mut f.text, r, &label, "", Tone::Neutral, active, hover);
                 let fg = if missing { faint } else { fg };
-                draw_icon(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 16.0, fg);
+                draw_icon(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, NAV_ICON, fg);
                 if trail && (hover > 0.0 || active || matches!(p.kind, PlaceKind::Volume(_))) {
                     let b = (r.0 + r.2 - 30.0, r.1 + (r.3 - 26.0) / 2.0, 26.0, 26.0);
                     let (h, ic): (Hit, IconFn) = match p.kind {

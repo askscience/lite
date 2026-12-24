@@ -129,7 +129,11 @@ fn folder_icon(dir: &str) -> &'static str {
     if dir.is_empty() {
         "ui/home"
     } else {
-        view::place_icon(view::folder_icon(model::base_name(dir)))
+        // A colourful set keeps its own drawing of a special folder on the desktop.
+        match view::folder_icon(model::base_name(dir)) {
+            name if lite_ui::icon::exists(name) => name,
+            name => view::place_icon(name),
+        }
     }
 }
 
