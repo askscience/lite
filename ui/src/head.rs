@@ -99,6 +99,9 @@ const TEXT_W: f32 = 560.0;
 /// A laid out head: where its parts are, from its top left corner. Keep one per page.
 #[derive(Clone, Debug, Default)]
 pub struct Head {
+    /// Where it begins from the surface's left edge (beside a column); set it before
+    /// [`Head::layout`]. Everything it gives is from there on already.
+    pub x: f32,
     pub w: f32,
     pub h: f32,
     pub kind: Kind,
@@ -126,8 +129,8 @@ impl Head {
         let narrow = w <= NARROW;
         let small = w <= 960.0;
         let (top, side, bottom) = if narrow { (64.0, 20.0, 20.0) } else { (74.0, 34.0, 26.0) };
-        let x = if c.kind == Kind::Right && !narrow { side + (0.47 * (w - 2.0 * side)) } else { side };
-        let tw = (w - side - x).min(TEXT_W).max(40.0);
+        let x = self.x + if c.kind == Kind::Right && !narrow { side + (0.47 * (w - 2.0 * side)) } else { side };
+        let tw = (self.x + w - side - x).min(TEXT_W).max(40.0);
         let size = if c.title_size > 0.0 { c.title_size } else if small { 34.0 } else { 40.0 };
         let line = theme::line(size * TITLE_LINE);
 
@@ -189,7 +192,7 @@ impl Head {
 
     /// What the picture is made from: give it to [`crate::backdrop::Backdrops::head`].
     pub fn spec(&self, scale: f32) -> Spec {
-        let (x, tw) = self.text;
+        let (x, tw) = (self.text.0 - self.x, self.text.1);
         let mut spots = [Spot::default(); SPOTS];
         let lines = |l: &[(f32, String)], h: f32| match (l.first(), l.last()) {
             (Some(a), Some(b)) => (x, a.0, tw, b.0 + h - a.0),
@@ -222,7 +225,7 @@ impl Head {
     /// Where it is on the surface with its top at `top`: all there is to paint again when
     /// its graph has a new value.
     pub fn rect(&self, top: f32) -> R {
-        (0.0, top.round(), self.w, self.h)
+        (self.x, top.round(), self.w, self.h)
     }
 
     /// Paints it with a live graph as its ground ([`Kind::Plain`]): `s` on a scale of

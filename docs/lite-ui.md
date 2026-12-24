@@ -18,7 +18,7 @@ a new program can use it without lite-core.
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `viewer` for text only shown (no cursor line); `Buffer`, text kept in chunks of lines |
-| `tabs` | `tabs::paint`: a tab strip with icons and labels; `section`: a section pill of a header; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
@@ -67,7 +67,8 @@ a new program can use it without lite-core.
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
-| `media` | media homes (LiteAura's Videos and Music): `card` (artwork, square, round or wide 16:9, with title and subtitle, the current one marked), `artwork`, `grid`, `card_height_for`/`art_rect_for` (by shape), `art_progress` (the watched line on a picture), `art_badge` (a length or label pill), shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the `hero` banner with its actions and dots (`hero_parts_for` with a wide picture), `progress_line` |
+| `media` | pictures of a page: `Card` (a picture with its title on it: square, 16:9, 2:3, or round with the title under it; progress, a play button under the pointer), `artwork`, `grid` and `grid_x`, `card_height_for`, `art_progress`, `art_badge`, `heading`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the older `hero` banner and `progress_line` |
+| `tint`, `head`, `top`, `playerbar`, `parts` | the look of an app: a page's tones, its head, the top of its window, the bar of what plays, tiles and rows ([The look of an app](#the-look-of-an-app)) |
 | `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape); `crop` shows a part of the picture, `present_areas` redraws only what a frame changed, `asked` says whether the compositor wants one (not for a hidden surface) |
 | `idle` | `Idle`: whether there was no input for a while (`ext-idle-notify-v1`), for what may rest when nobody looks |
 | `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
@@ -287,8 +288,8 @@ LiteAura merges a window's title bar into the app's header and puts the window
 buttons at its left (`.tile-header` and `.tile-header-controls`). Lite does the
 same once, in the runtime: after `open_window` the app calls
 `cx.set_window_controls(id, Some(HEADER / 2.0))` and starts its own header at
-`chrome::INSET` (74 px). The runtime paints Close and Full screen over the app's
-paint, follows the pointer over them and runs them:
+`chrome::inset(width)` (98 px, 86 in a window up to 640 px wide; [`top`](#the-top) does it).
+The runtime paints Close and Full screen over the app's paint, follows the pointer over them and runs them:
 
 - Close calls `App::close_requested` (the app's normal close path: unsaved work
   questions stay the app's).
@@ -495,6 +496,160 @@ To repaint less, mark only what changed:
 cx.mark_area(id, lite_ui::geom::inflate(button_rect, 2.0));
 ```
 
+## The look of an app
+
+Every app is built from the same parts, in the same places:
+
+- the **top** of the window: Close, Full screen, the strip of its pages, and at the right
+  search, the page's actions, More, Settings, the key button for a new one ([`top`](#the-top));
+- a **head** on the page: a picture melting into the page's tone, or that tone alone, with
+  the title and the page's actions, the main one first ([`head`](#the-head));
+- under it what the page has: a side column at the left, rows without lines, picture cards,
+  tiles; a player bar at the bottom ([The parts of a page](#the-parts-of-a-page));
+- all of it in **tones** made from one hue ([Tones](#tones)).
+
+`ui/examples/controls.rs` shows all of them in two pages (`cargo run -p lite-ui --example
+controls -- PICTURE.png...`, or from the test build, `lite-test-bin/examples/controls`): the
+place to look at when a part is changed, and to copy from when an app is written.
+
+An app needs four steps:
+
+```rust
+// 1. The tones: where what is shown changes (never while painting).
+cx.set_tint(id, Some(Tint::new(262.0, 0.07)));     // the app's own hue
+cx.set_tint(id, self.backs.tint(0));               // or that of the picture in the head
+cx.set_tint(id, Some(Tint::of_color(calendar)));   // or of a color the user chose
+                                                   // or never: a sober app keeps the theme's
+
+// 2. Layout: the top and the head, in `configured` and when their content changes.
+let fill = self.fill();                            // what the top has, see below
+self.top.layout(&self.text, w, &fill);
+self.head.layout(&self.text, w, &self.content());
+cx.set_window_controls(id, Some(top::CY));
+
+// 3. Painting: the head, the page, then the top over them.
+let y = -self.scroll.offset();
+let made = self.backs.head(0, &cover, &self.head.spec(cv.scale()), || Box::new(move || decode(&file)));
+self.head.paint(cv, &mut self.text, y, made.as_deref(), |i| fx.get(Hit::Head(i)));
+// ... rows, cards from y + self.head.h on ...
+let scrolled = top::scrolled(self.scroll.offset());
+self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture, title }), scrolled, |k| fx.get(k), fx.get(Hit::More));
+self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i)));
+
+// 4. The picture arrives from its thread (App::fds: self.backs.fd()).
+if self.backs.take() { cx.set_tint(id, self.backs.tint(0)); cx.mark(id); }
+```
+
+Nothing else has to know the tones: controls, menus, dialogs, the window's own ground and
+buttons read `theme::current()`, which while a window is painted is the theme in that
+window's tones. Read colors there too (`theme::current().color("palette.muted")`), never
+`theme::base()`, and never keep a color between paints.
+
+### Tones
+
+`tint::Tint` is a hue (degrees, OKLCH) and a chroma, at most 0.075. `Tint::new`,
+`Tint::of_picture` (the hue most of its colored pixels are near; looks at 4,096 of them, so call
+it where the picture is decoded, or take `Backdrops::tint`), `Tint::of_color`.
+
+| Key it gives | What it is for |
+|---|---|
+| `palette.panel` | the page |
+| `palette.tone` | its second tone: the top of a head, the bar of a scrolled page, menus, dialogs, tiles that must stand out, the player bar |
+| `palette.text`, `palette.muted` | text; both readable on the page and on the tone |
+| `palette.accent`, `palette.on_accent` | what is chosen or on, and the eyebrow line; the ink on it |
+| `palette.key`, `palette.on_key` | the key button and the main pill: white in the dark, a deep shade in the light |
+| `palette.soft`, `palette.soft2` | fills of what can be pressed: at rest, and chosen or stronger. Not made from the hue: a veil over whatever is under them |
+
+- The user decides how much of it shows (`style.content_color`: `full`, `soft`, `off`; Settings
+  > Appearance > Color from the content). `off` is the theme's own page and accent.
+- What a theme or the user sets (an accent, a page color) stays theirs in every page.
+- Text in the accent on a row or a tile: `Theme::accent_ink()`, the accent made as strong as
+  it needs to be read there. On a fill of your own: `color::readable(ink, ground, 4.5)`.
+- Something with a color of its own on a page (an event, a tag): `tint::wash(color)` gives
+  the translucent fill and the solid strip.
+- Toning a theme takes about as long as reading one; the last six are kept, so switching
+  between two pages costs nothing. `set_tint` with the tint it has does nothing.
+
+Letters: `Weight::Light` for large figures (30 px and up), `Regular`, `Medium` for row titles,
+pills, tabs and chips, `Bold` for titles, eyebrows, card titles. `Text::draw_spaced` with
+`text::TITLE_SPACING`, `HEADING_SPACING`, `FIGURE_SPACING`; `text::baseline(top, line height,
+size)` is where a browser puts a line, for a box taken from the design.
+
+### The top
+
+`top::Top<K>` with a `Fill`: what the app has, not where it goes. `K` is the app's hit key.
+
+| Field of `Fill` | |
+|---|---|
+| `pages`, `page` | key, name, icon (catalog name) of each page, and the open one. One page: no strip. In a narrow window (640 px) only the open page keeps its name, and so does a wide one with no room |
+| `back` | Back, right after the strip, while there is somewhere to go back to |
+| `search`, `searching` | the search button; while the search is open, a field in its place: paint `field::search_bar` in `top.field` |
+| `actions` | `compact::Action::named(key, "ui/refresh", name)`, `.active(on)`, `.disabled(..)`; `.in_menu()` for what is always under More. What does not fit goes there by itself |
+| `settings` | always the last icon |
+| `new` | the key button that makes something new: key, icon, name |
+
+`top.hits()` gives every rectangle and its key (`None`: More); `rect_of(k)` the place of one, to
+open something under it; `toggle_menu`, `menu_action`, `paint_menu` and `top.bar.menu_rows()`
+for More. `paint` gets `bar: true` once `top::scrolled(offset)` (210 px), or always on a page
+with no head: the top then stands on the page's tone, with `Mini` (a 32 px picture and a title)
+where the window is not narrow. There is no separator under it. It changes in one step: when
+`scrolled` changes, mark `top.area()`.
+
+The top floats, so a page with no head starts at `top::H` (54 px).
+
+### The head
+
+`head::Head`, laid out from a `Content`:
+
+| `Kind` | The picture | The texts |
+|---|---|---|
+| `Right` | at the left, going over to the page towards the right and down | from 47% of the width: an album, an article, a book |
+| `Full` | over the whole width | lower left: what is on stage |
+| `Face` | a portrait at the right edge | lower left: a person |
+| `Plain` | none: the page's tone going over to the page | lower left |
+
+`eyebrow`, `title` (`title_size` 0: 40 px, 34 up to 960 px wide), `figure` (a large light
+figure and its unit, instead of the title), `sub`, `extra` (room for something of the app's
+between the texts and the actions, at `head.extra`), `actions` (`HeadAction::Key` first, or
+`Pill` where the icon alone does not say it; then `Round`), `min_height`. The head is as tall as
+its texts need, at least 330 px (280 up to 960 px wide). `head.actions` has the rectangles, from the
+head's top.
+
+- Beside a side column set `head.x` to where the page begins, before `layout`; everything it
+  gives and paints is from there on.
+- The picture is made once for each content, size and theme by `Backdrops::head`, on its own
+  thread: give it a loader that decodes, not a decoded picture. A picture about as wide as
+  the window is enough. Until it is there the head shows the tone.
+- Under each text the picture is veiled as much as that text needs: 4.5:1, 3:1 for the title,
+  whatever the picture. Do not draw texts of your own over the picture without one.
+- `paint_chart` has a live graph as its ground (a monitor): a new value marks `head.rect(y)`
+  and nothing else. `head::tone_down` is the plain ground alone.
+
+### The parts of a page
+
+| Part | Where |
+|---|---|
+| Margins of a page, 34 px or 20 when narrow | `parts::page_pad(w)` |
+| Title of a section, 19 px bold | `media::heading`, `media::shelf_head` with its arrows |
+| Rows without lines | a rectangle `ROW_PAD` wider than the texts on both sides, `ROW_ONE` or `ROW_TWO` tall; `data::row_ground(cv, r, chosen, hover)`, `parts::row_text`, `row_note` (a time at the right), `row_figure`, `letter` (a badge for what has no picture) |
+| Head of a list's columns | `parts::column_heads` |
+| Picture cards | `media::Card { art, icon, title, sub, shape, progress, play, .. }.paint(cv, text, r)` with `r` as tall as `media::card_height_for(w, shape)`; `Shape::{Square, Wide, Tall, Round}`; the play button is at `media::play_rect(r)`. `media::grid(w, CARD_MIN or CARD_MIN_NARROW, GAP)` for the columns |
+| Player bar, 76 px at the bottom | `playerbar::PlayerBar::place`, `paint` with a `Playing`; while it plays mark `progress_areas()` only |
+| Side column at the left, 250 px | `parts::side_ground`, rows from `SIDE_TOP`; `data::nav_row`; `sidecolumn` when it folds |
+| Details at the right | `parts::details_w(w)`: `None` when there is no room |
+| Tiles | `parts::tile`, `tile_title` (`TILE_X`, `TILE_Y`, `TILE_TITLED`, `TILE_GAP`); `card::card` is the same ground |
+| Event cards | `parts::event`, `EVENT_H` |
+| Figures | `parts::ring` (figure and name inside), `meter_row`, `pairs` (names and values), `chart::area` (a graph that fills a rectangle, coming out of nothing at its left if asked) |
+| Key button, 54 and 42 px | `IconButton::new(icon).key()` in a rectangle of `button::KEY` or `KEY_SMALL`; one per page |
+| Round soft button, 42 px | `IconButton::new(icon).soft()`, `button::ROUND` |
+| Icon button, 34 px | `IconButton::new(icon)`, `button::ICON` |
+| Pills, 40 px | `Button::new(label, ButtonKind::{Primary, Secondary, Danger})`, `.named("ui/book")` for an icon |
+| Chips | `data::chip` |
+| Empty page | `feedback::Empty`, its button at `Empty::action` |
+
+An app that has not been ported follows the new look of the controls by itself; it only lacks
+the head, the top and the tones.
+
 ## Controls
 
 Every control draws with the theme's keys (`control.*`, `palette.*`; see
@@ -527,7 +682,9 @@ use lite_ui::button::IconButton;
 IconButton::new("ui/trash").color(muted).paint(cv, r, hover);               // by catalog name
 IconButton::draw(icons::brush).corner(8.0).selected(on).paint(cv, r, hover); // by function
 IconButton::new("ui/undo").disabled(!can_undo).paint(cv, r, hover);
-IconButton::play(playing).paint(cv, r, hover);                              // play or pause on the accent
+IconButton::new("ui/plus").key().paint(cv, r, hover);                       // the page's main action, r KEY or KEY_SMALL
+IconButton::new("ui/heart").soft().active(on).paint(cv, r, hover);          // another action, r ROUND
+IconButton::play(playing).paint(cv, r, hover);                              // play or pause on the key button
 IconButton::new("ui/stop").fill(danger).color(ink).paint(cv, r, hover);
 IconButton::new("ui/chevron-left").over_picture().paint(cv, r, hover);
 ```
@@ -537,20 +694,20 @@ IconButton::new("ui/chevron-left").over_picture().paint(cv, r, hover);
 | `size(px)` | the icon: else 60% of the button, 42% on a face |
 | `color(c)` | the icon at rest: else the text color, or the face's own |
 | `corner(radius)` | the whole rectangle with rounded corners, else a disc |
-| `accent()`, `fill(c)`, `over_picture()` | the face under it: the accent (`control.button`, its hover `control.button_hover`), a color, a dark see-through disc with a white icon |
+| `key()`, `soft()`, `accent()`, `fill(c)`, `over_picture()` | the face under it: the key button (`control.button`, with a shadow that reaches `KEY_REACH`), a soft disc, the accent, a color, a dark see-through disc with a white icon |
 | `active(on)` | the icon in the accent: what it turns on is on |
 | `selected(on)` | the same on a wash of the accent: the chosen tool of a row |
 | `disabled(on)` | `palette.faint`, no hover |
 | `strength(s)` | the hover, 0.10 at rest: more over a dark picture |
 
 `tool_button(cv, cx, cy, size, icon, color, hover)` and
-`round_button(cv, cx, cy, size, icon, hover)` (the accent disc of "add") are the
+`round_button(cv, cx, cy, size, icon, hover)` (the key button of "add") are the
 same control placed by its center. `icon_button` paints only the hover, for an
 icon that is not in the catalog. In a desktop widget the round actions are
 `widget::action` and `widget::disc`.
 
-`ButtonKind`: `Primary` (accent), `Secondary` (faint fill), `Ghost` (no fill
-until hovered), `Danger` (ghost in the danger color). `Button::width` measures
+`ButtonKind`: `Primary` (the key button's colors), `Secondary` (soft fill), `Ghost` (no fill
+until hovered), `Danger` (red). All are pills, `PILL_H` (40 px) tall where there is room. `Button::width` measures
 with any `text::Metrics`, so layout code is tested without fonts.
 
 ### field
@@ -655,6 +812,8 @@ keeps the cursor on screen.
 only read (the preview of Files) never gets `key`.
 
 ### tabs
+
+The pages of a window go in its [top](#the-top). A strip elsewhere on a page:
 
 ```rust
 let tabs = [Tab { label: "Alarms", icon: my::alarm }, Tab { label: "Timers", icon: my::timer }];
@@ -1122,8 +1281,10 @@ let end = editorial::large_title(cv, &mut text, x, baseline, w, "December", "202
 ### media
 
 ```rust
-let (cols, card_w) = media::grid(area.2, 150.0, 16.0);             // a grid of cards
-media::card(cv, &mut text, r, cover.as_deref(), "ui/music", &title, &artist, Shape::Square, playing, hover);
+let (cols, card_w) = media::grid(area.2, media::CARD_MIN, media::GAP);   // a grid of cards
+let x = media::grid_x(area.0, area.2, cols, media::GAP, i);              // where card i begins
+let h = media::card_height_for(card_w, Shape::Square);
+Card { art: cover.as_deref(), icon: "ui/music", title: &title, sub: &artist, current: playing, play: Some(hp), hover, ..Card::default() }.paint(cv, &mut text, r);
 let parts = media::shelf_parts(head, can_prev, can_next);          // a row that pages with arrows
 media::shelf_head(cv, &mut text, head, "Recently played", &parts, (can_prev, can_next), [hp, hn]);
 let hp = media::hero_parts(&text, r, &["Listen", "Mix"], 5);       // r is media::hero_height(w) tall
@@ -1131,9 +1292,10 @@ media::hero(cv, &mut text, r, &hp, art, "ui/music", &item, &["Listen", "Mix"], s
 media::progress_line(cv, line, 0.4);                               // a 3 px progress line
 ```
 
-`Shape::Round` makes circular art (artists, stations), `Shape::Wide` 16:9
-pictures (videos: use `card_height_for`, `art_rect_for` and
-`hero_parts_for` with it; `art_progress` and `art_badge` draw on the
+The title is on the picture, over a shade of its own hue as strong as white text needs
+there. `Shape::Round` makes circular art with the title under it (artists, stations),
+`Shape::Wide` 16:9 and `Shape::Tall` 2:3 pictures (`card_height_for`, `art_rect_for` and
+`hero_parts_for` take the shape; `art_progress` and `art_badge` draw on the
 picture). The caller decodes the
 artwork off its thread, at `art_rect` size, and keeps the hit zones from the
 `*_parts` functions.

@@ -137,21 +137,26 @@ Italian.
 | `palette.background` | color | `#141720` | Background |
 | `palette.panel` | color | `#1a1d27` | Panels |
 | `palette.field` | color | `#1e222d` | Text fields |
-| `palette.text` | color | `#e8ebf2` | Text |
-| `palette.muted` | color | `#a0a7b6` | Secondary text |
+| `palette.text` | color | `#eef2f7` | Text |
+| `palette.muted` | color | `#adb5be` | Secondary text |
 | `palette.faint` | color | `#969dac` | Faint text |
 | `palette.accent` | color | `#6fa8ff` | Accent |
 | `palette.on_accent` | color | `#0c1222` | Text on accent |
 | `palette.danger` | color | `#f06060` | Danger |
 | `palette.shade` | color | `#000000` | Shade |
 | `palette.veil` | color | `#ffffff` | Light veil |
+| `palette.tone` | color | `#242a38` | Second tone of the page: the top of a head, menus, dialogs, the bar of a scrolled page |
+| `palette.soft` | color | `@veil/7%` | Soft fill of what can be pressed |
+| `palette.soft2` | color | `@veil/12%` | Stronger soft fill: chosen rows, tracks |
+| `palette.key` | color | `#ffffff` | The main button of a page and main pills |
+| `palette.on_key` | color | `#16181f` | Icon and text on it |
 
 ### Style
 
 | Key | Kind | Default | What it is |
 |---|---|---|---|
-| `style.radius` | number 0.0 to 28.0, step 1.0 | `16` | Panel corners |
-| `style.control_radius` | number 0.0 to 20.0, step 1.0 | `10` | Control corners |
+| `style.radius` | number 0.0 to 28.0, step 1.0 | `18` | Panel corners |
+| `style.control_radius` | number 0.0 to 20.0, step 1.0 | `11` | Control corners |
 | `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
 | `style.motion_fast` | number 0 to 400, step 10 | `110` | Milliseconds of what closes and of small answers (a press, a hover) |
@@ -160,6 +165,7 @@ Italian.
 | `style.motion_distance` | number 0 to 32, step 1 | `8` | How far a menu travels as it opens, in pixels |
 | `style.motion_curve` | one of `smooth`, `spring` | `smooth` | How moves arrive: gently, or a little past their place and back |
 | `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
+| `style.content_color` | one of `full`, `soft`, `off` | `full` | Color from the content (Settings, Appearance): how much of the hue of what a page shows its ground and controls take ([Tones](lite-ui.md#tones)). `off`: this theme's own page and accent everywhere. A palette key set here or by the user is never replaced |
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
 | `style.edge` | color | `@veil/10%` | Panel edge |
@@ -188,43 +194,50 @@ lite-theme lists them under Style and Glass.
 | Key | Kind | Default | What it is |
 |---|---|---|---|
 | `control.hover` | color | `@veil` | Highlight |
-| `control.switch_off` | color | `@veil/16%` | Switch off |
+| `control.switch_off` | color | `@soft2` | Switch off |
 | `control.switch_on` | color | `@accent` | Switch on |
-| `control.knob` | color | `@text` | Knob |
-| `control.knob_shadow` | color | `@shade/24%` | The knob's shadow |
-| `control.slider_track` | color | `@veil/12%` | Slider track |
+| `control.knob` | color | `#ffffff` | Knob |
+| `control.knob_shadow` | color | `@shade/38%` | The knob's shadow |
+| `control.slider_track` | color | `@soft2` | Slider track |
 | `control.slider_fill` | color | `@accent` | Slider fill |
-| `control.slider_inactive` | color | `@faint` | Slider inactive |
+| `control.slider_inactive` | color | `@accent/55%` | Slider inactive |
 | `control.separator` | color | `@veil/14%` | Separator |
-| `control.field` | color | `@field` | Field |
-| `control.field_border` | color | `@veil/14%` | Field border |
+| `control.field` | color | `@soft` | Field |
+| `control.field_border` | color | `@veil/0%` | Field border |
 | `control.field_focus` | color | `@accent` | Focused field border |
 | `control.cursor` | color | `@accent` | Text cursor |
 | `control.selection` | color | `@accent/35%` | Selection |
-| `control.button` | color | `@accent` | Button |
-| `control.button_hover` | color | `#8bbaff` | Button hover |
-| `control.button_text` | color | `@on_accent` | Button text |
-| `control.button_secondary` | color | `@veil/8%` | Secondary button |
-| `control.segment` | color | `@veil/7%` | Segment |
+| `control.button` | color | `@key` | Button |
+| `control.button_hover` | color | `@key/88%` | Button hover |
+| `control.button_text` | color | `@on_key` | Button text |
+| `control.button_secondary` | color | `@soft2` | Secondary button |
+| `control.segment` | color | `@soft` | Segment |
 | `control.segment_selected` | color | `@accent` | Selected segment |
-| `control.scrollbar` | color | `@veil/22%` | Scrollbar |
+| `control.scrollbar` | color | `@veil/20%` | Scrollbar |
 | `control.backdrop` | color | `@shade/38%` | Dialog backdrop |
-| `control.button_danger` | color | `@danger/14%` | Danger button |
-| `control.chip_active` | color | `@accent/22%` | Chosen chip |
-| `control.row_selected` | color | `@accent/18%` | Selected row |
+| `control.button_danger` | color | `#d93a40` | Danger button |
+| `control.button_danger_text` | color | `#ffffff` | Text on the danger button |
+| `control.chip` | color | `@soft` | Chip |
+| `control.chip_text` | color | `@on_accent` | Text of a chosen chip |
+| `control.accent_soft` | color | `@accent/22%` | Soft accent fill (a round button that is on) |
+| `control.round_hover` | color | `@veil/18%` | Round soft button under the pointer |
+| `control.key_shadow` | color | `@shade/25%` | Shadow of the main button |
+| `control.menu` | color | `@tone` | Ground of menus and notices |
+| `control.chip_active` | color | `@accent` | Chosen chip |
+| `control.row_selected` | color | `@soft2` | Selected row |
 | `control.badge_danger` | color | `@danger/20%` | Danger badge |
 | `control.check_ring` | color | `@text/35%` | Check ring |
 | `control.pane_shadow` | color | `@shade/22%` | Pane shadow |
-| `control.search` | color | `@veil/8%` | Search field |
-| `control.search_hover` | color | `@veil/12%` | Search field under the pointer |
-| `control.group` | color | `@veil/5%` | A settings group card (`lite_ui::layout`) |
+| `control.search` | color | `@soft` | Search field |
+| `control.search_hover` | color | `@veil/10%` | Search field under the pointer |
+| `control.group` | color | `@soft` | A settings group card (`lite_ui::layout`) |
 | `control.avatar_text` | color | `#ffffff` | Avatar initials |
 | `control.avatar_saturation` | number 0.0 to 1.0, step 0.05 | `0.42` | Avatar color saturation |
 | `control.avatar_brightness` | number 0.2 to 1.0, step 0.05 | `0.62` | Avatar color brightness |
 | `control.chart_line` | color | `@accent` | Chart line |
-| `control.chart_area` | color | `@accent/16%` | Chart area |
+| `control.chart_area` | color | `@accent/22%` | Chart area |
 | `control.chart_base` | color | `@text/9%` | Chart baseline |
-| `control.meter_track` | color | `@text/10%` | Meter track |
+| `control.meter_track` | color | `@soft2` | Meter track |
 | `control.meter_fill` | color | `@accent` | Meter fill |
 | `control.warn` | color | `#d98a1c` | Warning (a warm figure, between normal and the danger color) |
 
