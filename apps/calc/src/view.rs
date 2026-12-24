@@ -43,12 +43,19 @@ pub enum Hit {
 }
 
 pub fn actions(me: &Calc) -> Vec<Action<'static, Act>> {
+    let new = Action::named(Act::New, "ui/plus", i18n::t("plugin.calc.toolbar.newSheet"));
+    let open = Action::named(Act::Open, "ui/folder-open", i18n::t("lite.office.open"));
+    if me.sh.home {
+        return vec![open, new];
+    }
     let mut v = vec![
-        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.calc.cell.undo")).disabled(!me.d.can_undo()).keep(),
+        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.calc.cell.undo")).disabled(!me.d.can_undo()),
         Action::icon(Act::Redo, icons::redo, i18n::t("plugin.calc.cell.redo")).disabled(!me.d.can_redo()),
-        Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()).keep(),
+        Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()),
         Action::icon(Act::Export, icons::export, i18n::t("lite.office.saveAs")),
-        Action::icon(Act::New, icons::plus, i18n::t("plugin.calc.toolbar.newSheet")),
+        open.in_menu(),
+        Action::named(Act::Delete, "ui/trash", i18n::t("plugin.calc.toolbar.deleteSheet")).disabled(me.d.path.is_none()).in_menu(),
+        new,
     ];
     if lite_core::print::available() {
         let at = v.iter().position(|a| a.id == Act::Export).map_or(v.len(), |i| i + 1);
@@ -214,6 +221,11 @@ pub fn filter_head(me: &Calc) -> Option<(usize, usize, usize)> {
 pub fn paint(me: &mut Calc, cv: &mut Canvas) {
     let th = theme::current();
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
+    if me.sh.home {
+        let acts = actions(me);
+        me.sh.paint(cv, &acts, &[], ("", ""));
+        return me.sh.paint_over(cv, &acts, &[]);
+    }
     place_tips(me);
     paint_grid(me, cv);
     for tip in &me.tips {
@@ -747,19 +759,18 @@ fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    let (fg, muted, line) = (th.color("palette.text"), th.color("palette.muted"), th.color("control.separator"));
+    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     fill_rect(cv, r.0, r.1, r.2, r.3, opaque());
-    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
     let base = (r.1 + r.3 / 2.0 + 4.5).round();
     let name = block_name(me.sel());
     let name_w = name_w(me);
     me.sh.text.draw_fit(cv, &name, r.0 + 12.0, base, 12.5, Weight::Medium, fg, name_w - 16.0);
-    fill_rect(cv, r.0 + name_w - 4.0, r.1 + 8.0, 1.0, r.3 - 16.0, line);
     let parts = me.parts.clone();
     for (b, h) in parts {
         let hv = if me.hover == Some(h) { 1.0 } else { 0.0 };
         match h {
             Hit::Formula => {
+                fill_rrect(cv, b.0, b.1, b.2, b.3, th.pill(b.3).min(10.0), th.color("palette.soft"));
                 if let Some(e) = &me.edit {
                     e.field.paint_bare(cv, &mut me.sh.text, (b.0 + 2.0, b.1, b.2 - 4.0, b.3), 13.0, "");
                     continue;
@@ -782,9 +793,8 @@ fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     fill_rect(cv, r.0, r.1, r.2, r.3, opaque());
-    fill_rect(cv, r.0, r.1, r.2, 1.0, th.color("control.separator"));
     for (b, h) in &me.parts {
         let hv = if me.hover == Some(*h) { 1.0 } else { 0.0 };
         let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
@@ -792,7 +802,7 @@ fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
             Hit::Tab(i) => {
                 let on = *i == me.d.wb.active;
                 if on || hv > 0.0 {
-                    fill_rrect(cv, b.0, b.1, b.2, b.3, 7.0, if on { fade(accent, 0.18) } else { fade(fg, 0.07) });
+                    fill_rrect(cv, b.0, b.1, b.2, b.3, th.pill(b.3), if on { th.color("palette.soft2") } else { fade(fg, 0.07) });
                 }
                 if let Some(c) = hex(&me.d.wb.sheets[*i].setup.tab) {
                     fill_rrect(cv, b.0 + 10.0, b.1 + b.3 - 3.0, b.2 - 20.0, 2.0, 1.0, c);

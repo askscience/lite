@@ -70,6 +70,12 @@ impl Work {
         Ok(Work { base, path: path.to_path_buf(), format: l.format, doc, extras, design: l.design, file: l.file.to_vec(), lock: l.lock })
     }
 
+    /// The document with its file, as Word itself has it open.
+    fn whole(&self) -> Doc {
+        let doc = extras::materialize(&self.doc, &self.extras);
+        Doc::opened(doc::Loaded { doc, format: self.format, design: self.design.clone(), file: std::sync::Arc::new(self.file.clone()), base: Some(self.base.clone()), lock: self.lock.clone(), damaged: None }, None, &self.title())
+    }
+
     fn title(&self) -> String {
         files::title_of(&self.path)
     }
@@ -281,12 +287,17 @@ fn export(a: &Value) -> Result<Value, ToolError> {
     let w = Work::open(a)?;
     let l = doc::Loaded { doc: extras::materialize(&w.doc, &w.extras), format: w.format, design: w.design.clone(), file: std::sync::Arc::new(Vec::new()), base: None, lock: None, damaged: None };
     let bytes = Doc::opened(l, None, &w.title()).snap().export(format).map_err(err)?;
+    // Pages have everything the text shows.
+    let lost = if format == Format::Pdf { Vec::new() } else { w.whole().would_lose(format) };
     let path = files::free_path(&files::documents(), &files::file_name(&w.title(), format.ext()));
     lite_core::paths::write_atomic(&path, &bytes)?;
     let mut v = w.reply();
     v["format"] = json!(format.ext());
     v["filename"] = json!(path.file_name().unwrap_or_default().to_string_lossy());
     v["path"] = json!(path.to_string_lossy());
+    if !lost.is_empty() {
+        v["left_out"] = json!(lost.iter().map(|l| format!("{l:?}").to_lowercase()).collect::<Vec<_>>());
+    }
     Ok(v)
 }
 

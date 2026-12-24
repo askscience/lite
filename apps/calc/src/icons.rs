@@ -21,7 +21,6 @@ catalog! {
     save => "ui/save",
     export => "ui/download",
     printer => "ui/printer",
-    plus => "ui/plus",
     bold => "ui/bold",
     italic => "ui/italic",
     underline => "ui/underline",

@@ -206,7 +206,9 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
                 continue;
             }
             let (x, y) = (a.cells.get(k).map_or("", String::as_str), b.cells.get(k).map_or("", String::as_str));
-            if x != y && x != settled(y, format) && format_free(x) != format_free(&settled(y, format)) {
+            // A formula that would damage the file is text in it.
+            let told = format == Format::Xlsx && y.trim_start().starts_with('=') && x.strip_prefix('\'') == Some(y);
+            if x != y && !told && x != settled(y, format) && format_free(x) != format_free(&settled(y, format)) {
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
             }
         }

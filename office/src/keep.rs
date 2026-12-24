@@ -126,6 +126,8 @@ const ELEMENTS: &[(&str, Lost)] = &[
     ("w:drawing", Lost::Pictures),
     ("w:pict", Lost::Pictures),
     ("w:object", Lost::Charts),
+    ("w:control", Lost::Drawings),
+    ("w:ffData", Lost::Drawings),
     ("w:ins", Lost::Changes),
     ("w:del", Lost::Changes),
     ("w:commentReference", Lost::Comments),
@@ -176,6 +178,15 @@ const PARTS: &[(&str, Lost)] = &[
 
 /// The parts of a zip package, by name.
 pub fn parts(bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
+    some_parts(bytes, |_| true)
+}
+
+/// The same with only the XML in them: pictures and films stay in the zip.
+fn xml_parts(bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
+    some_parts(bytes, |n| n.ends_with(".xml"))
+}
+
+fn some_parts(bytes: &[u8], whole: impl Fn(&str) -> bool) -> Option<BTreeMap<String, Vec<u8>>> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
     let mut out = BTreeMap::new();
     for i in 0..zip.len() {
@@ -184,6 +195,10 @@ pub fn parts(bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
             continue;
         }
         let name = f.name().to_string();
+        if !whole(&name) {
+            out.insert(name, Vec::new());
+            continue;
+        }
         let mut data = Vec::new();
         if f.take(MAX_PART + 1).read_to_end(&mut data).is_err() || data.len() as u64 > MAX_PART {
             continue;
@@ -351,6 +366,22 @@ fn census(parts: &BTreeMap<String, Vec<u8>>) -> Census {
     c
 }
 
+/// What a package holds that a file of the other family only holds when it was
+/// written there on purpose, counted the same way in both: embedded objects and
+/// charts, form controls, macros, sound and films.
+pub fn held(file: &[u8]) -> [(Lost, usize); 4] {
+    let Some(p) = xml_parts(file) else { return [(Lost::Charts, 0), (Lost::Drawings, 0), (Lost::Macros, 0), (Lost::Media, 0)] };
+    let c = census(&p);
+    let tags = |names: &[&str]| names.iter().map(|n| c.elements.get(n).copied().unwrap_or(0)).sum::<usize>();
+    let charts = p.keys().filter(|n| n.contains("/charts/chart") && !n.contains("_rels/")).count();
+    [
+        (Lost::Charts, tags(&["draw:object", "draw:object-ole", "w:object"]) + charts),
+        (Lost::Drawings, tags(&["draw:control", "w:control", "w:ffData"])),
+        (Lost::Macros, usize::from(c.parts.contains_key(&Lost::Macros))),
+        (Lost::Media, tags(&["draw:plugin"])),
+    ]
+}
+
 /// Characters of a text node, whitespace aside (an entity is one).
 fn text_chars(t: &[u8]) -> usize {
     let mut n = 0;
@@ -375,7 +406,7 @@ fn text_chars(t: &[u8]) -> usize {
 /// write their cells' shown text anew, so they compare their cells instead).
 /// Nothing for files that are not packages.
 pub fn lost(before: &[u8], after: &[u8], words: bool) -> Vec<Lost> {
-    let (Some(a), Some(b)) = (parts(before), parts(after)) else { return Vec::new() };
+    let (Some(a), Some(b)) = (xml_parts(before), xml_parts(after)) else { return Vec::new() };
     let (a, b) = (census(&a), census(&b));
     let mut out = BTreeSet::new();
     for (name, kind) in ELEMENTS {
@@ -702,6 +733,15 @@ mod tests {
         let mut tags = Vec::new();
         walk(b"<?x?><!-- <draw:image/> --><a b='<c>'>t<![CDATA[<d/>]]><e/></a>", |t, _| tags.push(String::from_utf8_lossy(t).into_owned()), |_| {});
         assert_eq!(tags, ["a", "e"]);
+    }
+
+    #[test]
+    fn counts_objects_the_same_way_in_both_families() {
+        let odt = package(&[("mimetype", "m"), ("content.xml", "<a><draw:frame><draw:object/></draw:frame><draw:control/></a>"), ("Basic/M.xml", "<m/>")]);
+        let docx = package(&[("word/document.xml", "<w:p><w:object/></w:p>"), ("word/charts/chart1.xml", "<c/>"), ("word/charts/_rels/chart1.xml.rels", "<r/>")]);
+        assert_eq!(held(&odt), [(Lost::Charts, 1), (Lost::Drawings, 1), (Lost::Macros, 1), (Lost::Media, 0)]);
+        assert_eq!(held(&docx).map(|h| h.1), [2, 0, 0, 0]);
+        assert_eq!(held(b"plain").map(|h| h.1), [0; 4]);
     }
 
     #[test]

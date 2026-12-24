@@ -281,8 +281,9 @@ fn write(doc: &Document, format: Format) -> Result<Vec<u8>, String> {
 }
 
 /// What a document uses that a plain format may not hold, counted.
-fn features(doc: &Document) -> [(Lost, usize); 6] {
+fn features(doc: &Document) -> [(Lost, usize); 9] {
     let (mut fmt, mut pics, mut notes, mut text, mut tables, mut changes) = (0, 0, 0, 0, 0, 0);
+    let (mut shapes, mut formulas, mut fields) = (0, 0, 0);
     extras::each_para(&doc.body, &mut |p| {
         text += p.text.chars().filter(|c| !c.is_whitespace() && !c.is_control() && *c != wordcraft_doc::para::OBJ).count();
         let c = &p.props;
@@ -297,6 +298,9 @@ fn features(doc: &Document) -> [(Lost, usize); 6] {
                 InlineObject::NoteRef { .. } => notes += 1,
                 InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. } => {}
                 InlineObject::Image { .. } => pics += 1,
+                InlineObject::Shape { .. } | InlineObject::Graphic { .. } | InlineObject::Group { .. } => shapes += 1,
+                InlineObject::Equation { .. } => formulas += 1,
+                InlineObject::Field { .. } | InlineObject::Opaque { .. } => fields += 1,
                 _ => {}
             }
         }
@@ -304,7 +308,7 @@ fn features(doc: &Document) -> [(Lost, usize); 6] {
     for b in &doc.body {
         tables += usize::from(matches!(b.as_ref(), Block::Table(_)));
     }
-    [(Lost::Formatting, fmt + tables), (Lost::Pictures, pics), (Lost::Notes, notes), (Lost::Comments, doc.comments.len()), (Lost::Text, text), (Lost::Changes, changes)]
+    [(Lost::Formatting, fmt + tables), (Lost::Pictures, pics), (Lost::Notes, notes), (Lost::Comments, doc.comments.len()), (Lost::Text, text), (Lost::Changes, changes), (Lost::Drawings, shapes), (Lost::Formulas, formulas), (Lost::Fields, fields)]
 }
 
 impl Doc {
@@ -395,10 +399,21 @@ impl Doc {
         if self.lock.is_some() && lock_kind(format).is_none() {
             v.push(Lost::Password);
         }
-        if let Ok(Ok(back)) = self.snap().encode(format).map(|(b, _)| load(&format!("a.{}", format.ext()), b)) {
-            for ((k, had), (_, has)) in features(&self.s.doc).into_iter().zip(features(&back.doc)) {
-                if had > has && (k != Lost::Text || had > has + has / 100) {
-                    v.push(k);
+        let snap = self.snap();
+        if let Ok((out, _)) = snap.encode(format) {
+            // Objects and macros are in the file, not in what is shown of it.
+            if let Some((own, _)) = self.file.as_ref().and_then(|_| snap.encode(self.format).ok()) {
+                v.extend(keep::held(&own).into_iter().zip(keep::held(&out)).filter(|(had, has)| had.1 > has.1).map(|(had, _)| had.0));
+            }
+            if let Ok(back) = load(&format!("a.{}", format.ext()), out) {
+                let (had, has) = (features(&self.s.doc), features(&back.doc));
+                // A drawing kept as a picture of it is still there.
+                let drawn = has[1].1.saturating_sub(had[1].1);
+                for ((k, had), (_, has)) in had.into_iter().zip(has) {
+                    let has = if k == Lost::Drawings { has + drawn } else { has };
+                    if had > has && (k != Lost::Text || had > has + has / 100) {
+                        v.push(k);
+                    }
                 }
             }
         }
@@ -776,6 +791,18 @@ mod tests {
                     (v["font"].clone(), v["size"].clone(), v["bold"].clone(), v["italic"].clone(), v["color"].clone(), format!("{h:.0?}"))
                 };
                 assert_eq!(look(x), look(&d), "{id}");
+            }
+        }
+        // Written out with what the design adds: headers and numbers on pages that had none.
+        for (template, cover, toc) in [("classic", true, true), ("modern", false, true), ("minimal", true, false), ("", true, false)] {
+            let mut d = sample();
+            d.set_design(Design { cover, toc, ..Design::default() }.with_template_defaults(template));
+            for format in [Format::Odt, Format::Docx] {
+                let b = d.snap().export(format).unwrap_or_else(|e| panic!("{template} {format:?}: {e}"));
+                let r = Doc::opened(load("x", b).unwrap(), None, "x");
+                assert!(text(&r).contains("The end."), "{template} {format:?}");
+                let p = &r.s.doc.last_section;
+                assert_eq!((p.headers.default.is_some(), p.footers.default.is_some()), (!template.is_empty(), !template.is_empty()), "{template} {format:?}");
             }
         }
         let pdf = d.snap().export(Format::Pdf).unwrap();

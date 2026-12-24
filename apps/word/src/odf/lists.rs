@@ -35,14 +35,15 @@ fn pairs<'a>(a: (&'a Document, &'a Blocks), b: (&'a Document, &'a Blocks), text:
             out.push((p, q, text));
             for (o, n) in p.objects.iter().zip(&q.objects) {
                 let ids = match (o, n) {
-                    (InlineObject::NoteRef { id: a, .. }, InlineObject::NoteRef { id: b, .. }) => (*a, *b),
-                    (InlineObject::Shape { story: Some(a), .. }, InlineObject::Shape { story: Some(b), .. }) => (*a, *b),
-                    _ => continue,
+                    (InlineObject::NoteRef { id: a, .. }, InlineObject::NoteRef { id: b, .. }) => vec![(*a, *b)],
+                    _ => super::drawing::pairs(o, n),
                 };
-                if let (Some(s), Some(t)) = (a.0.parts.get(&ids.0), b.0.parts.get(&ids.1)) {
-                    let n = out.len();
-                    if !pairs((a.0, &s.blocks), (b.0, &t.blocks), false, deep + 1, out) {
-                        out.truncate(n);
+                for ids in ids {
+                    if let (Some(s), Some(t)) = (a.0.parts.get(&ids.0), b.0.parts.get(&ids.1)) {
+                        let n = out.len();
+                        if !pairs((a.0, &s.blocks), (b.0, &t.blocks), false, deep + 1, out) {
+                            out.truncate(n);
+                        }
                     }
                 }
             }

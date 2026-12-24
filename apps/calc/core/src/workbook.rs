@@ -251,7 +251,11 @@ impl PartialEq for Origin {
 
 /// What the file says of formulas this engine cannot work out, by cell.
 #[derive(Debug, Clone, Default)]
-pub struct Cached(pub BTreeMap<String, Kept>);
+pub struct Cached(
+    pub BTreeMap<String, Kept>,
+    /// From an .ods file, which takes formulas an .xlsx may not hold.
+    pub bool,
+);
 
 impl PartialEq for Cached {
     fn eq(&self, _: &Cached) -> bool {
@@ -695,9 +699,17 @@ impl Under {
     /// Cells of one row, in order, as spans of the same look.
     pub fn spans<'a>(cells: impl Iterator<Item = (u32, &'a CellFormat)>) -> Vec<Span> {
         let mut out: Vec<Span> = Vec::new();
-        for (c, f) in cells.filter(|c| !c.1.is_empty()) {
+        // A row has thousands of cells of the same few looks.
+        let mut last: Option<(&CellFormat, bool)> = None;
+        for (c, f) in cells {
+            let same = last.is_some_and(|l| std::ptr::eq(l.0, f));
+            let plain = if let (true, Some(l)) = (same, last) { l.1 } else { f.is_empty() };
+            last = Some((f, plain));
+            if plain {
+                continue;
+            }
             match out.last_mut() {
-                Some(l) if l.1 + 1 == c && *l.2 == *f => l.1 = c,
+                Some(l) if l.1 + 1 == c && (same || *l.2 == *f) => l.1 = c,
                 _ => out.push((c, c, f.clone().into())),
             }
         }

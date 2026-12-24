@@ -487,7 +487,7 @@ impl<'a> Reader<'a, '_> {
     }
 
     fn picture(&mut self, href: &str) -> Option<String> {
-        let path = href.trim_start_matches("./");
+        let path = href.trim_start_matches("./").trim_end_matches('/');
         // One next to the file is told from inside of it.
         let near = path.strip_prefix("../");
         let outside = near.is_some() || path.starts_with('/') || path.contains(":/");
@@ -1162,8 +1162,8 @@ impl<'a> Reader<'a, '_> {
                 "draw:object" | "draw:object-ole" | "draw:plugin" | "draw:applet" | "draw:floating-frame" => {
                     m.fixed = if x.name(c) == "draw:plugin" { "media" } else { "object" }.into();
                     m.fill = Paint::None;
-                    m.media = x.attr(c, "xlink:href").filter(|_| matches!(x.name(c), "draw:plugin" | "draw:object" | "draw:object-ole")).map(|h| h.trim_start_matches("./").into());
-                    let at = x.attr(c, "xlink:href").map(|h| h.trim_start_matches("./").to_string()).unwrap_or_default();
+                    m.media = x.attr(c, "xlink:href").filter(|_| matches!(x.name(c), "draw:plugin" | "draw:object" | "draw:object-ole")).map(|h| h.trim_start_matches("./").trim_end_matches('/').into());
+                    let at = x.attr(c, "xlink:href").map(|h| h.trim_start_matches("./").trim_end_matches('/').to_string()).unwrap_or_default();
                     if let Some(ch) = self.parts.get(&format!("{at}/content.xml")).and_then(|d| std::str::from_utf8(d).ok()).and_then(chart) {
                         (m.fixed, m.chart, m.media) = ("chart".into(), Some(ch), None);
                         return;

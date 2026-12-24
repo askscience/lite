@@ -430,6 +430,25 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, ErrorKind> {
     placed(src).map(|t| t.0)
 }
 
+/// Whether white space after `before` stands between two operands.
+fn between(before: &[Tok], after: &[char]) -> bool {
+    let rows = || after.iter().find(|c| !c.is_ascii_digit() && **c != '$') == Some(&':');
+    let starts = after.first().is_some_and(|c| (is_word_start(*c) || matches!(c, '\'' | '(')) || c.is_ascii_digit() && rows());
+    starts
+        && match before {
+            [.., Tok::Word(w)] => after[0] != '(' || is_cell(w),
+            [.., Tok::Part(_) | Tok::Op(")" | "#") | Tok::Error(ErrorKind::Ref)] => true,
+            // `3:7 A:B`
+            [.., Tok::Op(":"), Tok::Num(_)] => true,
+            _ => false,
+        }
+}
+
+/// Whether a word before a bracket is a cell all the same, and not a function like `LOG10`.
+fn is_cell(word: &str) -> bool {
+    parse_ref(word).is_some() && !crate::functions::knows(&canonical_name(word))
+}
+
 /// The pieces of a formula, and where each starts and ends, in characters.
 fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
     if src.len() > MAX_FORMULA_LEN {
@@ -445,7 +464,14 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
         }
         let Some(&c) = chars.get(i) else { break };
         if c.is_whitespace() {
-            i += 1;
+            start = i;
+            while chars.get(i).is_some_and(|c| c.is_whitespace()) {
+                i += 1;
+            }
+            // Between two references it is what they share.
+            if between(&out, &chars[i..]) {
+                out.push(Tok::Op(" "));
+            }
             continue;
         }
         start = i;
@@ -657,10 +683,50 @@ pub(crate) enum Expr {
     Missing,
     /// From one reference to another, where one is worked out: `A1:INDEX(B:B,3)`.
     Span(Box<Expr>, Box<Expr>),
+    /// The cells two references share, where one is worked out: `A1:B9 INDEX(..)`.
+    Shared(Box<Expr>, Box<Expr>),
+    /// Several references as one: `(A1:A3,C1)`.
+    Areas(Vec<Expr>),
     /// Rows, columns and the values of `{1,2;3,4}`.
     List(usize, usize, Vec<Value>),
     /// `@A1:A9`: of several cells the one in this row or column.
     One(Box<Expr>),
+}
+
+/// Whether it is cells, as far as that shows before it is worked out.
+fn refers(e: &Expr) -> bool {
+    match e {
+        Expr::Ref(_) | Expr::Range(..) | Expr::Gone | Expr::Span(..) | Expr::Shared(..) | Expr::Areas(_) | Expr::Error(ErrorKind::Name | ErrorKind::Ref | ErrorKind::Null) => true,
+        Expr::Call(name, _) => matches!(name.as_str(), "INDEX" | "OFFSET" | "INDIRECT" | "IF" | "CHOOSE" | "XLOOKUP" | "ANCHORARRAY"),
+        _ => false,
+    }
+}
+
+/// The cells `a` and `b` share.
+fn shared(a: Expr, b: Expr) -> Expr {
+    let ends = |e: &Expr| match e {
+        Expr::Ref(k) => Some((*k, *k)),
+        Expr::Range(a, b) => Some(crate::eval::square(*a, *b)),
+        _ => None,
+    };
+    match (a, b) {
+        (Expr::Areas(v), b) => Expr::Areas(v.into_iter().map(|a| shared(a, b.clone())).collect()),
+        (a, Expr::Areas(v)) => Expr::Areas(v.into_iter().map(|b| shared(a.clone(), b)).collect()),
+        (a, b) => match (ends(&a), ends(&b)) {
+            (Some(x), Some(y)) => match crate::eval::overlap(x, y) {
+                Some((a, b)) if a == b => Expr::Ref(a),
+                Some((a, b)) => Expr::Range(a, b),
+                None => Expr::Error(ErrorKind::Null),
+            },
+            _ => Expr::Shared(Box::new(a), Box::new(b)),
+        },
+    }
+}
+
+/// Functions that take any number of ranges: several as one are as many arguments there.
+fn takes_any(name: &str) -> bool {
+    matches!(name, "SUM" | "AVERAGE" | "AVERAGEA" | "MIN" | "MINA" | "MAX" | "MAXA" | "COUNT" | "COUNTA" | "PRODUCT" | "MEDIAN" | "SUMSQ" | "STDEV" | "STDEV.S" | "STDEVA" | "STDEVP" | "STDEV.P" | "STDEVPA" | "VAR" | "VAR.S" | "VARA" | "VARP" | "VAR.P"
+        | "VARPA" | "GEOMEAN" | "HARMEAN" | "AVEDEV" | "DEVSQ" | "KURT" | "SKEW" | "SKEW.P" | "MODE" | "MODE.SNGL" | "AND" | "OR" | "XOR" | "GCD" | "LCM" | "SUBTOTAL")
 }
 
 const MAX_DEPTH: u32 = 96;
@@ -830,9 +896,32 @@ impl Parser<'_> {
         Ok(e)
     }
 
-    /// An operand, or the cells filled from it: `B2#`.
+    /// An operand, or what several beside each other share: `A1:C3 B2:D9`.
     fn whole(&mut self) -> Result<Expr, ErrorKind> {
-        let e = self.primary()?;
+        let mut e = self.filled()?;
+        while self.peek_op(" ") {
+            self.bump();
+            let b = self.filled()?;
+            if !refers(&e) || !refers(&b) {
+                return Err(ErrorKind::Parse);
+            }
+            e = shared(e, b);
+        }
+        Ok(e)
+    }
+
+    /// An operand, or the cells filled from it: `B2#`.
+    fn filled(&mut self) -> Result<Expr, ErrorKind> {
+        let mut e = self.primary()?;
+        // From one to the other: `A1:B2:C3`.
+        while self.peek_op(":") && refers(&e) {
+            self.bump();
+            let b = self.primary()?;
+            if !refers(&b) {
+                return Err(ErrorKind::Parse);
+            }
+            e = Expr::Span(Box::new(e), Box::new(b));
+        }
         if !self.peek_op("#") {
             return Ok(e);
         }
@@ -932,11 +1021,23 @@ impl Parser<'_> {
             Some(Tok::Str(s)) => Ok(Expr::Str(s)),
             Some(Tok::Op("(")) => {
                 let e = self.expr()?;
-                if !self.peek_op(")") {
-                    return Err(ErrorKind::Parse);
+                if !self.peek_op(",") {
+                    return if self.bump() == Some(Tok::Op(")")) { Ok(e) } else { Err(ErrorKind::Parse) };
                 }
-                self.bump();
-                Ok(e)
+                let mut areas = Vec::new();
+                let mut next = e;
+                loop {
+                    match next {
+                        Expr::Areas(v) => areas.extend(v),
+                        e if refers(&e) => areas.push(e),
+                        _ => return Err(ErrorKind::Parse),
+                    }
+                    match self.bump() {
+                        Some(Tok::Op(",")) => next = self.expr()?,
+                        Some(Tok::Op(")")) => return Ok(Expr::Areas(areas)),
+                        _ => return Err(ErrorKind::Parse),
+                    }
+                }
             }
             Some(Tok::Sheet(name)) => {
                 let idx = self.scope.sheets.get(&name.to_lowercase()).copied();
@@ -973,7 +1074,10 @@ impl Parser<'_> {
                                     self.asks(at, &e);
                                 }
                                 self.within = outer;
-                                args.push(e);
+                                match e {
+                                    Expr::Areas(v) if takes_any(&name) => args.extend(v),
+                                    e => args.push(e),
+                                }
                             }
                             match self.bump() {
                                 Some(Tok::Op(",")) => continue,
@@ -1186,6 +1290,24 @@ impl<'a> Forms<'a> {
         Some(out)
     }
 
+    pub fn ods(&self) -> bool {
+        self.ods
+    }
+
+    /// Whether other programs call an `.xlsx` with this formula in it damaged, and drop the
+    /// formula or the whole file: broken syntax, a sheet that is not there, too few or too
+    /// many values for a function, more letters than a formula takes there.
+    pub fn refused(&self, raw: &str, sheet: usize, at: Pos) -> bool {
+        let Some(src) = raw.trim_start().strip_prefix('=') else { return false };
+        let Ok(toks) = tokenize(src) else { return true };
+        let bad = |t: &Tok| match t {
+            Tok::Sheet(s) => !s.contains(['[', ':']) && !self.scope.sheets.contains_key(&s.to_lowercase()),
+            Tok::Str(s) => s.chars().count() > 255,
+            _ => false,
+        };
+        toks.iter().any(bad) || parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods).map_or(true, |(e, _)| miscounted(&e))
+    }
+
     /// A formula as files have it, and whether it has to be an array formula there.
     pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
         let flat = if self.ods { self.flat(raw, sheet, at) } else { None };
@@ -1213,6 +1335,32 @@ impl<'a> Forms<'a> {
         let (raw, bare) = (written(&outer, "", ""), written(&all, "", ""));
         let asks = self.read(&bare, sheet, at);
         if inner.is_empty() || asks.as_ref() == Some(&raw) { (bare, inner.is_empty() && asks.is_some()) } else { (written(&all, "SINGLE(", ")"), true) }
+    }
+}
+
+/// The fewest and the most values some functions take: with others a file is damaged.
+fn takes(name: &str) -> Option<(usize, usize)> {
+    Some(match name {
+        "PI" | "NOW" | "TODAY" | "RAND" | "TRUE" | "FALSE" | "NA" => (0, 0),
+        "ABS" | "SQRT" | "INT" | "EXP" | "LN" | "LOG10" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SIGN" | "FACT" | "DEGREES" | "RADIANS" | "LEN" | "UPPER" | "LOWER" | "PROPER" | "TRIM" | "CLEAN" | "CODE" | "CHAR"
+        | "NOT" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "ISBLANK" | "ISNUMBER" | "ISTEXT" | "ISERROR" | "ISERR" | "ISNA" | "ISLOGICAL" | "COUNTBLANK" | "ROWS" | "COLUMNS" => (1, 1),
+        "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" | "COUNTA" | "PRODUCT" | "MEDIAN" | "AND" | "OR" | "CONCATENATE" => (1, 255),
+        "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "MOD" | "POWER" | "ATAN2" | "COUNTIF" | "IFERROR" | "EXACT" | "REPT" | "LARGE" | "SMALL" | "TEXT" => (2, 2),
+        "IF" | "SUMIF" | "AVERAGEIF" | "MATCH" | "FIND" | "SEARCH" => (2, 3),
+        "VLOOKUP" | "HLOOKUP" => (3, 4),
+        "DATE" | "TIME" | "MID" => (3, 3),
+        "LEFT" | "RIGHT" => (1, 2),
+        _ => return None,
+    })
+}
+
+fn miscounted(e: &Expr) -> bool {
+    match e {
+        Expr::Call(name, args) => takes(name).is_some_and(|(a, b)| !(a..=b).contains(&args.len())) || args.iter().any(miscounted),
+        Expr::Neg(a) | Expr::Percent(a) | Expr::One(a) => miscounted(a),
+        Expr::Bin(_, a, b) | Expr::Span(a, b) | Expr::Shared(a, b) => miscounted(a) || miscounted(b),
+        Expr::Areas(v) => v.iter().any(miscounted),
+        _ => false,
     }
 }
 
@@ -1433,6 +1581,8 @@ pub fn canonical_formula(formula: &str) -> String {
     let mut i = 0;
     // Where the last reference begins with its sheet, and how deep in the brackets of a table.
     let (mut own, mut deep) = (0, 0);
+    // In `{1,2;3,4}` a semicolon starts another row.
+    let mut list = false;
     while i < chars.len() {
         let c = chars[i];
         if c == '"' || c == '\'' {
@@ -1484,9 +1634,11 @@ pub fn canonical_formula(formula: &str) -> String {
         match c {
             '[' => deep += 1,
             ']' => deep -= 1,
+            '{' => list = true,
+            '}' => list = false,
             _ => {}
         }
-        out.push(if c == ';' { ',' } else { c });
+        out.push(if c == ';' && !list { ',' } else { c });
         i += 1;
     }
     format!("={out}")
@@ -1611,6 +1763,8 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
             let mut k = j;
             let word = read_word(&mut k);
             let next = chars[k..].iter().find(|c| !c.is_whitespace());
+            // `A1 (B1,C1)`: what they share.
+            let next = next.filter(|n| **n != '(' || chars[k] == '(' || !is_cell(&word));
             let prev = text.chars().last();
             let is_cell = parse_ref(&word).is_some() && next != Some(&'(');
             let is_col = parse_col(&word).is_some() && (chars.get(k) == Some(&':') || (prev == Some(':') && matches!(out.last(), Some(Piece::Ref { .. }))));
@@ -1941,6 +2095,24 @@ mod tests {
     }
 
     #[test]
+    fn what_ranges_share_and_several_as_one() {
+        let v = |f: &str| {
+            let mut cells: Vec<(&str, &str)> = vec![("A1", "1"), ("B1", "2"), ("C1", "3"), ("A2", "4"), ("B2", "5"), ("C2", "6"), ("A3", "7"), ("B3", "8"), ("C3", "9")];
+            cells.push(("E9", f));
+            sheet(&cells)["E9"].clone()
+        };
+        for (f, want) in [("=SUM(A1:B2 B1:C3)", 7.0), ("=A1:C1 B1:B3", 2.0), ("=B:B 3:3", 8.0), ("=3:3 $B:$B", 8.0), ("=SUM((A1:A3,C1))", 15.0), ("=SUM((A1,B2) , 1)", 7.0), ("=SUM(A1:C2 (A1,C2:C3))", 7.0), ("=SUM(A1:C3 INDEX(A1:C3,2,0))", 15.0), ("=SUM(A1:B2:C3)", 45.0), ("=SUM((A1:A2):B1)", 12.0), ("=AREAS((A1,B1:B2,C3))", 3.0), ("=LOG10 (100)", 2.0), ("=SUM (A1:B1) + 1", 4.0), ("= A1 + B1 ", 3.0), ("=SUBTOTAL(9,(A1,B1))", 3.0), ("=IF ( A1 = 1 , (B1) , 2 )", 2.0)] {
+            assert_eq!(v(f), Value::Number(want), "{f}");
+        }
+        assert_eq!(v("=A1:A2 C1:C2"), Value::Error(ErrorKind::Null));
+        assert_eq!(v("=A1 (B1)"), Value::Error(ErrorKind::Null));
+        for f in ["=1 A1", "=(1,2)", "=A1 \"x\"", "=SUM(A1) B1"] {
+            assert_eq!(v(f), Value::Error(ErrorKind::Parse), "{f}");
+        }
+        assert_eq!(shift_formula("=SUM(A1 (B1,C1) D1)", 1, 0), "=SUM(A2 (B2,C2) D2)");
+    }
+
+    #[test]
     fn values_read_as_typed() {
         assert_eq!(parse_value("2.50"), Value::Number(2.5));
         assert_eq!(parse_value("2,50"), Value::Number(2.5));
@@ -2073,6 +2245,7 @@ mod tests {
         assert_eq!(canonical_formula("=SE(A1>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
         assert_eq!(canonical_formula("=SUM(B2#;'It''s (1)'!$C$3#)+Data!A1#&\"a1#\"+Sales[a1#]+#REF!"), "=SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+ANCHORARRAY(Data!A1)&\"a1#\"+Sales[a1#]+#REF!");
         assert_eq!(with_ones("SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+SINGLE(ANCHORARRAY(A1))+ANCHORARRAY(OFFSET(A1,1,0))"), "SUM(B2#,'It''s (1)'!$C$3#)+@A1#+ANCHORARRAY(OFFSET(A1,1,0))");
+        assert_eq!(canonical_formula("=SUM({1,2;3,4};A1)&\"{;\""), "=SUM({1,2;3,4},A1)&\"{;\"");
         assert_eq!(canonical_formula("=E1+E(A1;B1)"), "=E1+AND(A1,B1)");
         assert_eq!(canonical_formula("=CERCA.VERT(A1;'Dati; 2'!A1:B9;2;FALSO)"), "=VLOOKUP(A1,'Dati; 2'!A1:B9,2,FALSO)");
     }

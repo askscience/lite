@@ -22,7 +22,7 @@ use lite_compat::odp::Slide;
 
 use crate::foreign::{self, More, SlideMore};
 
-pub const MAX_SLIDES: usize = 200;
+pub const MAX_SLIDES: usize = 2_000;
 pub const MAX_TEXT_LEN: usize = 10_000;
 pub const MAX_ELEMENTS: usize = 60;
 pub const MAX_TABLE_ROWS: usize = 30;

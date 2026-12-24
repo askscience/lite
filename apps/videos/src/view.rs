@@ -736,7 +736,7 @@ fn paint_blocks(p: &mut Videos, cv: &mut Canvas, items: &[(R, Hit)], arts: &[(Hi
                 let art = arts.iter().find(|(hh, _)| hh == h).map(|(_, pm)| pm.clone());
                 let current = c.item().is_some_and(|it| it.id == playing_id);
                 let play = p.fx.get(Hit::CardPlay(b, i));
-                media::Card { art: art.as_deref(), icon: c.icon(), title: &c.title, sub: &c.sub, shape, current, progress: c.progress, play: c.plays().then_some(play), lifts: true, long: false, hover: hover.max(play) }.paint(cv, &mut p.text, *r);
+                media::Card { art: art.as_deref(), icon: c.icon(), title: &c.title, sub: &c.sub, shape, current, progress: c.progress, play: c.plays().then_some(play), lifts: true, hover: hover.max(play), ..Default::default() }.paint(cv, &mut p.text, *r);
                 let a = media::art_rect_for(*r, shape);
                 if !c.badge.is_empty() {
                     media::art_badge(cv, &mut p.text, a, &c.badge, None);

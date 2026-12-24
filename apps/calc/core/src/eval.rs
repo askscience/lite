@@ -424,10 +424,11 @@ pub(crate) fn collect(e: &Expr, out: &mut Vec<(Key, Key)>) {
         Expr::Ref(p) => out.push((*p, *p)),
         Expr::Range(a, b) => out.push(square(*a, *b)),
         Expr::Neg(x) | Expr::Percent(x) | Expr::One(x) => collect(x, out),
-        Expr::Bin(_, a, b) | Expr::Span(a, b) => {
+        Expr::Bin(_, a, b) | Expr::Span(a, b) | Expr::Shared(a, b) => {
             collect(a, out);
             collect(b, out);
         }
+        Expr::Areas(v) => v.iter().for_each(|x| collect(x, out)),
         Expr::Call(name, args) => {
             // These ask where cells are, not what is in them.
             let place = |i: usize| i == 0 && matches!(name.as_str(), "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "OFFSET" | "ISFORMULA") || crate::more::asks_place(name, args, i);
@@ -442,12 +443,22 @@ pub(crate) fn square(a: Key, b: Key) -> (Key, Key) {
     (Key { sheet: a.sheet, row: a.row.min(b.row), col: a.col.min(b.col) }, Key { sheet: a.sheet, row: a.row.max(b.row), col: a.col.max(b.col) })
 }
 
+/// The cells two squares share.
+pub(crate) fn overlap(x: (Key, Key), y: (Key, Key)) -> Option<(Key, Key)> {
+    let a = Key { row: x.0.row.max(y.0.row), col: x.0.col.max(y.0.col), ..x.0 };
+    let b = Key { row: x.1.row.min(y.1.row), col: x.1.col.min(y.1.col), ..x.0 };
+    (x.0.sheet == y.0.sheet && a.row <= b.row && a.col <= b.col).then_some((a, b))
+}
+
 /// Whether this engine knows all that is in a formula.
 pub(crate) fn known(e: &Expr) -> bool {
     match e {
         Expr::Error(ErrorKind::Name) | Expr::Gone => false,
         Expr::Neg(x) | Expr::Percent(x) | Expr::One(x) => known(x),
-        Expr::Bin(_, a, b) | Expr::Span(a, b) => known(a) && known(b),
+        Expr::Bin(_, a, b) | Expr::Span(a, b) | Expr::Shared(a, b) => known(a) && known(b),
+        // Those that take several as one had them each; the rest is worked out elsewhere.
+        Expr::Areas(_) => false,
+        Expr::Call(n, args) if n == "AREAS" && matches!(args[..], [Expr::Areas(_)]) => true,
         Expr::Call(n, args) => functions::knows(n) && crate::more::answers(n, args) && args.iter().all(known),
         _ => true,
     }
@@ -611,6 +622,7 @@ impl<'s> Eval<'s> {
                 let (low, high) = (square(a, c).0, square(b, d).1);
                 Some((low, high))
             }
+            Expr::Shared(a, b) => overlap(self.place(a)?, self.place(b)?),
             Expr::Call(..) | Expr::One(_) => match self.eval(e) {
                 Arg::Cell(_, k) => Some((k, k)),
                 Arg::Range(g) => g.from,
@@ -634,6 +646,11 @@ impl<'s> Eval<'s> {
                 Some((a, b)) => self.range(a, b),
                 None => Value::Error(ErrorKind::Ref).into(),
             },
+            Expr::Shared(a, b) => match (self.place(a), self.place(b)) {
+                (Some(x), Some(y)) => overlap(x, y).map_or(Value::Error(ErrorKind::Null).into(), |(a, b)| if a == b { Arg::Cell(self.cell(a), a) } else { self.range(a, b) }),
+                _ => Value::Error(ErrorKind::Ref).into(),
+            },
+            Expr::Areas(_) => Value::Error(ErrorKind::Value).into(),
             Expr::One(x) => self.mine(self.eval(x)),
             Expr::List(rows, cols, v) => Arg::Range(Rc::new(Grid::own(*rows, *cols, v.clone()))),
             Expr::Neg(x) => self.over(&[self.near(x)], |v| functions::num(v[0]).map(|n| Value::Number(-n))),
@@ -1380,7 +1397,7 @@ mod tests {
     #[test]
     fn what_the_file_says_stands_until_its_cells_change() {
         let mut s = sheet("S", &[("A1", "1"), ("A2", "=NOBODYKNOWS(A1:A1)"), ("A3", "=A2+1")]);
-        s.kept = Cached([("A2".to_string(), Kept { raw: "=NOBODYKNOWS(A1:A1)".into(), value: Value::Number(41.0), seen: None }), ("A3".to_string(), Kept { raw: "=A2+1".into(), value: Value::Number(5.0), seen: None })].into());
+        s.kept = Cached([("A2".to_string(), Kept { raw: "=NOBODYKNOWS(A1:A1)".into(), value: Value::Number(41.0), seen: None }), ("A3".to_string(), Kept { raw: "=A2+1".into(), value: Value::Number(5.0), seen: None })].into(), false);
         let mut w = Workbook { sheets: vec![s], ..Default::default() };
         assert_eq!(w.settle()[0]["A3"], Value::Number(42.0), "what this engine knows is worked out");
         assert_eq!(w.sheets[0].kept.0.len(), 1);

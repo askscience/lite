@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use lite_office::xml::{chars, unescape, Xml, NONE};
 use wordcraft_doc::numbering::{AbstractNum, Level, LevelSuffix, Num};
-use wordcraft_doc::para::{Anchor, Float, FloatAlign, InlineObject, NoteKind, Paragraph, ShapeKind, Wrap, LINE_BREAK, OBJ};
+use wordcraft_doc::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, NoteKind, Paragraph, ShapeKind, Wrap, LINE_BREAK, OBJ};
 use wordcraft_doc::props::{Align, CharProps, NumRef, ParaProps, RowProps, TableProps, TextColor, Underline, VAlign, VMerge};
 use wordcraft_doc::section::{HeaderSet, Columns, NumFormat, SectionProps, SectionStart};
 use wordcraft_doc::styles::{Style, StyleKind};
 use wordcraft_doc::table::{Cell, Row, Table};
 use wordcraft_doc::{Block, Blocks, Comment, Document, PartKind, Revision, RevisionKind, Run, StyleSheet};
 
+use super::drawing;
 use super::props::{self, length, Attrs};
 
 pub type Parts = BTreeMap<String, Vec<u8>>;
@@ -1097,7 +1098,7 @@ impl Reader<'_> {
     }
 
     fn picture(&mut self, href: &str) -> Option<String> {
-        let name = unescape(href).trim_start_matches("./").to_string();
+        let name = unescape(href).trim_start_matches("./").trim_end_matches('/').to_string();
         let data = self.parts.get(&name)?;
         let ext = match image::guess_format(data) {
             Ok(image::ImageFormat::Png) => "png",
@@ -1113,6 +1114,11 @@ impl Reader<'_> {
 
     /// A frame or shape. What is not drawn as it looks keeps its place and its text.
     fn drawing(&mut self, x: &Xml, e: usize) -> Option<InlineObject> {
+        // A link around it.
+        if x.name(e) == "draw:a" {
+            let inner = x.children(e).find(|c| x.name(*c).starts_with("draw:") && x.name(*c) != "draw:a")?;
+            return self.drawing(x, inner);
+        }
         let a = Attrs::of(x.tag(e));
         let style = a.get("draw:style-name").map(|s| self.st.chain("graphic", s).into_iter().map(|k| k.1.clone()).collect::<Vec<_>>()).unwrap_or_default();
         let look = |k: &str| style.iter().find_map(|s| s.get(k).map(String::from));
@@ -1123,6 +1129,12 @@ impl Reader<'_> {
         }
         let anchor = a.get("text:anchor-type").unwrap_or("paragraph");
         let mut float = Float::default();
+        if let Some((x, y, rot)) = a.get("draw:transform").and_then(|t| drawing::unturned(t, w, h)) {
+            (px, py, float.rot) = (x, y, rot);
+        }
+        // A line from the right to the left, or up.
+        let ends = |k: &str| a.len(&format!("svg:{k}1")).zip(a.len(&format!("svg:{k}2"))).is_some_and(|v| v.0 > v.1);
+        (float.flip_h, float.flip_v) = (ends("x"), ends("y"));
         if anchor != "as-char" {
             float.wrap = match (look("style:wrap").as_deref(), look("style:run-through").as_deref()) {
                 (Some("none"), _) => Wrap::TopAndBottom,
@@ -1158,6 +1170,10 @@ impl Reader<'_> {
             float.z = a.get("draw:z-index").and_then(|v| v.parse().ok()).unwrap_or(0);
         }
         let alt = ["svg:title", "svg:desc"].iter().find_map(|n| x.child(e, n)).map(|c| plain(x, c)).unwrap_or_default();
+        if x.name(e) == "draw:g" {
+            float.alt.text = alt;
+            return self.group(x, e, float);
+        }
         let fill = match look("draw:fill").as_deref() {
             Some("none") => None,
             _ => look("draw:fill-color").or(look("fo:background-color")).and_then(|v| props::color(&v)),
@@ -1184,10 +1200,22 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+        let geometry = x.child(e, "draw:enhanced-geometry").map(|g| Attrs::of(x.tag(g)));
+        let view = a.get("svg:viewBox").unwrap_or_default();
+        let mut free = match (x.name(e), &geometry) {
+            ("draw:polygon" | "draw:polyline", _) => a.get("draw:points").and_then(|p| drawing::polygon(p, view, x.name(e) == "draw:polygon")),
+            ("draw:path", _) => a.get("svg:d").and_then(|d| drawing::outline(d, view, false)),
+            (_, Some(g)) => g.get("draw:enhanced-path").and_then(|d| drawing::outline(d, g.get("svg:viewBox").unwrap_or("0 0 21600 21600"), true)),
+            _ => None,
+        };
+        if let Some(g) = &geometry {
+            let on = |k: &str| g.get(k) == Some("true");
+            (float.flip_h, float.flip_v) = (on("draw:mirror-horizontal"), on("draw:mirror-vertical"));
+        }
         let kind = match x.name(e) {
             "draw:ellipse" | "draw:circle" => ShapeKind::Ellipse,
             "draw:line" | "draw:connector" | "draw:measure" => ShapeKind::Line,
-            "draw:custom-shape" => match x.child(e, "draw:enhanced-geometry").and_then(|g| x.attr(g, "draw:type")).as_deref() {
+            "draw:custom-shape" => match geometry.as_ref().and_then(|g| g.get("draw:type")) {
                 Some("ellipse") => ShapeKind::Ellipse,
                 Some("round-rectangle") => ShapeKind::RoundedRectangle,
                 Some("diamond" | "flowchart-decision") => ShapeKind::Diamond,
@@ -1199,8 +1227,12 @@ impl Reader<'_> {
                 Some("down-arrow") => ShapeKind::ArrowDown,
                 Some("star5") => ShapeKind::Star,
                 Some("heart") => ShapeKind::Heart,
+                Some("flowchart-or") => ShapeKind::FlowchartOr,
+                Some("rectangle") | None => ShapeKind::Rectangle,
+                _ if free.is_some() => ShapeKind::Freeform,
                 _ => ShapeKind::Rectangle,
             },
+            _ if free.is_some() => ShapeKind::Freeform,
             "draw:rect" => ShapeKind::Rectangle,
             // A frame around something not shown, or a drawing of its own geometry.
             _ => {
@@ -1210,7 +1242,66 @@ impl Reader<'_> {
                 return Some(InlineObject::Shape { kind: ShapeKind::Rectangle, w, h, fill: None, stroke: Some(wordcraft_doc::props::Rgb(160, 160, 160)), stroke_width: 0.5, float, story: None, freeform: None, effects: Default::default(), extra: Default::default() });
             }
         };
-        Some(self.boxed(x, e, kind, (w, h), float, fill.or((kind != ShapeKind::Line && look("draw:fill").is_none()).then_some(wordcraft_doc::props::Rgb(114, 159, 207))), line.or(look("draw:stroke").is_none().then_some(wordcraft_doc::props::Rgb(52, 101, 164))), wide))
+        if kind != ShapeKind::Freeform {
+            free = None;
+        }
+        let part = |k: &str| look(k).and_then(|v| v.strip_suffix('%').and_then(|v| v.parse::<f32>().ok())).map(|v| (v / 100.0).clamp(0.0, 1.0));
+        if let (Some(f), Some(v)) = (&mut free, part("svg:stroke-opacity")) {
+            f.alpha = v;
+        }
+        let clear = part("draw:opacity").map_or(0.0, |v| 1.0 - v);
+        float.alt.text = alt;
+        let mut o = self.boxed(x, e, kind, (w, h), float, fill.or((kind != ShapeKind::Line && look("draw:fill").is_none()).then_some(wordcraft_doc::props::Rgb(114, 159, 207))), line.or(look("draw:stroke").is_none().then_some(wordcraft_doc::props::Rgb(52, 101, 164))), wide);
+        if let InlineObject::Shape { freeform, fill, .. } = &mut o {
+            *freeform = free.map(Arc::new);
+            if let Some(wordcraft_doc::fill::Fill::Solid { transparency, .. }) = fill {
+                *transparency = clear;
+            }
+        }
+        Some(o)
+    }
+
+    /// The drawings of a group, those of groups in it too, in a frame around them all.
+    fn group(&mut self, x: &Xml, e: usize, mut float: Float) -> Option<InlineObject> {
+        let mut leaves = Vec::new();
+        let mut next: Vec<usize> = x.children(e).collect();
+        next.reverse();
+        while let Some(c) = next.pop() {
+            match x.name(c) {
+                "draw:g" => {
+                    let at = next.len();
+                    next.extend(x.children(c));
+                    next[at..].reverse();
+                }
+                n if n.starts_with("draw:") || n.starts_with("dr3d:") => leaves.push(c),
+                _ => {}
+            }
+        }
+        leaves.truncate(wordcraft_doc::para::MAX_GROUP_CHILDREN);
+        let mut children: Vec<GroupChild> = Vec::new();
+        for c in leaves {
+            let Some(mut obj) = self.drawing(x, c) else { continue };
+            let Some(f) = obj.float_mut() else { continue };
+            let at = (std::mem::take(&mut f.x), std::mem::take(&mut f.y));
+            f.wrap = Wrap::Inline;
+            children.push(GroupChild { x: at.0, y: at.1, obj });
+        }
+        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for c in &children {
+            let (w, h, _) = c.obj.frame()?;
+            b = [b[0].min(c.x), b[1].min(c.y), b[2].max(c.x + w), b[3].max(c.y + h)];
+        }
+        if children.is_empty() {
+            return None;
+        }
+        for c in &mut children {
+            (c.x, c.y) = (c.x - b[0], c.y - b[1]);
+        }
+        if float.wrap != Wrap::Inline {
+            (float.x, float.y) = (b[0], b[1]);
+        }
+        let (w, h) = ((b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0));
+        Some(InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None })
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -27,14 +27,22 @@ const STRIP_W: f32 = 156.0;
 const STRIP_H: f32 = 74.0;
 
 pub fn actions(me: &Impress) -> Vec<Action<'static, Act>> {
+    let new = Action::named(Act::New, "ui/plus", i18n::t("plugin.impress.toolbar.newDeck"));
+    let open = Action::named(Act::Open, "ui/folder-open", i18n::t("lite.office.open"));
+    if me.sh.home {
+        return vec![open, new];
+    }
     let mut v = vec![
-        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.impress.toolbar.undo")).disabled(!me.d.can_undo()).keep(),
+        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.impress.toolbar.undo")).disabled(!me.d.can_undo()),
         Action::icon(Act::Redo, icons::redo, i18n::t("plugin.impress.toolbar.redo")).disabled(!me.d.can_redo()),
         Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()),
-        Action::icon(Act::Insert, icons::insert, i18n::t("plugin.impress.toolbar.insert")).keep(),
-        Action::icon(Act::Present, icons::present, i18n::t("plugin.impress.toolbar.present")).keep(),
+        Action::icon(Act::Insert, icons::insert, i18n::t("plugin.impress.toolbar.insert")),
+        Action::icon(Act::Present, icons::present, i18n::t("plugin.impress.toolbar.present")),
         Action::icon(Act::Export, icons::export, i18n::t("plugin.impress.menu.exportPdf")),
-        Action::icon(Act::New, icons::file, i18n::t("plugin.impress.toolbar.newDeck")),
+        open.in_menu(),
+        Action::named(Act::SaveAs, "ui/save", i18n::t("lite.office.saveAs")).in_menu(),
+        Action::named(Act::Delete, "ui/trash", i18n::t("plugin.impress.toolbar.deleteDeck")).disabled(me.d.path.is_none()).in_menu(),
+        new,
     ];
     if lite_core::print::available() {
         let at = v.iter().position(|a| a.id == Act::Export).map_or(v.len(), |i| i + 1);
@@ -386,6 +394,11 @@ fn hint(field: &str) -> &'static str {
 pub fn paint(me: &mut Impress, cv: &mut Canvas) {
     let th = theme::current();
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
+    if me.sh.home {
+        let acts = actions(me);
+        me.sh.paint(cv, &acts, &[], ("", ""));
+        return me.sh.paint_over(cv, &acts, &[]);
+    }
     paint_stage(me, cv);
     paint_strip(me, cv);
     paint_notes(me, cv);
@@ -535,6 +548,7 @@ fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
     let th = theme::current();
     let p = th.color("palette.panel");
     fill_rect(cv, r.0, r.1, r.2, r.3, Color::from_rgba(p.red(), p.green(), p.blue(), 1.0).unwrap_or(p));
+    lite_ui::parts::side_ground(cv, r);
     let vis = me.strip.visible();
     let s = cv.scale();
     // The thumbnails in view, drawn when their slide changed.
@@ -547,8 +561,10 @@ fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
         }
         let Some(mut pm) = Pixmap::new(w, h) else { continue };
         let mut c = Canvas::new(pm.as_mut(), 0, 0, w, h);
+        me.stage.missed = false;
         me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, i, &me.d.pictures, (0.0, 0.0, w as f32, h as f32), &Show::default());
-        me.thumbs.insert(i, (k, pm));
+        // Again when its pictures are there.
+        me.thumbs.insert(i, (if me.stage.missed { !k } else { k }, pm));
     }
     if me.thumbs.len() > vis.len() + 24 {
         me.thumbs.retain(|i, _| vis.contains(i));
@@ -565,12 +581,6 @@ fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
             icons::hidden(cv, q.0 + q.2 / 2.0, q.1 + q.3 / 2.0, 16.0, th.color("palette.text"));
         }
     });
-    let line = th.color("control.separator");
-    if r.2 > r.3 {
-        fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
-    } else {
-        fill_rect(cv, r.0 + r.2 - 1.0, r.1, 1.0, r.3, line);
-    }
 }
 
 fn paint_notes(me: &mut Impress, cv: &mut Canvas) {

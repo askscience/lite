@@ -53,13 +53,11 @@ pub fn event(me: &mut Calc, cx: &mut Cx<Calc>, e: Ev) -> bool {
         Ev::Pass => return false,
         Ev::Done => {}
         Ev::Do(a) => act(me, cx, a),
-        Ev::Documents => documents(me, cx),
-        Ev::Title => {
-            if me.d.path.is_none() {
-                let title = me.title();
-                me.sh.prompt(cx, t("plugin.calc.chart.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
-            }
-        }
+        Ev::Home => go(me, cx, true),
+        Ev::Document => go(me, cx, false),
+        Ev::Open(p) if me.d.path.as_ref() == Some(&p) => go(me, cx, false),
+        Ev::Open(p) => me.leave(cx, Next::Open(p)),
+        Ev::Title => documents(me, cx),
         Ev::Status(_) => {}
         Ev::Menu(what, id) => menu(me, cx, what, id),
         Ev::Answer(what, n) => answer(me, cx, what, n),
@@ -124,6 +122,8 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
     match a {
         Act::Undo | Act::Redo => return step(me, cx, a == Act::Undo),
         Act::Save => return me.save(cx),
+        Act::Open => return menu(me, cx, tag::DOCUMENTS, 2),
+        Act::Delete => return menu(me, cx, tag::DOCUMENTS, 5),
         Act::Print => {
             if lite_core::print::available() {
                 let (wb, floats, title, path, loc) = (me.d.wb.clone(), me.d.floats.clone(), me.title(), me.d.path.clone(), me.d.loc);
@@ -254,24 +254,26 @@ fn step(me: &mut Calc, cx: &mut Cx<Calc>, back: bool) {
     }
 }
 
+/// The menu of the open document, under its tab.
 fn documents(me: &mut Calc, cx: &mut Cx<Calc>) {
     commit(me, cx);
-    let mut rows = vec![
-        item(1, t("plugin.calc.toolbar.newSheet"), "ui/plus"),
-        item(2, t("lite.office.open"), "ui/folder-open"),
+    let file = me.d.path.is_some();
+    let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),
-        item(4, t("lite.office.saveAs"), "ui/save"),
-        Entry::Item(Item::new(5, t("plugin.calc.toolbar.deleteSheet"), "ui/trash").disabled(me.d.path.is_none())),
+        Entry::Item(Item::new(4, t("lite.office.saveAs"), "ui/save")),
+        Entry::Item(Item::new(6, format!("{}…", t("plugin.calc.chart.title")), "ui/pencil").disabled(file)),
         Entry::Separator,
+        Entry::Item(Item::new(5, t("plugin.calc.toolbar.deleteSheet"), "ui/trash").disabled(!file)),
     ];
-    let room = ((me.sh.h - 280.0) / 32.0).clamp(3.0, 10.0) as usize;
-    let recent: Vec<_> = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).take(room).collect();
-    if recent.is_empty() {
-        rows.push(Entry::Item(Item::new(0, t("plugin.calc.menu.noSheets"), "ui/calc").disabled(true)));
-    }
-    rows.extend(recent.iter().enumerate().map(|(i, r)| item(100 + i as u32, r.title.clone(), "ui/calc")));
-    let at = me.sh.lay.documents;
+    let at = me.sh.lay.title;
     me.sh.menu(cx, rows, at, tag::DOCUMENTS);
+}
+
+/// Shows the start page, or the open document.
+fn go(me: &mut Calc, cx: &mut Cx<Calc>, home: bool) {
+    commit(me, cx);
+    me.sh.go(cx, home);
+    me.relayout(cx);
 }
 
 fn context_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: (f32, f32)) {
@@ -442,10 +444,9 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
                 let q = i18n::tf("plugin.calc.dialog.delete", &[("title", &me.title())]);
                 me.sh.ask(cx, &q, "", &[(t("plugin.calc.toolbar.deleteSheet"), ButtonKind::Danger), (t("lite.office.cancel"), ButtonKind::Ghost)], tag::DELETE);
             }
-            n if n >= 100 => {
-                if let Some(r) = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).nth(n as usize - 100) {
-                    me.leave(cx, Next::Open(r.path));
-                }
+            6 => {
+                let title = me.title();
+                me.sh.prompt(cx, t("plugin.calc.chart.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
             }
             _ => {}
         },
@@ -691,6 +692,7 @@ fn answer(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, n: usize) {
                         STORE.forget(&p);
                         crate::notify_widgets();
                         me.new_document(cx);
+                        go(me, cx, true);
                     }
                     Err(e) => me.sh.say(cx, format!("{}: {e}", t("plugin.calc.toast.deleteFailed")), true),
                 }
@@ -1627,6 +1629,8 @@ pub fn debug(me: &mut Calc, cx: &mut Cx<Calc>, d: &str) {
                 me.select(cx, (b.row as usize - 1, b.col as usize), (a.row as usize - 1, a.col as usize), true);
             }
         }
+        "home" => go(me, cx, rest != "off"),
+        "documents" => documents(me, cx),
         "act" => {
             let all = [Act::Undo, Act::Redo, Act::Save, Act::Export, Act::New, Act::Bold, Act::Ink, Act::Fill, Act::Center, Act::Borders, Act::Number, Act::Sort, Act::Filter, Act::Freeze, Act::Chart, Act::Clear];
             if let Some(a) = all.into_iter().find(|a| format!("{a:?}").eq_ignore_ascii_case(rest)) {
@@ -1664,7 +1668,7 @@ pub fn debug(me: &mut Calc, cx: &mut Cx<Calc>, d: &str) {
         }
         "close" => {
             me.sh.popup = None;
-            me.sh.bar.close_menu();
+            me.sh.close_menu();
             me.sh.tools.close_panel();
             cx.mark(me.sh.id);
         }

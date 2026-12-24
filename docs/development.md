@@ -131,6 +131,17 @@ Qwen3-TTS, which nothing else asks for
 programs of these crates, for tests on files that stay out of the repository
 (`scripts/office-corpus.py --exe`). `[symbols: lite-dock]` puts these programs with their
 symbols in `lite-test-bin/symbols`, for a profile. The last commit of a push counts.
+
+`[readers]` tries files of Word, Calc and Impress in other programs
+(`scripts/office-readers.py`): the apps write new files, edit and convert those of
+python-docx, openpyxl, python-pptx, LibreOffice and a sample of the test files of Apache POI
+and the ODF Toolkit, downloaded for the run. LibreOffice reads every one and the job names
+those it refuses and any sheet, slide, text, formula, picture, chart or note that is in the
+original and not there; `scripts/ooxml-check` holds the `.docx`, `.xlsx` and `.pptx` against
+Office's own schemas. `[readers: 51500043133]` takes the programs of that run and builds
+nothing, `[each: 60]` takes more files of each kind (25). The report is in the run's summary
+and in the artifact `office-readers`.
+
 A push cancels the branch's build in progress: collect corrections and push them together,
 name the crates at work, and keep `[build: all]` for the last commit before a release.
 

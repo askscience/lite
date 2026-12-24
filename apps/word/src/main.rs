@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
-use lite_office::shell::{Ev, Shell, HEADER};
+use lite_office::shell::{Ev, Shell};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::field::TextField;
 use lite_ui::filechooser::{Filter, Options};
@@ -65,6 +65,9 @@ pub enum Act {
     // The bar
     Undo,
     Redo,
+    Open,
+    SaveAs,
+    Delete,
     Preview,
     Find,
     Comments,
@@ -297,7 +300,7 @@ impl Word {
         d.s.view.mode = ViewMode::Print;
         let lay = d.s.layout();
         Word {
-            sh: Shell::new(id, "apps/word"),
+            sh: Shell::new(id, widget::KIND, Act::New, Some(Act::Find), Act::Open),
             d,
             painter: Painter::default(),
             lay,
@@ -361,6 +364,7 @@ impl Word {
 
     /// Puts `d` in the window.
     fn show(&mut self, cx: &mut Cx<Self>, d: Doc) {
+        self.sh.go(cx, false);
         self.d = d;
         self.preview = None;
         self.painter = Painter::default();
@@ -581,7 +585,6 @@ impl Word {
                         notify_widgets();
                         cx.set_title(self.sh.id, &format!("{} – Word", self.title()));
                         self.sync(cx);
-                        cx.mark_area(self.sh.id, (0.0, 0.0, self.sh.w, HEADER));
                         if let Some(n) = self.next.take() {
                             self.go(cx, n);
                         }
@@ -733,12 +736,13 @@ impl Word {
             cx.mark_area(self.sh.id, self.sh.lay.format);
         }
         let title = self.title();
-        if self.sh.dirty != self.d.dirty() || self.sh.title != title {
-            self.sh.dirty = self.d.dirty();
-            self.sh.title = title;
+        let named = self.sh.dirty != self.d.dirty() || self.sh.title != title;
+        if named {
+            (self.sh.dirty, self.sh.title) = (self.d.dirty(), title);
             self.place_shell();
-            cx.mark_area(self.sh.id, (0.0, 0.0, self.sh.w, HEADER));
         }
+        let acts = view::actions(self);
+        self.sh.sync(cx, &acts, named);
         let st = view::status(self);
         if st != self.status {
             self.status = st;
@@ -876,7 +880,7 @@ impl Word {
 impl App for Word {
     /// Tab in the text.
     fn own_key(&self, _id: Id, k: &Key) -> bool {
-        k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open()
+        k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.menu_open() && !self.sh.home
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
@@ -922,7 +926,7 @@ impl App for Word {
 
     fn focus(&mut self, cx: &mut Cx<Self>, _id: Id, on: bool) {
         // Reload a clean copy of a file another program wrote.
-        if on && !self.d.dirty() && !self.loading {
+        if on && !self.d.dirty() && !self.loading && !self.sh.home {
             if let (Some(p), Some(m)) = (self.d.path.clone(), self.d.mtime) {
                 if files::mtime(&p).is_some_and(|n| n != m) {
                     self.open_path(cx, p);
@@ -995,10 +999,7 @@ impl App for Word {
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
         let mut v = vec![self.jobs.fd()];
-        if let Some(c) = &self.sh.clip {
-            v.push(c.fd());
-            v.extend(c.paste_fd());
-        }
+        v.extend(self.sh.fds());
         v
     }
 
@@ -1006,10 +1007,7 @@ impl App for Word {
         if index == 0 {
             return self.answers(cx);
         }
-        let Some(c) = self.sh.clip.as_mut() else { return };
-        if index == 1 {
-            c.dispatch();
-        } else if let Some(s) = c.paste_ready() {
+        if let Some(s) = self.sh.fd_ready(cx, index - 1) {
             input::pasted(self, cx, s);
         }
     }
@@ -1054,8 +1052,11 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Word>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "Word".to_string(), size: (980, 660), min_size: (320, 320) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Word::new(id, started);
+        // With a file or a new document asked for, its page; else the start page.
+        let home = cmds.iter().all(|c| !c.starts_with("open ") && c != "new");
+        me.sh.go(cx, home);
         for c in &cmds {
             me.command(cx, c);
         }

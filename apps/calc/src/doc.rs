@@ -593,6 +593,7 @@ impl Doc {
                 v.push(Lost::Rules);
             }
             v.extend(self.floats.as_deref().and_then(|a| floats::write(&self.wb, a, format).ok()).into_iter().flat_map(|w| w.1));
+            v.extend((format == Format::Xlsx && lite_calc_core::xlsx::leaves_formulas(&self.wb)).then_some(Lost::Formulas));
             v.sort();
             v.dedup();
             return v;
@@ -1334,6 +1335,20 @@ mod tests {
             d.format(at(0, 0), &FormatPatch { b: Some(true), ..Default::default() });
             let w = d.snap().encode(f).unwrap();
             assert!(w.lost.is_empty() && String::from_utf8_lossy(&keep::parts(&w.bytes).unwrap()[part]).contains(extra), "{f:?}");
+        }
+    }
+
+    /// Excel calls a file with broken syntax in it damaged.
+    #[test]
+    fn a_broken_formula_goes_into_an_xlsx_as_text() {
+        for f in [Format::Ods, Format::Xlsx] {
+            let mut d = Doc::opened(load("a", doc().snap().encode(f).unwrap().bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            d.set_cells(vec![(0, 4, Some("=SUM(A1:".into())), (1, 4, Some("=1+1".into()))], at(0, 4));
+            let w = d.snap().encode(f).unwrap();
+            assert_eq!(w.lost, vec![], "{f:?}");
+            let back = load("a", w.bytes).unwrap().wb;
+            assert_eq!(back.sheets[0].cells["E2"], "=1+1");
+            assert_eq!(back.sheets[0].cells["E1"].starts_with('\''), f == Format::Xlsx, "{}", back.sheets[0].cells["E1"]);
         }
     }
 

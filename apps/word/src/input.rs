@@ -95,13 +95,11 @@ pub fn event(me: &mut Word, cx: &mut Cx<Word>, e: Ev<Act>) -> bool {
         Ev::Pass => return false,
         Ev::Done => {}
         Ev::Do(a) => act(me, cx, a),
-        Ev::Documents => documents(me, cx),
-        Ev::Title => {
-            if me.d.path.is_none() {
-                let title = me.title();
-                me.sh.prompt(cx, t("plugin.word.toolbar.titleLabel"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
-            }
-        }
+        Ev::Home => go(me, cx, true),
+        Ev::Document => go(me, cx, false),
+        Ev::Open(p) if me.d.path.as_ref() == Some(&p) => go(me, cx, false),
+        Ev::Open(p) => me.leave(cx, Next::Open(p)),
+        Ev::Title => documents(me, cx),
         Ev::Status(_) => zoom_menu(me, cx),
         Ev::Menu(what, id) => menu(me, cx, what, id),
         Ev::Answer(what, n) => answer(me, cx, what, n),
@@ -156,6 +154,9 @@ pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
             me.sh.menu(cx, rows, at, tag::EXPORT);
         }
         Act::Save => me.save(cx),
+        Act::Open => menu(me, cx, tag::DOCUMENTS, 2),
+        Act::SaveAs => menu(me, cx, tag::DOCUMENTS, 4),
+        Act::Delete => menu(me, cx, tag::DOCUMENTS, 5),
         Act::New => {
             let rows = TEMPLATES.iter().enumerate().map(|(i, (_, icon, key))| Entry::Item(Item::new(i as u32, t(key), icon))).collect();
             let at = me.sh.anchor(a);
@@ -262,25 +263,24 @@ fn new_comment(me: &mut Word, cx: &mut Cx<Word>) {
 
 // ---------- Menus ----------
 
+/// The menu of the open document, under its tab.
 fn documents(me: &mut Word, cx: &mut Cx<Word>) {
-    let mut rows = vec![
-        Entry::Item(Item::new(1, t("plugin.word.toolbar.newDocument"), "ui/plus")),
-        Entry::Item(Item::new(2, t("lite.office.open"), "ui/folder-open")),
+    let file = me.d.path.is_some();
+    let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),
         Entry::Item(Item::new(4, t("lite.office.saveAs"), "ui/save")),
-        Entry::Item(Item::new(5, t("plugin.word.toolbar.deleteDocument"), "ui/trash").disabled(me.d.path.is_none())),
+        Entry::Item(Item::new(6, format!("{}…", t("plugin.word.toolbar.titleLabel")), "ui/pencil").disabled(file)),
         Entry::Separator,
+        Entry::Item(Item::new(5, t("plugin.word.toolbar.deleteDocument"), "ui/trash").disabled(!file)),
     ];
-    let room = ((me.sh.h - 280.0) / 32.0).clamp(3.0, 10.0) as usize;
-    let recent: Vec<_> = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).take(room).collect();
-    if recent.is_empty() {
-        rows.push(Entry::Item(Item::new(0, t("plugin.word.menu.empty"), "ui/doc").disabled(true)));
-    }
-    for (i, r) in recent.iter().enumerate() {
-        rows.push(Entry::Item(Item::new(100 + i as u32, r.title.clone(), "ui/doc")));
-    }
-    let at = me.sh.lay.documents;
+    let at = me.sh.lay.title;
     me.sh.menu(cx, rows, at, tag::DOCUMENTS);
+}
+
+/// Shows the start page, or the open document.
+fn go(me: &mut Word, cx: &mut Cx<Word>, home: bool) {
+    me.sh.go(cx, home);
+    me.relayout(cx);
 }
 
 fn design_menu(me: &mut Word, cx: &mut Cx<Word>) {
@@ -416,11 +416,9 @@ fn menu(me: &mut Word, cx: &mut Cx<Word>, what: u32, id: u32) {
                 let q = i18n::tf("plugin.word.dialog.deleteDoc", &[("title", &me.title())]);
                 me.sh.ask(cx, &q, "", &[(t("plugin.word.toolbar.deleteDocument"), ButtonKind::Danger), (t("lite.office.cancel"), ButtonKind::Ghost)], tag::DELETE);
             }
-            n if n >= 100 => {
-                let r = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).nth(n as usize - 100);
-                if let Some(r) = r {
-                    me.leave(cx, Next::Open(r.path));
-                }
+            6 => {
+                let title = me.title();
+                me.sh.prompt(cx, t("plugin.word.toolbar.titleLabel"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
             }
             _ => {}
         },
@@ -665,6 +663,7 @@ fn answer(me: &mut Word, cx: &mut Cx<Word>, what: u32, n: usize) {
                         STORE.forget(&p);
                         crate::notify_widgets();
                         me.new_document(cx, "blank");
+                        go(me, cx, true);
                     }
                     Err(e) => me.sh.say(cx, format!("{}: {e}", t("plugin.word.toast.deleteFailed")), true),
                 }
@@ -978,7 +977,7 @@ fn edit_head(me: &mut Word, cx: &mut Cx<Word>, page: usize, top: bool) {
 /// Where a drop at `at` goes in the document, if it does something there.
 pub fn drag_over(me: &mut Word, cx: &mut Cx<Word>, at: Option<(f32, f32)>) -> bool {
     let free = me.preview.is_none() && me.sh.popup.is_none() && !me.loading;
-    let to = at.filter(|(x, y)| free && view::on_page(me, *x, *y)).and_then(|(x, y)| {
+    let to = at.filter(|(x, y)| free && !me.sh.home && view::on_page(me, *x, *y)).and_then(|(x, y)| {
         let (page, px, py) = me.view.at_near(x, y)?;
         let story = if me.in_head { me.d.s.sel.focus.story } else { wordcraft_doc::StoryRef::Body };
         let pos = me.lay.hit(page, px, py, story)?;
@@ -997,6 +996,15 @@ pub fn drag_over(me: &mut Word, cx: &mut Cx<Word>, at: Option<(f32, f32)>) -> bo
 
 /// Files let go over the window: pictures go into the page, a document opens.
 pub fn dropped(me: &mut Word, cx: &mut Cx<Word>, at: (f32, f32), what: Dropped) {
+    if me.sh.home {
+        // On the start page there is no page to put a picture in.
+        if let Dropped::Files(f) = what {
+            if let Some(p) = f.into_iter().find(|p| crate::filter().matches(&p.to_string_lossy())) {
+                me.leave(cx, Next::Open(p));
+            }
+        }
+        return;
+    }
     drag_over(me, cx, Some(at));
     let to = me.drop_at.clone();
     drag_over(me, cx, None);
@@ -1336,6 +1344,7 @@ pub fn debug(me: &mut Word, cx: &mut Cx<Word>, d: &str) {
             }
         }
         "documents" => documents(me, cx),
+        "home" => go(me, cx, rest != "off"),
         "tools" => {
             let look = me.look.clone();
             let tools = view::tools(&look, me);
@@ -1367,7 +1376,7 @@ pub fn debug(me: &mut Word, cx: &mut Cx<Word>, d: &str) {
         "design" => design(me, cx, rest.parse().unwrap_or(1)),
         "close" => {
             me.sh.popup = None;
-            me.sh.bar.close_menu();
+            me.sh.close_menu();
             me.sh.tools.close_panel();
             cx.mark(me.sh.id);
         }

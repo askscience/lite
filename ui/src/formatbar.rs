@@ -1,7 +1,9 @@
 //! A formatting row (LiteAura's `.word-format`, `.calc-format`): toggles, value
 //! boxes (style, font, size), color tools and buttons in groups, on one line. What
 //! does not fit folds from the end into a small panel under a More button, whole
-//! groups at a time, so a narrow window keeps every tool.
+//! groups at a time, so a narrow window keeps every tool. The icons and the values are
+//! bare; room parts the groups, and a round soft ground shows what is on or under the
+//! pointer.
 //!
 //! The bar keeps its rectangles between layouts; the app builds the items anew
 //! (their labels and states) for each layout and paint.
@@ -9,7 +11,7 @@
 use resvg::tiny_skia::Color;
 
 use crate::access::{self, Info, Role};
-use crate::canvas::{fill_rect, fill_rrect, Canvas};
+use crate::canvas::{fill_rrect, Canvas};
 use crate::color::fade;
 use crate::icons::{self, IconFn};
 use crate::text::{Metrics, Text, Weight};
@@ -19,7 +21,7 @@ use crate::{button, inside, overlay, theme, widgets, R};
 pub const HEIGHT: f32 = 40.0;
 pub const TOOL: f32 = 30.0;
 const GAP: f32 = 2.0;
-const GROUP: f32 = 11.0;
+const GROUP: f32 = 16.0;
 const PAD: f32 = 8.0;
 const PANEL_W: f32 = 300.0;
 const BOX_TEXT: f32 = 13.0;
@@ -39,7 +41,7 @@ pub struct Item<'a, K> {
     pub kind: Kind<'a>,
     pub active: bool,
     pub disabled: bool,
-    /// The first of a group: a line before it.
+    /// The first of a group: room before it.
     pub group: bool,
 }
 
@@ -200,11 +202,8 @@ impl<K: Copy + PartialEq> FormatBar<K> {
             return;
         }
         let th = theme::current();
-        for (n, (r, i, _)) in self.placed.iter().enumerate() {
+        for (r, i, _) in &self.placed {
             let Some(t) = items.get(*i) else { continue };
-            if t.group && n > 0 {
-                fill_rect(cv, r.0 - (GROUP / 2.0).ceil(), r.1 + 6.0, 1.0, r.3 - 12.0, th.color("control.separator"));
-            }
             paint_item(cv, text, *r, t, hover(t.id));
         }
         if let Some(r) = self.more {
@@ -231,18 +230,18 @@ fn paint_item<K>(cv: &mut Canvas, text: &mut Text, r: R, t: &Item<K>, hover: f32
     }
     access::add(cv, r, || Info::new(if matches!(t.kind, Kind::Select { .. }) { Role::Select } else { Role::Button }, "").on(t.active).disabled(t.disabled));
     let th = theme::current();
-    let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
+    let (fg, on) = (th.color("palette.text"), th.accent_ink());
     let dim = |c: Color| if t.disabled { fade(c, 0.35) } else { c };
     let h = if t.disabled { 0.0 } else { hover };
     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
     if t.active {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(accent, 0.18));
-    } else if h > 0.0 || matches!(t.kind, Kind::Select { .. }) {
-        let base = if matches!(t.kind, Kind::Select { .. }) { 0.05 } else { 0.0 };
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(fg, base + 0.07 * h));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, th.pill(r.3), th.color("palette.soft2"));
+    }
+    if h > 0.0 {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, th.pill(r.3), fade(fg, 0.08 * h));
     }
     match t.kind {
-        Kind::Tool(icon) => icon(cv, cx, cy, 17.0, dim(if t.active { accent } else { fg })),
+        Kind::Tool(icon) => icon(cv, cx, cy, 17.0, dim(if t.active { on } else { fg })),
         Kind::Swatch(icon, c) => {
             icon(cv, cx, cy - 2.0, 15.0, dim(fg));
             fill_rrect(cv, cx - 8.0, r.1 + r.3 - 7.0, 16.0, 3.0, 1.5, dim(c.unwrap_or(fg)));

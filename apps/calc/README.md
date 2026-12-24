@@ -6,7 +6,7 @@ with formulas, formats, filters, frozen panes and charts.
 Ported from LiteAura's `calc` plugin: see PORTING.md.
 
 ```sh
-lite-calc                 # the window (Spreadsheets menu: recent files)
+lite-calc                 # the window, on the recent files
 lite-calc FILE            # with this file (a running window opens it)
 lite-calc --widgets       # the Recent spreadsheets widget process
 lite-calc --mcp           # the MCP server
@@ -14,6 +14,9 @@ lite-calc --mcp           # the MCP server
 
 ## The window
 
+- **Start page** (`lite_office::start`): the recent files as cards with a picture of
+  their first page, Open and New. The window opens on it, and its tab stays beside
+  the document's; a file asked for on the command line opens at once.
 - **Grid** (`lite_ui::grid`): only the rows and columns on screen are laid out
   and painted, at any zoom; frozen panes, column and row sizes by dragging,
   a double click on an edge fits the column.
@@ -28,7 +31,8 @@ lite-calc --mcp           # the MCP server
 - **Merged cells** show as one.
 - **Formulas** (`core/src/eval.rs`, `core/src/functions.rs`, `core/src/more.rs`): 437
   functions, names (also relative ones), tables (`Sales[Q1]`), whole columns, lists
-  (`{1;2}`), references into other sheets. A formula that comes to several values (`SORT`,
+  (`{1;2}`), what ranges share (`A:A 3:3`) and several as one (`(A1:A3,C1)`), references
+  into other sheets. A formula that comes to several values (`SORT`,
   `FILTER`, `UNIQUE`, `SEQUENCE`, `TRANSPOSE`, `LINEST`) fills the cells it needs when they
   are empty. It keeps that number of cells until it is typed again, as in LibreOffice.
   `B2#` stands for all of them; `.ods` files get the cells themselves.
@@ -102,6 +106,10 @@ in `.ods`. What the other format has no place for is named in a question first:
 
 Strict Open XML files open as the usual kind.
 
+A formula that no program can read (`=SUM(A1:`, a sheet that is not there, too few values
+for a function) is written into an `.xlsx` as text: Excel would call the file damaged and
+drop it. An `.ods` keeps it as it is typed. One the file brought itself stays a formula.
+
 CSV keeps values only and says so. Protected files are opened with their password and stay protected. Saves are
 atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
@@ -116,7 +124,8 @@ as long as the cells it reads stay the same.
 
 ## Data
 
-`~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`.
+`~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`,
+`pages/` (pictures of the recent files, none of a file with a password).
 
 ## MCP server
 

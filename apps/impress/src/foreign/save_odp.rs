@@ -327,6 +327,8 @@ struct Save<'a> {
     /// New gradients, dashes, pictures and ends of lines for `styles.xml`.
     named: Vec<String>,
     names: HashSet<String>,
+    /// The last number given out after each beginning of a name.
+    last: HashMap<String, usize>,
     media: HashMap<String, String>,
     /// New files of the package with their types.
     files: Vec<(String, String)>,
@@ -347,7 +349,10 @@ impl<'a> Save<'a> {
     }
 
     fn free(&mut self, stem: &str) -> String {
-        let n = (1..).find(|n| !self.names.contains(&format!("{stem}{n}"))).unwrap_or(1);
+        // Those before the last one of this kind are taken.
+        let from = self.last.get(stem).map_or(1, |n| n + 1);
+        let n = (from..).find(|n| !self.names.contains(&format!("{stem}{n}"))).unwrap_or(1);
+        self.last.insert(stem.into(), n);
         let name = format!("{stem}{n}");
         self.names.insert(name.clone());
         name
@@ -1756,7 +1761,7 @@ impl<'a> Save<'a> {
         let mut ed = Edits::default();
         for e in (0..x.els.len()).filter(|e| matches!(x.name(*e), "draw:object" | "draw:object-ole" | "draw:image")) {
             let Some(href) = x.attr(e, "xlink:href") else { continue };
-            let path = href.trim_start_matches("./").to_string();
+            let path = href.trim_start_matches("./").trim_end_matches('/').to_string();
             let name = path.rsplit('/').next().unwrap_or_default().to_string();
             let object = !path.starts_with("Pictures/") && (path.starts_with("ObjectReplacements/") || !path.contains('/'));
             if !object || name.is_empty() || !self.parts.keys().any(|k| *k == path || k.strip_prefix(&path).is_some_and(|r| r.starts_with('/'))) {
@@ -2265,7 +2270,7 @@ impl<'a> Save<'a> {
             self.parts.insert("styles.xml".into(), declare(&s)?.into_bytes());
         }
         // Pictures and objects nothing shows any more.
-        let refs = |s: &str| Xml::parse(s).map(|x| (0..x.els.len()).filter_map(|e| x.attr(e, "xlink:href")).map(|h| h.trim_start_matches("./").to_string()).collect::<HashSet<_>>()).unwrap_or_default();
+        let refs = |s: &str| Xml::parse(s).map(|x| (0..x.els.len()).filter_map(|e| x.attr(e, "xlink:href")).map(|h| h.trim_start_matches("./").trim_end_matches('/').to_string()).collect::<HashSet<_>>()).unwrap_or_default();
         let (before, after, common) = (refs(x.src), refs(&content), refs(y.src));
         let lost: Vec<String> = before.into_iter().filter(|p| !after.contains(p) && !common.contains(p) && !p.is_empty() && !p.contains(':') && !p.starts_with('#')).collect();
         let dead = |k: &str| lost.iter().any(|p| k == p || k.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')));
@@ -2361,7 +2366,7 @@ pub fn template(st: &State, pics: &Pictures, title: &str, films: &Parts) -> Opti
     let head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     let meta = declare(&format!("{head}<office:document-meta office:version=\"1.3\"><office:meta><meta:generator>Lite Impress</meta:generator><dc:title>{}</dc:title></office:meta></office:document-meta>", escape(title)))?;
     let parts: Parts = [("mimetype", kind.to_string()), (MAIN, format!("{head}{}", declare(content)?)), ("meta.xml", meta)].into_iter().map(|(n, s)| (n.to_string(), s.into_bytes())).collect();
-    let mut s = Save { x: &x, s: &sheets, parts, base: &empty, now: &empty, pics, unit: d.unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: HashSet::new(), media: HashMap::new(), files: Vec::new(), ids: 0, remaster: None, films: Some(films) };
+    let mut s = Save { x: &x, s: &sheets, parts, base: &empty, now: &empty, pics, unit: d.unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: HashSet::new(), last: HashMap::new(), media: HashMap::new(), files: Vec::new(), ids: 0, remaster: None, films: Some(films) };
     let (named, own, pages) = s.masters(d);
     let entries = s.named.concat();
     let (w, h) = (cm(640.0 / d.unit), cm(d.height / d.unit));
@@ -2435,7 +2440,7 @@ pub fn save_with(file: &[u8], old: &Parts, base: &State, now: &State, pics: &Pic
     let mut full = HashSet::new();
     let mut last = None;
     for _ in 0..2 {
-        let s = Save { x: &content, s: &sheets, parts: old.clone(), base, now, pics, unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: names.clone(), media: HashMap::new(), files: Vec::new(), ids: ids * 1000, remaster: None, films };
+        let s = Save { x: &content, s: &sheets, parts: old.clone(), base, now, pics, unit, full: &full, made: HashMap::new(), styles: Vec::new(), named: Vec::new(), names: names.clone(), last: HashMap::new(), media: HashMap::new(), files: Vec::new(), ids: ids * 1000, remaster: None, films };
         let parts = s.all().ok_or_else(fail)?;
         let mut back = Pictures::new();
         let r = odp::read(&parts, &mut back).ok_or_else(fail)?;

@@ -6,10 +6,13 @@ use std::path::Path;
 use lite_office::widget::{self, Kind, PREVIEW_W};
 use lite_ui::canvas::{fill_rect, Canvas};
 use lite_ui::icon;
+use lite_ui::media::Shape;
+use lite_ui::tint::Tint;
 use lite_ui::text::{Text, Weight};
 use lite_ui::tiny_skia::{Color, Pixmap};
 
 use crate::doc::{self, Doc};
+use crate::view::hex;
 use crate::{APP, STORE};
 
 fn app_icon(cv: &mut Canvas, cx: f32, cy: f32, s: f32, c: Color) {
@@ -36,6 +39,11 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
                 continue;
             }
             let s = d.shown(r, c);
+            let fill = s.look.as_ref().and_then(|l| hex(&l.fill));
+            if let Some(f) = fill {
+                fill_rect(&mut cv, (c as f32 * cw).round(), r as f32 * h, cw, h - 1.0, f);
+            }
+            let ink = s.look.as_ref().and_then(|l| hex(&l.color)).unwrap_or(ink);
             let bold = if s.look.as_ref().is_some_and(|l| l.b) { Weight::Medium } else { Weight::Regular };
             let _page = lite_ui::theme::unscaled();
             let tw = text.width(&s.text, 16.0, bold).min(cw - 14.0);
@@ -46,6 +54,21 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// What this app is, for its widget and its start page.
+pub const KIND: Kind = Kind {
+    app: APP,
+    store: STORE,
+    icon: app_icon,
+    glyph: "apps/calc",
+    hue: lite_ui::widget::Hue::Green,
+    tint: Tint::new(155.0, 0.045),
+    slide: false,
+    shape: Shape::Wide,
+    title: "plugin.calc.widget.recent.name",
+    empty: "plugin.calc.widget.empty",
+    first_page,
+};
+
 pub fn run() {
-    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Green, slide: false, empty: "plugin.calc.widget.empty", first_page });
+    widget::run(KIND);
 }

@@ -57,6 +57,8 @@ pub fn to_openformula(raw: &str) -> String {
     };
     let mut i = 0;
     let mut deep = 0;
+    let mut calls = Vec::new();
+    let is_ref = |p: Option<&engine::Piece>| matches!(p, Some(engine::Piece::Ref { .. }));
     while i < pieces.len() {
         match &pieces[i] {
             engine::Piece::Ref { sheet, word } => {
@@ -70,8 +72,20 @@ pub fn to_openformula(raw: &str) -> String {
                 }
                 out.push_str(&format!("[{}.{}]", sheet_part(sheet), word));
             }
-            engine::Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
-            engine::Piece::Text(t) => out.push_str(&odf_text(t, &mut deep)),
+            engine::Piece::Name { sheet, word } => out.push_str(&format!("'{}'.{word}", sheet.replace('\'', "''"))),
+            engine::Piece::Text(t) => {
+                // A space between two ranges is what they share.
+                let (mut t, mut end) = (t.as_str(), "");
+                if deep == 0 && i > 0 && is_ref(pieces.get(i - 1)) && t.starts_with(' ') && (t.trim_start().starts_with('(') || t.trim_start().is_empty() && is_ref(pieces.get(i + 1))) {
+                    out.push('!');
+                    t = t.trim_start();
+                } else if deep == 0 && t.ends_with(' ') && t.trim_end().ends_with(')') && is_ref(pieces.get(i + 1)) {
+                    (t, end) = (t.trim_end(), "!");
+                }
+                let both = if t.contains('"') { t.to_string() } else { t.replace(") (", ")!(") };
+                out.push_str(&odf_text(&both, &mut deep, &mut calls));
+                out.push_str(end);
+            }
         }
         i += 1;
     }
@@ -129,7 +143,9 @@ fn name_of(there: &str) -> Option<&'static str> {
 
 /// The rest of a formula as OpenFormula writes it: `;` between arguments, `;` and `|` in
 /// `{1,2;3,4}`; `deep`: in how many of those.
-fn odf_text(t: &str, deep: &mut u32) -> String {
+/// `calls`: whether the brackets that are open are those of a function; in others a comma
+/// joins ranges.
+fn odf_text(t: &str, deep: &mut u32, calls: &mut Vec<bool>) -> String {
     let mut out = String::new();
     let mut quoted = false;
     let mut word = String::new();
@@ -143,6 +159,11 @@ fn odf_text(t: &str, deep: &mut u32) -> String {
         } else if let Some(o) = OTHERS.iter().find(|o| c == '(' && o.0.eq_ignore_ascii_case(&word)) {
             word = o.1.into();
         }
+        if !quoted && c == '(' {
+            calls.push(!word.is_empty() || out.trim_end().ends_with(|c: char| c.is_alphanumeric()));
+        } else if !quoted && c == ')' {
+            calls.pop();
+        }
         out.push_str(&std::mem::take(&mut word));
         match c {
             '"' => quoted = !quoted,
@@ -151,6 +172,7 @@ fn odf_text(t: &str, deep: &mut u32) -> String {
             _ => {}
         }
         out.push(match c {
+            ',' if !quoted && *deep == 0 && calls.last() == Some(&false) => '~',
             ',' if !quoted => ';',
             ';' if !quoted && *deep > 0 => '|',
             c => c,
@@ -227,6 +249,33 @@ pub fn from_openformula(src: &str) -> String {
                 }
                 i += 1;
             }
+            continue;
+        }
+        if c == '\'' {
+            // What a sheet calls so (`'Q1'.$$Total`, `'Q1'.Total`); a function's name in quotes.
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j] != '\'' || chars.get(j + 1) == Some(&'\'')) {
+                j += if chars[j] == '\'' { 2 } else { 1 };
+            }
+            let name: String = chars[i + 1..j.min(chars.len())].iter().collect();
+            let rest = &chars[(j + 1).min(chars.len())..];
+            let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic() || *c == '_');
+            if rest.first() == Some(&'(') && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_')) {
+                out.push_str(&name);
+                i = j + 1;
+            } else if rest.first() == Some(&'.') && (word(rest.get(1)) || rest.get(1..3).is_some_and(|s| s == ['$', '$'])) {
+                out.push_str(&quote_sheet(&name.replace("''", "'")));
+                out.push('!');
+                i = j + if rest[1] == '$' { 4 } else { 2 };
+            } else {
+                out.extend(&chars[i..(j + 1).min(chars.len())]);
+                i = j + 1;
+            }
+            continue;
+        }
+        if c == '$' && chars.get(i + 1) == Some(&'$') && !out.ends_with('#') {
+            // A name, said to be one.
+            i += 2;
             continue;
         }
         if c == '[' {
@@ -308,6 +357,9 @@ pub fn from_openformula(src: &str) -> String {
         out.push(match c {
             ';' => ',',
             '|' if deep > 0 => ';',
+            // What two ranges share, and both of them.
+            '!' if i > 0 && matches!(chars[i - 1], ']' | ')') && matches!(chars.get(i + 1), Some('[' | '(')) => ' ',
+            '~' => ',',
             c => c,
         });
         i += 1;
@@ -1826,6 +1878,10 @@ fn cell_value(cell: &Node) -> (Option<String>, Option<Value>) {
 pub(crate) fn para(p: &Node) -> String {
     let mut s = String::new();
     for d in p.descendants() {
+        // How letters are said, above them.
+        if d.ancestors().take_while(|a| a != p).any(|a| a.has_tag_name((NS_TEXT, "ruby-text"))) {
+            continue;
+        }
         if d.is_text() {
             // White space counts once, and not at the start.
             for c in d.text().unwrap_or("").chars() {
@@ -2068,9 +2124,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     sheet.setup.row_breaks.extend((row - 1).max(1)..(row - 1).saturating_add(reps.min(MAX_RUN)).min(MAX_ROWS));
                 }
             }
-            let row_default = r.attribute((NS_TABLE, "default-cell-style-name")).map(str::to_string);
+            let row_default = r.attribute((NS_TABLE, "default-cell-style-name"));
             // The row's cells once: (col, value, style).
-            let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<String>)> = Vec::new();
+            let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<&str>)> = Vec::new();
+            // The last style asked for, and whether it changes nothing.
+            let mut looked: Option<(&str, bool)> = None;
             // The cells with letters of their own.
             let mut lettered: Vec<(std::ops::Range<u32>, Node)> = Vec::new();
             let mut c = 0u32;
@@ -2097,15 +2155,26 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 if (across > 1 || down > 1) && c < MAX_COLS && row <= MAX_ROWS {
                     sheet.merge(Pos { row, col: c }, Pos { row: row.saturating_add(down - 1), col: c.saturating_add(across - 1) });
                 }
-                let own = cell.attribute((NS_TABLE, "style-name")).map(str::to_string).or_else(|| row_default.clone());
-                let given = |c: u32| own.clone().or_else(|| col_defaults.get(c as usize).cloned().flatten());
+                let own = cell.attribute((NS_TABLE, "style-name")).or(row_default);
+                let given = |c: u32| own.or_else(|| col_defaults.get(c as usize)?.as_deref());
                 let style = given(c);
-                if let Some((name, _)) = style.as_deref().filter(|_| !maps.is_empty() && sheet.rules.is_empty() && row <= MAX_ROWS && c < MAX_COLS).and_then(|s| maps.get_key_value(s)) {
+                if let Some((name, _)) = style.filter(|_| !maps.is_empty() && sheet.rules.is_empty() && row <= MAX_ROWS && c < MAX_COLS).and_then(|s| maps.get_key_value(s)) {
                     mapped.add(*name, Pos { row, col: c }, Pos { row: (row - 1).saturating_add(reps).min(MAX_ROWS), col: (c + rep - 1).min(MAX_COLS - 1) });
                 }
                 for i in c..c.saturating_add(rep).min(MAX_COLS) {
                     // Cells that only stand for several have each its column's.
-                    let style = if i == c { style.clone() } else { given(i) };
+                    let style = if i == c { style } else { given(i) };
+                    // An empty cell that looks like any other is nothing.
+                    if let (None, Some(s)) = (&value.0, style) {
+                        let bare = match looked {
+                            Some((n, bare)) if n == s => bare,
+                            _ => cell_styles.get(s).is_none_or(CellFormat::is_empty),
+                        };
+                        looked = Some((s, bare));
+                        if bare {
+                            continue;
+                        }
+                    }
                     if value.0.is_some() || style.is_some() {
                         cells.push((i, value.clone(), style));
                     } else if own.is_none() && i as usize >= col_defaults.len() {
@@ -2118,15 +2187,16 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
             }
             // A long run of empty rows is not listed by its cells.
-            let bare = |cells: &[(u32, (Option<String>, Option<Value>), Option<String>)]| Under::spans(cells.iter().filter(|x| x.1 .0.is_none()).filter_map(|(c, _, s)| Some((*c, cell_styles.get(s.as_deref()?)?))));
+            let bare = || Under::spans(cells.iter().filter(|x| x.1 .0.is_none()).filter_map(|(c, _, s)| Some((*c, cell_styles.get((*s)?)?))));
             let long = reps > 64 && cells.iter().all(|x| x.1 .0.is_none());
             if long && row <= MAX_ROWS {
-                let l = bare(&cells);
+                let l = bare();
                 if !l.is_empty() {
                     sheet.under.rows.insert(row, (row.saturating_add(reps - 1).min(MAX_ROWS), l));
                 }
             }
             let stamp = if long { 0 } else { reps };
+            let mut spans = None;
             for i in 0..stamp {
                 let this = row + i;
                 if this > MAX_ROWS || room.is_full() && empty_formats >= MAX_EMPTY_FORMATS {
@@ -2134,9 +2204,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
                 let full = empty_formats >= MAX_EMPTY_FORMATS;
                 if full {
-                    let l = bare(&cells);
+                    let l = spans.get_or_insert_with(bare);
                     if !l.is_empty() {
-                        sheet.under.rows.insert(this, (this, l));
+                        sheet.under.rows.insert(this, (this, l.clone()));
                     }
                 }
                 match height {
@@ -2144,9 +2214,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     Some((h, true)) if reps <= 64 => drop(sheet.own_heights.insert(this, h)),
                     _ => {}
                 }
-                for (cc, (value, known), style) in &cells {
+                for (cc, (value, known), style) in cells.iter().filter(|x| !full || x.1 .0.is_some()) {
                     let key = ref_name(Pos { row: this, col: *cc });
-                    if let Some(f) = style.as_ref().and_then(|s| looks.get(s.as_str())) {
+                    if let Some(f) = style.and_then(|s| looks.get(s)) {
                         if !f.is_empty() && (value.is_some() || !full) {
                             if value.is_none() {
                                 empty_formats += 1;
@@ -2157,6 +2227,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     if let Some(v) = value {
                         if room.take(v) {
                             if let Some(k) = known {
+                                sheet.kept.1 = true;
                                 sheet.kept.0.insert(key.clone(), Kept { raw: v.clone(), value: k.clone(), seen: None });
                             }
                             sheet.cells.insert(key.clone(), v.clone());
@@ -2371,6 +2442,15 @@ mod tests {
         assert_eq!(from_openformula("of:=SUM([.A1:.A3];2)+[.B1]"), "=SUM(A1:A3,2)+B1");
         assert_eq!(from_openformula("of:=[$Data.A1]+[$'My sheet'.B2:.C3]"), "=Data!A1+'My sheet'!B2:C3");
         assert_eq!(from_openformula("of:=[$'It''s'.$A$1]"), "='It''s'!$A$1");
+        // Names, also those of one sheet.
+        assert_eq!(from_openformula("of:=SUM('It''s'.$$Sales)+'Q'.Rate+$$Rate+'WEEKS'([.A1];2)"), "=SUM('It''s'!Sales)+Q!Rate+Rate+WEEKS(A1,2)");
+        assert_eq!(to_openformula("=SUM('It''s'!Sales)+Q!Rate"), "of:=SUM('It''s'.Sales)+'Q'.Rate");
+        assert_eq!(from_openformula("of:='file:///x/a.ods'#$$Rate"), "='file:///x/a.ods'#$$Rate");
+        // Rows of a list, what ranges share, and several as one.
+        for (odf, here) in [("of:=SUM({1;2|3;4};[.A1])", "=SUM({1,2;3,4},A1)"), ("of:=SUM([.A1:.B2]![.B1:.C3])", "=SUM(A1:B2 B1:C3)"), ("of:=SUM(([.A1:.B2]~[.B1:.C3])!([.A1]~[.B2]);1)", "=SUM((A1:B2,B1:C3) (A1,B2),1)"), ("of:=SUM([.A1]!([.B1]~[.C1])![.D1])", "=SUM(A1 (B1,C1) D1)")] {
+            assert_eq!(from_openformula(odf), here);
+            assert_eq!(to_openformula(here), odf);
+        }
         assert_eq!(from_openformula("of:=IF([.A1]>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
     }
 

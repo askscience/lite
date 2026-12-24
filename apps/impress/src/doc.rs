@@ -4,6 +4,7 @@
 //! every object by name. One made by another program is read with its design
 //! ([`crate::foreign`]) and saved by changing in its file only what was changed.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -163,9 +164,14 @@ fn load_whole(bytes: Arc<Vec<u8>>) -> Result<Loaded, String> {
         slides.push(DeckSlide::blank());
     }
     let known: Vec<&[u8]> = parts.iter().filter(|(n, _)| *n == "content.xml" || n.starts_with("ppt/slides/")).map(|(_, d)| d.as_slice()).collect();
+    // The names the file has, found in one go: a deck may have thousands of objects.
+    let part_of_name = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    let asked: HashSet<String> = slides.iter().flat_map(|s| &s.elements).map(|e| e.id.clone()).collect();
+    let there: HashSet<&[u8]> = known.iter().flat_map(|d| d.split(|b| !part_of_name(b))).filter(|w| std::str::from_utf8(w).is_ok_and(|w| asked.contains(w))).collect();
     for (i, s) in slides.iter_mut().enumerate() {
         for (k, e) in s.elements.iter_mut().enumerate() {
-            if !known.iter().any(|d| holds(d, &e.id)) {
+            let id = e.id.as_bytes();
+            if !there.contains(id) && (id.iter().all(part_of_name) || !known.iter().any(|d| holds(d, &e.id))) {
                 e.id = format!("s{}-{}", i + 1, k + 1);
             }
         }

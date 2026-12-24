@@ -7,6 +7,8 @@ use std::sync::Arc;
 use lite_office::widget::{self, Kind, PREVIEW_W};
 use lite_ui::canvas::Canvas;
 use lite_ui::icon;
+use lite_ui::media::Shape;
+use lite_ui::tint::Tint;
 use lite_ui::tiny_skia::{Color, Pixmap};
 
 use crate::doc::{self, Doc};
@@ -31,6 +33,21 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// What this app is, for its widget and its start page.
+pub const KIND: Kind = Kind {
+    app: APP,
+    store: STORE,
+    icon: app_icon,
+    glyph: "apps/word",
+    hue: lite_ui::widget::Hue::Blue,
+    tint: Tint::new(255.0, 0.05),
+    slide: false,
+    shape: Shape::Square,
+    title: "plugin.word.widget.recent.name",
+    empty: "plugin.word.widget.empty",
+    first_page,
+};
+
 pub fn run() {
-    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Blue, slide: false, empty: "plugin.word.widget.empty", first_page });
+    widget::run(KIND);
 }

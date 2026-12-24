@@ -51,10 +51,15 @@ pub fn actions(me: &Word) -> Vec<Action<'static, Act>> {
     let p = me.preview.is_some();
     let stacked = me.nav.is_stacked();
     let on = |x: Pane, open: bool| if stacked { me.nav.top() == x } else { open };
+    let new = Action::named(Act::New, "ui/plus", i18n::t("plugin.word.toolbar.newDocument"));
+    let open = Action::named(Act::Open, "ui/folder-open", i18n::t("lite.office.open"));
+    if me.sh.home {
+        return vec![open, new];
+    }
     let mut v = vec![
-        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.word.toolbar.undo")).disabled(p || !me.d.s.can_undo()).keep(),
+        Action::icon(Act::Undo, icons::undo, i18n::t("plugin.word.toolbar.undo")).disabled(p || !me.d.s.can_undo()),
         Action::icon(Act::Redo, icons::redo, i18n::t("plugin.word.toolbar.redo")).disabled(p || !me.d.s.can_redo()),
-        Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()).keep(),
+        Action::icon(Act::Save, icons::save, i18n::t("lite.office.save")).disabled(!me.d.dirty()),
         Action::icon(Act::Find, icons::search, i18n::t("plugin.word.ctx.find")).active(me.find.open).disabled(p),
         Action::icon(Act::Preview, icons::eye, i18n::t("plugin.word.view.preview")).active(p),
         Action::icon(Act::Outline, icons::outline, i18n::t("plugin.word.toolbar.outline")).active(on(Pane::Outline, me.outline_on)),
@@ -62,7 +67,10 @@ pub fn actions(me: &Word) -> Vec<Action<'static, Act>> {
         Action::icon(Act::Design, icons::design, i18n::t("plugin.word.toolbar.design")),
         Action::icon(Act::Ai, icons::ai, i18n::t("plugin.word.ai.button")),
         Action::icon(Act::Export, icons::export, i18n::t("plugin.word.toolbar.export")),
-        Action::icon(Act::New, icons::plus, i18n::t("plugin.word.toolbar.newDocument")),
+        open.in_menu(),
+        Action::named(Act::SaveAs, "ui/save", i18n::t("lite.office.saveAs")).in_menu(),
+        Action::named(Act::Delete, "ui/trash", i18n::t("plugin.word.toolbar.deleteDocument")).disabled(me.d.path.is_none()).in_menu(),
+        new,
     ];
     if lite_core::print::available() {
         let at = v.iter().position(|a| a.id == Act::Export).map_or(v.len(), |i| i + 1);
@@ -352,6 +360,11 @@ pub fn marks(me: &Word) -> Vec<R> {
 pub fn paint(me: &mut Word, cv: &mut Canvas) {
     let th = theme::current();
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
+    if me.sh.home {
+        let acts = actions(me);
+        me.sh.paint(cv, &acts, &[], ("", ""));
+        return me.sh.paint_over(cv, &acts, &[]);
+    }
     let b = me.sh.lay.body;
     if me.nav.is_stacked() {
         match me.nav.frame(b.2) {
@@ -503,7 +516,7 @@ fn paint_outline(me: &mut Word, cv: &mut Canvas) {
     let th = theme::current();
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     if !me.nav.is_stacked() {
-        fill_rect(cv, r.0 + r.2 - 1.0, r.1, 1.0, r.3, th.color("control.separator"));
+        lite_ui::parts::side_ground(cv, r);
     }
     head(me, cv, r, t("plugin.word.toolbar.outline"));
     let list = (r.0, r.1 + PANE_HEAD, r.2 - 1.0, r.3 - PANE_HEAD);
@@ -534,7 +547,7 @@ fn paint_comments(me: &mut Word, cv: &mut Canvas) {
     let th = theme::current();
     let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
     if !me.nav.is_stacked() {
-        fill_rect(cv, r.0, r.1, 1.0, r.3, th.color("control.separator"));
+        lite_ui::parts::side_ground(cv, r);
     }
     head(me, cv, r, t("plugin.word.comments.title"));
     let can = !me.d.s.sel.is_collapsed();
@@ -586,18 +599,17 @@ fn paint_find(me: &mut Word, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     fill_rect(cv, r.0, r.1, r.2, r.3, lite_ui::tiny_skia::Color::from_rgba(th.color("palette.panel").red(), th.color("palette.panel").green(), th.color("palette.panel").blue(), 1.0).unwrap_or(th.color("palette.panel")));
-    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
     let parts = me.parts.clone();
     for (b, h) in parts {
         let hv = if me.hover == Some(h) { 1.0 } else { 0.0 };
         let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
         let tool = |cv: &mut Canvas, icon: lite_ui::icons::IconFn, on: bool| {
             if on {
-                fill_rrect(cv, b.0, b.1, b.2, b.3, 7.0, fade(accent, 0.18));
+                fill_rrect(cv, b.0, b.1, b.2, b.3, th.pill(b.3), th.color("palette.soft2"));
             }
-            tool_button(cv, cx, cy, b.2, icon, if on { accent } else { fg }, hv);
+            tool_button(cv, cx, cy, b.2, icon, if on { th.accent_ink() } else { fg }, hv);
         };
         match h {
             Hit::What => {
