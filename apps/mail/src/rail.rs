@@ -6,6 +6,7 @@
 use lite_mail_core::cache;
 use lite_ui::canvas::{clipped, fill_circle};
 use lite_ui::data::{self, NAV_ICON, NAV_ICON_X, NAV_LABEL_X, NAV_TEXT};
+use lite_ui::feedback::Tone;
 use lite_ui::parts::{self, ROW_PAD, SIDE_PAD, SMALL};
 use lite_ui::text::baseline;
 use lite_ui::{head, icon, theme, Weight, R};
