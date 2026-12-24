@@ -347,7 +347,7 @@ impl View {
             if i == 0 {
                 self.mark_row("lite.settings.screens", mark);
             }
-            y += layout::heading(cv, &mut self.text, x, y, w, &title);
+            y = self.titled(cv, x, y, w, &title);
             let mut rows: Vec<ScreenHit> = Vec::with_capacity(4);
             if n > 1 {
                 rows.push(ScreenHit::On(i));

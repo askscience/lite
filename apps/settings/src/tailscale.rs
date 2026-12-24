@@ -24,14 +24,13 @@ use lite_core::theme::{accent, c, dim, fg};
 use lite_tailscale::tsassist::qr_matrix;
 use lite_tailscale::{Action, Controller, Mode, Problem, ProblemCode, Status, Step, Target, Task};
 use lite_ui::button::{Button, ButtonKind};
-use lite_ui::canvas::fill_rrect;
 use lite_ui::clipboard::Clipboard;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::ToggleRow;
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::{i18n, icon, icons, inside, qr, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::{i18n, icon, icons, inside, parts, qr, theme, Canvas, Key, Text, Weight, R};
 
 /// A point of the page that does something.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -167,8 +166,10 @@ pub enum Dialog {
 const FAST: Duration = Duration::from_secs(1);
 const SLOW: Duration = Duration::from_secs(3);
 
-const PAD: f32 = 14.0;
-const GAP: f32 = 10.0;
+const PAD: f32 = parts::TILE_X;
+/// Where the words of a card with an icon start.
+const LEAD: f32 = 52.0;
+const GAP: f32 = lite_ui::layout::GROUP_GAP;
 const TITLE: f32 = 14.0;
 const SUB: f32 = 12.5;
 const SUB_LINE: f32 = 17.0;
@@ -589,7 +590,7 @@ impl Page {
         let (ey, end) = self.card(cv, text, (x, y, w), "ui/download", s.installed, tr("program"), &sub, None, &buttons, extra, busy, hover, hits);
         if let Some(Task::Installing { done, total }) = &task {
             let frac = total.map(|t| *done as f32 / t.max(1) as f32).unwrap_or(0.0);
-            progress(cv, (x + 46.0, ey + 4.0, w - 46.0 - PAD, 6.0), frac, false);
+            progress(cv, (x + LEAD, ey + 4.0, w - LEAD - PAD, 6.0), frac, false);
         }
         y = end + GAP;
 
@@ -662,10 +663,10 @@ impl Page {
                 b.push(Btn { kind: ButtonKind::Danger, ..btn(TsHit::SignOut, tr("signOut"), unlink) });
             }
             let login = if s.signed_in { None } else { s.login_url.clone() };
-            let extra = login.as_ref().map_or(0.0, |_| self.link_height(text, w - 46.0 - PAD, tr("loginHint")));
+            let extra = login.as_ref().map_or(0.0, |_| self.link_height(text, w - LEAD - PAD, tr("loginHint")));
             let (ey, end) = self.card(cv, text, (x, y, w), "ui/user", s.signed_in, tr("account"), &sub, None, &b, extra, busy, hover, hits);
             if let Some(url) = login {
-                self.link_block(cv, text, (x + 46.0, ey, w - 46.0 - PAD), Link::Login, tr("loginHint"), &url, hover, hits);
+                self.link_block(cv, text, (x + LEAD, ey, w - LEAD - PAD), Link::Login, tr("loginHint"), &url, hover, hits);
             }
             y = end + GAP;
         }
@@ -724,7 +725,7 @@ impl Page {
             h += BTN_H + 6.0;
         }
         h += PAD - 4.0;
-        fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+        parts::tile(cv, (x, y, w, h));
         let rr = (x + PAD, y + PAD - 4.0, inner, row_h);
         let on = if s.funnel_on { 1.0 } else { 0.0 };
         self.funnel_row.paint(cv, text, rr, on, hover(TsHit::Funnel));
@@ -764,7 +765,7 @@ impl Page {
         let dns = s.dns_name.clone().unwrap_or_default();
         let n = s.routes.len().min(6);
         let h = PAD + 20.0 + n as f32 * 36.0 + PAD - 6.0;
-        fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+        parts::tile(cv, (x, y, w, h));
         text.draw_fit(cv, tr_remote("publicUrlHeading"), x + PAD, y + PAD + 12.0, TITLE, Weight::Medium, c("panel.label"), inner);
         let mut cy = y + PAD + 20.0;
         for r in s.routes.iter().take(n) {
@@ -853,8 +854,8 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, sub: &str, sub_color: Option<Color>, b: &[Btn], extra: f32, busy: bool, hover: &dyn Fn(TsHit) -> f32, hits: &mut Vec<(R, TsHit)>) -> (f32, f32) {
         let (x, y, w) = r;
-        let tx = x + 46.0;
-        let tw = w - 46.0 - PAD;
+        let tx = x + LEAD;
+        let tw = w - LEAD - PAD;
         text.wrap(sub, SUB, Weight::Regular, tw, &mut self.lines);
         let title_h = if title.is_empty() { 0.0 } else { 20.0 };
         let sub_h = self.lines.len() as f32 * lite_ui::theme::line(SUB_LINE);
@@ -862,9 +863,9 @@ impl Page {
         let head = PAD + title_h + sub_h + if bh > 0.0 { 8.0 + bh - 8.0 } else { 0.0 };
         let h = head + extra + PAD;
         if cv.visible(x, y, w, h) {
-            fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+            parts::tile(cv, (x, y, w, h));
             let (name, color) = if done { ("ui/check", accent()) } else { (lead, sub_color.unwrap_or_else(fg)) };
-            icon::draw(cv, name, x + 24.0, y + PAD + 9.0, 20.0, color);
+            icon::draw(cv, name, x + PAD + 10.0, y + PAD + 9.0, 20.0, color);
             let mut cy = y + PAD;
             if !title.is_empty() {
                 text.draw_fit(cv, title, tx, cy + 14.0, TITLE, Weight::Medium, c("panel.label"), tw);

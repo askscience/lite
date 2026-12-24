@@ -377,34 +377,37 @@ lite-power [open|close|toggle]
 
 ## lite-settings
 
-Settings is an ordinary window (`app_id` `lite-settings`, close and maximize
-buttons, the window menu) with a sidebar of categories and a search field.
+Settings is an ordinary window (`app_id` `lite-settings`, the window menu) with the
+categories at the side, the page of the chosen one beside them and the search in the
+window's top. It is sober: no colour from the content.
 Closing the window keeps the process, so the next open is instant; the session
 starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves), the assistant button (plate, effect, what the dots react to, roundness) |
+| Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves); the assistant button (plate, effect, what the dots react to, roundness) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Mouse, touchpad, keyboard | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand; the physical keyboard's layout, a second one, repeat delay and rate |
-| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
+| Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
+| Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
+| Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
-| Language and region | The interface language: Automatic (the system's) or one of the 26 |
+| Language | The interface language: Automatic (the system's) or one of the 26; the place of the weather |
 | Updates | Check for updates, open the Store (lite-store) |
 | About | Hardware class (lite-hw tier), processor, memory, graphics; system, kernel, compositor, version |
 
-- **Rows.** Every setting is a row of a grouped card: title, an optional
-  description under it, the control on the right (under the text when the
-  column is narrow). The rows are `lite_ui::layout`.
-- **Search.** The field above the categories (Ctrl+F, or just type) matches
+- **Rows.** Every setting is a row of a card: title, an optional description under it,
+  the control on the right (under the text when there is no room for it). A slider lies
+  under its name, as wide as the card. The rows and cards are `lite_ui::layout`.
+- **Search.** The field in the top (Ctrl+F, or just type) shows its results in the
+  place of the page; it matches
   every word of the query against category names and every setting's title,
   accents and case folded. A result opens its category, scrolls the setting
   into view and highlights it for a moment.
-- **Compact.** Under 700 px the window is a pane stack: the category list
+- **Compact.** Up to 640 px the window is a pane stack: the category list
   (with each category's description or current value), then the page with a
   back button (Esc goes back).
 - **Quick menu duplicates.** Wi-Fi, Bluetooth and sound devices are links to
@@ -418,7 +421,8 @@ settings itself.
 
 ```sh
 lite-settings [open|close|toggle] [CATEGORY]          # appearance, desktop, display, sound, network,
-                                                     # sync, assistant, voice, language, updates, about
+                                                     # sync, assistant, voice, input, keyboard,
+                                                     # language, apps, updates, about
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
