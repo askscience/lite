@@ -258,6 +258,19 @@ impl<'a> Canvas<'a> {
         self.pm.draw_pixmap(dx - self.ox as i32, dy - self.oy as i32, src, paint, Transform::identity(), None);
     }
 
+    /// `ink`, or white where it is a dark one and what is painted at (`x`, `y`) is nearly
+    /// black: the controls every window has stay readable over a player or a photo, which
+    /// are dark in a light theme too.
+    pub fn ink_over(&self, x: f32, y: f32, ink: Color) -> Color {
+        let (px, py) = (self.dev(x) - self.ox as i32, self.dev(y) - self.oy as i32);
+        if px < 0 || py < 0 {
+            return ink;
+        }
+        let Some(p) = self.pm.as_ref().pixel(px as u32, py as u32) else { return ink };
+        let dark = p.alpha() > 200 && p.red().max(p.green()).max(p.blue()) < 40;
+        if dark && crate::color::luminance(ink) < 0.18 { Color::from_rgba(1.0, 1.0, 1.0, ink.alpha() * 0.94).unwrap_or(ink) } else { ink }
+    }
+
     /// Raw premultiplied RGBA pixels of the clip, `raw_width()` device pixels per row.
     pub fn data_mut(&mut self) -> &mut [u8] {
         self.pm.data_mut()
@@ -814,6 +827,20 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
 mod tests {
     use super::*;
     use resvg::tiny_skia::Pixmap;
+
+    #[test]
+    fn dark_ink_turns_white_only_over_black() {
+        let mut pm = Pixmap::new(20, 20).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 20, 20);
+        let (black, white) = (Color::BLACK, Color::WHITE);
+        assert_eq!(cv.ink_over(5.0, 5.0, black), black, "nothing painted");
+        fill_rect(&mut cv, 0.0, 0.0, 20.0, 10.0, black);
+        assert!(cv.ink_over(5.0, 5.0, black).red() > 0.9);
+        assert_eq!(cv.ink_over(5.0, 5.0, white), white);
+        fill_rect(&mut cv, 0.0, 0.0, 20.0, 20.0, white);
+        assert_eq!(cv.ink_over(5.0, 5.0, black), black);
+        assert_eq!(cv.ink_over(-5.0, 50.0, black), black);
+    }
 
     #[test]
     fn what_a_card_hides_is_not_visible() {

@@ -126,7 +126,8 @@ pub fn paint(cv: &mut Canvas, w: f32, cy: f32, full: bool, hover: Option<Control
             (_, true) => (Some(t.color("palette.soft2")), text),
             (Control::Fullscreen, false) if full => (Some(t.color("control.accent_soft")), t.accent_ink()),
             // Over a picture too: the window's text, not a paler one.
-            _ => (None, fade(text, 0.85)),
+            // Over a player or a photo, black in a light theme too, white.
+            _ => (None, cv.ink_over(r.0 + 1.0, r.1 + 1.0, fade(text, 0.85))),
         };
         if let Some(bg) = bg {
             fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
