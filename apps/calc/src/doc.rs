@@ -1417,6 +1417,10 @@ mod tests {
                 assert!(w.lost.is_empty(), "{format:?} {:?}", w.lost);
                 assert_eq!(now(&Doc::opened(load("a", w.bytes).unwrap(), None, "a", d.loc)), want, "{format:?}");
             }
+            // One of its cells typed over while the others come to nothing.
+            e.set_cells(vec![(0, 2, Some("9".into())), (1, 1, Some("10%".into()))], at(0, 2));
+            assert_eq!(now(&e), ["", "0.1", ""], "{format:?}");
+            assert!(e.snap().encode(format).unwrap().lost.is_empty(), "{format:?}");
         }
     }
 

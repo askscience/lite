@@ -772,7 +772,7 @@ impl Workbook {
             }
         }
         let mut sheet = Sheet {
-            cells: parse_legacy_cells(cells_json),
+            cells: parse_legacy_cells(cells_json).into(),
             rows: rows.clamp(1, MAX_ROWS as i64) as u32,
             cols: cols.clamp(1, MAX_COLS as i64) as u32,
             ..Default::default()
