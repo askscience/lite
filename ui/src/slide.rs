@@ -15,6 +15,7 @@
 
 use crate::canvas::Canvas;
 use crate::geom::{IRect, R};
+use crate::motion::near;
 
 /// A part of the surface that scrolls, as it was painted (surface pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,6 +36,72 @@ pub(crate) struct Fixed {
 /// does not show through it.
 pub fn fixed(cv: &Canvas, r: R, solid: bool) {
     crate::motion::fixed(Fixed { r: cv.on_surface(r).0, solid });
+}
+
+/// What a scroll asks for: its part of the surface at `offset`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mark {
+    /// Which scroll it is.
+    pub who: usize,
+    pub view: R,
+    pub offset: f32,
+    pub running: bool,
+    /// The surface rows (logical) inside the card's round corners.
+    pub rows: (f32, f32),
+    /// Its pixels can be moved at all.
+    pub moves: bool,
+}
+
+/// The marks since the last frame, and those that no paint can satisfy: a scroll at rest
+/// whose view shows another one (two panes of a narrow window have the same rectangle) gets
+/// one whole paint and is not heard again until it goes elsewhere, or is the one that shows.
+#[derive(Default)]
+pub(crate) struct Marks {
+    asked: Vec<Mark>,
+    /// Taken for the frame that is painted now, those at rest.
+    taken: Vec<Mark>,
+    stuck: Vec<Mark>,
+}
+
+impl Marks {
+    pub fn is_empty(&self) -> bool {
+        self.asked.is_empty()
+    }
+
+    /// `m` is asked for; `pane` is its view as it was painted last.
+    pub fn ask(&mut self, m: Mark, pane: Option<Pane>) {
+        let same = |o: &Mark| o.who == m.who && near(o.view, m.view);
+        self.asked.retain(|o| !same(o));
+        self.stuck.retain(|o| !same(o) || o.offset == m.offset);
+        // At rest there is nothing to do, once its last step is on the surface.
+        let done = pane.is_none_or(|p| p.offset == m.offset) || self.stuck.iter().any(same);
+        if m.running || !done {
+            self.asked.push(m);
+        }
+    }
+
+    /// What the next frame is to show. Two scrolls that want one view at two places cannot
+    /// both have it: neither moves.
+    pub fn take(&mut self) -> Vec<Mark> {
+        let asked = std::mem::take(&mut self.asked);
+        self.taken = asked.iter().filter(|m| !m.running).copied().collect();
+        let mut out: Vec<Mark> = Vec::with_capacity(asked.len());
+        for m in asked {
+            match out.iter_mut().find(|o| near(o.view, m.view)) {
+                Some(o) => o.moves &= m.moves && o.offset == m.offset,
+                None => out.push(m),
+            }
+        }
+        out
+    }
+
+    /// After the paint: `pane` says what shows now.
+    pub fn settle(&mut self, pane: impl Fn(R) -> Option<Pane>) {
+        self.stuck.append(&mut self.taken);
+        self.stuck.retain(|m| pane(m.view).is_some_and(|p| p.offset != m.offset));
+        let over = self.stuck.len().saturating_sub(64);
+        self.stuck.drain(..over);
+    }
 }
 
 /// A step of a pane: what moves, and by how much.
@@ -254,6 +321,71 @@ mod tests {
                 assert_eq!(differ(&back, &new, W), None, "to {to}, bar {bar}, {step:?}");
             }
         }
+    }
+
+    /// Ticks and paints until nothing is asked for, `shows` being the pane that is painted:
+    /// how many frames that took, and how many of them could move.
+    fn frames(marks: &mut Marks, scrolls: &[Scroll], shows: usize, shown: &mut Pane, mut tick: impl FnMut(usize) -> Option<f32>) -> (usize, usize) {
+        let (mut painted, mut moved) = (0, 0);
+        for turn in 0..100 {
+            let glide = tick(turn);
+            for (i, s) in scrolls.iter().enumerate() {
+                let (offset, running) = if i == shows { (glide.unwrap_or(shown.offset), glide.is_some()) } else { (s.offset(), false) };
+                marks.ask(Mark { who: i, view: shown.view, offset, running, rows: (0.0, 300.0), moves: true }, Some(*shown));
+            }
+            if marks.is_empty() {
+                return (painted, moved);
+            }
+            for m in marks.take() {
+                moved += usize::from(m.moves);
+            }
+            painted += 1;
+            shown.offset = glide.unwrap_or(shown.offset);
+            marks.settle(|_| Some(*shown));
+        }
+        panic!("paints without end");
+    }
+
+    #[test]
+    fn two_panes_in_one_place_come_to_rest() {
+        let mut scrolls = [Scroll::default(), Scroll::default()];
+        for (s, at) in scrolls.iter_mut().zip([40.0, 90.0]) {
+            s.layout(1600.0, 300.0);
+            s.jump(at);
+        }
+        let (mut marks, mut shown) = (Marks::default(), Pane { view: (0.0, 54.0, 390.0, 300.0), offset: 40.0 });
+        assert_eq!(frames(&mut marks, &scrolls, 0, &mut shown, |_| None).0, 1, "one whole paint, then rest");
+        assert_eq!(frames(&mut marks, &scrolls, 0, &mut shown, |_| None).0, 0);
+        // The one that shows glides ten steps: the other one does not hold it back.
+        assert_eq!(frames(&mut marks, &scrolls, 0, &mut shown, |t| (t < 10).then(|| 50.0 + t as f32)), (10, 10));
+        // The hidden one goes elsewhere, and comes back: heard once each time.
+        scrolls[1].jump(200.0);
+        assert_eq!(frames(&mut marks, &scrolls, 0, &mut shown, |_| None).0, 1);
+        scrolls[1].jump(90.0);
+        assert_eq!(frames(&mut marks, &scrolls, 0, &mut shown, |_| None).0, 1);
+        // Now the other pane is opened (the app paints it) and scrolls by itself.
+        shown.offset = 90.0;
+        marks.settle(|_| Some(shown));
+        scrolls[0].jump(59.0);
+        let steps = frames(&mut marks, &scrolls, 1, &mut shown, |t| (t < 10).then(|| 91.0 + t as f32));
+        assert!(steps.0 <= 11 && steps.1 >= 9, "{steps:?}");
+        // One step at rest of the pane that shows is painted.
+        marks.ask(Mark { who: 1, view: shown.view, offset: 90.0, running: false, rows: (0.0, 300.0), moves: true }, Some(shown));
+        assert!(!marks.is_empty());
+    }
+
+    #[test]
+    fn two_marks_for_one_view_do_not_move_it() {
+        let mark = |who, offset| Mark { who, view: (0.0, 0.0, 390.0, 300.0), offset, running: true, rows: (0.0, 300.0), moves: true };
+        let shown = Some(Pane { view: (0.0, 0.0, 390.0, 300.0), offset: 0.0 });
+        let mut marks = Marks::default();
+        marks.ask(mark(1, 5.0), shown);
+        marks.ask(mark(2, 9.0), shown);
+        assert_eq!(marks.take().iter().map(|m| m.moves).collect::<Vec<_>>(), [false]);
+        // The same scroll twice before a frame: its last word counts.
+        marks.ask(mark(1, 5.0), shown);
+        marks.ask(mark(1, 9.0), shown);
+        assert_eq!(marks.take().iter().map(|m| (m.moves, m.offset)).collect::<Vec<_>>(), [(true, 9.0)]);
     }
 
     #[test]

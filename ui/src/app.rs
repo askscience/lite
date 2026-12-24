@@ -731,21 +731,28 @@ impl<A: App> Cx<A> {
     /// frame, moving the pixels that are there already where it can ([`crate::slide`]).
     /// The page calls [`crate::scroll::Scroll::pane`] with the same `view` while it is
     /// painted, and this with every tick: at rest it does nothing. A change of what the page
-    /// shows is still [`Cx::mark_area`].
+    /// shows is still [`Cx::mark_area`]. Marks for a pane that does not show (two of a narrow
+    /// window have the same rectangle) cost one paint at most.
     pub fn mark_scroll(&mut self, id: Id, view: R, scroll: &crate::scroll::Scroll) {
         // The wallpaper under a window stays, the ring of the keyboard has its own place.
         let moves = !self.nav.active() && crate::glass::mode() != crate::glass::Mode::Wallpaper;
         let Some(w) = self.win(id) else { return };
-        let Some(role) = w.window.as_ref().filter(|_| moves) else {
-            if scroll.running() || w.ui.scrolled(view, scroll.offset()) {
-                self.mark_area(id, view);
+        let (m, rows) = match &w.window {
+            Some(role) => {
+                let m = role.margin() as f32;
+                let round = if role.fullscreen { 0.0 } else { crate::theme::current().num("style.radius").round() + 1.0 };
+                (m, (m + round, m + role.size.1 as f32 - round))
             }
-            return;
+            None => (0.0, (0.0, 0.0)),
         };
-        let m = role.margin() as f32;
-        let round = if role.fullscreen { 0.0 } else { crate::theme::current().num("style.radius").round() + 1.0 };
-        let rows = (m + round, m + role.size.1 as f32 - round);
-        w.ui.scroll((view.0 + m, view.1 + m, view.2, view.3), scroll.offset(), scroll.running(), rows);
+        w.ui.scroll(crate::slide::Mark {
+            who: std::ptr::from_ref(scroll) as usize,
+            view: (view.0 + m, view.1 + m, view.2, view.3),
+            offset: scroll.offset(),
+            running: scroll.running(),
+            rows,
+            moves: moves && w.window.is_some(),
+        });
     }
 
     /// The size of surface `id` as the app sees it (a window's card).

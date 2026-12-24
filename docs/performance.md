@@ -363,9 +363,6 @@ The worst stalls left on the netbook, by the traces:
   misses (helps where the compositor gives buffers back early, as the GPU
   renderers do); keeping the picture across an unmap would remove the
   repaint itself.
-- **A Music list scroll frame repaints the whole list** (21 ms): scrolling
-  by copying the rows that stay, as Files does, would cut it to the strip
-  that comes in.
 - **First opens** (launcher 43 ms, Music's first frame 30 to 74 ms) are
   icon and cover loading.
 
@@ -895,6 +892,41 @@ N2600 should spend 1 to 3 % of a core on an MP3 and less on a FLAC
 ([audio/README.md](../audio/README.md)). The test station sends a new title
 every second, so there the window and the widgets repaint every second; a
 real station changes it with the song.
+
+### The look of 0.2.0 on the netbook
+
+Music with a page tone and a head, Atom N2600, a private headless sway (pixman) at
+1024 x 600, a release build, eight albums, `night` theme. "Tone" is
+`style.content_color` `full`, "greys" is `grey`. Medians, two runs of each:
+
+| | 0.1.9 | Tone | Greys |
+|---|---|---|---|
+| First paint | 101 ms | 109 to 120 ms | 101 to 105 ms |
+| First frame on screen, from the start of the program | | 169 to 173 ms | 167 ms |
+| Scroll frame, album page | 20.9 ms | 7.7 to 8.2 ms | 8.1 to 8.2 ms |
+| Scroll frame, songs | 20.5 ms | 7.1 ms | 6.7 ms |
+| the same before the rows moved | | 22.5 / 24.9 ms | 20.2 to 28.8 / 23.8 to 30.4 ms |
+| Frames shown in the same twelve scrolls, album / songs (before) | | 118 / 110 (73 / 60) | 120 / 111 (59 to 74 / 50 to 60) |
+| CPU to open an album | | 330 ms | 280 to 290 ms |
+| CPU to go home again | | 430 ms | 320 to 330 ms |
+| PSS | 28.8 MB | 33 MB | 29 to 33 MB |
+| Idle | 0 | 0 | 0 |
+
+What it took:
+
+- **A scroll moves the rows that are there** (`lite_ui::slide`, [how an app uses
+  it](lite-ui.md#scrolling)): a `memmove` inside the back buffer, then a paint of the strip
+  that came in, of the top and of the scrollbar. The picture is the same as a whole paint,
+  pixel by pixel: a unit test and `LITE_UI_CHECK_SCROLL=1` compare them.
+- **A page is one opaque fill**, its tone in runs of rows with one colour each; in greys the
+  ground is flat.
+- **`canvas::clipped` paints in place** when the clip is whole rows, and only otherwise in a
+  copy that goes back.
+- **Round boxes** are plain rectangles with four small corners; nothing as large as a card
+  goes through the path rasterizer.
+
+The first paint is still above the 50 ms budget, as in 0.1.9: covers and glyphs are read
+the first time.
 
 ## Desktop widgets (lite-ui `widget` and `backdrop`)
 

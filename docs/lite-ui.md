@@ -194,13 +194,17 @@ not move with something else: a flat page, or a head that scrolls with it. `Top`
 `PlayerBar`, the scrollbar, the window's own buttons and every menu or dialog tell of
 themselves; what an app paints over the page by itself needs
 `slide::fixed(cv, r, solid)`; a tone that stays under a list is `head::still_tone`, and
-a `SideColumn` does all of it with `side.mark(cx, id)`. What cannot be moved is painted whole, without a word: a
-menu over the page, the keyboard's ring, glass over the wallpaper copy, a scale with a
+a `SideColumn` does all of it with `side.mark(cx, id)`. What cannot be moved is painted
+whole, without a word: a menu over the page, the keyboard's ring, glass over the wallpaper copy, a scale with a
 fraction, more than 70% of the view at once.
 
+Two panes of a narrow window often have the same rectangle, and an app may mark both: a
+view that two scrolls want at two places in one frame is painted whole, and a scroll at
+rest whose view shows another one gets one paint and is not heard again until it moves or
+shows. The app comes to rest whatever it marks.
+
 Check an app with `LITE_UI_CHECK_SCROLL=/some/folder`: every frame must be "the same".
-A pixel of a round edge may differ by a few steps where it stands on the border of what
-was painted. Anything else is something painted over the page that did not say so, or a
+Anything else is something painted over the page that did not say so, or a
 change nobody marked.
 
 ### Cx

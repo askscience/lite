@@ -187,19 +187,12 @@ pub struct Surface {
     /// The buffer on screen, as its place in `bufs`.
     front: Option<usize>,
     /// The parts that scrolled since the last frame ([`crate::slide`]).
-    slides: Vec<Slide>,
-}
-
-/// A part that scrolled: its view, how far it is now, the rows inside the card's corners.
-struct Slide {
-    view: R,
-    offset: f32,
-    rows: (f32, f32),
+    slides: crate::slide::Marks,
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None, slides: Vec::new() }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None, slides: crate::slide::Marks::default() }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -295,30 +288,20 @@ impl Surface {
         }
     }
 
-    /// The part `view` scrolls and is `offset` far now: repaints it, moving what it shows
-    /// already. `rows`: from where to where the card has no round corners.
-    pub(crate) fn scroll(&mut self, view: R, offset: f32, running: bool, rows: (f32, f32)) {
-        // At rest there is nothing to do, once its last step is on the surface.
-        if !running && self.stage.pane(view).is_none_or(|p| p.offset == offset) {
-            return;
-        }
-        self.slides.retain(|s| s.view != view);
-        self.slides.push(Slide { view, offset, rows });
-    }
-
-    /// Whether `view` (without a margin) was painted at another place than `offset`.
-    pub(crate) fn scrolled(&self, view: R, offset: f32) -> bool {
-        self.stage.panes().iter().any(|p| (p.view.2, p.view.3) == (view.2, view.3) && p.offset != offset)
+    /// A part scrolls: repaints it, moving what it shows already.
+    pub(crate) fn scroll(&mut self, m: crate::slide::Mark) {
+        let pane = self.stage.pane(m.view);
+        self.slides.ask(m, pane);
     }
 
     /// Moves in the back buffer what scrolled, and marks what is left to paint. What must
     /// be painted whole is marked whole. Returns the areas that moved.
     fn slide(&mut self) -> Vec<(IRect, R, f32)> {
         let mut moved = Vec::new();
-        for Slide { view, offset, rows } in std::mem::take(&mut self.slides) {
+        for crate::slide::Mark { view, offset, rows, moves, .. } in self.slides.take() {
             let size = (self.dw, self.dh);
             let pane = self.stage.pane(view);
-            let step = pane.and_then(|p| {
+            let step = pane.filter(|_| moves).and_then(|p| {
                 let fixed = self.stage.fixed_over(view)?;
                 crate::slide::step(p, offset, self.s, size, rows, &fixed, &self.damage)
             });
@@ -539,6 +522,7 @@ impl Surface {
                 self.begin_turn(plan, &merged);
             }
         }
+        self.slides.settle(|view| self.stage.pane(view));
         // What moved is new on the screen as well.
         for (d, ..) in moved {
             add_area(&mut merged, d);
