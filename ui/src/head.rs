@@ -462,8 +462,8 @@ pub struct HeadFade {
 
 /// The picture at the top of a page with its texts in the middle of it, as the start page
 /// of the browser has: whole down to two fifths of its height, then it melts into the
-/// page. Its texts are white and centered in `texts`; the picture gets as dark there as
-/// they need. For [`crate::backdrop::Backdrops::head`]; in plain greys there is none.
+/// page. Its texts are white and centered in `texts`; behind them the picture melts later,
+/// and gets darker, by as much as they need. For [`crate::backdrop::Backdrops::head`]; in plain greys there is none.
 pub fn stage(w: f32, h: f32, scale: f32, texts: R) -> Spec {
     let fade = Fade::Stage(StageFade { look: HeadLook { see_through: false, ..HeadLook::current() }, texts });
     Spec { w, h, scale, radius: 0.0, fade, look: Look { dark: false, veil: 1.0, grey: None } }
@@ -476,57 +476,62 @@ pub struct StageFade {
 }
 
 /// What a white text on a stage has at least.
-const ON_STAGE: f32 = 3.4;
+const ON_STAGE: f32 = 3.1;
 
 pub(crate) fn compose_stage(picture: &Pixmap, spec: &Spec, f: &StageFade) -> Option<Backdrop> {
     let (s, w, h) = (spec.scale, spec.w, spec.h);
     let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
     let tint = Tint::of_picture(picture);
     let [page, tone, text, muted, accent] = f.look.colors(tint);
-    let mut out = crate::backdrop::cover(picture, dw, dh)?;
+    // Cut above and below: a little under the middle, where a landscape has its ground.
+    let tall = picture.width() as f32 * h < picture.height() as f32 * w;
+    let mut out = crate::backdrop::cover_at(picture, dw, dh, if tall { 0.6 } else { 0.5 })?;
     let rgb = |c: Color| [c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0];
     let opacity = f.look.picture();
-    for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
+    // How much of the picture shows at `t` of the height, and what it melts into.
+    let line = |y: usize| {
         let t = (y as f32 + 0.5) / s / h;
-        let ground = rgb(mix_ok(tone, page, t));
-        let m = opacity * down(0.4, 0.96, t);
-        for d in line.as_chunks_mut::<4>().0.iter_mut() {
-            let under = 1.0 - m * d[3] as f32 / 255.0;
-            for c in 0..3 {
-                d[c] = (d[c] as f32 * m + ground[c] * under + 0.5).min(255.0) as u8;
-            }
-            d[3] = 255;
-        }
-    }
-    // The light of each line under the texts, and the dark it takes: a soft round shade
-    // that ends well out of them.
+        (opacity * down(0.4, 0.96, t), rgb(mix_ok(tone, page, t)))
+    };
+    // What the white texts need: first the picture melts later behind them, and where that
+    // is still too light it gets darker.
     let (tx, ty, tw, th) = f.texts;
     let cells = ((tx * s).max(0.0) as usize, ((tx + tw) * s).min(dw as f32) as usize);
     let rows = ((ty * s).max(0.0) as usize, ((ty + th) * s).min(dh as f32) as usize);
-    let mut need = 0.0f32;
+    let (mut stay, mut dark) = (0.0f32, 0.0f32);
     for y in (rows.0..rows.1).step_by(3) {
         let row = &out.data()[y * dw as usize * 4..][cells.0 * 4..cells.1.max(cells.0) * 4];
         let n = (row.len() / 4).max(1) as f32;
         let sum = row.as_chunks::<4>().0.iter().fold([0.0f32; 3], |a, p| std::array::from_fn(|c| a[c] + p[c] as f32));
-        let c = Color::from_rgba(sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0, 1.0).unwrap_or(Color::BLACK);
-        let k = (0..=40).map(|i| i as f32 / 50.0).find(|&k| contrast(Color::WHITE, crate::color::mix(c, Color::BLACK, k)) >= ON_STAGE).unwrap_or(0.8);
-        need = need.max(k);
+        let (m, ground) = line(y);
+        let shown = |m: f32, k: f32| {
+            let c: [f32; 3] = std::array::from_fn(|c| ((sum[c] / n * m + ground[c] * (1.0 - m)) * (1.0 - k) / 255.0).clamp(0.0, 1.0));
+            contrast(Color::WHITE, Color::from_rgba(c[0], c[1], c[2], 1.0).unwrap_or(Color::BLACK)) >= ON_STAGE
+        };
+        let step = |i: i32| i as f32 / 40.0;
+        let r = (0..40).map(step).find(|r| shown(m + (1.0 - m) * r, 0.0)).unwrap_or(1.0);
+        stay = stay.max(r);
+        dark = dark.max((0..32).map(step).find(|&k| shown(m + (1.0 - m) * r, k)).unwrap_or(0.8));
     }
-    if need > 0.0 && tw > 0.0 {
-        let (cx, cy, rx, ry) = (tx + tw / 2.0, ty + th / 2.0, tw * 0.95, th * 1.15);
-        for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
-            let dy = ((y as f32 + 0.5) / s - cy) / ry;
-            if dy.abs() >= 1.0 {
-                continue;
+    // As wide as the page and soft to its ends, so that no edge of it shows.
+    let (cx, cy, rx, ry) = (tx + tw / 2.0, ty + th / 2.0, (w * 0.6).max(tw), th * 0.8);
+    for (y, d) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
+        let (m, ground) = line(y);
+        let dy = (((y as f32 + 0.5) / s - cy).abs() - th / 2.0).max(0.0) / ry;
+        let veiled = (stay > 0.0 || dark > 0.0) && dy < 1.0;
+        for (x, d) in d.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let g = if veiled {
+                let dx = ((x as f32 + 0.5) / s - cx).abs() / rx;
+                ease(1.0 - dy) * ease(((1.0 - dx) / 0.75).clamp(0.0, 1.0))
+            } else {
+                0.0
+            };
+            let (m, k) = (m + (1.0 - m) * stay * g, 1.0 - dark * g);
+            let under = 1.0 - m * d[3] as f32 / 255.0;
+            for c in 0..3 {
+                d[c] = ((d[c] as f32 * m + ground[c] * under) * k + 0.5).min(255.0) as u8;
             }
-            for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let dx = ((x as f32 + 0.5) / s - cx) / rx;
-                let far = (dx * dx + dy * dy).sqrt();
-                if far < 1.0 {
-                    let k = 1.0 - need * ease(((1.0 - far) / 0.6).min(1.0));
-                    d[..3].iter_mut().for_each(|v| *v = (*v as f32 * k) as u8);
-                }
-            }
+            d[3] = 255;
         }
     }
     let on_accent = tint.palette(f.look.dark, f.look.strength).on_accent;

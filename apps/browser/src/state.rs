@@ -634,6 +634,8 @@ impl Browser {
 
     /// Shows the active tab's page (or the start page) and its address.
     pub fn show_active(&mut self) {
+        // Every start page opens at its top: a private one is not even as long.
+        self.home_scroll.reset();
         let Some(t) = self.tabs.get_mut(self.active) else { return };
         t.hidden_at = None;
         if t.frozen {

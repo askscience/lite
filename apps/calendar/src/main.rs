@@ -885,6 +885,8 @@ impl Cal {
     fn layout_title(&mut self) {
         let d = self.selected;
         let month = |d: NaiveDate| model::mid_sentence(model::month_name(d.month()));
+        // Two months do not fit beside the buttons of a narrow window.
+        let short = |d: NaiveDate| if self.w <= chrome::NARROW { month(d).chars().take(3).collect() } else { month(d) };
         let mut year = d.year().to_string();
         let title = if self.finding() {
             year.clear();
@@ -898,10 +900,10 @@ impl Cal {
                     year = b.year().to_string();
                     if (a.month(), a.year()) == (b.month(), b.year()) {
                         format!("{}–{} {}", a.day(), b.day(), month(a))
-                    } else if a.year() == b.year() {
-                        format!("{} {} – {} {}", a.day(), month(a), b.day(), month(b))
+                    } else if a.year() == b.year() || self.w <= chrome::NARROW {
+                        format!("{} {} – {} {}", a.day(), short(a), b.day(), short(b))
                     } else {
-                        format!("{} {} {} – {} {}", a.day(), month(a), a.year(), b.day(), month(b))
+                        format!("{} {} {} – {} {}", a.day(), short(a), a.year(), b.day(), short(b))
                     }
                 }
             }

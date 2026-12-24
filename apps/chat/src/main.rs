@@ -1931,7 +1931,7 @@ impl Chat {
             return self.keep_hits(Zone::Composer);
         }
         fade_foot(cv, (a.0, b.1 - BOX_REACH, a.2, self.h - b.1 + BOX_REACH));
-        lite_ui::canvas::soft_shadow(cv, (b.0, b.1, b.2, b.3, BOX_R), 26.0, 8.0, lite_ui::color::rgba(0, 0, 0, 0.12));
+        lite_ui::canvas::soft_shadow(cv, (b.0, b.1, b.2, b.3, BOX_R), 18.0, 8.0, lite_ui::color::rgba(0, 0, 0, 0.11));
         lite_ui::canvas::fill_rrect(cv, b.0, b.1, b.2, b.3, BOX_R, c("palette.tone"));
         self.hits.push((b, Hit::Composer));
         self.composer.paint(cv, &mut self.text, t("lite.chat.placeholder"));
