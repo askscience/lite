@@ -21,10 +21,10 @@
 //! ```
 //!
 //! A head with no picture ([`Kind::Plain`]) is the page's tone going over to the page.
-//! Under the title and the line below it the picture is veiled just as much as they need to
-//! be read (3:1 and 4.5:1), whatever the picture. The small line over the title stands on the
-//! picture itself: its ink goes from the accent towards the text's color as far as it needs
-//! for 3:1, and only what is still missing is veiled, close to it.
+//! The texts can be read on any picture, 4.5:1 for the line under the title and 3:1 for the
+//! others, and the picture stays what it is: first the ink of the two small lines goes
+//! towards the text's color, as far as it needs, and only what is still missing is veiled
+//! with the page's color, close to the text.
 //!
 //! In plain greys (`style.content_color`) the picture is a small rounded one beside the
 //! texts, or over them in a narrow window, and a graph a line at the right.
@@ -260,7 +260,7 @@ impl Head {
             (None, Some(b)) => b.paint(cv, r),
             (None, None) => tone_down(cv, r),
         }
-        self.over(cv, text, top, made.filter(|_| self.square.is_none()).map(|b| b.eyebrow), hover);
+        self.over(cv, text, top, made.filter(|_| self.square.is_none()).map(|b| b.inks), hover);
     }
 
     /// Where its texts begin, from its top: over them there is room for an app's icon.
@@ -301,20 +301,19 @@ impl Head {
         self.over(cv, text, top, None, hover);
     }
 
-    /// The texts and the actions. `veiled`: over a picture, with this ink for the eyebrow.
-    fn over(&self, cv: &mut Canvas, text: &mut Text, top: f32, veiled: Option<Color>, hover: impl Fn(usize) -> f32) {
+    /// The texts and the actions. `veiled`: over a picture, with these inks for the eyebrow and the line under the title.
+    fn over(&self, cv: &mut Canvas, text: &mut Text, top: f32, veiled: Option<[Color; 2]>, hover: impl Fn(usize) -> f32) {
         let th = theme::current();
         // On a plain ground there is no veil: the ink itself is made to be read.
         let page = th.color("palette.panel");
         let tone = if th.content_color() <= 0.0 { page } else { th.color("palette.tone") };
         let ink = |key: &str, y: f32| {
-            let c = th.color(key);
-            if veiled.is_some() { c } else { readable(c, mix_ok(tone, page, (y / self.h.max(1.0)).clamp(0.0, 1.0)), 4.5) }
+            readable(th.color(key), mix_ok(tone, page, (y / self.h.max(1.0)).clamp(0.0, 1.0)), 4.5)
         };
         let x = self.text.0;
         if !self.eyebrow.1.is_empty() {
             let (y, s) = &self.eyebrow;
-            text.draw(cv, s, x, baseline(top + y, theme::line(EYEBROW_H), EYEBROW), EYEBROW, Weight::Bold, veiled.unwrap_or_else(|| ink("palette.accent", *y)));
+            text.draw(cv, s, x, baseline(top + y, theme::line(EYEBROW_H), EYEBROW), EYEBROW, Weight::Bold, veiled.map_or_else(|| ink("palette.accent", *y), |v| v[0]));
         }
         let size = self.title_size;
         for (y, s) in &self.title {
@@ -326,7 +325,7 @@ impl Head {
             text.draw(cv, unit, end, at, size * UNIT, Weight::Light, ink);
         }
         for (y, s) in &self.sub {
-            text.draw(cv, s, x, baseline(top + y, theme::line(SUB_H), SUB), SUB, Weight::Regular, ink("palette.muted", *y));
+            text.draw(cv, s, x, baseline(top + y, theme::line(SUB_H), SUB), SUB, Weight::Regular, veiled.map_or_else(|| ink("palette.muted", *y), |v| v[1]));
         }
         for (i, (a, r)) in self.kinds.iter().zip(&self.actions).enumerate() {
             let r = (r.0, r.1 + top, r.2, r.3);
@@ -550,7 +549,7 @@ pub(crate) fn compose_stage(picture: &Pixmap, spec: &Spec, f: &StageFade) -> Opt
         }
     }
     let on_accent = tint.palette(f.look.dark, f.look.strength).on_accent;
-    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), eyebrow: accent })
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), inks: [accent, muted] })
 }
 
 /// From 1 at `a` to 0 at `b`, straight.
@@ -567,7 +566,7 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
         let mut out = crate::backdrop::cover(picture, (w * s).round() as u32, (h * s).round() as u32)?;
         crate::canvas::round_corners(&mut out, spec.radius * s);
         let [ground, _, text, muted, accent] = f.look.colors(Tint::new(0.0, 0.0));
-        return Some(Backdrop { pixmap: out, tones: Tones { ground, text, muted, accent, on_accent: ground }, tint: None, eyebrow: accent });
+        return Some(Backdrop { pixmap: out, tones: Tones { ground, text, muted, accent, on_accent: ground }, tint: None, inks: [accent, muted] });
     }
     let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
     let tint = Tint::of_picture(picture);
@@ -649,7 +648,7 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
             d[3] = 255;
         }
     }
-    let eyebrow = veil(&mut out, s, f, page, [text, muted, accent]);
+    let inks = veil(&mut out, s, f, page, [text, muted, accent]);
     if f.look.see_through {
         // The page shows what is behind it: the head ends on nothing, not on its color.
         for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
@@ -661,7 +660,7 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
     }
     let dark = f.look.dark;
     let on_accent = tint.palette(dark, f.look.strength).on_accent;
-    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), eyebrow })
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), inks })
 }
 
 /// How far a veil goes from its text, up, down, left and right, before it is gone.
@@ -676,8 +675,8 @@ struct Reach {
 }
 
 /// Lays the page's color over the picture under each text, no more than it needs. Returns
-/// the ink of the eyebrow.
-fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) -> Color {
+/// the inks of the eyebrow and of the line under the title.
+fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) -> [Color; 2] {
     let wide = out.width() as f32 / s > NARROW;
     let [text, muted, accent] = inks;
     let light = luminance(text) > luminance(page);
@@ -689,21 +688,28 @@ fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) -
         Kind::Right => (170.0, f32::MAX),
         _ => (f32::MAX, 260.0),
     };
-    let mut lay = Vec::new();
+    // The ink itself, as far towards the text's as the ground asks.
+    let toward = |ink: Color, ground: Color, least: f32| (0..=20).map(|i| crate::color::mix(ink, text, i as f32 / 20.0)).find(|c| contrast(*c, ground) >= least + 0.1).unwrap_or(text);
+    let (mut lay, mut under) = (Vec::new(), muted);
     for spot in f.spots.iter().filter(|s| s.ink != Ink::Accent) {
-        let (ink, up) = if spot.ink == Ink::Muted { (muted, 40.0) } else { (text, 30.0) };
         if let Some(ground) = worst(out, s, spot.r, light) {
+            let (ink, up) = if spot.ink == Ink::Muted {
+                under = toward(under, ground, spot.least);
+                (under, 40.0)
+            } else {
+                (text, 30.0)
+            };
             lay.push((spot.r, missing(ink, ground, page, spot.least), Reach { up, down: 96.0, left, right, round: false }));
         }
     }
     lay_page(out, s, page, &lay);
 
     // The eyebrow, on what is there now.
-    let Some((spot, ground)) = f.spots.iter().filter(|s| s.ink == Ink::Accent).find_map(|p| Some((p, worst(out, s, p.r, light)?))) else { return accent };
-    let ink = (0..=20).map(|i| crate::color::mix(accent, text, i as f32 / 20.0)).find(|c| contrast(*c, ground) >= spot.least + 0.1).unwrap_or(text);
+    let Some((spot, ground)) = f.spots.iter().filter(|s| s.ink == Ink::Accent).find_map(|p| Some((p, worst(out, s, p.r, light)?))) else { return [accent, under] };
+    let ink = toward(accent, ground, spot.least);
     let left = if wide && f.kind == Kind::Right { 100.0 } else { f32::MAX };
     lay_page(out, s, page, &[(spot.r, missing(ink, ground, page, spot.least), Reach { up: 44.0, down: 44.0, left, right: 170.0, round: true })]);
-    ink
+    [ink, under]
 }
 
 /// How much of `page` has to lie over `ground` for `ink` to have a contrast of `least`.
@@ -883,7 +889,7 @@ mod tests {
                                 (0..n).map(|i| b2.pixmap.pixel(h.text.0 as u32 + 2 + i * 4, y).unwrap()).map(|p| rgba(p.red(), p.green(), p.blue(), 1.0)).collect::<Vec<_>>()
                             };
                             let low = |ink: Color, y: f32, n: u32| at(y, n).into_iter().map(|c| contrast(ink, c)).fold(99.0, f32::min);
-                            let (e, s) = (low(b2.eyebrow, h.eyebrow.0, 18), low(b2.tones.muted, h.sub[0].0, 36));
+                            let (e, s) = (low(b2.inks[0], h.eyebrow.0, 18), low(b2.inks[1], h.sub[0].0, 36));
                             assert!(low(b2.tones.text, h.title[0].0, 36) > 2.8);
                             assert!(e > 2.8 && s > 4.3, "{kind:?} {w} dark {dark}: {e} {s} on {a:?} {b:?}");
                         }

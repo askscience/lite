@@ -693,11 +693,11 @@ head's top.
 - The picture is made once for each content, size and theme by `Backdrops::head`, on its own
   thread: give it a loader that decodes, not a decoded picture. A picture about as wide as
   the window is enough. Until it is there the head shows the tone.
-- Under the title and the line below it the picture is veiled as much as they need, 3:1 and
-  4.5:1, whatever the picture. The eyebrow stands on the picture itself: its ink goes from the
-  accent towards the text's color as far as 3:1 asks, and only what is still missing is veiled,
-  near its line. The picture above the texts is never touched. Do not draw texts of your own
-  over the picture.
+- The texts can be read on any picture (4.5:1 for the line under the title, 3:1 for the title
+  and the eyebrow) and the picture stays what it is: first the ink of the two small lines goes
+  towards the text's color as far as it needs, then only what is still missing is veiled with
+  the page's color, near the text. The picture above the texts is not touched. Do not draw
+  texts of your own over the picture.
 - `paint_chart` has a live graph as its ground (a monitor): a new value marks `head.rect(y)`
   and nothing else. `head::tone_down` is the plain ground alone.
 
