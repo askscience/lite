@@ -1,11 +1,13 @@
 //! Layout and painting: the bar, the page rail (or the bookmarks), the pages
 //! with their overlays (find matches, the selection, a shape being dragged, a
 //! drawing), the Comments panel, the find and tool rows, the selection bar,
-//! then the menus, dialogs, the file chooser and the toast. Every part is
+//! then the menus, dialogs, the file chooser and the toast. The rail and the
+//! Comments are columns from the window's top to its foot, as in every app; the
+//! document lies between them on calm ground, its bar over it. Every part is
 //! placed in [`Pdf::relayout`]; a paint draws only what the damaged area holds.
 
 use lite_ui::app::Cx;
-use lite_ui::button::{icon_button, tool_button, Button, ButtonKind};
+use lite_ui::button::{icon_button, tool_button, Button, ButtonKind, ICON};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::{fade, rgba};
 use lite_ui::compact::{self, Action};
@@ -16,19 +18,26 @@ use lite_ui::pages::{self, cut, fill_cut};
 use lite_ui::panes::{self, Frame};
 use lite_ui::text::Weight;
 use lite_ui::tiny_skia::{Color, PathBuilder, Stroke, Transform};
-use lite_ui::{feedback, i18n, theme, widgets, R};
+use lite_ui::parts;
+use lite_ui::text::baseline;
+use lite_ui::{chrome, feedback, glass, i18n, media, theme, top, widgets, R};
 
 use crate::render::{self, Key as RKey};
 use crate::{icons, t, Act, Dialog, Hit, Mode, Pane, Pdf, SelAct, Side, COLORS};
 
-pub const HEADER: f32 = 48.0;
-pub const ROW: f32 = 44.0;
+pub const HEADER: f32 = top::H;
+pub const ROW: f32 = 48.0;
 pub const STRIP_H: f32 = 92.0;
-pub const SIDE_W: f32 = 140.0;
-pub const OUTLINE_W: f32 = 240.0;
-pub const PANEL_W: f32 = 300.0;
-pub const TABS_H: f32 = 40.0;
-pub const OUTLINE_ROW: f32 = 30.0;
+pub const SIDE_W: f32 = 180.0;
+pub const OUTLINE_W: f32 = parts::SIDE_W;
+/// The column's switch, or the panel's title, over what scrolls in it.
+pub const TABS_H: f32 = 52.0;
+/// Where a column's content starts.
+const COLUMN_TOP: f32 = parts::SIDE_TOP;
+/// A recent file on the empty page, and the most of them.
+const RECENT_H: f32 = parts::ROW_TWO;
+const RECENTS: usize = 6;
+pub const OUTLINE_ROW: f32 = 34.0;
 const BTN: f32 = 32.0;
 /// The compact rail's thumbnails are this tall.
 const STRIP_THUMB: f32 = 64.0;
@@ -44,6 +53,10 @@ pub fn rgb(v: [f32; 3]) -> Color {
 /// The bar's actions (LiteAura's window bar: pages, zoom, the markup tools,
 /// Comments, history, Save, Open). `page` and `zoom` are the boxes' texts.
 pub fn actions<'a>(me: &Pdf, page: &'a str, zoom: &'a str) -> Vec<Action<'a, Act>> {
+    if me.nav.is_stacked() && me.nav.top() != Pane::Doc {
+        // The comments or the bookmarks cover the document: only Back is there.
+        return Vec::new();
+    }
     actions_of(me, page, zoom, me.lay.compact)
 }
 
@@ -230,36 +243,48 @@ impl Pdf {
         self.lay.compact = compact;
         self.lay.parts.clear();
         self.lay.header = (0.0, 0.0, w, HEADER);
-        let by = ((HEADER - BTN) / 2.0).round();
-        // After the window controls (lite-ui's chrome).
-        self.lay.doc_btn = (lite_ui::chrome::INSET - 4.0, by, BTN + 4.0, BTN);
-        self.lay.parts.push((self.lay.doc_btn, Hit::DocMenu));
+        let has = self.doc.is_some();
+        let stacked = self.nav.is_stacked();
+        // The columns beside the document (wide): thumbnails or bookmarks at the left,
+        // the comments at the right.
+        let side_w = if has && !compact && self.side_open { if self.side == Side::Outline { OUTLINE_W } else { SIDE_W } } else { 0.0 };
+        let panel_w = if has && !stacked && self.panel_open { parts::details_w(w).unwrap_or(270.0).min(w * 0.45) } else { 0.0 };
+        let right = w - panel_w;
+        let by = top::CY - ICON / 2.0;
+        // After the window controls (lite-ui's chrome), over the document.
+        let x0 = chrome::inset(w).max(side_w + 12.0);
+        let covered = stacked && self.nav.top() != Pane::Doc;
+        self.lay.doc_btn = (x0, by, if covered { ICON } else { ICON + 8.0 }, ICON);
+        self.lay.parts.push((self.lay.doc_btn, if covered { Hit::Back } else { Hit::DocMenu }));
         // The title takes what the bar leaves, at least a little.
         let title_min = if compact { 60.0 } else { 150.0 };
-        let bar_x = self.lay.doc_btn.0 + self.lay.doc_btn.2 + 6.0 + title_min;
-        self.lay.bar = (bar_x, by, (w - 8.0 - bar_x).max(BTN), BTN);
+        let title_x = self.lay.doc_btn.0 + self.lay.doc_btn.2 + 8.0;
+        let bar_x = title_x + title_min;
+        let end = w - chrome::left(w);
+        self.lay.bar = (bar_x, by, (end - bar_x).max(ICON), ICON);
         let (page, zoom) = (self.page_label.clone(), self.zoom_label.clone());
         let acts = actions(self, &page, &zoom);
         self.bar.layout(&self.text, &acts, self.lay.bar, compact);
-        let bar_left = self.bar.area().map_or(w - 8.0, |r| r.0);
-        self.lay.title = (self.lay.doc_btn.0 + self.lay.doc_btn.2 + 6.0, 0.0, (bar_left - 8.0 - self.lay.doc_btn.0 - self.lay.doc_btn.2 - 6.0).max(0.0), HEADER);
+        let bar_left = self.bar.area().map_or(end, |r| r.0);
+        self.lay.title = (title_x, 0.0, (bar_left - 12.0 - title_x).max(0.0), HEADER);
         let mut y = HEADER;
-        let has = self.doc.is_some();
         // The rail across the top when narrow.
         let strip_on = has && compact && self.side_open;
         self.lay.strip = (0.0, y, w, if strip_on { STRIP_H } else { 0.0 });
         y += self.lay.strip.3;
         // The find row.
-        self.lay.find = (0.0, y, w, if self.find.open && has { ROW } else { 0.0 });
+        let mid = right - side_w;
+        self.lay.find = (side_w, y, mid, if self.find.open && has { ROW } else { 0.0 });
         if self.lay.find.3 > 0.0 {
             let by = y + ((ROW - BTN) / 2.0).round();
-            let mut x = w - 8.0 - BTN;
+            let mut x = right - 12.0 - BTN;
             for hit in [Hit::FindClose, Hit::FindNext, Hit::FindPrev] {
                 self.lay.parts.push(((x, by, BTN, BTN), hit));
                 x -= BTN + 4.0;
             }
             let count_w = if compact { 70.0 } else { 110.0 };
-            let fr = (8.0, by, (x + BTN - count_w - 8.0 - 8.0).max(80.0), BTN);
+            let fx = side_w + 14.0;
+            let fr = (fx, by - 1.0, (x + BTN - count_w - 8.0 - fx).max(80.0), top::FIELD_H);
             self.lay.parts.push((fr, Hit::FindField));
             if let Some(cl) = field::search_parts(fr, !self.find.field.is_empty()).clear {
                 self.lay.parts.push((cl, Hit::FindClear));
@@ -267,12 +292,12 @@ impl Pdf {
         }
         y += self.lay.find.3;
         // The tool row: the armed tool's hint, its options, Done.
-        self.lay.mode = (0.0, y, w, if self.mode != Mode::Select && has { ROW } else { 0.0 });
+        self.lay.mode = (side_w, y, mid, if self.mode != Mode::Select && has { ROW } else { 0.0 });
         if self.lay.mode.3 > 0.0 {
             let by = y + ((ROW - BTN) / 2.0).round();
             let done = Button::new(t("plugin.pdf.mode.done"), ButtonKind::Ghost).icon(icons::check).size(13.0);
             let dw = if compact { BTN } else { done.width(&self.text) };
-            let mut x = w - 8.0 - dw;
+            let mut x = right - 12.0 - dw;
             self.lay.parts.push(((x, by, dw, BTN), Hit::ModeDone));
             if matches!(self.mode, Mode::Draw | Mode::Shape) {
                 for i in (0..COLORS.len()).rev() {
@@ -291,12 +316,8 @@ impl Pdf {
         y += self.lay.mode.3;
         self.lay.body = (0.0, y, w, (h - y).max(0.0));
         let body = self.lay.body;
-        let stacked = self.nav.is_stacked();
-        // The side bar (wide): thumbnails or bookmarks.
-        let side_w = if has && !compact && self.side_open { if self.side == Side::Outline { OUTLINE_W } else { SIDE_W } } else { 0.0 };
-        self.lay.side = (0.0, body.1, side_w, body.3);
-        let panel_w = if has && !stacked && self.panel_open { PANEL_W.min(w * 0.45) } else { 0.0 };
-        self.lay.panel = (w - panel_w, body.1, panel_w, body.3);
+        self.lay.side = (0.0, COLUMN_TOP, side_w, (h - COLUMN_TOP).max(0.0));
+        self.lay.panel = (right, COLUMN_TOP, panel_w, (h - COLUMN_TOP).max(0.0));
         if stacked {
             self.lay.panel = body;
             if self.nav.top() == Pane::Outline || self.nav.is_open(Pane::Outline) {
@@ -305,13 +326,11 @@ impl Pdf {
         }
         self.lay.pages = (side_w, body.1, (w - side_w - panel_w).max(0.0), body.3);
         if side_w > 0.0 {
-            self.lay.side_tabs = (8.0, body.1 + 6.0, side_w - 16.0, 28.0);
-            let half = (side_w - 16.0) / 2.0;
-            self.lay.parts.push(((8.0, body.1 + 6.0, half, 28.0), Hit::SideTab(Side::Pages)));
-            self.lay.parts.push(((8.0 + half, body.1 + 6.0, half, 28.0), Hit::SideTab(Side::Outline)));
-        }
-        if stacked && self.nav.depth() > 0 {
-            self.lay.parts.push(((8.0, body.1 + 6.0, BTN, BTN), Hit::Back));
+            let tabs = (parts::SIDE_PAD, COLUMN_TOP, side_w - 2.0 * parts::SIDE_PAD, 34.0);
+            self.lay.side_tabs = tabs;
+            let half = tabs.2 / 2.0;
+            self.lay.parts.push(((tabs.0, tabs.1, half, tabs.3), Hit::SideTab(Side::Pages)));
+            self.lay.parts.push(((tabs.0 + half, tabs.1, half, tabs.3), Hit::SideTab(Side::Outline)));
         }
         // The page rail.
         if strip_on {
@@ -319,7 +338,8 @@ impl Pdf {
             self.strip.set_view((0.0, self.lay.strip.1 + 4.0, w, STRIP_H - 8.0), true);
         } else {
             self.strip.thumb = render::THUMB_PX;
-            self.strip.set_view((0.0, body.1 + TABS_H, side_w, (body.3 - TABS_H).max(0.0)), false);
+            let s = self.lay.side;
+            self.strip.set_view((0.0, s.1 + TABS_H, side_w, (s.3 - TABS_H).max(0.0)), false);
         }
         self.outline_scroll.layout(self.outline_len() as f32 * OUTLINE_ROW + 16.0, (self.lay.side.3 - TABS_H).max(0.0));
         let ph: f32 = panel_items(self, self.lay.panel.2).iter().map(|(_, h, _)| *h).sum::<f32>() + 24.0;
@@ -337,15 +357,15 @@ impl Pdf {
         // The empty window.
         if !has {
             let lines_h = self.empty.layout(&self.text, t("plugin.pdf.empty.noPdfsBody"), w.min(460.0));
-            let eh = lines_h + 56.0;
-            let top = (body.1 + (body.3 - eh - self.recent.len().min(6) as f32 * 40.0) / 2.0).max(body.1 + 16.0).round();
+            let (eh, row) = (lines_h + 72.0, theme::line(RECENT_H));
+            let top = (body.1 + (body.3 - eh - self.recent.len().min(RECENTS) as f32 * row) * 0.4).max(body.1 + 16.0).round();
             self.lay.empty = ((w - w.min(460.0)) / 2.0, top, w.min(460.0), lines_h);
             let ob = Button::new(t("plugin.pdf.empty.import"), ButtonKind::Primary).icon(icons::folder_open);
             let bw = ob.width(&self.text);
             self.lay.parts.push((((w - bw) / 2.0, top + lines_h + 12.0, bw, 36.0), Hit::EmptyOpen));
-            let rw = w.min(420.0);
-            for i in 0..self.recent.len().min(6) {
-                self.lay.parts.push((((w - rw) / 2.0, top + lines_h + 64.0 + i as f32 * 40.0, rw, 38.0), Hit::Recent(i)));
+            let rw = (w - 24.0).min(460.0);
+            for i in 0..self.recent.len().min(RECENTS) {
+                self.lay.parts.push((((w - rw) / 2.0, top + eh + i as f32 * row, rw, row), Hit::Recent(i)));
             }
         }
         if let Some(r) = self.toast.rect {
@@ -365,8 +385,7 @@ impl Pdf {
 pub fn paint(me: &mut Pdf, cv: &mut Canvas) {
     let th = theme::current();
     let (w, h) = (me.w, me.h);
-    lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-    paint_header(me, cv);
+    glass::fill_window(cv, th.color("palette.panel"));
     let body = me.lay.body;
     if me.doc.is_none() {
         paint_empty(me, cv);
@@ -388,10 +407,10 @@ pub fn paint(me: &mut Pdf, cv: &mut Canvas) {
             paint_side(me, cv);
         }
         if me.lay.panel.2 > 0.0 {
-            fill_rect(cv, me.lay.panel.0, me.lay.panel.1, 1.0, me.lay.panel.3, c("control.separator"));
             paint_panel(me, cv);
         }
     }
+    paint_header(me, cv);
     if me.lay.strip.3 > 0.0 {
         paint_strip(me, cv);
     }
@@ -402,7 +421,7 @@ pub fn paint(me: &mut Pdf, cv: &mut Canvas) {
         paint_mode(me, cv);
     }
     if let Some((bar, parts)) = sel_bar(me) {
-        widgets::card(cv, bar, 10.0, th.color("palette.panel"));
+        glass::card(cv, glass::Kind::Menu, bar, th.round(14.0), th.color("control.menu"));
         let fg = th.color("palette.text");
         for (r, a) in parts {
             let icon: IconFn = match a {
@@ -417,7 +436,7 @@ pub fn paint(me: &mut Pdf, cv: &mut Canvas) {
         }
     }
     if let Some((bar, keep, drop)) = ink_bar(me) {
-        widgets::card(cv, bar, 12.0, th.color("palette.panel"));
+        glass::card(cv, glass::Kind::Menu, bar, th.round(16.0), th.color("control.menu"));
         Button::new(t("plugin.pdf.draw.keep"), ButtonKind::Primary).icon(icons::check).size(13.0).paint(cv, &mut me.text, keep, me.fx.get(Hit::InkSave));
         Button::new(t("plugin.pdf.draw.discard"), ButtonKind::Secondary).icon(icons::close).size(13.0).paint(cv, &mut me.text, drop, me.fx.get(Hit::InkDiscard));
     }
@@ -450,33 +469,50 @@ fn paint_header(me: &mut Pdf, cv: &mut Canvas) {
     }
     let th = theme::current();
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    // Over the document's ground; the comments' column keeps its own.
+    let covered = me.nav.is_stacked() && me.nav.top() != Pane::Doc;
+    if me.doc.is_some() && !covered {
+        let (x0, x1) = if me.nav.is_stacked() { (0.0, me.w) } else { (me.lay.side.2, me.w - me.lay.panel.2) };
+        fill_rect(cv, x0, 0.0, x1 - x0, HEADER, ground());
+    }
     let d = me.lay.doc_btn;
-    icon_button(cv, d.0 + d.2 / 2.0, d.1 + d.3 / 2.0, BTN, me.fx.get(Hit::DocMenu));
-    icons::doc(cv, d.0 + d.2 / 2.0 - 3.0, d.1 + d.3 / 2.0, 18.0, fg);
-    lite_ui::icons::chevron_down(cv, d.0 + d.2 - 7.0, d.1 + d.3 / 2.0 + 1.0, 10.0, muted);
+    if covered {
+        panes::back_button(cv, d.0 + d.2 / 2.0, d.1 + d.3 / 2.0, me.fx.get(Hit::Back));
+    } else {
+        icon_button(cv, d.0 + d.2 / 2.0, d.1 + d.3 / 2.0, ICON, me.fx.get(Hit::DocMenu));
+        icons::doc(cv, d.0 + d.2 / 2.0 - 5.0, d.1 + d.3 / 2.0, 20.0, fg);
+        lite_ui::icons::chevron_down(cv, d.0 + d.2 - 9.0, d.1 + d.3 / 2.0 + 1.0, 11.0, muted);
+    }
     let tr = me.lay.title;
-    let base = (tr.1 + tr.3 / 2.0 + 5.0).round();
+    let base = baseline(tr.1, tr.3, 15.0);
     let mut x = tr.0;
     if let Some((_, since)) = &me.busy {
         feedback::spinner(cv, x + 9.0, tr.1 + tr.3 / 2.0, 16.0, feedback::spinner_angle(since.elapsed()), th.color("palette.accent"));
         x += 24.0;
     }
     let title = match (&me.doc, &me.loading) {
+        // The page under Back says its own name.
+        _ if covered => String::new(),
         (Some(doc), _) => crate::store::title_of(&doc.path),
         (None, Some((p, _, _))) => crate::store::title_of(p),
         _ => "PDF".to_string(),
     };
     let dirty = me.doc.as_ref().is_some_and(|d| d.dirty());
     let room = (tr.0 + tr.2 - x - if dirty { 14.0 } else { 0.0 }).max(0.0);
-    let end = me.text.draw_fit(cv, &title, x, base, 14.0, Weight::Medium, fg, room);
-    if dirty {
+    let end = me.text.draw_fit(cv, &title, x, base, 15.0, Weight::Bold, fg, room);
+    if dirty && !covered {
         lite_ui::canvas::fill_circle(cv, end + 8.0, base - 5.0, 3.5, th.color("palette.accent"));
     }
     let (page, zoom) = (me.page_label.clone(), me.zoom_label.clone());
     let acts = actions(me, &page, &zoom);
     let fx = &me.fx;
     me.bar.paint(cv, &mut me.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More));
-    fill_rect(cv, 0.0, HEADER - 1.0, me.w, 1.0, th.color("control.separator"));
+}
+
+/// The calm ground the pages lie on: a shade beside the window's, with no color.
+fn ground() -> Color {
+    let th = theme::current();
+    lite_ui::color::over(th.color("palette.panel"), th.color("palette.soft"))
 }
 
 fn paint_empty(me: &mut Pdf, cv: &mut Canvas) {
@@ -500,10 +536,10 @@ fn paint_empty(me: &mut Pdf, cv: &mut Canvas) {
             }
             Hit::Recent(i) => {
                 let Some(rec) = me.recent.get(i) else { continue };
-                data::row_hover(cv, r, me.fx.get(hit));
-                icons::app(cv, r.0 + 20.0, r.1 + r.3 / 2.0, 20.0, th.color("palette.muted"));
+                data::row_ground(cv, r, false, me.fx.get(hit));
+                icons::app(cv, r.0 + 24.0, r.1 + r.3 / 2.0, 22.0, th.color("palette.muted"));
                 let sub = rec.path.parent().map(|p| lite_ui::filechooser::tilde(p, &crate::store::home())).unwrap_or_default();
-                lite_ui::editorial::two_lines(cv, &mut me.text, r.0 + 40.0, r.1, r.3, &rec.title, &sub, th.color("palette.text"), r.2 - 48.0);
+                parts::row_text(cv, &mut me.text, r, r.0 + 48.0, r.2 - 48.0 - parts::ROW_PAD, &rec.title, &sub, false);
             }
             _ => {}
         }
@@ -524,10 +560,10 @@ fn paint_pane(me: &mut Pdf, cv: &mut Canvas, p: Pane) {
 
 fn paint_side(me: &mut Pdf, cv: &mut Canvas) {
     let s = me.lay.side;
-    if !cv.visible(s.0, s.1, s.2, s.3) {
+    if !cv.visible(s.0, 0.0, s.2, me.h) {
         return;
     }
-    fill_rect(cv, s.0 + s.2 - 1.0, s.1, 1.0, s.3, c("control.separator"));
+    parts::side_ground(cv, (s.0, 0.0, s.2, me.h));
     let tabs = me.lay.side_tabs;
     let sel = if me.side == Side::Pages { 0 } else { 1 };
     let fx = &me.fx;
@@ -564,9 +600,8 @@ fn paint_strip(me: &mut Pdf, cv: &mut Canvas) {
     if !cv.visible(s.0, s.1, s.2, s.3) {
         return;
     }
-    fill_rect(cv, s.0, s.1, s.2, s.3, c("palette.panel"));
+    fill_rect(cv, s.0, s.1, s.2, s.3, ground());
     paint_thumbs(me, cv);
-    fill_rect(cv, s.0, s.1 + s.3 - 1.0, s.2, 1.0, c("control.separator"));
 }
 
 fn paint_outline(me: &mut Pdf, cv: &mut Canvas, s: R) {
@@ -576,9 +611,7 @@ fn paint_outline(me: &mut Pdf, cv: &mut Canvas, s: R) {
     let off = me.outline_scroll.offset();
     let cur = me.view.current();
     if me.nav.is_stacked() {
-        let title = t("plugin.pdf.outline.title");
-        me.text.draw(cv, title, s.0 + 48.0, s.1 + 26.0, 15.0, Weight::Medium, th.color("palette.text"));
-        panes::back_button(cv, s.0 + 8.0 + BTN / 2.0, s.1 + 6.0 + BTN / 2.0, me.fx.get(Hit::Back));
+        media::heading(cv, &mut me.text, s.0 + 20.0, s.1 + 26.0, t("plugin.pdf.outline.title"), s.2 - 40.0);
     }
     let fx = &me.fx;
     let text = &mut me.text;
@@ -596,21 +629,19 @@ fn paint_outline(me: &mut Pdf, cv: &mut Canvas, s: R) {
         // The bookmark for the page being read.
         let here = rows.iter().rposition(|r| r.page.is_some_and(|p| p <= cur));
         for (i, row) in rows.iter().enumerate().take(last.min(rows.len())).skip(first) {
-            let r = (area.0 + 6.0, area.1 + 8.0 + i as f32 * OUTLINE_ROW - off, area.2 - 12.0, OUTLINE_ROW - 2.0);
+            let r = (area.0 + parts::SIDE_PAD, area.1 + 8.0 + i as f32 * OUTLINE_ROW - off, area.2 + 1.0 - 2.0 * parts::SIDE_PAD, OUTLINE_ROW);
             data::row_ground(cv, r, here == Some(i), fx.get(Hit::Row(i)));
-            let x = r.0 + 8.0 + row.depth.min(6) as f32 * 12.0;
+            let base = baseline(r.1, r.3, 13.5);
+            let x = r.0 + parts::ROW_PAD + row.depth.min(6) as f32 * 12.0;
             let weight = if row.bold || row.depth == 0 { Weight::Medium } else { Weight::Regular };
             let num = row.page.map(|p| (p + 1).to_string()).unwrap_or_default();
-            let nw = text.width(&num, 11.5, Weight::Regular);
-            text.draw_fit(cv, &row.title, x, r.1 + 19.0, 13.0, weight, th.color("palette.text"), (r.0 + r.2 - x - nw - 14.0).max(10.0));
-            text.draw_right(cv, &num, r.0 + r.2 - 6.0, r.1 + 19.0, 11.5, Weight::Regular, th.color("palette.muted"));
+            let nw = text.width(&num, parts::SMALL, Weight::Regular);
+            text.draw_fit(cv, &row.title, x, base, 13.5, weight, th.color("palette.text"), (r.0 + r.2 - x - nw - 20.0).max(10.0));
+            text.draw_right(cv, &num, r.0 + r.2 - parts::ROW_PAD, base, parts::SMALL, Weight::Regular, th.color("palette.muted"));
         }
-        me_scroll_bar(cv, area);
     });
     me.outline_scroll.paint_bar(cv, area);
 }
-
-fn me_scroll_bar(_cv: &mut Canvas, _r: R) {}
 
 fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
     let p = me.lay.panel;
@@ -619,17 +650,12 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
     }
     let th = theme::current();
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-    fill_rect(cv, p.0 + 1.0, p.1, p.2 - 1.0, p.3, th.color("palette.panel"));
-    let stacked = me.nav.is_stacked();
-    let tx = if stacked { p.0 + 48.0 } else { p.0 + 16.0 };
-    if stacked {
-        panes::back_button(cv, p.0 + 8.0 + BTN / 2.0, p.1 + 6.0 + BTN / 2.0, me.fx.get(Hit::Back));
-    }
+    let pad = if me.nav.is_stacked() { 20.0 } else { parts::DETAILS_PAD };
     let n = me.doc.as_ref().and_then(|d| d.comments.as_ref()).map_or(0, Vec::len);
-    me.text.draw(cv, t("plugin.pdf.toolbar.comments"), tx, p.1 + 26.0, 15.0, Weight::Medium, fg);
+    media::heading(cv, &mut me.text, p.0 + pad, p.1 + 26.0, t("plugin.pdf.toolbar.comments"), p.2 - 2.0 * pad);
     if n > 0 {
         let label = i18n::tp("plugin.pdf.panel.count", n as i64, &[("count", &n.to_string())]);
-        me.text.draw_right(cv, &label, p.0 + p.2 - 16.0, p.1 + 26.0, 12.0, Weight::Regular, muted);
+        me.text.draw_right(cv, &label, p.0 + p.2 - pad, p.1 + 26.0, parts::SMALL, Weight::Regular, muted);
     }
     let area = (p.0 + 1.0, p.1 + TABS_H, p.2 - 1.0, (p.3 - TABS_H).max(0.0));
     let items = panel_items(me, p.2);
@@ -647,7 +673,7 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
             }
             match it {
                 PanelItem::Heading(s) => {
-                    lite_ui::editorial::eyebrow(cv, text, r.0 + 2.0, r.1 + 20.0, &s.to_uppercase(), None);
+                    text.draw_fit(cv, s, r.0 + 4.0, r.1 + 20.0, parts::SMALL, Weight::Medium, muted, r.2 - 8.0);
                 }
                 PanelItem::Empty(lines) => {
                     for (k, l) in lines.iter().enumerate() {
@@ -661,7 +687,7 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
                         Some(other) => other,
                         None => "",
                     };
-                    lite_ui::card::panel(cv, (r.0, r.1, r.2, r.3 - 6.0));
+                    parts::tile(cv, (r.0, r.1, r.2, r.3 - 6.0));
                     text.draw(cv, label, r.0 + 12.0, r.1 + 22.0, 13.0, Weight::Medium, fg);
                     let b = (r.0 + r.2 - 6.0 - BTN, r.1 + 1.0, BTN, BTN);
                     tool_button(cv, b.0 + BTN / 2.0, b.1 + BTN / 2.0, BTN, icons::trash, muted, fx.get(Hit::MarkRemove(*i)));
@@ -669,9 +695,9 @@ fn paint_panel(me: &mut Pdf, cv: &mut Canvas) {
                 PanelItem::Comment(i, lines) => {
                     let Some(cm) = comments.get(*i) else { continue };
                     let card = (r.0, r.1, r.2, r.3 - 8.0);
-                    lite_ui::card::panel(cv, card);
+                    parts::tile(cv, card);
                     if focus == Some(*i) {
-                        lite_ui::canvas::fill_ring(cv, (card.0 - 1.0, card.1 - 1.0, card.2 + 2.0, card.3 + 2.0, 9.0), (card.0 + 1.0, card.1 + 1.0, card.2 - 2.0, card.3 - 2.0, 7.0), th.color("palette.accent"));
+                        lite_ui::canvas::fill_ring(cv, (card.0 - 1.0, card.1 - 1.0, card.2 + 2.0, card.3 + 2.0, th.round(17.0)), (card.0 + 1.0, card.1 + 1.0, card.2 - 2.0, card.3 - 2.0, th.round(15.0)), th.color("palette.accent"));
                     }
                     data::row_hover(cv, card, fx.get(Hit::Comment(*i)));
                     let dot = cm.color.map(rgb).unwrap_or(th.color("palette.accent"));
@@ -705,8 +731,7 @@ fn paint_find(me: &mut Pdf, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    fill_rect(cv, r.0, r.1, r.2, r.3, th.color("palette.panel"));
-    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
+    fill_rect(cv, r.0, r.1, r.2, r.3, ground());
     let parts = me.lay.parts.clone();
     let muted = th.color("palette.muted");
     for (pr, hit) in parts {
@@ -738,8 +763,7 @@ fn paint_mode(me: &mut Pdf, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    fill_rect(cv, r.0, r.1, r.2, r.3, th.color("palette.panel"));
-    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
+    fill_rect(cv, r.0, r.1, r.2, r.3, ground());
     let hint = match me.mode {
         Mode::Note => t("plugin.pdf.mode.noteHint"),
         Mode::Text => t("plugin.pdf.mode.textHint"),
@@ -749,8 +773,9 @@ fn paint_mode(me: &mut Pdf, cv: &mut Canvas) {
         Mode::Select => "",
     };
     let parts = me.lay.parts.clone();
-    let left = parts.iter().filter(|(_, h)| matches!(h, Hit::ModeDone | Hit::Color(_) | Hit::ShapeBox | Hit::ShapeOval)).map(|(p, _)| p.0).fold(r.2, f32::min);
-    me.text.draw_fit(cv, hint, 14.0, r.1 + r.3 / 2.0 + 4.5, 13.0, Weight::Regular, th.color("palette.muted"), (left - 24.0).max(0.0));
+    let left = parts.iter().filter(|(_, h)| matches!(h, Hit::ModeDone | Hit::Color(_) | Hit::ShapeBox | Hit::ShapeOval)).map(|(p, _)| p.0).fold(r.0 + r.2, f32::min);
+    let x = r.0 + 20.0;
+    me.text.draw_fit(cv, hint, x, baseline(r.1, r.3, 14.0), 14.0, Weight::Regular, th.color("palette.muted"), (left - 10.0 - x).max(0.0));
     for (pr, hit) in parts {
         match hit {
             Hit::ModeDone => {
@@ -788,7 +813,7 @@ fn paint_pages(me: &mut Pdf, cv: &mut Canvas) {
         return;
     }
     let th = theme::current();
-    fill_rect(cv, v.0, v.1, v.2, v.3, th.color("palette.background"));
+    fill_rect(cv, v.0, v.1, v.2, v.3, ground());
     let Some(d) = &me.doc else { return };
     let z = me.view.zoom();
     let sk = render::scale_key(z);

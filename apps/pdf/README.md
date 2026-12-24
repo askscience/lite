@@ -18,6 +18,9 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
 
 ## The window
 
+- **Columns**: the thumbnails or the bookmarks at the left and the comments at the
+  right go from the window's top to its foot, as in every app of Lite; the pages lie
+  between them on calm ground, the bar over them.
 - **Bar**: the documents menu (open, recent PDFs, save, save a copy, append
   another PDF, header and footer, watermark, find and replace, bookmarks), the
   title with a dot for unsaved changes and a spinner while an edit runs, then
