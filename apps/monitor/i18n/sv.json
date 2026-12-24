@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disk",
   "plugin.monitor.widget.battery": "Batteri",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Avbryt"
+  "lite.monitor.cancel": "Avbryt",
+  "lite.monitor.cores": "{n} kärnor",
+  "lite.monitor.load": "belastning {n}",
+  "lite.monitor.running": "Har körts i {time}",
+  "lite.monitor.details": "Information",
+  "lite.monitor.more": "Mer",
+  "lite.monitor.back": "Tillbaka",
+  "lite.monitor.sort": "Sortera efter"
 }

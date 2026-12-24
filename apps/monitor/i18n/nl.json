@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Schijf",
   "plugin.monitor.widget.battery": "Batterij",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Annuleren"
+  "lite.monitor.cancel": "Annuleren",
+  "lite.monitor.cores": "{n} kernen",
+  "lite.monitor.load": "belasting {n}",
+  "lite.monitor.running": "Actief sinds {time}",
+  "lite.monitor.details": "Details",
+  "lite.monitor.more": "Meer",
+  "lite.monitor.back": "Terug",
+  "lite.monitor.sort": "Sorteren op"
 }

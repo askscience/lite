@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Dysk",
   "plugin.monitor.widget.battery": "Bateria",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Anuluj"
+  "lite.monitor.cancel": "Anuluj",
+  "lite.monitor.cores": "Rdzenie: {n}",
+  "lite.monitor.load": "obciążenie {n}",
+  "lite.monitor.running": "Działa od {time}",
+  "lite.monitor.details": "Szczegóły",
+  "lite.monitor.more": "Więcej",
+  "lite.monitor.back": "Wstecz",
+  "lite.monitor.sort": "Sortuj według"
 }

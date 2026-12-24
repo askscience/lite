@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disc",
   "plugin.monitor.widget.battery": "Baterie",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Anulează"
+  "lite.monitor.cancel": "Anulează",
+  "lite.monitor.cores": "{n} nuclee",
+  "lite.monitor.load": "încărcare {n}",
+  "lite.monitor.running": "Rulează de {time}",
+  "lite.monitor.details": "Detalii",
+  "lite.monitor.more": "Mai mult",
+  "lite.monitor.back": "Înapoi",
+  "lite.monitor.sort": "Sortează după"
 }
