@@ -151,5 +151,6 @@
   "lite.traveler.months": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
   "lite.traveler.ago.minutes": "преди {n} мин",
   "lite.traveler.ago.hours": "преди {n} ч",
-  "lite.traveler.ago.days": "преди {n} дни"
+  "lite.traveler.ago.days": "преди {n} дни",
+  "plugin.traveler.explore.categories": "Категории"
 }

@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "W zeszłym roku",
   "plugin.photos.widget.yearsAgo.other": "{n} lata temu",
   "lite.background.set": "Ustaw jako tło",
-  "settings.appearance.background.updated": "Zaktualizowano obraz tła"
+  "settings.appearance.background.updated": "Zaktualizowano obraz tła",
+  "lite.photos.filters": "Filtry"
 }

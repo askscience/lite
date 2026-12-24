@@ -20,22 +20,23 @@ lite-mail --mcp                    # the MCP server
 
 ## The window
 
-- **Header**: the account picker (every account, then Mail accounts), the
-  search field (the cache, 300 ms after the last key, then the server's
-  folders not downloaded yet), New message, and the toolbar: unread only,
-  starred only, threads, sync now, Mail accounts. Narrow windows fold the
-  toolbar into a More menu.
-- **Folders**: the account's address, Inbox, Starred (starred mail of every
-  folder), Drafts, Sent, Archive, Junk, Trash, then the other folders, with
-  their unread counts; Mail accounts at the bottom.
-- **List**: newest first, 60 rows at a time (the next page loads near the
-  end): sender, date, subject, a snippet; a dot while unread, a star, a file
-  mark for attachments, the message count of a thread.
-- **Reader**: the folder as an eyebrow, subject, sender and date, From, To,
-  Cc and Date; the body as styled text (below); the attachments, each with
-  Open and Save (to Downloads); the earlier messages of the conversation,
-  folded, each opening in place. Toolbar: reply, forward, archive, delete,
-  star, More (reply all, mark unread, move to a folder), close.
+- **Top** (`lite_ui::top`): the search (the cache, 300 ms after the last key,
+  then the server's folders not downloaded yet), unread only, starred only,
+  conversations, sync now, Mail accounts and, on the key button, New message.
+  What does not fit goes under More.
+- **Side column**: the account with its menu (every account, then Mail
+  accounts), Inbox, Starred (starred mail of every folder), Drafts, Sent,
+  Archive, Junk, Trash, then the other folders, with their unread counts; at
+  the bottom whether the account is connected, or a ring while it syncs.
+- **List**: under the folder's name, newest first, 60 rows at a time (the next
+  page loads near the end): the sender's initials, sender, date, subject, a
+  snippet; a dot while unread, a star, a file mark for attachments, the message
+  count of a thread.
+- **Message**: a head with the date, the subject and the sender, Reply, Forward,
+  Archive, Delete, Star and More (reply all, mark unread, move to a folder);
+  To and Cc; the body as styled text (below); the attachments, each with
+  Open and Save (to Downloads); the other messages of the conversation,
+  folded, each opening in place. The arrow in the top closes it.
 - **Right click**: new message, sync, mark all as read; on a message also
   reply, reply all, star, mark unread, archive, delete. Deleting moves to
   Trash; in Trash (or on an account without one) it asks first.
@@ -45,9 +46,9 @@ lite-mail --mcp                    # the MCP server
   Ctrl+N a new message, Ctrl+R sync, Escape closes and goes back.
 
 At 700 px and under, folders, list and message are a pane stack
-(`lite_ui::panes`) with a back button; wider, the panes sit side by side
-(folders 180 to 240 px, list 280 to 420 px, the message only while one is
-open). The window opens at 1040 x 640 px.
+(`lite_ui::panes`) with a back button; wider, the side column is 250 px and the
+rest is the list, or while a message is open the message, with the list beside
+it from 960 px. The window opens at 1040 x 640 px.
 
 ## HTML mail without a web engine
 

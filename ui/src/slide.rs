@@ -204,6 +204,7 @@ mod tests {
             media::heading(cv, text, 140.0, y + 100.0, "A long page", 200.0);
             for i in 0..40 {
                 let y = y + 180.0 + i as f32 * 33.5;
+                crate::canvas::fill_circle(cv, 401.3, y + 12.42, 11.0, th.color("palette.accent"));
                 fill_rrect(cv, 10.0, y, 380.0, 30.0, 9.0, crate::color::fade(th.color("palette.text"), 0.03 + 0.02 * (i % 3) as f32));
                 text.draw(cv, &format!("Row number {i}"), 24.5, y + 20.0, 13.5, Weight::Medium, th.color("palette.text"));
             }

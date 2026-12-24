@@ -1162,8 +1162,9 @@ impl Studio {
             field.allow = Some(|c| c.is_ascii_digit() || c == '.');
         }
         self.editing = Some((f, field));
-        // A project's name is edited in a dialog: its row has no field.
-        if let F::Project(_) = f {
+        // A project's name is edited in a dialog where there is no field for it.
+        let hidden = f == F::Title && !self.bar_items.iter().any(|i| i.hit == Some(Hit::Field(F::Title)));
+        if hidden || matches!(f, F::Project(_)) {
             self.editing = None;
             let mut p = Prompt::new(t("plugin.studio.project.rename").into(), value, t("plugin.studio.project.rename"), t("lite.studio.cancel"));
             p.layout(&self.text.borrow(), self.w, self.h);
@@ -1401,6 +1402,10 @@ impl Studio {
                 }
             }
             Hit::SaveAs => self.save_as(cx),
+            Hit::Rename => {
+                let title = self.arr.title.clone();
+                self.edit_field(cx, F::Title, &title);
+            }
             Hit::Tempo => {
                 let mut p = Prompt::new(t("plugin.studio.hint.tempo").into(), &crate::params::number(self.arr.bpm), t("plugin.studio.common.save"), t("lite.studio.cancel"));
                 p.layout(&self.text.borrow(), self.w, self.h);
@@ -1782,7 +1787,7 @@ impl Studio {
 
     /// The part of the window a hit covers, to repaint its hover.
     pub fn hit_rect(&self, h: Hit) -> Option<R> {
-        if let Some(r) = self.tools.rect_of(h) {
+        if let Some(r) = self.top.rect_of(h) {
             return Some(r);
         }
         if let Some(i) = self.bar_items.iter().find(|i| i.hit == Some(h)) {

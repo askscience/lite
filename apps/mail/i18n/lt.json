@@ -214,5 +214,6 @@
   "plugin.mail.date.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
   "plugin.mail.date.short": "{month} {day} d.",
   "plugin.mail.date.year": "{year} m. {month} {day} d.",
-  "plugin.mail.date.full": "{year} m. {month} {day} d. {time}"
+  "plugin.mail.date.full": "{year} m. {month} {day} d. {time}",
+  "mail.back": "Atgal"
 }

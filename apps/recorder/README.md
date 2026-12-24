@@ -37,11 +37,14 @@ stores) and a level meter on a dB scale. While recording the window repaints
 
 ## The window
 
-The list on the left (search over titles and transcripts, newest first, a
-red dot on a recording in progress), the recorder or the player on the right;
-narrow, one pane stack. Window controls on the left; New, Rename, Tags, Trim,
-Transcribe, Export and Delete in the top bar, folding into a menu when
-compact. A right click on a row: open, rename, transcribe, delete.
+The recordings are the column on the left (search over titles and transcripts,
+newest first, a red dot on a recording in progress); the page beside it is the
+recorder (its clock as the head, the red button, the live waveform) or the open
+recording: a head with its title and Play, 10 seconds back and forward, Trim,
+Transcribe and Export, then the waveform and the transcript. Rename, Tags and
+Delete are under More, a new recording is the button at the right of the top.
+Narrow, the column and the page are one pane stack. A right click on a row:
+open, rename, transcribe, delete.
 
 - **Player**: lite-audio's player engine; the waveform seeks (click or drag),
   back and forward 10 s, Space plays and pauses; transcript words and

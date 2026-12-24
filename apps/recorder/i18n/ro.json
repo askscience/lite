@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Redă ultima înregistrare",
   "plugin.recorder.widget.open": "Deschide în Reportofon",
   "plugin.recorder.widget.untitled": "Notiță vocală",
-  "plugin.recorder.widget.last": "Ultima înregistrare"
+  "plugin.recorder.widget.last": "Ultima înregistrare",
+  "recorder.back": "Înapoi"
 }

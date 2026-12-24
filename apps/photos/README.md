@@ -30,8 +30,11 @@ changes it sleeps in `poll`. Place names come from OpenStreetMap only when
 
 ## The window
 
-- **Sections** (the rail, an icon column under 700 px): Library, Recent,
-  Favourites, Videos, Albums, Places, Trash.
+- **Pages** (the strip in the top): Library, Places, Albums. The library's
+  sections stand in the side column, or in a line of chips when the window is
+  narrow: All photos, Favourites, Videos, Recently added, Trash.
+- **Head**: the newest photo of the section, or the album's cover, with its day,
+  place and count; it plays them as a slideshow or opens that photo.
 - **Timeline**: photos grouped by year, month or day (the size buttons, `+`
   and `-`, or Ctrl+wheel), newest first, each group with
   its date, count and "Select these". A video shows its length, a favourite its
@@ -40,7 +43,7 @@ changes it sleeps in `poll`. Place names come from OpenStreetMap only when
   years and month names, 250 ms after the last key.
 - **Select** (the Select button, a long press or Ctrl+A): favourite, add to
   album, remove from album, export (download or copy to a folder), move to the
-  trash, restore and delete for good in the Trash, from the selection bar. A
+  trash, restore and delete for good in the Trash: the top is their bar then. A
   right click opens them for one photo (with open and set as album cover).
 - **Albums**: cards with their cover; new, rename, delete, set cover, remove
   from album.

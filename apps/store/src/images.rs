@@ -5,7 +5,7 @@
 //! thread, started on demand and gone after half a minute with nothing to do,
 //! reads each source (a file of the system's icon caches, or an AppStream URL
 //! fetched once and kept on disk in `~/.cache/lite/store/media`, at most
-//! 640 px wide so a netbook never holds a 1920 px screenshot), and answers with
+//! 1000 px wide so a netbook never holds a 1920 px screenshot), and answers with
 //! a premultiplied pixmap of the size drawn, through a channel and a byte on a
 //! socket the window polls. The window keeps the pixmaps in a small LRU.
 
@@ -24,7 +24,7 @@ use lite_store_core::fetch;
 use lite_ui::tiny_skia::{IntSize, Pixmap};
 
 /// Widest copy kept on disk.
-const DISK_MAX: u32 = 640;
+const DISK_MAX: u32 = 1000;
 const MAX_PIXELS: u64 = 40_000_000;
 const MAX_BYTES: usize = 8 << 20;
 /// Memory the window keeps pixmaps in.
@@ -229,6 +229,15 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
     } else {
         decode(&std::fs::read(src.strip_prefix("file://").unwrap_or(src)).ok()?, DISK_MAX)
     }
+}
+
+/// The whole screenshot `src` for the head of a page, or `small` when the large one does
+/// not come. Runs on the heads' own worker.
+pub fn whole(src: &str, small: &str) -> Option<Pixmap> {
+    let dir = lite_store_core::cache_dir().join("media");
+    let img = source(&dir, src).or_else(|| source(&dir, small))?;
+    let (w, h) = img.dimensions();
+    fit(&img, w, h, 0.0)
 }
 
 /// The file of a drawing: its own, or the one kept of a remote one.

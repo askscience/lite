@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Atskaņot pēdējo ierakstu",
   "plugin.recorder.widget.open": "Atvērt Diktofonā",
   "plugin.recorder.widget.untitled": "Balss piezīme",
-  "plugin.recorder.widget.last": "Pēdējais ieraksts"
+  "plugin.recorder.widget.last": "Pēdējais ieraksts",
+  "recorder.back": "Atpakaļ"
 }

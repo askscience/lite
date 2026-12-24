@@ -212,5 +212,6 @@
   "plugin.mail.date.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{year}. gada {day}. {month}",
-  "plugin.mail.date.full": "{year}. gada {day}. {month}, {time}"
+  "plugin.mail.date.full": "{year}. gada {day}. {month}, {time}",
+  "mail.back": "Atpakaļ"
 }

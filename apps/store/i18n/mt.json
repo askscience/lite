@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} u {count} oħra",
   "store.notify.more.other": "{names} u {count} oħra",
   "store.auth.noAgent": "It-talba għall-password mhix qed taħdem, għalhekk ma nbidel xejn. Oħroġ u erġa' idħol, imbagħad erġa' pprova.",
-  "store.auth.timeout": "Il-password ma ngħatatx fil-ħin, għalhekk ma nbidel xejn."
+  "store.auth.timeout": "Il-password ma ngħatatx fil-ħin, għalhekk ma nbidel xejn.",
+  "store.back": "Lura"
 }

@@ -31,19 +31,25 @@ use lite_recorder_core::store::{self, ListQuery, Recording};
 use lite_recorder_core::{media, ops, transcribe, transcript, whisper, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::IconButton;
+use lite_ui::button::{Button, ButtonKind, IconButton, KEY, PILL_H, ROUND};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
 use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::search_bar;
 use lite_ui::field::TextField;
+use lite_ui::head::{self, Content, Head, HeadAction, Kind};
 use lite_ui::keys::{code, Key};
+use lite_ui::media as cards;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::panes::{self, Frame as PaneFrame, PaneStack};
+use lite_ui::parts::{self, ROW_PAD, SIDE_PAD};
 use lite_ui::scroll::Scroll;
+use lite_ui::text::baseline;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
 use lite_ui::{i18n, inside, theme, waveform, Canvas, Text, Weight, R};
 use serde_json::Value;
 
@@ -52,11 +58,20 @@ use rec::Session;
 pub const APP: &str = "lite-recorder";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
-const BAR: f32 = 52.0;
-const LIST_W: f32 = 320.0;
-const ROW_H: f32 = 60.0;
-const SEARCH_H: f32 = 36.0;
+/// The app's own tint: the red of its button, quiet.
+const OWN: Tint = Tint::new(15.0, 0.05);
+const ROW_H: f32 = parts::ROW_TWO;
+const SEARCH_H: f32 = 40.0;
+/// From the edges of the column to the search, and the space under it.
+const SEARCH_X: f32 = 16.0;
+const SEARCH_GAP: f32 = 10.0;
 const WAVE_H: f32 = 96.0;
+/// The least height of the head, wide and in a low or narrow window.
+const HEAD_H: f32 = 300.0;
+const HEAD_LOW: f32 = 230.0;
+/// A line of the transcript, and where its text begins after the time.
+const LINE: f32 = 22.0;
+const TIME_W: f32 = 56.0;
 /// The live view shows the last 8 seconds.
 const LIVE_SECONDS: usize = 8;
 /// How often the window looks at the recording or the player.
@@ -115,19 +130,6 @@ fn parse_peaks(s: &str) -> (Vec<i8>, Vec<i8>) {
     (arr("min"), arr("max"))
 }
 
-mod icons {
-    use lite_ui::icon;
-    use lite_ui::tiny_skia::Color;
-    use lite_ui::Canvas;
-
-    macro_rules! named {
-        ($($f:ident = $n:literal),* $(,)?) => {
-            $(pub fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
-        };
-    }
-    named!(mic = "ui/mic", pencil = "ui/pencil", scissors = "ui/scissors", subtitles = "ui/subtitles", download = "ui/download", trash = "ui/trash", flag = "ui/flag");
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     New,
@@ -182,6 +184,18 @@ enum Done {
     Transcribed(Result<(), String>),
 }
 
+/// Where the parts under the head are, from the top of the page.
+#[derive(Clone, Copy, Default)]
+struct Lay {
+    x: f32,
+    w: f32,
+    wave: R,
+    /// The title over the transcript.
+    title: f32,
+    lines: f32,
+    height: f32,
+}
+
 /// The player's view of the selected recording.
 #[derive(Default)]
 struct Shown {
@@ -206,7 +220,15 @@ struct Recorder {
     /// The detail shows the recorder (else the selected recording).
     on_recorder: bool,
     panes: PaneStack<Pane>,
-    bar: Toolbar<Hit>,
+    top: Top<Hit>,
+    /// The top stands on a bar: the page under it is scrolled.
+    barred: bool,
+    head: Head,
+    /// What the head's buttons do.
+    head_hits: Vec<Hit>,
+    /// The head was laid out with the pause button.
+    head_playing: bool,
+    lay: Lay,
     list: R,
     detail: R,
     list_scroll: Scroll,
@@ -244,10 +266,6 @@ const MENU_DELETE: u32 = 4;
 const MENU_EXPORT: u32 = 100;
 
 impl Recorder {
-    fn compact(&self) -> bool {
-        compact::is_compact(self.w)
-    }
-
     fn selected(&self) -> Option<&Recording> {
         if self.on_recorder {
             None
@@ -286,11 +304,11 @@ impl Recorder {
     }
 
     fn wrap_transcript(&mut self) {
-        let w = (self.detail.2 - 40.0 - 56.0).max(80.0);
+        let w = (self.detail.2 - 2.0 * parts::page_pad(self.detail.2) - TIME_W).clamp(80.0, 720.0);
         let mut out = Vec::new();
         let mut spans = Vec::new();
         for (i, (_, t)) in self.shown.segs.iter().enumerate() {
-            self.text.wrap(t, 13.5, Weight::Regular, w, &mut spans);
+            self.text.wrap(t, 14.0, Weight::Regular, w, &mut spans);
             for &(a, b) in &spans {
                 out.push((i, t.get(a..b).unwrap_or("").to_string()));
             }
@@ -300,18 +318,31 @@ impl Recorder {
 
     // ---------- layout ----------
 
+    /// What the open recording can do. The first ones are in its head too.
     fn actions(&self) -> Vec<Action<'static, Hit>> {
-        let mut v = vec![Action::icon(Hit::New, icons::mic, i18n::t("plugin.recorder.action.new")).keep().active(self.on_recorder)];
+        let act = |h, icon, name| Action::named(h, icon, i18n::t(name));
+        let mut v = vec![act(Hit::New, "ui/mic", "plugin.recorder.action.new")];
         if let Some(r) = self.selected() {
             let ready = r.state == "ready";
-            v.push(Action::icon(Hit::Rename, icons::pencil, i18n::t("plugin.recorder.action.rename")));
-            v.push(Action::icon(Hit::Tags, icons::flag, i18n::t("plugin.recorder.action.tags")).disabled(!ready));
-            v.push(Action::icon(Hit::Trim, icons::scissors, i18n::t("plugin.recorder.action.trim")).disabled(!ready).active(self.trim.is_some()));
-            v.push(Action::icon(Hit::Transcribe, icons::subtitles, i18n::t("plugin.recorder.action.transcribe")).disabled(!ready || r.transcript_state == "running"));
-            v.push(Action::icon(Hit::Export, icons::download, i18n::t("plugin.recorder.action.export")).disabled(!ready));
-            v.push(Action::icon(Hit::Delete, icons::trash, i18n::t("plugin.recorder.action.delete")));
+            v.extend([
+                act(Hit::Trim, "ui/scissors", "plugin.recorder.action.trim").disabled(!ready).active(self.trim.is_some()),
+                act(Hit::Transcribe, "ui/subtitles", "plugin.recorder.action.transcribe").disabled(!ready || r.transcript_state == "running"),
+                act(Hit::Export, "ui/download", "plugin.recorder.action.export").disabled(!ready),
+                act(Hit::Rename, "ui/pencil", "plugin.recorder.action.rename"),
+                act(Hit::Tags, "ui/flag", "plugin.recorder.action.tags").disabled(!ready),
+                act(Hit::Delete, "ui/trash", "plugin.recorder.action.delete").kind(ButtonKind::Danger),
+            ]);
         }
         v
+    }
+
+    /// What the top has: a new recording, and under More what the open one can do.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let covers = self.panes.is_stacked() && self.panes.top() == Pane::Detail;
+        let actions = if self.shows(Pane::Detail) { self.actions().into_iter().skip(1).map(Action::in_menu).collect() } else { Vec::new() };
+        // The recorder's page has the button itself.
+        let new = (!self.on_recorder || !self.shows(Pane::Detail)).then(|| (Hit::New, "ui/mic", i18n::t("plugin.recorder.action.new")));
+        Fill { back: covers.then(|| (Hit::Back, i18n::t("recorder.back"))), actions, new, ..Fill::default() }
     }
 
     fn shows(&self, p: Pane) -> bool {
@@ -323,23 +354,17 @@ impl Recorder {
             return;
         }
         self.panes.resize(self.w);
-        let compact = self.compact();
-        (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 34.0, 18.0);
-        let acts = self.actions();
-        let by = ((BAR - 32.0) / 2.0).round();
-        self.bar.layout(&self.text, &acts, (chrome::INSET, by, (self.w - chrome::INSET - 12.0).max(0.0), 32.0), compact);
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
-        let stacked = self.panes.is_stacked();
-        let lw = LIST_W.min(self.w * 0.42).round();
-        (self.list, self.detail) = if stacked { (body, body) } else { ((0.0, BAR, lw, body.3), (lw + 1.0, BAR, self.w - lw - 1.0, body.3)) };
-        let rows_h = self.list.3 - SEARCH_H - 20.0;
-        self.list_scroll.layout(self.rows.len() as f32 * ROW_H + 8.0, rows_h.max(0.0));
-        let msg = if self.search.is_empty() { i18n::t("plugin.recorder.empty.noneBody") } else { i18n::t("plugin.recorder.empty.noMatchBody") };
-        self.empty.layout(&self.text, msg, (self.list.2 - 40.0).max(120.0));
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+        let all = (0.0, 0.0, self.w, self.h);
+        let side = parts::SIDE_W;
+        (self.list, self.detail) = if self.panes.is_stacked() { (all, all) } else { ((0.0, 0.0, side, self.h), (side, 0.0, self.w - side, self.h)) };
+        self.list_scroll.layout(self.rows.len() as f32 * ROW_H + 12.0, self.rows_r().3);
         self.wrap_transcript();
-        let ch = self.detail_content_h();
-        self.detail_scroll.layout(ch, self.detail.3);
+        self.lay_detail();
+        self.detail_scroll.layout(self.lay.height, self.detail.3);
         self.parts = self.detail_parts();
+        self.barred = self.is_barred();
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
@@ -348,74 +373,141 @@ impl Recorder {
         }
     }
 
+    /// The head of the page and, under it, the waveform and the transcript.
+    fn lay_detail(&mut self) {
+        let d = self.detail;
+        let least = if self.h < 620.0 || d.2 <= chrome::NARROW { HEAD_LOW } else { HEAD_H };
+        let mut head = std::mem::take(&mut self.head);
+        head.x = d.0;
+        self.head_playing = self.playing();
+        if self.on_recorder {
+            let clock = self.clock();
+            let status = self.status_line();
+            let sub = match &self.session {
+                Some((_, r)) => r.title.clone(),
+                None if self.rows.is_empty() && self.search.is_empty() => i18n::t("plugin.recorder.empty.noneBody").to_string(),
+                None => String::new(),
+            };
+            self.head_hits.clear();
+            head.layout(&self.text, d.2, &Content { kind: Kind::Plain, eyebrow: &status, figure: (&clock, ""), sub: &sub, extra: 20.0 + KEY, min_height: least, ..Content::default() });
+        } else if let Some(r) = &self.shown.rec {
+            let mut sub = format!("{} · {}", transcript::clock(r.duration), size_label(r.size));
+            if !r.tags.is_empty() {
+                sub = format!("{sub} · {}", r.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
+            }
+            let t = |k| i18n::t(k).to_string();
+            let play = if self.head_playing { ("ui/pause", "plugin.recorder.action.pausePlay") } else { ("ui/play", "plugin.recorder.action.play") };
+            let mut actions = vec![
+                HeadAction::Key(play.0, t(play.1)),
+                HeadAction::Round("ui/rotate-left", t("plugin.recorder.action.back"), false),
+                HeadAction::Round("ui/rotate-right", t("plugin.recorder.action.forward"), false),
+            ];
+            self.head_hits = vec![Hit::Play, Hit::Back10, Hit::Fwd10];
+            if r.state == "ready" {
+                actions.push(HeadAction::Round("ui/scissors", t("plugin.recorder.action.trim"), self.trim.is_some()));
+                actions.push(HeadAction::Round("ui/subtitles", t("plugin.recorder.action.transcribe"), r.transcript_state == "running"));
+                actions.push(HeadAction::Round("ui/download", t("plugin.recorder.action.export"), false));
+                self.head_hits.extend([Hit::Trim, Hit::Transcribe, Hit::Export]);
+            }
+            head.layout(&self.text, d.2, &Content { kind: Kind::Plain, eyebrow: &when(&r.created_at), title: &r.title, sub: &sub, actions, min_height: least, ..Content::default() });
+        }
+        let pad = parts::page_pad(d.2);
+        let (x, w) = (d.0 + pad, (d.2 - 2.0 * pad).max(1.0));
+        let wave = (x, head.h + 10.0, w, WAVE_H);
+        // Under the waveform the time, or what is kept and its buttons.
+        let title = wave.1 + WAVE_H + if self.trim.is_some() { 34.0 + PILL_H + 40.0 } else { 62.0 };
+        let lines = title + 14.0;
+        let n = self.shown.lines.len() as f32;
+        let height = if self.on_recorder { wave.1 + WAVE_H + 50.0 } else { lines + n * theme::line(LINE) + self.shown.segs.len() as f32 * 6.0 + 30.0 };
+        self.lay = Lay { x, w, wave, title, lines, height };
+        self.head = head;
+    }
+
+    fn playing(&self) -> bool {
+        matches!(self.play_state, PlayState::Playing | PlayState::Loading)
+    }
+
+    /// The recorder's clock: "0:12.3".
+    fn clock(&self) -> String {
+        let elapsed = self.session.as_ref().map(|(s, _)| s.snapshot().elapsed).unwrap_or(0.0);
+        format!("{}.{}", transcript::clock(elapsed), ((elapsed * 10.0).floor() as u64) % 10)
+    }
+
+    /// What the recorder does now, over its clock.
+    fn status_line(&self) -> String {
+        match (&self.armed, &self.session) {
+            _ if !self.status.is_empty() => self.status.clone(),
+            (_, Some((s, _))) if s.paused() => i18n::t("plugin.recorder.widget.paused").to_string(),
+            (_, Some(_)) => i18n::t("plugin.recorder.state.recording").to_string(),
+            (Some(t), None) => i18n::tf("plugin.recorder.status.armed", &[("title", t)]),
+            _ => i18n::t("plugin.recorder.action.new").to_string(),
+        }
+    }
+
+    /// Whether the page that shows is scrolled under the top.
+    fn is_barred(&self) -> bool {
+        self.shows(Pane::Detail) && top::scrolled(self.detail_scroll.offset())
+    }
+
+    /// Paints the page again after a scroll, and the top when its bar comes or goes.
+    fn mark_detail(&mut self, cx: &mut Cx<Self>) {
+        self.mark(cx, self.detail);
+        let bar = self.is_barred();
+        if std::mem::replace(&mut self.barred, bar) != bar {
+            self.mark(cx, (0.0, 0.0, self.w, top::H));
+        }
+    }
+
     fn search_r(&self) -> R {
-        (self.list.0 + 12.0, self.list.1 + 10.0, self.list.2 - 24.0, SEARCH_H)
+        (self.list.0 + SEARCH_X, self.list.1 + parts::SIDE_TOP, self.list.2 - 2.0 * SEARCH_X, SEARCH_H)
     }
 
     fn rows_r(&self) -> R {
-        let top = self.list.1 + SEARCH_H + 18.0;
+        let top = self.list.1 + parts::SIDE_TOP + SEARCH_H + SEARCH_GAP;
         (self.list.0, top, self.list.2, (self.list.1 + self.list.3 - top).max(0.0))
     }
 
     fn row_rect(&self, i: usize) -> R {
         let l = self.rows_r();
-        (l.0 + 8.0, l.1 + i as f32 * ROW_H - self.list_scroll.offset(), l.2 - 16.0, ROW_H - 4.0)
+        (l.0 + SIDE_PAD, l.1 + i as f32 * ROW_H - self.list_scroll.offset(), l.2 - 2.0 * SIDE_PAD, ROW_H)
     }
 
-    fn wave_y(&self) -> f32 {
-        let d = self.detail;
-        d.1 + (d.3 * 0.30).max(110.0)
-    }
-
-    /// The detail's buttons, waveform and transcript lines.
+    /// The page's buttons, waveform and transcript lines, where they are now.
     fn detail_parts(&self) -> Vec<(R, Hit)> {
-        let d = self.detail;
+        let off = self.detail_scroll.offset();
+        let l = &self.lay;
         let mut v = Vec::new();
-        if self.panes.is_stacked() {
-            v.push(((d.0 + 8.0, d.1 + 6.0, 36.0, 36.0), Hit::Back));
-        }
-        let cx = d.0 + d.2 / 2.0;
         if self.on_recorder {
-            let by = (self.wave_y() + WAVE_H + 70.0).min(d.1 + d.3 - 50.0);
-            v.push(((cx - 36.0, by - 36.0, 72.0, 72.0), Hit::RecBtn));
+            let (x, y) = (self.head.extra.0, self.head.extra.1 + 20.0 - off);
+            v.push(((x, y, KEY, KEY), Hit::RecBtn));
             if self.recording() {
-                v.push(((cx - 108.0, by - 22.0, 44.0, 44.0), Hit::DiscardBtn));
-                v.push(((cx + 64.0, by - 22.0, 44.0, 44.0), Hit::PauseBtn));
+                let ry = y + (KEY - ROUND) / 2.0;
+                v.push(((x + KEY + 8.0, ry, ROUND, ROUND), Hit::PauseBtn));
+                v.push(((x + KEY + 8.0 + ROUND + 8.0, ry, ROUND, ROUND), Hit::DiscardBtn));
             }
             return v;
         }
-        let top = d.1 + 56.0 - self.detail_scroll.offset();
-        let wave = (d.0 + 20.0, top + 48.0, d.2 - 40.0, WAVE_H);
+        v.extend(self.head.actions.iter().zip(&self.head_hits).map(|(r, h)| ((r.0, r.1 - off, r.2, r.3), *h)));
+        let wave = (l.wave.0, l.wave.1 - off, l.wave.2, l.wave.3);
         v.push((wave, Hit::Wave));
-        let ty = wave.1 + WAVE_H + 44.0;
         if self.trim.is_some() {
-            let bw = 130.0;
-            v.push(((cx - bw - 6.0, ty - 18.0, bw, 36.0), Hit::TrimCancel));
-            v.push(((cx + 6.0, ty - 18.0, bw, 36.0), Hit::TrimKeep));
-        } else {
-            v.push(((cx - 28.0, ty - 28.0, 56.0, 56.0), Hit::Play));
-            v.push(((cx - 88.0, ty - 20.0, 40.0, 40.0), Hit::Back10));
-            v.push(((cx + 48.0, ty - 20.0, 40.0, 40.0), Hit::Fwd10));
+            let by = wave.1 + WAVE_H + 34.0;
+            let kw = Button::new(i18n::t("plugin.recorder.action.applyTrim"), ButtonKind::Primary).width(&self.text);
+            let cw = Button::new(i18n::t("plugin.recorder.action.cancel"), ButtonKind::Secondary).width(&self.text);
+            v.push(((l.x, by, kw, PILL_H), Hit::TrimKeep));
+            v.push(((l.x + kw + 8.0, by, cw, PILL_H), Hit::TrimCancel));
         }
-        let mut y = ty + 64.0;
+        let mut y = l.lines - off;
         let mut last = usize::MAX;
         for (seg, _) in &self.shown.lines {
             if *seg != last {
                 y += 6.0;
                 last = *seg;
-                v.push(((d.0 + 16.0, y, d.2 - 32.0, 20.0), Hit::Segment(*seg as u16)));
+                v.push(((l.x - ROW_PAD, y, l.w + 2.0 * ROW_PAD, theme::line(LINE)), Hit::Segment(*seg as u16)));
             }
-            y += lite_ui::theme::line(20.0);
+            y += theme::line(LINE);
         }
         v
-    }
-
-    /// The height of the player's content (for its scroll).
-    fn detail_content_h(&self) -> f32 {
-        if self.on_recorder {
-            return 0.0;
-        }
-        56.0 + 48.0 + WAVE_H + 44.0 + 64.0 + self.shown.lines.len() as f32 * lite_ui::theme::line(20.0) + self.shown.segs.len() as f32 * 6.0 + 30.0
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -429,7 +521,10 @@ impl Recorder {
                 None
             };
         }
-        for (r, k) in self.bar.hits() {
+        if self.top.bar.menu_open() {
+            return None;
+        }
+        for (r, k) in self.top.hits() {
             if inside(r, x, y) {
                 return Some(k.unwrap_or(Hit::More));
             }
@@ -452,7 +547,7 @@ impl Recorder {
             }
             return None;
         }
-        if self.shows(Pane::Detail) && inside(self.detail, x, y) {
+        if self.shows(Pane::Detail) && inside(self.detail, x, y) && !(self.barred && y < top::H) {
             return self.parts.iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h);
         }
         None
@@ -464,10 +559,10 @@ impl Recorder {
             Hit::Search | Hit::SearchClear => Some(self.search_r()),
             Hit::DlgOk => self.dialog.as_ref().map(|d| d.0.ok_r).or_else(|| self.prompt.as_ref().map(|p| p.0.ok_r)),
             Hit::DlgCancel => self.dialog.as_ref().map(|d| d.0.cancel_r).or_else(|| self.prompt.as_ref().map(|p| p.0.cancel_r)),
-            Hit::More => self.bar.area(),
-            Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            Hit::More => self.top.bar.area(),
+            Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
             Hit::Wave => None,
-            k => self.parts.iter().find(|(_, x)| *x == k).map(|(r, _)| *r).or_else(|| self.bar.rect_of(k)),
+            k => self.parts.iter().find(|(_, x)| *x == k).map(|(r, _)| *r).or_else(|| self.top.rect_of(k)),
         }
     }
 
@@ -485,13 +580,18 @@ impl Recorder {
         cx.mark(self.win);
     }
 
-    /// The area the live view and the player repaint.
+    /// The area the live view and the player repaint, under the head.
     fn live_area(&self) -> R {
-        let d = self.detail;
-        if self.on_recorder {
-            (d.0, self.wave_y() - 80.0, d.2, WAVE_H + 110.0)
-        } else {
-            self.parts.iter().find(|(_, h)| *h == Hit::Wave).map(|(r, _)| (d.0, r.1 - 14.0, d.2, WAVE_H + 80.0)).unwrap_or(d)
+        let (d, w) = (self.detail, self.lay.wave);
+        (d.0, w.1 - self.detail_scroll.offset() - 16.0, d.2, WAVE_H + 60.0)
+    }
+
+    /// Play and pause in the head follow the player.
+    fn sync_head(&mut self, cx: &mut Cx<Self>) {
+        if !self.on_recorder && self.playing() != self.head_playing {
+            self.lay_detail();
+            let r = self.head.rect(-self.detail_scroll.offset());
+            self.mark(cx, r);
         }
     }
 
@@ -552,7 +652,7 @@ impl Recorder {
         let Some((s, _)) = &self.session else { return };
         s.stop();
         self.status = i18n::t("plugin.recorder.status.saving").to_string();
-        self.mark(cx, self.detail);
+        self.relayout(cx);
     }
 
     fn discard(&mut self, cx: &mut Cx<Self>) {
@@ -608,21 +708,27 @@ impl Recorder {
         if l.done.is_some() {
             return self.recording_ended(cx);
         }
-        if l.started && self.status == i18n::t("plugin.recorder.status.starting") {
-            self.status.clear();
-        }
+        let started = l.started && self.status == i18n::t("plugin.recorder.status.starting");
         if self.last_touch.elapsed() >= TOUCH_EVERY {
             self.last_touch = Instant::now();
             let size = std::fs::metadata(&r.path).map(|m| m.len() as i64).unwrap_or(0);
             let _ = store::record_chunk(&self.db, USER, &r.id, (l.elapsed as i64).max(1), size, l.elapsed);
         }
         // The last seconds, one column per peak bucket at most.
-        let cols = waveform::columns_for(self.detail.2 - 40.0);
+        let cols = waveform::columns_for(self.lay.wave.2);
         let n = l.max.len();
         let a = n.saturating_sub(LIVE_SECONDS * lite_recorder_core::pcm::PEAK_RATE);
         waveform::columns(&l.min, &l.max, a..n, cols.min(n - a), &mut self.live_heights);
         let area = self.live_area();
         self.mark(cx, area);
+        if started {
+            self.status.clear();
+            return self.relayout(cx);
+        }
+        let clock = self.clock();
+        if let Some(r) = self.head.set_figure(&self.text, -self.detail_scroll.offset(), &clock) {
+            self.mark(cx, r);
+        }
     }
 
     // ---------- playing ----------
@@ -922,8 +1028,8 @@ impl Recorder {
                 }
             }
             Hit::More => {
-                let acts = self.actions();
-                self.bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let fill = self.fill();
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 cx.mark(self.win);
             }
             Hit::MoreRow(_) => {}
@@ -1084,29 +1190,32 @@ impl Recorder {
 
     fn paint_all(&mut self, cv: &mut Canvas) {
         let th = theme::current();
-        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let acts = self.actions();
-        let fx = &self.fx;
-        self.bar.paint(cv, &mut self.text, &acts, |k| fx.get(k), fx.get(Hit::More));
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let bg = th.color("palette.panel");
+        lite_ui::glass::fill_window(cv, bg);
+        let all = (0.0, 0.0, self.w, self.h);
         if self.panes.is_stacked() {
             match self.panes.frame(self.w) {
                 PaneFrame::Slide { under, over, dx } => {
                     self.paint_pane(cv, under);
-                    panes::edge(cv, body, dx);
-                    cv.shifted(dx, 0.0, |cv| self.paint_pane(cv, over));
+                    panes::edge(cv, all, dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, 0.0, 0.0, self.w, self.h, bg);
+                        self.paint_pane(cv, over);
+                    });
                 }
                 PaneFrame::Still(p) => self.paint_pane(cv, p),
             }
         } else {
-            self.paint_pane(cv, Pane::List);
-            fill_rect(cv, self.list.0 + self.list.2, BAR, 1.0, body.3, th.color("control.separator"));
             self.paint_pane(cv, Pane::Detail);
+            self.paint_pane(cv, Pane::List);
         }
-        if self.bar.menu_open() {
-            let fx = &self.fx;
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+        let fill = self.fill();
+        let title = self.selected().filter(|_| self.barred).map(|r| r.title.clone()).unwrap_or_default();
+        let mini = (!title.is_empty()).then_some(Mini { picture: None, title: &title });
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, mini, self.barred, |k| fx.get(k), fx.get(Hit::More));
+        if self.top.bar.menu_open() {
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         if let Some(m) = &self.menu {
             m.paint(cv, &mut self.text);
@@ -1131,8 +1240,8 @@ impl Recorder {
             Pane::Detail => {
                 let d = self.detail;
                 clipped(cv, d, |cv| if self.on_recorder { self.paint_recorder(cv) } else { self.paint_player(cv) });
-                if let Some((r, _)) = self.parts.iter().find(|(_, h)| *h == Hit::Back) {
-                    panes::back_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, self.fx.get(Hit::Back));
+                if self.detail_scroll.scrolls() {
+                    self.detail_scroll.paint_bar(cv, d);
                 }
             }
         }
@@ -1140,7 +1249,12 @@ impl Recorder {
 
     fn paint_list(&mut self, cv: &mut Canvas) {
         let th = theme::current();
-        let (fg, muted, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.danger"));
+        let danger = th.color("palette.danger");
+        if self.panes.is_stacked() {
+            head::tone_down(cv, (self.list.0, self.list.1, self.list.2, 190.0));
+        } else {
+            parts::side_ground(cv, self.list);
+        }
         let sr = self.search_r();
         search_bar(cv, &mut self.text, sr, &self.search, i18n::t("plugin.recorder.search"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
         let rr = self.rows_r();
@@ -1150,7 +1264,7 @@ impl Recorder {
             } else {
                 (i18n::t("plugin.recorder.empty.noMatch"), i18n::t("plugin.recorder.empty.noMatchBody"))
             };
-            self.empty.paint(cv, &mut self.text, rr, icons::mic, title, body);
+            self.empty.paint_in(cv, &mut self.text, rr, if self.search.is_empty() { "ui/mic" } else { "ui/search" }, title, body);
             return;
         }
         let sel = self.selected().map(|r| r.id.clone());
@@ -1168,16 +1282,14 @@ impl Recorder {
                     continue;
                 }
                 let h = &hits[i];
-                lite_ui::data::row_ground(cv, *r, sel.as_deref() == Some(h.rec.id.as_str()), fx.get(Hit::Row(i as u16)));
-                let mut x = r.0 + 12.0;
+                let on = sel.as_deref() == Some(h.rec.id.as_str());
+                lite_ui::data::row_ground(cv, *r, on, fx.get(Hit::Row(i as u16)));
+                let mut x = r.0 + ROW_PAD;
                 if h.rec.state == "recording" {
-                    fill_circle(cv, x + 4.0, r.1 + 19.0, 4.0, danger);
-                    x += 14.0;
+                    fill_circle(cv, x + 4.0, r.1 + r.3 / 2.0, 4.0, danger);
+                    x += 18.0;
                 }
-                let dur = transcript::clock(h.rec.duration);
-                let dw = text.width(&dur, 12.0, Weight::Regular);
-                text.draw_fit(cv, &h.rec.title, x, r.1 + 24.0, 14.0, Weight::Medium, fg, r.0 + r.2 - x - dw - 20.0);
-                text.draw(cv, &dur, r.0 + r.2 - 12.0 - dw, r.1 + 24.0, 12.0, Weight::Regular, muted);
+                let left = parts::row_note(cv, text, *r, r.0 + r.2 - ROW_PAD, &transcript::clock(h.rec.duration));
                 let mut sub = match &h.match_text {
                     Some(m) => format!("{} {m}", transcript::clock(h.match_at.unwrap_or(0.0))),
                     None => when(&h.rec.created_at),
@@ -1188,7 +1300,7 @@ impl Recorder {
                 if h.rec.transcript_state == "running" {
                     sub = format!("{} \u{00b7} {sub}", i18n::t("plugin.recorder.transcribing"));
                 }
-                text.draw_fit(cv, &sub, r.0 + 12.0, r.1 + 44.0, 12.0, Weight::Regular, muted, r.2 - 24.0);
+                parts::row_text(cv, text, *r, x, left - x - 10.0, &h.rec.title, &sub, on);
             }
         });
         self.list_scroll.paint_bar(cv, rr);
@@ -1203,122 +1315,109 @@ impl Recorder {
 
     fn paint_recorder(&mut self, cv: &mut Canvas) {
         let th = theme::current();
-        let (fg, muted, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.danger"));
-        let d = self.detail;
-        let cx = d.0 + d.2 / 2.0;
-        let wave_y = self.wave_y();
-        let live = self.session.as_ref().map(|(s, _)| (s.snapshot(), s.paused()));
-        let elapsed = live.as_ref().map(|(l, _)| l.elapsed).unwrap_or(0.0);
-        let tenth = ((elapsed * 10.0).floor() as u64) % 10;
-        let clock = format!("{}.{tenth}", transcript::clock(elapsed));
-        self.text.draw_center(cv, &clock, cx, wave_y - 30.0, 40.0, Weight::Medium, fg);
-        let status = match (&self.armed, live.as_ref()) {
-            _ if !self.status.is_empty() => self.status.clone(),
-            (_, Some((_, true))) => i18n::t("plugin.recorder.widget.paused").to_string(),
-            (_, Some(_)) => i18n::t("plugin.recorder.state.recording").to_string(),
-            (Some(t), None) => i18n::tf("plugin.recorder.status.armed", &[("title", t)]),
-            _ => String::new(),
-        };
-        self.text.draw_center(cv, &status, cx, wave_y - 72.0, 13.0, Weight::Regular, muted);
-        let wave = (d.0 + 20.0, wave_y, d.2 - 40.0, WAVE_H);
-        if live.is_some() && !self.live_heights.is_empty() {
-            waveform::paint_columns(cv, wave, &self.live_heights, None, None, danger, fade(muted, 0.5));
-        } else {
-            fill_rect(cv, wave.0, wave.1 + wave.3 / 2.0, wave.2, 1.0, fade(muted, 0.4));
+        let (muted, danger) = (th.color("palette.muted"), th.color("palette.danger"));
+        let off = self.detail_scroll.offset();
+        self.head.paint(cv, &mut self.text, -off, None, |_| 0.0);
+        let live = self.session.as_ref().map(|(s, _)| (s.snapshot().level, s.paused()));
+        let l = self.lay.wave;
+        let wave = (l.0, l.1 - off, l.2, l.3);
+        if cv.visible(wave.0, wave.1 - 16.0, wave.2, WAVE_H + 60.0) {
+            if live.is_some() && !self.live_heights.is_empty() {
+                waveform::paint_columns(cv, wave, &self.live_heights, None, None, danger, fade(muted, 0.5));
+            } else {
+                let still = vec![0.0; waveform::columns_for(wave.2)];
+                waveform::paint_columns(cv, wave, &still, Some(0.0), None, danger, fade(muted, 0.5));
+            }
+            if let Some((level, _)) = live {
+                waveform::meter(cv, (wave.0, wave.1 + WAVE_H + 18.0, wave.2.min(240.0), 6.0), level);
+            }
         }
-        let level = live.as_ref().map(|(l, _)| l.level).unwrap_or(0.0);
-        waveform::meter(cv, (cx - 90.0, wave_y + WAVE_H + 12.0, 180.0, 6.0), level);
-        let on = th.color("palette.on_accent");
         let recording = live.is_some();
-        self.paint_button(cv, Hit::RecBtn, IconButton::new(if recording { "ui/stop" } else { "ui/record" }).fill(danger).color(on));
+        self.paint_button(cv, Hit::RecBtn, IconButton::new(if recording { "ui/stop" } else { "ui/record" }).fill(danger).color(th.color("palette.on_accent")));
         if let Some((_, paused)) = live {
-            let sec = th.color("control.button_secondary");
-            self.paint_button(cv, Hit::DiscardBtn, IconButton::new("ui/trash").fill(sec));
+            self.paint_button(cv, Hit::DiscardBtn, IconButton::new("ui/trash").soft());
             let pause = if paused { IconButton::new("ui/record").color(danger) } else { IconButton::new("ui/pause") };
-            self.paint_button(cv, Hit::PauseBtn, pause.fill(sec));
+            self.paint_button(cv, Hit::PauseBtn, pause.soft());
         }
     }
 
     fn paint_player(&mut self, cv: &mut Canvas) {
         let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
         let Some(r) = self.shown.rec.clone() else { return };
         let d = self.detail;
         let off = self.detail_scroll.offset();
-        let left = d.0 + 20.0 + if self.panes.is_stacked() { 36.0 } else { 0.0 };
-        let top = d.1 + 56.0 - off;
-        self.text.draw_fit(cv, &r.title, left, top - 18.0, 18.0, Weight::Medium, fg, d.0 + d.2 - left - 20.0);
-        let mut sub = format!("{} \u{00b7} {} \u{00b7} {}", when(&r.created_at), transcript::clock(r.duration), size_label(r.size));
-        if !r.tags.is_empty() {
-            sub = format!("{sub} \u{00b7} {}", r.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
-        }
-        self.text.draw_fit(cv, &sub, left, top + 4.0, 12.0, Weight::Regular, muted, d.0 + d.2 - left - 20.0);
-        let wave = self.parts.iter().find(|(_, h)| *h == Hit::Wave).map(|(r, _)| *r).unwrap_or(d);
+        let (fx, head_hits) = (&self.fx, &self.head_hits);
+        self.head.paint(cv, &mut self.text, -off, None, |i| head_hits.get(i).map_or(0.0, |h| fx.get(*h)));
+        let l = self.lay;
+        let wave = (l.wave.0, l.wave.1 - off, l.wave.2, l.wave.3);
         let progress = (self.position / r.duration.max(0.001)) as f32;
-        if self.shown.max.is_empty() {
-            fill_rect(cv, wave.0, wave.1 + wave.3 / 2.0, wave.2, 1.0, fade(muted, 0.4));
-        } else {
-            let n = self.shown.max.len();
-            waveform::paint(cv, wave, &self.shown.min, &self.shown.max, 0..n, Some(progress), self.trim);
-        }
-        match self.trim {
-            Some((a, b)) => {
-                for f in [a, b] {
-                    let x = wave.0 + f * wave.2;
-                    fill_rect(cv, x - 1.0, wave.1 - 6.0, 2.0, wave.3 + 12.0, accent);
-                    fill_rrect(cv, x - 6.0, wave.1 - 12.0, 12.0, 10.0, 3.0, accent);
-                }
-                let (s, e) = (a as f64 * r.duration, b as f64 * r.duration);
-                let range = i18n::tf("plugin.recorder.trimRange", &[("start", &transcript::clock(s)), ("end", &transcript::clock(e)), ("length", &transcript::clock(e - s))]);
-                self.text.draw_center(cv, &range, d.0 + d.2 / 2.0, wave.1 + wave.3 + 18.0, 12.5, Weight::Regular, muted);
-                for (h, label, primary) in [(Hit::TrimCancel, i18n::t("plugin.recorder.action.cancel"), false), (Hit::TrimKeep, i18n::t("plugin.recorder.action.applyTrim"), true)] {
-                    if let Some(br) = self.parts.iter().find(|(_, x)| *x == h).map(|(r, _)| *r) {
-                        let kind = if primary { lite_ui::button::ButtonKind::Primary } else { lite_ui::button::ButtonKind::Secondary };
-                        lite_ui::button::Button::new(label, kind).paint(cv, &mut self.text, br, self.fx.get(h));
+        if cv.visible(d.0, wave.1 - 16.0, d.2, l.title - l.wave.1) {
+            if self.shown.max.is_empty() {
+                fill_rect(cv, wave.0, wave.1 + wave.3 / 2.0, wave.2, 1.0, fade(muted, 0.4));
+            } else {
+                let n = self.shown.max.len();
+                waveform::paint(cv, wave, &self.shown.min, &self.shown.max, 0..n, Some(progress), self.trim);
+            }
+            match self.trim {
+                Some((a, b)) => {
+                    for f in [a, b] {
+                        let x = wave.0 + f * wave.2;
+                        fill_rect(cv, x - 1.0, wave.1 - 4.0, 2.0, wave.3 + 8.0, accent);
+                        fill_rrect(cv, x - 4.0, wave.1 + wave.3 / 2.0 - 14.0, 8.0, 28.0, 4.0, accent);
+                    }
+                    let (s, e) = (a as f64 * r.duration, b as f64 * r.duration);
+                    let range = i18n::tf("plugin.recorder.trimRange", &[("start", &transcript::clock(s)), ("end", &transcript::clock(e)), ("length", &transcript::clock(e - s))]);
+                    self.text.draw_fit(cv, &range, wave.0, wave.1 + wave.3 + 22.0, parts::SMALL, Weight::Regular, muted, wave.2);
+                    for (h, label, kind) in [(Hit::TrimCancel, i18n::t("plugin.recorder.action.cancel"), ButtonKind::Secondary), (Hit::TrimKeep, i18n::t("plugin.recorder.action.applyTrim"), ButtonKind::Primary)] {
+                        if let Some(br) = self.parts.iter().find(|(_, x)| *x == h).map(|(r, _)| *r) {
+                            Button::new(label, kind).paint(cv, &mut self.text, br, self.fx.get(h));
+                        }
                     }
                 }
-            }
-            None => {
-                let x = wave.0 + progress.clamp(0.0, 1.0) * wave.2;
-                fill_rect(cv, x - 1.0, wave.1, 2.0, wave.3, fg);
-                let times = format!("{} / {}", transcript::clock(self.position), transcript::clock(r.duration));
-                self.text.draw(cv, &times, wave.0, wave.1 + wave.3 + 18.0, 12.0, Weight::Regular, muted);
-                let playing = matches!(self.play_state, PlayState::Playing | PlayState::Loading);
-                let sec = th.color("control.button_secondary");
-                self.paint_button(cv, Hit::Play, IconButton::play(playing));
-                self.paint_button(cv, Hit::Back10, IconButton::new("ui/rotate-left").fill(sec));
-                self.paint_button(cv, Hit::Fwd10, IconButton::new("ui/rotate-right").fill(sec));
+                None => {
+                    let x = wave.0 + progress.clamp(0.0, 1.0) * wave.2;
+                    fill_rrect(cv, x - 1.0, wave.1, 2.0, wave.3, 1.0, fg);
+                    let y = wave.1 + wave.3 + 22.0;
+                    self.text.draw(cv, &transcript::clock(self.position), wave.0, y, parts::SMALL, Weight::Regular, muted);
+                    self.text.draw_right(cv, &transcript::clock(r.duration), wave.0 + wave.2, y, parts::SMALL, Weight::Regular, muted);
+                }
             }
         }
         // The transcript: one line per segment, its time on the left.
-        let ty = wave.1 + WAVE_H + 44.0 + 64.0;
-        let head = match r.transcript_state.as_str() {
+        let name = match r.transcript_state.as_str() {
             "running" => format!("{} {}%", i18n::t("plugin.recorder.transcribing"), (transcribe::progress(&r.id).unwrap_or(0.0) * 100.0).round()),
             "failed" => i18n::t("plugin.recorder.transcriptFailed").to_string(),
             _ if self.shown.segs.is_empty() && r.transcript_state == "done" => i18n::t("plugin.recorder.transcriptEmpty").to_string(),
             _ if self.shown.segs.is_empty() => i18n::t("plugin.recorder.noTranscript").to_string(),
             _ => i18n::t("plugin.recorder.transcript").to_string(),
         };
-        self.text.draw(cv, &head, d.0 + 20.0, ty - 12.0, 12.0, Weight::Medium, muted);
-        let mut y = ty;
+        if self.shown.segs.is_empty() {
+            self.text.draw_fit(cv, &name, l.x, l.title - off, 14.0, Weight::Regular, muted, l.w);
+        } else {
+            cards::heading(cv, &mut self.text, l.x, l.title - off, &name, l.w);
+        }
+        let line = theme::line(LINE);
+        let mut y = l.lines - off;
         let mut last = usize::MAX;
         let current = self.shown.segs.iter().rposition(|(s, _)| *s <= self.position);
-        let visible = |y: f32| y > d.1 - 20.0 && y < d.1 + d.3 + 20.0;
-        for (seg, line) in &self.shown.lines {
-            if *seg != last {
+        let playing = self.play_state == PlayState::Playing;
+        for (seg, words) in &self.shown.lines {
+            let first = *seg != last;
+            if first {
                 y += 6.0;
-                if visible(y) {
-                    let at = transcript::clock(self.shown.segs[*seg].0);
-                    let c = if self.fx.get(Hit::Segment(*seg as u16)) > 0.5 { fg } else { accent };
-                    self.text.draw(cv, &at, d.0 + 20.0, y + 14.0, 12.0, Weight::Mono, c);
-                }
                 last = *seg;
             }
-            if visible(y) {
-                let c = if current == Some(*seg) && self.play_state == PlayState::Playing { fg } else { fade(fg, 0.82) };
-                self.text.draw(cv, line, d.0 + 76.0, y + 14.0, 13.5, Weight::Regular, c);
+            if cv.visible(d.0, y, d.2, line) {
+                let base = baseline(y, line, 14.0);
+                if first {
+                    let c = if self.fx.get(Hit::Segment(*seg as u16)) > 0.5 { fg } else { accent };
+                    self.text.draw(cv, &transcript::clock(self.shown.segs[*seg].0), l.x, base, parts::SMALL, Weight::Regular, c);
+                }
+                let c = if playing && current == Some(*seg) { accent } else { fg };
+                self.text.draw(cv, words, l.x + TIME_W, base, 14.0, Weight::Regular, c);
             }
-            y += lite_ui::theme::line(20.0);
+            y += line;
         }
     }
 
@@ -1381,7 +1480,7 @@ impl App for Recorder {
                     }
                     return;
                 }
-                let h = if self.bar.menu_open() { self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
+                let h = if self.top.bar.menu_open() { self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
                 for k in self.fx.hover(h) {
                     if let Some(r) = self.rect_of(k) {
                         self.mark(cx, r);
@@ -1403,9 +1502,9 @@ impl App for Recorder {
                     if self.list_scroll.by(dy) {
                         self.mark(cx, self.list);
                     }
-                } else if !self.on_recorder && inside(self.detail, x, y) && self.detail_scroll.by(dy) {
+                } else if inside(self.detail, x, y) && self.detail_scroll.by(dy) {
                     self.parts = self.detail_parts();
-                    self.mark(cx, self.detail);
+                    self.mark_detail(cx);
                 }
             }
             Pointer::Press { button: BTN_LEFT, x, y } => {
@@ -1424,10 +1523,10 @@ impl App for Recorder {
                     }
                     return;
                 }
-                if self.bar.menu_open() {
-                    let acts = self.actions();
-                    let pick = self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.bar.menu_action(&acts, i));
-                    self.bar.close_menu();
+                if self.top.bar.menu_open() {
+                    let fill = self.fill();
+                    let pick = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    self.top.bar.close_menu();
                     cx.mark(self.win);
                     if let Some(k) = pick {
                         self.press(cx, k, x, y);
@@ -1450,7 +1549,7 @@ impl App for Recorder {
                 }
                 match h {
                     Some(h) => self.press(cx, h, x, y),
-                    None if y < BAR && self.dialog.is_none() => cx.begin_move(id),
+                    None if y < top::H && self.dialog.is_none() => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -1522,7 +1621,7 @@ impl App for Recorder {
         }
         match key.code {
             code::ESC => {
-                if self.menu.take().is_some() || self.bar.close_menu().is_some() {
+                if self.menu.take().is_some() || self.top.bar.close_menu().is_some() {
                     cx.mark(self.win);
                 } else if self.trim.take().is_some() {
                     self.relayout(cx);
@@ -1581,6 +1680,7 @@ impl App for Recorder {
             self.job_done(cx, d);
         }
         self.player_events(cx);
+        self.sync_head(cx);
         if now >= self.next_live {
             if self.session.is_some() {
                 self.next_live = now + LIVE_EVERY;
@@ -1662,7 +1762,8 @@ fn main() {
     }
     app::run(APP, move |cx: &mut Cx<Recorder>| {
         let win = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("plugin.recorder.recorder").to_string(), size: (860, 560), min_size: (320, 420) });
-        cx.set_window_controls(win, Some(BAR / 2.0));
+        cx.set_tint(win, Some(OWN));
+        cx.set_window_controls(win, Some(top::CY));
         let mut r = Recorder {
             win,
             w: 0.0,
@@ -1674,7 +1775,12 @@ fn main() {
             shown: Shown::default(),
             on_recorder: true,
             panes: PaneStack::new(&[Pane::List, Pane::Detail]),
-            bar: Toolbar::new(Align::Start),
+            top: Top::default(),
+            barred: false,
+            head: Head::default(),
+            head_hits: Vec::new(),
+            head_playing: false,
+            lay: Lay::default(),
             list: (0.0, 0.0, 0.0, 0.0),
             detail: (0.0, 0.0, 0.0, 0.0),
             list_scroll: Scroll::default(),

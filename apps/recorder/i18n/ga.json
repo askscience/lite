@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Seinn an taifeadadh is déanaí",
   "plugin.recorder.widget.open": "Oscail sa Taifeadán",
   "plugin.recorder.widget.untitled": "Meabhrán gutha",
-  "plugin.recorder.widget.last": "An taifeadadh is déanaí"
+  "plugin.recorder.widget.last": "An taifeadadh is déanaí",
+  "recorder.back": "Ar ais"
 }

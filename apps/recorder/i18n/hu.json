@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "A legutóbbi felvétel lejátszása",
   "plugin.recorder.widget.open": "Megnyitás a Diktafonban",
   "plugin.recorder.widget.untitled": "Hangjegyzet",
-  "plugin.recorder.widget.last": "Legutóbbi felvétel"
+  "plugin.recorder.widget.last": "Legutóbbi felvétel",
+  "recorder.back": "Vissza"
 }

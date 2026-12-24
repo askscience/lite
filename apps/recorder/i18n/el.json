@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Αναπαραγωγή της τελευταίας ηχογράφησης",
   "plugin.recorder.widget.open": "Άνοιγμα στην Εγγραφή",
   "plugin.recorder.widget.untitled": "Φωνητική σημείωση",
-  "plugin.recorder.widget.last": "Τελευταία ηχογράφηση"
+  "plugin.recorder.widget.last": "Τελευταία ηχογράφηση",
+  "recorder.back": "Πίσω"
 }

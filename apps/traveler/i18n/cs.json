@@ -151,5 +151,6 @@
   "lite.traveler.months": "led,úno,bře,dub,kvě,čen,čec,srp,zář,říj,lis,pro",
   "lite.traveler.ago.minutes": "před {n} min",
   "lite.traveler.ago.hours": "před {n} h",
-  "lite.traveler.ago.days": "před {n} dny"
+  "lite.traveler.ago.days": "před {n} dny",
+  "plugin.traveler.explore.categories": "Kategorie"
 }

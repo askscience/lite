@@ -4,38 +4,42 @@
 //! of preview, and the star and attachment marks. Rows are laid out in a
 //! fixed height, so the list of a large folder costs nothing to lay out;
 //! only the rows on screen are drawn. Pages of 60 load as the list nears its
-//! end. While stacked (compact) the list has a bar with Back and the folder.
+//! end. The folder's name and how many there are stand over them.
 
 use chrono::Utc;
 use lite_mail_core::cache::{self, Filter};
-use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
+use lite_ui::canvas::{clipped, fill_circle, fill_rrect};
 use lite_ui::color::fade;
-use lite_ui::{data, editorial, i18n, panes, theme, Canvas, Weight, R};
+use lite_ui::parts::{self, PageTitle, ROW_PAD, SMALL};
+use lite_ui::text::baseline;
+use lite_ui::{data, head, i18n, icon, theme, top, Canvas, Weight, R};
 
 use crate::model::{self};
-use crate::{icons, t, Hit, Mail, Pane};
+use crate::{t, Hit, Mail};
 
-pub const ROW_H: f32 = 76.0;
-const PAD_X: f32 = 16.0;
-const BAR_MID: f32 = crate::BAR / 2.0;
+pub const ROW_H: f32 = 78.0;
+const AVATAR: f32 = 40.0;
+/// The lines of a row, from its top: their middles.
+const LINES: [f32; 3] = [20.0, 40.0, 59.0];
 
 #[derive(Default)]
 pub struct ListLay {
     pub height: f32,
-    /// The empty state's text height (0 with rows).
-    pub empty_h: f32,
+    title: PageTitle,
 }
 
 impl Mail {
     pub fn layout_list(&mut self) {
-        let b = self.lay.list_body;
-        let mut l = ListLay { height: self.rows.len() as f32 * ROW_H, empty_h: 0.0 };
-        if self.rows.is_empty() {
-            let (_, body) = self.empty_texts();
-            l.empty_h = self.empty.layout(&self.text, &body, (b.2 - 32.0).max(40.0));
-            l.height = l.empty_h + 80.0;
-        }
-        self.list_scroll.layout(l.height + if self.rows.is_empty() { 0.0 } else { 8.0 }, b.3);
+        let a = self.lay.list;
+        let pad = parts::page_pad(a.2);
+        let mut l = ListLay { height: self.rows.len() as f32 * ROW_H, ..ListLay::default() };
+        // The folder, or the search.
+        let size = if !self.lay.stacked && self.open.is_some() { 26.0 } else { parts::title_size(a.2) };
+        let count = if self.total > 0 && self.query.is_empty() { model::messages_label(self.total) } else { String::new() };
+        l.title.layout(&self.text, (a.0 + pad, top::H + 14.0, (a.2 - 2.0 * pad).max(40.0)), size, &self.list_title(), &count, 0);
+        let y = (top::H + 14.0 + l.title.h + 14.0).round();
+        self.lay.list_body = (a.0, y, a.2, (a.1 + a.3 - y).max(0.0));
+        self.list_scroll.layout(l.height + if self.rows.is_empty() { 0.0 } else { 12.0 }, self.lay.list_body.3);
         self.list = l;
     }
 
@@ -61,13 +65,14 @@ impl Mail {
         let b = self.lay.list_body;
         let off = self.list_scroll.offset();
         let first = (off / ROW_H).floor().max(0.0) as usize;
+        let inset = parts::page_pad(b.2) - ROW_PAD;
         let mut out = Vec::new();
         for i in first..self.rows.len() {
             let y = b.1 + i as f32 * ROW_H - off;
             if y > b.1 + b.3 {
                 break;
             }
-            out.push((i, (b.0, y, b.2, ROW_H)));
+            out.push((i, (b.0 + inset, y, b.2 - 2.0 * inset, ROW_H)));
         }
         out
     }
@@ -79,8 +84,10 @@ impl Mail {
     }
 
     /// The title of the list: the folder, or the search.
-    fn list_title(&self) -> String {
-        if self.folder == cache::STARRED {
+    pub fn list_title(&self) -> String {
+        if !self.query.is_empty() {
+            self.query.clone()
+        } else if self.folder == cache::STARRED {
             t("plugin.mail.folder.starred").to_string()
         } else {
             model::folder_label(&self.folder)
@@ -90,11 +97,6 @@ impl Mail {
     pub fn paint_list(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let l = self.lay.list;
         let b = self.lay.list_body;
-        let bar = self.lay.list_bar;
-        let stacked = self.lay.stacked;
-        if stacked {
-            hits.push(((bar.0 + 4.0, bar.1 + 7.0, 44.0, 32.0), Hit::Back(Pane::List)));
-        }
         let vis = self.list_visible();
         for &(i, r) in &vis {
             let top = r.1.max(b.1);
@@ -107,35 +109,24 @@ impl Mail {
             return;
         }
         let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-        if stacked && cv.visible(bar.0, bar.1, bar.2, bar.3) {
-            panes::back_button(cv, bar.0 + 26.0, bar.1 + BAR_MID, self.fx.get(Hit::Back(Pane::List)));
-            let x = bar.0 + 52.0;
-            let title = self.list_title();
-            let mut right = bar.0 + bar.2 - 16.0;
-            if self.total > 0 {
-                right = self.text.draw_right(cv, &self.total.to_string(), right, (bar.1 + BAR_MID + 11.0 * 0.36).round(), 11.0, Weight::Mono, muted) - 10.0;
-            }
-            self.text.draw_fit(cv, &title, x, (bar.1 + BAR_MID + 15.0 * 0.36).round(), 15.0, Weight::Medium, fg, (right - x).max(0.0));
-            editorial::hairline(cv, bar.0, bar.1 + bar.3 - 1.0, bar.2);
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
+        if self.lay.stacked || self.open.is_none() {
+            head::tone_down(cv, (l.0, l.1, l.2, 280.0));
         }
-        if !cv.visible(b.0, b.1, b.2, b.3) {
-            return;
-        }
+        self.list.title.paint(cv, &mut self.text, 0.0);
         if self.rows.is_empty() {
             let (title, body) = self.empty_texts();
-            let off = self.list_scroll.offset();
-            let icon: lite_ui::icons::IconFn = if self.filter == Filter::Flagged { icons::star } else { icons::mail };
-            let Mail { empty, text, list, .. } = self;
-            clipped(cv, b, |cv| {
-                let r = (b.0 + 16.0, b.1 + 40.0 - off, b.2 - 32.0, list.empty_h);
-                empty.paint(cv, text, r, icon, &title, &body);
-            });
+            let icon = if !self.query.is_empty() {
+                "ui/search"
+            } else if self.filter == Filter::Flagged || self.folder == cache::STARRED {
+                "ui/star"
+            } else {
+                "ui/mail"
+            };
+            self.empty.paint_in(cv, &mut self.text, b, icon, &title, &body);
             return;
         }
         let now = Utc::now();
-        let sel = data::selected_fill();
-        let line = th.color("control.separator");
         let selected = self.selected.clone();
         let threads = self.threads;
         let Mail { rows, text, fx, list_scroll, .. } = self;
@@ -145,54 +136,52 @@ impl Mail {
                     continue;
                 }
                 let row = &rows[i];
-                if selected.as_ref().is_some_and(|s| s.0 == row.folder && s.1 == row.id) {
-                    fill_rect(cv, r.0, r.1, r.2, r.3, sel);
-                } else {
-                    lite_ui::widgets::highlight(cv, r, 0.0, 0.06, fx.get(Hit::Row(i as u32)));
-                }
-                fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
+                let on = selected.as_ref().is_some_and(|s| s.0 == row.folder && s.1 == row.id);
+                data::row_ground(cv, r, on, fx.get(Hit::Row(i as u32)));
                 let unread = row.unread();
-                let x = r.0 + PAD_X + 12.0;
-                let right = r.0 + r.2 - PAD_X;
-                // Line 1: the dot, the sender (and the conversation's size), the time.
-                let y1 = r.1 + 22.0;
+                let from = if row.from.trim().is_empty() { t("plugin.mail.list.unknownSender") } else { row.from.as_str() };
+                let right = r.0 + r.2 - ROW_PAD;
+                let [y1, y2, y3] = LINES.map(|y| r.1 + y);
+                let at = |mid: f32, size: f32| baseline(mid - 10.0, 20.0, size);
+                data::avatar(cv, text, r.0 + ROW_PAD + AVATAR / 2.0, r.1 + r.3 / 2.0, AVATAR, from, &data::initials(from), None);
+                let x = r.0 + ROW_PAD + AVATAR + 14.0;
+                // Line 1: the sender (and the conversation's size), the time, the dot.
+                let mut end = right;
                 if unread {
-                    fill_circle(cv, r.0 + PAD_X + 2.5, y1, 3.5, accent);
+                    fill_circle(cv, right - 4.0, y1, 4.0, accent);
+                    end -= 16.0;
                 }
                 let when = model::format_when(&row.date, now);
-                let tx = text.draw_right(cv, &when, right, (y1 + 11.0 * 0.36).round(), 11.0, Weight::Mono, muted);
-                let from = if row.from.trim().is_empty() { t("plugin.mail.list.unknownSender") } else { row.from.as_str() };
-                let weight = if unread { Weight::Medium } else { Weight::Regular };
+                let tx = text.draw_right(cv, &when, end, at(y1, SMALL), SMALL, Weight::Regular, muted);
+                let weight = if unread { Weight::Bold } else { Weight::Medium };
                 let mut room = (tx - 10.0 - x).max(0.0);
                 let count = if threads && row.thread_count > 1 { Some(row.thread_count.to_string()) } else { None };
                 if let Some(c) = &count {
-                    room -= text.width(c, 10.5, Weight::Mono) + 16.0;
+                    room -= text.width(c, 11.0, Weight::Medium) + 18.0;
                 }
-                let end = text.draw_fit(cv, from, x, (y1 + 14.0 * 0.36).round(), 14.0, weight, fg, room.max(0.0));
+                let end = text.draw_fit(cv, from, x, at(y1, 14.0), 14.0, weight, if on { accent } else { fg }, room.max(0.0));
                 if let Some(c) = &count {
-                    let w = text.width(c, 10.5, Weight::Mono) + 10.0;
+                    let w = text.width(c, 11.0, Weight::Medium) + 12.0;
                     let bx = end + 6.0;
-                    fill_rrect(cv, bx, y1 - 8.0, w, 16.0, 8.0, theme::current().color("control.search"));
-                    text.draw_center(cv, c, bx + w / 2.0, (y1 + 10.5 * 0.36).round(), 10.5, Weight::Mono, muted);
+                    fill_rrect(cv, bx, y1 - 8.0, w, 16.0, 8.0, theme::current().color("control.button_secondary"));
+                    text.draw_center(cv, c, bx + w / 2.0, at(y1, 11.0), 11.0, Weight::Medium, muted);
                 }
                 // Line 2: the subject; the star and the attachment at the right.
-                let y2 = r.1 + 42.0;
                 let mut marks = right;
                 if row.starred() {
-                    icons::star(cv, marks - 6.0, y2, 13.0, accent);
+                    icon::draw(cv, "ui/star", marks - 7.0, y2, 14.0, accent);
                     marks -= 20.0;
                 }
                 if row.has_attachment {
-                    lite_ui::icon::draw(cv, "ui/file", marks - 6.0, y2, 13.0, muted);
+                    icon::draw(cv, "ui/file", marks - 7.0, y2, 14.0, muted);
                     marks -= 20.0;
                 }
                 let subject = if row.subject.trim().is_empty() { t("plugin.mail.list.noSubject") } else { row.subject.as_str() };
-                let color = if unread { fg } else { fade(fg, 0.85) };
-                text.draw_fit(cv, subject, x, (y2 + 13.0 * 0.36).round(), 13.0, weight, color, (marks - 4.0 - x).max(0.0));
+                let (weight, color) = if unread { (Weight::Medium, fg) } else { (Weight::Regular, fade(fg, 0.85)) };
+                text.draw_fit(cv, subject, x, at(y2, 13.5), 13.5, weight, color, (marks - 4.0 - x).max(0.0));
                 // Line 3: the preview.
                 if !row.snippet.is_empty() {
-                    let y3 = r.1 + 60.0;
-                    text.draw_fit(cv, &row.snippet, x, (y3 + 12.0 * 0.36).round(), 12.0, Weight::Regular, muted, (right - x).max(0.0));
+                    text.draw_fit(cv, &row.snippet, x, at(y3, SMALL), SMALL, Weight::Regular, muted, (right - x).max(0.0));
                 }
             }
         });

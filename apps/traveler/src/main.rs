@@ -50,7 +50,6 @@ use lite_ui::autocomplete::Autocomplete;
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::clipboard::Clipboard;
 use lite_ui::column::Column;
-use lite_ui::compact::{Align, Toolbar};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::Toast;
 use lite_ui::field::TextField;
@@ -59,6 +58,7 @@ use lite_ui::menu::ContextMenu;
 use lite_ui::panes::PaneStack;
 use lite_ui::tiny_skia::Color;
 use lite_ui::pinned::{TagGroup, Pinned, Tag};
+use lite_ui::top::Top;
 use lite_ui::{i18n, theme, Canvas, Key, Text, R};
 
 use map::{Ask, MapWorker};
@@ -131,6 +131,8 @@ pub enum Hit {
     SearchClear,
     /// The magnifier of a narrow window.
     SearchOpen,
+    /// The categories, from the top.
+    Tags,
     Style,
     Settings,
     Voice,
@@ -302,7 +304,7 @@ pub struct Traveler {
     pub stats: serde_json::Value,
 
     pub panes: PaneStack<Pane>,
-    pub bar: Toolbar<Hit>,
+    pub strip: Top<Hit>,
     pub col: Column<Hit>,
     /// The categories behind the button beside the search, and the ones the
     /// user pinned.
@@ -310,10 +312,7 @@ pub struct Traveler {
     /// Where the panel and the map start: under the bar, and in a narrow
     /// window under the line of tags.
     pub top: f32,
-    pub tabs_r: R,
-    pub tabs_labels: bool,
     pub search_r: Option<R>,
-    pub search_btn: Option<R>,
     pub search_open: bool,
     pub panel_r: R,
     pub map_r: R,
@@ -950,7 +949,8 @@ impl Traveler {
     fn open_window(&mut self, cx: &mut Cx<Self>) {
         if self.win.is_none() {
             let win = cx.open_window(window_spec());
-            cx.set_window_controls(win, Some(view::BAR / 2.0));
+            cx.set_window_controls(win, Some(lite_ui::top::CY));
+            cx.set_tint(win, Some(view::OWN));
             self.win = Some(win);
             (self.w, self.h) = (0.0, 0.0);
         }
@@ -1406,14 +1406,11 @@ fn main() {
             track: None,
             stats: serde_json::Value::Null,
             panes: PaneStack::new(&[Pane::Map, Pane::Panel]),
-            bar: Toolbar::new(Align::End),
+            strip: Top::default(),
             col: Column::default(),
             tags: Pinned::new(APP, true),
             top: view::BAR,
-            tabs_r: (0.0, 0.0, 0.0, 0.0),
-            tabs_labels: false,
             search_r: None,
-            search_btn: None,
             search_open: false,
             panel_r: (0.0, 0.0, 0.0, 0.0),
             map_r: (0.0, 0.0, 0.0, 0.0),

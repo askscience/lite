@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} och {count} till",
   "store.notify.more.other": "{names} och {count} till",
   "store.auth.noAgent": "Lösenordsfrågan körs inte, så inget ändrades. Logga ut och in igen och försök sedan på nytt.",
-  "store.auth.timeout": "Inget lösenord angavs i tid, så inget ändrades."
+  "store.auth.timeout": "Inget lösenord angavs i tid, så inget ändrades.",
+  "store.back": "Tillbaka"
 }

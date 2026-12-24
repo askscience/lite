@@ -151,5 +151,6 @@
   "lite.traveler.months": "січ,лют,бер,кві,тра,чер,лип,сер,вер,жов,лис,гру",
   "lite.traveler.ago.minutes": "{n} хв тому",
   "lite.traveler.ago.hours": "{n} год тому",
-  "lite.traveler.ago.days": "{n} дн. тому"
+  "lite.traveler.ago.days": "{n} дн. тому",
+  "plugin.traveler.explore.categories": "Категорії"
 }

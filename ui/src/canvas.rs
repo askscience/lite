@@ -628,10 +628,17 @@ pub fn fill_rect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, color: Color) 
     }
 }
 
+/// `v` on the grid the rasterizer counts on (1/256 px). Points on it add up exactly, so a
+/// curve has the same edge wherever a scroll puts it.
+fn fine(v: f32) -> f32 {
+    (v * 256.0 + 0.502).floor() / 256.0
+}
+
 pub fn rrect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
-    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    let (x, y, w, h) = (fine(x), fine(y), fine(w), fine(h));
+    let r = fine(r.min(w / 2.0).min(h / 2.0).max(0.0)).min(w / 2.0).min(h / 2.0);
     // Cubic corners (kappa) look rounder than quadratics at the same cost.
-    let k = r * 0.447_715;
+    let k = fine(r * 0.447_715);
     let mut pb = PathBuilder::new();
     pb.move_to(x + r, y);
     pb.line_to(x + w - r, y);
@@ -665,7 +672,7 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
         blend_px(cv, x0, y0 + rd, x1 - x0, y1 - y0 - 2 * rd, color);
         blend_px(cv, x0 + rd, y0, x1 - x0 - 2 * rd, rd, color);
         blend_px(cv, x0 + rd, y1 - rd, x1 - x0 - 2 * rd, rd, color);
-        let (r, k) = (rd as f32 / s, rd as f32 / s * 0.447_715);
+        let (r, k) = (rd as f32 / s, fine(rd as f32 / s * 0.447_715));
         let (l, t, e, b) = (x0 as f32 / s + r, y0 as f32 / s + r, x1 as f32 / s - r, y1 as f32 / s - r);
         for (cx, cy, sx, sy) in [(l, t, -1.0, -1.0), (e, t, 1.0, -1.0), (l, b, -1.0, 1.0), (e, b, 1.0, 1.0)] {
             if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
@@ -691,7 +698,7 @@ pub fn fill_circle(cv: &mut Canvas, cx: f32, cy: f32, r: f32, color: Color) {
     if !cv.visible(cx - r - 1.0, cy - r - 1.0, 2.0 * r + 2.0, 2.0 * r + 2.0) {
         return;
     }
-    if let Some(path) = PathBuilder::from_circle(cx, cy, r) {
+    if let Some(path) = rrect_path(cx - r, cy - r, 2.0 * r, 2.0 * r, r) {
         cv.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
     }
 }
@@ -730,17 +737,18 @@ fn ring_parts(cv: &mut Canvas, (x, y, w, h, r): (f32, f32, f32, f32, f32), inner
     for (x, y, w, h) in [(x + r, y, w - 2.0 * r, d), (x + r, y + h - d, w - 2.0 * r, d), (x, y + r, d, h - 2.0 * r), (x + w - d, y + r, d, h - 2.0 * r)] {
         fill_rect(cv, x, y, w, h, color);
     }
-    const K: f32 = 0.447_715;
+    // The control points stand on the rasterizer's grid, see [`fine`].
+    let (ko, ki) = (fine(r * 0.447_715), fine(ri * 0.447_715));
     for (cx, cy, sx, sy) in [(x + r, y + r, -1.0, -1.0), (x + w - r, y + r, 1.0, -1.0), (x + r, y + h - r, -1.0, 1.0), (x + w - r, y + h - r, 1.0, 1.0)] {
         if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
             continue;
         }
         let at = |a: f32, b: f32| (cx + sx * a, cy + sy * b);
         let mut pb = PathBuilder::new();
-        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(r, 0.0), at(r, r * (1.0 - K)), at(r * (1.0 - K), r), at(0.0, r));
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(r, 0.0), at(r, r - ko), at(r - ko, r), at(0.0, r));
         pb.move_to(ax, ay);
         pb.cubic_to(bx, by, px, py, qx, qy);
-        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(0.0, ri), at(ri * (1.0 - K), ri), at(ri, ri * (1.0 - K)), at(ri, 0.0));
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(0.0, ri), at(ri - ki, ri), at(ri, ri - ki), at(ri, 0.0));
         pb.line_to(ax, ay);
         pb.cubic_to(bx, by, px, py, qx, qy);
         pb.close();

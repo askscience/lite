@@ -57,7 +57,7 @@ use lite_studio_core::MIGRATIONS;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::chrome::{self, MenuEntry};
-use lite_ui::compact::{self, Align, Toolbar};
+use lite_ui::compact;
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::fader::Meter;
 use lite_ui::feedback::Toast;
@@ -66,6 +66,8 @@ use lite_ui::keys::Key;
 use lite_ui::menu::{ContextMenu, Menu};
 use lite_ui::panes::PaneStack;
 use lite_ui::timeline::Scale;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Text, R};
 
 use ui::{Hit, Owner, View, F, M, S};
@@ -74,8 +76,11 @@ use work::{Measure, Worker};
 pub const APP: &str = "lite-studio";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
-pub const BAR: f32 = 46.0;
-pub const FOOTER: f32 = 22.0;
+pub const BAR: f32 = top::H;
+/// The player at the foot.
+pub const FOOTER: f32 = 52.0;
+/// The app's own tint.
+const OWN: Tint = Tint::new(310.0, 0.04);
 /// A project that has a name saves itself this long after the last edit.
 const AUTOSAVE: Duration = Duration::from_secs(3);
 
@@ -378,7 +383,8 @@ pub struct Studio {
     pub views: [View; VIEWS.len()],
     /// Something changed since the views were laid out.
     pub stale: bool,
-    pub tools: Toolbar<Hit>,
+    pub top: Top<Hit>,
+    /// The project's title in the top, and the player at the foot.
     pub bar_items: Vec<ui::Item>,
     pub scale: Scale,
     pub auto_open: HashSet<String>,
@@ -702,9 +708,8 @@ fn main() {
     lite_studio_core::rt::give_way(2);
     app::run(APP, move |cx: &mut Cx<Studio>| {
         let win = cx.open_window(WindowSpec { app_id: APP, title: "Studio".into(), size: (1120, 720), min_size: (320, 420) });
-        cx.set_window_controls(win, Some(BAR / 2.0));
-        let mut tools = Toolbar::new(Align::End);
-        (tools.gap, tools.icon_w, tools.icon_size) = (0.0, 32.0, 18.0);
+        cx.set_window_controls(win, Some(top::CY));
+        cx.set_tint(win, Some(OWN));
         let mut s = Studio {
             win,
             w: 0.0,
@@ -756,7 +761,7 @@ fn main() {
             songs: song::Songs::new(),
             views: Default::default(),
             stale: false,
-            tools,
+            top: Top::default(),
             bar_items: Vec::new(),
             scale: Scale::new(28.0),
             auto_open: HashSet::new(),

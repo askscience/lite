@@ -151,5 +151,6 @@
   "lite.traveler.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
   "lite.traveler.ago.minutes": "prieš {n} min.",
   "lite.traveler.ago.hours": "prieš {n} val.",
-  "lite.traveler.ago.days": "prieš {n} d."
+  "lite.traveler.ago.days": "prieš {n} d.",
+  "plugin.traveler.explore.categories": "Kategorijos"
 }

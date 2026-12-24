@@ -23,7 +23,6 @@ use lite_capture_core::editor::project::{self, Clip, Media, Project, Track};
 use lite_capture_core::editor::speech::{Service, Settings};
 use lite_capture_core::editor::summary::{self, Said};
 use lite_capture_core::editor::{ops, transcribe};
-use lite_ui::button::ButtonKind;
 use lite_ui::column::Column;
 use lite_ui::compact::Action;
 use lite_ui::keys::{code, Key};
@@ -592,26 +591,42 @@ impl Editor {
 
     // ---------- the bar ----------
 
-    pub fn actions(&self) -> Vec<Action<'static, Ed>> {
-        use crate::icons as i;
+    /// Undo, import, a caption and the assistant; the tools too when they have no room
+    /// beside the transport, or with `all`, which adds the export.
+    pub fn actions(&self, all: bool) -> Vec<Action<'static, Ed>> {
         let tr = i18n::t;
         let mut v = vec![
-            Action::icon(Ed::Undo, i::undo, tr("plugin.capture.editor.undo")).keep(),
-            Action::icon(Ed::Import, i::plus, tr("plugin.capture.editor.import")).keep().disabled(self.working > 0),
-            Action::icon(Ed::Caption, i::text, tr("plugin.capture.editor.addCaption")),
+            Action::named(Ed::Undo, "ui/undo", tr("plugin.capture.editor.undo")),
+            Action::named(Ed::Import, "ui/plus", tr("plugin.capture.editor.import")).disabled(self.working > 0),
+            Action::named(Ed::Caption, "ui/type", tr("plugin.capture.editor.addCaption")),
+            Action::named(Ed::Ai, "ui/magic-wand", tr("plugin.capture.editor.ai")).active(self.side == Side::Ai),
         ];
-        let icons: [lite_ui::icons::IconFn; 6] = [i::pointer, i::scissors, i::ripple, i::roll, i::slip, i::slide];
-        for ((tool, _, name), icon) in TOOLS.into_iter().zip(icons) {
-            v.push(Action::icon(Ed::Tool(tool), icon, tr(name)).active(self.tool == tool));
+        if all || !self.lay.tools {
+            for (k, icon, name, on) in self.tools() {
+                v.push(Action::named(k, icon, name).active(on).in_menu());
+            }
         }
-        v.push(Action::icon(Ed::Snap, i::magnet, tr("plugin.capture.tool.snap")).active(self.snap));
-        v.push(Action::icon(Ed::Ai, i::wand, tr("plugin.capture.editor.ai")).active(self.side == Side::Ai));
-        v.push(if self.exporting() {
-            Action::button(Ed::Export, tr("plugin.capture.cancel"), ButtonKind::Secondary).with_icon(i::close).keep()
-        } else {
-            Action::button(Ed::Export, tr("plugin.capture.export.label"), ButtonKind::Primary).with_icon(i::download).keep().disabled(self.p.duration() <= 0.0)
-        });
+        if let Some((icon, name)) = self.export_key().filter(|_| all) {
+            v.push(Action::named(Ed::Export, icon, name));
+        }
         v
+    }
+
+    /// The tools of the timeline and the snap: key, icon, name, whether it is on.
+    fn tools(&self) -> Vec<(Ed, &'static str, &'static str, bool)> {
+        const ICONS: [&str; 6] = ["ui/cursor", "ui/scissors", "ui/ripple", "ui/roll", "ui/slip", "ui/slide"];
+        let mut v: Vec<_> = TOOLS.into_iter().zip(ICONS).map(|((tool, _, name), icon)| (Ed::Tool(tool), icon, i18n::t(name), self.tool == tool)).collect();
+        v.push((Ed::Snap, "ui/magnet", i18n::t("plugin.capture.tool.snap"), self.snap));
+        v
+    }
+
+    /// The key button of the top: the export, or what stops it.
+    pub fn export_key(&self) -> Option<(&'static str, &'static str)> {
+        if self.exporting() {
+            Some(("ui/close", i18n::t("plugin.capture.cancel")))
+        } else {
+            (self.p.duration() > 0.0).then(|| ("ui/download", i18n::t("plugin.capture.export.label")))
+        }
     }
 
     /// The title, with how far an export is.

@@ -151,5 +151,6 @@
   "lite.traveler.months": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
   "lite.traveler.ago.minutes": "{n} min sitten",
   "lite.traveler.ago.hours": "{n} t sitten",
-  "lite.traveler.ago.days": "{n} pv sitten"
+  "lite.traveler.ago.days": "{n} pv sitten",
+  "plugin.traveler.explore.categories": "Luokat"
 }

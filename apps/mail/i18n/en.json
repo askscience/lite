@@ -210,5 +210,6 @@
   "plugin.mail.date.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
   "plugin.mail.date.short": "{month} {day}",
   "plugin.mail.date.year": "{month} {day}, {year}",
-  "plugin.mail.date.full": "{month} {day}, {year}, {time}"
+  "plugin.mail.date.full": "{month} {day}, {year}, {time}",
+  "mail.back": "Back"
 }

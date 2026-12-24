@@ -1,6 +1,5 @@
-//! The reader (LiteAura's `mail-reader`): the message bar (Reply, Forward,
-//! Archive, Delete, Star, More, Close) and the message: MESSAGE as an
-//! eyebrow, the subject, "sender · date", the From, To, Cc and Date rows,
+//! The reader (LiteAura's `mail-reader`): the message with its subject as the
+//! head and Reply, Forward, Archive, Delete, Star and More in it, To and Cc,
 //! the remote-content bar while pictures from the web are held back, the
 //! body as rich text (see `body`), the attachments with Open and Save to
 //! Downloads, and the rest of the conversation, folded, under
@@ -8,25 +7,29 @@
 
 use std::collections::HashMap;
 
-use lite_ui::button::{tool_button, Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::button::{Button, ButtonKind, IconButton, ICON};
+use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::head::{self, Content, HeadAction, Kind};
+use lite_ui::parts::{self, SMALL};
 use lite_ui::richtext::{self, Block, Doc, Layout};
-use lite_ui::{editorial, i18n, panes, theme, Canvas, Text, Weight, R};
+use lite_ui::text::baseline;
+use lite_ui::{i18n, media, theme, top, Canvas, Weight, R};
 use serde_json::Value as Json;
 
 use crate::body::{self, Body};
 use crate::images::{Fit, Req};
 use crate::model::{self, Row};
-use crate::{icons, t, Bar, Hit, Mail, Pane};
+use crate::{icons, t, Act, Hit, Mail, Pane};
 
 /// Body text size.
 pub const BASE: f32 = 15.0;
 const MAX_COL: f32 = 760.0;
-const DETAIL_H: f32 = 20.0;
-const ATT_H: f32 = 40.0;
-const ITEM_H: f32 = 54.0;
-const BANNER_H: f32 = 44.0;
-const BAR_MID: f32 = crate::BAR / 2.0;
+const ATT_H: f32 = 48.0;
+const ITEM_H: f32 = 60.0;
+const BANNER_H: f32 = 48.0;
+const GAP: f32 = 8.0;
+/// The least height of the head.
+const HEAD_H: f32 = 220.0;
 
 #[derive(Clone, Debug)]
 pub struct Attachment {
@@ -52,10 +55,10 @@ pub struct ThreadItem {
 pub struct Head {
     pub x: f32,
     pub col: f32,
-    pub title: Vec<String>,
-    pub title_size: f32,
-    pub title_y: f32,
-    pub meta_y: f32,
+    /// The subject, who it is from and what can be done with it.
+    pub top: head::Head,
+    /// What the head's buttons do.
+    pub acts: Vec<Hit>,
     pub details_y: f32,
     pub banner_y: Option<f32>,
     /// The remote-content bar's height: one row, or two when its text and
@@ -154,8 +157,6 @@ impl Open {
         o.seen = m["seen"].as_bool().unwrap_or(true);
         o.flagged = m["flagged"].as_bool().unwrap_or(false);
         o.answered = m["answered"].as_bool().unwrap_or(false);
-        let from_full = model::joined(&m["from"]);
-        o.details.push(("plugin.mail.reader.fromLabel", from_full));
         let to = model::joined(&m["to"]);
         if !to.is_empty() {
             o.details.push(("plugin.mail.reader.toLabel", to));
@@ -163,10 +164,6 @@ impl Open {
         let cc = model::joined(&m["cc"]);
         if !cc.is_empty() {
             o.details.push(("plugin.mail.compose.cc", cc));
-        }
-        let date = model::format_full_date(&o.date);
-        if !date.is_empty() {
-            o.details.push(("plugin.mail.reader.dateLabel", date));
         }
         o.html = m["html"].as_str().unwrap_or("").to_string();
         o.text = m["text"].as_str().unwrap_or("").to_string();
@@ -262,41 +259,27 @@ impl Open {
     }
 }
 
-/// `s` wrapped in `max` px, at most `lines` lines.
-fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, lines: usize) -> Vec<String> {
-    let mut spans = Vec::new();
-    text.wrap(s, size, w, max, &mut spans);
-    let mut out: Vec<String> = spans.iter().take(lines).map(|&(a, b)| s[a..b].trim_end().to_string()).collect();
-    if spans.len() > lines && lines > 0 {
-        let rest = s[spans[lines - 1].0..].trim();
-        if let Some(last) = out.last_mut() {
-            *last = text.fit(rest, size, w, max);
-        }
-    }
-    out
-}
-
 impl Mail {
     pub fn layout_reader(&mut self) {
-        let b = self.lay.reader_body;
+        let b = self.lay.reader;
+        let actions = self.message_actions();
         let Some(o) = &mut self.open else {
             self.reader_scroll.layout(0.0, b.3);
             return;
         };
-        let pad = (b.2 * 0.05).clamp(16.0, 40.0);
-        let col = (b.2 - 2.0 * pad).clamp(120.0, MAX_COL).floor();
-        let mut h = Head { x: ((b.2 - col) / 2.0).round(), col, ..Head::default() };
-        let mut y = 12.0 + 14.0 + 8.0;
-        h.title_size = (b.2 * 0.04).clamp(19.0, 26.0).round();
+        let mut top = std::mem::take(&mut o.head.top);
         let subject = if o.subject.trim().is_empty() { t("plugin.mail.list.noSubject") } else { o.subject.as_str() };
-        h.title = wrap_lines(&self.text, subject, h.title_size, Weight::Medium, col, 8);
-        h.title_y = y;
-        y += h.title.len() as f32 * (lite_ui::theme::text_size(h.title_size) * 1.25).round();
-        y += 6.0;
-        h.meta_y = y;
-        y += 18.0 + 10.0;
-        h.details_y = y;
-        y += o.details.len() as f32 * DETAIL_H + 12.0;
+        let from = if o.from.trim().is_empty() || o.from == o.from_email { o.from_email.clone() } else { format!("{} · {}", o.from, o.from_email) };
+        let eyebrow = model::format_full_date(&o.date);
+        top.x = b.0;
+        let faces = actions.iter().enumerate().map(|(i, a)| if i == 0 { HeadAction::Key(a.1, a.2.to_string()) } else { HeadAction::Round(a.1, a.2.to_string(), a.3) }).collect();
+        let title_size = if b.2 < 700.0 { 26.0 } else { 32.0 };
+        top.layout(&self.text, b.2, &Content { kind: Kind::Plain, eyebrow: &eyebrow, title: subject, title_size, sub: &from, actions: faces, min_height: HEAD_H, ..Content::default() });
+        let pad = parts::page_pad(b.2);
+        let col = (b.2 - 2.0 * pad).clamp(120.0, MAX_COL).floor();
+        let mut y = top.h + 4.0;
+        let mut h = Head { x: pad, col, details_y: y, acts: actions.iter().map(|a| Hit::Act(a.0)).collect(), top, ..Head::default() };
+        y += o.details.len() as f32 * theme::line(parts::PAIR_ROW) + 10.0;
         if o.blocked() > 0 && !o.remote {
             let msg = self.text.width(t("plugin.mail.reader.remoteBlocked"), 12.5, Weight::Regular);
             let show = Button::new(t("plugin.mail.reader.loadRemote"), ButtonKind::Secondary).size(12.5).width(&self.text);
@@ -306,7 +289,7 @@ impl Mail {
             h.banner_y = Some(y);
             y += h.banner_h + 14.0;
         }
-        y += 8.0;
+        y += 4.0;
         h.body_y = y;
         if o.lay_col != col {
             if let Some(body) = &o.body {
@@ -314,7 +297,7 @@ impl Mail {
             }
             for it in &mut o.thread {
                 if it.open {
-                    it.lay = richtext::layout(&it.doc, 14.0, col - 24.0, &self.text);
+                    it.lay = richtext::layout(&it.doc, 14.0, col - 32.0, &self.text);
                 }
             }
             o.lay_col = col;
@@ -326,18 +309,18 @@ impl Mail {
         y += body_h + 20.0;
         h.atts_y = y;
         if !o.attachments.is_empty() {
-            y += o.attachments.len() as f32 * (ATT_H + 6.0) + 14.0;
+            y += o.attachments.len() as f32 * (ATT_H + GAP) + 14.0;
         }
         h.thread_y = y;
         if !o.thread.is_empty() {
-            y += 34.0;
+            y += 38.0;
             for it in &o.thread {
                 h.items.push(y);
                 y += ITEM_H;
                 if it.open {
                     y += it.lay.height + 16.0;
                 }
-                y += 6.0;
+                y += GAP;
             }
         }
         h.height = (y + 48.0).ceil();
@@ -355,7 +338,7 @@ impl Mail {
             return;
         }
         let Some(body) = &o.body else { return };
-        let b = self.lay.reader_body;
+        let b = self.lay.reader;
         let off = self.reader_scroll.offset();
         let (top, bottom) = (off - b.3, off + 2.0 * b.3);
         for (index, r) in o.lay.images() {
@@ -369,12 +352,27 @@ impl Mail {
         }
     }
 
+    /// What the head of the open message can do, the main one first: what, icon, name, on.
+    fn message_actions(&self) -> Vec<(Act, &'static str, &'static str, bool)> {
+        let Some(o) = &self.open else { return Vec::new() };
+        let mut v = vec![(Act::Reply, "ui/reply", t("plugin.mail.reader.reply"), false), (Act::Forward, "ui/forward", t("plugin.mail.reader.forward"), false)];
+        if self.roles.role(&o.folder) != "archive" {
+            v.push((Act::Archive, "ui/archive", t("plugin.mail.reader.archive"), false));
+        }
+        v.extend([
+            (Act::Delete, "ui/trash", t("plugin.mail.reader.delete"), false),
+            (Act::Star, "ui/star", t(if o.flagged { "plugin.mail.reader.unstar" } else { "plugin.mail.reader.star" }), o.flagged),
+            (Act::More, "ui/more", t("plugin.mail.reader.more"), false),
+        ]);
+        v
+    }
+
     /// The attachment buttons of row `r` (window coordinates): Open, Save.
     fn att_buttons(&self, r: R) -> (R, R) {
         let label = t("plugin.mail.reader.openAttachment");
         let w = Button::new(label, ButtonKind::Secondary).size(12.5).width(&self.text);
-        let save = (r.0 + r.2 - 4.0 - 32.0, r.1 + (r.3 - 32.0) / 2.0, 32.0, 32.0);
-        let open = (save.0 - 6.0 - w, r.1 + (r.3 - 30.0) / 2.0, w, 30.0);
+        let save = (r.0 + r.2 - 8.0 - ICON, r.1 + (r.3 - ICON) / 2.0, ICON, ICON);
+        let open = (save.0 - 6.0 - w, r.1 + (r.3 - 32.0) / 2.0, w, 32.0);
         (open, save)
     }
 
@@ -390,27 +388,26 @@ impl Mail {
     }
 
     pub fn paint_reader(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let area = self.lay.reader;
-        let bar = self.lay.reader_bar;
-        let b = self.lay.reader_body;
-        let stacked = self.lay.stacked;
-        if area.2 < 1.0 {
+        let b = self.lay.reader;
+        if b.2 < 1.0 {
             return;
         }
-        if stacked {
-            hits.push(((bar.0 + 4.0, bar.1 + 7.0, 44.0, 32.0), Hit::Back(Pane::Reader)));
-        }
-        for (r, a) in self.reader_bar.hits() {
-            hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Reader))));
-        }
         let off = self.reader_scroll.offset();
-        let inside_body = |r: R| r.1 >= b.1 - 0.5 && r.1 + r.3 <= b.1 + b.3 + 0.5;
+        // Under the bar of a scrolled page there is nothing to press.
+        let from = if self.barred { top::H } else { b.1 };
+        let inside_body = |r: R| r.1 >= from - 0.5 && r.1 + r.3 <= b.1 + b.3 + 0.5;
         // Hits of the content, from the layout.
         let mut att_rows = Vec::new();
         let mut banner = None;
         let mut item_rows = Vec::new();
         if let Some(o) = &self.open {
-            hits.push((b, Hit::Body));
+            hits.push(((b.0, from, b.2, b.1 + b.3 - from), Hit::Body));
+            for (r, h) in o.head.top.actions.iter().zip(&o.head.acts) {
+                let r = (r.0, r.1 + b.1 - off, r.2, r.3);
+                if inside_body(r) {
+                    hits.push((r, *h));
+                }
+            }
             let (ox, oy) = (b.0 + o.head.x, b.1 - off);
             if let Some(by) = o.head.banner_y {
                 let r = (ox, oy + by, o.head.col, o.head.banner_h);
@@ -423,7 +420,7 @@ impl Mail {
                 banner = Some((r, s, tr));
             }
             for k in 0..o.attachments.len() {
-                let r = (ox, oy + o.head.atts_y + k as f32 * (ATT_H + 6.0), o.head.col, ATT_H);
+                let r = (ox, oy + o.head.atts_y + k as f32 * (ATT_H + GAP), o.head.col, ATT_H);
                 let (op, sv) = self.att_buttons(r);
                 for (rr, h) in [(op, Hit::Attachment(k as u16, true)), (sv, Hit::Attachment(k as u16, false))] {
                     if inside_body(rr) {
@@ -434,30 +431,18 @@ impl Mail {
             }
             for (k, &iy) in o.head.items.iter().enumerate() {
                 let r = (ox, oy + iy, o.head.col, ITEM_H);
-                if r.1 + r.3 > b.1 && r.1 < b.1 + b.3 {
-                    let top = r.1.max(b.1);
+                if r.1 + r.3 > from && r.1 < b.1 + b.3 {
+                    let top = r.1.max(from);
                     hits.push(((r.0, top, r.2, (r.1 + r.3).min(b.1 + b.3) - top), Hit::ThreadItem(k as u16)));
                 }
                 item_rows.push(r);
             }
         }
-        if !cv.visible(area.0, area.1, area.2, area.3) {
+        if !cv.visible(b.0, b.1, b.2, b.3) {
             return;
         }
         let th = theme::current();
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        if cv.visible(bar.0, bar.1, bar.2, bar.3) {
-            if stacked {
-                panes::back_button(cv, bar.0 + 26.0, bar.1 + BAR_MID, self.fx.get(Hit::Back(Pane::Reader)));
-            }
-            let acts = self.reader_actions();
-            let fx = &self.fx;
-            self.reader_bar.paint(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Reader)));
-            editorial::hairline(cv, bar.0, bar.1 + bar.3 - 1.0, bar.2);
-        }
-        if !cv.visible(b.0, b.1, b.2, b.3) {
-            return;
-        }
         let remote = self.open.as_ref().is_some_and(|o| o.remote);
         let Mail { open, text, images, fx, empty, reader_scroll, .. } = self;
         let Some(o) = open else {
@@ -468,26 +453,12 @@ impl Mail {
         };
         let h = &o.head;
         let (ox, oy) = (b.0 + h.x, b.1 - off);
-        let search = th.color("control.search");
         clipped(cv, b, |cv| {
-            editorial::eyebrow(cv, text, ox, (oy + 12.0 + 11.0).round(), &t("plugin.mail.reader.eyebrow").to_uppercase(), None);
-            let lh = (lite_ui::theme::text_size(h.title_size) * 1.25).round();
-            for (k, s) in h.title.iter().enumerate() {
-                let y = oy + h.title_y + k as f32 * lh;
-                text.draw(cv, s, ox, (y + lh / 2.0 + h.title_size * 0.36).round(), h.title_size, Weight::Medium, fg);
-            }
-            let when = model::format_full_date(&o.date);
-            let meta = [o.from.as_str(), when.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-            text.draw_fit(cv, &meta, ox, (oy + h.meta_y + 9.0 + 13.0 * 0.36).round(), 13.0, Weight::Medium, muted, h.col);
-            let lw = o.details.iter().map(|(k, _)| text.width(t(k), 11.0, Weight::Mono)).fold(0.0, f32::max) + 12.0;
-            for (k, (label, value)) in o.details.iter().enumerate() {
-                let y = oy + h.details_y + k as f32 * DETAIL_H + DETAIL_H / 2.0;
-                text.draw(cv, &t(label).to_uppercase(), ox, (y + 10.5 * 0.36).round(), 10.5, Weight::Mono, muted);
-                text.draw_fit(cv, value, ox + lw, (y + 12.5 * 0.36).round(), 12.5, Weight::Regular, fg, (h.col - lw).max(0.0));
-            }
-            editorial::hairline(cv, ox, oy + h.details_y + o.details.len() as f32 * DETAIL_H + 6.0, h.col);
+            h.top.paint(cv, text, b.1 - off, None, |i| h.acts.get(i).map_or(0.0, |a| fx.get(*a)));
+            let pairs: Vec<(&str, &str)> = o.details.iter().map(|(k, v)| (t(k), v.as_str())).collect();
+            parts::pairs(cv, text, ox, oy + h.details_y, h.col, parts::PAIR_ROW, &pairs);
             if let Some((r, s, tr)) = banner {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, search);
+                parts::tile(cv, r);
                 let two = r.3 > BANNER_H;
                 let cy = r.1 + BANNER_H / 2.0;
                 icons::image(cv, r.0 + 18.0, cy, 15.0, muted);
@@ -533,35 +504,35 @@ impl Mail {
                 if !cv.visible(r.0, r.1, r.2, r.3) {
                     continue;
                 }
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, search);
+                parts::tile(cv, r);
                 let cy = r.1 + r.3 / 2.0;
-                icons::file(cv, r.0 + 18.0, cy, 15.0, muted);
+                icons::file(cv, r.0 + 21.0, cy, 17.0, muted);
                 let label = t("plugin.mail.reader.openAttachment");
-                text.draw_fit(cv, &o.attachments[k].label, r.0 + 34.0, (cy + 13.0 * 0.36).round(), 13.0, Weight::Medium, fg, (open_r.0 - 8.0 - r.0 - 34.0).max(0.0));
+                text.draw_fit(cv, &o.attachments[k].label, r.0 + 38.0, (cy + 14.0 * 0.36).round(), 14.0, Weight::Medium, fg, (open_r.0 - 8.0 - r.0 - 38.0).max(0.0));
                 Button::new(label, ButtonKind::Secondary).size(12.5).paint(cv, text, open_r, fx.get(Hit::Attachment(k as u16, true)));
-                tool_button(cv, save.0 + 16.0, save.1 + 16.0, 32.0, icons::download, fg, fx.get(Hit::Attachment(k as u16, false)));
+                IconButton::new("ui/download").paint(cv, save, fx.get(Hit::Attachment(k as u16, false)));
             }
             if !o.thread.is_empty() {
                 let ty = oy + h.thread_y;
-                let label = i18n::tf("plugin.mail.reader.conversation", &[("count", &(o.thread.len() + 1).to_string())]).to_uppercase();
-                editorial::eyebrow(cv, text, ox, (ty + 18.0).round(), &label, None);
+                let label = i18n::tf("plugin.mail.reader.conversation", &[("count", &(o.thread.len() + 1).to_string())]);
+                media::heading(cv, text, ox, (ty + 22.0).round(), &label, h.col);
                 for (k, it) in o.thread.iter().enumerate() {
                     let r = item_rows[k];
                     let full = if it.open { (r.0, r.1, r.2, r.3 + it.lay.height + 16.0) } else { r };
                     if !cv.visible(full.0, full.1, full.2, full.3) {
                         continue;
                     }
-                    fill_rrect(cv, full.0, full.1, full.2, full.3, 10.0, search);
-                    lite_ui::widgets::highlight(cv, r, 10.0, 0.06, fx.get(Hit::ThreadItem(k as u16)));
+                    parts::tile(cv, full);
+                    lite_ui::widgets::highlight(cv, r, theme::current().round(16.0), 0.06, fx.get(Hit::ThreadItem(k as u16)));
                     let when = model::format_full_date(&it.date);
-                    let x = r.0 + 14.0;
-                    let right = text.draw_right(cv, &when, r.0 + r.2 - 14.0, (r.1 + 19.0 + 11.0 * 0.36).round(), 11.0, Weight::Mono, muted);
+                    let x = r.0 + 16.0;
+                    let right = text.draw_right(cv, &when, r.0 + r.2 - 16.0, baseline(r.1 + 10.0, 20.0, SMALL), SMALL, Weight::Regular, muted);
                     let from = if it.from.is_empty() { t("plugin.mail.list.unknownSender") } else { it.from.as_str() };
-                    text.draw_fit(cv, from, x, (r.1 + 19.0 + 13.5 * 0.36).round(), 13.5, Weight::Medium, fg, (right - 10.0 - x).max(0.0));
+                    text.draw_fit(cv, from, x, baseline(r.1 + 10.0, 20.0, 14.0), 14.0, Weight::Medium, fg, (right - 10.0 - x).max(0.0));
                     if !it.open {
-                        text.draw_fit(cv, &it.snippet, x, (r.1 + 38.0 + 12.0 * 0.36).round(), 12.0, Weight::Regular, muted, r.2 - 28.0);
+                        text.draw_fit(cv, &it.snippet, x, baseline(r.1 + 31.0, 20.0, SMALL), SMALL, Weight::Regular, muted, r.2 - 32.0);
                     } else {
-                        fill_rect(cv, x, r.1 + r.3 - 6.0, r.2 - 28.0, 1.0, theme::current().color("control.separator"));
+                        fill_rect(cv, x, r.1 + r.3 - 6.0, r.2 - 32.0, 1.0, theme::current().color("control.separator"));
                         let colors = richtext::Colors::current();
                         richtext::paint(cv, text, &it.lay, (x, r.1 + r.3 + 4.0), &colors, |_, _, _| false);
                     }
@@ -576,7 +547,7 @@ impl Mail {
     /// A press on the message: a link opens in the browser.
     pub fn press_body(&mut self, x: f32, y: f32) {
         let Some(o) = &self.open else { return };
-        let b = self.lay.reader_body;
+        let b = self.lay.reader;
         let off = self.reader_scroll.offset();
         let (lx, ly) = (x - b.0 - o.head.x, y - b.1 + off - o.head.body_y);
         let Some(body) = &o.body else { return };

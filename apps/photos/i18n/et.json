@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Eelmisel aastal",
   "plugin.photos.widget.yearsAgo.other": "{n} aastat tagasi",
   "lite.background.set": "Määra taustaks",
-  "settings.appearance.background.updated": "Taustapilt uuendatud"
+  "settings.appearance.background.updated": "Taustapilt uuendatud",
+  "lite.photos.filters": "Filtrid"
 }
