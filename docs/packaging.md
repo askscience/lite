@@ -294,6 +294,25 @@ release binaries costs most of a release, and pushes are many a day; run the
 workflow by hand instead (publish off). Artifacts are kept one day, the signed
 repositories (`site-*`) five.
 
+## One package on its own
+
+[`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:
+
+```sh
+# The package's version raised (apps/<app>/Cargo.toml) and committed to master.
+git push origin HEAD:rehearse/lite-studio-v0.2.6   # optional: the same, publishing nothing
+git tag lite-studio-v0.2.6 && git push origin lite-studio-v0.2.6
+```
+
+It builds that package (with its Atom build), takes the published site, replaces the package in the deb, rpm,
+apk and Atom repositories, signs their indexes again, installs Lite from them on the distributions of a whole
+release and publishes. The other packages stay as they are.
+
+Any package can go this way: every app under `apps/` without being listed anywhere, lite-browser, the games,
+lite-voice, lite-session and lite-icons. A package never published before also gets a new revision of
+`lite-desktop` (same version), so installed systems receive it. A change in a shared library (`ui/`, `core/`)
+reaches only the packages that are built again: publish each, or release all of Lite.
+
 ## SwayFX
 
 `lite-swayfx` is [SwayFX](https://github.com/WillPower3309/swayfx) (sway with

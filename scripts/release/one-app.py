@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Says what a single package release publishes, from its tag.
+
+    scripts/release/one-app.py lite-studio-v0.2.6 [--published SITE]
+
+Prints `app=`, `version=` and `kind=` (how it is built) for the workflow. The tag
+must name the version the source has. Nothing is registered: a new folder under
+apps/ is a package like the others.
+
+With the published site it also prints `only=`, the packages to build: the app,
+and lite-desktop too (`release=` its new packaging revision) when the app was
+never published, so installed systems get it.
+"""
+
+import argparse
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+# How the packages that are not plain static programs are built.
+KINDS = {"lite-browser": "browser", "lite-happywalk": "games", "lite-oorbit": "games", "lite-voice": "voice"}
+FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml"}
+
+
+def toml(path):
+    return tomllib.loads((ROOT / path).read_text())
+
+
+def version_of(app):
+    path = FOLDERS.get(app, f"apps/{app.removeprefix('lite-')}/Cargo.toml")
+    if not (ROOT / path).is_file():
+        sys.exit(f"no package {app}")
+    data = toml(path)
+    found = data.get("package", data).get("version")
+    return path, found
+
+
+def published(site):
+    """{package: (version, release)} of the site's apt repository."""
+    index = (Path(site) / "apt/dists/lite/main/binary-amd64/Packages").read_text()
+    out = {}
+    for block in index.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line and not line.startswith(" "))
+        if "Package" in fields:
+            version, _, release = fields["Version"].rpartition("-")
+            out[fields["Package"]] = (version, int(release))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("tag")
+    ap.add_argument("--published")
+    args = ap.parse_args()
+    m = re.fullmatch(r"(lite-[a-z0-9-]+)-v(\d+\.\d+\.\d+)", args.tag)
+    if not m:
+        sys.exit("a tag like lite-studio-v0.2.6, please")
+    app, version = m.groups()
+    packages = toml("packaging/packages.toml")["package"]
+    if app == "lite-desktop":
+        sys.exit("lite-desktop is the whole release: tag v<version>")
+    if packages.get(app, {}).get("hold"):
+        sys.exit(f"{app} is on hold in packaging/packages.toml")
+    path, found = version_of(app)
+    if found != version:
+        sys.exit(f"the tag says {version}, {path} says {found}")
+    print(f"app={app}\nversion={version}\nkind={KINDS.get(app, 'static')}")
+    if not args.published:
+        return
+    there = published(args.published)
+    only = [app]
+    # What lite-desktop pulls in: every app but servers and the per-distribution ones.
+    desktop = {f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")} - {a for a, k in KINDS.items() if k != "voice"}
+    desktop = {a for a in desktop if not packages.get(a, {}).get("hold") and not packages.get(a, {}).get("server")}
+    if app not in there and app in desktop:
+        missing = sorted(desktop - set(there) - {app})
+        if missing:
+            sys.exit(f"also never published: {', '.join(missing)}. Publish those first, or release all of Lite")
+        source = packages["lite-desktop"]["version"]
+        old, release = there["lite-desktop"]
+        if source != old:
+            sys.exit(f"lite-desktop is {source} here and {old} online: release all of Lite")
+        only.append("lite-desktop")
+        print(f"release={release + 1}")
+    print(f"only={' '.join(only)}")
+
+
+if __name__ == "__main__":
+    main()

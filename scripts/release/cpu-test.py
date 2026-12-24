@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every packaged program on an emulated old processor.
 
-    scripts/release/cpu-test.py DIST x86-64|bonnell
+    scripts/release/cpu-test.py DIST x86-64|bonnell [--one]
 
 DIST holds the archives of scripts/package.sh. Each lite-* program starts under
 qemu-x86_64 with a processor that has only what the build may use. Apps with an
@@ -9,6 +9,9 @@ MCP server also get `initialize`, `tools/list` and every read-only tool that
 needs no argument: that opens their databases and runs their cores. Only an
 illegal instruction fails the test; a tool that answers with an error (no
 network, no compositor) is fine.
+
+--one: DIST holds a single package (publish-one.yml), so nothing is asked of how
+much there is to run; lite-session and lite-icons have no program at all.
 """
 import json
 import os
@@ -84,6 +87,7 @@ def illegal(code, err):
 
 def main():
     dist, cpu = Path(sys.argv[1]), sys.argv[2]
+    one = sys.argv[3:] == ["--one"]
     qemu = [shutil.which("qemu-x86_64") or sys.exit("qemu-x86_64 (qemu-user) is missing"), "-cpu", MODELS[cpu]]
     tmp = Path(tempfile.mkdtemp(prefix="cpu-test-"))
     for a in sorted(dist.glob("lite-*.tar.gz")):
@@ -91,7 +95,7 @@ def main():
             t.extractall(tmp / "root", filter="data")
     bad, called, served = [], 0, 0
     programs = sorted(p for p in (tmp / "root").glob("usr/**/bin/lite-*") if p.read_bytes()[:4] == b"\x7fELF")
-    assert len(programs) > 20, f"only {len(programs)} programs in {dist}"
+    assert one or len(programs) > 20, f"only {len(programs)} programs in {dist}"
     for prog in programs:
         home = tmp / "home" / prog.name
         run = home / "run"
@@ -120,7 +124,7 @@ def main():
             note = "ILLEGAL INSTRUCTION"
         print(f"{prog.name:22} {note} ({time.time() - t0:.0f} s)", flush=True)
     print(f"{len(programs)} programs on {MODELS[cpu]}: {served} servers, {called} tools called, {len(bad)} failed")
-    if served < 15 or called < 20:
+    if not one and (served < 15 or called < 20):
         sys.exit("the test reached too little: fix it before trusting it")
     if bad:
         sys.exit("cannot run on this processor: " + ", ".join(bad))

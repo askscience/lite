@@ -175,6 +175,7 @@ def main():
     ap.add_argument("--format", choices=FORMATS, help="also the per-distribution packages of this format")
     ap.add_argument("--unsigned", action="store_true")
     ap.add_argument("--only", nargs="+", metavar="NAME", help="these packages alone (their archives are enough)")
+    ap.add_argument("--release", type=int, help="the packaging revision of lite-desktop, instead of packages.toml's")
     ap.add_argument("--cpu", choices=["atom"], help="packages built for this processor: they refuse to install on one that cannot run them")
     args = ap.parse_args()
     dist, out = Path(args.dist), Path(args.out)
@@ -196,7 +197,8 @@ def main():
     mtime = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows = []
-    for name in args.only or everything + ["lite-archive-keyring", "lite-desktop"]:
+    names = args.only or everything + ["lite-archive-keyring", "lite-desktop"]
+    for name in (n for n in names if n not in PER_FORMAT):
         p = pkgs.get(name, {})
         version, desc = source_of(name)
         version = p.get("version", version)
@@ -225,6 +227,8 @@ def main():
         # Machine code only in the app packages; the rest is the same on any CPU.
         arch = "amd64" if name in apps or name in extras else "all"
         release = int(p.get("release", 1))
+        if name == "lite-desktop" and args.release:
+            release = args.release
         # What every app needs (fonts, icons), then what this one adds: an app that names
         # its own dependencies still draws text.
         rel = {k: (defaults.get(k, []) if name in apps and name in desktop else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
@@ -269,7 +273,7 @@ def main():
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")
     for name in sorted(PER_FORMAT) if args.format else []:
-        if args.format not in pkgs.get(name, {}).get("formats", FORMATS):
+        if args.format not in pkgs.get(name, {}).get("formats", FORMATS) or (args.only and name not in args.only):
             continue
         rows.append(per_format(name, args.format, pkgs.get(name, {}), dist, out, mtime, args.unsigned))
     (out / "packages.tsv").write_text("\n".join(rows) + "\n")

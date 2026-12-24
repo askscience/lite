@@ -17,6 +17,8 @@
 #   LITE_APK_PUBLIC    likewise for apk (default packaging/lite-packages.rsa.pub)
 #   LITE_GPG_PASSPHRASE  passphrase of the OpenPGP key, if it has one
 #   HOST_UID           when set, the output is given to this user at the end
+#   LITE_BASE          a published site: its repository is kept and only the
+#                      packages in LITE_NFPM_DIR replace theirs (publish-one.yml)
 #
 # Nothing here knows the real keys: the workflow passes them from the
 # repository secrets, local tests pass throwaway keys and their public halves.
@@ -98,11 +100,26 @@ build() { # build <out dir>
     echo "$(ls "$1" | wc -l) packages"
 }
 
+# The repository to start from: empty, or the published one.
+start_from() { # start_from <apt|rpm|apk> <dir>
+    rm -rf "$2"
+    [ -z "${LITE_BASE:-}" ] || { [ -d "$LITE_BASE/$1" ] || die "no $LITE_BASE/$1"; cp -a "$LITE_BASE/$1" "$2"; }
+}
+
+# The published files of the packages about to be built.
+drop_old() { # drop_old <dir> <what follows the name in a file name>
+    while IFS="$(printf '\t')" read -r name _; do
+        find "$1" -type f -name "$name$2" -delete 2>/dev/null || true
+    done < "$CFG/packages.tsv"
+}
+
 case $FMT in
 deb)
     gpg_key
     R="$SITE/apt"
-    rm -rf "$R"
+    start_from apt "$R"
+    drop_old "$R/pool" '_*.deb'
+    rm -rf "$R/dists"
     build "$WORK/debs"
     for f in "$WORK"/debs/*.deb; do
         n=${f##*/}; n=${n%%_*}
@@ -142,11 +159,15 @@ EOF
 rpm)
     gpg_key
     R="$SITE/rpm"
-    rm -rf "$R"
+    start_from rpm "$R"
+    drop_old "$R/packages" '-[0-9]*.rpm'
+    rm -rf "$R/repodata"
     # nfpm signs every package with the key in LITE_RPM_KEY_FILE.
     export LITE_RPM_KEY_FILE="$LITE_GPG_KEY_FILE"
     [ -z "${LITE_GPG_PASSPHRASE:-}" ] || export NFPM_RPM_PASSPHRASE="$LITE_GPG_PASSPHRASE"
-    build "$R/packages"
+    build "$WORK/rpms"
+    mkdir -p "$R/packages"
+    mv "$WORK"/rpms/*.rpm "$R/packages/"
     # Every package must carry a signature rpm accepts with the published key
     # (imported into this throwaway container's rpm database).
     gpg --batch --armor --export "$KEY" > "$WORK/key.asc"
@@ -161,7 +182,9 @@ rpm)
 apk)
     apk_key
     R="$SITE/apk/x86_64"
-    rm -rf "$SITE/apk"
+    start_from apk "$SITE/apk"
+    drop_old "$R" '-[0-9]*.apk'
+    rm -f "$R/APKINDEX.tar.gz"
     # abuild-sign names the signature after the public key next to the private one.
     mkdir -p "$WORK/keys"
     cp "$LITE_APK_KEY_FILE" "$WORK/keys/lite-packages.rsa"
