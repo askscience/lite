@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Ковзання (U): пересуває кліп між сусідами",
   "plugin.capture.editor.range": "Вхід – Вихід",
   "plugin.capture.track.rename": "Двічі клацніть, щоб перейменувати",
+  "lite.capture.track.graphics": "Графіка",
+  "lite.capture.track.captions": "Субтитри",
   "plugin.capture.track.name": "Назва доріжки",
   "plugin.capture.track.solo": "Соло",
   "plugin.capture.track.lock": "Заблокувати",

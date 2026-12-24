@@ -671,6 +671,9 @@ impl Capturer {
             View::Edit => {
                 fill.actions.extend(self.editor_actions(false).into_iter().flatten());
                 fill.new = self.editor.as_ref().and_then(Editor::export_key).map(|(icon, name)| (Hit::Ed(Ed::Export), icon, name));
+                if self.editor.is_none() {
+                    fill.new = Some((Hit::NewProject, "ui/plus", t("plugin.capture.library.newProject")));
+                }
             }
         }
         if self.session.is_some() {

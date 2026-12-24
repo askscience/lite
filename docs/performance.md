@@ -1277,3 +1277,25 @@ commit, read from the protocol log, which costs some of the time itself.
   taken after the first frame; waiting for them cost 80 ms.
 - A wallpaper seen for the first time is read and darkened on a thread, once: about
   2.5 s of CPU for a 3072x1920 PNG on the netbook, while the windows are there already.
+
+## Scrolling in the everyday apps, 0.2.0
+
+2026-12-24, netbook, 1024x600 in a private headless sway, release build of
+51527767911 against 0.1.9. Twenty turns of the wheel down and up over the page; the
+median of a painted frame, the frames shown and the CPU of the whole scroll. Two runs
+each, invented data. At rest none of them uses CPU (Files 0.8 ms a second in one run of six).
+
+| | 0.1.9 | Full colour | Grey |
+|---|---|---|---|
+| Calendar, month and coming days | 17.6 ms, 139 frames, 2,890 ms | 7.6 ms, 200, 1,670 ms | 7.3 ms, 200, 1,675 ms |
+| Contacts, the list | 13.1 ms, 178, 2,590 ms | 5.9 ms, 200, 1,475 ms | 5.8 ms, 200, 1,440 ms |
+| Notes, the open note | 6.0 ms, 199, 1,855 ms | 9.3 ms, 178, 2,170 ms | 8.3 ms, 179, 2,040 ms |
+| Files, the pictures | 15.7 ms, 157, 2,890 ms | 5.9 ms, 200, 2,105 ms | 5.8 ms, 200, 2,095 ms |
+| Settings, a page | 51.0 ms, 60, 3,205 ms | 7.6 ms, 180, 1,965 ms | 6.9 ms, 179, 1,860 ms |
+| Chat, a conversation | 51.0 ms, 60, 3,175 ms | 24.4 ms, 106, 2,850 ms | 13.6 ms, 177, 2,765 ms |
+
+Notes is not the same picture: 0.1.9 opens a note as its source in a narrower pane, now
+it opens as a page to read, over the full width. The chat keeps its tone and the box one
+writes in while the talk goes under them, so both are painted again with each step; grey
+has no tone. Memory (PSS) stays within 2 MB of 0.1.9 in each, 3 MB in Files by the
+thumbnails it holds.

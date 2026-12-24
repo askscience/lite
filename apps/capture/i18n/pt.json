@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Arrastar (U): move um clipe entre os vizinhos",
   "plugin.capture.editor.range": "Entrada – Saída",
   "plugin.capture.track.rename": "Duplo clique para mudar o nome",
+  "lite.capture.track.graphics": "Gráficos",
+  "lite.capture.track.captions": "Legendas",
   "plugin.capture.track.name": "Nome da faixa",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Bloquear",

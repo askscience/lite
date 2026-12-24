@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use lite_capture_core::editor::preview::Ready;
-use lite_capture_core::editor::project::{Clip, Project};
+use lite_capture_core::editor::project::{Clip, Project, Track};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::{fade, rgba};
@@ -29,8 +29,22 @@ const TRANSPORT_H: f32 = 46.0;
 const TOOLS_FROM: f32 = 560.0;
 const TABS_H: f32 = 44.0;
 const RULER_H: f32 = 24.0;
+/// What a track is called: the names every new project has in the window's language, the
+/// ones the person gave as they are.
+pub(super) fn track_name(tr: &Track) -> &str {
+    match (tr.id.as_str(), tr.name.as_str()) {
+        ("v2", "Camera") => t("plugin.capture.camera.label"),
+        ("o1", "Graphics") => t("lite.capture.track.graphics"),
+        ("a1", "Voice") => t("lite.capture.service.voice"),
+        ("a2", "Sound") => t("plugin.capture.audio.label"),
+        ("c1", "Captions") => t("lite.capture.track.captions"),
+        (id, "") => id,
+        (_, name) => name,
+    }
+}
+
 const HEAD_W: f32 = 200.0;
-const HEAD_NARROW: f32 = 132.0;
+const HEAD_NARROW: f32 = 156.0;
 const TOOL: f32 = 28.0;
 /// The strip under the last track where a dropped media makes new ones.
 const NEW_H: f32 = 34.0;
@@ -914,8 +928,7 @@ impl Editor {
                     IconButton::new(name).size(15.0).color(muted).corner(7.0).selected(on).paint(cv, *b, fx(*k));
                 }
                 let x = r.0 + 8.0 + s;
-                let name = if tr.name.is_empty() { &tr.id } else { &tr.name };
-                text.draw_fit(cv, name, x, cy + 4.0, 12.0, Weight::Medium, fg, end - x - 4.0);
+                text.draw_fit(cv, track_name(tr), x, cy + 4.0, 12.0, Weight::Medium, fg, end - x - 4.0);
                 fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
             }
         });

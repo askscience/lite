@@ -84,11 +84,9 @@ fn catalog_command(distro: &str) -> Option<&'static str> {
     })
 }
 
-/// The ground and the glyph of an app with no icon.
-fn icon_tile(cv: &mut Canvas, cx: f32, cy: f32, s: f32) {
-    let t = theme::current();
-    fill_rrect(cv, cx - s / 2.0, cy - s / 2.0, s, s, (s * 0.22).round(), t.color("palette.soft2"));
-    icon::draw(cv, "ui/puzzle", cx, cy, (s * 0.5).round(), t.color("palette.muted"));
+/// The stand-in for an app with no icon: a bare glyph, no box.
+fn no_icon(cv: &mut Canvas, cx: f32, cy: f32, s: f32) {
+    icon::draw(cv, "ui/puzzle", cx, cy, (s * 0.8).round(), theme::current().color("palette.muted"));
 }
 
 impl Store {
@@ -255,8 +253,8 @@ impl Store {
         if at >= top::H {
             let cx = head.text.0 + s / 2.0;
             match entry {
-                Some(e) => self.app_icon(cv, e, cx, y + at + s / 2.0, s),
-                None if c.kind == head::Kind::Plain && c.min_height >= APP_H => icon_tile(cv, cx, y + at + s / 2.0, s),
+                // Only its own: no stand-in at this size.
+                Some(e) => _ = self.own_icon(cv, e, cx, y + at + s / 2.0, s),
                 None => {}
             }
         }
@@ -442,22 +440,24 @@ impl Store {
         y + media::SHELF_HEAD_H - 4.0
     }
 
-    /// An app's icon centered at (cx, cy): Lite's from the icon library, any
-    /// other from the catalogue's icon (a file or a URL), else a puzzle piece.
+    /// An app's icon centered at (cx, cy), else a puzzle piece.
     fn app_icon(&mut self, cv: &mut Canvas, e: &Entry, cx: f32, cy: f32, s: f32) {
-        if !cv.visible(cx - s / 2.0, cy - s / 2.0, s, s) {
-            return;
+        if cv.visible(cx - s / 2.0, cy - s / 2.0, s, s) && !self.own_icon(cv, e, cx, cy, s) {
+            no_icon(cv, cx, cy, s);
         }
+    }
+
+    /// The app's own icon: Lite's from the icon library, any other from the catalogue's
+    /// (a file or a URL). `false` while there is none.
+    fn own_icon(&mut self, cv: &mut Canvas, e: &Entry, cx: f32, cy: f32, s: f32) -> bool {
         if !e.lite_icon.is_empty() && icon::draw(cv, &e.lite_icon, cx, cy, s, th().fg) {
-            return;
+            return true;
         }
         let px = s.round() as u32;
-        if let Some(pm) = self.images.as_mut().and_then(|im| im.get((e.icon.clone(), px, px, 0))) {
-            let (w, h) = (pm.width() as f32, pm.height() as f32);
-            lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (cx - w / 2.0).round() as i32, (cy - h / 2.0).round() as i32);
-            return;
-        }
-        icon_tile(cv, cx, cy, s);
+        let Some(pm) = self.images.as_mut().and_then(|im| im.get((e.icon.clone(), px, px, 0))) else { return false };
+        let (w, h) = (pm.width() as f32, pm.height() as f32);
+        lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (cx - w / 2.0).round() as i32, (cy - h / 2.0).round() as i32);
+        true
     }
 
     /// The icon of what [`Store::action_label`] says.
@@ -538,7 +538,7 @@ impl Store {
         let s = 44.0;
         match icon {
             Some(e) => self.app_icon(cv, e, r.0 + s / 2.0, r.1 + r.3 / 2.0, s),
-            None => icon_tile(cv, r.0 + s / 2.0, r.1 + r.3 / 2.0, s),
+            None => no_icon(cv, r.0 + s / 2.0, r.1 + r.3 / 2.0, s),
         }
         let x = r.0 + s + 14.0;
         let room = br.0 - x - 12.0;
@@ -557,7 +557,8 @@ impl Store {
     /// The row of an app of the catalogue.
     fn app_row(&mut self, cv: &mut Canvas, r: R, e: &Entry, i: usize) {
         let label = self.action_label(&e.pkgname, &e.launchable);
-        let kind = if self.installed.contains_key(&e.pkgname) && !self.updates.iter().any(|u| u.name == e.pkgname) { ButtonKind::Secondary } else { ButtonKind::Primary };
+        // Soft on every row: the page has one key button, in its head.
+        let kind = ButtonKind::Secondary;
         let (line, ink) = match self.fit_of(e) {
             Fit::TooWeak => (self.weak_text(e).to_string(), Some(th().warn)),
             Fit::Slow => (format!("{} · {}", e.summary, i18n::t("store.fit.slow")), None),

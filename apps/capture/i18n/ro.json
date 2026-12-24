@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): mută un clip între vecinii săi",
   "plugin.capture.editor.range": "Intrare – Ieșire",
   "plugin.capture.track.rename": "Dublu clic pentru a redenumi",
+  "lite.capture.track.graphics": "Grafică",
+  "lite.capture.track.captions": "Subtitrări",
   "plugin.capture.track.name": "Numele pistei",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Blochează",

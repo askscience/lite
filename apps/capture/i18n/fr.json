@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Coulissement (U) : déplacer un clip entre ses voisins",
   "plugin.capture.editor.range": "Entrée – Sortie",
   "plugin.capture.track.rename": "Double-cliquer pour renommer",
+  "lite.capture.track.graphics": "Graphique",
+  "lite.capture.track.captions": "Sous-titres",
   "plugin.capture.track.name": "Nom de la piste",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Verrouiller",

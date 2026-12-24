@@ -295,8 +295,10 @@ impl PageTitle {
         let line = theme::line(self.size * 1.08);
         text.draw_spaced(cv, &self.title, self.x, baseline(bottom - line, line, self.size), self.size, Weight::Bold, TITLE_SPACING, th.color("palette.text"));
         if !self.aside.is_empty() {
-            let line = theme::line(26.1);
-            text.draw(cv, &self.aside, self.aside_x, baseline(bottom - 4.0 - line, line, Self::ASIDE), Self::ASIDE, Weight::Regular, th.color("palette.muted"));
+            // Beside a title that had to shrink, on its line of writing.
+            let low = theme::line(26.1);
+            let y = if self.size < 30.0 { baseline(bottom - line, line, self.size) } else { baseline(bottom - 4.0 - low, low, Self::ASIDE) };
+            text.draw(cv, &self.aside, self.aside_x, y, Self::ASIDE, Weight::Regular, th.color("palette.muted"));
         }
     }
 }

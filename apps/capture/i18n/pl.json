@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Przesunięcie (U): przesuń klip między sąsiadami",
   "plugin.capture.editor.range": "Początek – Koniec",
   "plugin.capture.track.rename": "Kliknij dwukrotnie, aby zmienić nazwę",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Napisy",
   "plugin.capture.track.name": "Nazwa ścieżki",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Zablokuj",

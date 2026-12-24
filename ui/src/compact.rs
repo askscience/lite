@@ -366,7 +366,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
                 let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
                 access::add(cv, r, || Info::button("").icon("ui/more").on(self.menu.is_some()));
                 icon_button(cv, cx, cy, r.2.min(r.3), more_hover);
-                let fg = if self.menu.is_some() { th.accent_ink() } else { th.color("palette.text") };
+                let fg = if self.menu.is_some() { th.accent_ink() } else { cv.ink_over(r.0 + 1.0, r.1 + 1.0, th.color("palette.text")) };
                 icons::more(cv, cx, cy, self.icon_px(r), fg);
             }
         }

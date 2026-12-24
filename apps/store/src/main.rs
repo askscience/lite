@@ -181,7 +181,6 @@ pub struct Store {
     pub started: Instant,
     pub first_frame: bool,
     pub pointer: (f32, f32),
-    pub hero: usize,
 }
 
 fn window_spec() -> WindowSpec {
@@ -648,13 +647,20 @@ impl Store {
         }
     }
 
-    /// Today's featured app (one with screenshots that this machine runs).
+    /// Today's featured app: one of Lite's that is not installed, else one with
+    /// screenshots that this machine runs and does not have yet, the known ones first.
+    /// Never one whose icon could not be had: with no network it is an app of Lite.
     pub fn hero_entry(&self) -> Option<usize> {
         let ix = self.index.as_ref()?;
         let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0);
         let m = self.machine;
-        let list = ix.featured(day, 5, |e| e.shots == 0 || m.is_some_and(|m| m.fit(e) == lite_store_core::tiers::Fit::TooWeak));
-        list.get(self.hero % list.len().max(1)).copied()
+        let fits = |e: &lite_store_core::index::Entry| m.is_none_or(|m| m.fit(e) != lite_store_core::tiers::Fit::TooWeak);
+        let new = |e: &lite_store_core::index::Entry| !self.installed.contains_key(&e.pkgname);
+        let own: Vec<usize> = ix.lite().into_iter().filter(|&i| ix.entries[i].kind == lite_store_core::appstream::Kind::Desktop && !ix.entries[i].lite_icon.is_empty() && fits(&ix.entries[i])).collect();
+        let turn = |v: &[usize]| v.get(day as usize % v.len().max(1)).copied();
+        turn(&own.iter().copied().filter(|&i| new(&ix.entries[i])).collect::<Vec<_>>())
+            .or_else(|| ix.featured(day, 5, |e| e.is_lite() || !fits(e) || !new(e)).into_iter().find(|&i| !self.images.as_ref().is_some_and(|im| im.failed(&ix.entries[i].icon))))
+            .or_else(|| turn(&own))
     }
 
     fn event(&mut self, cx: &mut Cx<Self>, e: Event) {
@@ -683,6 +689,10 @@ impl Store {
                 self.about = About::default();
             }
             Event::Installed(m) => {
+                if self.installed.is_empty() {
+                    // Only now it is known what to feature.
+                    self.about = About::default();
+                }
                 self.installed = m;
                 self.launch_ids.borrow_mut().clear();
             }
@@ -1064,6 +1074,10 @@ impl App for Store {
             }
         } else if index == 1 && self.images.is_some() {
             if self.images.as_mut().is_some_and(|im| im.take()) {
+                let gone = |i: usize| self.index.as_ref().zip(self.images.as_ref()).is_some_and(|(ix, im)| im.failed(&ix.entries[i].icon));
+                if self.page() == Page::Home && self.about.entry.is_some_and(gone) {
+                    self.about = About::default();
+                }
                 cx.mark(self.id);
             }
         } else if self.backs.as_mut().is_some_and(Backdrops::take) {
@@ -1148,7 +1162,6 @@ fn main() {
             started,
             first_frame: false,
             pointer: (0.0, 0.0),
-            hero: 0,
         };
         if !msg.is_empty() {
             s.message(cx, &msg);

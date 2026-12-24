@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): μετακινεί ένα κλιπ ανάμεσα στα γειτονικά",
   "plugin.capture.editor.range": "Αρχή – Τέλος",
   "plugin.capture.track.rename": "Διπλό κλικ για μετονομασία",
+  "lite.capture.track.graphics": "Γραφικά",
+  "lite.capture.track.captions": "Υπότιτλοι",
   "plugin.capture.track.name": "Όνομα καναλιού",
   "plugin.capture.track.solo": "Σόλο",
   "plugin.capture.track.lock": "Κλείδωμα",

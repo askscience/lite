@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): flytta ett klipp mellan grannarna",
   "plugin.capture.editor.range": "In – Ut",
   "plugin.capture.track.rename": "Dubbelklicka för att byta namn",
+  "lite.capture.track.graphics": "Grafik",
+  "lite.capture.track.captions": "Undertexter",
   "plugin.capture.track.name": "Spårets namn",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Lås",

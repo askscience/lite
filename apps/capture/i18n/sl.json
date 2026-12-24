@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): premakne posnetek med sosedoma",
   "plugin.capture.editor.range": "Začetek – Konec",
   "plugin.capture.track.rename": "Dvokliknite za preimenovanje",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Podnapisi",
   "plugin.capture.track.name": "Ime sledi",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Zakleni",

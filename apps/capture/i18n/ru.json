@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Скольжение (U): двигает клип между соседями",
   "plugin.capture.editor.range": "Вход – Выход",
   "plugin.capture.track.rename": "Дважды щёлкните, чтобы переименовать",
+  "lite.capture.track.graphics": "Графика",
+  "lite.capture.track.captions": "Субтитры",
   "plugin.capture.track.name": "Название дорожки",
   "plugin.capture.track.solo": "Соло",
   "plugin.capture.track.lock": "Заблокировать",

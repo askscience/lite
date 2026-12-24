@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): ċċaqlaq klipp bejn il-ġirien tiegħu",
   "plugin.capture.editor.range": "Bidu – Tmiem",
   "plugin.capture.track.rename": "Ikklikkja darbtejn biex tibdel l-isem",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Sottotitli",
   "plugin.capture.track.name": "Isem il-binarju",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Sakkar",
