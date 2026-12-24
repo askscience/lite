@@ -251,10 +251,23 @@ impl<K: Copy + PartialEq> Column<K> {
         self.y += r.3 + GAP;
     }
 
-    /// Mutually exclusive choices. With icons, the labels go when they do not fit.
+    /// Mutually exclusive choices. With icons, the labels go when they do not fit; names
+    /// alone go on as many lines as it takes to read them.
     pub fn segment(&mut self, text: &Text, choices: &[(&str, Option<IconFn>, K)], chosen: usize) {
         let r = (PAD, self.y, self.width(), SEG_H);
         let icons: Vec<IconFn> = choices.iter().filter_map(|c| c.1).collect();
+        if icons.is_empty() && choices.len() > 1 {
+            let widest = choices.iter().map(|c| text.width(c.0, 13.0, Weight::Medium)).fold(0.0, f32::max) + 14.0;
+            let line = (1..=choices.len()).map(|lines| choices.len().div_ceil(lines)).find(|n| *n == 1 || widest <= r.2 / *n as f32).unwrap_or(1);
+            if line < choices.len() {
+                for (i, part) in choices.chunks(line).enumerate() {
+                    self.segment(text, part, chosen.wrapping_sub(i * line));
+                    self.y -= GAP - 6.0;
+                }
+                self.y += GAP - 6.0;
+                return;
+            }
+        }
         let show = icons.len() == choices.len() && {
             let t: Vec<tabs::Tab> = choices.iter().zip(&icons).map(|(c, i)| tabs::Tab { label: c.0, icon: *i }).collect();
             tabs::labels_fit(text, r, &t)
@@ -553,6 +566,21 @@ mod tests {
         assert_eq!(c.hit(150.0, 50.0 + PAD + 10.0), Some(1));
         assert!(c.rect_of(9).unwrap().1 > 150.0);
         assert!(c.reveal(9));
+    }
+
+    #[test]
+    fn names_too_long_for_one_line_take_more() {
+        let text = Text::new();
+        let mut c: Column<u8> = Column::default();
+        c.begin((0.0, 0.0, 240.0, 300.0));
+        c.segment(&text, &[("A", None, 0), ("B", None, 1), ("C", None, 2), ("D", None, 3)], 0);
+        assert_eq!(c.rect_of(0).unwrap().1, c.rect_of(3).unwrap().1);
+        c.segment(&text, &[("Whole", None, 10), ("Bottom right corner", None, 11), ("Corner", None, 12), ("Half", None, 13)], 1);
+        c.end();
+        let y = |k| c.rect_of(k).unwrap().1;
+        assert!(y(10) < y(11) && y(11) < y(12) && y(12) < y(13));
+        let r = c.rect_of(13).unwrap();
+        assert_eq!(c.hit(r.0 + 5.0, r.1 + 5.0), Some(13));
     }
 
     #[test]
