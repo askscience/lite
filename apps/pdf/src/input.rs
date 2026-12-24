@@ -286,7 +286,13 @@ fn press(me: &mut Pdf, cx: &mut Cx<Pdf>, button: u32, x: f32, y: f32) {
         _ => 1,
     };
     me.last_click = Some((now, x, y, clicks));
-    let Some(h) = h else { return };
+    let Some(h) = h else {
+        // The top stands for a title bar: dragging it moves the window.
+        if y < view::HEADER {
+            cx.begin_move(me.id);
+        }
+        return;
+    };
     match h {
         Hit::Act(a) => act(me, cx, a),
         Hit::More => {

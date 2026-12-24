@@ -430,6 +430,15 @@ fn press(me: &mut Main, cx: &mut Cx<Main>, wi: usize, button: u32, x: f32, y: f3
         if button == BTN_LEFT || matches!(h, Hit::Tab(_)) && button == BTN_MIDDLE {
             press_part(me, cx, wi, h, button, x);
         }
+        // The tabs fill the top: dragging one moves the window as well.
+        if button == BTN_LEFT && matches!(h, Hit::Tab(_)) {
+            cx.begin_move(me.wins[wi].id);
+        }
+        return;
+    }
+    // The top stands for a title bar: dragging it moves the window.
+    if button == BTN_LEFT && y < view::HEADER {
+        cx.begin_move(me.wins[wi].id);
         return;
     }
     let Some(id) = pane_at(me, wi, x, y) else { return };

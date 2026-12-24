@@ -355,6 +355,11 @@ fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
     if button != BTN_LEFT {
         return;
     }
+    // The top stands for a title bar, over a page's head too: dragging it moves the window.
+    if y < top::H && matches!(h, None | Some(Hit::HeadArea)) {
+        cx.begin_move(me.id);
+        return;
+    }
     let Some(h) = h else { return };
     do_hit(me, cx, h, x, y);
 }
