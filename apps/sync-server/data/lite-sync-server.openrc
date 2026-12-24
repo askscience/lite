@@ -11,7 +11,6 @@ output_log="/var/log/lite-sync-server.log"
 error_log="/var/log/lite-sync-server.log"
 umask=0077
 no_new_privs=yes
-capabilities=""
 
 depend() {
 	need net

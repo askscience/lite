@@ -19,14 +19,15 @@ use lite_sync_server::{Options, Status, Tell};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
-use tokio::task::JoinHandle;
+use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout, Instant};
 
 struct Attic {
     dir: tempfile::TempDir,
     port: u16,
     limit: u64,
-    run: Option<JoinHandle<()>>,
+    /// A thread of its own, so that nothing is left of it when it stops, as of a program.
+    run: Option<(oneshot::Sender<()>, std::thread::JoinHandle<()>)>,
 }
 
 struct Line {
@@ -57,17 +58,26 @@ impl Attic {
     fn start(&mut self) {
         let config = Config { name: "Attic".into(), port: self.port, limit: self.limit, ..Config::default() };
         let o = Options { config, data: self.data(), socket: self.dir.path().join("run/control.sock"), loopback: true };
-        self.run = Some(tokio::task::spawn_local(async move {
-            lite_sync_server::run(o).await.unwrap();
-        }));
+        let (stop, stopped) = oneshot::channel::<()>();
+        let t = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            tokio::task::LocalSet::new().block_on(&rt, async {
+                tokio::select! {
+                    done = lite_sync_server::run(o) => done.unwrap(),
+                    _ = stopped => {}
+                }
+            });
+        });
+        self.run = Some((stop, t));
     }
 
     async fn stop(&mut self) {
-        let t = self.run.take().unwrap();
-        t.abort();
-        let _ = t.await;
-        // The endpoint closes itself, and its port is free again.
+        let (stop, t) = self.run.take().unwrap();
+        drop(stop);
+        tokio::task::spawn_blocking(move || t.join()).await.unwrap().unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
         while self.on_the_network() {
+            assert!(Instant::now() < end, "its port is still taken");
             sleep(Duration::from_millis(50)).await;
         }
     }
