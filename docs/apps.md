@@ -1245,7 +1245,7 @@ on its server and plays the result in the browser; here a real-time engine in
 Rust plays the same instruments and effects the export is rendered with,
 sample for sample. A song too heavy to synthesize live is played from
 recordings of its clips and tracks rendered just before, at full quality; how
-much is decided by the measured load, on every machine. The bar shows the load.
+much is decided by the measured load, on every machine. The player at the foot shows it.
 Stopped, it uses no CPU. Widget "Studio"
 (2x2, 4x2). Engine, threads, rendering ahead and numbers:
 [apps/studio](../apps/studio/README.md).

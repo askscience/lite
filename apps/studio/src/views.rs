@@ -5,12 +5,12 @@
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::voices::{self, ParamDef};
 use lite_studio_core::{fx, grid, store};
-use lite_ui::button::ButtonKind;
+use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::compact::Action;
-use lite_ui::icons::IconFn;
 use lite_ui::pianoroll::{self, PianoRoll};
 use lite_ui::stepgrid::{self, StepGrid};
+use lite_ui::top::{self, Fill};
 use lite_ui::{dial, i18n, timeline, Weight, R};
 
 use crate::params::param_label;
@@ -33,31 +33,17 @@ pub const MODULE_W: f32 = 172.0;
 pub const PORT_Y: f32 = 34.0;
 pub const PORT_DY: f32 = 18.0;
 
-macro_rules! icons {
-    ($($f:ident = $n:literal),* $(,)?) => {
-        pub mod icons {
-            use lite_ui::{icon, tiny_skia::Color, Canvas};
-            $(pub fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
-        }
-    };
-}
-icons!(
-    arranger = "ui/arranger", launcher = "ui/launcher", split = "ui/layers", synthme = "ui/synthme", grid = "ui/grid",
-    stop = "ui/stop", play = "ui/play", repeat = "ui/loop", metronome = "ui/metronome", detail = "ui/properties", mixer = "ui/channels",
-    export = "ui/download", new = "ui/file", open = "ui/folder-open", save = "ui/save", save_as = "ui/copy", speed = "ui/speed", song = "ui/magic-wand",
-);
-
 fn t(k: &'static str) -> &'static str {
     i18n::t(k)
 }
 
-fn body_icon(b: Body) -> (IconFn, &'static str, &'static str) {
+fn body_icon(b: Body) -> (&'static str, &'static str) {
     match b {
-        Body::Arranger => (icons::arranger, "ui/arranger", "plugin.studio.toolbar.arrangerLabel"),
-        Body::Launcher => (icons::launcher, "ui/launcher", "plugin.studio.toolbar.launcherLabel"),
-        Body::Split => (icons::split, "ui/layers", "plugin.studio.toolbar.splitLabel"),
-        Body::SynthMe => (icons::synthme, "ui/synthme", "plugin.studio.toolbar.synthmeLabel"),
-        Body::WaveMe => (icons::grid, "ui/grid", "plugin.studio.toolbar.gridLabel"),
+        Body::Arranger => ("ui/arranger", "plugin.studio.toolbar.arrangerLabel"),
+        Body::Launcher => ("ui/launcher", "plugin.studio.toolbar.launcherLabel"),
+        Body::Split => ("ui/layers", "plugin.studio.toolbar.splitLabel"),
+        Body::SynthMe => ("ui/synthme", "plugin.studio.toolbar.synthmeLabel"),
+        Body::WaveMe => ("ui/grid", "plugin.studio.toolbar.gridLabel"),
     }
 }
 
@@ -94,8 +80,7 @@ impl Studio {
         }
         self.panes.resize(self.w);
         let stacked = self.panes.is_stacked();
-        let footer = if self.compact() { 0.0 } else { FOOTER };
-        let room: R = (0.0, BAR, self.w, (self.h - BAR - footer).max(0.0));
+        let room: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER).max(0.0));
         self.layout_bar();
         for v in crate::VIEWS {
             if !matches!(v, V::Browser) || !self.browser_open {
@@ -151,30 +136,55 @@ impl Studio {
         }
     }
 
-    /// The bar's commands: transport first, then views, then files.
+    /// All the window's commands, for its menu: transport first, then views, then files.
     pub fn actions(&self) -> Vec<Action<'static, Hit>> {
         let compact = self.compact();
         let on = self.is_sounding();
-        let mut v = vec![Action::icon(Hit::Play, if on { icons::stop } else { icons::play }, t(if on { "plugin.studio.toolbar.stop" } else { "plugin.studio.toolbar.play" })).keep().active(on)];
-        v.push(Action::icon(Hit::Loop, icons::repeat, t("plugin.studio.toolbar.loop")).active(self.looped));
-        v.push(Action::icon(Hit::Metronome, icons::metronome, t("plugin.studio.toolbar.metronome")).active(self.metronome));
-        if compact {
-            v.push(Action::icon(Hit::Detail, icons::detail, t("plugin.studio.panel.pages")).keep());
-            for (i, b) in BODIES.iter().enumerate() {
-                let (icon, _, label) = body_icon(*b);
-                v.push(Action::icon(Hit::View(i as u8), icon, t(label)).active(self.body == *b).in_menu());
-            }
-            v.push(Action::icon(Hit::Tempo, icons::speed, t("plugin.studio.hint.tempo")).in_menu());
+        let mut v = vec![Action::named(Hit::Play, if on { "ui/stop" } else { "ui/play" }, t(if on { "plugin.studio.toolbar.stop" } else { "plugin.studio.toolbar.play" })).active(on)];
+        v.push(Action::named(Hit::Loop, "ui/loop", t("plugin.studio.toolbar.loop")).active(self.looped));
+        v.push(Action::named(Hit::Metronome, "ui/metronome", t("plugin.studio.toolbar.metronome")).active(self.metronome));
+        for (i, b) in BODIES.iter().enumerate() {
+            let (icon, label) = body_icon(*b);
+            v.push(Action::named(Hit::View(i as u8), icon, t(label)).active(self.body == *b));
         }
-        v.push(Action::icon(Hit::Mixer, icons::mixer, t("plugin.studio.toolbar.mixer")));
-        v.push(Action::icon(Hit::Save, icons::save, t("plugin.studio.toolbar.saveProject")));
-        v.push(Action::icon(Hit::Export, icons::export, t("plugin.studio.toolbar.exportLabel")));
+        v.push(Action::named(Hit::New, "ui/plus", t("plugin.studio.project.new")));
+        v.extend(self.page_actions());
+        v
+    }
+
+    /// The commands of the top: what does not fit is under More.
+    fn page_actions(&self) -> Vec<Action<'static, Hit>> {
+        let mut v = vec![Action::named(Hit::Mixer, "ui/channels", t("plugin.studio.toolbar.mixer"))];
         if self.songs.on {
-            v.push(Action::icon(Hit::Song(SongHit::Open), icons::song, t("plugin.studio.toolbar.aiLabel")).active(self.browser_open && self.tab == Tab::Song));
+            v.push(Action::named(Hit::Song(SongHit::Open), "ui/magic-wand", t("plugin.studio.toolbar.aiLabel")).active(self.browser_open && self.tab == Tab::Song));
         }
-        v.push(Action::icon(Hit::New, icons::new, t("plugin.studio.project.new")));
-        v.push(Action::icon(Hit::Open, icons::open, t("plugin.studio.project.openLabel")));
-        v.push(Action::icon(Hit::SaveAs, icons::save_as, t("plugin.studio.project.saveAs")));
+        v.push(Action::named(Hit::Save, "ui/save", t("plugin.studio.toolbar.saveProject")));
+        v.push(Action::named(Hit::Export, "ui/download", t("plugin.studio.toolbar.exportLabel")));
+        v.push(Action::named(Hit::Open, "ui/folder-open", t("plugin.studio.project.openLabel")).in_menu());
+        v.push(Action::named(Hit::SaveAs, "ui/copy", t("plugin.studio.project.saveAs")).in_menu());
+        v.push(Action::named(Hit::Rename, "ui/pencil", t("plugin.studio.project.rename")).in_menu());
+        v.push(Action::named(Hit::Tempo, "ui/speed", t("plugin.studio.hint.tempo")).in_menu());
+        v
+    }
+
+    pub fn pages(&self) -> [(Hit, &'static str, &'static str); BODIES.len()] {
+        std::array::from_fn(|i| {
+            let (icon, label) = body_icon(BODIES[i]);
+            (Hit::View(i as u8), t(label), icon)
+        })
+    }
+
+    /// What the top has: the views, the browser's search, the commands, and the button
+    /// for a new project.
+    pub fn fill<'a>(&self, pages: &'a [(Hit, &'a str, &'a str)]) -> Fill<'a, Hit> {
+        Fill {
+            pages,
+            page: BODIES.iter().position(|b| *b == self.body).unwrap_or(0),
+            search: Some((Hit::Browser, t("plugin.studio.toolbar.browser"))),
+            actions: self.page_actions(),
+            new: Some((Hit::New, "ui/plus", t("plugin.studio.project.new"))),
+            ..Fill::default()
+        }
         v
     }
 
@@ -187,7 +197,7 @@ impl Studio {
             Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
             Hit::Open => Spot::new(Title::File).keys("Ctrl+O"),
             Hit::Save => Spot::new(Title::File).keys("Ctrl+S"),
-            Hit::SaveAs => Spot::new(Title::File),
+            Hit::SaveAs | Hit::Rename => Spot::new(Title::File),
             Hit::Export => Spot::new(Title::File).keys("Ctrl+Shift+E"),
             _ => Spot::new(Title::View),
         })
@@ -195,40 +205,53 @@ impl Studio {
 
     fn layout_bar(&mut self) {
         let compact = self.compact();
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&*self.text.borrow(), self.w, &fill);
         let mut b = Build::default();
-        let y = ((BAR - 32.0) / 2.0).round();
-        let mut x = chrome::INSET;
-        b.icon((x, y, 32.0, 32.0), Hit::Browser, "ui/search", self.browser_open);
-        x += 36.0;
-        // The fixed readouts, then the tools at the right, then the title in
-        // what is left.
-        let views = if compact { 0.0 } else { BODIES.len() as f32 * 34.0 + 12.0 };
-        let reads = if compact { 40.0 } else { 236.0 };
-        let min_title = if compact { 60.0 } else { 90.0 };
-        let max_title = if compact { 400.0 } else { 220.0 };
-        let acts = self.actions();
-        let text = self.text.borrow();
-        let left = x + min_title + views + reads + 20.0;
-        self.tools.layout(&*text, &acts, (left, y, (self.w - left - 10.0).max(0.0), 32.0), compact);
-        drop(text);
-        let tools_x = self.tools.placed.iter().map(|p| p.rect.0).fold(self.w - 10.0, f32::min);
-        let title = (tools_x - 10.0 - reads - views - 10.0 - x).clamp(min_title, max_title);
-        b.field((x, y + 1.0, title, 30.0), F::Title, self.arr.title.clone(), t("plugin.studio.toolbar.titlePlaceholder"), 14.0);
-        x += title + 8.0;
-        if !compact {
-            for (i, v) in BODIES.iter().enumerate() {
-                b.icon((x + i as f32 * 34.0, y, 32.0, 32.0), Hit::View(i as u8), body_icon(*v).1, self.body == *v);
+        // The title of the project, between the views and the commands.
+        let (mut from, mut to) = (0.0f32, self.w);
+        for (r, k) in self.top.hits() {
+            if matches!(k, Some(Hit::View(_))) {
+                from = from.max(r.0 + r.2 + 12.0);
+            } else {
+                to = to.min(r.0 - 10.0);
             }
-            x += views;
-            b.field((x, y + 1.0, 52.0, 30.0), F::Bpm, crate::params::number((self.arr.bpm * 100.0).round() / 100.0), "BPM", 13.0);
-            b.text((x + 56.0, y, 30.0, 32.0), "BPM", 10.0, Tone::Muted, At::Left);
-            x += 88.0;
-            // Time and beat, then the audio load: painted from playback.
-            b.add((x, y, 98.0, 32.0), None, Kind::Text { s: String::new(), size: 12.5, weight: Weight::Mono, tone: Tone::Fg, at: At::Left });
-            x += 98.0;
         }
-        b.add((x, y, 40.0, 32.0), Some(Hit::Load), Kind::LoadBar);
+        if to - from >= 100.0 {
+            b.field((from, top::CY - 16.0, (to - from).min(260.0), 32.0), F::Title, self.arr.title.clone(), t("plugin.studio.toolbar.titlePlaceholder"), 14.0);
+        }
+        // The player: play, loop, metronome, the time, the tempo, the audio load.
+        let cy = self.h - FOOTER / 2.0;
+        let mut x = 14.0;
+        b.add((x, cy - KEY_SMALL / 2.0, KEY_SMALL, KEY_SMALL), Some(Hit::Play), Kind::Play);
+        x += KEY_SMALL + 8.0;
+        for (h, icon, on) in [(Hit::Loop, "ui/loop", self.looped), (Hit::Metronome, "ui/metronome", self.metronome)] {
+            b.icon((x, cy - ICON / 2.0, ICON, ICON), h, icon, on);
+            x += ICON + 4.0;
+        }
+        x += 8.0;
+        // Painted from playback.
+        b.add((x, cy - 16.0, 98.0, 32.0), None, Kind::Text { s: String::new(), size: 12.5, weight: Weight::Mono, tone: Tone::Fg, at: At::Left });
+        x += 98.0;
+        b.field((x, cy - 15.0, 52.0, 30.0), F::Bpm, crate::params::number((self.arr.bpm * 100.0).round() / 100.0), "BPM", 13.0);
+        x += 56.0;
+        if !compact {
+            b.text((x, cy - 16.0, 30.0, 32.0), "BPM", 10.0, Tone::Muted, At::Left);
+            x += 32.0;
+        }
+        if self.panes.is_stacked() {
+            b.icon((self.w - 14.0 - ICON, cy - ICON / 2.0, ICON, ICON), Hit::Detail, "ui/properties", false);
+        }
+        if !compact || self.w - x > 14.0 + ICON + 50.0 {
+            b.add((x, cy - 16.0, 40.0, 32.0), Some(Hit::Load), Kind::LoadBar);
+        }
         self.bar_items = b.items;
+    }
+
+    /// Where the footer's words start.
+    pub fn words_x(&self) -> f32 {
+        self.load_rect().map_or(0.0, |r| r.0 + r.2 + 14.0)
     }
 
     /// Where the time shows in the bar.
@@ -1248,13 +1271,14 @@ impl Studio {
         let key = match h {
             Hit::Load => return i18n::tf("lite.studio.load", &[("load", &format!("{} %", self.shown.load))]),
             Hit::Browser => "plugin.studio.toolbar.browserHint",
-            Hit::View(i) => body_icon(BODIES[i as usize % BODIES.len()]).2,
+            Hit::View(i) => body_icon(BODIES[i as usize % BODIES.len()]).1,
             Hit::Select(S::Steps) => "plugin.studio.hint.patternLength",
             Hit::Select(S::Swing) => "plugin.studio.hint.swing",
             Hit::Select(S::Tuning) => "plugin.studio.hint.tuning",
             Hit::Select(S::Hits) => "plugin.studio.hint.euclideanHits",
             Hit::Select(S::Rotation) => "plugin.studio.hint.rotation",
             Hit::Field(F::Bpm) => "plugin.studio.hint.tempo",
+            Hit::Detail => "plugin.studio.panel.pages",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };

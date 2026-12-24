@@ -149,6 +149,8 @@ pub enum Hit {
     Open,
     Save,
     SaveAs,
+    /// The project's title, where the top has no room for it.
+    Rename,
     Tempo,
     /// The audio load: only says what it is.
     Load,
@@ -302,6 +304,8 @@ pub enum Kind {
     Module(u8),
     Waveform,
     LoadBar,
+    /// The key button of the player.
+    Play,
     /// Lines of text, from the left.
     Note { s: String, tone: Tone },
     Area(Area),
