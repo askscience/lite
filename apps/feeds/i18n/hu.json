@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Források",
   "lite.feeds.saved": "Mentett",
   "lite.feeds.back": "Vissza",
-  "lite.feeds.topics": "Témák"
+  "lite.feeds.topics": "Témák",
+  "lite.feeds.age.minutes": "{n} p",
+  "lite.feeds.age.hours": "{n} ó",
+  "lite.feeds.age.yesterday": "tegnap",
+  "lite.feeds.age.days": "{n} n"
 }

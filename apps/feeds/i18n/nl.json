@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Bronnen",
   "lite.feeds.saved": "Bewaard",
   "lite.feeds.back": "Terug",
-  "lite.feeds.topics": "Onderwerpen"
+  "lite.feeds.topics": "Onderwerpen",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} u",
+  "lite.feeds.age.yesterday": "gisteren",
+  "lite.feeds.age.days": "{n} d"
 }

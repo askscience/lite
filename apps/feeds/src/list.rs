@@ -99,7 +99,7 @@ pub struct ListLay {
     /// The heading, and the line of tags.
     pub title_y: Option<f32>,
     pub tags_y: f32,
-    /// "The Lantern · 5h ago" of every row.
+    /// "The Lantern · 5 h" of every row.
     pub lines: Vec<String>,
     /// The welcome's text and where its suggestions start.
     pub empty_y: f32,
@@ -184,7 +184,7 @@ impl Feeds {
                 if !in_feed && !r.feed_title.is_empty() {
                     bits.push(r.feed_title.clone());
                 }
-                bits.push(model::format_when(&r.when, now));
+                bits.push(model::format_when_short(&r.when, now));
                 bits.extend(r.media.as_ref().map(media_label).filter(|l| !l.is_empty()));
                 bits.join(" · ")
             })

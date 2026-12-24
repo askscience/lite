@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Fonti",
   "lite.feeds.saved": "Salvati",
   "lite.feeds.back": "Indietro",
-  "lite.feeds.topics": "Argomenti"
+  "lite.feeds.topics": "Argomenti",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "ieri",
+  "lite.feeds.age.days": "{n} g"
 }

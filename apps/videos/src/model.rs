@@ -272,15 +272,20 @@ fn begun_card(it: Item) -> Card {
 
 /// A video of the newest: the picture says the rest.
 fn new_card(it: Item) -> Card {
+    if !it.show.is_empty() {
+        return Card { title: it.show.clone(), sub: episode(&it), badge: String::new(), ..item_card(it) };
+    }
     let sub = if it.year > 0 { Some(it.year.to_string()) } else { None };
     let c = item_card(it);
     let sub = sub.unwrap_or_else(|| if c.sub.is_empty() { c.badge.clone() } else { c.sub.clone() });
     Card { sub, badge: String::new(), ..c }
 }
 
-/// The newest videos of the library, as standing pictures.
+/// The newest videos of the library, as standing pictures. The ones begun are in the
+/// shelf over it.
 fn added(m: &Videos) -> Option<Block> {
-    let v = lib(m, "added", 24);
+    let mut v = lib(m, "added", 24);
+    v.retain(|it| it.resume_ms() <= 0);
     (!v.is_empty()).then(|| Block::Shelf { title: t("lite.videos.added").into(), cards: v.into_iter().map(new_card).collect(), first: 0, shape: Shape::Tall })
 }
 

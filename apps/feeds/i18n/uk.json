@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Джерела",
   "lite.feeds.saved": "Збережене",
   "lite.feeds.back": "Назад",
-  "lite.feeds.topics": "Теми"
+  "lite.feeds.topics": "Теми",
+  "lite.feeds.age.minutes": "{n} хв",
+  "lite.feeds.age.hours": "{n} год",
+  "lite.feeds.age.yesterday": "учора",
+  "lite.feeds.age.days": "{n} дн."
 }

@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Zdroje",
   "lite.feeds.saved": "Uložené",
   "lite.feeds.back": "Zpět",
-  "lite.feeds.topics": "Témata"
+  "lite.feeds.topics": "Témata",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "včera",
+  "lite.feeds.age.days": "{n} d"
 }

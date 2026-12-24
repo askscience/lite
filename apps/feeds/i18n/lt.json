@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Šaltiniai",
   "lite.feeds.saved": "Išsaugoti",
   "lite.feeds.back": "Atgal",
-  "lite.feeds.topics": "Temos"
+  "lite.feeds.topics": "Temos",
+  "lite.feeds.age.minutes": "{n} min.",
+  "lite.feeds.age.hours": "{n} val.",
+  "lite.feeds.age.yesterday": "vakar",
+  "lite.feeds.age.days": "{n} d."
 }

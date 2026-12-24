@@ -37,7 +37,7 @@ fn pick(key: &'static str, n: u32) -> &'static str {
 }
 
 /// `s` with a capital first.
-fn capital(s: &str) -> String {
+pub fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }

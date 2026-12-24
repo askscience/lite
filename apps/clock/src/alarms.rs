@@ -27,6 +27,12 @@ pub fn repeat_label(mask: i64) -> String {
         Repeat::Weekdays => i18n::t("plugin.clock.repeat.weekdays").to_string(),
         Repeat::Weekends => i18n::t("plugin.clock.repeat.weekends").to_string(),
         Repeat::Custom => {
+            if mask.count_ones() == 1 {
+                // One day has room for its whole name.
+                if let Some(day) = i18n::t("lite.clock.weekdays").split(',').nth(mask.trailing_zeros() as usize) {
+                    return crate::face::capital(day.trim());
+                }
+            }
             let names = weekday_names();
             (0..7).filter(|i| mask & (1 << i) != 0).map(|i| names[i]).collect::<Vec<_>>().join(" ")
         }
@@ -94,6 +100,7 @@ impl Clock {
             Vec::new()
         });
         let zero = (0.0, 0.0, 0.0, 0.0);
+        let before = std::mem::take(&mut self.alarms);
         self.alarms = list
             .into_iter()
             .map(|a| {
@@ -102,6 +109,14 @@ impl Clock {
                 AlarmItem { a, time, sub: String::new(), r: zero, switch_r: zero }
             })
             .collect();
+        // The ones that ring come first. A switch does not move its tile from under the
+        // pointer: the order stays as long as the alarms and their times do.
+        let place = |x: &AlarmItem| before.iter().position(|b| b.a.id == x.a.id && b.time == x.time);
+        if before.len() == self.alarms.len() && self.alarms.iter().all(|x| place(x).is_some()) {
+            self.alarms.sort_by_key(place);
+        } else {
+            self.alarms.sort_by_key(|x| !x.a.enabled);
+        }
     }
 
     pub fn layout_alarms(&mut self, y: f32) -> f32 {
@@ -133,8 +148,13 @@ impl Clock {
             tile_hover(cv, r, self.fx.get(Hit::Alarm(i as u16)));
             let on = item.a.enabled;
             let sw = up(item.switch_r, off);
-            time_and_line(cv, &mut self.text, r, sw.0 - 10.0, &item.time, &item.sub, if on { 1.0 } else { 0.6 });
+            time_and_line(cv, &mut self.text, r, sw.0 - 10.0, &item.time, &item.sub, 1.0);
             widgets::switch(cv, sw.0, sw.1, if on { 1.0 } else { 0.0 });
+            if !on {
+                // The whole tile stands back.
+                let th = theme::current();
+                lite_ui::canvas::fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(16.0), lite_ui::color::fade(th.color("palette.background"), 0.4));
+            }
         }
     }
 

@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Źródła",
   "lite.feeds.saved": "Zapisane",
   "lite.feeds.back": "Wstecz",
-  "lite.feeds.topics": "Tematy"
+  "lite.feeds.topics": "Tematy",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} godz.",
+  "lite.feeds.age.yesterday": "wczoraj",
+  "lite.feeds.age.days": "{n} dni"
 }

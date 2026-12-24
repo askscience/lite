@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Πηγές",
   "lite.feeds.saved": "Αποθηκευμένα",
   "lite.feeds.back": "Πίσω",
-  "lite.feeds.topics": "Θέματα"
+  "lite.feeds.topics": "Θέματα",
+  "lite.feeds.age.minutes": "{n} λεπ.",
+  "lite.feeds.age.hours": "{n} ώρ.",
+  "lite.feeds.age.yesterday": "χθες",
+  "lite.feeds.age.days": "{n} ημ."
 }

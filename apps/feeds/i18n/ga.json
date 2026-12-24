@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Foinsí",
   "lite.feeds.saved": "Sábháilte",
   "lite.feeds.back": "Ar ais",
-  "lite.feeds.topics": "Topaicí"
+  "lite.feeds.topics": "Topaicí",
+  "lite.feeds.age.minutes": "{n} nóim",
+  "lite.feeds.age.hours": "{n} uair",
+  "lite.feeds.age.yesterday": "inné",
+  "lite.feeds.age.days": "{n} lá"
 }

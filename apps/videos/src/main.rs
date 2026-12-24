@@ -296,7 +296,7 @@ impl Act {
         match self {
             Act::Rescan => "ui/refresh",
             Act::Settings => "ui/settings",
-            Act::OpenFiles => "ui/folder",
+            Act::OpenFiles => "ui/folder-open",
             Act::PlayAll | Act::Play => "ui/play",
             Act::PlayFromStart => "ui/rotate-left",
             Act::NewList | Act::AddToList | Act::Later => "ui/plus",

@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Viri",
   "lite.feeds.saved": "Shranjeno",
   "lite.feeds.back": "Nazaj",
-  "lite.feeds.topics": "Teme"
+  "lite.feeds.topics": "Teme",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "včeraj",
+  "lite.feeds.age.days": "{n} d"
 }

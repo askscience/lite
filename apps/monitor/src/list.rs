@@ -121,6 +121,12 @@ impl Monitor {
         } else {
             model::flat_rows(&snap.processes, self.sort, self.search.text(), &mut self.rows);
         }
+        // The panel beside the list is about something from the start: the first row, once
+        // there are figures to sort by.
+        if self.selected.is_none() && self.search.is_empty() {
+            let first = self.rows.first().map(|r| &snap.processes[r.0]);
+            self.selected = first.filter(|p| p.cpu > 0.0 || self.sort.col != model::Col::Cpu).map(|p| (p.pid, p.start));
+        }
     }
 
     /// Where the rows are: the column heads and the window's top stay over them.

@@ -410,6 +410,11 @@ pub fn build(page: &mut Page, d: &Snapshot, open: impl Fn(Kind) -> bool, l: Loca
             }
         });
     }
+    // The first graphics card stands beside the memory, further ones after the temperatures.
+    if let Some(temps) = tiles.iter().position(|t| t.kind == Kind::Temps) {
+        let gpus = tiles[..temps].iter().filter(|t| matches!(t.kind, Kind::Gpu(1..))).count();
+        tiles[temps - gpus..=temps].rotate_right(1);
+    }
     let main = tiles.len();
 
     // Batteries
@@ -508,9 +513,10 @@ impl Page {
             main = (main + main % 2).min(n);
             rows_of(main, 2)
         } else {
-            // What has a ring or meters three to a row, the network and the disks two.
-            let low = self.tiles[..main].iter().position(|t| matches!(t.kind, Kind::Network | Kind::Disks)).unwrap_or(main);
-            if low < 2 { rows_of(main, 3) } else { [rows_of(low, 3), rows_of(main - low, 2)].concat() }
+            // What has a ring or meters first, three to a row; the network and the disks
+            // share the next, with a further graphics card.
+            let low = self.tiles[..main].iter().position(|t| matches!(t.kind, Kind::Network | Kind::Disks | Kind::Gpu(1..))).unwrap_or(main);
+            if low < 2 { rows_of(main, 3) } else { [rows_of(low, 3), rows_of(main - low, 3)].concat() }
         };
         y = self.place(text, 0, &rows, y);
         for s in &mut self.sections {
@@ -526,7 +532,7 @@ impl Page {
         self.h = (y - GAP + if narrow { 24.0 } else { 30.0 }).ceil();
     }
 
-    /// Places the tiles from `at` on in `rows`, all of a row as tall as its tallest;
+    /// Places the tiles from `at` on in `rows`, all of a row as tall as its tallest shut one;
     /// returns where the next thing goes.
     fn place(&mut self, text: &Text, at: usize, rows: &[usize], top: f32) -> f32 {
         let pad = parts::page_pad(self.w);
@@ -535,12 +541,14 @@ impl Page {
         for &n in rows {
             let tw = (cw - GAP * (n - 1) as f32) / n as f32;
             let tiles = &mut self.tiles[i..i + n];
-            let h = tiles.iter_mut().map(|t| t.measure(text, tw)).fold(0.0, f32::max);
-            for (k, t) in tiles.iter_mut().enumerate() {
-                t.r = (pad + k as f32 * (tw + GAP), y, tw, h);
+            let hs: Vec<f32> = tiles.iter_mut().map(|t| t.measure(text, tw)).collect();
+            // One showing its details grows alone.
+            let shut = hs.iter().zip(&*tiles).filter(|(_, t)| !t.open).fold(0.0, |a: f32, (h, _)| a.max(*h));
+            for (k, (t, h)) in tiles.iter_mut().zip(&hs).enumerate() {
+                t.r = (pad + k as f32 * (tw + GAP), y, tw, shut.max(if t.open { *h } else { 0.0 }));
             }
             i += n;
-            y += h + GAP;
+            y += hs.into_iter().fold(0.0, f32::max) + GAP;
         }
         y
     }

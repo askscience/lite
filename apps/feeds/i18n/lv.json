@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Avoti",
   "lite.feeds.saved": "Saglabātie",
   "lite.feeds.back": "Atpakaļ",
-  "lite.feeds.topics": "Tēmas"
+  "lite.feeds.topics": "Tēmas",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "vakar",
+  "lite.feeds.age.days": "{n} d."
 }

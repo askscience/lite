@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Sorsi",
   "lite.feeds.saved": "Salvati",
   "lite.feeds.back": "Lura",
-  "lite.feeds.topics": "Suġġetti"
+  "lite.feeds.topics": "Suġġetti",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} s",
+  "lite.feeds.age.yesterday": "ilbieraħ",
+  "lite.feeds.age.days": "{n} j"
 }

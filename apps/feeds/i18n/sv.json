@@ -177,5 +177,9 @@
   "lite.feeds.sources": "Källor",
   "lite.feeds.saved": "Sparade",
   "lite.feeds.back": "Tillbaka",
-  "lite.feeds.topics": "Ämnen"
+  "lite.feeds.topics": "Ämnen",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} tim",
+  "lite.feeds.age.yesterday": "igår",
+  "lite.feeds.age.days": "{n} d"
 }
