@@ -201,7 +201,7 @@ fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], 
         let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
             // What an array formula fills has its value of now.
-            let blank = || values.get(k).is_none_or(|v| lite_calc_core::xlsx::value_text(v).is_empty());
+            let blank = || values.get(k).is_none_or(|v| v.to_text().is_empty());
             if filled.contains_key(k.as_str()) && a.cells.get(k).map_or_else(blank, |v| !v.starts_with('=') || v.starts_with("=#")) {
                 continue;
             }

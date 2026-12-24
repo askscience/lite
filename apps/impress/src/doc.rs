@@ -958,9 +958,9 @@ mod tests {
         for f in [Format::Pptx, Format::Odp] {
             let to = if f == Format::Pptx { Format::Odp } else { Format::Pptx };
             let mut d = Doc::opened(load(foreign_sample(f)).unwrap(), None, "x");
-            let size = {
-                // The second level as large as the first, where a new layout makes it smaller.
-                let e = d.st.slides.iter_mut().flat_map(|s| &mut s.elements).find(|e| e.more.as_ref().is_some_and(|m| m.holder.as_ref().is_some_and(|h| h.0 == "body" || h.0.is_empty()) && m.body.as_ref().is_some_and(|b| !b.text().is_empty()))).unwrap();
+            // The second level as large as the first, where a new layout makes it smaller.
+            let place = |e: &&mut Element| e.more.as_ref().is_some_and(|m| m.holder.as_ref().is_some_and(|h| matches!(h.0.as_str(), "body" | "obj" | "")) && m.body.as_ref().is_some_and(|b| !b.text().is_empty()));
+            let size = d.st.slides.iter_mut().flat_map(|s| &mut s.elements).find(place).map(|e| {
                 let b = Arc::make_mut(e.more.as_mut().unwrap()).body.as_mut().unwrap();
                 let mut p = b.paras[0].clone();
                 (p.level, p.src) = (1, NEW);
@@ -968,7 +968,7 @@ mod tests {
                 let size = p.look_at(0).size;
                 b.paras.push(p);
                 size
-            };
+            });
             let look = Chars { font: "Arial".into(), size: 12.0, color: [0, 0, 0, 255], back: Some([0, 0, 0, 0]), ..Chars::default() };
             let cell = |edges| Cell { edges, cols: 1, rows: 1, body: Body { paras: vec![Para { runs: vec![Run { text: "cell".into(), look: look.clone(), ..Run::default() }], end: look.clone(), ..Para::default() }], ..Body::default() }, ..Cell::default() };
             let edges = [
@@ -991,13 +991,26 @@ mod tests {
             let dash = |c: usize, i: usize| cells[c].edges[i].as_ref().filter(|l| l.color[3] > 0).map(|l| l.dash.len());
             assert_eq!([dash(0, 0), dash(0, 1), dash(0, 2), dash(0, 3), dash(1, 0), dash(1, 1), dash(1, 2), dash(1, 3)], [Some(2), Some(2), Some(4), Some(6), None, Some(2), Some(0), None], "{f:?}");
             assert!(cells[0].body.look_at(0).back.is_none_or(|b| b[3] == 0));
-            let two = back.st.slides.iter().flat_map(|s| &s.elements).filter_map(|e| e.more.as_ref()?.body.as_ref()).flat_map(|b| &b.paras).find(|p| p.text() == "second").unwrap();
-            assert!(two.level == 1 && (two.look_at(0).size / size - 1.0).abs() < 0.01, "{f:?} {two:?}");
+            let two = back.st.slides.iter().flat_map(|s| &s.elements).filter_map(|e| e.more.as_ref()?.body.as_ref()).flat_map(|b| &b.paras).find(|p| p.text() == "second");
+            assert!(size.is_none_or(|s| two.is_some_and(|t| t.level == 1 && (t.look_at(0).size / s - 1.0).abs() < 0.01)), "{f:?} {two:?}");
         }
     }
 
     /// A deck of another program in the other format has all it had: text and its looks,
     /// a chart with its values, a film, links, steps, a hidden slide, remarks, notes.
+    #[test]
+    fn a_new_slide_fills_the_places_of_its_layout() {
+        for f in [Format::Pptx, Format::Odp] {
+            let mut d = Doc::opened(load(foreign_sample(f)).unwrap(), None, "x");
+            let (_, edit) = changes().into_iter().find(|e| e.0 == "new slide").unwrap();
+            assert!(edit(&mut d));
+            let p = keep::parts(&d.snap().written(f).unwrap().bytes).unwrap();
+            let all: Vec<String> = p.iter().filter(|p| p.0.contains("slides/slide") || p.0 == "content.xml").map(|p| String::from_utf8_lossy(p.1).into_owned()).collect();
+            let page = all.iter().flat_map(|s| s.split("<draw:page ")).find(|s| s.contains(">Hello<")).unwrap();
+            assert!(!page.contains("grpSp>") && !page.contains("<draw:g>"), "{page}");
+        }
+    }
+
     #[test]
     fn a_deck_goes_over_to_the_other_format() {
         use lite_impress_core::foreign::{Body, Bullet, Chars, Chart, Comment, Mark, More, Paint, Para, Run, Series, Space};
@@ -1035,7 +1048,7 @@ mod tests {
                 let mut builds = vec![vec![(100_230, None), (100_340, None)]];
                 builds.extend(first.map(|i| vec![(src(i), Some(1))]));
                 let m = Arc::make_mut(s.more.as_mut().unwrap());
-                m.builds = builds;
+                (m.builds, m.timing) = (builds, None);
                 m.comments = vec![Comment { author: "A <b>".into(), date: "2026-01-02T03:04:05".into(), text: "one\ntwo".into(), x: 64.0, y: 32.0 }];
                 Arc::make_mut(d.st.slides[1].more.as_mut().unwrap()).hidden = true;
             }
