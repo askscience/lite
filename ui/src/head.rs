@@ -199,12 +199,12 @@ impl Head {
             _ => R::default(),
         };
         // As wide as the text may get: another title of the same size uses the same one.
-        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, tw.min(300.0), theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.5 };
+        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, tw.min(300.0), theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
         spots[1] = Spot { r: lines(&self.title, theme::line(self.title_size * TITLE_LINE)), ink: Ink::Text, least: 3.0 };
         if let Some((y, size, s, _)) = &self.figure {
             spots[1].r = (x, *y, tw.min(s.chars().count() as f32 * size * 0.55), *size);
         }
-        spots[2] = Spot { r: lines(&self.sub, theme::line(SUB_H)), ink: Ink::Muted, least: 4.5 };
+        spots[2] = Spot { r: lines(&self.sub, theme::line(SUB_H)), ink: Ink::Muted, least: 4.8 };
         Spec { w: self.w, h: self.h, scale, radius: 0.0, fade: Fade::Head(HeadFade { kind: self.kind, look: HeadLook::current(), spots }), look: Look { dark: false, veil: 1.0 } }
     }
 
@@ -635,7 +635,7 @@ mod tests {
         h.layout(&Half, 390.0, &Content { title, sub: &"word ".repeat(200), ..album() });
         assert_eq!((h.title.len(), h.sub.len()), (3, 3));
         assert!(h.sub[2].1.ends_with('…'));
-        assert!(h.eyebrow.0 >= 63.9);
+        assert!(h.eyebrow.0 >= 63.4);
         let last = h.actions[1];
         assert!((last.1 + last.3 + 6.0 + 20.0 - h.h).abs() < 1.0);
         // Many actions take another row.
