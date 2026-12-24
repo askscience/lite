@@ -541,6 +541,10 @@ fn blend_row(d: &mut [u8], s: &[u8]) {
         let a = s[k + 3];
         if a == 255 {
             let mut e = k + 4;
+            // Eight at a time: most of a window is one such run.
+            while let Some(p) = s.get(e..e + 32).filter(|p| p.as_chunks::<4>().0.iter().fold(255, |all, p| all & p[3]) == 255) {
+                e += p.len();
+            }
             while e < len && s[e + 3] == 255 {
                 e += 4;
             }
