@@ -1,6 +1,6 @@
 [package]
 name = "lite-lock"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Lock screen: the time over the blurred wallpaper and the password, on every screen; locks when idle and before sleep, and turns the screens off"
 license = "GPL-3.0-only"

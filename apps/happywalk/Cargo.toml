@@ -6,7 +6,7 @@ members = ["game"]
 
 [package]
 name = "lite-happywalk"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Happy Walk: a detective story in a pastel voxel city; find the suspects in their shops and homes and question them in a real chat with your AI"
 license = "GPL-3.0-only"
