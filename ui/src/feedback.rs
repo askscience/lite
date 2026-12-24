@@ -329,26 +329,26 @@ impl Empty {
         let w = area.2.clamp(40.0, 420.0);
         let h = self.layout(text, body, w);
         let y = area.1 + ((area.3 - h) / 2.0).clamp(24.0, 120.0);
-        self.paint_with(cv, text, ((area.0 + (area.2 - w) / 2.0).round(), y.round(), w, h), y.round() - area.1, |cv, x, y, c| _ = crate::icon::draw(cv, icon, x, y, ICON, c), title, body);
+        self.paint_with(cv, text, ((area.0 + (area.2 - w) / 2.0).round(), y.round(), w, h), (y.round() - area.1, area.1 + area.3 - y.round()), |cv, x, y, c| _ = crate::icon::draw(cv, icon, x, y, ICON, c), title, body);
     }
 
     /// Paints the state from the top of `r` (laid out for `r.2` and `body` before).
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: IconFn, title: &str, body: &str) {
-        self.paint_with(cv, text, r, 0.0, |cv, x, y, c| icon(cv, x, y, ICON, c), title, body);
+        self.paint_with(cv, text, r, (0.0, f32::MAX), |cv, x, y, c| icon(cv, x, y, ICON, c), title, body);
     }
 
-    /// `above`: how much room there is over `r` for its light.
+    /// `room`: how much there is for its light over the top of `r`, and from there down.
     #[allow(clippy::too_many_arguments)]
-    fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, above: f32, icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
+    fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, room: (f32, f32), icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
         let cx = r.0 + r.2 / 2.0;
         // Its light starts over the icon.
-        if !cv.visible(r.0, r.1 - above, r.2, r.3.max(DISC / 2.0 + HALO) + above) {
+        if !cv.visible(r.0, r.1 - room.0, r.2, r.3.max(DISC / 2.0 + HALO) + room.0) {
             return;
         }
         let th = theme::current();
         // A column has a ground of its own.
         if th.content_color() > 0.0 && r.2 >= PAGE {
-            halo(cv, r, above, th.color("palette.tone"));
+            halo(cv, r, room, th.color("palette.tone"));
         }
         fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
         icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
@@ -377,11 +377,12 @@ impl Empty {
 }
 
 /// The light an empty state stands in: the page's tone round its icon, gone on every
-/// side before it meets anything: `above` is the room over `r`.
-fn halo(cv: &mut Canvas, r: R, above: f32, tone: Color) {
+/// side before it meets anything: `room` is what there is over the top of `r` and from
+/// there down.
+fn halo(cv: &mut Canvas, r: R, room: (f32, f32), tone: Color) {
     let (cx, cy, wide) = (r.0 + r.2 / 2.0, r.1 + DISC / 2.0, (r.2 / 2.0).min(HALO));
-    let (up, down) = ((above + DISC / 2.0).min(HALO), HALO);
-    // Two halves, the upper one flatter where there is little room.
+    let (up, down) = ((room.0 + DISC / 2.0).min(HALO), (room.1 - DISC / 2.0).clamp(1.0, HALO));
+    // Two halves, each flatter where there is little room.
     for (y, h) in [(cy - up, up), (cy, down)] {
         let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(1.0, fade(tone, 0.0))];
         let (at, place) = (Point::from_xy(0.0, 0.0), Transform::from_row(wide, 0.0, 0.0, h, cx, cy));
@@ -408,6 +409,18 @@ mod tests {
         assert!(!t.expire(now + TOAST_TIME * 2));
     }
 
+    /// A panel lower than the light: nothing of it on what is behind the panel.
+    #[test]
+    fn the_light_of_an_empty_state_ends_with_its_pane() {
+        let mut text = crate::Text::new();
+        let mut pm = resvg::tiny_skia::Pixmap::new(400, 400).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 400, 400);
+        Empty::default().paint_in(&mut cv, &mut text, (0.0, 40.0, 400.0, 180.0), "ui/clipboard", "Title", "");
+        let lit = |y: u32| (0..400).any(|x| pm.pixel(x, y).is_some_and(|p| p.alpha() > 0));
+        assert!(lit(200));
+        assert!((220..400).all(|y| !lit(y)) && (0..40).all(|y| !lit(y)));
+    }
+
     #[test]
     fn two_panes_may_share_an_empty_state() {
         let mut text = crate::Text::new();
@@ -415,7 +428,7 @@ mod tests {
         let draw = |e: &Empty, text: &mut Text| {
             let mut pm = resvg::tiny_skia::Pixmap::new(200, 200).unwrap();
             let mut cv = Canvas::new(pm.as_mut(), 0, 0, 200, 200);
-            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), 0.0, |_, _, _, _| (), "Title", a);
+            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), (0.0, f32::MAX), |_, _, _, _| (), "Title", a);
             pm.data().to_vec()
         };
         let mut e = Empty::default();
