@@ -37,6 +37,8 @@ import tarfile
 import tomllib
 from pathlib import Path
 
+import changes
+
 ROOT = Path(__file__).resolve().parents[2]
 FORMATS = ("deb", "rpm", "apk")
 MAINTAINER = "Lite <askscience@users.noreply.github.com>"
@@ -86,6 +88,34 @@ def app_packages():
     return sorted(n for n in (f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")) if n not in PER_FORMAT)
 
 
+def long_description(pkg, fallback):
+    """The extended description: the app's own words in English, else `fallback`."""
+    where = changes.folder(pkg)
+    en = where / "i18n/en.json" if where else None
+    if en and en.is_file():
+        for k, v in json.loads(en.read_text()).items():
+            if re.fullmatch(r"plugin\.[^.]+\.meta\.description", k):
+                return changes.extended(v)
+    return changes.extended(fallback)
+
+
+def papers(cfg, pkg, version, release, licence, out, day):
+    """What deb and rpm policy ask of every package: its changelog and, for deb, its copyright."""
+    log = [{"semver": f"{r['version']}-{release if r['version'] == version else 1}", "date": f"{r['date']}T12:00:00Z", "packager": MAINTAINER,
+            "deb": {"urgency": "medium", "distributions": ["lite"]},
+            "changes": [{"note": line} for line in r["changes"]["en"]]} for r in changes.releases(pkg, version, day)]
+    (out / f"{pkg}.changelog.yaml").write_text(json.dumps(log, indent=1) + "\n")
+    cfg["changelog"] = str(out / f"{pkg}.changelog.yaml")
+    text = ("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"
+            "Upstream-Name: Lite\nSource: https://github.com/askscience/lite\n\n"
+            f"Files: *\nCopyright: 2026 askscience\nLicense: {licence}\n"
+            + (" On Debian systems the full text is in /usr/share/common-licenses/GPL-3.\n" if licence.startswith("GPL")
+               else f" The full text is in /usr/share/licenses/{pkg}/.\n"))
+    (out / f"{pkg}.copyright").write_text(text)
+    cfg["contents"] = cfg["contents"] + [{"src": str(out / f"{pkg}.copyright"), "dst": f"/usr/share/doc/{pkg}/copyright",
+                                          "packager": "deb", "file_info": {"mode": 0o644}}]
+
+
 def resolve(names, fmt, system, everything):
     out = []
     for n in names:
@@ -117,6 +147,9 @@ def contents_of(archive, stage):
                 items.append({"src": m.linkname, "dst": dst, "type": "symlink"})
             elif m.isfile():
                 item = {"src": str(stage / m.name), "dst": dst, "file_info": {"mode": m.mode & 0o7777}}
+                if dst.startswith("/usr/share/doc/") and dst.endswith("/README.md"):
+                    items += [item | {"packager": "rpm", "type": "doc"}, item | {"packager": "deb"}, item | {"packager": "apk"}]
+                    continue
                 if dst.startswith("/etc/init.d/"):
                     # OpenRC is Alpine's.
                     item["packager"] = "apk"
@@ -142,7 +175,7 @@ def per_format(name, fmt, p, dist, out, mtime, unsigned):
     depends = [l.strip() for l in deps_file.read_text().splitlines() if l.strip()]
     contents = contents_of(archive, out / "stage" / name)
     release = int(p.get("release", 1))
-    summary = p.get("summary") or name
+    summary = changes.synopsis(p.get("summary") or name)
     cfg = {
         "name": name,
         "arch": "amd64",
@@ -155,7 +188,7 @@ def per_format(name, fmt, p, dist, out, mtime, unsigned):
         "vendor": "Lite",
         "homepage": HOMEPAGE,
         "license": PER_FORMAT[name],
-        "description": summary,
+        "description": summary + "\n" + long_description(name, p.get("summary") or name),
         "mtime": mtime,
         "contents": contents,
         "overrides": {fmt: {"depends": depends}},
@@ -164,6 +197,7 @@ def per_format(name, fmt, p, dist, out, mtime, unsigned):
     if not unsigned:
         cfg["rpm"]["signature"] = {"key_file": "${LITE_RPM_KEY_FILE}"}
         cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
+    papers(cfg, name, version, release, PER_FORMAT[name], out, mtime[:10])
     (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
     return f"{name}\t{version}\t{release}\tamd64"
 
@@ -204,7 +238,8 @@ def main():
         version = p.get("version", version)
         if not version:
             die(f"no version for {name}")
-        summary = p.get("summary") or desc or name
+        about = p.get("summary") or desc or name
+        summary = changes.synopsis(about)
         contents = []
         if name in everything:
             matches = sorted(dist.glob(f"{name}-{version}-*.tar.gz"))
@@ -251,7 +286,7 @@ def main():
             "vendor": "Lite",
             "homepage": HOMEPAGE,
             "license": "GPL-3.0-only",
-            "description": summary,
+            "description": summary + "\n" + long_description(name, about),
             "mtime": mtime,
             "contents": contents,
             "overrides": overrides,
@@ -269,6 +304,7 @@ def main():
                 script = out / f"{name}.{when}.sh"
                 script.write_text((ROOT / f"packaging/service-{when}.sh").read_text().replace("@SERVICE@", name))
                 cfg.setdefault("scripts", {})[when] = str(script)
+        papers(cfg, name, version, release, "GPL-3.0-only", out, mtime[:10])
         # JSON is valid YAML: no YAML library needed.
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")
@@ -276,6 +312,8 @@ def main():
         if args.format not in pkgs.get(name, {}).get("formats", FORMATS) or (args.only and name not in args.only):
             continue
         rows.append(per_format(name, args.format, pkgs.get(name, {}), dist, out, mtime, args.unsigned))
+    # For the repositories' own metadata (build-repo.sh), where software centres read it.
+    subprocess.run([sys.executable, str(ROOT / "scripts/release/appstream.py"), "repo", str(out / "appstream")], check=True)
     (out / "packages.tsv").write_text("\n".join(rows) + "\n")
     print(f"{len(rows)} nfpm configs in {out}")
 

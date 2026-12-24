@@ -258,7 +258,7 @@ for p in $PACKAGES; do
             # AppStream metainfo, for lite-store and every software centre (docs/store.md).
             if command -v python3 >/dev/null 2>&1; then
                 mkdir -p "$STAGE$PREFIX/share/metainfo"
-                python3 "$ROOT/scripts/release/appstream.py" metainfo "$p" > "$STAGE$PREFIX/share/metainfo/$p.metainfo.xml"
+                python3 "$ROOT/scripts/release/appstream.py" metainfo "$p" > "$STAGE$PREFIX/share/metainfo/io.github.askscience.$(echo "$p" | tr - _).metainfo.xml"
             fi
             put 644 "$dir/README.md" "$PREFIX/share/doc/$p/README.md"
             finish

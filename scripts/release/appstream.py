@@ -40,7 +40,10 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
+
+import changes
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "https://askscience.github.io/lite-packages"
@@ -132,13 +135,13 @@ def component(pkg, spec):
     def summary_of(lang):
         c = texts[lang][0] if lang in texts and texts[lang][0] else comments.get(lang)
         # Comments read "Name: what it does"; the summary is the second half.
-        return plain(c) if c else None
+        return changes.synopsis(c) if c else None
 
     x = [f'  <component type="{"desktop-application" if visible else "generic"}">',
-         f"    <id>{pkg}</id>", f"    <pkgname>{pkg}</pkgname>"]
+         f"    <id>{component_id(pkg)}</id>", f"    <pkgname>{pkg}</pkgname>"]
     for lang, v in sorted(names.items(), key=lambda kv: kv[0] or ""):
         x.append(f"    <name{lang_attr(lang)}>{escape(v)}</name>")
-    base = summary_of("en") or summary_of(None) or plain(cargo_desc)
+    base = summary_of("en") or summary_of(None) or changes.synopsis(cargo_desc)
     x.append(f"    <summary>{escape(base)}</summary>")
     for lang in sorted(set(texts) | {k for k in comments if k}):
         s = summary_of(lang)
@@ -173,17 +176,12 @@ def component(pkg, spec):
     if icon.is_file() and not entry.get("X-Lite-Icon"):
         x.append(f'    <icon type="remote" width="64" height="64">{MEDIA}/{pkg}/icon.svg</icon>')
         files_out.append((icon, "icon.svg"))
+    x.append('    <content_rating type="oars-1.1"/>')
     x.append("    <releases>")
-    notes = []
-    changes = folder / "store/changes.json"
-    if changes.is_file():
-        c = json.loads(changes.read_text())
-        if c.get("version") == version:
-            notes = sorted(c.get("changes", {}).items())
-    x.append(f'      <release version="{version}" date="{release_date(folder)}"' + (">" if notes else "/>"))
-    if notes:
+    for r in changes.releases(pkg, version, release_date(folder))[:5]:
+        x.append(f'      <release version="{r["version"]}" date="{r["date"]}">')
         x.append("        <description>")
-        for lang, lines in notes:
+        for lang, lines in sorted(r["changes"].items()):
             la = lang_attr(None if lang == "en" else lang)
             x.append("          <ul>" + "".join(f"<li{la}>{escape(line)}</li>" for line in lines) + "</ul>")
         x.append("        </description>")
@@ -202,6 +200,11 @@ def component(pkg, spec):
     return "\n".join(x), files_out
 
 
+def component_id(pkg):
+    """A reverse-DNS id, as AppStream wants."""
+    return "io.github.askscience." + pkg.replace("-", "_")
+
+
 def plain(text):
     """"Notes: write down notes" -> "Write down notes" (the name prefix dropped)."""
     t = re.split(r"\s?: ", text, maxsplit=1)[-1].strip()
@@ -212,12 +215,80 @@ def lang_attr(lang):
     return f' xml:lang="{lang}"' if lang else ""
 
 
+LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+
+
+def png_size(path):
+    head = path.read_bytes()[:24]
+    return (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) if head[1:4] == b"PNG" else None
+
+
+def dep11(component_xml, files):
+    """The same component as Debian's DEP-11 holds it (JSON, which YAML reads)."""
+    c = ET.fromstring(component_xml)
+
+    def words(tag):
+        return {e.get(LANG, "C"): e.text or "" for e in c.findall(tag)}
+
+    def markup(element):
+        out = {}
+        for child in element if element is not None else []:
+            if child.tag == "p":
+                out.setdefault(child.get(LANG, "C"), []).append(f"<p>{escape(child.text or '')}</p>")
+            else:
+                for li in child:
+                    out.setdefault(li.get(LANG, "C"), []).append(f"<li>{escape(li.text or '')}</li>")
+        return {k: "".join(v) if v[0].startswith("<p>") else f"<ul>{''.join(v)}</ul>" for k, v in out.items()}
+
+    d = {"Type": c.get("type"), "ID": c.findtext("id"), "Package": c.findtext("pkgname"), "Name": words("name"),
+         "Summary": words("summary"), "Description": markup(c.find("description")),
+         "ProjectLicense": c.findtext("project_license"), "ContentRating": {"oars-1.1": {}},
+         "DeveloperName": {"C": c.findtext("developer/name")}, "Url": {"homepage": c.findtext("url")}}
+    categories = [e.text for e in c.findall("categories/category")]
+    if categories:
+        d["Categories"] = categories
+    launch = c.findtext("launchable")
+    if launch:
+        d["Launchable"] = {"desktop-id": [launch]}
+        d["Icon"] = {"stock": d["Package"]}
+    shots = []
+    for f, name in files:
+        size = png_size(f) if name != "icon.svg" else None
+        if size:
+            shots.append({"default": not shots, "source-image": {"url": f"{d['Package']}/{name}", "width": size[0], "height": size[1]}})
+    if shots:
+        d["Screenshots"] = shots
+    d["Releases"] = [{"version": r.get("version"),
+                      "unix-timestamp": int(datetime.datetime.fromisoformat(r.get("date") + "T12:00:00+00:00").timestamp()),
+                      "description": markup(r.find("description"))} for r in c.findall("releases/release")]
+    return d
+
+
+def repositories(out, spec):
+    """What the package repositories carry for software centres: DIR/appstream.xml.gz (dnf)
+    and DIR/Components-amd64.yml (apt's DEP-11)."""
+    xml, yml = [], [{"File": "DEP-11", "Version": "0.16", "Origin": "lite", "MediaBaseUrl": MEDIA}]
+    for pkg in (p for p in app_packages() if not spec.get(p, {}).get("hold")):
+        text, files = component(pkg, spec)
+        xml.append(text)
+        yml.append(dep11(text, files))
+    out.mkdir(parents=True, exist_ok=True)
+    with gzip.GzipFile(out / "appstream.xml.gz", "wb", mtime=0) as f:
+        f.write(collection(xml))
+    (out / "Components-amd64.yml").write_text("".join("---\n" + json.dumps(d, ensure_ascii=False) + "\n" for d in yml))
+
+
+def collection(parts):
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<components version="0.16" origin="lite">\n'
+            + "\n".join(parts) + "\n</components>\n").encode()
+
+
 def app_packages():
     return sorted(f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml"))
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("metainfo", "catalog"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("metainfo", "catalog", "repo"):
         die(__doc__.split("\n\n")[1].strip())
     spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text()).get("package", {})
     if sys.argv[1] == "metainfo":
@@ -229,6 +300,9 @@ def main():
                          + body.replace("<id>", '<metadata_license>CC0-1.0</metadata_license>\n  <id>', 1) + "\n")
         return
     out = Path(sys.argv[2])
+    if sys.argv[1] == "repo":
+        repositories(out, spec)
+        return
     media = out / "media"
     if media.exists():
         shutil.rmtree(media)
@@ -239,11 +313,9 @@ def main():
         for f, name in files:
             (media / pkg).mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, media / pkg / name)
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-           f'<components version="0.16" origin="lite">\n' + "\n".join(parts) + "\n</components>\n")
     out.mkdir(parents=True, exist_ok=True)
     with gzip.GzipFile(out / "lite.xml.gz", "wb", mtime=0) as f:
-        f.write(xml.encode())
+        f.write(collection(parts))
     print(f"appstream: {len(parts)} components in {out / 'lite.xml.gz'}")
 
 

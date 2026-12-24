@@ -255,7 +255,7 @@ jobs:
         id: cache
         with:
           path: games-out
-          key: games-glibc-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+          key: games-glibc-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'scripts/release/changes.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
 
       - name: Build the games in debian:13
         if: steps.cache.outputs.cache-hit != 'true'
@@ -321,7 +321,7 @@ jobs:
         id: cache
         with:
           path: games-out
-          key: games-musl-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+          key: games-musl-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'scripts/release/changes.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
 
       - name: Build the games in alpine:3.24
         if: steps.cache.outputs.cache-hit != 'true'

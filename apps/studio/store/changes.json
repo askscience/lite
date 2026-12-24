@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.2.5",
+      "date": "2026-12-24",
+      "changes": {
+        "en": [
+          "Automation lines from any knob with +, a cut tool, undo and redo.",
+          "Devices on audio tracks and DJ effects in the clip launcher."
+        ],
+        "it": [
+          "Linee di automazione da ogni knob con +, strumento di taglio, annulla e ripeti.",
+          "Dispositivi sulle tracce audio ed effetti da DJ nel launcher."
+        ]
+      }
+    }
+  ]
+}

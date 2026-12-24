@@ -144,6 +144,11 @@ deb)
     B="dists/$SUITE/main/binary-amd64"
     mkdir -p "$B"
     dpkg-scanpackages --multiversion pool /dev/null > "$B/Packages" 2>/dev/null
+    # What software centres show before an app is installed (DEP-11).
+    D="dists/$SUITE/main/dep11"
+    mkdir -p "$D"
+    cp "$CFG/appstream/Components-amd64.yml" "$D/"
+    gzip -9cn "$D/Components-amd64.yml" > "$D/Components-amd64.yml.gz"
     gzip -9cn "$B/Packages" > "$B/Packages.gz"
     xz -9c "$B/Packages" > "$B/Packages.xz"
     # Immutable by-hash copies, so a client never mixes an old index with a new Release.
@@ -191,6 +196,7 @@ rpm)
         case $out in *"signatures OK"*) ;; *) die "bad signature: $out" ;; esac
     done
     createrepo_c -q --unique-md-filenames "$R"
+    modifyrepo_c --unique-md-filenames "$CFG/appstream/appstream.xml.gz" "$R/repodata" > /dev/null
     gpg_sign --armor --detach-sign -o "$R/repodata/repomd.xml.asc" "$R/repodata/repomd.xml"
     ;;
 apk)

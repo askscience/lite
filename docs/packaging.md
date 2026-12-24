@@ -299,6 +299,17 @@ that very file (`LITE_KEEP`), so installed systems fetch only what has a new ver
 its code, a shared library in it, its dependencies or the distribution it is built on, must therefore raise
 its version or release.
 
+## What every package says about itself
+
+- **Changelog**: `<folder>/store/changes.json` (`packaging/changes/<package>.json` for a package without a folder),
+  newest release first, `en` required (`scripts/release/changes.py`). It becomes the deb and rpm changelogs and the
+  releases software centres show. A new version gets its entry in the same commit.
+- **Descriptions**: a synopsis of at most 70 characters and the app's own long description.
+- **Copyright**: deb packages carry `/usr/share/doc/<package>/copyright`.
+- **Software centres**: every app's AppStream data, installed in `/usr/share/metainfo` and published in the
+  repositories themselves (DEP-11 for apt, `appstream.xml.gz` for dnf), so an app shows before it is installed.
+- **Screenshots**: `apps/<x>/store/screenshots/*.png`, taken again only when the interface changes radically.
+
 ## One package on its own
 
 [`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:
