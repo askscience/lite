@@ -1804,7 +1804,9 @@ impl Feeds {
                     self.download_button(cx, &id);
                 }
             }
-            Hit::Back => self.page_back(cx),
+            Hit::Back => {
+                self.page_back(cx);
+            }
             Hit::ArtText => {
                 if button == BTN_LEFT {
                     self.press_article(x, y);
