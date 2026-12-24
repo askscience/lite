@@ -29,6 +29,12 @@ impl PluginCtx {
         self.db.get_or_init(|| Db::open(&self.url).expect("browser: cannot open the SQLite database"))
     }
 
+    /// A second connection, for a transaction that is not mixed up with what the other
+    /// threads do on the first.
+    pub fn another(&self) -> Result<Db, lite_compat::errors::AppError> {
+        Db::open(&self.url).map_err(|e| lite_compat::errors::AppError::Internal(e.to_string()))
+    }
+
     /// Creates or repairs every table the browser uses: LiteAura's migrations,
     /// its `on_load` repairs, and the one account row (`USER`) the history's
     /// inserts check for (LiteAura's `travelers` table lived in core's database).
@@ -43,6 +49,8 @@ impl PluginCtx {
         crate::bookmarks::ensure_schema(self);
         crate::vault::ensure_schema(self);
         crate::zoom::ensure_schema(self);
+        // Names the database, for lite-sync.
+        let _ = lite_sync_core::browser::ensure(db);
     }
 }
 

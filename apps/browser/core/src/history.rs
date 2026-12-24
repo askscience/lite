@@ -191,7 +191,11 @@ pub async fn clear(ctx: &PluginCtx, user_id: &str) -> Result<(), String> {
         .db()
         .execute(&sql, &[Value::text(user_id.to_string())])
     {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            // Computers this history is shared with clear theirs up to now too.
+            let _ = crate::share::history_cleared(ctx.db());
+            Ok(())
+        }
         Err(err) => {
             tracing::debug!("browser: history not cleared: {err}");
             Err(err.to_string())

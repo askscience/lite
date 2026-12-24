@@ -19,6 +19,7 @@
 | `~/.cache/lite/mcp/<app>.json` | MCP clients (lite-mcp's catalog) | MCP clients: each app's instructions and tool list, keyed by its binary ([mcp.md](mcp.md)) |
 | `~/.config/lite/input.conf` | lite-settings (Mouse, touchpad, keyboard) | `lite-background input`: the touchpad, the mouse and the keyboard; only what was changed there |
 | `~/.config/lite/sync.json` (0600) | lite-sync | lite-sync, lite-settings: whether sync is on, the name, the items, the network, the relay ([sync.md](sync.md)) |
+| `/etc/lite-sync-server.conf`, `/var/lib/lite-sync-server/` | the administrator, lite-sync-server | the sync server's settings and what it keeps ([sync-server.md](sync-server.md#configuration)) |
 | `~/.local/share/lite/sync/` (0700, files 0600) | lite-sync | lite-sync: this computer's key, its group and what was synced ([sync.md](sync.md#files)) |
 | `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
 | `~/.config/lite/wallpaper-<number>.film` | `lite-background picture` | lite-background: the frames of a picture that moves ([apps.md](apps.md#lite-background)) |
@@ -180,6 +181,7 @@ system's own locale, so Automatic still means that one.
 | `LITE_HAPPYWALK_LOG`, `LITE_HAPPYWALK_SEED`, `LITE_HAPPYWALK_TEST`, `LITE_OORBIT_ENGINE`, `LITE_OORBIT_ARGS`, `OORBIT_QUERY` | the games, for measuring and tests ([games.md](games.md#measuring-and-tests)) |
 | `LITE_OVERPASS` | lite-traveler: the Overpass servers asked for the places of a category (addresses with commas between) instead of the public ones |
 | `LITE_POLKIT_HELPER` | the program lite-polkit-agent runs instead of polkit's helper (tests) |
+| `LITE_SYNC_SERVER_CONFIG`, `LITE_SYNC_SERVER_DATA`, `LITE_SYNC_SERVER_SOCKET` | lite-sync-server: other places for its configuration, its data and its command line's socket |
 | `LITE_SYNC_NET`, `LITE_SYNC_MINUTE_MS` | lite-sync, for tests: `loopback` only 127.0.0.1, `relay` only through the relay; how long its minute is |
 | `LITE_HW_TIER` | the machine's tier for lite-hw (`minimal`, `mid`, `strong`, `gpu`) instead of the probe |
 | `LITE_VOICE_CONFIG`, `LITE_VOICE_DIR` | lite-voice's settings file and data folder instead of `~/.config/lite/voice.json` and `~/.local/share/lite/voice` |

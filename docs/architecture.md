@@ -27,7 +27,8 @@ lite/                    Cargo workspace
 │   ├── lock/        lite-lock         lock screen, idle, sleep, screens off (lock.md)
 │   ├── overview/    lite-overview     the windows of every workspace
 │   ├── clipboard/   lite-clipboard    the clipboard's history
-│   ├── sync/        lite-sync         settings and themes the same on one's computers (core/ = all but the network; sync.md)
+│   ├── sync/        lite-sync         settings, themes, AI services and the browser the same on one's computers (core/ = all but the network, net/ = the network; sync.md)
+│   ├── sync-server/ lite-sync-server  keeps the sealed documents, without a desktop (sync-server.md)
 │   ├── settings/    lite-settings     the settings window
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
 │   ├── theme/       lite-theme        the theme editor

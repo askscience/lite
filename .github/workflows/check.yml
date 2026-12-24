@@ -178,6 +178,55 @@ jobs:
           # shellcheck disable=SC2086
           cargo test --release --no-fail-fast $TEST
 
+  # lite-sync-server as it is installed: the .deb, .rpm and .apk (artifact
+  # lite-sync-server-packages), unsigned, and each tried in its distribution.
+  server-packages:
+    needs: changed
+    if: contains(needs.changed.outputs.build, 'lite-sync-server')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      # As in publish.yml.
+      NFPM_VERSION: "2.49.2"
+      NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lite-server-packages
+      - name: Packages
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
+          scripts/package.sh -p /usr lite-sync-server
+          python3 scripts/release/nfpm-configs.py --unsigned --only lite-sync-server
+          mkdir pkgs
+          for f in deb rpm apk; do "$RUNNER_TEMP/nfpm" package -f dist/nfpm/lite-sync-server.yaml -p "$f" -t pkgs/; done
+          ls -l pkgs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-sync-server-packages
+          path: pkgs/
+          retention-days: 7
+      - name: Installed on each distribution
+        run: |
+          set -eu
+          try='set -e; export LITE_SYNC_SERVER_DATA=/tmp/d LITE_SYNC_SERVER_SOCKET=/tmp/s
+            lite-sync-server serve & sleep 2; lite-sync-server status; kill $!; test -s /etc/lite-sync-server.conf; unset LITE_SYNC_SERVER_DATA LITE_SYNC_SERVER_SOCKET'
+          docker run --rm -v "$PWD/pkgs:/p:ro" debian:13 sh -ec "apt-get install -y -qq /p/*.deb; test -f /usr/lib/systemd/system/lite-sync-server.service; test ! -e /etc/init.d/lite-sync-server; $try; apt-get purge -y -qq lite-sync-server; test ! -e /usr/bin/lite-sync-server"
+          docker run --rm -v "$PWD/pkgs:/p:ro" fedora sh -ec "dnf install -y -q --nogpgcheck /p/*.rpm; test -f /usr/lib/systemd/system/lite-sync-server.service; $try; dnf remove -y -q lite-sync-server"
+          docker run --rm -v "$PWD/pkgs:/p:ro" alpine:3.24 sh -ec "apk add -q --allow-untrusted /p/*.apk openrc; test -x /etc/init.d/lite-sync-server; sh -n /etc/init.d/lite-sync-server; test ! -e /usr/lib/systemd; $try
+            mkdir -p /run/openrc; touch /run/openrc/softlevel; rc-service -D lite-sync-server start; sleep 2; rc-service lite-sync-server status; lite-sync-server status
+            test \"\$(stat -c '%U %a' /var/lib/lite-sync-server)\" = 'lite-sync 700'; ps -o user,args | grep -q '^lite-syn.*lite-sync-server serve'; rc-service -D lite-sync-server stop; apk del -q lite-sync-server"
+
   # The lock screen with real passwords, those of accounts made up in throwaway
   # containers: the packages a user would install, on each distribution
   # (scripts/lock-password-test.py). Nothing is signed or published.

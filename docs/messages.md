@@ -212,16 +212,24 @@ lite-sync ([sync.md](sync.md)) runs only while sync is on, so `on` is sent with
 | `off` | switch sync off: the service ends |
 | `quit` | end, without switching off |
 | `name NAME` | this computer's name for the others |
-| `item settings\|themes 0\|1` | share it and take it, or not |
+| `item settings\|themes\|ai\|ai-keys\|bookmarks\|history\|passwords 0\|1` | share it and take it, or not |
 | `net local`, `net public`, `net own [ADDRESS]` | the local network only, iroh's public relays, a relay of one's own |
 | `pair` | show a code |
 | `join CODE` | go to the computer that shows this code (or the QR code's link) |
 | `yes`, `no` | the two numbers are the same, or not |
 | `pair-stop` | enough of the pairing, or its result was read |
-| `remove ID` | take a computer out of the group |
+| `remove ID` | take a computer or a server out of the group |
 | `leave` | take this one out |
 | `undo N` | bring back what a change from elsewhere replaced |
 | `now` | look for the others now |
+| `browser bookmarks\|history\|passwords` | the browser changed them (sent by lite-browser) |
+| `paper`, `paper-seen`, `paper-drop` | make a new recovery code, it was written down, there is to be none |
+| `recover CODE [lite-sync-server:…]` | get the group back with a recovery code |
+| `restore ITEM YYYY-MM-DD` | the item as a server had it at the end of that day |
+| `hand-sites` | which sites have sign-ins here |
+| `hand ID SITE…`, `hand ID *` | offer the sign-ins of these sites, or of all, to that computer |
+| `hand-yes`, `hand-no` | take what another computer offers, or not |
+| `hand-stop` | enough of it, or its result was read |
 | `status` | write the state again |
 
 ## Window menus

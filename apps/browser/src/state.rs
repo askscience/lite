@@ -1310,6 +1310,7 @@ impl Browser {
                 self.mark_chrome();
             }
             Done::Vault(v) => crate::popups::vault_done(self, v),
+            Done::Logins => crate::popups::refresh_panel(self),
         }
     }
 
@@ -1381,6 +1382,8 @@ impl Browser {
             "print" => self.print(),
             "refresh" => {
                 self.reload_bookmarks();
+                self.worker.share_logins(self.ctx.clone());
+                self.mark_chrome();
                 ffi::update_all(ffi::HOME);
             }
             // The bar says when sway tiles the window: Qt does not tell.
@@ -1441,6 +1444,7 @@ impl Browser {
         }
         self.reload_bookmarks();
         crate::bus_refresh_widgets();
+        crate::bus_changed("bookmarks");
         self.mark_chrome();
     }
 

@@ -1,5 +1,5 @@
-//! The network's part: the endpoint, one exchange between two computers of a group, and
-//! the two sides of a pairing.
+//! The endpoint, one exchange between two computers of a group, and the two sides of a
+//! pairing.
 //!
 //! No connection is held: iroh keeps one alive with a packet every five seconds, and a
 //! settings file changes a few times a day. Two computers connect when there is
@@ -14,12 +14,12 @@ use std::time::Duration;
 
 use iroh::endpoint::{presets, AfterHandshakeOutcome, BindOpts, Connection, ConnectionError, EndpointHooks, NetReportConfig, PortmapperConfig, RecvStream, SendStream};
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use lite_sync_core::config::Net;
 use lite_sync_core::crypto::{decode, encode, random, Refused};
 use lite_sync_core::id::Id;
 use lite_sync_core::group::Op;
-use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Meeting, Say, Welcome};
+use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Link, Meeting, Say, Welcome};
 use lite_sync_core::status::Trouble;
 use lite_sync_core::store::{Store, Taken, BLOBS_MAX, HELLO_MAX, OFFER_MAX, SEALED_MAX, TOTAL_MAX};
 use tokio::sync::{mpsc, watch};
@@ -32,7 +32,7 @@ pub const SYNC: &[u8] = b"lite/sync/1";
 pub const PAIR: &[u8] = b"lite/pair/1";
 
 /// Why a connection was closed, for the other side.
-mod code {
+pub(crate) mod code {
     pub const DONE: u32 = 0;
     /// Not in the group, as far as this computer knows.
     pub const STRANGER: u32 = 1;
@@ -52,6 +52,8 @@ mod code {
 pub struct Way {
     pub net: Net,
     pub relay: String,
+    /// The one address to listen on; all of them without it.
+    pub bind: Option<IpAddr>,
     /// For tests: only 127.0.0.1, and no other computer is ever contacted.
     pub loopback: bool,
     /// For tests with a relay of their own on this machine: how its made-up certificate
@@ -59,6 +61,8 @@ pub struct Way {
     pub certificates: Option<CaTlsConfig>,
     /// For tests: as if the two were on networks that do not reach each other.
     pub relay_only: bool,
+    /// For tests: as if no call on the local network got through.
+    pub quiet: bool,
 }
 
 impl Way {
@@ -90,9 +94,16 @@ pub const FAREWELL: Duration = Duration::from_secs(4);
 impl Gate {
     pub fn set(&self, store: &Store) {
         let r = store.group().roster();
-        // Who is out and has not heard may come in, for that word alone ([`part`]).
-        let come_in = r.members.into_keys().chain(store.untold()).collect();
-        *self.0.lock().expect("no panic inside") = (come_in, r.removed);
+        // Who is out and has not heard may come in, for that word alone ([`part`]). The
+        // servers are let through because this gate also sees the calls that go out; one
+        // that calls by itself is turned away by the service.
+        let come_in = r.members.into_keys().chain(r.servers).chain(store.untold()).collect();
+        self.set_to(come_in, r.removed);
+    }
+
+    /// Who may come in, and who hears that it was removed.
+    pub fn set_to(&self, come_in: BTreeSet<Id>, removed: BTreeSet<Id>) {
+        *self.0.lock().expect("no panic inside") = (come_in, removed);
     }
 
     fn refuses(&self, id: &Id) -> Option<u32> {
@@ -122,12 +133,12 @@ pub fn id_of(c: &Connection) -> Id {
 }
 
 /// Binds an endpoint with the key `seed`. `port` is taken when it is free.
-pub async fn bind(seed: &[u8; 32], port: u16, alpn: Option<&[u8]>, way: &Way, gate: Option<&Gate>) -> Result<Endpoint, String> {
+pub async fn bind(seed: &[u8; 32], port: u16, alpns: &[&[u8]], way: &Way, gate: Option<&Gate>) -> Result<Endpoint, String> {
     let make = |port: u16| -> Result<iroh::endpoint::Builder, String> {
         let relayed = way.relayed();
         let mut b = Endpoint::builder(presets::Minimal)
             .secret_key(SecretKey::from_bytes(seed))
-            .alpns(alpn.iter().map(|a| a.to_vec()).collect())
+            .alpns(alpns.iter().map(|a| a.to_vec()).collect())
             .relay_mode(way.mode())
             .portmapper_config(PortmapperConfig::Disabled)
             // Without a relay there is nobody to ask how the network looks from outside.
@@ -145,6 +156,8 @@ pub async fn bind(seed: &[u8; 32], port: u16, alpn: Option<&[u8]>, way: &Way, ga
         }
         if way.loopback {
             b.bind_addr((Ipv4Addr::LOCALHOST, port))
+        } else if let Some(ip) = way.bind {
+            b.bind_addr((ip, port))
         } else {
             b.bind_addr((Ipv4Addr::UNSPECIFIED, port)).and_then(|b| b.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), BindOpts::default().set_is_required(false)))
         }
@@ -159,7 +172,8 @@ pub async fn bind(seed: &[u8; 32], port: u16, alpn: Option<&[u8]>, way: &Way, ga
 }
 
 pub fn port_of(ep: &Endpoint) -> u16 {
-    ep.bound_sockets().iter().find(|a| a.is_ipv4()).map_or(0, |a| a.port())
+    let all = ep.bound_sockets();
+    all.iter().find(|a| a.is_ipv4()).or(all.first()).map_or(0, |a| a.port())
 }
 
 /// Where this endpoint can be reached, nearest first.
@@ -210,15 +224,33 @@ pub fn route(ep: &Endpoint, way: &Way, to: &Id, known: &[SocketAddr], relay: &st
     (!a.addrs.is_empty()).then_some(a)
 }
 
+/// The ways to a server: as to a computer, and to the addresses its owner wrote down for
+/// the world (`public`, by name or number), whatever is chosen for the others: whoever
+/// runs a server on the internet wants to reach it there.
+pub async fn route_to_server(ep: &Endpoint, way: &Way, to: &Id, known: &[SocketAddr], public: &[String], relay: &str) -> Option<EndpointAddr> {
+    let mut a = route(ep, way, to, known, relay).or_else(|| Some(EndpointAddr::new(PublicKey::from_bytes(&to.0).ok()?)))?;
+    for p in public.iter().take(4) {
+        let found = match p.parse::<SocketAddr>() {
+            Ok(at) => vec![at],
+            Err(_) if way.loopback => Vec::new(),
+            Err(_) => timeout(Duration::from_secs(5), tokio::net::lookup_host(p.clone())).await.ok().and_then(Result::ok).map(|l| l.take(4).collect()).unwrap_or_default(),
+        };
+        for at in found.into_iter().filter(|at| at.ip().is_loopback() == way.loopback) {
+            a = a.with_ip_addr(at);
+        }
+    }
+    (!a.addrs.is_empty()).then_some(a)
+}
+
 // ---------- frames ----------
 
-async fn send(tx: &mut SendStream, b: &[u8]) -> Result<(), Fault> {
+pub(crate) async fn send(tx: &mut SendStream, b: &[u8]) -> Result<(), Fault> {
     tx.write_all(&(b.len() as u32).to_le_bytes()).await.map_err(|_| Fault::Lost)?;
     tx.write_all(b).await.map_err(|_| Fault::Lost)
 }
 
 /// The next message, never more than `max` bytes: a larger one is refused by its length.
-async fn recv(rx: &mut RecvStream, max: usize) -> Result<Vec<u8>, Fault> {
+pub(crate) async fn recv(rx: &mut RecvStream, max: usize) -> Result<Vec<u8>, Fault> {
     let mut len = [0; 4];
     rx.read_exact(&mut len).await.map_err(|_| Fault::Lost)?;
     let len = u32::from_le_bytes(len) as usize;
@@ -240,10 +272,12 @@ pub enum Fault {
     Removed,
     /// It said something it should not.
     Refused(Refused),
+    /// The server is no server of the group any more.
+    Gone,
 }
 
 /// What the other side closed with.
-fn closed_with(conn: &Connection) -> Option<u32> {
+pub(crate) fn closed_with(conn: &Connection) -> Option<u32> {
     match conn.close_reason()? {
         ConnectionError::ApplicationClosed(c) => u32::try_from(c.error_code.into_inner()).ok(),
         _ => None,
@@ -306,9 +340,9 @@ pub async fn part(conn: &Connection, words: &[u8], opened: bool) -> bool {
     told
 }
 
-/// Goes to the computer `to` for that.
-pub async fn go_and_part(ep: &Endpoint, to: EndpointAddr, words: &[u8]) -> bool {
-    match ep.connect(to, SYNC).await {
+/// Goes to `to` for that; a server listens for another protocol.
+pub async fn go_and_part(ep: &Endpoint, to: EndpointAddr, words: &[u8], server: bool) -> bool {
+    match ep.connect(to, if server { crate::shop::STORE } else { SYNC }).await {
         Ok(conn) => part(&conn, words, true).await,
         Err(_) => false,
     }
@@ -327,6 +361,7 @@ async fn talk(conn: &Connection, peer: &Id, store: &Rc<RefCell<Store>>, shared: 
     let offer = store.borrow_mut().take_offer(peer, &theirs).map_err(refused)?;
 
     let blobs = store.borrow_mut().blobs(&offer, shared);
+    let more = store.borrow().more() && !blobs.is_empty();
     let give = async {
         for b in &blobs {
             send(&mut tx, b).await?;
@@ -348,7 +383,8 @@ async fn talk(conn: &Connection, peer: &Id, store: &Rc<RefCell<Store>>, shared: 
         }
     };
     let ((), got) = tokio::try_join!(give, get)?;
-    let taken = store.borrow_mut().take(&got, shared, now()).map_err(refused)?;
+    let mut taken = store.borrow_mut().take(&got, shared, now()).map_err(refused)?;
+    taken.more = more;
     // The one that called says it is done, then the other: who has both words closes.
     if opened {
         send(&mut tx, &[1]).await?;
@@ -362,18 +398,26 @@ async fn talk(conn: &Connection, peer: &Id, store: &Rc<RefCell<Store>>, shared: 
 
 // ---------- pairing ----------
 
+/// What the person is asked: is the number the same there?
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub name: String,
+    pub number: String,
+    /// The other one is a server: it will keep documents, not read them.
+    pub server: bool,
+}
+
 /// How a pairing and the person at the screen talk.
 pub struct Person {
-    /// The other's name and the number to compare.
-    pub ask: mpsc::UnboundedSender<(String, String)>,
+    pub ask: mpsc::UnboundedSender<Question>,
     pub answer: watch::Receiver<Option<bool>>,
     /// The group or this computer's key is another now, before anybody was asked.
     pub news: Box<dyn Fn()>,
 }
 
-const KNOCK_MAX: usize = 1024;
+pub(crate) const KNOCK_MAX: usize = 1024;
 
-fn exported(conn: &Connection) -> Result<[u8; 32], Fault> {
+pub(crate) fn exported(conn: &Connection) -> Result<[u8; 32], Fault> {
     let mut b = [0; 32];
     conn.export_keying_material(&mut b, b"lite-sync pairing", b"").map_err(|_| Fault::Lost)?;
     Ok(b)
@@ -398,24 +442,24 @@ fn take_news(store: &Rc<RefCell<Store>>, ops: &[Op], person: &Person) -> Result<
     Ok(())
 }
 
-struct Guest {
-    conn: Connection,
-    tx: SendStream,
-    rx: RecvStream,
-    knock: Knock,
-    bind: [u8; 32],
+pub(crate) struct Guest {
+    pub conn: Connection,
+    pub tx: SendStream,
+    pub rx: RecvStream,
+    pub knock: Knock,
+    pub bind: [u8; 32],
 }
 
-/// Shows a code: waits at `ep` (the endpoint whose key comes out of it) for the first
-/// computer that knows it, and sees the pairing through. Returns the other's name.
-pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>, lives: Duration) -> Result<String, Trouble> {
+/// Waits at `ep` (the endpoint whose key comes out of the code) for the first computer
+/// that knows the code. After that it is used up: whoever else has it comes too late.
+pub(crate) async fn guest(ep: &Endpoint, keys: &Rc<Keys>, lan: Option<&Lan>, lives: Duration) -> Result<Guest, Trouble> {
     let end = Instant::now() + lives;
     let me = Id(*ep.id().as_bytes());
     let port = port_of(ep);
     let (found, mut finds) = mpsc::channel::<Option<Guest>>(4);
     let wrong = Rc::new(Cell::new(0u32));
     let open = Rc::new(Cell::new(0u32));
-    let guest = loop {
+    loop {
         let heard = async {
             match lan {
                 Some(l) => l.heard().await,
@@ -432,7 +476,7 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
                 }
             }
             got = finds.recv() => match got.flatten() {
-                Some(g) => break g,
+                Some(g) => return Ok(g),
                 // Too many wrong ones.
                 None => return Err(Trouble::Expired),
             },
@@ -468,10 +512,13 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
                 });
             }
         }
-    };
-    // The code is used up: whoever else has it comes too late.
-    finds.close();
-    let Guest { conn, mut tx, mut rx, mut knock, bind } = guest;
+    }
+}
+
+/// Shows a code: sees the pairing with the first computer that knows it through. Returns
+/// the other's name.
+pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>, lives: Duration) -> Result<String, Trouble> {
+    let Guest { conn, mut tx, mut rx, mut knock, bind } = guest(ep, &keys, lan, lives).await?;
     let run = async {
         // Each may have news for the other once; then the cards are what they are.
         let (mut told, mut heard) = (false, false);
@@ -488,7 +535,7 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
             let mine = Id(random());
             let (w, meeting) = {
                 let s = store.borrow();
-                pair::welcome(&keys, s.who(), s.card(name), knock.clone(), bind, &mine)
+                pair::welcome(&keys, s.who(), s.card(name), knock.clone(), bind, &mine, false)
             };
             send(&mut tx, &encode(&Say::It(w))).await?;
             match decode::<Say<Id>>(&recv(&mut rx, HELLO_MAX).await?).map_err(Fault::Refused)? {
@@ -497,7 +544,7 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
                     heard = true;
                     take_news(store, &n, &person)?;
                 }
-                Say::News(_) => return Err(Fault::Refused(Refused::Malformed)),
+                Say::News(_) | Say::Serve(_) => return Err(Fault::Refused(Refused::Malformed)),
             }
         };
         if meeting.host().is_none() {
@@ -513,9 +560,9 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
 }
 
 /// Goes to the computer that shows a code.
-pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>) -> Result<String, Trouble> {
+pub async fn join(ep: &Endpoint, keys: &Keys, link: &Link, way: &Way, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>) -> Result<String, Trouble> {
     let there = Id(*SecretKey::from_bytes(&keys.endpoint).public().as_bytes());
-    let conn = find(ep, keys, &there, known, way, lan).await.ok_or(Trouble::Unfound)?;
+    let conn = find(ep, keys, &there, link, way, lan).await.ok_or(Trouble::Unfound)?;
     let run = async {
         let bind = exported(&conn)?;
         let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Fault::Lost)?;
@@ -528,8 +575,9 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
         // As in `show`; `told` is whom.
         let (mut told, mut heard) = (None, false);
         let meeting = loop {
-            let w = match decode::<Say<Welcome>>(&recv(&mut rx, HELLO_MAX).await?).map_err(Fault::Refused)? {
-                Say::It(w) => w,
+            let (w, server) = match decode::<Say<Welcome>>(&recv(&mut rx, HELLO_MAX).await?).map_err(Fault::Refused)? {
+                Say::It(w) => (w, false),
+                Say::Serve(w) => (w, true),
                 Say::News(n) if !heard => {
                     heard = true;
                     take_news(store, &n, &person)?;
@@ -539,7 +587,7 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
                 }
                 Say::News(_) => return Err(Fault::Refused(Refused::Malformed)),
             };
-            let meeting = pair::check_welcome(keys, knock.clone(), w, bind).map_err(Fault::Refused)?;
+            let meeting = pair::check_welcome(keys, knock.clone(), w, bind, server).map_err(Fault::Refused)?;
             if let Some(id) = &told {
                 store.borrow_mut().told(id);
             }
@@ -560,13 +608,32 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
         let theirs: Id = decode(&recv(&mut rx, 64).await?).map_err(Fault::Refused)?;
         pair::check_drawn(&meeting, &theirs).map_err(Fault::Refused)?;
         let number = pair::number(&meeting, &mine, &theirs);
-        agree(&conn, &mut tx, &mut rx, store, meeting, Host::Given, number, &mut person).await
+        let server = meeting.server.then_some(meeting.other.id);
+        // It listens for its computers where it showed the code.
+        let at = came_from(&conn);
+        let done = agree(&conn, &mut tx, &mut rx, store, meeting, Host::Given, number, &mut person).await?;
+        if let (Some(id), Ok(_)) = (server, &done) {
+            let at: Vec<String> = at.iter().map(|a| a.to_string()).collect();
+            store.borrow_mut().place(id, &at, &link.public, now());
+        }
+        Ok(done)
     };
     let done = run.await;
     finish(&conn, done)
 }
 
-fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fault>) -> Result<String, Trouble> {
+/// The address the other end is at, when nothing is in between.
+fn came_from(conn: &Connection) -> Option<SocketAddr> {
+    let paths = conn.paths();
+    let mut direct = paths.iter().filter_map(|p| match p.remote_addr() {
+        TransportAddr::Ip(a) => Some((p.is_selected(), *a)),
+        _ => None,
+    });
+    let first = direct.next()?;
+    Some(if first.0 { first } else { direct.find(|d| d.0).unwrap_or(first) }.1)
+}
+
+pub(crate) fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fault>) -> Result<String, Trouble> {
     let done = done.unwrap_or_else(|f| Err(trouble(conn, f)));
     conn.close(
         match done {
@@ -582,9 +649,9 @@ fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fault>) -> Re
     done
 }
 
-async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[SocketAddr], way: &Way, lan: Option<&Lan>) -> Option<Connection> {
+pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, link: &Link, way: &Way, lan: Option<&Lan>) -> Option<Connection> {
     let end = Instant::now() + Duration::from_secs(30);
-    let mut at: BTreeSet<SocketAddr> = known.iter().copied().collect();
+    let mut at: BTreeSet<SocketAddr> = link.addrs.iter().copied().collect();
     while Instant::now() < end {
         if let Some(l) = lan {
             l.call(&keys.beacon, Call::new(*there, port_of(ep), true)).await;
@@ -601,7 +668,7 @@ async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[SocketAddr], way:
             }
         }
         let known: Vec<SocketAddr> = at.iter().copied().collect();
-        match route(ep, way, there, &known, "") {
+        match route_to_server(ep, way, there, &known, &link.public, "").await {
             Some(to) => {
                 if let Ok(Ok(c)) = timeout(Duration::from_secs(8), ep.connect(to, PAIR)).await {
                     return Some(c);
@@ -614,20 +681,15 @@ async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[SocketAddr], way:
     None
 }
 
-/// Both persons say yes to the same number; then the host lets the other in.
-#[allow(clippy::too_many_arguments)]
-async fn agree(conn: &Connection, tx: &mut SendStream, rx: &mut RecvStream, store: &Rc<RefCell<Store>>, meeting: Meeting, side: Host, number: String, person: &mut Person) -> Result<Result<String, Trouble>, Fault> {
-    let other: Card = meeting.other.clone();
-    let hosting = meeting.host() == Some(side);
-    let _ = person.ask.send((other.name.clone(), number));
+/// Asks the person, and hears what the other one said: its `word` when both said yes.
+pub(crate) async fn both_say_yes(tx: &mut SendStream, rx: &mut RecvStream, person: &mut Person, question: Question, word: impl FnOnce() -> Vec<u8>) -> Result<Result<Vec<u8>, Trouble>, Fault> {
+    let _ = person.ask.send(question);
     let mine = async {
         let yes = person.answer.wait_for(Option::is_some).await.is_ok_and(|a| *a == Some(true));
         if !yes {
             return Ok(false);
         }
-        // Joining a group is signed by who joins, once it was said yes to.
-        let consent = if hosting { Vec::new() } else { store.borrow().consent(&other.group) };
-        send(tx, &consent).await.map(|()| true)
+        send(tx, &word()).await.map(|()| true)
     };
     let both = async {
         tokio::pin!(mine);
@@ -645,10 +707,27 @@ async fn agree(conn: &Connection, tx: &mut SendStream, rx: &mut RecvStream, stor
             }
         }
     };
-    let Ok(both) = timeout(Duration::from_secs(pair::ANSWER_LIVES), both).await else { return Ok(Err(Trouble::Expired)) };
-    let Some(consent) = both? else { return Ok(Err(Trouble::Refused)) };
+    match timeout(Duration::from_secs(pair::ANSWER_LIVES), both).await {
+        Err(_) => Ok(Err(Trouble::Expired)),
+        Ok(both) => Ok(both?.ok_or(Trouble::Refused)),
+    }
+}
+
+/// Both persons say yes to the same number; then the host lets the other in.
+#[allow(clippy::too_many_arguments)]
+async fn agree(conn: &Connection, tx: &mut SendStream, rx: &mut RecvStream, store: &Rc<RefCell<Store>>, meeting: Meeting, side: Host, number: String, person: &mut Person) -> Result<Result<String, Trouble>, Fault> {
+    let other: Card = meeting.other.clone();
+    let hosting = meeting.host() == Some(side);
+    let question = Question { name: other.name.clone(), number, server: meeting.server };
+    // Joining a group is signed by who joins, once it was said yes to.
+    let word = || if hosting { Vec::new() } else { store.borrow().consent(&other.group) };
+    let consent = match both_say_yes(tx, rx, person, question, word).await? {
+        Ok(c) => c,
+        Err(why) => return Ok(Err(why)),
+    };
     if hosting {
-        let words = match store.borrow_mut().admit(&other, consent) {
+        let words = if meeting.server { store.borrow_mut().admit_server(&other, consent, now()) } else { store.borrow_mut().admit(&other, consent) };
+        let words = match words {
             Ok(w) => w,
             // Removed while the persons looked at the number.
             Err(Refused::Stranger) => return Ok(Err(Trouble::Removed)),

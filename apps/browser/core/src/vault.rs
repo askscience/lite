@@ -56,9 +56,11 @@ const KDF_T_COST: u32 = 2;
 const KDF_P_COST: u32 = 1;
 
 use shiny_vault::KEY_LEN;
+#[cfg(test)]
+pub(crate) const KEY_LEN_FOR_TESTS: usize = KEY_LEN;
 const SALT_LEN: usize = 16;
 
-type Key = Zeroizing<[u8; KEY_LEN]>;
+pub(crate) type Key = Zeroizing<[u8; KEY_LEN]>;
 
 /// Ensure both tables exist on an install whose migration has not run.
 pub fn ensure_schema(ctx: &PluginCtx) {
@@ -102,13 +104,13 @@ fn derive(password: &str, salt: &[u8], cost: KdfCost) -> Result<Key, AppError> {
 }
 
 /// AES-256-GCM, returned as base64 `nonce || ciphertext`.
-fn seal(key: &[u8; KEY_LEN], plaintext: &[u8], aad: &str) -> Result<String, AppError> {
+pub(crate) fn seal(key: &[u8; KEY_LEN], plaintext: &[u8], aad: &str) -> Result<String, AppError> {
     shiny_vault::seal(key, plaintext, aad).map_err(vault_err)
 }
 
 /// The inverse of [`seal`]; `None` for a wrong key, a tampered value or a
 /// value sealed for another slot.
-fn open(key: &[u8; KEY_LEN], sealed: &str, aad: &str) -> Option<Zeroizing<Vec<u8>>> {
+pub(crate) fn open(key: &[u8; KEY_LEN], sealed: &str, aad: &str) -> Option<Zeroizing<Vec<u8>>> {
     shiny_vault::open(key, sealed, aad)
 }
 
@@ -189,7 +191,13 @@ fn data_key(user_id: &str) -> Option<Key> {
     Some(Zeroizing::new(*vault.key))
 }
 
-fn keep_open(user_id: &str, key: Key) {
+/// The same without counting as use: what lite-sync brings must not keep it open.
+pub(crate) fn peek_key(user_id: &str) -> Option<Key> {
+    let open = OPEN.lock();
+    open.get(user_id).filter(|v| v.last_used.elapsed() < IDLE_LOCK).map(|v| Zeroizing::new(*v.key))
+}
+
+pub(crate) fn keep_open(user_id: &str, key: Key) {
     OPEN.lock().insert(user_id.to_string(), OpenVault { key, last_used: Instant::now() });
 }
 
@@ -381,19 +389,19 @@ pub fn reset(ctx: &PluginCtx, user_id: &str) -> Result<(), AppError> {
         &format!("DELETE FROM {VAULT_TABLE} WHERE traveler_id = ?1"),
         &[Value::text(user_id.to_string())],
     )?;
-    Ok(())
+    crate::share::forget(ctx.db())
 }
 
 /* ── Entries ─────────────────────────────────────────────────────── */
 
 /// What is sealed for one login.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Secret {
-    origin: String,
-    username: String,
-    password: String,
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Secret {
+    pub origin: String,
+    pub username: String,
+    pub password: String,
     #[serde(default)]
-    note: String,
+    pub note: String,
 }
 
 impl Drop for Secret {
@@ -466,8 +474,12 @@ pub fn origin_matches(saved: &str, page: &str) -> bool {
         || (s.contains('.') && p.to_ascii_lowercase().ends_with(&format!(".{}", s.to_ascii_lowercase())))
 }
 
-fn load_entries(ctx: &PluginCtx, user_id: &str, key: &Key) -> Result<Vec<(Entry, Secret)>, AppError> {
-    let rows = ctx.db().query(
+pub(crate) fn load_entries(ctx: &PluginCtx, user_id: &str, key: &Key) -> Result<Vec<(Entry, Secret)>, AppError> {
+    load_from(ctx.db(), user_id, key)
+}
+
+pub(crate) fn load_from(db: &lite_compat::db::Db, user_id: &str, key: &Key) -> Result<Vec<(Entry, Secret)>, AppError> {
+    let rows = db.query(
         &format!(
             "SELECT id, sealed, updated_at FROM {ENTRY_TABLE} WHERE traveler_id = ?1 \
              ORDER BY updated_at DESC, rowid DESC"
@@ -566,6 +578,25 @@ pub fn reveal(ctx: &PluginCtx, user_id: &str, id: &str) -> Result<(String, Zeroi
     let secret: Secret = serde_json::from_slice(&plain)
         .map_err(|_| AppError::Internal("this login is corrupt".into()))?;
     Ok((secret.username.clone(), Zeroizing::new(secret.password.clone())))
+}
+
+/// Writes a login another computer changed, as of `at`.
+pub(crate) fn put_entry(db: &lite_compat::db::Db, user_id: &str, key: &Key, id: &str, secret: &Secret, at: &str) -> Result<(), AppError> {
+    let plain = Zeroizing::new(serde_json::to_vec(secret).map_err(|e| AppError::Internal(e.to_string()))?);
+    let sealed = seal(key, &plain, &entry_aad(user_id, id))?;
+    db.execute(
+        &format!(
+            "INSERT INTO {ENTRY_TABLE} (id, traveler_id, sealed, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4) \
+             ON CONFLICT(id) DO UPDATE SET sealed = excluded.sealed, updated_at = excluded.updated_at"
+        ),
+        &[Value::text(id.to_string()), Value::text(user_id.to_string()), Value::text(sealed), Value::text(at.to_string())],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn drop_entry(db: &lite_compat::db::Db, id: &str) -> Result<(), AppError> {
+    db.execute(&format!("DELETE FROM {ENTRY_TABLE} WHERE id = ?1"), &[Value::text(id.to_string())])?;
+    Ok(())
 }
 
 /// What the window sends to save a login.

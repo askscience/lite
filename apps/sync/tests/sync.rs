@@ -2,161 +2,19 @@
 //! its own folders, finding each other as they would on a local network, or through a
 //! relay of the test's own. Nothing leaves the machine.
 
-use std::cell::Cell;
-use std::future::Future;
-use std::path::PathBuf;
-use std::rc::Rc;
+mod common;
+
+use std::collections::BTreeMap;
 use std::time::Duration;
 
+use common::*;
+use lite_compat::db::{Db, Value};
 use lite_sync::net::{self, Way};
-use lite_sync::service::{self, Options};
-use lite_sync_core::config::{Config, Net};
+use lite_sync_core::config::Config;
 use lite_sync_core::crypto::random;
 use lite_sync_core::id::Id;
-use lite_sync_core::status::{Pairing, State, Status, Trouble};
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-use tokio::time::{sleep, Instant};
-
-struct Pc {
-    dir: tempfile::TempDir,
-    name: &'static str,
-    relay: Option<String>,
-    tx: Option<mpsc::UnboundedSender<String>>,
-    run: Option<JoinHandle<()>>,
-    /// How often the apps were told to read their settings again.
-    told: Rc<Cell<u32>>,
-}
-
-impl Pc {
-    fn new(name: &'static str, relay: Option<&str>) -> Pc {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("lite/themes")).unwrap();
-        let cfg = Config { on: true, name: name.into(), net: if relay.is_some() { Net::Own } else { Net::Local }, relay: relay.unwrap_or_default().into(), ..Config::default() };
-        std::fs::write(dir.path().join("lite/sync.json"), cfg.text()).unwrap();
-        let mut p = Pc { dir, name, relay: relay.map(Into::into), tx: None, run: None, told: Rc::default() };
-        p.start();
-        p
-    }
-
-    fn start(&mut self) {
-        let at = self.dir.path();
-        let told = self.told.clone();
-        let o = Options {
-            config: at.join("lite"),
-            data: at.join("data"),
-            status: at.join("run/sync.json"),
-            loopback: true,
-            certificates: self.relay.as_ref().map(|_| iroh::tls::CaTlsConfig::insecure_skip_verify()),
-            relay_only: self.relay.is_some(),
-            minute: Duration::from_millis(400),
-            changed: Box::new(move |t| {
-                if t.settings {
-                    told.set(told.get() + 1);
-                }
-            }),
-            told: Box::new(|| {}),
-        };
-        let (tx, rx) = mpsc::unbounded_channel();
-        let name = self.name;
-        self.tx = Some(tx);
-        self.run = Some(tokio::task::spawn_local(async move {
-            if let Err(e) = service::run(o, rx).await {
-                panic!("{name}: {e}");
-            }
-        }));
-    }
-
-    async fn stop(&mut self) {
-        self.tx = None;
-        self.run.take().unwrap().await.unwrap();
-    }
-
-    fn say(&self, m: &str) {
-        self.tx.as_ref().unwrap().send(m.into()).unwrap();
-    }
-
-    fn status(&self) -> Status {
-        std::fs::read_to_string(self.dir.path().join("run/sync.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-    }
-
-    fn file(&self, f: &str) -> PathBuf {
-        self.dir.path().join("lite").join(f)
-    }
-
-    fn put(&self, f: &str, t: &str) {
-        let tmp = self.file("x.tmp");
-        std::fs::write(&tmp, t).unwrap();
-        std::fs::rename(tmp, self.file(f)).unwrap();
-    }
-
-    fn text(&self, f: &str) -> String {
-        std::fs::read_to_string(self.file(f)).unwrap_or_default()
-    }
-
-    /// Waits for `f` to hold.
-    async fn until(&self, what: &str, f: impl Fn(&Pc) -> bool) {
-        let end = Instant::now() + Duration::from_secs(45);
-        while !f(self) {
-            assert!(Instant::now() < end, "{}: {what}: {:?}\n{}", self.name, self.status(), self.text("settings.conf"));
-            sleep(Duration::from_millis(30)).await;
-        }
-    }
-
-    /// Has it an endpoint for its group? Its port is taken then.
-    fn on_the_network(&self) -> bool {
-        let port = std::fs::read_to_string(self.dir.path().join("data/port")).ok().and_then(|p| p.parse::<u16>().ok());
-        port.is_some_and(|p| std::net::UdpSocket::bind(("127.0.0.1", p)).is_err())
-    }
-
-    /// Nobody is paired, and the endpoint goes, at the latest when the time to say
-    /// goodbye is over, and the three seconds QUIC waits for an answer to its last word.
-    async fn alone(&self) {
-        self.until("alone", |p| p.status().computers.is_empty()).await;
-        let from = Instant::now();
-        self.until("off the network", |p| !p.on_the_network()).await;
-        assert!(from.elapsed() < net::FAREWELL + Duration::from_secs(5), "{}: {:?}", self.name, from.elapsed());
-    }
-
-    fn id_of(&self, name: &str) -> String {
-        self.status().computers.iter().find(|c| c.name == name).map(|c| c.id.clone()).unwrap_or_default()
-    }
-}
-
-fn test<F: Future<Output = ()>>(f: F) {
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    tokio::task::LocalSet::new().block_on(&rt, f);
-}
-
-async fn code(a: &Pc) -> (String, String) {
-    a.say("pair");
-    a.until("a code", |a| matches!(a.status().pairing, Pairing::Code { link, .. } if link.contains('?') || a.relay.is_some())).await;
-    let Pairing::Code { code, link, .. } = a.status().pairing else { unreachable!() };
-    (code, link)
-}
-
-async fn compare(a: &Pc, b: &Pc) {
-    for p in [a, b] {
-        p.until("a number", |p| matches!(p.status().pairing, Pairing::Compare { .. })).await;
-    }
-    let (Pairing::Compare { name: na, number: a1, .. }, Pairing::Compare { name: nb, number: b1, .. }) = (a.status().pairing, b.status().pairing) else { unreachable!() };
-    assert_eq!((na.as_str(), nb.as_str(), a1), (b.name, a.name, b1));
-}
-
-async fn pair(a: &Pc, b: &Pc) {
-    let (code, _) = code(a).await;
-    b.say(&format!("join {}", code.to_lowercase()));
-    compare(a, b).await;
-    a.say("yes");
-    sleep(Duration::from_millis(200)).await;
-    // One yes is not enough.
-    assert!(a.status().computers.iter().all(|c| c.name != b.name));
-    b.say("yes");
-    for (p, o) in [(a, b), (b, a)] {
-        p.until("paired", |p| matches!(p.status().pairing, Pairing::Done { .. })).await;
-        p.until("the first exchange", |p| p.status().computers.iter().any(|c| c.name == o.name && c.state == State::Synced)).await;
-    }
-}
+use lite_sync_core::status::{Hand, HandTrouble, Pairing, State, Trouble};
+use tokio::time::sleep;
 
 #[test]
 fn a_code_pairs_two_and_their_settings_follow_each_other() {
@@ -406,7 +264,7 @@ fn a_stranger_gets_not_a_byte() {
         let id: Id = b.id_of("A").parse().unwrap();
         let port: u16 = std::fs::read_to_string(a.dir.path().join("data/port")).unwrap().parse().unwrap();
         let way = Way { loopback: true, ..Way::default() };
-        let ep = net::bind(&random(), 0, None, &way, None).await.unwrap();
+        let ep = net::bind(&random(), 0, &[], &way, None).await.unwrap();
         let to = net::route(&ep, &way, &id, &[([127, 0, 0, 1], port).into()], "").unwrap();
         // It knows the address and the key, and speaks the protocol.
         if let Ok(conn) = ep.connect(to, net::SYNC).await {
@@ -453,5 +311,186 @@ fn alone_it_is_not_on_the_network() {
         a.run.take().unwrap().await.unwrap();
         assert!(!serde_json::from_str::<Config>(&a.text("sync.json")).unwrap().on);
         assert!(!a.dir.path().join("run/sync.json").exists());
+    });
+}
+
+// ---------- the browser ----------
+
+fn browser_db(p: &Pc) -> Db {
+    let dir = p.dir.path().join("browser");
+    std::fs::create_dir_all(dir.join("qtwebengine")).unwrap();
+    let db = Db::open(&format!("sqlite://{}/browser.db", dir.display())).unwrap();
+    for sql in [
+        "CREATE TABLE IF NOT EXISTS browser_bookmarks (id TEXT PRIMARY KEY, traveler_id TEXT NOT NULL, url TEXT NOT NULL, title TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE TABLE IF NOT EXISTS liteaura_history (id TEXT PRIMARY KEY, traveler_id TEXT NOT NULL, url TEXT NOT NULL, mode TEXT NOT NULL, query TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+    ] {
+        db.execute(sql, &[]).unwrap();
+    }
+    db
+}
+
+fn count(db: &Db, sql: &str) -> i64 {
+    match db.query(sql, &[]).unwrap()[0][0] {
+        Value::Int(n) => n,
+        _ => -1,
+    }
+}
+
+#[test]
+fn bookmarks_and_history_go_to_the_other_browser_and_deletions_too() {
+    test(async {
+        let (a, b) = (Pc::new("A", None), Pc::new("B", None));
+        let (da, db) = (browser_db(&a), browser_db(&b));
+        pair(&a, &b).await;
+        for p in [&a, &b] {
+            p.say("item bookmarks 1");
+            p.say("item history 1");
+        }
+        da.execute("INSERT INTO browser_bookmarks (id, traveler_id, url, title) VALUES ('x', 'local', 'https://one.example/', 'One')", &[]).unwrap();
+        da.execute("INSERT INTO liteaura_history (id, traveler_id, url, mode) VALUES ('v1', 'local', 'https://seen.example/', 'page')", &[]).unwrap();
+        a.say("browser bookmarks");
+        b.until("both", |_| count(&db, "SELECT count(*) FROM browser_bookmarks") == 1 && count(&db, "SELECT count(*) FROM liteaura_history") == 1).await;
+        db.execute("DELETE FROM browser_bookmarks", &[]).unwrap();
+        b.say("browser bookmarks");
+        a.until("the deletion", |_| count(&da, "SELECT count(*) FROM browser_bookmarks") == 0).await;
+        assert_eq!(count(&da, "SELECT count(*) FROM liteaura_history"), 1);
+    });
+}
+
+fn cookies(p: &Pc, rows: &[(&str, &str, &str, i64)]) -> Db {
+    browser_db(p);
+    let db = Db::open(&format!("sqlite://{}", p.dir.path().join("browser/qtwebengine/Cookies").display())).unwrap();
+    db.execute(
+        "CREATE TABLE cookies (creation_utc INTEGER NOT NULL, host_key TEXT NOT NULL, top_frame_site_key TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, encrypted_value BLOB NOT NULL, path TEXT NOT NULL, expires_utc INTEGER NOT NULL, is_secure INTEGER NOT NULL, is_httponly INTEGER NOT NULL, last_access_utc INTEGER NOT NULL, has_expires INTEGER NOT NULL, is_persistent INTEGER NOT NULL, priority INTEGER NOT NULL, samesite INTEGER NOT NULL, source_scheme INTEGER NOT NULL, source_port INTEGER NOT NULL, last_update_utc INTEGER NOT NULL, source_type INTEGER NOT NULL, has_cross_site_ancestor INTEGER NOT NULL)",
+        &[],
+    )
+    .unwrap();
+    for (host, name, value, days) in rows {
+        let at = (lite_sync::now() as i64 + 11_644_473_600_000 + days * 86_400_000) * 1000;
+        db.execute(
+            "INSERT INTO cookies VALUES (1, ?1, '', ?2, ?3, x'', '/', ?4, 1, 1, 1, 1, 1, 1, 1, 2, 443, 1, 0, 0)",
+            &[Value::text(host.to_string()), Value::text(name.to_string()), Value::text(value.to_string()), Value::Int(at)],
+        )
+        .unwrap();
+    }
+    db
+}
+
+fn jar_of(db: &Db) -> Vec<String> {
+    let mut v: Vec<String> = db
+        .query("SELECT host_key || ' ' || name || '=' || value FROM cookies", &[])
+        .unwrap()
+        .into_iter()
+        .filter_map(|r| match r.into_iter().next() {
+            Some(Value::Text(t)) => Some(t),
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// Every file of a computer but the browser's own, one after the other.
+fn everything_beside_the_browser(p: &Pc) -> String {
+    let (mut dirs, mut out) = (vec![p.dir.path().to_path_buf()], String::new());
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            if e.file_name() == "browser" {
+                continue;
+            }
+            match e.file_type().unwrap().is_dir() {
+                true => dirs.push(e.path()),
+                false => out += &String::from_utf8_lossy(&std::fs::read(e.path()).unwrap_or_default()),
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn sign_ins_are_handed_over_once_when_both_said_yes() {
+    test(async {
+        let (a, b) = (Pc::new("A", None), Pc::new("B", None));
+        let da = cookies(&a, &[(".one.example", "sid", "SECRET-1", 30), (".one.example", "now", "SECRET-3", 0), (".one.example", "old", "SECRET-0", -1), ("www.two.example", "sid", "SECRET-2", 30)]);
+        let db = cookies(&b, &[(".one.example", "sid", "mine", 30), (".three.example", "sid", "stays", 30)]);
+        a.browser.set(true);
+        std::fs::create_dir_all(a.dir.path().join("run")).unwrap();
+        std::fs::write(a.dir.path().join("run/lite-browser.sock"), "").unwrap();
+        // One that lasts until the browser is closed.
+        da.execute("UPDATE cookies SET is_persistent = 0, has_expires = 0, creation_utc = expires_utc + 60000000, expires_utc = 0 WHERE name = 'now'", &[]).unwrap();
+        pair(&a, &b).await;
+        // Nothing is chosen at first, and nobody asked for anything.
+        a.say("hand-sites");
+        a.until("the sites", |a| matches!(&a.status().hand, Hand::Sites { sites } if sites == &["one.example", "two.example"])).await;
+        assert_eq!(b.status().hand, Hand::None);
+        // The other one says no.
+        let id = a.id_of("B");
+        a.say(&format!("hand {id} one.example"));
+        b.until("the offer", |b| matches!(&b.status().hand, Hand::Ask { from, sites, count: 2, said: false, .. } if from == "A" && sites == &["one.example"])).await;
+        b.say("hand-no");
+        a.until("the no", |a| a.status().hand == Hand::Failed { why: HandTrouble::Refused }).await;
+        assert_eq!(jar_of(&db), [".one.example sid=mine", ".three.example sid=stays"]);
+        // Yes, but its browser runs: it waits, and has nothing yet.
+        b.browser.set(true);
+        a.say(&format!("hand {id} one.example"));
+        b.until("the offer", |b| matches!(b.status().hand, Hand::Ask { said: false, .. })).await;
+        b.say("hand-yes");
+        b.until("waits", |b| matches!(b.status().hand, Hand::Ask { said: true, open: true, .. })).await;
+        assert!(!everything_beside_the_browser(&b).contains("SECRET"));
+        b.browser.set(false);
+        a.until("sent", |a| a.status().hand == Hand::Sent { to: "B".into(), count: 2 }).await;
+        b.until("taken", |b| b.status().hand == Hand::Taken { from: "A".into(), count: 2 }).await;
+        // The site chosen, whole; not the other one, not the one that ended.
+        assert_eq!(jar_of(&db), [".one.example sid=SECRET-1", ".three.example sid=stays"]);
+        let at = b.dir.path().join("run").join(lite_sync_core::jar::IN);
+        let given = std::fs::read_to_string(&at).unwrap();
+        assert!(given.contains("SECRET-3") && !given.contains("SECRET-1"));
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&at).unwrap().permissions()) & 0o777, 0o600);
+        // The browser takes that one and deletes it; then nothing is left anywhere.
+        std::fs::remove_file(at).unwrap();
+        for p in [&a, &b] {
+            p.say("hand-stop");
+            p.until("over", |p| p.status().hand == Hand::None).await;
+            assert!(!everything_beside_the_browser(p).contains("SECRET"), "{}", p.name);
+        }
+    });
+}
+
+#[test]
+fn sign_ins_do_not_go_through_a_relay() {
+    test(async {
+        let (_map, url, _server) = iroh::test_utils::run_relay_server().await.unwrap();
+        let (a, b) = (Pc::new("A", Some(url.as_str())), Pc::new("B", Some(url.as_str())));
+        let _da = cookies(&a, &[(".one.example", "sid", "SECRET-1", 30)]);
+        pair(&a, &b).await;
+        a.say(&format!("hand {} one.example", a.id_of("B")));
+        a.until("no way", |a| a.status().hand == Hand::Failed { why: HandTrouble::Relayed }).await;
+        assert!(!matches!(b.status().hand, Hand::Ask { .. }));
+    });
+}
+
+// ---------- AI ----------
+
+#[test]
+fn the_keys_of_ai_services_go_only_with_their_own_switch() {
+    test(async {
+        let (a, b) = (Pc::new("A", None), Pc::new("B", None));
+        pair(&a, &b).await;
+        for p in [&a, &b] {
+            p.say("item ai 1");
+        }
+        a.put("ai.json", r#"{"name":"Ada","profiles":[{"id":"p1","name":"Mine","provider":"openai","base_url":"https://api.example.org/v1","api_key":"SECRET","model":"m"},{"id":"p2","name":"Here","provider":"openai","base_url":"http://127.0.0.1:8080/v1","model":"m"}]}"#);
+        b.until("a profile", |b| b.text("ai.json").contains("api.example.org")).await;
+        sleep(Duration::from_secs(1)).await;
+        assert!(!b.text("ai.json").contains("SECRET") && !b.text("ai.json").contains("127.0.0.1"), "{}", b.text("ai.json"));
+        a.say("item ai-keys 1");
+        sleep(Duration::from_secs(1)).await;
+        assert!(!b.text("ai.json").contains("SECRET"));
+        b.say("item ai-keys 1");
+        b.until("the keys", |b| b.text("ai.json").contains("SECRET")).await;
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(b.file("ai.json")).unwrap().permissions()) & 0o777, 0o600);
+        // The page's state never has one.
+        let _: BTreeMap<String, serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(b.dir.path().join("run/sync.json")).unwrap()).unwrap();
+        assert!(!std::fs::read_to_string(b.dir.path().join("run/sync.json")).unwrap().contains("SECRET"));
     });
 }

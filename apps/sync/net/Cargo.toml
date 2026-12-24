@@ -1,0 +1,16 @@
+[package]
+name = "lite-sync-net"
+version = "0.2.0"
+edition = "2021"
+description = "The network of lite-sync and lite-sync-server: iroh endpoints, exchanges, pairing, calls on the local network"
+license = "GPL-3.0-only"
+
+[dependencies]
+lite-sync-core = { path = "../core", version = "0.2.0" }
+# QUIC between keys, straight or through a relay. No port mapping, no metrics, no
+# address lookup: nobody is asked anything the user did not choose.
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "sync", "time"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+zeroize = "1"

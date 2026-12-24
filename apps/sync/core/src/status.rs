@@ -38,6 +38,82 @@ pub struct Computer {
     pub items: Vec<String>,
 }
 
+/// A server that keeps the group's sealed documents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Server {
+    pub id: String,
+    pub name: String,
+    /// [`State::Refused`]: it does not work for this group any more.
+    pub state: State,
+    pub last: u64,
+    /// What it keeps and may keep (bytes), and how long replaced copies stay (days).
+    pub used: u64,
+    pub limit: u64,
+    pub days: u32,
+    /// It keeps nothing new.
+    pub full: bool,
+    /// The addresses its owner wrote down for reaching it from outside.
+    pub public: Vec<String>,
+}
+
+/// The recovery code.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Paper {
+    /// When the one that is good was made (epoch, ms); 0: there is none.
+    pub made: u64,
+    /// The code itself, once, until `paper-seen` or for ten minutes.
+    pub code: String,
+}
+
+/// Why sign-ins were not handed over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HandTrouble {
+    /// The other computer is not on.
+    Away,
+    /// Only a relay connects the two.
+    Relayed,
+    /// Somebody said no, or nothing for ten minutes.
+    Refused,
+    /// This computer's browser has no sign-ins.
+    Empty,
+    Failed,
+}
+
+/// Sign-ins on their way to another computer, once.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "lowercase")]
+pub enum Hand {
+    #[default]
+    None,
+    /// What there is to choose from.
+    Sites { sites: Vec<String> },
+    /// The other person is asked.
+    Waiting { to: String },
+    Sent { to: String, count: u32 },
+    /// Another computer offers its own. After the yes: `open`, the browser here has to be
+    /// closed first; `never`, it has to be opened once.
+    Ask { from: String, sites: Vec<String>, count: u32, said: bool, open: bool, never: bool },
+    Taken { from: String, count: u32 },
+    Failed { why: HandTrouble },
+}
+
+/// An old state brought back from a server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Restore {
+    #[default]
+    None,
+    Busy,
+    Done,
+    /// The server has nothing of that day.
+    Nothing,
+    /// No server was reached.
+    Away,
+}
+
 /// Why a pairing ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -70,8 +146,17 @@ pub enum Pairing {
     /// Looking for the computer with the code.
     Joining,
     /// Both show the number; the user says whether it is the same.
-    Compare { name: String, number: String, said: bool },
+    Compare {
+        name: String,
+        number: String,
+        said: bool,
+        /// It is a server: it will keep sealed documents, and read none.
+        #[serde(default)]
+        server: bool,
+    },
     Done { name: String },
+    /// The group is back, by its recovery code.
+    Recovered,
     Failed { why: Trouble },
 }
 
@@ -102,6 +187,10 @@ pub struct Status {
     /// The relay does not answer (with [`Net::Public`] and [`Net::Own`], when needed).
     pub relay_down: bool,
     pub computers: Vec<Computer>,
+    pub servers: Vec<Server>,
+    pub paper: Paper,
+    pub hand: Hand,
+    pub restore: Restore,
     pub pairing: Pairing,
     /// The latest first.
     pub past: Vec<Past>,
@@ -125,7 +214,7 @@ mod tests {
     #[test]
     fn a_page_of_another_version_still_reads_it() {
         let s: Status = serde_json::from_str(r#"{"name":"A","new":1,"pairing":{"step":"compare","name":"B","number":"012345","said":false}}"#).unwrap();
-        assert_eq!(s.pairing, Pairing::Compare { name: "B".into(), number: "012345".into(), said: false });
+        assert_eq!(s.pairing, Pairing::Compare { name: "B".into(), number: "012345".into(), said: false, server: false });
         assert!(s.computers.is_empty() && !s.relay_down);
     }
 }

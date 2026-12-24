@@ -926,6 +926,26 @@ what its column pays for: a ping every 15 s and a look at the network every 20 t
 That is why connections to the other computers are not held: with one open, a prototype
 of the endpoint woke 88 times a minute instead of 20.
 
+## The sync server
+
+lite-sync-server 0.1.0 from its Debian package, on a small Debian 13 machine (one CPU,
+3 GB), 2026-12-23. Two computers on the home network, settings and a theme shared.
+
+| | Not paired | Paired, two computers, nothing changing |
+|---|---|---|
+| CPU | 0 in 60 s | 37 ms in 11 minutes (0.006 %), with one look round of the computers |
+| Wakeups | 0 in 60 s | 25 a minute |
+| Memory of its own (anonymous) | 0.25 MB | 0.8 MB |
+| Resident, with the program's pages | 2.6 MB | 7.0 MB |
+| Network | no socket | one UDP port |
+| Disk, data | 32 bytes | 8 KB (four documents) |
+
+- The highest its memory went is 23 MB, for a moment while a code is shown: making keys
+  of a code takes 19 MB on purpose.
+- The program is 8.0 MB, the package 3.9 MB.
+- A change made while the other computer was off was there in the first second after it
+  came back, from the server alone.
+
 ## Assistant settings (lite-settings, lite-ai)
 
 Laptop, headless sway 1024x600, release build, 2026-12-21, an

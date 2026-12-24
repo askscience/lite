@@ -30,6 +30,9 @@ PORTING.md for the module by module account).
 - Widevine (protected content), downloaded on demand as in LiteAura; the menu
   turns it off.
 - Pages follow the Lite theme's light or dark scheme (`prefers-color-scheme`).
+- Bookmarks, history and passwords can be the same on one's own computers, each when
+  switched on in Settings, Sync ([docs/sync.md](../../docs/sync.md#the-browser)):
+  `core/src/share.rs` seals the logins for the other vaults while this one is unlocked.
 - MCP tools: `browser_open`, `browser_search`, `browser_read`, `browser_find`,
   `browser_zoom`, `browser_print` ([docs/mcp.md](../../docs/mcp.md#lite-browser)).
 

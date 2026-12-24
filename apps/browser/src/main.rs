@@ -45,6 +45,12 @@ pub fn bus_refresh_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
 }
 
+/// Something that syncs changed here ("bookmarks", "history", "passwords"): lite-sync, when
+/// it runs, looks at the database.
+pub fn bus_changed(item: &str) {
+    lite_core::bus::send("lite-sync", &format!("browser {item}"));
+}
+
 /// What the command line names: a file here is an address too.
 fn address(arg: &str) -> String {
     if arg.starts_with('/') || (lite_core::open::scheme(arg).is_none() && std::path::Path::new(arg).is_file()) {

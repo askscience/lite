@@ -1,6 +1,6 @@
 [package]
 name = "lite-sync-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Sync between a person's own computers, without the network: the group of computers and its keys, sealed records, merging, what may travel, the files kept"
 license = "GPL-3.0-only"
@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 default = ["engine"]
 # Keys, merging and the files. Without it (`default-features = false`) the library is
 # what a settings page needs: the choices, the state the service reports, its messages.
-engine = ["dep:iroh-base", "dep:chacha20poly1305", "dep:crypto_box", "dep:hkdf", "dep:hmac", "dep:sha2", "dep:argon2", "dep:rand_core", "dep:zeroize", "dep:postcard"]
+engine = ["dep:iroh-base", "dep:chacha20poly1305", "dep:crypto_box", "dep:hkdf", "dep:hmac", "dep:sha2", "dep:argon2", "dep:rand_core", "dep:zeroize", "dep:postcard", "dep:lite-compat", "dep:psl"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +25,11 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"], opti
 rand_core = { version = "0.6", features = ["getrandom"], optional = true }
 zeroize = { version = "1", features = ["serde"], optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
+
+# The browser's database.
+lite-compat = { path = "../../../compat", features = ["db"], optional = true }
+# Which hosts are one site (the public suffix list).
+psl = { version = "2", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

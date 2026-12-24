@@ -20,6 +20,7 @@ pub mod news;
 pub mod preview;
 pub mod search;
 pub mod settings;
+pub mod share;
 pub mod sites;
 pub mod suggest;
 pub mod target;

@@ -108,14 +108,19 @@ pub enum Switch {
     Sync,
     SyncSettings,
     SyncThemes,
+    SyncAi,
+    SyncKeys,
+    SyncBookmarks,
+    SyncHistory,
+    SyncPasswords,
     /// The wallpaper that can move does.
     WallpaperMoves,
 }
 
-pub const SWITCHES: [Switch; 19] = [
+pub const SWITCHES: [Switch; 24] = [
     Switch::Tap, Switch::PadNatural, Switch::Typing, Switch::MouseNatural, Switch::LeftHanded,
     Switch::Dock, Switch::Intellihide, Switch::Tint, Switch::ReducedMotion, Switch::Mute, Switch::LockOnSuspend, Switch::LockMusic, Switch::LockNotifications, Switch::Clipboard, Switch::ClipboardKeep,
-    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes, Switch::WallpaperMoves,
+    Switch::Sync, Switch::SyncSettings, Switch::SyncThemes, Switch::SyncAi, Switch::SyncKeys, Switch::SyncBookmarks, Switch::SyncHistory, Switch::SyncPasswords, Switch::WallpaperMoves,
 ];
 
 /// A slider of the pages.
@@ -682,7 +687,8 @@ impl View {
             Switch::LockNotifications => self.settings.lock_notifications,
             Switch::Clipboard => self.settings.clipboard,
             Switch::ClipboardKeep => self.settings.clipboard_keep,
-            Switch::Sync | Switch::SyncSettings | Switch::SyncThemes => self.sync.is_on(s),
+            Switch::Sync => self.sync.on,
+            s if sync::item_of(s).is_some() => self.sync.is_on(s),
             _ => self.input.is_on(s),
         }
     }
@@ -1279,7 +1285,7 @@ impl SettingsApp {
                 self.v.sync_switches(true);
                 return self.mark(cx);
             }
-            Some(Hit::Toggle(sw @ (Switch::Sync | Switch::SyncSettings | Switch::SyncThemes))) => {
+            Some(Hit::Toggle(sw @ (Switch::Sync | Switch::SyncSettings | Switch::SyncThemes | Switch::SyncAi | Switch::SyncKeys | Switch::SyncBookmarks | Switch::SyncHistory | Switch::SyncPasswords))) => {
                 self.v.sync.toggle(sw);
                 self.v.sync_switches(true);
                 return self.mark(cx);

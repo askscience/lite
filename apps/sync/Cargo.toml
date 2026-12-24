@@ -1,8 +1,8 @@
 [package]
 name = "lite-sync"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Sync: settings and themes between your own computers, encrypted end to end, without an account"
+description = "Sync: settings, themes, AI services and the browser between your own computers, encrypted end to end, without an account"
 license = "GPL-3.0-only"
 
 [lib]
@@ -15,7 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 lite-core = { path = "../../core", version = "0.1.0" }
-lite-sync-core = { path = "core", version = "0.1.0" }
+lite-sync-core = { path = "core", version = "0.2.0" }
+lite-sync-net = { path = "net", version = "0.2.0" }
 # QUIC between keys, straight or through a relay. No port mapping, no metrics, no
 # address lookup: nobody is asked anything the user did not choose.
 iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
@@ -26,4 +27,5 @@ serde_json = "1"
 
 [dev-dependencies]
 iroh = { version = "1.7", default-features = false, features = ["tls-ring", "test-utils"] }
+lite-compat = { path = "../../compat", features = ["db"] }
 tempfile = "3"

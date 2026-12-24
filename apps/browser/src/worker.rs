@@ -20,6 +20,8 @@ pub enum Done {
     FilterReady { rules: usize },
     Imported(Result<(usize, usize), String>),
     Vault(VaultDone),
+    /// Logins came from another computer.
+    Logins,
 }
 
 pub enum VaultDone {
@@ -104,6 +106,7 @@ impl Worker {
     pub fn record(&self, ctx: Arc<PluginCtx>, url: String, query: Option<String>, mode: &'static str) {
         self.rt.spawn(async move {
             let _ = lite_browser_core::history::record(&ctx, lite_browser_core::USER, &url, Some(mode), query.as_deref()).await;
+            crate::bus_changed("history");
         });
     }
 
@@ -115,6 +118,8 @@ impl Worker {
                 let b = lite_browser_core::import::add_bookmarks(&ctx, lite_browser_core::USER, &marks);
                 Ok((b, h))
             });
+            crate::bus_changed("bookmarks");
+            crate::bus_changed("history");
             send(Done::Imported(r.map_err(|e| e.to_string())));
         });
     }
@@ -128,12 +133,40 @@ impl Worker {
             })
             .await
             .map_err(|e| e.to_string());
+            // What other computers changed while it was locked is there when it opens.
+            fold(&ctx);
             send(Done::Vault(VaultDone::Unlock(r)));
+        });
+    }
+
+    /// Brings the vault and the logins of the other computers together, while it is open.
+    pub fn share_logins(&self, ctx: Arc<PluginCtx>) {
+        let send = self.sender();
+        self.rt.spawn_blocking(move || {
+            if fold(&ctx) {
+                send(Done::Logins);
+            }
         });
     }
 
     pub fn widevine(&self) {
         let _g = self.rt.enter();
         lite_browser_core::widevine::start(lite_browser_core::widevine::base_dir());
+    }
+}
+
+/// True when logins here changed.
+fn fold(ctx: &PluginCtx) -> bool {
+    match lite_browser_core::share::fold(ctx, lite_browser_core::USER) {
+        Ok(f) => {
+            if f.there {
+                crate::bus_changed("passwords");
+            }
+            f.here
+        }
+        Err(e) => {
+            eprintln!("{}: the shared logins: {e}", crate::APP);
+            false
+        }
     }
 }
