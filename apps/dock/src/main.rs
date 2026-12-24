@@ -207,16 +207,41 @@ struct Dock {
     synced: bool,
     /// The last step of the field is not on the screen yet: no other is due.
     field_waits: bool,
-    /// The ground under the field, kept for its frames: a copy is much cheaper than the
-    /// shadow and the strip on every one.
+    /// The ground as painted last, kept for the frames in which it does not change: a copy
+    /// is much cheaper than the shadow and the strip on every one. Under the field alone,
+    /// or while the pointer is on the dock all of it.
     under: Backdrop,
 }
 
-/// Pixels of a small painted area, valid for one area, strip, colors and theme.
+/// The painted ground of an area, valid for one strip, colors, theme and surface.
 #[derive(Default)]
 struct Backdrop {
-    key: Option<(R, R, Skin, u64)>,
-    px: Vec<u8>,
+    key: Option<GroundKey>,
+    /// Its corner on the surface, in device pixels.
+    at: (u32, u32),
+    px: Option<Pixmap>,
+}
+
+/// The strip, its colors, the theme's generation, the surface's size and scale.
+type GroundKey = (R, Skin, u64, (u32, u32), f32);
+
+impl Backdrop {
+    /// Copies the part under `cv` into it. False when it is not here.
+    fn lay(&self, cv: &mut Canvas, key: &GroundKey) -> bool {
+        let Some(px) = self.px.as_ref().filter(|_| self.key.as_ref() == Some(key)) else { return false };
+        let (ox, oy) = cv.origin();
+        let (w, h) = (cv.raw_width(), cv.raw_height());
+        let (Some(x), Some(y)) = ((ox as u32).checked_sub(self.at.0), (oy as u32).checked_sub(self.at.1)) else { return false };
+        if x + w > px.width() || y + h > px.height() {
+            return false;
+        }
+        let (row, from) = (w as usize * 4, px.width() as usize * 4);
+        for (i, line) in cv.data_mut().chunks_exact_mut(row).enumerate() {
+            let at = (y as usize + i) * from + x as usize * 4;
+            line.copy_from_slice(&px.data()[at..at + row]);
+        }
+        true
+    }
 }
 
 /// A right-click menu (the assistant's or an app's), on its own overlay surface
@@ -914,14 +939,35 @@ impl Dock {
 
     // ---------- painting ----------
 
-    /// The strip itself and its shadow.
-    fn paint_ground(&mut self, cv: &mut Canvas, body: R, skin: &Skin, only: bool) {
-        // A step of the field paints its area alone: the ground there comes from a copy.
-        let clip = cv.clip();
-        let key = Some((clip, body, *skin, theme::generation()));
-        if only && self.under.key == key && self.under.px.len() == cv.data_mut().len() {
-            return cv.data_mut().copy_from_slice(&self.under.px);
+    /// The strip itself and its shadow; `only`: under the field alone.
+    fn lay_ground(&mut self, cv: &mut Canvas, body: R, skin: &Skin, only: bool) {
+        // Painted for every frame while it changes on every frame.
+        let whole = self.pointer.is_some();
+        if self.moving || !(only || whole) {
+            return self.paint_ground(cv, body, skin);
         }
+        let key = (body, *skin, theme::generation(), (cv.width(), cv.height()), cv.scale());
+        if self.under.lay(cv, &key) {
+            return;
+        }
+        let s = cv.scale();
+        let (at, size) = if whole {
+            ((0, 0), ((cv.width() as f32 * s).ceil() as u32, (cv.height() as f32 * s).ceil() as u32))
+        } else {
+            let (x, y) = cv.origin();
+            ((x as u32, y as u32), (cv.raw_width(), cv.raw_height()))
+        };
+        self.under = Backdrop::default();
+        if let Some(mut pm) = Pixmap::new(size.0, size.1) {
+            self.paint_ground(&mut Canvas::scaled(pm.as_mut(), at.0, at.1, key.3 .0, key.3 .1, s), body, skin);
+            self.under = Backdrop { key: Some(key), at, px: Some(pm) };
+        }
+        if !self.under.lay(cv, &key) {
+            self.paint_ground(cv, body, skin);
+        }
+    }
+
+    fn paint_ground(&self, cv: &mut Canvas, body: R, skin: &Skin) {
         let t = theme::current();
         let radius = t.num("dock.radius") * self.strip.k;
         let (x, y, w, h) = body;
@@ -935,12 +981,6 @@ impl Dock {
             fill_ring(cv, (x - 1.0, y - 1.0, w + 2.0, h + 2.0, radius + 1.0), (x, y, w, h, radius), skin.edge);
         }
         lite_ui::glass::fill(cv, lite_ui::glass::Kind::Dock, body, radius, skin.ground);
-        if only {
-            let px = cv.data_mut();
-            self.under.px.clear();
-            self.under.px.extend_from_slice(px);
-            self.under.key = key;
-        }
     }
 
     /// App `i` in its cell `r`.
@@ -1073,7 +1113,7 @@ impl App for Dock {
         let (body, p) = self.body(cv.width() as f32, cv.scale(), false);
         let field = self.field_rect(body);
         let only = self.ai.is_some() && geom::contains(geom::inflate(field, 1.5), cv.clip());
-        self.paint_ground(cv, body, &skin, only);
+        self.lay_ground(cv, body, &skin, only);
         if let Some(ai) = &self.ai {
             let radius = theme::current().num("dock.radius") * self.strip.k;
             ai.face.paint(cv, (body.0, body.1, self.strip.assistant, body.3), radius, ai.face.ink(skin.accent));
@@ -1125,6 +1165,7 @@ impl App for Dock {
             Pointer::Leave => {
                 self.pointer = None;
                 self.drag = None;
+                self.under = Backdrop::default(); // the whole ground is only for the pointer
                 self.hover(None);
                 self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
             }
@@ -1293,8 +1334,9 @@ impl App for Dock {
         self.moving = moves;
         self.slide_to_place(cx);
         if !self.synced {
-            // A dock (re)started next to a running chat and player: what do they do?
+            // A dock (re)started next to a window, a running chat and player: what do they do?
             self.synced = true;
+            self.tone.again();
             if self.ai.is_some() {
                 bus::send(bus::CHAT, "ai sync");
             }
@@ -1399,6 +1441,30 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A part of the kept ground is what is painted there, and only of the same strip.
+    #[test]
+    fn the_ground_is_copied_in_place() {
+        theme::register(theme::BASE);
+        let skin = Skin { ground: Color::WHITE, label: Color::WHITE, edge: Color::WHITE, text: Color::WHITE, muted: Color::WHITE, accent: Color::WHITE, dot: Color::WHITE };
+        let key: GroundKey = ((36.0, 40.0, 100.0, 62.0), skin, 1, (20, 10), 1.0);
+        let mut px = Pixmap::new(12, 8).unwrap();
+        for (i, p) in px.data_mut().chunks_exact_mut(4).enumerate() {
+            p.fill(i as u8);
+        }
+        let kept = Backdrop { key: Some(key), at: (4, 1), px: Some(px) };
+        let lay = |x: u32, y: u32, w: u32, h: u32, key: &GroundKey| {
+            let mut to = Pixmap::new(w, h).unwrap();
+            let done = kept.lay(&mut Canvas::new(to.as_mut(), x, y, 20, 10), key);
+            done.then(|| to.data().chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>())
+        };
+        assert_eq!(lay(6, 2, 2, 2, &key), Some(vec![14, 15, 26, 27]));
+        assert_eq!(lay(4, 1, 12, 8, &key).map(|v| v.len()), Some(96));
+        // Outside of it, or of another strip: not here.
+        assert_eq!(lay(3, 2, 2, 2, &key), None);
+        assert_eq!(lay(15, 2, 2, 2, &key), None);
+        assert_eq!(lay(6, 2, 2, 2, &((36.0, 40.0, 120.0, 62.0), skin, 1, (20, 10), 1.0)), None);
     }
 
     #[test]

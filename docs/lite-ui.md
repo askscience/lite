@@ -589,6 +589,9 @@ if tone.message(msg) { repaint() }                       // App::message
 cx.set_tint(id, tone.tint());                            // or theme::wear(tone.tint())
 ```
 
+A program that looks at the focus before its first `App::tick` has no socket for the answer yet:
+it calls `tone.again()` in that tick.
+
 There is one message when the focus changes, one answer, and another one only when the tint
 changes; at rest there is none. `tone::ask(app, me)` asks once, for a window without the
 focus. A sober app, one that does not answer and every other program give `None`, the theme's
