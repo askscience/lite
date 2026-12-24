@@ -138,8 +138,12 @@ fn status(json: bool) -> std::io::Result<()> {
         println!("{}", serde_json::to_string_pretty(&s).unwrap_or_default());
         return Ok(());
     }
-    let Status { name, id, computers, documents, copies, used, limit, days, port, addresses } = s;
+    let Status { name, id, computers, leaving, documents, copies, used, limit, days, port, addresses } = s;
     println!("{name}");
+    if leaving {
+        println!("  left its computers and keeps nothing. It listens on UDP port {port} until one of them hears it, 30 days at most.");
+        return Ok(());
+    }
     if computers == 0 {
         println!("  not paired: `lite-sync-server pair`. Nothing is on the network.");
         return Ok(());
@@ -159,7 +163,7 @@ fn remove(sure: bool) -> std::io::Result<()> {
     let (_c, mut answers) = ask("remove")?;
     match answers.next() {
         Some(Tell::Removed) => {
-            println!("Done. The computers hear it the next time they call.");
+            println!("Done. The computers hear it the next time one of them calls.");
             Ok(())
         }
         _ => Err(gone()),

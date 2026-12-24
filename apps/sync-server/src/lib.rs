@@ -64,6 +64,8 @@ pub struct Status {
     pub id: String,
     /// How many computers it works for; 0: it was not paired.
     pub computers: usize,
+    /// It left, and waits for one of the computers to tell it.
+    pub leaving: bool,
     pub documents: usize,
     pub copies: usize,
     pub used: u64,
@@ -132,7 +134,10 @@ pub async fn run(o: Options) -> std::io::Result<()> {
                     let _ = s.tx.send(Ev::Asked(c));
                 }
             }
-            _ = hourly.tick() => s.depot.borrow_mut().purge(now()),
+            _ = hourly.tick() => {
+                s.depot.borrow_mut().purge(now());
+                s.refresh().await?;
+            }
         }
     }
 }
@@ -244,7 +249,7 @@ impl Server {
         let l = d.limits();
         let mut addresses = self.about().addrs;
         addresses.extend(self.o.config.public.iter().cloned());
-        Status { name: self.o.config.shown_name(), id: d.id().to_string(), computers: d.group().map_or(0, |g| g.roster().members.len()), documents, copies, used: d.used(), limit: l.bytes, days: l.days, port: self.up.as_ref().map_or(self.o.config.port, |u| net::port_of(&u.ep)), addresses }
+        Status { name: self.o.config.shown_name(), id: d.id().to_string(), computers: d.group().map_or(0, |g| g.roster().members.len()), leaving: d.waits(), documents, copies, used: d.used(), limit: l.bytes, days: l.days, port: self.up.as_ref().map_or(self.o.config.port, |u| net::port_of(&u.ep)), addresses }
     }
 
     /// One command of the command line.
@@ -257,7 +262,7 @@ impl Server {
                 tell(&mut tx, &Tell::Status(self.status())).await;
             }
             "remove" => {
-                self.depot.borrow_mut().leave();
+                self.depot.borrow_mut().leave(now());
                 self.refresh().await?;
                 tell(&mut tx, &Tell::Removed).await;
             }

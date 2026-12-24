@@ -116,8 +116,11 @@ everything. If it is off, the computers go on trying to tell it when they can. W
 the *last* computer removes a server that is off, nobody is left to tell it: delete its
 data there, with `lite-sync-server remove`.
 
-From the server: `lite-sync-server remove` deletes everything and leaves; the computers
-hear it at their next visit. It can be paired again, as a new one.
+Once told, it is off the network; the computers hear of it from each other.
+
+From the server: `lite-sync-server remove` deletes everything and leaves. It stays on the
+network until one computer has called and heard it (30 days at most, `status` says so); the
+others hear it from that one. It can be paired again, as a new one.
 
 Uninstalling the package leaves `/var/lib/lite-sync-server`; run `remove` first.
 

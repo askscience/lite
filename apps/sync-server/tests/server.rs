@@ -333,9 +333,12 @@ fn a_server_that_leaves_is_gone_from_the_page() {
         let (a, s) = (sharing("A"), Attic::new(ROOM));
         s.hire(&a).await;
         assert_eq!(s.ask("remove").await.next().await, Tell::Removed);
-        assert_eq!(s.status().await.computers, 0);
+        let st = s.status().await;
+        assert!(st.computers == 0 && st.leaving && s.on_the_network());
         a.say("now");
         a.until("no server", |a| a.status().servers.is_empty()).await;
+        s.leaves_the_network().await;
+        assert!(!s.status().await.leaving);
     });
 }
 

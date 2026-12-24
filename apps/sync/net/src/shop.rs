@@ -188,6 +188,9 @@ async fn answer(conn: &Connection, depot: &Rc<RefCell<Depot>>, about: &About) ->
         // It hears why, and nothing it says is heard.
         let _ = send(&mut tx, &greeting).await;
         let _ = timeout(Duration::from_secs(5), conn.closed()).await;
+        if closed_with(conn).is_some_and(|c| c != code::BAD) {
+            depot.borrow_mut().told(&peer);
+        }
         return Ok(Served::Told);
     }
     let ((), theirs) = tokio::try_join!(send(&mut tx, &greeting), recv(&mut rx, HELLO_MAX))?;

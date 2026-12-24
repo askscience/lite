@@ -30,6 +30,8 @@ const DAY: u64 = 86_400_000;
 const KEYS: usize = 4;
 /// Computers that are out and may still come to hear it.
 const OUT_MAX: usize = 64;
+/// How long a server that left waits for a computer to tell it.
+const GOODBYE: u64 = 30 * DAY;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -44,8 +46,9 @@ struct State {
     envelopes: BTreeMap<(Id, Short), Envelope>,
     /// Who is out, with the statements up to that and no later ones.
     out: Vec<(Id, Vec<Op>)>,
-    /// This server is out of a group, or left it: what to tell the computers of it.
-    gone: Option<Vec<Op>>,
+    /// This server is out of a group. When it left by itself: since when, and what to
+    /// tell the first computer that comes; the others hear it from that one.
+    gone: Option<(u64, Vec<Op>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +167,7 @@ impl Depot {
     pub fn callers(&self) -> (BTreeSet<Id>, BTreeSet<Id>) {
         let members = self.group().map(|g| g.roster().members.into_keys().collect()).unwrap_or_default();
         let mut out: BTreeSet<Id> = self.state.out.iter().map(|(id, _)| *id).collect();
-        if let Some(g) = self.state.gone.as_ref().and_then(|ops| Group::of(ops).ok()) {
+        if let Some(g) = self.state.gone.as_ref().and_then(|(_, ops)| Group::of(ops).ok()) {
             out.extend(g.roster().members.into_keys());
         }
         (members, out)
@@ -208,15 +211,34 @@ impl Depot {
         Ok(())
     }
 
-    /// Leaves the group and deletes everything of it. The computers hear it when they
-    /// call.
-    pub fn leave(&mut self) {
+    /// Leaves the group and deletes everything of it. The computers hear it when one of
+    /// them calls.
+    pub fn leave(&mut self, now: u64) {
         if let Some(mut g) = self.state.group.take() {
             g.step_down(&self.who);
-            self.state.gone = Some(g.ops().to_vec());
+            self.state.gone = Some((now, g.ops().to_vec()));
         }
         self.empty();
         self.keep();
+    }
+
+    /// Whether it left by itself and no computer knows yet.
+    pub fn waits(&self) -> bool {
+        self.state.gone.as_ref().is_some_and(|(_, ops)| !ops.is_empty())
+    }
+
+    /// `peer` heard that this server left.
+    pub fn told(&mut self, peer: &Id) {
+        if self.callers().1.contains(peer) {
+            self.hush();
+        }
+    }
+
+    fn hush(&mut self) {
+        if let Some((_, ops)) = self.state.gone.as_mut().filter(|(_, ops)| !ops.is_empty()) {
+            ops.clear();
+            self.keep();
+        }
     }
 
     fn empty(&mut self) {
@@ -242,7 +264,11 @@ impl Depot {
         }
         let now = g.roster();
         if !now.servers.contains(&me) {
-            self.leave();
+            // Who removed it tells the others.
+            self.state.group = None;
+            self.state.gone = Some((0, Vec::new()));
+            self.empty();
+            self.keep();
             return Err(Refused::Group);
         }
         let words = g.ops().to_vec();
@@ -269,7 +295,7 @@ impl Depot {
             Some(g) => g.ops().to_vec(),
             None => {
                 let out = self.state.out.iter().find(|(id, _)| id == peer).map(|(_, ops)| ops);
-                out.or(self.state.gone.as_ref())?.clone()
+                out.or(self.state.gone.as_ref().map(|(_, ops)| ops).filter(|ops| !ops.is_empty()))?.clone()
             }
         };
         Some(encode(&Greeting { v: V, ops }))
@@ -414,6 +440,9 @@ impl Depot {
 
     /// Copies that were replaced longer ago than [`Limits::days`] go.
     pub fn purge(&mut self, now: u64) {
+        if self.state.gone.as_ref().is_some_and(|(at, _)| now > at.saturating_add(GOODBYE)) {
+            self.hush();
+        }
         let before = now.saturating_sub(u64::from(self.limits.days) * DAY);
         let old: Vec<((Id, Short), u64)> = self.objects.iter().flat_map(|(at, v)| v.windows(2).filter(|w| w[1].at < before).map(|w| (*at, w[0].copy))).collect();
         for (at, copy) in old {
@@ -687,17 +716,28 @@ mod tests {
         assert_eq!(a.s.group().key().unwrap().id, key);
         assert_eq!(s.d.take_greeting(&a.s.id(), &a.s.farewell(&server).unwrap()), Err(Refused::Group));
         assert!(s.d.used() == 0 && s.d.group().is_none() && !s.dir.path().join("objects").exists());
+        // Who removed it tells the others: it lets nobody in any more.
+        assert!(s.d.callers() == Default::default() && !s.d.waits() && s.d.greeting(&a.s.id()).is_none());
         a.s.told(&server);
         assert!(a.s.goodbyes().is_empty());
         // Paired again it is somebody else. Then it goes by its own word, which a hears.
         hire(&mut a, &mut s);
         assert_ne!(s.d.id(), server);
         visit(&mut a, &mut s, NOW + 2).unwrap();
-        s.d.leave();
+        s.d.leave(NOW + 2);
         s.d = Depot::open(s.dir.path(), s.d.limits()).unwrap();
+        s.d.purge(NOW + 29 * DAY);
+        assert!(s.d.waits() && s.d.callers().1.contains(&a.s.id()));
         let words: Greeting = decode(&s.d.greeting(&a.s.id()).unwrap()).unwrap();
         a.s.take_news(&words.ops, NOW + 3).unwrap();
         assert!(a.s.servers().is_empty() && a.text().contains("dock=0"));
+        // One who knows is enough; and it does not wait for ever.
+        s.d.told(&a.s.id());
+        assert!(!s.d.waits() && s.d.callers().1.is_empty());
+        hire(&mut a, &mut s);
+        s.d.leave(NOW);
+        s.d.purge(NOW + 31 * DAY);
+        assert!(!s.d.waits() && s.d.callers().1.is_empty());
     }
 
     #[test]

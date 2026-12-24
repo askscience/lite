@@ -401,6 +401,7 @@ its settings stay, it has to be paired anew.
 | a removed computer goes to the server | its documents and keys are gone; it is told that it is out | `a_removed_computer_loses_its_place_and_reads_nothing_later`, `a_removed_computer_gets_nothing_more` |
 | the server gives an old copy, or holds one back | numbered, and merged by stamps | `an_old_copy_brings_nothing_back_and_one_held_back_is_no_harm` |
 | a server that was removed keeps its data | it deletes everything when it hears | `a_server_that_is_out_keeps_nothing`, `a_removed_server_forgets_everything` |
+| a server without a group goes on listening | off the network once out; when it left by itself, once one computer heard it, 30 days at most | `a_server_that_is_out_keeps_nothing`, `a_server_that_leaves_is_gone_from_the_page`, `a_removed_server_forgets_everything` |
 | somebody fills the server, or the group, up | limits on room, documents, visits and statements | `a_full_server_says_so_and_keeps_what_is_in_use`, `a_full_server_says_so`, `strangers_cannot_fill_the_group_up` |
 | a stolen computer leaves a server behind | it goes with the computer | `a_server_added_by_a_stolen_computer_goes_with_it` |
 | a browser database that was deleted empties the others | deletions count only in the database that had the row | `a_new_or_missing_database_deletes_nothing` |

@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -228,6 +229,23 @@ def whole(t, a):
     book.start()
     t.until("back, it catches up", lambda: "gap=24" in book.text("settings.conf"))
 
+    for pc, sites in ((desk, ("example.com", "example.org", "a-rather-long-name-of-a-site.example.net")), (book, ("example.com",))):
+        cookies(pc, sites)
+    desk.say("hand-sites")
+    t.until("the sites to choose from", lambda: len(desk.status()["hand"].get("sites", [])) == 3)
+    for i in range(1, 5):
+        ui("debug", "scroll", "250")
+        shot(f"hand-{i}")
+    desk.say("hand-stop")
+    ui("debug", "scroll", "-2000")
+    book.say("hand", book.status()["computers"][0]["id"], "example.com")
+    t.until("the other one is asked", lambda: desk.status()["hand"]["step"] == "ask")
+    shot("hand-ask")
+    t.check("nothing before the yes", cookies(desk) == ["Desk"] * 3)
+    desk.say("hand-yes")
+    t.until("the sign-ins of one site arrive", lambda: sorted(cookies(desk)) == ["Desk", "Desk", "Netbook"])
+    shot("hand-taken")
+
     if os.path.exists(os.path.join(t.bin, "lite-sync-server")):
         server = Server(t)
         t.until("the server runs", lambda: server.status().get("computers") == 0)
@@ -247,6 +265,8 @@ def whole(t, a):
         t.check("the server cannot read it", data and b"gap" not in data and b"Dusk" not in data)
         desk.say("paper")
         t.until("a recovery code", lambda: desk.status()["paper"]["code"])
+        ui("debug", "scroll", "-2000")
+        ui("debug", "scroll", "120")
         shot("paper")
         desk.say("paper-seen")
         for i in range(1, 4):
@@ -272,6 +292,24 @@ def whole(t, a):
     shot("off-again")
     with open(os.path.join(t.out, "sync.log")) as f:
         t.check("nobody panicked", "panicked" not in f.read())
+
+
+def cookies(pc, sites=None):
+    """Invented ones, in a file as Chromium has it. Without `sites`: whose they are."""
+    path = os.path.join(pc.home, ".local/share/lite/browser/qtwebengine/Cookies")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    db = sqlite3.connect(path)
+    try:
+        if sites is None:
+            return [v for (v,) in db.execute("SELECT value FROM cookies")]
+        texts, ints = ("host_key", "top_frame_site_key", "name", "value", "path"), ("creation_utc", "expires_utc", "is_secure", "is_httponly", "last_access_utc", "has_expires", "is_persistent", "priority", "samesite", "source_scheme", "source_port", "last_update_utc")
+        db.execute(f"CREATE TABLE cookies ({', '.join(f'{c} TEXT NOT NULL' for c in texts)}, {', '.join(f'{c} INTEGER NOT NULL' for c in ints)}, encrypted_value BLOB NOT NULL)")
+        now = int((time.time() + 11644473600) * 1e6)
+        for site in sites:
+            db.execute(f"INSERT INTO cookies VALUES ({', '.join('?' * 18)})", ("." + site, "", "sid", pc.name, "/", now, now + 10**12, 1, 1, now, 1, 1, 1, 1, 2, 443, now, b""))
+        db.commit()
+    finally:
+        db.close()
 
 
 class Server:
