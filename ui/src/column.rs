@@ -23,24 +23,27 @@ use std::time::Instant;
 
 use crate::button::{self, Button, ButtonKind};
 use crate::canvas::{clipped, fill_rrect, Canvas};
+use crate::chart;
 use crate::data;
 use crate::feedback::{self, Empty, Tone};
 use crate::field::ToggleRow;
 use crate::geom::R;
 use crate::icon;
 use crate::icons::IconFn;
+use crate::media;
 use crate::menu::Select;
+use crate::parts::{self, PageTitle};
 use crate::scroll::Scroll;
 use crate::tabs;
-use crate::text::{Text, Weight};
+use crate::text::{baseline, Text, Weight};
 use crate::theme;
 use crate::widgets;
 
 /// Room at the left and right of the column.
 pub const PAD: f32 = 14.0;
 const GAP: f32 = 10.0;
-const ROW_H: f32 = 40.0;
-const ROW_SUB_H: f32 = 52.0;
+const ROW_H: f32 = parts::ROW_ONE;
+const ROW_SUB_H: f32 = parts::ROW_TWO;
 const BTN_H: f32 = 34.0;
 const TOOL: f32 = 34.0;
 const SEG_H: f32 = 32.0;
@@ -72,6 +75,10 @@ impl Ink {
 }
 
 enum Cell<K> {
+    Title(Box<PageTitle>),
+    Group(String),
+    Pairs(Vec<(String, String)>),
+    Meter(String, f32, chart::Tone, String),
     Heading(String),
     Section(String, bool),
     Para(String, Vec<(usize, usize)>, Ink),
@@ -105,6 +112,9 @@ pub struct Column<K> {
     y: f32,
     /// Room kept free at the right ([`Column::keep`]).
     after: f32,
+    /// On a page: from the view's edge to the content, over [`PAD`], and its width.
+    shift: f32,
+    page_w: Option<f32>,
     pub scroll: Scroll,
     born: Instant,
     spins: bool,
@@ -112,7 +122,7 @@ pub struct Column<K> {
 
 impl<K: Copy + PartialEq> Default for Column<K> {
     fn default() -> Self {
-        Column { items: Vec::new(), view: (0.0, 0.0, 0.0, 0.0), y: 0.0, after: 0.0, scroll: Scroll::default(), born: Instant::now(), spins: false }
+        Column { items: Vec::new(), view: (0.0, 0.0, 0.0, 0.0), y: 0.0, after: 0.0, shift: 0.0, page_w: None, scroll: Scroll::default(), born: Instant::now(), spins: false }
     }
 }
 
@@ -123,7 +133,16 @@ impl<K: Copy + PartialEq> Column<K> {
         self.view = view;
         self.y = PAD;
         self.after = 0.0;
+        (self.shift, self.page_w) = (0.0, None);
         self.spins = false;
+    }
+
+    /// The same for a page: its content starts `pad` from the view's edge and is `most`
+    /// wide at the most, while the scroll bar stays at the edge.
+    pub fn begin_page(&mut self, view: R, pad: f32, most: f32) {
+        self.begin(view);
+        self.shift = pad - PAD;
+        self.page_w = Some((view.2 - 2.0 * pad).min(most));
     }
 
     /// Ends it: the scroll takes the new height.
@@ -142,7 +161,7 @@ impl<K: Copy + PartialEq> Column<K> {
 
     /// The width of its content.
     pub fn width(&self) -> f32 {
-        (self.view.2 - 2.0 * PAD - self.after).max(40.0)
+        (self.page_w.unwrap_or(self.view.2 - 2.0 * PAD) - self.after).max(40.0)
     }
 
     /// Keeps `w` free at the right of what follows, for a tool beside it
@@ -163,6 +182,35 @@ impl<K: Copy + PartialEq> Column<K> {
     /// Extra room.
     pub fn gap(&mut self, h: f32) {
         self.y += h;
+    }
+
+    /// The title of a page, large, with a muted word after it (may be empty).
+    pub fn title(&mut self, text: &Text, title: &str, aside: &str, size: f32) {
+        let mut t = Box::new(PageTitle::default());
+        t.layout(text, (0.0, 0.0, self.width()), size, title, aside, 0);
+        let h = t.h;
+        self.put((PAD, self.y, self.width(), h), Cell::Title(t), None);
+        self.y += h + GAP;
+    }
+
+    /// The title of a group of a page, in full color.
+    pub fn group(&mut self, title: &str) {
+        self.y += 14.0;
+        self.put((PAD, self.y, self.width(), 28.0), Cell::Group(title.into()), None);
+        self.y += 28.0 + 6.0;
+    }
+
+    /// Names and their values in two columns.
+    pub fn pairs(&mut self, list: &[(&str, &str)]) {
+        let h = list.len() as f32 * theme::line(parts::PAIR_ROW);
+        self.put((PAD, self.y, self.width(), h), Cell::Pairs(list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()), None);
+        self.y += h + GAP;
+    }
+
+    /// A name, a line filled to `frac` and a value.
+    pub fn meter(&mut self, label: &str, frac: f32, tone: chart::Tone, value: &str) {
+        self.put((PAD, self.y, self.width(), parts::METER_ROW), Cell::Meter(label.into(), frac, tone, value.into()), None);
+        self.y += parts::METER_ROW;
     }
 
     /// The small title of a group.
@@ -331,7 +379,7 @@ impl<K: Copy + PartialEq> Column<K> {
     /// A turning circle while something loads. The app repaints
     /// [`Column::spinner_rect`] on each frame while there is one.
     pub fn spinner(&mut self) {
-        self.put((self.view.2 / 2.0 - 14.0, self.y + 10.0, 28.0, 28.0), Cell::Spinner, None);
+        self.put((PAD + self.width() / 2.0 - 14.0, self.y + 10.0, 28.0, 28.0), Cell::Spinner, None);
         self.y += 48.0;
         self.spins = true;
     }
@@ -384,7 +432,7 @@ impl<K: Copy + PartialEq> Column<K> {
     }
 
     fn on_screen(&self, r: R) -> R {
-        (self.view.0 + r.0, self.view.1 + r.1 - self.scroll.offset(), r.2, r.3)
+        (self.view.0 + self.shift + r.0, self.view.1 + r.1 - self.scroll.offset(), r.2, r.3)
     }
 
     pub fn spinner_rect(&self) -> Option<R> {
@@ -436,6 +484,15 @@ impl<K: Copy + PartialEq> Column<K> {
         let cy = r.1 + r.3 / 2.0;
         match &p.cell {
             Cell::Zone => {}
+            Cell::Title(t) => {
+                cv.shifted(r.0, 0.0, |cv| t.paint(cv, text, r.1));
+            }
+            Cell::Group(s) => media::heading(cv, text, r.0, baseline(r.1, r.3, media::HEADING), s, r.2),
+            Cell::Pairs(list) => {
+                let list: Vec<(&str, &str)> = list.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                parts::pairs(cv, text, r.0, r.1, r.2, parts::PAIR_ROW, &list);
+            }
+            Cell::Meter(label, frac, tone, value) => parts::meter_row(cv, text, r, label, *frac, *tone, value),
             Cell::Heading(s) => {
                 text.draw_fit(cv, s, r.0, r.1 + 13.0, 12.5, Weight::Medium, muted, r.2);
             }
@@ -465,19 +522,11 @@ impl<K: Copy + PartialEq> Column<K> {
                 }
             }
             Cell::Row { icon, title, sub, active, accent: tint, trail } => {
-                if *active {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, data::selected_fill());
-                } else if p.key.is_some() {
-                    data::row_hover(cv, r, h);
+                if *active || p.key.is_some() {
+                    data::row_ground(cv, r, *active, h);
                 }
-                icon::draw(cv, icon, r.0 + 20.0, cy, 20.0, if *tint { accent } else { muted });
-                let (x, room) = (r.0 + 40.0, r.2 - 48.0 - trail);
-                if sub.is_empty() {
-                    text.draw_fit(cv, title, x, (cy + 5.0).round(), 14.0, Weight::Regular, fg, room);
-                } else {
-                    text.draw_fit(cv, title, x, r.1 + 22.0, 14.0, Weight::Medium, fg, room);
-                    text.draw_fit(cv, sub, x, r.1 + 40.0, 12.0, Weight::Regular, muted, room);
-                }
+                icon::draw(cv, icon, r.0 + 22.0, cy, data::NAV_ICON, if *tint { accent } else { fg });
+                parts::row_text(cv, text, r, r.0 + data::NAV_LABEL_X, r.2 - data::NAV_LABEL_X - 8.0 - trail, title, sub, *active);
             }
             Cell::Button { label, icon, kind, disabled } => Button { label, icon: *icon, glyph: "", kind: *kind, size: button::BUTTON_TEXT, disabled: *disabled }.paint(cv, text, r, h),
             Cell::Tool { icon, active } => {

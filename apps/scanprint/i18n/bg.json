@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} е офлайн",
   "common.cancel": "Отказ",
   "lite.scanprint.confirmScan": "Асистентът иска да сканира с {scanner}. Да продължи ли?",
-  "lite.scanprint.cannotPrint": "Тук могат да се печатат само PDF файлове, изображения и текст."
+  "lite.scanprint.cannotPrint": "Тук могат да се печатат само PDF файлове, изображения и текст.",
+  "common.back": "Назад"
 }

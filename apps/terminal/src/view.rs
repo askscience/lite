@@ -5,7 +5,7 @@
 //! Under 700 px (compact) the status line and the find bar's options go.
 
 use lite_terminal_core::panes;
-use lite_ui::button::tool_button;
+use lite_ui::button::{tool_button, IconButton, ICON};
 use lite_ui::canvas::fill_rect;
 use lite_ui::color::fade;
 use lite_ui::compact;
@@ -13,17 +13,17 @@ use lite_ui::data;
 use lite_ui::field;
 use lite_ui::geom::inside;
 use lite_ui::icons::{self, IconFn};
-use lite_ui::tabs::{StripHit, STRIP_H};
-use lite_ui::text::Weight;
+use lite_ui::tabs::{Mark, StripHit};
+use lite_ui::text::{baseline, Weight};
 use lite_ui::tiny_skia::Color;
-use lite_ui::{i18n, theme, Canvas, R};
+use lite_ui::{chrome, i18n, theme, top, Canvas, R};
 
 use crate::render::{self, Overlay, GUTTER};
 use crate::{t, Dialog, Hit, Main, Win};
 
-pub const HEADER: f32 = 44.0;
+pub const HEADER: f32 = top::H;
 pub const FIND_ROW: f32 = 44.0;
-pub const STATUS: f32 = 24.0;
+pub const STATUS: f32 = 28.0;
 const BTN: f32 = 32.0;
 /// The frame around panes of a split tab.
 const FRAME: f32 = 2.0;
@@ -47,10 +47,10 @@ pub fn layout(me: &mut Main, wi: usize) {
     l.compact = compact::is_compact(w);
     l.parts.clear();
     // The window controls come first (lite-ui's chrome), then the tabs, the menu.
-    let more = (w - 6.0 - BTN, ((HEADER - BTN) / 2.0).round(), BTN, BTN);
-    let left = lite_ui::chrome::INSET - 4.0;
-    l.strip = (left, ((HEADER - STRIP_H) / 2.0).round(), (more.0 - 4.0 - left).max(40.0), STRIP_H);
-    win.strip.layout(text, l.strip, labels.iter().map(|s| (s.as_str(), false)), win.active, true);
+    let more = (w - chrome::left(w) - ICON, top::CY - ICON / 2.0, ICON, ICON);
+    l.strip = (0.0, 0.0, w, HEADER);
+    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+    win.strip.layout(text, chrome::inset(w), more.0 - 8.0, top::CY, &names, win.active, w <= chrome::NARROW);
     for (r, p) in win.strip.parts() {
         l.parts.push((
             r,
@@ -133,11 +133,12 @@ fn tool(cv: &mut Canvas, r: R, icon: IconFn, color: Color, hover: f32) {
 
 pub fn paint(me: &mut Main, wi: usize, cv: &mut Canvas) {
     let panel = c("palette.panel");
-    let line = c("control.separator");
     let (w, h) = (me.wins[wi].w, me.wins[wi].h);
     let lay_body = me.wins[wi].lay.body;
     if cv.visible(0.0, 0.0, w, HEADER) {
         fill_rect(cv, 0.0, 0.0, w, HEADER, panel);
+        let labels: Vec<String> = me.wins[wi].tabs.iter().map(|t| me.tab_label(t)).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
         let win = &me.wins[wi];
         let fx = &win.fx;
         let hover = |p: StripHit| match p {
@@ -145,9 +146,8 @@ pub fn paint(me: &mut Main, wi: usize, cv: &mut Canvas) {
             StripHit::Close(i) => fx.get(Hit::TabClose(i)),
             StripHit::Add => fx.get(Hit::TabAdd),
         };
-        win.strip.paint(cv, &mut me.text, win.active, hover);
-        tool(cv, part(win, Hit::More), icons::more, c("palette.muted"), fx.get(Hit::More));
-        fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, line);
+        win.strip.paint(cv, &mut me.text, &names, |_| Mark::Icon("ui/window"), hover);
+        IconButton::new("ui/more").paint(cv, part(win, Hit::More), fx.get(Hit::More));
     }
     let f = me.wins[wi].lay.find;
     if f.3 > 0.0 && cv.visible(f.0, f.1, f.2, f.3) {
@@ -182,7 +182,6 @@ fn paint_find(me: &mut Main, wi: usize, cv: &mut Canvas) {
     let f = win.lay.find;
     let muted = c("palette.muted");
     fill_rect(cv, f.0, f.1, f.2, f.3, c("palette.panel"));
-    fill_rect(cv, 0.0, f.1 + f.3 - 1.0, f.2, 1.0, c("control.separator"));
     let fx = &win.fx;
     let fr = part(win, Hit::Search);
     field::search_bar(cv, &mut me.text, fr, &win.find.field, t("plugin.terminal.find.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
@@ -273,7 +272,6 @@ fn paint_status(me: &mut Main, wi: usize, cv: &mut Canvas) {
     let win = &me.wins[wi];
     let s = win.lay.status;
     fill_rect(cv, s.0, s.1, s.2, s.3, c("palette.panel"));
-    fill_rect(cv, s.0, s.1, s.2, 1.0, c("control.separator"));
     let Some(p) = win.focus().and_then(|id| me.panes.iter().find(|p| p.id == id)) else { return };
     let mut left = p.shell.clone();
     if let Some(cwd) = p.cwd() {
@@ -288,8 +286,8 @@ fn paint_status(me: &mut Main, wi: usize, cv: &mut Canvas) {
     }
     let size = format!("{}×{}", p.term.cols(), p.term.rows());
     let muted = c("palette.muted");
-    let base = s.1 + s.3 / 2.0 + 4.0;
-    let sw = me.text.width(&size, 11.5, Weight::Regular);
-    me.text.draw(cv, &size, s.0 + s.2 - 12.0 - sw, base, 11.5, Weight::Regular, muted);
-    me.text.draw_fit(cv, &left, s.0 + 12.0, base, 11.5, Weight::Regular, muted, s.2 - sw - 36.0);
+    let base = baseline(s.1, s.3, 12.0);
+    let sw = me.text.width(&size, 12.0, Weight::Regular);
+    me.text.draw(cv, &size, s.0 + s.2 - 16.0 - sw, base, 12.0, Weight::Regular, muted);
+    me.text.draw_fit(cv, &left, s.0 + 16.0, base, 12.0, Weight::Regular, muted, s.2 - sw - 44.0);
 }

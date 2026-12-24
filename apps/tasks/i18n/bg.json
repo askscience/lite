@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Задачите не са достъпни",
   "plugin.tasks.date.weekdays": "пн,вт,ср,чт,пт,сб,нд",
   "plugin.tasks.date.months": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Назад"
 }

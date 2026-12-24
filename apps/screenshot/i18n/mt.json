@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Screenshot",
   "plugin.screenshot.widget.shot.description": "Ħu l-iskrin kollu, reġjun jew tieqa, u iftaħ l-aħħar screenshot",
   "plugin.screenshot.widget.open": "Iftaħ fi Screenshot",
-  "plugin.screenshot.widget.smallButton": "Buttuna fl-iżgħar daqs"
+  "plugin.screenshot.widget.smallButton": "Buttuna fl-iżgħar daqs",
+  "common.back": "Lura"
 }

@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} neprisijungęs",
   "common.cancel": "Atšaukti",
   "lite.scanprint.confirmScan": "Asistentas nori nuskaityti su {scanner}. Tęsti?",
-  "lite.scanprint.cannotPrint": "Čia galima spausdinti tik PDF failus, paveikslėlius ir tekstą."
+  "lite.scanprint.cannotPrint": "Čia galima spausdinti tik PDF failus, paveikslėlius ir tekstą.",
+  "common.back": "Atgal"
 }

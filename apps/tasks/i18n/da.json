@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Opgaver er ikke tilgængelige",
   "plugin.tasks.date.weekdays": "man,tir,ons,tor,fre,lør,søn",
   "plugin.tasks.date.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Tilbage"
 }

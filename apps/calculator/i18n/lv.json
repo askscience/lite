@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Pārbaudiet izteiksmi",
   "plugin.calculator.widget.calculator.name": "Kalkulators",
   "plugin.calculator.widget.calculator.description": "Kabatas kalkulators tieši uz darbvirsmas; pieskarieties displejam, lai turpinātu logā",
-  "plugin.calculator.widget.open": "Atvērt kalkulatorā"
+  "plugin.calculator.widget.open": "Atvērt kalkulatorā",
+  "common.back": "Atpakaļ"
 }

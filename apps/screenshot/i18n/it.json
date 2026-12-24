@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Screenshot",
   "plugin.screenshot.widget.shot.description": "Cattura tutto lo schermo, un'area o una finestra e apri l'ultimo screenshot",
   "plugin.screenshot.widget.open": "Apri in Screenshot",
-  "plugin.screenshot.widget.smallButton": "Pulsante nella misura più piccola"
+  "plugin.screenshot.widget.smallButton": "Pulsante nella misura più piccola",
+  "common.back": "Indietro"
 }

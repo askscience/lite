@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Οι εργασίες δεν είναι διαθέσιμες",
   "plugin.tasks.date.weekdays": "Δευ,Τρι,Τετ,Πεμ,Παρ,Σαβ,Κυρ",
   "plugin.tasks.date.months": "Ιαν,Φεβ,Μαρ,Απρ,Μαΐ,Ιουν,Ιουλ,Αυγ,Σεπ,Οκτ,Νοε,Δεκ",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Πίσω"
 }

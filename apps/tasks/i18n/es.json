@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Tareas no disponibles",
   "plugin.tasks.date.weekdays": "lun,mar,mié,jue,vie,sáb,dom",
   "plugin.tasks.date.months": "ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Atrás"
 }

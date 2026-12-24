@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Знімок екрана",
   "plugin.screenshot.widget.shot.description": "Зніміть весь екран, область або вікно та відкрийте останній знімок",
   "plugin.screenshot.widget.open": "Відкрити в Знімку екрана",
-  "plugin.screenshot.widget.smallButton": "Кнопка в найменшому розмірі"
+  "plugin.screenshot.widget.smallButton": "Кнопка в найменшому розмірі",
+  "common.back": "Назад"
 }

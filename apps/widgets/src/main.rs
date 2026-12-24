@@ -23,14 +23,16 @@ use lite_core::theme::{accent, c, dim, fg, n};
 use lite_core::widgets::{self, cell_rect, cells_in, fits, first_free, Item, Layout, Manifest, CELL, GAP};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{clipped, fill_circle, fill_ring, fill_rrect};
+use lite_ui::canvas::{clipped, fill_circle, fill_ring, fill_rrect, tone_body};
+use lite_ui::parts::SMALL;
 use lite_ui::color::fade;
+use lite_ui::data;
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::glass;
 use lite_ui::tiny_skia::Color;
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::line;
-use lite_ui::widgets::{button, card_shell, highlight, ButtonKind};
+use lite_ui::widgets::{button, ButtonKind};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 
 use offers::Offer;
@@ -38,9 +40,11 @@ use offers::Offer;
 const NAME: &str = "lite-widgets";
 const BAR_W: f32 = 340.0;
 const BAR_H: f32 = 56.0;
-/// Space around the list's content, and the side of an app's icon plate.
+/// Space around the list's content, and the room of an app's icon.
 const LIST_PAD: f32 = 12.0;
 const PLATE: f32 = 40.0;
+/// The list's title over its search.
+const TITLE_H: f32 = 44.0;
 /// Lines a description may take.
 const DESC_LINES: usize = 3;
 const HANDLE: f32 = 11.0;
@@ -141,7 +145,7 @@ impl Editor {
 
     fn search_rect(&self) -> R {
         let l = self.list_rect();
-        (l.0 + LIST_PAD, l.1 + LIST_PAD, l.2 - 2.0 * LIST_PAD, 36.0)
+        (l.0 + LIST_PAD, l.1 + TITLE_H + 4.0, l.2 - 2.0 * LIST_PAD, 36.0)
     }
 
     /// Where the rows scroll.
@@ -193,11 +197,11 @@ impl Editor {
             .map(|offer| {
                 let d = &self.list.offers[offer].description;
                 spans.clear();
-                self.text.wrap(d, 12.0, Weight::Regular, text_w, &mut spans);
+                self.text.wrap(d, SMALL, Weight::Regular, text_w, &mut spans);
                 let mut description: Vec<String> = spans.iter().take(DESC_LINES).map(|&(a, b)| d[a..b].trim().to_string()).collect();
                 if let (Some(last), Some(&(from, _))) = (description.last_mut(), spans.get(DESC_LINES - 1)) {
                     if spans.len() > DESC_LINES {
-                        *last = self.text.fit(d[from..].trim(), 12.0, Weight::Regular, text_w);
+                        *last = self.text.fit(d[from..].trim(), SMALL, Weight::Regular, text_w);
                     }
                 }
                 let h = (line(18.0) + line(16.0) * (description.len() + 1) as f32 + 26.0).round();
@@ -387,8 +391,8 @@ impl App for Editor {
         }
         // The bar.
         let b = self.bar_rect();
-        if cv.visible(b.0 - 16.0, b.1 - 16.0, b.2 + 32.0, b.3 + 32.0) {
-            sheet(cv, b, n("style.radius").round());
+        if cv.visible(b.0 - 60.0, b.1 - 60.0, b.2 + 120.0, b.3 + 130.0) {
+            sheet(cv, b, lite_ui::theme::current().round(22.0));
             let add = i18n::t("lite.widgets.add");
             let done = i18n::t("lite.widgets.done");
             let hover = self.hover;
@@ -399,10 +403,10 @@ impl App for Editor {
         }
         if let Some(key) = self.notice {
             let msg = i18n::t(key);
-            let w = self.text.width(msg, 13.0, Weight::Regular) + 28.0;
-            let r = (b.0 + (b.2 - w) / 2.0, b.1 - 46.0, w, 34.0);
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 17.0, c("palette.panel"));
-            self.text.draw(cv, msg, r.0 + 14.0, r.1 + 22.0, 13.0, Weight::Regular, fg());
+            let w = self.text.width(msg, 14.0, Weight::Regular) + 32.0;
+            let r = (b.0 + (b.2 - w) / 2.0, b.1 - 48.0, w, 36.0);
+            sheet(cv, r, 18.0);
+            self.text.draw(cv, msg, r.0 + 16.0, r.1 + 23.0, 14.0, Weight::Regular, fg());
         }
         if self.list.open {
             self.paint_list(cv);
@@ -580,13 +584,15 @@ impl App for Editor {
 /// A card over the desktop: glass where there is any, else opaque, so that the real
 /// widgets under the editor are never read through it.
 fn sheet(cv: &mut Canvas, r: R, radius: f32) {
-    if !card_shell(cv, r, radius) {
+    if !cv.visible(r.0 - 60.0, r.1 - 60.0, r.2 + 120.0, r.3 + 130.0) {
         return;
     }
+    lite_ui::hudmenu::shadow(cv, r, radius);
     let mut color = c("panel.card");
     if glass::mode() == glass::Mode::Off {
+        // In the tone at the top, as the menus of the bar.
         color.set_alpha(1.0);
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, color);
+        tone_body(cv, r, radius, 230.0, c("palette.tone"), color);
     } else {
         glass::fill(cv, glass::Kind::Panel, r, radius, color);
     }
@@ -634,8 +640,8 @@ impl Editor {
         if !cv.visible(l.0 - 16.0, l.1 - 16.0, l.2 + 32.0, l.3 + 32.0) {
             return;
         }
-        let radius = n("style.radius").round();
-        sheet(cv, l, radius);
+        sheet(cv, l, lite_ui::theme::current().round(22.0));
+        lite_ui::media::heading(cv, &mut self.text, l.0 + LIST_PAD + 4.0, l.1 + 31.0, i18n::t("lite.widgets.add"), l.2 - 2.0 * LIST_PAD);
         let hot = |h: Hit| if self.hover == Some(h) { 1.0 } else { 0.0 };
         let (over, over_clear) = (hot(Hit::Search), hot(Hit::Clear));
         let search = self.search_rect();
@@ -644,7 +650,8 @@ impl Editor {
         if self.list.rows.is_empty() {
             let msg = i18n::t(if self.list.offers.is_empty() { "lite.widgets.none" } else { "lite.widgets.nothing" });
             let (cx, cy) = (v.0 + v.2 / 2.0, v.1 + (v.3 * 0.4).min(130.0));
-            fill_circle(cv, cx, cy, 30.0, fade(fg(), 0.08));
+            let side = 76.0;
+            fill_rrect(cv, cx - side / 2.0, cy - side / 2.0, side, side, lite_ui::theme::current().round(24.0), c("palette.soft2"));
             icon::draw(cv, if self.list.offers.is_empty() { "ui/grid" } else { "ui/search" }, cx, cy, 26.0, dim());
             let msg = self.text.fit(msg, 14.0, Weight::Medium, v.2 - 32.0);
             self.text.draw_center(cv, &msg, cx, cy + 54.0, 14.0, Weight::Medium, fg());
@@ -659,21 +666,20 @@ impl Editor {
                 }
                 let o = &list.offers[row.offer];
                 let lit = if list.chosen == Some(k) || *hover == Some(Hit::Offer(k)) { 1.0 } else { 0.0 };
-                highlight(cv, r, 14.0, 0.09, lit);
+                data::row_ground(cv, r, list.chosen == Some(k), lit);
                 // The app's identity glyph (LiteAura's widget gallery shows the plugin's).
                 let (px, py) = (r.0 + 9.0, r.1 + 12.0);
-                fill_rrect(cv, px, py, PLATE, PLATE, 12.0, fade(accent(), 0.2));
-                icon::draw(cv, &o.icon, px + PLATE / 2.0, py + PLATE / 2.0, 22.0, fg());
+                icon::draw(cv, &o.icon, px + PLATE / 2.0, py + PLATE / 2.0, 30.0, fg());
                 let (tx, right) = (px + PLATE + 12.0, r.0 + r.2 - 10.0);
                 let mut y = r.1 + 12.0 + line(14.0);
                 text.draw_fit(cv, &o.name, tx, y.round(), 14.0, Weight::Medium, fg(), right - tx);
                 y += 2.0;
                 for l in &row.description {
                     y += line(16.0);
-                    text.draw(cv, l, tx, y.round(), 12.0, Weight::Regular, dim());
+                    text.draw(cv, l, tx, y.round(), SMALL, Weight::Regular, dim());
                 }
                 y += line(16.0) + 2.0;
-                text.draw_fit(cv, &o.sizes, tx, y.round(), 11.5, Weight::Medium, fade(dim(), 0.85), right - tx);
+                text.draw_fit(cv, &o.sizes, tx, y.round(), SMALL, Weight::Medium, dim(), right - tx);
             }
         });
         list.scroll.paint_bar(cv, v);

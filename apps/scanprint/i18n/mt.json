@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} mhux konness",
   "common.cancel": "Ikkanċella",
   "lite.scanprint.confirmScan": "L-assistent irid jiskennja b'{scanner}. Tkompli?",
-  "lite.scanprint.cannotPrint": "Hawn jistgħu jiġu stampati biss fajls PDF, stampi u test."
+  "lite.scanprint.cannotPrint": "Hawn jistgħu jiġu stampati biss fajls PDF, stampi u test.",
+  "common.back": "Lura"
 }

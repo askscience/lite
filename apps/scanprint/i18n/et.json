@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} pole võrgus",
   "common.cancel": "Loobu",
   "lite.scanprint.confirmScan": "Assistent soovib skannida seadmega {scanner}. Kas jätkata?",
-  "lite.scanprint.cannotPrint": "Siin saab printida ainult PDF-faile, pilte ja teksti."
+  "lite.scanprint.cannotPrint": "Siin saab printida ainult PDF-faile, pilte ja teksti.",
+  "common.back": "Tagasi"
 }

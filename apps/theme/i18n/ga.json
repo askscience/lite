@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Líonadh bog aibhsithe",
   "lite.theme.key.control.round_hover": "Cnaipe cruinn faoin luch",
   "lite.theme.key.control.key_shadow": "Scáth an phríomhchnaipe",
-  "lite.theme.key.control.menu": "Roghchláir"
+  "lite.theme.key.control.menu": "Roghchláir",
+  "lite.theme.reset_all": "Cealaigh gach athrú",
+  "common.back": "Ar ais"
 }

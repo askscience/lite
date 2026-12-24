@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Soft accent fill",
   "lite.theme.key.control.round_hover": "Round button under the mouse",
   "lite.theme.key.control.key_shadow": "Shadow of the main button",
-  "lite.theme.key.control.menu": "Menus"
+  "lite.theme.key.control.menu": "Menus",
+  "lite.theme.reset_all": "Undo all changes",
+  "common.back": "Back"
 }

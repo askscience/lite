@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Níl na tascanna ar fáil",
   "plugin.tasks.date.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh",
   "plugin.tasks.date.months": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Ar ais"
 }

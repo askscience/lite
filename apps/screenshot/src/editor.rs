@@ -177,19 +177,13 @@ impl Editor {
         COLORS[self.color.min(COLORS.len() - 1)].0
     }
 
-    /// Lays out the tools row(s) and the canvas inside `area`; `back` puts a
-    /// Back button first (stacked panes).
-    pub fn layout(&mut self, text: &Text, area: R, back: bool) {
+    /// Lays out the tools row(s) and the canvas inside `area`.
+    pub fn layout(&mut self, area: R) {
         self.area = area;
         self.parts.clear();
-        let _ = text;
-        let mut x = area.0 + 10.0;
+        let mut x = area.0 + 14.0;
         let mut y = area.1 + (TOOLS_H - BTN) / 2.0;
-        let right = area.0 + area.2 - 10.0;
-        if back {
-            self.parts.push(((x, y, BTN, BTN), Part::Back));
-            x += BTN + 8.0;
-        }
+        let right = area.0 + area.2 - 14.0;
         for (i, _) in TOOLS.iter().enumerate() {
             self.parts.push(((x, y, BTN, BTN), Part::Tool(i as u8)));
             x += BTN + 2.0;
@@ -199,7 +193,7 @@ impl Editor {
         let mut rows = 1.0;
         if x + 10.0 + style_w > right {
             rows = 2.0;
-            x = area.0 + 10.0;
+            x = area.0 + 14.0;
             y += TOOLS_H - 6.0;
         } else {
             x += 10.0;
@@ -246,7 +240,8 @@ impl Editor {
         for (r, p) in self.parts.clone() {
             let h = hover(p);
             match p {
-                Part::Back => lite_ui::panes::back_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, h),
+                // In the top of the window.
+                Part::Back => {}
                 Part::Tool(i) => {
                     let t = TOOLS[i as usize];
                     let on = t == self.tool;

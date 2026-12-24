@@ -133,6 +133,8 @@ impl PlayerBar {
     /// Paints it; `hover` is for previous, the key button and next.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, p: &Playing, hover: [f32; 3]) {
         let (r, a) = (self.r, self.area());
+        // Its line reaches over the page.
+        crate::slide::fixed(cv, a, false);
         if !cv.visible(a.0, a.1, a.2, a.3) {
             return;
         }

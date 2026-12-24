@@ -1093,6 +1093,9 @@ impl Screen {
         if self.main {
             self.query.focused = true;
             let (sh, ch) = (self.fx.get(Hit::Search), self.fx.get(Hit::Clear));
+            // The field's ground is see-through: a panel under it, or dark words on the veil.
+            let r = self.plan.search;
+            fill_rrect(cv, r.0, r.1, r.2, r.3, field::radius(r.3), c("palette.panel"));
             field::search_bar(cv, text, self.plan.search, &self.query, t("lite.overview.search"), sh, ch);
         }
         let listed = self.listed();
@@ -1334,6 +1337,8 @@ fn pair<'a, T>(v: &'a mut [T], a: usize, b: usize) -> [&'a mut T; 2] {
 const RING: f32 = 4.0;
 /// Air over the icon in a label's picture.
 const LABEL_TOP: f32 = 8.0;
+/// The icon before a window's title.
+const NAME_ICON: f32 = 22.0;
 
 /// A miniature with its name: what the pointer can press.
 fn mini_touch(r: R) -> R {
@@ -1341,7 +1346,7 @@ fn mini_touch(r: R) -> R {
 }
 
 fn mini_radius(r: R) -> f32 {
-    (r.3 * 0.1).clamp(5.0, 11.0)
+    (r.3 * 0.12).clamp(6.0, 14.0)
 }
 
 /// `r` grown by `d` on every side, with corners to match, for [`fill_ring`].
@@ -1380,33 +1385,46 @@ fn ring(cv: &mut Canvas, r: R) {
     fill_ring(cv, outset(r, RING, RADIUS), outset(r, RING - 3.0, RADIUS), accent());
 }
 
-/// The app's icon over the title; without `badge` (a card shows the icon already) the
+/// The app's icon and the title; without `badge` (a card shows the icon already) the
 /// title alone.
 #[allow(clippy::too_many_arguments)]
 fn label(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, title: &str, r: R, icon: f32, badge: bool) {
-    let x = (r.0 + (r.2 - icon) / 2.0).round();
-    let y = r.1 + LABEL_TOP;
+    // The words under the window; the icon stands bare before them.
+    let base = (r.1 + LABEL_TOP + icon * 0.75 + 19.0).round();
+    let side = if badge { NAME_ICON } else { 0.0 };
+    let lead = if badge { side + 8.0 } else { 0.0 };
+    let words = text.fit(title, 14.0, Weight::Medium, r.2 - 6.0 - lead);
+    let x = (r.0 + (r.2 - lead - text.width(&words, 14.0, Weight::Medium)) / 2.0).round();
     if badge {
-        // On a plate: an icon has to be seen on any window, white or black.
-        let round = icon * 0.28;
-        soft_shadow(cv, (x, y, icon, icon, round), 8.0, 2.0, rgba(0, 0, 0, 0.4));
-        let mut plate = c("overview.tile");
-        plate.set_alpha(1.0);
-        fill_rrect(cv, x, y, icon, icon, round, plate);
-        fill_ring(cv, (x, y, icon, icon, round), (x + 1.0, y + 1.0, icon - 2.0, icon - 2.0, round - 1.0), c("style.edge"));
-        let side = (icon * 0.7).round();
-        app_icon(cv, text, app, name, x + (icon - side) / 2.0, y + (icon - side) / 2.0, side);
+        name_icon(cv, text, app, name, x, base - 5.0 - side / 2.0, side);
     }
-    let y = if badge { y } else { y - (icon * 0.25).round() };
-    let words = text.fit(title, 13.0, Weight::Medium, r.2 - 6.0);
-    text.draw_center(cv, &words, r.0 + r.2 / 2.0, (y + icon + 18.0).round(), 13.0, Weight::Medium, ink());
+    text.draw(cv, &words, x + lead, base, 14.0, Weight::Medium, ink());
+}
+
+/// An app's icon on the veil, `s` wide: one without a color of its own is in the ink of
+/// the words, or a light theme's dark icon would be lost.
+fn name_icon(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, x: f32, y: f32, s: f32) {
+    let y = y.round();
+    let px = (s * cv.scale()).round().max(1.0) as u32;
+    let Some(mut pm) = Pixmap::new(px, px) else { return };
+    app_icon(&mut Canvas::scaled(pm.as_mut(), 0, 0, s as u32, s as u32, cv.scale()), text, app, name, 0.0, 0.0, s);
+    if tint_of(&pm).is_none() {
+        let k = ink();
+        for p in pm.pixels_mut() {
+            let mut c = k;
+            c.set_alpha(p.alpha() as f32 / 255.0);
+            *p = c.premultiply().to_color_u8();
+        }
+    }
+    cv.draw_device_pixmap(x, y, pm.as_ref(), &PixmapPaint::default());
 }
 
 /// A window that has no picture: a card in its app's color with the icon.
 fn card(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str, r: R, tint: Color, radius: f32) {
     let mut base = c("overview.tile");
     base.set_alpha(1.0);
-    // Light from above, as on glass.
+    // Light from above, as on glass; the plain tone in greys.
+    let tint = if lite_ui::tint::grey() { base } else { tint };
     let stops = vec![GradientStop::new(0.0, mix(base, tint, 0.30)), GradientStop::new(1.0, mix(base, tint, 0.12))];
     let light = LinearGradient::new(Point::from_xy(0.0, r.1), Point::from_xy(0.0, r.1 + r.3), stops, SpreadMode::Pad, Transform::identity());
     if let (Some(shader), Some(shape)) = (light, rrect_path(r.0, r.1, r.2, r.3, radius)) {

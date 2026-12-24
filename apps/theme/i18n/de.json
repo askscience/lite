@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Sanfte Akzentfüllung",
   "lite.theme.key.control.round_hover": "Runde Schaltfläche unter der Maus",
   "lite.theme.key.control.key_shadow": "Schatten der Hauptschaltfläche",
-  "lite.theme.key.control.menu": "Menüs"
+  "lite.theme.key.control.menu": "Menüs",
+  "lite.theme.reset_all": "Alle Änderungen rückgängig machen",
+  "common.back": "Zurück"
 }

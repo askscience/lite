@@ -176,5 +176,6 @@
   "print.notify.offline": "Tá {printer} as líne",
   "common.cancel": "Cealaigh",
   "lite.scanprint.confirmScan": "Ba mhaith leis an gcúntóir scanadh le {scanner}. Ar aghaidh?",
-  "lite.scanprint.cannotPrint": "Ní féidir ach comhaid PDF, pictiúir agus téacs a phriontáil anseo."
+  "lite.scanprint.cannotPrint": "Ní féidir ach comhaid PDF, pictiúir agus téacs a phriontáil anseo.",
+  "common.back": "Ar ais"
 }

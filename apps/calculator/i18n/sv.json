@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Kontrollera uttrycket",
   "plugin.calculator.widget.calculator.name": "Kalkylator",
   "plugin.calculator.widget.calculator.description": "En fickräknare direkt på skrivbordet; tryck på displayen för att fortsätta i fönstret",
-  "plugin.calculator.widget.open": "Öppna i Kalkylator"
+  "plugin.calculator.widget.open": "Öppna i Kalkylator",
+  "common.back": "Tillbaka"
 }

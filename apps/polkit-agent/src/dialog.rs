@@ -11,8 +11,6 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
 use lite_ui::button::{Button, ButtonKind};
-use lite_ui::canvas::fill_circle;
-use lite_ui::color::fade;
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::menu::{Menu, Select};
 use lite_ui::{feedback, i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
@@ -26,7 +24,7 @@ const PAD: f32 = 22.0;
 const W: f32 = 420.0;
 const FIELD_H: f32 = 36.0;
 const BUTTON_H: f32 = 34.0;
-const TEXT: f32 = 13.5;
+const TEXT: f32 = 14.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
@@ -82,12 +80,15 @@ impl Dialog {
         let th = lite_ui::theme::current();
         let (fg, muted, accent, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"), th.color("palette.danger"));
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
+        if lite_ui::glass::mode() == lite_ui::glass::Mode::Off {
+            // In the tone at the top, as the menus of the bar.
+            lite_ui::canvas::tone_body(cv, (0.0, 0.0, self.w, self.h), 0.0, 230.0, th.color("palette.tone"), th.color("palette.panel"));
+        }
         self.hits.clear();
         let inner = self.w - 2.0 * PAD;
         // The lock and the title.
-        fill_circle(cv, PAD + 20.0, PAD + 20.0, 20.0, fade(accent, 0.16));
-        icon::draw(cv, "ui/lock", PAD + 20.0, PAD + 20.0, 20.0, accent);
-        self.text.draw_fit(cv, i18n::t("polkit.title"), PAD + 54.0, PAD + 26.0, 16.0, Weight::Medium, fg, inner - 54.0);
+        icon::draw(cv, "ui/lock", PAD + 13.0, PAD + 20.0, 28.0, th.accent_ink());
+        lite_ui::media::heading(cv, &mut self.text, PAD + 40.0, PAD + 27.0, i18n::t("polkit.title"), inner - 40.0);
         let mut y = 76.0;
         for &(s, e) in &self.msg_lines {
             if let Some(line) = self.req.message.get(s..e) {
@@ -98,13 +99,13 @@ impl Dialog {
         y += 10.0;
         if !self.req.program.is_empty() {
             let line = i18n::tf("polkit.program", &[("program", &self.req.program)]);
-            self.text.draw_fit(cv, &line, PAD, y + 12.0, 12.0, Weight::Regular, muted, inner);
+            self.text.draw_fit(cv, &line, PAD, y + 12.0, 12.5, Weight::Regular, muted, inner);
             y += 28.0;
         }
         let u = &self.req.users[self.user];
         let who = if u.display == u.name { u.name.clone() } else { format!("{} ({})", u.display, u.name) };
         if self.req.users.len() > 1 {
-            self.text.draw_fit(cv, i18n::t("polkit.as"), PAD, y + 13.0, 12.5, Weight::Medium, fg, inner);
+            self.text.draw_fit(cv, i18n::t("polkit.as"), PAD, y + 13.0, 12.5, Weight::Regular, muted, inner);
             y += 22.0;
             let r = (PAD, y, inner, FIELD_H);
             Select::new(&who).open(self.menu.is_some()).paint(cv, &mut self.text, r, self.fx.get(Hit::User));
@@ -118,7 +119,7 @@ impl Dialog {
         } else {
             i18n::tf("polkit.passwordFor", &[("user", &who)])
         };
-        self.text.draw_fit(cv, &label, PAD, y + 13.0, 12.5, Weight::Medium, fg, inner);
+        self.text.draw_fit(cv, &label, PAD, y + 13.0, 12.5, Weight::Regular, muted, inner);
         y += 22.0;
         let fr = (PAD, y, inner, FIELD_H);
         self.field.paint(cv, &mut self.text, fr, TEXT, "");
@@ -411,6 +412,7 @@ pub fn run() -> i32 {
         let h = d.layout_height().ceil() as u32;
         d.h = h as f32;
         d.id = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("polkit.title").to_string(), size: (W as u32, h), min_size: (320, h.min(360)) });
+        cx.soft_shadow(d.id);
         d
     });
     RESULT.load(Ordering::Relaxed)

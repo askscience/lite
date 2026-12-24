@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Vérifiez l'expression",
   "plugin.calculator.widget.calculator.name": "Calculatrice",
   "plugin.calculator.widget.calculator.description": "Une calculatrice de poche sur le bureau ; touchez l'écran pour continuer dans la fenêtre",
-  "plugin.calculator.widget.open": "Ouvrir dans Calculatrice"
+  "plugin.calculator.widget.open": "Ouvrir dans Calculatrice",
+  "common.back": "Retour"
 }

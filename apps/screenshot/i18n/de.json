@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Bildschirmfoto",
   "plugin.screenshot.widget.shot.description": "Den ganzen Bildschirm, einen Bereich oder ein Fenster aufnehmen und das letzte Bild öffnen",
   "plugin.screenshot.widget.open": "In Bildschirmfoto öffnen",
-  "plugin.screenshot.widget.smallButton": "Taste in der kleinsten Größe"
+  "plugin.screenshot.widget.smallButton": "Taste in der kleinsten Größe",
+  "common.back": "Zurück"
 }

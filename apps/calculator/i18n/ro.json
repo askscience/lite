@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Verificați expresia",
   "plugin.calculator.widget.calculator.name": "Calculator",
   "plugin.calculator.widget.calculator.description": "Un calculator de buzunar direct pe desktop; atinge ecranul pentru a continua în fereastră",
-  "plugin.calculator.widget.open": "Deschide în Calculator"
+  "plugin.calculator.widget.open": "Deschide în Calculator",
+  "common.back": "Înapoi"
 }

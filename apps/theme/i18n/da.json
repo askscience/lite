@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Blød accentudfyldning",
   "lite.theme.key.control.round_hover": "Rund knap under musen",
   "lite.theme.key.control.key_shadow": "Hovedknappens skygge",
-  "lite.theme.key.control.menu": "Menuer"
+  "lite.theme.key.control.menu": "Menuer",
+  "lite.theme.reset_all": "Fortryd alle ændringer",
+  "common.back": "Tilbage"
 }

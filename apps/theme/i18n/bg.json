@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Меко акцентно запълване",
   "lite.theme.key.control.round_hover": "Кръгъл бутон под мишката",
   "lite.theme.key.control.key_shadow": "Сянка на основния бутон",
-  "lite.theme.key.control.menu": "Менюта"
+  "lite.theme.key.control.menu": "Менюта",
+  "lite.theme.reset_all": "Отмяна на всички промени",
+  "common.back": "Назад"
 }

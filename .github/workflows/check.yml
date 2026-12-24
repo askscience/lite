@@ -139,8 +139,9 @@ jobs:
           cargo build --release -p lite-lock --features lite-lock/test-password
           cp "target/$TARGET/release/lite-lock" test-bin/
           CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-ui --example typebot --example clickbot --example controls
-          cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls test-bin/examples/
-          strip test-bin/lite-lock test-bin/examples/*bot
+          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-scanprint-core --features sim --example simulator
+          cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls "target/$TARGET"/release/examples/simulator test-bin/examples/
+          strip test-bin/lite-lock test-bin/examples/*bot test-bin/examples/simulator
           for c in $(printf '%s' "$MESSAGE" | sed -n 's/.*\[symbols:\([a-z0-9 -]*\)\].*/\1/p'); do
             mkdir -p test-bin/symbols
             CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p "$c" --bin "$c"

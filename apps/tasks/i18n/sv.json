@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Uppgifterna är inte tillgängliga",
   "plugin.tasks.date.weekdays": "mån,tis,ons,tor,fre,lör,sön",
   "plugin.tasks.date.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Tillbaka"
 }

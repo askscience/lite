@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Tarefas indisponíveis",
   "plugin.tasks.date.weekdays": "seg,ter,qua,qui,sex,sáb,dom",
   "plugin.tasks.date.months": "jan,fev,mar,abr,mai,jun,jul,ago,set,out,nov,dez",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Voltar"
 }
