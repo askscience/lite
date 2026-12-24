@@ -150,16 +150,18 @@ Not measured on the netbook yet.
 
 CPU in % of one core, the dock and the sway that shows it, 13 pinned apps, a window open and
 music shown. Builds of check.yml in a private headless sway: the development laptop at
-1536x960 under SwayFX (15 s for each row), the netbook (Atom N2600) at 1024x600 with sway's
-software renderer (30 s).
+1536x960 under SwayFX (12 s for each row), the netbook (Atom N2600) at 1024x600 with sway's
+software renderer (20 s).
 
 | | laptop | netbook |
 |---|---|---|
-| at rest | dock 0.3, sway 0.7 | dock 2.0, sway 1.3 |
+| at rest | dock 0.5, sway 1.4 | dock 1.3, sway 1.4 |
 | at rest in plain greys, or with reduced motion | 0, 0 | 0, 0 |
-| the assistant at work | dock 0.9, sway 2.1 | dock 9.3, sway 5.0 |
-| pointer on the dots | dock 0.9, sway 2.0 | dock 8.3, sway 4.9 |
-| pointer going over the icons without a pause | dock 8.3, sway 6.3 | dock 49, sway 28 |
+| the assistant at work | dock 1.2, sway 3.1 | dock 5.9, sway 4.8 |
+| pointer on the dots | dock 1.0, sway 2.8 | dock 5.5, sway 4.9 |
+| pointer going over the icons, ten in a quarter of a second, without a pause | dock 5.9, sway 9.4 | dock 23, sway 24 |
+| the same, ten in two seconds | dock 4.3, sway 8.9 | dock 15, sway 18 |
+| the pointer moving as fast elsewhere | dock 0.6, sway 5.6 | dock 1.6, sway 14 |
 | hidden, under a full screen window, or the screen off | 0, 0 | 0, 0 |
 
 - At rest the wave takes 10 steps a second, 6 on two cores or fewer, and only the field's
@@ -173,8 +175,16 @@ software renderer (30 s).
   rest, all of it while the pointer is on the dock.
 - An icon that grows is one picture made at its largest size and scaled down by
   `image::blend_scaled`; no size in between is made.
+- The names over the strip are painted once and laid as pictures with `image::blend_faded`.
+- Only the icon and its name are damaged, once for every frame that is shown and not for
+  every report of the pointer. Movements take 30 steps a second on two cores or fewer.
+- The dock of 0.1.9 took 41 % (sway 23 %) and 23 % (18 %) on the netbook for the two sweeps.
+  A profile there found what the first version of this one lost: a quarter of its time went
+  into copying the app's own fields, some kilobytes, out of the runtime and back for every
+  event (they are boxed now, for every app), as much into the blending of the growing icons,
+  a channel at a time.
 - Hiding moves the surface by its margin and paints nothing.
-- Memory: RSS 7.0 MB on the laptop, 7.2 MB on the netbook (private and written: 1.5 MB).
+- Memory: RSS about 7 MB (private and written: 1.5 MB).
 
 ## The assistant (lite-chat)
 
