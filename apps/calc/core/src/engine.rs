@@ -1476,6 +1476,8 @@ pub fn canonical_formula(formula: &str) -> String {
     let mut i = 0;
     // Where the last reference begins with its sheet, and how deep in the brackets of a table.
     let (mut own, mut deep) = (0, 0);
+    // In `{1,2;3,4}` a semicolon starts another row.
+    let mut list = false;
     while i < chars.len() {
         let c = chars[i];
         if c == '"' || c == '\'' {
@@ -1527,9 +1529,11 @@ pub fn canonical_formula(formula: &str) -> String {
         match c {
             '[' => deep += 1,
             ']' => deep -= 1,
+            '{' => list = true,
+            '}' => list = false,
             _ => {}
         }
-        out.push(if c == ';' { ',' } else { c });
+        out.push(if c == ';' && !list { ',' } else { c });
         i += 1;
     }
     format!("={out}")
@@ -2116,6 +2120,7 @@ mod tests {
         assert_eq!(canonical_formula("=SE(A1>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
         assert_eq!(canonical_formula("=SUM(B2#;'It''s (1)'!$C$3#)+Data!A1#&\"a1#\"+Sales[a1#]+#REF!"), "=SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+ANCHORARRAY(Data!A1)&\"a1#\"+Sales[a1#]+#REF!");
         assert_eq!(with_ones("SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+SINGLE(ANCHORARRAY(A1))+ANCHORARRAY(OFFSET(A1,1,0))"), "SUM(B2#,'It''s (1)'!$C$3#)+@A1#+ANCHORARRAY(OFFSET(A1,1,0))");
+        assert_eq!(canonical_formula("=SUM({1,2;3,4};A1)&\"{;\""), "=SUM({1,2;3,4},A1)&\"{;\"");
         assert_eq!(canonical_formula("=E1+E(A1;B1)"), "=E1+AND(A1,B1)");
         assert_eq!(canonical_formula("=CERCA.VERT(A1;'Dati; 2'!A1:B9;2;FALSO)"), "=VLOOKUP(A1,'Dati; 2'!A1:B9,2,FALSO)");
     }

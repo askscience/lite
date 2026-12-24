@@ -561,8 +561,10 @@ fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
         }
         let Some(mut pm) = Pixmap::new(w, h) else { continue };
         let mut c = Canvas::new(pm.as_mut(), 0, 0, w, h);
+        me.stage.missed = false;
         me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, i, &me.d.pictures, (0.0, 0.0, w as f32, h as f32), &Show::default());
-        me.thumbs.insert(i, (k, pm));
+        // Again when its pictures are there.
+        me.thumbs.insert(i, (if me.stage.missed { !k } else { k }, pm));
     }
     if me.thumbs.len() > vis.len() + 24 {
         me.thumbs.retain(|i, _| vis.contains(i));

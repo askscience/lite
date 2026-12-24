@@ -41,6 +41,16 @@ fn attrs(l: &List) -> String {
     l.iter().map(|(k, v)| format!(" {k}=\"{}\"", escape(v))).collect()
 }
 
+/// What an object is written as when there is only its text for it here.
+pub fn plain(o: &InlineObject) -> Option<&str> {
+    match o {
+        InlineObject::Field { instr, result, .. } if !matches!(instr.split_whitespace().next().unwrap_or(""), "PAGE" | "NUMPAGES" | "TITLE" | "AUTHOR") => Some(result),
+        InlineObject::Equation { linear, .. } => Some(linear),
+        InlineObject::Opaque { format, text, .. } if format != "odt" => Some(text),
+        _ => None,
+    }
+}
+
 /// Text as it stands in a paragraph: white space that would be read as less is spelled
 /// out. `before` and `after`: what it goes between.
 pub fn letters(s: &str, before: Option<char>, after: Option<char>) -> String {
@@ -280,9 +290,8 @@ impl<'a> Gen<'a> {
                 "AUTHOR" => format!("<text:initial-creator>{}</text:initial-creator>", escape(result)),
                 _ => letters(result, Some('x'), Some('x')),
             },
-            InlineObject::Equation { linear, .. } => letters(linear, Some('x'), Some('x')),
-            InlineObject::Opaque { format, xml, text } => if format == "odt" { xml.clone() } else { letters(text, Some('x'), Some('x')) },
-            _ => String::new(),
+            InlineObject::Opaque { format, xml, .. } if format == "odt" => xml.clone(),
+            o => plain(o).map_or(String::new(), |t| letters(t, Some('x'), Some('x'))),
         }
     }
 

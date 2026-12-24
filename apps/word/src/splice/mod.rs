@@ -214,10 +214,11 @@ fn seen<'a>(b: &'a wordcraft_doc::Blocks, f: &mut dyn FnMut(&'a wordcraft_doc::P
 
 /// The text of the body and of every note, header and box in use, as one can compare it.
 pub fn words(d: &Document) -> Vec<String> {
-    said(d, Vec::new())
+    said(d, None)
 }
 
-/// The same with what charts and diagrams say, for a file that has them as drawings.
+/// The same with what charts, diagrams and fields say, for an .odt that has them as
+/// drawings and as text.
 pub fn words_drawn(d: &Document) -> Vec<String> {
     let mut labels = Vec::new();
     for b in align::stories(d) {
@@ -227,15 +228,31 @@ pub fn words_drawn(d: &Document) -> Vec<String> {
             }
         });
     }
-    said(d, labels.into_iter().map(|l| l + "\n").collect())
+    said(d, Some(labels.into_iter().map(|l| l + "\n").collect()))
 }
 
-fn said(d: &Document, labels: Vec<String>) -> Vec<String> {
+fn said(d: &Document, labels: Option<Vec<String>>) -> Vec<String> {
+    let drawn = labels.is_some();
     let text = |b: &wordcraft_doc::Blocks| {
         let mut s = String::new();
         seen(b, &mut |p| {
             // Text a tracked change deleted is not the document's.
-            let own: String = p.run_ranges().filter(|(_, c)| c.del.is_none()).flat_map(|(r, _)| p.text[r].chars()).filter(|c| *c != wordcraft_doc::para::OBJ).collect();
+            let mut own: String = p.run_ranges().filter(|(_, c)| c.del.is_none()).flat_map(|(r, _)| p.text[r].chars()).filter(|c| *c != wordcraft_doc::para::OBJ).collect();
+            // Fields that are only their text there.
+            if drawn && p.objects.iter().any(|o| crate::odf::write::plain(o).is_some()) {
+                own.clear();
+                let mut objects = p.objects.iter();
+                for (r, c) in p.run_ranges() {
+                    for ch in p.text[r].chars() {
+                        let o = if ch == wordcraft_doc::para::OBJ { objects.next() } else { None };
+                        match (o, c.del.is_none()) {
+                            (_, false) => {}
+                            (Some(o), _) => own.push_str(crate::odf::write::plain(o).unwrap_or_default()),
+                            (None, _) => own.push(ch),
+                        }
+                    }
+                }
+            }
             s.push_str(own.trim_matches(' '));
             s.push('\n');
         });
@@ -280,7 +297,7 @@ fn said(d: &Document, labels: Vec<String>) -> Vec<String> {
         }
         used.extend(more);
     }
-    let mut parts: Vec<String> = labels;
+    let mut parts: Vec<String> = labels.unwrap_or_default();
     parts.extend(used.iter().filter_map(|i| d.parts.get(i)).map(|p| text(&p.blocks)).filter(|s| !s.trim().is_empty()));
     parts.sort();
     parts.dedup();

@@ -164,6 +164,8 @@ pub enum Answer {
     Picture { result: Result<lite_impress_core::package::Picture, String>, name: String, at: Option<(f32, f32)> },
     Printed(Result<(), String>),
     /// The recovery copy is written; how long it took.
+    /// A picture for the window.
+    Made(stage::Made),
     Recovered(Duration),
 }
 
@@ -245,7 +247,7 @@ impl Impress {
         Impress {
             sh: Shell::new(id, widget::KIND, Act::New, None, Act::Open),
             d: Doc::new(""),
-            stage: Default::default(),
+            stage: stage::Stage::patient(),
             at: 0,
             object: None,
             edit: None,
@@ -485,7 +487,24 @@ impl Impress {
                 Answer::Printed(Ok(())) => {}
                 Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
                 Answer::Recovered(took) => self.recovery_took = took,
+                Answer::Made(m) => {
+                    self.back = None;
+                    if self.stage.put(m) && self.show.is_none() {
+                        cx.mark_area(self.sh.id, self.lay_strip);
+                        cx.mark_area(self.sh.id, self.lay_stage);
+                    }
+                    self.fetch();
+                }
             }
+        }
+    }
+
+    /// Makes the pictures that were not there when the window was painted, one after the
+    /// other: the window goes on meanwhile.
+    fn fetch(&mut self) {
+        if let Some(j) = self.stage.job() {
+            let pictures = self.d.pictures.clone();
+            self.jobs.spawn(move || Answer::Made(j.run(&pictures)));
         }
     }
 
@@ -650,6 +669,7 @@ impl App for Impress {
         } else {
             view::paint(self, cv);
         }
+        self.fetch();
         if !self.traced {
             self.traced = true;
             if std::env::var_os("LITE_IMPRESS_TRACE").is_some() {

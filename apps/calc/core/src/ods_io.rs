@@ -57,6 +57,8 @@ pub fn to_openformula(raw: &str) -> String {
     };
     let mut i = 0;
     let mut deep = 0;
+    let mut calls = Vec::new();
+    let is_ref = |p: Option<&engine::Piece>| matches!(p, Some(engine::Piece::Ref { .. }));
     while i < pieces.len() {
         match &pieces[i] {
             engine::Piece::Ref { sheet, word } => {
@@ -71,7 +73,19 @@ pub fn to_openformula(raw: &str) -> String {
                 out.push_str(&format!("[{}.{}]", sheet_part(sheet), word));
             }
             engine::Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
-            engine::Piece::Text(t) => out.push_str(&odf_text(t, &mut deep)),
+            engine::Piece::Text(t) => {
+                // A space between two ranges is what they share.
+                let (mut t, mut end) = (t.as_str(), "");
+                if deep == 0 && i > 0 && is_ref(pieces.get(i - 1)) && t.starts_with(' ') && (t.trim_start().starts_with('(') || t.trim_start().is_empty() && is_ref(pieces.get(i + 1))) {
+                    out.push('!');
+                    t = t.trim_start();
+                } else if deep == 0 && t.ends_with(' ') && t.trim_end().ends_with(')') && is_ref(pieces.get(i + 1)) {
+                    (t, end) = (t.trim_end(), "!");
+                }
+                let both = if t.contains('"') { t.to_string() } else { t.replace(") (", ")!(") };
+                out.push_str(&odf_text(&both, &mut deep, &mut calls));
+                out.push_str(end);
+            }
         }
         i += 1;
     }
@@ -129,7 +143,9 @@ fn name_of(there: &str) -> Option<&'static str> {
 
 /// The rest of a formula as OpenFormula writes it: `;` between arguments, `;` and `|` in
 /// `{1,2;3,4}`; `deep`: in how many of those.
-fn odf_text(t: &str, deep: &mut u32) -> String {
+/// `calls`: whether the brackets that are open are those of a function; in others a comma
+/// joins ranges.
+fn odf_text(t: &str, deep: &mut u32, calls: &mut Vec<bool>) -> String {
     let mut out = String::new();
     let mut quoted = false;
     let mut word = String::new();
@@ -143,6 +159,11 @@ fn odf_text(t: &str, deep: &mut u32) -> String {
         } else if let Some(o) = OTHERS.iter().find(|o| c == '(' && o.0.eq_ignore_ascii_case(&word)) {
             word = o.1.into();
         }
+        if !quoted && c == '(' {
+            calls.push(!word.is_empty() || out.trim_end().ends_with(|c: char| c.is_alphanumeric()));
+        } else if !quoted && c == ')' {
+            calls.pop();
+        }
         out.push_str(&std::mem::take(&mut word));
         match c {
             '"' => quoted = !quoted,
@@ -151,6 +172,7 @@ fn odf_text(t: &str, deep: &mut u32) -> String {
             _ => {}
         }
         out.push(match c {
+            ',' if !quoted && *deep == 0 && calls.last() == Some(&false) => '~',
             ',' if !quoted => ';',
             ';' if !quoted && *deep > 0 => '|',
             c => c,
@@ -308,6 +330,9 @@ pub fn from_openformula(src: &str) -> String {
         out.push(match c {
             ';' => ',',
             '|' if deep > 0 => ';',
+            // What two ranges share, and both of them.
+            '!' if i > 0 && matches!(chars[i - 1], ']' | ')') && matches!(chars.get(i + 1), Some('[' | '(')) => ' ',
+            '~' => ',',
             c => c,
         });
         i += 1;
@@ -1826,6 +1851,10 @@ fn cell_value(cell: &Node) -> (Option<String>, Option<Value>) {
 pub(crate) fn para(p: &Node) -> String {
     let mut s = String::new();
     for d in p.descendants() {
+        // How letters are said, above them.
+        if d.ancestors().take_while(|a| a != p).any(|a| a.has_tag_name((NS_TEXT, "ruby-text"))) {
+            continue;
+        }
         if d.is_text() {
             // White space counts once, and not at the start.
             for c in d.text().unwrap_or("").chars() {
@@ -2371,6 +2400,11 @@ mod tests {
         assert_eq!(from_openformula("of:=SUM([.A1:.A3];2)+[.B1]"), "=SUM(A1:A3,2)+B1");
         assert_eq!(from_openformula("of:=[$Data.A1]+[$'My sheet'.B2:.C3]"), "=Data!A1+'My sheet'!B2:C3");
         assert_eq!(from_openformula("of:=[$'It''s'.$A$1]"), "='It''s'!$A$1");
+        // Rows of a list, what ranges share, and several as one.
+        for (odf, here) in [("of:=SUM({1;2|3;4};[.A1])", "=SUM({1,2;3,4},A1)"), ("of:=SUM([.A1:.B2]![.B1:.C3])", "=SUM(A1:B2 B1:C3)"), ("of:=SUM(([.A1:.B2]~[.B1:.C3])!([.A1]~[.B2]);1)", "=SUM((A1:B2,B1:C3) (A1,B2),1)"), ("of:=SUM([.A1]!([.B1]~[.C1])![.D1])", "=SUM(A1 (B1,C1) D1)")] {
+            assert_eq!(from_openformula(odf), here);
+            assert_eq!(to_openformula(here), odf);
+        }
         assert_eq!(from_openformula("of:=IF([.A1]>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
     }
 

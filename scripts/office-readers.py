@@ -399,7 +399,7 @@ def new_files(servers, png):
         w.call("doc_footnote", doc_id=v["doc_id"], after="socks", text="Wool", kind="endnote")
         if name == "Letter":
             w.call("doc_design", doc_id=v["doc_id"], template="classic", cover=True, toc=True, author="Somebody")
-        words = "Monday socks maps paper first second quoted Bus 12 Train 40 code link".split()
+        words = "Monday socks maps paper first second quoted Bus 12 Train 40 code link.".split()
         counts = {"text": words, "footnotes": 2, "comments": 1, "pictures": 1}
         out.append((Path(v["doc_id"]), counts))
         for f in ("docx", "odt"):

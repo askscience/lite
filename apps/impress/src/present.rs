@@ -141,8 +141,16 @@ pub fn paint(me: &mut Impress, cv: &mut Canvas) {
             // What later clicks bring in.
             let waits: Option<Vec<_>> = slide.more.as_ref().map(|m| m.builds.iter().skip(p.step).flatten().copied().collect());
             let show = Show { bullets: (slide.more.is_none() && slide.base.reveal == "bullets").then_some(p.step), builds: waits.as_deref(), ..Default::default() };
+            // The room sees a slide with its pictures or none: they are waited for here, and
+            // those of the next one are made meanwhile.
+            let later = me.stage.later.take();
             me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, p.slide, &me.d.pictures, (0.0, 0.0, r.2, r.3), &show);
+            me.stage.later = later;
             p.now = Some(pm);
+        }
+        if let (Some(i), Some(mut dot)) = (next(me, p.slide + 1, true), Pixmap::new(1, 1)) {
+            let mut c = Canvas::scaled(dot.as_mut(), 0, 0, 1, 1, s);
+            me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, i, &me.d.pictures, (0.0, 0.0, r.2, r.3), &Show::default());
         }
     }
     fill_rect(cv, 0.0, 0.0, w, h, Color::BLACK);

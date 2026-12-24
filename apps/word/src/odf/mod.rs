@@ -48,7 +48,10 @@ pub fn write(now: &Document, file: &[u8], base: &Document) -> Result<Vec<u8>, Lo
     let joined = crate::splice::rejoined(base, now);
     let now = joined.as_ref().unwrap_or(now);
     let (kept, now) = (save::flat(now, true), save::flat(now, false));
-    let old = keep::parts(file).ok_or(Lost("no package"))?;
+    let mut old = keep::parts(file).ok_or(Lost("no package"))?;
+    if let Some(x) = old.get(read::CONTENT).and_then(|c| filled(std::str::from_utf8(c).ok()?)) {
+        old.insert(read::CONTENT.into(), x.into_bytes());
+    }
     let r = read::read(&old).ok_or(Lost("not readable"))?;
     let was = save::flat(base, true);
     let base = save::flat(base, false);
@@ -58,6 +61,33 @@ pub fn write(now: &Document, file: &[u8], base: &Document) -> Result<Vec<u8>, Lo
         None => Ok(file.to_vec()),
         Some(p) => checked(Some(file), p, &now, &kept),
     }
+}
+
+/// The text with an empty paragraph where some programs leave out one that a page has:
+/// in a cell with nothing in it, after a table at the end. What is written there then
+/// has a place. `None` when all are there.
+fn filled(xml: &str) -> Option<String> {
+    let x = Xml::parse(xml)?;
+    let mut edits = Edits::default();
+    for e in 0..x.els.len() {
+        let name = x.name(e);
+        if !matches!(name, "table:table-cell" | "office:text") {
+            continue;
+        }
+        let block = |c: &usize| {
+            let n = x.name(*c);
+            n == "table:table" || matches!(n, "text:p" | "text:h" | "text:list" | "text:section" | "text:numbered-paragraph" | "text:bibliography" | "text:table-of-content") || n.starts_with("text:") && n.ends_with("-index")
+        };
+        match x.children(e).filter(block).last() {
+            Some(c) if x.name(c) != "table:table" || x.attr(c, "table:is-sub-table").as_deref() == Some("true") => {}
+            _ if x.is_empty(e) => {
+                let (a, b) = x.els[e].open;
+                edits.put(a, b, format!("{}><text:p/></{name}>", x.tag(e).trim_end_matches('>').trim_end_matches('/')));
+            }
+            _ => edits.insert(x.inner(e).1, "<text:p/>"),
+        }
+    }
+    if edits.is_empty() { None } else { edits.apply(xml) }
 }
 
 /// `now` as a new .odt.
@@ -148,6 +178,22 @@ pub fn cells(x: &Xml, rows: &[(usize, usize)]) -> Vec<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_that_ends_with_a_table_or_has_bare_cells_is_changed_in_place() {
+        const BARE: &str = r#"<text:p>one</text:p><table:table table:name="T" x:t="1"><table:table-column/><table:table-row><table:table-cell x:c="1"/></table:table-row></table:table>"#;
+        let (s, _) = after(BARE, |d| {
+            d.run("caret.docEnd", json!({})).unwrap();
+            d.run("text.insert", json!({"text": "after"})).unwrap();
+        });
+        assert!(s.contains(r#"<table:table-cell x:c="1"><text:p/></table:table-cell></table:table-row></table:table><text:p"#) && s.contains(">after<") && s.contains("x:t=\"1\""), "{s}");
+        // Nothing to do, nothing done.
+        assert_eq!(filled("<office:text><text:p/></office:text>"), None);
+        let (s, _) = after("", |d| {
+            d.run("text.insert", json!({"text": "first"})).unwrap();
+        });
+        assert!(s.contains(">first<"), "{s}");
+    }
     use crate::doc::{load, Doc};
     use lite_word_core::engine::Format;
     use serde_json::json;

@@ -22,6 +22,8 @@ use lite_ui::R;
 use crate::deck::{field, Pictures, State};
 use crate::foreign;
 
+/// Dots of a picture small enough to be made while painting.
+const SMALL: u64 = 96 * 96;
 /// Pictures and backgrounds kept, in bytes.
 const KEPT: usize = 16 << 20;
 /// Inside a text box and a table cell.
@@ -148,24 +150,134 @@ pub struct Show<'a> {
 
 #[derive(Default)]
 pub struct Stage {
-    grounds: HashMap<(String, String, u32, u32), Rc<Pixmap>>,
-    pictures: HashMap<(String, u32, u32, [u32; 4]), Option<Rc<Pixmap>>>,
+    /// What was made, with the painting that used it last.
+    grounds: HashMap<(String, String, u32, u32), (u64, Rc<Pixmap>)>,
+    pictures: HashMap<Key, (u64, Option<Rc<Pixmap>>)>,
     bytes: usize,
+    painting: u64,
+    /// Pictures still to be made, for a window that does not wait for them; without it
+    /// they are made while the slide is painted.
+    pub later: Option<Later>,
+    /// A picture was not there yet when it was painted.
+    pub missed: bool,
     /// Page units per point of the slide being painted.
     pub point: f32,
 }
 
+/// What is inside `crop` of a picture, `w` by `h` dots.
+fn made(pic: &Picture, w: u32, h: u32, crop: [f32; 4]) -> Option<Pixmap> {
+    let img = if pic.is_drawing() {
+        // Drawn as large as all of it is now.
+        let whole = |n: u32, a: f32, z: f32| (n as f32 / (1.0 - a.max(0.0) - z.max(0.0)).max(0.01)).clamp(1.0, 4096.0) as u32;
+        foreign::drawn(pic, whole(w, crop[0], crop[2]), whole(h, crop[1], crop[3]))?
+    } else {
+        image::load_from_memory(&pic.bytes).ok()?
+    };
+    let [l, t, r, b] = crop.map(|v| f64::from(v.clamp(0.0, 0.999)));
+    let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
+    let img = if l + t + r + b > 0.0 { img.crop_imm((iw * l) as u32, (ih * t) as u32, ((iw * (1.0 - l - r)) as u32).max(1), ((ih * (1.0 - t - b)) as u32).max(1)) } else { img };
+    let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
+    // Where what is left of it stands: all over, but for the empty room.
+    let part = |n: u32, a: f32, z: f32| {
+        let all = (1.0 - a - z).max(0.001);
+        let (from, to) = ((-a).max(0.0) / all, 1.0 - (-z).max(0.0) / all);
+        let x = ((from * n as f32).round() as u32).min(n - 1);
+        (x, ((to * n as f32).round() as u32).clamp(x + 1, n) - x)
+    };
+    let ((x, pw), (y, ph)) = (part(w, crop[0], crop[2]), part(h, crop[1], crop[3]));
+    let rgba = img.resize_exact(pw, ph, image::imageops::FilterType::Triangle).to_rgba8();
+    let mut pm = Pixmap::new(w, h)?;
+    for (row, line) in rgba.as_raw().chunks_exact(pw as usize * 4).enumerate() {
+        let at = ((y as usize + row) * w as usize + x as usize) * 4;
+        for (d, s) in pm.data_mut()[at..at + pw as usize * 4].chunks_exact_mut(4).zip(line.chunks_exact(4)) {
+            let a = u16::from(s[3]);
+            for i in 0..3 {
+                d[i] = (u16::from(s[i]) * a / 255) as u8;
+            }
+            d[3] = s[3];
+        }
+    }
+    Some(pm)
+}
+
+/// Which picture, its size in dots and what is cut off.
+pub type Key = (String, u32, u32, [u32; 4]);
+
+/// The pictures a window waits for.
+#[derive(Default)]
+pub struct Later {
+    want: Vec<Key>,
+    /// The one being made.
+    busy: Option<Key>,
+    /// Counts the decks: what comes for an earlier one is not wanted any more.
+    deck: u64,
+}
+
+/// A picture to make, away from the window.
+pub struct Job {
+    key: Key,
+    deck: u64,
+}
+
+impl Job {
+    pub fn run(self, pictures: &Pictures) -> Made {
+        let pm = pictures.get(&self.key.0).and_then(|p| made(p, self.key.1, self.key.2, self.key.3.map(f32::from_bits)));
+        Made { job: self, pm }
+    }
+}
+
+pub struct Made {
+    job: Job,
+    pm: Option<Pixmap>,
+}
+
 impl Stage {
-    /// Forgets the pictures (another deck).
-    pub fn clear(&mut self) {
-        *self = Stage::default();
+    /// One whose pictures come later: see [`Stage::job`] and [`Stage::put`].
+    pub fn patient() -> Stage {
+        Stage { later: Some(Later::default()), ..Stage::default() }
     }
 
+    /// Forgets the pictures (another deck).
+    pub fn clear(&mut self) {
+        let later = self.later.take().map(|l| Later { want: Vec::new(), busy: l.busy, deck: l.deck + 1 });
+        *self = Stage { later, ..Stage::default() };
+    }
+
+    /// The next picture to make, one at a time: the largest first, that is the slide's own.
+    pub fn job(&mut self) -> Option<Job> {
+        let l = self.later.as_mut().filter(|l| l.busy.is_none())?;
+        let i = (0..l.want.len()).max_by_key(|i| (u64::from(l.want[*i].1) * u64::from(l.want[*i].2), *i))?;
+        let key = l.want.remove(i);
+        l.busy = Some(key.clone());
+        Some(Job { key, deck: l.deck })
+    }
+
+    /// Takes a picture made; whether it is for what is shown.
+    pub fn put(&mut self, m: Made) -> bool {
+        let Some(l) = &mut self.later else { return false };
+        l.busy = None;
+        if m.job.deck != l.deck {
+            return false;
+        }
+        self.keep(m.job.key, m.pm);
+        true
+    }
+
+    fn keep(&mut self, k: Key, pm: Option<Pixmap>) -> Option<Rc<Pixmap>> {
+        let pm = pm.map(Rc::new);
+        self.room(pm.as_ref().map_or(0, |p| p.data().len()));
+        self.pictures.insert(k, (self.painting, pm.clone()));
+        pm
+    }
+
+    /// Makes room, but not with what this painting or the one before used: it would be
+    /// made again at once.
     fn room(&mut self, more: usize) {
         if self.bytes + more > KEPT {
-            self.grounds.clear();
-            self.pictures.clear();
-            self.bytes = 0;
+            let old = self.painting.saturating_sub(1);
+            self.grounds.retain(|_, g| g.0 >= old);
+            self.pictures.retain(|_, p| p.0 >= old);
+            self.bytes = self.grounds.values().map(|g| g.1.data().len()).chain(self.pictures.values().filter_map(|p| p.1.as_ref()).map(|p| p.data().len())).sum();
         }
         self.bytes += more;
     }
@@ -195,9 +307,10 @@ impl Stage {
                 }
             }
             self.room(pm.data().len());
-            self.grounds.insert(k.clone(), Rc::new(pm));
+            self.grounds.insert(k.clone(), (0, Rc::new(pm)));
         }
-        if let Some(pm) = self.grounds.get(&k) {
+        if let Some((used, pm)) = self.grounds.get_mut(&k) {
+            *used = self.painting;
             pages::blit_scaled(cv, pm.as_ref().as_ref(), r, r);
         }
     }
@@ -224,15 +337,20 @@ impl Stage {
             let mut c = Canvas::new(pm.as_mut(), 0, 0, w, h);
             if let Some(p) = Rect::from_xywh(0.0, 0.0, w as f32, h as f32).map(PathBuilder::from_rect) {
                 // Tiles are as large as the slide shows them.
-                let point = self.point;
+                let (point, missed) = (self.point, std::mem::take(&mut self.missed));
                 self.point *= w as f32 / 640.0;
                 self.pour(&mut c, &p, fill, Shade::Normal, pictures, (w as f32, h as f32), Transform::identity());
                 self.point = point;
+                if std::mem::replace(&mut self.missed, missed || self.missed) {
+                    // Not yet as it will be.
+                    return pages::blit_scaled(cv, pm.as_ref(), r, r);
+                }
             }
             self.room(pm.data().len());
-            self.grounds.insert(k.clone(), Rc::new(pm));
+            self.grounds.insert(k.clone(), (0, Rc::new(pm)));
         }
-        if let Some(pm) = self.grounds.get(&k) {
+        if let Some((used, pm)) = self.grounds.get_mut(&k) {
+            *used = self.painting;
             pages::blit_scaled(cv, pm.as_ref().as_ref(), r, r);
         }
     }
@@ -247,52 +365,33 @@ impl Stage {
     /// `h` pixels. Below zero there is empty room around it.
     pub fn cut(&mut self, id: &str, pic: &Picture, w: u32, h: u32, crop: [f32; 4]) -> Option<Rc<Pixmap>> {
         let k = (id.to_string(), w, h, crop.map(f32::to_bits));
-        if let Some(p) = self.pictures.get(&k) {
+        if let Some((used, p)) = self.pictures.get_mut(&k) {
+            *used = self.painting;
             return p.clone();
         }
-        let made = (|| {
-            let img = if pic.is_drawing() {
-                // Drawn as large as all of it is now.
-                let whole = |n: u32, a: f32, z: f32| (n as f32 / (1.0 - a.max(0.0) - z.max(0.0)).max(0.01)).clamp(1.0, 4096.0) as u32;
-                foreign::drawn(pic, whole(w, crop[0], crop[2]), whole(h, crop[1], crop[3]))?
-            } else {
-                image::load_from_memory(&pic.bytes).ok()?
-            };
-            let [l, t, r, b] = crop.map(|v| f64::from(v.clamp(0.0, 0.999)));
-            let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
-            let img = if l + t + r + b > 0.0 { img.crop_imm((iw * l) as u32, (ih * t) as u32, ((iw * (1.0 - l - r)) as u32).max(1), ((ih * (1.0 - t - b)) as u32).max(1)) } else { img };
-            let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
-            // Where what is left of it stands: all over, but for the empty room.
-            let part = |n: u32, a: f32, z: f32| {
-                let all = (1.0 - a - z).max(0.001);
-                let (from, to) = ((-a).max(0.0) / all, 1.0 - (-z).max(0.0) / all);
-                let x = ((from * n as f32).round() as u32).min(n - 1);
-                (x, ((to * n as f32).round() as u32).clamp(x + 1, n) - x)
-            };
-            let ((x, pw), (y, ph)) = (part(w, crop[0], crop[2]), part(h, crop[1], crop[3]));
-            let rgba = img.resize_exact(pw, ph, image::imageops::FilterType::Triangle).to_rgba8();
-            let mut pm = Pixmap::new(w, h)?;
-            for (row, line) in rgba.as_raw().chunks_exact(pw as usize * 4).enumerate() {
-                let at = ((y as usize + row) * w as usize + x as usize) * 4;
-                for (d, s) in pm.data_mut()[at..at + pw as usize * 4].chunks_exact_mut(4).zip(line.chunks_exact(4)) {
-                    let a = u16::from(s[3]);
-                    for i in 0..3 {
-                        d[i] = (u16::from(s[i]) * a / 255) as u8;
-                    }
-                    d[3] = s[3];
-                }
+        let Some(l) = &mut self.later else { return self.keep(k, made(pic, w, h, crop)) };
+        // An icon is there sooner than a painting without it.
+        if !pic.is_drawing() && u64::from(pic.width) * u64::from(pic.height) <= SMALL {
+            return self.keep(k, made(pic, w, h, crop));
+        }
+        self.missed = true;
+        if l.busy.as_ref() != Some(&k) && !l.want.contains(&k) {
+            // What was scrolled past long ago is not waited for.
+            if l.want.len() >= 16 {
+                l.want.remove(0);
             }
-            Some(Rc::new(pm))
-        })();
-        self.room(made.as_ref().map_or(0, |p| p.data().len()));
-        self.pictures.insert(k, made.clone());
-        made
+            l.want.push(k);
+        }
+        // The same at another size, meanwhile.
+        let near = |c: &[u32; 4]| c.iter().zip(crop).all(|(a, b)| (f32::from_bits(*a) - b).abs() < 0.02);
+        self.pictures.iter().filter(|(q, p)| q.0 == id && near(&q.3) && p.1.is_some()).max_by_key(|(q, _)| q.1).and_then(|(_, p)| p.1.clone())
     }
 
     /// Paints slide `i` in `r`, which has the shape of the deck's page.
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, st: &State, i: usize, pictures: &Pictures, r: R, show: &Show) {
         let Some(s) = st.slides.get(i).filter(|_| cv.visible(r.0, r.1, r.2, r.3)) else { return };
+        self.painting += 1;
         if s.more.is_some() {
             return foreign::paint::slide(self, cv, text, st, i, pictures, r, show);
         }
@@ -364,6 +463,8 @@ impl Stage {
                 let s = cv.scale();
                 if let Some(pm) = self.picture(id, pic, (d.2 * s).round().max(1.0) as u32, (d.3 * s).round().max(1.0) as u32, cover) {
                     pages::blit_scaled(cv, pm.as_ref().as_ref(), d, page);
+                } else if self.missed {
+                    fill_rect(cv, d.0, d.1, d.2, d.3, fade(Color::from_rgba8(128, 128, 128, 255), 0.25));
                 }
             }
             "text" => {
@@ -504,3 +605,54 @@ pub fn tokens(theme: &str, dark: bool) -> Vec<(&'static str, Color)> {
     ["accent", "ink", "body", "light", "darkA"].iter().filter_map(|t| Some((*t, hex(&model::resolve_color(t, &p, dark)?)))).collect()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn deck(w: u32, h: u32) -> Pictures {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb([200, 10, 10])).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let p = Picture { bytes: bytes.into_inner(), mime: "image/png".into(), width: w, height: h };
+        Pictures::from([("a".to_string(), p)])
+    }
+
+    #[test]
+    fn a_window_does_not_wait_for_pictures() {
+        let pics = deck(200, 100);
+        let mut s = Stage::patient();
+        assert!(s.cut("a", &pics["a"], 50, 25, [0.0; 4]).is_none() && s.missed);
+        assert!(s.cut("a", &pics["a"], 100, 50, [0.0; 4]).is_none());
+        // The larger one first, one at a time, and none twice.
+        let j = s.job().unwrap();
+        assert!(s.job().is_none());
+        assert!(s.cut("a", &pics["a"], 100, 50, [0.0; 4]).is_none());
+        assert!(s.put(j.run(&pics)));
+        s.missed = false;
+        assert_eq!(s.cut("a", &pics["a"], 100, 50, [0.0; 4]).unwrap().width(), 100);
+        assert!(!s.missed);
+        // The other size stands in until its own is there.
+        assert_eq!(s.cut("a", &pics["a"], 50, 25, [0.0; 4]).unwrap().width(), 100);
+        let j = s.job().unwrap();
+        // Another deck: not wanted any more.
+        s.clear();
+        assert!(!s.put(j.run(&pics)) && s.job().is_none());
+        // A small one is there at once, and so are all without a window.
+        let small = deck(20, 10);
+        assert!(s.cut("a", &small["a"], 20, 10, [0.0; 4]).is_some());
+        assert!(Stage::default().cut("a", &pics["a"], 50, 25, [0.0; 4]).is_some());
+    }
+
+    #[test]
+    fn what_is_in_use_stays() {
+        let pics = deck(200, 100);
+        let mut s = Stage::default();
+        for n in 0..5 {
+            s.painting = 10;
+            s.cut("a", &pics["a"], 1500 + n, 1000, [0.0; 4]).unwrap();
+        }
+        assert_eq!(s.pictures.len(), 5, "all of one painting");
+        s.painting = 20;
+        s.cut("a", &pics["a"], 100, 50, [0.0; 4]).unwrap();
+        assert_eq!((s.pictures.len(), s.bytes), (1, 100 * 50 * 4));
+    }
+}
