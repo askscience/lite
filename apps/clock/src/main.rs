@@ -873,7 +873,7 @@ impl Clock {
     /// What the top bar's window menu offers: the views, then the view's Add.
     fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
         let shown = if self.page.is_none() { self.tab } else { usize::MAX };
-        let mut v: Vec<(Hit, MenuEntry)> = pages().iter().zip(TABS).map(|((h, name, icon), t)| (*h, MenuEntry::section(0, name, Some(icon), t == shown))).collect();
+        let mut v: Vec<(Hit, MenuEntry)> = pages().into_iter().zip(TABS).map(|((h, name, icon), t)| (h, MenuEntry::section(0, name, Some(icon), t == shown))).collect();
         if self.page.is_none() {
             v.push((Hit::Add, MenuEntry::action(0, i18n::t(self.add_key()), Some("ui/plus"))));
         }

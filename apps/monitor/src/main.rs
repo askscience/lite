@@ -858,7 +858,7 @@ impl Monitor {
     fn menu_list(&self) -> Vec<(MenuKey, chrome::MenuEntry)> {
         use lite_ui::chrome::{MenuEntry, Spot, Title};
         let pages = pages();
-        let mut v: Vec<(MenuKey, MenuEntry)> = pages.iter().enumerate().map(|(i, (h, name, icon))| (MenuKey::Do(*h), MenuEntry::section(0, name, Some(icon), (self.view == View::Processes) == (i == 1)))).collect();
+        let mut v: Vec<(MenuKey, MenuEntry)> = pages.iter().enumerate().map(|(i, &(h, name, icon))| (MenuKey::Do(h), MenuEntry::section(0, name, Some(icon), (self.view == View::Processes) == (i == 1)))).collect();
         v.extend(chrome::from_actions(&self.fill(&pages).actions).into_iter().map(|(h, e)| (MenuKey::Do(h), e)));
         if self.view == View::Processes {
             v.extend(Col::ALL.map(|c| (MenuKey::Sort(c), MenuEntry::action(0, &i18n::tf("plugin.monitor.sortBy", &[("col", c.label())]), None).on(self.sort.col == c))));

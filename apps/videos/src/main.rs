@@ -1014,7 +1014,7 @@ impl Videos {
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
         use lite_ui::chrome::{MenuEntry, Spot, Title};
         let mut v: Vec<(MenuKey, MenuEntry)> = view::pages(self)
-            .iter()
+            .into_iter()
             .zip(SECTIONS)
             .map(|((_, name, icon), (s, ..))| (MenuKey::Section(s), MenuEntry::section(0, name, Some(icon), self.saved.section == s)))
             .collect();
