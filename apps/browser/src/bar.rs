@@ -253,8 +253,8 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
     let running: Vec<_> = b.downloads.iter().filter(|d| d.active()).collect();
     for (r, h) in &b.hits {
         let button = match h {
-            Hit::Back => IconButton::new("ui/arrow-left").disabled(!back),
-            Hit::Forward => IconButton::new("ui/forward").disabled(!fwd),
+            Hit::Back => IconButton::new("ui/chevron-left").disabled(!back),
+            Hit::Forward => IconButton::new("ui/chevron-right").disabled(!fwd),
             Hit::Reload => IconButton::new(if loading { "ui/close" } else { "ui/refresh" }),
             // Faint while nothing is blocked.
             Hit::Shield if b.settings.adblock => IconButton::new("ui/shield"),

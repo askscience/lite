@@ -251,8 +251,8 @@ pub fn bar_menu(b: &Browser) -> Vec<MenuEntry> {
         row(ZOOM_IN, "plugin.browser.zoom.in", "ui/plus").disabled(home).at(zoomed().keys("Ctrl++")),
         row(ZOOM_OUT, "plugin.browser.zoom.out", "ui/minus").disabled(home).at(zoomed().keys("Ctrl+-")),
         row(ZOOM_RESET, "plugin.browser.zoom.reset", "ui/refresh").disabled(home).at(zoomed().keys("Ctrl+0")),
-        row(P_BACK, "plugin.browser.toolbar.back", "ui/arrow-left").disabled(!back).at(at(Go).keys("Alt+←")),
-        row(FORWARD, "plugin.browser.toolbar.forward", "ui/forward").disabled(!fwd).at(at(Go).keys("Alt+→")),
+        row(P_BACK, "plugin.browser.toolbar.back", "ui/chevron-left").disabled(!back).at(at(Go).keys("Alt+←")),
+        row(FORWARD, "plugin.browser.toolbar.forward", "ui/chevron-right").disabled(!fwd).at(at(Go).keys("Alt+→")),
         row(HOME, "lite.browser.startPage", "ui/home").disabled(home).at(at(Go)),
         row(HISTORY, "plugin.browser.history.title", "ui/history").at(at(Go).keys("Ctrl+H").line()),
         row(BOOKMARKS, "plugin.browser.bookmarks.title", "ui/star").at(at(Go)),
@@ -323,8 +323,8 @@ pub fn open_page_menu(b: &mut Browser, _id: u32, json: &str) {
     if !e.is_empty() && !matches!(e.last(), Some(Entry::Separator)) {
         e.push(Entry::Separator);
     }
-    e.push(Entry::Item(Item::new(P_BACK, t("plugin.browser.toolbar.back"), "ui/arrow-left").disabled(!back)));
-    e.push(Entry::Item(Item::new(P_FORWARD, t("plugin.browser.toolbar.forward"), "ui/forward").disabled(!fwd)));
+    e.push(Entry::Item(Item::new(P_BACK, t("plugin.browser.toolbar.back"), "ui/chevron-left").disabled(!back)));
+    e.push(Entry::Item(Item::new(P_FORWARD, t("plugin.browser.toolbar.forward"), "ui/chevron-right").disabled(!fwd)));
     e.push(Entry::Item(Item::new(P_RELOAD, t("plugin.browser.toolbar.reload"), "ui/refresh")));
     let menu = ContextMenu::at(&b.text, e, x, y, (b.w, b.h));
     b.close_popup();
